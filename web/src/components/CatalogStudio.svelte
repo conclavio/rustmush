@@ -41,6 +41,7 @@
     mutateDieChainLine,
     updateHardwareClassTuple,
   } from "$lib/content/hardware-relay-studio";
+  import EncounterStudio from "./EncounterStudio.svelte";
 
   let {
     documentJson,
@@ -2442,6 +2443,8 @@
         </label>
       </div>
     </div>
+  {:else if (shape === "raiders_table" || shape === "proving_scenarios" || shape === "picket_cast") && documentJson}
+    <EncounterStudio {documentJson} {shape} {onChange} />
   {/if}
 </div>
 

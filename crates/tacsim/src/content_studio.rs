@@ -638,6 +638,25 @@ fn shipped_docs() -> Vec<DocSpec> {
             family: "component",
             bytes: crate::minds::content::linkdead_return_manifest_json(),
         },
+        // Frontier Raiders, Proving Ground Scenarios, and Space Picket Cast (PR 24)
+        DocSpec {
+            id: "field/raiders.json",
+            repo_path: "field/raiders.json",
+            family: "component",
+            bytes: crate::field::raiders::RAIDERS_JSON,
+        },
+        DocSpec {
+            id: "proving/scenarios.json",
+            repo_path: "proving/scenarios.json",
+            family: "component",
+            bytes: include_str!("../content/proving/scenarios.json"),
+        },
+        DocSpec {
+            id: "space/picket_cast.json",
+            repo_path: "space/picket_cast.json",
+            family: "component",
+            bytes: include_str!("../content/space/picket_cast.json"),
+        },
     ];
     // Station cast packs (52 station NPCs and 20 lore pools split from `atlas/neighborhood.*.json`, D-34-3).
     for (pack_id, bytes) in CAST_SOURCES {
@@ -2038,6 +2057,154 @@ struct CheckedDocument {
     cascade: Vec<Value>,
 }
 
+fn validate_proving_scenarios(content: &Value) -> Result<(), String> {
+    let Some(obj) = content.as_object() else {
+        return Err("proving/scenarios.json must be a JSON object".to_owned());
+    };
+    if obj.get("format").and_then(Value::as_u64) != Some(1) {
+        return Err("proving/scenarios.json: `format` must be 1".to_owned());
+    }
+    if obj
+        .get("ground")
+        .and_then(Value::as_str)
+        .is_none_or(|s| s.trim().is_empty())
+    {
+        return Err("proving/scenarios.json: `ground` must be a non-empty arena id".to_owned());
+    }
+    let Some(chassis) = obj.get("chassis").and_then(Value::as_object) else {
+        return Err("proving/scenarios.json: `chassis` must be an object".to_owned());
+    };
+    for tier in ["I", "II", "III"] {
+        if chassis
+            .get(tier)
+            .and_then(Value::as_str)
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            return Err(format!(
+                "proving/scenarios.json: `chassis.{tier}` must name a unit id"
+            ));
+        }
+    }
+    let Some(scenarios) = obj.get("scenarios").and_then(Value::as_array) else {
+        return Err("proving/scenarios.json: `scenarios` must be an array".to_owned());
+    };
+    if scenarios.is_empty() {
+        return Err("proving/scenarios.json: must author at least one scenario".to_owned());
+    }
+    let mut seen = BTreeSet::new();
+    for (idx, sc) in scenarios.iter().enumerate() {
+        let Some(sc_obj) = sc.as_object() else {
+            return Err(format!(
+                "proving/scenarios.json: scenario #{idx} must be an object"
+            ));
+        };
+        let Some(name) = sc_obj
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        else {
+            return Err(format!(
+                "proving/scenarios.json: scenario #{idx} needs a non-empty `name`"
+            ));
+        };
+        if !seen.insert(name.to_owned()) {
+            return Err(format!(
+                "proving/scenarios.json: duplicate scenario `{name}`"
+            ));
+        }
+        let mode = sc_obj.get("mode").and_then(Value::as_str).unwrap_or("");
+        if mode != "skirmish" && mode != "hold" {
+            return Err(format!(
+                "proving/scenarios.json: scenario `{name}` mode must be `skirmish` or `hold`"
+            ));
+        }
+        for side in ["red", "blue"] {
+            let Some(cells) = sc_obj.get(side).and_then(Value::as_array) else {
+                return Err(format!(
+                    "proving/scenarios.json: scenario `{name}.{side}` must be an array of [x, y] cells"
+                ));
+            };
+            for pt in cells {
+                let valid = pt
+                    .as_array()
+                    .is_some_and(|a| a.len() == 2 && a[0].is_i64() && a[1].is_i64());
+                if !valid {
+                    return Err(format!(
+                        "proving/scenarios.json: scenario `{name}.{side}` contains invalid [x, y] cell"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn try_validate_encounter_table(
+    id: &str,
+    repo_path: &str,
+    content: &Value,
+    encoded: &str,
+) -> Option<Result<CheckedDocument, Vec<String>>> {
+    use sha2::{Digest as _, Sha256};
+    let digest_hex = || -> String {
+        let bytes: [u8; 32] = Sha256::digest(encoded.as_bytes()).into();
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    };
+    if id == "field/raiders.json" || repo_path == "field/raiders.json" {
+        return Some(
+            crate::field::raiders::parse(encoded)
+                .map_err(|e| vec![e])
+                .map(|_| CheckedDocument {
+                    pack: None,
+                    signed_doc: content.clone(),
+                    digest: Some(digest_hex()),
+                    cascade: Vec::new(),
+                }),
+        );
+    }
+    if id == "space/picket_cast.json" || repo_path == "space/picket_cast.json" {
+        let book: crate::space::picket::PicketCastBook = match serde_json::from_str(encoded) {
+            Ok(b) => b,
+            Err(e) => return Some(Err(vec![format!("{id}: {e}")])),
+        };
+        for (actor, entry) in [
+            ("corvette", &book.corvette),
+            ("raider", &book.raider),
+            ("interdictor", &book.interdictor),
+        ] {
+            if entry.doctrine_digest().is_none() {
+                return Some(Err(vec![format!(
+                    "{id}: `{actor}.doctrine_sha256` must be 64 lowercase hex characters"
+                )]));
+            }
+        }
+        if book.drone.doctrine_digest().is_none() {
+            return Some(Err(vec![format!(
+                "{id}: `drone.doctrine_sha256` must be 64 lowercase hex characters"
+            )]));
+        }
+        return Some(Ok(CheckedDocument {
+            pack: None,
+            signed_doc: content.clone(),
+            digest: Some(digest_hex()),
+            cascade: Vec::new(),
+        }));
+    }
+    if id == "proving/scenarios.json" || repo_path == "proving/scenarios.json" {
+        return Some(
+            validate_proving_scenarios(content)
+                .map_err(|e| vec![e])
+                .map(|()| CheckedDocument {
+                    pack: None,
+                    signed_doc: content.clone(),
+                    digest: Some(digest_hex()),
+                    cascade: Vec::new(),
+                }),
+        );
+    }
+    None
+}
+
 /// Core validation + signing logic shared by `Check` and `Publish`.
 fn validate_and_sign(
     ctx: &Ctx<'_>,
@@ -2161,6 +2328,9 @@ fn validate_and_sign(
                     cascade: Vec::new(),
                 });
             }
+        }
+        if let Some(res) = try_validate_encounter_table(id, &repo_path, &content, &encoded) {
+            return res;
         }
         if id.starts_with("crates/mush-pixel/looks/")
             || repo_path.starts_with("crates/mush-pixel/looks/")
@@ -4608,6 +4778,87 @@ mod tests {
                 return Err("expected Checked refusal for uneven doll rows".into());
             };
             check!(!doll_refusals.is_empty());
+
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn combat_scenarios_raiders_and_picket_cast_load_and_validate()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            for doc_id in [
+                "field/raiders.json",
+                "proving/scenarios.json",
+                "space/picket_cast.json",
+            ] {
+                let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                    repo_path,
+                    content,
+                    ..
+                }) = read_document(ctx, doc_id)
+                else {
+                    return Err(format!("expected Document for {doc_id}").into());
+                };
+                check_eq!(repo_path, doc_id);
+                let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                    refusals,
+                    digest,
+                    ..
+                }) = check_document(ctx, doc_id, content, false)
+                else {
+                    return Err(format!("expected Checked for {doc_id}").into());
+                };
+                check!(refusals.is_empty(), "{doc_id} refusals: {refusals:?}");
+                check!(digest.is_some());
+            }
+
+            // Bad picket doctrine sha is refused
+            let bad_picket = json!({
+                "corvette": {
+                    "commander": "C",
+                    "organization": "Org",
+                    "hull_name": "H",
+                    "unit": "tacsim.unit.corvette",
+                    "overlay": "tacsim.unit.corvette",
+                    "doctrine": "kirkwood_picket",
+                    "doctrine_sha256": "not-a-hex-digest",
+                    "pos_m": [0, 0, 0],
+                    "vel_mmps": [0, 0, 0]
+                },
+                "raider": {
+                    "commander": "R",
+                    "organization": "Org",
+                    "hull_name": "H",
+                    "unit": "tacsim.unit.raider_heavy",
+                    "overlay": "tacsim.unit.raider_heavy",
+                    "doctrine": "belt_raider",
+                    "doctrine_sha256": "47ca72c7efdaabd92c741850138258314966394fa9ee501309ce7140f05ccbe4",
+                    "pos_m": [0, 0, 0],
+                    "vel_mmps": [0, 0, 0]
+                },
+                "interdictor": {
+                    "commander": "I",
+                    "organization": null,
+                    "hull_name": "H",
+                    "unit": "tacsim.unit.corvette",
+                    "overlay": "tacsim.unit.corvette",
+                    "doctrine": "interdictor_patrol",
+                    "doctrine_sha256": "dce6882f4a92a7f69aab1cee83a314e9bcbb458a46e43d94eb0d87d052256eda",
+                    "pos_m": [0, 0, 0],
+                    "vel_mmps": [0, 0, 0]
+                },
+                "drone": {
+                    "doctrine": "drone_mining",
+                    "doctrine_sha256": "f4dc7cde619e84175685b66d228a19c2c66001d114b6d94f70e8d026627eda04"
+                }
+            });
+            let InvokeResult::ContentStudio(ContentStudioResponse::Checked { refusals, .. }) =
+                check_document(ctx, "space/picket_cast.json", bad_picket, false)
+            else {
+                return Err("expected Checked refusal for bad picket digest".into());
+            };
+            check!(!refusals.is_empty());
 
             Ok(())
         })

@@ -1,0 +1,70 @@
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.UI;
+using UnityEngine;
+
+namespace TacSim.Tests
+{
+    [TestFixture]
+    public sealed class TacSimEncounterStudioTests
+    {
+        [Test]
+        public void EncounterModelAndView_AnalyzeRaidersScenariosAndPicketCast()
+        {
+            var raidersDoc = JsonNode.Parse(@"{
+                ""schema"": 5,
+                ""raiders"": [
+                    {
+                        ""id"": ""tacsim.raider.ahuna_skulks"",
+                        ""label"": ""Skulk raiders"",
+                        ""leader"": ""Varga Teodor"",
+                        ""organization"": ""Skulk Syndicate"",
+                        ""resolve_permille"": 400,
+                        ""site"": ""ahuna_port"",
+                        ""carrier"": { ""cell"": [28, -2], ""ramp"": [31, -2] },
+                        ""units"": [{ ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Skulk One"" }],
+                        ""director"": { ""presence_flights"": 3, ""ore_kg"": 1000 }
+                    }
+                ]
+            }");
+            Assert.AreEqual(ComponentDocShape.RaidersTable, TacSimContentStudioModel.DetectComponentDocShape(raidersDoc));
+
+            var scenariosDoc = JsonNode.Parse(@"{
+                ""format"": 1,
+                ""ground"": ""tacsim.arena.proving_ground"",
+                ""chassis"": { ""I"": ""tacsim.unit.line_tank"", ""II"": ""tacsim.unit.line_tank"", ""III"": ""tacsim.unit.heavy_mk1"" },
+                ""scenarios"": [
+                    { ""name"": ""duel"", ""mode"": ""skirmish"", ""red"": [[100, 97]], ""blue"": [[150, 97]] }
+                ]
+            }");
+            Assert.AreEqual(ComponentDocShape.ProvingScenarios, TacSimContentStudioModel.DetectComponentDocShape(scenariosDoc));
+
+            var picketDoc = JsonNode.Parse(@"{
+                ""corvette"": { ""commander"": ""C"", ""hull_name"": ""Corvette"", ""doctrine"": ""kirkwood_picket"", ""doctrine_sha256"": ""00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e"", ""pos_m"": [-6000, 400, 0], ""vel_mmps"": [13800, 0, 0] },
+                ""raider"": { ""commander"": ""R"", ""hull_name"": ""Raider"", ""doctrine"": ""belt_raider"", ""doctrine_sha256"": ""47ca72c7efdaabd92c741850138258314966394fa9ee501309ce7140f05ccbe4"", ""pos_m"": [120000, 0, 0], ""vel_mmps"": [-20000, 0, 0] },
+                ""interdictor"": { ""commander"": ""I"", ""hull_name"": ""Interdictor"", ""doctrine"": ""interdictor_patrol"", ""doctrine_sha256"": ""dce6882f4a92a7f69aab1cee83a314e9bcbb458a46e43d94eb0d87d052256eda"", ""pos_m"": [18000, 0, 0], ""vel_mmps"": [-20000, 0, 0] },
+                ""drone"": { ""doctrine"": ""drone_mining"", ""doctrine_sha256"": ""f4dc7cde619e84175685b66d228a19c2c66001d114b6d94f70e8d026627eda04"" }
+            }");
+            Assert.AreEqual(ComponentDocShape.PicketCast, TacSimContentStudioModel.DetectComponentDocShape(picketDoc));
+
+            var host = new GameObject("HostEnc");
+            var view = new TacSimComponentStudioView(host.transform, null, (_, __) => { });
+
+            view.Refresh(raidersDoc, string.Empty, ContentStudioCatalog.Empty());
+            Assert.IsNotNull(view.LastRaidersReport);
+            Assert.AreEqual(3, view.LastRaidersReport.Parties[0].RampChebyshevDist);
+            Assert.IsTrue(view.LastRaidersReport.Parties[0].RampValid);
+
+            view.Refresh(scenariosDoc, string.Empty, ContentStudioCatalog.Empty());
+            Assert.IsNotNull(view.LastScenariosReport);
+            Assert.AreEqual(500, view.LastScenariosReport.Scenarios[0].EngagementDistanceM);
+
+            view.Refresh(picketDoc, string.Empty, ContentStudioCatalog.Empty());
+            Assert.IsNotNull(view.LastPicketReport);
+            Assert.AreEqual(0, view.LastPicketReport.Warnings.Count);
+            Assert.Greater(view.LastPicketReport.ClosingSpeedMs, 30.0);
+            Assert.Less(view.LastPicketReport.ClosestApproachKm, 1.0);
+            Object.DestroyImmediate(host);
+        }
+    }
+}

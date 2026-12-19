@@ -1,0 +1,532 @@
+<script lang="ts">
+  // Visual Combat Scenarios, Frontier Raiders, and Space Picket Cast Studio
+  // (Content Studio PR 24).
+  import type { JsonValue } from "$lib/proto";
+  import type { ComponentDocShape } from "$lib/content/catalog-editor";
+  import {
+    RAMP_REACH_CELLS,
+    analyzePicketCast,
+    analyzeProvingScenarios,
+    analyzeRaidersDoc,
+    mutateRaiderUnits,
+    mutateScenarioSpawn,
+    updatePicketActor,
+    updateRaiderParty,
+  } from "$lib/content/encounter-studio";
+
+  let {
+    documentJson,
+    shape,
+    onChange,
+  }: {
+    documentJson: JsonValue;
+    shape: ComponentDocShape;
+    onChange: (nextDoc: JsonValue) => void;
+  } = $props();
+
+  let selectedPartyIdx = $state<number>(0);
+  let selectedScenarioIdx = $state<number>(0);
+  let newUnitId = $state<string>("tacsim.unit.line_tank");
+  let newUnitName = $state<string>("Raider Three");
+
+  const raidersReport = $derived(shape === "raiders_table" ? analyzeRaidersDoc(documentJson) : null);
+  const activeParty = $derived(
+    raidersReport?.parties[selectedPartyIdx] ?? raidersReport?.parties[0] ?? null,
+  );
+
+  const scenariosReport = $derived(
+    shape === "proving_scenarios" ? analyzeProvingScenarios(documentJson) : null,
+  );
+  const activeScenario = $derived(
+    scenariosReport?.scenarios[selectedScenarioIdx] ?? scenariosReport?.scenarios[0] ?? null,
+  );
+
+  const picketReport = $derived(shape === "picket_cast" ? analyzePicketCast(documentJson) : null);
+</script>
+
+<div class="enc-studio">
+  {#if shape === "raiders_table" && raidersReport}
+    <div class="enc-head">
+      <h4>Frontier Raider Parties (<code>field/raiders.json</code> · Schema {raidersReport.schema})</h4>
+      <div class="pill-row">
+        {#each raidersReport.parties as p (p.id)}
+          <button
+            type="button"
+            class="pill-btn"
+            class:active={activeParty?.index === p.index}
+            onclick={() => (selectedPartyIdx = p.index)}
+          >
+            {p.label || p.id} ({p.units.length})
+          </button>
+        {/each}
+      </div>
+    </div>
+
+    {#if activeParty}
+      {@const maxOff = Math.max(
+        45,
+        Math.abs(activeParty.carrierCell[0]) + 8,
+        Math.abs(activeParty.carrierCell[1]) + 8,
+        Math.abs(activeParty.rampCell[0]) + 8,
+        Math.abs(activeParty.rampCell[1]) + 8,
+      )}
+      {@const mapX = (cx: number) => 160 + (cx / maxOff) * 135}
+      {@const mapY = (cy: number) => 95 - (cy / maxOff) * 75}
+      <div class="enc-grid">
+        <div class="svg-card">
+          <div class="card-head">
+            <strong>Drop-Zone &amp; Ramp Offset Map (10 m/cell)</strong>
+            <span class="meta-badge" class:err={!activeParty.rampValid}>
+              Ramp Reach: {activeParty.rampChebyshevDist}/{RAMP_REACH_CELLS} cells
+            </span>
+          </div>
+          <svg viewBox="0 0 320 190" class="enc-svg" aria-label="Raider carrier drop zone map">
+            <line x1="160" y1="10" x2="160" y2="180" stroke="#222b38" stroke-dasharray="3 3" />
+            <line x1="10" y1="95" x2="310" y2="95" stroke="#222b38" stroke-dasharray="3 3" />
+            <circle cx="160" cy="95" r="5" fill="#3fb950" />
+            <text x="167" y="98" fill="#7ee787" font-size="8.5">Site Pad (0,0)</text>
+            <line
+              x1={mapX(activeParty.carrierCell[0])}
+              y1={mapY(activeParty.carrierCell[1])}
+              x2={mapX(activeParty.rampCell[0])}
+              y2={mapY(activeParty.rampCell[1])}
+              stroke={activeParty.rampValid ? "#58a6ff" : "#f85149"}
+              stroke-width="2"
+            />
+            <rect
+              x={mapX(activeParty.carrierCell[0]) - 6}
+              y={mapY(activeParty.carrierCell[1]) - 6}
+              width="12"
+              height="12"
+              fill="#d29922"
+              stroke="#fff"
+              stroke-width="1"
+            />
+            <circle
+              cx={mapX(activeParty.rampCell[0])}
+              cy={mapY(activeParty.rampCell[1])}
+              r="4.5"
+              fill={activeParty.rampValid ? "#58a6ff" : "#f85149"}
+            />
+            <text
+              x={mapX(activeParty.carrierCell[0])}
+              y={mapY(activeParty.carrierCell[1]) - 10}
+              text-anchor="middle"
+              fill="#fde68a"
+              font-size="8.5"
+            >
+              {activeParty.carrierName} [{activeParty.carrierCell[0]},{activeParty.carrierCell[1]}]
+            </text>
+          </svg>
+          {#if activeParty.warnings.length > 0}
+            {#each activeParty.warnings as w, idx (idx)}
+              <div class="warn-line">Warning: {w}</div>
+            {/each}
+          {/if}
+        </div>
+
+        <div class="form-card">
+          <div class="field-grid">
+            <label class="field">
+              <span>Party Label</span>
+              <input
+                type="text"
+                value={activeParty.label}
+                oninput={(e) =>
+                  onChange(
+                    updateRaiderParty(documentJson, activeParty.index, {
+                      label: (e.currentTarget as HTMLInputElement).value,
+                    }),
+                  )}
+              />
+            </label>
+            <label class="field">
+              <span>Leader NPC</span>
+              <input
+                type="text"
+                value={activeParty.leader}
+                oninput={(e) =>
+                  onChange(
+                    updateRaiderParty(documentJson, activeParty.index, {
+                      leader: (e.currentTarget as HTMLInputElement).value,
+                    }),
+                  )}
+              />
+            </label>
+            <label class="field">
+              <span>Organization</span>
+              <input
+                type="text"
+                value={activeParty.organization}
+                oninput={(e) =>
+                  onChange(
+                    updateRaiderParty(documentJson, activeParty.index, {
+                      organization: (e.currentTarget as HTMLInputElement).value,
+                    }),
+                  )}
+              />
+            </label>
+            <label class="field">
+              <span>Resolve ({activeParty.resolvePermille}/1000)</span>
+              <input
+                type="number"
+                min="0"
+                max="1000"
+                step="50"
+                value={activeParty.resolvePermille}
+                oninput={(e) =>
+                  onChange(
+                    updateRaiderParty(documentJson, activeParty.index, {
+                      resolve_permille: Number((e.currentTarget as HTMLInputElement).value) || 0,
+                    }),
+                  )}
+              />
+            </label>
+            <label class="field">
+              <span>Director Presence Flights</span>
+              <input
+                type="number"
+                min="1"
+                value={activeParty.director.presenceFlights}
+                oninput={(e) =>
+                  onChange(
+                    updateRaiderParty(documentJson, activeParty.index, {
+                      director: { presence_flights: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1) },
+                    }),
+                  )}
+              />
+            </label>
+            <label class="field">
+              <span>Director Ore Trigger (kg)</span>
+              <input
+                type="number"
+                min="0"
+                step="100"
+                value={activeParty.director.oreKg}
+                oninput={(e) =>
+                  onChange(
+                    updateRaiderParty(documentJson, activeParty.index, {
+                      director: { ore_kg: Math.max(0, Number((e.currentTarget as HTMLInputElement).value) || 0) },
+                    }),
+                  )}
+              />
+            </label>
+          </div>
+
+          <div class="roster-block">
+            <div class="card-head">
+              <strong>Armed Raider Hulls ({activeParty.units.length})</strong>
+            </div>
+            <div class="add-row">
+              <input type="text" placeholder="unit id" bind:value={newUnitId} />
+              <input type="text" placeholder="hull name" bind:value={newUnitName} />
+              <button
+                type="button"
+                onclick={() =>
+                  onChange(
+                    mutateRaiderUnits(documentJson, activeParty.index, {
+                      type: "add",
+                      unit: newUnitId.trim() || "tacsim.unit.line_tank",
+                      name: newUnitName.trim() || "Raider Hull",
+                    }),
+                  )}
+              >
+                Add Hull
+              </button>
+            </div>
+            {#each activeParty.units as u, uIdx (uIdx)}
+              <div class="roster-row">
+                <code>{u.name}</code>
+                <span>{u.unit}</span>
+                <button
+                  type="button"
+                  disabled={activeParty.units.length <= 1}
+                  onclick={() =>
+                    onChange(mutateRaiderUnits(documentJson, activeParty.index, { type: "remove", unitIndex: uIdx }))}
+                >
+                  Remove
+                </button>
+              </div>
+            {/each}
+          </div>
+        </div>
+      </div>
+    {/if}
+  {:else if shape === "proving_scenarios" && scenariosReport}
+    <div class="enc-head">
+      <h4>Proving Ground Scenarios (<code>proving/scenarios.json</code> · {scenariosReport.ground})</h4>
+      <div class="pill-row">
+        {#each scenariosReport.scenarios as sc (sc.name)}
+          <button
+            type="button"
+            class="pill-btn"
+            class:active={activeScenario?.index === sc.index}
+            onclick={() => (selectedScenarioIdx = sc.index)}
+          >
+            {sc.name} ({sc.red.length}v{sc.blue.length})
+          </button>
+        {/each}
+      </div>
+    </div>
+
+    {#if activeScenario}
+      {@const allPts = [...activeScenario.red, ...activeScenario.blue]}
+      {@const minX = allPts.length > 0 ? Math.min(...allPts.map((p) => p[0])) - 5 : 90}
+      {@const maxX = allPts.length > 0 ? Math.max(...allPts.map((p) => p[0])) + 5 : 165}
+      {@const minY = allPts.length > 0 ? Math.min(...allPts.map((p) => p[1])) - 5 : 85}
+      {@const maxY = allPts.length > 0 ? Math.max(...allPts.map((p) => p[1])) + 5 : 110}
+      {@const sx = (x: number) => 20 + ((x - minX) / Math.max(1, maxX - minX)) * 280}
+      {@const sy = (y: number) => 150 - ((y - minY) / Math.max(1, maxY - minY)) * 120}
+      <div class="svg-card">
+        <div class="card-head">
+          <strong>
+            Red vs Blue Spawn Plot — Mode: {activeScenario.mode} · Engagement Range: {activeScenario.engagementDistanceM} m
+          </strong>
+          <div class="pill-row">
+            <button
+              type="button"
+              onclick={() =>
+                onChange(
+                  mutateScenarioSpawn(documentJson, activeScenario.index, "red", {
+                    type: "add",
+                    cell: [104, 97 + activeScenario.red.length],
+                  }),
+                )}
+            >
+              Add Red Spawn
+            </button>
+            <button
+              type="button"
+              onclick={() =>
+                onChange(
+                  mutateScenarioSpawn(documentJson, activeScenario.index, "blue", {
+                    type: "add",
+                    cell: [152, 97 + activeScenario.blue.length],
+                  }),
+                )}
+            >
+              Add Blue Spawn
+            </button>
+          </div>
+        </div>
+        <svg viewBox="0 0 320 170" class="enc-svg" aria-label="Proving ground spawn map">
+          {#each activeScenario.red as pt, idx (`r-${idx}`)}
+            <circle cx={sx(pt[0])} cy={sy(pt[1])} r="4.5" fill="#f85149" stroke="#fff" stroke-width="0.8" />
+          {/each}
+          {#each activeScenario.blue as pt, idx (`b-${idx}`)}
+            <circle cx={sx(pt[0])} cy={sy(pt[1])} r="4.5" fill="#58a6ff" stroke="#fff" stroke-width="0.8" />
+          {/each}
+        </svg>
+        <div class="meta-line">
+          Chassis Tiers: I={scenariosReport.chassis.I} · II={scenariosReport.chassis.II} · III={scenariosReport.chassis.III}
+        </div>
+      </div>
+    {/if}
+  {:else if shape === "picket_cast" && picketReport}
+    {@const maxR = Math.max(
+      20_000,
+      ...picketReport.actors.map((a) => Math.max(Math.abs(a.posM[0]), Math.abs(a.posM[1])) + 10_000),
+    )}
+    {@const px = (m: number) => 160 + (m / maxR) * 135}
+    {@const py = (m: number) => 95 - (m / maxR) * 75}
+    <div class="enc-head">
+      <h4>Space Picket &amp; Raider Cast (<code>space/picket_cast.json</code>)</h4>
+      {#if picketReport.intercept}
+        <span class="meta-badge">
+          Range: {picketReport.intercept.initialRangeKm} km · Closing: {picketReport.intercept.closingSpeedMs} m/s · Closest: {picketReport.intercept.closestApproachKm} km in {picketReport.intercept.timeToClosestApproachS}s
+        </span>
+      {/if}
+    </div>
+
+    <div class="svg-card">
+      <svg viewBox="0 0 320 190" class="enc-svg" aria-label="Orbital picket intercept radar">
+        <line x1="160" y1="10" x2="160" y2="180" stroke="#222b38" stroke-dasharray="3 3" />
+        <line x1="10" y1="95" x2="310" y2="95" stroke="#222b38" stroke-dasharray="3 3" />
+        {#each picketReport.actors as a (a.key)}
+          {@const x0 = px(a.posM[0])}
+          {@const y0 = py(a.posM[1])}
+          {@const vx = (a.velMmps[0] / 1000) * 0.9}
+          {@const vy = -(a.velMmps[1] / 1000) * 0.9}
+          <line
+            x1={x0}
+            y1={y0}
+            x2={x0 + vx}
+            y2={y0 + vy}
+            stroke={a.key === "raider" ? "#f85149" : "#58a6ff"}
+            stroke-width="2"
+          />
+          <circle
+            cx={x0}
+            cy={y0}
+            r="5"
+            fill={a.key === "raider" ? "#f85149" : a.key === "interdictor" ? "#d29922" : "#58a6ff"}
+          />
+          <text x={x0} y={y0 - 8} text-anchor="middle" fill="#e6edf3" font-size="8.5">
+            {a.key} ({a.speedMs} m/s)
+          </text>
+        {/each}
+      </svg>
+      {#if picketReport.warnings.length > 0}
+        {#each picketReport.warnings as w, idx (idx)}
+          <div class="warn-line">Warning: {w}</div>
+        {/each}
+      {/if}
+    </div>
+
+    <div class="actor-grid">
+      {#each picketReport.actors as a (a.key)}
+        <div class="form-card">
+          <div class="card-head">
+            <strong>{a.key} — {a.hullName}</strong>
+            <span class="meta-badge" class:err={!a.digestValid}>
+              {a.digestValid ? "SHA-256 Valid" : "Invalid Digest"}
+            </span>
+          </div>
+          <div class="field-grid">
+            <label class="field">
+              <span>Commander</span>
+              <input
+                type="text"
+                value={a.commander}
+                oninput={(e) =>
+                  onChange(
+                    updatePicketActor(documentJson, a.key, {
+                      commander: (e.currentTarget as HTMLInputElement).value,
+                    }),
+                  )}
+              />
+            </label>
+            <label class="field">
+              <span>Doctrine</span>
+              <input
+                type="text"
+                value={a.doctrine}
+                oninput={(e) =>
+                  onChange(
+                    updatePicketActor(documentJson, a.key, {
+                      doctrine: (e.currentTarget as HTMLInputElement).value,
+                    }),
+                  )}
+              />
+            </label>
+          </div>
+        </div>
+      {/each}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .enc-studio {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .enc-head,
+  .card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .enc-head h4 {
+    margin: 0;
+  }
+  .pill-row,
+  .add-row,
+  .roster-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .enc-studio button {
+    background: #161b22;
+    color: #e6edf3;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 3px 8px;
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .pill-btn.active {
+    border-color: #58a6ff;
+    background: rgba(88, 166, 255, 0.2);
+  }
+  .enc-grid,
+  .actor-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 8px;
+  }
+  .svg-card,
+  .form-card {
+    background: #0d1117;
+    border: 1px solid #2b3240;
+    border-radius: 6px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .enc-svg {
+    width: 100%;
+    max-height: 200px;
+    background: #080b10;
+    border: 1px solid #21262d;
+    border-radius: 4px;
+  }
+  .meta-badge {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(63, 185, 80, 0.18);
+    color: #7ee787;
+    font-size: 11px;
+  }
+  .meta-badge.err {
+    background: rgba(248, 81, 73, 0.2);
+    color: #ffa198;
+  }
+  .warn-line {
+    color: #ff7b72;
+    font-size: 11px;
+  }
+  .meta-line {
+    color: #8b949e;
+    font-size: 11px;
+  }
+  .field-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 6px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11px;
+    color: #c9d1d9;
+  }
+  .field input,
+  .add-row input {
+    background: #090c10;
+    color: #e6edf3;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 4px 6px;
+    font: inherit;
+  }
+  .roster-block {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-top: 1px solid #21262d;
+    padding-top: 6px;
+  }
+  .roster-row {
+    font-size: 11.5px;
+    justify-content: space-between;
+  }
+</style>
