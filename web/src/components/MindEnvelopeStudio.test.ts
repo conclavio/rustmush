@@ -98,4 +98,40 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
     expect(patched.functions).toEqual(["march", "think"]);
     expect(patched.source_sha256).toBe("a".repeat(64));
   });
+
+  it("duplicates and removes mind envelope presets while protecting the last remaining preset", async () => {
+    const onChange = vi.fn();
+    const { getByRole, rerender } = render(CatalogStudio, {
+      props: {
+        documentJson: ENVELOPE_DOC,
+        catalog: null,
+        onChange,
+      },
+    });
+
+    await fireEvent.click(getByRole("button", { name: "Duplicate Preset" }));
+    const withCopy = onChange.mock.calls[0]![0] as {
+      profiles: Record<string, { role: string; leash_m: number }>;
+    };
+    expect(withCopy.profiles["Escort_copy"]).toEqual({ role: "escort", leash_m: 999 });
+
+    await rerender({
+      documentJson: withCopy as unknown as JsonValue,
+      catalog: null,
+      onChange,
+    });
+    await fireEvent.click(getByRole("button", { name: "Remove Preset" }));
+    const afterRemove = onChange.mock.calls[1]![0] as {
+      profiles: Record<string, unknown>;
+    };
+    expect(Object.keys(afterRemove.profiles)).toEqual(["Escort", "Transit"]);
+
+    // Single-preset document disables Remove Preset
+    const singlePresetDoc: JsonValue = {
+      ...(ENVELOPE_DOC as Record<string, JsonValue>),
+      profiles: { Escort: { role: "escort", leash_m: 150 } },
+    };
+    await rerender({ documentJson: singlePresetDoc, catalog: null, onChange });
+    expect((getByRole("button", { name: "Remove Preset" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

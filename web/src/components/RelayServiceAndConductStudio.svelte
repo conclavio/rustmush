@@ -5,10 +5,14 @@
   import type { JsonValue } from "../lib/proto";
   import type { CatalogData } from "../lib/content/store";
   import {
+    addProvingConductCase,
+    addRelayGovernment,
     analyzeProvingConduct,
     analyzeRelayService,
     auditProvingConduct,
     auditRelayServiceSla,
+    removeProvingConductCase,
+    removeRelayGovernment,
     repairProvingConduct,
     repairRelayServiceSla,
     toggleConductRoleCase,
@@ -28,6 +32,10 @@
   } = $props();
 
   let sampleBytes = $state(1024);
+  let newGovPort = $state("");
+  let newGovName = $state("Freeport Authority");
+  let newGovInstitution = $state("relay_desk");
+  let newConductCase = $state("");
 
   const relayReport = $derived(
     shape === "relay_service" ? analyzeRelayService(documentJson, sampleBytes) : null,
@@ -221,15 +229,100 @@
                 )}
             />
           </label>
+          <label>
+            <span>Window Start (s)</span>
+            <input
+              type="number"
+              min="0"
+              step="300"
+              aria-label="Relay window start seconds"
+              value={relayReport.windowStartS}
+              onchange={(e) =>
+                onChange(
+                  updateRelayServiceField(
+                    documentJson,
+                    "policy",
+                    "window_start_s",
+                    Math.max(0, Number((e.currentTarget as HTMLInputElement).value) || 0),
+                  ),
+                )}
+            />
+          </label>
+          <label>
+            <span>Window Duration (s)</span>
+            <input
+              type="number"
+              min="60"
+              step="300"
+              aria-label="Relay window duration seconds"
+              value={relayReport.windowDurationS}
+              onchange={(e) =>
+                onChange(
+                  updateRelayServiceField(
+                    documentJson,
+                    "policy",
+                    "window_duration_s",
+                    Math.max(60, Number((e.currentTarget as HTMLInputElement).value) || 60),
+                  ),
+                )}
+            />
+          </label>
         </div>
 
         <div class="gov-list">
           <strong>Concession Governments ({relayReport.governments.length})</strong>
+          <div class="inline-add-row">
+            <input
+              type="text"
+              aria-label="New concession port"
+              placeholder="port id (e.g. titan_port)"
+              bind:value={newGovPort}
+            />
+            <input
+              type="text"
+              aria-label="New concession government"
+              placeholder="Government"
+              bind:value={newGovName}
+            />
+            <input
+              type="text"
+              aria-label="New concession institution"
+              placeholder="Institution"
+              bind:value={newGovInstitution}
+            />
+            <button
+              type="button"
+              class="fix-btn"
+              disabled={!newGovPort.trim()}
+              onclick={() => {
+                const next = addRelayGovernment(
+                  documentJson,
+                  newGovPort,
+                  newGovName,
+                  newGovInstitution,
+                );
+                if (next !== documentJson) {
+                  newGovPort = "";
+                  onChange(next);
+                }
+              }}
+            >
+              + Add Concession
+            </button>
+          </div>
           {#each relayReport.governments as gov, idx (`${gov.port}-${idx}`)}
             <div class="gov-row">
               <code>{gov.port}</code>
               <span>{gov.government}</span>
               <span class="muted">({gov.institution})</span>
+              <button
+                type="button"
+                class="del-btn"
+                aria-label="Remove concession {gov.port}"
+                onclick={() => onChange(removeRelayGovernment(documentJson, idx))}
+              >
+                ×
+              </button>
             </div>
           {/each}
         </div>
@@ -285,13 +378,38 @@
     {/if}
 
     <div class="rc-card">
-      <strong>Safe-Conduct Role Coverage Matrix (Escort {conductReport.escortCount} · Transit {conductReport.transitCount})</strong>
+      <div class="rc-audit-head">
+        <strong>Safe-Conduct Role Coverage Matrix (Escort {conductReport.escortCount} · Transit {conductReport.transitCount})</strong>
+        <div class="inline-add-row">
+          <input
+            type="text"
+            aria-label="New proving conduct case"
+            placeholder="new_case_name"
+            bind:value={newConductCase}
+          />
+          <button
+            type="button"
+            class="fix-btn"
+            disabled={!newConductCase.trim()}
+            onclick={() => {
+              const next = addProvingConductCase(documentJson, newConductCase);
+              if (next !== documentJson) {
+                newConductCase = "";
+                onChange(next);
+              }
+            }}
+          >
+            + Add Case
+          </button>
+        </div>
+      </div>
       <table class="case-table">
         <thead>
           <tr>
             <th>Proving Case</th>
             <th>Escort Role</th>
             <th>Transit Role</th>
+            <th>Action</th>
           </tr>
         </thead>
         <tbody>
@@ -320,6 +438,17 @@
                     onChange(toggleConductRoleCase(documentJson, "transit_cases", row.name))}
                 >
                   {row.inTransit ? "Assigned" : "Off"}
+                </button>
+              </td>
+              <td>
+                <button
+                  type="button"
+                  class="del-btn"
+                  aria-label="Remove conduct case {row.name}"
+                  disabled={conductReport.rows.length <= 1}
+                  onclick={() => onChange(removeProvingConductCase(documentJson, row.name))}
+                >
+                  ×
                 </button>
               </td>
             </tr>
@@ -407,13 +536,36 @@
     flex-direction: column;
     gap: 2px;
   }
-  .field-grid input {
+  .field-grid input,
+  .inline-add-row input {
     background: rgba(2, 6, 23, 0.88);
     border: 1px solid rgba(148, 163, 184, 0.35);
     color: #f8fafc;
     border-radius: 3px;
     padding: 3px 5px;
     font-size: 11px;
+  }
+  .inline-add-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+  .inline-add-row input {
+    width: 110px;
+  }
+  .del-btn {
+    background: rgba(239, 68, 68, 0.16);
+    border: 1px solid rgba(248, 113, 113, 0.45);
+    color: #fca5a5;
+    border-radius: 3px;
+    padding: 1px 6px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .del-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
   .gov-list {
     display: flex;

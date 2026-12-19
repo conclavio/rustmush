@@ -567,5 +567,114 @@ namespace TacSim.UI
             warnCount = list.Count - errs;
             score = Math.Max(0, 100 - errCount * errPenalty - warnCount * warnPenalty);
         }
+
+        public static JsonNode AddRelayGovernment(JsonNode doc, string port, string government, string institution)
+        {
+            string cleanPort = port != null ? port.Trim() : string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(cleanPort)) return doc;
+            var probeGovs = doc["billing"].IsObject ? doc["billing"]["governments"].AsArray() : null;
+            if (probeGovs != null)
+            {
+                for (int i = 0; i < probeGovs.Count; i++)
+                {
+                    if (probeGovs[i].IsObject && string.Equals(probeGovs[i].Str("port", string.Empty).Trim(), cleanPort, StringComparison.Ordinal))
+                        return doc;
+                }
+            }
+            var next = doc.Clone();
+            if (!next["billing"].IsObject) next["billing"] = JsonNode.NewObject();
+            if (!next["billing"]["governments"].IsArray) next["billing"]["governments"] = JsonNode.NewArray();
+            var gov = JsonNode.NewObject();
+            gov["port"] = JsonNode.FromString(cleanPort);
+            gov["government"] = JsonNode.FromString(!string.IsNullOrWhiteSpace(government) ? government.Trim() : "Port Authority");
+            gov["institution"] = JsonNode.FromString(!string.IsNullOrWhiteSpace(institution) ? institution.Trim() : "relay_concession");
+            next["billing"]["governments"].Add(gov);
+            return next;
+        }
+
+        public static JsonNode RemoveRelayGovernment(JsonNode doc, int index)
+        {
+            if (doc == null || !doc.IsObject || index < 0) return doc;
+            var probeGovs = doc["billing"].IsObject ? doc["billing"]["governments"].AsArray() : null;
+            if (probeGovs == null || index >= probeGovs.Count) return doc;
+            var next = doc.Clone();
+            var oldGovs = next["billing"]["governments"].AsArray();
+            var updated = JsonNode.NewArray();
+            for (int i = 0; i < oldGovs.Count; i++)
+            {
+                if (i == index) continue;
+                updated.Add(oldGovs[i]);
+            }
+            next["billing"]["governments"] = updated;
+            return next;
+        }
+
+        public static JsonNode AddProvingConductCase(JsonNode doc, string caseName)
+        {
+            string clean = caseName != null ? caseName.Trim() : string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(clean)) return doc;
+            var existing = new List<string>();
+            ContentStudioCatalog.ReadStringList(doc["cases"], existing);
+            if (existing.Contains(clean)) return doc;
+
+            var next = doc.Clone();
+            if (!next["cases"].IsArray) next["cases"] = JsonNode.NewArray();
+            next["cases"].Add(JsonNode.FromString(clean));
+            var transit = new List<string>();
+            ContentStudioCatalog.ReadStringList(next["transit_cases"], transit);
+            if (!transit.Contains(clean))
+            {
+                if (!next["transit_cases"].IsArray) next["transit_cases"] = JsonNode.NewArray();
+                next["transit_cases"].Add(JsonNode.FromString(clean));
+            }
+            return next;
+        }
+
+        public static JsonNode RemoveProvingConductCase(JsonNode doc, string caseName)
+        {
+            string clean = caseName != null ? caseName.Trim() : string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(clean)) return doc;
+            var existing = new List<string>();
+            ContentStudioCatalog.ReadStringList(doc["cases"], existing);
+            if (existing.Count <= 1 || !existing.Contains(clean)) return doc;
+
+            var next = doc.Clone();
+            next["cases"] = FilterOutString(next["cases"], clean);
+            next["escort_cases"] = FilterOutString(next["escort_cases"], clean);
+            next["transit_cases"] = FilterOutString(next["transit_cases"], clean);
+            return next;
+        }
+
+        public static JsonNode ToggleConductRoleCase(JsonNode doc, string roleKey, string caseName)
+        {
+            string clean = caseName != null ? caseName.Trim() : string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(clean)) return doc;
+            if (roleKey != "escort_cases" && roleKey != "transit_cases") return doc;
+            var next = doc.Clone();
+            var list = new List<string>();
+            ContentStudioCatalog.ReadStringList(next[roleKey], list);
+            if (list.Contains(clean))
+                next[roleKey] = FilterOutString(next[roleKey], clean);
+            else
+            {
+                if (!next[roleKey].IsArray) next[roleKey] = JsonNode.NewArray();
+                next[roleKey].Add(JsonNode.FromString(clean));
+            }
+            return next;
+        }
+
+        private static JsonNode FilterOutString(JsonNode arrNode, string valueToRemove)
+        {
+            var outArr = JsonNode.NewArray();
+            var arr = arrNode.AsArray();
+            if (arr == null) return outArr;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                string s = arr[i].AsString(string.Empty).Trim();
+                if (!string.Equals(s, valueToRemove, StringComparison.Ordinal))
+                    outArr.Add(arr[i].Clone());
+            }
+            return outArr;
+        }
     }
 }

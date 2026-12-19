@@ -238,6 +238,20 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "helper", "think" }, dupManRep.Functions);
             CollectionAssert.AreEqual(new[] { "goal" }, dupManRep.MemoryKeys);
             Assert.AreEqual(0, dupManRep.Warnings.Count);
+
+            // Envelope preset duplicate/remove lifecycle & case-insensitive collision guard
+            var dupPresetDoc = TacSimMindEnvelopeModel.DuplicatePreset(snapped, "A", out string dupName);
+            Assert.AreEqual("A_copy", dupName);
+            Assert.AreEqual(3, TacSimMindEnvelopeModel.AnalyzeEnvelope(dupPresetDoc).PresetNames.Count);
+            var afterRemPreset = TacSimMindEnvelopeModel.RemovePreset(dupPresetDoc, "A_copy", out bool remOk, out string nextPreset);
+            Assert.IsTrue(remOk);
+            Assert.IsFalse(string.IsNullOrEmpty(nextPreset));
+            Assert.AreEqual(2, TacSimMindEnvelopeModel.AnalyzeEnvelope(afterRemPreset).PresetNames.Count);
+
+            var singlePreset = TacSimMindEnvelopeModel.RemovePreset(afterRemPreset, "B", out bool remB, out _);
+            Assert.IsTrue(remB);
+            Assert.AreSame(singlePreset, TacSimMindEnvelopeModel.RemovePreset(singlePreset, "A", out bool remLast, out _));
+            Assert.IsFalse(remLast);
         }
     }
 }

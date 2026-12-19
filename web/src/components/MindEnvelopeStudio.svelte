@@ -7,7 +7,9 @@
     analyzeDoctrineManifest,
     analyzeMindEnvelope,
     clampAndSyncEnvelopePresets,
+    duplicateEnvelopePreset,
     formatEnvelopeValue,
+    removeEnvelopePreset,
     repairDoctrineManifest,
     updateEnvelopePresetValue,
     updateEnvelopeWidgetField,
@@ -102,6 +104,36 @@
           {pName}
         </button>
       {/each}
+      {#if activePreset}
+        <button
+          type="button"
+          class="mini-btn"
+          onclick={() => {
+            const res = duplicateEnvelopePreset(documentJson, activePreset);
+            if (res.presetName) {
+              selectedPreset = res.presetName;
+              onChange(res.doc);
+            }
+          }}
+        >
+          Duplicate Preset
+        </button>
+        <button
+          type="button"
+          class="mini-btn danger"
+          disabled={envelope.presetNames.length <= 1}
+          title={envelope.presetNames.length <= 1 ? "Envelopes require at least one preset" : "Remove active preset"}
+          onclick={() => {
+            const res = removeEnvelopePreset(documentJson, activePreset);
+            if (res.removed) {
+              selectedPreset = res.nextPresetName;
+              onChange(res.doc);
+            }
+          }}
+        >
+          Remove Preset
+        </button>
+      {/if}
       <div class="add-preset">
         <input
           type="text"
@@ -581,6 +613,14 @@
     padding: 3px 6px;
     font-size: 11px;
     width: 140px;
+  }
+  .mini-btn.danger {
+    border-color: rgba(248, 81, 73, 0.5);
+    color: #ff7b72;
+  }
+  .mini-btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
   }
   .sec-card {
     background: #161b22;

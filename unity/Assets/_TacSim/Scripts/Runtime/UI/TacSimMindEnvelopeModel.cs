@@ -464,6 +464,81 @@ namespace TacSim.UI
             return next;
         }
 
+        public static JsonNode DuplicatePreset(JsonNode doc, string presetName, out string newPresetName)
+        {
+            newPresetName = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(presetName)) return doc;
+            var rep = AnalyzeEnvelope(doc);
+            if (!rep.PresetNames.Contains(presetName)) return doc;
+
+            var lowerSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < rep.PresetNames.Count; i++) lowerSeen.Add(rep.PresetNames[i]);
+            string first = presetName + "_copy";
+            string candidate = first;
+            int suffix = 2;
+            while (lowerSeen.Contains(candidate))
+            {
+                candidate = first + "_" + suffix;
+                suffix++;
+            }
+            newPresetName = candidate;
+
+            var next = doc.Clone();
+            JsonNode src = null;
+            if (next["presets"].IsObject && next["presets"].ContainsKey(presetName))
+                src = next["presets"][presetName].Clone();
+            else if (next["profiles"].IsObject && next["profiles"].ContainsKey(presetName))
+                src = next["profiles"][presetName].Clone();
+            else
+                src = JsonNode.NewObject();
+
+            bool hasPresets = next["presets"].IsObject && next["presets"].AsObject().Count > 0;
+            bool hasProfiles = next["profiles"].IsObject && next["profiles"].AsObject().Count > 0;
+            if (hasPresets || !hasProfiles)
+            {
+                if (!next["presets"].IsObject) next["presets"] = JsonNode.NewObject();
+                next["presets"][candidate] = src.Clone();
+            }
+            if (hasProfiles)
+            {
+                if (!next["profiles"].IsObject) next["profiles"] = JsonNode.NewObject();
+                next["profiles"][candidate] = src.Clone();
+            }
+            return next;
+        }
+
+        public static JsonNode RemovePreset(JsonNode doc, string presetName, out bool removed, out string nextPresetName)
+        {
+            removed = false;
+            nextPresetName = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(presetName)) return doc;
+            var rep = AnalyzeEnvelope(doc);
+            int idx = rep.PresetNames.IndexOf(presetName);
+            if (idx < 0)
+            {
+                nextPresetName = rep.PresetNames.Count > 0 ? rep.PresetNames[0] : string.Empty;
+                return doc;
+            }
+            if (rep.PresetNames.Count <= 1)
+            {
+                nextPresetName = presetName;
+                return doc;
+            }
+
+            var next = doc.Clone();
+            if (next["presets"].IsObject) next["presets"].RemoveKey(presetName);
+            if (next["profiles"].IsObject) next["profiles"].RemoveKey(presetName);
+            var remaining = new List<string>();
+            for (int i = 0; i < rep.PresetNames.Count; i++)
+            {
+                if (!string.Equals(rep.PresetNames[i], presetName, StringComparison.Ordinal))
+                    remaining.Add(rep.PresetNames[i]);
+            }
+            nextPresetName = remaining.Count > 0 ? remaining[Math.Min(idx, remaining.Count - 1)] : string.Empty;
+            removed = true;
+            return next;
+        }
+
         public static JsonNode ClampAndSyncPresets(JsonNode doc, out int fixedCount)
         {
             fixedCount = 0;
