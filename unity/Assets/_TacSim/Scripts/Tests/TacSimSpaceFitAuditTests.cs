@@ -97,5 +97,39 @@ namespace TacSim.Tests
             Assert.AreEqual(0, after.Findings.Count);
             Assert.AreEqual(100, after.ReadinessScore);
         }
+
+        [Test]
+        public void SpaceFitAuditSkipsSingleModeLasersOnPostureFlipAndFixesZeroRcsInBalance()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.space_fits"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.space_fit.mixed"": {
+                        ""kind"": ""space_fit"",
+                        ""def"": {
+                            ""label"": ""Mixed"",
+                            ""decoys"": 4,
+                            ""rcs"": { ""trans_dv_mmps_per_frame"": 0, ""attitude_rate_mdeg_s_per_frame"": 200, ""roll_rate_mdeg_s_per_frame"": 240, ""damp_trans_mmps_per_frame"": 0, ""damp_attitude_mdeg_s_per_frame"": 100, ""damp_roll_mdeg_s_per_frame"": 120 },
+                            ""mounts"": [
+                                { ""id"": ""off_only"", ""mount"": ""tacsim.space_mount.turret_laser"", ""modes"": [""offence""], ""mode"": ""offence"" },
+                                { ""id"": ""dual_laser"", ""mount"": ""tacsim.space_mount.turret_laser"", ""modes"": [""offence"", ""defence""], ""mode"": ""offence"" },
+                                { ""id"": ""pdc_1"", ""mount"": ""tacsim.space_mount.rotary_pd"", ""magazine"": 2000 },
+                                { ""id"": ""pdc_2"", ""mount"": ""tacsim.space_mount.rotary_pd"", ""magazine"": 2000 }
+                            ]
+                        }
+                    }
+                }
+            }");
+
+            var balanced = TacSimSpaceFitAuditModel.BalanceRcsDamping(doc, "tacsim.space_fit.mixed");
+            var flipped = TacSimSpaceFitAuditModel.FlipDualModeLaserPosture(balanced, "tacsim.space_fit.mixed", "defence");
+            var def = flipped["entries"]["tacsim.space_fit.mixed"]["def"];
+            Assert.AreEqual("offence", def["mounts"][0].Str("mode", string.Empty));
+            Assert.AreEqual("defence", def["mounts"][1].Str("mode", string.Empty));
+            var rep = TacSimSpaceFitAuditModel.Analyze(def);
+            Assert.IsTrue(rep.RcsBalanced);
+            Assert.AreEqual(0, rep.Findings.Count);
+            Assert.AreEqual(100, rep.ReadinessScore);
+        }
     }
 }

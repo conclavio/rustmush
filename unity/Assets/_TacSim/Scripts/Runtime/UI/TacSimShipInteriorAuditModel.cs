@@ -484,21 +484,28 @@ namespace TacSim.UI
 
             string airlock = interior.Str("space", string.Empty);
             string anchor = walkableSet.Contains(airlock) ? airlock : (walkableList.Count > 0 ? walkableList[0] : string.Empty);
+            if (!string.IsNullOrEmpty(anchor) && (string.IsNullOrEmpty(airlock) || !walkableSet.Contains(airlock)))
+            {
+                interior["space"] = JsonNode.FromString(anchor);
+                changes++;
+            }
 
             var pairOrder = new List<string>();
             var merged = new Dictionary<string, (string from, string to, string fwd, string rev)>(StringComparer.Ordinal);
             var rawExits = interior["exits"].AsArray();
+            bool exitsChanged = false;
             if (rawExits != null)
             {
                 for (int i = 0; i < rawExits.Count; i++)
                 {
                     var ex = rawExits[i];
-                    if (!ex.IsObject) { changes++; continue; }
+                    if (!ex.IsObject) { changes++; exitsChanged = true; continue; }
                     string f = ex.Str("from", string.Empty);
                     string t = ex.Str("to", string.Empty);
                     if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || f == t || !walkableSet.Contains(f) || !walkableSet.Contains(t))
                     {
                         changes++;
+                        exitsChanged = true;
                         continue;
                     }
                     var nArr = ex["names"].AsArray();
@@ -511,19 +518,32 @@ namespace TacSim.UI
                     if (merged.TryGetValue(key, out var existing))
                     {
                         changes++;
+                        exitsChanged = true;
                         if (existing.from == t && existing.to == f && string.IsNullOrEmpty(existing.rev) && !string.IsNullOrEmpty(fwd))
                             merged[key] = (existing.from, existing.to, existing.fwd, fwd);
+                        else if (existing.from == f && existing.to == t && string.IsNullOrEmpty(existing.rev) && !string.IsNullOrEmpty(rev))
+                            merged[key] = (existing.from, existing.to, existing.fwd, rev);
                         continue;
                     }
                     if (nArr == null || nArr.Count != 2 || string.IsNullOrEmpty(fwd) || string.IsNullOrEmpty(rev))
+                    {
                         changes++;
+                        exitsChanged = true;
+                    }
                     pairOrder.Add(key);
-                    merged[key] = (f, t, string.IsNullOrEmpty(fwd) ? t : fwd, string.IsNullOrEmpty(rev) ? f : rev);
+                    merged[key] = (f, t, fwd, rev);
                 }
             }
 
             var rebuilt = JsonNode.NewArray();
             var adj = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            void LinkUndirected(string u, string v)
+            {
+                if (!adj.TryGetValue(u, out var a)) { a = new List<string>(); adj[u] = a; }
+                a.Add(v);
+                if (!adj.TryGetValue(v, out var b)) { b = new List<string>(); adj[v] = b; }
+                b.Add(u);
+            }
             for (int i = 0; i < pairOrder.Count; i++)
             {
                 var item = merged[pairOrder[i]];
@@ -531,29 +551,30 @@ namespace TacSim.UI
                 obj["from"] = JsonNode.FromString(item.from);
                 obj["to"] = JsonNode.FromString(item.to);
                 var names = JsonNode.NewArray();
-                names.Add(JsonNode.FromString(item.fwd));
-                names.Add(JsonNode.FromString(item.rev));
+                names.Add(JsonNode.FromString(string.IsNullOrEmpty(item.fwd) ? item.to : item.fwd));
+                names.Add(JsonNode.FromString(string.IsNullOrEmpty(item.rev) ? item.from : item.rev));
                 obj["names"] = names;
                 rebuilt.Add(obj);
-
-                if (!adj.TryGetValue(item.from, out var a)) { a = new List<string>(); adj[item.from] = a; }
-                a.Add(item.to);
-                if (!adj.TryGetValue(item.to, out var b)) { b = new List<string>(); adj[item.to] = b; }
-                b.Add(item.from);
+                LinkUndirected(item.from, item.to);
             }
 
             if (!string.IsNullOrEmpty(anchor))
             {
-                var visited = new HashSet<string>(StringComparer.Ordinal) { anchor };
-                var q = new Queue<string>();
-                q.Enqueue(anchor);
-                while (q.Count > 0)
+                var visited = new HashSet<string>(StringComparer.Ordinal);
+                void ExploreFrom(string start)
                 {
-                    string cur = q.Dequeue();
-                    if (!adj.TryGetValue(cur, out var nexts)) continue;
-                    for (int i = 0; i < nexts.Count; i++)
-                        if (visited.Add(nexts[i])) q.Enqueue(nexts[i]);
+                    visited.Add(start);
+                    var q = new Queue<string>();
+                    q.Enqueue(start);
+                    while (q.Count > 0)
+                    {
+                        string cur = q.Dequeue();
+                        if (!adj.TryGetValue(cur, out var nexts)) continue;
+                        for (int idx = 0; idx < nexts.Count; idx++)
+                            if (visited.Add(nexts[idx])) q.Enqueue(nexts[idx]);
+                    }
                 }
+                ExploreFrom(anchor);
                 for (int i = 0; i < walkableList.Count; i++)
                 {
                     string rId = walkableList[i];
@@ -567,27 +588,31 @@ namespace TacSim.UI
                         names.Add(JsonNode.FromString(anchor));
                         obj["names"] = names;
                         rebuilt.Add(obj);
-                        visited.Add(rId);
+                        LinkUndirected(anchor, rId);
+                        ExploreFrom(rId);
                         changes++;
+                        exitsChanged = true;
                     }
                 }
             }
-            if (changes > 0)
+            if (exitsChanged)
                 interior["exits"] = rebuilt;
 
             var gauges = interior["gauges"].AsObject();
             var stowage = logistics.IsObject ? logistics["stowage"].AsObject() : null;
             if (gauges != null)
             {
-                var removeKeys = new List<string>();
-                foreach (var kv in gauges)
+                var gaugeKeys = new List<string>(gauges.Keys);
+                for (int k = 0; k < gaugeKeys.Count; k++)
                 {
-                    if (stowage == null || !stowage.ContainsKey(kv.Key))
+                    string gKey = gaugeKeys[k];
+                    if (stowage == null || !stowage.ContainsKey(gKey))
                     {
-                        removeKeys.Add(kv.Key);
+                        gauges.Remove(gKey);
+                        changes++;
                         continue;
                     }
-                    var arr = kv.Value.AsArray();
+                    var arr = gauges[gKey].AsArray();
                     if (arr != null)
                     {
                         var kept = JsonNode.NewArray();
@@ -603,15 +628,10 @@ namespace TacSim.UI
                         }
                         if (keptCount != arr.Count)
                         {
-                            interior["gauges"][kv.Key] = kept;
+                            gauges[gKey] = kept;
                             changes++;
                         }
                     }
-                }
-                for (int i = 0; i < removeKeys.Count; i++)
-                {
-                    gauges.Remove(removeKeys[i]);
-                    changes++;
                 }
             }
 

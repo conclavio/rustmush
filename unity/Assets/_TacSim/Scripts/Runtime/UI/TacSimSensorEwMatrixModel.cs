@@ -13,6 +13,14 @@ namespace TacSim.UI
         public string Message = string.Empty;
     }
 
+    public sealed class StudioCounterDetectionScenario
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public int RangeM;
+        public bool LightWoodsPierced;
+    }
+
     public sealed class StudioSensorEwReport
     {
         public string Label = string.Empty;
@@ -24,6 +32,7 @@ namespace TacSim.UI
         public bool PiercesLightWoodsClear;
         public bool PiercesHeavyWoodsClear;
         public bool RestoresLightWoodsUnderJamming;
+        public readonly List<StudioCounterDetectionScenario> Scenarios = new List<StudioCounterDetectionScenario>();
         public readonly List<StudioSensorEwFinding> Findings = new List<StudioSensorEwFinding>();
         public int ErrorCount;
         public int WarningCount;
@@ -80,10 +89,15 @@ namespace TacSim.UI
                 rep.ClearRangeM = RefSightClearGroundM;
                 rep.JammedOnePodRangeM = (rep.ClearRangeM * clampedSig) / 1000;
                 rep.BurnThroughOnePodRangeM = (rep.ClearRangeM * Math.Min(1000, clampedSig + RefFilterSigPermille)) / 1000;
-                int twoPm = (int)Math.Round(clampedSig * clampedSig / 1000.0);
+                int twoPm = (int)Math.Round(clampedSig * clampedSig / 1000.0, MidpointRounding.AwayFromZero);
                 rep.BurnThroughTwoPodsRangeM = (rep.ClearRangeM * Math.Min(1000, twoPm + RefFilterSigPermille)) / 1000;
+                int remAtten = Math.Max(0, RefSightAttenuation - clampedAtten);
                 rep.PiercesLightWoodsClear = true;
-                rep.RestoresLightWoodsUnderJamming = Math.Max(0, RefSightAttenuation - clampedAtten) + RefFilterAttenuation >= LightWoodsOpacity;
+                rep.RestoresLightWoodsUnderJamming = remAtten + RefFilterAttenuation >= LightWoodsOpacity;
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "clear", Label = "Baseline Mk1 Sight", RangeM = rep.ClearRangeM, LightWoodsPierced = true });
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam1", Label = "Inside 1x Jamming Bubble", RangeM = rep.JammedOnePodRangeM, LightWoodsPierced = remAtten >= LightWoodsOpacity });
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam1_filter", Label = "1x Bubble vs Mk1 Filter", RangeM = rep.BurnThroughOnePodRangeM, LightWoodsPierced = rep.RestoresLightWoodsUnderJamming });
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam2_filter", Label = "2x Stacked Bubbles vs Filter", RangeM = rep.BurnThroughTwoPodsRangeM, LightWoodsPierced = Math.Max(0, RefSightAttenuation - clampedAtten * 2) + RefFilterAttenuation >= LightWoodsOpacity });
             }
             else if (rep.Role == "filter")
             {
@@ -103,10 +117,13 @@ namespace TacSim.UI
                 rep.ClearRangeM = RefSightClearGroundM;
                 rep.JammedOnePodRangeM = (rep.ClearRangeM * RefJamSigPermille) / 1000;
                 rep.BurnThroughOnePodRangeM = (rep.ClearRangeM * Math.Min(1000, RefJamSigPermille + Math.Max(0, sigRec))) / 1000;
-                int twoPm = (int)Math.Round(RefJamSigPermille * RefJamSigPermille / 1000.0);
+                int twoPm = (int)Math.Round(RefJamSigPermille * RefJamSigPermille / 1000.0, MidpointRounding.AwayFromZero);
                 rep.BurnThroughTwoPodsRangeM = (rep.ClearRangeM * Math.Min(1000, twoPm + Math.Max(0, sigRec))) / 1000;
                 rep.PiercesLightWoodsClear = true;
                 rep.RestoresLightWoodsUnderJamming = RefSightAttenuation - RefJamAttenuation + Math.Max(0, attenRec) >= LightWoodsOpacity;
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam1_raw", Label = "Unfiltered in 1x Bubble", RangeM = rep.JammedOnePodRangeM, LightWoodsPierced = false });
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam1_rec", Label = "Burn-Through 1x Bubble", RangeM = rep.BurnThroughOnePodRangeM, LightWoodsPierced = rep.RestoresLightWoodsUnderJamming });
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam2_rec", Label = "Burn-Through 2x Bubbles", RangeM = rep.BurnThroughTwoPodsRangeM, LightWoodsPierced = Math.Max(0, RefSightAttenuation - RefJamAttenuation * 2) + Math.Max(0, attenRec) >= LightWoodsOpacity });
             }
             else
             {
@@ -155,11 +172,15 @@ namespace TacSim.UI
                 rep.ClearRangeM = (maxRangeM * groundStoppedPm) / 1000;
                 rep.JammedOnePodRangeM = (rep.ClearRangeM * RefJamSigPermille) / 1000;
                 rep.BurnThroughOnePodRangeM = (rep.ClearRangeM * Math.Min(1000, RefJamSigPermille + RefFilterSigPermille)) / 1000;
-                int twoPm = (int)Math.Round(RefJamSigPermille * RefJamSigPermille / 1000.0);
+                int twoPm = (int)Math.Round(RefJamSigPermille * RefJamSigPermille / 1000.0, MidpointRounding.AwayFromZero);
                 rep.BurnThroughTwoPodsRangeM = (rep.ClearRangeM * Math.Min(1000, twoPm + RefFilterSigPermille)) / 1000;
                 rep.PiercesLightWoodsClear = maxAtten >= LightWoodsOpacity;
                 rep.PiercesHeavyWoodsClear = maxAtten >= HeavyWoodsOpacity;
                 rep.RestoresLightWoodsUnderJamming = maxAtten - RefJamAttenuation + RefFilterAttenuation >= LightWoodsOpacity;
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "clear", Label = "Open Ground (Stopped)", RangeM = rep.ClearRangeM, LightWoodsPierced = rep.PiercesLightWoodsClear });
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam1", Label = "Inside 1x Jamming Bubble", RangeM = rep.JammedOnePodRangeM, LightWoodsPierced = maxAtten - RefJamAttenuation >= LightWoodsOpacity });
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam1_filter", Label = "1x Bubble + Mk1 Filter", RangeM = rep.BurnThroughOnePodRangeM, LightWoodsPierced = rep.RestoresLightWoodsUnderJamming });
+                rep.Scenarios.Add(new StudioCounterDetectionScenario { Id = "jam2_filter", Label = "2x Bubbles + Mk1 Filter", RangeM = rep.BurnThroughTwoPodsRangeM, LightWoodsPierced = maxAtten - RefJamAttenuation * 2 + RefFilterAttenuation >= LightWoodsOpacity });
             }
 
             return rep;
@@ -189,9 +210,25 @@ namespace TacSim.UI
             {
                 var em = def["emission"];
                 int attRec = em.Int("attenuation_recovery", 0);
-                if (attRec <= 0 || attRec > MaxSensorAttenuation) { em["attenuation_recovery"] = JsonNode.FromLong(attRec <= 0 ? 25L : MaxSensorAttenuation); fixedCount++; }
-                int rec = em.Int("signature_recovery_permille", 75);
-                if (rec <= 0 || rec >= 850) { em["signature_recovery_permille"] = JsonNode.FromLong(Math.Max(25, Math.Min(500, rec <= 0 ? 75 : rec))); fixedCount++; }
+                int rec = em.Int("signature_recovery_permille", 0);
+                if (attRec < 0 || attRec > MaxSensorAttenuation)
+                {
+                    attRec = Math.Max(0, Math.Min(MaxSensorAttenuation, attRec));
+                    em["attenuation_recovery"] = JsonNode.FromLong(attRec);
+                    fixedCount++;
+                }
+                if (rec < 0 || rec >= 850)
+                {
+                    rec = rec < 0 ? 0 : 500;
+                    em["signature_recovery_permille"] = JsonNode.FromLong(rec);
+                    fixedCount++;
+                }
+                if (attRec <= 0 && rec <= 0)
+                {
+                    em["attenuation_recovery"] = JsonNode.FromLong(25L);
+                    em["signature_recovery_permille"] = JsonNode.FromLong(75L);
+                    fixedCount++;
+                }
             }
             else
             {
@@ -205,7 +242,11 @@ namespace TacSim.UI
                 int maxCells = def.Int("max_range_cells", 60);
                 int shareLimit = Math.Min(MaxSensorShareCells, maxCells);
                 int rawShare = def.Int("share_range_cells", 0);
-                if (rawShare < 0 || rawShare > shareLimit) { def["share_range_cells"] = JsonNode.FromLong(Math.Max(0, shareLimit)); fixedCount++; }
+                if (rawShare < 0 || rawShare > shareLimit)
+                {
+                    def["share_range_cells"] = JsonNode.FromLong(Math.Max(0, Math.Min(shareLimit, rawShare)));
+                    fixedCount++;
+                }
                 int rawAtten = def.Int("max_attenuation", 0);
                 if (rawAtten <= 0) { def["max_attenuation"] = JsonNode.FromLong(25L); fixedCount++; }
                 else if (rawAtten > MaxSensorAttenuation) { def["max_attenuation"] = JsonNode.FromLong(MaxSensorAttenuation); fixedCount++; }

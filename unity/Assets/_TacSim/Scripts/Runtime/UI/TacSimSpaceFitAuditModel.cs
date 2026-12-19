@@ -37,7 +37,7 @@ namespace TacSim.UI
 
     public static class TacSimSpaceFitAuditModel
     {
-        private static int RatioPct(double n, double d) => d <= 0.0 ? 0 : (int)Math.Round((n / d) * 100.0);
+        private static int RatioPct(double n, double d) => d <= 0.0 ? 0 : (int)Math.Round((n / d) * 100.0, MidpointRounding.AwayFromZero);
 
         public static StudioSpaceFitAuditReport Analyze(JsonNode def)
         {
@@ -166,7 +166,7 @@ namespace TacSim.UI
                 rep.Findings.Add(new StudioSpaceFitFinding { Severity = "warning", Code = "RCS_DAMPING_UNBALANCED", Message = $"RCS damping ({rep.TransDampPct}%/{rep.AttitudeDampPct}%/{rep.RollDampPct}%) outside 35-75% band." });
             }
 
-            rep.PdcBurstEnduranceS = (int)Math.Round((totalPdc / 50.0) * 0.5);
+            rep.PdcBurstEnduranceS = (int)Math.Round((totalPdc / 50.0) * 0.5, MidpointRounding.AwayFromZero);
             rep.TorpedoSalvos = totalTorp / 2;
             rep.SpinalEnduranceS = totalSpinal * 6;
             rep.ReadinessScore = Math.Max(0, 100 - errors * 20 - warnings * 10);
@@ -184,9 +184,12 @@ namespace TacSim.UI
             double tDv = rcs.Double("trans_dv_mmps_per_frame", 30.0);
             double aRate = rcs.Double("attitude_rate_mdeg_s_per_frame", 180.0);
             double rRate = rcs.Double("roll_rate_mdeg_s_per_frame", 240.0);
-            rcs["damp_trans_mmps_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(tDv * 0.5)));
-            rcs["damp_attitude_mdeg_s_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(aRate * 0.5)));
-            rcs["damp_roll_mdeg_s_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(rRate * 0.5)));
+            if (tDv <= 0.0) { tDv = 40.0; rcs["trans_dv_mmps_per_frame"] = JsonNode.FromLong(40L); }
+            if (aRate <= 0.0) { aRate = 200.0; rcs["attitude_rate_mdeg_s_per_frame"] = JsonNode.FromLong(200L); }
+            if (rRate <= 0.0) { rRate = 240.0; rcs["roll_rate_mdeg_s_per_frame"] = JsonNode.FromLong(240L); }
+            rcs["damp_trans_mmps_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(tDv * 0.5, MidpointRounding.AwayFromZero)));
+            rcs["damp_attitude_mdeg_s_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(aRate * 0.5, MidpointRounding.AwayFromZero)));
+            rcs["damp_roll_mdeg_s_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(rRate * 0.5, MidpointRounding.AwayFromZero)));
             return next;
         }
 
@@ -202,7 +205,20 @@ namespace TacSim.UI
                 var m = mounts[i];
                 if (!m.IsObject) continue;
                 string mRef = m.Str("mount", string.Empty);
-                if (mRef.IndexOf("laser", StringComparison.Ordinal) >= 0 && m.Str("mode", "offence") != targetMode)
+                var modesArr = m["modes"].AsArray();
+                bool supportsTarget = modesArr == null || modesArr.Count == 0;
+                if (modesArr != null)
+                {
+                    for (int k = 0; k < modesArr.Count; k++)
+                    {
+                        if (modesArr[k].Kind == JsonKind.String && modesArr[k].AsString() == targetMode)
+                        {
+                            supportsTarget = true;
+                            break;
+                        }
+                    }
+                }
+                if (mRef.IndexOf("laser", StringComparison.Ordinal) >= 0 && supportsTarget && m.Str("mode", "offence") != targetMode)
                 {
                     m["mode"] = JsonNode.FromString(targetMode);
                     break;
@@ -316,9 +332,9 @@ namespace TacSim.UI
                 int rp = RatioPct(rcs.Double("damp_roll_mdeg_s_per_frame", 0.0), rRate);
                 if (tp < 35 || tp > 75 || ap < 35 || ap > 75 || rp < 35 || rp > 75)
                 {
-                    rcs["damp_trans_mmps_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(tDv * 0.5)));
-                    rcs["damp_attitude_mdeg_s_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(aRate * 0.5)));
-                    rcs["damp_roll_mdeg_s_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(rRate * 0.5)));
+                    rcs["damp_trans_mmps_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(tDv * 0.5, MidpointRounding.AwayFromZero)));
+                    rcs["damp_attitude_mdeg_s_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(aRate * 0.5, MidpointRounding.AwayFromZero)));
+                    rcs["damp_roll_mdeg_s_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(rRate * 0.5, MidpointRounding.AwayFromZero)));
                     changes++;
                 }
             }

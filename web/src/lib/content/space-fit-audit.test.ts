@@ -109,4 +109,45 @@ describe("space-fit-audit", () => {
     expect(after.findings).toEqual([]);
     expect(after.readinessScore).toBe(100);
   });
+
+  it("skips single-mode lasers when flipping dual-mode posture and repairs non-positive RCS rates in balanceSpaceFitRcsDamping", () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.pack.space_fits", version: 1 },
+      entries: {
+        "tacsim.space_fit.mixed": {
+          kind: "space_fit",
+          def: {
+            label: "Mixed Lasers",
+            decoys: 4,
+            rcs: {
+              trans_dv_mmps_per_frame: 0,
+              attitude_rate_mdeg_s_per_frame: 200,
+              roll_rate_mdeg_s_per_frame: 240,
+              damp_trans_mmps_per_frame: 0,
+              damp_attitude_mdeg_s_per_frame: 100,
+              damp_roll_mdeg_s_per_frame: 120,
+            },
+            mounts: [
+              { id: "off_only", mount: "tacsim.space_mount.turret_laser", modes: ["offence"], mode: "offence" },
+              { id: "dual_laser", mount: "tacsim.space_mount.turret_laser", modes: ["offence", "defence"], mode: "offence" },
+              { id: "pdc_1", mount: "tacsim.space_mount.rotary_pd", magazine: 2000 },
+              { id: "pdc_2", mount: "tacsim.space_mount.rotary_pd", magazine: 2000 },
+            ],
+          },
+        },
+      },
+    };
+
+    const balanced = balanceSpaceFitRcsDamping(doc, "tacsim.space_fit.mixed");
+    const flipped = flipDualModeLaserPosture(balanced, "tacsim.space_fit.mixed", "defence");
+    const afterDef = (flipped as { entries: Record<string, { def: { mounts: Array<{ id: string; mode: string }> } }> })
+      .entries["tacsim.space_fit.mixed"]!.def;
+    expect(afterDef.mounts[0]!.mode).toBe("offence");
+    expect(afterDef.mounts[1]!.mode).toBe("defence");
+
+    const rep = analyzeSpaceFit(afterDef as unknown as JsonValue);
+    expect(rep.rcsBalanced).toBe(true);
+    expect(rep.findings).toEqual([]);
+    expect(rep.readinessScore).toBe(100);
+  });
 });
