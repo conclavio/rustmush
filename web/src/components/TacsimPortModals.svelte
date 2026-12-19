@@ -307,6 +307,7 @@
     exchangeQuickFilter = preferInHold ? "in_hold" : "all";
     exchangeSearchQuery = goodSlug;
   }
+  let jobsTakeableOnly = $state(false);
   const parsedJobCards = $derived(parseJobBoardLines(app.tacsim.jobBoardLines ?? []));
   const rankedJobBoard = $derived.by(() => {
     const st = app.tacsim.trade.stowage;
@@ -323,8 +324,12 @@
       bestCargoDestPort: bestCargo?.portId ?? null,
       freeHoldTonnes: freeHoldT,
       hasHoldCapacity: hasHoldCap,
+      availCreditsMinor: app.tacsim.trade.creditsMinor,
     });
   });
+  const visibleJobBoardCards = $derived(
+    jobsTakeableOnly ? rankedJobBoard.cards.filter((c) => c.economics.isTakeable) : rankedJobBoard.cards,
+  );
   const parsedIndustryBoard = $derived(parseIndustryOrderLines(app.tacsim.industryOrderLines ?? []));
   const parsedDebtLedger = $derived(parseDebtLines(app.tacsim.debtLines ?? []));
   const parsedCoopStatement = $derived(parseCoopStatementLines(app.tacsim.coopStatementLines ?? []));
@@ -3493,26 +3498,40 @@
             <div class="card-section" aria-label="open job board cards">
               <div class="card-section-head">
                 <h3>Open Contracts &amp; Crew Roster</h3>
-                <span class="muted">
-                  {parsedJobCards.length > 0
-                    ? `${parsedJobCards.length} active ${parsedJobCards.length === 1 ? "listing" : "listings"}`
-                    : "Choose a filter above to load live port contracts"}
-                </span>
+                <div class="act-row">
+                  {#if rankedJobBoard.cards.length > 0}
+                    <button
+                      type="button"
+                      class="qchip"
+                      class:on={jobsTakeableOnly}
+                      aria-pressed={jobsTakeableOnly}
+                      onclick={() => (jobsTakeableOnly = !jobsTakeableOnly)}
+                    >
+                      Takeable Only ({rankedJobBoard.takeableCount}/{rankedJobBoard.cards.length})
+                    </button>
+                  {/if}
+                  <span class="muted">
+                    {parsedJobCards.length > 0
+                      ? `${parsedJobCards.length} active ${parsedJobCards.length === 1 ? "listing" : "listings"}`
+                      : "Choose a filter above to load live port contracts"}
+                  </span>
+                </div>
               </div>
               {#if rankedJobBoard.synergySummary}
                 <div class="jobs-synergy-bar" role="status" aria-label="route synergy jobs summary">
                   <span>{rankedJobBoard.synergySummary}</span>
                 </div>
               {/if}
-              {#if rankedJobBoard.cards.length > 0}
+              {#if visibleJobBoardCards.length > 0}
                 <div class="action-cards">
-                  {#each rankedJobBoard.cards as item (item.card.id)}
+                  {#each visibleJobBoardCards as item (item.card.id)}
                     {@const job = item.card}
                     {@const econ = item.economics}
+                    {@const overHold = econ.hasHoldCheck && !econ.fitsHold}
                     <div
                       class="action-card"
-                      class:synergy={econ.isRouteSynergy && (!econ.hasHoldCheck || econ.fitsHold)}
-                      class:over-hold={econ.hasHoldCheck && !econ.fitsHold}
+                      class:synergy={econ.isRouteSynergy && econ.isTakeable}
+                      class:over-hold={!econ.isTakeable}
                     >
                       <div class="ac-main">
                         <div class="ac-top">
@@ -3527,6 +3546,9 @@
                           {/if}
                           {#if econ.hasHoldCheck && econ.holdFitText}
                             <span class="job-pill {econ.fitsHold ? 'fit' : 'warn'}">{econ.holdFitText}</span>
+                          {/if}
+                          {#if econ.hasBondCheck && econ.bondFitText}
+                            <span class="job-pill {econ.affordsBond ? 'fit' : 'warn'}">{econ.bondFitText}</span>
                           {/if}
                           <strong>{job.subject}</strong>
                         </div>
@@ -3547,14 +3569,26 @@
                         <button
                           type="button"
                           class="buybtn sm"
-                          onclick={() => onCmd(job.primaryCommand)}
+                          disabled={!econ.isTakeable}
+                          title={!econ.isTakeable
+                            ? overHold
+                              ? econ.holdFitText ?? "Insufficient hold space"
+                              : econ.bondFitText ?? "Insufficient credits for hauler bond"
+                            : job.primaryCommand}
+                          onclick={() => {
+                            if (econ.isTakeable) onCmd(job.primaryCommand);
+                          }}
                         >
-                          {job.primaryLabel}
+                          {!econ.isTakeable ? (overHold ? "Over Hold" : "Short Bond") : job.primaryLabel}
                         </button>
                       </div>
                     </div>
                   {/each}
                 </div>
+              {:else if rankedJobBoard.cards.length > 0 && jobsTakeableOnly}
+                <p class="muted sailing-empty-hint">
+                  No contracts fit your current free hold and credit balance.
+                </p>
               {/if}
             </div>
 

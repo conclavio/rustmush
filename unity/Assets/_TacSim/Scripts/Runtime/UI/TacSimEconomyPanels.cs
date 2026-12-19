@@ -211,6 +211,11 @@ namespace TacSim.UI
 
         private Transform _jobCardsRoot;
         private GameObject _jobCardsPanel;
+        private Button _jobsTakeableFilterBtn;
+        private Image _jobsTakeableFilterBtnImg;
+        private Text _jobsTakeableFilterBtnLbl;
+        private bool _jobsTakeableOnly;
+        private readonly List<string> _lastJobsEchoLines = new List<string>();
         private GameObject _haulReadinessStrip;
         private Image _haulReadinessStripBg;
         private Text _haulReadinessLabel;
@@ -452,6 +457,32 @@ namespace TacSim.UI
         public string JobsSynergySummarySnapshot { get; private set; } = string.Empty;
         public string FirstJobCardTextSnapshot { get; private set; } = string.Empty;
         public string JobsCardsSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsJobsTakeableOnly => _jobsTakeableOnly;
+        public int TakeableJobCountSnapshot { get; private set; }
+        public int VisibleJobCardCountSnapshot { get; private set; }
+        public bool FirstJobPrimaryInteractableSnapshot { get; private set; } = true;
+        public string FirstJobPrimaryLabelSnapshot { get; private set; } = string.Empty;
+        public void SetJobsTakeableOnlyForTests(bool takeableOnly)
+        {
+            _jobsTakeableOnly = takeableOnly;
+            RefreshJobsTakeableFilterVisuals();
+            RebuildJobCards(_lastJobsEchoLines);
+        }
+        private void RefreshJobsTakeableFilterVisuals()
+        {
+            if (_jobsTakeableFilterBtnImg != null)
+            {
+                _jobsTakeableFilterBtnImg.color = _jobsTakeableOnly
+                    ? new Color(0.14f, 0.56f, 0.40f)
+                    : new Color(0.18f, 0.30f, 0.40f);
+            }
+            if (_jobsTakeableFilterBtnLbl != null)
+            {
+                _jobsTakeableFilterBtnLbl.text = _jobsTakeableOnly
+                    ? $"Takeable: ON ({TakeableJobCountSnapshot}/{ParsedJobCardCount})"
+                    : (ParsedJobCardCount > 0 ? $"Takeable ({TakeableJobCountSnapshot}/{ParsedJobCardCount})" : "Takeable Only");
+            }
+        }
         public bool IsPersonalPostOpen => _postAskPanel != null && _postAskPanel.activeSelf;
         public string PersonalPostPricingHintSnapshot => _postPricingHintText != null ? _postPricingHintText.text : string.Empty;
         public string PersonalPostPriceTextForTests => _postPriceInput != null ? _postPriceInput.text : string.Empty;
@@ -972,6 +1003,13 @@ namespace TacSim.UI
             JobsSynergySummarySnapshot = string.Empty;
             FirstJobCardTextSnapshot = string.Empty;
             JobsCardsSummarySnapshot = string.Empty;
+            _jobsTakeableOnly = false;
+            _lastJobsEchoLines.Clear();
+            TakeableJobCountSnapshot = 0;
+            VisibleJobCardCountSnapshot = 0;
+            FirstJobPrimaryInteractableSnapshot = true;
+            FirstJobPrimaryLabelSnapshot = string.Empty;
+            RefreshJobsTakeableFilterVisuals();
             if (_industryMarginStrip != null) _industryMarginStrip.SetActive(false);
             if (_industryMarginLabel != null) _industryMarginLabel.text = string.Empty;
             UpdateIndustryVerticalLayout();
@@ -1965,6 +2003,9 @@ namespace TacSim.UI
             var filterRow = CreateRow(JobsTabBody.transform, "JobsFilterRow", -38f, 0f);
             CreateButton(filterRow, "All Jobs", new Color(0.16f, 0.44f, 0.56f), () => _emitCommand?.Invoke("+market/jobs"));
             CreateButton(filterRow, "Haulage", new Color(0.16f, 0.38f, 0.48f), () => _emitCommand?.Invoke("+market/jobs haul"));
+            _jobsTakeableFilterBtn = CreateButton(filterRow, "Takeable Only", new Color(0.18f, 0.30f, 0.40f), () => SetJobsTakeableOnlyForTests(!_jobsTakeableOnly));
+            _jobsTakeableFilterBtnImg = _jobsTakeableFilterBtn.GetComponent<Image>();
+            _jobsTakeableFilterBtnLbl = _jobsTakeableFilterBtn.GetComponentInChildren<Text>();
             CreateButton(filterRow, "Escort", new Color(0.46f, 0.26f, 0.18f), () => _emitCommand?.Invoke("+market/jobs escort"));
             CreateButton(filterRow, "Survey", new Color(0.18f, 0.42f, 0.34f), () => _emitCommand?.Invoke("+market/jobs survey"));
             CreateButton(filterRow, "Retrieval", new Color(0.38f, 0.32f, 0.16f), () => _emitCommand?.Invoke("+market/jobs retrieval"));
@@ -2636,6 +2677,12 @@ namespace TacSim.UI
 
         private void RebuildJobCards(IReadOnlyList<string> echoLines)
         {
+            if (echoLines != null && !ReferenceEquals(echoLines, _lastJobsEchoLines))
+            {
+                _lastJobsEchoLines.Clear();
+                for (int i = 0; i < echoLines.Count; i++)
+                    _lastJobsEchoLines.Add(echoLines[i]);
+            }
             ClearCardsContainer(_jobCardsRoot, _jobCardsPanel);
             var cards = TacSimEconomyParsers.ParseJobBoardLines(echoLines);
             TacSimEconomyParsers.ParseActiveCrewAndPassages(echoLines, out var activeCrew, out var passengers);
@@ -2807,6 +2854,7 @@ namespace TacSim.UI
             string bestCargoPort = string.Empty;
             int freeHoldTonnes = 0;
             bool hasHoldCap = false;
+            long availCreditsMinor = 0L;
             if (trade != null)
             {
                 if (trade.TryEstimateBestDestinationCargoPayout(out string bestPortId, out _))
@@ -2816,6 +2864,7 @@ namespace TacSim.UI
                     hasHoldCap = true;
                     freeHoldTonnes = Math.Max(0, trade.HoldMassLimitTonnes - trade.HoldMassTonnes);
                 }
+                availCreditsMinor = trade.CreditsMinor;
             }
             var rankedJobs = TacSimEconomyParsers.EvaluateAndRankJobCards(
                 cards,
@@ -2823,7 +2872,23 @@ namespace TacSim.UI
                 bestCargoPort,
                 freeHoldTonnes,
                 hasHoldCap,
+                availCreditsMinor,
                 out string synergySummary);
+            int takeableCount = 0;
+            for (int ti = 0; ti < rankedJobs.Count; ti++)
+            {
+                if (rankedJobs[ti].Economics.IsTakeable) takeableCount++;
+            }
+            TakeableJobCountSnapshot = takeableCount;
+            RefreshJobsTakeableFilterVisuals();
+
+            var displayJobs = _jobsTakeableOnly
+                ? rankedJobs.FindAll(r => r.Economics.IsTakeable)
+                : rankedJobs;
+            VisibleJobCardCountSnapshot = displayJobs.Count;
+            FirstJobPrimaryInteractableSnapshot = true;
+            FirstJobPrimaryLabelSnapshot = string.Empty;
+
             JobsSynergySummarySnapshot = synergySummary;
             if (!string.IsNullOrEmpty(synergySummary))
             {
@@ -2833,22 +2898,26 @@ namespace TacSim.UI
             }
 
             var jobSummarySb = new StringBuilder();
-            for (int i = 0; i < rankedJobs.Count; i++)
+            for (int i = 0; i < displayJobs.Count; i++)
             {
-                var job = rankedJobs[i].Card;
-                var econ = rankedJobs[i].Economics;
+                var job = displayJobs[i].Card;
+                var econ = displayJobs[i].Economics;
                 string capCmd = job.PrimaryCommand;
-                Color cardBg = econ.HasHoldCheck && !econ.FitsHold
+                bool overHold = econ.HasHoldCheck && !econ.FitsHold;
+                bool shortBond = econ.HasBondCheck && !econ.AffordsBond;
+                bool takeable = econ.IsTakeable;
+                Color cardBg = !takeable
                     ? new Color(0.30f, 0.19f, 0.09f, 0.95f)
                     : (econ.IsRouteSynergy
                         ? new Color(0.08f, 0.25f, 0.20f, 0.96f)
                         : new Color(0.08f, 0.16f, 0.25f, 0.94f));
                 var card = CreateCardRow(_jobCardsRoot, $"JobCard_{i}", cardBg, 46f);
                 string bondClause = !string.IsNullOrEmpty(job.BondText) ? $" · Bond {job.BondText}" : string.Empty;
+                string bondFitClause = econ.HasBondCheck && !string.IsNullOrEmpty(econ.BondFitText) ? $" · {econ.BondFitText}" : string.Empty;
                 string synTag = econ.IsRouteSynergy ? "[ROUTE SYNERGY] " : string.Empty;
                 string yieldClause = econ.PayPerTonneCr > 0 ? $" · {econ.PayPerTonneCr}cr/t" : string.Empty;
                 string fitClause = econ.HasHoldCheck && !string.IsNullOrEmpty(econ.HoldFitText) ? $" · {econ.HoldFitText}" : string.Empty;
-                string cardText = $"{synTag}[{job.Kind.ToUpperInvariant()}] {job.Subject}\nPays {job.PayText}{yieldClause}{fitClause}{bondClause} · {job.TermText} · {job.Poster}";
+                string cardText = $"{synTag}[{job.Kind.ToUpperInvariant()}] {job.Subject}\nPays {job.PayText}{yieldClause}{fitClause}{bondFitClause}{bondClause} · {job.TermText} · {job.Poster}";
                 if (i == 0) FirstJobCardTextSnapshot = cardText;
                 if (jobSummarySb.Length > 0) jobSummarySb.Append("\n");
                 jobSummarySb.Append(cardText);
@@ -2856,7 +2925,20 @@ namespace TacSim.UI
                     cardText,
                     11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
                 SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-148f, -2f));
-                var btn = CreateButton(card.transform, job.PrimaryLabel, new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(capCmd));
+                string btnLabel = !takeable
+                    ? (overHold ? "OVER HOLD" : "SHORT BOND")
+                    : job.PrimaryLabel;
+                Color btnCol = takeable ? new Color(0.14f, 0.48f, 0.34f) : new Color(0.42f, 0.22f, 0.18f);
+                var btn = CreateButton(card.transform, btnLabel, btnCol, () =>
+                {
+                    if (takeable) _emitCommand?.Invoke(capCmd);
+                });
+                btn.interactable = takeable;
+                if (i == 0)
+                {
+                    FirstJobPrimaryInteractableSnapshot = takeable;
+                    FirstJobPrimaryLabelSnapshot = btnLabel;
+                }
                 SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-140f, 5f), new Vector2(-8f, -5f));
             }
             JobsCardsSummarySnapshot = jobSummarySb.ToString();

@@ -7155,4 +7155,58 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+market/accept #702");
     r3.unmount();
   });
+
+  it("Wave NS: Job Board audits hauler bond affordability & ROI, disables Over Hold / Short Bond accept buttons, and adds Takeable Only filter", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 80_000,
+      cargoMaxKg: 100_000,
+      cargoL: 96_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 60,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.creditsMinor = 30_000;
+    app.tacsim.selectedDestination = "stickney";
+    app.tacsim.jobBoardLines = [
+      "Haul: 15 t alloys to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
+      "  5 IC days from acceptance; posted by Yard A. Take it: +haul/accept 201",
+      "Haul: 10 t metals to Stickney Yards. Pays 900.00cr, bond 500.00cr.",
+      "  5 IC days from acceptance; posted by Yard B. Take it: +haul/accept 202",
+      "Haul: 30 t volatiles to Stickney Yards. Pays 1200.00cr, bond 150.00cr.",
+      "  5 IC days from acceptance; posted by Yard C. Take it: +haul/accept 203",
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+
+    const sec = screen.getByLabelText("open job board cards");
+    const cards = [...sec.querySelectorAll(".action-card")];
+    expect(cards.length).toBe(3);
+
+    // 1. Card 0 (#201): fits hold (15/20t) + Bond OK (300% ROI) -> Takeable & enabled
+    expect(cards[0]?.textContent).toContain("Bond OK (300% ROI)");
+    const accept0 = within(cards[0] as HTMLElement).getByRole("button", { name: "Accept Haul" }) as HTMLButtonElement;
+    expect(accept0.disabled).toBe(false);
+
+    // 2. Short Bond (#202) and Over Hold (#203) disable Accept buttons cleanly while keeping Terms enabled
+    const shortBondBtn = within(sec).getByRole("button", { name: "Short Bond" }) as HTMLButtonElement;
+    expect(shortBondBtn.disabled).toBe(true);
+    expect(sec.textContent).toContain("Short Bond (-200.00cr)");
+    const overHoldBtn = within(sec).getByRole("button", { name: "Over Hold" }) as HTMLButtonElement;
+    expect(overHoldBtn.disabled).toBe(true);
+
+    // 3. Clicking Takeable Only (1/3) filters down to ONLY the 1 takeable contract (#201)
+    const filterBtn = within(sec).getByRole("button", { name: "Takeable Only (1/3)" });
+    await fireEvent.click(filterBtn);
+    const filteredCards = [...sec.querySelectorAll(".action-card")];
+    expect(filteredCards.length).toBe(1);
+    expect(filteredCards[0]?.textContent).toContain("15 t alloys to Stickney Yards");
+    r.unmount();
+  });
 });
