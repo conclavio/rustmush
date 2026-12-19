@@ -216,4 +216,94 @@ describe("quest-integrity-audit", () => {
     expect(healed.updated.checkpoints[1]?.id).toBe("dup_step_2");
     expect(healed.updated.checkpoints[2]?.objective.quantity).toBe(1);
   });
+
+  it("detects multi-hop prerequisite cycles, missing intra-pack prereqs, paid_passage choice conflicts, invalid survey modes, and heals them", () => {
+    const qA = makeQuest({
+      entryId: "quest.alpha",
+      title: "Alpha",
+      choiceGroup: "",
+      prerequisiteKind: "completed",
+      prerequisiteQuest: "tacsim.quests.chain/quest.beta",
+      checkpoints: [
+        {
+          id: "s1",
+          title: "Survey",
+          roomPack: "neighborhood.ceres_freeport",
+          roomEntry: "room.c05_registry",
+          detail: "",
+          instructions: "Survey target.",
+          objective: {
+            kind: "survey",
+            origin: "ceres",
+            destination: "stickney",
+            commodity: "metals",
+            quantity: 1,
+            npcPack: "neighborhood.ceres_freeport",
+            npc: "npc.oduya",
+            mode: "invalid_mode" as "scan" | "sound",
+          },
+        },
+      ],
+    });
+    const qB = makeQuest({
+      entryId: "quest.beta",
+      title: "Beta",
+      choiceGroup: "grp_bad",
+      choicePath: "a",
+      prerequisiteKind: "completed",
+      prerequisiteQuest: "tacsim.quests.chain/quest.alpha",
+      checkpoints: [
+        {
+          id: "s1",
+          title: "Trade",
+          roomPack: "neighborhood.ceres_freeport",
+          roomEntry: "room.c05_registry",
+          detail: "",
+          instructions: "Deliver metals.",
+          objective: {
+            kind: "trade",
+            origin: "ceres",
+            destination: "ceres",
+            commodity: "metals",
+            quantity: 2,
+            npcPack: "neighborhood.ceres_freeport",
+            npc: "npc.oduya",
+            mode: "scan",
+          },
+        },
+      ],
+    });
+    const qC = makeQuest({
+      entryId: "quest.gamma",
+      title: "Gamma",
+      choiceGroup: "grp_bad",
+      choicePath: "b",
+      prerequisiteKind: "paid_passage",
+      prerequisiteQuest: "",
+      checkpoints: qA.checkpoints,
+    });
+    const qMissing = makeQuest({
+      entryId: "quest.orphan_pre",
+      title: "Orphan",
+      choiceGroup: "",
+      prerequisiteKind: "completed",
+      prerequisiteQuest: "tacsim.quests.chain/quest.nonexistent",
+      checkpoints: qA.checkpoints,
+    });
+
+    const rep = auditQuestPack([qA, qB, qC, qMissing], null, "tacsim.quests.chain");
+    expect(rep.findings.some((f) => f.code === "PREREQUISITE_CYCLE" && f.questId === "quest.alpha")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "PREREQUISITE_CYCLE" && f.questId === "quest.beta")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "MISSING_PREREQUISITE_QUEST" && f.questId === "quest.orphan_pre")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "CHOICE_WITH_PAID_PASSAGE" && f.questId === "quest.gamma")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "INVALID_SURVEY_MODE" && f.questId === "quest.alpha")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "SAME_ORIGIN_DEST" && f.questId === "quest.beta")).toBe(true);
+
+    const healedA = repairQuestIntegrity(qA, null);
+    expect(healedA.updated.checkpoints[0]?.objective.mode).toBe("scan");
+    const healedB = repairQuestIntegrity(qB, null);
+    expect(healedB.updated.checkpoints[0]?.objective.destination).toBe("stickney");
+    const healedC = repairQuestIntegrity(qC, null);
+    expect(healedC.updated.prerequisiteKind).toBe("open");
+  });
 });

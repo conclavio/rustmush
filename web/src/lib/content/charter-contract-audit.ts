@@ -6,11 +6,16 @@ import type { PortCatalogEntry } from "./store";
 export type CharterContractFindingCode =
   | "ORPHAN_CONTRACT_NPC"
   | "EMPTY_CREW_DUTIES"
+  | "UNKNOWN_CREW_DUTY"
+  | "DUPLICATE_CREW_DUTY"
+  | "MISSING_CONTRACT_PORT"
   | "UNKNOWN_CONTRACT_PORT"
   | "SAME_ORIGIN_DESTINATION"
   | "INVERTED_FARE_BAND"
   | "UNFUNDED_MAX_FARE"
   | "MISSING_CHARTER_COMMAND";
+
+const VALID_CREW_DUTIES = new Set(["mining", "combat", "recovery", "technician"]);
 
 export interface CharterContractFinding {
   code: CharterContractFindingCode;
@@ -90,7 +95,12 @@ export function auditCharterContracts(
 
   const crewContracts: CrewContractSummary[] = [];
   const passengerContracts: PassengerContractSummary[] = [];
-  const dutyCounts: Record<string, number> = { mining: 0, combat: 0, recovery: 0 };
+  const dutyCounts: Record<string, number> = {
+    mining: 0,
+    combat: 0,
+    recovery: 0,
+    technician: 0,
+  };
   const findings: CharterContractFinding[] = [];
   let totalPassengerFundingCr = 0;
 
@@ -141,6 +151,27 @@ export function auditCharterContracts(
           entryId,
           message: `Crew contract "${entryId}" declares zero duties.`,
         });
+      } else {
+        const seenDuties = new Set<string>();
+        for (const d of duties) {
+          if (!VALID_CREW_DUTIES.has(d)) {
+            findings.push({
+              code: "UNKNOWN_CREW_DUTY",
+              severity: "error",
+              entryId,
+              message: `Crew contract "${entryId}" declares unknown duty "${d}" (expected mining, combat, recovery, or technician).`,
+            });
+          } else if (seenDuties.has(d)) {
+            findings.push({
+              code: "DUPLICATE_CREW_DUTY",
+              severity: "warn",
+              entryId,
+              message: `Crew contract "${entryId}" lists duplicate duty "${d}".`,
+            });
+          } else {
+            seenDuties.add(d);
+          }
+        }
       }
       if (knownPortTokens.size > 0 && (!port || !knownPortTokens.has(port))) {
         findings.push({
@@ -202,7 +233,14 @@ export function auditCharterContracts(
         }
       }
 
-      if (origin && destination && origin === destination) {
+      if (!origin || !destination) {
+        findings.push({
+          code: "MISSING_CONTRACT_PORT",
+          severity: "error",
+          entryId,
+          message: `Passenger "${entryId}" requires both origin and destination ports.`,
+        });
+      } else if (origin === destination) {
         findings.push({
           code: "SAME_ORIGIN_DESTINATION",
           severity: "error",
@@ -289,8 +327,17 @@ export function repairCharterContracts(doc: JsonValue): {
           ? asRecord(def.terms)
           : def;
       const duties = asStringList(terms.duties);
-      if (duties.length === 0) {
+      const validUniqueDuties: string[] = [];
+      for (const d of duties) {
+        if (VALID_CREW_DUTIES.has(d) && !validUniqueDuties.includes(d)) {
+          validUniqueDuties.push(d);
+        }
+      }
+      if (validUniqueDuties.length === 0) {
         terms.duties = ["recovery"];
+        fixedCount++;
+      } else if (validUniqueDuties.length !== duties.length) {
+        terms.duties = validUniqueDuties;
         fixedCount++;
       }
       const npcId = String(def.npc ?? "").trim();
@@ -306,9 +353,19 @@ export function repairCharterContracts(doc: JsonValue): {
         }
       }
     } else if (kind === "passenger") {
-      const origin = String(def.origin ?? "").trim();
-      const dest = String(def.destination ?? "").trim();
-      if (origin && origin === dest) {
+      let origin = String(def.origin ?? "").trim();
+      let dest = String(def.destination ?? "").trim();
+      if (!origin) {
+        origin = dest === "ceres" ? "stickney" : "ceres";
+        def.origin = origin;
+        fixedCount++;
+      }
+      if (!dest) {
+        dest = origin === "ceres" ? "stickney" : "ceres";
+        def.destination = dest;
+        fixedCount++;
+      }
+      if (origin === dest) {
         def.destination = origin === "ceres" ? "stickney" : "ceres";
         fixedCount++;
       }
@@ -330,9 +387,37 @@ export function repairCharterContracts(doc: JsonValue): {
           def.funding_minor = maxVal;
           fixedCount++;
         }
-      } else if (typeof def.fare_minor === "number" && def.fare_minor <= 0) {
-        def.fare_minor = 30000;
+      } else if (typeof def.fare_minor === "number") {
+        if (def.fare_minor <= 0) {
+          def.fare_minor = 30000;
+          fixedCount++;
+        }
+        const openVal = Number(def.fare_minor);
+        let maxVal =
+          typeof def.max_fare_minor === "number" ? def.max_fare_minor : openVal;
+        if (maxVal < openVal) {
+          maxVal = openVal;
+          def.max_fare_minor = maxVal;
+          fixedCount++;
+        }
+        if (typeof def.funding_minor === "number" && def.funding_minor < maxVal) {
+          def.funding_minor = maxVal;
+          fixedCount++;
+        }
+      } else {
+        def.opening_fare_minor = 30000;
         fixedCount++;
+        let maxVal =
+          typeof def.max_fare_minor === "number" ? def.max_fare_minor : 50000;
+        if (typeof def.max_fare_minor !== "number" || maxVal < 30000) {
+          maxVal = Math.max(30000, maxVal);
+          def.max_fare_minor = maxVal;
+          fixedCount++;
+        }
+        if (typeof def.funding_minor === "number" && def.funding_minor < maxVal) {
+          def.funding_minor = maxVal;
+          fixedCount++;
+        }
       }
 
       const npcId = String(def.npc ?? "").trim();

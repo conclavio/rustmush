@@ -200,4 +200,58 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
     expect(rFixed.fixedCount).toBeGreaterThanOrEqual(6);
     expect(auditRaidersEncounter(rFixed.doc).encounterScore).toBe(100);
   });
+
+  it("audits and repairs proving scenario format, chassis tiers, duplicate/blank names, invalid modes, and interdictor intercept divergence", () => {
+    const brokenSc: JsonValue = {
+      format: 2,
+      ground: "",
+      chassis: { I: "tacsim.unit.line_tank", II: "" },
+      scenarios: [
+        { name: "", mode: "bogus", red: [[100, 97]], blue: [[150, 97]] },
+        { name: "duel", mode: "skirmish", red: [[100, 97]], blue: [[150, 97]] },
+        { name: "duel", mode: "hold", red: [], blue: [] },
+      ],
+    };
+    const scAudit = auditProvingScenarios(brokenSc);
+    expect(scAudit.findings.some((f) => f.code === "INVALID_SCENARIOS_FORMAT")).toBe(true);
+    expect(scAudit.findings.some((f) => f.code === "MISSING_GROUND_ARENA")).toBe(true);
+    expect(scAudit.findings.filter((f) => f.code === "MISSING_CHASSIS_TIER").length).toBe(2);
+    expect(scAudit.findings.some((f) => f.code === "EMPTY_SCENARIO_NAME")).toBe(true);
+    expect(scAudit.findings.some((f) => f.code === "DUPLICATE_SCENARIO_NAME")).toBe(true);
+    expect(scAudit.findings.some((f) => f.code === "INVALID_SCENARIO_MODE")).toBe(true);
+
+    const scRepaired = repairProvingScenarios(brokenSc);
+    expect(scRepaired.fixedCount).toBeGreaterThanOrEqual(7);
+    expect(auditProvingScenarios(scRepaired.doc).encounterScore).toBe(100);
+
+    const validSha = "00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e";
+    const divergingInterdictor: JsonValue = {
+      corvette: {
+        commander: "C",
+        hull_name: "Corvette",
+        unit: "tacsim.unit.corvette",
+        doctrine: "picket",
+        doctrine_sha256: validSha,
+        pos_m: [0, 0, 0],
+        vel_mmps: [0, 0, 0],
+      },
+      interdictor: {
+        commander: "I",
+        hull_name: "Interdictor",
+        unit: "tacsim.unit.corvette",
+        doctrine: "patrol",
+        doctrine_sha256: validSha,
+        pos_m: [18000, 0, 0],
+        vel_mmps: [20000, 0, 0], // flying away!
+      },
+      drone: { doctrine: "drone", doctrine_sha256: validSha },
+    };
+    const pAudit = auditPicketCast(divergingInterdictor);
+    expect(pAudit.findings.some((f) => f.code === "DIVERGING_INTERCEPT_VECTOR" && f.subject === "interdictor")).toBe(true);
+    expect(pAudit.findings.some((f) => f.subject === "raider")).toBe(false);
+
+    const aligned = alignPicketInterceptVector(divergingInterdictor);
+    expect(aligned.fixedCount).toBe(1);
+    expect(auditPicketCast(aligned.doc).encounterScore).toBe(100);
+  });
 });

@@ -69,6 +69,7 @@ namespace TacSim.UI
     {
         public readonly List<StudioPicketActorSummary> Actors = new List<StudioPicketActorSummary>();
         public bool DroneDigestValid;
+        public bool HasIntercept;
         public double InitialRangeKm;
         public double ClosingSpeedMs;
         public double TimeToClosestApproachS;
@@ -256,6 +257,7 @@ namespace TacSim.UI
 
             if (corvette != null && raider != null)
             {
+                rep.HasIntercept = true;
                 ComputePairIntercept(corvette, raider, out rep.InitialRangeKm, out rep.ClosingSpeedMs, out rep.TimeToClosestApproachS, out rep.ClosestApproachKm);
             }
             if (corvette != null && interdictor != null)
@@ -527,26 +529,56 @@ namespace TacSim.UI
         {
             var rep = new StudioEncounterAuditReport();
             if (doc == null || !doc.IsObject) return rep;
+            if (doc.Int("format", 0) != 1)
+                AddFinding(rep, true, "INVALID_SCENARIOS_FORMAT", "format", $"Proving scenarios format must be 1 (found {doc.Int("format", 0)}).");
+            if (string.IsNullOrWhiteSpace(doc.Str("ground", string.Empty)))
+                AddFinding(rep, true, "MISSING_GROUND_ARENA", "ground", "Proving scenarios requires a non-empty ground arena id.");
+
             var knownUnits = new HashSet<string>(StringComparer.Ordinal);
             if (catalog != null)
                 for (int i = 0; i < catalog.Units.Count; i++) knownUnits.Add(catalog.Units[i].UnitId);
-            if (knownUnits.Count > 0 && doc["chassis"].IsObject)
+            if (doc["chassis"].IsObject)
             {
-                foreach (var kv in doc["chassis"].AsObject())
+                string[] tiers = { "I", "II", "III" };
+                for (int t = 0; t < tiers.Length; t++)
                 {
-                    string uid = kv.Value.AsString(string.Empty);
-                    if (!knownUnits.Contains(uid))
-                        AddFinding(rep, true, "UNKNOWN_CHASSIS_UNIT", "chassis." + kv.Key, $"Chassis tier {kv.Key} references unknown unit \"{uid}\".");
+                    string uid = doc["chassis"].Str(tiers[t], string.Empty).Trim();
+                    if (string.IsNullOrEmpty(uid))
+                        AddFinding(rep, true, "MISSING_CHASSIS_TIER", "chassis." + tiers[t], $"Proving chassis tier {tiers[t]} must name a unit id.");
+                }
+                if (knownUnits.Count > 0)
+                {
+                    foreach (var kv in doc["chassis"].AsObject())
+                    {
+                        string uid = kv.Value.AsString(string.Empty).Trim();
+                        if (!string.IsNullOrEmpty(uid) && !knownUnits.Contains(uid))
+                            AddFinding(rep, true, "UNKNOWN_CHASSIS_UNIT", "chassis." + kv.Key, $"Chassis tier {kv.Key} references unknown unit \"{uid}\".");
+                    }
                 }
             }
             var arr = doc["scenarios"].AsArray();
-            if (arr != null)
+            if (arr == null || arr.Count == 0)
             {
+                AddFinding(rep, true, "NO_SCENARIOS", "scenarios", "Proving scenarios table must author at least one scenario.");
+            }
+            else
+            {
+                var seenNames = new HashSet<string>(StringComparer.Ordinal);
                 for (int i = 0; i < arr.Count; i++)
                 {
                     var sc = arr[i];
                     if (!sc.IsObject) continue;
-                    string name = sc.Str("name", $"scenario_{i}");
+                    string rawName = sc.Str("name", string.Empty).Trim();
+                    string name = string.IsNullOrEmpty(rawName) ? $"scenario_{i}" : rawName;
+                    if (string.IsNullOrEmpty(rawName))
+                        AddFinding(rep, true, "EMPTY_SCENARIO_NAME", name, $"Scenario #{i} requires a non-empty name.");
+                    else if (!seenNames.Add(rawName))
+                        AddFinding(rep, true, "DUPLICATE_SCENARIO_NAME", rawName, $"Duplicate proving scenario name \"{rawName}\".");
+
+                    string mode = sc.Str("mode", string.Empty).Trim();
+                    if (mode != "skirmish" && mode != "hold")
+                        AddFinding(rep, true, "INVALID_SCENARIO_MODE", name, $"Scenario \"{name}\" mode \"{mode}\" must be \"skirmish\" or \"hold\".");
+
                     var red = sc["red"].AsArray();
                     var blue = sc["blue"].AsArray();
                     int rCount = red != null ? red.Count : 0;
@@ -600,10 +632,50 @@ namespace TacSim.UI
             var arr = next["scenarios"].AsArray();
             if (arr == null) return next;
             int fixes = 0;
+            if (next.Int("format", 0) != 1)
+            {
+                next["format"] = JsonNode.FromLong(1);
+                fixes++;
+            }
+            if (string.IsNullOrWhiteSpace(next.Str("ground", string.Empty)))
+            {
+                next["ground"] = JsonNode.FromString("tacsim.arena.proving_ground");
+                fixes++;
+            }
+            if (next["chassis"].IsObject)
+            {
+                string[] tiers = { "I", "II", "III" };
+                string[] defaults = { "tacsim.unit.line_tank", "tacsim.unit.line_tank", "tacsim.unit.heavy_mk1" };
+                for (int t = 0; t < tiers.Length; t++)
+                {
+                    if (string.IsNullOrWhiteSpace(next["chassis"].Str(tiers[t], string.Empty)))
+                    {
+                        next["chassis"][tiers[t]] = JsonNode.FromString(defaults[t]);
+                        fixes++;
+                    }
+                }
+            }
+            var seenNames = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < arr.Count; i++)
             {
                 var sc = arr[i];
                 if (!sc.IsObject) continue;
+                string rawName = sc.Str("name", string.Empty);
+                string baseName = string.IsNullOrWhiteSpace(rawName) ? $"scenario_{i + 1}" : rawName.Trim();
+                string uniqueName = baseName;
+                int suffix = 2;
+                while (!seenNames.Add(uniqueName)) uniqueName = $"{baseName}_{suffix++}";
+                if (!string.Equals(uniqueName, rawName, StringComparison.Ordinal))
+                {
+                    sc["name"] = JsonNode.FromString(uniqueName);
+                    fixes++;
+                }
+                string mode = sc.Str("mode", string.Empty).Trim();
+                if (mode != "skirmish" && mode != "hold")
+                {
+                    sc["mode"] = JsonNode.FromString("skirmish");
+                    fixes++;
+                }
                 var red = CleanCells(sc["red"].AsArray(), ref fixes);
                 var blue = CleanCells(sc["blue"].AsArray(), ref fixes);
                 if (red.Count != blue.Count)
@@ -700,15 +772,47 @@ namespace TacSim.UI
             }
             if (!picket.DroneDigestValid)
                 AddFinding(rep, true, "INVALID_DOCTRINE_SHA256", "drone", "Drone doctrine_sha256 is invalid.");
-            if (picket.Actors.Count >= 2)
+            if (picket.HasIntercept)
             {
                 if (picket.ClosingSpeedMs <= 0.0)
                     AddFinding(rep, false, "DIVERGING_INTERCEPT_VECTOR", "raider", $"Raider and corvette are diverging ({picket.ClosingSpeedMs:0.#} m/s).");
                 else if (picket.ClosestApproachKm > 50.0)
                     AddFinding(rep, false, "WIDE_MISS_CPA", "raider", $"Closest approach ({picket.ClosestApproachKm:0.##} km) exceeds 50 km envelope.");
             }
+            if (picket.HasInterdictorIntercept)
+            {
+                if (picket.InterdictorClosingSpeedMs <= 0.0)
+                    AddFinding(rep, false, "DIVERGING_INTERCEPT_VECTOR", "interdictor", $"Interdictor and corvette are diverging ({picket.InterdictorClosingSpeedMs:0.#} m/s).");
+                else if (picket.InterdictorClosestApproachKm > 50.0)
+                    AddFinding(rep, false, "WIDE_MISS_CPA", "interdictor", $"Interdictor closest approach ({picket.InterdictorClosestApproachKm:0.##} km) exceeds 50 km envelope.");
+            }
             FinalizeAudit(rep);
             return rep;
+        }
+
+        private static bool AlignTargetToCorvette(JsonNode corvette, JsonNode target)
+        {
+            long[] cPos = new long[3], cVel = new long[3], tPos = new long[3], tVel = new long[3];
+            ReadTriple(corvette["pos_m"], cPos);
+            ReadTriple(corvette["vel_mmps"], cVel);
+            ReadTriple(target["pos_m"], tPos);
+            ReadTriple(target["vel_mmps"], tVel);
+            double dx = cPos[0] - tPos[0], dy = cPos[1] - tPos[1], dz = cPos[2] - tPos[2];
+            double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (dist < 1.0) return false;
+            double curSpd = Math.Sqrt((double)tVel[0] * tVel[0] + (double)tVel[1] * tVel[1] + (double)tVel[2] * tVel[2]);
+            double closingSpd = Math.Max(10000.0, curSpd >= 5000.0 ? curSpd : 20000.0);
+            long nvx = (long)Math.Round(cVel[0] + (dx / dist) * closingSpd);
+            long nvy = (long)Math.Round(cVel[1] + (dy / dist) * closingSpd);
+            long nvz = (long)Math.Round(cVel[2] + (dz / dist) * closingSpd);
+            if (nvx != tVel[0] || nvy != tVel[1] || nvz != tVel[2])
+            {
+                var vArr = JsonNode.NewArray();
+                vArr.Add(JsonNode.FromLong(nvx)); vArr.Add(JsonNode.FromLong(nvy)); vArr.Add(JsonNode.FromLong(nvz));
+                target["vel_mmps"] = vArr;
+                return true;
+            }
+            return false;
         }
 
         public static JsonNode AlignPicketInterceptVector(JsonNode doc, out int fixedCount)
@@ -734,27 +838,16 @@ namespace TacSim.UI
             }
             if (next["corvette"].IsObject && next["raider"].IsObject)
             {
-                long[] cPos = new long[3], cVel = new long[3], rPos = new long[3], rVel = new long[3];
-                ReadTriple(next["corvette"]["pos_m"], cPos);
-                ReadTriple(next["corvette"]["vel_mmps"], cVel);
-                ReadTriple(next["raider"]["pos_m"], rPos);
-                ReadTriple(next["raider"]["vel_mmps"], rVel);
-                double dx = cPos[0] - rPos[0], dy = cPos[1] - rPos[1], dz = cPos[2] - rPos[2];
-                double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-                if (dist >= 1.0)
+                if (AlignTargetToCorvette(next["corvette"], next["raider"]))
+                    fixedCount++;
+            }
+            if (next["corvette"].IsObject && next["interdictor"].IsObject)
+            {
+                var cur = AnalyzePicketCast(next);
+                if (cur.HasInterdictorIntercept && (cur.InterdictorClosingSpeedMs <= 0.0 || cur.InterdictorClosestApproachKm > 50.0))
                 {
-                    double curSpd = Math.Sqrt((double)rVel[0] * rVel[0] + (double)rVel[1] * rVel[1] + (double)rVel[2] * rVel[2]);
-                    double closingSpd = Math.Max(10000.0, curSpd >= 5000.0 ? curSpd : 20000.0);
-                    long nvx = (long)Math.Round(cVel[0] + (dx / dist) * closingSpd);
-                    long nvy = (long)Math.Round(cVel[1] + (dy / dist) * closingSpd);
-                    long nvz = (long)Math.Round(cVel[2] + (dz / dist) * closingSpd);
-                    if (nvx != rVel[0] || nvy != rVel[1] || nvz != rVel[2])
-                    {
-                        var vArr = JsonNode.NewArray();
-                        vArr.Add(JsonNode.FromLong(nvx)); vArr.Add(JsonNode.FromLong(nvy)); vArr.Add(JsonNode.FromLong(nvz));
-                        next["raider"]["vel_mmps"] = vArr;
+                    if (AlignTargetToCorvette(next["corvette"], next["interdictor"]))
                         fixedCount++;
-                    }
                 }
             }
             return next;
