@@ -378,8 +378,10 @@ export function repairGovernedHardware(
     fixedCount++;
   }
   const rawPerm = Number(def.integration_permille ?? 100);
-  const clampedPerm = Math.max(0, Math.min(1000, Math.round(rawPerm)));
-  if (clampedPerm !== rawPerm) {
+  const clampedPerm = Number.isFinite(rawPerm)
+    ? Math.max(0, Math.min(1000, Math.round(rawPerm)))
+    : 100;
+  if (!Number.isFinite(rawPerm) || clampedPerm !== rawPerm) {
     def.integration_permille = clampedPerm;
     fixedCount++;
   }
@@ -398,12 +400,13 @@ export function repairGovernedHardware(
         continue;
       }
       const g = String(item.good ?? "").trim();
-      const u = Math.max(1, Math.round(Number(item.units ?? 1)));
+      const rawU = Number(item.units ?? 1);
+      const u = Number.isFinite(rawU) ? Math.max(1, Math.round(rawU)) : 1;
       if (!g) {
         chainChanged = true;
         continue;
       }
-      if (byGood.has(g) || Number(item.units ?? 1) !== u) chainChanged = true;
+      if (byGood.has(g) || !Number.isFinite(rawU) || rawU !== u) chainChanged = true;
       byGood.set(g, (byGood.get(g) ?? 0) + u);
     }
     const merged = [...byGood.entries()].map(([good, units]) => ({ good, units }));
@@ -506,13 +509,13 @@ export function analyzeRelayNetwork(
         warnings.push(`Relay pair "${pairId}" duplicates existing link between "${nodeA}" and "${nodeB}".`);
       } else {
         seenPairKeys.add(pairKey);
+        degreeMap.set(nodeA, (degreeMap.get(nodeA) ?? 0) + 1);
+        degreeMap.set(nodeB, (degreeMap.get(nodeB) ?? 0) + 1);
+        adjacency.get(nodeA)?.add(nodeB);
+        adjacency.get(nodeB)?.add(nodeA);
       }
-      degreeMap.set(nodeA, (degreeMap.get(nodeA) ?? 0) + 1);
-      degreeMap.set(nodeB, (degreeMap.get(nodeB) ?? 0) + 1);
       bwMap.set(nodeA, (bwMap.get(nodeA) ?? 0) + cap);
       bwMap.set(nodeB, (bwMap.get(nodeB) ?? 0) + cap);
-      adjacency.get(nodeA)?.add(nodeB);
-      adjacency.get(nodeB)?.add(nodeA);
     }
     if (cap <= 0) {
       warnings.push(`Relay pair "${pairId}" has zero bandwidth capacity.`);

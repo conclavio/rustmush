@@ -245,5 +245,55 @@ namespace TacSim.Tests
             Assert.GreaterOrEqual(TacSimQuestIntegrityModel.RepairQuestIntegrity(qC, null), 1);
             Assert.AreEqual("open", qC.PrerequisiteKind);
         }
+
+        [Test]
+        public void AuditAndRepair_AvoidCrossPackFalseCyclesNormalizePrefixedRoomsAndPreserveTrimmedSoundMode()
+        {
+            var cat = ContentStudioCatalog.Empty();
+            var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4 };
+            st.Rooms.Add(new StudioRoomEntry { Id = "room.c05_registry", Name = "Registry Desk" });
+            cat.Stations.Add(st);
+
+            var q1 = new StudioQuestModel
+            {
+                EntryId = "quest.intro",
+                Title = "Intro",
+                Npc = "npc.oduya",
+                PrerequisiteKind = "completed",
+                PrerequisiteQuest = "tacsim.quests.other_pack/quest.intro",
+            };
+            q1.Checkpoints.Add(new StudioQuestCheckpoint
+            {
+                Id = "s1",
+                RoomPack = "neighborhood.ceres_freeport",
+                RoomEntry = "neighborhood.ceres_freeport.room.c05_registry",
+                Instructions = "Sound.",
+                Objective = new StudioQuestObjective { Kind = "survey", Mode = " sound " },
+            });
+
+            var rep = TacSimQuestIntegrityModel.AuditPack(new List<StudioQuestModel> { q1 }, cat, "tacsim.quests.this_pack");
+            Assert.IsFalse(rep.Findings.Exists(f => f.Code == "SELF_PREREQUISITE_CYCLE"));
+            Assert.IsFalse(rep.Findings.Exists(f => f.Code == "PREREQUISITE_CYCLE"));
+            Assert.IsFalse(rep.Findings.Exists(f => f.Code == "BROKEN_CHECKPOINT_ROOM"));
+
+            int fixes = TacSimQuestIntegrityModel.RepairQuestIntegrity(q1, cat, "tacsim.quests.this_pack");
+            Assert.AreEqual(1, fixes);
+            Assert.AreEqual("completed", q1.PrerequisiteKind);
+            Assert.AreEqual("neighborhood.ceres_freeport.room.c05_registry", q1.Checkpoints[0].RoomEntry);
+            Assert.AreEqual("sound", q1.Checkpoints[0].Objective.Mode);
+
+            // GIVER_OVER_CAP populates QuestId
+            var many = new List<StudioQuestModel>();
+            for (int i = 0; i < TacSimContentStudioModel.MaxQuestsPerNpc + 1; i++)
+            {
+                var mq = new StudioQuestModel { EntryId = $"quest.cap_{i}", Title = $"Cap {i}", Npc = "npc.busy" };
+                mq.Checkpoints.Add(new StudioQuestCheckpoint { Id = "s1", Instructions = "Go.", Objective = new StudioQuestObjective { Kind = "contact" } });
+                many.Add(mq);
+            }
+            var capRep = TacSimQuestIntegrityModel.AuditPack(many, null);
+            var capFinding = capRep.Findings.Find(f => f.Code == "GIVER_OVER_CAP");
+            Assert.IsNotNull(capFinding);
+            Assert.AreEqual("quest.cap_0", capFinding.QuestId);
+        }
     }
 }

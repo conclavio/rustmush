@@ -158,7 +158,10 @@ describe("quest-npc-graph", () => {
       prerequisiteQuest: "quest.a",
     });
     const layout = buildQuestDagLayout("tacsim.quests.loop", [qa, qb]);
-    expect(layout.cycles.length).toBeGreaterThan(0);
+    expect(layout.cycles).toEqual(["quest.a", "quest.b"]);
+    expect(layout.nodes.find((n) => n.id === "quest.a")?.warnings).toContain("Cycle in prerequisite chain");
+    expect(layout.nodes.find((n) => n.id === "quest.b")?.warnings).toContain("Cycle in prerequisite chain");
+    expect(layout.edges.every((e) => e.isCycle)).toBe(true);
     expect(layout.warnings.some((w) => w.includes("cycle"))).toBe(true);
   });
 

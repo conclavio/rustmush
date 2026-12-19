@@ -253,5 +253,24 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
     const aligned = alignPicketInterceptVector(divergingInterdictor);
     expect(aligned.fixedCount).toBe(1);
     expect(auditPicketCast(aligned.doc).encounterScore).toBe(100);
+
+    // No-op repairs preserve original reference; zero-hull party with threat=1 does not self-contradict
+    const cleanRaiders: JsonValue = {
+      schema: 5,
+      raiders: [
+        {
+          id: "empty_hulls",
+          label: "Empty",
+          resolve_permille: 500,
+          carrier: { unit: "tacsim.unit.dray", cell: [10, 10], ramp: [12, 10], heading_mdeg: 0 },
+          units: [],
+          director: { presence_flights: 1, ore_kg: 100, cooldown_ic_s: 3600, threat: 1 },
+        },
+      ],
+    };
+    const rEdge = auditRaidersEncounter(cleanRaiders);
+    expect(rEdge.findings.some((f) => f.code === "INVALID_UNIT_COUNT")).toBe(true);
+    expect(rEdge.findings.some((f) => f.code === "THREAT_EXCEEDS_HULLS")).toBe(false);
+    expect(repairRaidersEncounter(cleanRaiders).doc).toBe(cleanRaiders);
   });
 });

@@ -217,4 +217,45 @@ describe("hardware-relay-studio", () => {
     expect(after.warnings).toEqual([]);
     expect(after.tankPriceCr).toBe(100_000);
   });
+
+  it("handles non-numeric die-chain units without NaN corruption and avoids duplicate-link degree inflation", () => {
+    const malformedHw = {
+      entries: {
+        "tacsim.hardware.catalogue": {
+          kind: "hardware_catalogue",
+          def: {
+            scale: 2,
+            tank_minor: 10_000_000,
+            core_minor: [300_000, 800_000, 2_500_000],
+            integration_permille: "bad" as unknown as number,
+            monthly_dies: [64, 16, 4],
+            die_chain: [[{ good: "instrument_boards", units: "not_a_number" as unknown as number }], [], []],
+          },
+        },
+      },
+    };
+    const repaired = repairGovernedHardware(malformedHw, "tacsim.hardware.catalogue", SAMPLE_GOODS);
+    expect(repaired.fixedCount).toBeGreaterThanOrEqual(2);
+    const rep = analyzeGovernedHardware(
+      (repaired.doc as typeof malformedHw).entries["tacsim.hardware.catalogue"].def,
+      SAMPLE_GOODS,
+    );
+    expect(rep.integrationPermille).toBe(100);
+    expect(rep.tiers[0]?.dieChain[0]?.units).toBe(1);
+    expect(Number.isFinite(rep.tiers[0]!.materialCostCr)).toBe(true);
+
+    const dupRelay = {
+      operator_name: "Dup Pair Net",
+      nodes: { a: { label: "A", coverage: [] }, b: { label: "B", coverage: [] } },
+      pairs: {
+        p1: { capacity_units_per_ic_second: 5, halves: [{ node: "a" }, { node: "b" }] },
+        p2: { capacity_units_per_ic_second: 7, halves: [{ node: "b" }, { node: "a" }] },
+      },
+    };
+    const dupRep = analyzeRelayNetwork(dupRelay);
+    expect(dupRep.nodes.find((n) => n.id === "a")?.degree).toBe(1);
+    expect(dupRep.nodes.find((n) => n.id === "a")?.isHub).toBe(false);
+    expect(dupRep.totalBandwidth).toBe(12);
+    expect(dupRep.warnings.some((w) => w.includes("duplicates existing link"))).toBe(true);
+  });
 });

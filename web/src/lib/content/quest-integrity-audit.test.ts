@@ -306,4 +306,56 @@ describe("quest-integrity-audit", () => {
     const healedC = repairQuestIntegrity(qC, null);
     expect(healedC.updated.prerequisiteKind).toBe("open");
   });
+
+  it("avoids false cross-pack cycles, accepts pack-prefixed room refs, and preserves trimmed sound survey mode", () => {
+    const cat = emptyCatalog();
+    cat.stations.push({
+      pack_id: "neighborhood.ceres_freeport",
+      version: 4,
+      latched_version: 4,
+      rooms: [{ id: "room.c05_registry", name: "Registry Desk", zone: "public", tags: [], details: [] }],
+    });
+    const crossA = makeQuest({
+      entryId: "quest.intro",
+      choiceGroup: "",
+      prerequisiteKind: "completed",
+      prerequisiteQuest: "tacsim.quests.other_pack/quest.intro",
+      checkpoints: [
+        {
+          id: "s1",
+          title: "Survey",
+          roomPack: "neighborhood.ceres_freeport",
+          roomEntry: "neighborhood.ceres_freeport.room.c05_registry",
+          detail: "",
+          instructions: "Sound scan.",
+          objective: {
+            kind: "survey",
+            origin: "ceres",
+            destination: "stickney",
+            commodity: "",
+            quantity: 1,
+            npcPack: "neighborhood.ceres_freeport",
+            npc: "npc.oduya",
+            mode: " sound " as "scan" | "sound",
+          },
+        },
+      ],
+    });
+    const crossB = makeQuest({
+      entryId: "quest.second",
+      choiceGroup: "",
+      prerequisiteKind: "completed",
+      prerequisiteQuest: "tacsim.quests.other_pack/quest.second",
+      checkpoints: crossA.checkpoints,
+    });
+    const rep = auditQuestPack([crossA, crossB], cat, "tacsim.quests.this_pack");
+    expect(rep.findings.some((f) => f.code === "SELF_PREREQUISITE_CYCLE")).toBe(false);
+    expect(rep.findings.some((f) => f.code === "PREREQUISITE_CYCLE")).toBe(false);
+    expect(rep.findings.some((f) => f.code === "BROKEN_CHECKPOINT_ROOM")).toBe(false);
+
+    const healed = repairQuestIntegrity(crossA, cat, "tacsim.quests.this_pack");
+    expect(healed.updated.prerequisiteKind).toBe("completed");
+    expect(healed.updated.checkpoints[0]?.roomEntry).toBe("neighborhood.ceres_freeport.room.c05_registry");
+    expect(healed.updated.checkpoints[0]?.objective.mode).toBe("sound");
+  });
 });

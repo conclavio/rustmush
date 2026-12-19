@@ -62,5 +62,24 @@ namespace TacSim.Tests
             TacSimRelayCoverageAuditModel.SyncCoverage(synced, stations, out int noopCount);
             Assert.AreEqual(0, noopCount);
         }
+
+        [Test]
+        public void SortsAuditedStationCoverageRowsDeterministically()
+        {
+            var z = new StudioStationEntry { PackId = "neighborhood.zeta_port", Version = 1 };
+            z.Rooms.Add(new StudioRoomEntry { Id = "room.z1", Name = "Z1" });
+            var a = new StudioStationEntry { PackId = "neighborhood.alpha_port", Version = 1 };
+            a.Rooms.Add(new StudioRoomEntry { Id = "room.a1", Name = "A1" });
+            var def = JsonNode.Parse(@"{
+                ""nodes"": {
+                    ""z"": { ""place"": { ""pack"": ""neighborhood.zeta_port"", ""entry"": ""room.z1"" }, ""coverage"": [{ ""pack"": ""neighborhood.zeta_port"", ""entry"": ""room.z1"" }] },
+                    ""a"": { ""place"": { ""pack"": ""neighborhood.alpha_port"", ""entry"": ""room.a1"" }, ""coverage"": [{ ""pack"": ""neighborhood.alpha_port"", ""entry"": ""room.a1"" }] }
+                }
+            }");
+            var rep = TacSimRelayCoverageAuditModel.Audit(def, new List<StudioStationEntry> { z, a });
+            Assert.AreEqual(2, rep.Stations.Count);
+            Assert.AreEqual("neighborhood.alpha_port", rep.Stations[0].StationPackId);
+            Assert.AreEqual("neighborhood.zeta_port", rep.Stations[1].StationPackId);
+        }
     }
 }

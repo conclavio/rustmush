@@ -186,12 +186,16 @@ export function buildQuestDagLayout(
 
   for (const ext of externalIds) rankMap.set(ext, 0);
 
-  const computeRank = (id: string, stack: Set<string>): number => {
+  const computeRank = (id: string, stack: string[]): number => {
     const cached = rankMap.get(id);
     if (cached !== undefined) return cached;
-    if (stack.has(id)) {
-      cycleSet.add(id);
-      if (!cycles.includes(id)) cycles.push(id);
+    const hitIdx = stack.indexOf(id);
+    if (hitIdx >= 0) {
+      for (let k = hitIdx; k < stack.length; k++) {
+        const member = stack[k]!;
+        cycleSet.add(member);
+        if (!cycles.includes(member)) cycles.push(member);
+      }
       return 1;
     }
     const parent = parentOf.get(id);
@@ -200,16 +204,16 @@ export function buildQuestDagLayout(
       rankMap.set(id, r);
       return r;
     }
-    stack.add(id);
+    stack.push(id);
     const parentRank = computeRank(parent, stack);
-    stack.delete(id);
+    stack.pop();
     const r = parentRank + 1;
     rankMap.set(id, r);
     return r;
   };
 
   for (const q of quests) {
-    computeRank(q.entryId, new Set<string>());
+    computeRank(q.entryId, []);
   }
 
   // Group nodes by rank column
@@ -348,7 +352,7 @@ export function buildQuestDagLayout(
       fromId: e.fromId,
       toId: e.toId,
       crossPack: e.crossPack,
-      isCycle: cycleSet.has(e.toId),
+      isCycle: cycleSet.has(e.fromId) && cycleSet.has(e.toId),
       path,
     });
   }

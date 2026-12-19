@@ -597,7 +597,7 @@ export function auditRaidersEncounter(
         message: `Raider "${p.label}" fields ${p.units.length} hulls (must be 1..=22).`,
       });
     }
-    if (p.director.threat > p.units.length || p.director.threat <= 0) {
+    if (p.director.threat > Math.max(1, p.units.length) || p.director.threat <= 0) {
       findings.push({
         severity: "warning",
         code: "THREAT_EXCEEDS_HULLS",
@@ -709,7 +709,7 @@ export function repairRaidersEncounter(doc: JsonValue): { doc: JsonValue; fixedC
       }
     }
   }
-  return { doc: next as JsonValue, fixedCount };
+  return { doc: fixedCount > 0 ? (next as JsonValue) : doc, fixedCount };
 }
 
 /** Cross-pack audit of `proving/scenarios.json` format, chassis tiers/refs, scenario names/modes, and Red/Blue spawn geometry. */
@@ -917,8 +917,9 @@ export function repairProvingScenarios(doc: JsonValue): { doc: JsonValue; fixedC
     seenNames.add(uniqueName);
 
     const mode = String(sc.mode ?? "").trim();
-    if (mode !== "skirmish" && mode !== "hold") {
-      sc.mode = "skirmish";
+    const normalizedMode = mode === "skirmish" || mode === "hold" ? mode : "skirmish";
+    if (sc.mode !== normalizedMode) {
+      sc.mode = normalizedMode;
       fixedCount++;
     }
 
@@ -974,7 +975,7 @@ export function repairProvingScenarios(doc: JsonValue): { doc: JsonValue; fixedC
     sc.red = red;
     sc.blue = blue;
   }
-  return { doc: next as JsonValue, fixedCount };
+  return { doc: fixedCount > 0 ? (next as JsonValue) : doc, fixedCount };
 }
 
 /** Cross-pack audit of `space/picket_cast.json` unit refs, 64-hex doctrine hashes, and orbital intercept closure. */
@@ -1118,5 +1119,5 @@ export function alignPicketInterceptVector(doc: JsonValue): { doc: JsonValue; fi
       }
     }
   }
-  return { doc: next as JsonValue, fixedCount };
+  return { doc: fixedCount > 0 ? (next as JsonValue) : doc, fixedCount };
 }

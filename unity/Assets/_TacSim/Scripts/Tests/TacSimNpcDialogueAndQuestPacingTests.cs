@@ -72,5 +72,25 @@ namespace TacSim.Tests
             Assert.GreaterOrEqual(report.Warnings.Count, 2);
             Assert.Less(report.PacingScore, 100);
         }
+
+        [Test]
+        public void NpcDialogueSim_TrimsCommandRefsAndLoreTags()
+        {
+            var npc = new StudioNpcModel { EntryId = "npc.trim", Name = "Trimmed" };
+            npc.Tags.Add(" port_ceres ");
+            npc.Interfaces.Add("hire");
+            npc.Interfaces.Add("quest");
+            npc.CommandRefs.Add(" +crew ");
+
+            var pool = new StudioLorePoolModel { EntryId = "lore.ceres", Tag = " port_ceres " };
+            pool.Entries.Add(new StudioLoreFact { Subject = "Berths", Fact = "Open berths on odd watches." });
+
+            var preview = TacSimNpcDialogueSimModel.AssemblePromptPreview(npc, new[] { pool });
+            Assert.AreEqual(1, preview.AttachedLoreCount);
+            CollectionAssert.AreEqual(new[] { "+quest" }, preview.MissingCommands);
+
+            var synced = TacSimNpcDialogueSimModel.SyncRecommendedCommands(npc);
+            CollectionAssert.AreEqual(new[] { " +crew ", "+quest" }, synced);
+        }
     }
 }

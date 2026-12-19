@@ -97,4 +97,22 @@ describe("npc-dialogue-sim & quest pacing", () => {
     expect(report.warnings.some((w) => w.includes("consecutive contact"))).toBe(true);
     expect(report.warnings.some((w) => w.includes("missing player guidance"))).toBe(true);
   });
+
+  it("trims whitespace on command_refs and lore tags when previewing prompts and syncing commands", () => {
+    const paddedNpc: NpcEditorModel = {
+      ...SAMPLE_NPC,
+      tags: [" port_ceres "],
+      interfaces: ["hire", "quest"],
+      commandRefs: [" +crew ", "+ship"],
+    };
+    const paddedLore: LorePoolEditorModel[] = [
+      { ...SAMPLE_LORE[0]!, tag: " port_ceres " },
+    ];
+    const preview = assembleNpcPromptPreview(paddedNpc, paddedLore);
+    expect(preview.attachedLoreCount).toBe(1);
+    expect(preview.missingCommands).toEqual(["+quest"]);
+
+    const synced = syncRecommendedCommands(paddedNpc);
+    expect(synced).toEqual([" +crew ", "+ship", "+quest"]);
+  });
 });
