@@ -5457,5 +5457,67 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNJ_PersonalListingsCompetitiveAuditRepriceAndWithdrawAllStale()
+        {
+            var rootGo = new GameObject("WaveNJPersonalListingAuditTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 250000, ""credits_text"": ""2,500.00cr"",
+                    ""listings"": [
+                        { ""id"": 42, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Me"", ""available_qty"": 10, ""unit_price_minor"": 12500, ""price_text"": ""125.00cr"", ""is_personal"": true },
+                        { ""id"": 10, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Ceres House"", ""available_qty"": 30, ""unit_price_minor"": 11000, ""price_text"": ""110.00cr"" },
+                        { ""id"": 43, ""side"": ""ask"", ""good"": ""tacsim:volatiles"", ""good_label"": ""Volatiles"", ""vendor_name"": ""Me"", ""available_qty"": 5, ""unit_price_minor"": 3500, ""price_text"": ""35.00cr"", ""is_personal"": true },
+                        { ""id"": 11, ""side"": ""ask"", ""good"": ""tacsim:volatiles"", ""good_label"": ""Volatiles"", ""vendor_name"": ""Ceres House"", ""available_qty"": 40, ""unit_price_minor"": 4000, ""price_text"": ""40.00cr"" },
+                        { ""id"": 44, ""side"": ""bid"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Me"", ""available_qty"": 15, ""unit_price_minor"": 8000, ""price_text"": ""80.00cr"", ""funded"": true, ""is_personal"": true },
+                        { ""id"": 12, ""side"": ""bid"", ""good"": ""tacsim:metals"", ""good_label"": ""Refined Metals"", ""vendor_name"": ""Ceres House"", ""available_qty"": 50, ""unit_price_minor"": 9200, ""price_text"": ""92.00cr"", ""funded"": true }
+                    ]
+                }"));
+
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
+                {
+                    "You hold 3 of the 10 listings allowed.",
+                    "#42 Refined Metals — 10 × 125.00cr [ceres]",
+                    "#43 Volatiles — 5 × 35.00cr [ceres]",
+                    "#44 Refined Metals — wanted 15 × 80.00cr [ceres]"
+                });
+
+                // 1. Audit flags #42 UNDERCUT (+15.00cr vs 110.00cr), #43 TOP OF BOOK (-5.00cr vs next), #44 OUTBID (-12.00cr vs 92.00cr)
+                Assert.AreEqual(3, hud.EconomyPanels.ParsedPersonalListingCount);
+                Assert.AreEqual(2, hud.EconomyPanels.StalePersonalListingCountSnapshot);
+                StringAssert.Contains("#42: UNDERCUT (+15.00cr vs 110.00cr)", hud.EconomyPanels.PersonalListingAuditSummarySnapshot);
+                StringAssert.Contains("#43: TOP OF BOOK (-5.00cr vs next)", hud.EconomyPanels.PersonalListingAuditSummarySnapshot);
+                StringAssert.Contains("#44: OUTBID (-12.00cr vs 92.00cr)", hud.EconomyPanels.PersonalListingAuditSummarySnapshot);
+
+                // 2. 1-click Reprice on undercut Ask #42 withdraws #42, opens Post Ask drawer, and pre-fills suggested undercut price (108cr = floor(110*0.99))
+                Assert.AreEqual("+market/withdraw 42", hud.EconomyPanels.FirstRepriceWithdrawCommandSnapshot);
+                Assert.AreEqual(108, hud.EconomyPanels.FirstRepriceSuggestedCrSnapshot);
+                Assert.IsTrue(hud.EconomyPanels.TriggerFirstListingRepriceForTests());
+                CollectionAssert.Contains(emitted, "+market/withdraw 42");
+                Assert.IsTrue(hud.EconomyPanels.IsPersonalPostOpen);
+                Assert.AreEqual("108", hud.EconomyPanels.PersonalPostPriceTextForTests);
+
+                // 3. Batch Withdraw All Stale (2) withdraws both stale listings #42 and #44 while sparing Top-of-Book #43
+                emitted.Clear();
+                Assert.IsTrue(hud.EconomyPanels.TriggerWithdrawAllStaleListingsForTests());
+                CollectionAssert.Contains(emitted, "+market/withdraw 42");
+                CollectionAssert.Contains(emitted, "+market/withdraw 44");
+                CollectionAssert.DoesNotContain(emitted, "+market/withdraw 43");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

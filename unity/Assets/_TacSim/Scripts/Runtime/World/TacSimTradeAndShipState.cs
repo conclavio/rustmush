@@ -3717,6 +3717,200 @@ namespace TacSim.World
             return true;
         }
 
+        // ── Wave NJ: Personal Market Listings Competitive Book Audit ────────────────
+
+        public struct PersonalListingBookAudit
+        {
+            public string GoodSlug;
+            public long ListingUnitPriceMinor;
+            public long BestCompetitorMinor;
+            public long DeltaMinor;
+            public string StatusKind; // "top" | "tied" | "undercut" | "outbid"
+            public string BadgeText;
+            public bool IsStale;
+            public int SuggestedRepriceCr;
+        }
+
+        /// <summary>
+        /// Wave NJ: Audits an active player-posted personal listing (`+market/mine`) against
+        /// competing live book orders (excluding the player's own listing ID) or remote port
+        /// Daily Port Bulletins to flag Top of Book, Tied, Undercut, or Outbid status and suggest
+        /// an exact competitive undercut reprice.
+        /// </summary>
+        public bool TryEvaluatePersonalListingAudit(
+            string listingIdText,
+            bool isBid,
+            string itemName,
+            string unitPriceText,
+            string venue,
+            out PersonalListingBookAudit audit)
+        {
+            audit = default;
+            if (string.IsNullOrWhiteSpace(itemName)) return false;
+            string slug = CanonicalCargoGoodSlug(itemName);
+            if (string.IsNullOrEmpty(slug)) slug = NormalizeGoodSlug(itemName);
+            if (string.IsNullOrEmpty(slug)) return false;
+
+            decimal parsedMajor = ParseDecimalMoney(unitPriceText);
+            if (parsedMajor <= 0m) return false;
+            long myPriceMinor = (long)Math.Round(parsedMajor * 100m, MidpointRounding.AwayFromZero);
+            ulong.TryParse((listingIdText ?? string.Empty).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong myId);
+
+            string venueNorm = (venue ?? string.Empty).Trim().ToLowerInvariant();
+            string curVen = (ActiveVenue ?? string.Empty).Trim().ToLowerInvariant();
+            bool isCurrentVenue = string.IsNullOrEmpty(venueNorm) ||
+                                  string.IsNullOrEmpty(curVen) ||
+                                  string.Equals(venueNorm, curVen, StringComparison.OrdinalIgnoreCase);
+
+            long bestComp = 0L;
+            bool sawOwnInLiveBook = false;
+            if (isCurrentVenue && Listings != null)
+            {
+                for (int i = 0; i < Listings.Count; i++)
+                {
+                    var row = Listings[i];
+                    if (row == null || row.Quantity <= 0) continue;
+                    if (row.IsWantedBid != isBid) continue;
+                    if (isBid && !row.IsFunded) continue;
+                    string g = CanonicalCargoGoodSlug(row.GoodCode);
+                    if (string.IsNullOrEmpty(g)) g = CanonicalCargoGoodSlug(row.ItemName);
+                    if (!string.Equals(g, slug, StringComparison.Ordinal)) continue;
+                    if (myId > 0 && row.ListingId == myId)
+                    {
+                        sawOwnInLiveBook = true;
+                        continue;
+                    }
+                    long price = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
+                    if (price <= 0) continue;
+                    if (!isBid)
+                    {
+                        if (bestComp == 0L || price < bestComp) bestComp = price;
+                    }
+                    else
+                    {
+                        if (price > bestComp) bestComp = price;
+                    }
+                }
+            }
+
+            if (bestComp == 0L && (!isCurrentVenue || !sawOwnInLiveBook))
+            {
+                var quotes = GetBulletinQuotesForGood(slug);
+                if (quotes != null)
+                {
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var q = quotes[i];
+                        if (q == null) continue;
+                        bool venueMatches = !string.IsNullOrEmpty(venueNorm)
+                            ? (string.Equals(q.PortId, venueNorm, StringComparison.OrdinalIgnoreCase) ||
+                               string.Equals(q.Venue, venueNorm, StringComparison.OrdinalIgnoreCase))
+                            : q.IsCurrentPort;
+                        if (!venueMatches) continue;
+                        if (!isBid && q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0 && q.AskQuantity > 0)
+                        {
+                            if (bestComp == 0L || q.BestAskMinor.Value < bestComp)
+                                bestComp = q.BestAskMinor.Value;
+                        }
+                        else if (isBid && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0 && q.BidQuantity > 0)
+                        {
+                            if (q.BestBidMinor.Value > bestComp)
+                                bestComp = q.BestBidMinor.Value;
+                        }
+                    }
+                }
+            }
+
+            string statusKind;
+            string badgeText;
+            bool isStale = false;
+            long deltaMinor = 0L;
+            int suggestedRepriceCr = 0;
+
+            if (!isBid)
+            {
+                if (bestComp <= 0L)
+                {
+                    statusKind = "top";
+                    badgeText = "TOP OF BOOK (SOLE ASK)";
+                }
+                else if (myPriceMinor > bestComp)
+                {
+                    statusKind = "undercut";
+                    isStale = true;
+                    deltaMinor = myPriceMinor - bestComp;
+                    int matchAskCr = Math.Max(1, (int)Math.Round(bestComp / 100.0));
+                    int raw99 = (int)Math.Floor((bestComp * 0.99) / 100.0);
+                    suggestedRepriceCr = Math.Max(1, matchAskCr > 1 ? Math.Min(matchAskCr - 1, raw99) : 1);
+                    badgeText = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "UNDERCUT (+{0:0.00}cr vs {1:0.00}cr)",
+                        deltaMinor / 100m,
+                        bestComp / 100m);
+                }
+                else if (myPriceMinor == bestComp)
+                {
+                    statusKind = "tied";
+                    badgeText = "TIED BEST ASK";
+                }
+                else
+                {
+                    statusKind = "top";
+                    deltaMinor = bestComp - myPriceMinor;
+                    badgeText = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "TOP OF BOOK (-{0:0.00}cr vs next)",
+                        deltaMinor / 100m);
+                }
+            }
+            else
+            {
+                if (bestComp <= 0L)
+                {
+                    statusKind = "top";
+                    badgeText = "TOP BID (SOLE BID)";
+                }
+                else if (myPriceMinor < bestComp)
+                {
+                    statusKind = "outbid";
+                    isStale = true;
+                    deltaMinor = bestComp - myPriceMinor;
+                    badgeText = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "OUTBID (-{0:0.00}cr vs {1:0.00}cr)",
+                        deltaMinor / 100m,
+                        bestComp / 100m);
+                }
+                else if (myPriceMinor == bestComp)
+                {
+                    statusKind = "tied";
+                    badgeText = "TIED TOP BID";
+                }
+                else
+                {
+                    statusKind = "top";
+                    deltaMinor = myPriceMinor - bestComp;
+                    badgeText = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "TOP BID (+{0:0.00}cr vs next)",
+                        deltaMinor / 100m);
+                }
+            }
+
+            audit = new PersonalListingBookAudit
+            {
+                GoodSlug = slug,
+                ListingUnitPriceMinor = myPriceMinor,
+                BestCompetitorMinor = bestComp,
+                DeltaMinor = deltaMinor,
+                StatusKind = statusKind,
+                BadgeText = badgeText,
+                IsStale = isStale,
+                SuggestedRepriceCr = suggestedRepriceCr
+            };
+            return true;
+        }
+
         public struct CoopBuyoutForecast
         {
             public long ShortfallMinor;

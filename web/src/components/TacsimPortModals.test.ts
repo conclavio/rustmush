@@ -6705,4 +6705,125 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(r.container.textContent).not.toContain("Volatiles & Ice");
     r.unmount();
   });
+
+  it("Wave NJ: My Market Desk audits personal listings vs live book (Top of Book / Undercut / Outbid) with 1-click Withdraw & Reprice and Withdraw All Undercut", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade");
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.asks = [
+      {
+        listingId: 42,
+        side: "ask",
+        goodId: "tacsim:metals",
+        itemName: "Refined Metals",
+        vendorName: "Me",
+        venue: "ceres",
+        quantity: 10,
+        unit: "t",
+        unitPriceMinor: 12_500,
+        unitPriceText: "125.00cr",
+        funded: true,
+      },
+      {
+        listingId: 10,
+        side: "ask",
+        goodId: "tacsim:metals",
+        itemName: "Refined Metals",
+        vendorName: "Ceres House",
+        venue: "ceres",
+        quantity: 30,
+        unit: "t",
+        unitPriceMinor: 11_000,
+        unitPriceText: "110.00cr",
+        funded: true,
+      },
+      {
+        listingId: 43,
+        side: "ask",
+        goodId: "tacsim:volatiles",
+        itemName: "Volatiles",
+        vendorName: "Me",
+        venue: "ceres",
+        quantity: 5,
+        unit: "t",
+        unitPriceMinor: 3_500,
+        unitPriceText: "35.00cr",
+        funded: true,
+      },
+      {
+        listingId: 11,
+        side: "ask",
+        goodId: "tacsim:volatiles",
+        itemName: "Volatiles",
+        vendorName: "Ceres House",
+        venue: "ceres",
+        quantity: 40,
+        unit: "t",
+        unitPriceMinor: 4_000,
+        unitPriceText: "40.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.trade.bids = [
+      {
+        listingId: 44,
+        side: "bid",
+        goodId: "tacsim:metals",
+        itemName: "Refined Metals",
+        vendorName: "Me",
+        venue: "ceres",
+        quantity: 15,
+        unit: "t",
+        unitPriceMinor: 8_000,
+        unitPriceText: "80.00cr",
+        funded: true,
+      },
+      {
+        listingId: 12,
+        side: "bid",
+        goodId: "tacsim:metals",
+        itemName: "Refined Metals",
+        vendorName: "Ceres House",
+        venue: "ceres",
+        quantity: 50,
+        unit: "t",
+        unitPriceMinor: 9_200,
+        unitPriceText: "92.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.personalMarketLines = [
+      "You hold 3 of the 10 listings allowed.",
+      "#42 Refined Metals — 10 × 125.00cr [ceres]",
+      "#43 Volatiles — 5 × 35.00cr [ceres]",
+      "#44 Refined Metals — wanted 15 × 80.00cr [ceres]",
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    const desk = screen.getByLabelText("my listings and open quotes");
+
+    // 1. Competitive audit pills render accurately for all three listings (excluding own listing IDs)
+    expect(desk.textContent).toContain("Undercut (+15.00cr vs 110.00cr)");
+    expect(desk.textContent).toContain("Top of Book (-5.00cr vs next)");
+    expect(desk.textContent).toContain("Outbid (-12.00cr vs 92.00cr)");
+
+    // 2. Clicking Withdraw & Reprice (108cr) withdraws #42 and opens the Post Ask form pre-filled to metals @ 108cr
+    const repriceBtn = within(desk).getByRole("button", { name: "Withdraw & Reprice (108cr)" });
+    await fireEvent.click(repriceBtn);
+    expect(onCmd).toHaveBeenCalledWith("+market/withdraw 42");
+    const targetInput = screen.getByLabelText("listing lot or hull ref") as HTMLInputElement;
+    const priceInput = screen.getByLabelText("listing unit price credits") as HTMLInputElement;
+    expect(targetInput.value).toBe("metals");
+    expect(priceInput.value).toBe("108");
+
+    // 3. Clicking Withdraw All Undercut (2) withdraws both stale listings #42 and #44 while sparing Top-of-Book #43
+    onCmd.mockClear();
+    const withdrawAllBtn = within(desk).getByRole("button", { name: "Withdraw All Undercut (2)" });
+    await fireEvent.click(withdrawAllBtn);
+    expect(onCmd).toHaveBeenCalledWith("+market/withdraw 42");
+    expect(onCmd).toHaveBeenCalledWith("+market/withdraw 44");
+    expect(onCmd).not.toHaveBeenCalledWith("+market/withdraw 43");
+    r.unmount();
+  });
 });

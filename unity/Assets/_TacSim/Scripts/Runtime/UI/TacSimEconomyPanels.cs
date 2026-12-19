@@ -221,6 +221,10 @@ namespace TacSim.UI
         private string _firstOrderDeliverCmd = string.Empty;
         private string _firstOrderDeliverLabel = string.Empty;
         private readonly List<string> _readyOrderCollectCmds = new List<string>();
+        private string _firstRepriceWithdrawCmd = string.Empty;
+        private string _firstRepriceGoodSlug = string.Empty;
+        private int _firstRepriceSuggestedCr;
+        private readonly List<string> _staleListingWithdrawCmds = new List<string>();
 
         public int ParsedDebtCount { get; private set; }
         public int ParsedPersonalListingCount { get; private set; }
@@ -291,6 +295,34 @@ namespace TacSim.UI
         public string FirstOrderDeliverCommandSnapshot => _firstOrderDeliverCmd;
         public string FirstOrderDeliverLabelSnapshot => _firstOrderDeliverLabel;
         public int ReadyOrderCollectAllCountSnapshot => _readyOrderCollectCmds.Count;
+        public string PersonalListingAuditSummarySnapshot { get; private set; } = string.Empty;
+        public int StalePersonalListingCountSnapshot => _staleListingWithdrawCmds.Count;
+        public string FirstRepriceWithdrawCommandSnapshot => _firstRepriceWithdrawCmd;
+        public int FirstRepriceSuggestedCrSnapshot => _firstRepriceSuggestedCr;
+        public bool TriggerFirstListingRepriceForTests()
+        {
+            if (string.IsNullOrEmpty(_firstRepriceWithdrawCmd) || _firstRepriceSuggestedCr <= 0) return false;
+            ApplyWithdrawAndReprice(_firstRepriceWithdrawCmd, _firstRepriceGoodSlug, _firstRepriceSuggestedCr);
+            return true;
+        }
+        public bool TriggerWithdrawAllStaleListingsForTests()
+        {
+            if (_staleListingWithdrawCmds.Count < 2) return false;
+            for (int i = 0; i < _staleListingWithdrawCmds.Count; i++)
+                _emitCommand?.Invoke(_staleListingWithdrawCmds[i]);
+            return true;
+        }
+        private void ApplyWithdrawAndReprice(string withdrawCmd, string goodSlug, int suggestedCr)
+        {
+            if (!string.IsNullOrEmpty(withdrawCmd))
+                _emitCommand?.Invoke(withdrawCmd);
+            SetPersonalPostOpen(true);
+            if (_postTargetInput != null && !string.IsNullOrEmpty(goodSlug))
+                _postTargetInput.text = goodSlug;
+            if (_postPriceInput != null && suggestedCr > 0)
+                _postPriceInput.text = suggestedCr.ToString(CultureInfo.InvariantCulture);
+            RefreshPersonalPostPricingAssistant();
+        }
         public bool TriggerFirstOrderDeliverForTests()
         {
             if (string.IsNullOrEmpty(_firstOrderDeliverCmd)) return false;
@@ -833,6 +865,11 @@ namespace TacSim.UI
             ParsedPassengerCount = 0;
             ParsedActiveContractCount = 0;
             ParsedIndustryOrderCount = 0;
+            PersonalListingAuditSummarySnapshot = string.Empty;
+            _firstRepriceWithdrawCmd = string.Empty;
+            _firstRepriceGoodSlug = string.Empty;
+            _firstRepriceSuggestedCr = 0;
+            _staleListingWithdrawCmds.Clear();
             JobsSynergySummarySnapshot = string.Empty;
             FirstJobCardTextSnapshot = string.Empty;
             JobsCardsSummarySnapshot = string.Empty;
@@ -2077,16 +2114,96 @@ namespace TacSim.UI
                 SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 4f), new Vector2(-8f, -4f));
             }
 
+            var trade = _resolveTradeState != null ? _resolveTradeState() : null;
+            PersonalListingAuditSummarySnapshot = string.Empty;
+            _firstRepriceWithdrawCmd = string.Empty;
+            _firstRepriceGoodSlug = string.Empty;
+            _firstRepriceSuggestedCr = 0;
+            _staleListingWithdrawCmds.Clear();
+            var auditSummaries = new List<string>(personalDesk.Listings.Count);
+            var staleWithdrawBatch = new List<string>(personalDesk.Listings.Count);
+            var auditsByListing = new List<(bool hasAudit, TacSimTradeAndShipState.PersonalListingBookAudit audit)>(personalDesk.Listings.Count);
+            for (int i = 0; i < personalDesk.Listings.Count; i++)
+            {
+                var l = personalDesk.Listings[i];
+                TacSimTradeAndShipState.PersonalListingBookAudit audit = default;
+                bool hasAudit = trade != null && trade.TryEvaluatePersonalListingAudit(
+                    l.ListingId,
+                    l.IsBid,
+                    l.ItemName,
+                    l.UnitPriceText,
+                    l.Venue,
+                    out audit);
+                auditsByListing.Add((hasAudit, audit));
+                if (hasAudit)
+                {
+                    auditSummaries.Add($"#{l.ListingId}: {audit.BadgeText}");
+                    if (audit.IsStale)
+                    {
+                        staleWithdrawBatch.Add(l.WithdrawCommand);
+                        if (!l.IsBid && audit.SuggestedRepriceCr > 0 && string.IsNullOrEmpty(_firstRepriceWithdrawCmd))
+                        {
+                            _firstRepriceWithdrawCmd = l.WithdrawCommand;
+                            _firstRepriceGoodSlug = audit.GoodSlug;
+                            _firstRepriceSuggestedCr = audit.SuggestedRepriceCr;
+                        }
+                    }
+                }
+            }
+            for (int s = 0; s < staleWithdrawBatch.Count; s++)
+                _staleListingWithdrawCmds.Add(staleWithdrawBatch[s]);
+            if (auditSummaries.Count > 0)
+                PersonalListingAuditSummarySnapshot = string.Join(" | ", auditSummaries);
+
+            if (staleWithdrawBatch.Count >= 2)
+            {
+                var capturedBatch = new List<string>(staleWithdrawBatch);
+                var batchCard = CreateCardRow(_debtCardsRoot, "StaleListingsBatchCard", new Color(0.32f, 0.16f, 0.10f, 0.96f), 36f);
+                var bLbl = CreateText(
+                    batchCard.transform,
+                    $"[MARKET AUDIT] {capturedBatch.Count} listings undercut/outbid — withdraw stale orders to reprice.",
+                    11,
+                    FontStyle.Bold,
+                    TextAnchor.MiddleLeft,
+                    new Color(1f, 0.88f, 0.62f));
+                SetRect(bLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-196f, -2f));
+                var batchBtn = CreateButton(batchCard.transform, $"WITHDRAW ALL STALE ({capturedBatch.Count})", new Color(0.62f, 0.24f, 0.16f), () =>
+                {
+                    for (int k = 0; k < capturedBatch.Count; k++)
+                        _emitCommand?.Invoke(capturedBatch[k]);
+                });
+                SetRect(batchBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 4f), new Vector2(-8f, -4f));
+            }
+
             for (int i = 0; i < personalDesk.Listings.Count; i++)
             {
                 var l = personalDesk.Listings[i];
                 string wCmd = l.WithdrawCommand;
-                var card = CreateCardRow(_debtCardsRoot, $"MyListingCard_{l.ListingId}", new Color(0.09f, 0.19f, 0.30f, 0.95f), 40f);
+                bool hasAudit = auditsByListing[i].hasAudit;
+                var audit = auditsByListing[i].audit;
+                Color bgCol = hasAudit
+                    ? (audit.IsStale
+                        ? new Color(0.30f, 0.16f, 0.10f, 0.95f)
+                        : (audit.StatusKind == "top" ? new Color(0.08f, 0.24f, 0.20f, 0.95f) : new Color(0.09f, 0.19f, 0.30f, 0.95f)))
+                    : new Color(0.09f, 0.19f, 0.30f, 0.95f);
+                var card = CreateCardRow(_debtCardsRoot, $"MyListingCard_{l.ListingId}", bgCol, 40f);
                 string tag = l.IsBid ? "MY BID" : "MY ASK";
+                string auditSuffix = hasAudit ? $" · [{audit.BadgeText}]" : string.Empty;
+                bool canReprice = hasAudit && audit.IsStale && !l.IsBid && audit.SuggestedRepriceCr > 0;
                 var lbl = CreateText(card.transform,
-                    $"[{tag} #{l.ListingId}] {l.ItemName} · {l.QuantityText} x {l.UnitPriceText} [{l.Venue}]",
+                    $"[{tag} #{l.ListingId}] {l.ItemName} · {l.QuantityText} x {l.UnitPriceText} [{l.Venue}]{auditSuffix}",
                     11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-128f, -2f));
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(canReprice ? -258f : -128f, -2f));
+                if (canReprice)
+                {
+                    string capSlug = audit.GoodSlug;
+                    int capCr = audit.SuggestedRepriceCr;
+                    var repBtn = CreateButton(card.transform, $"REPRICE ({capCr}cr)", new Color(0.14f, 0.50f, 0.36f), () =>
+                    {
+                        ApplyWithdrawAndReprice(wCmd, capSlug, capCr);
+                    });
+                    SetRect(repBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-252f, 4f), new Vector2(-126f, -4f));
+                }
                 var btn = CreateButton(card.transform, "WITHDRAW", new Color(0.46f, 0.20f, 0.22f), () => _emitCommand?.Invoke(wCmd));
                 SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 4f), new Vector2(-8f, -4f));
             }
