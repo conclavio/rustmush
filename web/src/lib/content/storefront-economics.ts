@@ -3,15 +3,20 @@
 import type { GoodCatalogEntry } from "./store";
 
 export interface StorefrontMillMetrics {
+  kind: string;
   ore: string;
   into: string;
+  withGood: string;
+  withPerRatio: number;
   ratioOre: number;
   ratioProduct: number;
   yieldPct: number;
   batchT: number;
   perIcDayT: number;
+  floorT: number;
   dailyOutputT: number;
   oreUnitCostCr: number;
+  withUnitCostCr: number;
   productUnitPriceCr: number;
   marginPerOutputCr: number;
   dailyProfitCr: number;
@@ -28,6 +33,7 @@ export interface StorefrontSpreadLine {
   spreadPct: number | null;
   inverted: boolean;
   askWithoutStock: boolean;
+  unpricedQuote: boolean;
 }
 
 export interface VendorEconomicsSummary {
@@ -43,6 +49,8 @@ export interface VendorEconomicsSummary {
   spreads: StorefrontSpreadLine[];
   mills: StorefrontMillMetrics[];
   invertedSpreadCount: number;
+  unstockedAskCount: number;
+  unpricedQuoteCount: number;
   warnings: string[];
 }
 
@@ -53,7 +61,17 @@ export interface PortStorefrontEconomicsReport {
   totalBidLiabilityCr: number;
   totalDailyMillProfitCr: number;
   samePortArbitrageGoods: string[];
+  totalUnstockedAsks: number;
+  totalUnpricedQuotes: number;
   totalWarnings: number;
+}
+
+export interface StorefrontRepairResult {
+  nextDef: Record<string, unknown>;
+  fixedSpreads: number;
+  seededStock: number;
+  repairedPrices: number;
+  totalFixed: number;
 }
 
 function asObj(v: unknown): Record<string, unknown> | null {
@@ -91,12 +109,37 @@ export function analyzePortStorefrontEconomics(
     if (id) orgCapById.set(id, Math.max(0, asNum(o.capital_major, 0)));
   }
 
-  // Track port-wide min ask and max bid per good to catch cross-vendor same-port loops
+  // Pass 1: collect port-wide positive asks/bids so cross-vendor loops & mill inputs resolve cleanly
   const portMinAsk = new Map<string, number>();
   const portMaxBid = new Map<string, number>();
+  const rawVendors = asArr(portDef.vendors);
+  for (let vIdx = 0; vIdx < rawVendors.length; vIdx++) {
+    const v = asObj(rawVendors[vIdx]);
+    if (!v) continue;
+    for (const rawAsk of asArr(v.asks)) {
+      const a = asObj(rawAsk);
+      if (!a) continue;
+      const g = asStr(a.good);
+      const p = asNum(a.price_major, 0);
+      if (g && p > 0) {
+        const prev = portMinAsk.get(g);
+        if (prev === undefined || p < prev) portMinAsk.set(g, p);
+      }
+    }
+    for (const rawBid of asArr(v.bids)) {
+      const b = asObj(rawBid);
+      if (!b) continue;
+      const g = asStr(b.good);
+      const p = asNum(b.price_major, 0);
+      if (g && p > 0) {
+        const prev = portMaxBid.get(g);
+        if (prev === undefined || p > prev) portMaxBid.set(g, p);
+      }
+    }
+  }
+
   const vendors: VendorEconomicsSummary[] = [];
 
-  const rawVendors = asArr(portDef.vendors);
   for (let vIdx = 0; vIdx < rawVendors.length; vIdx++) {
     const v = asObj(rawVendors[vIdx]);
     if (!v) continue;
@@ -116,15 +159,19 @@ export function analyzePortStorefrontEconomics(
     }
 
     const askByGood = new Map<string, number>();
+    const unpricedGoods = new Set<string>();
     for (const rawAsk of asArr(v.asks)) {
       const a = asObj(rawAsk);
       if (!a) continue;
       const g = asStr(a.good);
-      const p = Math.max(0, asNum(a.price_major, 0));
+      const p = asNum(a.price_major, 0);
       if (!g) continue;
-      askByGood.set(g, p);
-      const prev = portMinAsk.get(g);
-      if (prev === undefined || p < prev) portMinAsk.set(g, p);
+      if (p > 0) {
+        askByGood.set(g, p);
+      } else {
+        askByGood.set(g, 0);
+        unpricedGoods.add(g);
+      }
     }
 
     const bidByGood = new Map<string, { price: number; intake: number }>();
@@ -132,12 +179,15 @@ export function analyzePortStorefrontEconomics(
       const b = asObj(rawBid);
       if (!b) continue;
       const g = asStr(b.good);
-      const p = Math.max(0, asNum(b.price_major, 0));
+      const p = asNum(b.price_major, 0);
       const intake = Math.max(0, asNum(b.intake, 0));
       if (!g) continue;
-      bidByGood.set(g, { price: p, intake });
-      const prev = portMaxBid.get(g);
-      if (prev === undefined || p > prev) portMaxBid.set(g, p);
+      if (p > 0) {
+        bidByGood.set(g, { price: p, intake });
+      } else {
+        bidByGood.set(g, { price: 0, intake });
+        unpricedGoods.add(g);
+      }
     }
 
     const goodIds = new Set<string>([
@@ -151,26 +201,45 @@ export function analyzePortStorefrontEconomics(
     let stockValuationCr = 0;
     let bidLiabilityCr = 0;
     let invertedSpreadCount = 0;
+    let unstockedAskCount = 0;
+    let unpricedQuoteCount = 0;
 
     for (const g of [...goodIds].sort()) {
       const ref = refByGood.get(g) ?? null;
-      const askCr = askByGood.get(g) ?? null;
+      const hasAsk = askByGood.has(g);
+      const askCr = hasAsk ? (askByGood.get(g) ?? 0) : null;
       const bidInfo = bidByGood.get(g) ?? null;
       const bidCr = bidInfo ? bidInfo.price : null;
       const intakeQty = bidInfo ? bidInfo.intake : 0;
       const stockQty = stockQtyByGood.get(g) ?? 0;
 
-      const unitVal = askCr ?? ref ?? bidCr ?? 0;
+      const unitVal =
+        (askCr !== null && askCr > 0 ? askCr : null) ??
+        ref ??
+        (bidCr !== null && bidCr > 0 ? bidCr : null) ??
+        0;
       stockValuationCr += stockQty * unitVal;
-      if (bidCr !== null) bidLiabilityCr += bidCr * intakeQty;
+      if (bidCr !== null && bidCr > 0) bidLiabilityCr += bidCr * intakeQty;
 
-      const inverted = askCr !== null && bidCr !== null && bidCr >= askCr;
+      const unpricedQuote = unpricedGoods.has(g);
+      const inverted =
+        askCr !== null &&
+        askCr > 0 &&
+        bidCr !== null &&
+        bidCr > 0 &&
+        bidCr >= askCr;
       const askWithoutStock = askCr !== null && stockQty <= 0;
       const spreadPct =
-        askCr !== null && bidCr !== null && askCr > 0
+        askCr !== null && bidCr !== null && askCr > 0 && bidCr > 0
           ? Number((((askCr - bidCr) / askCr) * 100).toFixed(1))
           : null;
 
+      if (unpricedQuote) {
+        unpricedQuoteCount += 1;
+        warnings.push(
+          `Unpriced quote for '${g}' (price_major <= 0) will not trade until priced.`,
+        );
+      }
       if (inverted) {
         invertedSpreadCount += 1;
         warnings.push(
@@ -178,6 +247,7 @@ export function analyzePortStorefrontEconomics(
         );
       }
       if (askWithoutStock) {
+        unstockedAskCount += 1;
         warnings.push(`Ask listed for '${g}' with 0 stock on hand.`);
       }
 
@@ -191,47 +261,86 @@ export function analyzePortStorefrontEconomics(
         spreadPct,
         inverted,
         askWithoutStock,
+        unpricedQuote,
       });
     }
+
+    const resolveInputCost = (goodId: string): number => {
+      if (!goodId) return 0;
+      const vb = bidByGood.get(goodId)?.price ?? 0;
+      if (vb > 0) return vb;
+      const rf = refByGood.get(goodId) ?? 0;
+      if (rf > 0) return rf;
+      const va = askByGood.get(goodId) ?? 0;
+      if (va > 0) return va;
+      return portMaxBid.get(goodId) ?? portMinAsk.get(goodId) ?? 0;
+    };
+
+    const resolveOutputPrice = (goodId: string): number => {
+      if (!goodId) return 0;
+      const va = askByGood.get(goodId) ?? 0;
+      if (va > 0) return va;
+      const rf = refByGood.get(goodId) ?? 0;
+      if (rf > 0) return rf;
+      const vb = bidByGood.get(goodId)?.price ?? 0;
+      if (vb > 0) return vb;
+      return portMinAsk.get(goodId) ?? portMaxBid.get(goodId) ?? 0;
+    };
 
     const mills: StorefrontMillMetrics[] = [];
     let dailyMillProfitCr = 0;
     for (const rawMill of asArr(v.mill)) {
       const m = asObj(rawMill);
       if (!m) continue;
+      const kind = asStr(m.kind, "smelt");
       const ore = asStr(m.ore);
       const into = asStr(m.into);
       const ratio = asObj(m.ratio);
       const ratioOre = Math.max(1, asNum(ratio?.ore ?? m.ratio_ore, 1));
       const ratioProduct = Math.max(1, asNum(ratio?.product ?? m.ratio_product, 1));
+      const withObj = asObj(m.with);
+      const withGood = asStr(withObj?.good);
+      const withPerRatio = withGood ? Math.max(0, asNum(withObj?.per_ratio, 1)) : 0;
       const batchT = Math.max(0, asNum(m.batch_t, 0));
       const perIcDayT = Math.max(0, asNum(m.per_ic_day_t, 0));
+      const floorT = Math.max(0, asNum(m.floor_t, 0));
       const yieldPct = Number(((ratioProduct / ratioOre) * 100).toFixed(1));
       const dailyOutputT = Number(((perIcDayT * ratioProduct) / ratioOre).toFixed(2));
 
-      const oreUnitCostCr = bidByGood.get(ore)?.price ?? refByGood.get(ore) ?? 0;
-      const productUnitPriceCr = askByGood.get(into) ?? refByGood.get(into) ?? 0;
-      const inputCostPerOutput = (ratioOre / ratioProduct) * oreUnitCostCr;
+      const oreUnitCostCr = resolveInputCost(ore);
+      const withUnitCostCr = withGood ? resolveInputCost(withGood) : 0;
+      const productUnitPriceCr = resolveOutputPrice(into);
+      const inputCostPerOutput =
+        (ratioOre / ratioProduct) * oreUnitCostCr +
+        (withGood && withPerRatio > 0
+          ? (withPerRatio / ratioProduct) * withUnitCostCr
+          : 0);
       const marginPerOutputCr = Number((productUnitPriceCr - inputCostPerOutput).toFixed(1));
       const dailyProfitCr = Math.round(dailyOutputT * marginPerOutputCr);
       dailyMillProfitCr += dailyProfitCr;
 
       if (marginPerOutputCr < 0) {
+        const inputLabel = withGood ? `${ore} + ${withGood}` : ore;
         warnings.push(
-          `Mill ${ore} -> ${into} loses ${Math.abs(marginPerOutputCr)} cr per refined unit.`,
+          `Mill ${inputLabel} -> ${into} loses ${Math.abs(marginPerOutputCr)} cr per refined unit.`,
         );
       }
 
       mills.push({
+        kind,
         ore,
         into,
+        withGood,
+        withPerRatio,
         ratioOre,
         ratioProduct,
         yieldPct,
         batchT,
         perIcDayT,
+        floorT,
         dailyOutputT,
         oreUnitCostCr,
+        withUnitCostCr,
         productUnitPriceCr,
         marginPerOutputCr,
         dailyProfitCr,
@@ -263,6 +372,8 @@ export function analyzePortStorefrontEconomics(
       spreads,
       mills,
       invertedSpreadCount,
+      unstockedAskCount,
+      unpricedQuoteCount,
       warnings,
     });
   }
@@ -276,6 +387,8 @@ export function analyzePortStorefrontEconomics(
   }
   samePortArbitrageGoods.sort();
 
+  const totalUnstockedAsks = vendors.reduce((a, v) => a + v.unstockedAskCount, 0);
+  const totalUnpricedQuotes = vendors.reduce((a, v) => a + v.unpricedQuoteCount, 0);
   const totalWarnings =
     vendors.reduce((acc, v) => acc + v.warnings.length, 0) +
     samePortArbitrageGoods.length;
@@ -287,6 +400,8 @@ export function analyzePortStorefrontEconomics(
     totalBidLiabilityCr: vendors.reduce((a, v) => a + v.bidLiabilityCr, 0),
     totalDailyMillProfitCr: vendors.reduce((a, v) => a + v.dailyMillProfitCr, 0),
     samePortArbitrageGoods,
+    totalUnstockedAsks,
+    totalUnpricedQuotes,
     totalWarnings,
   };
 }
@@ -334,4 +449,88 @@ export function repairPortInvertedSpreads(
     }
   }
   return { nextDef, fixedCount };
+}
+
+/**
+ * One-click port storefront healer: repairs unpriced (<= 0) quotes from catalog
+ * references, clamps inverted same-port spreads, and seeds starter stock for
+ * asks with 0 inventory on hand.
+ */
+export function repairPortStorefrontIssues(
+  portDef: Record<string, unknown>,
+  goods: ReadonlyArray<Pick<GoodCatalogEntry, "id" | "reference_major">> = [],
+  targetSpreadPct = 10,
+  starterStockQty = 100,
+): StorefrontRepairResult {
+  const refByGood = new Map<string, number>();
+  for (const g of goods) {
+    if (g.reference_major > 0) refByGood.set(g.id, g.reference_major);
+  }
+
+  const nextDef = JSON.parse(JSON.stringify(portDef)) as Record<string, unknown>;
+  const rawVendors = asArr(nextDef.vendors);
+  let repairedPrices = 0;
+  let seededStock = 0;
+
+  // 1. Repair <= 0 prices and seed missing stock for active asks
+  for (const rawV of rawVendors) {
+    const v = asObj(rawV);
+    if (!v) continue;
+
+    const stockArr = Array.isArray(v.stock) ? (v.stock as unknown[]) : [];
+    const stockTotals = new Map<string, number>();
+    for (const rawSt of stockArr) {
+      const st = asObj(rawSt);
+      if (!st) continue;
+      const g = asStr(st.good);
+      if (!g) continue;
+      stockTotals.set(g, (stockTotals.get(g) ?? 0) + Math.max(0, asNum(st.qty, 0)));
+    }
+
+    let vendorSeeded = false;
+    for (const rawAsk of asArr(v.asks)) {
+      const a = asObj(rawAsk);
+      if (!a) continue;
+      const g = asStr(a.good);
+      if (!g) continue;
+      if (asNum(a.price_major, 0) <= 0) {
+        a.price_major = Math.max(1, Math.round(refByGood.get(g) ?? 100));
+        repairedPrices += 1;
+      }
+      if ((stockTotals.get(g) ?? 0) <= 0) {
+        const qty = Math.max(1, Math.round(starterStockQty));
+        stockArr.push({ good: g, qty, grade: 50, issue: 1 });
+        stockTotals.set(g, qty);
+        seededStock += 1;
+        vendorSeeded = true;
+      }
+    }
+    if (vendorSeeded && !Array.isArray(v.stock)) {
+      v.stock = stockArr;
+    }
+
+    for (const rawBid of asArr(v.bids)) {
+      const b = asObj(rawBid);
+      if (!b) continue;
+      const g = asStr(b.good);
+      if (!g) continue;
+      if (asNum(b.price_major, 0) <= 0) {
+        const ref = refByGood.get(g) ?? 100;
+        b.price_major = Math.max(1, Math.floor(ref * 0.9));
+        repairedPrices += 1;
+      }
+    }
+  }
+
+  // 2. Clamp any inverted same-port spreads
+  const spreadRes = repairPortInvertedSpreads(nextDef, targetSpreadPct);
+  const fixedSpreads = spreadRes.fixedCount;
+  const totalFixed = fixedSpreads + seededStock + repairedPrices;
+  return {
+    nextDef: spreadRes.nextDef,
+    fixedSpreads,
+    seededStock,
+    repairedPrices,
+    totalFixed,
+  };
 }

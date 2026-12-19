@@ -73,4 +73,77 @@ describe("corridor-voyage-sim", () => {
     expect(fastRep.bestLeg?.effectiveDays).toBeLessThan(drayRep.bestLeg!.effectiveDays);
     expect(fastRep.bestLeg?.unitsLoaded).toBe(86);
   });
+
+  it("parses shipped legs[].base_s, hazard, interdiction, directed routes, stowage holds, and thin bids", () => {
+    const shippedStyleDoc: JsonValue = {
+      manifest: { id: "tacsim.lane.ceres_phobos", version: 55 },
+      entries: {
+        ceres_port: {
+          kind: "port",
+          def: {
+            venue: "ceres",
+            location: "ceres_freeport",
+            vendors: [
+              {
+                stock: [{ good: "metal_ore", qty: 500 }],
+                asks: [{ good: "metal_ore", price_major: 60 }],
+                bids: [{ good: "structural_alloys", price_major: 520, intake: 40 }],
+              },
+            ],
+          },
+        },
+        stickney_port: {
+          kind: "port",
+          def: {
+            venue: "stickney",
+            location: "stickney_yards",
+            vendors: [
+              {
+                stock: [{ good: "structural_alloys", qty: 7000 }],
+                asks: [{ good: "structural_alloys", price_major: 450 }],
+                bids: [{ good: "metal_ore", price_major: 160, intake: 240 }],
+              },
+            ],
+          },
+        },
+        ceres_stickney: {
+          kind: "route",
+          def: {
+            from: "ceres_freeport",
+            to: "stickney_yards",
+            legs: [
+              { to: "kirkwood_depot", base_s: 86400, hazard: 4, interdiction: 3 },
+              { to: "stickney_yards", base_s: 777600 },
+            ],
+          },
+        },
+      },
+    };
+    const goods = [
+      { id: "metal_ore", label: "Metal Ore", stowage: "stow.ore", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
+      { id: "structural_alloys", label: "Structural Alloys", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
+    ];
+
+    const drayRep = simulateCorridorVoyages(shippedStyleDoc, goods, "dray");
+    const oreLeg = drayRep.legs.find((l) => l.goodId === "metal_ore");
+    const alloyLeg = drayRep.legs.find((l) => l.goodId === "structural_alloys");
+
+    // 86400 + 777600 = 864000s = 10 days; hazard 4, interdiction 3
+    expect(oreLeg?.effectiveDays).toBe(10);
+    expect(oreLeg?.cumulativeHazard).toBe(4);
+    expect(oreLeg?.cumulativeInterdiction).toBe(3);
+    expect(oreLeg?.stowageIncompatible).toBe(true);
+    expect(oreLeg?.usedReverseFallback).toBe(false);
+    expect(drayRep.incompatibleLegCount).toBe(1);
+
+    // Reverse leg stickney -> ceres has no directed route, so fallback is flagged + thin bid (40 < 100)
+    expect(alloyLeg?.usedReverseFallback).toBe(true);
+    expect(alloyLeg?.thinMarket).toBe(true);
+    expect(alloyLeg?.stowageIncompatible).toBe(false);
+
+    // Switching to Dray-P accepts stow.ore cleanly
+    const drayPRep = simulateCorridorVoyages(shippedStyleDoc, goods, "dray_p");
+    expect(drayPRep.incompatibleLegCount).toBe(0);
+    expect(drayPRep.legs.find((l) => l.goodId === "metal_ore")?.stowageIncompatible).toBe(false);
+  });
 });

@@ -11,12 +11,20 @@ namespace TacSim.UI
     {
         public string GoodId = string.Empty;
         public string GoodLabel = string.Empty;
+        public string Stowage = string.Empty;
         public string BuyPortId = string.Empty;
+        public string BuyVenue = string.Empty;
         public string SellPortId = string.Empty;
+        public string SellVenue = string.Empty;
+        public double AskCr;
+        public double BidCr;
+        public int BuyStockQty;
+        public int SellBidIntake;
         public int UnitsLoaded;
         public int HopCount;
         public double EffectiveDays;
         public double CumulativeHazard;
+        public double CumulativeInterdiction;
         public int GrossProfitCr;
         public int OperatingCostCr;
         public int NetProfitCr;
@@ -24,13 +32,19 @@ namespace TacSim.UI
         public int RiskAdjustedPerDayCr;
         public bool IsSamePortLoop;
         public bool IsDominantOutlier;
+        public bool StowageIncompatible;
+        public bool UsedReverseFallback;
+        public bool ThinMarket;
     }
 
     public sealed class StudioCorridorVoyageReport
     {
         public string HullId = "dray";
+        public string HullLabel = "Dray Freighter (100t)";
         public int MedianNetPerDayCr;
+        public StudioVoyageLegSummary BestLeg;
         public int OutlierCount;
+        public int IncompatibleLegCount;
         public readonly List<StudioVoyageLegSummary> Legs = new List<StudioVoyageLegSummary>();
         public readonly List<string> Warnings = new List<string>();
     }
@@ -39,19 +53,29 @@ namespace TacSim.UI
     {
         private struct HullSpec
         {
+            public string Label;
             public double HoldMassKg;
             public double HoldVolL;
             public double DailyCostCr;
             public double TimeFactor;
+            public string[] AcceptsStowage;
         }
 
         private static HullSpec GetHull(string hullId)
         {
             if (string.Equals(hullId, "dray_p", StringComparison.Ordinal))
-                return new HullSpec { HoldMassKg = 86000, HoldVolL = 103200, DailyCostCr = 1250, TimeFactor = 0.65 };
+                return new HullSpec { Label = "Dray-P Fast Trader (86t)", HoldMassKg = 86000, HoldVolL = 103200, DailyCostCr = 1250, TimeFactor = 0.65, AcceptsStowage = new[] { "stow.bulk", "stow.ore" } };
             if (string.Equals(hullId, "corvette", StringComparison.Ordinal))
-                return new HullSpec { HoldMassKg = 100000, HoldVolL = 120000, DailyCostCr = 2400, TimeFactor = 0.45 };
-            return new HullSpec { HoldMassKg = 100000, HoldVolL = 120000, DailyCostCr = 800, TimeFactor = 1.0 };
+                return new HullSpec { Label = "Corvette Armed Runner (100t)", HoldMassKg = 100000, HoldVolL = 120000, DailyCostCr = 2400, TimeFactor = 0.45, AcceptsStowage = new[] { "stow.bulk" } };
+            return new HullSpec { Label = "Dray Freighter (100t)", HoldMassKg = 100000, HoldVolL = 120000, DailyCostCr = 800, TimeFactor = 1.0, AcceptsStowage = new[] { "stow.bulk" } };
+        }
+
+        private static bool HullAccepts(HullSpec hull, string stowage)
+        {
+            if (string.IsNullOrEmpty(stowage) || hull.AcceptsStowage == null) return true;
+            for (int i = 0; i < hull.AcceptsStowage.Length; i++)
+                if (string.Equals(hull.AcceptsStowage[i], stowage, StringComparison.Ordinal)) return true;
+            return false;
         }
 
         private sealed class PortData
@@ -60,24 +84,26 @@ namespace TacSim.UI
             public string Venue = string.Empty;
             public string Location = string.Empty;
             public readonly Dictionary<string, double> Asks = new Dictionary<string, double>(StringComparer.Ordinal);
-            public readonly Dictionary<string, double> Bids = new Dictionary<string, double>(StringComparer.Ordinal);
+            public readonly Dictionary<string, (double price, int intake)> Bids = new Dictionary<string, (double, int)>(StringComparer.Ordinal);
+            public readonly Dictionary<string, double> Stock = new Dictionary<string, double>(StringComparer.Ordinal);
         }
 
         private static bool TryShortestPath(
-            Dictionary<string, List<(string to, double days, double hazard)>> adj,
+            Dictionary<string, List<(string to, double days, double hazard, double interdiction)>> adj,
             string startLoc,
             string endLoc,
             out double days,
             out double hazard,
+            out double interdiction,
             out int hops)
         {
-            days = 0; hazard = 0; hops = 0;
+            days = 0; hazard = 0; interdiction = 0; hops = 0;
             if (string.IsNullOrEmpty(startLoc) || string.IsNullOrEmpty(endLoc)) return false;
             if (string.Equals(startLoc, endLoc, StringComparison.Ordinal)) return true;
 
-            var best = new Dictionary<string, (double d, double h, int hops)>(StringComparer.Ordinal);
+            var best = new Dictionary<string, (double d, double h, double intr, int hops)>(StringComparer.Ordinal);
             var visited = new HashSet<string>(StringComparer.Ordinal);
-            best[startLoc] = (0, 0, 0);
+            best[startLoc] = (0, 0, 0, 0);
 
             while (true)
             {
@@ -95,7 +121,7 @@ namespace TacSim.UI
                 if (string.Equals(cur, endLoc, StringComparison.Ordinal))
                 {
                     var ans = best[cur];
-                    days = ans.d; hazard = ans.h; hops = ans.hops;
+                    days = ans.d; hazard = ans.h; interdiction = ans.intr; hops = ans.hops;
                     return true;
                 }
                 visited.Add(cur);
@@ -105,7 +131,7 @@ namespace TacSim.UI
                 {
                     double nd = st.d + edges[i].days;
                     if (!best.TryGetValue(edges[i].to, out var prev) || nd < prev.d)
-                        best[edges[i].to] = (nd, st.h + edges[i].hazard, st.hops + 1);
+                        best[edges[i].to] = (nd, st.h + edges[i].hazard, st.intr + edges[i].interdiction, st.hops + 1);
                 }
             }
             return false;
@@ -116,15 +142,16 @@ namespace TacSim.UI
             IReadOnlyList<StudioGoodEntry> goods = null,
             string hullId = "dray")
         {
-            var rep = new StudioCorridorVoyageReport { HullId = hullId };
+            var hull = GetHull(hullId);
+            var rep = new StudioCorridorVoyageReport { HullId = hullId, HullLabel = hull.Label };
             if (corridorDoc == null || !corridorDoc.IsObject) return rep;
             var entries = corridorDoc["entries"].AsObject();
             if (entries == null) return rep;
 
-            var hull = GetHull(hullId);
             var goodLabel = new Dictionary<string, string>(StringComparer.Ordinal);
             var goodMass = new Dictionary<string, double>(StringComparer.Ordinal);
             var goodVol = new Dictionary<string, double>(StringComparer.Ordinal);
+            var goodStow = new Dictionary<string, string>(StringComparer.Ordinal);
             if (goods != null)
             {
                 for (int i = 0; i < goods.Count; i++)
@@ -134,15 +161,17 @@ namespace TacSim.UI
                     double vL = goods[i].Measures.TryGetValue("si.volume_l", out double vv) && vv > 0 ? vv : 1000.0;
                     goodMass[goods[i].Id] = Math.Max(1.0, mKg);
                     goodVol[goods[i].Id] = Math.Max(1.0, vL);
+                    goodStow[goods[i].Id] = string.IsNullOrEmpty(goods[i].Stowage) ? string.Empty : goods[i].Stowage.Trim();
                 }
             }
 
-            var adj = new Dictionary<string, List<(string to, double days, double hazard)>>(StringComparer.Ordinal);
-            void AddEdge(string a, string b, double d, double h)
+            var directedAdj = new Dictionary<string, List<(string to, double days, double hazard, double interdiction)>>(StringComparer.Ordinal);
+            var undirectedAdj = new Dictionary<string, List<(string to, double days, double hazard, double interdiction)>>(StringComparer.Ordinal);
+            void AddEdge(Dictionary<string, List<(string to, double days, double hazard, double interdiction)>> map, string a, string b, double d, double h, double intr)
             {
                 if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return;
-                if (!adj.TryGetValue(a, out var list)) { list = new List<(string, double, double)>(); adj[a] = list; }
-                list.Add((b, Math.Max(0.25, d), Math.Max(0.0, h)));
+                if (!map.TryGetValue(a, out var list)) { list = new List<(string, double, double, double)>(); map[a] = list; }
+                list.Add((b, Math.Max(0.25, d), Math.Max(0.0, h), Math.Max(0.0, intr)));
             }
 
             var ports = new List<PortData>();
@@ -158,14 +187,41 @@ namespace TacSim.UI
 
                 if (kind == "route")
                 {
-                    string f = def.Str("from", string.Empty);
-                    string t = def.Str("to", string.Empty);
+                    string f = def.Str("from", def.Str("origin", string.Empty));
+                    string t = def.Str("to", def.Str("destination", string.Empty));
                     double d = def.Double("duration_days", 0.0);
-                    if (d <= 0) d = def.Double("base_days", 0.0);
-                    if (d <= 0) d = def.Double("days", 2.0);
-                    double h = Math.Max(def.Double("hazard", 0.0), def.Double("max_hazard", 0.0));
-                    AddEdge(f, t, d, h);
-                    AddEdge(t, f, d, h);
+                    if (d <= 0.0) d = def.Double("base_days", 0.0);
+                    if (d <= 0.0) d = def.Double("days", 0.0);
+                    if (d <= 0.0)
+                    {
+                        double durS = def.Double("duration_seconds", 0.0);
+                        if (durS > 0.0) d = durS / 86400.0;
+                    }
+                    double legS = 0.0;
+                    double legH = 0.0;
+                    double legIntr = 0.0;
+                    var legsArr = def["legs"].AsArray();
+                    if (legsArr != null)
+                    {
+                        for (int i = 0; i < legsArr.Count; i++)
+                        {
+                            if (!legsArr[i].IsObject) continue;
+                            legS += Math.Max(0.0, legsArr[i].Double("base_s", 0.0));
+                            legH += Math.Max(0.0, legsArr[i].Double("hazard", 0.0));
+                            legIntr += Math.Max(0.0, legsArr[i].Double("interdiction", 0.0));
+                        }
+                    }
+                    if (d <= 0.0 && legS > 0.0) d = legS / 86400.0;
+                    if (d <= 0.0) d = 2.0;
+
+                    double topH = Math.Max(def.Double("hazard", 0.0), Math.Max(def.Double("max_hazard", 0.0), def.Double("risk", 0.0)));
+                    double topIntr = Math.Max(def.Double("interdiction", 0.0), def.Double("max_interdiction", 0.0));
+                    double h = Math.Max(topH, legH);
+                    double intr = Math.Max(topIntr, legIntr);
+
+                    AddEdge(directedAdj, f, t, d, h, intr);
+                    AddEdge(undirectedAdj, f, t, d, h, intr);
+                    AddEdge(undirectedAdj, t, f, d, h, intr);
                 }
                 else if (kind == "port")
                 {
@@ -180,6 +236,20 @@ namespace TacSim.UI
                     {
                         for (int i = 0; i < vendors.Count; i++)
                         {
+                            var stock = vendors[i]["stock"].AsArray();
+                            if (stock != null)
+                            {
+                                for (int j = 0; j < stock.Count; j++)
+                                {
+                                    string g = stock[j].Str("good", string.Empty);
+                                    double qty = Math.Max(0.0, stock[j].Double("qty", 0.0));
+                                    if (!string.IsNullOrEmpty(g) && qty > 0.0)
+                                    {
+                                        pd.Stock.TryGetValue(g, out double cur);
+                                        pd.Stock[g] = cur + qty;
+                                    }
+                                }
+                            }
                             var asks = vendors[i]["asks"].AsArray();
                             if (asks != null)
                             {
@@ -201,10 +271,11 @@ namespace TacSim.UI
                                 {
                                     string g = bids[j].Str("good", string.Empty);
                                     double p = bids[j].Double("price_major", 0.0);
+                                    int intake = Math.Max(0, bids[j].Int("intake", 0));
                                     if (!string.IsNullOrEmpty(g) && p > 0)
                                     {
                                         allGoods.Add(g);
-                                        if (!pd.Bids.TryGetValue(g, out double prev) || p > prev) pd.Bids[g] = p;
+                                        if (!pd.Bids.TryGetValue(g, out var prev) || p > prev.price) pd.Bids[g] = (p, intake);
                                     }
                                 }
                             }
@@ -217,44 +288,65 @@ namespace TacSim.UI
             foreach (string g in allGoods)
             {
                 PortData buyPort = null; double buyPrice = double.PositiveInfinity;
-                PortData sellPort = null; double sellPrice = double.NegativeInfinity;
+                PortData sellPort = null; double sellPrice = double.NegativeInfinity; int sellIntake = 0;
                 for (int i = 0; i < ports.Count; i++)
                 {
                     if (ports[i].Asks.TryGetValue(g, out double a) && a < buyPrice) { buyPrice = a; buyPort = ports[i]; }
-                    if (ports[i].Bids.TryGetValue(g, out double b) && b > sellPrice) { sellPrice = b; sellPort = ports[i]; }
+                    if (ports[i].Bids.TryGetValue(g, out var b) && b.price > sellPrice) { sellPrice = b.price; sellPort = ports[i]; sellIntake = b.intake; }
                 }
                 if (buyPort == null || sellPort == null || sellPrice <= buyPrice) continue;
 
                 double mKg = goodMass.TryGetValue(g, out double mm) ? mm : 1000.0;
                 double vL = goodVol.TryGetValue(g, out double vv) ? vv : 1000.0;
+                string stow = goodStow.TryGetValue(g, out string st) ? st : string.Empty;
                 int units = Math.Max(1, Math.Min((int)Math.Floor(hull.HoldMassKg / mKg), (int)Math.Floor(hull.HoldVolL / vL)));
+                bool stowIncompatible = !HullAccepts(hull, stow);
 
                 bool sameLoop = string.Equals(buyPort.PortId, sellPort.PortId, StringComparison.Ordinal);
-                bool found = TryShortestPath(adj, buyPort.Location, sellPort.Location, out double rawDays, out double haz, out int hops);
-                if (!found) { rawDays = sameLoop ? 0.5 : 4.0; haz = 0; hops = sameLoop ? 0 : 1; }
+                bool usedReverseFallback = false;
+                bool found = TryShortestPath(directedAdj, buyPort.Location, sellPort.Location, out double rawDays, out double haz, out double intr, out int hops);
+                if (!found && !sameLoop)
+                {
+                    found = TryShortestPath(undirectedAdj, buyPort.Location, sellPort.Location, out rawDays, out haz, out intr, out hops);
+                    if (found) usedReverseFallback = true;
+                }
+                if (!found) { rawDays = sameLoop ? 0.5 : 4.0; haz = 0; intr = 0; hops = sameLoop ? 0 : 1; }
                 double effDays = Math.Round(Math.Max(0.5, (sameLoop ? 0.5 : rawDays) * hull.TimeFactor), 2);
                 int gross = (int)Math.Round(units * (sellPrice - buyPrice));
                 int opCost = (int)Math.Round(effDays * hull.DailyCostCr);
                 int net = gross - opCost;
                 int netDay = (int)Math.Round(net / Math.Max(0.5, effDays));
-                int riskAdj = (int)Math.Round(netDay / (1.0 + haz * 0.15));
+                int riskAdj = (int)Math.Round(netDay / (1.0 + haz * 0.15 + intr * 0.1));
+                buyPort.Stock.TryGetValue(g, out double buyStock);
+                bool thinMarket = sellIntake > 0 && sellIntake < units;
 
                 rep.Legs.Add(new StudioVoyageLegSummary
                 {
                     GoodId = g,
                     GoodLabel = goodLabel.TryGetValue(g, out string gl) ? gl : g,
+                    Stowage = stow,
                     BuyPortId = buyPort.PortId,
+                    BuyVenue = buyPort.Venue,
                     SellPortId = sellPort.PortId,
+                    SellVenue = sellPort.Venue,
+                    AskCr = buyPrice,
+                    BidCr = sellPrice,
+                    BuyStockQty = (int)Math.Round(buyStock),
+                    SellBidIntake = sellIntake,
                     UnitsLoaded = units,
                     HopCount = hops,
                     EffectiveDays = effDays,
                     CumulativeHazard = Math.Round(haz, 1),
+                    CumulativeInterdiction = Math.Round(intr, 1),
                     GrossProfitCr = gross,
                     OperatingCostCr = opCost,
                     NetProfitCr = net,
                     NetProfitPerDayCr = netDay,
                     RiskAdjustedPerDayCr = riskAdj,
                     IsSamePortLoop = sameLoop,
+                    StowageIncompatible = stowIncompatible,
+                    UsedReverseFallback = usedReverseFallback,
+                    ThinMarket = thinMarket,
                 });
             }
 
@@ -263,6 +355,7 @@ namespace TacSim.UI
                 int cmp = b.NetProfitPerDayCr.CompareTo(a.NetProfitPerDayCr);
                 return cmp != 0 ? cmp : string.CompareOrdinal(a.GoodId, b.GoodId);
             });
+            rep.BestLeg = rep.Legs.Count > 0 ? rep.Legs[0] : null;
 
             var pos = new List<int>();
             for (int i = 0; i < rep.Legs.Count; i++)
@@ -284,6 +377,15 @@ namespace TacSim.UI
                     leg.IsDominantOutlier = true;
                     rep.OutlierCount++;
                     rep.Warnings.Add($"Dominant trade outlier on '{leg.GoodLabel}' ({leg.NetProfitPerDayCr} cr/day).");
+                }
+                if (leg.StowageIncompatible)
+                {
+                    rep.IncompatibleLegCount++;
+                    rep.Warnings.Add($"Hold mismatch: '{leg.GoodLabel}' ({leg.Stowage}) is not accepted by {hull.Label}.");
+                }
+                if (leg.UsedReverseFallback)
+                {
+                    rep.Warnings.Add($"No directed route from {leg.BuyVenue} to {leg.SellVenue} for '{leg.GoodLabel}'; transit estimated via reverse leg.");
                 }
             }
 

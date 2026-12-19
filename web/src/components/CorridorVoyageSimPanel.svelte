@@ -13,7 +13,9 @@
     goods = [],
   }: {
     documentJson: JsonValue | null;
-    goods?: ReadonlyArray<Pick<GoodCatalogEntry, "id" | "label" | "measures">>;
+    goods?: ReadonlyArray<
+      Pick<GoodCatalogEntry, "id" | "label" | "measures"> & { stowage?: string }
+    >;
   } = $props();
 
   let selectedHullId = $state("dray");
@@ -41,6 +43,9 @@
         <span class="chip">
           Median: <strong>{report.medianNetPerDayCr.toLocaleString()} cr/d</strong>
         </span>
+        {#if report.incompatibleLegCount > 0}
+          <span class="chip warn">{report.incompatibleLegCount} hold mismatch</span>
+        {/if}
         {#if report.outlierCount > 0}
           <span class="chip warn">{report.outlierCount} outlier(s)</span>
         {:else}
@@ -72,9 +77,19 @@
         </thead>
         <tbody>
           {#each report.legs.slice(0, 10) as leg (leg.goodId)}
-            <tr class:outlier={leg.isDominantOutlier}>
-              <td><strong>{leg.goodLabel}</strong></td>
-              <td>{leg.buyVenue} → {leg.sellVenue} ({leg.hopCount}h · {leg.effectiveDays}d · haz {leg.cumulativeHazard})</td>
+            <tr class:outlier={leg.isDominantOutlier || leg.stowageIncompatible}>
+              <td>
+                <strong>{leg.goodLabel}</strong>
+                {#if leg.stowageIncompatible}
+                  <span class="mini-tag warn">Hold mismatch</span>
+                {/if}
+                {#if leg.thinMarket}
+                  <span class="mini-tag">Thin bid ({leg.sellBidIntake}u)</span>
+                {/if}
+              </td>
+              <td>
+                {leg.buyVenue} → {leg.sellVenue} ({leg.hopCount}h · {leg.effectiveDays}d · haz {leg.cumulativeHazard}{#if leg.cumulativeInterdiction > 0} · int {leg.cumulativeInterdiction}{/if}{#if leg.usedReverseFallback} · 1-way est.{/if})
+              </td>
               <td>{leg.unitsLoaded} u</td>
               <td class="muted">-{leg.operatingCostCr.toLocaleString()} cr</td>
               <td class:pos={leg.netProfitCr > 0} class:neg={leg.netProfitCr <= 0}>
@@ -170,5 +185,18 @@
   }
   .muted {
     color: #94a3b8;
+  }
+  .mini-tag {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 0 4px;
+    border-radius: 3px;
+    font-size: 9px;
+    background: rgba(51, 65, 85, 0.85);
+    color: #cbd5e1;
+  }
+  .mini-tag.warn {
+    background: rgba(180, 83, 9, 0.35);
+    color: #fde68a;
   }
 </style>

@@ -10,6 +10,7 @@ export interface FreighterHullPreset {
   holdVolumeL: number;
   dailyOperatingCostCr: number;
   transitTimeFactor: number;
+  acceptsStowage: readonly string[];
 }
 
 export const FREIGHTER_HULL_PRESETS: readonly FreighterHullPreset[] = [
@@ -20,6 +21,7 @@ export const FREIGHTER_HULL_PRESETS: readonly FreighterHullPreset[] = [
     holdVolumeL: 120_000,
     dailyOperatingCostCr: 800,
     transitTimeFactor: 1.0,
+    acceptsStowage: ["stow.bulk"],
   },
   {
     id: "dray_p",
@@ -28,6 +30,7 @@ export const FREIGHTER_HULL_PRESETS: readonly FreighterHullPreset[] = [
     holdVolumeL: 103_200,
     dailyOperatingCostCr: 1250,
     transitTimeFactor: 0.65,
+    acceptsStowage: ["stow.bulk", "stow.ore"],
   },
   {
     id: "corvette",
@@ -36,22 +39,27 @@ export const FREIGHTER_HULL_PRESETS: readonly FreighterHullPreset[] = [
     holdVolumeL: 120_000,
     dailyOperatingCostCr: 2400,
     transitTimeFactor: 0.45,
+    acceptsStowage: ["stow.bulk"],
   },
 ] as const;
 
 export interface VoyageLegSummary {
   goodId: string;
   goodLabel: string;
+  stowage: string;
   buyPortId: string;
   buyVenue: string;
   sellPortId: string;
   sellVenue: string;
   askCr: number;
   bidCr: number;
+  buyStockQty: number;
+  sellBidIntake: number;
   unitsLoaded: number;
   hopCount: number;
   effectiveDays: number;
   cumulativeHazard: number;
+  cumulativeInterdiction: number;
   grossProfitCr: number;
   operatingCostCr: number;
   netProfitCr: number;
@@ -59,6 +67,9 @@ export interface VoyageLegSummary {
   riskAdjustedPerDayCr: number;
   isSamePortLoop: boolean;
   isDominantOutlier: boolean;
+  stowageIncompatible: boolean;
+  usedReverseFallback: boolean;
+  thinMarket: boolean;
 }
 
 export interface CorridorVoyageSimReport {
@@ -67,6 +78,7 @@ export interface CorridorVoyageSimReport {
   medianNetPerDayCr: number;
   bestLeg: VoyageLegSummary | null;
   outlierCount: number;
+  incompatibleLegCount: number;
   warnings: string[];
 }
 
@@ -94,19 +106,23 @@ interface RouteEdge {
   to: string;
   days: number;
   hazard: number;
+  interdiction: number;
 }
 
 function shortestRoute(
   adj: Map<string, RouteEdge[]>,
   startLoc: string,
   endLoc: string,
-): { days: number; hazard: number; hops: number } | null {
+): { days: number; hazard: number; interdiction: number; hops: number } | null {
   if (!startLoc || !endLoc) return null;
-  if (startLoc === endLoc) return { days: 0, hazard: 0, hops: 0 };
+  if (startLoc === endLoc) return { days: 0, hazard: 0, interdiction: 0, hops: 0 };
 
-  const best = new Map<string, { days: number; hazard: number; hops: number }>();
+  const best = new Map<
+    string,
+    { days: number; hazard: number; interdiction: number; hops: number }
+  >();
   const visited = new Set<string>();
-  best.set(startLoc, { days: 0, hazard: 0, hops: 0 });
+  best.set(startLoc, { days: 0, hazard: 0, interdiction: 0, hops: 0 });
 
   while (true) {
     let cur: string | null = null;
@@ -128,6 +144,7 @@ function shortestRoute(
         best.set(edge.to, {
           days: nextDays,
           hazard: curState.hazard + edge.hazard,
+          interdiction: curState.interdiction + edge.interdiction,
           hops: curState.hops + 1,
         });
       }
@@ -136,9 +153,64 @@ function shortestRoute(
   return null;
 }
 
+function extractRouteMetrics(def: JsonObject): {
+  from: string;
+  to: string;
+  days: number;
+  hazard: number;
+  interdiction: number;
+} {
+  const from = asStr(def.from) || asStr(def.origin);
+  const to = asStr(def.to) || asStr(def.destination);
+
+  let days =
+    asNum(def.duration_days, 0) ||
+    asNum(def.base_days, 0) ||
+    asNum(def.days, 0);
+  if (days <= 0) {
+    const durS = asNum(def.duration_seconds, 0);
+    if (durS > 0) days = durS / 86400;
+  }
+
+  let legSeconds = 0;
+  let legHazard = 0;
+  let legInterdiction = 0;
+  for (const rawLeg of asArr(def.legs)) {
+    const leg = asObj(rawLeg);
+    if (!leg) continue;
+    legSeconds += Math.max(0, asNum(leg.base_s, 0));
+    legHazard += Math.max(0, asNum(leg.hazard, 0));
+    legInterdiction += Math.max(0, asNum(leg.interdiction, 0));
+  }
+  if (days <= 0 && legSeconds > 0) {
+    days = legSeconds / 86400;
+  }
+  if (days <= 0) days = 2;
+
+  const topHazard = Math.max(
+    asNum(def.hazard, 0),
+    asNum(def.max_hazard, 0),
+    asNum(def.risk, 0),
+  );
+  const topInterdiction = Math.max(
+    asNum(def.interdiction, 0),
+    asNum(def.max_interdiction, 0),
+  );
+
+  return {
+    from,
+    to,
+    days,
+    hazard: Math.max(topHazard, legHazard),
+    interdiction: Math.max(topInterdiction, legInterdiction),
+  };
+}
+
 export function simulateCorridorVoyages(
   corridorDoc: JsonValue | null,
-  goods: ReadonlyArray<Pick<GoodCatalogEntry, "id" | "label" | "measures">> = [],
+  goods: ReadonlyArray<
+    Pick<GoodCatalogEntry, "id" | "label" | "measures"> & { stowage?: string }
+  > = [],
   hullId = "dray",
 ): CorridorVoyageSimReport {
   const hull =
@@ -154,29 +226,44 @@ export function simulateCorridorVoyages(
       medianNetPerDayCr: 0,
       bestLeg: null,
       outlierCount: 0,
+      incompatibleLegCount: 0,
       warnings: [],
     };
   }
 
   const goodMeta = new Map<
     string,
-    { label: string; massKg: number; volL: number }
+    { label: string; massKg: number; volL: number; stowage: string }
   >();
   for (const g of goods) {
     goodMeta.set(g.id, {
       label: g.label || g.id,
       massKg: Math.max(1, g.measures?.["si.mass_kg"] ?? 1000),
       volL: Math.max(1, g.measures?.["si.volume_l"] ?? 1000),
+      stowage: typeof g.stowage === "string" ? g.stowage.trim() : "",
     });
   }
 
-  // Build route adjacency (by location id)
-  const adj = new Map<string, RouteEdge[]>();
-  const addEdge = (a: string, b: string, days: number, hazard: number) => {
+  // Build directed and undirected route adjacencies (by location id)
+  const directedAdj = new Map<string, RouteEdge[]>();
+  const undirectedAdj = new Map<string, RouteEdge[]>();
+  const addEdge = (
+    map: Map<string, RouteEdge[]>,
+    a: string,
+    b: string,
+    days: number,
+    hazard: number,
+    interdiction: number,
+  ) => {
     if (!a || !b) return;
-    const list = adj.get(a) ?? [];
-    list.push({ to: b, days: Math.max(0.25, days), hazard: Math.max(0, hazard) });
-    adj.set(a, list);
+    const list = map.get(a) ?? [];
+    list.push({
+      to: b,
+      days: Math.max(0.25, days),
+      hazard: Math.max(0, hazard),
+      interdiction: Math.max(0, interdiction),
+    });
+    map.set(a, list);
   };
 
   interface PortMarket {
@@ -184,7 +271,8 @@ export function simulateCorridorVoyages(
     venue: string;
     location: string;
     asks: Map<string, number>;
-    bids: Map<string, number>;
+    bids: Map<string, { price: number; intake: number }>;
+    stock: Map<string, number>;
   }
   const ports: PortMarket[] = [];
 
@@ -196,26 +284,25 @@ export function simulateCorridorVoyages(
     if (!def) continue;
 
     if (kind === "route") {
-      const from = asStr(def.from);
-      const to = asStr(def.to);
-      const days =
-        asNum(def.duration_days, 0) ||
-        asNum(def.base_days, 0) ||
-        asNum(def.days, 0) ||
-        2;
-      const hazard = Math.max(
-        asNum(def.hazard, 0),
-        asNum(def.max_hazard, 0),
-        asNum(def.risk, 0),
-      );
-      addEdge(from, to, days, hazard);
-      addEdge(to, from, days, hazard);
+      const rm = extractRouteMetrics(def);
+      addEdge(directedAdj, rm.from, rm.to, rm.days, rm.hazard, rm.interdiction);
+      addEdge(undirectedAdj, rm.from, rm.to, rm.days, rm.hazard, rm.interdiction);
+      addEdge(undirectedAdj, rm.to, rm.from, rm.days, rm.hazard, rm.interdiction);
     } else if (kind === "port") {
       const asks = new Map<string, number>();
-      const bids = new Map<string, number>();
+      const bids = new Map<string, { price: number; intake: number }>();
+      const stock = new Map<string, number>();
       for (const rawV of asArr(def.vendors)) {
         const v = asObj(rawV);
         if (!v) continue;
+        for (const rawSt of asArr(v.stock)) {
+          const st = asObj(rawSt);
+          const g = asStr(st?.good);
+          const qty = Math.max(0, asNum(st?.qty, 0));
+          if (g && qty > 0) {
+            stock.set(g, (stock.get(g) ?? 0) + qty);
+          }
+        }
         for (const rawA of asArr(v.asks)) {
           const a = asObj(rawA);
           const g = asStr(a?.good);
@@ -229,9 +316,12 @@ export function simulateCorridorVoyages(
           const b = asObj(rawB);
           const g = asStr(b?.good);
           const p = asNum(b?.price_major, 0);
+          const intake = Math.max(0, Math.round(asNum(b?.intake, 0)));
           if (g && p > 0) {
             const prev = bids.get(g);
-            if (prev === undefined || p > prev) bids.set(g, p);
+            if (prev === undefined || p > prev.price) {
+              bids.set(g, { price: p, intake });
+            }
           }
         }
       }
@@ -241,6 +331,7 @@ export function simulateCorridorVoyages(
         location: asStr(def.location, id),
         asks,
         bids,
+        stock,
       });
     }
   }
@@ -257,6 +348,7 @@ export function simulateCorridorVoyages(
       label: goodId,
       massKg: 1000,
       volL: 1000,
+      stowage: "",
     };
     const unitsLoaded = Math.max(
       1,
@@ -265,17 +357,20 @@ export function simulateCorridorVoyages(
         Math.floor(hull.holdVolumeL / meta.volL),
       ),
     );
+    const stowageIncompatible = Boolean(
+      meta.stowage && !hull.acceptsStowage.includes(meta.stowage),
+    );
 
     let bestBuy: { port: PortMarket; price: number } | null = null;
-    let bestSell: { port: PortMarket; price: number } | null = null;
+    let bestSell: { port: PortMarket; price: number; intake: number } | null = null;
     for (const p of ports) {
       const ask = p.asks.get(goodId);
       if (ask !== undefined && (!bestBuy || ask < bestBuy.price)) {
         bestBuy = { port: p, price: ask };
       }
       const bid = p.bids.get(goodId);
-      if (bid !== undefined && (!bestSell || bid > bestSell.price)) {
-        bestSell = { port: p, price: bid };
+      if (bid !== undefined && (!bestSell || bid.price > bestSell.price)) {
+        bestSell = { port: p, price: bid.price, intake: bid.intake };
       }
     }
     if (!bestBuy || !bestSell) continue;
@@ -284,12 +379,27 @@ export function simulateCorridorVoyages(
     if (unitMargin <= 0) continue;
 
     const isSamePortLoop = bestBuy.port.portId === bestSell.port.portId;
-    const path = shortestRoute(adj, bestBuy.port.location, bestSell.port.location);
+    let path = shortestRoute(
+      directedAdj,
+      bestBuy.port.location,
+      bestSell.port.location,
+    );
+    let usedReverseFallback = false;
+    if (!path && !isSamePortLoop) {
+      path = shortestRoute(
+        undirectedAdj,
+        bestBuy.port.location,
+        bestSell.port.location,
+      );
+      if (path) usedReverseFallback = true;
+    }
+
     const rawDays = isSamePortLoop ? 0.5 : (path?.days ?? 4);
     const effectiveDays = Number(
       Math.max(0.5, rawDays * hull.transitTimeFactor).toFixed(2),
     );
     const cumulativeHazard = Number((path?.hazard ?? 0).toFixed(1));
+    const cumulativeInterdiction = Number((path?.interdiction ?? 0).toFixed(1));
     const hopCount = path?.hops ?? (isSamePortLoop ? 0 : 1);
 
     const grossProfitCr = Math.round(unitsLoaded * unitMargin);
@@ -297,22 +407,30 @@ export function simulateCorridorVoyages(
     const netProfitCr = grossProfitCr - operatingCostCr;
     const netProfitPerDayCr = Math.round(netProfitCr / Math.max(0.5, effectiveDays));
     const riskAdjustedPerDayCr = Math.round(
-      netProfitPerDayCr / (1 + cumulativeHazard * 0.15),
+      netProfitPerDayCr /
+        (1 + cumulativeHazard * 0.15 + cumulativeInterdiction * 0.1),
     );
+    const buyStockQty = Math.round(bestBuy.port.stock.get(goodId) ?? 0);
+    const sellBidIntake = bestSell.intake;
+    const thinMarket = sellBidIntake > 0 && sellBidIntake < unitsLoaded;
 
     legs.push({
       goodId,
       goodLabel: meta.label,
+      stowage: meta.stowage,
       buyPortId: bestBuy.port.portId,
       buyVenue: bestBuy.port.venue,
       sellPortId: bestSell.port.portId,
       sellVenue: bestSell.port.venue,
       askCr: bestBuy.price,
       bidCr: bestSell.price,
+      buyStockQty,
+      sellBidIntake,
       unitsLoaded,
       hopCount,
       effectiveDays,
       cumulativeHazard,
+      cumulativeInterdiction,
       grossProfitCr,
       operatingCostCr,
       netProfitCr,
@@ -320,6 +438,9 @@ export function simulateCorridorVoyages(
       riskAdjustedPerDayCr,
       isSamePortLoop,
       isDominantOutlier: false,
+      stowageIncompatible,
+      usedReverseFallback,
+      thinMarket,
     });
   }
 
@@ -336,6 +457,7 @@ export function simulateCorridorVoyages(
 
   const warnings: string[] = [];
   let outlierCount = 0;
+  let incompatibleLegCount = 0;
   for (const leg of legs) {
     if (leg.isSamePortLoop) {
       leg.isDominantOutlier = true;
@@ -354,6 +476,17 @@ export function simulateCorridorVoyages(
         `Dominant trade outlier: ${leg.goodLabel} (${leg.buyVenue} -> ${leg.sellVenue}) yields ${leg.netProfitPerDayCr.toLocaleString()} cr/day (>3x corridor median ${medianNetPerDayCr.toLocaleString()} cr/day).`,
       );
     }
+    if (leg.stowageIncompatible) {
+      incompatibleLegCount += 1;
+      warnings.push(
+        `Hold mismatch: '${leg.goodLabel}' (${leg.stowage}) is not accepted by ${hull.label}.`,
+      );
+    }
+    if (leg.usedReverseFallback) {
+      warnings.push(
+        `No directed route from ${leg.buyVenue} to ${leg.sellVenue} for '${leg.goodLabel}'; transit estimated via reverse leg.`,
+      );
+    }
   }
 
   return {
@@ -362,6 +495,7 @@ export function simulateCorridorVoyages(
     medianNetPerDayCr,
     bestLeg: legs[0] ?? null,
     outlierCount,
+    incompatibleLegCount,
     warnings,
   };
 }

@@ -51,5 +51,71 @@ namespace TacSim.Tests
             Assert.AreEqual(0, clean.SamePortArbitrageGoods.Count);
             Assert.AreEqual(0, clean.Vendors[0].InvertedSpreadCount);
         }
+
+        [Test]
+        public void AnalyzePort_SupportsProcessMillCoInputAndHealsStorefrontIssues()
+        {
+            const string ProcessPortJson = @"{
+              ""manifest"": { ""id"": ""tacsim.lane.ceres_phobos"", ""version"": 55 },
+              ""entries"": {
+                ""stickney_port"": {
+                  ""kind"": ""port"",
+                  ""def"": {
+                    ""venue"": ""stickney"",
+                    ""orgs"": [{ ""id"": ""stickney_yards"", ""capital_major"": 50000 }],
+                    ""vendors"": [{
+                      ""org"": ""stickney_yards"",
+                      ""stock"": [{ ""good"": ""ammo_ap_30"", ""qty"": 4800 }],
+                      ""asks"": [
+                        { ""good"": ""ammo_ap_30"", ""price_major"": 12 },
+                        { ""good"": ""volatiles"", ""price_major"": 0 }
+                      ],
+                      ""bids"": [
+                        { ""good"": ""structural_alloys"", ""price_major"": 460, ""intake"": 10 },
+                        { ""good"": ""carbon_ore"", ""price_major"": 60, ""intake"": 20 },
+                        { ""good"": ""ammo_ap_30"", ""price_major"": 15, ""intake"": 100 }
+                      ],
+                      ""mill"": [{
+                        ""kind"": ""process"",
+                        ""ore"": ""structural_alloys"",
+                        ""into"": ""ammo_ap_30"",
+                        ""ratio"": { ""ore"": 1, ""product"": 500 },
+                        ""with"": { ""good"": ""carbon_ore"", ""per_ratio"": 1 },
+                        ""batch_t"": 1,
+                        ""per_ic_day_t"": 1,
+                        ""floor_t"": 4800
+                      }]
+                    }]
+                  }
+                }
+              }
+            }";
+
+            var goods = new[] { new StudioGoodEntry { Id = "volatiles", ReferenceMajor = 100 } };
+            var doc = JsonNode.Parse(ProcessPortJson);
+            var rep = TacSimStorefrontEconomicsModel.AnalyzePort(doc["entries"]["stickney_port"]["def"], goods);
+
+            CollectionAssert.AreEqual(new[] { "ammo_ap_30" }, rep.SamePortArbitrageGoods);
+            Assert.AreEqual(1, rep.TotalUnpricedQuotes);
+            Assert.AreEqual(1, rep.TotalUnstockedAsks);
+
+            var mill = rep.Vendors[0].Mills[0];
+            Assert.AreEqual("process", mill.Kind);
+            Assert.AreEqual("carbon_ore", mill.WithGood);
+            Assert.AreEqual(60.0, mill.WithUnitCostCr, 0.01);
+            Assert.AreEqual(11.0, mill.MarginPerOutputCr, 0.1);
+            Assert.AreEqual(5500, mill.DailyProfitCr);
+
+            var healedDoc = TacSimStorefrontEconomicsModel.RepairPortStorefrontIssues(doc, "stickney_port", goods, out var healRep);
+            Assert.AreEqual(1, healRep.RepairedPrices);
+            Assert.AreEqual(1, healRep.SeededStock);
+            Assert.AreEqual(1, healRep.FixedSpreads);
+            Assert.AreEqual(3, healRep.TotalFixed);
+
+            var after = TacSimStorefrontEconomicsModel.AnalyzePort(healedDoc["entries"]["stickney_port"]["def"], goods);
+            Assert.AreEqual(0, after.SamePortArbitrageGoods.Count);
+            Assert.AreEqual(0, after.TotalUnpricedQuotes);
+            Assert.AreEqual(0, after.TotalUnstockedAsks);
+        }
     }
 }

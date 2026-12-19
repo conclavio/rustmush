@@ -9,27 +9,55 @@ namespace TacSim.UI
 {
     public sealed class StudioMillMetrics
     {
+        public string Kind = "smelt";
         public string Ore = string.Empty;
         public string Into = string.Empty;
+        public string WithGood = string.Empty;
+        public int WithPerRatio;
         public int RatioOre = 1;
         public int RatioProduct = 1;
         public double YieldPct;
+        public double BatchT;
+        public double PerIcDayT;
+        public double FloorT;
         public double DailyOutputT;
+        public double OreUnitCostCr;
+        public double WithUnitCostCr;
+        public double ProductUnitPriceCr;
         public double MarginPerOutputCr;
         public int DailyProfitCr;
         public bool Profitable;
+    }
+
+    public sealed class StudioStorefrontSpreadLine
+    {
+        public string Good = string.Empty;
+        public double? ReferenceCr;
+        public double? AskCr;
+        public double? BidCr;
+        public double StockQty;
+        public double IntakeQty;
+        public double? SpreadPct;
+        public bool Inverted;
+        public bool AskWithoutStock;
+        public bool UnpricedQuote;
     }
 
     public sealed class StudioVendorEconomics
     {
         public int VendorIndex;
         public string Org = string.Empty;
+        public string Storefront = string.Empty;
+        public string Signatory = string.Empty;
         public double OrgCapitalCr;
         public double StockValuationCr;
         public double BidLiabilityCr;
         public int CapitalCoveragePct;
         public int DailyMillProfitCr;
         public int InvertedSpreadCount;
+        public int UnstockedAskCount;
+        public int UnpricedQuoteCount;
+        public readonly List<StudioStorefrontSpreadLine> Spreads = new List<StudioStorefrontSpreadLine>();
         public readonly List<StudioMillMetrics> Mills = new List<StudioMillMetrics>();
         public readonly List<string> Warnings = new List<string>();
     }
@@ -40,8 +68,19 @@ namespace TacSim.UI
         public double TotalStockValuationCr;
         public double TotalBidLiabilityCr;
         public int TotalDailyMillProfitCr;
+        public int TotalUnstockedAsks;
+        public int TotalUnpricedQuotes;
+        public int TotalWarnings;
         public readonly List<StudioVendorEconomics> Vendors = new List<StudioVendorEconomics>();
         public readonly List<string> SamePortArbitrageGoods = new List<string>();
+    }
+
+    public sealed class StudioStorefrontRepairReport
+    {
+        public int FixedSpreads;
+        public int SeededStock;
+        public int RepairedPrices;
+        public int TotalFixed => FixedSpreads + SeededStock + RepairedPrices;
     }
 
     public static class TacSimStorefrontEconomicsModel
@@ -79,6 +118,42 @@ namespace TacSim.UI
             var vendors = portDef["vendors"].AsArray();
             if (vendors != null)
             {
+                // Pass 1: port-wide positive asks & bids for cross-vendor arbitrage and mill input resolution
+                for (int vIdx = 0; vIdx < vendors.Count; vIdx++)
+                {
+                    var v = vendors[vIdx];
+                    if (!v.IsObject) continue;
+                    var aArr = v["asks"].AsArray();
+                    if (aArr != null)
+                    {
+                        for (int i = 0; i < aArr.Count; i++)
+                        {
+                            if (!aArr[i].IsObject) continue;
+                            string g = aArr[i].Str("good", string.Empty);
+                            double p = aArr[i].Double("price_major", 0.0);
+                            if (!string.IsNullOrEmpty(g) && p > 0.0)
+                            {
+                                if (!portMinAsk.TryGetValue(g, out double prev) || p < prev) portMinAsk[g] = p;
+                            }
+                        }
+                    }
+                    var bArr = v["bids"].AsArray();
+                    if (bArr != null)
+                    {
+                        for (int i = 0; i < bArr.Count; i++)
+                        {
+                            if (!bArr[i].IsObject) continue;
+                            string g = bArr[i].Str("good", string.Empty);
+                            double p = bArr[i].Double("price_major", 0.0);
+                            if (!string.IsNullOrEmpty(g) && p > 0.0)
+                            {
+                                if (!portMaxBid.TryGetValue(g, out double prev) || p > prev) portMaxBid[g] = p;
+                            }
+                        }
+                    }
+                }
+
+                // Pass 2: per-vendor spreads, stock valuation, capital coverage, and mills
                 for (int vIdx = 0; vIdx < vendors.Count; vIdx++)
                 {
                     var v = vendors[vIdx];
@@ -100,6 +175,7 @@ namespace TacSim.UI
                         }
                     }
 
+                    var unpricedGoods = new HashSet<string>(StringComparer.Ordinal);
                     var askByGood = new Dictionary<string, double>(StringComparer.Ordinal);
                     var aArr = v["asks"].AsArray();
                     if (aArr != null)
@@ -108,10 +184,10 @@ namespace TacSim.UI
                         {
                             if (!aArr[i].IsObject) continue;
                             string g = aArr[i].Str("good", string.Empty);
-                            double p = Math.Max(0.0, aArr[i].Double("price_major", 0.0));
+                            double p = aArr[i].Double("price_major", 0.0);
                             if (string.IsNullOrEmpty(g)) continue;
-                            askByGood[g] = p;
-                            if (!portMinAsk.TryGetValue(g, out double prev) || p < prev) portMinAsk[g] = p;
+                            if (p > 0.0) askByGood[g] = p;
+                            else { askByGood[g] = 0.0; unpricedGoods.Add(g); }
                         }
                     }
 
@@ -123,43 +199,100 @@ namespace TacSim.UI
                         {
                             if (!bArr[i].IsObject) continue;
                             string g = bArr[i].Str("good", string.Empty);
-                            double p = Math.Max(0.0, bArr[i].Double("price_major", 0.0));
+                            double p = bArr[i].Double("price_major", 0.0);
                             double intake = Math.Max(0.0, bArr[i].Double("intake", 0.0));
                             if (string.IsNullOrEmpty(g)) continue;
-                            bidByGood[g] = (p, intake);
-                            if (!portMaxBid.TryGetValue(g, out double prev) || p > prev) portMaxBid[g] = p;
+                            if (p > 0.0) bidByGood[g] = (p, intake);
+                            else { bidByGood[g] = (0.0, intake); unpricedGoods.Add(g); }
                         }
                     }
 
-                    var allGoods = new HashSet<string>(stockQty.Keys, StringComparer.Ordinal);
-                    foreach (var k in askByGood.Keys) allGoods.Add(k);
-                    foreach (var k in bidByGood.Keys) allGoods.Add(k);
+                    var allGoodsList = new List<string>();
+                    var seenGoods = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var k in stockQty.Keys) if (seenGoods.Add(k)) allGoodsList.Add(k);
+                    foreach (var k in askByGood.Keys) if (seenGoods.Add(k)) allGoodsList.Add(k);
+                    foreach (var k in bidByGood.Keys) if (seenGoods.Add(k)) allGoodsList.Add(k);
+                    allGoodsList.Sort(StringComparer.Ordinal);
 
                     var ve = new StudioVendorEconomics
                     {
                         VendorIndex = vIdx,
                         Org = org,
+                        Storefront = v.Str("storefront", string.Empty),
+                        Signatory = v.Str("signatory", string.Empty),
                         OrgCapitalCr = cap,
                     };
 
-                    foreach (string g in allGoods)
+                    for (int gIdx = 0; gIdx < allGoodsList.Count; gIdx++)
                     {
+                        string g = allGoodsList[gIdx];
                         bool hasAsk = askByGood.TryGetValue(g, out double askP);
                         bool hasBid = bidByGood.TryGetValue(g, out var bidI);
                         stockQty.TryGetValue(g, out double qty);
-                        refByGood.TryGetValue(g, out double refP);
+                        bool hasRef = refByGood.TryGetValue(g, out double refP);
 
-                        double unitVal = hasAsk ? askP : (refP > 0 ? refP : (hasBid ? bidI.price : 0.0));
+                        double unitVal = (hasAsk && askP > 0.0) ? askP : (hasRef ? refP : ((hasBid && bidI.price > 0.0) ? bidI.price : 0.0));
                         ve.StockValuationCr += qty * unitVal;
-                        if (hasBid) ve.BidLiabilityCr += bidI.price * bidI.intake;
+                        if (hasBid && bidI.price > 0.0) ve.BidLiabilityCr += bidI.price * bidI.intake;
 
-                        if (hasAsk && hasBid && bidI.price >= askP)
+                        bool unpriced = unpricedGoods.Contains(g);
+                        bool inverted = hasAsk && askP > 0.0 && hasBid && bidI.price > 0.0 && bidI.price >= askP;
+                        bool askWithoutStock = hasAsk && qty <= 0.0;
+                        double? spreadPct = (hasAsk && askP > 0.0 && hasBid && bidI.price > 0.0)
+                            ? (double?)Math.Round(((askP - bidI.price) / askP) * 100.0, 1)
+                            : null;
+
+                        if (unpriced)
+                        {
+                            ve.UnpricedQuoteCount++;
+                            ve.Warnings.Add($"Unpriced quote for '{g}' (price_major <= 0) will not trade until priced.");
+                        }
+                        if (inverted)
                         {
                             ve.InvertedSpreadCount++;
                             ve.Warnings.Add($"Inverted spread on '{g}' (bid {bidI.price:0.#} >= ask {askP:0.#} cr).");
                         }
-                        if (hasAsk && qty <= 0.0)
+                        if (askWithoutStock)
+                        {
+                            ve.UnstockedAskCount++;
                             ve.Warnings.Add($"Ask listed for '{g}' with 0 stock.");
+                        }
+
+                        ve.Spreads.Add(new StudioStorefrontSpreadLine
+                        {
+                            Good = g,
+                            ReferenceCr = hasRef ? (double?)refP : null,
+                            AskCr = hasAsk ? (double?)askP : null,
+                            BidCr = hasBid ? (double?)bidI.price : null,
+                            StockQty = qty,
+                            IntakeQty = hasBid ? bidI.intake : 0.0,
+                            SpreadPct = spreadPct,
+                            Inverted = inverted,
+                            AskWithoutStock = askWithoutStock,
+                            UnpricedQuote = unpriced,
+                        });
+                    }
+
+                    double ResolveInputCost(string gid)
+                    {
+                        if (string.IsNullOrEmpty(gid)) return 0.0;
+                        if (bidByGood.TryGetValue(gid, out var ob) && ob.price > 0.0) return ob.price;
+                        if (refByGood.TryGetValue(gid, out double rp) && rp > 0.0) return rp;
+                        if (askByGood.TryGetValue(gid, out double ap) && ap > 0.0) return ap;
+                        if (portMaxBid.TryGetValue(gid, out double pmb) && pmb > 0.0) return pmb;
+                        if (portMinAsk.TryGetValue(gid, out double pma) && pma > 0.0) return pma;
+                        return 0.0;
+                    }
+
+                    double ResolveOutputPrice(string gid)
+                    {
+                        if (string.IsNullOrEmpty(gid)) return 0.0;
+                        if (askByGood.TryGetValue(gid, out double ap) && ap > 0.0) return ap;
+                        if (refByGood.TryGetValue(gid, out double rp) && rp > 0.0) return rp;
+                        if (bidByGood.TryGetValue(gid, out var ob) && ob.price > 0.0) return ob.price;
+                        if (portMinAsk.TryGetValue(gid, out double pma) && pma > 0.0) return pma;
+                        if (portMaxBid.TryGetValue(gid, out double pmb) && pmb > 0.0) return pmb;
+                        return 0.0;
                     }
 
                     var mArr = v["mill"].AsArray();
@@ -169,31 +302,52 @@ namespace TacSim.UI
                         {
                             var m = mArr[i];
                             if (!m.IsObject) continue;
+                            string mKind = m.Str("kind", "smelt");
                             string ore = m.Str("ore", string.Empty);
                             string into = m.Str("into", string.Empty);
                             var ratio = m["ratio"];
                             int rOre = Math.Max(1, ratio.IsObject ? ratio.Int("ore", 1) : m.Int("ratio_ore", 1));
                             int rProd = Math.Max(1, ratio.IsObject ? ratio.Int("product", 1) : m.Int("ratio_product", 1));
+                            var withNode = m["with"];
+                            string withGood = withNode.IsObject ? withNode.Str("good", string.Empty) : string.Empty;
+                            int withPerRatio = !string.IsNullOrEmpty(withGood) ? Math.Max(0, withNode.Int("per_ratio", 1)) : 0;
+                            double batchT = Math.Max(0.0, m.Double("batch_t", 0.0));
                             double perDay = Math.Max(0.0, m.Double("per_ic_day_t", 0.0));
+                            double floorT = Math.Max(0.0, m.Double("floor_t", 0.0));
                             double outT = Math.Round((perDay * rProd) / rOre, 2);
 
-                            double oreCost = bidByGood.TryGetValue(ore, out var ob) ? ob.price : (refByGood.TryGetValue(ore, out double orp) ? orp : 0.0);
-                            double prodPrice = askByGood.TryGetValue(into, out double pa) ? pa : (refByGood.TryGetValue(into, out double prp) ? prp : 0.0);
-                            double margin = Math.Round(prodPrice - ((double)rOre / rProd) * oreCost, 1);
+                            double oreCost = ResolveInputCost(ore);
+                            double withCost = !string.IsNullOrEmpty(withGood) ? ResolveInputCost(withGood) : 0.0;
+                            double prodPrice = ResolveOutputPrice(into);
+                            double inputPerOut = ((double)rOre / rProd) * oreCost +
+                                (!string.IsNullOrEmpty(withGood) && withPerRatio > 0 ? ((double)withPerRatio / rProd) * withCost : 0.0);
+                            double margin = Math.Round(prodPrice - inputPerOut, 1);
                             int dailyProfit = (int)Math.Round(outT * margin);
                             ve.DailyMillProfitCr += dailyProfit;
 
                             if (margin < 0)
-                                ve.Warnings.Add($"Mill {ore} -> {into} loses {Math.Abs(margin):0.#} cr per refined unit.");
+                            {
+                                string inLbl = !string.IsNullOrEmpty(withGood) ? $"{ore} + {withGood}" : ore;
+                                ve.Warnings.Add($"Mill {inLbl} -> {into} loses {Math.Abs(margin):0.#} cr per refined unit.");
+                            }
 
                             ve.Mills.Add(new StudioMillMetrics
                             {
+                                Kind = mKind,
                                 Ore = ore,
                                 Into = into,
+                                WithGood = withGood,
+                                WithPerRatio = withPerRatio,
                                 RatioOre = rOre,
                                 RatioProduct = rProd,
                                 YieldPct = Math.Round((rProd / (double)rOre) * 100.0, 1),
+                                BatchT = batchT,
+                                PerIcDayT = perDay,
+                                FloorT = floorT,
                                 DailyOutputT = outT,
+                                OreUnitCostCr = oreCost,
+                                WithUnitCostCr = withCost,
+                                ProductUnitPriceCr = prodPrice,
                                 MarginPerOutputCr = margin,
                                 DailyProfitCr = dailyProfit,
                                 Profitable = margin >= 0.0,
@@ -203,6 +357,10 @@ namespace TacSim.UI
 
                     ve.StockValuationCr = Math.Round(ve.StockValuationCr);
                     ve.BidLiabilityCr = Math.Round(ve.BidLiabilityCr);
+                    if (cap > 0.0 && ve.BidLiabilityCr > cap * 5.0)
+                    {
+                        ve.Warnings.Add($"Bid intake liability ({ve.BidLiabilityCr:0} cr) exceeds 5x org capital ({cap:0} cr).");
+                    }
                     ve.CapitalCoveragePct = ve.BidLiabilityCr > 0
                         ? (int)Math.Min(999, Math.Round((cap / ve.BidLiabilityCr) * 100.0))
                         : 100;
@@ -210,6 +368,9 @@ namespace TacSim.UI
                     rep.TotalStockValuationCr += ve.StockValuationCr;
                     rep.TotalBidLiabilityCr += ve.BidLiabilityCr;
                     rep.TotalDailyMillProfitCr += ve.DailyMillProfitCr;
+                    rep.TotalUnstockedAsks += ve.UnstockedAskCount;
+                    rep.TotalUnpricedQuotes += ve.UnpricedQuoteCount;
+                    rep.TotalWarnings += ve.Warnings.Count;
                     rep.Vendors.Add(ve);
                 }
             }
@@ -220,6 +381,7 @@ namespace TacSim.UI
                     rep.SamePortArbitrageGoods.Add(kv.Key);
             }
             rep.SamePortArbitrageGoods.Sort(StringComparer.Ordinal);
+            rep.TotalWarnings += rep.SamePortArbitrageGoods.Count;
             return rep;
         }
 
@@ -263,6 +425,108 @@ namespace TacSim.UI
                     }
                 }
             }
+            return next;
+        }
+
+        public static JsonNode RepairPortStorefrontIssues(
+            JsonNode doc,
+            string portId,
+            IReadOnlyList<StudioGoodEntry> goods,
+            out StudioStorefrontRepairReport repairReport,
+            double targetSpreadPct = 10.0,
+            int starterStockQty = 100)
+        {
+            repairReport = new StudioStorefrontRepairReport();
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(portId)) return doc;
+            var next = doc.Clone();
+            var portDef = next["entries"][portId]["def"];
+            if (!portDef.IsObject) return doc;
+
+            var refByGood = new Dictionary<string, double>(StringComparer.Ordinal);
+            if (goods != null)
+            {
+                for (int i = 0; i < goods.Count; i++)
+                    if (goods[i].ReferenceMajor > 0) refByGood[goods[i].Id] = goods[i].ReferenceMajor;
+            }
+
+            var vendors = portDef["vendors"].AsArray();
+            if (vendors == null) return next;
+
+            int qtySeed = Math.Max(1, starterStockQty);
+            for (int vIdx = 0; vIdx < vendors.Count; vIdx++)
+            {
+                var v = vendors[vIdx];
+                if (!v.IsObject) continue;
+
+                var stockTotals = new Dictionary<string, double>(StringComparer.Ordinal);
+                var stockNode = v["stock"];
+                var stockArr = stockNode.AsArray();
+                if (stockArr != null)
+                {
+                    for (int i = 0; i < stockArr.Count; i++)
+                    {
+                        if (!stockArr[i].IsObject) continue;
+                        string g = stockArr[i].Str("good", string.Empty);
+                        if (string.IsNullOrEmpty(g)) continue;
+                        stockTotals.TryGetValue(g, out double cur);
+                        stockTotals[g] = cur + Math.Max(0.0, stockArr[i].Double("qty", 0.0));
+                    }
+                }
+
+                var asks = v["asks"].AsArray();
+                if (asks != null)
+                {
+                    for (int i = 0; i < asks.Count; i++)
+                    {
+                        if (!asks[i].IsObject) continue;
+                        string g = asks[i].Str("good", string.Empty);
+                        if (string.IsNullOrEmpty(g)) continue;
+                        if (asks[i].Double("price_major", 0.0) <= 0.0)
+                        {
+                            double refP = refByGood.TryGetValue(g, out double rp) ? rp : 100.0;
+                            asks[i]["price_major"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(refP)));
+                            repairReport.RepairedPrices++;
+                        }
+                        if (!stockTotals.TryGetValue(g, out double qty) || qty <= 0.0)
+                        {
+                            if (stockArr == null)
+                            {
+                                var created = JsonNode.NewArray();
+                                v["stock"] = created;
+                                stockArr = created.AsArray();
+                            }
+                            var item = JsonNode.NewObject();
+                            item["good"] = JsonNode.FromString(g);
+                            item["qty"] = JsonNode.FromLong(qtySeed);
+                            item["grade"] = JsonNode.FromLong(50);
+                            item["issue"] = JsonNode.FromLong(1);
+                            stockArr.Add(item);
+                            stockTotals[g] = qtySeed;
+                            repairReport.SeededStock++;
+                        }
+                    }
+                }
+
+                var bids = v["bids"].AsArray();
+                if (bids != null)
+                {
+                    for (int i = 0; i < bids.Count; i++)
+                    {
+                        if (!bids[i].IsObject) continue;
+                        string g = bids[i].Str("good", string.Empty);
+                        if (string.IsNullOrEmpty(g)) continue;
+                        if (bids[i].Double("price_major", 0.0) <= 0.0)
+                        {
+                            double refP = refByGood.TryGetValue(g, out double rp) ? rp : 100.0;
+                            bids[i]["price_major"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Floor(refP * 0.9)));
+                            repairReport.RepairedPrices++;
+                        }
+                    }
+                }
+            }
+
+            next = RepairPortInvertedSpreads(next, portId, targetSpreadPct, out int fixedSpreads);
+            repairReport.FixedSpreads = fixedSpreads;
             return next;
         }
     }

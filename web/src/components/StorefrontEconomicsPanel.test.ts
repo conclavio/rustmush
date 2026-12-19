@@ -64,5 +64,10 @@ describe("CorridorStudio StorefrontEconomicsPanel", () => {
       getByRole("button", { name: /Fix Inverted Spreads/i }),
     );
     expect(onChange).toHaveBeenCalledTimes(1);
+
+    await fireEvent.click(
+      getByRole("button", { name: /Heal Storefronts/i }),
+    );
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 });

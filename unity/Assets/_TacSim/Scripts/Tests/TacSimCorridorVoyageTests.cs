@@ -59,5 +59,76 @@ namespace TacSim.Tests
             Assert.AreEqual(86, fast.Legs[0].UnitsLoaded);
             Assert.Less(fast.Legs[0].EffectiveDays, rep.Legs[0].EffectiveDays);
         }
+
+        [Test]
+        public void Simulate_ParsesShippedLegsInterdictionDirectedFallbackAndStowage()
+        {
+            const string ShippedStyle = @"{
+              ""manifest"": { ""id"": ""tacsim.lane.ceres_phobos"", ""version"": 55 },
+              ""entries"": {
+                ""ceres_port"": {
+                  ""kind"": ""port"",
+                  ""def"": {
+                    ""venue"": ""ceres"",
+                    ""location"": ""ceres_freeport"",
+                    ""vendors"": [{
+                      ""stock"": [{ ""good"": ""metal_ore"", ""qty"": 500 }],
+                      ""asks"": [{ ""good"": ""metal_ore"", ""price_major"": 60 }],
+                      ""bids"": [{ ""good"": ""structural_alloys"", ""price_major"": 520, ""intake"": 40 }]
+                    }]
+                  }
+                },
+                ""stickney_port"": {
+                  ""kind"": ""port"",
+                  ""def"": {
+                    ""venue"": ""stickney"",
+                    ""location"": ""stickney_yards"",
+                    ""vendors"": [{
+                      ""stock"": [{ ""good"": ""structural_alloys"", ""qty"": 7000 }],
+                      ""asks"": [{ ""good"": ""structural_alloys"", ""price_major"": 450 }],
+                      ""bids"": [{ ""good"": ""metal_ore"", ""price_major"": 160, ""intake"": 240 }]
+                    }]
+                  }
+                },
+                ""ceres_stickney"": {
+                  ""kind"": ""route"",
+                  ""def"": {
+                    ""from"": ""ceres_freeport"",
+                    ""to"": ""stickney_yards"",
+                    ""legs"": [
+                      { ""to"": ""kirkwood_depot"", ""base_s"": 86400, ""hazard"": 4, ""interdiction"": 3 },
+                      { ""to"": ""stickney_yards"", ""base_s"": 777600 }
+                    ]
+                  }
+                }
+              }
+            }";
+
+            var goods = new[]
+            {
+                new StudioGoodEntry { Id = "metal_ore", Label = "Metal Ore", Stowage = "stow.ore" },
+                new StudioGoodEntry { Id = "structural_alloys", Label = "Structural Alloys", Stowage = "stow.bulk" },
+            };
+            var doc = JsonNode.Parse(ShippedStyle);
+            var drayRep = TacSimCorridorVoyageModel.Simulate(doc, goods, "dray");
+
+            var ore = drayRep.Legs.Find(l => l.GoodId == "metal_ore");
+            var alloy = drayRep.Legs.Find(l => l.GoodId == "structural_alloys");
+            Assert.IsNotNull(ore);
+            Assert.IsNotNull(alloy);
+            Assert.AreEqual(10.0, ore.EffectiveDays, 0.01);
+            Assert.AreEqual(4.0, ore.CumulativeHazard, 0.01);
+            Assert.AreEqual(3.0, ore.CumulativeInterdiction, 0.01);
+            Assert.IsTrue(ore.StowageIncompatible);
+            Assert.IsFalse(ore.UsedReverseFallback);
+            Assert.AreEqual(1, drayRep.IncompatibleLegCount);
+
+            Assert.IsTrue(alloy.UsedReverseFallback);
+            Assert.IsTrue(alloy.ThinMarket);
+            Assert.IsFalse(alloy.StowageIncompatible);
+
+            var drayPRep = TacSimCorridorVoyageModel.Simulate(doc, goods, "dray_p");
+            Assert.AreEqual(0, drayPRep.IncompatibleLegCount);
+        }
     }
 }
