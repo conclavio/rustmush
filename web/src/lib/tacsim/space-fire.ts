@@ -376,7 +376,8 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     typeof root["emcon"] === "string" && root["emcon"].trim().length > 0
       ? root["emcon"].trim()
       : "standard";
-  const emcon = rawEmcon.toLowerCase() === "std" ? "standard" : rawEmcon;
+  const emconLow = rawEmcon.toLowerCase();
+  const emcon = emconLow === "std" ? "standard" : emconLow;
   const rawThrust =
     typeof root["thrust_permille"] === "number" && Number.isFinite(root["thrust_permille"])
       ? root["thrust_permille"]

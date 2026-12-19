@@ -1,0 +1,51 @@
+{
+  "dampeners": true,
+  "dx_mm": -420,
+  "dy_mm": -420,
+  "dz_mm": 2100,
+  "gates_green": 0,
+  "max_frames": 3600,
+  "paused_from_world_tick": true,
+  "pitch_mdeg": 2880,
+  "pitch_rate_mdeg_s": 0,
+  "rcs_authority": {
+    "attitude_rate_mdeg_s_per_frame": 180,
+    "closure_dv_mmps_per_frame": 25,
+    "damp_attitude_mdeg_s_per_frame": 90,
+    "damp_roll_mdeg_s_per_frame": 120,
+    "damp_trans_mmps_per_frame": 15,
+    "kg_per_pulse_batch": 1,
+    "roll_rate_mdeg_s_per_frame": 240,
+    "trans_dv_mmps_per_frame": 30
+  },
+  "roll_mdeg": 4080,
+  "roll_rate_mdeg_s": 0,
+  "session_id": "dock.412.1",
+  "start_pose": {
+    "dx_mm": -420,
+    "dy_mm": -420,
+    "dz_mm": 2100,
+    "pitch_mdeg": 2880,
+    "pitch_rate_mdeg_s": 0,
+    "roll_mdeg": 4080,
+    "roll_rate_mdeg_s": 0,
+    "vx_mmps": 0,
+    "vy_mmps": 0,
+    "vz_mmps": 0,
+    "yaw_mdeg": 2520,
+    "yaw_rate_mdeg_s": 0
+  },
+  "status": "APPROACHING",
+  "target_kind": "station",
+  "target_label": "Stickney Yards",
+  "target_tumble_mdeg_s": [
+    0,
+    0,
+    0
+  ],
+  "vx_mmps": 0,
+  "vy_mmps": 0,
+  "vz_mmps": 0,
+  "yaw_mdeg": 2520,
+  "yaw_rate_mdeg_s": 0
+}
