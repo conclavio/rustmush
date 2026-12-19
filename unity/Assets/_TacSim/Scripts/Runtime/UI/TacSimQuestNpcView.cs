@@ -46,6 +46,7 @@ namespace TacSim.UI
         public StudioQuestPacingReport LastQuestPacingReport { get; private set; }
         public StudioQuestIntegrityReport LastQuestIntegrityReport { get; private set; }
         public StudioCastPackAuditReport LastCastPackAudit { get; private set; }
+        public StudioCharterContractAuditReport LastCharterContractAudit { get; private set; }
 
         public TacSimQuestNpcView(
             Transform parent,
@@ -66,6 +67,14 @@ namespace TacSim.UI
         public void SetVisible(bool visible)
         {
             if (_root != null) _root.SetActive(visible);
+        }
+
+        public void TriggerRepairCharterContracts()
+        {
+            if (_doc == null) return;
+            var repaired = TacSimCharterContractAuditModel.Repair(_doc, out int fixedCount);
+            if (fixedCount > 0)
+                _onCommitDoc?.Invoke(repaired, $"Repaired {fixedCount} crew/passenger contract issue(s).");
         }
 
         public void Refresh(ContentStudioTab mode, string packId, JsonNode doc, string selectedEntryId, ContentStudioCatalog catalog)
@@ -202,6 +211,11 @@ namespace TacSim.UI
                 tel.Append($"Selected: {active.Title} ({active.EntryId})  |  Giver: {active.Npc}  |  Steps: {active.Checkpoints.Count}/{TacSimContentStudioModel.MaxQuestCheckpoints}  |  Pacing {LastQuestPacingReport.PacingScore}% (~{LastQuestPacingReport.EstimatedMinutes:0.#} min)");
             }
             _telemetryText.text = tel.ToString();
+            LastCharterContractAudit = TacSimCharterContractAuditModel.Audit(_doc, _catalog != null ? _catalog.Ports : null);
+            if (LastCharterContractAudit.CrewCount > 0 || LastCharterContractAudit.PassengerCount > 0)
+            {
+                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}%): {LastCharterContractAudit.CrewCount} crew | {LastCharterContractAudit.PassengerCount} passengers | Funding {LastCharterContractAudit.TotalPassengerFundingCr} cr";
+            }
 
             int count = Math.Min(dag.Nodes.Count, MaxGraphTiles);
             EnsureTiles(count);
@@ -288,6 +302,11 @@ namespace TacSim.UI
                 }
             }
             _telemetryText.text = tel.ToString();
+            LastCharterContractAudit = TacSimCharterContractAuditModel.Audit(_doc, _catalog != null ? _catalog.Ports : null);
+            if (LastCharterContractAudit.CrewCount > 0 || LastCharterContractAudit.PassengerCount > 0)
+            {
+                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}%): {LastCharterContractAudit.CrewCount} crew | {LastCharterContractAudit.PassengerCount} passengers | Funding {LastCharterContractAudit.TotalPassengerFundingCr} cr";
+            }
 
             int count = Math.Min(npcs.Count, MaxGraphTiles);
             EnsureTiles(count);
