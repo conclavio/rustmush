@@ -16528,4 +16528,103 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave ND: Orbital mining collar ranks +mine/ping assays (safe > held > depleted), guards depleted extraction, and flags +18 Bloom Heat Risk", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      market_bulletins: {
+        published_ic_day: 49,
+        published_ic_secs: 4_233_600,
+        age_ic_hours: 1,
+        cadence: "daily",
+        by_good: {
+          metal_ore: [
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 12_000, best_bid_text: "120.00cr", bid_qty: 300, is_current_port: false },
+          ],
+          strategic_ore: [
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
+          ],
+        },
+      },
+      ship: {
+        hull_id: "#998",
+        hull_name: "Belt Prospector",
+        docked: false,
+        stowage: { cargo_kg: 20_000, cargo_limit_kg: 100_000, tank_kg: 50_000, tank_limit_kg: 80_000, stores_days: 30, stores_limit_days: 120, items: [] },
+      },
+    });
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 50,
+      contacts: [
+        { id: "ship.998", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.5, y_km: 0, z_km: 0 },
+        { id: "B", kind: "rock", label: "ROCK B (M-TYPE)", spectral: "M-TYPE", x_km: 0.8, y_km: 0, z_km: 0 },
+        { id: "C", kind: "rock", label: "ROCK C (S-TYPE)", spectral: "S-TYPE", x_km: 1.1, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSys(
+      [
+        "Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):",
+        "  Block A (`alpha` M-TYPE): range 500 m, rel speed 0.10 m/s, reserves [metal_ore=0 t (250 L/t), strategic_ore=0 t (180 L/t)], tenure: open.",
+        "  Block B (`bravo` M-TYPE): range 800 m, rel speed 0.20 m/s, reserves [strategic_ore=40 t (180 L/t)], tenure: held by pallas_syndicate.",
+        "  Block C (`charlie` S-TYPE): range 1100 m, rel speed 0.15 m/s, reserves [metal_ore=100 t (250 L/t)], tenure: your claim (expires in 120d).",
+      ].join("\n"),
+    );
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 100,
+      delta_v_mps: 500,
+      mining: { matched_rock: "A", active_drones: 0 },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const collar = screen.getByLabelText("orbital mining collar reticle");
+
+    // 1. Depleted Rock A disables primary CTA ("Rock Depleted") and Drones, and recommends safe Best Assay Rock C (~12000cr)
+    expect(collar.textContent).toContain("Rock Depleted — Switch Rock");
+    const depletedCta = within(collar).getByRole("button", { name: "Rock Depleted" }) as HTMLButtonElement;
+    expect(depletedCta.disabled).toBe(true);
+    expect((within(collar).getByRole("button", { name: "Launch Drones" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(collar).getByRole("button", { name: "4x Drones" }) as HTMLButtonElement).disabled).toBe(true);
+
+    const bestAssayBtn = within(collar).getByRole("button", { name: "Best Assay: Rock C (~12000cr)" }) as HTMLButtonElement;
+    expect(bestAssayBtn.disabled).toBe(false);
+    await fireEvent.click(bestAssayBtn);
+    expect(onCmd).toHaveBeenCalledWith("+helm/approach C");
+
+    // 2. Syndicate-held Rock B warns +18 Bloom Heat Risk (Held)
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 100,
+      delta_v_mps: 500,
+      mining: { matched_rock: "B", active_drones: 0 },
+    });
+    await tick();
+    expect(collar.textContent).toContain("+18 Bloom Heat Risk (Held)");
+
+    // 3. Matched to safe Rock C -> Best Assay CTA confirms On Best Assay: Rock C and disables
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 100,
+      delta_v_mps: 500,
+      mining: { matched_rock: "C", active_drones: 0 },
+    });
+    await tick();
+    const onBestBtn = within(collar).getByRole("button", { name: "On Best Assay: Rock C" }) as HTMLButtonElement;
+    expect(onBestBtn.disabled).toBe(true);
+
+    deck.unmount();
+  });
 });

@@ -91,6 +91,7 @@
     pickNearestHostileOrbitalContact,
     pickNextOrbitalRock,
     pickNextOrbitalTarget,
+    rankOrbitalClusterAssays,
     resolveSpaceBridgeHotkey,
     sortOrbitalContacts,
     summarizeCombinedTorpedoThreat,
@@ -2008,6 +2009,28 @@
       estValueCr: valMinor > 0 ? Math.round(valMinor / 100) : 0,
     };
   });
+  const activeCollarRockDepleted = $derived(
+    Boolean(activeCollarAssay && activeCollarAssay.assay.totalReserveTonnes <= 0),
+  );
+  const activeCollarRockBloomRisk = $derived(
+    Boolean(activeCollarAssay && activeCollarAssay.assay.tenureKind === "held" && !activeCollarRockDepleted),
+  );
+  const orbitalAssayRanking = $derived(
+    rankOrbitalClusterAssays(orbitalAssay, lookupOrbitalOreBidMinor),
+  );
+  const bestAssayedRockAction = $derived.by(() => {
+    const best = orbitalAssayRanking?.bestPick;
+    if (!best) return null;
+    const activeRockUpper = (orbitalCollar?.rockId ?? "").trim().toUpperCase();
+    const isMatchedBest = Boolean(orbitalCollar?.matched && activeRockUpper === best.rockId);
+    const valText = best.estValueCr > 0 ? ` (~${best.estValueCr}cr)` : ` (${best.assay.totalReserveTonnes}t)`;
+    return {
+      ...best,
+      isMatchedBest,
+      label: isMatchedBest ? `On Best Assay: Rock ${best.rockId}` : `Best Assay: Rock ${best.rockId}${valText}`,
+      command: `+helm/approach ${best.rockId}`,
+    };
+  });
   const collarStakeBlockReason = $derived.by((): string | null => {
     const kind = activeCollarAssay?.assay.tenureKind;
     if (kind === "commons") return "Block is Core commons — cannot stake a claim";
@@ -2661,6 +2684,15 @@
                   Assay: {activeCollarAssay.reservesShort}{#if activeCollarAssay.estValueCr > 0}{" "}(~{activeCollarAssay.estValueCr}cr){/if}{#if activeCollarAssay.assay.tenureLabel}{" "}· {activeCollarAssay.assay.tenureLabel}{/if}
                 </span>
               {/if}
+              {#if activeCollarRockDepleted}
+                <span class="oc-pill depleted" role="alert">
+                  Rock Depleted — Switch Rock
+                </span>
+              {:else if activeCollarRockBloomRisk}
+                <span class="oc-pill bloom-risk">
+                  +18 Bloom Heat Risk (Held)
+                </span>
+              {/if}
               {#if orbitalBloomHeat > 0}
                 <span class="oc-pill bloom-heat">
                   Bloom Heat: {orbitalBloomHeat}
@@ -2707,46 +2739,50 @@
               <button
                 type="button"
                 class="oc-cta"
-                class:ready={!spaceHullWrecked && !dockingActive && !(Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) && (orbitalCollar.inEnvelope || orbitalCollar.matched)}
+                class:ready={!spaceHullWrecked && !dockingActive && !(Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) && !(activeCollarRockDepleted && orbitalCollar.matched) && (orbitalCollar.inEnvelope || orbitalCollar.matched)}
                 aria-pressed={!spaceHullWrecked && !dockingActive && orbitalCollar.matched}
-                disabled={spaceHullWrecked || dockingActive || (spaceBurnDry && !orbitalCollar.matched) || (Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched)}
+                disabled={spaceHullWrecked || dockingActive || (spaceBurnDry && !orbitalCollar.matched) || (Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) || (activeCollarRockDepleted && orbitalCollar.matched)}
                 data-dry-dv={!spaceHullWrecked && spaceBurnDry && !orbitalCollar.matched ? "true" : undefined}
                 title={spaceHullWrecked
                   ? "Hull wrecked — systems offline"
                   : dockingActive
                     ? "6-DOF docking approach active — abort dock first"
-                    : Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched
-                      ? "Cargo hold is full — plan return to port before extracting more ore"
-                      : spaceBurnDry && !orbitalCollar.matched
-                        ? "Out of propellant (0 m/s dV)"
-                        : orbitalCollarResolvedPrimaryCmd}
+                    : activeCollarRockDepleted && orbitalCollar.matched
+                      ? "Asteroid reserves depleted (0t) — approach another rock"
+                      : Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched
+                        ? "Cargo hold is full — plan return to port before extracting more ore"
+                        : spaceBurnDry && !orbitalCollar.matched
+                          ? "Out of propellant (0 m/s dV)"
+                          : orbitalCollarResolvedPrimaryCmd}
                 data-collar-state={orbitalCollar.matched
                   ? "matched"
                   : orbitalCollar.inEnvelope
                     ? "collar"
                     : "approach"}
                 onclick={() => {
-                  if (!spaceHullWrecked && !dockingActive && (!spaceBurnDry || orbitalCollar.matched) && !(Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched)) {
+                  if (!spaceHullWrecked && !dockingActive && (!spaceBurnDry || orbitalCollar.matched) && !(Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) && !(activeCollarRockDepleted && orbitalCollar.matched)) {
                     sendTacCmd(orbitalCollarResolvedPrimaryCmd);
                   }
                 }}
               >
-                {orbitalCollarResolvedPrimaryLabel}
+                {activeCollarRockDepleted && orbitalCollar.matched ? "Rock Depleted" : orbitalCollarResolvedPrimaryLabel}
               </button>
               {#if orbitalCollar.matched && !orbitalCollar.laserActive}
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceHullWrecked || dockingActive || Boolean(orbitalHoldTelemetry?.isFull)}
+                  disabled={spaceHullWrecked || dockingActive || Boolean(orbitalHoldTelemetry?.isFull) || activeCollarRockDepleted}
                   title={spaceHullWrecked
                     ? "Hull wrecked — mining systems offline"
                     : dockingActive
                       ? "6-DOF docking approach active — abort dock first"
-                      : orbitalHoldTelemetry?.isFull
-                        ? "Cargo hold is full — return to port before launching collector drones"
-                        : buildMineDronesCommand(orbitalCollar.rockId, 1, activeMineFamilyOption?.familyToken)}
+                      : activeCollarRockDepleted
+                        ? "Asteroid reserves depleted (0t)"
+                        : orbitalHoldTelemetry?.isFull
+                          ? "Cargo hold is full — return to port before launching collector drones"
+                          : buildMineDronesCommand(orbitalCollar.rockId, 1, activeMineFamilyOption?.familyToken)}
                   onclick={() => {
-                    if (!spaceHullWrecked && !dockingActive && !orbitalHoldTelemetry?.isFull) {
+                    if (!spaceHullWrecked && !dockingActive && !orbitalHoldTelemetry?.isFull && !activeCollarRockDepleted) {
                       sendTacCmd(buildMineDronesCommand(orbitalCollar.rockId, 1, activeMineFamilyOption?.familyToken));
                     }
                   }}
@@ -2758,16 +2794,18 @@
                 <button
                   type="button"
                   class="qbtn oc-drones-full"
-                  disabled={spaceHullWrecked || dockingActive || Boolean(orbitalHoldTelemetry?.isFull)}
+                  disabled={spaceHullWrecked || dockingActive || Boolean(orbitalHoldTelemetry?.isFull) || activeCollarRockDepleted}
                   title={spaceHullWrecked
                     ? "Hull wrecked — mining systems offline"
                     : dockingActive
                       ? "6-DOF docking approach active — abort dock first"
-                      : orbitalHoldTelemetry?.isFull
-                        ? "Cargo hold is full — return to port before launching collector drones"
-                        : buildMineDronesCommand(orbitalCollar.rockId, 4, activeMineFamilyOption?.familyToken)}
+                      : activeCollarRockDepleted
+                        ? "Asteroid reserves depleted (0t)"
+                        : orbitalHoldTelemetry?.isFull
+                          ? "Cargo hold is full — return to port before launching collector drones"
+                          : buildMineDronesCommand(orbitalCollar.rockId, 4, activeMineFamilyOption?.familyToken)}
                   onclick={() => {
-                    if (!spaceHullWrecked && !dockingActive && !orbitalHoldTelemetry?.isFull) {
+                    if (!spaceHullWrecked && !dockingActive && !orbitalHoldTelemetry?.isFull && !activeCollarRockDepleted) {
                       sendTacCmd(buildMineDronesCommand(orbitalCollar.rockId, 4, activeMineFamilyOption?.familyToken));
                     }
                   }}
@@ -2822,6 +2860,30 @@
                   }}
                 >
                   {orbitalLicenseReadiness.buttonLabel}
+                </button>
+              {/if}
+              {#if bestAssayedRockAction}
+                <button
+                  type="button"
+                  class="qbtn oc-best-assay-btn"
+                  class:active={bestAssayedRockAction.isMatchedBest}
+                  disabled={spaceHullWrecked || dockingActive || spaceBurnDry || bestAssayedRockAction.isMatchedBest}
+                  title={bestAssayedRockAction.isMatchedBest
+                    ? `Matched to top assayed rock (${bestAssayedRockAction.rockId})`
+                    : spaceHullWrecked
+                      ? "Hull wrecked — drive offline"
+                      : dockingActive
+                        ? "6-DOF docking approach active — abort dock first"
+                        : spaceBurnDry
+                          ? "Out of propellant (0 m/s dV)"
+                          : bestAssayedRockAction.command}
+                  onclick={() => {
+                    if (!spaceHullWrecked && !dockingActive && !spaceBurnDry && !bestAssayedRockAction.isMatchedBest) {
+                      sendTacCmd(bestAssayedRockAction.command);
+                    }
+                  }}
+                >
+                  {bestAssayedRockAction.label}
                 </button>
               {/if}
               {#if orbitalNextRock}
@@ -7372,6 +7434,25 @@
     background: rgb(14 48 64 / 86%);
     border: 1px solid rgb(56 189 248 / 50%);
     color: #bae6fd;
+  }
+
+  .oc-pill.depleted {
+    background: rgb(127 29 29 / 88%);
+    border: 1px solid rgb(248 113 113 / 72%);
+    color: #fecaca;
+    font-weight: 800;
+  }
+
+  .oc-pill.bloom-risk {
+    background: rgb(120 53 15 / 84%);
+    border: 1px solid rgb(251 191 36 / 68%);
+    color: #fef3c7;
+    font-weight: 700;
+  }
+
+  .oc-best-assay-btn {
+    border-color: rgb(52 211 153 / 65%);
+    color: #a7f3d0;
   }
 
   .oc-pill.license.ok {

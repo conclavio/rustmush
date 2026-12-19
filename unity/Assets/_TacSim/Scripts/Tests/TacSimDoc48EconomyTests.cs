@@ -4988,5 +4988,91 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveND_SpaceMiningClusterAssayRankerBloomRiskAndDepletionGuard()
+        {
+            var rootGo = new GameObject("WaveNDAssayRankerTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.Overlays.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""credits_minor"": 300000, ""credits_text"": ""3000.00cr"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 49, ""published_ic_secs"": 4233600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metal_ore"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 12000, ""best_bid_text"": ""120.00cr"", ""bid_qty"": 300 }],
+                            ""strategic_ore"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200 }]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#998"", ""hull_name"": ""Belt Prospector"", ""docked"": false,
+                        ""stowage"": { ""cargo_kg"": 20000, ""cargo_limit_kg"": 100000, ""tank_kg"": 50000, ""tank_limit_kg"": 80000, ""stores_days"": 30, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+
+                var spaceGo = new GameObject("WaveNDSpace");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                hud.Overlays.BindControllers(null, null, space);
+                hud.Overlays.SetHelmSeatedVisible(true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 50,
+                    ""contacts"": [
+                        { ""id"": ""ship.998"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 0.5, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""B"", ""kind"": ""rock"", ""label"": ""ROCK B (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 0.8, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""C"", ""kind"": ""rock"", ""label"": ""ROCK C (S-TYPE)"", ""spectral"": ""S-TYPE"", ""x_km"": 1.1, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+
+                // Ingest live +mine/ping with Block A depleted (0t), Block B Syndicate-held (Bloom risk), Block C safe (Your Claim, 100t @ 120cr = 12000cr)
+                trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):", 1f, out _);
+                trade.IngestServerLine("  Block A (`alpha` M-TYPE): range 500 m, rel speed 0.10 m/s, reserves [metal_ore=0 t (250 L/t), strategic_ore=0 t (180 L/t)], tenure: open.", 1f, out _);
+                trade.IngestServerLine("  Block B (`bravo` M-TYPE): range 800 m, rel speed 0.20 m/s, reserves [strategic_ore=40 t (180 L/t)], tenure: held by pallas_syndicate.", 1f, out _);
+                trade.IngestServerLine("  Block C (`charlie` S-TYPE): range 1100 m, rel speed 0.15 m/s, reserves [metal_ore=100 t (250 L/t)], tenure: your claim (expires in 120d).", 1f, out _);
+
+                // 1. Matched to depleted Rock A -> extraction disabled with ROCK DEPLETED, Best Assay prefers safe Rock C
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 } }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
+
+                Assert.IsTrue(hud.Overlays.IsActiveRockDepleted);
+                Assert.AreEqual("ROCK DEPLETED", hud.Overlays.OrbitalCollarPrimaryLabel);
+                Assert.IsFalse(hud.Overlays.IsOrbitalCollarPrimaryInteractable);
+                Assert.IsFalse(hud.Overlays.IsOrbitalCollarDronesInteractable);
+                StringAssert.Contains("[ROCK DEPLETED — SWITCH ROCK]", hud.Overlays.OrbitalCollarSnapshot);
+
+                Assert.IsTrue(hud.Overlays.IsSpaceBestAssayVisible);
+                Assert.IsTrue(hud.Overlays.IsSpaceBestAssayInteractable);
+                StringAssert.Contains("BEST ASSAY: Rock C (~12000cr", hud.Overlays.OrbitalBestAssaySummarySnapshot);
+                Assert.AreEqual("BEST ASSAY: C (~12000cr)", hud.Overlays.SpaceBestAssayLabelSnapshot);
+                Assert.IsTrue(hud.Overlays.TriggerSpaceBestAssayForTests());
+                Assert.AreEqual("space:rock:C", emitted[emitted.Count - 1]);
+
+                // 2. Matched to Syndicate-held Rock B -> warns +18 BLOOM HEAT RISK
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 0 } }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("B", null, "B", null, null, 800.0, 0.1);
+                Assert.IsFalse(hud.Overlays.IsActiveRockDepleted);
+                StringAssert.Contains("[+18 BLOOM HEAT RISK]", hud.Overlays.OrbitalCollarSnapshot);
+
+                // 3. Matched to safe Rock C -> Best Assay CTA confirms ON BEST ASSAY: C and disables
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""C"", ""active_drones"": 0 } }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("C", null, "C", null, null, 1100.0, 0.1);
+                Assert.AreEqual("ON BEST ASSAY: C", hud.Overlays.SpaceBestAssayLabelSnapshot);
+                Assert.IsFalse(hud.Overlays.IsSpaceBestAssayInteractable);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
