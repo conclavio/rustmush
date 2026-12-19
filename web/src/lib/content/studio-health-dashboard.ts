@@ -37,6 +37,8 @@ export interface StudioExecutiveDashboardReport {
   surfaceSiteCount: number;
   totalNpcs: number;
   totalUnits: number;
+  groundUnitCount: number;
+  shipCount: number;
   totalLooks: number;
   totalPorts: number;
   totalGoods: number;
@@ -80,7 +82,13 @@ export function buildStudioExecutiveDashboard(
     (f) => f.category === "npc" || f.category === "quest" || f.category === "cast",
   );
   const unitFindings = audit.findings.filter(
-    (f) => f.category === "unit" || f.category === "look",
+    (f) =>
+      f.category === "unit" ||
+      f.category === "look" ||
+      f.category === "arena" ||
+      f.category === "encounter" ||
+      f.category === "doctrine" ||
+      f.category === "mind",
   );
   const econFindings = audit.findings.filter(
     (f) =>
@@ -160,32 +168,49 @@ export function buildStudioExecutiveDashboard(
     topIssue: castFindings[0]?.message ?? null,
   };
 
-  // 3. Fleet Units & Looks
+  // 3. Fleet Units & Looks (ships use space_fit.pixel_model, not ground unit looks — matches Rust audit_unit_looks)
   const coveredUnitIds = new Set<string>();
   for (const lk of looks) {
     for (const uid of lk.units ?? []) coveredUnitIds.add(uid);
   }
+  const serverLookReportedEntries = new Set<string>(
+    unitFindings
+      .filter((f) => f.category === "look" && f.severity !== "error")
+      .map((f) => f.entry_id),
+  );
+  let groundUnitCount = 0;
+  let shipCount = 0;
   const uncoveredLookUnits: string[] = [];
   let firstUncoveredPack: string | null = null;
-  if (looks.length > 0) {
-    for (const u of units) {
-      if (!coveredUnitIds.has(u.unit_id)) {
-        uncoveredLookUnits.push(u.unit_id);
-        if (!firstUncoveredPack) firstUncoveredPack = u.pack_id;
-      }
+  for (const u of units) {
+    if (u.is_ship) {
+      shipCount++;
+      continue;
+    }
+    groundUnitCount++;
+    if (looks.length > 0 && !coveredUnitIds.has(u.unit_id)) {
+      uncoveredLookUnits.push(u.unit_id);
+      if (!firstUncoveredPack) firstUncoveredPack = u.pack_id;
     }
   }
+  const extraUncoveredCount = uncoveredLookUnits.filter(
+    (uid) => !serverLookReportedEntries.has(uid),
+  ).length;
   const unitErrors = unitFindings.filter((f) => f.severity === "error").length;
   const unitWarns =
     unitFindings.filter((f) => f.severity !== "error").length +
-    uncoveredLookUnits.length;
+    extraUncoveredCount;
   const unitScore = clampScore(100 - unitErrors * 18 - unitWarns * 5);
+  const unitHeadline =
+    shipCount > 0
+      ? `${groundUnitCount} ground · ${shipCount} ships · ${looks.length} looks`
+      : `${units.length} units · ${looks.length} looks`;
   const unitPillar: StudioHealthPillarCard = {
     id: "units",
     label: "Fleet Units & Looks",
     score: unitScore,
     grade: gradeForScore(unitScore),
-    headlineMetric: `${units.length} units · ${looks.length} looks`,
+    headlineMetric: unitHeadline,
     errorCount: unitErrors,
     warningCount: unitWarns,
     focusPackId:
@@ -193,7 +218,7 @@ export function buildStudioExecutiveDashboard(
     topIssue:
       unitFindings[0]?.message ??
       (uncoveredLookUnits.length > 0
-        ? `${uncoveredLookUnits.length} unit(s) missing a look binding (e.g. ${uncoveredLookUnits[0]}).`
+        ? `${uncoveredLookUnits.length} ground unit(s) missing a look binding (e.g. ${uncoveredLookUnits[0]}).`
         : null),
   };
 
@@ -307,6 +332,8 @@ export function buildStudioExecutiveDashboard(
     surfaceSiteCount,
     totalNpcs: npcs.length,
     totalUnits: units.length,
+    groundUnitCount,
+    shipCount,
     totalLooks: looks.length,
     totalPorts: ports.length,
     totalGoods: goods.length,

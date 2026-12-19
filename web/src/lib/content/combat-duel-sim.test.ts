@@ -112,4 +112,38 @@ describe("combat-duel-sim", () => {
     expect(missileDuel.weapons[0]?.ammoEnduranceS).toBe(120);
     expect(missileDuel.runsDryBeforeKill).toBe(true);
   });
+
+  it("scales burst heat by burstRounds and supports custom weapon overrides", () => {
+    const tankDraft = buildNewUnitDraft({
+      slug: "burst_laser_tank",
+      label: "Burst Laser Tank",
+      archetype: "line_tank",
+    });
+    const tank = extractUnitShipModel(tankDraft.primary.doc)!;
+    const customTank = {
+      ...tank,
+      components: tank.components.map((c) =>
+        c.roleKind === "weapon" ? { ...c, refId: "tacsim.weapon.pulse_burst_mk2" } : c,
+      ),
+    };
+    const res = simulateUnitDuel(customTank, {
+      targetPresetId: "line_tank",
+      rangeM: 600,
+      targetFacet: "front",
+      weaponOverrides: {
+        "tacsim.weapon.pulse_burst_mk2": {
+          label: "Mk2 Burst Laser",
+          delivery: "beam",
+          cycleMs: 5000,
+          burstRounds: 3,
+          damagePerHit: 50,
+          heatPerShot: 10,
+          countPerLoad: 300,
+        },
+      },
+    });
+    // 3 burst rounds * 10 heat / 5s = 6.0 heat/sec (previously understated as 2.0 heat/sec)
+    expect(res.weapons[0]?.label).toBe("Mk2 Burst Laser");
+    expect(res.weapons[0]?.heatPerSec).toBe(6);
+  });
 });

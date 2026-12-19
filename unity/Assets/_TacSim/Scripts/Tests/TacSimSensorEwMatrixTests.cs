@@ -71,5 +71,44 @@ namespace TacSim.Tests
             var after = TacSimSensorEwMatrixModel.Analyze(fixedDoc["entries"]["tacsim.sensor.eccm_mk1"]["def"]);
             Assert.That(after.Findings.Count, Is.EqualTo(0));
         }
+
+        [Test]
+        public void SensorEwMatrix_EnforcesCanonicalRustSensorDefBoundsAndRepairs()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.broken_sight"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.sensor.broken_sight"": {
+                        ""kind"": ""sensor"",
+                        ""def"": {
+                            ""label"": ""Broken Sight"",
+                            ""max_range_cells"": 2048,
+                            ""max_attenuation"": 150,
+                            ""classify_after_ms"": 900000,
+                            ""share_range_cells"": 300,
+                            ""signature"": [
+                                { ""class"": ""ground"", ""moving_permille"": 1200, ""stopped_permille"": 900 },
+                                { ""class"": ""ground"", ""moving_permille"": 900, ""stopped_permille"": 800 }
+                            ],
+                            ""emission"": null,
+                            ""jamming"": null
+                        }
+                    }
+                }
+            }");
+
+            var before = TacSimSensorEwMatrixModel.Analyze(doc["entries"]["tacsim.sensor.broken_sight"]["def"]);
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "RANGE_OUT_OF_BOUNDS"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "ATTENUATION_OUT_OF_BOUNDS"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "CLASSIFY_OUT_OF_BOUNDS"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "SHARE_OUT_OF_BOUNDS"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "DUPLICATE_SIGNATURE_CLASS"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "SIGNATURE_OVER_1000"));
+
+            var fixedDoc = TacSimSensorEwMatrixModel.NormalizeBounds(doc, "tacsim.sensor.broken_sight", out int fixedCount);
+            Assert.GreaterOrEqual(fixedCount, 6);
+            var after = TacSimSensorEwMatrixModel.Analyze(fixedDoc["entries"]["tacsim.sensor.broken_sight"]["def"]);
+            Assert.AreEqual(0, after.Findings.Count);
+        }
     }
 }

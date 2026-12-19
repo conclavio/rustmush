@@ -4,6 +4,13 @@ import type { JsonValue } from "../proto";
 
 export type SensorEwRole = "sight" | "jammer" | "filter";
 
+export const MAX_SENSOR_RANGE_CELLS = 1_024;
+export const MAX_SENSOR_ATTENUATION = 100;
+export const MAX_SENSOR_CLASSIFY_MS = 600_000;
+export const MAX_SENSOR_SHARE_CELLS = 256;
+export const MAX_SENSOR_SIGNATURE_PERMILLE = 1_000;
+export const MAX_JAM_RADIUS_CELLS = 256;
+
 export type SensorEwFindingCode =
   | "STOPPED_EXCEEDS_MOVING"
   | "SHARE_EXCEEDS_RANGE"
@@ -11,7 +18,15 @@ export type SensorEwFindingCode =
   | "JAMMER_SIG_TOO_WEAK"
   | "JAMMER_RADIUS_ZERO"
   | "OVER_RECOVERY_FILTER"
-  | "NON_POSITIVE_RECOVERY";
+  | "NON_POSITIVE_RECOVERY"
+  | "RANGE_OUT_OF_BOUNDS"
+  | "ATTENUATION_OUT_OF_BOUNDS"
+  | "CLASSIFY_OUT_OF_BOUNDS"
+  | "SHARE_OUT_OF_BOUNDS"
+  | "DUPLICATE_SIGNATURE_CLASS"
+  | "SIGNATURE_OVER_1000"
+  | "JAMMER_OUT_OF_BOUNDS"
+  | "FILTER_OUT_OF_BOUNDS";
 
 export interface SensorEwFinding {
   code: SensorEwFindingCode;
@@ -88,8 +103,8 @@ export function analyzeSensorEwMatrix(
   if (role === "jammer") {
     const jam = asRecord(d.jamming);
     const radiusCells = Number(jam.radius_cells ?? 0);
-    const attenCost = Math.max(0, Number(jam.attenuation_cost ?? 25));
-    const sigPm = Math.max(0, Number(jam.signature_permille ?? 150));
+    const attenCost = Number(jam.attenuation_cost ?? 25);
+    const sigPm = Number(jam.signature_permille ?? 150);
 
     if (radiusCells <= 0) {
       findings.push({
@@ -97,25 +112,46 @@ export function analyzeSensorEwMatrix(
         severity: "error",
         message: "Jamming bubble radius_cells must be positive.",
       });
+    } else if (radiusCells > MAX_JAM_RADIUS_CELLS) {
+      findings.push({
+        code: "JAMMER_OUT_OF_BOUNDS",
+        severity: "error",
+        message: `Jamming bubble radius_cells (${radiusCells}) exceeds canonical ceiling (${MAX_JAM_RADIUS_CELLS}).`,
+      });
     }
-    if (sigPm > 750) {
+    if (attenCost < 0 || attenCost > MAX_SENSOR_ATTENUATION) {
+      findings.push({
+        code: "JAMMER_OUT_OF_BOUNDS",
+        severity: "error",
+        message: `Jamming attenuation_cost (${attenCost}) must be within 0..${MAX_SENSOR_ATTENUATION}.`,
+      });
+    }
+    if (sigPm < 0 || sigPm > MAX_SENSOR_SIGNATURE_PERMILLE) {
+      findings.push({
+        code: "JAMMER_OUT_OF_BOUNDS",
+        severity: "error",
+        message: `Jamming signature_permille (${sigPm}) must be within 0..${MAX_SENSOR_SIGNATURE_PERMILLE}.`,
+      });
+    } else if (sigPm > 750) {
       findings.push({
         code: "JAMMER_SIG_TOO_WEAK",
         severity: "warn",
         message: `Jamming signature factor (${sigPm} permille) barely reduces hostile sight reach.`,
       });
     }
+    const clampedAttenCost = Math.max(0, Math.min(MAX_SENSOR_ATTENUATION, attenCost));
+    const clampedSigPm = Math.max(0, Math.min(MAX_SENSOR_SIGNATURE_PERMILLE, sigPm));
 
     clearRangeM = REF_SIGHT_CLEAR_GROUND_M;
-    jammedOnePodRangeM = Math.floor((clearRangeM * sigPm) / 1000);
+    jammedOnePodRangeM = Math.floor((clearRangeM * clampedSigPm) / 1000);
     burnThroughOnePodRangeM = Math.floor(
-      (clearRangeM * Math.min(1000, sigPm + REF_FILTER_SIG_PERMILLE)) / 1000,
+      (clearRangeM * Math.min(1000, clampedSigPm + REF_FILTER_SIG_PERMILLE)) / 1000,
     );
-    const twoPodPm = Math.round((sigPm * sigPm) / 1000);
+    const twoPodPm = Math.round((clampedSigPm * clampedSigPm) / 1000);
     burnThroughTwoPodsRangeM = Math.floor(
       (clearRangeM * Math.min(1000, twoPodPm + REF_FILTER_SIG_PERMILLE)) / 1000,
     );
-    const remAtten = Math.max(0, REF_SIGHT_ATTENUATION - attenCost);
+    const remAtten = Math.max(0, REF_SIGHT_ATTENUATION - clampedAttenCost);
     piercesLightWoodsClear = true;
     piercesHeavyWoodsClear = false;
     restoresLightWoodsUnderJamming =
@@ -145,7 +181,7 @@ export function analyzeSensorEwMatrix(
         label: "2x Stacked Bubbles vs Filter",
         rangeM: burnThroughTwoPodsRangeM,
         lightWoodsPierced:
-          Math.max(0, REF_SIGHT_ATTENUATION - attenCost * 2) +
+          Math.max(0, REF_SIGHT_ATTENUATION - clampedAttenCost * 2) +
             REF_FILTER_ATTENUATION >=
           LIGHT_WOODS_OPACITY,
       },
@@ -162,7 +198,20 @@ export function analyzeSensorEwMatrix(
         message: "Counter-filter must recover positive attenuation or signature permille.",
       });
     }
-    if (sigRecPm >= 850) {
+    if (attenRec < 0 || attenRec > MAX_SENSOR_ATTENUATION) {
+      findings.push({
+        code: "FILTER_OUT_OF_BOUNDS",
+        severity: "error",
+        message: `Counter-filter attenuation_recovery (${attenRec}) must be within 0..${MAX_SENSOR_ATTENUATION}.`,
+      });
+    }
+    if (sigRecPm < 0 || sigRecPm > MAX_SENSOR_SIGNATURE_PERMILLE) {
+      findings.push({
+        code: "FILTER_OUT_OF_BOUNDS",
+        severity: "error",
+        message: `Counter-filter signature_recovery_permille (${sigRecPm}) must be within 0..${MAX_SENSOR_SIGNATURE_PERMILLE}.`,
+      });
+    } else if (sigRecPm >= 850) {
       findings.push({
         code: "OVER_RECOVERY_FILTER",
         severity: "warn",
@@ -210,33 +259,80 @@ export function analyzeSensorEwMatrix(
       },
     );
   } else {
-    const maxCells = Math.max(1, Number(d.max_range_cells ?? 60));
+    const rawMaxCells = Number(d.max_range_cells ?? 60);
+    const maxCells = Math.max(1, rawMaxCells);
     const maxAtten = Number(d.max_attenuation ?? 0);
+    const classifyMs = Number(d.classify_after_ms ?? 0);
     const shareCells = Number(d.share_range_cells ?? 0);
     const sigRows = Array.isArray(d.signature) ? d.signature : [];
 
-    if (shareCells > maxCells) {
+    if (rawMaxCells < 1 || rawMaxCells > MAX_SENSOR_RANGE_CELLS) {
       findings.push({
-        code: "SHARE_EXCEEDS_RANGE",
-        severity: "warn",
-        message: `Contact share radius (${shareCells} cells) exceeds sensor max range (${maxCells} cells).`,
+        code: "RANGE_OUT_OF_BOUNDS",
+        severity: "error",
+        message: `max_range_cells (${rawMaxCells}) must be within 1..${MAX_SENSOR_RANGE_CELLS}.`,
       });
     }
-    if (maxAtten <= 0) {
+    if (maxAtten < 0 || maxAtten > MAX_SENSOR_ATTENUATION) {
+      findings.push({
+        code: "ATTENUATION_OUT_OF_BOUNDS",
+        severity: "error",
+        message: `max_attenuation (${maxAtten}) must be within 0..${MAX_SENSOR_ATTENUATION}.`,
+      });
+    } else if (maxAtten === 0) {
       findings.push({
         code: "ZERO_ATTENUATION_SIGHT",
         severity: "warn",
         message: "Sight max_attenuation is 0; any light cover immediately blocks detection.",
       });
     }
+    if (classifyMs < 0 || classifyMs > MAX_SENSOR_CLASSIFY_MS) {
+      findings.push({
+        code: "CLASSIFY_OUT_OF_BOUNDS",
+        severity: "error",
+        message: `classify_after_ms (${classifyMs}) must be within 0..${MAX_SENSOR_CLASSIFY_MS}.`,
+      });
+    }
+    if (shareCells < 0 || shareCells > MAX_SENSOR_SHARE_CELLS) {
+      findings.push({
+        code: "SHARE_OUT_OF_BOUNDS",
+        severity: "error",
+        message: `share_range_cells (${shareCells}) must be within 0..${MAX_SENSOR_SHARE_CELLS}.`,
+      });
+    } else if (shareCells > maxCells) {
+      findings.push({
+        code: "SHARE_EXCEEDS_RANGE",
+        severity: "warn",
+        message: `Contact share radius (${shareCells} cells) exceeds sensor max range (${maxCells} cells).`,
+      });
+    }
 
     let groundStoppedPm = 900;
+    const seenClasses = new Set<string>();
     for (const rawRow of sigRows) {
       const row = asRecord(rawRow);
       const cls = String(row.class ?? "");
       const mov = Number(row.moving_permille ?? 1000);
       const stp = Number(row.stopped_permille ?? 1000);
-      if (cls === "ground") groundStoppedPm = stp;
+      if (cls) {
+        if (seenClasses.has(cls)) {
+          findings.push({
+            code: "DUPLICATE_SIGNATURE_CLASS",
+            severity: "error",
+            message: `Signature table names terrain class "${cls}" more than once.`,
+          });
+        } else {
+          seenClasses.add(cls);
+        }
+      }
+      if (mov < 0 || mov > MAX_SENSOR_SIGNATURE_PERMILLE || stp < 0 || stp > MAX_SENSOR_SIGNATURE_PERMILLE) {
+        findings.push({
+          code: "SIGNATURE_OVER_1000",
+          severity: "error",
+          message: `Terrain "${cls}" signature factors (${mov}/${stp}) must stay within 0..${MAX_SENSOR_SIGNATURE_PERMILLE}.`,
+        });
+      }
+      if (cls === "ground") groundStoppedPm = Math.min(MAX_SENSOR_SIGNATURE_PERMILLE, Math.max(0, stp));
       if (stp > mov) {
         findings.push({
           code: "STOPPED_EXCEEDS_MOVING",
@@ -330,47 +426,96 @@ export function normalizeSensorCounterBounds(
 
   if (def.jamming && typeof def.jamming === "object") {
     const jam = asRecord(def.jamming);
-    if (Number(jam.radius_cells ?? 0) <= 0) {
+    const rad = Number(jam.radius_cells ?? 0);
+    if (rad <= 0) {
       jam.radius_cells = 6;
       fixedCount++;
+    } else if (rad > MAX_JAM_RADIUS_CELLS) {
+      jam.radius_cells = MAX_JAM_RADIUS_CELLS;
+      fixedCount++;
     }
-    if (Number(jam.signature_permille ?? 150) > 750) {
-      jam.signature_permille = 750;
+    const att = Number(jam.attenuation_cost ?? 25);
+    if (att < 0 || att > MAX_SENSOR_ATTENUATION) {
+      jam.attenuation_cost = Math.max(0, Math.min(MAX_SENSOR_ATTENUATION, Math.round(att)));
+      fixedCount++;
+    }
+    const sig = Number(jam.signature_permille ?? 150);
+    if (sig < 0 || sig > 750) {
+      jam.signature_permille = Math.max(0, Math.min(750, Math.round(sig)));
       fixedCount++;
     }
     def.jamming = jam;
   } else if (def.emission && typeof def.emission === "object") {
     const em = asRecord(def.emission);
-    if (Number(em.attenuation_recovery ?? 0) <= 0) {
-      em.attenuation_recovery = 25;
+    const attRec = Number(em.attenuation_recovery ?? 0);
+    if (attRec <= 0 || attRec > MAX_SENSOR_ATTENUATION) {
+      em.attenuation_recovery = attRec <= 0 ? 25 : MAX_SENSOR_ATTENUATION;
       fixedCount++;
     }
     const sigRec = Number(em.signature_recovery_permille ?? 75);
     if (sigRec <= 0 || sigRec >= 850) {
-      em.signature_recovery_permille = Math.max(25, Math.min(500, sigRec || 75));
+      em.signature_recovery_permille = Math.max(25, Math.min(500, sigRec > 0 ? Math.round(sigRec) : 75));
       fixedCount++;
     }
     def.emission = em;
   } else {
-    const maxCells = Math.max(1, Number(def.max_range_cells ?? 60));
-    if (Number(def.share_range_cells ?? 0) > maxCells) {
-      def.share_range_cells = maxCells;
+    const rawMaxCells = Number(def.max_range_cells ?? 60);
+    if (rawMaxCells < 1 || rawMaxCells > MAX_SENSOR_RANGE_CELLS) {
+      def.max_range_cells = Math.max(1, Math.min(MAX_SENSOR_RANGE_CELLS, Math.round(rawMaxCells || 60)));
       fixedCount++;
     }
-    if (Number(def.max_attenuation ?? 0) <= 0) {
+    const maxCells = Number(def.max_range_cells ?? 60);
+    const rawShare = Number(def.share_range_cells ?? 0);
+    const shareLimit = Math.min(MAX_SENSOR_SHARE_CELLS, maxCells);
+    if (rawShare < 0 || rawShare > shareLimit) {
+      def.share_range_cells = Math.max(0, shareLimit);
+      fixedCount++;
+    }
+    const rawAtten = Number(def.max_attenuation ?? 0);
+    if (rawAtten <= 0) {
       def.max_attenuation = 25;
       fixedCount++;
+    } else if (rawAtten > MAX_SENSOR_ATTENUATION) {
+      def.max_attenuation = MAX_SENSOR_ATTENUATION;
+      fixedCount++;
+    }
+    if (def.classify_after_ms !== undefined) {
+      const clsMs = Number(def.classify_after_ms ?? 0);
+      if (clsMs < 0 || clsMs > MAX_SENSOR_CLASSIFY_MS) {
+        def.classify_after_ms = Math.max(0, Math.min(MAX_SENSOR_CLASSIFY_MS, Math.round(clsMs)));
+        fixedCount++;
+      }
     }
     if (Array.isArray(def.signature)) {
+      const seenClasses = new Set<string>();
+      const deduped: unknown[] = [];
       for (const rawRow of def.signature) {
         const row = asRecord(rawRow);
-        const mov = Number(row.moving_permille ?? 1000);
-        const stp = Number(row.stopped_permille ?? 1000);
+        const cls = String(row.class ?? "");
+        if (cls && seenClasses.has(cls)) {
+          fixedCount++;
+          continue;
+        }
+        if (cls) seenClasses.add(cls);
+        let mov = Number(row.moving_permille ?? 1000);
+        let stp = Number(row.stopped_permille ?? 1000);
+        if (mov < 0 || mov > MAX_SENSOR_SIGNATURE_PERMILLE) {
+          mov = Math.max(0, Math.min(MAX_SENSOR_SIGNATURE_PERMILLE, Math.round(mov)));
+          row.moving_permille = mov;
+          fixedCount++;
+        }
+        if (stp < 0 || stp > MAX_SENSOR_SIGNATURE_PERMILLE) {
+          stp = Math.max(0, Math.min(MAX_SENSOR_SIGNATURE_PERMILLE, Math.round(stp)));
+          row.stopped_permille = stp;
+          fixedCount++;
+        }
         if (stp > mov) {
           row.stopped_permille = mov;
           fixedCount++;
         }
+        deduped.push(row);
       }
+      def.signature = deduped;
     }
   }
 

@@ -1661,6 +1661,9 @@ fn build_project_audit(
     // 3. Unit structural sanity + Space fits <-> Units & Mounts
     audit_units_and_space_fits(atlas_state, inputs.units, &known_units, &mut findings);
 
+    // 3b. Ship interiors (duplicate opposite exits & gauge stowage/room refs)
+    audit_unit_interiors(atlas_state, &mut findings);
+
     // 4. Industry recipes & hull kits <-> Goods & Units
     audit_industry_recipes(atlas_state, &known_goods, &known_units, &mut findings);
 
@@ -1911,9 +1914,11 @@ fn audit_units_and_space_fits(
                 );
             }
             if let Some(mounts) = def.get("mounts").and_then(Value::as_array) {
+                let mut seen_mount_ids: BTreeSet<&str> = BTreeSet::new();
                 for m in mounts {
-                    if let Some(m_ref) = m.get("mount").and_then(Value::as_str)
-                        && !known_mounts.contains(m_ref)
+                    if let Some(mid) = m.get("id").and_then(Value::as_str)
+                        && !mid.is_empty()
+                        && !seen_mount_ids.insert(mid)
                     {
                         push_audit_finding(
                             findings,
@@ -1921,10 +1926,201 @@ fn audit_units_and_space_fits(
                             "component",
                             SPACE_FITS_PACK,
                             fit_id,
+                            format!("Space fit `{fit_id}` declares duplicate mount id `{mid}`."),
+                            "Give each hardpoint mount a unique id.",
+                        );
+                    }
+                    if let Some(m_ref) = m.get("mount").and_then(Value::as_str) {
+                        if !known_mounts.contains(m_ref) {
+                            push_audit_finding(
+                                findings,
+                                "error",
+                                "component",
+                                SPACE_FITS_PACK,
+                                fit_id,
+                                format!(
+                                    "Space fit `{fit_id}` references missing space mount `{m_ref}`."
+                                ),
+                                "Select a defined mount from space/mounts.json.",
+                            );
+                        }
+                        if m_ref.contains("laser") {
+                            let mode = m.get("mode").and_then(Value::as_str).unwrap_or("offence");
+                            let declared_ok =
+                                m.get("modes")
+                                    .and_then(Value::as_array)
+                                    .is_none_or(|modes| {
+                                        modes.is_empty()
+                                            || modes.iter().any(|x| x.as_str() == Some(mode))
+                                    });
+                            if (mode != "offence" && mode != "defence") || !declared_ok {
+                                push_audit_finding(
+                                    findings,
+                                    "error",
+                                    "component",
+                                    SPACE_FITS_PACK,
+                                    fit_id,
+                                    format!(
+                                        "Space fit `{fit_id}` laser mount has invalid mode `{mode}`."
+                                    ),
+                                    "Use `offence` or `defence` matching the mount's declared modes.",
+                                );
+                            }
+                        } else if (m_ref.contains("rotary_pd")
+                            || m_ref.contains("tubes")
+                            || m_ref.contains("spinal"))
+                            && m.get("magazine").and_then(Value::as_u64).unwrap_or(0) == 0
+                        {
+                            push_audit_finding(
+                                findings,
+                                "error",
+                                "component",
+                                SPACE_FITS_PACK,
+                                fit_id,
+                                format!(
+                                    "Space fit `{fit_id}` kinetic mount `{m_ref}` has an empty magazine."
+                                ),
+                                "Assign a positive magazine count in Component Studio.",
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Audit canonical ship interior invariants across shipped and staged unit packs
+/// (duplicate opposite exit pairs, exits touching non-walkable rooms, and invalid
+/// `interior.gauges` stowage/room bindings).
+fn audit_unit_interiors(atlas_state: Option<&mush_atlas::AtlasState>, findings: &mut Vec<Value>) {
+    for spec in shipped_docs() {
+        if spec.family != "unit" {
+            continue;
+        }
+        let Some(doc) = load_shelf_or_fallback(atlas_state, spec.id, spec.bytes) else {
+            continue;
+        };
+        let Some(entries) = doc.get("entries").and_then(Value::as_object) else {
+            continue;
+        };
+        for (unit_id, entry) in entries {
+            if entry.get("kind").and_then(Value::as_str) != Some("unit") {
+                continue;
+            }
+            let Some(def) = entry.get("def") else {
+                continue;
+            };
+            let Some(interior) = def.get("interior").and_then(Value::as_object) else {
+                continue;
+            };
+            audit_single_unit_interior(spec.id, unit_id, def, interior, findings);
+        }
+    }
+}
+
+fn audit_single_unit_interior(
+    pack_id: &str,
+    unit_id: &str,
+    def: &Value,
+    interior: &serde_json::Map<String, Value>,
+    findings: &mut Vec<Value>,
+) {
+    let mut room_kind: BTreeMap<&str, &str> = BTreeMap::new();
+    if let Some(rooms) = interior.get("rooms").and_then(Value::as_array) {
+        for r in rooms {
+            if let Some(id) = r.get("id").and_then(Value::as_str) {
+                let kind = r.get("kind").and_then(Value::as_str).unwrap_or("walkable");
+                room_kind.insert(id, kind);
+            }
+        }
+    }
+
+    if let Some(exits) = interior.get("exits").and_then(Value::as_array) {
+        let mut pairs: BTreeSet<(&str, &str)> = BTreeSet::new();
+        for ex in exits {
+            let from = ex.get("from").and_then(Value::as_str).unwrap_or_default();
+            let to = ex.get("to").and_then(Value::as_str).unwrap_or_default();
+            if from.is_empty() || to.is_empty() {
+                continue;
+            }
+            if from == to {
+                push_audit_finding(
+                    findings,
+                    "error",
+                    "unit",
+                    pack_id,
+                    unit_id,
+                    format!("Unit `{unit_id}` interior exit `{from}` -> `{to}` is a self-loop."),
+                    "Connect two distinct walkable compartments.",
+                );
+                continue;
+            }
+            if room_kind.get(from).copied() != Some("walkable")
+                || room_kind.get(to).copied() != Some("walkable")
+            {
+                push_audit_finding(
+                    findings,
+                    "error",
+                    "unit",
+                    pack_id,
+                    unit_id,
+                    format!(
+                        "Unit `{unit_id}` interior exit `{from}` -> `{to}` touches a non-walkable room."
+                    ),
+                    "Stores and vehicle bays cannot have walkable exits.",
+                );
+            }
+            let pair = if from < to { (from, to) } else { (to, from) };
+            if !pairs.insert(pair) {
+                push_audit_finding(
+                    findings,
+                    "error",
+                    "unit",
+                    pack_id,
+                    unit_id,
+                    format!(
+                        "Unit `{unit_id}` declares multiple interior exits joining `{from}` and `{to}`."
+                    ),
+                    "Encode both directions in one exit with two `names` entries.",
+                );
+            }
+        }
+    }
+
+    let stowage = def
+        .get("logistics")
+        .and_then(|l| l.get("stowage"))
+        .and_then(Value::as_object);
+    if let Some(gauges) = interior.get("gauges").and_then(Value::as_object) {
+        for (gauge_key, rooms_val) in gauges {
+            if stowage.is_none_or(|s| !s.contains_key(gauge_key)) {
+                push_audit_finding(
+                    findings,
+                    "error",
+                    "unit",
+                    pack_id,
+                    unit_id,
+                    format!(
+                        "Unit `{unit_id}` interior gauge `{gauge_key}` names no logistics.stowage compartment."
+                    ),
+                    "Bind each gauge key to an existing stowage compartment.",
+                );
+            }
+            if let Some(room_list) = rooms_val.as_array() {
+                for raw_r in room_list {
+                    let r_id = raw_r.as_str().unwrap_or_default();
+                    if room_kind.get(r_id).copied() != Some("walkable") {
+                        push_audit_finding(
+                            findings,
+                            "error",
+                            "unit",
+                            pack_id,
+                            unit_id,
                             format!(
-                                "Space fit `{fit_id}` references missing space mount `{m_ref}`."
+                                "Unit `{unit_id}` interior gauge `{gauge_key}` mounts in non-walkable room `{r_id}`."
                             ),
-                            "Select a defined mount from space/mounts.json.",
+                            "Mount gauges only in walkable ship compartments.",
                         );
                     }
                 }
@@ -5917,5 +6113,47 @@ mod tests {
             }
             Ok(())
         })
+    }
+
+    #[test]
+    fn unit_interior_audit_catches_duplicate_exits_and_bad_gauges()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let broken_def = json!({
+            "logistics": {
+                "stowage": { "cargo": { "limits": { "si.mass_kg": 1000 } } }
+            },
+            "interior": {
+                "space": "airlock",
+                "store": "stowage",
+                "rooms": [
+                    { "id": "airlock", "name": "Airlock", "kind": "walkable" },
+                    { "id": "bridge", "name": "Bridge", "kind": "walkable" },
+                    { "id": "stowage", "name": "Stowage", "kind": "store" }
+                ],
+                "exits": [
+                    { "from": "airlock", "to": "bridge", "names": ["Bridge", "Airlock"] },
+                    { "from": "bridge", "to": "airlock", "names": ["Airlock", "Bridge"] },
+                    { "from": "bridge", "to": "stowage", "names": ["Stow", "Back"] }
+                ],
+                "gauges": {
+                    "cargo": ["bridge", "stowage"],
+                    "missing_bay": ["bridge"]
+                }
+            }
+        });
+        let interior = broken_def
+            .get("interior")
+            .and_then(Value::as_object)
+            .ok_or("missing interior object")?;
+        let mut findings = Vec::new();
+        audit_single_unit_interior(
+            "tacsim.pack.test_hull",
+            "tacsim.unit.test_hull",
+            &broken_def,
+            interior,
+            &mut findings,
+        );
+        check_eq!(findings.len(), 4);
+        Ok(())
     }
 }
