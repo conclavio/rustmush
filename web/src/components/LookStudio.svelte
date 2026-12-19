@@ -371,9 +371,17 @@
     {/if}
 
     {#if activeSubMode === "sprites"}
+      {@const boundUnitWeaponSlots = Array.from(
+        new Set(
+          catalog.units
+            .filter((u) => look.units.includes(u.unit_id))
+            .flatMap((u) => u.weapon_slots ?? []),
+        ),
+      )}
       <SpriteSheetEditor
         {documentJson}
-        defaultWeaponId={Object.keys(look.weapons)[0] ?? "cannon"}
+        defaultWeaponId={boundUnitWeaponSlots[0] ?? Object.keys(look.weapons)[0] ?? "cannon"}
+        boundWeaponSlots={boundUnitWeaponSlots}
         {onChange}
         {onStatus}
       />
