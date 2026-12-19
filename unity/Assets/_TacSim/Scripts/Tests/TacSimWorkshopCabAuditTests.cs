@@ -1,0 +1,84 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.UI;
+
+namespace TacSim.Tests
+{
+    public sealed class TacSimWorkshopCabAuditTests
+    {
+        [Test]
+        public void WorkshopTariffAudit_FlagsCeilingOvershoot_AndClampsCleanly()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""version"": 1,
+                ""tariff"": {
+                    ""cost_per_structural_point_repair"": 100,
+                    ""duration_ic_per_structural_point_repair"": 36,
+                    ""base_cost_reconstruct_section"": 80000,
+                    ""base_duration_ic_reconstruct_section"": 28800,
+                    ""cost_repair_component"": 20000,
+                    ""duration_ic_repair_component"": 7200,
+                    ""labor_cost_replace_component"": 50000,
+                    ""duration_ic_replace_component"": 14400,
+                    ""cost_per_ammo_round"": 25,
+                    ""duration_ic_rearm_component"": 1800,
+                    ""min_multiplier_permille"": 500,
+                    ""max_multiplier_permille"": 2500
+                }
+            }");
+
+            var rep = TacSimWorkshopCabAuditModel.AuditWorkshopTariff(doc);
+            Assert.That(rep.ExceedsBayCeiling, Is.True);
+            Assert.That(rep.RefitMaxCr, Is.EqualTo(1250.0));
+            Assert.That(rep.Estimates.Count, Is.EqualTo(3));
+            Assert.That(rep.Findings.Exists(f => f.Code == "EXCEEDS_BAY_CEILING"), Is.True);
+
+            var clamped = TacSimWorkshopCabAuditModel.ClampTariffToBayCeiling(doc, out int fixedCount);
+            Assert.That(fixedCount, Is.EqualTo(1));
+            var after = TacSimWorkshopCabAuditModel.AuditWorkshopTariff(clamped);
+            Assert.That(after.ExceedsBayCeiling, Is.False);
+            Assert.That(after.MaxMultPermille, Is.EqualTo(2000L));
+        }
+
+        [Test]
+        public void CabTemplateAudit_DetectsDuplicateUnderPayloadAndUncovered_AndRepairs()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""version"": 1,
+                ""templates"": {
+                    ""tank_cab"": {
+                        ""applies"": [""tacsim.unit.line_tank"", ""tacsim.unit.biped_mk1""],
+                        ""logistics"": { ""berths"": 2, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 150 },
+                        ""interior"": { ""space"": ""cab"", ""store"": ""locker"", ""rooms"": [{ ""id"": ""cab"" }, { ""id"": ""locker"" }] }
+                    },
+                    ""walker_cab"": {
+                        ""applies"": [""tacsim.unit.biped_mk1""],
+                        ""logistics"": { ""berths"": 1, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 220 },
+                        ""interior"": { ""space"": ""cab"", ""store"": ""locker"", ""rooms"": [{ ""id"": ""cab"" }, { ""id"": ""locker"" }] }
+                    }
+                }
+            }");
+            var units = new List<StudioUnitCatalogEntry>
+            {
+                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank", IsShip = false },
+                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.biped_mk1", IsShip = false },
+                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.heavy_mk1", IsShip = false },
+                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.dray", IsShip = true }
+            };
+
+            var rep = TacSimWorkshopCabAuditModel.AuditCabTemplates(doc, units);
+            Assert.That(rep.DuplicateUnits.Count, Is.EqualTo(1));
+            Assert.That(rep.UncoveredGroundUnits.Count, Is.EqualTo(1));
+            Assert.That(rep.Findings.Exists(f => f.Code == "DUPLICATE_UNIT_ASSIGNMENT"), Is.True);
+            Assert.That(rep.Findings.Exists(f => f.Code == "PAYLOAD_UNDER_OCCUPANT"), Is.True);
+            Assert.That(rep.Findings.Exists(f => f.Code == "UNCOVERED_GROUND_UNIT"), Is.True);
+
+            var repaired = TacSimWorkshopCabAuditModel.RepairCabTemplateConflicts(doc, out int fixedCount);
+            Assert.That(fixedCount, Is.EqualTo(2));
+            var after = TacSimWorkshopCabAuditModel.AuditCabTemplates(repaired, units);
+            Assert.That(after.ErrorCount, Is.EqualTo(0));
+            Assert.That(after.DuplicateUnits.Count, Is.EqualTo(0));
+        }
+    }
+}
