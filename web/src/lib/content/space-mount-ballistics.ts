@@ -1,0 +1,336 @@
+// Pure DOM-free Doc 49 CC.8 Space Mount Ballistics & Engagement Envelope
+// Analyzer for `space/mounts.json` (Content Studio PR 52).
+import type { JsonValue } from "../proto";
+
+export type SpaceMountBallisticsFamily =
+  | "tubes"
+  | "laser"
+  | "spinal"
+  | "point_defence"
+  | "unknown";
+
+export type SpaceMountFindingCode =
+  | "FAST_RELOAD_FLOOR"
+  | "LOW_TORPEDO_DV"
+  | "DEFENSE_EXCEEDS_MAX_RANGE"
+  | "LASER_CYCLE_UNDER_FLOOR"
+  | "EXTREME_HEAT_RATE"
+  | "SPINAL_CYCLE_UNDER_FLOOR"
+  | "LOW_MUZZLE_VELOCITY"
+  | "ZERO_BURST_DAMAGE";
+
+export interface SpaceMountFinding {
+  code: SpaceMountFindingCode;
+  severity: "error" | "warn";
+  message: string;
+}
+
+export interface RangeEnvelopePoint {
+  rangeKm: number;
+  label: string;
+  metricValue: string;
+  numericValue: number;
+}
+
+export interface SpaceMountBallisticsReport {
+  label: string;
+  familyKind: SpaceMountBallisticsFamily;
+  sustainedDpm: number;
+  heatPerMinPermille: number;
+  maxRangeKm: number;
+  // Tubes
+  accelG: number;
+  burnDurationS: number;
+  salvoDamage: number;
+  // Point defense
+  burstsToKillTorpedo: number;
+  killTimeS: number;
+  maxInterceptSpeedMps: number;
+  // Range curve
+  envelope: RangeEnvelopePoint[];
+  findings: SpaceMountFinding[];
+  errorCount: number;
+  warnCount: number;
+}
+
+function asRecord(val: unknown): Record<string, unknown> {
+  return val && typeof val === "object" && !Array.isArray(val)
+    ? (val as Record<string, unknown>)
+    : {};
+}
+
+function torpedoTimeToDistanceS(
+  distM: number,
+  accelMps2: number,
+  dvMps: number,
+): number {
+  const a = Math.max(1, accelMps2);
+  const dv = Math.max(100, dvMps);
+  const burnS = dv / a;
+  const burnDistM = 0.5 * a * burnS * burnS;
+  if (distM <= burnDistM) {
+    return Math.sqrt((2 * distM) / a);
+  }
+  return burnS + (distM - burnDistM) / dv;
+}
+
+/**
+ * Analyze a `space_mount` entry definition (`def`) for Doc 49 CC.8 engagement
+ * envelopes, falloff curves, torpedo flight times, spinal dodge windows, and
+ * point-defense intercept physics.
+ */
+export function analyzeSpaceMountBallistics(
+  def: JsonValue | null,
+): SpaceMountBallisticsReport {
+  const d = asRecord(def);
+  const label = String(d.label ?? "Space mount");
+  const family = asRecord(d.family);
+
+  const rep: SpaceMountBallisticsReport = {
+    label,
+    familyKind: "unknown",
+    sustainedDpm: 0,
+    heatPerMinPermille: 0,
+    maxRangeKm: 0,
+    accelG: 0,
+    burnDurationS: 0,
+    salvoDamage: 0,
+    burstsToKillTorpedo: 0,
+    killTimeS: 0,
+    maxInterceptSpeedMps: 0,
+    envelope: [],
+    findings: [],
+    errorCount: 0,
+    warnCount: 0,
+  };
+
+  if (family.tubes && typeof family.tubes === "object") {
+    rep.familyKind = "tubes";
+    const t = asRecord(family.tubes);
+    const salvo = Math.max(1, Number(t.salvo ?? 2));
+    const reloadMs = Math.max(100, Number(t.reload_ms ?? 8000));
+    const accel = Math.max(1, Number(t.accel_mps2 ?? 250));
+    const dv = Math.max(100, Number(t.dv_mps ?? 12000));
+    const dmg = Math.max(0, Number(t.warhead_damage ?? 180));
+
+    rep.accelG = Number((accel / 9.81).toFixed(1));
+    rep.burnDurationS = Number((dv / accel).toFixed(1));
+    rep.salvoDamage = salvo * dmg;
+    rep.sustainedDpm = Math.round(rep.salvoDamage * (60_000 / reloadMs));
+    rep.maxRangeKm = 250;
+
+    for (const km of [50, 100, 200]) {
+      const tof = Number(
+        torpedoTimeToDistanceS(km * 1000, accel, dv).toFixed(1),
+      );
+      rep.envelope.push({
+        rangeKm: km,
+        label: `${km} km`,
+        metricValue: `${tof}s flight`,
+        numericValue: tof,
+      });
+    }
+
+    if (reloadMs < 4000) {
+      rep.findings.push({
+        code: "FAST_RELOAD_FLOOR",
+        severity: "warn",
+        message: `Tube reload (${reloadMs} ms) is faster than the 4,000 ms tactical salvo floor.`,
+      });
+    }
+    if (dv < 4000) {
+      rep.findings.push({
+        code: "LOW_TORPEDO_DV",
+        severity: "warn",
+        message: `Torpedo delta-v (${dv} m/s) is below 4,000 m/s interception threshold.`,
+      });
+    }
+  } else if (family.laser && typeof family.laser === "object") {
+    rep.familyKind = "laser";
+    const l = asRecord(family.laser);
+    const baseDmg = Math.max(0, Number(l.base_damage ?? 30));
+    const halfM = Math.max(1000, Number(l.falloff_half_m ?? 25000));
+    const maxM = Math.max(1000, Number(l.max_range_m ?? 150000));
+    const defM = Math.max(0, Number(l.defence_range_m ?? 45000));
+    const heat = Math.max(0, Number(l.heat_per_shot_permille ?? 140));
+    const modes = asRecord(l.modes);
+    const offCycle = Math.max(100, Number(asRecord(modes.offence).cycle_ms ?? 5000));
+    const defCycle = Math.max(100, Number(asRecord(modes.defence).cycle_ms ?? 4000));
+
+    rep.maxRangeKm = Number((maxM / 1000).toFixed(1));
+    rep.sustainedDpm = Math.round(baseDmg * (60_000 / offCycle));
+    rep.heatPerMinPermille = Math.round(heat * (60_000 / Math.min(offCycle, defCycle)));
+
+    const probeKm = [0, Math.round(halfM / 1000), Math.round(defM / 1000), Math.round(maxM / 1000)];
+    const uniqueKm = [...new Set(probeKm)].sort((a, b) => a - b);
+    for (const km of uniqueKm) {
+      const attenDmg = Number(
+        (baseDmg * Math.pow(0.5, (km * 1000) / halfM)).toFixed(1),
+      );
+      rep.envelope.push({
+        rangeKm: km,
+        label: `${km} km`,
+        metricValue: `${attenDmg} dmg`,
+        numericValue: attenDmg,
+      });
+    }
+
+    if (defM > maxM) {
+      rep.findings.push({
+        code: "DEFENSE_EXCEEDS_MAX_RANGE",
+        severity: "error",
+        message: `Defense intercept range (${Math.round(defM / 1000)} km) exceeds max range (${Math.round(maxM / 1000)} km).`,
+      });
+    }
+    if (offCycle < 5000 || defCycle < 1000) {
+      rep.findings.push({
+        code: "LASER_CYCLE_UNDER_FLOOR",
+        severity: "error",
+        message: `Laser cycle (${offCycle} ms offense / ${defCycle} ms defense) violates Doc 49 floor (5,000 ms offense / 1,000 ms defense).`,
+      });
+    }
+    if (rep.heatPerMinPermille > 2400) {
+      rep.findings.push({
+        code: "EXTREME_HEAT_RATE",
+        severity: "warn",
+        message: `Peak laser thermal load (${rep.heatPerMinPermille} permille/min) rapidly saturates radiators.`,
+      });
+    }
+  } else if (family.spinal && typeof family.spinal === "object") {
+    rep.familyKind = "spinal";
+    const s = asRecord(family.spinal);
+    const muzzle = Math.max(100, Number(s.muzzle_mps ?? 20000));
+    const maxM = Math.max(1000, Number(s.max_range_m ?? 250000));
+    const dmg = Math.max(0, Number(s.round_damage ?? 145));
+    const heat = Math.max(0, Number(s.heat_per_shot_permille ?? 220));
+    const cycle = Math.max(100, Number(s.cycle_ms ?? 6000));
+
+    rep.maxRangeKm = Number((maxM / 1000).toFixed(1));
+    rep.sustainedDpm = Math.round(dmg * (60_000 / cycle));
+    rep.heatPerMinPermille = Math.round(heat * (60_000 / cycle));
+
+    for (const km of [50, 100, Math.round(maxM / 1000)]) {
+      const tof = Number(((km * 1000) / muzzle).toFixed(1));
+      const dodgeM = Math.round(0.5 * 20 * tof * tof); // 2g lateral evasion
+      rep.envelope.push({
+        rangeKm: km,
+        label: `${km} km`,
+        metricValue: `${tof}s flight (${dodgeM}m 2g dodge)`,
+        numericValue: tof,
+      });
+    }
+
+    if (cycle < 4000) {
+      rep.findings.push({
+        code: "SPINAL_CYCLE_UNDER_FLOOR",
+        severity: "warn",
+        message: `Spinal cycle (${cycle} ms) is below the 4,000 ms capacitor recharge floor.`,
+      });
+    }
+    if (muzzle < 5000) {
+      rep.findings.push({
+        code: "LOW_MUZZLE_VELOCITY",
+        severity: "warn",
+        message: `Spinal muzzle velocity (${muzzle} m/s) makes shots trivially dodgeable past 50 km.`,
+      });
+    }
+  } else if (family.point_defence && typeof family.point_defence === "object") {
+    rep.familyKind = "point_defence";
+    const pd = asRecord(family.point_defence);
+    const envM = Number(pd.envelope_m ?? 4000);
+    const cycle = Math.max(100, Number(pd.cycle_ms ?? 500));
+    const burstDmg = Number(pd.damage_per_burst ?? 50);
+
+    rep.maxRangeKm = Number((Math.max(0, envM) / 1000).toFixed(1));
+    rep.sustainedDpm = Math.round(Math.max(0, burstDmg) * (60_000 / cycle));
+
+    if (burstDmg <= 0 || envM <= 0) {
+      rep.findings.push({
+        code: "ZERO_BURST_DAMAGE",
+        severity: "error",
+        message: "Point-defense envelope and damage_per_burst must both be positive.",
+      });
+    } else {
+      rep.burstsToKillTorpedo = Math.ceil(100 / burstDmg);
+      rep.killTimeS = Number(((rep.burstsToKillTorpedo * cycle) / 1000).toFixed(2));
+      rep.maxInterceptSpeedMps = Math.round(envM / Math.max(0.1, rep.killTimeS));
+      rep.envelope.push(
+        {
+          rangeKm: rep.maxRangeKm,
+          label: "Intercept Window",
+          metricValue: `${rep.burstsToKillTorpedo} bursts (${rep.killTimeS}s)`,
+          numericValue: rep.killTimeS,
+        },
+        {
+          rangeKm: rep.maxRangeKm,
+          label: "Max Target Speed",
+          metricValue: `${(rep.maxInterceptSpeedMps / 1000).toFixed(1)} km/s solo`,
+          numericValue: rep.maxInterceptSpeedMps,
+        },
+      );
+    }
+  }
+
+  rep.errorCount = rep.findings.filter((f) => f.severity === "error").length;
+  rep.warnCount = rep.findings.filter((f) => f.severity === "warn").length;
+  return rep;
+}
+
+/**
+ * 1-click repair: enforce Doc 49 space mount bounds (`laser` 5s offense / 1s
+ * defense cycle floor and `defence_range_m <= max_range_m`, `point_defence`
+ * positive envelope/burst damage).
+ */
+export function normalizeSpaceMountBounds(
+  doc: JsonValue,
+  entryId: string,
+): { doc: JsonValue; fixedCount: number } {
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(clone.entries);
+  const entry = asRecord(entries[entryId]);
+  if (entry.kind !== "space_mount") return { doc, fixedCount: 0 };
+  const def = asRecord(entry.def);
+  const family = asRecord(def.family);
+  let fixedCount = 0;
+
+  if (family.laser && typeof family.laser === "object") {
+    const l = asRecord(family.laser);
+    const maxM = Math.max(1000, Number(l.max_range_m ?? 150000));
+    if (Number(l.defence_range_m ?? 0) > maxM) {
+      l.defence_range_m = maxM;
+      fixedCount++;
+    }
+    const modes = asRecord(l.modes);
+    const off = asRecord(modes.offence);
+    if (Number(off.cycle_ms ?? 5000) < 5000) {
+      off.cycle_ms = 5000;
+      modes.offence = off;
+      fixedCount++;
+    }
+    const df = asRecord(modes.defence);
+    if (Number(df.cycle_ms ?? 4000) < 1000) {
+      df.cycle_ms = 1000;
+      modes.defence = df;
+      fixedCount++;
+    }
+    l.modes = modes;
+    family.laser = l;
+  } else if (family.point_defence && typeof family.point_defence === "object") {
+    const pd = asRecord(family.point_defence);
+    if (Number(pd.envelope_m ?? 0) <= 0) {
+      pd.envelope_m = 4000;
+      fixedCount++;
+    }
+    if (Number(pd.damage_per_burst ?? 0) <= 0) {
+      pd.damage_per_burst = 50;
+      fixedCount++;
+    }
+    family.point_defence = pd;
+  }
+
+  def.family = family;
+  entry.def = def;
+  entries[entryId] = entry;
+  clone.entries = entries;
+  return { doc: clone as unknown as JsonValue, fixedCount };
+}

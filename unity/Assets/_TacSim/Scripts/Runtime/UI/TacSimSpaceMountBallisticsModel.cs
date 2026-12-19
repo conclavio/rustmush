@@ -1,0 +1,253 @@
+// Unity Content Studio Doc 49 CC.8 Space Mount Ballistics & Engagement Envelope
+// Analyzer — parity with web/src/lib/content/space-mount-ballistics.ts (PR 52).
+using System;
+using System.Collections.Generic;
+using TacSim.Core;
+
+namespace TacSim.UI
+{
+    public sealed class StudioSpaceMountFinding
+    {
+        public string Severity = "warn";
+        public string Code = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioRangeEnvelopePoint
+    {
+        public double RangeKm;
+        public string Label = string.Empty;
+        public string MetricValue = string.Empty;
+        public double NumericValue;
+    }
+
+    public sealed class StudioSpaceMountBallisticsReport
+    {
+        public string Label = string.Empty;
+        public string FamilyKind = "unknown";
+        public int SustainedDpm;
+        public int HeatPerMinPermille;
+        public double MaxRangeKm;
+        public double AccelG;
+        public double BurnDurationS;
+        public int SalvoDamage;
+        public int BurstsToKillTorpedo;
+        public double KillTimeS;
+        public int MaxInterceptSpeedMps;
+        public readonly List<StudioRangeEnvelopePoint> Envelope = new List<StudioRangeEnvelopePoint>();
+        public readonly List<StudioSpaceMountFinding> Findings = new List<StudioSpaceMountFinding>();
+        public int ErrorCount;
+        public int WarningCount;
+    }
+
+    public static class TacSimSpaceMountBallisticsModel
+    {
+        public static StudioSpaceMountBallisticsReport Analyze(JsonNode def)
+        {
+            var rep = new StudioSpaceMountBallisticsReport();
+            if (def == null || !def.IsObject) return rep;
+            rep.Label = def.Str("label", "Space mount");
+            var family = def["family"];
+            if (!family.IsObject) return rep;
+
+            if (family["tubes"].IsObject)
+            {
+                rep.FamilyKind = "tubes";
+                var t = family["tubes"];
+                int salvo = Math.Max(1, t.Int("salvo", 2));
+                double reloadMs = Math.Max(100.0, t.Double("reload_ms", 8000.0));
+                double accel = Math.Max(1.0, t.Double("accel_mps2", 250.0));
+                double dv = Math.Max(100.0, t.Double("dv_mps", 12000.0));
+                int dmg = Math.Max(0, t.Int("warhead_damage", 180));
+
+                rep.AccelG = Math.Round(accel / 9.81, 1);
+                rep.BurnDurationS = Math.Round(dv / accel, 1);
+                rep.SalvoDamage = salvo * dmg;
+                rep.SustainedDpm = (int)Math.Round(rep.SalvoDamage * (60000.0 / reloadMs));
+                rep.MaxRangeKm = 250.0;
+
+                int[] probes = { 50, 100, 200 };
+                for (int i = 0; i < probes.Length; i++)
+                {
+                    double tof = Math.Round(TorpedoTimeS(probes[i] * 1000.0, accel, dv), 1);
+                    rep.Envelope.Add(new StudioRangeEnvelopePoint
+                    {
+                        RangeKm = probes[i],
+                        Label = $"{probes[i]} km",
+                        MetricValue = $"{tof:0.#}s flight",
+                        NumericValue = tof
+                    });
+                }
+                if (reloadMs < 4000.0)
+                    AddFinding(rep, "warn", "FAST_RELOAD_FLOOR", $"Tube reload ({reloadMs:0} ms) below 4,000 ms floor.");
+                if (dv < 4000.0)
+                    AddFinding(rep, "warn", "LOW_TORPEDO_DV", $"Torpedo delta-v ({dv:0} m/s) below 4,000 m/s threshold.");
+            }
+            else if (family["laser"].IsObject)
+            {
+                rep.FamilyKind = "laser";
+                var l = family["laser"];
+                double baseDmg = Math.Max(0.0, l.Double("base_damage", 30.0));
+                double halfM = Math.Max(1000.0, l.Double("falloff_half_m", 25000.0));
+                double maxM = Math.Max(1000.0, l.Double("max_range_m", 150000.0));
+                double defM = Math.Max(0.0, l.Double("defence_range_m", 45000.0));
+                double heat = Math.Max(0.0, l.Double("heat_per_shot_permille", 140.0));
+                var modes = l["modes"];
+                double offCycle = modes.IsObject && modes["offence"].IsObject ? Math.Max(100.0, modes["offence"].Double("cycle_ms", 5000.0)) : 5000.0;
+                double defCycle = modes.IsObject && modes["defence"].IsObject ? Math.Max(100.0, modes["defence"].Double("cycle_ms", 4000.0)) : 4000.0;
+
+                rep.MaxRangeKm = Math.Round(maxM / 1000.0, 1);
+                rep.SustainedDpm = (int)Math.Round(baseDmg * (60000.0 / offCycle));
+                rep.HeatPerMinPermille = (int)Math.Round(heat * (60000.0 / Math.Min(offCycle, defCycle)));
+
+                int[] probes = { 0, (int)Math.Round(halfM / 1000.0), (int)Math.Round(defM / 1000.0), (int)Math.Round(maxM / 1000.0) };
+                Array.Sort(probes);
+                int prev = -1;
+                for (int i = 0; i < probes.Length; i++)
+                {
+                    if (probes[i] == prev) continue;
+                    prev = probes[i];
+                    double atten = Math.Round(baseDmg * Math.Pow(0.5, (probes[i] * 1000.0) / halfM), 1);
+                    rep.Envelope.Add(new StudioRangeEnvelopePoint
+                    {
+                        RangeKm = probes[i],
+                        Label = $"{probes[i]} km",
+                        MetricValue = $"{atten:0.#} dmg",
+                        NumericValue = atten
+                    });
+                }
+
+                if (defM > maxM)
+                    AddFinding(rep, "error", "DEFENSE_EXCEEDS_MAX_RANGE", $"Defense range ({defM / 1000.0:0} km) exceeds max range ({maxM / 1000.0:0} km).");
+                if (offCycle < 5000.0 || defCycle < 1000.0)
+                    AddFinding(rep, "error", "LASER_CYCLE_UNDER_FLOOR", $"Laser cycle ({offCycle:0} ms offense / {defCycle:0} ms defense) under Doc 49 floor.");
+                if (rep.HeatPerMinPermille > 2400)
+                    AddFinding(rep, "warn", "EXTREME_HEAT_RATE", $"Peak laser thermal load ({rep.HeatPerMinPermille} permille/min) saturates radiators.");
+            }
+            else if (family["spinal"].IsObject)
+            {
+                rep.FamilyKind = "spinal";
+                var s = family["spinal"];
+                double muzzle = Math.Max(100.0, s.Double("muzzle_mps", 20000.0));
+                double maxM = Math.Max(1000.0, s.Double("max_range_m", 250000.0));
+                double dmg = Math.Max(0.0, s.Double("round_damage", 145.0));
+                double heat = Math.Max(0.0, s.Double("heat_per_shot_permille", 220.0));
+                double cycle = Math.Max(100.0, s.Double("cycle_ms", 6000.0));
+
+                rep.MaxRangeKm = Math.Round(maxM / 1000.0, 1);
+                rep.SustainedDpm = (int)Math.Round(dmg * (60000.0 / cycle));
+                rep.HeatPerMinPermille = (int)Math.Round(heat * (60000.0 / cycle));
+
+                int[] probes = { 50, 100, (int)Math.Round(maxM / 1000.0) };
+                for (int i = 0; i < probes.Length; i++)
+                {
+                    double tof = Math.Round((probes[i] * 1000.0) / muzzle, 1);
+                    int dodgeM = (int)Math.Round(0.5 * 20.0 * tof * tof);
+                    rep.Envelope.Add(new StudioRangeEnvelopePoint
+                    {
+                        RangeKm = probes[i],
+                        Label = $"{probes[i]} km",
+                        MetricValue = $"{tof:0.#}s ({dodgeM}m 2g dodge)",
+                        NumericValue = tof
+                    });
+                }
+                if (cycle < 4000.0)
+                    AddFinding(rep, "warn", "SPINAL_CYCLE_UNDER_FLOOR", $"Spinal cycle ({cycle:0} ms) under 4,000 ms floor.");
+                if (muzzle < 5000.0)
+                    AddFinding(rep, "warn", "LOW_MUZZLE_VELOCITY", $"Spinal velocity ({muzzle:0} m/s) too slow past 50 km.");
+            }
+            else if (family["point_defence"].IsObject)
+            {
+                rep.FamilyKind = "point_defence";
+                var pd = family["point_defence"];
+                double envM = pd.Double("envelope_m", 4000.0);
+                double cycle = Math.Max(100.0, pd.Double("cycle_ms", 500.0));
+                double burstDmg = pd.Double("damage_per_burst", 50.0);
+
+                rep.MaxRangeKm = Math.Round(Math.Max(0.0, envM) / 1000.0, 1);
+                rep.SustainedDpm = (int)Math.Round(Math.Max(0.0, burstDmg) * (60000.0 / cycle));
+                if (burstDmg <= 0.0 || envM <= 0.0)
+                {
+                    AddFinding(rep, "error", "ZERO_BURST_DAMAGE", "Point-defense envelope and burst damage must be positive.");
+                }
+                else
+                {
+                    rep.BurstsToKillTorpedo = (int)Math.Ceiling(100.0 / burstDmg);
+                    rep.KillTimeS = Math.Round(rep.BurstsToKillTorpedo * cycle / 1000.0, 2);
+                    rep.MaxInterceptSpeedMps = (int)Math.Round(envM / Math.Max(0.1, rep.KillTimeS));
+                    rep.Envelope.Add(new StudioRangeEnvelopePoint
+                    {
+                        RangeKm = rep.MaxRangeKm,
+                        Label = "Intercept Window",
+                        MetricValue = $"{rep.BurstsToKillTorpedo} bursts ({rep.KillTimeS:0.##}s)",
+                        NumericValue = rep.KillTimeS
+                    });
+                    rep.Envelope.Add(new StudioRangeEnvelopePoint
+                    {
+                        RangeKm = rep.MaxRangeKm,
+                        Label = "Max Target Speed",
+                        MetricValue = $"{rep.MaxInterceptSpeedMps / 1000.0:0.#} km/s solo",
+                        NumericValue = rep.MaxInterceptSpeedMps
+                    });
+                }
+            }
+
+            return rep;
+        }
+
+        public static JsonNode NormalizeBounds(JsonNode doc, string entryId, out int fixedCount)
+        {
+            fixedCount = 0;
+            if (doc == null || !doc.IsObject || !doc["entries"].IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            var next = doc.Clone();
+            var entry = next["entries"][entryId];
+            if (!entry.IsObject || entry.Str("kind", string.Empty) != "space_mount" || !entry["def"].IsObject) return doc;
+            var family = entry["def"]["family"];
+            if (!family.IsObject) return doc;
+
+            if (family["laser"].IsObject)
+            {
+                var l = family["laser"];
+                long maxM = Math.Max(1000L, (long)Math.Round(l.Double("max_range_m", 150000.0)));
+                if (l.Double("defence_range_m", 0.0) > maxM)
+                {
+                    l["defence_range_m"] = JsonNode.FromLong(maxM);
+                    fixedCount++;
+                }
+                if (!l["modes"].IsObject) l["modes"] = JsonNode.NewObject();
+                var modes = l["modes"];
+                if (modes["offence"].IsObject && modes["offence"].Double("cycle_ms", 5000.0) < 5000.0)
+                {
+                    modes["offence"]["cycle_ms"] = JsonNode.FromLong(5000L);
+                    fixedCount++;
+                }
+                if (modes["defence"].IsObject && modes["defence"].Double("cycle_ms", 4000.0) < 1000.0)
+                {
+                    modes["defence"]["cycle_ms"] = JsonNode.FromLong(1000L);
+                    fixedCount++;
+                }
+            }
+            else if (family["point_defence"].IsObject)
+            {
+                var pd = family["point_defence"];
+                if (pd.Double("envelope_m", 0.0) <= 0.0) { pd["envelope_m"] = JsonNode.FromLong(4000L); fixedCount++; }
+                if (pd.Double("damage_per_burst", 0.0) <= 0.0) { pd["damage_per_burst"] = JsonNode.FromLong(50L); fixedCount++; }
+            }
+            return next;
+        }
+
+        private static double TorpedoTimeS(double distM, double accel, double dv)
+        {
+            double burnS = dv / accel;
+            double burnDist = 0.5 * accel * burnS * burnS;
+            if (distM <= burnDist) return Math.Sqrt(2.0 * distM / accel);
+            return burnS + (distM - burnDist) / dv;
+        }
+
+        private static void AddFinding(StudioSpaceMountBallisticsReport rep, string sev, string code, string msg)
+        {
+            rep.Findings.Add(new StudioSpaceMountFinding { Severity = sev, Code = code, Message = msg });
+            if (sev == "error") rep.ErrorCount++; else rep.WarningCount++;
+        }
+    }
+}
