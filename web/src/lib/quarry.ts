@@ -985,3 +985,117 @@ export function summarizeGroundRigFleetTriage(
     nextAction,
   };
 }
+
+// ── Wave NH: Site Reading Portfolio Summary, Yield Filter & Rich-First Plan ──
+
+export type SiteReadingGradeFilter = "all" | "rich_fair" | "rich";
+
+export interface SiteReadingPortfolioSummary {
+  totalCount: number;
+  richCount: number;
+  fairCount: number;
+  leanCount: number;
+  traceCount: number;
+  topTarget: string;
+  topGrade: SoundingYieldGrade;
+  topDistanceLabel: string;
+  summaryText: string;
+}
+
+/**
+ * Wave NH: Summarizes discovered site readings by yield grade and highlights the best pocket.
+ */
+export function summarizeSiteReadingPortfolio(
+  readings: readonly SiteReading[] | null | undefined,
+  isQuestMatch?: (r: SiteReading) => boolean,
+): SiteReadingPortfolioSummary | null {
+  if (!readings || readings.length === 0) return null;
+  let richCount = 0;
+  let fairCount = 0;
+  let leanCount = 0;
+  let traceCount = 0;
+  let totalCount = 0;
+  for (const r of readings) {
+    if (!r || !r.target) continue;
+    totalCount += 1;
+    const g = classifySoundingYieldGrade(r.line).grade;
+    if (g === "rich") richCount += 1;
+    else if (g === "fair") fairCount += 1;
+    else if (g === "lean") leanCount += 1;
+    else traceCount += 1;
+  }
+  if (totalCount === 0) return null;
+
+  const best = pickBestSurfaceReading(readings, isQuestMatch);
+  const topTarget = best?.reading.target ?? "";
+  const topGrade: SoundingYieldGrade = best?.grade.grade ?? "trace";
+  const topDistanceLabel = best?.distanceLabel ?? "";
+
+  const parts: string[] = [];
+  if (richCount > 0) parts.push(`${richCount} Rich`);
+  if (fairCount > 0) parts.push(`${fairCount} Fair`);
+  if (leanCount > 0) parts.push(`${leanCount} Lean`);
+  if (traceCount > 0) parts.push(`${traceCount} Trace`);
+  if (topTarget) {
+    parts.push(`Top: ${topTarget} (${topDistanceLabel})`);
+  }
+
+  return {
+    totalCount,
+    richCount,
+    fairCount,
+    leanCount,
+    traceCount,
+    topTarget,
+    topGrade,
+    topDistanceLabel,
+    summaryText: `Pockets (${totalCount}): ${parts.join(" · ")}`,
+  };
+}
+
+/**
+ * Wave NH: Filters site readings by minimum yield grade (`all`, `rich_fair`, or `rich`).
+ */
+export function filterSiteReadingsByGrade(
+  readings: readonly SiteReading[] | null | undefined,
+  filter: SiteReadingGradeFilter,
+): SiteReading[] {
+  if (!readings || readings.length === 0) return [];
+  if (filter === "all") return [...readings];
+  return readings.filter((r) => {
+    const g = classifySoundingYieldGrade(r.line).grade;
+    if (filter === "rich") return g === "rich";
+    return g === "rich" || g === "fair";
+  });
+}
+
+/**
+ * Wave NH: Ranks sounded pocket targets for the Auto-Fill Plan builder:
+ * Quest target first, then highest yield grade (Rich > Fair > Lean > Trace), then shortest distance.
+ */
+export function rankSiteAutoFillTargets(
+  readings: readonly SiteReading[] | null | undefined,
+  isQuestMatch?: (r: SiteReading) => boolean,
+  maxTargets = 4,
+): string[] {
+  if (!readings || readings.length === 0 || maxTargets <= 0) return [];
+  const seen = new Set<string>();
+  const ranked: { target: string; rank: number; distM: number }[] = [];
+  for (const r of readings) {
+    if (!r) continue;
+    const tok = (r.target ?? "").trim().toUpperCase();
+    if (!tok || tok.length > 8 || seen.has(tok)) continue;
+    seen.add(tok);
+    const grade = classifySoundingYieldGrade(r.line).grade;
+    const isQuest = Boolean(isQuestMatch?.(r));
+    const rank = (isQuest ? 10 : 0) + yieldGradeRank(grade);
+    const distM = Number.isFinite(r.m) && r.m >= 0 ? r.m : Number.MAX_SAFE_INTEGER;
+    ranked.push({ target: tok, rank, distM });
+  }
+  ranked.sort((a, b) => {
+    if (b.rank !== a.rank) return b.rank - a.rank;
+    if (a.distM !== b.distM) return a.distM - b.distM;
+    return a.target.localeCompare(b.target);
+  });
+  return ranked.slice(0, maxTargets).map((entry) => entry.target);
+}

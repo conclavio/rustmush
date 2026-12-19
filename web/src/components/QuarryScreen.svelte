@@ -13,6 +13,7 @@
   import {
     classifySoundingYieldGrade,
     filterGroundSites,
+    filterSiteReadingsByGrade,
     glyphColour,
     groundPoint,
     groundPrintRows,
@@ -21,11 +22,14 @@
     pickBestSurfaceReading,
     placedRows,
     projectSoundingPins,
+    rankSiteAutoFillTargets,
     rigPrefill,
     siteCellOf,
     summarizeGroundRigFleetTriage,
     summarizeRigFleetStatus,
+    summarizeSiteReadingPortfolio,
     type GroundSiteFilter,
+    type SiteReadingGradeFilter,
   } from "$lib/quarry";
   import { parseMiningClaimsLines } from "$lib/tacsim/economy";
   import {
@@ -473,6 +477,19 @@
     return "";
   }
 
+  let siteReadingFilter = $state<SiteReadingGradeFilter>("all");
+  $effect(() => {
+    void block?.site;
+    void block?.family;
+    siteReadingFilter = "all";
+  });
+  const siteReadingPortfolio = $derived.by(() => {
+    if (q.mode === "ground" || !block || block.readings.length === 0) return null;
+    return summarizeSiteReadingPortfolio(block.readings, (r) => isQuestReadingMatch(r, block.family));
+  });
+  const filteredOrderedReadings = $derived(
+    filterSiteReadingsByGrade(orderedReadings, siteReadingFilter),
+  );
   const activeSurfaceRig = $derived.by(() => {
     if (q.mode === "ground" || !block || block.rigs.length === 0) return null;
     return block.rigs.find((r) => r.slot === q.selectedRig) ?? block.rigs[0] ?? null;
@@ -480,16 +497,8 @@
   const activeRigInBay = $derived(Boolean(activeSurfaceRig && activeSurfaceRig.cell === null));
   const autoFillPlanTargets = $derived.by((): string[] => {
     if (q.mode === "ground" || !block) return [];
-    const out: string[] = [];
-    const seen = new Set<string>();
-    for (const r of orderedReadings) {
-      const tok = (r.target ?? "").trim().toUpperCase();
-      if (!tok || tok.length > 8 || seen.has(tok)) continue;
-      seen.add(tok);
-      out.push(tok);
-      if (out.length >= 4) break;
-    }
-    return out;
+    const pool = filteredOrderedReadings.length > 0 ? filteredOrderedReadings : orderedReadings;
+    return rankSiteAutoFillTargets(pool, (r) => isQuestReadingMatch(r, block.family), 4);
   });
   const autoFillPlanCommand = $derived.by((): string | null => {
     if (!surfacePipeline || autoFillPlanTargets.length === 0) return null;
@@ -746,9 +755,16 @@
   const flatRows = $derived(
     groundBlock && ground ? groundPrintRows(groundBlock, ground.grid.height) : [],
   );
-  const soundingPins = $derived(
-    block && site ? projectSoundingPins(block, site.grid.width, site.grid.height) : [],
-  );
+  const soundingPins = $derived.by(() => {
+    if (!block || !site) return [];
+    const all = projectSoundingPins(block, site.grid.width, site.grid.height);
+    if (siteReadingFilter === "all") return all;
+    return all.filter((p) =>
+      siteReadingFilter === "rich"
+        ? p.grade.grade === "rich"
+        : p.grade.grade === "rich" || p.grade.grade === "fair",
+    );
+  });
   const parsedClaims = $derived(parseMiningClaimsLines(app.tacsim?.miningClaimLines ?? []));
   const orderedClaims = $derived.by(() =>
     [...parsedClaims.claims].sort((a, b) => {
@@ -1659,8 +1675,47 @@
       {#if block.readings.length === 0}
         {#if block.no_readings}<p class="muted">{block.no_readings}</p>{/if}
       {:else}
+        {#if siteReadingPortfolio}
+          <div class="reading-portfolio-bar" role="status" aria-label="site pocket portfolio summary">
+            <span class="rp-summary">{siteReadingPortfolio.summaryText}</span>
+            {#if siteReadingPortfolio.totalCount >= 2 && (siteReadingPortfolio.richCount > 0 || siteReadingPortfolio.fairCount > 0)}
+              <div class="rp-filters" role="group" aria-label="filter site readings by yield">
+                <button
+                  type="button"
+                  class="rp-chip"
+                  class:on={siteReadingFilter === "all"}
+                  aria-pressed={siteReadingFilter === "all"}
+                  onclick={() => (siteReadingFilter = "all")}
+                >
+                  All ({siteReadingPortfolio.totalCount})
+                </button>
+                <button
+                  type="button"
+                  class="rp-chip"
+                  class:on={siteReadingFilter === "rich_fair"}
+                  aria-pressed={siteReadingFilter === "rich_fair"}
+                  onclick={() => (siteReadingFilter = "rich_fair")}
+                >
+                  Rich+ ({siteReadingPortfolio.richCount + siteReadingPortfolio.fairCount})
+                </button>
+                <button
+                  type="button"
+                  class="rp-chip"
+                  class:on={siteReadingFilter === "rich"}
+                  aria-pressed={siteReadingFilter === "rich"}
+                  onclick={() => (siteReadingFilter = "rich")}
+                >
+                  Rich ({siteReadingPortfolio.richCount})
+                </button>
+              </div>
+            {/if}
+          </div>
+        {/if}
+        {#if filteredOrderedReadings.length === 0}
+          <p class="muted">No readings match the selected yield filter.</p>
+        {:else}
         <ul>
-          {#each orderedReadings as r, i (i)}
+          {#each filteredOrderedReadings as r, i (i)}
             {@const isQuestReading = isQuestReadingMatch(r, block.family)}
             {@const rGrade = classifySoundingYieldGrade(r.line)}
             {@const rMarket = resolveSurfaceReadingOreMarket(r.line, block.family, app.tacsim?.trade, liveStowage)}
@@ -1698,6 +1753,7 @@
             </li>
           {/each}
         </ul>
+        {/if}
       {/if}
       {#if block.other_rigs}<p class="muted other-rigs">{block.other_rigs}</p>{/if}
       {#if block.presence_line}<p class="muted presence">{block.presence_line}</p>{/if}
@@ -2727,6 +2783,44 @@
     border: 1px solid rgba(52, 211, 153, 0.48);
     background: rgba(6, 78, 59, 0.46);
     color: #6ee7b7;
+  }
+  .reading-portfolio-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    padding: 0.32rem 0.48rem;
+    margin-bottom: 0.4rem;
+    border-radius: 5px;
+    border: 1px solid rgba(251, 191, 36, 0.42);
+    background: rgba(36, 26, 8, 0.62);
+    color: #fef3c7;
+    font-size: 0.72rem;
+  }
+  .rp-summary {
+    font-weight: 600;
+  }
+  .rp-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .rp-chip {
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 0.1rem 0.36rem;
+    border-radius: 4px;
+    border: 1px solid rgba(148, 163, 184, 0.4);
+    background: rgba(15, 23, 42, 0.78);
+    color: #cbd5e1;
+    cursor: pointer;
+  }
+  .rp-chip.on {
+    border-color: rgba(251, 191, 36, 0.78);
+    background: rgba(120, 53, 15, 0.72);
+    color: #fef08a;
   }
   .sp-drive-btn.top-value {
     border-color: rgba(250, 204, 21, 0.72);

@@ -5300,5 +5300,71 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNH_GroundMiningPocketPortfolioYieldFilterAndAutoFill()
+        {
+            var rootGo = new GameObject("WaveNHPocketPortfolioTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var surface = rootGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                hud.Overlays.BindControllers(surface, null, null);
+                surface.EnterSurfaceMode();
+
+                // Deliberately put Trace & Lean first in server order, with Rich pockets C (80m NE) and D (140m E) later
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Basin"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1"" }
+                        ],
+                        ""readings"": [
+                            { ""target"": ""A"", ""cell"": [1, 1], ""m"": 380, ""dir"": ""SW"", ""line"": ""A 380m SW strategic_ore trace"" },
+                            { ""target"": ""B"", ""cell"": [2, 3], ""m"": 190, ""dir"": ""N"", ""line"": ""B 190m N strategic_ore lean"" },
+                            { ""target"": ""E"", ""cell"": [3, 4], ""m"": 110, ""dir"": ""NW"", ""line"": ""E 110m NW strategic_ore fair"" },
+                            { ""target"": ""D"", ""cell"": [5, 5], ""m"": 140, ""dir"": ""E"", ""line"": ""D 140m E strategic_ore rich"" },
+                            { ""target"": ""C"", ""cell"": [4, 4], ""m"": 80, ""dir"": ""NE"", ""line"": ""C 80m NE strategic_ore rich"" }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                // 1. Portfolio summary shows exact counts by grade and picks nearest Rich pocket C (80m NE)
+                Assert.AreEqual(5, surface.ReadingPortfolio.TotalCount);
+                Assert.AreEqual(2, surface.ReadingPortfolio.RichCount);
+                Assert.AreEqual(1, surface.ReadingPortfolio.FairCount);
+                Assert.AreEqual(1, surface.ReadingPortfolio.LeanCount);
+                Assert.AreEqual(1, surface.ReadingPortfolio.TraceCount);
+                StringAssert.Contains("POCKETS (5): 2 Rich · 1 Fair · 1 Lean · 1 Trace · Top: C (80m NE)", hud.Overlays.SurfaceReadingPortfolioSnapshot);
+                StringAssert.Contains("POCKETS (5): 2 Rich", hud.Overlays.SurfaceReadingsTextForTests);
+
+                // 2. All mode ranks Auto-Fill Plan Rich > Fair > Lean > Trace (C,D,E,B — dropping Trace A)
+                Assert.IsTrue(hud.Overlays.IsSurfaceReadingFilterVisible);
+                Assert.AreEqual("ALL POCKETS (5)", hud.Overlays.SurfaceReadingFilterLabelSnapshot);
+                Assert.AreEqual("AUTO-FILL (C,D,E,B)", hud.Overlays.SurfaceAutoPlanLabelSnapshot);
+
+                // 3. Cycle filter -> Rich+ (3/5) narrows Auto-Fill Plan to C,D,E
+                Assert.IsTrue(hud.Overlays.CycleSurfaceReadingFilterForTests());
+                Assert.AreEqual("RICH+ (3/5)", hud.Overlays.SurfaceReadingFilterLabelSnapshot);
+                StringAssert.Contains("[FILTER: RICH+ 3/5]", hud.Overlays.SurfaceReadingPortfolioSnapshot);
+                Assert.AreEqual("AUTO-FILL (C,D,E)", hud.Overlays.SurfaceAutoPlanLabelSnapshot);
+
+                // 4. Cycle filter -> Rich Only (2/5) narrows Auto-Fill Plan to ONLY rich veins C,D
+                Assert.IsTrue(hud.Overlays.CycleSurfaceReadingFilterForTests());
+                Assert.AreEqual("RICH (2/5)", hud.Overlays.SurfaceReadingFilterLabelSnapshot);
+                StringAssert.Contains("[FILTER: RICH 2/5]", hud.Overlays.SurfaceReadingPortfolioSnapshot);
+                Assert.AreEqual("AUTO-FILL (C,D)", hud.Overlays.SurfaceAutoPlanLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

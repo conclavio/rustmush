@@ -49,6 +49,51 @@ namespace TacSim.Surface
     /// Articulated Prospector Rover (`+tv`) driven by authoritative `mushd` `site.map`
     /// (`rows`, `site.grid`, `site.clock`, `site.rigs[]`, `readings[]`, `others[]`) and `tv.status` feeds.
     /// </summary>
+    public enum SurfaceReadingFilterMode
+    {
+        All = 0,
+        RichAndFair = 1,
+        RichOnly = 2
+    }
+
+    public readonly struct SiteReadingPortfolioSummary
+    {
+        public readonly int TotalCount;
+        public readonly int FilteredCount;
+        public readonly int RichCount;
+        public readonly int FairCount;
+        public readonly int LeanCount;
+        public readonly int TraceCount;
+        public readonly string TopTarget;
+        public readonly string TopGrade;
+        public readonly string TopDistanceLabel;
+        public readonly string SummaryText;
+
+        public SiteReadingPortfolioSummary(
+            int totalCount,
+            int filteredCount,
+            int richCount,
+            int fairCount,
+            int leanCount,
+            int traceCount,
+            string topTarget,
+            string topGrade,
+            string topDistanceLabel,
+            string summaryText)
+        {
+            TotalCount = totalCount;
+            FilteredCount = filteredCount;
+            RichCount = richCount;
+            FairCount = fairCount;
+            LeanCount = leanCount;
+            TraceCount = traceCount;
+            TopTarget = topTarget ?? string.Empty;
+            TopGrade = topGrade ?? string.Empty;
+            TopDistanceLabel = topDistanceLabel ?? string.Empty;
+            SummaryText = summaryText ?? string.Empty;
+        }
+    }
+
     public sealed class SurfaceMiningController : MonoBehaviour
     {
         public static readonly Vector3 SurfaceStageOrigin = new Vector3(1200f, 0f, 0f);
@@ -102,8 +147,63 @@ namespace TacSim.Surface
         public string ActiveQueuedSummary { get; private set; } = string.Empty;
         private readonly List<string> _soundedPocketTargets = new List<string>(8);
         public IReadOnlyList<string> SoundedPocketTargets => _soundedPocketTargets;
+        public SurfaceReadingFilterMode ReadingFilterMode { get; private set; } = SurfaceReadingFilterMode.All;
+        public SiteReadingPortfolioSummary ReadingPortfolio { get; private set; }
         public string PresenceLine { get; private set; } = string.Empty;
         public string OtherRigsLine { get; private set; } = string.Empty;
+
+        public void SetReadingFilterMode(SurfaceReadingFilterMode mode)
+        {
+            if (ReadingFilterMode == mode) return;
+            ReadingFilterMode = mode;
+            RebuildSoundedPocketTargets(_lastReadings);
+            RebuildLiveReadingsMarkers(_lastReadings);
+            OnSurfaceTelemetryChanged?.Invoke();
+        }
+
+        public SurfaceReadingFilterMode CycleReadingFilterMode()
+        {
+            var next = ReadingFilterMode switch
+            {
+                SurfaceReadingFilterMode.All => SurfaceReadingFilterMode.RichAndFair,
+                SurfaceReadingFilterMode.RichAndFair => SurfaceReadingFilterMode.RichOnly,
+                _ => SurfaceReadingFilterMode.All
+            };
+            SetReadingFilterMode(next);
+            return next;
+        }
+
+        public static string ClassifyReadingYieldGrade(string line)
+        {
+            string s = (line ?? string.Empty).Trim().ToLowerInvariant();
+            if (s == "*" || s.IndexOf("rich", StringComparison.Ordinal) >= 0 ||
+                s.IndexOf("bonanza", StringComparison.Ordinal) >= 0 ||
+                s.IndexOf("dense", StringComparison.Ordinal) >= 0 ||
+                s.IndexOf("grade 3", StringComparison.Ordinal) >= 0)
+                return "rich";
+            if (s == "+" || s.IndexOf("fair", StringComparison.Ordinal) >= 0 ||
+                s.IndexOf("moderate", StringComparison.Ordinal) >= 0 ||
+                s.IndexOf("medium", StringComparison.Ordinal) >= 0 ||
+                s.IndexOf("good", StringComparison.Ordinal) >= 0 ||
+                s.IndexOf("grade 2", StringComparison.Ordinal) >= 0)
+                return "fair";
+            if (s == "-" || s.IndexOf("lean", StringComparison.Ordinal) >= 0 ||
+                s.IndexOf("low", StringComparison.Ordinal) >= 0 ||
+                s.IndexOf("weak", StringComparison.Ordinal) >= 0 ||
+                s.IndexOf("grade 1", StringComparison.Ordinal) >= 0)
+                return "lean";
+            return "trace";
+        }
+
+        private static bool ReadingPassesFilter(string grade, SurfaceReadingFilterMode mode)
+        {
+            if (mode == SurfaceReadingFilterMode.RichOnly)
+                return string.Equals(grade, "rich", StringComparison.Ordinal);
+            if (mode == SurfaceReadingFilterMode.RichAndFair)
+                return string.Equals(grade, "rich", StringComparison.Ordinal) ||
+                       string.Equals(grade, "fair", StringComparison.Ordinal);
+            return true;
+        }
 
         public void SelectRigSlot(int slot)
         {
@@ -214,6 +314,8 @@ namespace TacSim.Surface
             ActivePlanSteps = 0;
             ActiveQueuedSummary = string.Empty;
             _soundedPocketTargets.Clear();
+            ReadingFilterMode = SurfaceReadingFilterMode.All;
+            ReadingPortfolio = default;
             PresenceLine = string.Empty;
             OtherRigsLine = string.Empty;
             HopperLoadedTonnes = 0;
@@ -1303,8 +1405,15 @@ namespace TacSim.Surface
         private void RebuildSoundedPocketTargets(List<JsonNode> readings)
         {
             _soundedPocketTargets.Clear();
+            ReadingPortfolio = default;
             if (readings == null || readings.Count == 0) return;
-            var ranked = new List<(string target, int rank, int distM)>(readings.Count);
+
+            int richCount = 0;
+            int fairCount = 0;
+            int leanCount = 0;
+            int traceCount = 0;
+            var allRanked = new List<(string target, string grade, int rank, int distM, string dir)>(readings.Count);
+            var filteredRanked = new List<(string target, string grade, int rank, int distM, string dir)>(readings.Count);
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < readings.Count; i++)
             {
@@ -1314,24 +1423,64 @@ namespace TacSim.Surface
                 if (string.IsNullOrEmpty(target) || target.Length > 8 || !seen.Add(target))
                     continue;
                 string lineTxt = r.Str("line", r.Str("text", string.Empty));
+                string grade = ClassifyReadingYieldGrade(lineTxt);
+                if (grade == "rich") richCount++;
+                else if (grade == "fair") fairCount++;
+                else if (grade == "lean") leanCount++;
+                else traceCount++;
+
                 bool isQuest = IsQuestMatchingReading(lineTxt);
-                bool isRich = lineTxt.IndexOf("rich", StringComparison.OrdinalIgnoreCase) >= 0;
-                bool isFair = lineTxt.IndexOf("fair", StringComparison.OrdinalIgnoreCase) >= 0;
-                int rank = isQuest ? 4 : (isRich ? 3 : (isFair ? 2 : 1));
+                int gradeRank = grade == "rich" ? 4 : (grade == "fair" ? 3 : (grade == "lean" ? 2 : 1));
+                int rank = (isQuest ? 10 : 0) + gradeRank;
                 int distM = Math.Max(0, r.Int("m", 9999));
-                ranked.Add((target, rank, distM));
+                string dir = r.Str("dir", string.Empty).Trim();
+                var entry = (target, grade, rank, distM, dir);
+                allRanked.Add(entry);
+                if (ReadingPassesFilter(grade, ReadingFilterMode))
+                    filteredRanked.Add(entry);
             }
-            ranked.Sort((a, b) =>
+
+            Comparison<(string target, string grade, int rank, int distM, string dir)> cmpFn = (a, b) =>
             {
                 int cmp = b.rank.CompareTo(a.rank);
                 if (cmp != 0) return cmp;
                 cmp = a.distM.CompareTo(b.distM);
                 if (cmp != 0) return cmp;
                 return string.Compare(a.target, b.target, StringComparison.OrdinalIgnoreCase);
-            });
-            int take = Math.Min(4, ranked.Count);
+            };
+            allRanked.Sort(cmpFn);
+            filteredRanked.Sort(cmpFn);
+
+            var activeList = filteredRanked.Count > 0 ? filteredRanked : allRanked;
+            int take = Math.Min(4, activeList.Count);
             for (int i = 0; i < take; i++)
-                _soundedPocketTargets.Add(ranked[i].target);
+                _soundedPocketTargets.Add(activeList[i].target);
+
+            if (allRanked.Count > 0)
+            {
+                var top = allRanked[0];
+                string distLabel = top.distM <= 0 || top.distM >= 9999
+                    ? "here"
+                    : (string.IsNullOrEmpty(top.dir) ? $"{top.distM}m" : $"{top.distM}m {top.dir}");
+                var parts = new List<string>(5);
+                if (richCount > 0) parts.Add($"{richCount} Rich");
+                if (fairCount > 0) parts.Add($"{fairCount} Fair");
+                if (leanCount > 0) parts.Add($"{leanCount} Lean");
+                if (traceCount > 0) parts.Add($"{traceCount} Trace");
+                parts.Add($"Top: {top.target} ({distLabel})");
+                string summary = $"POCKETS ({allRanked.Count}): {string.Join(" · ", parts)}";
+                ReadingPortfolio = new SiteReadingPortfolioSummary(
+                    allRanked.Count,
+                    filteredRanked.Count,
+                    richCount,
+                    fairCount,
+                    leanCount,
+                    traceCount,
+                    top.target,
+                    top.grade,
+                    distLabel,
+                    summary);
+            }
         }
 
         private void RebuildLiveReadingsMarkers(List<JsonNode> readings)
@@ -1359,8 +1508,11 @@ namespace TacSim.Surface
                 int siteCy = cell[1].AsInt(AuthoritativeSiteCellY);
                 if (!TerrainGrid.IsSiteCellInWindow(siteCx, siteCy))
                     continue;
-                string txt = r.Str("text", "Ore Reading");
-                bool isRich = txt.IndexOf("rich", StringComparison.OrdinalIgnoreCase) >= 0;
+                string txt = r.Str("line", r.Str("text", "Ore Reading"));
+                string grade = ClassifyReadingYieldGrade(txt);
+                if (!ReadingPassesFilter(grade, ReadingFilterMode))
+                    continue;
+                bool isRich = string.Equals(grade, "rich", StringComparison.Ordinal);
                 bool isQuest = IsQuestMatchingReading(txt);
                 if (isQuest) QuestMatchedBeaconCount++;
                 Vector3 wp = SurfaceStageOrigin + TerrainGrid.SiteCellToLocalPos(siteCx, siteCy, 2.2f);

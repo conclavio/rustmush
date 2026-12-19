@@ -1935,4 +1935,67 @@ describe("QuarryScreen's side pane", () => {
     expect(within(bar4).queryByRole("button")).toBeNull();
     r4.unmount();
   });
+
+  it("Wave NH: Site Map summarizes pocket yield portfolio, ranks Auto-Fill Plan Rich-first, and filters readings & pins by yield", async () => {
+    const rawSite = fixture("site_map_other.json") as { site: Record<string, unknown> };
+    rawSite.site.family = "strategic";
+    rawSite.site.addressed = 1;
+    rawSite.site.rigs = [
+      { slot: 1, mark: "#1", cell: [2, 2], charge_pct: 90, hopper: "0 of 6 t", act: null, leg: null, line: "1 #1 ok", run: null, queued: null, plan: null },
+    ];
+    rawSite.site.readings = [
+      { target: "A", cell: [1, 1], m: 380, dir: "SW", line: "A  380m SW  strategic_ore trace" },
+      { target: "B", cell: [2, 3], m: 190, dir: "N", line: "B  190m N   strategic_ore lean" },
+      { target: "E", cell: [3, 4], m: 110, dir: "NW", line: "E  110m NW  strategic_ore fair" },
+      { target: "D", cell: [5, 5], m: 140, dir: "E", line: "D  140m E   strategic_ore rich" },
+      { target: "C", cell: [4, 4], m: 80, dir: "NE", line: "C  80m NE   strategic_ore rich" },
+    ];
+    const quarry = new QuarryStore();
+    quarry.applySite(rawSite, Date.now());
+    const focusComposer = vi.fn();
+    const app = {
+      quarry,
+      focusComposer,
+      refreshQuarry: vi.fn(),
+      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      picture: { spaceMode: null, spaceDockingData: null },
+      tacsim: {
+        isAboardShip: false,
+        spaceFire: { hullPct: 100 },
+        ambient: { docked: true, settledPad: true },
+        trade: { venueId: "ceres", voyage: null },
+        miningClaimLines: [],
+      },
+    } as unknown as GameApp;
+
+    const r = render(QuarryScreen, { props: { app } });
+
+    // 1. Portfolio summary shows yield grade counts and nearest Rich pocket C (80m NE)
+    const portfolioBar = screen.getByRole("status", { name: "site pocket portfolio summary" });
+    expect(portfolioBar.textContent).toContain("Pockets (5): 2 Rich · 1 Fair · 1 Lean · 1 Trace · Top: C (80m NE)");
+
+    // 2. All mode ranks Auto-Fill Plan Rich > Fair > Lean > Trace (C,D,E,B — never trace A)
+    const autoGroup = screen.getByRole("group", { name: "surface automation controls" });
+    const autoBtn = autoGroup.querySelector("button.sp-auto-btn.ready") as HTMLButtonElement;
+    expect(autoBtn.textContent).toContain("Auto-Fill Plan (C,D,E,B)");
+
+    // 3. Clicking Rich+ (3) filters out Trace A and Lean B from readings and narrows Auto-Fill Plan to C,D,E
+    const filterGroup = screen.getByRole("group", { name: "filter site readings by yield" });
+    await fireEvent.click(within(filterGroup).getByRole("button", { name: "Rich+ (3)" }));
+    expect(r.container.textContent).toContain("C  80m NE");
+    expect(r.container.textContent).toContain("E  110m NW");
+    expect(r.container.textContent).not.toContain("A  380m SW");
+    expect(r.container.textContent).not.toContain("B  190m N");
+    expect(autoBtn.textContent).toContain("Auto-Fill Plan (C,D,E)");
+
+    // 4. Clicking Rich (2) shows ONLY rich veins C & D and prefills +tv/1 plan C,D family=strategic go
+    await fireEvent.click(within(filterGroup).getByRole("button", { name: "Rich (2)" }));
+    expect(r.container.textContent).toContain("C  80m NE");
+    expect(r.container.textContent).toContain("D  140m E");
+    expect(r.container.textContent).not.toContain("E  110m NW");
+    expect(autoBtn.textContent).toContain("Auto-Fill Plan (C,D)");
+    await fireEvent.click(autoBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 plan C,D family=strategic go");
+    r.unmount();
+  });
 });
