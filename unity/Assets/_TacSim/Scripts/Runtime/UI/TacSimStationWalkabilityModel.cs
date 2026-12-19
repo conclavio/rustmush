@@ -40,6 +40,9 @@ namespace TacSim.UI
         public string ExitId = string.Empty;
         public string ExitName = string.Empty;
         public bool CrossDeck;
+        public string PortalMode = "door";
+        public double DistanceM;
+        public double StepSeconds;
     }
 
     public sealed class StudioShortestPathResult
@@ -49,6 +52,53 @@ namespace TacSim.UI
         public string ToRoomId = string.Empty;
         public readonly List<string> RoomIds = new List<string>();
         public readonly List<StudioShortestPathStep> Steps = new List<StudioShortestPathStep>();
+        public double TotalDistanceM;
+        public double EstimatedWalkSeconds;
+        public int DeckTransitions;
+    }
+
+    public sealed class StudioMultiDeckStackRoom
+    {
+        public string RoomId = string.Empty;
+        public string Name = string.Empty;
+        public int DeckIndex;
+        public double Nx0;
+        public double Ny0;
+        public double Nx1;
+        public double Ny1;
+        public double Ncx;
+        public double Ncy;
+        public bool IsDock;
+        public bool IsRestricted;
+    }
+
+    public sealed class StudioMultiDeckStackLayer
+    {
+        public int DeckIndex;
+        public string Name = string.Empty;
+        public double ZOffsetM;
+        public readonly List<StudioMultiDeckStackRoom> Rooms = new List<StudioMultiDeckStackRoom>();
+    }
+
+    public sealed class StudioMultiDeckShaftLink
+    {
+        public string ExitId = string.Empty;
+        public string FromRoomId = string.Empty;
+        public string ToRoomId = string.Empty;
+        public int FromDeck;
+        public int ToDeck;
+        public string PortalMode = "stair";
+        public double DzM;
+        public double FromNx;
+        public double FromNy;
+        public double ToNx;
+        public double ToNy;
+    }
+
+    public sealed class StudioMultiDeckStackSummary
+    {
+        public readonly List<StudioMultiDeckStackLayer> Layers = new List<StudioMultiDeckStackLayer>();
+        public readonly List<StudioMultiDeckShaftLink> Shafts = new List<StudioMultiDeckShaftLink>();
     }
 
     /// <summary>
@@ -57,6 +107,9 @@ namespace TacSim.UI
     /// </summary>
     public static class TacSimStationWalkabilityModel
     {
+        public const double WalkSpeedMps = 1.4;
+        public const double VerticalClimbSpeedMps = 0.55;
+        public const double DoorTraversalS = 1.5;
         public static string ResolveDefaultStartRoom(StationBlueprint blueprint)
         {
             if (blueprint == null || blueprint.Rooms.Count == 0) return string.Empty;
@@ -252,8 +305,11 @@ namespace TacSim.UI
                 return result;
             }
 
-            var adj = new Dictionary<string, List<(string to, string exitId, string exitName)>>(StringComparer.Ordinal);
-            foreach (var r in blueprint.Rooms) adj[r.Id] = new List<(string, string, string)>();
+            var adj = new Dictionary<string, List<(string to, string exitId, string exitName, string portalMode, double? explicitDistM, double? dzM)>>(StringComparer.Ordinal);
+            var deckZ = new Dictionary<int, double>();
+            for (int i = 0; i < blueprint.Decks.Count; i++)
+                deckZ[blueprint.Decks[i].Index] = blueprint.Decks[i].ZOffsetM;
+            foreach (var r in blueprint.Rooms) adj[r.Id] = new List<(string, string, string, string, double?, double?)>();
             for (int i = 0; i < blueprint.Exits.Count; i++)
             {
                 var ex = blueprint.Exits[i];
@@ -262,15 +318,18 @@ namespace TacSim.UI
                 string t = NormalizeRoomRef(ex.To, roomSet, blueprint.PackId);
                 if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || f == t) continue;
                 string eName = ex.Names.Count > 0 ? ex.Names[0] : ex.Id;
-                adj[f].Add((t, ex.Id, eName));
+                string pMode = string.IsNullOrEmpty(ex.PortalMode) ? "door" : ex.PortalMode;
+                double? expDist = ex.DistanceM.HasValue && ex.DistanceM.Value > 0 ? (double?)ex.DistanceM.Value : null;
+                double? dz = ex.DzM.HasValue ? (double?)ex.DzM.Value : null;
+                adj[f].Add((t, ex.Id, eName, pMode, expDist, dz));
                 if (ex.Names.Count >= 2)
                 {
                     string revName = !string.IsNullOrEmpty(ex.Names[1]) ? ex.Names[1] : ex.Id;
-                    adj[t].Add((f, ex.Id, revName));
+                    adj[t].Add((f, ex.Id, revName, pMode, expDist, dz.HasValue ? (double?)(-dz.Value) : null));
                 }
             }
 
-            var parent = new Dictionary<string, (string prev, string exitId, string exitName)>(StringComparer.Ordinal);
+            var parent = new Dictionary<string, (string prev, string exitId, string exitName, string portalMode, double? explicitDistM, double? dzM)>(StringComparer.Ordinal);
             var visited = new HashSet<string>(StringComparer.Ordinal) { result.FromRoomId };
             var q = new Queue<string>();
             q.Enqueue(result.FromRoomId);
@@ -284,7 +343,7 @@ namespace TacSim.UI
                 {
                     if (visited.Add(edges[i].to))
                     {
-                        parent[edges[i].to] = (cur, edges[i].exitId, edges[i].exitName);
+                        parent[edges[i].to] = (cur, edges[i].exitId, edges[i].exitName, edges[i].portalMode, edges[i].explicitDistM, edges[i].dzM);
                         q.Enqueue(edges[i].to);
                     }
                 }
@@ -297,7 +356,42 @@ namespace TacSim.UI
             {
                 result.RoomIds.Add(cursor);
                 var p = parent[cursor];
-                bool crossDeck = roomMap[p.prev].FloorIndex != roomMap[cursor].FloorIndex;
+                var rFrom = roomMap[p.prev];
+                var rTo = roomMap[cursor];
+                bool crossDeck = rFrom.FloorIndex != rTo.FloorIndex;
+                double horizM;
+                if (p.explicitDistM.HasValue)
+                {
+                    horizM = p.explicitDistM.Value;
+                }
+                else
+                {
+                    double fx = (rFrom.X0 + rFrom.X1) * 0.5;
+                    double fy = (rFrom.Y0 + rFrom.Y1) * 0.5;
+                    double tx = (rTo.X0 + rTo.X1) * 0.5;
+                    double ty = (rTo.Y0 + rTo.Y1) * 0.5;
+                    double dx = tx - fx;
+                    double dy = ty - fy;
+                    horizM = Math.Max(4.0, Math.Sqrt(dx * dx + dy * dy));
+                }
+                double vertM = 0.0;
+                if (crossDeck)
+                {
+                    if (p.dzM.HasValue)
+                    {
+                        vertM = Math.Abs(p.dzM.Value);
+                    }
+                    else
+                    {
+                        double zf = deckZ.TryGetValue(rFrom.FloorIndex, out double zfv) ? zfv : rFrom.FloorIndex * 4.5;
+                        double zt = deckZ.TryGetValue(rTo.FloorIndex, out double ztv) ? ztv : rTo.FloorIndex * 4.5;
+                        vertM = Math.Abs(zt - zf);
+                    }
+                }
+                double distM = Math.Round(horizM + vertM, 1, MidpointRounding.AwayFromZero);
+                double doorOverhead = string.Equals(p.portalMode, "open", StringComparison.Ordinal) ? 0.0 : DoorTraversalS;
+                double stepSec = Math.Round(horizM / WalkSpeedMps + vertM / VerticalClimbSpeedMps + doorOverhead, 1, MidpointRounding.AwayFromZero);
+
                 result.Steps.Add(new StudioShortestPathStep
                 {
                     FromRoomId = p.prev,
@@ -305,13 +399,115 @@ namespace TacSim.UI
                     ExitId = p.exitId,
                     ExitName = p.exitName,
                     CrossDeck = crossDeck,
+                    PortalMode = p.portalMode,
+                    DistanceM = distM,
+                    StepSeconds = stepSec,
                 });
                 cursor = p.prev;
             }
             result.RoomIds.Add(result.FromRoomId);
             result.RoomIds.Reverse();
             result.Steps.Reverse();
+
+            double totalDist = 0.0;
+            double totalSec = 0.0;
+            int deckTrans = 0;
+            for (int i = 0; i < result.Steps.Count; i++)
+            {
+                totalDist += result.Steps[i].DistanceM;
+                totalSec += result.Steps[i].StepSeconds;
+                if (result.Steps[i].CrossDeck) deckTrans++;
+            }
+            result.TotalDistanceM = Math.Round(totalDist, 1, MidpointRounding.AwayFromZero);
+            result.EstimatedWalkSeconds = Math.Round(totalSec, 1, MidpointRounding.AwayFromZero);
+            result.DeckTransitions = deckTrans;
             return result;
+        }
+
+        public static StudioMultiDeckStackSummary ExtractMultiDeckStack(StationBlueprint blueprint)
+        {
+            var summary = new StudioMultiDeckStackSummary();
+            if (blueprint == null) return summary;
+            double spanX = Math.Max(10.0, blueprint.MaxX - blueprint.MinX);
+            double spanY = Math.Max(10.0, blueprint.MaxY - blueprint.MinY);
+            Func<double, double> clamp01 = v => Math.Max(0.0, Math.Min(1.0, Math.Round(v, 3, MidpointRounding.AwayFromZero)));
+
+            var sortedDecks = new List<StationDeckInfo>(blueprint.Decks);
+            sortedDecks.Sort((a, b) => a.Index.CompareTo(b.Index));
+
+            var roomNormById = new Dictionary<string, StudioMultiDeckStackRoom>(StringComparer.Ordinal);
+            var roomSet = new HashSet<string>(StringComparer.Ordinal);
+            var deckZ = new Dictionary<int, double>();
+            for (int i = 0; i < blueprint.Rooms.Count; i++) roomSet.Add(blueprint.Rooms[i].Id);
+
+            for (int di = 0; di < sortedDecks.Count; di++)
+            {
+                var d = sortedDecks[di];
+                deckZ[d.Index] = d.ZOffsetM;
+                var layer = new StudioMultiDeckStackLayer
+                {
+                    DeckIndex = d.Index,
+                    Name = d.Name,
+                    ZOffsetM = d.ZOffsetM,
+                };
+                for (int ri = 0; ri < blueprint.Rooms.Count; ri++)
+                {
+                    var r = blueprint.Rooms[ri];
+                    if (r.FloorIndex != d.Index) continue;
+                    double nx0 = clamp01((r.X0 - blueprint.MinX) / spanX);
+                    double nx1 = clamp01((r.X1 - blueprint.MinX) / spanX);
+                    double ny0 = clamp01((r.Y0 - blueprint.MinY) / spanY);
+                    double ny1 = clamp01((r.Y1 - blueprint.MinY) / spanY);
+                    var item = new StudioMultiDeckStackRoom
+                    {
+                        RoomId = r.Id,
+                        Name = r.Name,
+                        DeckIndex = r.FloorIndex,
+                        Nx0 = nx0,
+                        Ny0 = ny0,
+                        Nx1 = nx1,
+                        Ny1 = ny1,
+                        Ncx = Math.Round((nx0 + nx1) * 0.5, 3, MidpointRounding.AwayFromZero),
+                        Ncy = Math.Round((ny0 + ny1) * 0.5, 3, MidpointRounding.AwayFromZero),
+                        IsDock = r.Markers.Contains("port.dock"),
+                        IsRestricted = r.Access == "staff" || r.Access == "restricted",
+                    };
+                    layer.Rooms.Add(item);
+                    roomNormById[r.Id] = item;
+                }
+                summary.Layers.Add(layer);
+            }
+
+            var seenPairs = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < blueprint.Exits.Count; i++)
+            {
+                var ex = blueprint.Exits[i];
+                string f = NormalizeRoomRef(ex.From, roomSet, blueprint.PackId);
+                string t = NormalizeRoomRef(ex.To, roomSet, blueprint.PackId);
+                if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || f == t) continue;
+                if (!roomNormById.TryGetValue(f, out var rf) || !roomNormById.TryGetValue(t, out var rt)) continue;
+                if (rf.DeckIndex == rt.DeckIndex) continue;
+                string pairKey = string.CompareOrdinal(f, t) < 0 ? (f + "|" + t) : (t + "|" + f);
+                if (!seenPairs.Add(pairKey)) continue;
+                double dz = ex.DzM.HasValue
+                    ? ex.DzM.Value
+                    : Math.Round((deckZ.TryGetValue(rt.DeckIndex, out double zt) ? zt : rt.DeckIndex * 4.5) - (deckZ.TryGetValue(rf.DeckIndex, out double zf) ? zf : rf.DeckIndex * 4.5), 1, MidpointRounding.AwayFromZero);
+                summary.Shafts.Add(new StudioMultiDeckShaftLink
+                {
+                    ExitId = ex.Id,
+                    FromRoomId = f,
+                    ToRoomId = t,
+                    FromDeck = rf.DeckIndex,
+                    ToDeck = rt.DeckIndex,
+                    PortalMode = string.IsNullOrEmpty(ex.PortalMode) ? "stair" : ex.PortalMode,
+                    DzM = dz,
+                    FromNx = rf.Ncx,
+                    FromNy = rf.Ncy,
+                    ToNx = rt.Ncx,
+                    ToNy = rt.Ncy,
+                });
+            }
+            return summary;
         }
 
         public static JsonNode RepairMissingReturnExit(JsonNode doc, string fromRoomId, string toRoomId, out string createdExitId, string returnName = "back")

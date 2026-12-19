@@ -35,12 +35,19 @@ export interface StationWalkabilityReport {
   walkabilityScore: number;
 }
 
+export const STATION_WALK_SPEED_MPS = 1.4;
+export const STATION_VERTICAL_CLIMB_SPEED_MPS = 0.55;
+export const STATION_DOOR_TRAVERSAL_S = 1.5;
+
 export interface ShortestPathStep {
   fromRoomId: string;
   toRoomId: string;
   exitId: string;
   exitName: string;
   crossDeck: boolean;
+  portalMode: string;
+  distanceM: number;
+  stepSeconds: number;
 }
 
 export interface ShortestPathResult {
@@ -49,6 +56,49 @@ export interface ShortestPathResult {
   toRoomId: string;
   roomIds: string[];
   steps: ShortestPathStep[];
+  totalDistanceM: number;
+  estimatedWalkSeconds: number;
+  deckTransitions: number;
+}
+
+export interface MultiDeckStackRoom {
+  roomId: string;
+  name: string;
+  deckIndex: number;
+  nx0: number;
+  ny0: number;
+  nx1: number;
+  ny1: number;
+  ncx: number;
+  ncy: number;
+  isDock: boolean;
+  isRestricted: boolean;
+}
+
+export interface MultiDeckStackLayer {
+  deckIndex: number;
+  name: string;
+  zOffsetM: number;
+  rooms: MultiDeckStackRoom[];
+}
+
+export interface MultiDeckShaftLink {
+  exitId: string;
+  fromRoomId: string;
+  toRoomId: string;
+  fromDeck: number;
+  toDeck: number;
+  portalMode: string;
+  dzM: number;
+  fromNx: number;
+  fromNy: number;
+  toNx: number;
+  toNy: number;
+}
+
+export interface MultiDeckStackSummary {
+  layers: MultiDeckStackLayer[];
+  shafts: MultiDeckShaftLink[];
 }
 
 function normalizeRoomRef(raw: string, roomSet: Set<string>, packId: string): string | null {
@@ -262,7 +312,7 @@ export function analyzeStationWalkability(
   };
 }
 
-/** Compute the shortest walkable public path between two rooms (including cross-deck stairs/lifts). */
+/** Compute the shortest walkable public path between two rooms (including cross-deck stairs/lifts & transit time). */
 export function findShortestRoomPath(
   blueprint: StationBlueprint,
   fromRoomId: string,
@@ -275,6 +325,9 @@ export function findShortestRoomPath(
     toRoomId,
     roomIds: [],
     steps: [],
+    totalDistanceM: 0,
+    estimatedWalkSeconds: 0,
+    deckTransitions: 0,
   };
   const roomMap = new Map<string, StationRoomNode>();
   const roomSet = new Set<string>();
@@ -282,25 +335,59 @@ export function findShortestRoomPath(
     roomMap.set(r.id, r);
     roomSet.add(r.id);
   }
+  const deckZByIndex = new Map<number, number>();
+  for (const d of blueprint.decks) deckZByIndex.set(d.index, d.zOffsetM);
+
   if (!roomSet.has(fromRoomId) || !roomSet.has(toRoomId)) return empty;
   if (fromRoomId === toRoomId) {
-    return { found: true, fromRoomId, toRoomId, roomIds: [fromRoomId], steps: [] };
+    return {
+      found: true,
+      fromRoomId,
+      toRoomId,
+      roomIds: [fromRoomId],
+      steps: [],
+      totalDistanceM: 0,
+      estimatedWalkSeconds: 0,
+      deckTransitions: 0,
+    };
   }
 
-  const adj = new Map<string, Array<{ to: string; exitId: string; exitName: string }>>();
+  const adj = new Map<
+    string,
+    Array<{ to: string; exitId: string; exitName: string; portalMode: string; explicitDistanceM: number | null; dzM: number | null }>
+  >();
   for (const r of blueprint.rooms) adj.set(r.id, []);
   for (const ex of blueprint.exits) {
     if (!includeLocked && ex.lock && ex.lock.trim().length > 0) continue;
     const f = normalizeRoomRef(ex.from, roomSet, blueprint.packId);
     const t = normalizeRoomRef(ex.to, roomSet, blueprint.packId);
     if (!f || !t || f === t) continue;
-    adj.get(f)!.push({ to: t, exitId: ex.id, exitName: ex.names[0] ?? ex.id });
+    const portalMode = ex.portalMode || "door";
+    const explicitDist = typeof ex.distanceM === "number" && Number.isFinite(ex.distanceM) && ex.distanceM > 0 ? ex.distanceM : null;
+    adj.get(f)!.push({
+      to: t,
+      exitId: ex.id,
+      exitName: ex.names[0] ?? ex.id,
+      portalMode,
+      explicitDistanceM: explicitDist,
+      dzM: ex.dzM,
+    });
     if (ex.names.length >= 2) {
-      adj.get(t)!.push({ to: f, exitId: ex.id, exitName: ex.names[1] || ex.id });
+      adj.get(t)!.push({
+        to: f,
+        exitId: ex.id,
+        exitName: ex.names[1] || ex.id,
+        portalMode,
+        explicitDistanceM: explicitDist,
+        dzM: ex.dzM !== null ? -ex.dzM : null,
+      });
     }
   }
 
-  const parent = new Map<string, { prev: string; exitId: string; exitName: string }>();
+  const parent = new Map<
+    string,
+    { prev: string; exitId: string; exitName: string; portalMode: string; explicitDistanceM: number | null; dzM: number | null }
+  >();
   const visited = new Set<string>([fromRoomId]);
   const queue: string[] = [fromRoomId];
   let head = 0;
@@ -311,7 +398,14 @@ export function findShortestRoomPath(
     for (const edge of adj.get(cur) ?? []) {
       if (!visited.has(edge.to)) {
         visited.add(edge.to);
-        parent.set(edge.to, { prev: cur, exitId: edge.exitId, exitName: edge.exitName });
+        parent.set(edge.to, {
+          prev: cur,
+          exitId: edge.exitId,
+          exitName: edge.exitName,
+          portalMode: edge.portalMode,
+          explicitDistanceM: edge.explicitDistanceM,
+          dzM: edge.dzM,
+        });
         queue.push(edge.to);
       }
     }
@@ -327,12 +421,41 @@ export function findShortestRoomPath(
     const p = parent.get(cursor)!;
     const rFrom = roomMap.get(p.prev);
     const rTo = roomMap.get(cursor);
+    const crossDeck = Boolean(rFrom && rTo && rFrom.floorIndex !== rTo.floorIndex);
+    let horizM = 10.0;
+    if (p.explicitDistanceM !== null) {
+      horizM = p.explicitDistanceM;
+    } else if (rFrom && rTo) {
+      const fx = (rFrom.rect[0] + rFrom.rect[2]) / 2;
+      const fy = (rFrom.rect[1] + rFrom.rect[3]) / 2;
+      const tx = (rTo.rect[0] + rTo.rect[2]) / 2;
+      const ty = (rTo.rect[1] + rTo.rect[3]) / 2;
+      horizM = Math.max(4.0, Math.hypot(tx - fx, ty - fy));
+    }
+    let vertM = 0.0;
+    if (crossDeck) {
+      if (p.dzM !== null && Number.isFinite(p.dzM)) {
+        vertM = Math.abs(p.dzM);
+      } else if (rFrom && rTo) {
+        const zf = deckZByIndex.get(rFrom.floorIndex) ?? rFrom.floorIndex * 4.5;
+        const zt = deckZByIndex.get(rTo.floorIndex) ?? rTo.floorIndex * 4.5;
+        vertM = Math.abs(zt - zf);
+      }
+    }
+    const distanceM = Math.round((horizM + vertM) * 10) / 10;
+    const doorOverhead = p.portalMode === "open" ? 0 : STATION_DOOR_TRAVERSAL_S;
+    const stepSeconds =
+      Math.round((horizM / STATION_WALK_SPEED_MPS + vertM / STATION_VERTICAL_CLIMB_SPEED_MPS + doorOverhead) * 10) / 10;
+
     steps.push({
       fromRoomId: p.prev,
       toRoomId: cursor,
       exitId: p.exitId,
       exitName: p.exitName,
-      crossDeck: Boolean(rFrom && rTo && rFrom.floorIndex !== rTo.floorIndex),
+      crossDeck,
+      portalMode: p.portalMode,
+      distanceM,
+      stepSeconds,
     });
     cursor = p.prev;
   }
@@ -340,7 +463,102 @@ export function findShortestRoomPath(
   roomIds.reverse();
   steps.reverse();
 
-  return { found: true, fromRoomId, toRoomId, roomIds, steps };
+  let totalDistanceM = 0;
+  let estimatedWalkSeconds = 0;
+  let deckTransitions = 0;
+  for (const s of steps) {
+    totalDistanceM += s.distanceM;
+    estimatedWalkSeconds += s.stepSeconds;
+    if (s.crossDeck) deckTransitions++;
+  }
+
+  return {
+    found: true,
+    fromRoomId,
+    toRoomId,
+    roomIds,
+    steps,
+    totalDistanceM: Math.round(totalDistanceM * 10) / 10,
+    estimatedWalkSeconds: Math.round(estimatedWalkSeconds * 10) / 10,
+    deckTransitions,
+  };
+}
+
+/** Build a normalized multi-deck stack & vertical shaft summary for isometric deck visualization. */
+export function extractMultiDeckStack(blueprint: StationBlueprint | null): MultiDeckStackSummary {
+  if (!blueprint) return { layers: [], shafts: [] };
+  const spanX = Math.max(10, blueprint.bounds.maxX - blueprint.bounds.minX);
+  const spanY = Math.max(10, blueprint.bounds.maxY - blueprint.bounds.minY);
+  const clamp01 = (v: number): number => Math.max(0, Math.min(1, Math.round(v * 1000) / 1000));
+
+  const roomNormById = new Map<string, MultiDeckStackRoom>();
+  const sortedDecks = [...blueprint.decks].sort((a, b) => a.index - b.index);
+  const layers: MultiDeckStackLayer[] = sortedDecks.map((d) => {
+    const rooms: MultiDeckStackRoom[] = blueprint.rooms
+      .filter((r) => r.floorIndex === d.index)
+      .map((r) => {
+        const nx0 = clamp01((r.rect[0] - blueprint.bounds.minX) / spanX);
+        const nx1 = clamp01((r.rect[2] - blueprint.bounds.minX) / spanX);
+        const ny0 = clamp01((r.rect[1] - blueprint.bounds.minY) / spanY);
+        const ny1 = clamp01((r.rect[3] - blueprint.bounds.minY) / spanY);
+        const item: MultiDeckStackRoom = {
+          roomId: r.id,
+          name: r.name,
+          deckIndex: r.floorIndex,
+          nx0,
+          ny0,
+          nx1,
+          ny1,
+          ncx: Math.round(((nx0 + nx1) / 2) * 1000) / 1000,
+          ncy: Math.round(((ny0 + ny1) / 2) * 1000) / 1000,
+          isDock: r.markers.includes("port.dock"),
+          isRestricted: r.access === "staff" || r.access === "restricted",
+        };
+        roomNormById.set(r.id, item);
+        return item;
+      });
+    return {
+      deckIndex: d.index,
+      name: d.name,
+      zOffsetM: d.zOffsetM,
+      rooms,
+    };
+  });
+
+  const roomSet = new Set<string>(blueprint.rooms.map((r) => r.id));
+  const deckZ = new Map<number, number>(blueprint.decks.map((d) => [d.index, d.zOffsetM]));
+  const shafts: MultiDeckShaftLink[] = [];
+  const seenPairs = new Set<string>();
+  for (const ex of blueprint.exits) {
+    const f = normalizeRoomRef(ex.from, roomSet, blueprint.packId);
+    const t = normalizeRoomRef(ex.to, roomSet, blueprint.packId);
+    if (!f || !t || f === t) continue;
+    const rf = roomNormById.get(f);
+    const rt = roomNormById.get(t);
+    if (!rf || !rt || rf.deckIndex === rt.deckIndex) continue;
+    const pairKey = f < t ? `${f}|${t}` : `${t}|${f}`;
+    if (seenPairs.has(pairKey)) continue;
+    seenPairs.add(pairKey);
+    const dz =
+      ex.dzM !== null && Number.isFinite(ex.dzM)
+        ? ex.dzM
+        : Math.round(((deckZ.get(rt.deckIndex) ?? rt.deckIndex * 4.5) - (deckZ.get(rf.deckIndex) ?? rf.deckIndex * 4.5)) * 10) / 10;
+    shafts.push({
+      exitId: ex.id,
+      fromRoomId: f,
+      toRoomId: t,
+      fromDeck: rf.deckIndex,
+      toDeck: rt.deckIndex,
+      portalMode: ex.portalMode || "stair",
+      dzM: dz,
+      fromNx: rf.ncx,
+      fromNy: rf.ncy,
+      toNx: rt.ncx,
+      toNy: rt.ncy,
+    });
+  }
+
+  return { layers, shafts };
 }
 
 /**

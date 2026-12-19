@@ -41,9 +41,11 @@
   } from "$lib/content/station-layout-editor";
   import {
     analyzeStationWalkability,
+    extractMultiDeckStack,
     findShortestRoomPath,
     repairAllWalkabilityIssues,
     repairMissingReturnExit,
+    type MultiDeckStackSummary,
     type ShortestPathResult,
     type StationWalkabilityReport,
   } from "$lib/content/station-walkability";
@@ -151,6 +153,7 @@
 
   let showWalkabilityOverlay = $state<boolean>(false);
   let showOccupancyHeatmap = $state<boolean>(false);
+  let showMultiDeckStack = $state<boolean>(false);
   let showOccupancyDrawer = $state<boolean>(false);
   let showProseLinter = $state<boolean>(false);
   let showDetailAudit = $state<boolean>(false);
@@ -180,11 +183,23 @@
   const walkability = $derived<StationWalkabilityReport | null>(
     blueprint ? analyzeStationWalkability(blueprint, pathFromRoomId || undefined) : null,
   );
+  const multiDeckStack = $derived<MultiDeckStackSummary>(
+    extractMultiDeckStack(blueprint),
+  );
   const activePath = $derived<ShortestPathResult | null>(
     blueprint && pathFromRoomId && pathToRoomId
       ? findShortestRoomPath(blueprint, pathFromRoomId, pathToRoomId)
       : null,
   );
+
+  // Project normalized room coordinates (nx, ny) on layer rank (0=bottom, N-1=top) to isometric SVG coords
+  function isoProject(nx: number, ny: number, layerRank: number, totalLayers: number): [number, number] {
+    const stepY = 58;
+    const baseY = 34 + (Math.max(1, totalLayers) - 1 - layerRank) * stepY;
+    const sx = 68 + nx * 175 + (1 - ny) * 62;
+    const sy = baseY + (1 - ny) * 30;
+    return [Math.round(sx * 10) / 10, Math.round(sy * 10) / 10];
+  }
   const activePathRoomSet = $derived<Set<string>>(new Set(activePath?.roomIds ?? []));
   const activePathEdgeSet = $derived<Set<string>>(
     new Set((activePath?.steps ?? []).map((s) => `${s.fromRoomId}->${s.toRoomId}`)),
@@ -1133,6 +1148,14 @@
           <input type="checkbox" bind:checked={showOccupancyHeatmap} />
           <span>Occupancy Heatmap</span>
         </label>
+        <button
+          type="button"
+          class="prose-pill-btn"
+          aria-label="Toggle multi-deck isometric overview"
+          onclick={() => (showMultiDeckStack = !showMultiDeckStack)}
+        >
+          {showMultiDeckStack ? "Hide 3D Deck Stack" : `3D Deck Stack (${multiDeckStack.layers.length}D · ${multiDeckStack.shafts.length} shafts)`}
+        </button>
         <label class="walk-pick">
           <span>From:</span>
           <select bind:value={pathFromRoomId}>
@@ -1152,9 +1175,9 @@
           </select>
         </label>
         {#if activePath}
-          <span class="path-readout" class:miss={!activePath.found}>
+          <span class="path-readout" class:miss={!activePath.found} data-testid="station-walk-route-readout">
             {#if activePath.found}
-              Path ({activePath.steps.length} hop{activePath.steps.length === 1 ? "" : "s"}):
+              Path ({activePath.steps.length} hop{activePath.steps.length === 1 ? "" : "s"} · {activePath.totalDistanceM}m · ~{activePath.estimatedWalkSeconds}s{activePath.deckTransitions > 0 ? ` · ${activePath.deckTransitions} deck` : ""}):
               {activePath.steps.map((s) => `${s.exitName}${s.crossDeck ? " [deck]" : ""}`).join(" -> ") || "same room"}
             {:else}
               Unreachable destination
@@ -1208,6 +1231,94 @@
             Fix 1-Way Exit ({asym.toRoomId} -> {asym.fromRoomId})
           </button>
         {/if}
+      </div>
+    {/if}
+
+    {#if showMultiDeckStack && multiDeckStack.layers.length > 0}
+      {@const layerCount = multiDeckStack.layers.length}
+      {@const isoHeight = Math.max(120, 74 + layerCount * 58)}
+      <div class="prose-lint-drawer" data-testid="station-isometric-stack" aria-label="Multi-deck isometric station overview">
+        <div class="prose-drawer-head">
+          <strong>
+            Multi-Deck Isometric Elevation ({layerCount} deck{layerCount === 1 ? "" : "s"} · {multiDeckStack.shafts.length} vertical shaft{multiDeckStack.shafts.length === 1 ? "" : "s"}) — click any room slab to jump
+          </strong>
+        </div>
+        <svg
+          class="iso-stack-svg"
+          viewBox={`0 0 360 ${isoHeight}`}
+          role="img"
+          aria-label="Multi-deck isometric elevation map"
+        >
+          {#each multiDeckStack.layers as layer, rank (layer.deckIndex)}
+            {@const c0 = isoProject(0, 1, rank, layerCount)}
+            {@const c1 = isoProject(1, 1, rank, layerCount)}
+            {@const c2 = isoProject(1, 0, rank, layerCount)}
+            {@const c3 = isoProject(0, 0, rank, layerCount)}
+            {@const isCurDeck = layer.deckIndex === activeDeck}
+            <polygon
+              points={`${c0[0]},${c0[1]} ${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${c3[0]},${c3[1]}`}
+              fill={isCurDeck ? "rgba(14, 165, 233, 0.14)" : "rgba(30, 41, 59, 0.45)"}
+              stroke={isCurDeck ? "#38bdf8" : "rgba(148, 163, 184, 0.35)"}
+              stroke-width={isCurDeck ? 1.5 : 0.9}
+            />
+            <text x="6" y={c0[1] + 14} fill={isCurDeck ? "#7dd3fc" : "#94a3b8"} font-size="9" font-weight="600">
+              D{layer.deckIndex} ({layer.zOffsetM >= 0 ? "+" : ""}{layer.zOffsetM}m)
+            </text>
+            {#each layer.rooms as rm (rm.roomId)}
+              {@const p0 = isoProject(rm.nx0, rm.ny1, rank, layerCount)}
+              {@const p1 = isoProject(rm.nx1, rm.ny1, rank, layerCount)}
+              {@const p2 = isoProject(rm.nx1, rm.ny0, rank, layerCount)}
+              {@const p3 = isoProject(rm.nx0, rm.ny0, rank, layerCount)}
+              {@const onWalkPath = activePathRoomSet.has(rm.roomId)}
+              <!-- svelte-ignore a11y_click_events_have_key_events -->
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <polygon
+                class="iso-room-poly"
+                data-room-id={rm.roomId}
+                points={`${p0[0]},${p0[1]} ${p1[0]},${p1[1]} ${p2[0]},${p2[1]} ${p3[0]},${p3[1]}`}
+                fill={rm.roomId === selectedRoomId
+                  ? "rgba(251, 191, 36, 0.55)"
+                  : onWalkPath
+                    ? "rgba(56, 189, 248, 0.52)"
+                    : rm.isDock
+                      ? "rgba(45, 212, 191, 0.36)"
+                      : rm.isRestricted
+                        ? "rgba(244, 63, 94, 0.34)"
+                        : "rgba(56, 189, 248, 0.24)"}
+                stroke={rm.roomId === selectedRoomId ? "#fbbf24" : "#94a3b8"}
+                stroke-width={rm.roomId === selectedRoomId ? 1.3 : 0.7}
+                onclick={() => jumpToRoom(rm.roomId)}
+              >
+                <title>D{rm.deckIndex}: {rm.name} ({rm.roomId})</title>
+              </polygon>
+            {/each}
+          {/each}
+
+          <!-- Cross-deck vertical shafts -->
+          {#each multiDeckStack.shafts as shaft (shaft.exitId)}
+            {@const fromRank = multiDeckStack.layers.findIndex((l) => l.deckIndex === shaft.fromDeck)}
+            {@const toRank = multiDeckStack.layers.findIndex((l) => l.deckIndex === shaft.toDeck)}
+            {#if fromRank >= 0 && toRank >= 0}
+              {@const pFrom = isoProject(shaft.fromNx, shaft.fromNy, fromRank, layerCount)}
+              {@const pTo = isoProject(shaft.toNx, shaft.toNy, toRank, layerCount)}
+              {@const shaftOnPath =
+                activePathEdgeSet.has(`${shaft.fromRoomId}->${shaft.toRoomId}`) ||
+                activePathEdgeSet.has(`${shaft.toRoomId}->${shaft.fromRoomId}`)}
+              <line
+                data-testid="iso-deck-shaft"
+                x1={pFrom[0]}
+                y1={pFrom[1]}
+                x2={pTo[0]}
+                y2={pTo[1]}
+                stroke={shaftOnPath ? "#38bdf8" : "#818cf8"}
+                stroke-width={shaftOnPath ? 2.4 : 1.4}
+                stroke-dasharray="3 2"
+              />
+              <circle cx={pFrom[0]} cy={pFrom[1]} r="2.2" fill="#818cf8" />
+              <circle cx={pTo[0]} cy={pTo[1]} r="2.2" fill="#818cf8" />
+            {/if}
+          {/each}
+        </svg>
       </div>
     {/if}
 
@@ -2623,5 +2734,14 @@
     background: rgba(255, 255, 255, 0.02);
     border: 1px solid #30363d;
     border-radius: 4px;
+  }
+  .iso-stack-svg {
+    width: 100%;
+    max-height: 240px;
+    background: #070d18;
+    border-radius: 4px;
+  }
+  .iso-room-poly {
+    cursor: pointer;
   }
 </style>

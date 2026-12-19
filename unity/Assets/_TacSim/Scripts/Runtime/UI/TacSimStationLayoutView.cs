@@ -65,6 +65,8 @@ namespace TacSim.UI
         public string CompanionPortId => _companionPortId;
         public StationBlueprint CurrentBlueprint => _blueprint;
         public StudioStationWalkabilityReport LastWalkabilityReport { get; private set; }
+        public StudioMultiDeckStackSummary LastMultiDeckStack { get; private set; }
+        public StudioShortestPathResult LastWalkRoute { get; private set; }
         public StudioStationProseLintReport LastProseLintReport { get; private set; }
         public StudioStationOccupancyReport LastOccupancyReport { get; private set; }
         public StudioStationDetailAuditReport LastDetailAuditReport { get; private set; }
@@ -150,6 +152,7 @@ namespace TacSim.UI
             }
 
             LastWalkabilityReport = TacSimStationWalkabilityModel.Analyze(_blueprint);
+            LastMultiDeckStack = TacSimStationWalkabilityModel.ExtractMultiDeckStack(_blueprint);
             LastOccupancyReport = TacSimStationOccupancyModel.Analyze(_blueprint, _catalog);
             RenderDecks();
             RenderFloorplanTiles();
@@ -168,6 +171,22 @@ namespace TacSim.UI
             WalkabilityOverlayMode = !WalkabilityOverlayMode;
             if (WalkabilityOverlayMode) OccupancyHeatmapMode = false;
             if (_blueprint != null) RenderFloorplanTiles();
+        }
+
+        public StudioShortestPathResult EvaluateWalkRoute(string fromRoomId, string toRoomId, bool includeLocked = false)
+        {
+            if (_blueprint == null) return null;
+            LastWalkRoute = TacSimStationWalkabilityModel.FindShortestPath(_blueprint, fromRoomId, toRoomId, includeLocked);
+            return LastWalkRoute;
+        }
+
+        public string FormatWalkRouteSummary(string fromRoomId, string toRoomId, bool includeLocked = false)
+        {
+            var route = EvaluateWalkRoute(fromRoomId, toRoomId, includeLocked);
+            if (route == null || !route.Found) return "Unreachable destination";
+            string deckPart = route.DeckTransitions > 0 ? $" · {route.DeckTransitions} deck" : string.Empty;
+            string hopWord = route.Steps.Count == 1 ? "hop" : "hops";
+            return $"Path ({route.Steps.Count} {hopWord} · {route.TotalDistanceM.ToString("0.#", CultureInfo.InvariantCulture)}m · ~{route.EstimatedWalkSeconds.ToString("0.#", CultureInfo.InvariantCulture)}s{deckPart})";
         }
 
         public int TriggerSeedMissingDetails()

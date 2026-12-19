@@ -509,4 +509,62 @@ describe("StationLayoutStudio component", () => {
     };
     expect(laneAfterRemove.entries.ceres_port.def.vendors.length).toBe(0);
   });
+
+  it("renders multi-deck isometric elevation with vertical shafts, jumps on slab click, and shows walk distance/time", async () => {
+    const doc = makeStationDoc() as Record<string, unknown>;
+    const entries = doc.entries as Record<string, unknown>;
+    entries["room.c00_cargo"] = {
+      kind: "room",
+      def: {
+        name: "Freight Vault",
+        short_desc: "Cargo hold.",
+        desc: "Lower freight vault.",
+        kind: "indoor",
+        surface: { floor: ["structure.freeport_hub", 0] },
+        footprint: { rect: [[110, 110], [160, 130]] },
+        details: {},
+      },
+    };
+    entries["exit.c03_c00_stair"] = {
+      kind: "exit",
+      def: {
+        from: "room.c03_arrivals",
+        to: "room.c00_cargo",
+        names: ["Down <D>;down", "Up <U>;up"],
+        portal: { mode: "stair", dz_m: -6 },
+      },
+    };
+
+    const { container, getByLabelText, getByTestId, getByText } = render(StationLayoutStudio, {
+      props: {
+        documentJson: doc as JsonValue,
+        catalog: null,
+        rpc: null,
+        onChange: vi.fn(),
+      },
+    });
+
+    // Toggle 3D Deck Stack overview
+    await fireEvent.click(getByLabelText("Toggle multi-deck isometric overview"));
+    expect(getByTestId("station-isometric-stack")).toBeTruthy();
+    expect(getByTestId("iso-deck-shaft")).toBeTruthy();
+
+    // Select a cross-deck walk route from Berth (D1) to Freight Vault (D0)
+    const fromSelect = container.querySelectorAll(".walk-pick select")[0] as HTMLSelectElement;
+    const toSelect = container.querySelectorAll(".walk-pick select")[1] as HTMLSelectElement;
+    await fireEvent.change(fromSelect, { target: { value: "room.c01_berth" } });
+    await fireEvent.change(toSelect, { target: { value: "room.c00_cargo" } });
+
+    const readout = getByTestId("station-walk-route-readout").textContent ?? "";
+    expect(readout).toContain("2 hops");
+    expect(readout).toContain("1 deck");
+    expect(readout).toMatch(/\d+(\.\d+)?m/);
+    expect(readout).toMatch(/~\d+(\.\d+)?s/);
+
+    // Clicking the Freight Vault isometric slab jumps directly to Deck 0
+    const cargoPoly = container.querySelector('polygon[data-room-id="room.c00_cargo"]') as SVGPolygonElement;
+    expect(cargoPoly).toBeTruthy();
+    await fireEvent.click(cargoPoly);
+    expect(getByText("Freight Vault")).toBeTruthy();
+  });
 });
