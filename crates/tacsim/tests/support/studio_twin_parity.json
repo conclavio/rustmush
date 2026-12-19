@@ -752,5 +752,20 @@
       "afterSpan": 166,
       "afterTeamPct": 44
     }
+  },
+  "mindTemplatesAndEnvelopePostures": {
+    "templates": [
+      { "kind": "picket", "ops": 370, "recommendedClass": "I", "apis": 4, "memKeys": 0, "cardParams": 0 },
+      { "kind": "escort", "ops": 778, "recommendedClass": "I", "apis": 4, "memKeys": 0, "cardParams": 0 },
+      { "kind": "miner", "ops": 263, "recommendedClass": "I", "apis": 2, "memKeys": 0, "cardParams": 0 },
+      { "kind": "flanker", "ops": 474, "recommendedClass": "I", "apis": 10, "memKeys": 1, "cardParams": 2 },
+      { "kind": "heavy_anchor", "ops": 438, "recommendedClass": "I", "apis": 10, "memKeys": 1, "cardParams": 2 },
+      { "kind": "brawler_kiter", "ops": 523, "recommendedClass": "I", "apis": 11, "memKeys": 1, "cardParams": 2 }
+    ],
+    "postures": {
+      "aggressive": { "stand_off_m": 800, "doctrine_mode": "assault", "emcon_auto": true },
+      "balanced": { "stand_off_m": 600, "doctrine_mode": "screen", "emcon_auto": true },
+      "defensive": { "stand_off_m": 400, "doctrine_mode": "hold", "emcon_auto": false }
+    }
   }
 }

@@ -1147,5 +1147,84 @@ namespace TacSim.UI
             if (severity == "error") rep.ErrorCount++;
             else rep.WarningCount++;
         }
+
+        public static JsonNode GeneratePosturePreset(JsonNode doc, string posture, out string createdPresetName)
+        {
+            createdPresetName = string.Empty;
+            if (doc == null || !doc.IsObject) return doc;
+            string norm = string.IsNullOrWhiteSpace(posture) ? "balanced" : posture.Trim().ToLowerInvariant();
+            if (norm != "aggressive" && norm != "defensive" && norm != "balanced") norm = "balanced";
+
+            var report = AnalyzeEnvelope(doc);
+            var next = doc.Clone();
+            var presets = next["presets"].IsObject ? next["presets"].AsObject() : null;
+            var profiles = next["profiles"].IsObject ? next["profiles"].AsObject() : null;
+            int presetCount = presets != null ? presets.Count : 0;
+            int profileCount = profiles != null ? profiles.Count : 0;
+            int profileCap = MaxProfilesForClass(report.DeclaredClass);
+
+            bool canAddPreset = presetCount < MaxEnvelopePresets;
+            bool canAddProfile = profileCount > 0 && profileCount < profileCap;
+            if (!canAddPreset && !canAddProfile) return doc;
+
+            var lowerSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < report.PresetNames.Count; i++) lowerSeen.Add(report.PresetNames[i]);
+            string name = norm;
+            int suffix = 2;
+            while (lowerSeen.Contains(name))
+            {
+                name = $"{norm}_{suffix}";
+                suffix++;
+            }
+
+            double ratio = norm == "aggressive" ? 0.75 : norm == "defensive" ? 0.25 : 0.5;
+            var values = JsonNode.NewObject();
+            for (int i = 0; i < report.Fields.Count; i++)
+            {
+                var f = report.Fields[i];
+                if (f.Kind == "slider")
+                {
+                    double step = f.Step > 0.0 ? f.Step : 1.0;
+                    double raw = f.Min + (f.Max - f.Min) * ratio;
+                    double k = Math.Round((raw - f.Min) / step, MidpointRounding.AwayFromZero);
+                    double snapped = f.Min + k * step;
+                    while (snapped > f.Max && snapped - step >= f.Min) snapped -= step;
+                    snapped = Math.Max(f.Min, Math.Min(f.Max, snapped));
+                    snapped = Math.Round(snapped, 6, MidpointRounding.AwayFromZero);
+                    values[f.Id] = FromNumber(snapped);
+                }
+                else if (f.Kind == "choice")
+                {
+                    string picked;
+                    if (f.Choices.Count == 0)
+                        picked = f.DefaultValue != null ? f.DefaultValue.AsString(string.Empty) : string.Empty;
+                    else if (norm == "aggressive")
+                        picked = f.Choices[f.Choices.Count - 1];
+                    else if (norm == "defensive")
+                        picked = f.Choices[0];
+                    else
+                        picked = f.Choices[(f.Choices.Count - 1) / 2];
+                    values[f.Id] = JsonNode.FromString(picked);
+                }
+                else
+                {
+                    bool b = norm == "aggressive" ? true : norm == "defensive" ? false : (f.DefaultValue != null && f.DefaultValue.AsBool());
+                    values[f.Id] = JsonNode.FromBool(b);
+                }
+            }
+
+            if (canAddPreset && (presetCount > 0 || profileCount == 0 || !canAddProfile))
+            {
+                if (!next["presets"].IsObject) next["presets"] = JsonNode.NewObject();
+                next["presets"][name] = values.Clone();
+            }
+            if (canAddProfile)
+            {
+                if (!next["profiles"].IsObject) next["profiles"] = JsonNode.NewObject();
+                next["profiles"][name] = values.Clone();
+            }
+            createdPresetName = name;
+            return next;
+        }
     }
 }

@@ -366,6 +366,93 @@ namespace TacSim.UI
 
         public static string BuildStarterTemplate(string kind)
         {
+            if (string.Equals(kind, "flanker", StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Join("\n", new[]
+                {
+                    "// Ground flanker & screen skirmisher doctrine (Class I)",
+                    "fn think(v, c) {",
+                    "    let stand_off = c.get(\"stand_off_m\");",
+                    "    let retreat_hp = c.get(\"retreat_hp\");",
+                    "    if health_permille(v) < retreat_hp {",
+                    "        this.phase = \"retreat\";",
+                    "        fall_back_to_waypoint();",
+                    "        trace(\"flanker_fall_back\");",
+                    "        return;",
+                    "    }",
+                    "    let foe = best_hostile(v);",
+                    "    if foe != () {",
+                    "        this.phase = \"flank\";",
+                    "        lock(foe.id);",
+                    "        let goal = stand_off_cell(v, foe.id, stand_off);",
+                    "        if goal != () { goto(goal); }",
+                    "        if !would_overheat(v) { fire(0, 1); }",
+                    "        trace(\"flanker_engage\");",
+                    "        return;",
+                    "    }",
+                    "    this.phase = \"screen\";",
+                    "    hold();",
+                    "}",
+                });
+            }
+            if (string.Equals(kind, "heavy_anchor", StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Join("\n", new[]
+                {
+                    "// Armored objective hold anchor doctrine (Class I)",
+                    "fn think(v, c) {",
+                    "    let hold_rad = c.get(\"hold_radius\");",
+                    "    let engage_m = c.get(\"engage_m\");",
+                    "    let spot = spot_cell(0);",
+                    "    if spot != () && !hold_contains(v, spot, hold_rad) {",
+                    "        this.anchored = false;",
+                    "        goto(spot);",
+                    "        trace(\"anchor_advance\");",
+                    "    } else {",
+                    "        this.anchored = true;",
+                    "        hold();",
+                    "    }",
+                    "    let foe = best_hostile(v);",
+                    "    if foe != () && range_to(v, foe.id) <= engage_m {",
+                    "        lock(foe.id);",
+                    "        if !would_overheat(v) { fire(0, 1); }",
+                    "        trace(\"anchor_fire\");",
+                    "    }",
+                    "}",
+                });
+            }
+            if (string.Equals(kind, "brawler_kiter", StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Join("\n", new[]
+                {
+                    "// Standoff kiter with ammo & emission control doctrine (Class I)",
+                    "fn think(v, c) {",
+                    "    let stand_off = c.get(\"stand_off_m\");",
+                    "    let burst_cap = c.get(\"burst_cap\");",
+                    "    if is_dry(v) {",
+                    "        this.salvos = 0;",
+                    "        fall_back_to_waypoint();",
+                    "        trace(\"kiter_winchester\");",
+                    "        return;",
+                    "    }",
+                    "    let foe = best_hostile(v);",
+                    "    if foe != () {",
+                    "        emcon(true);",
+                    "        lock(foe.id);",
+                    "        let goal = stand_off_cell(v, foe.id, stand_off);",
+                    "        if goal != () { goto(goal); }",
+                    "        if range_to(v, foe.id) <= stand_off + 200 {",
+                    "            this.salvos = burst_cap;",
+                    "            fire(0, burst_cap);",
+                    "            trace(\"kiter_salvo\");",
+                    "        }",
+                    "        return;",
+                    "    }",
+                    "    emcon(false);",
+                    "    hold();",
+                    "}",
+                });
+            }
             if (string.Equals(kind, "miner", StringComparison.OrdinalIgnoreCase))
             {
                 return "// Automated surface/belt mining doctrine (Class I)\nfn think(v, c) {\n    for row in v.contacts {\n        if row.relation == \"hostile\" && row.range_m < 2500 {\n            hold();\n            trace(\"miner_threat_evade\");\n            return;\n        }\n    }\n    trace(\"miner_cycle_clear\");\n}";

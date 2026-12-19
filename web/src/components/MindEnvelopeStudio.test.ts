@@ -194,4 +194,55 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
     await fireEvent.input(getByLabelText("Ops Ceiling"), { target: { value: "2250" } });
     expect((onChange.mock.calls.at(-1)?.[0] as Record<string, unknown>).ops_ceiling).toBe(2250);
   });
+
+  it("generates step-snapped Aggressive/Balanced/Defensive posture presets and stamps new combat mind templates", async () => {
+    let envDoc: JsonValue = {
+      declared_class: "II",
+      mind_abi: "tacsim.mind.v2",
+      schema: {
+        sections: [
+          {
+            id: "combat",
+            label: "Combat",
+            station: "weapons",
+            fields: [
+              { id: "stand_off_m", label: "Stand-Off", widget: { kind: "slider", min: 200, max: 1000, step: 100, default: 600, unit: "m" } },
+              { id: "doctrine_mode", label: "Mode", widget: { kind: "choice", choices: ["hold", "screen", "assault"], default: "screen" } },
+              { id: "emcon_auto", label: "EMCON", widget: { kind: "toggle", default: true } },
+            ],
+          },
+        ],
+      },
+      presets: {},
+    };
+    const { getByRole, rerender } = render(CatalogStudio, {
+      props: {
+        documentJson: envDoc,
+        catalog: null,
+        onChange: (next: JsonValue) => {
+          envDoc = next;
+        },
+      },
+    });
+
+    await fireEvent.click(getByRole("button", { name: "+ Aggressive" }));
+    const aggPresets = (envDoc as { presets: Record<string, Record<string, unknown>> }).presets;
+    expect(aggPresets.aggressive).toEqual({
+      stand_off_m: 800,
+      doctrine_mode: "assault",
+      emcon_auto: true,
+    });
+
+    // Switch to MindScript and stamp Flanker Template
+    let mindDoc: JsonValue = { kind: "mind_script", repo_path: "minds/flanker.rhai", source: "fn think(v, c) { hold(); }" };
+    await rerender({
+      documentJson: mindDoc,
+      catalog: null,
+      onChange: (next: JsonValue) => {
+        mindDoc = next;
+      },
+    });
+    await fireEvent.click(getByRole("button", { name: "Flanker Template" }));
+    expect((mindDoc as { source: string }).source).toContain("flanker_engage");
+  });
 });

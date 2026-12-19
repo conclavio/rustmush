@@ -856,6 +856,57 @@ namespace TacSim.Tests
             Assert.AreEqual(expFlat.Int("afterScore", -1), flatAfter.ContrastScore);
             Assert.AreEqual(expFlat.Int("afterSpan", -1), flatAfter.LuminanceSpan);
             Assert.AreEqual(expFlat.Int("afterTeamPct", -1), flatAfter.TeamPixelPct);
+
+            // Mind Combat Doctrine Templates & Envelope Posture Presets (engine #30)
+            var mSec = fx["mindTemplatesAndEnvelopePostures"];
+            var mTemplates = mSec["templates"].AsArray();
+            for (int i = 0; i < mTemplates.Count; i++)
+            {
+                var tm = mTemplates[i];
+                string kind = tm.Str("kind", "");
+                var a = TacSimMindScriptModel.Analyze(TacSimMindScriptModel.BuildStarterTemplate(kind));
+                Assert.IsTrue(a.HasThinkFn, $"mind={kind}");
+                Assert.AreEqual(0, a.Warnings.Count, $"mind={kind} warnings");
+                Assert.AreEqual(0, a.UnknownCalls.Count, $"mind={kind} unknown");
+                Assert.AreEqual(0, a.ForbiddenSymbols.Count, $"mind={kind} forbidden");
+                Assert.AreEqual(tm.Int("ops", -1), a.EstimatedOps, $"mind={kind} ops");
+                Assert.AreEqual(tm.Str("recommendedClass", ""), a.RecommendedClass, $"mind={kind} cls");
+                Assert.AreEqual(tm.Int("apis", -1), a.ApiCalls.Count, $"mind={kind} apis");
+                Assert.AreEqual(tm.Int("memKeys", -1), a.MemoryKeys.Count, $"mind={kind} mem");
+                Assert.AreEqual(tm.Int("cardParams", -1), a.CardParams.Count, $"mind={kind} card");
+            }
+
+            var envDoc = JsonNode.Parse(@"{
+                ""declared_class"": ""II"",
+                ""mind_abi"": ""tacsim.mind.v2"",
+                ""schema"": {
+                    ""sections"": [{
+                        ""id"": ""combat"", ""label"": ""Combat"", ""station"": ""weapons"",
+                        ""fields"": [
+                            { ""id"": ""stand_off_m"", ""label"": ""Stand-Off"", ""widget"": { ""kind"": ""slider"", ""min"": 200, ""max"": 1000, ""step"": 100, ""default"": 600, ""unit"": ""m"" } },
+                            { ""id"": ""doctrine_mode"", ""label"": ""Mode"", ""widget"": { ""kind"": ""choice"", ""choices"": [""hold"", ""screen"", ""assault""], ""default"": ""screen"" } },
+                            { ""id"": ""emcon_auto"", ""label"": ""EMCON"", ""widget"": { ""kind"": ""toggle"", ""default"": true } }
+                        ]
+                    }]
+                },
+                ""presets"": {}
+            }");
+            string[] postureList = { "aggressive", "balanced", "defensive" };
+            for (int i = 0; i < postureList.Length; i++)
+                envDoc = TacSimMindEnvelopeModel.GeneratePosturePreset(envDoc, postureList[i], out _);
+            var envRep = TacSimMindEnvelopeModel.AnalyzeEnvelope(envDoc);
+            Assert.AreEqual(100, envRep.Score);
+            Assert.AreEqual(0, envRep.Findings.Count);
+            var expPostures = mSec["postures"];
+            for (int i = 0; i < postureList.Length; i++)
+            {
+                string pn = postureList[i];
+                var ep = expPostures[pn];
+                var got = envRep.Presets[pn];
+                Assert.AreEqual(ep.Int("stand_off_m", -1), got["stand_off_m"].AsInt(-1), $"posture={pn} stand_off_m");
+                Assert.AreEqual(ep.Str("doctrine_mode", ""), got["doctrine_mode"].AsString(""), $"posture={pn} mode");
+                Assert.AreEqual(ep.Bool("emcon_auto", false), got["emcon_auto"].AsBool(), $"posture={pn} emcon");
+            }
         }
     }
 }
