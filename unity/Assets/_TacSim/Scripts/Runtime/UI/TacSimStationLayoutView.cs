@@ -440,6 +440,32 @@ namespace TacSim.UI
             return true;
         }
 
+        public int TriggerAutoArrangeActiveDeck()
+        {
+            if (_doc == null) return 0;
+            var updated = TacSimStationAutoLayoutModel.AutoArrangeDeck(_doc, ActiveDeckIndex, out int moved);
+            if (moved > 0)
+                _onCommitDoc?.Invoke(updated, $"Auto-arranged {moved} room(s) on Deck {ActiveDeckIndex}.");
+            return moved;
+        }
+
+        public StudioWingStampResult TriggerStampWing(string kind = "market_wing")
+        {
+            if (_doc == null) return null;
+            var res = TacSimStationAutoLayoutModel.StampWingTemplate(_doc, ActiveDeckIndex, kind, SelectedRoomId);
+            if (res.CreatedRoomIds.Count > 0)
+            {
+                SelectedRoomId = res.CreatedRoomIds[0];
+                _onCommitDoc?.Invoke(res.Doc, $"Stamped {kind} ({res.CreatedRoomIds.Count} rooms) on Deck {ActiveDeckIndex}.");
+            }
+            return res;
+        }
+
+        public string ExportActiveDeckSvg()
+        {
+            return TacSimStationAutoLayoutModel.RenderDeckBlueprintSvg(_blueprint, ActiveDeckIndex);
+        }
+
         private void OnDeckClicked(int idx)
         {
             if (idx < 0 || idx >= _deckIndices.Count) return;
