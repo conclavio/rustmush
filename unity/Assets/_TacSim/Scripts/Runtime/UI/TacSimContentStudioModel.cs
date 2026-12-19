@@ -700,6 +700,8 @@ namespace TacSim.UI
         public bool IsChecked;
         public bool IsPublished;
         public bool IsCascade;
+        public int? LatchedVersion;
+        public bool PreserveHistorical;
         public readonly List<string> Refusals = new List<string>();
 
         public string CurrentPrettyJson =>

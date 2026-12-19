@@ -11,6 +11,7 @@ namespace TacSim.UI
     {
         public string Id = string.Empty;
         public string RepoPath = string.Empty;
+        public string FullPath = string.Empty;
         public string Risk = "low"; // "low" | "medium" | "high"
         public readonly List<string> Reasons = new List<string>();
         public int AddedCount;
@@ -29,6 +30,13 @@ namespace TacSim.UI
         public string Detail = string.Empty;
     }
 
+    public sealed class StudioSuggestedPrMetadata
+    {
+        public string Title = "feat(content): Content Studio update";
+        public string BranchSlug = "content-update";
+        public readonly List<string> Families = new List<string>();
+    }
+
     public sealed class StudioPrReadinessReport
     {
         public string Verdict = "ready"; // "ready" | "needs_review" | "blocked"
@@ -37,6 +45,10 @@ namespace TacSim.UI
         public int BlockCount;
         public int WarnCount;
         public long TotalBytes;
+        public int PayloadFileCount;
+        public int HistoricalSnapshotCount;
+        public readonly List<string> DuplicatePaths = new List<string>();
+        public readonly List<string> InvalidContentPaths = new List<string>();
         public readonly List<string> PublishOrder = new List<string>();
         public readonly List<StudioFileRiskSummary> FileRisks = new List<StudioFileRiskSummary>();
         public readonly List<StudioPrReadinessGate> Gates = new List<StudioPrReadinessGate>();
@@ -94,9 +106,29 @@ namespace TacSim.UI
             int emptyDiffs = 0;
             int refused = 0;
             int unsignedFiles = 0;
+
+            var wireFiles = TacSimContentPrCoordinator.BuildStagedPrFiles(files);
+            report.PayloadFileCount = wireFiles.Count;
+            report.HistoricalSnapshotCount = Math.Max(0, wireFiles.Count - count);
+
             long totalBytes = 0;
             int oversizedFiles = 0;
             int nearLimitFiles = 0;
+            var seenPaths = new HashSet<string>(StringComparer.Ordinal);
+            for (int w = 0; w < wireFiles.Count; w++)
+            {
+                string wp = wireFiles[w].path;
+                string wc = wireFiles[w].content ?? string.Empty;
+                int bLen = Encoding.UTF8.GetByteCount(wc);
+                totalBytes += bLen;
+                if (bLen > MaxPrFileBytes) oversizedFiles++;
+                else if (bLen > MaxPrFileBytes * 3 / 4) nearLimitFiles++;
+                if (!seenPaths.Add(wp) && !report.DuplicatePaths.Contains(wp))
+                    report.DuplicatePaths.Add(wp);
+                string contentErr = ValidateWireFileContent(wp, wc);
+                if (!string.IsNullOrEmpty(contentErr))
+                    report.InvalidContentPaths.Add($"{wp} ({contentErr})");
+            }
 
             for (int i = 0; i < count; i++)
             {
@@ -108,18 +140,17 @@ namespace TacSim.UI
                     ? JsonNode.Parse(f.BaselinePrettyJson)
                     : null;
                 JsonNode afterDoc = f.SignedDoc ?? f.CurrentDoc;
+                string fullPath = TacSimContentPrCoordinator.FullRepoPath(f.RepoPath);
                 int fileBytes = afterDoc != null
-                    ? TacSimContentPrCoordinator.FormatStagedFileContent(f.RepoPath, afterDoc).Length
+                    ? Encoding.UTF8.GetByteCount(TacSimContentPrCoordinator.FormatStagedFileContent(f.RepoPath, afterDoc))
                     : 0;
-                totalBytes += fileBytes;
-                if (fileBytes > MaxPrFileBytes) oversizedFiles++;
-                else if (fileBytes > MaxPrFileBytes * 3 / 4) nearLimitFiles++;
                 var sem = TacSimSemanticDiffModel.Compute(beforeDoc, afterDoc, 60);
 
                 var fr = new StudioFileRiskSummary
                 {
                     Id = f.Id,
                     RepoPath = f.RepoPath,
+                    FullPath = fullPath,
                     AddedCount = sem.AddedCount,
                     ChangedCount = sem.ChangedCount,
                     RemovedCount = sem.RemovedCount,
@@ -231,36 +262,171 @@ namespace TacSim.UI
 
             report.TotalBytes = totalBytes;
             double totalKib = totalBytes / 1024.0;
-            if (count > MaxPrFiles || oversizedFiles > 0 || totalBytes > MaxPrTotalBytes)
-                AddGate(report, "payload", "Payload Budget", "block", $"{totalKib:0.0} KiB across {count} file(s) exceeds coordinator limits (32 files, 1 MiB/file, 4 MiB total).");
+            string snapSuffix = report.HistoricalSnapshotCount > 0
+                ? $" incl. {report.HistoricalSnapshotCount} historical snapshot(s)"
+                : string.Empty;
+            if (report.DuplicatePaths.Count > 0)
+                AddGate(report, "payload", "Payload Budget", "block", $"Duplicate output repo path(s) detected: {string.Join(", ", report.DuplicatePaths)}.");
+            else if (report.InvalidContentPaths.Count > 0)
+                AddGate(report, "payload", "Payload Budget", "block", $"Invalid staged payload content: {report.InvalidContentPaths[0]}.");
+            else if (report.PayloadFileCount > MaxPrFiles || oversizedFiles > 0 || totalBytes > MaxPrTotalBytes)
+                AddGate(report, "payload", "Payload Budget", "block", $"{totalKib:0.0} KiB across {report.PayloadFileCount} file(s){snapSuffix} exceeds coordinator limits (32 files, 1 MiB/file, 4 MiB total).");
             else if (nearLimitFiles > 0 || totalBytes > MaxPrTotalBytes * 3 / 4)
-                AddGate(report, "payload", "Payload Budget", "warn", $"{totalKib:0.0} KiB across {count} file(s) is above 75% of coordinator cap.");
+                AddGate(report, "payload", "Payload Budget", "warn", $"{totalKib:0.0} KiB across {report.PayloadFileCount} file(s){snapSuffix} is above 75% of coordinator cap.");
             else
-                AddGate(report, "payload", "Payload Budget", "pass", $"{totalKib:0.0} KiB across {count} file(s) (within 1 MiB/file, 4 MiB PR cap).");
+                AddGate(report, "payload", "Payload Budget", "pass", $"{totalKib:0.0} KiB across {report.PayloadFileCount} file(s){snapSuffix} (within 1 MiB/file, 4 MiB PR cap).");
 
             report.Verdict = report.BlockCount > 0 ? "blocked" : report.WarnCount > 0 ? "needs_review" : "ready";
             report.Score = Math.Max(0, 100 - report.BlockCount * 30 - report.WarnCount * 10);
             return report;
         }
 
+        public static StudioSuggestedPrMetadata SuggestPrMetadata(IReadOnlyList<StagedContentFile> files)
+        {
+            var result = new StudioSuggestedPrMetadata();
+            if (files == null || files.Count == 0) return result;
+
+            bool allNew = true;
+            for (int i = 0; i < files.Count; i++)
+            {
+                string fam = ClassifyRepoFamily(files[i].RepoPath);
+                if (!result.Families.Contains(fam)) result.Families.Add(fam);
+                if (!string.IsNullOrEmpty(files[i].BaselinePrettyJson)) allNew = false;
+            }
+
+            string verb = allNew ? "add" : "update";
+            string primaryStem = CleanFileStem(files[0].RepoPath);
+            string primaryFamily = result.Families.Count > 0 ? result.Families[0] : "content";
+
+            if (files.Count == 1)
+            {
+                result.Title = $"feat({primaryFamily}): {verb} {primaryStem}";
+                result.BranchSlug = SanitizeBranchSlug($"{primaryFamily}-{primaryStem}-{verb}");
+                return result;
+            }
+
+            int extra = files.Count - 1;
+            string scope = result.Families.Count == 1 ? primaryFamily : "content";
+            result.Title = $"feat({scope}): {verb} {primaryStem} and {extra} other file{(extra == 1 ? string.Empty : "s")}";
+            string rawSlug = result.Families.Count == 1
+                ? $"{primaryFamily}-{primaryStem}-batch-{files.Count}"
+                : $"{primaryStem}-{result.Families[0]}-{result.Families[1]}";
+            result.BranchSlug = SanitizeBranchSlug(rawSlug);
+            return result;
+        }
+
         public static string ComposeStructuredPrBody(IReadOnlyList<StagedContentFile> files, StudioPrReadinessReport report)
         {
             var sb = new StringBuilder();
+            string verdictLabel = report.Verdict == "ready" ? "Ready" : report.Verdict == "blocked" ? "Blocked" : "Needs Review";
             sb.AppendLine("## Content Studio Change Summary");
             sb.AppendLine();
-            sb.AppendLine($"- **Readiness:** {report.Verdict} ({report.Score}%)");
+            sb.AppendLine($"- **Readiness:** {verdictLabel} ({report.Score}%)");
             sb.AppendLine($"- **Highest Risk:** {report.HighestRisk.ToUpperInvariant()}");
             sb.AppendLine($"- **Staged Files:** {(files != null ? files.Count : 0)}");
             if (report.PublishOrder.Count > 0)
                 sb.AppendLine($"- **Publish Order:** {string.Join(" -> ", report.PublishOrder)}");
             sb.AppendLine();
+            sb.AppendLine("### File Risk & Semantic Changes");
+            sb.AppendLine();
+            sb.AppendLine("| Repo Path | Risk | Changes (+/~/-) | Highlights |");
+            sb.AppendLine("| :--- | :---: | :---: | :--- |");
+            for (int i = 0; i < report.FileRisks.Count; i++)
+            {
+                var fr = report.FileRisks[i];
+                string highlights = fr.SampleChanges.Count > 0
+                    ? string.Join("; ", fr.SampleChanges).Replace("|", "/")
+                    : string.Join("; ", fr.Reasons).Replace("|", "/");
+                string path = !string.IsNullOrEmpty(fr.FullPath)
+                    ? fr.FullPath
+                    : TacSimContentPrCoordinator.FullRepoPath(fr.RepoPath);
+                sb.AppendLine($"| `{path}` | {fr.Risk} | +{fr.AddedCount} / ~{fr.ChangedCount} / -{fr.RemovedCount} | {highlights} |");
+            }
+            sb.AppendLine();
             sb.AppendLine("### Automated Readiness Checklist");
+            sb.AppendLine();
             for (int i = 0; i < report.Gates.Count; i++)
             {
                 var g = report.Gates[i];
                 sb.AppendLine($"- [{(g.Status == "pass" ? "x" : " ")}] **{g.Label}** ({g.Status}): {g.Detail}");
             }
             return sb.ToString().TrimEnd();
+        }
+
+        private static string ValidateWireFileContent(string path, string content)
+        {
+            if (content.IndexOf('\0') >= 0) return "contains NUL byte";
+            string trimmed = content.Trim();
+            if (path.EndsWith(".rhai", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrEmpty(trimmed)) return "empty Rhai script";
+                if (trimmed.StartsWith("{", StringComparison.Ordinal) && trimmed.IndexOf("\"mind_script\"", StringComparison.Ordinal) >= 0)
+                    return "contains serialized JSON wrapper instead of raw Rhai";
+                return null;
+            }
+            if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            {
+                var parsed = JsonNode.Parse(content);
+                if (parsed == null || !parsed.IsObject) return "JSON root must be an object";
+                var manifest = parsed["manifest"];
+                if (manifest != null && manifest.IsObject)
+                {
+                    string mid = manifest.Str("id", string.Empty);
+                    if (string.IsNullOrWhiteSpace(mid)) return "manifest.id must be a non-empty string";
+                }
+            }
+            return null;
+        }
+
+        private static string ClassifyRepoFamily(string repoPath)
+        {
+            string norm = (repoPath ?? string.Empty).Replace('\\', '/');
+            if (norm.IndexOf("world/", StringComparison.Ordinal) >= 0) return "station";
+            if (norm.IndexOf("cast/", StringComparison.Ordinal) >= 0 || norm.IndexOf("crew/", StringComparison.Ordinal) >= 0 || norm.IndexOf("passengers/", StringComparison.Ordinal) >= 0) return "cast";
+            if (norm.IndexOf("quests/", StringComparison.Ordinal) >= 0) return "quest";
+            if (norm.IndexOf("units/", StringComparison.Ordinal) >= 0) return "unit";
+            if (norm.IndexOf("looks/", StringComparison.Ordinal) >= 0) return "look";
+            if (norm.IndexOf("minds/", StringComparison.Ordinal) >= 0) return "mind";
+            if (norm.IndexOf("lane/", StringComparison.Ordinal) >= 0 || norm.IndexOf("atlas/", StringComparison.Ordinal) >= 0) return "corridor";
+            if (norm.IndexOf("market/", StringComparison.Ordinal) >= 0 || norm.IndexOf("industry/", StringComparison.Ordinal) >= 0) return "economy";
+            if (norm.IndexOf("weapons/", StringComparison.Ordinal) >= 0 || norm.IndexOf("sensors/", StringComparison.Ordinal) >= 0 || norm.IndexOf("space/", StringComparison.Ordinal) >= 0) return "component";
+            return "content";
+        }
+
+        private static string CleanFileStem(string repoPath)
+        {
+            string norm = (repoPath ?? string.Empty).Replace('\\', '/');
+            int slash = norm.LastIndexOf('/');
+            string name = slash >= 0 ? norm.Substring(slash + 1) : norm;
+            if (name.EndsWith(".envelope.json", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 14);
+            else if (name.EndsWith(".manifest.json", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 14);
+            else if (name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 5);
+            else if (name.EndsWith(".rhai", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 5);
+            if (name.StartsWith("region.", StringComparison.OrdinalIgnoreCase)) name = name.Substring(7);
+            return string.IsNullOrEmpty(name) ? "pack" : name;
+        }
+
+        private static string SanitizeBranchSlug(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "content-update";
+            var sb = new StringBuilder();
+            bool prevDash = false;
+            for (int i = 0; i < raw.Length && sb.Length < 48; i++)
+            {
+                char c = char.ToLowerInvariant(raw[i]);
+                if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+                {
+                    sb.Append(c);
+                    prevDash = false;
+                }
+                else if (sb.Length > 0 && !prevDash)
+                {
+                    sb.Append('-');
+                    prevDash = true;
+                }
+            }
+            string s = sb.ToString().Trim('-');
+            return string.IsNullOrEmpty(s) ? "content-update" : s;
         }
 
         private static void AddGate(StudioPrReadinessReport rep, string id, string label, string status, string detail)

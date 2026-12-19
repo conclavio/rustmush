@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { StagedWorkspaceFile } from "./workspace-pr";
-import { composeStructuredPrBody, evaluatePrReadiness } from "./pr-readiness";
+import {
+  composeStructuredPrBody,
+  evaluatePrReadiness,
+  suggestPrMetadata,
+} from "./pr-readiness";
 
 function makeStaged(
   partial: Partial<StagedWorkspaceFile> &
@@ -103,5 +107,82 @@ describe("pr-readiness", () => {
     const blockedRep = evaluatePrReadiness([hugeFile], [], [], cleanPreflight);
     expect(blockedRep.verdict).toBe("blocked");
     expect(blockedRep.gates.find((g) => g.id === "payload")?.status).toBe("block");
+  });
+
+  it("accounts for historical snapshots, catches duplicate paths and invalid payloads, and suggests PR metadata", () => {
+    const cleanPreflight = {
+      ok: true,
+      base_branch: "main",
+      base_sha: "abc1234",
+      has_conflicts: false,
+      has_errors: false,
+      files: [],
+      studio_branches: [],
+    };
+
+    const withHist = makeStaged({
+      id: "tacsim.world.ceres_freeport",
+      repoPath: "world/ceres_freeport.json",
+      baselineDoc: { manifest: { id: "tacsim.world.ceres_freeport", version: 2 }, entries: {} },
+      currentDoc: { manifest: { id: "tacsim.world.ceres_freeport", version: 3 }, entries: {} },
+      latchedVersion: 2,
+      preserveHistorical: true,
+    });
+    const histRep = evaluatePrReadiness([withHist], [], [], cleanPreflight);
+    expect(histRep.payloadFileCount).toBe(2);
+    expect(histRep.historicalSnapshotCount).toBe(1);
+    expect(histRep.verdict).toBe("ready");
+
+    // 17 staged files * 2 (with historical snapshots) = 34 wire files > 32 cap
+    const manyHist = Array.from({ length: 17 }, (_, i) =>
+      makeStaged({
+        id: `tacsim.pack.p${i}`,
+        repoPath: `units/p${i}.json`,
+        baselineDoc: { manifest: { id: `tacsim.pack.p${i}`, version: 1 }, entries: {} },
+        currentDoc: { manifest: { id: `tacsim.pack.p${i}`, version: 2 }, entries: {} },
+        latchedVersion: 1,
+        preserveHistorical: true,
+      }),
+    );
+    const overCap = evaluatePrReadiness(manyHist, [], [], cleanPreflight);
+    expect(overCap.payloadFileCount).toBe(34);
+    expect(overCap.gates.find((g) => g.id === "payload")?.status).toBe("block");
+
+    // Duplicate output path blocked
+    const dupA = makeStaged({
+      id: "pack.a",
+      repoPath: "units/dup.json",
+      baselineDoc: null,
+      currentDoc: { manifest: { id: "pack.a", version: 1 }, entries: {} },
+    });
+    const dupB = makeStaged({
+      id: "pack.b",
+      repoPath: "units/dup.json",
+      baselineDoc: null,
+      currentDoc: { manifest: { id: "pack.b", version: 1 }, entries: {} },
+    });
+    const dupRep = evaluatePrReadiness([dupA, dupB], [], [], cleanPreflight);
+    expect(dupRep.duplicatePaths).toContain("crates/tacsim/content/units/dup.json");
+    expect(dupRep.gates.find((g) => g.id === "payload")?.status).toBe("block");
+
+    // Empty .rhai script blocked client-side before PR submission
+    const emptyMind = makeStaged({
+      id: "minds/empty.rhai",
+      repoPath: "minds/empty.rhai",
+      baselineDoc: null,
+      currentDoc: { kind: "mind_script", repo_path: "minds/empty.rhai", source: "   " },
+    });
+    const badMindRep = evaluatePrReadiness([emptyMind], [], [], cleanPreflight);
+    expect(badMindRep.invalidContentPaths.length).toBe(1);
+    expect(badMindRep.gates.find((g) => g.id === "payload")?.status).toBe("block");
+
+    // Smart PR metadata suggestions
+    const singleAdd = suggestPrMetadata([dupA]);
+    expect(singleAdd.title).toBe("feat(unit): add dup");
+    expect(singleAdd.branchSlug).toBe("unit-dup-add");
+
+    const multi = suggestPrMetadata([withHist, dupA]);
+    expect(multi.title).toBe("feat(content): update ceres_freeport and 1 other file");
+    expect(multi.branchSlug).toBe("ceres-freeport-station-unit");
   });
 });

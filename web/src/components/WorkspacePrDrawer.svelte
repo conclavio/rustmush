@@ -28,6 +28,7 @@
   import {
     composeStructuredPrBody,
     evaluatePrReadiness,
+    suggestPrMetadata,
   } from "$lib/content/pr-readiness";
   import {
     BATCH_MACRO_OPTIONS,
@@ -161,6 +162,16 @@
   function composeReadinessBody(): void {
     prBody = composeStructuredPrBody(stagedFiles, readinessReport);
     localNotice = "Composed structured PR release notes with risk table and readiness checklist.";
+  }
+
+  function applySuggestedMetadata(): void {
+    const suggested = suggestPrMetadata(stagedFiles);
+    branchSlug = suggested.branchSlug;
+    prTitle = suggested.title;
+    if (prBody === "Authored and digest-signed via RustMUSH Content Studio.") {
+      prBody = composeStructuredPrBody(stagedFiles, readinessReport);
+    }
+    localNotice = `Suggested branch content-studio/${suggested.branchSlug} and title.`;
   }
 
   const unsignedCount = $derived(stagedFiles.filter((f) => !f.checked || f.refusals.length > 0).length);
@@ -525,8 +536,15 @@
           Readiness Gate: {readinessReport.verdict === "ready" ? "Ready" : readinessReport.verdict === "blocked" ? "Blocked" : "Needs Review"} ({readinessReport.score}%)
         </strong>
         <span class="risk-pill risk-{readinessReport.highestRisk}">
-          Risk: {readinessReport.highestRisk} · {(readinessReport.totalBytes / 1024).toFixed(1)} KiB
+          Risk: {readinessReport.highestRisk} · {(readinessReport.totalBytes / 1024).toFixed(1)} KiB · {readinessReport.payloadFileCount} file{readinessReport.payloadFileCount === 1 ? "" : "s"}{readinessReport.historicalSnapshotCount > 0 ? ` (+${readinessReport.historicalSnapshotCount} v-snap)` : ""}
         </span>
+        <button
+          type="button"
+          class="mini-auto-btn"
+          onclick={applySuggestedMetadata}
+        >
+          Suggest Title &amp; Branch
+        </button>
         <button
           type="button"
           class="mini-auto-btn"

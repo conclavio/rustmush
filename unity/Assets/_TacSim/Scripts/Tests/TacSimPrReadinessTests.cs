@@ -99,5 +99,73 @@ namespace TacSim.Tests
             Assert.AreEqual("high", driftRep.HighestRisk);
             Assert.IsTrue(driftRep.Gates.Exists(g => g.Id == "preflight" && g.Status == "block"));
         }
+
+        [Test]
+        public void PrReadinessAccountsForHistoricalSnapshotsDuplicatePathsInvalidRhaiMarkdownTableAndMetadata()
+        {
+            var withHist = new StagedContentFile
+            {
+                Id = "tacsim.world.ceres_freeport",
+                RepoPath = "world/ceres_freeport.json",
+                BaselinePrettyJson = @"{ ""manifest"": { ""id"": ""tacsim.world.ceres_freeport"", ""version"": 2 }, ""entries"": {} }",
+                CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.world.ceres_freeport"", ""version"": 3 }, ""entries"": {} }"),
+                IsChecked = true,
+                Digest = "abc",
+                LatchedVersion = 2,
+                PreserveHistorical = true,
+            };
+            var wire = TacSimContentPrCoordinator.BuildStagedPrFiles(new List<StagedContentFile> { withHist });
+            Assert.AreEqual(2, wire.Count);
+            Assert.AreEqual("crates/tacsim/content/world/ceres_freeport.v2.json", wire[1].path);
+
+            var rep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { withHist });
+            Assert.AreEqual(2, rep.PayloadFileCount);
+            Assert.AreEqual(1, rep.HistoricalSnapshotCount);
+            Assert.AreEqual("ready", rep.Verdict);
+
+            string body = TacSimPrReadinessModel.ComposeStructuredPrBody(new List<StagedContentFile> { withHist }, rep);
+            Assert.IsTrue(body.Contains("### File Risk & Semantic Changes"));
+            Assert.IsTrue(body.Contains("`crates/tacsim/content/world/ceres_freeport.json`"));
+
+            // Duplicate repo path blocked
+            var dupA = new StagedContentFile
+            {
+                Id = "pack.a",
+                RepoPath = "units/dup.json",
+                CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""pack.a"", ""version"": 1 }, ""entries"": {} }"),
+                IsChecked = true,
+            };
+            var dupB = new StagedContentFile
+            {
+                Id = "pack.b",
+                RepoPath = "units/dup.json",
+                CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""pack.b"", ""version"": 1 }, ""entries"": {} }"),
+                IsChecked = true,
+            };
+            var dupRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { dupA, dupB });
+            Assert.AreEqual("blocked", dupRep.Verdict);
+            Assert.Contains("crates/tacsim/content/units/dup.json", dupRep.DuplicatePaths);
+
+            // Empty Rhai blocked
+            var emptyRhai = new StagedContentFile
+            {
+                Id = "minds/empty.rhai",
+                RepoPath = "minds/empty.rhai",
+                CurrentDoc = JsonNode.Parse(@"{ ""kind"": ""mind_script"", ""source"": ""   "" }"),
+                IsChecked = true,
+            };
+            var rhaiRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { emptyRhai });
+            Assert.AreEqual("blocked", rhaiRep.Verdict);
+            Assert.AreEqual(1, rhaiRep.InvalidContentPaths.Count);
+
+            // Smart PR metadata suggestion parity
+            var metaSingle = TacSimPrReadinessModel.SuggestPrMetadata(new List<StagedContentFile> { dupA });
+            Assert.AreEqual("feat(unit): add dup", metaSingle.Title);
+            Assert.AreEqual("unit-dup-add", metaSingle.BranchSlug);
+
+            var metaBatch = TacSimPrReadinessModel.SuggestPrMetadata(new List<StagedContentFile> { withHist, dupA });
+            Assert.AreEqual("feat(content): update ceres_freeport and 1 other file", metaBatch.Title);
+            Assert.AreEqual("ceres-freeport-station-unit", metaBatch.BranchSlug);
+        }
     }
 }

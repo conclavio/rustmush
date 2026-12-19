@@ -38,6 +38,12 @@ describe("WorkspacePrDrawer PR Readiness Gate & Structured Notes", () => {
     expect(getByText(/Readiness Gate:/i)).toBeTruthy();
     expect(getByText(/Risk: high/i)).toBeTruthy();
 
+    await fireEvent.click(getByRole("button", { name: /Suggest Title & Branch/i }));
+    const titleInput = getByLabelText("PR Title") as HTMLInputElement;
+    const branchInput = getByLabelText(/Branch Slug/i) as HTMLInputElement;
+    expect(titleInput.value).toBe("feat(cast): update ceres_freeport");
+    expect(branchInput.value).toBe("cast-ceres-freeport-update");
+
     await fireEvent.click(getByRole("button", { name: /Compose Readiness Notes/i }));
     const desc = getByLabelText("PR Description") as HTMLTextAreaElement;
     expect(desc.value).toContain("## Content Studio Change Summary");

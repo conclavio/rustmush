@@ -4,6 +4,7 @@ import type { PackSummary } from "./store";
 import { buildPackDependencyDag } from "./pack-dependency-dag";
 import { computeSemanticDiff } from "./semantic-diff";
 import {
+  buildStagedPrFiles,
   formatStagedFileContent,
   fullRepoPath,
   type PreflightContentPrResponse,
@@ -46,9 +47,19 @@ export interface PrReadinessReport {
   blockCount: number;
   warnCount: number;
   totalBytes: number;
+  payloadFileCount: number;
+  historicalSnapshotCount: number;
+  duplicatePaths: string[];
+  invalidContentPaths: string[];
   publishOrder: string[];
   fileRisks: FileRiskSummary[];
   gates: PrReadinessGate[];
+}
+
+export interface SuggestedPrMetadata {
+  title: string;
+  branchSlug: string;
+  families: string[];
 }
 
 const PROSE_ONLY_KEYS = new Set([
@@ -78,9 +89,80 @@ function classifyRiskRank(r: PrRiskLevel): number {
   return r === "high" ? 3 : r === "medium" ? 2 : 1;
 }
 
+const UTF8 = new TextEncoder();
+
+function utf8ByteLength(text: string): number {
+  return UTF8.encode(text).length;
+}
+
+function validateWireFileContent(path: string, content: string): string | null {
+  if (content.includes("\0")) return "contains NUL byte";
+  const trimmed = content.trim();
+  if (path.endsWith(".rhai")) {
+    if (!trimmed) return "empty Rhai script";
+    if (trimmed.startsWith("{") && trimmed.includes('"mind_script"')) {
+      return "contains serialized JSON wrapper instead of raw Rhai";
+    }
+    return null;
+  }
+  if (path.endsWith(".json")) {
+    try {
+      const parsed = JSON.parse(content) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return "JSON root must be an object";
+      }
+      const root = parsed as Record<string, unknown>;
+      if (root.manifest && typeof root.manifest === "object" && !Array.isArray(root.manifest)) {
+        const mid = (root.manifest as Record<string, unknown>).id;
+        if (typeof mid !== "string" || !mid.trim()) {
+          return "manifest.id must be a non-empty string";
+        }
+      }
+    } catch {
+      return "invalid JSON syntax";
+    }
+  }
+  return null;
+}
+
+function classifyRepoFamily(repoPath: string): string {
+  const norm = repoPath.replace(/\\/g, "/");
+  if (norm.includes("world/")) return "station";
+  if (norm.includes("cast/") || norm.includes("crew/") || norm.includes("passengers/")) return "cast";
+  if (norm.includes("quests/")) return "quest";
+  if (norm.includes("units/")) return "unit";
+  if (norm.includes("looks/")) return "look";
+  if (norm.includes("minds/")) return "mind";
+  if (norm.includes("lane/") || norm.includes("atlas/")) return "corridor";
+  if (norm.includes("market/") || norm.includes("industry/")) return "economy";
+  if (norm.includes("weapons/") || norm.includes("sensors/") || norm.includes("space/")) return "component";
+  return "content";
+}
+
+function cleanFileStem(repoPath: string): string {
+  const base = repoPath.replace(/\\/g, "/").split("/").pop() ?? repoPath;
+  return base
+    .replace(/\.(envelope|manifest)\.json$/i, "")
+    .replace(/\.(json|rhai)$/i, "")
+    .replace(/^region\./i, "");
+}
+
+function sanitizeBranchSlug(raw: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/, "");
+  return cleaned || "content-update";
+}
+
 /**
  * Evaluate staged workspace files for PR readiness: per-file schema risk,
- * check/sign status, dependency graph integrity, preflight drift, and code-bound impact.
+ * check/sign status, dependency graph integrity, preflight drift, code-bound impact,
+ * and true wire payload budget (including preserved historical snapshots, duplicate paths,
+ * and content integrity checks matching `crates/mush-net-web/src/content_pr.rs`).
  */
 export function evaluatePrReadiness(
   stagedFiles: ReadonlyArray<StagedWorkspaceFile>,
@@ -93,21 +175,41 @@ export function evaluatePrReadiness(
     (preflight?.files ?? []).map((f) => [f.path, f]),
   );
   const dag = buildPackDependencyDag(stagedFiles, catalogPacks);
+  const wireFiles = buildStagedPrFiles([...stagedFiles]);
+  const payloadFileCount = wireFiles.length;
+  const historicalSnapshotCount = Math.max(0, payloadFileCount - stagedFiles.length);
 
   const fileRisks: FileRiskSummary[] = [];
   const allCodeBoundTouched = new Set<string>();
   let emptyDiffCount = 0;
+
+  // Inspect actual wire payload (including historical snapshots) for byte budget, duplicate paths, & format validity
   let totalBytes = 0;
   let oversizedFileCount = 0;
   let nearLimitFileCount = 0;
+  const seenWirePaths = new Set<string>();
+  const duplicatePaths: string[] = [];
+  const invalidContentPaths: string[] = [];
+  for (const wf of wireFiles) {
+    const bLen = utf8ByteLength(wf.content);
+    totalBytes += bLen;
+    if (bLen > MAX_PR_FILE_BYTES) oversizedFileCount++;
+    else if (bLen > MAX_PR_FILE_BYTES * 0.75) nearLimitFileCount++;
+    if (seenWirePaths.has(wf.path)) {
+      if (!duplicatePaths.includes(wf.path)) duplicatePaths.push(wf.path);
+    } else {
+      seenWirePaths.add(wf.path);
+    }
+    const contentErr = validateWireFileContent(wf.path, wf.content);
+    if (contentErr) {
+      invalidContentPaths.push(`${wf.path} (${contentErr})`);
+    }
+  }
 
   for (const file of stagedFiles) {
     const fullPath = fullRepoPath(file.repoPath);
     const serialized = formatStagedFileContent(file.repoPath, file.currentDoc);
-    const fileBytes = serialized.length;
-    totalBytes += fileBytes;
-    if (fileBytes > MAX_PR_FILE_BYTES) oversizedFileCount++;
-    else if (fileBytes > MAX_PR_FILE_BYTES * 0.75) nearLimitFileCount++;
+    const fileBytes = utf8ByteLength(serialized);
     const sem = computeSemanticDiff(file.baselineDoc, file.currentDoc, 60);
     const reasons: string[] = [];
     let risk: PrRiskLevel = "low";
@@ -314,10 +416,26 @@ export function evaluatePrReadiness(
     });
   }
 
-  // Gate 6: Payload Size Budget (matches crates/mush-net-web/src/content_pr.rs)
+  // Gate 6: Payload Size Budget & Wire Integrity (matches crates/mush-net-web/src/content_pr.rs)
   const totalKib = (totalBytes / 1024).toFixed(1);
-  if (
-    stagedFiles.length > MAX_PR_FILES ||
+  const snapshotSuffix =
+    historicalSnapshotCount > 0 ? ` incl. ${historicalSnapshotCount} historical snapshot(s)` : "";
+  if (duplicatePaths.length > 0) {
+    gates.push({
+      id: "payload",
+      label: "Payload Budget",
+      status: "block",
+      detail: `Duplicate output repo path(s) detected: ${duplicatePaths.join(", ")}.`,
+    });
+  } else if (invalidContentPaths.length > 0) {
+    gates.push({
+      id: "payload",
+      label: "Payload Budget",
+      status: "block",
+      detail: `Invalid staged payload content: ${invalidContentPaths[0]}.`,
+    });
+  } else if (
+    payloadFileCount > MAX_PR_FILES ||
     oversizedFileCount > 0 ||
     totalBytes > MAX_PR_TOTAL_BYTES
   ) {
@@ -325,21 +443,21 @@ export function evaluatePrReadiness(
       id: "payload",
       label: "Payload Budget",
       status: "block",
-      detail: `${totalKib} KiB across ${stagedFiles.length} file(s) exceeds coordinator limits (${MAX_PR_FILES} files, 1 MiB/file, 4 MiB total).`,
+      detail: `${totalKib} KiB across ${payloadFileCount} file(s)${snapshotSuffix} exceeds coordinator limits (${MAX_PR_FILES} files, 1 MiB/file, 4 MiB total).`,
     });
   } else if (nearLimitFileCount > 0 || totalBytes > MAX_PR_TOTAL_BYTES * 0.75) {
     gates.push({
       id: "payload",
       label: "Payload Budget",
       status: "warn",
-      detail: `${totalKib} KiB across ${stagedFiles.length} file(s) is above 75% of the coordinator size cap.`,
+      detail: `${totalKib} KiB across ${payloadFileCount} file(s)${snapshotSuffix} is above 75% of the coordinator size cap.`,
     });
   } else {
     gates.push({
       id: "payload",
       label: "Payload Budget",
       status: "pass",
-      detail: `${totalKib} KiB across ${stagedFiles.length} file(s) (within 1 MiB/file, 4 MiB PR cap).`,
+      detail: `${totalKib} KiB across ${payloadFileCount} file(s)${snapshotSuffix} (within 1 MiB/file, 4 MiB PR cap).`,
     });
   }
 
@@ -364,10 +482,56 @@ export function evaluatePrReadiness(
     blockCount,
     warnCount,
     totalBytes,
+    payloadFileCount,
+    historicalSnapshotCount,
+    duplicatePaths,
+    invalidContentPaths,
     publishOrder: dag.publishOrder,
     fileRisks,
     gates,
   };
+}
+
+/**
+ * Generate a Conventional Commits PR title and sanitized git branch slug from staged workspace files.
+ */
+export function suggestPrMetadata(
+  stagedFiles: ReadonlyArray<StagedWorkspaceFile>,
+): SuggestedPrMetadata {
+  if (stagedFiles.length === 0) {
+    return {
+      title: "feat(content): Content Studio update",
+      branchSlug: "content-update",
+      families: [],
+    };
+  }
+  const families: string[] = [];
+  for (const f of stagedFiles) {
+    const fam = classifyRepoFamily(f.repoPath);
+    if (!families.includes(fam)) families.push(fam);
+  }
+  const allNew = stagedFiles.every((f) => f.baselineDoc === null);
+  const verb = allNew ? "add" : "update";
+  const primaryStem = cleanFileStem(stagedFiles[0]!.repoPath);
+  const primaryFamily = families[0] ?? "content";
+
+  if (stagedFiles.length === 1) {
+    return {
+      title: `feat(${primaryFamily}): ${verb} ${primaryStem}`,
+      branchSlug: sanitizeBranchSlug(`${primaryFamily}-${primaryStem}-${verb}`),
+      families,
+    };
+  }
+
+  const extra = stagedFiles.length - 1;
+  const scope = families.length === 1 ? primaryFamily : "content";
+  const title = `feat(${scope}): ${verb} ${primaryStem} and ${extra} other file${extra === 1 ? "" : "s"}`;
+  const branchSlug = sanitizeBranchSlug(
+    families.length === 1
+      ? `${primaryFamily}-${primaryStem}-batch-${stagedFiles.length}`
+      : `${primaryStem}-${families.slice(0, 2).join("-")}`,
+  );
+  return { title, branchSlug, families };
 }
 
 /** Build a structured reviewer-ready Pull Request markdown description from the readiness report. */
