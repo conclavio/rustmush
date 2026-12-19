@@ -42,18 +42,28 @@ import {
   parseBayLines,
   parseCoopStatementLines,
   parseCoreLines,
+  parseDebtLines,
   parseMarketHistoryLines,
   parseMiningClaimsLines,
   parsePersonalMarketLines,
   parsePilotConditionLines,
   parseSailingPlanLines,
   parseSortieBoardLines,
+  resolveJobCommandWithHull,
   SIM_UNIT_CHASSIS,
   SIMULATOR_CHASSIS_IDS,
   SURVEY_OFFERS,
   WORKS_RECIPES,
 } from "./economy";
-import { PORT_TRADE_FEED, TACSIM_CONTENT_FEED } from "./trade";
+import {
+  computeBulletinArbitrageOpportunities,
+  computeDockedTurnaroundPlan,
+  computeRouteSupplyTopUps,
+  computeSmartVendorQuickBuy,
+  emptyStowageSnapshot,
+  PORT_TRADE_FEED,
+  TACSIM_CONTENT_FEED,
+} from "./trade";
 
 class FakeSocket implements WebSocketLike {
   readyState = 0;
@@ -684,5 +694,150 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(portfolio.registrySite).toBe("Ahuna Flank");
     expect(portfolio.registryBlocks).toHaveLength(2);
     expect(portfolio.registryOpenSummary).toBe("12 open · 2 commons");
+  });
+
+  it("Review PR 2: real server formats for escort <hull>, fines in grace, sailing plan, personal desk isolation, bay headers, and B-55 market guards", () => {
+    // B-14: Escort take command substitutes active hull and never emits unresolved `<hull>`
+    expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99")).toBe(
+      "+escort/accept 42 with=#99",
+    );
+    expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", null)).toBeNull();
+    expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", "<bad>")).toBeNull();
+
+    // B-18: Real fine in grace line with `(about N real hours)` (`tacsim/src/port/record.rs:350`)
+    const debts = parseDebtLines([
+      "  fine #14 of 250.00cr, due; its grace runs to 06-14 08:00 IC (about 12 real hours) (+debts/pay 14)",
+    ]);
+    expect(debts.debts).toHaveLength(1);
+    expect(debts.debts[0]).toMatchObject({
+      id: "14",
+      state: "due",
+      amountText: "250.00cr",
+      payCommand: "+debts/pay 14",
+    });
+
+    // B-19: Real sailing plan clear, no-plan, and resume replies (`tacsim/src/port/orders.rs`)
+    let sLines: string[] = [];
+    for (const raw of [
+      "The Salt Moth's sailing plan (DR-01), revision 3: paused.",
+      "  1. buy 10t metals — next, at Ceres Freeport",
+      "The sailing plan runs again from order 1.",
+    ]) {
+      sLines = foldSailingOrderLines(sLines, raw) ?? sLines;
+    }
+    expect(parseSailingPlanLines(sLines).planState).toBe("running");
+
+    sLines = foldSailingOrderLines(sLines, "The sailing plan is cleared.") ?? sLines;
+    expect(parseSailingPlanLines(sLines).orders).toHaveLength(0);
+    expect(parseSailingPlanLines(sLines).planState).toBe("empty");
+
+    sLines = foldSailingOrderLines(sLines, "The Salt Moth's sailing plan (DR-01), revision 4: running.") ?? sLines;
+    sLines = foldSailingOrderLines(sLines, "  1. depart stickney — next") ?? sLines;
+    sLines = foldSailingOrderLines(sLines, "No sailing plan is filed for the Salt Moth.") ?? sLines;
+    expect(parseSailingPlanLines(sLines).orders).toHaveLength(0);
+    expect(parseSailingPlanLines(sLines).planState).toBe("empty");
+
+    // B-20 & B-55: Personal market desk ignores other sellers' +market/list rows and withdraw preserves quote #id
+    let mLines: string[] = [];
+    expect(foldPersonalMarketLines(mLines, "#901 Metals — 50 × 200.00cr [ceres] at OtherSeller")).toBeNull();
+    for (const raw of [
+      "Your listings:",
+      "#88 Metal Concentrate — 10 × 240.00cr [ceres] at Captain",
+      "You hold 1 of the 12 listings a seller may.",
+      "#88 5 × 200.00cr = 1000.00cr — open until 999999",
+    ]) {
+      mLines = foldPersonalMarketLines(mLines, raw) ?? mLines;
+    }
+    expect(foldPersonalMarketLines(mLines, "#902 Metals — 25 × 210.00cr [ceres] at OtherSeller")).toBeNull();
+    mLines = foldPersonalMarketLines(mLines, "Withdrew #88; its goods are yours to use again.") ?? mLines;
+    const desk = parsePersonalMarketLines(mLines);
+    expect(desk.listings).toHaveLength(0);
+    expect(desk.quotes).toHaveLength(1);
+    expect(desk.quotes[0]!.quoteId).toBe("88");
+
+    // B-42: `+sortie/crew` header must not overwrite active `+bay` report
+    let bayLines: string[] = [];
+    for (const raw of [
+      "Salt Moth (#99) stands in a workshop.",
+      "  Condition: damaged.",
+      "    hull_front damaged 40/100",
+    ]) {
+      bayLines = foldBayLines(bayLines, raw) ?? bayLines;
+    }
+    expect(foldBayLines(bayLines, "Salt Moth (#99) — crew slot 1: Pilot")).toBeNull();
+    expect(parseBayLines(bayLines).sections).toHaveLength(1);
+
+    // B-55: Exhausted remote bid (`bidQty: 0`) is never treated as unlimited arbitrage; `creditsMinor === 0` caps buy qty to 0
+    const askRow = {
+      listingId: 10,
+      side: "ask" as const,
+      goodId: "tacsim:metals",
+      itemName: "Metals",
+      vendorName: "Ceres House",
+      venue: "ceres",
+      quantity: 20,
+      unit: "t",
+      unitPriceMinor: 10_000,
+      unitPriceText: "100.00cr",
+      funded: true,
+    };
+    const stow = { ...emptyStowageSnapshot(), cargoMaxKg: 100_000, cargoMaxL: 100_000, propellantMaxKg: 80_000, provisionsMaxCrewDays: 120 };
+    const arbs = computeBulletinArbitrageOpportunities({
+      venue: "ceres",
+      asks: [askRow],
+      marketBulletins: {
+        publishedIcDay: 10,
+        publishedIcSecs: 864_000,
+        ageIcHours: 1,
+        cadence: "daily",
+        byGood: {
+          "tacsim:metals": [
+            {
+              venue: "stickney",
+              portId: "stickney",
+              portName: "Stickney Yards",
+              bestBidMinor: 30_000,
+              bestBidText: "300.00cr",
+              bidQty: 0,
+              bestAskMinor: null,
+              bestAskText: null,
+              askQty: 0,
+              isCurrentPort: false,
+            },
+          ],
+        },
+      },
+      goodsById: new Map(),
+      stowage: stow,
+      creditsMinor: 500_000,
+    });
+    expect(arbs).toHaveLength(0);
+
+    const brokeQuick = computeSmartVendorQuickBuy(askRow, "metals", 5, false, new Map(), stow, 0);
+    expect(brokeQuick.qty).toBe(0);
+    expect(brokeQuick.affordableLimited).toBe(true);
+
+    const fuelAsk = { ...askRow, listingId: 11, goodId: "tacsim:propellant", itemName: "Propellant" };
+    const provAsk = { ...askRow, listingId: 12, goodId: "tacsim:provisions", itemName: "Provisions" };
+    const brokeTurnaround = computeDockedTurnaroundPlan({
+      asks: [fuelAsk, provAsk],
+      goodsById: new Map(),
+      stowage: stow,
+      creditsMinor: 0,
+      targetFuelTonnes: 10,
+      targetStoresDays: 10,
+    });
+    expect(brokeTurnaround.canBuyAll).toBe(false);
+    expect(brokeTurnaround.fuel.buyQty).toBe(0);
+
+    const brokeTopUps = computeRouteSupplyTopUps(
+      [{ venue: "stickney", body: "phobos", to: "Stickney", loaded: { burn_t: 10, crew_days: 10 } }],
+      [fuelAsk, provAsk],
+      new Map(),
+      stow,
+      0,
+      "stickney",
+    );
+    expect(brokeTopUps).toBeNull();
   });
 });

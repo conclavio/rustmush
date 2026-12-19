@@ -771,6 +771,27 @@ const CREW_HEADER_RE = /^\s*([^:()\r\n]{2,60}?)\s+\(#(\d+)\):\s*(.+)$/;
 const CREW_HIRE_CMD_RE = /^\s*Accept:\s*(\+sortie\/hire\s+#\d+)\s*$/i;
 const CREW_BOARD_CMD_RE = /^\s*Board:\s*(\+sortie\/board\s+#\d+)\s*$/i;
 
+/**
+ * Review B-14: Substitutes the server's `<hull>` placeholder (`+escort/accept N with=<hull>`,
+ * `crates/tacsim/src/services/escort.rs:1619`) with the player's actual hull ref and refuses
+ * any command that still contains literal `<` or `>` placeholders.
+ */
+export function resolveJobCommandWithHull(
+  rawCmd: string | null | undefined,
+  activeHullRef: string | null | undefined,
+): string | null {
+  const cmd = (rawCmd ?? "").trim();
+  if (!cmd) return null;
+  let resolved = cmd;
+  if (/<hull>/i.test(resolved)) {
+    const hull = (activeHullRef ?? "").trim();
+    if (!hull || /[<>]/.test(hull)) return null;
+    resolved = resolved.replace(/<hull>/gi, hull);
+  }
+  if (/[<>]/.test(resolved)) return null;
+  return resolved;
+}
+
 function resolveJobActionButtons(
   kind: string,
   takeCmd: string,
@@ -1447,8 +1468,9 @@ export function auditIndustryOrder(
 
 const DEBT_ROW_RE =
   /^\s*#(\d+)\s+(.+?)\s+to\s+(.+?)\s+\((due|delinquent)\)\s*(?:—|--|-)?\s*\+debts\/pay\s+\d+\s*$/i;
+// Review B-18: Fines in grace contain `(about N real hours)` before `(+debts/pay ID)` (`tacsim/src/port/record.rs:350`).
 const FINE_ROW_RE =
-  /fine\s+#(\d+)\s+of\s+([^,]+),\s*(past its grace|due)[^()]*\(\+debts\/pay\s+\d+\)/i;
+  /fine\s+#(\d+)\s+of\s+([^,]+),\s*(past its grace|due).*?\(\+debts\/pay\s+\d+\)/i;
 
 /**
  * Parses `+debts` and fine notices into interactive 1-click Pay cards.
@@ -1686,8 +1708,11 @@ const SAILING_ORDER_ROW_RE =
 // Fallback: `1: buy metals 10` or `Order 2 filed: depart stickney`
 const SAILING_ORDER_SIMPLE_RE = /^(?:Order\s+)?(\d+)(?:[.:]\s+|\s+filed:\s+)(.+)$/i;
 const SAILING_STRUCK_RE = /^Order\s+(\d+)\s+is\s+struck\s+from\s+the\s+sailing\s+plan/i;
+// Review B-19: match real server strings from `crates/tacsim/src/port/orders.rs:791, 825, 831, 833`.
 const SAILING_CLEARED_RE =
-  /^(?:Sailing\s+plan\s+cleared|The\s+.+?\s+has\s+no\s+sailing\s+plan|No\s+sailing\s+orders)/i;
+  /^(?:The\s+sailing\s+plan\s+is\s+cleared|Sailing\s+plan\s+cleared|No\s+sailing\s+plan\s+is\s+filed\s+for|The\s+.+?\s+has\s+no\s+sailing\s+plan|No\s+sailing\s+orders)/i;
+const SAILING_RESUMED_RE =
+  /^The\s+sailing\s+plan\s+(?:is\s+resumed|runs\s+again\b)/i;
 
 /**
  * Wave E: Rolling line accumulator for `+ship/orders`, `+ship/plan`, and `+ship/order` replies.
@@ -1735,7 +1760,8 @@ export function foldSailingOrderLines(
       /^Next due:/i.test(l) ||
       /^Waiting:/i.test(l) ||
       /^Held:/i.test(l) ||
-      /^The\s+sailing\s+plan\s+is\s+(?:paused|resumed)/i.test(l),
+      /^The\s+sailing\s+plan\s+is\s+paused/i.test(l) ||
+      SAILING_RESUMED_RE.test(l),
   );
   if (!relevant) return null;
 
@@ -1776,7 +1802,7 @@ export function parseSailingPlanLines(lines: readonly string[]): ParsedSailingPl
         planState = "paused";
         continue;
       }
-      if (/^The\s+sailing\s+plan\s+is\s+resumed/i.test(line)) {
+      if (SAILING_RESUMED_RE.test(line)) {
         planState = "running";
         holdReason = null;
         continue;
@@ -2506,7 +2532,14 @@ export function foldPersonalMarketLines(
   if (wm && (wm[1] || wm[2])) {
     const id = (wm[1] || wm[2])!;
     const dropRe = new RegExp(`^#${id}\\b`);
-    return current.filter((blk) => !blk.split(/\r?\n/).some((l) => dropRe.test(l.trim())));
+    // Review B-55: only prune matching listing rows (ask/bid), never an open quote with the same `#id`.
+    return current.filter(
+      (blk) =>
+        !blk.split(/\r?\n/).some((raw) => {
+          const l = raw.trim();
+          return dropRe.test(l) && (MINE_ASK_ROW_RE.test(l) || MINE_BID_ROW_RE.test(l));
+        }),
+    );
   }
 
   if (sublines.some((l) => /^You have nothing listed\.?$/i.test(l))) {
@@ -2517,7 +2550,14 @@ export function foldPersonalMarketLines(
   }
   if (sublines.some((l) => /^You have no orders\.?$/i.test(l))) {
     const listingsOnly = current.filter((blk) =>
-      blk.split(/\r?\n/).some((l) => MINE_ASK_ROW_RE.test(l.trim()) || MINE_BID_ROW_RE.test(l.trim()) || MINE_COUNT_RE.test(l.trim())),
+      blk.split(/\r?\n/).some(
+        (l) =>
+          /^Your listings:?$/i.test(l.trim()) ||
+          /^Listed as\s+.+:$/i.test(l.trim()) ||
+          MINE_ASK_ROW_RE.test(l.trim()) ||
+          MINE_BID_ROW_RE.test(l.trim()) ||
+          MINE_COUNT_RE.test(l.trim()),
+      ),
     );
     return [...listingsOnly, "You have no orders."];
   }
@@ -2527,15 +2567,39 @@ export function foldPersonalMarketLines(
     );
     return [...ordersOnly, trimmed];
   }
+  if (sublines.some((l) => /^Listed as\s+.+:$/i.test(l))) {
+    const next = [...current, trimmed];
+    if (next.length > 48) next.splice(0, next.length - 48);
+    return next;
+  }
 
-  const relevant = sublines.some(
-    (l) =>
-      MINE_BID_ROW_RE.test(l) ||
-      MINE_ASK_ROW_RE.test(l) ||
-      MINE_COUNT_RE.test(l) ||
-      OPEN_QUOTE_ROW_RE.test(l),
+  // Review B-20: Accept listing rows ONLY while inside an active `"Your listings:"` or
+  // `"Listed as <org>:"` block so `+market/list` rows from other sellers never enter My Market Desk.
+  const lastBlock = current.length > 0 ? current[current.length - 1] ?? "" : "";
+  const lastLines = lastBlock
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const lastLine = lastLines.length > 0 ? lastLines[lastLines.length - 1] ?? "" : "";
+  const inPersonalListingsBlock =
+    /^Your listings:?$/i.test(lastLine) ||
+    /^Listed as\s+.+:$/i.test(lastLine) ||
+    MINE_ASK_ROW_RE.test(lastLine) ||
+    MINE_BID_ROW_RE.test(lastLine);
+
+  const isCountOrQuote = sublines.some(
+    (l) => MINE_COUNT_RE.test(l) || OPEN_QUOTE_ROW_RE.test(l),
   );
-  if (!relevant) return null;
+  const isListingRow =
+    inPersonalListingsBlock &&
+    sublines.every(
+      (l) =>
+        MINE_BID_ROW_RE.test(l) ||
+        MINE_ASK_ROW_RE.test(l) ||
+        MINE_COUNT_RE.test(l) ||
+        /^Listed as\s+.+:$/i.test(l),
+    );
+  if (!isCountOrQuote && !isListingRow) return null;
 
   const next = [...current, trimmed];
   if (next.length > 48) next.splice(0, next.length - 48);
@@ -2551,18 +2615,33 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
   let slotSummary: string | null = null;
   let emptyListings = false;
   let emptyOrders = false;
+  // Review B-20: Only accept listing rows inside an active `"Your listings:"` or `"Listed as <org>:"` block.
+  let inPersonalListings = false;
 
   for (const rawBlock of lines) {
     for (const rawLine of rawBlock.split(/\r?\n/)) {
       const line = rawLine.trim();
       if (!line) continue;
 
+      if (/^Your listings:?$/i.test(line)) {
+        inPersonalListings = true;
+        listingsById.clear();
+        emptyListings = false;
+        continue;
+      }
+      if (/^Listed as\s+.+:$/i.test(line)) {
+        inPersonalListings = true;
+        continue;
+      }
+
       if (/^You have nothing listed\.?$/i.test(line)) {
+        inPersonalListings = false;
         emptyListings = true;
         listingsById.clear();
         continue;
       }
       if (/^You have no orders\.?$/i.test(line)) {
+        inPersonalListings = false;
         emptyOrders = true;
         quotesById.clear();
         continue;
@@ -2570,11 +2649,12 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
 
       const cm = MINE_COUNT_RE.exec(line);
       if (cm && cm[1] && cm[2]) {
+        inPersonalListings = false;
         slotSummary = `${cm[1]}/${cm[2]} listings`;
         continue;
       }
 
-      const bm = MINE_BID_ROW_RE.exec(line);
+      const bm = inPersonalListings ? MINE_BID_ROW_RE.exec(line) : null;
       if (bm && bm[1] && bm[2] && bm[3] && bm[4] && bm[5]) {
         const id = bm[1];
         listingsById.set(id, {
@@ -2590,7 +2670,7 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
         continue;
       }
 
-      const am = MINE_ASK_ROW_RE.exec(line);
+      const am = inPersonalListings ? MINE_ASK_ROW_RE.exec(line) : null;
       if (am && am[1] && am[2] && am[3] && am[4] && am[5]) {
         const id = am[1];
         listingsById.set(id, {
@@ -2606,6 +2686,7 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
         continue;
       }
 
+      inPersonalListings = false;
       const qm = OPEN_QUOTE_ROW_RE.exec(line);
       if (qm && qm[1] && qm[2] && qm[3]) {
         const id = qm[1];
@@ -2817,7 +2898,9 @@ export interface ParsedBayReport {
 }
 
 const BAY_STANDS_RE = /^(.+?)\s*\((#\d+)\)\s+stands\s+in\s+a\s+(.+?)\.?$/i;
-const BAY_OTHER_HEAD_RE = /^(.+?)\s*\((#\d+)\):\s+(.+)$/i;
+// Review B-42: Tighten fallback bay header so `+sortie/crew` lines (`Mitya (#801): gunner...`) never overwrite the bay report.
+const BAY_OTHER_HEAD_RE =
+  /^(.+?)\s*\((#\d+)\):\s+(?:not\s+in\s+a\s+(?:workshop|carrier\s+bay)|stands\s+in\b|(?:workshop|carrier\s+bay|berth|dock|hull|bay)\b)(.*)$/i;
 const BAY_CONDITION_RE = /^Condition:\s*([a-z0-9_-]+)\.?$/i;
 const BAY_SECTION_RE = /^([a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?)\s{2,}([a-z0-9_-]+)\s+(\d+)\s*\/\s*(\d+)$/i;
 const BAY_SECTION_COMPACT_RE = /^([a-z0-9_.-]+)\s+([a-z0-9_-]+)\s+(\d+)\/(\d+)$/i;

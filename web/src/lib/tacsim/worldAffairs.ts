@@ -142,8 +142,9 @@ const STANDING_RECEIPT_RE = /^([+-]\d+):\s*(.+?)\s+\[([^\]]+)\](\s+\(voided\))?$
 const CLOCK_ROW_RE = /^(.+?)\s+\[(\d+)\/(\d+)\]\s+[—-]\s+(.+)$/;
 const TERRITORY_ROW_RE = /^(.+?)\s+[—-]\s+(.+)$/;
 const TERRITORY_MAP_RE = /\s+\[map:\s*([^\]]+)\]\s*$/i;
+// Review B-16: `since_date()` contains a comma (e.g. "March 1, 2350", `mush-faction/src/data.rs:521-524`).
 const TERRITORY_HOLD_RE =
-  /^(.+?)\s+\(([^,()]+?)\s+since\s+([^,()]+?)(?:,\s*contested\s+by\s+([^)]+))?\)$/i;
+  /^(.+?)\s+\(([^,()]+?)\s+since\s+(.+?)(?:,\s*contested\s+by\s+([^)]+))?\)$/i;
 const OP_ACTIVE_RE = /^The Isidis operation\s+\(operation\s+(\d+)\):/i;
 const OP_DECISION_RE =
   /stands\s+at\s+(\d+)\s*t\s+of\s+(.+?)\s+when\s+the\s+window\s+closes\.(?:\s*It\s+holds\s+(\d+)\s*t\s+now\.)?/i;

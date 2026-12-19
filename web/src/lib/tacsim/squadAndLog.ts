@@ -60,6 +60,7 @@ export interface SquadAndLogState {
   partyNotice: string;
   lawReceipts: LawReceiptEntry[];
   lawNotice: string;
+  pendingReportDraftQuote?: string;
   pendingReportPreviewQuote: string;
   pendingReportPreviewText: string;
   blackBoxTrips: BlackBoxTripEntry[];
@@ -78,6 +79,7 @@ export function emptySquadAndLogState(): SquadAndLogState {
     partyNotice: "",
     lawReceipts: [],
     lawNotice: "",
+    pendingReportDraftQuote: "",
     pendingReportPreviewQuote: "",
     pendingReportPreviewText: "",
     blackBoxTrips: [],
@@ -96,19 +98,45 @@ const PARTY_INVITE_RE = /^(#?\d+)\s+(.+?)\s+[—-]\s+from\s+(.+?)\s+\(\+party\/a
 const MEMBER_ROLE_RE = /^(.+?)\s+\[([^\]]+)\]$/;
 const LAW_RECEIPT_RE =
   /^sale\s+(\d+):\s+(bought|sold)\s+(\d+)\s+(.+?)\s+at\s+(.+?)(\s+\(reported\))?$/i;
-const LAW_PREVIEW_RE = /^Report\s+.+?\s+for\s+that\s+sale\..*?\+law\/report\s+(\d+)\s+go/i;
-const BOX_OUT_RE = /^(\d{4}-\d{2}-\d{2}[^·]*?)\s+out\s+·\s+(.+)$/;
-const BOX_IN_RE = /^(\d{4}-\d{2}-\d{2}[^·]*?)\s+in\s+·\s+(.+)$/;
+// Review B-17: server emits literal `+law/report <quote> go` (`crates/tacsim/src/port/law_report.rs:103`).
+const LAW_PREVIEW_RE = /^Report\s+.+?\s+for\s+that\s+sale\..*?\+law\/report\s+(\d+|<quote>)\s+go/i;
+// Review B-15: server `ic_stamp` emits `"MM-DD HH:MM"` (`crates/tacsim/src/port/licence.rs:466-476`).
+const BOX_OUT_RE = /^((?:\d{4}-)?\d{2}-\d{2}\s+\d{2}:\d{2}[^·]*?)\s+out\s+·\s+(.+)$/;
+const BOX_IN_RE = /^((?:\d{4}-)?\d{2}-\d{2}\s+\d{2}:\d{2}[^·]*?)\s+in\s+·\s+(.+)$/;
 const NOTE_ROW_RE =
   /^([A-Za-z0-9_.-]{1,32})\s+((?:\[(?:staff-only|approved|unapproved)\]\s*)+)\s+(.+)$/i;
 
 const SAFE_LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9 .,'&_-]{0,47}$/;
 const SAFE_ACTOR_RE = /^[#A-Za-z0-9][A-Za-z0-9 .,'_-]{0,47}$/;
+const ACTOR_DBREF_RE = /\((#\d+)\)\s*$/;
 const SAFE_NOTE_CAT_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/;
 
 export function stripNumericId(raw: string | null | undefined): string {
   const s = (raw ?? "").trim().replace(/^#/, "");
   return /^\d{1,16}$/.test(s) ? s : "";
+}
+
+/**
+ * Review B-13: Server renders party members & invitees as `Name (#12)` (`mush-party/src/module.rs:312`).
+ * Extract the canonical `#12` dbref when present so kick/uninvite/role work on real roster rows.
+ */
+export function extractPartyActorTarget(rawPlayer: string | null | undefined): string {
+  const trimmed = (rawPlayer ?? "").trim();
+  if (!trimmed) return "";
+  const idMatch = ACTOR_DBREF_RE.exec(trimmed);
+  if (idMatch && idMatch[1]) return idMatch[1];
+  return SAFE_ACTOR_RE.test(trimmed) ? trimmed : "";
+}
+
+export function prepareLawReportPreview(
+  state: SquadAndLogState,
+  quoteId: string,
+): SquadAndLogState {
+  const q = stripNumericId(quoteId);
+  return {
+    ...state,
+    pendingReportDraftQuote: q,
+  };
 }
 
 export function buildPartyCreateCommand(rawName: string): string | null {
@@ -117,8 +145,8 @@ export function buildPartyCreateCommand(rawName: string): string | null {
 }
 
 export function buildPartyInviteCommand(rawPlayer: string, partyId?: string | null): string | null {
-  const who = (rawPlayer ?? "").trim();
-  if (!SAFE_ACTOR_RE.test(who)) return null;
+  const who = extractPartyActorTarget(rawPlayer);
+  if (!who) return null;
   const pid = stripNumericId(partyId);
   return pid ? `+party/invite ${pid} ${who}` : `+party/invite ${who}`;
 }
@@ -127,8 +155,8 @@ export function buildPartyUninviteCommand(
   rawPlayer: string,
   partyId?: string | null,
 ): string | null {
-  const who = (rawPlayer ?? "").trim();
-  if (!SAFE_ACTOR_RE.test(who)) return null;
+  const who = extractPartyActorTarget(rawPlayer);
+  if (!who) return null;
   const pid = stripNumericId(partyId);
   return pid ? `+party/uninvite ${pid} ${who}` : `+party/uninvite ${who}`;
 }
@@ -154,8 +182,8 @@ export function buildPartyDisbandCommand(partyId?: string | null): string {
 }
 
 export function buildPartyKickCommand(rawPlayer: string, partyId?: string | null): string | null {
-  const who = (rawPlayer ?? "").trim();
-  if (!SAFE_ACTOR_RE.test(who)) return null;
+  const who = extractPartyActorTarget(rawPlayer);
+  if (!who) return null;
   const pid = stripNumericId(partyId);
   return pid ? `+party/kick ${pid} ${who}` : `+party/kick ${who}`;
 }
@@ -165,8 +193,8 @@ export function buildPartyRoleCommand(
   rawRole: string,
   partyId?: string | null,
 ): string | null {
-  const who = (rawPlayer ?? "").trim();
-  if (!SAFE_ACTOR_RE.test(who)) return null;
+  const who = extractPartyActorTarget(rawPlayer);
+  if (!who) return null;
   const role = (rawRole ?? "").trim();
   if (role.length > 0 && !SAFE_LABEL_RE.test(role)) return null;
   const pid = stripNumericId(partyId);
@@ -214,6 +242,13 @@ export function buildNoteDeleteCommand(
   return `+note ${who}/${cat}=`;
 }
 
+export function prepareFreshPartyQuery(state: SquadAndLogState): SquadAndLogState {
+  return {
+    ...state,
+    stream: "none",
+  };
+}
+
 export function prepareFreshBlackBox(state: SquadAndLogState): SquadAndLogState {
   return {
     ...state,
@@ -240,14 +275,24 @@ function foldSingleLine(
     };
   }
   if (trimmed === "Parties you are in:") {
+    // Review B-13: Server prints "Parties you are in:" BEFORE "Invitations:" and omits
+    // "Invitations:" when empty — clear both lists so stale invites never survive.
     return {
-      next: { ...state, parties: [], partyNotice: "", stream: "parties_mine" },
+      next: { ...state, parties: [], invitations: [], partyNotice: "", stream: "parties_mine" },
       changed: true,
     };
   }
   if (trimmed === "Invitations:") {
+    // Review B-13: If "Invitations:" starts a reply without a preceding "Parties you are in:",
+    // clear stale party memberships too.
     return {
-      next: { ...state, invitations: [], partyNotice: "", stream: "parties_invites" },
+      next: {
+        ...state,
+        parties: state.stream === "parties_mine" ? state.parties : [],
+        invitations: [],
+        partyNotice: "",
+        stream: "parties_invites",
+      },
       changed: true,
     };
   }
@@ -268,10 +313,17 @@ function foldSingleLine(
   if (lp) {
     const idx = trimmed.toLowerCase().indexOf("to file the report");
     const cleanText = idx > 0 ? trimmed.slice(0, idx).trim() : trimmed;
+    const rawTok = (lp[1] ?? "").trim();
+    const numericTok = stripNumericId(rawTok);
+    const resolvedQuote =
+      numericTok ||
+      stripNumericId(state.pendingReportDraftQuote) ||
+      state.lawReceipts.find((r) => !r.reported)?.quoteId ||
+      "";
     return {
       next: {
         ...state,
-        pendingReportPreviewQuote: lp[1] ?? "",
+        pendingReportPreviewQuote: resolvedQuote,
         pendingReportPreviewText: cleanText,
       },
       changed: true,
@@ -492,9 +544,14 @@ export function foldSquadAndLogOutput(
   rawBlock: string,
 ): SquadAndLogState | null {
   if (!rawBlock || !rawBlock.trim()) return null;
-  let state = current;
+  const lines = rawBlock.replace(/\r\n/g, "\n").split("\n");
+  const nonEmpty = lines.map((l) => l.trim()).filter(Boolean);
+  let state =
+    nonEmpty.length > 1 && nonEmpty[0] === "Invitations:"
+      ? { ...current, stream: "none" as const }
+      : current;
   let anyChanged = false;
-  for (const line of rawBlock.replace(/\r\n/g, "\n").split("\n")) {
+  for (const line of lines) {
     const res = foldSingleLine(state, line);
     state = res.next;
     if (res.changed) anyChanged = true;

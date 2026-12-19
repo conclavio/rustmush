@@ -501,6 +501,7 @@ namespace TacSim.UI
                 return false;
             string cmd = TacSimSquadAndLogState.BuildLawReportCommand(_lawPool[index].BoundQuoteId, confirm: false);
             if (string.IsNullOrEmpty(cmd)) return false;
+            _squadState.PrepareLawReportPreview(_lawPool[index].BoundQuoteId);
             OnCommandRequested?.Invoke(cmd);
             return true;
         }
@@ -1038,7 +1039,11 @@ namespace TacSim.UI
                 row.PreviewBtn = CreateButton(go.transform, "PREVIEW", new Color(0.50f, 0.34f, 0.14f), () =>
                 {
                     string cmd = TacSimSquadAndLogState.BuildLawReportCommand(row.BoundQuoteId, confirm: false);
-                    if (!string.IsNullOrEmpty(cmd)) OnCommandRequested?.Invoke(cmd);
+                    if (!string.IsNullOrEmpty(cmd))
+                    {
+                        _squadState.PrepareLawReportPreview(row.BoundQuoteId);
+                        OnCommandRequested?.Invoke(cmd);
+                    }
                 });
                 SetRect(row.PreviewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 3f), new Vector2(-4f, -3f));
                 row.Root = go;

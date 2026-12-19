@@ -17,6 +17,7 @@ import {
   emptySquadAndLogState,
   foldSquadAndLogOutput,
   prepareFreshBlackBox,
+  prepareLawReportPreview,
 } from "./squadAndLog";
 
 describe("squadAndLog parsers, safe command builders, and silent query hygiene", () => {
@@ -27,13 +28,13 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
         state,
         [
           "Parties you are in:",
-          "  4 Stickney Escort — forming, led by Nadia",
-          "      Nadia [Lead], Mitya [Gunner]",
-          "      invited: Leila, Dov",
-          "  5 Belt Survey — locked to a job, led by Mitya",
-          "      Mitya, Nadia",
+          "  4 Stickney Escort — forming, led by Nadia (#10)",
+          "      Nadia (#10) [Lead], Mitya (#12) [Gunner]",
+          "      invited: Leila (#15), Dov (#18)",
+          "  5 Belt Survey — locked to a job, led by Mitya (#12)",
+          "      Mitya (#12), Nadia (#10)",
           "Invitations:",
-          "  9 Isidis Run — from Ilse (+party/accept 9 or +party/decline 9)",
+          "  9 Isidis Run — from Ilse (#20) (+party/accept 9 or +party/decline 9)",
         ].join("\n"),
       ) ?? state;
 
@@ -43,17 +44,47 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
       name: "Stickney Escort",
       status: "forming",
       isLocked: false,
-      leader: "Nadia",
+      leader: "Nadia (#10)",
       members: [
-        { name: "Nadia", role: "Lead" },
-        { name: "Mitya", role: "Gunner" },
+        { name: "Nadia (#10)", role: "Lead" },
+        { name: "Mitya (#12)", role: "Gunner" },
       ],
-      invited: ["Leila", "Dov"],
+      invited: ["Leila (#15)", "Dov (#18)"],
     });
     expect(state.parties[1]!.isLocked).toBe(true);
     expect(state.invitations).toEqual([
-      { partyId: "9", partyName: "Isidis Run", fromLeader: "Ilse" },
+      { partyId: "9", partyName: "Isidis Run", fromLeader: "Ilse (#20)" },
     ]);
+
+    // Review B-13: Kick, uninvite, and role commands extract `#id` from real `Name (#id)` actor format
+    expect(buildPartyKickCommand("Mitya (#12)", "4")).toBe("+party/kick 4 #12");
+    expect(buildPartyUninviteCommand("Leila (#15)", "4")).toBe("+party/uninvite 4 #15");
+    expect(buildPartyRoleCommand("Mitya (#12)", "Gunner", "4")).toBe("+party/role 4 #12=Gunner");
+
+    // Review B-13: Fresh +party reply omitting empty Invitations clears stale invitation cards
+    state =
+      foldSquadAndLogOutput(
+        state,
+        [
+          "Parties you are in:",
+          "  4 Stickney Escort — forming, led by Nadia (#10)",
+          "      Nadia (#10) [Lead], Mitya (#12) [Gunner]",
+        ].join("\n"),
+      ) ?? state;
+    expect(state.parties).toHaveLength(1);
+    expect(state.invitations).toHaveLength(0);
+
+    // Fresh +party reply with only Invitations clears stale party cards
+    state =
+      foldSquadAndLogOutput(
+        state,
+        [
+          "Invitations:",
+          "  11 Ceres Convoy — from Ilse (#20) (+party/accept 11 or +party/decline 11)",
+        ].join("\n"),
+      ) ?? state;
+    expect(state.parties).toHaveLength(0);
+    expect(state.invitations).toHaveLength(1);
   });
 
   it("parses +law receipts and preview confirmation banner", () => {
@@ -87,10 +118,12 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
       },
     ]);
 
+    // Review B-17: Real server preview prints literal `<quote>`, resolved via prepareLawReportPreview
+    state = prepareLawReportPreview(state, "104");
     state =
       foldSquadAndLogOutput(
         state,
-        "Report Smuggler for that sale. You hand over the goods you bought. To file the report, type: +law/report 104 go",
+        "Report Smuggler for that sale. You hand over the goods you bought. To file the report, type: +law/report <quote> go",
       ) ?? state;
     expect(state.pendingReportPreviewQuote).toBe("104");
     expect(state.pendingReportPreviewText).toContain("You hand over the goods you bought.");
@@ -98,22 +131,23 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
     expect(buildLawReportCommand("104", true)).toBe("+law/report 104 go");
   });
 
-  it("parses +hull/box flight recorder trips, seal lines, and sealed archive footers", () => {
+  it("parses +hull/box flight recorder trips with real MM-DD HH:MM stamps, seal lines, and sealed archive footers", () => {
     let state = prepareFreshBlackBox(emptySquadAndLogState());
     state =
       foldSquadAndLogOutput(
         state,
         [
-          "2142-06-01 08:00 out · surface from the bay of Phoenix",
+          "06-01 08:00 out · surface from the bay of Phoenix",
           "  Valkyrie · Class I · ungoverned · license active · seal 9f8e7d6c",
-          "2142-06-01 11:30 in · returned",
-          "2142-06-02 04:15 out · port from Ceres Freeport · no seal",
+          "06-01 11:30 in · returned",
+          "06-02 04:15 out · port from Ceres Freeport · no seal",
           "… and 12 earlier lines are sealed in the box.",
         ].join("\n"),
       ) ?? state;
 
     expect(state.blackBoxTrips).toHaveLength(3);
     expect(state.blackBoxTrips[0]).toMatchObject({
+      timestamp: "06-01 08:00",
       direction: "out",
       ungoverned: true,
       hasNoSeal: false,

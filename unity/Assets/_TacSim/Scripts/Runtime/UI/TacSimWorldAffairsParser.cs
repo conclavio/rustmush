@@ -155,8 +155,9 @@ namespace TacSim.UI
             @"\s+\[map:\s*(?<map>[^\]]+)\]\s*$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        // Review B-16: `since_date()` contains a comma (e.g. "March 1, 2350", `mush-faction/src/data.rs:521-524`).
         private static readonly Regex RxTerritoryHold = new Regex(
-            @"^(?<holder>.+?)\s+\((?<kind>[^,()]+?)\s+since\s+(?<since>[^,()]+?)(?:,\s*contested\s+by\s+(?<contest>[^)]+))?\)$",
+            @"^(?<holder>.+?)\s+\((?<kind>[^,()]+?)\s+since\s+(?<since>.+?)(?:,\s*contested\s+by\s+(?<contest>[^)]+))?\)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private static readonly Regex RxOpActive = new Regex(

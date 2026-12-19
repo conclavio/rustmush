@@ -129,12 +129,13 @@ describe("worldAffairs parsers and command hygiene", () => {
       },
     ]);
 
+    // Review B-16: Real server territory dates contain commas (e.g. "March 1, 2350").
     state =
       foldWorldAffairsOutput(
         state,
         [
           "Territory:",
-          "  Isidis Concession — Ceres Freeport (de facto since 2142-05-01, contested by Martian Republic); Martian Republic (de jure since 2138-01-01)  [map: locality Isidis Basin, 4000 m × 3000 m at (0, 0)]",
+          "  Isidis Concession — Ceres Freeport (de facto since March 1, 2350, contested by Martian Republic); Martian Republic (de jure since January 1, 2348)  [map: locality Isidis Basin, 4000 m × 3000 m at (0, 0)]",
           "  Outer Belt — unclaimed",
         ].join("\n"),
       ) ?? state;
@@ -144,8 +145,13 @@ describe("worldAffairs parsers and command hygiene", () => {
     expect(state.territories[0]!.holdings[0]).toMatchObject({
       holder: "Ceres Freeport",
       kind: "de facto",
-      sinceDate: "2142-05-01",
+      sinceDate: "March 1, 2350",
       contestedBy: ["Martian Republic"],
+    });
+    expect(state.territories[0]!.holdings[1]).toMatchObject({
+      holder: "Martian Republic",
+      kind: "de jure",
+      sinceDate: "January 1, 2348",
     });
     expect(state.territories[0]!.mapFootprint).toContain("Isidis Basin");
     expect(state.territories[1]!.isUnclaimed).toBe(true);

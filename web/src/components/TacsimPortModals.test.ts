@@ -6796,10 +6796,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       },
     ];
     app.tacsim.personalMarketLines = [
-      "You hold 3 of the 10 listings allowed.",
+      "Your listings:",
       "#42 Refined Metals — 10 × 125.00cr [ceres]",
       "#43 Volatiles — 5 × 35.00cr [ceres]",
       "#44 Refined Metals — wanted 15 × 80.00cr [ceres]",
+      "You hold 3 of the 10 listings a seller may.",
     ];
 
     const r = render(TacsimPortModals, { props: { app, onCmd } });

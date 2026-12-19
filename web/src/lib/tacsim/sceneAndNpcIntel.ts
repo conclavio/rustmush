@@ -206,7 +206,9 @@ const SCENE_HEADER_RE = /^(.+?)\s+\(scene\s+#(\d+)\)\s+[—-]+\s+(.+)$/;
 const ROUND_TURN_RE = /^Round\s+(\d+)\s+[—-]+\s+(.+)$/;
 const RECAP_HEADER_RE =
   /^Recap of\s+(.+?)\s+\(scene\s+#(\d+)\)(?:\s+[—-]+\s+as you witnessed it:|:\s*(.+))$/;
-const RECAP_ARCHIVE_HEADER_RE = /^(?:Archive recap|Recap archive)\b.*page\s+(\d+)/i;
+// Review B-43: server emits `Recap of {title} (scene #{id}), archive page {page} — as you witnessed it:` (`mush-scenes/src/commands.rs:1418`).
+const RECAP_ARCHIVE_HEADER_RE =
+  /^(?:Recap of\s+.+?\s+\(scene\s+#\d+\),\s*archive\s+page\s+(\d+)\s+[—-]+\s+as you witnessed it:|(?:Archive recap|Recap archive)\b.*page\s+(\d+))/i;
 const INTEL_HEADER_RE =
   /^(?:Your intel log|Intel about\s+.+?)\s+[—-]+\s+\d+\s+records?,\s+newest first:$/i;
 const INTEL_ROW_RE =
@@ -225,7 +227,23 @@ function foldLine(
   const indented = rawLine.startsWith("  ");
   const trimmed = rawLine.trim();
 
-  // ---- Narrative Recap (+recap / +recap/archive) — check BEFORE SCENE_HEADER_RE ----
+  // ---- Narrative Recap (+recap / +recap/archive) — check archive BEFORE RECAP_HEADER_RE ----
+  const rah = trimmed.match(RECAP_ARCHIVE_HEADER_RE);
+  if (rah) {
+    const pageStr = grp(rah, 1) || grp(rah, 2);
+    return {
+      next: {
+        ...state,
+        recapHeader: trimmed,
+        recapArchivePage: Number.parseInt(pageStr, 10) || 0,
+        recapLines: [],
+        recapNotice: "",
+        stream: "recap_lines",
+      },
+      changed: true,
+    };
+  }
+
   const rh = trimmed.match(RECAP_HEADER_RE);
   if (rh) {
     const inlineMsg = grp(rh, 3);
@@ -249,21 +267,6 @@ function foldLine(
         recapLines: [],
         recapNotice: "",
         recapHasOlderArchive: false,
-        stream: "recap_lines",
-      },
-      changed: true,
-    };
-  }
-
-  const rah = trimmed.match(RECAP_ARCHIVE_HEADER_RE);
-  if (rah) {
-    return {
-      next: {
-        ...state,
-        recapHeader: trimmed,
-        recapArchivePage: Number.parseInt(grp(rah, 1), 10) || 0,
-        recapLines: [],
-        recapNotice: "",
         stream: "recap_lines",
       },
       changed: true,

@@ -99,8 +99,9 @@ namespace TacSim.UI
             @"^Recap of\s+(.+?)\s+\(scene\s+#(\d+)\)(?:\s+[—-]+\s+as you witnessed it:|:\s*(.+))$",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+        // Review B-43: server emits `Recap of {title} (scene #{id}), archive page {page} — as you witnessed it:` (`mush-scenes/src/commands.rs:1418`).
         private static readonly Regex RecapArchiveHeaderRx = new Regex(
-            @"^(?:Archive recap|Recap archive)\b.*page\s+(\d+)",
+            @"^(?:Recap of\s+.+?\s+\(scene\s+#\d+\),\s*archive\s+page\s+(\d+)\s+[—-]+\s+as you witnessed it:|(?:Archive recap|Recap archive)\b.*page\s+(\d+))",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex IntelHeaderRx = new Regex(
@@ -264,7 +265,19 @@ namespace TacSim.UI
             bool indented = rawLine.StartsWith("  ", StringComparison.Ordinal);
             string trimmed = rawLine.Trim();
 
-            // ---- Narrative Recap (+recap / +recap/archive) — check BEFORE SceneHeaderRx ----
+            // ---- Narrative Recap (+recap / +recap/archive) — check archive BEFORE RecapHeaderRx ----
+            Match rah = RecapArchiveHeaderRx.Match(trimmed);
+            if (rah.Success)
+            {
+                string pageStr = rah.Groups[1].Success ? rah.Groups[1].Value : rah.Groups[2].Value;
+                Snapshot.RecapHeader = trimmed;
+                Snapshot.RecapArchivePage = int.TryParse(pageStr, out int p) ? p : 0;
+                Snapshot.RecapLines.Clear();
+                Snapshot.RecapNotice = string.Empty;
+                _stream = StreamMode.RecapLines;
+                return true;
+            }
+
             Match rh = RecapHeaderRx.Match(trimmed);
             if (rh.Success)
             {
@@ -283,17 +296,6 @@ namespace TacSim.UI
                     Snapshot.RecapNotice = string.Empty;
                     _stream = StreamMode.RecapLines;
                 }
-                return true;
-            }
-
-            Match rah = RecapArchiveHeaderRx.Match(trimmed);
-            if (rah.Success)
-            {
-                Snapshot.RecapHeader = trimmed;
-                Snapshot.RecapArchivePage = int.TryParse(rah.Groups[1].Value, out int p) ? p : 0;
-                Snapshot.RecapLines.Clear();
-                Snapshot.RecapNotice = string.Empty;
-                _stream = StreamMode.RecapLines;
                 return true;
             }
 

@@ -6,6 +6,7 @@
   import type { GameApp } from "$lib/game.svelte";
   import {
     buildLawReportCommand,
+    prepareLawReportPreview,
     buildNoteDeleteCommand,
     buildNoteWriteCommand,
     buildPartyAcceptCommand,
@@ -1860,12 +1861,17 @@
                       <button
                         type="button"
                         class="sq-btn warn"
-                        onclick={() =>
+                        onclick={() => {
+                          app.tacsim.squadAndLog = prepareLawReportPreview(
+                            app.tacsim.squadAndLog,
+                            rec.quoteId,
+                          );
                           runAndRefresh(
                             buildLawReportCommand(rec.quoteId, false),
                             "law",
                             "Invalid quote id.",
-                          )}
+                          );
+                        }}
                       >
                         Preview Report
                       </button>
