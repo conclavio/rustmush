@@ -93,10 +93,14 @@ import {
 import {
   computeOrbitalMiningCollarState,
   decodeSpaceFireFeed,
+  evaluateOrbitalDroneBayGuard,
   formatHeldLockSummary,
   formatMountAtLockEffect,
   formatMountMeta,
   formatMountStateLabel,
+  isOrbitalRockBloomRisk,
+  pickNextOrbitalRock,
+  rankOrbitalClusterAssays,
 } from "./space-fire";
 import { computeProceduralWaveformSamples } from "./audio";
 import ContextActionBar from "../../components/ContextActionBar.svelte";
@@ -15914,7 +15918,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(chips[2]!);
     expect(onCmd).toHaveBeenCalledWith("+helm/approach B");
 
-    // 3. 0 dV disables non-matched rock approaches while wreck disables all rock chips
+    // 3. Review B-94: 0 dV AND already-matched rocks both disable rock approach chips; wreck disables all
     app.tacsim.observeSpaceCockpit({
       seated: true,
       hull_pct: 95,
@@ -15923,8 +15927,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     const dryChips = [...screen.getByLabelText("orbital cluster rock selector").querySelectorAll("button.cr-chip")] as HTMLButtonElement[];
-    expect(dryChips[0]!.disabled).toBe(true); // C not matched
-    expect(dryChips[1]!.disabled).toBe(false); // A matched
+    expect(dryChips[0]!.disabled).toBe(true); // C not matched & 0 dV
+    expect(dryChips[1]!.disabled).toBe(true); // A already matched (B-94)
 
     app.tacsim.observeSpaceCockpit({
       seated: true,
@@ -17351,6 +17355,123 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(screen.getByRole("button", { name: /^Confirm Release Tow$/i }));
     await tick();
     expect(onCmd).toHaveBeenCalledWith("+helm/tow release");
+
+    deck.unmount();
+  });
+
+  it("Review PR 3: B-91 off-origin ranges, B-92 cluster-change assay clearing, B-93 Frontier open bloom risk, and B-94 matched rock chip guard", async () => {
+    const app = new GameApp();
+    app.tacsim.observeRoom({
+      id: 60,
+      name: "Dray — Bridge",
+      desc: "Ship bridge.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#991",
+        hull_name: "Dray",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+
+    // B-91: Off-origin holotank frame (`you` at 12.0, -4.0, 1.0) with rocks in `contacts[]`
+    const offOriginHolotank = {
+      title: "DRAY (KIRKWOOD_GAP_3_1)",
+      range_km: 8.0,
+      pdc_range_km: 0.0,
+      torpedoes: [],
+      contacts: [
+        { id: "ship.991", label: "Dray", kind: "ship", relation: "own", you: true, x_km: 12.0, y_km: -4.0, z_km: 1.0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+        { id: "A", label: "ROCK A (M-TYPE)", kind: "rock", spectral: "M-TYPE", relation: "neutral", you: false, locked: true, x_km: 12.15, y_km: -4.0, z_km: 1.0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+        { id: "B", label: "ROCK B (C-TYPE)", kind: "rock", spectral: "C-TYPE", relation: "neutral", you: false, locked: false, x_km: 12.6, y_km: -4.0, z_km: 1.0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+      ],
+    };
+    app.picture.observeSpaceHolotank(offOriginHolotank);
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      site_id: "kirkwood_gap_3_1",
+      hull_pct: 100,
+      delta_v_mps: 300,
+      mining: {
+        cluster: "kirkwood_gap_3_1",
+        matched_rock: "A",
+        approaching_rock: null,
+        active_drones: 0,
+        drones: [],
+        laser: null,
+      },
+    });
+
+    const collarA = computeOrbitalMiningCollarState(app.tacsim.spaceFire, offOriginHolotank);
+    expect(collarA?.rockId).toBe("A");
+    expect(collarA?.rangeM).toBe(150);
+    const guardA = evaluateOrbitalDroneBayGuard(collarA, 4);
+    expect(guardA.tooCloseStandoff).toBe(true);
+
+    const nextFromA = pickNextOrbitalRock(app.tacsim.spaceFire, offOriginHolotank, "A");
+    expect(nextFromA?.rockId).toBe("B");
+    expect(nextFromA?.rangeM).toBe(600);
+    const nextFromNone = pickNextOrbitalRock(app.tacsim.spaceFire, offOriginHolotank, null);
+    expect(nextFromNone?.rockId).toBe("A");
+    expect(nextFromNone?.rangeM).toBe(150);
+
+    // B-93: Real Frontier ping with an Open rock raises bloom-heat risk in both ranker and collar UI
+    expect(isOrbitalRockBloomRisk("Core", "open")).toBe(false);
+    expect(isOrbitalRockBloomRisk("Frontier", "open")).toBe(true);
+    expect(isOrbitalRockBloomRisk("Frontier", "yours")).toBe(false);
+    expect(isOrbitalRockBloomRisk("Frontier", "commons")).toBe(false);
+
+    app.tacsim.recordOutboundCommand("+mine/ping");
+    app.tacsim.observeSys(
+      "Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):\n" +
+        "Block A (`rock_1` M-TYPE): range 150 m, rel speed 0.0 m/s, reserves [metal_ore=40t (200 L/t)], tenure: Open.\n" +
+        "Block B (`rock_2` C-TYPE): range 600 m, rel speed 0.0 m/s, reserves [ice_ore=20t (1000 L/t)], tenure: Your claim (until Day 210).",
+    );
+    const ranked = rankOrbitalClusterAssays(app.tacsim.orbitalClusterAssay, () => 10_000);
+    expect(ranked?.bestPick?.rockId).toBe("B");
+    expect(ranked?.ranked.find((r) => r.rockId === "A")?.isBloomRisk).toBe(true);
+    expect(ranked?.ranked.find((r) => r.rockId === "B")?.isBloomRisk).toBe(false);
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // Collar warns of Frontier +18 Bloom Heat risk on matched Open rock A
+    const collarEl = screen.getByLabelText("orbital mining collar reticle");
+    expect(collarEl.textContent).toMatch(/Bloom Heat/i);
+
+    // B-94: Matched Rock A chip is disabled and emits nothing on click; Rock B chip emits `+helm/approach B`
+    const clusterStrip = screen.getByRole("region", { name: "orbital cluster rock selector" });
+    const rockABtn = within(clusterStrip).getByRole("button", { name: /Rock A/i }) as HTMLButtonElement;
+    const rockBBtn = within(clusterStrip).getByRole("button", { name: /Rock B/i }) as HTMLButtonElement;
+    expect(rockABtn.disabled).toBe(true);
+    expect(rockBBtn.disabled).toBe(false);
+    await fireEvent.click(rockABtn);
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(rockBBtn);
+    expect(onCmd).toHaveBeenCalledWith("+helm/approach B");
+
+    // B-92: Switching to a different orbital cluster clears cached assays for Rock A/B
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      site_id: "ceres_halo",
+      hull_pct: 100,
+      delta_v_mps: 288,
+      mining: {
+        cluster: "ceres_halo",
+        matched_rock: null,
+        approaching_rock: null,
+        active_drones: 0,
+        drones: [],
+        laser: null,
+      },
+    });
+    expect(Object.keys(app.tacsim.orbitalClusterAssay.rocks)).toHaveLength(0);
+    expect(app.tacsim.orbitalClusterAssay.zone).toBeNull();
 
     deck.unmount();
   });

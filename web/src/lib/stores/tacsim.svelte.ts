@@ -418,6 +418,8 @@ export class TacsimPortStore {
   spaceFire = $state<SpaceFireSnapshot>(emptySpaceFireSnapshot());
   /** Wave MT: Live orbital asteroid prospecting ping reserves, claim tenure, and `+mine/status` bloom heat. */
   orbitalClusterAssay = $state<OrbitalClusterAssayState>(emptyOrbitalClusterAssayState());
+  /** Review B-92: Last observed authoritative orbital cluster id from `space.cockpit.mining.cluster`. */
+  #lastOrbitalClusterId: string | null = null;
   /** Wave AA: Bounded ring of live space combat engagement events parsed from `tacsim.space` Sys lines. */
   spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
   /** Review B-52: Cumulative space combat engagement tally covering the full battle beyond the 24-event ring. */
@@ -651,6 +653,7 @@ export class TacsimPortStore {
     this.trade = emptyPortTradeSnapshot();
     this.spaceFire = emptySpaceFireSnapshot();
     this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
+    this.#lastOrbitalClusterId = null;
     this.spaceCombatEvents = [];
     this.spaceCombatTally = null;
     this.spaceGuidanceMode = null;
@@ -1455,6 +1458,31 @@ export class TacsimPortStore {
 
   observeSpaceCockpit(data: unknown): void {
     this.spaceFire = decodeSpaceFireFeed(data);
+    // Review B-92: Clear cached orbital cluster assay whenever the ship changes cluster or leaves a cluster.
+    const nextClusterId = this.spaceFire.mining?.clusterId?.trim().toLowerCase() || null;
+    if (nextClusterId !== null) {
+      const assayStatusCluster = this.orbitalClusterAssay.status?.clusterId?.trim().toLowerCase() || null;
+      const assayNameSlug = this.orbitalClusterAssay.clusterName
+        ? this.orbitalClusterAssay.clusterName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")
+        : null;
+      const clusterChanged =
+        (this.#lastOrbitalClusterId !== null && this.#lastOrbitalClusterId !== nextClusterId) ||
+        (assayStatusCluster !== null && assayStatusCluster !== nextClusterId) ||
+        (this.#lastOrbitalClusterId === null &&
+          assayStatusCluster === null &&
+          assayNameSlug !== null &&
+          assayNameSlug.length > 0 &&
+          assayNameSlug !== nextClusterId &&
+          !nextClusterId.startsWith(assayNameSlug) &&
+          !assayNameSlug.startsWith(nextClusterId));
+      if (clusterChanged) {
+        this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
+      }
+      this.#lastOrbitalClusterId = nextClusterId;
+    } else if (this.#lastOrbitalClusterId !== null && this.spaceFire.mining === null) {
+      this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
+      this.#lastOrbitalClusterId = null;
+    }
     // Review B-22: Prefer structured bridge seat from the cockpit frame when provided.
     const obj = asObj(data);
     const rawSeat = obj

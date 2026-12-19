@@ -960,6 +960,7 @@ export function summarizeGroundRigFleetTriage(
 
   let lowBatPick: { slot: number; chargePct: number } | null = null;
   let fullPick: { slot: number; loadedT: number } | null = null;
+  let bayUnloadPick: { slot: number; loadedT: number } | null = null;
   let bayPickSlot: number | null = null;
 
   for (const r of rigs) {
@@ -967,6 +968,10 @@ export function summarizeGroundRigFleetTriage(
     if (onGround) onGroundCount++;
     else inBayCount++;
 
+    const isBusy =
+      r.run !== null ||
+      (r.plan !== null && r.plan.state === "live") ||
+      Boolean(r.queued && r.queued.trim().length > 0);
     if (r.run !== null || (r.plan !== null && r.plan.state === "live")) {
       drillingCount++;
     }
@@ -981,16 +986,22 @@ export function summarizeGroundRigFleetTriage(
 
     if (onGround && isHopperFull) {
       hopperFullCount++;
-      if (!fullPick) fullPick = { slot: r.slot, loadedT };
+      // Review B-95: Skip busy rigs (`RIG_BUSY`) and recover full rigs on ground
+      // (`UNLOAD_OUT` refuses `+tv/N unload` until the rig is back in the bay).
+      if (!isBusy && !fullPick) fullPick = { slot: r.slot, loadedT };
     }
     if (onGround && isLowBattery) {
       lowBatteryCount++;
-      if (!lowBatPick || chargePct < lowBatPick.chargePct) {
+      if (!isBusy && (!lowBatPick || chargePct < lowBatPick.chargePct)) {
         lowBatPick = { slot: r.slot, chargePct };
       }
     }
-    if (!onGround && bayPickSlot === null) {
-      bayPickSlot = r.slot;
+    if (!onGround && !isBusy) {
+      if (loadedT > 0 && !bayUnloadPick) {
+        bayUnloadPick = { slot: r.slot, loadedT };
+      } else if (loadedT === 0 && bayPickSlot === null) {
+        bayPickSlot = r.slot;
+      }
     }
   }
 
@@ -1005,10 +1016,18 @@ export function summarizeGroundRigFleetTriage(
     };
   } else if (fullPick) {
     nextAction = {
-      kind: "unload",
+      kind: "recover",
       rigSlot: fullPick.slot,
-      label: `Unload Rig #${fullPick.slot} (${fullPick.loadedT}t)`,
-      command: rigPrefill(fullPick.slot, "unload go"),
+      label: `Recover Rig #${fullPick.slot} (${fullPick.loadedT}t)`,
+      command: rigPrefill(fullPick.slot, "recover go"),
+      tone: "warn",
+    };
+  } else if (bayUnloadPick) {
+    nextAction = {
+      kind: "unload",
+      rigSlot: bayUnloadPick.slot,
+      label: `Unload Rig #${bayUnloadPick.slot} (${bayUnloadPick.loadedT}t)`,
+      command: rigPrefill(bayUnloadPick.slot, "unload go"),
       tone: "warn",
     };
   } else if (bayPickSlot !== null) {
@@ -1125,6 +1144,18 @@ export function filterSiteReadingsByGrade(
 }
 
 /**
+ * Review B-62: Surface plan compiler (`surface::plan::compile` / `surface::address`) accepts ONLY
+ * a single block letter (`A`..`P`) or a pocket address (`A1`..`P9999`), never scanned field
+ * names containing `-` (e.g. `C-NW`, `B-SE-NE`), which refuse the entire `+tv/N plan` list.
+ */
+const SURFACE_PLAN_ADDRESS_RE = /^[A-P](?:[1-9]\d{0,3})?$/i;
+
+export function isValidSurfacePlanAddress(target: string | null | undefined): boolean {
+  if (!target) return false;
+  return SURFACE_PLAN_ADDRESS_RE.test(target.trim());
+}
+
+/**
  * Wave NH: Ranks sounded pocket targets for the Auto-Fill Plan builder:
  * Quest target first, then highest yield grade (Rich > Fair > Lean > Trace), then shortest distance.
  */
@@ -1139,7 +1170,7 @@ export function rankSiteAutoFillTargets(
   for (const r of readings) {
     if (!r) continue;
     const tok = (r.target ?? "").trim().toUpperCase();
-    if (!tok || tok.length > 8 || seen.has(tok)) continue;
+    if (!tok || !isValidSurfacePlanAddress(tok) || seen.has(tok)) continue;
     seen.add(tok);
     const grade = classifySoundingYieldGrade(r.line).grade;
     const isQuest = Boolean(isQuestMatch?.(r));

@@ -3424,6 +3424,44 @@ namespace TacSim.UI
             return "trace";
         }
 
+        // Review B-96: Map shipped ground site display names / location slugs to canonical `+ship/plan` venue keys.
+        private static readonly Dictionary<string, string> GroundSiteVenueKeys =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "freeport commons", "commons" },
+                { "freeport_commons", "commons" },
+                { "commons", "commons" },
+                { "kerwan floor", "kerwan" },
+                { "kerwan_floor", "kerwan" },
+                { "kerwan", "kerwan" },
+                { "ahuna flank", "ahuna" },
+                { "ahuna_flank", "ahuna" },
+                { "ahuna", "ahuna" },
+                { "juling shadow", "juling" },
+                { "juling_shadow", "juling" },
+                { "juling", "juling" },
+                { "occator rim", "occator" },
+                { "occator_rim", "occator" },
+                { "occator", "occator" },
+                { "rheasilvia commons", "rheasilvia" },
+                { "rheasilvia_commons", "rheasilvia" },
+                { "rheasilvia", "rheasilvia" },
+                { "urvara reach", "urvara" },
+                { "urvara_reach", "urvara" },
+                { "urvara", "urvara" },
+            };
+
+        public static string ResolveGroundSiteVenueKey(string siteName)
+        {
+            string norm = (siteName ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(norm)) return string.Empty;
+            if (GroundSiteVenueKeys.TryGetValue(norm, out string direct)) return direct;
+            string slug = Regex.Replace(norm, @"\s+", "_");
+            if (GroundSiteVenueKeys.TryGetValue(slug, out string bySlug)) return bySlug;
+            int sep = norm.IndexOfAny(new[] { ' ', '_' });
+            return sep > 0 ? norm.Substring(0, sep) : slug;
+        }
+
         public static ParsedClaimsPortfolio ParseClaimsAndRegistryLines(IReadOnlyList<string> rawLines)
         {
             var res = new ParsedClaimsPortfolio();
@@ -3472,6 +3510,7 @@ namespace TacSim.UI
                         int.TryParse(cr.Groups[5].Value, out int floor);
                         floor = Math.Max(1, floor);
                         string slug = Regex.Replace(site.ToLowerInvariant(), @"\s+", "_");
+                        string venueKey = ResolveGroundSiteVenueKey(site);
                         var item = new ParsedMiningClaim
                         {
                             Site = site,
@@ -3481,7 +3520,7 @@ namespace TacSim.UI
                             FloorT = floor,
                             WorkedPct = Math.Max(0, Math.Min(100, (int)Math.Round(worked * 100.0 / floor))),
                             CanRenew = worked >= floor,
-                            PlotCommand = $"+ship/plan {slug}",
+                            PlotCommand = $"+ship/plan {venueKey}",
                             RenewCommand = $"+claim/renew {slug} {blk} go",
                             // Review B-87: Confirmed release requires trailing `go` (`crates/tacsim/src/port/claims.rs:114-126`).
                             ReleaseCommand = $"+claim/release {slug} {blk} go"

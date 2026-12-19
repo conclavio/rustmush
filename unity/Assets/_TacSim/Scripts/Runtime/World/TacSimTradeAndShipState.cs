@@ -333,6 +333,7 @@ namespace TacSim.World
         public List<string> AccountStandingLines { get; } = new List<string>();
         public List<string> PilotConditionLines { get; } = new List<string>();
         public List<string> MiningClaimLines { get; } = new List<string>();
+        public string OrbitalAssayClusterId { get; private set; } = string.Empty;
         public string OrbitalAssayClusterName { get; private set; } = string.Empty;
         public string OrbitalAssayZone { get; private set; } = string.Empty;
         public Dictionary<string, OrbitalRockAssayRecord> OrbitalRockAssays { get; } =
@@ -5387,6 +5388,7 @@ namespace TacSim.World
             AccountStandingLines.Clear();
             PilotConditionLines.Clear();
             MiningClaimLines.Clear();
+            OrbitalAssayClusterId = string.Empty;
             OrbitalAssayClusterName = string.Empty;
             OrbitalAssayZone = string.Empty;
             OrbitalRockAssays.Clear();
@@ -6951,8 +6953,68 @@ namespace TacSim.World
         }
 
         /// <summary>
+        /// Review B-92: Clears cached `+mine/ping` rock assays and `+mine/status` when the ship
+        /// switches to a different orbital asteroid cluster or leaves a cluster.
+        /// </summary>
+        public void ReconcileOrbitalCluster(string clusterId, bool inCluster)
+        {
+            string nextId = (clusterId ?? string.Empty).Trim().ToLowerInvariant();
+            if (!string.IsNullOrEmpty(nextId))
+            {
+                string statusCluster = (OrbitalMiningStatus.Active ? OrbitalMiningStatus.ClusterId : string.Empty ?? string.Empty).Trim().ToLowerInvariant();
+                string nameSlug = !string.IsNullOrWhiteSpace(OrbitalAssayClusterName)
+                    ? Regex.Replace(OrbitalAssayClusterName.Trim().ToLowerInvariant(), @"[^a-z0-9]+", "_").Trim('_')
+                    : string.Empty;
+                bool changed =
+                    (!string.IsNullOrEmpty(OrbitalAssayClusterId) && !string.Equals(OrbitalAssayClusterId, nextId, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrEmpty(statusCluster) && !string.Equals(statusCluster, nextId, StringComparison.OrdinalIgnoreCase)) ||
+                    (string.IsNullOrEmpty(OrbitalAssayClusterId) &&
+                     string.IsNullOrEmpty(statusCluster) &&
+                     !string.IsNullOrEmpty(nameSlug) &&
+                     !string.Equals(nameSlug, nextId, StringComparison.OrdinalIgnoreCase) &&
+                     !nextId.StartsWith(nameSlug, StringComparison.OrdinalIgnoreCase) &&
+                     !nameSlug.StartsWith(nextId, StringComparison.OrdinalIgnoreCase));
+                if (changed)
+                {
+                    OrbitalAssayClusterName = string.Empty;
+                    OrbitalAssayZone = string.Empty;
+                    OrbitalRockAssays.Clear();
+                    OrbitalMiningStatus = default;
+                    OnStateChanged?.Invoke();
+                }
+                OrbitalAssayClusterId = nextId;
+            }
+            else if (!inCluster && !string.IsNullOrEmpty(OrbitalAssayClusterId))
+            {
+                OrbitalAssayClusterId = string.Empty;
+                OrbitalAssayClusterName = string.Empty;
+                OrbitalAssayZone = string.Empty;
+                OrbitalRockAssays.Clear();
+                OrbitalMiningStatus = default;
+                OnStateChanged?.Invoke();
+            }
+        }
+
+        /// <summary>
+        /// Review B-93: Server adds +18 Frontier bloom heat on ANY Frontier-zone rock whose tenure
+        /// is neither Commons nor Yours (including Open, Held, and Unknown), plus any Held rock.
+        /// </summary>
+        public static bool IsOrbitalRockBloomRisk(string zone, OrbitalRockTenureKind tenureKind)
+        {
+            if (tenureKind == OrbitalRockTenureKind.Held)
+                return true;
+            if (!string.IsNullOrWhiteSpace(zone) &&
+                string.Equals(zone.Trim(), "frontier", StringComparison.OrdinalIgnoreCase))
+            {
+                return tenureKind != OrbitalRockTenureKind.Commons &&
+                       tenureKind != OrbitalRockTenureKind.Yours;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// Wave ND: Ranks all live `+mine/ping` assayed rocks across the cluster by non-depleted
-        /// status first, then safe/non-held tenure (avoiding +18 Frontier Bloom Heat claim-jumps),
+        /// status first, then safe/non-bloom-risk tenure (avoiding +18 Frontier Bloom Heat),
         /// then highest live Daily Bulletin reserve valuation, then reserve tonnage, then proximity.
         /// </summary>
         public List<OrbitalClusterAssayRankEntry> RankOrbitalClusterAssays()
@@ -6974,7 +7036,7 @@ namespace TacSim.World
                     TenureKind = rec.TenureKind,
                     TenureLabel = rec.TenureLabel ?? string.Empty,
                     IsDepleted = totalT <= 0,
-                    IsBloomRisk = rec.TenureKind == OrbitalRockTenureKind.Held
+                    IsBloomRisk = IsOrbitalRockBloomRisk(OrbitalAssayZone, rec.TenureKind)
                 });
             }
             ranked.Sort((a, b) =>

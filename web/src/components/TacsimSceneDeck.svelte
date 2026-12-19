@@ -95,6 +95,7 @@
     pickBestBallisticFlightMs,
     pickBestReadySpaceMountId,
     pickNearestDerelictOrbitalContact,
+    isOrbitalRockBloomRisk,
     pickNearestHostileOrbitalContact,
     pickNextOrbitalRock,
     pickNextOrbitalTarget,
@@ -2098,7 +2099,11 @@
     Boolean(activeCollarAssay && activeCollarAssay.assay.totalReserveTonnes <= 0),
   );
   const activeCollarRockBloomRisk = $derived(
-    Boolean(activeCollarAssay && activeCollarAssay.assay.tenureKind === "held" && !activeCollarRockDepleted),
+    Boolean(
+      activeCollarAssay &&
+        !activeCollarRockDepleted &&
+        isOrbitalRockBloomRisk(orbitalAssay?.zone, activeCollarAssay.assay.tenureKind),
+    ),
   );
   const orbitalAssayRanking = $derived(
     rankOrbitalClusterAssays(orbitalAssay, lookupOrbitalOreBidMinor),
@@ -3101,16 +3106,18 @@
                 class="cr-chip"
                 class:active={rk.isMatched || rk.isApproaching || rk.isLaserActive}
                 class:high-value={rk.market?.spectralCode === "M-TYPE"}
-                disabled={spaceHullWrecked || dockingActive || (spaceBurnDry && !rk.isMatched)}
+                disabled={spaceHullWrecked || dockingActive || spaceBurnDry || rk.isMatched}
                 title={spaceHullWrecked
                   ? "Hull wrecked — drive offline"
                   : dockingActive
                     ? "6-DOF docking active — abort dock first"
-                    : spaceBurnDry && !rk.isMatched
-                      ? "Out of propellant (0 m/s dV)"
-                      : rk.approachCmd}
+                    : rk.isMatched
+                      ? `Velocity matched to Rock ${rk.rockId}`
+                      : spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : rk.approachCmd}
                 onclick={() => {
-                  if (!spaceHullWrecked && !dockingActive && (!spaceBurnDry || rk.isMatched)) {
+                  if (!spaceHullWrecked && !dockingActive && !spaceBurnDry && !rk.isMatched) {
                     sendTacCmd(rk.approachCmd);
                   }
                 }}

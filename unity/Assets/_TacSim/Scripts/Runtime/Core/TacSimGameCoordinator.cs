@@ -5050,6 +5050,10 @@ namespace TacSim.Core
                 if (MushProtocol.TryValidateSafeCommandToken(rawRock, out string validRock))
                 {
                     string rId = validRock.ToUpperInvariant();
+                    // Review B-94: Never re-send `+helm/approach` for a rock we are already velocity-matched to,
+                    // since the server burns 12 m/s dV and drops `matched_rock = None`.
+                    if (SpaceStage != null && SpaceStage.HasClusterMiningTelemetry && SpaceStage.IsVelocityMatchedToRock(rId))
+                        return;
                     if (Audio != null) Audio.PlayUiClick();
                     SpaceStage.NotifyApproachOrdered(rId);
                     RefreshOrbitalReadout();
@@ -6704,6 +6708,8 @@ namespace TacSim.Core
                 }
                 case "space.cockpit":
                     SpaceStage.ApplyCockpitFeed(data);
+                    // Review B-92: Clear stale `+mine/ping` rock assays when switching/leaving orbital clusters.
+                    TradeState?.ReconcileOrbitalCluster(SpaceStage.AuthoritativeMiningClusterId, SpaceStage.HasClusterMiningTelemetry);
                     ShipInterior?.SetHoloHullWrecked(SpaceStage.IsHullWrecked);
                     Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                     RefreshOrbitalReadout();

@@ -1402,6 +1402,18 @@ namespace TacSim.Surface
             }
         }
 
+        // Review B-62: Surface plan compiler (`surface::plan::compile`) accepts ONLY a single block letter (`A`..`P`)
+        // or a pocket address (`A1`..`P9999`), never scanned field names containing `-` (e.g. `C-NW`, `B-SE-NE`).
+        private static readonly Regex SurfacePlanAddressRegex = new Regex(
+            @"^[A-P](?:[1-9]\d{0,3})?$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        public static bool IsValidSurfacePlanAddress(string target)
+        {
+            if (string.IsNullOrWhiteSpace(target)) return false;
+            return SurfacePlanAddressRegex.IsMatch(target.Trim());
+        }
+
         private void RebuildSoundedPocketTargets(List<JsonNode> readings)
         {
             _soundedPocketTargets.Clear();
@@ -1414,13 +1426,15 @@ namespace TacSim.Surface
             int traceCount = 0;
             var allRanked = new List<(string target, string grade, int rank, int distM, string dir)>(readings.Count);
             var filteredRanked = new List<(string target, string grade, int rank, int distM, string dir)>(readings.Count);
+            var planAllRanked = new List<(string target, string grade, int rank, int distM, string dir)>(readings.Count);
+            var planFilteredRanked = new List<(string target, string grade, int rank, int distM, string dir)>(readings.Count);
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < readings.Count; i++)
             {
                 var r = readings[i];
                 if (!r.IsObject) continue;
                 string target = r.Str("target", string.Empty).Trim().ToUpperInvariant();
-                if (string.IsNullOrEmpty(target) || target.Length > 8 || !seen.Add(target))
+                if (string.IsNullOrEmpty(target) || target.Length > 16 || !seen.Add(target))
                     continue;
                 string lineTxt = r.Str("line", r.Str("text", string.Empty));
                 string grade = ClassifyReadingYieldGrade(lineTxt);
@@ -1436,8 +1450,15 @@ namespace TacSim.Surface
                 string dir = r.Str("dir", string.Empty).Trim();
                 var entry = (target, grade, rank, distM, dir);
                 allRanked.Add(entry);
-                if (ReadingPassesFilter(grade, ReadingFilterMode))
+                bool passesFilter = ReadingPassesFilter(grade, ReadingFilterMode);
+                if (passesFilter)
                     filteredRanked.Add(entry);
+                if (IsValidSurfacePlanAddress(target))
+                {
+                    planAllRanked.Add(entry);
+                    if (passesFilter)
+                        planFilteredRanked.Add(entry);
+                }
             }
 
             Comparison<(string target, string grade, int rank, int distM, string dir)> cmpFn = (a, b) =>
@@ -1450,11 +1471,13 @@ namespace TacSim.Surface
             };
             allRanked.Sort(cmpFn);
             filteredRanked.Sort(cmpFn);
+            planAllRanked.Sort(cmpFn);
+            planFilteredRanked.Sort(cmpFn);
 
-            var activeList = filteredRanked.Count > 0 ? filteredRanked : allRanked;
-            int take = Math.Min(4, activeList.Count);
+            var activePlanList = planFilteredRanked.Count > 0 ? planFilteredRanked : planAllRanked;
+            int take = Math.Min(4, activePlanList.Count);
             for (int i = 0; i < take; i++)
-                _soundedPocketTargets.Add(activeList[i].target);
+                _soundedPocketTargets.Add(activePlanList[i].target);
 
             if (allRanked.Count > 0)
             {

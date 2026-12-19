@@ -1973,10 +1973,11 @@ namespace TacSim.UI
                 else
                 {
                     string etaNote = !string.IsNullOrEmpty(siteRealEta) ? $" · {siteRealEta}" : string.Empty;
+                    // Review B-97: Server `passage` reports one-way burn at current load; laden return burns more.
                     string rtNote = IsSelectedSiteRoundTripShort
-                        ? $" · <color=#FFCC55>Round-Trip Short ({haveFuelT}/{roundTripFuelT}t — +{roundTripFuelT - haveFuelT}t to return)</color>"
-                        : $" · Round-Trip OK ({roundTripFuelT}t)";
-                    sb.AppendLine($"<color=#66EEAA><b>Ready to Hop:</b> burn {needFuelT}t{etaNote}{rtNote}  |  {vitals}</color>");
+                        ? $" · <color=#FFCC55>Est. Unladen RT Short ({haveFuelT}/{roundTripFuelT}t — +{roundTripFuelT - haveFuelT}t+ to return)</color>"
+                        : $" · 1-Way OK (Est. ~{roundTripFuelT}t+ RT; laden return higher)";
+                    sb.AppendLine($"<color=#66EEAA><b>Ready to Hop:</b> burn {needFuelT}t (1-way){etaNote}{rtNote}  |  {vitals}</color>");
                     if (_undockSiteLbl != null) _undockSiteLbl.text = "Undock to Site";
                     if (_undockSiteBg != null) _undockSiteBg.color = new Color(0.14f, 0.56f, 0.36f);
                 }
@@ -2069,9 +2070,11 @@ namespace TacSim.UI
                             var cl = orderedClaims[ci];
                             string cSite = (cl.Site ?? string.Empty).Trim().ToLowerInvariant();
                             string cSlug = cSite.Replace(' ', '_');
+                            string cVenue = TacSimClaimsParsers.ResolveGroundSiteVenueKey(cl.Site);
                             bool siteMatch =
                                 (!string.IsNullOrEmpty(selectedSiteNorm) &&
-                                 (string.Equals(cSlug, selectedSiteNorm, StringComparison.OrdinalIgnoreCase) ||
+                                 (string.Equals(cVenue, selectedSiteNorm, StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(cSlug, selectedSiteNorm, StringComparison.OrdinalIgnoreCase) ||
                                   string.Equals(cSite, selectedSiteNorm, StringComparison.OrdinalIgnoreCase))) ||
                                 (!string.IsNullOrEmpty(selectedNameNorm) &&
                                  (string.Equals(cSite, selectedNameNorm, StringComparison.OrdinalIgnoreCase) ||
@@ -2148,7 +2151,22 @@ namespace TacSim.UI
                 _workClaimBtn.gameObject.SetActive(showWork);
                 if (showWork)
                 {
-                    _workClaimCmd = priorityUnworked.PlotCommand;
+                    string resolvedPlotCmd = priorityUnworked.PlotCommand;
+                    if (CurrentFrame != null && CurrentFrame.Sites != null)
+                    {
+                        for (int si = 0; si < CurrentFrame.Sites.Count; si++)
+                        {
+                            var siteRow = CurrentFrame.Sites[si];
+                            if (siteRow != null &&
+                                !string.IsNullOrEmpty(siteRow.Venue) &&
+                                string.Equals(siteRow.Site, priorityUnworked.Site, StringComparison.OrdinalIgnoreCase))
+                            {
+                                resolvedPlotCmd = $"+ship/plan {siteRow.Venue.Trim()}";
+                                break;
+                            }
+                        }
+                    }
+                    _workClaimCmd = resolvedPlotCmd;
                     int needT = Math.Max(1, priorityUnworked.FloorT - priorityUnworked.WorkedT);
                     bool workPlanBlocked = IsPlanBlocked(out _) || (_tradeState != null && _tradeState.HasActiveVoyage);
                     _workClaimBtn.interactable = !workPlanBlocked;

@@ -1868,7 +1868,7 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(emitted, "+claim/list");
                 CollectionAssert.Contains(emitted, "+registry ahuna");
                 CollectionAssert.Contains(emitted, "+claim/stake");
-                CollectionAssert.Contains(emitted, "+ship/plan ahuna_flank");
+                CollectionAssert.Contains(emitted, "+ship/plan ahuna");
                 CollectionAssert.Contains(emitted, "+claim/renew ahuna_flank C go");
             }
             finally
@@ -2370,16 +2370,16 @@ namespace TacSim.Tests
                 StringAssert.Contains("Ligeia Terminal", chart.WashMarketSummaryForTests);
                 StringAssert.Contains("Free Hold (90t) ≈ <b>9900cr</b>", chart.WashMarketSummaryForTests);
 
-                // 2. Round-trip fuel check: 10t fuel vs 8t burn -> one-way ready, but Round-Trip Short (10/16t — +6t to return)
+                // 2. Round-trip fuel check: 10t fuel vs 8t 1-way burn -> warns Est. Unladen RT Short
                 chart.SelectSite("ahuna", "A");
                 Assert.IsFalse(chart.IsSelectedSiteLowSupplies);
                 Assert.IsTrue(chart.IsSelectedSiteRoundTripShort);
-                StringAssert.Contains("Round-Trip Short (10/16t — +6t to return)", chart.DossierTextSnapshot);
+                StringAssert.Contains("Est. Unladen RT Short (10/16t — +6t+ to return)", chart.DossierTextSnapshot);
 
-                // Selecting Kerwan (4t burn, 8t round-trip <= 10t fuel) shows Round-Trip OK (8t)
+                // Selecting Kerwan (4t 1-way burn, 8t unladen est <= 10t fuel) shows honest 1-Way OK (laden return higher)
                 chart.SelectSite("kerwan", "C");
                 Assert.IsFalse(chart.IsSelectedSiteRoundTripShort);
-                StringAssert.Contains("Round-Trip OK (8t)", chart.DossierTextSnapshot);
+                StringAssert.Contains("1-Way OK (Est. ~8t+ RT; laden return higher)", chart.DossierTextSnapshot);
 
                 // 3. Site filters: ALL (3), OPEN (2: ahuna + kerwan), RICH (1: ahuna)
                 Assert.AreEqual(3, chart.VisibleSiteRowCountForTests);
@@ -4957,7 +4957,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.TriggerSurfaceFleetTriageForTests());
                 Assert.AreEqual("+tv/3 recover go", emitted[emitted.Count - 1]);
 
-                // 2. Once Rig 3 is recovered (in bay), Priority 2 surfaces Unload Rig #2 (6t)
+                // 2. Review B-95: Once Rig 3 is recovered (in bay), Priority 2 surfaces Recover Rig #2 (6t)
+                // (full rigs on the ground cannot run `+tv/2 unload go` due to `UNLOAD_OUT`).
                 surface.ApplySiteMapFrame(JsonNode.Parse(@"{
                     ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
                     ""site"": {
@@ -4974,9 +4975,29 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.RefreshSurfaceHud();
 
-                Assert.AreEqual("UNLOAD RIG #2 (6t)", hud.Overlays.SurfaceFleetTriageLabelSnapshot);
+                Assert.AreEqual("RECOVER RIG #2 (6t)", hud.Overlays.SurfaceFleetTriageLabelSnapshot);
                 Assert.IsTrue(hud.Overlays.TriggerSurfaceFleetTriageForTests());
-                Assert.AreEqual("+tv/2 unload go", emitted[emitted.Count - 1]);
+                Assert.AreEqual("+tv/2 recover go", emitted[emitted.Count - 1]);
+
+                // 2b. Rig in bay with ore in hopper surfaces Unload Rig #3 (4t) -> +tv/3 unload go
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 ok"" },
+                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""4 of 6 t"", ""line"": ""Rig 3 bay full"" }
+                        ],
+                        ""readings"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                Assert.AreEqual("UNLOAD RIG #3 (4t)", hud.Overlays.SurfaceFleetTriageLabelSnapshot);
+                Assert.IsTrue(hud.Overlays.TriggerSurfaceFleetTriageForTests());
+                Assert.AreEqual("+tv/3 unload go", emitted[emitted.Count - 1]);
 
                 // 3. Once Rig 2 is unloaded, Priority 3 surfaces Launch Rig #3 (BAY)
                 surface.ApplySiteMapFrame(JsonNode.Parse(@"{
@@ -5855,13 +5876,13 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.GroundChart.NotifyBatchReceiptForTests());
                 CollectionAssert.Contains(emitted, "+claim/renew occator_rim B go");
 
-                // 1-click Work Floor navigator targets Kerwan Floor block A (-25t)
+                // 1-click Work Floor navigator targets Kerwan Floor block A (-25t) using canonical venue key (`kerwan`)
                 emitted.Clear();
                 Assert.IsTrue(hud.GroundChart.IsWorkUnworkedClaimButtonVisible);
                 Assert.IsTrue(hud.GroundChart.IsWorkUnworkedClaimButtonInteractable);
                 Assert.AreEqual("WORK BLK A (-25t)", hud.GroundChart.WorkUnworkedClaimLabelSnapshot);
                 Assert.IsTrue(hud.GroundChart.TriggerWorkUnworkedClaimForTests());
-                CollectionAssert.Contains(emitted, "+ship/plan kerwan_floor");
+                CollectionAssert.Contains(emitted, "+ship/plan kerwan");
 
                 // Review B-87: Release targets selected site (Ahuna Flank block C), names the site on the button, and emits trailing `go` after 2-click confirm
                 emitted.Clear();
@@ -7018,6 +7039,146 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.EconomyPanels.IsAcceptAllQuotesInteractable);
                 Assert.AreEqual("SHORT CREDITS", hud.EconomyPanels.AcceptAllQuotesLabelSnapshot);
                 StringAssert.Contains("Short 1000.00cr (0.00cr avail)", hud.EconomyPanels.OpenQuotesAuditSummarySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void ReviewPR3_ServerAuthentic_B62_B91_B92_B93_B94_B95_B96_B97()
+        {
+            var rootGo = new GameObject("ReviewPR3Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var surface = coord.SurfaceStage;
+                var space = coord.SpaceStage;
+                var trade = coord.TradeState;
+                var overlays = coord.Hud.Overlays;
+
+                var emitted = new List<string>();
+                overlays.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                // B-62: Real site_map with BOTH scanned field (`C-NW`, `B-SE-NE`) and pocket (`A1`) readings.
+                // Auto-fill must exclude field targets so `+tv/N plan` never fails with PlanRefusal::Usage.
+                Assert.IsFalse(TacSim.Surface.SurfaceMiningController.IsValidSurfacePlanAddress("C-NW"));
+                Assert.IsFalse(TacSim.Surface.SurfaceMiningController.IsValidSurfacePlanAddress("B-SE-NE"));
+                Assert.IsTrue(TacSim.Surface.SurfaceMiningController.IsValidSurfacePlanAddress("A1"));
+                Assert.IsTrue(TacSim.Surface.SurfaceMiningController.IsValidSurfacePlanAddress("P"));
+
+                surface.EnterSurfaceMode();
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Kerwan Floor"", ""family"": ""metals"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1 ok"" }
+                        ],
+                        ""readings"": [
+                            { ""target"": ""C-NW"", ""m"": 120, ""dir"": ""NW"", ""line"": ""Rich metals scan field"" },
+                            { ""target"": ""B-SE-NE"", ""m"": 180, ""dir"": ""SE"", ""line"": ""Rich metals field"" }
+                        ]
+                    }
+                }"));
+                Assert.AreEqual(0, surface.SoundedPocketTargets.Count, "Field-only readings must not populate auto-fill plan targets");
+
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Kerwan Floor"", ""family"": ""metals"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1 ok"" }
+                        ],
+                        ""readings"": [
+                            { ""target"": ""C-NW"", ""m"": 120, ""dir"": ""NW"", ""line"": ""Rich metals scan field"" },
+                            { ""target"": ""A1"", ""m"": 340, ""dir"": ""N"", ""line"": ""Fair metals pocket"" },
+                            { ""target"": ""D4"", ""m"": 210, ""dir"": ""E"", ""line"": ""Rich metals pocket"" }
+                        ]
+                    }
+                }"));
+                CollectionAssert.AreEqual(new[] { "D4", "A1" }, surface.SoundedPocketTargets);
+
+                // B-95: Multi-rig triage skips busy low-battery/full rigs (`RIG_BUSY`)
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Kerwan Floor"", ""family"": ""metals"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 15, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 1 busy"", ""run"": { ""k"": 1, ""cycles"": 3, ""stop"": false, ""text"": ""Drilling"" } },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 75, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2 idle full"" }
+                        ],
+                        ""readings"": []
+                    }
+                }"));
+                overlays.RefreshSurfaceHud();
+                Assert.AreEqual("RECOVER RIG #2 (6t)", overlays.SurfaceFleetTriageLabelSnapshot);
+
+                // B-91: Off-origin holotank computes ship-relative ranges for rocks (`you` at 12, -4, 1)
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""title"": ""DRAY (KIRKWOOD)"", ""range_km"": 8.0, ""pdc_range_km"": 0.0, ""torpedoes"": [],
+                    ""contacts"": [
+                        { ""id"": ""ship.42"", ""label"": ""Dray"", ""kind"": ""ship"", ""relation"": ""own"", ""you"": true, ""x_km"": 12.0, ""y_km"": -4.0, ""z_km"": 1.0, ""vx_kms"": 0.0, ""vy_kms"": 0.0, ""vz_kms"": 0.0 },
+                        { ""id"": ""A"", ""label"": ""ROCK A (M-TYPE)"", ""kind"": ""rock"", ""spectral"": ""M-TYPE"", ""relation"": ""neutral"", ""you"": false, ""locked"": true, ""x_km"": 12.15, ""y_km"": -4.0, ""z_km"": 1.0, ""vx_kms"": 0.0, ""vy_kms"": 0.0, ""vz_kms"": 0.0 },
+                        { ""id"": ""B"", ""label"": ""ROCK B (C-TYPE)"", ""kind"": ""rock"", ""spectral"": ""C-TYPE"", ""relation"": ""neutral"", ""you"": false, ""locked"": false, ""x_km"": 12.6, ""y_km"": -4.0, ""z_km"": 1.0, ""vx_kms"": 0.0, ""vy_kms"": 0.0, ""vz_kms"": 0.0 }
+                    ]
+                }"));
+                Assert.IsTrue(space.TryGetOrbitalRockBlip("A", out var blipA));
+                Assert.AreEqual(0.15, blipA.RangeKm, 0.005, "Off-origin rock A range must be 150m relative to ship");
+                Assert.IsTrue(space.TryGetOrbitalRockBlip("B", out var blipB));
+                Assert.AreEqual(0.60, blipB.RangeKm, 0.005, "Off-origin rock B range must be 600m relative to ship");
+
+                // B-93: Real Frontier ping with an OPEN rock flags +18 Bloom Heat risk!
+                trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):", 1f, out _);
+                trade.IngestServerLine("Block A (`rock_1` M-TYPE): range 150 m, rel speed 0.0 m/s, reserves [metal_ore=40t (200 L/t)], tenure: Open.", 1f, out _);
+                trade.IngestServerLine("Block B (`rock_2` C-TYPE): range 600 m, rel speed 0.0 m/s, reserves [ice_ore=20t (1000 L/t)], tenure: Your claim (until Day 210).", 1f, out _);
+                var ranked = trade.RankOrbitalClusterAssays();
+                Assert.AreEqual(2, ranked.Count);
+                Assert.AreEqual("B", ranked[0].RockId, "Safe Your Claim rock B must outrank Frontier Open bloom-risk rock A");
+                Assert.IsFalse(ranked[0].IsBloomRisk);
+                Assert.AreEqual("A", ranked[1].RockId);
+                Assert.IsTrue(ranked[1].IsBloomRisk, "Frontier Open rock must carry bloom-heat risk");
+                Assert.IsFalse(TacSimTradeAndShipState.IsOrbitalRockBloomRisk("Core", TacSimTradeAndShipState.OrbitalRockTenureKind.Open));
+                Assert.IsTrue(TacSimTradeAndShipState.IsOrbitalRockBloomRisk("Frontier", TacSimTradeAndShipState.OrbitalRockTenureKind.Open));
+
+                // B-94: Matched rock A disables ROCK A chip so player cannot accidentally break velocity match
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""site_id"": ""kirkwood_gap_3_1"", ""hull_pct"": 100, ""delta_v_mps"": 250,
+                    ""mining"": { ""cluster"": ""kirkwood_gap_3_1"", ""matched_rock"": ""A"", ""approaching_rock"": null, ""active_drones"": 0, ""drones"": [], ""laser"": null }
+                }"));
+                trade.ReconcileOrbitalCluster(space.AuthoritativeMiningClusterId, space.HasClusterMiningTelemetry);
+                overlays.SetHelmSeatedVisible(true);
+                overlays.SetOpsDrawerExpanded(true);
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceRockApproachInteractable, "ROCK A button must disable while velocity-matched to Rock A");
+
+                // B-92: Switching to a different orbital cluster clears stale Rock A/B assays
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""site_id"": ""ceres_halo"", ""hull_pct"": 100, ""delta_v_mps"": 240,
+                    ""mining"": { ""cluster"": ""ceres_halo"", ""matched_rock"": null, ""approaching_rock"": null, ""active_drones"": 0, ""drones"": [], ""laser"": null }
+                }"));
+                trade.ReconcileOrbitalCluster(space.AuthoritativeMiningClusterId, space.HasClusterMiningTelemetry);
+                Assert.AreEqual(0, trade.OrbitalRockAssays.Count, "Switching clusters must clear cached rock assays");
+                Assert.AreEqual(string.Empty, trade.OrbitalAssayZone);
+
+                // B-96: Canonical venue key lookup covers all shipped ground sites
+                Assert.AreEqual("commons", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Freeport Commons"));
+                Assert.AreEqual("kerwan", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Kerwan Floor"));
+                Assert.AreEqual("ahuna", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Ahuna Flank"));
+                Assert.AreEqual("juling", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Juling Shadow"));
+                Assert.AreEqual("occator", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Occator Rim"));
+                Assert.AreEqual("rheasilvia", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Rheasilvia Commons"));
+                Assert.AreEqual("urvara", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Urvara Reach"));
             }
             finally
             {

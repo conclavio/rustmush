@@ -4602,6 +4602,43 @@ export function foldMiningClaimsLines(
   return next;
 }
 
+// Review B-96: Shipped ground sites map display names / location slugs to canonical `+ship/plan` venue keys.
+const GROUND_SITE_VENUE_KEYS: Readonly<Record<string, string>> = {
+  "freeport commons": "commons",
+  freeport_commons: "commons",
+  commons: "commons",
+  "kerwan floor": "kerwan",
+  kerwan_floor: "kerwan",
+  kerwan: "kerwan",
+  "ahuna flank": "ahuna",
+  ahuna_flank: "ahuna",
+  ahuna: "ahuna",
+  "juling shadow": "juling",
+  juling_shadow: "juling",
+  juling: "juling",
+  "occator rim": "occator",
+  occator_rim: "occator",
+  occator: "occator",
+  "rheasilvia commons": "rheasilvia",
+  rheasilvia_commons: "rheasilvia",
+  rheasilvia: "rheasilvia",
+  "urvara reach": "urvara",
+  urvara_reach: "urvara",
+  urvara: "urvara",
+};
+
+export function resolveGroundSiteVenueKey(siteName: string | null | undefined): string {
+  const norm = (siteName ?? "").trim().toLowerCase();
+  if (!norm) return "";
+  const direct = GROUND_SITE_VENUE_KEYS[norm];
+  if (direct) return direct;
+  const slug = norm.replace(/\s+/g, "_");
+  const bySlug = GROUND_SITE_VENUE_KEYS[slug];
+  if (bySlug) return bySlug;
+  const firstWord = norm.split(/[\s_]+/)[0] ?? "";
+  return firstWord || slug;
+}
+
 /**
  * Wave M: Parses verbatim `+claim/list` and `+registry <site>` outputs from `crates/tacsim/src/port/claims.rs`.
  */
@@ -4651,6 +4688,7 @@ export function parseMiningClaimsLines(lines: readonly string[]): ParsedClaimsPo
         const workedT = Number.parseInt(cr[4], 10) || 0;
         const floorT = Math.max(1, Number.parseInt(cr[5], 10) || 1);
         const siteSlug = site.toLowerCase().replace(/\s+/g, "_");
+        const venueKey = resolveGroundSiteVenueKey(site);
         claimMap.set(`${site.toLowerCase()}:${block}`, {
           site,
           block,
@@ -4659,7 +4697,7 @@ export function parseMiningClaimsLines(lines: readonly string[]): ParsedClaimsPo
           floorT,
           workedPct: Math.max(0, Math.min(100, Math.round((workedT * 100) / floorT))),
           canRenew: workedT >= floorT,
-          plotCommand: `+ship/plan ${siteSlug}`,
+          plotCommand: `+ship/plan ${venueKey}`,
           renewCommand: `+claim/renew ${siteSlug} ${block} go`,
           releaseCommand: `+claim/release ${siteSlug} ${block}`,
         });
