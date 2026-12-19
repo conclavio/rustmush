@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildAttitudeSlewCommand,
@@ -48,6 +50,7 @@ import {
   formatNearestCanopyBodyBadge,
   formatSpaceAttitudeBadge,
   getActivePicketAlert,
+  isSpaceDockingActive,
   isSpaceHullDisabled,
   nextSpaceEmconPosture,
   normalizeSpaceHullToken,
@@ -2759,5 +2762,95 @@ describe("space-fire combat tactics", () => {
     expect(spaceSeatHasChannel("tactical", "fire")).toBe(true);
     expect(spaceSeatHasChannel("tactical", "movement")).toBe(false);
     expect(spaceSeatHasChannel("command", "fire")).toBe(true);
+  });
+
+  it("Review T-1: decodes live server-blessed space.cockpit, space.holotank, cluster mining, and space.docking JSON fixtures", () => {
+    const readSpaceFixture = (name: string): Record<string, unknown> =>
+      JSON.parse(readFileSync(resolve(__dirname, "../fixtures/space", name), "utf-8")) as Record<string, unknown>;
+
+    // 1. Live combat bubble: `space_cockpit.json` + `space_holotank.json`
+    const combatCockpitRaw = readSpaceFixture("space_cockpit.json");
+    const combatHoloRaw = readSpaceFixture("space_holotank.json");
+    const combatSnap = decodeSpaceFireFeed(combatCockpitRaw);
+    expect(combatSnap.hullPct).toBe(91);
+    expect(combatSnap.disabled).toBe(false);
+    expect(combatSnap.hullStatus).toBe("operational");
+    expect(isSpaceHullDisabled(combatSnap)).toBe(false);
+    expect(combatSnap.emcon).toBe("combat");
+    expect(combatSnap.pdcMode).toBe("MAN");
+    expect(combatSnap.lock?.id).toBe("picket.14.1");
+    expect(combatSnap.lock?.facet).toBe("rear");
+    expect(combatSnap.mounts).toHaveLength(4);
+    expect(combatSnap.mounts.filter((m) => m.family === "laser" && m.mode === "offense")).toHaveLength(2);
+    expect(combatSnap.mounts.filter((m) => m.family === "point_defence")).toHaveLength(2);
+
+    // B-51: readyOffense counts only the 2 offensive lasers, excluding the 2 point_defence mounts
+    const readiness = summarizeSpaceCombatReadiness(combatSnap.mounts);
+    expect(readiness.readyOffense).toBe(2);
+    // B-04: PDC toggle from real server "MAN" returns "+tac/pdc auto"
+    expect(resolveSpaceBridgeHotkey("p", combatSnap, 1)?.commands).toEqual(["+tac/pdc auto"]);
+
+    const combatHolo = extractOrbitalHolotankSummary(combatHoloRaw);
+    expect(combatHolo.pdcRangeKm).toBe(4);
+    expect(combatHolo.liveTorpedoCount).toBe(2);
+    expect(combatHolo.outboundTorpedoCount).toBe(0);
+    expect(combatHolo.contacts.some((c) => c.id === "picket.14.1" && c.isHostile)).toBe(true);
+    expect(combatSnap.cockpitContacts?.some((c) => c.id === "picket.14.1" && c.locked)).toBe(true);
+
+    const torpThreat = summarizeCombinedTorpedoThreat(
+      combatHolo,
+      combatSnap.cockpitContacts,
+      combatSnap.pdcMode,
+      combatSnap.mounts,
+    );
+    expect(torpThreat.count).toBe(2);
+    expect(torpThreat.minTtiS).toBe(5);
+    expect(torpThreat.imminent).toBe(true);
+    expect(torpThreat.pdcManualWarning).toBe(true);
+    expect(torpThreat.offenseLasersIdleCount).toBe(2);
+
+    // 2. Live asteroid cluster mining: `space_cluster_cockpit.json` + `space_cluster_holotank.json`
+    const clusterCockpitRaw = readSpaceFixture("space_cluster_cockpit.json");
+    const clusterHoloRaw = readSpaceFixture("space_cluster_holotank.json");
+    expect("rocks" in clusterHoloRaw).toBe(false);
+    const clusterSnap = decodeSpaceFireFeed(clusterCockpitRaw);
+    // B-24: server emits "STD", decoded as canonical "standard"; next posture is "combat"
+    expect(clusterSnap.emcon).toBe("standard");
+    expect(nextSpaceEmconPosture(String(clusterCockpitRaw["emcon"]))).toBe("combat");
+    expect(clusterSnap.pdcMode).toBe("AUTO");
+    // B-04: PDC toggle from real server "AUTO" sends "+tac/pdc manual"
+    expect(resolveSpaceBridgeHotkey("p", clusterSnap, 1)?.commands).toEqual(["+tac/pdc manual"]);
+    expect(clusterSnap.siteId).toBe("pallas");
+    expect(clusterSnap.mining?.activeDrones).toBe(0);
+    expect(clusterSnap.mining?.matchedRock).toBeNull();
+
+    // B-21: rocks arrive inside contacts[] with kind:"rock" and observer-relative coordinates
+    const clusterHolo = extractOrbitalHolotankSummary(clusterHoloRaw);
+    const rocks = clusterHolo.contacts.filter((c) => c.isRock);
+    expect(rocks.map((r) => r.id)).toEqual(["A", "B", "C"]);
+    const collar = computeOrbitalMiningCollarState(
+      { ...clusterSnap, mining: { ...clusterSnap.mining!, approachingRock: "A" } },
+      clusterHoloRaw,
+    );
+    expect(collar).not.toBeNull();
+    expect(collar?.rockId).toBe("A");
+    expect(collar?.spectral).toBe("S-TYPE");
+    expect(collar?.rangeM).toBeGreaterThan(2000);
+    expect(collar?.rangeM).toBeLessThan(3000);
+
+    // 3. Live 60 Hz 6-DOF docking: `space_docking.json`
+    const dockingRaw = readSpaceFixture("space_docking.json");
+    expect("frames_stepped" in dockingRaw).toBe(false);
+    expect(isSpaceDockingActive(null, dockingRaw)).toBe(true);
+    expect(dockingRaw["session_id"]).toBe("dock.412.1");
+    expect(dockingRaw["target_label"]).toBe("Stickney Yards");
+    expect(Array.isArray(dockingRaw["target_tumble_mdeg_s"])).toBe(true);
+    const dockTel = evaluateDockingTelemetry(dockingRaw);
+    expect(dockTel).not.toBeNull();
+    expect(dockTel?.targetLabel).toBe("Stickney Yards");
+    expect(dockTel?.dampenersOn).toBe(true);
+    expect(dockTel?.dzMm).toBe(2100);
+    expect(dockTel?.dxMm).toBe(-420);
+    expect(dockTel?.remainingSec).toBe(60);
   });
 });

@@ -1,0 +1,65 @@
+{
+  "contacts": [
+    {
+      "ax_mps2": 0,
+      "ay_mps2": 0,
+      "az_mps2": 0,
+      "id": "hull.412",
+      "kind": "ship",
+      "label": "Salt Moth",
+      "locked": false,
+      "relation": "friend",
+      "vx_kms": 0.025,
+      "vy_kms": 0.0,
+      "vz_kms": 0.0,
+      "x_km": 0.3,
+      "y_km": 0.0,
+      "you": true,
+      "z_km": 0.0
+    },
+    {
+      "ax_mps2": -10,
+      "ay_mps2": 0,
+      "az_mps2": 0,
+      "id": "picket.14.1",
+      "kind": "ship",
+      "label": "Interdictor Picket",
+      "locked": true,
+      "relation": "hostile",
+      "vx_kms": -0.08,
+      "vy_kms": 0.0,
+      "vz_kms": 0.0,
+      "x_km": 17.573,
+      "y_km": 0.0,
+      "you": false,
+      "z_km": 0.0
+    }
+  ],
+  "pdc_range_km": 4.0,
+  "range_km": 250.0,
+  "title": "Waypoint Interdiction Bubble",
+  "torpedoes": [
+    {
+      "id": 1,
+      "relation": "hostile",
+      "target_x_km": 0.3,
+      "target_y_km": 0.0,
+      "target_z_km": 0.0,
+      "tti_s": 5,
+      "x_km": 13.073,
+      "y_km": 0.0,
+      "z_km": 0.0
+    },
+    {
+      "id": 2,
+      "relation": "hostile",
+      "target_x_km": 0.3,
+      "target_y_km": 0.0,
+      "target_z_km": 0.0,
+      "tti_s": 5,
+      "x_km": 13.073,
+      "y_km": 0.0,
+      "z_km": 0.0
+    }
+  ]
+}

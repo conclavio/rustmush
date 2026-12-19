@@ -18611,3 +18611,272 @@ fn p2_tsw3_open_supply_wanted_bid_allows_undock_and_refuses_fill_during_pending_
     );
     assert_eq!(pool(&mut rig.tw, hold, part), 0, "zero cargo in hold");
 }
+
+/// JSON shape comparator matching `coop.rs::frame_shape`: every object key and every value's
+/// primitive type, with arrays reduced to the shape of their first element.
+fn space_frame_shape(v: &serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    match v {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(k, child)| (k.clone(), space_frame_shape(child)))
+                .collect(),
+        ),
+        Value::Array(items) => {
+            Value::Array(items.first().map(space_frame_shape).into_iter().collect())
+        }
+        Value::Null => Value::from("null"),
+        Value::Bool(_) => Value::from("bool"),
+        Value::Number(_) => Value::from("number"),
+        Value::String(_) => Value::from("string"),
+    }
+}
+
+fn query_space_panel(
+    tw: &mut mush_testkit::TestWorld,
+    actor: ObjId,
+    feed: &'static str,
+) -> serde_json::Value {
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    tw.engine_mut().step(
+        mush_core::Inbound::Query {
+            conn: 1,
+            actor,
+            id: 1,
+            name: smol_str::SmolStr::new_static(feed),
+            args: serde_json::json!({}),
+        },
+        &mut out,
+        &mut fx,
+    );
+    out.events()
+        .iter()
+        .find_map(|(_, event)| match event {
+            OutputEvent::Reply { event, .. } => match event.as_ref() {
+                OutputEvent::Panel { data, .. } => Some(data.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{feed} reply panel missing"))
+}
+
+fn verify_or_bless_space_fixture(filename: &str, live: &serde_json::Value) {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/src/lib/fixtures/space");
+    let path = dir.join(filename);
+    if std::env::var_os("TACSIM_BLESS").is_some() {
+        std::fs::create_dir_all(&dir).expect("create fixtures/space dir");
+        let text = serde_json::to_string_pretty(live).expect("fixture serializes");
+        std::fs::write(&path, format!("{text}\n")).expect("fixture written");
+    }
+    let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "shared fixture {filename} missing at {}: {e}",
+            path.display()
+        )
+    });
+    let fixture: serde_json::Value = serde_json::from_str(&raw)
+        .unwrap_or_else(|e| panic!("fixture {filename} invalid JSON: {e}"));
+    assert_eq!(
+        space_frame_shape(&fixture),
+        space_frame_shape(live),
+        "{filename} drifted from the live server frame shape: rerun with TACSIM_BLESS=1 and update client decoders"
+    );
+}
+
+/// **Review T-1: Server-produced shared fixtures for `space.cockpit`, `space.holotank`,
+/// cluster mining, and `space.docking`.**
+///
+/// Mirrors `port_trade_frame_matches_the_clients_shared_fixture` (`coop.rs`): both Web and Unity
+/// tests load these exact server-emitted JSON frames from `web/src/lib/fixtures/space/` instead
+/// of hand-invented shapes. Run with `TACSIM_BLESS=1` whenever the server intentionally evolves
+/// a space feed schema.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn review_t1_space_feeds_match_the_clients_shared_fixtures() {
+    // 1. Live combat bubble: locked hostile interdictor, active fire mounts, incoming hostile torpedo.
+    let mut rig_combat = stocked_with(Roster {
+        seed_lane: Some(lane_with_interdicted_kirkwood()),
+        ..Roster::default()
+    });
+    let (pilot, row) = chartered(&mut rig_combat, "PilotFixture", 1);
+    let hull = ObjId(row.hull);
+    let gunner = rig_combat.tw.spawn_player("GunnerFixture");
+    load(&mut rig_combat, &row, 55, 60);
+    set_rate(&mut rig_combat.tw, 3_600);
+    board(&mut rig_combat, pilot);
+    let airlock = tacsim::port::ship::hull_view(rig_combat.tw.world(), hull)
+        .and_then(|v| v.airlock())
+        .expect("carrier airlock");
+    teleport(&mut rig_combat.tw, gunner, airlock);
+    let _ = run(
+        &mut rig_combat.tw,
+        pilot,
+        "+helm/station command=PilotFixture",
+    );
+    let _ = run(
+        &mut rig_combat.tw,
+        pilot,
+        "+helm/station tactical=GunnerFixture",
+    );
+
+    let pending = undock_and_burn(&mut rig_combat, pilot, hull);
+    let depart_ic = pending.plan.depart_ic;
+    let leg1_secs = i64::from(pending.plan.legs[0].secs);
+    let _ = fire_quietly(&mut rig_combat);
+    let _ = to_ic(&mut rig_combat, depart_ic + leg1_secs);
+
+    let _ = run(&mut rig_combat.tw, pilot, "+helm/emcon combat");
+    let _ = run(&mut rig_combat.tw, gunner, "+tac/pdc manual");
+    let _ = fire_quietly(&mut rig_combat);
+    let _ = fire_quietly(&mut rig_combat);
+
+    let holo_pre_lock = query_space_panel(&mut rig_combat.tw, gunner, tacsim::space::HOLOTANK_FEED);
+    let foe_id = holo_pre_lock["contacts"]
+        .as_array()
+        .and_then(|arr| {
+            arr.iter()
+                .find(|c| c["relation"] == "hostile" && c["you"] != true)
+                .and_then(|c| c["id"].as_str())
+        })
+        .expect("detected hostile contact in combat bubble")
+        .to_owned();
+    let lock_out = run(&mut rig_combat.tw, gunner, &format!("+tac/lock {foe_id}"));
+    assert!(
+        lock_out.contains("Locked") || lock_out.contains("lock") || lock_out.contains(&foe_id),
+        "lock hostile contact: {lock_out}"
+    );
+
+    let combat_holo = query_space_panel(&mut rig_combat.tw, gunner, tacsim::space::HOLOTANK_FEED);
+    let combat_cockpit = query_space_panel(
+        &mut rig_combat.tw,
+        gunner,
+        tacsim::space::SPACE_COCKPIT_FEED,
+    );
+    assert_eq!(combat_cockpit["disabled"], serde_json::json!(false));
+    assert_eq!(
+        combat_cockpit["hull_status"],
+        serde_json::json!("operational")
+    );
+    assert_eq!(combat_cockpit["pdc_mode"], serde_json::json!("MAN"));
+    assert!(
+        combat_cockpit["fire"]["mounts"]
+            .as_array()
+            .is_some_and(|m| !m.is_empty()),
+        "combat space.cockpit must carry fire.mounts: {combat_cockpit}"
+    );
+    assert!(
+        combat_cockpit["fire"]["lock"].is_object(),
+        "combat space.cockpit must carry fire.lock: {combat_cockpit}"
+    );
+    assert!(
+        combat_holo["torpedoes"]
+            .as_array()
+            .is_some_and(|t| t.iter().any(|x| x["relation"] == "hostile")),
+        "combat space.holotank must carry a hostile torpedo with relation: {combat_holo}"
+    );
+
+    // 2. Live asteroid cluster mining session (`pallas_inclined_belt`): rocks in `contacts[]`, `emcon: "STD"`.
+    let mut rig_cluster = stocked_with(Roster::default());
+    let (pilot_c, row_c) = chartered(&mut rig_cluster, "MinerFixture", 2);
+    let hull_c = ObjId(row_c.hull);
+    let desk_c = station_room(&rig_cluster.tw, "ceres_port", "room.c05_registry");
+    teleport(&mut rig_cluster.tw, pilot_c, desk_c);
+    let _ = run(&mut rig_cluster.tw, pilot_c, "+coop/refit prospector");
+    load(&mut rig_cluster, &row_c, 55, 60);
+    set_rate(&mut rig_cluster.tw, 3_600);
+    board(&mut rig_cluster, pilot_c);
+    let _ = run(
+        &mut rig_cluster.tw,
+        pilot_c,
+        "+ship/undock pallas_inclined_belt throttle=500",
+    );
+    let burn_c = drain_space_and_industry(&mut rig_cluster.tw);
+    land_quietly(&mut rig_cluster, &burn_c);
+    let _ = fire_quietly(&mut rig_cluster);
+    let arrival_ic = rig_cluster
+        .tw
+        .world()
+        .module_state::<tacsim::space::SpaceBubbleBook>()
+        .expect("SpaceBubbleBook")
+        .free_flights[&hull_c]
+        .cluster_arrival_ic_s
+        .expect("cluster_arrival_ic_s");
+    let real_s = (arrival_ic.saturating_sub(ic_now(&rig_cluster.tw)) + 3_599) / 3_600;
+    let t_arrive = rig_cluster.tw.world().now().saturating_add(real_s.max(6));
+    rig_cluster.tw.set_now(t_arrive);
+    let _ = rig_cluster.tw.fire_due(t_arrive.saturating_mul(1_000));
+    let open_submits = drain_space_and_industry(&mut rig_cluster.tw);
+    land_all(&mut rig_cluster, &open_submits);
+
+    let cluster_holo =
+        query_space_panel(&mut rig_cluster.tw, pilot_c, tacsim::space::HOLOTANK_FEED);
+    let cluster_cockpit = query_space_panel(
+        &mut rig_cluster.tw,
+        pilot_c,
+        tacsim::space::SPACE_COCKPIT_FEED,
+    );
+    assert_eq!(cluster_cockpit["emcon"], serde_json::json!("STD"));
+    assert_eq!(cluster_cockpit["pdc_mode"], serde_json::json!("AUTO"));
+    assert!(
+        cluster_holo.get("rocks").is_none(),
+        "server space.holotank puts rocks inside contacts[], never top-level rocks[]"
+    );
+    assert!(
+        cluster_holo["contacts"]
+            .as_array()
+            .is_some_and(|arr| arr.iter().any(|c| c["kind"] == "rock")),
+        "cluster space.holotank must carry kind=rock entries in contacts[]: {cluster_holo}"
+    );
+
+    // 3. Live 60 Hz 6-DOF docking session (`+helm/dock stickney`): `space.docking` keyframe.
+    let mut rig_dock = stocked_with(Roster {
+        seed_lane: Some(lane_without_the_kirkwood_interdiction()),
+        ..Roster::default()
+    });
+    let (pilot_d, row_d) = chartered(&mut rig_dock, "DockFixture", 3);
+    let hull_d = ObjId(row_d.hull);
+    load(&mut rig_dock, &row_d, 70, 50);
+    set_rate(&mut rig_dock.tw, 3_600);
+    board(&mut rig_dock, pilot_d);
+    let pending_d = undock_and_burn(&mut rig_dock, pilot_d, hull_d);
+    let leg1_d = i64::from(pending_d.plan.legs[0].secs);
+    let _ = fire_quietly(&mut rig_dock);
+    let _ = to_ic(&mut rig_dock, pending_d.plan.depart_ic + leg1_d / 2);
+    let _ = run(&mut rig_dock.tw, pilot_d, "+helm/decouple");
+    let _ = run(&mut rig_dock.tw, pilot_d, "+helm/autopilot stickney");
+    let auto_submits = drain(&mut rig_dock.tw);
+    land_quietly(&mut rig_dock, &auto_submits);
+    let arrival_d = journey(&rig_dock.tw, hull_d)
+        .and_then(|j| j.arrival_at())
+        .expect("arrival_d");
+    let _ = to_ic(&mut rig_dock, arrival_d - 7_200);
+    set_rate(&mut rig_dock.tw, 1);
+    let _ = to_ic(&mut rig_dock, arrival_d - 10);
+    let _ = run(&mut rig_dock.tw, pilot_d, "+helm/decouple");
+    let dock_events = rig_dock.tw.run(pilot_d, "+helm/dock stickney");
+    let docking_panel = dock_events
+        .iter()
+        .find_map(|(_, ev)| match ev {
+            OutputEvent::Panel { feed, data, .. }
+                if feed.as_str() == tacsim::space::SPACE_DOCKING_FEED =>
+            {
+                Some(data.clone())
+            }
+            _ => None,
+        })
+        .expect("space.docking panel keyframe emitted on +helm/dock stickney");
+    assert!(docking_panel["session_id"].is_string());
+    assert!(docking_panel["rcs_authority"].is_object());
+    assert!(
+        docking_panel.get("frames_stepped").is_none(),
+        "server space.docking does not emit frames_stepped"
+    );
+
+    verify_or_bless_space_fixture("space_cockpit.json", &combat_cockpit);
+    verify_or_bless_space_fixture("space_holotank.json", &combat_holo);
+    verify_or_bless_space_fixture("space_cluster_cockpit.json", &cluster_cockpit);
+    verify_or_bless_space_fixture("space_cluster_holotank.json", &cluster_holo);
+    verify_or_bless_space_fixture("space_docking.json", &docking_panel);
+}

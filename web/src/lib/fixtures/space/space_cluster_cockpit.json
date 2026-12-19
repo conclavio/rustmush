@@ -1,0 +1,64 @@
+{
+  "active_drones": 0,
+  "bodies": [
+    {
+      "bearing_deg": 321,
+      "distance_km": 578202676,
+      "id": "ceres",
+      "kind": "ceres",
+      "label": "CERES",
+      "name": "CERES",
+      "pitch_deg": -17,
+      "radius_km": 473,
+      "radius_px": 28
+    },
+    {
+      "bearing_deg": 279,
+      "distance_km": 708953274,
+      "id": "jupiter",
+      "kind": "jupiter",
+      "label": "JUPITER",
+      "name": "JUPITER",
+      "pitch_deg": -7,
+      "radius_km": 69911,
+      "radius_px": 14
+    },
+    {
+      "bearing_deg": 11,
+      "distance_km": 371350928,
+      "id": "sun",
+      "kind": "sun",
+      "label": "SOL",
+      "name": "SOL",
+      "pitch_deg": -12,
+      "radius_km": 696340,
+      "radius_px": 12
+    }
+  ],
+  "callsign": "Salt Moth",
+  "contacts": [],
+  "delta_v_mps": 662576,
+  "disabled": false,
+  "emcon": "STD",
+  "heat_permille": 0,
+  "hull_pct": 100,
+  "hull_status": "operational",
+  "matched_rock": null,
+  "mining": {
+    "active_drones": 0,
+    "approaching_rock": null,
+    "cluster": "pallas_inclined_belt",
+    "drones": [],
+    "laser": null,
+    "matched_rock": null
+  },
+  "pdc_mode": "AUTO",
+  "pitch_deg": -13,
+  "prograde_bearing_deg": 321.0,
+  "prograde_pitch_deg": -13.0,
+  "roll_deg": 0,
+  "site_id": "pallas",
+  "speed_mps": 12,
+  "thrust_permille": 0,
+  "yaw_deg": 321
+}
