@@ -80,8 +80,8 @@ namespace TacSim.UI
             {
                 if (!arr[i].IsObject) continue;
                 string comm = arr[i].Str("commodity", string.Empty).Trim();
-                int units = arr[i].Int("units", 0);
-                if (!string.IsNullOrEmpty(comm) && units <= 0 && !badOut.Contains(comm))
+                double units = arr[i].Double("units", 0.0);
+                if (!string.IsNullOrEmpty(comm) && units <= 0.0 && !badOut.Contains(comm))
                     badOut.Add(comm);
             }
         }
@@ -119,10 +119,11 @@ namespace TacSim.UI
                 if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "recipe") continue;
                 var def = kv.Value["def"];
                 var econ = TacSimComponentStudioModel.ComputeRecipeEconomics(def, goods);
+                string rawLabel = def.Str("label", string.Empty);
                 var row = new EvalRow
                 {
                     Id = kv.Key,
-                    Label = def.Str("label", kv.Key),
+                    Label = !string.IsNullOrEmpty(rawLabel) ? rawLabel : kv.Key,
                     RawWorkUnits = def.Int("work_units", 0),
                     WorkUnits = econ.WorkUnits,
                     OutputLots = def["output_lots"] != null && def["output_lots"].Kind == JsonKind.String
@@ -143,10 +144,11 @@ namespace TacSim.UI
                 var reqs = def["requires"].AsArray();
                 if (reqs != null)
                 {
+                    var seenReqs = new HashSet<string>(StringComparer.Ordinal);
                     for (int i = 0; i < reqs.Count; i++)
                     {
-                        string r = reqs[i].AsString();
-                        if (!string.IsNullOrWhiteSpace(r)) row.Requires.Add(r);
+                        string r = reqs[i].AsString().Trim();
+                        if (!string.IsNullOrEmpty(r) && seenReqs.Add(r)) row.Requires.Add(r);
                     }
                 }
                 evals.Add(row);
@@ -168,7 +170,7 @@ namespace TacSim.UI
                 int mid = posRates.Count / 2;
                 med = posRates.Count % 2 == 1 ? posRates[mid] : (posRates[mid - 1] + posRates[mid]) * 0.5;
             }
-            rep.MedianCrPerHour = Math.Round(med, 1);
+            rep.MedianCrPerHour = Math.Round(med, 1, MidpointRounding.AwayFromZero);
             double outlierCap = posRates.Count >= 3 ? Math.Max(500.0, rep.MedianCrPerHour * 3.0) : 500.0;
 
             bool hasGoods = goods != null && goods.Count > 0;
@@ -251,8 +253,8 @@ namespace TacSim.UI
                     Facility = keys[i],
                     RecipeCount = acc.count,
                     TotalWorkUnits = acc.wu,
-                    AvgMarginPct = Math.Round(acc.mSum / acc.count, 1),
-                    AvgCrPerHour = Math.Round(acc.rSum / acc.count, 1),
+                    AvgMarginPct = Math.Round(acc.mSum / acc.count, 1, MidpointRounding.AwayFromZero),
+                    AvgCrPerHour = Math.Round(acc.rSum / acc.count, 1, MidpointRounding.AwayFromZero),
                 });
             }
 
@@ -272,7 +274,7 @@ namespace TacSim.UI
             var def = entry["def"];
             var econ = TacSimComponentStudioModel.ComputeRecipeEconomics(def, goods);
             double baseVal = econ.GrossMarginCr > 0.0 ? econ.GrossMarginCr : econ.OutputValueCr;
-            nextWorkUnits = Math.Max(1, (int)Math.Round(baseVal / Math.Max(10.0, targetCrPerHour)));
+            nextWorkUnits = Math.Max(1, (int)Math.Round(baseVal / Math.Max(10.0, targetCrPerHour), MidpointRounding.AwayFromZero));
             def["work_units"] = JsonNode.FromLong(nextWorkUnits);
             return next;
         }
@@ -377,7 +379,7 @@ namespace TacSim.UI
                 {
                     var econ = TacSimComponentStudioModel.ComputeRecipeEconomics(def, goods);
                     double baseVal = econ.GrossMarginCr > 0.0 ? econ.GrossMarginCr : econ.OutputValueCr;
-                    int nextWu = baseVal > 0.0 ? Math.Max(1, (int)Math.Round(baseVal / Math.Max(10.0, targetCrPerHour))) : 1;
+                    int nextWu = baseVal > 0.0 ? Math.Max(1, (int)Math.Round(baseVal / Math.Max(10.0, targetCrPerHour), MidpointRounding.AwayFromZero)) : 1;
                     if (nextWu != rawWu)
                     {
                         defObj["work_units"] = JsonNode.FromLong(nextWu);

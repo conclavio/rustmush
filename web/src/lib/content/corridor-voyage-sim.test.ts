@@ -159,5 +159,18 @@ describe("corridor-voyage-sim", () => {
     expect(rep.unreachableLegCount).toBe(1);
     expect(rep.legs[0]?.unreachableRoute).toBe(true);
     expect(rep.warnings.some((w) => w.includes("No corridor route connects"))).toBe(true);
+
+    // Sums bid intake across multiple vendors bidding the same max price at a port
+    const multiBidDoc: JsonValue = {
+      manifest: { id: "tacsim.lane.multibid", version: 1 },
+      entries: {
+        port_a: { kind: "port", def: { venue: "A", location: "a", vendors: [{ asks: [{ good: "metals", price_major: 100 }], bids: [] }] } },
+        port_b: { kind: "port", def: { venue: "B", location: "b", vendors: [{ asks: [], bids: [{ good: "metals", price_major: 250, intake: 60 }] }, { asks: [], bids: [{ good: "metals", price_major: 250, intake: 70 }] }] } },
+        r: { kind: "route", def: { from: "a", to: "b", duration_days: 2 } },
+      },
+    };
+    const mbRep = simulateCorridorVoyages(multiBidDoc, [], "dray");
+    expect(mbRep.legs[0]?.sellBidIntake).toBe(130);
+    expect(mbRep.legs[0]?.thinMarket).toBe(false);
   });
 });

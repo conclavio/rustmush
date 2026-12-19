@@ -324,6 +324,8 @@ export function simulateCorridorVoyages(
             const prev = bids.get(g);
             if (prev === undefined || p > prev.price) {
               bids.set(g, { price: p, intake });
+            } else if (p === prev.price) {
+              bids.set(g, { price: p, intake: prev.intake + intake });
             }
           }
         }
@@ -338,6 +340,8 @@ export function simulateCorridorVoyages(
       });
     }
   }
+
+  ports.sort((a, b) => a.portId.localeCompare(b.portId));
 
   const allGoods = new Set<string>();
   for (const p of ports) {

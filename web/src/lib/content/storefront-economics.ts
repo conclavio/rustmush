@@ -167,9 +167,12 @@ export function analyzePortStorefrontEconomics(
       const p = asNum(a.price_major, 0);
       if (!g) continue;
       if (p > 0) {
-        askByGood.set(g, p);
+        const prev = askByGood.get(g);
+        if (prev === undefined || prev <= 0 || p < prev) {
+          askByGood.set(g, p);
+        }
       } else {
-        askByGood.set(g, 0);
+        if (!askByGood.has(g)) askByGood.set(g, 0);
         unpricedGoods.add(g);
       }
     }
@@ -183,9 +186,14 @@ export function analyzePortStorefrontEconomics(
       const intake = Math.max(0, asNum(b.intake, 0));
       if (!g) continue;
       if (p > 0) {
-        bidByGood.set(g, { price: p, intake });
+        const prev = bidByGood.get(g);
+        if (prev === undefined || p > prev.price) {
+          bidByGood.set(g, { price: p, intake });
+        } else if (p === prev.price) {
+          bidByGood.set(g, { price: p, intake: prev.intake + intake });
+        }
       } else {
-        bidByGood.set(g, { price: 0, intake });
+        if (!bidByGood.has(g)) bidByGood.set(g, { price: 0, intake });
         unpricedGoods.add(g);
       }
     }

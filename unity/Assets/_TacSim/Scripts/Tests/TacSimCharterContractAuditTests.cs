@@ -68,6 +68,23 @@ namespace TacSim.Tests
             Assert.That(after.ErrorCount, Is.EqualTo(0));
             Assert.That(after.WarningCount, Is.EqualTo(0));
             Assert.That(after.TechnicianDuties, Is.EqualTo(1));
+            Assert.That(after.CrewContracts.Count, Is.EqualTo(1));
+            Assert.That(after.PassengerContracts.Count, Is.EqualTo(2));
+
+            // Same-pack prefixed NPC references resolve cleanly in both audit and repair
+            var prefDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.cast.prefixed"", ""version"": 1 },
+                ""entries"": {
+                    ""npc.vera"": { ""kind"": ""npc"", ""def"": { ""name"": ""Vera"", ""profile"": { ""command_refs"": [] } } },
+                    ""crew.vera"": { ""kind"": ""crew_offer"", ""def"": { ""npc"": ""tacsim.cast.prefixed.npc.vera"", ""terms"": { ""port"": ""ceres"", ""duties"": [""mining""] } } }
+                }
+            }");
+            var prefRep = TacSimCharterContractAuditModel.Audit(prefDoc);
+            Assert.That(prefRep.Findings.Exists(f => f.Code == "ORPHAN_CONTRACT_NPC"), Is.False);
+            Assert.That(prefRep.Findings.Exists(f => f.Code == "MISSING_CHARTER_COMMAND"), Is.True);
+            var prefFixed = TacSimCharterContractAuditModel.Repair(prefDoc, out int prefFixes);
+            Assert.That(prefFixes, Is.EqualTo(1));
+            Assert.That(TacSimCharterContractAuditModel.Audit(prefFixed).Findings.Count, Is.EqualTo(0));
         }
     }
 }

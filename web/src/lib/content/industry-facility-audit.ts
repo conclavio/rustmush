@@ -129,7 +129,13 @@ export function auditIndustryPack(
     const econ = computeRecipeEconomics(def as JsonValue, [...goodsCatalog]);
     const label = typeof def.label === "string" && def.label ? def.label : id;
     const reqs = Array.isArray(def.requires)
-      ? def.requires.filter((r): r is string => typeof r === "string" && r.trim().length > 0)
+      ? Array.from(
+          new Set(
+            def.requires
+              .filter((r): r is string => typeof r === "string" && r.trim().length > 0)
+              .map((r) => r.trim()),
+          ),
+        )
       : [];
     const rawWorkUnits = typeof def.work_units === "number" && Number.isFinite(def.work_units)
       ? def.work_units
@@ -374,12 +380,13 @@ function mergeRecipeIoLines(lines: unknown): {
   for (const raw of lines) {
     const rec = asRecord(raw);
     const comm = typeof rec.commodity === "string" ? rec.commodity.trim() : "";
-    const units = Math.max(1, Math.round(Number(rec.units ?? 0)));
+    const rawUnits = typeof rec.units === "number" && Number.isFinite(rec.units) ? rec.units : 0;
+    const units = Math.max(1, Math.round(rawUnits));
     if (!comm) {
       changed = true;
       continue;
     }
-    if (Number(rec.units ?? 0) !== units) changed = true;
+    if (rec.units !== units) changed = true;
     if (byComm.has(comm)) changed = true;
     byComm.set(comm, (byComm.get(comm) ?? 0) + units);
   }
@@ -433,7 +440,13 @@ export function repairIndustryPack(
     }
 
     const reqs = Array.isArray(def.requires)
-      ? def.requires.filter((r): r is string => typeof r === "string" && r.trim().length > 0)
+      ? Array.from(
+          new Set(
+            def.requires
+              .filter((r): r is string => typeof r === "string" && r.trim().length > 0)
+              .map((r) => r.trim()),
+          ),
+        )
       : [];
     if (reqs.length === 0) {
       const isHull = outRes.merged.some((l) => l.commodity.startsWith("tacsim.hull_kit."));

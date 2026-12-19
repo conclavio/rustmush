@@ -152,5 +152,32 @@ describe("storefront-economics", () => {
     const after = analyzePortStorefrontEconomics(fixed.nextDef);
     expect(after.samePortArbitrageGoods).toEqual([]);
     expect(after.vendors[0]?.invertedSpreadCount).toBe(0);
+
+    // Duplicate asks/bids on one vendor keep min positive ask and max positive bid (matching Pass 1)
+    const dupQuotesPort: Record<string, unknown> = {
+      venue: "Dup Quotes",
+      orgs: [{ id: "o", capital_major: 100000 }],
+      vendors: [
+        {
+          org: "o",
+          stock: [{ good: "water", qty: 200 }],
+          asks: [
+            { good: "water", price_major: 40 },
+            { good: "water", price_major: 80 },
+          ],
+          bids: [
+            { good: "water", price_major: 50, intake: 20 },
+            { good: "water", price_major: 50, intake: 30 },
+            { good: "water", price_major: 30, intake: 10 },
+          ],
+        },
+      ],
+    };
+    const dupRep = analyzePortStorefrontEconomics(dupQuotesPort);
+    expect(dupRep.samePortArbitrageGoods).toEqual(["water"]);
+    expect(dupRep.vendors[0]?.invertedSpreadCount).toBe(1);
+    expect(dupRep.vendors[0]?.spreads[0]?.askCr).toBe(40);
+    expect(dupRep.vendors[0]?.spreads[0]?.bidCr).toBe(50);
+    expect(dupRep.vendors[0]?.spreads[0]?.intakeQty).toBe(50);
   });
 });

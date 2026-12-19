@@ -148,5 +148,20 @@ describe("crew_offer parsing & auditCharterContracts", () => {
     expect(after.errorCount).toBe(0);
     expect(after.warnCount).toBe(0);
     expect(after.dutyCounts.technician).toBe(1);
+
+    // Same-pack prefixed NPC references resolve cleanly in both audit and repair
+    const prefixedDoc: JsonValue = {
+      manifest: { id: "tacsim.cast.prefixed", version: 1 },
+      entries: {
+        "npc.vera": { kind: "npc", def: { name: "Vera", profile: { command_refs: [] } } },
+        "crew.vera": { kind: "crew_offer", def: { npc: "tacsim.cast.prefixed.npc.vera", terms: { port: "ceres", duties: ["mining"] } } },
+      },
+    };
+    const prefBefore = auditCharterContracts(prefixedDoc);
+    expect(prefBefore.findings.some((f) => f.code === "ORPHAN_CONTRACT_NPC")).toBe(false);
+    expect(prefBefore.findings.some((f) => f.code === "MISSING_CHARTER_COMMAND")).toBe(true);
+    const { doc: prefFixed, fixedCount: prefFixes } = repairCharterContracts(prefixedDoc);
+    expect(prefFixes).toBe(1);
+    expect(auditCharterContracts(prefFixed).findings).toEqual([]);
   });
 });

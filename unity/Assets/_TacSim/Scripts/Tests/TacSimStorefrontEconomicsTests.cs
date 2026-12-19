@@ -151,6 +151,24 @@ namespace TacSim.Tests
             var after = TacSimStorefrontEconomicsModel.AnalyzePort(fixedDoc["entries"]["edge_port"]["def"]);
             Assert.AreEqual(0, after.SamePortArbitrageGoods.Count);
             Assert.AreEqual(0, after.Vendors[0].InvertedSpreadCount);
+
+            // Duplicate asks/bids on one vendor keep min positive ask & max positive bid (matching Pass 1)
+            var dupDoc = JsonNode.Parse(@"{
+                ""venue"": ""Dup Quotes"",
+                ""orgs"": [{ ""id"": ""o"", ""capital_major"": 100000 }],
+                ""vendors"": [{
+                    ""org"": ""o"",
+                    ""stock"": [{ ""good"": ""water"", ""qty"": 200 }],
+                    ""asks"": [{ ""good"": ""water"", ""price_major"": 40 }, { ""good"": ""water"", ""price_major"": 80 }],
+                    ""bids"": [{ ""good"": ""water"", ""price_major"": 50, ""intake"": 20 }, { ""good"": ""water"", ""price_major"": 50, ""intake"": 30 }, { ""good"": ""water"", ""price_major"": 30, ""intake"": 10 }]
+                }]
+            }");
+            var dupRep = TacSimStorefrontEconomicsModel.AnalyzePort(dupDoc);
+            CollectionAssert.AreEqual(new[] { "water" }, dupRep.SamePortArbitrageGoods);
+            Assert.AreEqual(1, dupRep.Vendors[0].InvertedSpreadCount);
+            Assert.AreEqual(40.0, dupRep.Vendors[0].Spreads[0].AskCr.Value, 0.001);
+            Assert.AreEqual(50.0, dupRep.Vendors[0].Spreads[0].BidCr.Value, 0.001);
+            Assert.AreEqual(50.0, dupRep.Vendors[0].Spreads[0].IntakeQty, 0.001);
         }
     }
 }

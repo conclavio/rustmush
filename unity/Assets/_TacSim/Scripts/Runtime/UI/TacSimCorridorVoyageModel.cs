@@ -55,6 +55,7 @@ namespace TacSim.UI
     {
         private struct HullSpec
         {
+            public string Id;
             public string Label;
             public double HoldMassKg;
             public double HoldVolL;
@@ -66,10 +67,10 @@ namespace TacSim.UI
         private static HullSpec GetHull(string hullId)
         {
             if (string.Equals(hullId, "dray_p", StringComparison.Ordinal))
-                return new HullSpec { Label = "Dray-P Fast Trader (86t)", HoldMassKg = 86000, HoldVolL = 103200, DailyCostCr = 1250, TimeFactor = 0.65, AcceptsStowage = new[] { "stow.bulk", "stow.ore" } };
+                return new HullSpec { Id = "dray_p", Label = "Dray-P Fast Trader (86t)", HoldMassKg = 86000, HoldVolL = 103200, DailyCostCr = 1250, TimeFactor = 0.65, AcceptsStowage = new[] { "stow.bulk", "stow.ore" } };
             if (string.Equals(hullId, "corvette", StringComparison.Ordinal))
-                return new HullSpec { Label = "Corvette Armed Runner (100t)", HoldMassKg = 100000, HoldVolL = 120000, DailyCostCr = 2400, TimeFactor = 0.45, AcceptsStowage = new[] { "stow.bulk" } };
-            return new HullSpec { Label = "Dray Freighter (100t)", HoldMassKg = 100000, HoldVolL = 120000, DailyCostCr = 800, TimeFactor = 1.0, AcceptsStowage = new[] { "stow.bulk" } };
+                return new HullSpec { Id = "corvette", Label = "Corvette Armed Runner (100t)", HoldMassKg = 100000, HoldVolL = 120000, DailyCostCr = 2400, TimeFactor = 0.45, AcceptsStowage = new[] { "stow.bulk" } };
+            return new HullSpec { Id = "dray", Label = "Dray Freighter (100t)", HoldMassKg = 100000, HoldVolL = 120000, DailyCostCr = 800, TimeFactor = 1.0, AcceptsStowage = new[] { "stow.bulk" } };
         }
 
         private static bool HullAccepts(HullSpec hull, string stowage)
@@ -145,7 +146,7 @@ namespace TacSim.UI
             string hullId = "dray")
         {
             var hull = GetHull(hullId);
-            var rep = new StudioCorridorVoyageReport { HullId = hullId, HullLabel = hull.Label };
+            var rep = new StudioCorridorVoyageReport { HullId = hull.Id, HullLabel = hull.Label };
             if (corridorDoc == null || !corridorDoc.IsObject) return rep;
             var entries = corridorDoc["entries"].AsObject();
             if (entries == null) return rep;
@@ -278,6 +279,7 @@ namespace TacSim.UI
                                     {
                                         allGoods.Add(g);
                                         if (!pd.Bids.TryGetValue(g, out var prev) || p > prev.price) pd.Bids[g] = (p, intake);
+                                        else if (p == prev.price) pd.Bids[g] = (p, prev.intake + intake);
                                     }
                                 }
                             }
@@ -286,6 +288,8 @@ namespace TacSim.UI
                     ports.Add(pd);
                 }
             }
+
+            ports.Sort((a, b) => string.CompareOrdinal(a.PortId, b.PortId));
 
             foreach (string g in allGoods)
             {
@@ -314,12 +318,12 @@ namespace TacSim.UI
                 }
                 bool unreachableRoute = !found && !sameLoop;
                 if (!found) { rawDays = sameLoop ? 0.5 : 4.0; haz = 0; intr = 0; hops = sameLoop ? 0 : 1; }
-                double effDays = Math.Round(Math.Max(0.5, (sameLoop ? 0.5 : rawDays) * hull.TimeFactor), 2);
-                int gross = (int)Math.Round(units * (sellPrice - buyPrice));
-                int opCost = (int)Math.Round(effDays * hull.DailyCostCr);
+                double effDays = Math.Round(Math.Max(0.5, (sameLoop ? 0.5 : rawDays) * hull.TimeFactor), 2, MidpointRounding.AwayFromZero);
+                int gross = (int)Math.Round(units * (sellPrice - buyPrice), MidpointRounding.AwayFromZero);
+                int opCost = (int)Math.Round(effDays * hull.DailyCostCr, MidpointRounding.AwayFromZero);
                 int net = gross - opCost;
-                int netDay = (int)Math.Round(net / Math.Max(0.5, effDays));
-                int riskAdj = (int)Math.Round(netDay / (1.0 + haz * 0.15 + intr * 0.1));
+                int netDay = (int)Math.Round(net / Math.Max(0.5, effDays), MidpointRounding.AwayFromZero);
+                int riskAdj = (int)Math.Round(netDay / (1.0 + haz * 0.15 + intr * 0.1), MidpointRounding.AwayFromZero);
                 buyPort.Stock.TryGetValue(g, out double buyStock);
                 bool thinMarket = sellIntake > 0 && sellIntake < units;
 
@@ -334,13 +338,13 @@ namespace TacSim.UI
                     SellVenue = sellPort.Venue,
                     AskCr = buyPrice,
                     BidCr = sellPrice,
-                    BuyStockQty = (int)Math.Round(buyStock),
+                    BuyStockQty = (int)Math.Round(buyStock, MidpointRounding.AwayFromZero),
                     SellBidIntake = sellIntake,
                     UnitsLoaded = units,
                     HopCount = hops,
                     EffectiveDays = effDays,
-                    CumulativeHazard = Math.Round(haz, 1),
-                    CumulativeInterdiction = Math.Round(intr, 1),
+                    CumulativeHazard = Math.Round(haz, 1, MidpointRounding.AwayFromZero),
+                    CumulativeInterdiction = Math.Round(intr, 1, MidpointRounding.AwayFromZero),
                     GrossProfitCr = gross,
                     OperatingCostCr = opCost,
                     NetProfitCr = net,
