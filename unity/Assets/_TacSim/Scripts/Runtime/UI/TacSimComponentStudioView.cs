@@ -54,6 +54,8 @@ namespace TacSim.UI
         public StudioGoodsAuditReport LastGoodsAudit { get; private set; }
         public StudioWorkshopTariffAuditReport LastWorkshopAudit { get; private set; }
         public StudioCabTemplatesAuditReport LastCabTemplatesAudit { get; private set; }
+        public StudioResourceTableAuditReport LastResourceAudit { get; private set; }
+        public StudioToolSortieReport LastToolSortieAudit { get; private set; }
         public StudioMindScriptAnalysis LastMindAnalysis { get; private set; }
         public StudioGovernedHardwareReport LastHardwareReport { get; private set; }
         public StudioHardwareRecipeReport LastHardwareRecipeReport { get; private set; }
@@ -731,29 +733,54 @@ namespace TacSim.UI
         private void RenderToolDef(List<(string label, float pct, string value, Color color)> bars)
         {
             var summary = TacSimComponentStudioModel.ComputeToolRoleSummary(_doc);
+            var sortie = TacSimResourceToolAuditModel.AnalyzeToolSortie(_doc);
+            LastToolSortieAudit = sortie;
             _headerText.text = $"Mining Tool: {_doc.Str("label", _doc.Str("id", "tool"))}  [{summary.RoleKind}]";
-            _telemetryText.text = string.Join("\n", summary.Highlights);
+            string extra = sortie.RoleKind == "battery"
+                ? $"\nSortie: {sortie.RegolithRangeKm:0.#} km regolith ({sortie.OutAndBackRadiusKm:0.#} km radius) | {sortie.DrillCyclesBeforeReserve} drill cycles | {sortie.FullRechargeHours:0.#}h recharge"
+                : sortie.RoleKind == "scanner"
+                    ? $"\nFootprint: {sortie.ScanSideM}m ({sortie.ScanAreaKm2:0.##} km2) | Sounding: {sortie.SoundSideM}m | Quiet: {sortie.QuietSideM}m"
+                    : sortie.RoleKind == "drill"
+                        ? $"\nSortie: {sortie.MaxCyclesOnRefBattery} cycles ({sortie.SortieHoursOnRefBattery:0.#}h) | Rich: {sortie.RichYieldTonnesPerHour:0.#} t/hr ({sortie.RichYieldPerSortieT} t/charge)"
+                        : string.Empty;
+            _telemetryText.text = string.Join("\n", summary.Highlights) + extra;
             _chartTitleText.text = "MINING TOOL PERFORMANCE METRICS";
             for (int i = 0; i < summary.Highlights.Count && i < MaxBars; i++)
                 bars.Add(($"Metric {i + 1}", 0.72f, summary.Highlights[i], new Color(0.28f, 0.74f, 0.68f)));
-            _detailText.text = _doc.Str("note", string.Empty);
+            _detailText.text = sortie.Findings.Count > 0 ? $"{sortie.Findings[0].Code}: {sortie.Findings[0].Message}" : _doc.Str("note", string.Empty);
             SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
         }
 
         private void RenderResourceTable(List<(string label, float pct, string value, Color color)> bars)
         {
+            var resAudit = TacSimResourceToolAuditModel.AuditResourceTable(_doc, _catalog != null ? _catalog.Goods : null);
+            LastResourceAudit = resAudit;
             var list = _doc["resources"].AsArray();
             int count = list != null ? list.Count : 0;
-            _headerText.text = $"Mineral Resource Table ({count} definitions)";
-            _telemetryText.text = "Use the entry list on the left or Raw JSON to inspect resource codes and families.";
+            _headerText.text = $"Mineral Resource Table ({count} definitions · {resAudit.CoveredFamilyCount} linked to goods)";
+            _telemetryText.text = $"Audit: {resAudit.ErrorCount} errors, {resAudit.WarningCount} warnings  |  Orphan families: {resAudit.OrphanFamilyCount}";
             _chartTitleText.text = "RESOURCE DEFINITIONS";
             if (list != null)
             {
                 for (int i = 0; i < list.Count && i < MaxBars; i++)
                     bars.Add((list[i].Str("code", $"R{i}"), 0.65f, $"{list[i].Str("label", string.Empty)} [{list[i].Str("family", string.Empty)}]", new Color(0.32f, 0.62f, 0.88f)));
             }
-            _detailText.text = string.Empty;
+            _detailText.text = resAudit.Findings.Count > 0 ? $"{resAudit.Findings[0].Code}: {resAudit.Findings[0].Message}" : "All resource codes and family cross-references verified.";
             SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+        }
+
+        public void TriggerNormalizeResourceCodes()
+        {
+            if (_doc == null || _shape != ComponentDocShape.ResourceTable) return;
+            var next = TacSimResourceToolAuditModel.NormalizeResourceCodes(_doc, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} resource ticker code(s).");
+        }
+
+        public void TriggerNormalizeToolParams()
+        {
+            if (_doc == null || _shape != ComponentDocShape.ToolDef) return;
+            var next = TacSimResourceToolAuditModel.NormalizeToolSortieParams(_doc, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} mining tool parameter bound(s).");
         }
 
         private void RenderMindScript(List<(string label, float pct, string value, Color color)> bars)

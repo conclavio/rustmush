@@ -51,6 +51,12 @@
     repairCabTemplateConflicts,
   } from "$lib/content/workshop-cab-audit";
   import {
+    analyzeToolSortie,
+    auditResourceTable,
+    normalizeResourceCodes,
+    normalizeToolSortieParams,
+  } from "$lib/content/resource-tool-audit";
+  import {
     analyzeMindScript,
     buildMindStarterTemplate,
   } from "$lib/content/mind-script-editor";
@@ -2361,15 +2367,40 @@
       </div>
     </div>
   {:else if shape === "resource_table"}
+    {@const resAudit = auditResourceTable(documentJson, goodsCatalog)}
+    <div class="calc-box" data-testid="resource-table-audit">
+      <div class="calc-head">
+        <strong>
+          Mineral Resource Cross-Reference ({resAudit.resourceCount} resources · {resAudit.coveredFamilyCount} linked to goods · {resAudit.errorCount} errors, {resAudit.warnCount} warnings)
+        </strong>
+        {#if documentJson && resAudit.findings.some((f) => f.code === "DUPLICATE_RESOURCE_CODE" || f.code === "INVALID_RESOURCE_CODE")}
+          <button
+            type="button"
+            class="mini-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              const { doc: fixed, fixedCount } = normalizeResourceCodes(documentJson);
+              if (fixedCount > 0) onChange(fixed);
+            }}
+          >
+            Normalize Resource Codes
+          </button>
+        {/if}
+      </div>
+      {#each resAudit.findings as f, idx (`${f.code}-${f.resourceId}-${idx}`)}
+        <div class="warn-line">[{f.code}] {f.message}</div>
+      {/each}
+    </div>
     <div class="resource-grid">
       {#each resourceRows as r (r.id)}
+        {@const xref = resAudit.rows.find((row) => row.id === String(r.id))}
         <div class="item-card">
           <div class="card-top">
             <strong>{String(r.code)} — {String(r.label)}</strong>
             <span class="kind-pill">{String(r.family)}</span>
           </div>
           <div class="card-sub">
-            <code>{String(r.id)}</code> · {String(r.note ?? "")}
+            <code>{String(r.id)}</code> · {xref && xref.linkedGoods.length > 0 ? `Goods: ${xref.linkedGoods.join(", ")}` : "No market goods linked"} · {String(r.note ?? "")}
           </div>
         </div>
       {/each}
@@ -2377,10 +2408,39 @@
   {:else if shape === "tool_def" && documentJson && typeof documentJson === "object"}
     {@const tool = documentJson as Record<string, unknown>}
     {@const toolSummary = computeToolRoleSummary(documentJson)}
+    {@const sortie = analyzeToolSortie(documentJson)}
     <div class="inspector-pane">
       <div class="inspector-head">
         <h4>Mining Tool: {String(tool.label ?? tool.id)} (<code>{String(tool.id)}</code>)</h4>
         <span class="kind-pill accent">{toolSummary.roleKind}</span>
+      </div>
+      <div class="calc-box" data-testid="tool-sortie-audit">
+        <div class="calc-head">
+          <strong>
+            Doc 20 Sortie Endurance &amp; Coverage ({sortie.errorCount} errors, {sortie.warnCount} warnings)
+          </strong>
+          {#if sortie.findings.length > 0}
+            <button
+              type="button"
+              class="mini-btn"
+              onclick={() => {
+                if (!documentJson) return;
+                const { doc: fixed, fixedCount } = normalizeToolSortieParams(documentJson);
+                if (fixedCount > 0) onChange(fixed);
+              }}
+            >
+              Normalize Tool Bounds
+            </button>
+          {/if}
+        </div>
+        <div class="band-list">
+          {#each sortie.headlineMetrics as m, idx (idx)}
+            <span class="band-pill"><strong>{m.label}:</strong> {m.value}</span>
+          {/each}
+        </div>
+        {#each sortie.findings as f, idx (`${f.code}-${idx}`)}
+          <div class="warn-line">[{f.code}] {f.message}</div>
+        {/each}
       </div>
       {#if toolSummary.highlights.length > 0}
         <div class="calc-box">
