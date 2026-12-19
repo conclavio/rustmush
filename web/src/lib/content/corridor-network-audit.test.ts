@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
+import {
+  auditCorridorNetwork,
+  symmetrizeAsymmetricRoutes,
+} from "./corridor-network-audit";
+
+function buildCorridorFixture(): JsonValue {
+  return {
+    manifest: { id: "tacsim.lane.test", version: 1, kind: "campaign_seed" },
+    entries: {
+      ceres_freeport: { kind: "location", def: { label: "Ceres", body: "ceres" } },
+      stickney_yards: { kind: "location", def: { label: "Stickney", body: "phobos" } },
+      lost_rock: { kind: "location", def: { label: "Lost Rock", body: "vesta" } },
+      ceres_port: {
+        kind: "port",
+        def: {
+          location: "ceres_freeport",
+          venue: "ceres",
+          orgs: [
+            { id: "exchange", name: "Freeport Exchange", capital_major: 250000 },
+          ],
+          vendors: [
+            {
+              org: "exchange",
+              asks: [
+                { good: "propellant", price_major: 40 },
+                { good: "provisions", price_major: 10 },
+              ],
+              bids: [{ good: "metals", price_major: 190, intake: 200 }],
+            },
+          ],
+          routes: { stickney: ["ceres_stickney"] },
+        },
+      },
+      stickney_port: {
+        kind: "port",
+        def: {
+          location: "stickney_yards",
+          venue: "stickney",
+          orgs: [{ id: "kasei", name: "Kasei Metals", capital_major: 40000 }],
+          vendors: [
+            {
+              org: "ghost_org",
+              asks: [{ good: "metals", price_major: 210 }],
+              bids: [],
+            },
+          ],
+          routes: { ceres: ["stickney_ceres", "nonexistent_route"] },
+        },
+      },
+      lost_port: {
+        kind: "port",
+        def: {
+          location: "lost_rock",
+          venue: "lost",
+          site: { name: "Lost Rock Site" },
+        },
+      },
+      ceres_stickney: {
+        kind: "route",
+        def: {
+          from: "ceres_freeport",
+          to: "stickney_yards",
+          legs: [{ to: "stickney_yards", base_s: 100000 }],
+          propellant: 4,
+        },
+      },
+      stickney_ceres: {
+        kind: "route",
+        def: {
+          from: "stickney_yards",
+          to: "ceres_freeport",
+          legs: [{ to: "ceres_freeport", base_s: 160000 }],
+          propellant: 8,
+        },
+      },
+    },
+  };
+}
+
+describe("auditCorridorNetwork & symmetrizeAsymmetricRoutes", () => {
+  it("flags isolated ports, dangling route refs, thin capital, missing supplies, vendor org mismatch, and asymmetric pairs", () => {
+    const doc = buildCorridorFixture();
+    const report = auditCorridorNetwork(doc);
+
+    expect(report.anchorLocationId).toBe("ceres_freeport");
+    expect(report.portCount).toBe(3);
+    expect(report.hubCount).toBe(2);
+    expect(report.siteCount).toBe(1);
+    expect(report.reachablePortCount).toBe(2);
+    expect(report.stronglyConnected).toBe(false);
+    expect(report.totalCorridorCapitalCr).toBe(290000);
+    expect(report.asymmetricPairs).toHaveLength(1);
+    expect(report.asymmetricPairs[0]?.deltaPct).toBe(38);
+
+    const codes = report.findings.map((f) => f.code);
+    expect(codes).toContain("ISOLATED_PORT");
+    expect(codes).toContain("MISSING_PORT_ROUTE_REF");
+    expect(codes).toContain("UNASSIGNED_VENDOR_ORG");
+    expect(codes).toContain("MISSING_ESSENTIAL_SUPPLY");
+    expect(codes).toContain("THIN_PORT_CAPITAL");
+    expect(codes).toContain("ASYMMETRIC_ROUTE_PAIR");
+  });
+
+  it("symmetrizes asymmetric opposing routes in one click", () => {
+    const doc = buildCorridorFixture();
+    const { doc: repaired, fixedCount } = symmetrizeAsymmetricRoutes(doc);
+    expect(fixedCount).toBe(1);
+
+    const after = auditCorridorNetwork(repaired);
+    expect(after.asymmetricPairs).toHaveLength(0);
+    expect(
+      after.findings.some((f) => f.code === "ASYMMETRIC_ROUTE_PAIR"),
+    ).toBe(false);
+
+    const entries = (repaired as Record<string, Record<string, unknown>>).entries ?? {};
+    const fwdDef = (entries.ceres_stickney as Record<string, Record<string, unknown>>)?.def ?? {};
+    const revDef = (entries.stickney_ceres as Record<string, Record<string, unknown>>)?.def ?? {};
+    expect((fwdDef.legs as Array<{ base_s: number }>)[0]?.base_s).toBe(130000);
+    expect((revDef.legs as Array<{ base_s: number }>)[0]?.base_s).toBe(130000);
+    expect(fwdDef.propellant).toBe(6);
+    expect(revDef.propellant).toBe(6);
+  });
+});

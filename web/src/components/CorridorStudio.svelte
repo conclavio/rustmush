@@ -45,6 +45,10 @@
     computeClaimBlockHeat,
     computeCorridorArbitrage,
   } from "$lib/content/corridor-arbitrage";
+  import {
+    auditCorridorNetwork,
+    symmetrizeAsymmetricRoutes,
+  } from "$lib/content/corridor-network-audit";
   import { analyzeRelayNetwork } from "$lib/content/hardware-relay-studio";
   import RegionBiomePanel from "./RegionBiomePanel.svelte";
   import OuterBodiesStudio from "./OuterBodiesStudio.svelte";
@@ -63,7 +67,7 @@
 
   let filter = $state<CorridorFilter>("all");
   let selectedId = $state<string | null>(null);
-  let visualTab = $state<"map" | "arbitrage" | "hidden">("map");
+  let visualTab = $state<"map" | "arbitrage" | "network" | "hidden">("map");
 
   const entries = $derived<CorridorEntrySummary[]>(
     extractCorridorEntries(documentJson),
@@ -78,6 +82,9 @@
     hasCorridorNetwork
       ? computeCorridorArbitrage(documentJson, catalog?.goods ?? [])
       : [],
+  );
+  const networkAudit = $derived(
+    hasCorridorNetwork ? auditCorridorNetwork(documentJson) : null,
   );
 
   const filteredEntries = $derived<CorridorEntrySummary[]>(
@@ -234,6 +241,14 @@
         onclick={() => (visualTab = "arbitrage")}
       >
         Trade Arbitrage ({arbitrageRows.length})
+      </button>
+      <button
+        type="button"
+        class="filter-pill"
+        class:active={visualTab === "network"}
+        onclick={() => (visualTab = "network")}
+      >
+        Network Audit ({networkAudit?.findings.length ?? 0})
       </button>
       <button
         type="button"
@@ -438,6 +453,102 @@
           {documentJson}
           goods={catalog?.goods ?? []}
         />
+      {/if}
+    </div>
+  {:else if hasCorridorNetwork && visualTab === "network" && networkAudit}
+    <div class="visual-deck" data-testid="corridor-network-audit">
+      <div class="section-head">
+        <strong>
+          Corridor Connectivity &amp; Market Liquidity Audit ({networkAudit.reachablePortCount}/{networkAudit.portCount} reachable · {networkAudit.totalCorridorCapitalCr.toLocaleString()} cr org capital)
+        </strong>
+        {#if networkAudit.asymmetricPairs.length > 0 && documentJson}
+          <button
+            type="button"
+            class="mini-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              const { doc: repaired, fixedCount } = symmetrizeAsymmetricRoutes(documentJson);
+              if (fixedCount > 0) onChange(repaired);
+            }}
+          >
+            Symmetrize Asymmetric Routes ({networkAudit.asymmetricPairs.length})
+          </button>
+        {/if}
+      </div>
+      <div class="vis-hint">
+        Anchor: {networkAudit.anchorLocationId ?? "none"} · {networkAudit.stronglyConnected ? "Strongly connected" : "Graph gaps detected"} · {networkAudit.totalVendors} vendors ({networkAudit.totalAsks} asks / {networkAudit.totalBids} bids) · {networkAudit.errorCount} errors, {networkAudit.warnCount} warnings
+      </div>
+      {#if networkAudit.ports.length > 0}
+        <div class="arb-table-wrap">
+          <table class="arb-table" aria-label="Corridor port connectivity and liquidity table">
+            <thead>
+              <tr>
+                <th>Port</th>
+                <th>Routes (In/Out)</th>
+                <th>Graph</th>
+                <th>Org Capital</th>
+                <th>Supplies</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each networkAudit.ports as p (p.portId)}
+                <tr class:loop-warn={!p.reachableFromAnchor || !p.canReturnToAnchor}>
+                  <td>
+                    <button
+                      type="button"
+                      class="link-btn"
+                      onclick={() => {
+                        filter = "port";
+                        selectedId = p.portId;
+                      }}
+                    >
+                      {p.venue}
+                    </button>
+                  </td>
+                  <td>{p.inboundRoutes} / {p.outboundRoutes}</td>
+                  <td>
+                    {#if p.reachableFromAnchor && p.canReturnToAnchor}
+                      <span class="pos">Connected</span>
+                    {:else if p.reachableFromAnchor}
+                      <span class="neg">One-Way</span>
+                    {:else}
+                      <span class="neg">Isolated</span>
+                    {/if}
+                  </td>
+                  <td>{p.isMiningSite ? "Mining Site" : `${p.totalCapitalCr.toLocaleString()} cr`}</td>
+                  <td>
+                    {#if p.isMiningSite}
+                      —
+                    {:else}
+                      {p.sellsPropellant ? "Fuel" : "No Fuel"} · {p.sellsProvisions ? "Food" : "No Food"}
+                    {/if}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+      {#if networkAudit.findings.length > 0}
+        <div class="relay-warn-list">
+          {#each networkAudit.findings as f, idx (`${f.code}-${f.entryId}-${idx}`)}
+            <div class="relay-warn-row">
+              <button
+                type="button"
+                class="link-btn"
+                onclick={() => {
+                  filter = "all";
+                  selectedId = f.entryId;
+                }}
+              >
+                [{f.code}]
+              </button>
+              <span> {f.message}</span>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="pos">All ports strongly connected, balanced routes, and healthy hub liquidity.</div>
       {/if}
     </div>
   {/if}

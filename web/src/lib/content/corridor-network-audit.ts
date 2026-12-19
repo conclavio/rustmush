@@ -1,0 +1,521 @@
+// Pure DOM-free Solar Corridor port graph connectivity, route symmetry, and
+// market liquidity auditor (Content Studio PR 46).
+import type { JsonValue } from "../proto";
+
+export type CorridorNetworkFindingCode =
+  | "ISOLATED_PORT"
+  | "ONE_WAY_PORT"
+  | "DANGLING_ROUTE_ENDPOINT"
+  | "MISSING_PORT_ROUTE_REF"
+  | "ASYMMETRIC_ROUTE_PAIR"
+  | "MISSING_ESSENTIAL_SUPPLY"
+  | "THIN_PORT_CAPITAL"
+  | "UNASSIGNED_VENDOR_ORG";
+
+export interface CorridorNetworkFinding {
+  code: CorridorNetworkFindingCode;
+  severity: "error" | "warn";
+  entryId: string;
+  message: string;
+}
+
+export interface PortNetworkSummary {
+  portId: string;
+  locationId: string;
+  venue: string;
+  isMiningSite: boolean;
+  outboundRoutes: number;
+  inboundRoutes: number;
+  reachableFromAnchor: boolean;
+  canReturnToAnchor: boolean;
+  orgCount: number;
+  totalCapitalCr: number;
+  vendorCount: number;
+  askCount: number;
+  bidCount: number;
+  sellsPropellant: boolean;
+  sellsProvisions: boolean;
+  workshopMultiplierPermille: number | null;
+}
+
+export interface AsymmetricRoutePair {
+  forwardRouteId: string;
+  reverseRouteId: string;
+  fromLocation: string;
+  toLocation: string;
+  forwardSeconds: number;
+  reverseSeconds: number;
+  deltaPct: number;
+  forwardPropellant: number;
+  reversePropellant: number;
+}
+
+export interface CorridorNetworkAuditReport {
+  anchorLocationId: string | null;
+  portCount: number;
+  hubCount: number;
+  siteCount: number;
+  routeCount: number;
+  reachablePortCount: number;
+  stronglyConnected: boolean;
+  totalCorridorCapitalCr: number;
+  totalVendors: number;
+  totalAsks: number;
+  totalBids: number;
+  ports: PortNetworkSummary[];
+  asymmetricPairs: AsymmetricRoutePair[];
+  findings: CorridorNetworkFinding[];
+  errorCount: number;
+  warnCount: number;
+}
+
+function asRecord(val: unknown): Record<string, unknown> {
+  return val && typeof val === "object" && !Array.isArray(val)
+    ? (val as Record<string, unknown>)
+    : {};
+}
+
+function routeDurationSeconds(def: Record<string, unknown>): number {
+  const explicit = Number(def.duration_seconds ?? 0);
+  if (Number.isFinite(explicit) && explicit > 0) return explicit;
+  const legs = Array.isArray(def.legs) ? def.legs : [];
+  let sum = 0;
+  for (const leg of legs) {
+    const lr = asRecord(leg);
+    const s = Number(lr.base_s ?? 0);
+    if (Number.isFinite(s) && s > 0) sum += s;
+  }
+  return sum;
+}
+
+function bfsReachable(
+  start: string,
+  adjacency: Map<string, Set<string>>,
+): Set<string> {
+  const visited = new Set<string>([start]);
+  const queue: string[] = [start];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const neighbors = adjacency.get(cur);
+    if (!neighbors) continue;
+    for (const next of neighbors) {
+      if (!visited.has(next)) {
+        visited.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return visited;
+}
+
+/**
+ * Audit a corridor pack (`lane/ceres_phobos.json` or custom lane pack) for
+ * port graph connectivity, dangling route references, asymmetric bidirectional
+ * routes, vendor org integrity, essential fueling/provisions coverage, and
+ * corridor-wide capital liquidity.
+ */
+export function auditCorridorNetwork(
+  doc: JsonValue | null,
+): CorridorNetworkAuditReport {
+  const root = asRecord(doc);
+  const entries = asRecord(root.entries);
+
+  const locationIds = new Set<string>();
+  const routeEntryIds = new Set<string>();
+  const rawPorts: Array<{ portId: string; def: Record<string, unknown> }> = [];
+  const rawRoutes: Array<{
+    routeId: string;
+    from: string;
+    to: string;
+    durationSeconds: number;
+    propellant: number;
+    legCount: number;
+  }> = [];
+
+  for (const [id, raw] of Object.entries(entries)) {
+    const entry = asRecord(raw);
+    const kind = String(entry.kind ?? "");
+    const def = asRecord(entry.def);
+    if (kind === "location") {
+      locationIds.add(id);
+    } else if (kind === "port") {
+      rawPorts.push({ portId: id, def });
+      const loc = String(def.location ?? "").trim();
+      if (loc) locationIds.add(loc);
+    } else if (kind === "route") {
+      routeEntryIds.add(id);
+      const from = String(def.from ?? def.origin ?? "").trim();
+      const to = String(def.to ?? def.destination ?? "").trim();
+      const legs = Array.isArray(def.legs) ? def.legs : [];
+      rawRoutes.push({
+        routeId: id,
+        from,
+        to,
+        durationSeconds: routeDurationSeconds(def),
+        propellant: Number(def.propellant ?? 0) || 0,
+        legCount: legs.length,
+      });
+    }
+  }
+
+  const findings: CorridorNetworkFinding[] = [];
+  const forwardAdj = new Map<string, Set<string>>();
+  const reverseAdj = new Map<string, Set<string>>();
+  const outboundCount = new Map<string, number>();
+  const inboundCount = new Map<string, number>();
+
+  // Index routes & check endpoints
+  const routesByPair = new Map<
+    string,
+    Array<(typeof rawRoutes)[number]>
+  >();
+
+  for (const r of rawRoutes) {
+    if (!r.from || !locationIds.has(r.from)) {
+      findings.push({
+        code: "DANGLING_ROUTE_ENDPOINT",
+        severity: "error",
+        entryId: r.routeId,
+        message: `Route "${r.routeId}" origin "${r.from || "(empty)"}" does not match any location or port.`,
+      });
+    }
+    if (!r.to || !locationIds.has(r.to)) {
+      findings.push({
+        code: "DANGLING_ROUTE_ENDPOINT",
+        severity: "error",
+        entryId: r.routeId,
+        message: `Route "${r.routeId}" destination "${r.to || "(empty)"}" does not match any location or port.`,
+      });
+    }
+    if (r.from && r.to) {
+      if (!forwardAdj.has(r.from)) forwardAdj.set(r.from, new Set());
+      forwardAdj.get(r.from)!.add(r.to);
+      if (!reverseAdj.has(r.to)) reverseAdj.set(r.to, new Set());
+      reverseAdj.get(r.to)!.add(r.from);
+
+      outboundCount.set(r.from, (outboundCount.get(r.from) ?? 0) + 1);
+      inboundCount.set(r.to, (inboundCount.get(r.to) ?? 0) + 1);
+
+      const dirKey = `${r.from}->${r.to}`;
+      const list = routesByPair.get(dirKey) ?? [];
+      list.push(r);
+      routesByPair.set(dirKey, list);
+    }
+  }
+
+  // Pick anchor hub: prefer ceres_freeport, else first non-site port, else first port
+  let anchorLocationId: string | null = null;
+  for (const p of rawPorts) {
+    const loc = String(p.def.location ?? p.portId);
+    if (loc === "ceres_freeport") {
+      anchorLocationId = loc;
+      break;
+    }
+  }
+  if (!anchorLocationId) {
+    const firstHub = rawPorts.find((p) => !p.def.site);
+    if (firstHub) {
+      anchorLocationId = String(firstHub.def.location ?? firstHub.portId);
+    } else if (rawPorts[0]) {
+      anchorLocationId = String(rawPorts[0].def.location ?? rawPorts[0].portId);
+    }
+  }
+
+  const reachableFromAnchorSet = anchorLocationId
+    ? bfsReachable(anchorLocationId, forwardAdj)
+    : new Set<string>();
+  const canReturnToAnchorSet = anchorLocationId
+    ? bfsReachable(anchorLocationId, reverseAdj)
+    : new Set<string>();
+
+  // Detect asymmetric direct route pairs (compare fastest direct leg each way)
+  const asymmetricPairs: AsymmetricRoutePair[] = [];
+  const checkedUndirected = new Set<string>();
+
+  for (const r of rawRoutes) {
+    if (!r.from || !r.to || r.from === r.to) continue;
+    const undirected =
+      r.from < r.to ? `${r.from}|${r.to}` : `${r.to}|${r.from}`;
+    if (checkedUndirected.has(undirected)) continue;
+    checkedUndirected.add(undirected);
+
+    const fwdList = routesByPair.get(`${r.from}->${r.to}`) ?? [];
+    const revList = routesByPair.get(`${r.to}->${r.from}`) ?? [];
+    if (fwdList.length === 0 || revList.length === 0) continue;
+
+    // Compare shortest-leg direct routes in each direction
+    const bestFwd = [...fwdList].sort(
+      (a, b) => a.durationSeconds - b.durationSeconds,
+    )[0];
+    const bestRev = [...revList].sort(
+      (a, b) => a.durationSeconds - b.durationSeconds,
+    )[0];
+    if (!bestFwd || !bestRev) continue;
+
+    const maxDur = Math.max(bestFwd.durationSeconds, bestRev.durationSeconds);
+    const durDiff = Math.abs(bestFwd.durationSeconds - bestRev.durationSeconds);
+    const deltaPct = maxDur > 0 ? Math.round((durDiff / maxDur) * 100) : 0;
+    const propMismatch = bestFwd.propellant !== bestRev.propellant;
+
+    if ((deltaPct > 15 && durDiff >= 60) || propMismatch) {
+      asymmetricPairs.push({
+        forwardRouteId: bestFwd.routeId,
+        reverseRouteId: bestRev.routeId,
+        fromLocation: r.from,
+        toLocation: r.to,
+        forwardSeconds: bestFwd.durationSeconds,
+        reverseSeconds: bestRev.durationSeconds,
+        deltaPct,
+        forwardPropellant: bestFwd.propellant,
+        reversePropellant: bestRev.propellant,
+      });
+      findings.push({
+        code: "ASYMMETRIC_ROUTE_PAIR",
+        severity: "warn",
+        entryId: bestFwd.routeId,
+        message: `Routes "${bestFwd.routeId}" (${Math.round(bestFwd.durationSeconds)}s, fuel ${bestFwd.propellant}) and "${bestRev.routeId}" (${Math.round(bestRev.durationSeconds)}s, fuel ${bestRev.propellant}) differ by ${deltaPct}%.`,
+      });
+    }
+  }
+
+  // Audit every port
+  const ports: PortNetworkSummary[] = [];
+  let hubCount = 0;
+  let siteCount = 0;
+  let reachablePortCount = 0;
+  let allStronglyConnected = rawPorts.length > 0;
+  let totalCorridorCapitalCr = 0;
+  let totalVendors = 0;
+  let totalAsks = 0;
+  let totalBids = 0;
+
+  for (const { portId, def } of rawPorts) {
+    const locationId = String(def.location ?? portId);
+    const venue = String(def.venue ?? portId);
+    const isMiningSite = Boolean(def.site);
+    if (isMiningSite) siteCount++;
+    else hubCount++;
+
+    const outCount = outboundCount.get(locationId) ?? 0;
+    const inCount = inboundCount.get(locationId) ?? 0;
+    const reachableFromAnchor =
+      !anchorLocationId || reachableFromAnchorSet.has(locationId);
+    const canReturnToAnchor =
+      !anchorLocationId || canReturnToAnchorSet.has(locationId);
+
+    if (reachableFromAnchor) reachablePortCount++;
+    if (!reachableFromAnchor || !canReturnToAnchor) {
+      allStronglyConnected = false;
+    }
+
+    if (!reachableFromAnchor) {
+      findings.push({
+        code: "ISOLATED_PORT",
+        severity: "error",
+        entryId: portId,
+        message: `Port "${venue}" (${locationId}) is unreachable from anchor "${anchorLocationId}".`,
+      });
+    } else if (!canReturnToAnchor) {
+      findings.push({
+        code: "ONE_WAY_PORT",
+        severity: "error",
+        entryId: portId,
+        message: `Port "${venue}" (${locationId}) has no return route back to anchor "${anchorLocationId}".`,
+      });
+    }
+
+    // Check port.routes map references
+    const portRoutes = asRecord(def.routes);
+    for (const [slug, val] of Object.entries(portRoutes)) {
+      const refs = Array.isArray(val) ? val : [];
+      for (const ref of refs) {
+        const refId = String(ref ?? "");
+        if (refId && !routeEntryIds.has(refId)) {
+          findings.push({
+            code: "MISSING_PORT_ROUTE_REF",
+            severity: "error",
+            entryId: portId,
+            message: `Port "${venue}" route slot "${slug}" references missing route "${refId}".`,
+          });
+        }
+      }
+    }
+
+    // Organizations & capital liquidity
+    const orgs = Array.isArray(def.orgs) ? def.orgs : [];
+    const orgIds = new Set<string>();
+    let portCapital = 0;
+    for (const rawOrg of orgs) {
+      const org = asRecord(rawOrg);
+      const oid = String(org.id ?? "").trim();
+      if (oid) orgIds.add(oid);
+      const cap = Number(org.capital_major ?? 0);
+      if (Number.isFinite(cap) && cap > 0) portCapital += cap;
+    }
+    totalCorridorCapitalCr += portCapital;
+
+    // Vendors, asks, bids, essential supplies
+    const vendors = Array.isArray(def.vendors) ? def.vendors : [];
+    let portAsks = 0;
+    let portBids = 0;
+    let sellsPropellant = false;
+    let sellsProvisions = false;
+
+    for (const rawVendor of vendors) {
+      const v = asRecord(rawVendor);
+      const vorg = String(v.org ?? "").trim();
+      if (vorg && orgIds.size > 0 && !orgIds.has(vorg)) {
+        findings.push({
+          code: "UNASSIGNED_VENDOR_ORG",
+          severity: "error",
+          entryId: portId,
+          message: `Port "${venue}" vendor org "${vorg}" is not declared in port orgs.`,
+        });
+      }
+      const asks = Array.isArray(v.asks) ? v.asks : [];
+      const bids = Array.isArray(v.bids) ? v.bids : [];
+      portAsks += asks.length;
+      portBids += bids.length;
+      for (const a of asks) {
+        const good = String(asRecord(a).good ?? "");
+        if (good === "propellant") sellsPropellant = true;
+        if (good === "provisions") sellsProvisions = true;
+      }
+    }
+
+    totalVendors += vendors.length;
+    totalAsks += portAsks;
+    totalBids += portBids;
+
+    if (!isMiningSite) {
+      if (!sellsPropellant || !sellsProvisions) {
+        const missing: string[] = [];
+        if (!sellsPropellant) missing.push("propellant");
+        if (!sellsProvisions) missing.push("provisions");
+        findings.push({
+          code: "MISSING_ESSENTIAL_SUPPLY",
+          severity: "warn",
+          entryId: portId,
+          message: `Hub "${venue}" has no standing vendor ask for ${missing.join(" or ")}.`,
+        });
+      }
+      if (portCapital < 100_000) {
+        findings.push({
+          code: "THIN_PORT_CAPITAL",
+          severity: "warn",
+          entryId: portId,
+          message: `Hub "${venue}" total org capital is ${portCapital.toLocaleString()} cr (below 100,000 cr trade clearing floor).`,
+        });
+      }
+    }
+
+    const workshop = asRecord(def.workshop);
+    const workshopMult =
+      workshop.multiplier_permille !== undefined
+        ? Number(workshop.multiplier_permille)
+        : null;
+
+    ports.push({
+      portId,
+      locationId,
+      venue,
+      isMiningSite,
+      outboundRoutes: outCount,
+      inboundRoutes: inCount,
+      reachableFromAnchor,
+      canReturnToAnchor,
+      orgCount: orgs.length,
+      totalCapitalCr: portCapital,
+      vendorCount: vendors.length,
+      askCount: portAsks,
+      bidCount: portBids,
+      sellsPropellant,
+      sellsProvisions,
+      workshopMultiplierPermille:
+        workshopMult !== null && Number.isFinite(workshopMult)
+          ? workshopMult
+          : null,
+    });
+  }
+
+  ports.sort((a, b) => {
+    if (a.isMiningSite !== b.isMiningSite) return a.isMiningSite ? 1 : -1;
+    return b.totalCapitalCr - a.totalCapitalCr || a.venue.localeCompare(b.venue);
+  });
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warnCount = findings.filter((f) => f.severity === "warn").length;
+
+  return {
+    anchorLocationId,
+    portCount: ports.length,
+    hubCount,
+    siteCount,
+    routeCount: rawRoutes.length,
+    reachablePortCount,
+    stronglyConnected: allStronglyConnected,
+    totalCorridorCapitalCr,
+    totalVendors,
+    totalAsks,
+    totalBids,
+    ports,
+    asymmetricPairs,
+    findings,
+    errorCount,
+    warnCount,
+  };
+}
+
+/**
+ * 1-click repair: align every asymmetric bidirectional route pair to the
+ * averaged transit duration and propellant burn on both opposing entries.
+ */
+export function symmetrizeAsymmetricRoutes(doc: JsonValue): {
+  doc: JsonValue;
+  fixedCount: number;
+} {
+  const report = auditCorridorNetwork(doc);
+  if (report.asymmetricPairs.length === 0) {
+    return { doc, fixedCount: 0 };
+  }
+
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(clone.entries);
+  let fixedCount = 0;
+
+  for (const pair of report.asymmetricPairs) {
+    const avgSec = Math.max(
+      1,
+      Math.round((pair.forwardSeconds + pair.reverseSeconds) / 2),
+    );
+    const avgProp = Math.max(
+      0,
+      Math.round((pair.forwardPropellant + pair.reversePropellant) / 2),
+    );
+
+    for (const rid of [pair.forwardRouteId, pair.reverseRouteId]) {
+      const entry = asRecord(entries[rid]);
+      if (entry.kind !== "route") continue;
+      const def = asRecord(entry.def);
+      const legs = Array.isArray(def.legs) ? def.legs : [];
+      if (legs.length > 0) {
+        let prefixSum = 0;
+        for (let i = 0; i < legs.length - 1; i++) {
+          const s = Number(asRecord(legs[i]).base_s ?? 0);
+          if (Number.isFinite(s) && s > 0) prefixSum += s;
+        }
+        const lastLeg = asRecord(legs[legs.length - 1]);
+        lastLeg.base_s = Math.max(1, avgSec - prefixSum);
+      }
+      if (def.duration_seconds !== undefined) {
+        def.duration_seconds = avgSec;
+      }
+      if (def.propellant !== undefined || avgProp > 0) {
+        def.propellant = avgProp;
+      }
+    }
+    fixedCount++;
+  }
+
+  return { doc: clone as unknown as JsonValue, fixedCount };
+}
