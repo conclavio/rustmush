@@ -40,6 +40,11 @@ import {
   type RaiderWavePresetId,
 } from "./encounter-studio";
 import {
+  auditGoodsCatalog,
+  planMixedHoldCargo,
+  stampGoodPreset,
+} from "./goods-catalog-audit";
+import {
   analyzeGovernedHardware,
   analyzeRelayNetwork,
   hardenRelayRedundancy,
@@ -1688,5 +1693,53 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     const resAud = auditResourceTable(resDoc, resGoods);
     expect(resAud.findings).toHaveLength(0);
     expect(resAud.coveredFamilyCount).toBe(4);
+
+    // Goods Catalog Archetype Presets & Mixed-Hold Cube-Out vs Weigh-Out Cargo Planner (engine #39)
+    const gSec = FIXTURE.goodsPresetsAndHoldPlanner;
+    let gDoc: JsonValue = { version: 10, goods: [] };
+    for (const gs of gSec.stampSequence as Array<{ presetId: string; expectedId: string }>) {
+      const stamped = stampGoodPreset(gDoc, gs.presetId);
+      expect(stamped.createdId).toBe(gs.expectedId);
+      gDoc = stamped.doc;
+    }
+    const gAud = auditGoodsCatalog(gDoc);
+    expect(gAud.findings).toHaveLength(0);
+    expect(gAud.economyScore).toBe(100);
+
+    const mixDoc: JsonValue = {
+      version: 10,
+      goods: [
+        { id: "metals", label: "Metals", class: "trade", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 400 }, reference_major: 200 },
+        { id: "volatiles", label: "Water ice", class: "trade", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1400 }, reference_major: 100 },
+        { id: "structural_alloys", label: "Structural alloys", class: "trade", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 300 }, reference_major: 400 },
+        { id: "instrument_boards", label: "Instrument boards", class: "trade", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 2550 }, reference_major: 900 },
+        { id: "cobalt_ore", label: "Cobalt ore", class: "trade", stowage: "stow.ore", measures: { "si.mass_kg": 1000, "si.volume_l": 600 }, reference_major: 80 },
+      ],
+    };
+    const checkPlan = (
+      hullId: "dray" | "dray_p",
+      exp: typeof gSec.drayPlan,
+    ) => {
+      const plan = planMixedHoldCargo(mixDoc, hullId);
+      expect(plan.eligibleCount, `${hullId} eligible`).toBe(exp.eligibleCount);
+      expect(plan.weighOutCount).toBe(exp.weighOutCount);
+      expect(plan.cubeOutCount).toBe(exp.cubeOutCount);
+      expect(plan.bestSingle?.goodId).toBe(exp.bestSingleGoodId);
+      expect(plan.bestSingle?.units).toBe(exp.bestSingleUnits);
+      expect(plan.bestSingle?.holdValueCr).toBe(exp.bestSingleHoldValueCr);
+      expect(plan.bestSingle?.massFillPct).toBe(exp.bestSingleMassFillPct);
+      expect(plan.bestSingle?.volumeFillPct).toBe(exp.bestSingleVolumeFillPct);
+      expect(plan.bestCoLoad?.denseGoodId).toBe(exp.coDenseGoodId);
+      expect(plan.bestCoLoad?.denseUnits).toBe(exp.coDenseUnits);
+      expect(plan.bestCoLoad?.bulkyGoodId).toBe(exp.coBulkyGoodId);
+      expect(plan.bestCoLoad?.bulkyUnits).toBe(exp.coBulkyUnits);
+      expect(plan.bestCoLoad?.totalValueCr).toBe(exp.coTotalValueCr);
+      expect(plan.bestCoLoad?.massFillPct).toBe(exp.coMassFillPct);
+      expect(plan.bestCoLoad?.volumeFillPct).toBe(exp.coVolumeFillPct);
+      expect(plan.bestCoLoad?.valueLiftCr).toBe(exp.coValueLiftCr);
+      expect(plan.bestCoLoad?.valueLiftPct).toBe(exp.coValueLiftPct);
+    };
+    checkPlan("dray", gSec.drayPlan);
+    checkPlan("dray_p", gSec.drayPPlan);
   });
 });

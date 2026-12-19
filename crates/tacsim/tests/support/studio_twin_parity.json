@@ -1099,5 +1099,52 @@
       { "presetId": "operational_spares", "expectedId": "tacsim.field_spares", "expectedCode": "SPR" },
       { "presetId": "raw_ore", "expectedId": "tacsim.raw_ore_2", "expectedCode": "ORE2" }
     ]
+  },
+  "goodsPresetsAndHoldPlanner": {
+    "stampSequence": [
+      { "presetId": "dense_bulk_trade", "expectedId": "alloy_ingot" },
+      { "presetId": "bulky_crated_trade", "expectedId": "crated_machinery" },
+      { "presetId": "raw_hopper_ore", "expectedId": "cobalt_ore" },
+      { "presetId": "munitions_crate", "expectedId": "ammo_crate" },
+      { "presetId": "dense_bulk_trade", "expectedId": "alloy_ingot_2" }
+    ],
+    "drayPlan": {
+      "eligibleCount": 4,
+      "weighOutCount": 2,
+      "cubeOutCount": 2,
+      "bestSingleGoodId": "instrument_boards",
+      "bestSingleUnits": 47,
+      "bestSingleHoldValueCr": 42300,
+      "bestSingleMassFillPct": 47.0,
+      "bestSingleVolumeFillPct": 99.9,
+      "coDenseGoodId": "structural_alloys",
+      "coDenseUnits": 60,
+      "coBulkyGoodId": "instrument_boards",
+      "coBulkyUnits": 40,
+      "coTotalValueCr": 60000,
+      "coMassFillPct": 100.0,
+      "coVolumeFillPct": 100.0,
+      "coValueLiftCr": 17700,
+      "coValueLiftPct": 41.8
+    },
+    "drayPPlan": {
+      "eligibleCount": 5,
+      "weighOutCount": 3,
+      "cubeOutCount": 2,
+      "bestSingleGoodId": "instrument_boards",
+      "bestSingleUnits": 40,
+      "bestSingleHoldValueCr": 36000,
+      "bestSingleMassFillPct": 46.5,
+      "bestSingleVolumeFillPct": 98.8,
+      "coDenseGoodId": "structural_alloys",
+      "coDenseUnits": 52,
+      "coBulkyGoodId": "instrument_boards",
+      "coBulkyUnits": 34,
+      "coTotalValueCr": 51400,
+      "coMassFillPct": 100.0,
+      "coVolumeFillPct": 99.1,
+      "coValueLiftCr": 15400,
+      "coValueLiftPct": 42.8
+    }
   }
 }

@@ -1334,5 +1334,45 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_GoodsHoldCargoPlannerAndArchetypeStamps_OptimizeDrayAndDrayP()
+        {
+            var host = new GameObject("GoodsPlannerHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                var goodsDoc = JsonNode.Parse(@"{
+                    ""version"": 10,
+                    ""measures"": [
+                        { ""id"": ""si.mass_kg"", ""unit"": ""kg"", ""word"": ""mass"" },
+                        { ""id"": ""si.volume_l"", ""unit"": ""L"", ""word"": ""packed volume"" }
+                    ],
+                    ""goods"": [
+                        { ""id"": ""structural_alloys"", ""label"": ""Structural alloys"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 300 }, ""reference_major"": 400 },
+                        { ""id"": ""instrument_boards"", ""label"": ""Instrument boards"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 2550 }, ""reference_major"": 900 },
+                        { ""id"": ""cobalt_ore"", ""label"": ""Cobalt ore"", ""class"": ""trade"", ""stowage"": ""stow.ore"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 600 }, ""reference_major"": 80 }
+                    ]
+                }");
+                view.Refresh(goodsDoc, "structural_alloys", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastHoldCargoPlan);
+                Assert.AreEqual(60000L, view.LastHoldCargoPlan.BestCoLoad.TotalValueCr);
+                Assert.AreEqual(41.8, view.LastHoldCargoPlan.BestCoLoad.ValueLiftPct, 0.01);
+
+                view.SetCargoPlannerHull("dray_p");
+                Assert.AreEqual(51400L, view.LastHoldCargoPlan.BestCoLoad.TotalValueCr);
+                Assert.AreEqual(42.8, view.LastHoldCargoPlan.BestCoLoad.ValueLiftPct, 0.01);
+
+                string stampedId = view.TriggerStampGoodPreset("munitions_crate");
+                Assert.AreEqual("ammo_crate", stampedId);
+                Assert.IsNotNull(committed);
+                Assert.AreEqual(4, committed["goods"].AsArray().Count);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

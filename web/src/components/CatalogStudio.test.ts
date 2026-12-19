@@ -505,4 +505,32 @@ describe("CatalogStudio.svelte", () => {
     expect(updatedRes.resources).toHaveLength(2);
     expect(updatedRes.resources[1]?.code).toBe("ORE");
   });
+
+  it("plans optimal dense+bulky mixed hold cargo across Dray/Dray-P and stamps good archetypes", async () => {
+    const onChange = vi.fn();
+    const goodsDoc: JsonValue = {
+      version: 10,
+      measures: [
+        { id: "si.mass_kg", unit: "kg", word: "mass" },
+        { id: "si.volume_l", unit: "L", word: "packed volume" },
+      ],
+      goods: [
+        { id: "structural_alloys", label: "Structural alloys", family: "structural_alloys", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 300 }, reference_major: 400 },
+        { id: "instrument_boards", label: "Instrument boards", family: "electronics", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 2550 }, reference_major: 900 },
+        { id: "cobalt_ore", label: "Cobalt ore", family: "metals", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.ore", measures: { "si.mass_kg": 1000, "si.volume_l": 600 }, reference_major: 80 },
+      ],
+    };
+    render(CatalogStudio, { documentJson: goodsDoc, onChange });
+    expect(screen.getByTestId("goods-hold-plan-summary").textContent).toContain("60× structural_alloys + 40× instrument_boards");
+    expect(screen.getByTestId("goods-hold-plan-summary").textContent).toContain("60,000 cr (+41.8% lift");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Dray-P 86t" }));
+    expect(screen.getByTestId("goods-hold-plan-summary").textContent).toContain("52× structural_alloys + 34× instrument_boards");
+    expect(screen.getByTestId("goods-hold-plan-summary").textContent).toContain("51,400 cr (+42.8% lift");
+
+    await fireEvent.click(screen.getByRole("button", { name: "+ Munitions" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]?.[0] as { goods: Array<{ id: string }> };
+    expect(updated.goods.some((g) => g.id === "ammo_crate")).toBe(true);
+  });
 });

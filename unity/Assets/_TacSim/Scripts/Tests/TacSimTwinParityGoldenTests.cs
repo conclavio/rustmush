@@ -1430,6 +1430,54 @@ namespace TacSim.Tests
             var resAud = TacSimResourceToolAuditModel.AuditResourceTable(resDoc, resGoods);
             Assert.AreEqual(0, resAud.Findings.Count);
             Assert.AreEqual(4, resAud.CoveredFamilyCount);
+
+            // Goods Catalog Archetype Presets & Mixed-Hold Cube-Out vs Weigh-Out Cargo Planner (engine #39)
+            var gSec = fx["goodsPresetsAndHoldPlanner"];
+            var gDoc = JsonNode.Parse(@"{ ""version"": 10, ""goods"": [] }");
+            var gsArr = gSec["stampSequence"].AsArray();
+            for (int i = 0; i < gsArr.Count; i++)
+            {
+                var gs = gsArr[i];
+                gDoc = TacSimGoodsAuditModel.StampGoodPreset(gDoc, gs.Str("presetId", ""), out string cid);
+                Assert.AreEqual(gs.Str("expectedId", ""), cid);
+            }
+            var gAud = TacSimGoodsAuditModel.Audit(gDoc);
+            Assert.AreEqual(0, gAud.Findings.Count);
+            Assert.AreEqual(100, gAud.EconomyScore);
+
+            var mixDoc = JsonNode.Parse(@"{
+                ""version"": 10,
+                ""goods"": [
+                    { ""id"": ""metals"", ""label"": ""Metals"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 }, ""reference_major"": 200 },
+                    { ""id"": ""volatiles"", ""label"": ""Water ice"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 1400 }, ""reference_major"": 100 },
+                    { ""id"": ""structural_alloys"", ""label"": ""Structural alloys"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 300 }, ""reference_major"": 400 },
+                    { ""id"": ""instrument_boards"", ""label"": ""Instrument boards"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 2550 }, ""reference_major"": 900 },
+                    { ""id"": ""cobalt_ore"", ""label"": ""Cobalt ore"", ""class"": ""trade"", ""stowage"": ""stow.ore"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 600 }, ""reference_major"": 80 }
+                ]
+            }");
+            void AssertHoldPlan(string hullId, JsonNode exp)
+            {
+                var plan = TacSimGoodsAuditModel.PlanMixedHoldCargo(mixDoc, hullId);
+                Assert.AreEqual(exp.Int("eligibleCount", -1), plan.EligibleCount, $"{hullId} eligible");
+                Assert.AreEqual(exp.Int("weighOutCount", -1), plan.WeighOutCount);
+                Assert.AreEqual(exp.Int("cubeOutCount", -1), plan.CubeOutCount);
+                Assert.AreEqual(exp.Str("bestSingleGoodId", ""), plan.BestSingle.GoodId);
+                Assert.AreEqual(exp.Int("bestSingleUnits", -1), plan.BestSingle.Units);
+                Assert.AreEqual(exp.Long("bestSingleHoldValueCr", -1), plan.BestSingle.HoldValueCr);
+                Assert.AreEqual(exp.Double("bestSingleMassFillPct", -1), plan.BestSingle.MassFillPct, 0.01);
+                Assert.AreEqual(exp.Double("bestSingleVolumeFillPct", -1), plan.BestSingle.VolumeFillPct, 0.01);
+                Assert.AreEqual(exp.Str("coDenseGoodId", ""), plan.BestCoLoad.DenseGoodId);
+                Assert.AreEqual(exp.Int("coDenseUnits", -1), plan.BestCoLoad.DenseUnits);
+                Assert.AreEqual(exp.Str("coBulkyGoodId", ""), plan.BestCoLoad.BulkyGoodId);
+                Assert.AreEqual(exp.Int("coBulkyUnits", -1), plan.BestCoLoad.BulkyUnits);
+                Assert.AreEqual(exp.Long("coTotalValueCr", -1), plan.BestCoLoad.TotalValueCr);
+                Assert.AreEqual(exp.Double("coMassFillPct", -1), plan.BestCoLoad.MassFillPct, 0.01);
+                Assert.AreEqual(exp.Double("coVolumeFillPct", -1), plan.BestCoLoad.VolumeFillPct, 0.01);
+                Assert.AreEqual(exp.Long("coValueLiftCr", -1), plan.BestCoLoad.ValueLiftCr);
+                Assert.AreEqual(exp.Double("coValueLiftPct", -1), plan.BestCoLoad.ValueLiftPct, 0.01);
+            }
+            AssertHoldPlan("dray", gSec["drayPlan"]);
+            AssertHoldPlan("dray_p", gSec["drayPPlan"]);
         }
     }
 }
