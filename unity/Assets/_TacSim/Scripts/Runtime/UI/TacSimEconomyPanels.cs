@@ -285,6 +285,23 @@ namespace TacSim.UI
         private Button _takePrivateAskBtn;
         private readonly List<Button> _firstOrderShortfallBuyBtns = new List<Button>();
         private string _armedCatalogFundId = string.Empty;
+        // Wave NW: Bay Workbench selective jobs, drydock/fit/strip/scrap/return & permanent Co-op Drydock
+        private readonly List<string> _selectedBayWorkTokens = new List<string>();
+        private readonly List<Button> _bayJobToggleBtns = new List<Button>();
+        private readonly List<Button> _bayStripCompBtns = new List<Button>();
+        private Button _bayOrderSelectedBtn;
+        private Button _bayBerthBtn;
+        private Button _bayStowBtn;
+        private Button _bayReturnBaleBtn;
+        private Button _bayScrapBtn;
+        private Button _bayFitPartBtn;
+        private InputField _bayFitSlotInput;
+        private InputField _bayFitPartInput;
+        private string _armedBayStripComp = string.Empty;
+        private string _armedBayScrapHull = string.Empty;
+        private Button _coopDrydockProspectorBtn;
+        private Button _coopDrydockStandardBtn;
+        private string _armedCoopDrydockVariant = string.Empty;
         private int _firstRepriceSuggestedCr;
         private string _postPricingGoodRef = string.Empty;
         private string _armedWithdrawListingId = string.Empty;
@@ -591,6 +608,91 @@ namespace TacSim.UI
         {
             if (index < 0 || index >= _firstOrderShortfallBuyBtns.Count) return false;
             var btn = _firstOrderShortfallBuyBtns[index];
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        // Wave NW live button test hooks
+        public int BayQuotedJobCountSnapshot => _bayJobToggleBtns.Count;
+        public string BayWorkbenchSummarySnapshot { get; private set; } = string.Empty;
+        public string CoopDrydockSummarySnapshot { get; private set; } = string.Empty;
+
+        public bool ToggleBayQuotedJobForTests(int index)
+        {
+            if (index < 0 || index >= _bayJobToggleBtns.Count) return false;
+            var btn = _bayJobToggleBtns[index];
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerBayOrderSelectedForTests()
+        {
+            if (_bayOrderSelectedBtn == null || !_bayOrderSelectedBtn.interactable) return false;
+            _bayOrderSelectedBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerBayBerthForTests()
+        {
+            if (_bayBerthBtn == null || !_bayBerthBtn.interactable) return false;
+            _bayBerthBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerBayStowForTests()
+        {
+            if (_bayStowBtn == null || !_bayStowBtn.interactable) return false;
+            _bayStowBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerBayReturnBaleForTests()
+        {
+            if (_bayReturnBaleBtn == null || !_bayReturnBaleBtn.interactable) return false;
+            _bayReturnBaleBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerBayScrapForTests()
+        {
+            if (_bayScrapBtn == null || !_bayScrapBtn.interactable) return false;
+            _bayScrapBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerBayStripComponentForTests(int index = 0)
+        {
+            if (index < 0 || index >= _bayStripCompBtns.Count) return false;
+            var btn = _bayStripCompBtns[index];
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        public void SetBayFitInputsForTests(string slot, string partOrLot)
+        {
+            if (_bayFitSlotInput != null) _bayFitSlotInput.text = slot ?? string.Empty;
+            if (_bayFitPartInput != null) _bayFitPartInput.text = partOrLot ?? string.Empty;
+        }
+
+        public bool TriggerBayFitPartForTests()
+        {
+            if (_bayFitPartBtn == null || !_bayFitPartBtn.interactable) return false;
+            _bayFitPartBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool IsCoopDrydockRefitInteractable(bool toProspector)
+        {
+            var btn = toProspector ? _coopDrydockProspectorBtn : _coopDrydockStandardBtn;
+            return btn != null && btn.interactable;
+        }
+
+        public bool TriggerCoopDrydockRefitForTests(bool toProspector)
+        {
+            var btn = toProspector ? _coopDrydockProspectorBtn : _coopDrydockStandardBtn;
             if (btn == null || !btn.interactable) return false;
             btn.onClick.Invoke();
             return true;
@@ -2438,6 +2540,7 @@ namespace TacSim.UI
             AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.LightYard, "Light Yard (6)");
             AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.HeavyYard, "Heavy Yard (11)");
             AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Chains, "Ore Chains (3)");
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Drydock, "Co-op Drydock");
 
             var orderRow = CreateRow(IndustryTabBody.transform, "OrderEscrowRow", -126f, -88f);
             _industryBatchQtyInput = CreateMiniInput(orderRow, "Qty", "1");
@@ -2556,8 +2659,11 @@ namespace TacSim.UI
             _firstCatalogQuoteBtn = null;
             _firstCatalogOrderBtn = null;
             _firstCatalogFundOrgBtn = null;
+            _coopDrydockProspectorBtn = null;
+            _coopDrydockStandardBtn = null;
             VisibleIndustryCatalogCountSnapshot = 0;
             IndustryCatalogSummarySnapshot = string.Empty;
+            CoopDrydockSummarySnapshot = string.Empty;
 
             foreach (var kv in _industryCatButtonImgs)
             {
@@ -2576,7 +2682,79 @@ namespace TacSim.UI
             var summaryLines = new List<string>();
 
             _industryCatalogPanel.SetActive(true);
-            if (_selectedIndustryCategory == TacSimEconomyParsers.IndustryCatalogCategory.Chains)
+            if (_selectedIndustryCategory == TacSimEconomyParsers.IndustryCatalogCategory.Drydock)
+            {
+                var readiness = TacSimEconomyParsers.EvaluateCoopDrydockReadiness(trade, LatestBayReport);
+                VisibleIndustryCatalogCountSnapshot = readiness.Checks.Count;
+                var headRow = CreateCardRow(_industryCatalogRoot, "CoopDrydockHead", new Color(0.10f, 0.22f, 0.34f, 0.96f), 46f);
+                string curLbl = readiness.CurrentVariant == "prospector"
+                    ? "Current: Dray-P Prospector (86t + 2-rig bay)"
+                    : (readiness.CurrentVariant == "standard"
+                        ? "Current: Standard Dray (100t bulk hold)"
+                        : "Co-op Dray <-> Dray-P Re-Dress");
+                var hl = CreateText(headRow.transform, $"[CO-OP DRYDOCK] {curLbl}\nIn-place refit at programme Co-op desk (magazines preserved).", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-286f, -2f));
+
+                Text pTxt = null;
+                _coopDrydockProspectorBtn = CreateButton(headRow.transform, "REFIT DRAY-P",
+                    readiness.CanRefitProspector ? new Color(0.14f, 0.50f, 0.36f) : new Color(0.24f, 0.26f, 0.30f),
+                    () =>
+                    {
+                        if (!readiness.CanRefitProspector) return;
+                        if (_armedCoopDrydockVariant != "prospector")
+                        {
+                            _armedCoopDrydockVariant = "prospector";
+                            if (pTxt != null) pTxt.text = "CONFIRM P?";
+                            NotifyIndustryConfirm("+coop/refit prospector");
+                            return;
+                        }
+                        _armedCoopDrydockVariant = string.Empty;
+                        if (pTxt != null) pTxt.text = "REFIT DRAY-P";
+                        _emitCommand?.Invoke(TacSimEconomyParsers.BuildCoopRefitCommand(toProspector: true));
+                    });
+                _coopDrydockProspectorBtn.interactable = readiness.CanRefitProspector;
+                pTxt = _coopDrydockProspectorBtn.GetComponentInChildren<Text>();
+                if (pTxt != null) pTxt.fontSize = 9;
+                SetRect(_coopDrydockProspectorBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-278f, 5f), new Vector2(-146f, -5f));
+
+                Text sTxt = null;
+                _coopDrydockStandardBtn = CreateButton(headRow.transform, "REFIT STANDARD",
+                    readiness.CanRefitStandard ? new Color(0.20f, 0.44f, 0.58f) : new Color(0.24f, 0.26f, 0.30f),
+                    () =>
+                    {
+                        if (!readiness.CanRefitStandard) return;
+                        if (_armedCoopDrydockVariant != "standard")
+                        {
+                            _armedCoopDrydockVariant = "standard";
+                            if (sTxt != null) sTxt.text = "CONFIRM STD?";
+                            NotifyIndustryConfirm("+coop/refit standard");
+                            return;
+                        }
+                        _armedCoopDrydockVariant = string.Empty;
+                        if (sTxt != null) sTxt.text = "REFIT STANDARD";
+                        _emitCommand?.Invoke(TacSimEconomyParsers.BuildCoopRefitCommand(toProspector: false));
+                    });
+                _coopDrydockStandardBtn.interactable = readiness.CanRefitStandard;
+                sTxt = _coopDrydockStandardBtn.GetComponentInChildren<Text>();
+                if (sTxt != null) sTxt.fontSize = 9;
+                SetRect(_coopDrydockStandardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-140f, 5f), new Vector2(-8f, -5f));
+
+                var drySb = new List<string> { curLbl };
+                for (int ci = 0; ci < readiness.Checks.Count; ci++)
+                {
+                    var chk = readiness.Checks[ci];
+                    var cRow = CreateCardRow(_industryCatalogRoot, $"DrydockChk_{ci}",
+                        chk.Ok ? new Color(0.08f, 0.24f, 0.18f, 0.92f) : new Color(0.30f, 0.12f, 0.14f, 0.92f), 26f);
+                    string mark = chk.Ok ? "[OK]" : "[BLOCK]";
+                    string txt = $"{mark} {chk.Label}: {chk.Detail}";
+                    drySb.Add(txt);
+                    summaryLines.Add(txt);
+                    var cl = CreateText(cRow.transform, txt, 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(cl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+                CoopDrydockSummarySnapshot = string.Join(" | ", drySb);
+            }
+            else if (_selectedIndustryCategory == TacSimEconomyParsers.IndustryCatalogCategory.Chains)
             {
                 var chains = TacSimEconomyParsers.EvaluateOreRefiningChains(trade);
                 VisibleIndustryCatalogCountSnapshot = chains.Count;
@@ -3450,6 +3628,20 @@ namespace TacSim.UI
             _stowCommissionedBtn = null;
             _takePrivateAskBtn = null;
             _firstOrderShortfallBuyBtns.Clear();
+            _bayJobToggleBtns.Clear();
+            _bayStripCompBtns.Clear();
+            _selectedBayWorkTokens.Clear();
+            _bayOrderSelectedBtn = null;
+            _bayBerthBtn = null;
+            _bayStowBtn = null;
+            _bayReturnBaleBtn = null;
+            _bayScrapBtn = null;
+            _bayFitPartBtn = null;
+            _bayFitSlotInput = null;
+            _bayFitPartInput = null;
+            _armedBayStripComp = string.Empty;
+            _armedBayScrapHull = string.Empty;
+            BayWorkbenchSummarySnapshot = string.Empty;
             if (_industrySlotsLabel != null)
             {
                 if (!string.IsNullOrEmpty(slotsSummary))
@@ -3582,6 +3774,182 @@ namespace TacSim.UI
                         11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
                     SetRect(sl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
                 }
+
+                // Wave NW: Full Bay Workbench — alerts, components + strip, itemized quoted jobs + selective order, bale/floor/elsewhere, berth/stow/return/scrap/fit
+                var baySb = new List<string>();
+                if (bay.SalvorAtRisk)
+                {
+                    var riskCard = CreateCardRow(_industryOrderCardsRoot, "BaySalvorRisk", new Color(0.38f, 0.14f, 0.14f, 0.95f), 28f);
+                    string rTxt = "[AT RISK] Salvage claim open — failed claim repays nothing.";
+                    baySb.Add(rTxt);
+                    var rl = CreateText(riskCard.transform, rTxt, 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.85f, 0.85f));
+                    SetRect(rl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+
+                if (bay.Components.Count > 0)
+                {
+                    for (int ci = 0; ci < bay.Components.Count && ci < 6; ci++)
+                    {
+                        var comp = bay.Components[ci];
+                        string ammoStr = comp.HasAmmo ? $" · {comp.AmmoCurrent}/{comp.AmmoMax} rds" : string.Empty;
+                        var ccRow = CreateCardRow(_industryOrderCardsRoot, $"BayComp_{ci}",
+                            comp.Condition != "nominal" ? new Color(0.28f, 0.18f, 0.10f, 0.92f) : new Color(0.08f, 0.16f, 0.24f, 0.92f), 28f);
+                        var cLbl = CreateText(ccRow.transform, $"  [COMP] {comp.Name} ({comp.Condition}){ammoStr}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                        SetRect(cLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-116f, -2f));
+                        if (bay.InWorkshop && !bay.IsScrapped)
+                        {
+                            string compName = comp.Name;
+                            string stripCmd = TacSimEconomyParsers.BuildBayStripCommand(bayTarget, compName);
+                            Text stTxt = null;
+                            var stBtn = CreateButton(ccRow.transform, "STRIP", new Color(0.42f, 0.24f, 0.16f), () =>
+                            {
+                                if (string.IsNullOrEmpty(stripCmd)) return;
+                                if (!string.Equals(_armedBayStripComp, compName, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    _armedBayStripComp = compName;
+                                    if (stTxt != null) stTxt.text = "CONFIRM?";
+                                    NotifyIndustryConfirm($"Strip {compName} ({stripCmd})");
+                                    return;
+                                }
+                                _armedBayStripComp = string.Empty;
+                                if (stTxt != null) stTxt.text = "STRIP";
+                                _emitCommand?.Invoke(stripCmd);
+                            });
+                            stTxt = stBtn.GetComponentInChildren<Text>();
+                            if (stTxt != null) stTxt.fontSize = 9;
+                            SetRect(stBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 3f), new Vector2(-8f, -3f));
+                            _bayStripCompBtns.Add(stBtn);
+                        }
+                    }
+                }
+
+                if (bay.QuotedJobs.Count > 0)
+                {
+                    var qHead = CreateCardRow(_industryOrderCardsRoot, "BayQuotedJobsHead", new Color(0.10f, 0.20f, 0.30f, 0.95f), 32f);
+                    var qhLbl = CreateText(qHead.transform, $"ITEMIZED QUOTE ({bay.QuotedJobs.Count} jobs) — toggle jobs to order selectively", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.70f, 0.92f, 1f));
+                    SetRect(qhLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-168f, -2f));
+                    Text selOrdTxt = null;
+                    _bayOrderSelectedBtn = CreateButton(qHead.transform, "ORDER SELECTED (0)", new Color(0.14f, 0.50f, 0.38f), () =>
+                    {
+                        string selCmd = TacSimEconomyParsers.BuildBaySelectiveOrderCommand(bayTarget, _selectedBayWorkTokens);
+                        if (string.IsNullOrEmpty(selCmd)) return;
+                        _selectedBayWorkTokens.Clear();
+                        if (selOrdTxt != null) selOrdTxt.text = "ORDER SELECTED (0)";
+                        _bayOrderSelectedBtn.interactable = false;
+                        _emitCommand?.Invoke(selCmd);
+                    });
+                    _bayOrderSelectedBtn.interactable = false;
+                    selOrdTxt = _bayOrderSelectedBtn.GetComponentInChildren<Text>();
+                    if (selOrdTxt != null) selOrdTxt.fontSize = 9;
+                    SetRect(_bayOrderSelectedBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-160f, 4f), new Vector2(-8f, -4f));
+
+                    for (int ji = 0; ji < bay.QuotedJobs.Count; ji++)
+                    {
+                        var job = bay.QuotedJobs[ji];
+                        string tok = job.OrderToken;
+                        string partNote = !string.IsNullOrEmpty(job.StorePartCostText)
+                            ? $" · Store part {job.StorePartCostText}"
+                            : (!string.IsNullOrEmpty(job.StorePartUnavailable) ? " · NO_PART in stores" : string.Empty);
+                        string jLine = $"{job.Description} · {job.CostText} ({job.HoursText}){partNote}";
+                        baySb.Add(jLine);
+                        var jRow = CreateCardRow(_industryOrderCardsRoot, $"BayJob_{ji}", new Color(0.06f, 0.14f, 0.22f, 0.92f), 28f);
+                        var jl = CreateText(jRow.transform, jLine, 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                        SetRect(jl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-96f, -2f));
+                        Text togTxt = null;
+                        var togBtn = CreateButton(jRow.transform, "[ ] ADD", new Color(0.16f, 0.30f, 0.44f), () =>
+                        {
+                            int idx = _selectedBayWorkTokens.FindIndex(t => string.Equals(t, tok, StringComparison.OrdinalIgnoreCase));
+                            if (idx >= 0)
+                            {
+                                _selectedBayWorkTokens.RemoveAt(idx);
+                                if (togTxt != null) togTxt.text = "[ ] ADD";
+                            }
+                            else
+                            {
+                                _selectedBayWorkTokens.Add(tok);
+                                if (togTxt != null) togTxt.text = "[x] SEL";
+                            }
+                            if (selOrdTxt != null) selOrdTxt.text = $"ORDER SELECTED ({_selectedBayWorkTokens.Count})";
+                            if (_bayOrderSelectedBtn != null) _bayOrderSelectedBtn.interactable = _selectedBayWorkTokens.Count > 0;
+                        });
+                        togTxt = togBtn.GetComponentInChildren<Text>();
+                        if (togTxt != null) togTxt.fontSize = 9;
+                        SetRect(togBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 3f), new Vector2(-8f, -3f));
+                        _bayJobToggleBtns.Add(togBtn);
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(bay.FloorCostText) || !string.IsNullOrEmpty(bay.HoldDrawSummary) || !string.IsNullOrEmpty(bay.MagazineSplitSummary) || bay.HasBale || bay.ElsewhereNotices.Count > 0)
+                {
+                    var metaParts = new List<string>();
+                    if (!string.IsNullOrEmpty(bay.FloorCostText)) metaParts.Add($"Floor {bay.FloorCostText}");
+                    if (!string.IsNullOrEmpty(bay.HoldDrawSummary)) metaParts.Add($"Hold: {bay.HoldDrawSummary}");
+                    if (!string.IsNullOrEmpty(bay.MagazineSplitSummary)) metaParts.Add(bay.MagazineSplitSummary);
+                    if (bay.HasBale) metaParts.Add($"Bale after: {bay.BaleAlloysKg}kg alloys / {bay.BaleFittingsKg}kg fittings");
+                    if (bay.ElsewhereNotices.Count > 0) metaParts.Add($"Workshop only: {string.Join(", ", bay.ElsewhereNotices)}");
+                    string metaLine = string.Join(" · ", metaParts);
+                    baySb.Add(metaLine);
+                    var mRow = CreateCardRow(_industryOrderCardsRoot, "BayMetaStrip", new Color(0.06f, 0.14f, 0.20f, 0.92f), 30f);
+                    var ml = CreateText(mRow.transform, metaLine, 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.84f, 0.94f, 1f));
+                    SetRect(ml.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+
+                // Drydock lifecycle controls: Berth / Stow / Return Bale / Scrap + Fit Part
+                var ddRow = CreateCardRow(_industryOrderCardsRoot, "BayDrydockActions", new Color(0.08f, 0.14f, 0.22f, 0.94f), 34f);
+                var ddLayout = ddRow.AddComponent<HorizontalLayoutGroup>();
+                ddLayout.spacing = 4f;
+                ddLayout.padding = new RectOffset(6, 6, 4, 4);
+                ddLayout.childControlWidth = true;
+                ddLayout.childControlHeight = true;
+                ddLayout.childForceExpandWidth = true;
+                ddLayout.childForceExpandHeight = true;
+
+                string berthCmd = TacSimEconomyParsers.BuildBayBerthCommand(bayTarget);
+                string carrierId = bay.BerthState == "yard_floor" && tradeForIndustry != null ? tradeForIndustry.ShipHullId : string.Empty;
+                string stowBayCmd = TacSimEconomyParsers.BuildBayStowCommand(bayTarget, carrierId);
+                string retBaleCmd = TacSimEconomyParsers.BuildBayReturnBaleCommand(bayTarget);
+                string scrapCmd = TacSimEconomyParsers.BuildBayScrapCommand(bayTarget);
+
+                if (bay.InCarrierBay && !bay.AwayFromPort && !string.IsNullOrEmpty(berthCmd))
+                    _bayBerthBtn = CreateButton(ddRow.transform, "BERTH", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(berthCmd));
+                if ((bay.BerthState == "workshop" || bay.BerthState == "yard_floor") && !string.IsNullOrEmpty(stowBayCmd))
+                    _bayStowBtn = CreateButton(ddRow.transform, "STOW", new Color(0.14f, 0.50f, 0.38f), () => _emitCommand?.Invoke(stowBayCmd));
+                if (bay.InWorkshop && !bay.IsScrapped && !string.IsNullOrEmpty(retBaleCmd))
+                    _bayReturnBaleBtn = CreateButton(ddRow.transform, "RETURN BALE", new Color(0.22f, 0.36f, 0.44f), () => _emitCommand?.Invoke(retBaleCmd));
+                if (bay.InWorkshop && bay.HasTitleRight && !bay.IsScrapped && !string.IsNullOrEmpty(scrapCmd))
+                {
+                    Text scTxt = null;
+                    _bayScrapBtn = CreateButton(ddRow.transform, "SCRAP HULL", new Color(0.48f, 0.18f, 0.18f), () =>
+                    {
+                        if (!string.Equals(_armedBayScrapHull, bayTarget, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _armedBayScrapHull = bayTarget;
+                            if (scTxt != null) scTxt.text = "CONFIRM SCRAP?";
+                            NotifyIndustryConfirm($"Scrap {bayTarget} ({scrapCmd})");
+                            return;
+                        }
+                        _armedBayScrapHull = string.Empty;
+                        if (scTxt != null) scTxt.text = "SCRAP HULL";
+                        _emitCommand?.Invoke(scrapCmd);
+                    });
+                    scTxt = _bayScrapBtn.GetComponentInChildren<Text>();
+                }
+                if ((bay.InWorkshop || bay.AwayFromPort) && !bay.IsScrapped)
+                {
+                    _bayFitSlotInput = CreateMiniInput(ddRow.transform, "Slot", string.Empty);
+                    _bayFitPartInput = CreateMiniInput(ddRow.transform, "Part/Lot", string.Empty);
+                    _bayFitPartBtn = CreateButton(ddRow.transform, "FIT PART", new Color(0.16f, 0.46f, 0.40f), () =>
+                    {
+                        string fCmd = TacSimEconomyParsers.BuildBayFitCommand(
+                            bayTarget,
+                            _bayFitSlotInput != null ? _bayFitSlotInput.text : string.Empty,
+                            _bayFitPartInput != null ? _bayFitPartInput.text : string.Empty);
+                        if (!string.IsNullOrEmpty(fCmd)) _emitCommand?.Invoke(fCmd);
+                    });
+                }
+                BayWorkbenchSummarySnapshot = string.Join(" | ", baySb);
+                if (_selectedIndustryCategory == TacSimEconomyParsers.IndustryCatalogCategory.Drydock)
+                    RebuildIndustryCatalogCards(tradeForIndustry);
             }
 
             // Wave J: Governed Core Shop cards (catalogue tiers, cores in hand, private offers)
