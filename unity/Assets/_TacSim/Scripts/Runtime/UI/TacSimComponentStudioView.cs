@@ -51,6 +51,7 @@ namespace TacSim.UI
         public StudioSupplyChainGraph LastSupplyChainGraph { get; private set; }
         public StudioIndustryAuditReport LastIndustryAudit { get; private set; }
         public StudioSpaceFitAuditReport LastSpaceFitAudit { get; private set; }
+        public StudioGoodsAuditReport LastGoodsAudit { get; private set; }
         public StudioMindScriptAnalysis LastMindAnalysis { get; private set; }
         public StudioGovernedHardwareReport LastHardwareReport { get; private set; }
         public StudioHardwareRecipeReport LastHardwareRecipeReport { get; private set; }
@@ -638,7 +639,11 @@ namespace TacSim.UI
             bars.Add(("Dray Volume", (float)Math.Min(1.0, (calc.DrayMaxUnits * volL) / 120000.0), $"{calc.DrayMaxUnits * volL / 1000.0:0.#} / 120 m3", new Color(0.84f, 0.56f, 0.20f)));
             bars.Add(("Dray-P Mass", (float)Math.Min(1.0, (calc.DrayPMaxUnits * massKg) / 86000.0), $"{calc.DrayPMaxUnits * massKg / 1000.0:0.#} / 86 t", new Color(0.24f, 0.74f, 0.42f)));
             bars.Add(("Dray-P Vol", (float)Math.Min(1.0, (calc.DrayPMaxUnits * volL) / 103200.0), $"{calc.DrayPMaxUnits * volL / 1000.0:0.#} / 103.2 m3", new Color(0.56f, 0.44f, 0.92f)));
-            _detailText.text = $"Full Dray cargo value: {calc.DrayMaxUnits * price:0} cr  |  Full Dray-P cargo value: {calc.DrayPMaxUnits * price:0} cr";
+            var goodsAudit = TacSimGoodsAuditModel.Audit(_doc);
+            LastGoodsAudit = goodsAudit;
+            _detailText.text =
+                $"Full Dray cargo value: {calc.DrayMaxUnits * price:0} cr  |  Full Dray-P cargo value: {calc.DrayPMaxUnits * price:0} cr\n" +
+                $"Catalog Economy: {goodsAudit.EconomyScore}% ({goodsAudit.TotalGoods} goods, {goodsAudit.StowageClassCount} stowage classes, Top Dray: {goodsAudit.TopHoldGoodLabel} @ {goodsAudit.TopHoldValueCr} cr)";
             SetActionLabels("Price +10%", "Price -10%", "Mass +100kg", "Mass -100kg");
         }
 
