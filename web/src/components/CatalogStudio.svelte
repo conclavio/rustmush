@@ -36,6 +36,11 @@
     rebalanceRecipeWorkUnits,
   } from "$lib/content/industry-facility-audit";
   import {
+    analyzeSpaceFit,
+    balanceSpaceFitRcsDamping,
+    flipDualModeLaserPosture,
+  } from "$lib/content/space-fit-audit";
+  import {
     analyzeMindScript,
     buildMindStarterTemplate,
   } from "$lib/content/mind-script-editor";
@@ -1142,6 +1147,53 @@
                 {/each}
               </div>
             </div>
+
+            {#if documentJson}
+              {@const fitAudit = analyzeSpaceFit(def as JsonValue)}
+              <div class="calc-box" aria-label="Space fit salvo screen and RCS damping audit">
+                <div class="calc-head">
+                  <strong>
+                    Salvo Screen: {fitAudit.screenRating === "warship" ? "Warship Screen" : fitAudit.screenRating === "hauler" ? "Hauler Screen" : "Unscreened"} ({fitAudit.screenCapacity} torp/salvo) · Readiness {fitAudit.readinessScore}%
+                  </strong>
+                  <div class="mind-template-btns">
+                    {#if !fitAudit.rcsBalanced}
+                      <button
+                        type="button"
+                        class="mini-btn"
+                        onclick={() =>
+                          documentJson &&
+                          onChange(balanceSpaceFitRcsDamping(documentJson, activeRuleEntry.id))}
+                      >
+                        Balance RCS Damping (50%)
+                      </button>
+                    {/if}
+                    {#if fitAudit.offenseLasers > 0 && fitAudit.screenRating !== "warship"}
+                      <button
+                        type="button"
+                        class="mini-btn"
+                        onclick={() =>
+                          documentJson &&
+                          onChange(
+                            flipDualModeLaserPosture(documentJson, activeRuleEntry.id, "defence"),
+                          )}
+                      >
+                        Flip Laser to Defense
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="card-sub">
+                  6-DOF Damping: {fitAudit.transDampPct}% trans / {fitAudit.attitudeDampPct}% attitude / {fitAudit.rollDampPct}% roll · Rotary Endurance: {fitAudit.pdcBurstEnduranceS}s · Torpedoes: {fitAudit.torpedoSalvos} salvo(s) · Spinal: {fitAudit.spinalEnduranceS}s
+                </div>
+                {#if fitAudit.findings.length > 0}
+                  <div class="mind-warns">
+                    {#each fitAudit.findings as f, fIdx (fIdx)}
+                      <span class="hw-warn">[{f.code}] {f.message}</span>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            {/if}
           {:else if activeRuleEntry.kind === "recipe"}
             {@const econ = computeRecipeEconomics(def as JsonValue, goodsCatalog)}
             {@const maxBar = Math.max(1, econ.inputCostCr, econ.outputValueCr)}
