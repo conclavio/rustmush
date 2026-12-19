@@ -24,6 +24,7 @@
   let query = $state<string>("");
   let kindFilter = $state<SearchEntityKind>("all");
   let inspectedEntityId = $state<string>("");
+  let inspectedEntityKind = $state<SearchEntityKind | undefined>(undefined);
   let activeIndex = $state<number>(0);
   let searchInput = $state<HTMLInputElement | null>(null);
 
@@ -33,7 +34,7 @@
     hits.length === 0 ? -1 : Math.max(0, Math.min(activeIndex, hits.length - 1)),
   );
   const impact = $derived(
-    inspectedEntityId ? findEntityReferences(inspectedEntityId, catalog) : null,
+    inspectedEntityId ? findEntityReferences(inspectedEntityId, catalog, inspectedEntityKind) : null,
   );
 
   onMount(() => {
@@ -65,6 +66,7 @@
       e.preventDefault();
       if (e.shiftKey) {
         inspectedEntityId = current.entityId;
+        inspectedEntityKind = current.kind;
       } else {
         openHit(current);
       }
@@ -150,6 +152,7 @@
                   onclick={() => {
                     activeIndex = idx;
                     inspectedEntityId = hit.entityId;
+                    inspectedEntityKind = hit.kind;
                   }}
                 >
                   Usages
@@ -180,11 +183,20 @@
         <div class="impact-hdr">
           <code>{impact.entityId}</code>
           <span class="impact-badge" class:safe={impact.safeToRename}>
-            {impact.safeToRename
-              ? "Zero cross-references"
-              : `${impact.references.length} reference(s)`}
+            {#if !impact.traced && impact.references.length === 0}
+              Not traced
+            {:else if !impact.traced}
+              {impact.references.length} reference(s) (partial)
+            {:else if impact.safeToRename}
+              Zero cross-references
+            {:else}
+              {impact.references.length} reference(s)
+            {/if}
           </span>
         </div>
+        {#if impact.untracedReason}
+          <div class="warn-box">{impact.untracedReason}</div>
+        {/if}
         {#if impact.codeBoundWarnings.length > 0}
           <div class="warn-box">
             {#each impact.codeBoundWarnings as w, idx (idx)}

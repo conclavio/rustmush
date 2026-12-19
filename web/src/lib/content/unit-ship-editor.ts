@@ -14,7 +14,13 @@ export const KNOWN_WEAPONS = [
 export const KNOWN_SENSORS = [
   "tacsim.sensor.visual_mk1",
   "tacsim.sensor.thermal_mk1",
+] as const;
+
+export const KNOWN_ECM_PODS = [
   "tacsim.sensor.ecm_mk1",
+] as const;
+
+export const KNOWN_ECCM_FILTERS = [
   "tacsim.sensor.eccm_mk1",
 ] as const;
 
@@ -484,6 +490,7 @@ export function validateUnitShipModel(model: UnitShipModel): UnitShipValidationI
     });
   }
 
+  const secById = new Map<string, UnitSectionModel>();
   for (const sec of model.sections) {
     if (sec.id && secIds.has(sec.id)) {
       issues.push({
@@ -493,15 +500,55 @@ export function validateUnitShipModel(model: UnitShipModel): UnitShipValidationI
       });
     } else if (sec.id) {
       secIds.add(sec.id);
+      secById.set(sec.id, sec);
+    }
+    if (sec.facets.length === 0 && !sec.struckThrough) {
+      issues.push({
+        severity: "error",
+        code: "missing_struck_through",
+        message: `Section "${sec.id}" has no facets and must declare struck_through.`,
+      });
     }
   }
 
+  for (const sec of model.sections) {
+    if (sec.struckThrough) {
+      const host = secById.get(sec.struckThrough.section);
+      const hasFacet = host?.facets.some((f) => f.id === sec.struckThrough?.facet) ?? false;
+      if (!host || !hasFacet) {
+        issues.push({
+          severity: "error",
+          code: "broken_struck_through",
+          message: `Section "${sec.id}" struck_through "${sec.struckThrough.section}.${sec.struckThrough.facet}" does not exist.`,
+        });
+      }
+    }
+  }
+
+  if (model.facetBands.length === 0) {
+    issues.push({
+      severity: "error",
+      code: "missing_facets",
+      message: "Unit must declare at least one facet hit-attribution band.",
+    });
+  }
+
+  const seenBands = new Set<string>();
   for (const band of model.facetBands) {
-    if (band.totalWeight !== 100) {
+    if (band.band && seenBands.has(band.band)) {
+      issues.push({
+        severity: "error",
+        code: "duplicate_facet_band",
+        message: `Facet band "${band.band}" is declared more than once.`,
+      });
+    } else if (band.band) {
+      seenBands.add(band.band);
+    }
+    if (band.weights.length === 0 || band.totalWeight <= 0) {
       issues.push({
         severity: "error",
         code: "bad_hit_weights",
-        message: `Facet band "${band.band}" weights sum to ${band.totalWeight} (must be 100).`,
+        message: `Facet band "${band.band}" weights sum to ${band.totalWeight} (loader requires positive total weight).`,
       });
     }
     for (const w of band.weights) {
@@ -515,7 +562,48 @@ export function validateUnitShipModel(model: UnitShipModel): UnitShipValidationI
     }
   }
 
+  if (model.facetBands.length > 0 && model.silhouettes.length !== model.facetBands.length) {
+    issues.push({
+      severity: "error",
+      code: "silhouette_band_mismatch",
+      message: `Unit declares ${model.facetBands.length} facet band(s) but ${model.silhouettes.length} silhouette(s).`,
+    });
+  }
+  for (const sil of model.silhouettes) {
+    if (seenBands.size > 0 && !seenBands.has(sil.band)) {
+      issues.push({
+        severity: "error",
+        code: "silhouette_band_mismatch",
+        message: `Silhouette "${sil.band}" names a band not declared in facets.`,
+      });
+    }
+    if (sil.widthCm <= 0 || sil.heightCm <= 0) {
+      issues.push({
+        severity: "error",
+        code: "invalid_silhouette_size",
+        message: `Silhouette "${sil.band}" dimensions (${sil.widthCm}x${sil.heightCm} cm) must be positive.`,
+      });
+    }
+  }
+
+  if (model.mobilityKind === "none") {
+    issues.push({
+      severity: "error",
+      code: "no_mobility_mode",
+      message: "Unit must declare at least one mobility mode (tracked, wheeled, or legged).",
+    });
+  }
+
+  if (model.sensorHeightCm <= 0) {
+    issues.push({
+      severity: "error",
+      code: "invalid_sensor_height",
+      message: `sensor_height_cm (${model.sensorHeightCm}) must be positive.`,
+    });
+  }
+
   let hasHeatWeapon = false;
+  let coreCount = 0;
   const seenCompIds = new Set<string>();
   for (const comp of model.components) {
     if (comp.id) {
@@ -536,18 +624,40 @@ export function validateUnitShipModel(model: UnitShipModel): UnitShipValidationI
         message: `Component "${comp.id}" is mounted on unknown section "${comp.section}".`,
       });
     }
+    if (comp.roleKind === "core") {
+      coreCount += 1;
+    }
+    if (comp.roleKind === "sensor" && (comp.refId.includes("ecm") || comp.refId.includes("eccm"))) {
+      issues.push({
+        severity: "error",
+        code: "pod_mounted_as_sight",
+        message: `Component "${comp.id}" mounts pod "${comp.refId}" with role "sensor"; use "ecm" or "eccm" so it does not shadow the sight.`,
+      });
+    }
     if (comp.roleKind === "weapon" && comp.refId === "tacsim.weapon.laser_mk1") {
       hasHeatWeapon = true;
     }
   }
 
-  if (
-    hasHeatWeapon &&
-    (model.heatMax === null ||
-      model.heatMax <= 0 ||
-      model.heatDissipationPerS === null ||
-      model.heatDissipationPerS <= 0)
-  ) {
+  if (coreCount > 1) {
+    issues.push({
+      severity: "error",
+      code: "multiple_cores",
+      message: `Unit declares ${coreCount} core components (loader allows at most 1).`,
+    });
+  }
+
+  const hasHeatMax = model.heatMax !== null && model.heatMax > 0;
+  const hasHeatDiss = model.heatDissipationPerS !== null && model.heatDissipationPerS > 0;
+  if (hasHeatMax !== hasHeatDiss) {
+    issues.push({
+      severity: "error",
+      code: "mismatched_heat_pair",
+      message: "Unit must declare heat_max and heat_dissipation_per_s together or neither.",
+    });
+  }
+
+  if (hasHeatWeapon && (!hasHeatMax || !hasHeatDiss)) {
     issues.push({
       severity: "error",
       code: "missing_heat_sink",
@@ -555,10 +665,68 @@ export function validateUnitShipModel(model: UnitShipModel): UnitShipValidationI
     });
   }
 
-  // Ship interior connectivity check (walkable rooms reachable from airlock/space)
-  if (model.hasInterior && model.interiorRooms.length > 1) {
+  if (
+    !model.hasLogistics &&
+    (model.hasInterior || model.unitClass === "hauler" || model.unitClass === "vehicle")
+  ) {
+    issues.push({
+      severity: "error",
+      code: "missing_logistics",
+      message: "Haulers, vehicles, and units with an interior must declare a logistics block.",
+    });
+  }
+
+  if (model.hasLogistics) {
+    if (model.dryMassT <= 0) {
+      issues.push({
+        severity: "error",
+        code: "invalid_logistics",
+        message: "Logistics dry_mass_t must be positive.",
+      });
+    }
+    if (model.berths < 1 || model.berths > 16) {
+      issues.push({
+        severity: "error",
+        code: "invalid_logistics",
+        message: `Logistics berths (${model.berths}) must lie in 1..16.`,
+      });
+    }
+    if (model.occupantAllowanceKg < 1 || model.occupantAllowanceKg > 1000) {
+      issues.push({
+        severity: "error",
+        code: "invalid_logistics",
+        message: `Logistics occupant_allowance_kg (${model.occupantAllowanceKg}) must lie in 1..1000.`,
+      });
+    }
+    if (model.stowage.length === 0) {
+      issues.push({
+        severity: "error",
+        code: "invalid_logistics",
+        message: "Logistics must declare at least one stowage bay.",
+      });
+    }
+  }
+
+  // Ship interior loader & connectivity checks
+  if (model.hasInterior) {
     const walkable = model.interiorRooms.filter((r) => r.kind === "walkable");
+    const stores = model.interiorRooms.filter((r) => r.kind === "store");
+    if (stores.length !== 1) {
+      issues.push({
+        severity: "error",
+        code: "invalid_interior_store",
+        message: `Ship interior must declare exactly 1 store compartment (found ${stores.length}).`,
+      });
+    }
+    if (!walkable.some((r) => r.id === model.interiorSpace)) {
+      issues.push({
+        severity: "error",
+        code: "invalid_interior_space",
+        message: `Interior entry space "${model.interiorSpace}" must name a walkable compartment.`,
+      });
+    }
     const roomSet = new Set<string>(model.interiorRooms.map((r) => r.id));
+    const walkableSet = new Set<string>(walkable.map((r) => r.id));
     const adj = new Map<string, Set<string>>();
     for (const r of model.interiorRooms) adj.set(r.id, new Set<string>());
     for (const ex of model.interiorExits) {
@@ -570,30 +738,46 @@ export function validateUnitShipModel(model: UnitShipModel): UnitShipValidationI
         });
         continue;
       }
+      if (ex.from === ex.to || !walkableSet.has(ex.from) || !walkableSet.has(ex.to)) {
+        issues.push({
+          severity: "error",
+          code: "invalid_interior_exit",
+          message: `Interior exit ${ex.from} -> ${ex.to} must link two distinct walkable compartments.`,
+        });
+      }
+      if (ex.names.length !== 2) {
+        issues.push({
+          severity: "error",
+          code: "invalid_interior_exit",
+          message: `Interior exit ${ex.from} -> ${ex.to} must declare 2 bidirectional names (found ${ex.names.length}).`,
+        });
+      }
       adj.get(ex.from)?.add(ex.to);
       adj.get(ex.to)?.add(ex.from);
     }
-    const start = roomSet.has(model.interiorSpace)
-      ? model.interiorSpace
-      : walkable[0]?.id ?? model.interiorRooms[0]!.id;
-    const seen = new Set<string>([start]);
-    const q: string[] = [start];
-    while (q.length > 0) {
-      const cur = q.shift()!;
-      for (const nxt of adj.get(cur) ?? []) {
-        if (!seen.has(nxt)) {
-          seen.add(nxt);
-          q.push(nxt);
+    if (model.interiorRooms.length > 1) {
+      const start = roomSet.has(model.interiorSpace)
+        ? model.interiorSpace
+        : walkable[0]?.id ?? model.interiorRooms[0]!.id;
+      const seen = new Set<string>([start]);
+      const q: string[] = [start];
+      while (q.length > 0) {
+        const cur = q.shift()!;
+        for (const nxt of adj.get(cur) ?? []) {
+          if (!seen.has(nxt)) {
+            seen.add(nxt);
+            q.push(nxt);
+          }
         }
       }
-    }
-    for (const r of walkable) {
-      if (!seen.has(r.id)) {
-        issues.push({
-          severity: "warning",
-          code: "unreachable_compartment",
-          message: `Walkable compartment "${r.name}" (${r.id}) is disconnected from ${start}.`,
-        });
+      for (const r of walkable) {
+        if (!seen.has(r.id)) {
+          issues.push({
+            severity: "warning",
+            code: "unreachable_compartment",
+            message: `Walkable compartment "${r.name}" (${r.id}) is disconnected from ${start}.`,
+          });
+        }
       }
     }
   }
@@ -690,12 +874,14 @@ export function updateSectionInternals(
   return doc;
 }
 
+export type UnitComponentRoleKind = "weapon" | "sensor" | "ecm" | "eccm" | "core" | "power";
+
 export function addUnitComponent(
   doc: JsonValue,
   params: {
     id: string;
     section: string;
-    roleKind: "weapon" | "sensor" | "core" | "power";
+    roleKind: UnitComponentRoleKind;
     refId: string;
     coaxial?: boolean;
   },
@@ -707,12 +893,24 @@ export function addUnitComponent(
     ? [...(found.def.components as Array<Record<string, unknown>>)]
     : [];
 
+  // Auto-promote jamming/filter pods out of `sensor` so they never shadow the unit's sight (unit.rs:486-517)
+  let effectiveRole: UnitComponentRoleKind = params.roleKind;
+  if (effectiveRole === "sensor") {
+    const refLower = params.refId.toLowerCase();
+    if (refLower.includes("eccm")) effectiveRole = "eccm";
+    else if (refLower.includes("ecm")) effectiveRole = "ecm";
+  }
+
   let role: Record<string, unknown>;
-  if (params.roleKind === "weapon") {
+  if (effectiveRole === "weapon") {
     role = { kind: "weapon", weapon: params.refId, coaxial: params.coaxial === true };
-  } else if (params.roleKind === "sensor") {
+  } else if (effectiveRole === "sensor") {
     role = { kind: "sensor", sensor: params.refId };
-  } else if (params.roleKind === "core") {
+  } else if (effectiveRole === "ecm") {
+    role = { kind: "ecm", sensor: params.refId };
+  } else if (effectiveRole === "eccm") {
+    role = { kind: "eccm", sensor: params.refId };
+  } else if (effectiveRole === "core") {
     role = { kind: "core", core: params.refId };
   } else {
     role = {
@@ -724,10 +922,10 @@ export function addUnitComponent(
     };
   }
 
-  let compId = params.id.trim() || `${params.roleKind}_${comps.length + 1}`;
+  let compId = params.id.trim() || `${effectiveRole}_${comps.length + 1}`;
   let suffix = 2;
   while (comps.some((c) => asStr(c.id) === compId)) {
-    compId = `${params.id.trim() || params.roleKind}_${suffix}`;
+    compId = `${params.id.trim() || effectiveRole}_${suffix}`;
     suffix++;
   }
 

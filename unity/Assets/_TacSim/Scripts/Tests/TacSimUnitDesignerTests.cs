@@ -25,6 +25,16 @@ namespace TacSim.Tests
                             ""components"": [
                                 { ""id"": ""power"", ""section"": ""hull"", ""role"": { ""kind"": ""power"", ""plant"": ""tacsim.plant.hauler_mk1"" } }
                             ],
+                            ""mobility"": { ""tracked"": { ""max_speed_cms"": 0, ""accel_cms2"": 100, ""brake_cms2"": 200, ""turn_rate_mdeg_s"": 1000 } },
+                            ""facets"": [
+                                { ""band"": ""front"", ""sections"": [{ ""section"": ""hull"", ""weight"": 100 }] },
+                                { ""band"": ""rear"", ""sections"": [{ ""section"": ""hull"", ""weight"": 100 }] }
+                            ],
+                            ""silhouettes"": [
+                                { ""band"": ""front"", ""width_cm"": 1800, ""height_cm"": 1600 },
+                                { ""band"": ""rear"", ""width_cm"": 1800, ""height_cm"": 1600 }
+                            ],
+                            ""sensor_height_cm"": 1500,
                             ""logistics"": {
                                 ""dry_mass_t"": 240,
                                 ""berths"": 2,
@@ -39,7 +49,8 @@ namespace TacSim.Tests
                                 ""store"": ""stowage"",
                                 ""rooms"": [
                                     { ""id"": ""airlock"", ""name"": ""Airlock"", ""kind"": ""walkable"", ""short_desc"": ""Lock."" },
-                                    { ""id"": ""bridge"", ""name"": ""Bridge"", ""kind"": ""walkable"", ""short_desc"": ""Bridge."" }
+                                    { ""id"": ""bridge"", ""name"": ""Bridge"", ""kind"": ""walkable"", ""short_desc"": ""Bridge."" },
+                                    { ""id"": ""stowage"", ""name"": ""Stowage"", ""kind"": ""store"", ""short_desc"": ""Hold."" }
                                 ],
                                 ""exits"": [{ ""from"": ""airlock"", ""to"": ""bridge"", ""names"": [""Bridge <U>;u"", ""Airlock <D>;d""] }]
                             }
@@ -76,7 +87,7 @@ namespace TacSim.Tests
             Assert.AreEqual(340, updated.TotalArmor);
             Assert.AreEqual(2, updated.Components.Count);
             Assert.AreEqual(2000.0, updated.AccelMg);
-            Assert.AreEqual(3, updated.InteriorRooms.Count);
+            Assert.AreEqual(4, updated.InteriorRooms.Count);
             Assert.AreEqual(0, TacSimUnitDesignerModel.Validate(updated).Count);
         }
 
@@ -115,8 +126,19 @@ namespace TacSim.Tests
             Assert.AreEqual(1, parsed.FacetBands.Count);
             Assert.AreEqual(1, parsed.Silhouettes.Count);
             var issues = TacSimUnitDesignerModel.Validate(parsed);
-            Assert.IsTrue(issues.Exists(i => i.Code == "bad_hit_weights"));
+            // B-124: non-100 positive weights (80) are valid per unit.rs:1545; zero-sum is invalid
+            Assert.IsFalse(issues.Exists(i => i.Code == "bad_hit_weights"));
             Assert.IsTrue(issues.Exists(i => i.Code == "dangling_weight_section"));
+            var zeroWeightDoc = doc.Clone();
+            zeroWeightDoc["entries"]["tacsim.unit.dray"]["def"]["facets"][0]["sections"][0]["weight"] = JsonNode.FromLong(0);
+            zeroWeightDoc["entries"]["tacsim.unit.dray"]["def"]["facets"][0]["sections"][1]["weight"] = JsonNode.FromLong(0);
+            Assert.IsTrue(TacSimUnitDesignerModel.Validate(TacSimUnitDesignerModel.Parse(zeroWeightDoc)).Exists(i => i.Code == "bad_hit_weights"));
+
+            // B-123: mounting an ECM pod uses ecm role (never sensor sight)
+            var withEcm = TacSimUnitDesignerModel.AddComponent(doc, "jammer", "hull", "sensor", "tacsim.ew.ecm_mk1");
+            var ecmComp = TacSimUnitDesignerModel.Parse(withEcm).Components.Find(c => c.Id == "jammer");
+            Assert.IsNotNull(ecmComp);
+            Assert.AreEqual("ecm", ecmComp.RoleKind);
 
             // Duplicate id auto-suffixes and laser auto-seeds zero thermal sink
             var next = TacSimUnitDesignerModel.AddComponent(doc, "power", "hull", "weapon", "tacsim.weapon.laser_mk1");
@@ -222,7 +244,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(1, modal.Workspace.Count);
 
                     modal.UnitDesignerView.TriggerAddInteriorCompartment();
-                    Assert.AreEqual(3, modal.UnitDesignerView.CurrentModel.InteriorRooms.Count);
+                    Assert.AreEqual(4, modal.UnitDesignerView.CurrentModel.InteriorRooms.Count);
                 }
             }
             finally

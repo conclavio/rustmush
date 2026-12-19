@@ -558,16 +558,32 @@
         },
         entries: {},
       } as JsonValue);
+    const existingOverlay = editingNpcId
+      ? overlays?.npcs.find((n) => n.entryId === editingNpcId) ?? null
+      : null;
+    const isEditing = Boolean(editingNpcId);
     const res = upsertStationNpcInCastDoc(baseCast, blueprint.packId, {
       entryId: editingNpcId ?? undefined,
       name: newNpcName,
       room: selectedRoom.id,
       tier: newNpcTier,
       persona: newNpcPersona,
-      background: `Stationed at ${selectedRoom.name} in ${blueprint.name}.`,
-      speechStyle: "Direct, practical portside register.",
-      interfaces: ["help"],
-      commandRefs: ["+market"],
+      background: isEditing
+        ? existingOverlay?.background || undefined
+        : `Stationed at ${selectedRoom.name} in ${blueprint.name}.`,
+      speechStyle: isEditing
+        ? existingOverlay?.speechStyle || undefined
+        : "Direct, practical portside register.",
+      interfaces: isEditing
+        ? existingOverlay && existingOverlay.interfaces.length > 0
+          ? existingOverlay.interfaces
+          : undefined
+        : ["help"],
+      commandRefs: isEditing
+        ? existingOverlay && existingOverlay.commandRefs.length > 0
+          ? existingOverlay.commandRefs
+          : undefined
+        : ["+market"],
     });
     castDoc = res.doc;
     castDirty = true;
@@ -1690,8 +1706,8 @@
               <span>Tier</span>
               <select bind:value={newNpcTier}>
                 <option value="minor">minor</option>
-                <option value="supporting">supporting</option>
                 <option value="major">major</option>
+                <option value="extra">extra</option>
               </select>
             </label>
             <label class="field">

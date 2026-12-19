@@ -7,6 +7,7 @@ import {
   auditDoctrineTriad,
   clampAndSyncEnvelopePresets,
   repairDoctrineManifest,
+  sha256HexUtf8,
   syncManifestToTriad,
   updateEnvelopePresetValue,
   updateEnvelopeWidgetField,
@@ -401,5 +402,37 @@ describe("mind-envelope-studio", () => {
     expect(mRep.functions).toEqual(["helper", "think"]);
     expect(mRep.memoryKeys).toEqual(["goal"]);
     expect(mRep.warnings).toEqual([]);
+  });
+
+  it("detects and recomputes stale source_sha256 and envelope_sha256 digests in doctrine triads (B-127)", () => {
+    expect(sha256HexUtf8("")).toBe(
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    );
+    expect(sha256HexUtf8("abc")).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
+    const script =
+      'fn think(v, c) {\n  let b = c.get("band_permille");\n  let s = c.get("stance");\n  let o = c.get("opening");\n  if b > 0 && s != "" && o { hold(); }\n}\n';
+    const pinnedManifest: JsonValue = {
+      name: "Pinned Drill",
+      content_id: "house.pinned",
+      declared_class: "II",
+      ops_ceiling: 3000,
+      mind_abi: "rhai=1.26.0;api=10;stock=3",
+      source_bytes: new TextEncoder().encode(script).length,
+      source_sha256: "0".repeat(64),
+      envelope_sha256: "f".repeat(64),
+      functions: ["think"],
+      memory_keys: [],
+    };
+    const before = auditDoctrineTriad(script, SAMPLE_ENVELOPE, pinnedManifest);
+    expect(before.findings.some((f) => f.code === "SOURCE_SHA256_MISMATCH")).toBe(true);
+    expect(before.findings.some((f) => f.code === "ENVELOPE_SHA256_MISMATCH")).toBe(true);
+
+    const { updated, fixedCount } = syncManifestToTriad(script, SAMPLE_ENVELOPE, pinnedManifest);
+    expect(fixedCount).toBe(2);
+    const after = auditDoctrineTriad(script, SAMPLE_ENVELOPE, updated);
+    expect(after.findings).toEqual([]);
+    expect(after.score).toBe(100);
   });
 });

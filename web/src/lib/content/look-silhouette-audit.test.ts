@@ -118,7 +118,8 @@ describe("auditLookSilhouette & autoCenterLookFrames", () => {
     expect(snapped.changed).toBe(true);
     expect(auditLookSilhouette(snapped.doc, models).findings).toEqual([]);
 
-    // Auto-centering an off-center sprite shifts muzzle coordinates by the exact same (dx, dy)
+    // Auto-centering an off-center sprite shifts horizontally ONLY (dy = 0 so units never float)
+    // and shifts muzzle X and ground anchor X by the exact same dx (B-129)
     const spriteDoc: JsonValue = {
       id: "muzzle_test",
       label: "Muzzle Test",
@@ -127,7 +128,7 @@ describe("auditLookSilhouette & autoCenterLookFrames", () => {
       units: ["tacsim.unit.line_tank"],
       sprites: {
         size: [8, 8],
-        anchor: [4, 7],
+        anchor: [1, 7],
         palette: { t: "team", k: "black" },
         facings: {
           front: {
@@ -148,10 +149,17 @@ describe("auditLookSilhouette & autoCenterLookFrames", () => {
       },
     };
     const { doc: centered } = autoCenterLookFrames(spriteDoc);
-    const muzzles = (centered as { sprites: { facings: { front: { muzzles: { cannon: [number, number] } } } } })
-      .sprites.facings.front.muzzles;
-    // Bbox [0..1, 0..1] shifted by (+3, +3) to center [3..4, 3..4] -> muzzle [1,0] becomes [4,3]
-    expect(muzzles.cannon).toEqual([4, 3]);
+    const centeredSprites = (centered as {
+      sprites: {
+        anchor: [number, number];
+        facings: { front: { still: string[]; muzzles: { cannon: [number, number] } } };
+      };
+    }).sprites;
+    // Bbox x [0..1] shifted by (+3, 0) to center x [3..4] -> muzzle [1,0] becomes [4,0], anchor [1,7] becomes [4,7]
+    expect(centeredSprites.facings.front.muzzles.cannon).toEqual([4, 0]);
+    expect(centeredSprites.anchor).toEqual([4, 7]);
+    expect(centeredSprites.facings.front.still[0]).toBe("...tk...");
+    expect(centeredSprites.facings.front.still[1]).toBe("...kt...");
   });
 
   it("flags sprite still glyphs absent from sprites.palette as UNKNOWN_PALETTE_GLYPH error", () => {

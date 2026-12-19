@@ -28,6 +28,18 @@ describe("sprite-sheet-editor", () => {
       const sheet = buildStarterSpriteSheet(kind, "autocannon");
       expect(validateSpriteSheet(sheet)).toEqual([]);
 
+      // B-148: anchor stands on an opaque pixel at (ax, ay) or (ax, ay - 1) on every still and wreck
+      const [ax, ay] = sheet.anchor;
+      for (const [facing, f] of Object.entries(sheet.facings)) {
+        const covered = f!.still[ay]![ax] !== "." || (ay > 0 && f!.still[ay - 1]![ax] !== ".");
+        expect(covered, `${kind}/${facing} still anchor (${ax},${ay})`).toBe(true);
+      }
+      for (let wi = 0; wi < sheet.wreck.length; wi++) {
+        const w = sheet.wreck[wi]!;
+        const covered = w[ay]![ax] !== "." || (ay > 0 && w[ay - 1]![ax] !== ".");
+        expect(covered, `${kind}/wreck[${wi}] anchor (${ax},${ay})`).toBe(true);
+      }
+
       const doc = applySpriteSheetToDoc(
         { units: ["u.test"], label: "Test", short: "T", size_cm: [400, 200] },
         sheet,
@@ -39,6 +51,19 @@ describe("sprite-sheet-editor", () => {
       expect(parsed!.facings.right?.muzzles.autocannon).toBeDefined();
       expect(validateSpriteSheet(parsed!)).toEqual([]);
     }
+
+    // B-148: wreck playback indexes sheet.wreck by cardinal facing (0=front, 1=rear, 2=right, 3=left), ignoring animation step
+    const multiWreck = buildStarterSpriteSheet("vehicle", "cannon");
+    multiWreck.wreck = [
+      Array.from({ length: 14 }, () => "k".repeat(16)),
+      Array.from({ length: 14 }, () => "t".repeat(16)),
+      Array.from({ length: 14 }, () => "s".repeat(16)),
+      Array.from({ length: 14 }, () => "g".repeat(16)),
+    ];
+    expect(resolvePlaybackFrame(multiWreck, "front", "wreck", 7)?.rows[0]![0]).toBe("k");
+    expect(resolvePlaybackFrame(multiWreck, "rear", "wreck", 0)?.rows[0]![0]).toBe("t");
+    expect(resolvePlaybackFrame(multiWreck, "front_right", "wreck", 9)?.rows[0]![0]).toBe("s");
+    expect(resolvePlaybackFrame(multiWreck, "left", "wreck", 0)?.rows[0]![0]).toBe("g");
   });
 
   it("paints pixels with mirror symmetry, moves anchor/muzzle, manages moving frames, and upgrades to 8 facings", () => {

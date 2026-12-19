@@ -539,13 +539,13 @@ namespace TacSim.UI
                         if (IsNumeric(tubes["warhead_damage"]))
                         {
                             long before = tubes.Long("warhead_damage", 1);
-                            long after = ScaleLong(before, deltaPct, 1);
+                            long after = ScaleLong(before, deltaPct, 1, 100000);
                             if (after != before) { tubes["warhead_damage"] = JsonNode.FromLong(after); Record($"{kv.Key}.warhead_damage: {before} -> {after}"); }
                         }
                         if (IsNumeric(tubes["dv_mps"]))
                         {
                             long before = tubes.Long("dv_mps", 100);
-                            long after = ScaleLong(before, deltaPct, 100);
+                            long after = ScaleLong(before, deltaPct, 100, 100000);
                             if (after != before) { tubes["dv_mps"] = JsonNode.FromLong(after); Record($"{kv.Key}.dv_mps: {before} -> {after}"); }
                         }
                     }
@@ -555,27 +555,27 @@ namespace TacSim.UI
                         if (IsNumeric(laser["base_damage"]))
                         {
                             long before = laser.Long("base_damage", 1);
-                            long after = ScaleLong(before, deltaPct, 1);
+                            long after = ScaleLong(before, deltaPct, 1, 100000);
                             if (after != before) { laser["base_damage"] = JsonNode.FromLong(after); Record($"{kv.Key}.base_damage: {before} -> {after}"); }
                         }
                         long? rangeCap = null;
                         if (IsNumeric(laser["max_range_m"]))
                         {
                             long before = laser.Long("max_range_m", 1000);
-                            long after = ScaleLong(before, deltaPct, 1000);
+                            long after = ScaleLong(before, deltaPct, 1000, 2000000);
                             rangeCap = after;
                             if (after != before) { laser["max_range_m"] = JsonNode.FromLong(after); Record($"{kv.Key}.max_range_m: {before} -> {after}"); }
                         }
                         if (IsNumeric(laser["falloff_half_m"]))
                         {
                             long before = laser.Long("falloff_half_m", 1000);
-                            long after = ScaleLong(before, deltaPct, 1000, rangeCap);
+                            long after = ScaleLong(before, deltaPct, 1000, rangeCap ?? 2000000);
                             if (after != before) { laser["falloff_half_m"] = JsonNode.FromLong(after); Record($"{kv.Key}.falloff_half_m: {before} -> {after}"); }
                         }
                         if (IsNumeric(laser["defence_range_m"]))
                         {
                             long before = laser.Long("defence_range_m", 1000);
-                            long after = ScaleLong(before, deltaPct, 1000, rangeCap);
+                            long after = ScaleLong(before, deltaPct, 1000, rangeCap ?? 2000000);
                             if (after != before) { laser["defence_range_m"] = JsonNode.FromLong(after); Record($"{kv.Key}.defence_range_m: {before} -> {after}"); }
                         }
                     }
@@ -585,13 +585,13 @@ namespace TacSim.UI
                         if (IsNumeric(spinal["round_damage"]))
                         {
                             long before = spinal.Long("round_damage", 1);
-                            long after = ScaleLong(before, deltaPct, 1);
+                            long after = ScaleLong(before, deltaPct, 1, 100000);
                             if (after != before) { spinal["round_damage"] = JsonNode.FromLong(after); Record($"{kv.Key}.round_damage: {before} -> {after}"); }
                         }
                         if (IsNumeric(spinal["max_range_m"]))
                         {
                             long before = spinal.Long("max_range_m", 1000);
-                            long after = ScaleLong(before, deltaPct, 1000);
+                            long after = ScaleLong(before, deltaPct, 1000, 2000000);
                             if (after != before) { spinal["max_range_m"] = JsonNode.FromLong(after); Record($"{kv.Key}.max_range_m: {before} -> {after}"); }
                         }
                     }
@@ -601,13 +601,13 @@ namespace TacSim.UI
                         if (IsNumeric(pd["envelope_m"]))
                         {
                             long before = pd.Long("envelope_m", 500);
-                            long after = ScaleLong(before, deltaPct, 500);
+                            long after = ScaleLong(before, deltaPct, 500, 2000000);
                             if (after != before) { pd["envelope_m"] = JsonNode.FromLong(after); Record($"{kv.Key}.envelope_m: {before} -> {after}"); }
                         }
                         if (IsNumeric(pd["burst_rounds"]))
                         {
                             long before = pd.Long("burst_rounds", 1);
-                            long after = ScaleLong(before, deltaPct, 1);
+                            long after = ScaleLong(before, deltaPct, 1, 10000);
                             if (after != before) { pd["burst_rounds"] = JsonNode.FromLong(after); Record($"{kv.Key}.burst_rounds: {before} -> {after}"); }
                         }
                     }

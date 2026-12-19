@@ -197,6 +197,18 @@ namespace TacSim.UI
             return row.TotalInternals;
         }
 
+        private static string EscapeMarkdownCell(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            return text
+                .Replace("\\", "\\\\")
+                .Replace("|", "\\|")
+                .Replace("\r\n", " ")
+                .Replace("\r", " ")
+                .Replace("\n", " ")
+                .Trim();
+        }
+
         public static string ExportMarkdownTable(StudioFleetBalanceReport report)
         {
             var sb = new StringBuilder();
@@ -208,10 +220,11 @@ namespace TacSim.UI
                 var r = report.Rows[i];
                 string marker = r.IsActiveDraft ? " (Draft)" : string.Empty;
                 string role = r.IsShip ? "Ship" : "Unit";
-                string safeLabel = (r.Label ?? string.Empty).Replace("|", "/");
-                string notes = (r.Anomalies.Count > 0 ? string.Join("; ", r.Anomalies) : "OK").Replace("|", "/");
+                string safeLabel = EscapeMarkdownCell(r.Label);
+                string safeClass = EscapeMarkdownCell(r.UnitClass);
+                string notes = EscapeMarkdownCell(r.Anomalies.Count > 0 ? string.Join("; ", r.Anomalies) : "OK");
                 sb.AppendLine(
-                    $"| {safeLabel}{marker} | {r.UnitClass} | {role} | {r.TotalArmor} | {r.TotalInternals} | {r.TotalEhp} | {r.WeaponCount} | {r.DryMassT.ToString("0.#", CultureInfo.InvariantCulture)} | {notes} |");
+                    $"| {safeLabel}{marker} | {safeClass} | {role} | {r.TotalArmor} | {r.TotalInternals} | {r.TotalEhp} | {r.WeaponCount} | {r.DryMassT.ToString("0.#", CultureInfo.InvariantCulture)} | {notes} |");
             }
             return sb.ToString().TrimEnd();
         }

@@ -534,15 +534,20 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
       });
     }
     const zone = arena.entryZones.find((z) => z.team === tank.team);
-    if (
-      zone &&
-      (tank.x < Math.min(zone.x0, zone.x1) ||
-        tank.x > Math.max(zone.x0, zone.x1) ||
-        tank.y < Math.min(zone.y0, zone.y1) ||
-        tank.y > Math.max(zone.y0, zone.y1))
+    if (!zone) {
+      diagnostics.push({
+        severity: "error",
+        code: "NO_TEAM_ENTRY_ZONE",
+        message: `Tank '${tank.id}' has no entry zone for team '${tank.team}'.`,
+      });
+    } else if (
+      tank.x < Math.min(zone.x0, zone.x1) ||
+      tank.x > Math.max(zone.x0, zone.x1) ||
+      tank.y < Math.min(zone.y0, zone.y1) ||
+      tank.y > Math.max(zone.y0, zone.y1)
     ) {
       diagnostics.push({
-        severity: "warning",
+        severity: "error",
         code: "TANK_OUTSIDE_ENTRY_ZONE",
         message: `Tank '${tank.id}' spawns outside ${tank.team} entry zone.`,
       });
@@ -729,25 +734,30 @@ export function addArenaWaypointNode(
   }
   const nodes = asArray(wp.nodes);
   const cleanId = id.trim();
-  if (!nodes.some((n) => asString(asObject(n)?.id) === cleanId)) {
+  const hasNode = nodes.some((n) => asString(asObject(n)?.id) === cleanId);
+  if (!hasNode) {
+    if (nodes.length >= MAX_WAYPOINT_NODES) return doc;
     nodes.push({ id: cleanId, x: cx, y: cy });
   }
   wp.nodes = nodes;
 
   if (connectToId && connectToId.trim() && connectToId.trim() !== cleanId) {
     const peer = connectToId.trim();
+    const peerExists = nodes.some((n) => asString(asObject(n)?.id) === peer);
     const edges = asArray(wp.edges);
-    const alreadyConnected = edges.some((rawEdge) => {
-      const pair = asArray(rawEdge);
-      if (pair.length < 2) return false;
-      const ea = asString(pair[0]);
-      const eb = asString(pair[1]);
-      return (ea === peer && eb === cleanId) || (ea === cleanId && eb === peer);
-    });
-    if (!alreadyConnected) {
-      edges.push([peer, cleanId]);
+    if (peerExists && edges.length < MAX_WAYPOINT_EDGES) {
+      const alreadyConnected = edges.some((rawEdge) => {
+        const pair = asArray(rawEdge);
+        if (pair.length < 2) return false;
+        const ea = asString(pair[0]);
+        const eb = asString(pair[1]);
+        return (ea === peer && eb === cleanId) || (ea === cleanId && eb === peer);
+      });
+      if (!alreadyConnected) {
+        edges.push([peer, cleanId]);
+      }
+      wp.edges = edges;
     }
-    wp.edges = edges;
   }
   return next;
 }
@@ -788,7 +798,8 @@ export function mirrorRedToBlueSpawns(doc: JsonValue): JsonValue {
     const rx = Math.round(asNumber(r.x, 6));
     const ry = Math.round(asNumber(r.y, 97));
     const hdg = Math.round(asNumber(r.heading_mdeg, 90000));
-    const flippedHdg = (((hdg + 180000) % 360000) + 360000) % 360000;
+    // Horizontal reflection across X axis (0° N -> 0° N, 90° E -> 270° W, 45° NE -> 315° NW)
+    const mirroredHdg = ((360000 - ((hdg % 360000) + 360000) % 360000) % 360000);
     const redId = asString(r.id, `red_${idx + 1}`);
     const blueId = redId.startsWith("red_")
       ? `blue_${redId.slice(4)}`
@@ -812,7 +823,7 @@ export function mirrorRedToBlueSpawns(doc: JsonValue): JsonValue {
       team: "blue",
       x: cell.x,
       y: cell.y,
-      heading_mdeg: flippedHdg,
+      heading_mdeg: mirroredHdg,
       unit: asString(r.unit, "tacsim.unit.line_tank"),
     };
   });
@@ -835,11 +846,27 @@ export function updateArenaTankSpawn(
   for (const raw of asArray(located.def.tanks)) {
     const t = asObject(raw);
     if (!t || asString(t.id) !== tankId) continue;
+    const team = asString(t.team, "red");
+    const zoneObj = asArray(located.def.entry_zones)
+      .map((z) => asObject(z))
+      .find((z) => z !== null && asString(z.team) === team);
+    const minX = zoneObj
+      ? Math.max(0, Math.min(Math.round(asNumber(zoneObj.x0, 0)), Math.round(asNumber(zoneObj.x1, cols - 1))))
+      : 0;
+    const maxX = zoneObj
+      ? Math.min(cols - 1, Math.max(Math.round(asNumber(zoneObj.x0, 0)), Math.round(asNumber(zoneObj.x1, cols - 1))))
+      : cols - 1;
+    const minY = zoneObj
+      ? Math.max(0, Math.min(Math.round(asNumber(zoneObj.y0, 0)), Math.round(asNumber(zoneObj.y1, rows - 1))))
+      : 0;
+    const maxY = zoneObj
+      ? Math.min(rows - 1, Math.max(Math.round(asNumber(zoneObj.y0, 0)), Math.round(asNumber(zoneObj.y1, rows - 1))))
+      : rows - 1;
     if (patch.x !== undefined) {
-      t.x = Math.max(0, Math.min(cols - 1, Math.round(patch.x)));
+      t.x = Math.max(minX, Math.min(maxX, Math.round(patch.x)));
     }
     if (patch.y !== undefined) {
-      t.y = Math.max(0, Math.min(rows - 1, Math.round(patch.y)));
+      t.y = Math.max(minY, Math.min(maxY, Math.round(patch.y)));
     }
     if (patch.headingMdeg !== undefined) {
       t.heading_mdeg = ((Math.round(patch.headingMdeg) % 360000) + 360000) % 360000;

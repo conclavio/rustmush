@@ -463,7 +463,7 @@ function applyMacroToSingleDoc(
       if (isRecord(fam.tubes)) {
         if (isFiniteNumber(fam.tubes.warhead_damage)) {
           const before = fam.tubes.warhead_damage;
-          const after = scaleInt(before, spec.deltaPct, 1);
+          const after = scaleInt(before, spec.deltaPct, 1, 100_000);
           if (after !== before) {
             fam.tubes.warhead_damage = after;
             pushSample(`${entryId}.warhead_damage: ${before} -> ${after}`);
@@ -471,7 +471,7 @@ function applyMacroToSingleDoc(
         }
         if (isFiniteNumber(fam.tubes.dv_mps)) {
           const before = fam.tubes.dv_mps;
-          const after = scaleInt(before, spec.deltaPct, 100);
+          const after = scaleInt(before, spec.deltaPct, 100, 100_000);
           if (after !== before) {
             fam.tubes.dv_mps = after;
             pushSample(`${entryId}.dv_mps: ${before} -> ${after}`);
@@ -481,7 +481,7 @@ function applyMacroToSingleDoc(
       if (isRecord(fam.laser)) {
         if (isFiniteNumber(fam.laser.base_damage)) {
           const before = fam.laser.base_damage;
-          const after = scaleInt(before, spec.deltaPct, 1);
+          const after = scaleInt(before, spec.deltaPct, 1, 100_000);
           if (after !== before) {
             fam.laser.base_damage = after;
             pushSample(`${entryId}.base_damage: ${before} -> ${after}`);
@@ -490,7 +490,7 @@ function applyMacroToSingleDoc(
         let rangeCap: number | undefined;
         if (isFiniteNumber(fam.laser.max_range_m)) {
           const before = fam.laser.max_range_m;
-          const after = scaleInt(before, spec.deltaPct, 1_000);
+          const after = scaleInt(before, spec.deltaPct, 1_000, 2_000_000);
           rangeCap = after;
           if (after !== before) {
             fam.laser.max_range_m = after;
@@ -499,7 +499,7 @@ function applyMacroToSingleDoc(
         }
         if (isFiniteNumber(fam.laser.falloff_half_m)) {
           const before = fam.laser.falloff_half_m;
-          const after = scaleInt(before, spec.deltaPct, 1_000, rangeCap);
+          const after = scaleInt(before, spec.deltaPct, 1_000, rangeCap ?? 2_000_000);
           if (after !== before) {
             fam.laser.falloff_half_m = after;
             pushSample(`${entryId}.falloff_half_m: ${before} -> ${after}`);
@@ -507,7 +507,7 @@ function applyMacroToSingleDoc(
         }
         if (isFiniteNumber(fam.laser.defence_range_m)) {
           const before = fam.laser.defence_range_m;
-          const after = scaleInt(before, spec.deltaPct, 1_000, rangeCap);
+          const after = scaleInt(before, spec.deltaPct, 1_000, rangeCap ?? 2_000_000);
           if (after !== before) {
             fam.laser.defence_range_m = after;
             pushSample(`${entryId}.defence_range_m: ${before} -> ${after}`);
@@ -517,7 +517,7 @@ function applyMacroToSingleDoc(
       if (isRecord(fam.spinal)) {
         if (isFiniteNumber(fam.spinal.round_damage)) {
           const before = fam.spinal.round_damage;
-          const after = scaleInt(before, spec.deltaPct, 1);
+          const after = scaleInt(before, spec.deltaPct, 1, 100_000);
           if (after !== before) {
             fam.spinal.round_damage = after;
             pushSample(`${entryId}.round_damage: ${before} -> ${after}`);
@@ -525,7 +525,7 @@ function applyMacroToSingleDoc(
         }
         if (isFiniteNumber(fam.spinal.max_range_m)) {
           const before = fam.spinal.max_range_m;
-          const after = scaleInt(before, spec.deltaPct, 1_000);
+          const after = scaleInt(before, spec.deltaPct, 1_000, 2_000_000);
           if (after !== before) {
             fam.spinal.max_range_m = after;
             pushSample(`${entryId}.max_range_m: ${before} -> ${after}`);
@@ -535,7 +535,7 @@ function applyMacroToSingleDoc(
       if (isRecord(fam.point_defence)) {
         if (isFiniteNumber(fam.point_defence.envelope_m)) {
           const before = fam.point_defence.envelope_m;
-          const after = scaleInt(before, spec.deltaPct, 500);
+          const after = scaleInt(before, spec.deltaPct, 500, 2_000_000);
           if (after !== before) {
             fam.point_defence.envelope_m = after;
             pushSample(`${entryId}.envelope_m: ${before} -> ${after}`);
@@ -543,7 +543,7 @@ function applyMacroToSingleDoc(
         }
         if (isFiniteNumber(fam.point_defence.burst_rounds)) {
           const before = fam.point_defence.burst_rounds;
-          const after = scaleInt(before, spec.deltaPct, 1);
+          const after = scaleInt(before, spec.deltaPct, 1, 10_000);
           if (after !== before) {
             fam.point_defence.burst_rounds = after;
             pushSample(`${entryId}.burst_rounds: ${before} -> ${after}`);

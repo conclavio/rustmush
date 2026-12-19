@@ -82,6 +82,12 @@
       </button>
     </div>
 
+    <div class="findings-box" role="note" aria-label="Pinned digest reminder">
+      <div class="finding-row">
+        [PINNED_DIGEST] House launch recipes pin exact UTF-8 SHA-256 digests (`envelope_sha256`, `source_sha256`, `source_bytes`) in their sibling <code>*.manifest.json</code>. After editing this envelope or its doctrine script, re-sync the sibling manifest digest and run Check.
+      </div>
+    </div>
+
     {#if envelope.findings.length > 0}
       <div class="findings-box" aria-label="Envelope validation findings">
         {#each envelope.findings as f, idx (idx)}

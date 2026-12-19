@@ -97,7 +97,43 @@ namespace TacSim.Tests
         {
             var drone = TacSimSpriteSheetModel.BuildStarterSheet("drone", "pulse");
             Assert.AreEqual(0, TacSimSpriteSheetModel.Validate(drone).Count);
-            Assert.AreEqual(new StudioPixelCoord(8, 12), drone.Anchor);
+            Assert.AreEqual(new StudioPixelCoord(8, 10), drone.Anchor);
+
+            // B-148: every starter archetype puts its anchor on an opaque pixel at (ax, ay) or (ax, ay - 1) on every still and wreck
+            foreach (string kind in new[] { "vehicle", "walker", "drone" })
+            {
+                var st = TacSimSpriteSheetModel.BuildStarterSheet(kind, "cannon");
+                int ax = st.Anchor.X, ay = st.Anchor.Y;
+                foreach (var kv in st.Facings)
+                {
+                    bool covered = kv.Value.Still[ay][ax] != '.' || (ay > 0 && kv.Value.Still[ay - 1][ax] != '.');
+                    Assert.IsTrue(covered, $"{kind}/{kv.Key} still must cover anchor ({ax},{ay})");
+                }
+                for (int wi = 0; wi < st.Wreck.Count; wi++)
+                {
+                    bool covered = st.Wreck[wi][ay][ax] != '.' || (ay > 0 && st.Wreck[wi][ay - 1][ax] != '.');
+                    Assert.IsTrue(covered, $"{kind}/wreck[{wi}] must cover anchor ({ax},{ay})");
+                }
+            }
+
+            // B-148: wreck playback picks by cardinal facing (0=front, 1=rear, 2=right, 3=left), never by step
+            var multiWreck = TacSimSpriteSheetModel.BuildStarterSheet("vehicle", "cannon");
+            multiWreck.Wreck.Clear();
+            multiWreck.Wreck.Add(new System.Collections.Generic.List<string>(new string[14]));
+            multiWreck.Wreck.Add(new System.Collections.Generic.List<string>(new string[14]));
+            multiWreck.Wreck.Add(new System.Collections.Generic.List<string>(new string[14]));
+            multiWreck.Wreck.Add(new System.Collections.Generic.List<string>(new string[14]));
+            for (int r = 0; r < 14; r++)
+            {
+                multiWreck.Wreck[0][r] = new string('k', 16);
+                multiWreck.Wreck[1][r] = new string('t', 16);
+                multiWreck.Wreck[2][r] = new string('s', 16);
+                multiWreck.Wreck[3][r] = new string('g', 16);
+            }
+            Assert.AreEqual('k', TacSimSpriteSheetModel.ResolvePlaybackFrame(multiWreck, "front", "wreck", 7).Rows[0][0]);
+            Assert.AreEqual('t', TacSimSpriteSheetModel.ResolvePlaybackFrame(multiWreck, "rear", "wreck", 0).Rows[0][0]);
+            Assert.AreEqual('s', TacSimSpriteSheetModel.ResolvePlaybackFrame(multiWreck, "front_right", "wreck", 9).Rows[0][0]);
+            Assert.AreEqual('g', TacSimSpriteSheetModel.ResolvePlaybackFrame(multiWreck, "left", "wreck", 0).Rows[0][0]);
 
             // Ghost swatch parity (must differ from default cobalt)
             Color cobalt = TacSimSpriteSheetModel.ResolveMaterialColor("team", "cobalt");

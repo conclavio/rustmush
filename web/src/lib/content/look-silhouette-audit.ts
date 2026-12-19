@@ -152,31 +152,25 @@ function analyzeGrid(rows: readonly string[], width: number, height: number): Gr
   };
 }
 
-function centerGridRows(rows: readonly string[], width: number, height: number): {
-  rows: string[];
-  shifted: boolean;
-  dx: number;
-  dy: number;
-} {
+function shiftGridRows(
+  rows: readonly string[],
+  width: number,
+  height: number,
+  dx: number,
+  dy: number,
+): { rows: string[]; shifted: boolean } {
   const geom = analyzeGrid(rows, width, height);
-  if (geom.opaqueCount === 0) {
-    return { rows: [...rows], shifted: false, dx: 0, dy: 0 };
+  if (geom.opaqueCount === 0 || (dx === 0 && dy === 0)) {
+    return { rows: [...rows], shifted: false };
   }
-  const dx = -geom.offsetX;
-  const dy = -geom.offsetY;
-  if (dx === 0 && dy === 0) {
-    return { rows: [...rows], shifted: false, dx: 0, dy: 0 };
-  }
-  // Ensure shift does not clip any opaque pixel
   if (
     geom.minX + dx < 0 ||
     geom.maxX + dx >= width ||
     geom.minY + dy < 0 ||
     geom.maxY + dy >= height
   ) {
-    return { rows: [...rows], shifted: false, dx: 0, dy: 0 };
+    return { rows: [...rows], shifted: false };
   }
-
   const grid: string[][] = Array.from({ length: height }, () =>
     Array.from({ length: width }, () => "."),
   );
@@ -193,7 +187,28 @@ function centerGridRows(rows: readonly string[], width: number, height: number):
       }
     }
   }
-  return { rows: grid.map((r) => r.join("")), shifted: true, dx, dy };
+  return { rows: grid.map((r) => r.join("")), shifted: true };
+}
+
+function centerGridRows(
+  rows: readonly string[],
+  width: number,
+  height: number,
+  centerY = true,
+): {
+  rows: string[];
+  shifted: boolean;
+  dx: number;
+  dy: number;
+} {
+  const geom = analyzeGrid(rows, width, height);
+  if (geom.opaqueCount === 0) {
+    return { rows: [...rows], shifted: false, dx: 0, dy: 0 };
+  }
+  const dx = -geom.offsetX;
+  const dy = centerY ? -geom.offsetY : 0;
+  const res = shiftGridRows(rows, width, height, dx, dy);
+  return { rows: res.rows, shifted: res.shifted, dx: res.shifted ? dx : 0, dy: res.shifted ? dy : 0 };
 }
 
 /**
@@ -343,11 +358,11 @@ export function auditLookSilhouette(
           severity: "error",
           message: `Sprite facing "${facing}" still frame has zero opaque pixels.`,
         });
-      } else if (Math.abs(g.offsetX) >= 2 || Math.abs(g.offsetY) >= 2) {
+      } else if (Math.abs(g.offsetX) >= 2) {
         findings.push({
           code: "OFF_CENTER_SPRITE",
           severity: "warn",
-          message: `Sprite facing "${facing}" is off-center by (${g.offsetX}, ${g.offsetY}) px.`,
+          message: `Sprite facing "${facing}" is horizontally off-center by ${g.offsetX} px.`,
         });
       }
     }
@@ -454,27 +469,43 @@ export function autoCenterLookFrames(doc: JsonValue): {
   const sH = Number.isFinite(rawH) ? Math.floor(rawH) : 0;
 
   if (sW > 0 && sH > 0) {
+    // Sprites are grounded on `sprites.anchor[1]`: NEVER shift vertically (dy = 0),
+    // shift each facing's still/moving/wreck frames horizontally together, and move
+    // muzzles + ground anchor X with the shift (B-129 / `mush-pixel/src/look.rs:1292`).
     const facings = asRecord(sprites.facings);
-    for (const rawFacing of Object.values(facings)) {
+    let anchorDx: number | null = null;
+    for (const [facingKey, rawFacing] of Object.entries(facings)) {
       const f = asRecord(rawFacing);
+      let facingDx = 0;
       if (Array.isArray(f.still)) {
         const res = centerGridRows(
           f.still.map((r) => String(r ?? "")),
           sW,
           sH,
+          false,
         );
         if (res.shifted) {
           f.still = res.rows;
+          facingDx = res.dx;
           fixedCount++;
-          // Shift muzzle coordinates on this facing by the exact same (dx, dy) delta
+          if (facingKey === "front" || anchorDx === null) {
+            anchorDx = res.dx;
+          }
+          // Shift muzzle X coordinates on this facing by the exact same horizontal delta
           if (f.muzzles && typeof f.muzzles === "object" && !Array.isArray(f.muzzles)) {
             const muzzles = asRecord(f.muzzles);
             for (const [mKey, rawCoord] of Object.entries(muzzles)) {
               if (Array.isArray(rawCoord) && rawCoord.length >= 2) {
                 const baseX = Number(rawCoord[0]);
                 const baseY = Number(rawCoord[1]);
-                const mx = Math.max(0, Math.min(sW - 1, (Number.isFinite(baseX) ? Math.floor(baseX) : 0) + res.dx));
-                const my = Math.max(0, Math.min(sH - 1, (Number.isFinite(baseY) ? Math.floor(baseY) : 0) + res.dy));
+                const mx = Math.max(
+                  0,
+                  Math.min(sW - 1, (Number.isFinite(baseX) ? Math.floor(baseX) : 0) + res.dx),
+                );
+                const my = Math.max(
+                  0,
+                  Math.min(sH - 1, Number.isFinite(baseY) ? Math.floor(baseY) : 0),
+                );
                 muzzles[mKey] = [mx, my];
               }
             }
@@ -485,25 +516,46 @@ export function autoCenterLookFrames(doc: JsonValue): {
       if (Array.isArray(f.moving)) {
         f.moving = f.moving.map((frame) => {
           if (!Array.isArray(frame)) return frame;
-          const res = centerGridRows(
-            frame.map((r) => String(r ?? "")),
-            sW,
-            sH,
-          );
+          const rows = frame.map((r) => String(r ?? ""));
+          const res =
+            facingDx !== 0
+              ? shiftGridRows(rows, sW, sH, facingDx, 0)
+              : centerGridRows(rows, sW, sH, false);
           if (res.shifted) fixedCount++;
           return res.shifted ? res.rows : frame;
         });
       }
       if (Array.isArray(f.wreck)) {
-        const res = centerGridRows(
-          f.wreck.map((r) => String(r ?? "")),
-          sW,
-          sH,
-        );
+        const rows = f.wreck.map((r) => String(r ?? ""));
+        const res =
+          facingDx !== 0
+            ? shiftGridRows(rows, sW, sH, facingDx, 0)
+            : centerGridRows(rows, sW, sH, false);
         if (res.shifted) {
           f.wreck = res.rows;
           fixedCount++;
         }
+      }
+    }
+    if (Array.isArray(sprites.wreck)) {
+      sprites.wreck = sprites.wreck.map((frame) => {
+        if (!Array.isArray(frame)) return frame;
+        const rows = frame.map((r) => String(r ?? ""));
+        const res =
+          anchorDx !== null && anchorDx !== 0
+            ? shiftGridRows(rows, sW, sH, anchorDx, 0)
+            : centerGridRows(rows, sW, sH, false);
+        if (res.shifted) fixedCount++;
+        return res.shifted ? res.rows : frame;
+      });
+    }
+    if (anchorDx !== null && anchorDx !== 0 && Array.isArray(sprites.anchor) && sprites.anchor.length >= 2) {
+      const baseAx = Number(sprites.anchor[0]);
+      const baseAy = Number(sprites.anchor[1]);
+      const nextAx = Math.max(0, Math.min(sW - 1, (Number.isFinite(baseAx) ? Math.floor(baseAx) : 0) + anchorDx));
+      const nextAy = Math.max(0, Math.min(sH - 1, Number.isFinite(baseAy) ? Math.floor(baseAy) : 0));
+      if (nextAx !== baseAx) {
+        sprites.anchor = [nextAx, nextAy];
       }
     }
     sprites.facings = facings;

@@ -252,6 +252,24 @@ namespace TacSim.Tests
             Assert.IsTrue(remB);
             Assert.AreSame(singlePreset, TacSimMindEnvelopeModel.RemovePreset(singlePreset, "A", out bool remLast, out _));
             Assert.IsFalse(remLast);
+
+            // B-127: detect and resync stale source_sha256 / envelope_sha256 digests
+            Assert.AreEqual("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", TacSimMindEnvelopeModel.ComputeSha256HexUtf8("abc"));
+            string pinnedScript = "fn think(v, c) { let r = c.get(\"range_m\"); let p = c.get(\"posture\"); if r > 0 && p != \"\" { hold(); } }\n";
+            var pinnedMan = JsonNode.Parse($@"{{
+                ""name"": ""Pinned"", ""content_id"": ""house.pinned"", ""declared_class"": ""I"",
+                ""ops_ceiling"": 1500, ""source_bytes"": {System.Text.Encoding.UTF8.GetByteCount(pinnedScript)},
+                ""source_sha256"": ""0000000000000000000000000000000000000000000000000000000000000000"",
+                ""envelope_sha256"": ""ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"",
+                ""functions"": [""think""], ""memory_keys"": []
+            }}");
+            var staleTriad = TacSimMindEnvelopeModel.AuditDoctrineTriad(pinnedScript, snapped, pinnedMan);
+            Assert.IsTrue(staleTriad.Findings.Exists(f => f.Code == "SOURCE_SHA256_MISMATCH"));
+            Assert.IsTrue(staleTriad.Findings.Exists(f => f.Code == "ENVELOPE_SHA256_MISMATCH"));
+            var syncedPinned = TacSimMindEnvelopeModel.SyncManifestToTriad(pinnedScript, snapped, pinnedMan, out int hashFixes);
+            Assert.AreEqual(2, hashFixes);
+            var cleanPinned = TacSimMindEnvelopeModel.AuditDoctrineTriad(pinnedScript, snapped, syncedPinned);
+            Assert.AreEqual(0, cleanPinned.Findings.Count);
         }
     }
 }

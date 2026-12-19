@@ -366,66 +366,64 @@ export function applyNpcModelToDoc(
     kind: "npc",
   };
 
-  const crewKey = model.crewTerms?.entryKey ?? `crew_for_hire.${model.slug}`;
+  const crewKey = model.crewTerms?.entryKey ?? `crew.${model.slug}`;
   const passengerKey =
     model.passengerTerms?.entryKey ?? `passenger.${model.slug}`;
   if (model.role === "crew" && model.crewTerms) {
     delete entries[passengerKey];
-    if (model.crewTerms.entryKind === "crew_offer") {
-      entries[crewKey] = {
-        def: {
-          npc: model.entryId,
-          terms: {
-            duties: model.crewTerms.duties,
-            mission_scope:
-              model.crewTerms.mission_scope ?? "subordinate_operator",
-            port: model.crewTerms.port,
-            schema: 1,
-          },
-        },
-        kind: "crew_offer",
-      };
-    } else {
-      entries[crewKey] = {
-        def: {
-          daily_wage_minor: model.crewTerms.daily_wage_minor,
-          duties: model.crewTerms.duties,
-          fee_minor: model.crewTerms.fee_minor,
-          npc: model.entryId,
-          port: model.crewTerms.port,
+    delete entries[`passenger.${model.slug}`];
+    delete entries[`crew_for_hire.${model.slug}`];
+    // Rust loader (`tacsim/src/detachment/crew/content.rs:17-29`) only accepts `kind: "crew_offer"`
+    // with `{ npc, terms: { schema: 1, port, mission_scope, duties } }`.
+    entries[crewKey] = {
+      def: {
+        npc: model.entryId,
+        terms: {
+          duties: model.crewTerms.duties.length > 0 ? model.crewTerms.duties : ["recovery"],
+          mission_scope:
+            model.crewTerms.mission_scope ?? "subordinate_operator",
+          port: model.crewTerms.port || "ceres",
           schema: 1,
         },
-        kind: "crew_for_hire",
-      };
-    }
+      },
+      kind: "crew_offer",
+    };
   } else if (model.role === "passenger" && model.passengerTerms) {
     delete entries[crewKey];
+    delete entries[`crew_for_hire.${model.slug}`];
+    delete entries[`crew.${model.slug}`];
+    // Rust loader (`tacsim/src/port/passenger/content.rs:32-41`) uses `#[serde(deny_unknown_fields)]`
+    // and accepts only `{ npc, origin, destination, opening_fare_minor, max_fare_minor, funding_minor }`.
+    const openingFare = Math.max(
+      1,
+      Math.round(model.passengerTerms.opening_fare_minor ?? model.passengerTerms.fare_minor ?? 30_000),
+    );
+    const maxFare = Math.max(
+      openingFare,
+      Math.round(model.passengerTerms.max_fare_minor ?? openingFare),
+    );
+    const funding = Math.max(
+      maxFare,
+      Math.round(model.passengerTerms.funding_minor ?? maxFare),
+    );
     const pDef: Record<string, unknown> = {
-      destination: model.passengerTerms.destination,
+      destination: model.passengerTerms.destination || "stickney",
+      funding_minor: funding,
+      max_fare_minor: maxFare,
       npc: model.entryId,
-      origin: model.passengerTerms.origin,
+      opening_fare_minor: openingFare,
+      origin: model.passengerTerms.origin || "ceres",
     };
-    if (model.passengerTerms.opening_fare_minor !== undefined) {
-      pDef.opening_fare_minor = model.passengerTerms.opening_fare_minor;
-      pDef.max_fare_minor =
-        model.passengerTerms.max_fare_minor ??
-        model.passengerTerms.opening_fare_minor;
-      pDef.funding_minor =
-        model.passengerTerms.funding_minor ??
-        (pDef.max_fare_minor as number);
-    } else {
-      pDef.deadline_days = model.passengerTerms.deadline_days;
-      pDef.fare_minor = model.passengerTerms.fare_minor;
-      pDef.opening = model.passengerTerms.opening;
-      pDef.settled = model.passengerTerms.settled;
-    }
     entries[passengerKey] = {
       def: pDef,
       kind: "passenger",
     };
   } else {
     delete entries[crewKey];
+    delete entries[`crew_for_hire.${model.slug}`];
+    delete entries[`crew.${model.slug}`];
     delete entries[passengerKey];
+    delete entries[`passenger.${model.slug}`];
   }
 
   // Reconcile manifest.requires for every npc's room_pack in the pack
@@ -649,10 +647,8 @@ export function duplicateNpcInDoc(
           ...npc.crewTerms,
           npc: entryId,
           duties: [...npc.crewTerms.duties],
-          entryKey:
-            npc.crewTerms.entryKind === "crew_offer"
-              ? `crew_offer.${slug}`
-              : `crew_for_hire.${slug}`,
+          entryKey: `crew.${slug}`,
+          entryKind: "crew_offer",
         }
       : null,
     passengerTerms: npc.passengerTerms

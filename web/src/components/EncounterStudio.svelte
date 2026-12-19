@@ -505,6 +505,8 @@
           <div class="pill-row">
             <button
               type="button"
+              disabled={activeScenario.red.length >= 6}
+              title="Proving scenarios require either 0 (muster) or exactly 6 spawn cells per side"
               onclick={() =>
                 onChange(
                   mutateScenarioSpawn(documentJson, activeScenario.index, "red", {
@@ -513,10 +515,12 @@
                   }),
                 )}
             >
-              Add Red Spawn
+              Add Red Spawn ({activeScenario.red.length}/6)
             </button>
             <button
               type="button"
+              disabled={activeScenario.blue.length >= 6}
+              title="Proving scenarios require either 0 (muster) or exactly 6 spawn cells per side"
               onclick={() =>
                 onChange(
                   mutateScenarioSpawn(documentJson, activeScenario.index, "blue", {
@@ -525,7 +529,7 @@
                   }),
                 )}
             >
-              Add Blue Spawn
+              Add Blue Spawn ({activeScenario.blue.length}/6)
             </button>
           </div>
         </div>

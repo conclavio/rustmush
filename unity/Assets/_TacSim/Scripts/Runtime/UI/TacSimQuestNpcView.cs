@@ -213,7 +213,9 @@ namespace TacSim.UI
                     if (active != null)
                     {
                         q.PrerequisiteKind = "completed";
-                        q.PrerequisiteQuest = active.EntryId;
+                        q.PrerequisiteQuest = !string.IsNullOrWhiteSpace(_packId)
+                            ? _packId + "/" + active.EntryId
+                            : active.EntryId;
                     }
                     q.Checkpoints.Add(new StudioQuestCheckpoint
                     {
@@ -278,7 +280,8 @@ namespace TacSim.UI
                 else if (slot == 3 && active != null)
                 {
                     if (!active.Tags.Contains("corridor_trade")) active.Tags.Add("corridor_trade");
-                    else active.Tags.Add("port_ceres");
+                    else if (!active.Tags.Contains("port_ceres")) active.Tags.Add("port_ceres");
+                    else return;
                     _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active), "Updated lore tags on " + active.EntryId + ".");
                 }
             }

@@ -38,7 +38,7 @@ namespace TacSim.Tests
                 Title = "Second Core",
                 Npc = "npc.oduya",
                 PrerequisiteKind = "completed",
-                PrerequisiteQuest = "quest.first_core",
+                PrerequisiteQuest = "tacsim.quests.survey_work/quest.first_core",
                 ChoiceGroup = "path",
                 ChoicePath = "a",
             };
@@ -49,6 +49,18 @@ namespace TacSim.Tests
             Assert.AreEqual(2, dag.Edges.Count);
             Assert.AreEqual(2, dag.MaxRank);
             Assert.AreEqual(0, dag.Warnings.Count);
+
+            // Bare unqualified prerequisite id triggers warning (B-126)
+            var barePrereq = new StudioQuestModel
+            {
+                EntryId = "quest.bare",
+                Title = "Bare",
+                Npc = "npc.oduya",
+                PrerequisiteKind = "completed",
+                PrerequisiteQuest = "quest.first_core",
+            };
+            var bareDag = TacSimQuestNpcGraphModel.BuildQuestDagLayout("tacsim.quests.survey_work", new[] { q1, barePrereq }, catalog);
+            Assert.IsTrue(bareDag.Warnings.Exists(w => w.Contains("pack_id/entry_id")));
 
             // Cycle detection marks all cycle members
             var qa = new StudioQuestModel { EntryId = "quest.a", PrerequisiteKind = "completed", PrerequisiteQuest = "quest.b" };

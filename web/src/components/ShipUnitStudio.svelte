@@ -6,9 +6,12 @@
   import type { CatalogData } from "$lib/content/store";
   import {
     KNOWN_CORES,
+    KNOWN_ECCM_FILTERS,
+    KNOWN_ECM_PODS,
     KNOWN_PLANTS,
     KNOWN_SENSORS,
     KNOWN_WEAPONS,
+    type UnitComponentRoleKind,
     UNIT_CLASSES,
     type ShipPerformanceMetrics,
     type UnitSectionModel,
@@ -84,7 +87,7 @@
   let selectedSectionId = $state<string>("");
 
   // Add component form state
-  let newCompRole = $state<"weapon" | "sensor" | "core" | "power">("weapon");
+  let newCompRole = $state<UnitComponentRoleKind>("weapon");
   let newCompRef = $state<string>(KNOWN_WEAPONS[0]);
   let newCompId = $state<string>("");
   let newCompSection = $state<string>("");
@@ -171,14 +174,16 @@
     return secId === selectedSection?.id ? "#fbbf24" : "#38bdf8";
   }
 
-  function refOptionsForRole(role: "weapon" | "sensor" | "core" | "power"): readonly string[] {
+  function refOptionsForRole(role: UnitComponentRoleKind): readonly string[] {
     if (role === "weapon") return KNOWN_WEAPONS;
     if (role === "sensor") return KNOWN_SENSORS;
+    if (role === "ecm") return KNOWN_ECM_PODS;
+    if (role === "eccm") return KNOWN_ECCM_FILTERS;
     if (role === "core") return KNOWN_CORES;
     return KNOWN_PLANTS;
   }
 
-  function handleRoleSelect(role: "weapon" | "sensor" | "core" | "power"): void {
+  function handleRoleSelect(role: UnitComponentRoleKind): void {
     newCompRole = role;
     const opts = refOptionsForRole(role);
     newCompRef = opts[0] ?? "";
@@ -548,11 +553,13 @@
                   value={newCompRole}
                   onchange={(e) =>
                     handleRoleSelect(
-                      (e.currentTarget as HTMLSelectElement).value as "weapon" | "sensor" | "core" | "power",
+                      (e.currentTarget as HTMLSelectElement).value as UnitComponentRoleKind,
                     )}
                 >
                   <option value="weapon">weapon</option>
-                  <option value="sensor">sensor / ECM / ECCM</option>
+                  <option value="sensor">sight sensor</option>
+                  <option value="ecm">ECM jamming pod</option>
+                  <option value="eccm">ECCM filter pod</option>
                   <option value="core">core</option>
                   <option value="power">power plant</option>
                 </select>

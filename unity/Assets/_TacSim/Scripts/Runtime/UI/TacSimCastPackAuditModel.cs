@@ -49,9 +49,12 @@ namespace TacSim.UI
 
     public static class TacSimCastPackAuditModel
     {
+        public const int MaxProfileCommandRefs = 8;
+
+        // Crew hiring lives under `+sortie` (`crates/tacsim/src/detachment/crew/commands.rs:9-18`).
         private static readonly Dictionary<string, string> InterfaceCommands = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            { "hire", "+crew" },
+            { "hire", "+sortie" },
             { "passenger", "+passage" },
             { "quest", "+quest" },
             { "coop", "+coop" },
@@ -127,6 +130,9 @@ namespace TacSim.UI
                     else if (!rooms.Contains(npc.Room) && !rooms.Contains(roomNorm))
                         AddFinding(report, "error", "BROKEN_CAST_ROOM", "npc", npc.EntryId, $"{npc.Name} references missing room '{npc.Room}'.");
                 }
+
+                if (npc.CommandRefs.Count > MaxProfileCommandRefs)
+                    AddFinding(report, "error", "TOO_MANY_COMMAND_REFS", "npc", npc.EntryId, $"{npc.Name} declares {npc.CommandRefs.Count} command refs (loader cap is {MaxProfileCommandRefs}).");
 
                 var missingCmds = MissingCommandsFor(npc);
                 if (missingCmds.Count > 0)
@@ -222,11 +228,13 @@ namespace TacSim.UI
             {
                 var npc = npcs[i];
                 var missing = MissingCommandsFor(npc);
-                if (missing.Count == 0) continue;
-                npc.CommandRefs.AddRange(missing);
+                int availableSlots = Math.Max(0, MaxProfileCommandRefs - npc.CommandRefs.Count);
+                if (missing.Count == 0 || availableSlots == 0) continue;
+                int countToAdd = Math.Min(missing.Count, availableSlots);
+                for (int m = 0; m < countToAdd; m++) npc.CommandRefs.Add(missing[m]);
                 current = TacSimContentStudioModel.ApplyNpcModelToDoc(current, npc);
                 updatedNpcs++;
-                addedCommands += missing.Count;
+                addedCommands += countToAdd;
             }
             return updatedNpcs > 0 ? current : doc;
         }

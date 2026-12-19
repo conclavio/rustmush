@@ -477,9 +477,11 @@ namespace TacSim.UI
             if (m == null) return issues;
 
             var secSet = new HashSet<string>(StringComparer.Ordinal);
+            var secById = new Dictionary<string, UnitSectionInfo>(StringComparer.Ordinal);
             for (int i = 0; i < m.Sections.Count; i++)
             {
-                string sid = m.Sections[i].Id;
+                var sec = m.Sections[i];
+                string sid = sec.Id;
                 if (!string.IsNullOrEmpty(sid) && !secSet.Add(sid))
                 {
                     issues.Add(new UnitShipValidationIssue
@@ -489,6 +491,48 @@ namespace TacSim.UI
                         Message = $"Section id \"{sid}\" is declared more than once.",
                     });
                 }
+                else if (!string.IsNullOrEmpty(sid))
+                {
+                    secById[sid] = sec;
+                }
+                if (sec.Facets.Count == 0 && string.IsNullOrEmpty(sec.StruckThroughSection))
+                {
+                    issues.Add(new UnitShipValidationIssue
+                    {
+                        IsError = true,
+                        Code = "missing_struck_through",
+                        Message = $"Section \"{sid}\" has no facets and must declare struck_through.",
+                    });
+                }
+            }
+
+            for (int i = 0; i < m.Sections.Count; i++)
+            {
+                var sec = m.Sections[i];
+                if (!string.IsNullOrEmpty(sec.StruckThroughSection))
+                {
+                    bool foundTarget = false;
+                    if (secById.TryGetValue(sec.StruckThroughSection, out var host))
+                    {
+                        for (int j = 0; j < host.Facets.Count; j++)
+                        {
+                            if (string.Equals(host.Facets[j].Id, sec.StruckThroughFacet, StringComparison.Ordinal))
+                            {
+                                foundTarget = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!foundTarget)
+                    {
+                        issues.Add(new UnitShipValidationIssue
+                        {
+                            IsError = true,
+                            Code = "broken_struck_through",
+                            Message = $"Section \"{sec.Id}\" struck_through \"{sec.StruckThroughSection}.{sec.StruckThroughFacet}\" does not exist.",
+                        });
+                    }
+                }
             }
 
             if (m.Sections.Count == 0)
@@ -496,16 +540,31 @@ namespace TacSim.UI
                 issues.Add(new UnitShipValidationIssue { IsError = true, Code = "no_sections", Message = "Unit has no structural sections." });
             }
 
+            if (m.FacetBands.Count == 0)
+            {
+                issues.Add(new UnitShipValidationIssue { IsError = true, Code = "missing_facets", Message = "Unit must declare at least one facet hit-attribution band." });
+            }
+
+            var seenBands = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < m.FacetBands.Count; i++)
             {
                 var band = m.FacetBands[i];
-                if (band.TotalWeight != 100)
+                if (!string.IsNullOrEmpty(band.Band) && !seenBands.Add(band.Band))
+                {
+                    issues.Add(new UnitShipValidationIssue
+                    {
+                        IsError = true,
+                        Code = "duplicate_facet_band",
+                        Message = $"Facet band \"{band.Band}\" is declared more than once.",
+                    });
+                }
+                if (band.Weights.Count == 0 || band.TotalWeight <= 0)
                 {
                     issues.Add(new UnitShipValidationIssue
                     {
                         IsError = true,
                         Code = "bad_hit_weights",
-                        Message = $"Facet band \"{band.Band}\" weights sum to {band.TotalWeight} (must be 100).",
+                        Message = $"Facet band \"{band.Band}\" weights sum to {band.TotalWeight} (loader requires positive total weight).",
                     });
                 }
                 for (int j = 0; j < band.Weights.Count; j++)
@@ -522,7 +581,60 @@ namespace TacSim.UI
                 }
             }
 
+            if (m.FacetBands.Count > 0 && m.Silhouettes.Count != m.FacetBands.Count)
+            {
+                issues.Add(new UnitShipValidationIssue
+                {
+                    IsError = true,
+                    Code = "silhouette_band_mismatch",
+                    Message = $"Unit declares {m.FacetBands.Count} facet band(s) but {m.Silhouettes.Count} silhouette(s).",
+                });
+            }
+            for (int i = 0; i < m.Silhouettes.Count; i++)
+            {
+                var sil = m.Silhouettes[i];
+                if (seenBands.Count > 0 && !seenBands.Contains(sil.Band))
+                {
+                    issues.Add(new UnitShipValidationIssue
+                    {
+                        IsError = true,
+                        Code = "silhouette_band_mismatch",
+                        Message = $"Silhouette \"{sil.Band}\" names a band not declared in facets.",
+                    });
+                }
+                if (sil.WidthCm <= 0 || sil.HeightCm <= 0)
+                {
+                    issues.Add(new UnitShipValidationIssue
+                    {
+                        IsError = true,
+                        Code = "invalid_silhouette_size",
+                        Message = $"Silhouette \"{sil.Band}\" dimensions ({sil.WidthCm}x{sil.HeightCm} cm) must be positive.",
+                    });
+                }
+            }
+
+            if (string.IsNullOrEmpty(m.MobilityKind) || m.MobilityKind == "none")
+            {
+                issues.Add(new UnitShipValidationIssue
+                {
+                    IsError = true,
+                    Code = "no_mobility_mode",
+                    Message = "Unit must declare at least one mobility mode (tracked, wheeled, or legged).",
+                });
+            }
+
+            if (m.SensorHeightCm <= 0)
+            {
+                issues.Add(new UnitShipValidationIssue
+                {
+                    IsError = true,
+                    Code = "invalid_sensor_height",
+                    Message = $"sensor_height_cm ({m.SensorHeightCm}) must be positive.",
+                });
+            }
+
             bool hasLaser = false;
+            int coreCount = 0;
             var seenCompIds = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < m.Components.Count; i++)
             {
@@ -545,10 +657,41 @@ namespace TacSim.UI
                         Message = $"Component {c.Id} references unknown section {c.Section}.",
                     });
                 }
+                if (c.RoleKind == "core") coreCount++;
+                if (c.RoleKind == "sensor" && !string.IsNullOrEmpty(c.RefId) &&
+                    (c.RefId.IndexOf("ecm", StringComparison.OrdinalIgnoreCase) >= 0 || c.RefId.IndexOf("eccm", StringComparison.OrdinalIgnoreCase) >= 0))
+                {
+                    issues.Add(new UnitShipValidationIssue
+                    {
+                        IsError = true,
+                        Code = "pod_mounted_as_sight",
+                        Message = $"Component \"{c.Id}\" mounts pod \"{c.RefId}\" with role \"sensor\"; use \"ecm\" or \"eccm\".",
+                    });
+                }
                 if (c.RoleKind == "weapon" && c.RefId == "tacsim.weapon.laser_mk1")
                     hasLaser = true;
             }
-            if (hasLaser && (!m.HeatMax.HasValue || m.HeatMax.Value <= 0 || !m.HeatDissipationPerS.HasValue || m.HeatDissipationPerS.Value <= 0))
+            if (coreCount > 1)
+            {
+                issues.Add(new UnitShipValidationIssue
+                {
+                    IsError = true,
+                    Code = "multiple_cores",
+                    Message = $"Unit declares {coreCount} core components (loader allows at most 1).",
+                });
+            }
+            bool hasHeatMax = m.HeatMax.HasValue && m.HeatMax.Value > 0;
+            bool hasHeatDiss = m.HeatDissipationPerS.HasValue && m.HeatDissipationPerS.Value > 0;
+            if (hasHeatMax != hasHeatDiss)
+            {
+                issues.Add(new UnitShipValidationIssue
+                {
+                    IsError = true,
+                    Code = "mismatched_heat_pair",
+                    Message = "Unit must declare heat_max and heat_dissipation_per_s together or neither.",
+                });
+            }
+            if (hasLaser && (!hasHeatMax || !hasHeatDiss))
             {
                 issues.Add(new UnitShipValidationIssue
                 {
@@ -558,14 +701,58 @@ namespace TacSim.UI
                 });
             }
 
-            if (m.HasInterior && m.InteriorRooms.Count > 1)
+            if (!m.HasLogistics && (m.HasInterior || m.UnitClass == "hauler" || m.UnitClass == "vehicle"))
+            {
+                issues.Add(new UnitShipValidationIssue
+                {
+                    IsError = true,
+                    Code = "missing_logistics",
+                    Message = "Haulers, vehicles, and units with an interior must declare a logistics block.",
+                });
+            }
+            if (m.HasLogistics)
+            {
+                if (m.DryMassT <= 0.0)
+                    issues.Add(new UnitShipValidationIssue { IsError = true, Code = "invalid_logistics", Message = "Logistics dry_mass_t must be positive." });
+                if (m.Berths < 1 || m.Berths > 16)
+                    issues.Add(new UnitShipValidationIssue { IsError = true, Code = "invalid_logistics", Message = $"Logistics berths ({m.Berths}) must lie in 1..16." });
+                if (m.OccupantAllowanceKg < 1.0 || m.OccupantAllowanceKg > 1000.0)
+                    issues.Add(new UnitShipValidationIssue { IsError = true, Code = "invalid_logistics", Message = $"Logistics occupant_allowance_kg ({m.OccupantAllowanceKg:0.#}) must lie in 1..1000." });
+                if (m.Stowage.Count == 0)
+                    issues.Add(new UnitShipValidationIssue { IsError = true, Code = "invalid_logistics", Message = "Logistics must declare at least one stowage bay." });
+            }
+
+            if (m.HasInterior)
             {
                 var roomSet = new HashSet<string>(StringComparer.Ordinal);
+                var walkableSet = new HashSet<string>(StringComparer.Ordinal);
                 var adj = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                int storeCount = 0;
                 for (int i = 0; i < m.InteriorRooms.Count; i++)
                 {
-                    roomSet.Add(m.InteriorRooms[i].Id);
-                    adj[m.InteriorRooms[i].Id] = new HashSet<string>(StringComparer.Ordinal);
+                    var rm = m.InteriorRooms[i];
+                    roomSet.Add(rm.Id);
+                    adj[rm.Id] = new HashSet<string>(StringComparer.Ordinal);
+                    if (rm.Kind == "walkable") walkableSet.Add(rm.Id);
+                    else if (rm.Kind == "store") storeCount++;
+                }
+                if (storeCount != 1)
+                {
+                    issues.Add(new UnitShipValidationIssue
+                    {
+                        IsError = true,
+                        Code = "invalid_interior_store",
+                        Message = $"Ship interior must declare exactly 1 store compartment (found {storeCount}).",
+                    });
+                }
+                if (!walkableSet.Contains(m.InteriorSpace))
+                {
+                    issues.Add(new UnitShipValidationIssue
+                    {
+                        IsError = true,
+                        Code = "invalid_interior_space",
+                        Message = $"Interior entry space \"{m.InteriorSpace}\" must name a walkable compartment.",
+                    });
                 }
                 for (int i = 0; i < m.InteriorExits.Count; i++)
                 {
@@ -575,47 +762,58 @@ namespace TacSim.UI
                         issues.Add(new UnitShipValidationIssue { IsError = true, Code = "dangling_interior_exit", Message = $"Exit {ex.From}->{ex.To} references missing room." });
                         continue;
                     }
+                    if (string.Equals(ex.From, ex.To, StringComparison.Ordinal) || !walkableSet.Contains(ex.From) || !walkableSet.Contains(ex.To))
+                    {
+                        issues.Add(new UnitShipValidationIssue { IsError = true, Code = "invalid_interior_exit", Message = $"Exit {ex.From}->{ex.To} must link two distinct walkable compartments." });
+                    }
+                    if (ex.Names.Count != 2)
+                    {
+                        issues.Add(new UnitShipValidationIssue { IsError = true, Code = "invalid_interior_exit", Message = $"Exit {ex.From}->{ex.To} must declare 2 bidirectional names (found {ex.Names.Count})." });
+                    }
                     adj[ex.From].Add(ex.To);
                     adj[ex.To].Add(ex.From);
                 }
-                string start = null;
-                if (roomSet.Contains(m.InteriorSpace))
+                if (m.InteriorRooms.Count > 1)
                 {
-                    start = m.InteriorSpace;
-                }
-                else
-                {
-                    for (int i = 0; i < m.InteriorRooms.Count; i++)
+                    string start = null;
+                    if (roomSet.Contains(m.InteriorSpace))
                     {
-                        if (m.InteriorRooms[i].Kind == "walkable")
+                        start = m.InteriorSpace;
+                    }
+                    else
+                    {
+                        for (int i = 0; i < m.InteriorRooms.Count; i++)
                         {
-                            start = m.InteriorRooms[i].Id;
-                            break;
+                            if (m.InteriorRooms[i].Kind == "walkable")
+                            {
+                                start = m.InteriorRooms[i].Id;
+                                break;
+                            }
+                        }
+                        if (string.IsNullOrEmpty(start)) start = m.InteriorRooms[0].Id;
+                    }
+                    var seen = new HashSet<string>(StringComparer.Ordinal) { start };
+                    var q = new Queue<string>();
+                    q.Enqueue(start);
+                    while (q.Count > 0)
+                    {
+                        string cur = q.Dequeue();
+                        foreach (string nxt in adj[cur])
+                        {
+                            if (seen.Add(nxt)) q.Enqueue(nxt);
                         }
                     }
-                    if (string.IsNullOrEmpty(start)) start = m.InteriorRooms[0].Id;
-                }
-                var seen = new HashSet<string>(StringComparer.Ordinal) { start };
-                var q = new Queue<string>();
-                q.Enqueue(start);
-                while (q.Count > 0)
-                {
-                    string cur = q.Dequeue();
-                    foreach (string nxt in adj[cur])
+                    for (int i = 0; i < m.InteriorRooms.Count; i++)
                     {
-                        if (seen.Add(nxt)) q.Enqueue(nxt);
-                    }
-                }
-                for (int i = 0; i < m.InteriorRooms.Count; i++)
-                {
-                    if (m.InteriorRooms[i].Kind == "walkable" && !seen.Contains(m.InteriorRooms[i].Id))
-                    {
-                        issues.Add(new UnitShipValidationIssue
+                        if (m.InteriorRooms[i].Kind == "walkable" && !seen.Contains(m.InteriorRooms[i].Id))
                         {
-                            IsError = false,
-                            Code = "unreachable_compartment",
-                            Message = $"Compartment {m.InteriorRooms[i].Name} ({m.InteriorRooms[i].Id}) is disconnected from {start}.",
-                        });
+                            issues.Add(new UnitShipValidationIssue
+                            {
+                                IsError = false,
+                                Code = "unreachable_compartment",
+                                Message = $"Compartment {m.InteriorRooms[i].Name} ({m.InteriorRooms[i].Id}) is disconnected from {start}.",
+                            });
+                        }
                     }
                 }
             }
@@ -652,18 +850,25 @@ namespace TacSim.UI
             if (!def["components"].IsArray) def["components"] = JsonNode.NewArray();
             var comps = def["components"];
 
+            string effectiveRole = roleKind;
+            if (effectiveRole == "sensor" && !string.IsNullOrEmpty(refId))
+            {
+                if (refId.IndexOf("eccm", StringComparison.OrdinalIgnoreCase) >= 0) effectiveRole = "eccm";
+                else if (refId.IndexOf("ecm", StringComparison.OrdinalIgnoreCase) >= 0) effectiveRole = "ecm";
+            }
+
             var role = JsonNode.NewObject();
-            role["kind"] = JsonNode.FromString(roleKind);
-            if (roleKind == "weapon")
+            role["kind"] = JsonNode.FromString(effectiveRole);
+            if (effectiveRole == "weapon")
             {
                 role["weapon"] = JsonNode.FromString(refId);
                 role["coaxial"] = JsonNode.FromBool(coaxial);
             }
-            else if (roleKind == "sensor")
+            else if (effectiveRole == "sensor" || effectiveRole == "ecm" || effectiveRole == "eccm")
             {
                 role["sensor"] = JsonNode.FromString(refId);
             }
-            else if (roleKind == "core")
+            else if (effectiveRole == "core")
             {
                 role["core"] = JsonNode.FromString(refId);
             }
@@ -679,12 +884,12 @@ namespace TacSim.UI
                 role["initial"] = JsonNode.FromString("off");
             }
 
-            string baseId = string.IsNullOrWhiteSpace(compId) ? roleKind + "_" + (comps.Count + 1) : compId.Trim();
+            string baseId = string.IsNullOrWhiteSpace(compId) ? effectiveRole + "_" + (comps.Count + 1) : compId.Trim();
             string uniqueId = baseId;
             int suffix = 2;
             while (HasComponentId(comps, uniqueId))
             {
-                uniqueId = (string.IsNullOrWhiteSpace(compId) ? roleKind : compId.Trim()) + "_" + suffix.ToString(CultureInfo.InvariantCulture);
+                uniqueId = (string.IsNullOrWhiteSpace(compId) ? effectiveRole : compId.Trim()) + "_" + suffix.ToString(CultureInfo.InvariantCulture);
                 suffix++;
             }
 
@@ -738,7 +943,7 @@ namespace TacSim.UI
                         def["heat_dissipation_per_s"] = JsonNode.FromLong(10);
                 }
             }
-            else if (kind == "sensor" || role.ContainsKey("sensor"))
+            else if (kind == "sensor" || kind == "ecm" || kind == "eccm" || role.ContainsKey("sensor"))
             {
                 role["sensor"] = JsonNode.FromString(clean);
             }

@@ -41,6 +41,8 @@ export interface EntityReferenceReport {
   entityId: string;
   references: EntityReferenceHit[];
   codeBoundWarnings: string[];
+  traced: boolean;
+  untracedReason: string | null;
   safeToRename: boolean;
 }
 
@@ -411,13 +413,34 @@ export function countCatalogHitsByKind(
 export function findEntityReferences(
   entityId: string,
   catalog: CatalogData,
+  entityKind?: SearchEntityKind,
 ): EntityReferenceReport {
   const id = entityId.trim();
   const refs: EntityReferenceHit[] = [];
   const codeBoundWarnings: string[] = [];
 
   if (!id) {
-    return { entityId: id, references: refs, codeBoundWarnings, safeToRename: true };
+    return {
+      entityId: id,
+      references: refs,
+      codeBoundWarnings,
+      traced: true,
+      untracedReason: null,
+      safeToRename: true,
+    };
+  }
+
+  let effectiveKind: Exclude<SearchEntityKind, "all"> | null =
+    entityKind && entityKind !== "all" ? entityKind : null;
+  if (!effectiveKind) {
+    if (catalog.goods.some((g) => g.id === id)) effectiveKind = "good";
+    else if (catalog.units.some((u) => u.unit_id === id)) effectiveKind = "unit";
+    else if (
+      catalog.packs.some((p) => p.id === id) &&
+      !catalog.stations.some((s) => s.pack_id === id)
+    ) {
+      effectiveKind = "pack";
+    }
   }
 
   // 1. Check Ports referencing station area, room IDs, or vendors/orgs
@@ -560,10 +583,28 @@ export function findEntityReferences(
     }
   }
 
+  let traced = true;
+  let untracedReason: string | null = null;
+  if (effectiveKind === "good") {
+    traced = false;
+    untracedReason =
+      "Not traced for goods: markets, hardware chains, recipes, and quests are not scanned client-side.";
+  } else if (effectiveKind === "unit") {
+    traced = false;
+    untracedReason =
+      "Partial trace only: unit looks are checked, but arenas, encounters, picket cast, and ship rosters are not scanned client-side.";
+  } else if (effectiveKind === "pack") {
+    traced = false;
+    untracedReason =
+      "Partial trace only: pack manifest requires, cross-pack room exits, and quest prerequisites are not scanned client-side.";
+  }
+
   return {
     entityId: id,
     references: refs,
     codeBoundWarnings,
-    safeToRename: refs.length === 0 && codeBoundWarnings.length === 0,
+    traced,
+    untracedReason,
+    safeToRename: traced && refs.length === 0 && codeBoundWarnings.length === 0,
   };
 }

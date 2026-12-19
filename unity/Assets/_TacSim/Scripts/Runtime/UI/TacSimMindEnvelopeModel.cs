@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -820,7 +822,24 @@ namespace TacSim.UI
             return rep;
         }
 
-        public static StudioDoctrineTriadReport AuditDoctrineTriad(string scriptSource, JsonNode envelopeDoc, JsonNode manifestDoc)
+        public static string ComputeSha256HexUtf8(string text)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(text ?? string.Empty);
+            using (var sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(bytes);
+                var sb = new StringBuilder(64);
+                for (int i = 0; i < hash.Length; i++)
+                    sb.Append(hash[i].ToString("x2", CultureInfo.InvariantCulture));
+                return sb.ToString();
+            }
+        }
+
+        public static StudioDoctrineTriadReport AuditDoctrineTriad(
+            string scriptSource,
+            JsonNode envelopeDoc,
+            JsonNode manifestDoc,
+            string envelopeRawText = null)
         {
             var script = TacSimMindScriptModel.Analyze(scriptSource ?? string.Empty);
             var env = AnalyzeEnvelope(envelopeDoc);
@@ -876,6 +895,19 @@ namespace TacSim.UI
                 }
                 if (man.SourceBytes > 0L && man.SourceBytes != script.ByteCount)
                     AddTriadFinding(rep, "warning", "SOURCE_BYTES_DRIFT", string.Empty, $"Manifest source_bytes ({man.SourceBytes}) differs from script byte count ({script.ByteCount}).");
+                if (!string.IsNullOrEmpty(man.SourceSha256) && !string.IsNullOrEmpty(scriptSource))
+                {
+                    string expectedSrc = ComputeSha256HexUtf8(scriptSource);
+                    if (!string.Equals(man.SourceSha256, expectedSrc, StringComparison.Ordinal))
+                        AddTriadFinding(rep, "error", "SOURCE_SHA256_MISMATCH", string.Empty, $"Manifest source_sha256 differs from script SHA-256 ({expectedSrc.Substring(0, 12)}...); launch registration rejects stale digests.");
+                }
+                if (!string.IsNullOrEmpty(man.EnvelopeSha256) && hasEnvelope)
+                {
+                    string envText = envelopeRawText ?? (envelopeDoc.ToPrettyJson() + "\n");
+                    string expectedEnv = ComputeSha256HexUtf8(envText);
+                    if (!string.Equals(man.EnvelopeSha256, expectedEnv, StringComparison.Ordinal))
+                        AddTriadFinding(rep, "error", "ENVELOPE_SHA256_MISMATCH", string.Empty, $"Manifest envelope_sha256 differs from envelope SHA-256 ({expectedEnv.Substring(0, 12)}...); launch registration rejects stale digests.");
+                }
             }
 
             if (hasEnvelope && hasManifest)
@@ -890,7 +922,12 @@ namespace TacSim.UI
             return rep;
         }
 
-        public static JsonNode SyncManifestToTriad(string scriptSource, JsonNode envelopeDoc, JsonNode manifestDoc, out int fixedCount)
+        public static JsonNode SyncManifestToTriad(
+            string scriptSource,
+            JsonNode envelopeDoc,
+            JsonNode manifestDoc,
+            out int fixedCount,
+            string envelopeRawText = null)
         {
             fixedCount = 0;
             if (manifestDoc == null || !manifestDoc.IsObject) return manifestDoc;
@@ -918,8 +955,27 @@ namespace TacSim.UI
                 next["source_bytes"] = JsonNode.FromLong(script.ByteCount);
                 fixedCount++;
             }
+            if (!string.IsNullOrEmpty(scriptSource) && (next.ContainsKey("source_sha256") || !string.IsNullOrEmpty(man.SourceSha256)))
+            {
+                string expectedSrc = ComputeSha256HexUtf8(scriptSource);
+                if (!string.Equals(next.Str("source_sha256", string.Empty), expectedSrc, StringComparison.Ordinal))
+                {
+                    next["source_sha256"] = JsonNode.FromString(expectedSrc);
+                    fixedCount++;
+                }
+            }
             if (envelopeDoc != null && envelopeDoc.IsObject)
             {
+                if (next.ContainsKey("envelope_sha256") || !string.IsNullOrEmpty(man.EnvelopeSha256))
+                {
+                    string envText = envelopeRawText ?? (envelopeDoc.ToPrettyJson() + "\n");
+                    string expectedEnv = ComputeSha256HexUtf8(envText);
+                    if (!string.Equals(next.Str("envelope_sha256", string.Empty), expectedEnv, StringComparison.Ordinal))
+                    {
+                        next["envelope_sha256"] = JsonNode.FromString(expectedEnv);
+                        fixedCount++;
+                    }
+                }
                 if (!string.IsNullOrEmpty(env.DeclaredClass) && man.DeclaredClass != env.DeclaredClass)
                 {
                     if (next.ContainsKey("declared_class") || !next.ContainsKey("core"))
