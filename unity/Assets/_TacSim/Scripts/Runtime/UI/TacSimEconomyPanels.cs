@@ -266,6 +266,25 @@ namespace TacSim.UI
         private readonly Dictionary<string, Text> _orderCancelLblByKey = new Dictionary<string, Text>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, bool> _orderCancelPastHalfByKey = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         private string _armedIndustryCancelKey = string.Empty;
+        // Wave NV: Unified 28-Recipe Works & 17-Hull Shipyard Catalog Workbench + Chains + BoM Quote + Commission Stow
+        private GameObject _industryCatalogPanel;
+        private Transform _industryCatalogRoot;
+        private InputField _industryBatchQtyInput;
+        private InputField _industryOrgInput;
+        private TacSimEconomyParsers.IndustryCatalogCategory _selectedIndustryCategory =
+            TacSimEconomyParsers.IndustryCatalogCategory.Refining;
+        private readonly Dictionary<TacSimEconomyParsers.IndustryCatalogCategory, Button> _industryCatButtons =
+            new Dictionary<TacSimEconomyParsers.IndustryCatalogCategory, Button>();
+        private readonly Dictionary<TacSimEconomyParsers.IndustryCatalogCategory, Image> _industryCatButtonImgs =
+            new Dictionary<TacSimEconomyParsers.IndustryCatalogCategory, Image>();
+        private Button _firstCatalogQuoteBtn;
+        private Button _firstCatalogOrderBtn;
+        private Button _firstCatalogFundOrgBtn;
+        private Button _bomBookQuotedBtn;
+        private Button _stowCommissionedBtn;
+        private Button _takePrivateAskBtn;
+        private readonly List<Button> _firstOrderShortfallBuyBtns = new List<Button>();
+        private string _armedCatalogFundId = string.Empty;
         private int _firstRepriceSuggestedCr;
         private string _postPricingGoodRef = string.Empty;
         private string _armedWithdrawListingId = string.Empty;
@@ -492,6 +511,91 @@ namespace TacSim.UI
             _emitCommand?.Invoke($"+works/order {_bestBatchRecipeId} {_bestBatchMaxCount}");
             return true;
         }
+        public TacSimEconomyParsers.ParsedIndustryQuote LatestIndustryQuote { get; private set; }
+        public TacSimEconomyParsers.ParsedCommissionedHull LatestCommissionedHull { get; private set; }
+        public TacSimEconomyParsers.ParsedPrivateAskNotice LatestPrivateAskNotice { get; private set; }
+        public TacSimEconomyParsers.IndustryCatalogCategory SelectedIndustryCategory => _selectedIndustryCategory;
+        public int VisibleIndustryCatalogCountSnapshot { get; private set; }
+        public string IndustryCatalogSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsFirstCatalogFundOrgInteractable => _firstCatalogFundOrgBtn != null && _firstCatalogFundOrgBtn.interactable;
+
+        public void SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory category)
+        {
+            if (_industryCatButtons.TryGetValue(category, out var btn) && btn != null)
+            {
+                btn.onClick.Invoke();
+                return;
+            }
+            _selectedIndustryCategory = category;
+            RebuildIndustryCatalogCards();
+        }
+
+        public void SetIndustryBatchQtyForTests(int qty)
+        {
+            if (_industryBatchQtyInput != null)
+                _industryBatchQtyInput.text = Math.Max(1, Math.Min(99, qty)).ToString(CultureInfo.InvariantCulture);
+            RebuildIndustryCatalogCards();
+        }
+
+        public void SetIndustryOrgForTests(string orgName)
+        {
+            if (_industryOrgInput != null)
+                _industryOrgInput.text = orgName ?? string.Empty;
+            _armedCatalogFundId = string.Empty;
+            RebuildIndustryCatalogCards();
+        }
+
+        public bool TriggerFirstCatalogQuoteForTests()
+        {
+            if (_firstCatalogQuoteBtn == null || !_firstCatalogQuoteBtn.interactable) return false;
+            _firstCatalogQuoteBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerFirstCatalogOrderForTests()
+        {
+            if (_firstCatalogOrderBtn == null || !_firstCatalogOrderBtn.interactable) return false;
+            _firstCatalogOrderBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerFirstCatalogFundOrgForTests()
+        {
+            if (_firstCatalogFundOrgBtn == null || !_firstCatalogFundOrgBtn.interactable) return false;
+            _firstCatalogFundOrgBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerBookQuotedForTests()
+        {
+            if (_bomBookQuotedBtn == null || !_bomBookQuotedBtn.interactable) return false;
+            _bomBookQuotedBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerStowCommissionedHullForTests()
+        {
+            if (_stowCommissionedBtn == null || !_stowCommissionedBtn.interactable) return false;
+            _stowCommissionedBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerTakePrivateAskForTests()
+        {
+            if (_takePrivateAskBtn == null || !_takePrivateAskBtn.interactable) return false;
+            _takePrivateAskBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerFirstOrderShortfallBuyForTests(int index = 0)
+        {
+            if (index < 0 || index >= _firstOrderShortfallBuyBtns.Count) return false;
+            var btn = _firstOrderShortfallBuyBtns[index];
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
         public string JobsSynergySummarySnapshot { get; private set; } = string.Empty;
         public string FirstJobCardTextSnapshot { get; private set; } = string.Empty;
         public string JobsCardsSummarySnapshot { get; private set; } = string.Empty;
@@ -1500,6 +1604,12 @@ namespace TacSim.UI
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 152f), new Vector2(0f, y - 2f));
                 y -= 158f;
             }
+            if (_industryCatalogPanel != null && _industryCatalogPanel.activeSelf)
+            {
+                var rt = _industryCatalogPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 146f), new Vector2(0f, y - 2f));
+                y -= 152f;
+            }
             if (_industryViewportRect != null)
                 _industryViewportRect.offsetMax = new Vector2(0f, y - 2f);
         }
@@ -1620,6 +1730,7 @@ namespace TacSim.UI
             _industryMarginLabel.text = sb.ToString();
             UpdateOrderMaxButtonVisual();
             _industryMarginStrip.SetActive(true);
+            RebuildIndustryCatalogCards(trade);
             UpdateIndustryVerticalLayout();
         }
 
@@ -2320,22 +2431,17 @@ namespace TacSim.UI
             CreateButton(topRow, "Facilities", new Color(0.22f, 0.32f, 0.42f), () => _emitCommand?.Invoke("@facility/list"));
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
-            CreateConfirmButton(recipeRow, "works_metals", "Mill Metals", "CONFIRM MILL", new Color(0.16f, 0.40f, 0.46f),
-                () => NotifyIndustryConfirm("Mill Metals batch"), () => _emitCommand?.Invoke("+works/order metals"));
-            CreateConfirmButton(recipeRow, "works_fittings", "Fittings Batch", "CONFIRM FIT", new Color(0.16f, 0.40f, 0.46f),
-                () => NotifyIndustryConfirm("Yard Fittings batch"), () => _emitCommand?.Invoke("+works/order fittings"));
-            CreateConfirmButton(recipeRow, "works_ap30", "30mm AP Box", "CONFIRM 30MM", new Color(0.42f, 0.28f, 0.16f),
-                () => NotifyIndustryConfirm("30mm AP ammunition box"), () => _emitCommand?.Invoke("+works/order ap_30"));
-            CreateConfirmButton(recipeRow, "works_he105", "105mm HE", "CONFIRM 105MM", new Color(0.42f, 0.28f, 0.16f),
-                () => NotifyIndustryConfirm("105mm HE shells"), () => _emitCommand?.Invoke("+works/order he_105"));
-            CreateConfirmButton(recipeRow, "yard_dray", "Order Dray", "CONFIRM DRAY", new Color(0.20f, 0.42f, 0.56f),
-                () => NotifyIndustryConfirm("Dray bulk hauler hull"), () => _emitCommand?.Invoke("+yard/order dray"));
-            CreateConfirmButton(recipeRow, "yard_dray_p", "Order Dray-P", "CONFIRM DRAY-P", new Color(0.20f, 0.42f, 0.56f),
-                () => NotifyIndustryConfirm("Dray-P Prospector hull"), () => _emitCommand?.Invoke("+yard/order dray_p"));
-            CreateConfirmButton(recipeRow, "yard_tank", "Order Line Tank", "CONFIRM TANK", new Color(0.46f, 0.24f, 0.22f),
-                () => NotifyIndustryConfirm("Line Tank armored chassis"), () => _emitCommand?.Invoke("+yard/order line_tank"));
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Refining, "Refining (5)");
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Munitions, "Munitions (7)");
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Parts, "Parts (13)");
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Modules, "Modules (3)");
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.LightYard, "Light Yard (6)");
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.HeavyYard, "Heavy Yard (11)");
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Chains, "Ore Chains (3)");
 
             var orderRow = CreateRow(IndustryTabBody.transform, "OrderEscrowRow", -126f, -88f);
+            _industryBatchQtyInput = CreateMiniInput(orderRow, "Qty", "1");
+            _industryOrgInput = CreateMiniInput(orderRow, "Org (opt)", string.Empty);
             _workOrderIdInput = CreateMiniInput(orderRow, "Order #", "1");
             CreateConfirmButton(orderRow, "works_buy", "Buy Works Bill", "CONFIRM BUY", new Color(0.16f, 0.46f, 0.38f),
                 () =>
@@ -2407,8 +2513,187 @@ namespace TacSim.UI
             SetRect(_industrySlotsLabel.rectTransform, new Vector2(0.45f, 1f), new Vector2(1f, 1f), new Vector2(0f, -20f), new Vector2(-10f, -2f));
             _industryOrderCardsPanel.SetActive(false);
 
-            _industryOutputText = BuildScrollOutput(IndustryTabBody.transform, "IndustryViewport", -134f, out _industryViewportRect);
+            _industryCatalogPanel = BuildCardSection(IndustryTabBody.transform, "IndustryCatalogPanel", -432f, -286f, out _industryCatalogRoot);
+            _industryCatalogPanel.SetActive(true);
+
+            _industryOutputText = BuildScrollOutput(IndustryTabBody.transform, "IndustryViewport", -286f, out _industryViewportRect);
+            RebuildIndustryCatalogCards();
+            UpdateIndustryVerticalLayout();
             IndustryTabBody.SetActive(false);
+        }
+
+        private void AddIndustryCategoryButton(Transform parent, TacSimEconomyParsers.IndustryCatalogCategory cat, string label)
+        {
+            var btn = CreateButton(parent, label, new Color(0.14f, 0.28f, 0.40f), () =>
+            {
+                _selectedIndustryCategory = cat;
+                _armedCatalogFundId = string.Empty;
+                RebuildIndustryCatalogCards();
+            });
+            _industryCatButtons[cat] = btn;
+            _industryCatButtonImgs[cat] = btn.GetComponent<Image>();
+        }
+
+        private int ResolveIndustryBatchQty()
+        {
+            if (_industryBatchQtyInput != null &&
+                int.TryParse(_industryBatchQtyInput.text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int q))
+            {
+                return Math.Max(1, Math.Min(99, q));
+            }
+            return 1;
+        }
+
+        private string ResolveIndustryOrg()
+        {
+            return _industryOrgInput != null ? (_industryOrgInput.text ?? string.Empty).Trim() : string.Empty;
+        }
+
+        public void RebuildIndustryCatalogCards(TacSimTradeAndShipState tradeOverride = null)
+        {
+            if (_industryCatalogRoot == null || _industryCatalogPanel == null) return;
+            ClearCardsContainer(_industryCatalogRoot, _industryCatalogPanel);
+            _firstCatalogQuoteBtn = null;
+            _firstCatalogOrderBtn = null;
+            _firstCatalogFundOrgBtn = null;
+            VisibleIndustryCatalogCountSnapshot = 0;
+            IndustryCatalogSummarySnapshot = string.Empty;
+
+            foreach (var kv in _industryCatButtonImgs)
+            {
+                if (kv.Value != null)
+                {
+                    kv.Value.color = kv.Key == _selectedIndustryCategory
+                        ? new Color(0.14f, 0.50f, 0.66f)
+                        : new Color(0.14f, 0.28f, 0.40f);
+                }
+            }
+
+            var trade = tradeOverride ?? (_resolveTradeState != null ? _resolveTradeState() : null);
+            int batchQty = ResolveIndustryBatchQty();
+            string orgName = ResolveIndustryOrg();
+            bool atStickney = trade != null && string.Equals((trade.ActiveVenue ?? string.Empty).Trim(), "stickney", StringComparison.OrdinalIgnoreCase);
+            var summaryLines = new List<string>();
+
+            _industryCatalogPanel.SetActive(true);
+            if (_selectedIndustryCategory == TacSimEconomyParsers.IndustryCatalogCategory.Chains)
+            {
+                var chains = TacSimEconomyParsers.EvaluateOreRefiningChains(trade);
+                VisibleIndustryCatalogCountSnapshot = chains.Count;
+                for (int i = 0; i < chains.Count; i++)
+                {
+                    var ch = chains[i];
+                    Color bg = ch.CraftableBatches > 0
+                        ? new Color(0.08f, 0.28f, 0.22f, 0.94f)
+                        : new Color(0.08f, 0.16f, 0.26f, 0.94f);
+                    var row = CreateCardRow(_industryCatalogRoot, $"OreChain_{ch.OreSlug}", bg, 46f);
+                    var stSb = new StringBuilder();
+                    for (int s = 0; s < ch.Stages.Count; s++)
+                    {
+                        var st = ch.Stages[s];
+                        if (s > 0) stSb.Append(" -> ");
+                        stSb.Append($"{st.StageLabel} {st.ValueMinor / 100.0:0.00}cr");
+                        if (st.UpliftVsRawMinor != 0)
+                        {
+                            string sg = st.UpliftVsRawMinor > 0 ? "+" : "-";
+                            stSb.Append($" ({sg}{Math.Abs(st.UpliftVsRawMinor) / 100.0:0.00}cr)");
+                        }
+                    }
+                    string holdBit = ch.HeldOreTonnes > 0 ? $" · Hold {ch.HeldOreTonnes}t ({ch.CraftableBatches}x)" : string.Empty;
+                    string line = $"{ch.OreLabel} ({ch.BatchOreTonnes}t){holdBit} @ {ch.BestStage.BestPortName}\n{stSb}";
+                    summaryLines.Add(line);
+                    var lbl = CreateText(row.transform, line, 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-186f, -2f));
+
+                    int qCnt = Math.Max(1, ch.CraftableBatches);
+                    string qCmd = TacSimEconomyParsers.BuildWorksQuoteCommand(ch.PrimaryRecipeId, qCnt);
+                    string oCmd = TacSimEconomyParsers.BuildWorksOrderCommand(ch.PrimaryRecipeId, qCnt, orgName);
+                    var qBtn = CreateButton(row.transform, $"QUOTE {qCnt}x", new Color(0.18f, 0.34f, 0.48f), () => _emitCommand?.Invoke(qCmd));
+                    SetRect(qBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-178f, 5f), new Vector2(-94f, -5f));
+                    var mBtn = CreateButton(row.transform, $"MILL {qCnt}x", new Color(0.14f, 0.50f, 0.36f), () => _emitCommand?.Invoke(oCmd));
+                    SetRect(mBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 5f), new Vector2(-8f, -5f));
+                    if (_firstCatalogQuoteBtn == null) _firstCatalogQuoteBtn = qBtn;
+                    if (_firstCatalogOrderBtn == null) _firstCatalogOrderBtn = mBtn;
+                }
+            }
+            else
+            {
+                var entries = TacSimEconomyParsers.GetIndustryCatalogEntries(_selectedIndustryCategory);
+                VisibleIndustryCatalogCountSnapshot = entries.Count;
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    var e = entries[i];
+                    var row = CreateCardRow(_industryCatalogRoot, $"IndCat_{e.Id}",
+                        e.HeavyYardOnly ? new Color(0.18f, 0.14f, 0.24f, 0.94f) : new Color(0.08f, 0.16f, 0.24f, 0.94f), 44f);
+                    string heavyTag = e.HeavyYardOnly ? " [HEAVY]" : string.Empty;
+                    string txt = $"{e.Label}{heavyTag} ({e.WorkUnits} WU)\n{e.InputsSummary} -> {e.OutputSummary}";
+                    summaryLines.Add(txt);
+
+                    bool showFundOrg = e.IsYard && !string.IsNullOrEmpty(orgName);
+                    float textRight = showFundOrg ? -278f : -184f;
+                    var lbl = CreateText(row.transform, txt, 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(textRight, -2f));
+
+                    string qCmd = e.IsYard
+                        ? $"+yard/quote {e.Id}"
+                        : TacSimEconomyParsers.BuildWorksQuoteCommand(e.Id, batchQty);
+                    string oCmd = e.IsYard
+                        ? TacSimEconomyParsers.BuildYardOrderCommand(e.Id, orgName)
+                        : TacSimEconomyParsers.BuildWorksOrderCommand(e.Id, batchQty, orgName);
+                    string qLbl = !e.IsYard && batchQty > 1 ? $"QUOTE {batchQty}x" : "QUOTE";
+                    string oLbl = e.IsYard ? "ORDER" : (batchQty > 1 ? $"BOOK {batchQty}x" : "BOOK");
+
+                    var qBtn = CreateButton(row.transform, qLbl, new Color(0.18f, 0.34f, 0.48f), () => _emitCommand?.Invoke(qCmd));
+                    SetRect(qBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f),
+                        new Vector2(showFundOrg ? -272f : -178f, 5f), new Vector2(showFundOrg ? -190f : -96f, -5f));
+
+                    var oBtn = CreateConfirmButton(
+                        row.transform,
+                        $"cat_order_{e.Id}_{batchQty}_{orgName}",
+                        oLbl,
+                        "CONFIRM",
+                        e.IsYard ? new Color(0.24f, 0.44f, 0.58f) : new Color(0.14f, 0.48f, 0.36f),
+                        () => NotifyIndustryConfirm($"{e.Label} ({oCmd})"),
+                        () => _emitCommand?.Invoke(oCmd));
+                    SetRect(oBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f),
+                        new Vector2(showFundOrg ? -184f : -90f, 5f), new Vector2(showFundOrg ? -98f : -8f, -5f));
+
+                    if (_firstCatalogQuoteBtn == null) _firstCatalogQuoteBtn = qBtn;
+                    if (_firstCatalogOrderBtn == null) _firstCatalogOrderBtn = oBtn;
+
+                    if (showFundOrg)
+                    {
+                        string fundCmd = TacSimEconomyParsers.BuildYardFundCommand(e.Id, orgName);
+                        string capId = e.Id;
+                        Button fBtn = null;
+                        Text fTxt = null;
+                        fBtn = CreateButton(row.transform, "FUND ORG",
+                            atStickney ? new Color(0.46f, 0.30f, 0.14f) : new Color(0.24f, 0.24f, 0.28f),
+                            () =>
+                            {
+                                if (!atStickney || string.IsNullOrEmpty(fundCmd)) return;
+                                if (!string.Equals(_armedCatalogFundId, capId, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    _armedCatalogFundId = capId;
+                                    if (fTxt != null) fTxt.text = "CONFIRM?";
+                                    NotifyIndustryConfirm($"Stickney Treasury Fund: {fundCmd}");
+                                    return;
+                                }
+                                _armedCatalogFundId = string.Empty;
+                                if (fTxt != null) fTxt.text = "FUND ORG";
+                                _emitCommand?.Invoke(fundCmd);
+                            });
+                        fBtn.interactable = atStickney;
+                        fTxt = fBtn.GetComponentInChildren<Text>();
+                        if (fTxt != null) fTxt.fontSize = 9;
+                        SetRect(fBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 5f), new Vector2(-8f, -5f));
+                        if (_firstCatalogFundOrgBtn == null) _firstCatalogFundOrgBtn = fBtn;
+                    }
+                }
+            }
+
+            IndustryCatalogSummarySnapshot = string.Join(" | ", summaryLines);
+            UpdateIndustryVerticalLayout();
         }
 
         private GameObject BuildCardSection(Transform parent, string name, float yMin, float yMax, out Transform contentRoot)
@@ -3152,9 +3437,19 @@ namespace TacSim.UI
             var orders = TacSimEconomyParsers.ParseIndustryOrderLines(echoLines, out string slotsSummary);
             var bay = TacSimEconomyParsers.ParseBayLines(echoLines);
             var core = TacSimEconomyParsers.ParseCoreLines(echoLines);
+            var latestQuote = TacSimEconomyParsers.ParseLatestIndustryQuote(echoLines);
+            var commissioned = TacSimEconomyParsers.ParseLatestCommissionedHull(echoLines);
+            var privateAsk = TacSimEconomyParsers.ParseLatestPrivateAskNotice(echoLines);
             ParsedIndustryOrderCount = orders.Count;
             LatestBayReport = bay;
             LatestCoreDesk = core;
+            LatestIndustryQuote = latestQuote;
+            LatestCommissionedHull = commissioned;
+            LatestPrivateAskNotice = privateAsk;
+            _bomBookQuotedBtn = null;
+            _stowCommissionedBtn = null;
+            _takePrivateAskBtn = null;
+            _firstOrderShortfallBuyBtns.Clear();
             if (_industrySlotsLabel != null)
             {
                 if (!string.IsNullOrEmpty(slotsSummary))
@@ -3167,7 +3462,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -3175,6 +3470,70 @@ namespace TacSim.UI
 
             _industryOrderCardsPanel.SetActive(true);
             UpdateIndustryVerticalLayout();
+
+            var tradeForIndustry = _resolveTradeState != null ? _resolveTradeState() : null;
+
+            // Wave NV: Post-commission Rig Stow Handoff card
+            if (commissioned != null)
+            {
+                string carrierHullId = tradeForIndustry != null ? tradeForIndustry.ShipHullId : string.Empty;
+                string stowCmd = TacSimEconomyParsers.BuildBayStowCommand(commissioned.Mark, carrierHullId);
+                string inspCmd = $"+bay {commissioned.Mark}";
+                var cc = CreateCardRow(_industryOrderCardsRoot, $"CommCard_{commissioned.OrderId}", new Color(0.08f, 0.30f, 0.22f, 0.96f), 44f);
+                var cl = CreateText(cc.transform,
+                    $"[COMMISSIONED #{commissioned.OrderId}] {commissioned.Mark} ready on yard floor\nStow ground rigs directly into docked carrier bay.",
+                    10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-224f, -2f));
+                if (!string.IsNullOrEmpty(stowCmd))
+                {
+                    _stowCommissionedBtn = CreateButton(cc.transform, "STOW TO BAY", new Color(0.14f, 0.54f, 0.38f), () => _emitCommand?.Invoke(stowCmd));
+                    SetRect(_stowCommissionedBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-216f, 5f), new Vector2(-104f, -5f));
+                }
+                var inspBtn = CreateButton(cc.transform, "INSPECT", new Color(0.18f, 0.34f, 0.48f), () => _emitCommand?.Invoke(inspCmd));
+                SetRect(inspBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 5f), new Vector2(-8f, -5f));
+            }
+
+            // Wave NV: BoM Quote Inspector card
+            if (latestQuote != null)
+            {
+                var bomSb = new StringBuilder();
+                for (int bi = 0; bi < latestQuote.BillItems.Count; bi++)
+                {
+                    var item = latestQuote.BillItems[bi];
+                    if (bi > 0) bomSb.Append(" · ");
+                    int held = tradeForIndustry != null ? tradeForIndustry.GetHoldCommodityQuantity(item.GoodSlug) : 0;
+                    string pTag = item.IsPart ? "[PART] " : string.Empty;
+                    bomSb.Append($"{pTag}{item.GoodSlug} {held}/{item.RequiredQty}");
+                }
+                string orgName = ResolveIndustryOrg();
+                string bookCmd = latestQuote.IsYard
+                    ? TacSimEconomyParsers.BuildYardOrderCommand(latestQuote.Recipe, orgName)
+                    : TacSimEconomyParsers.BuildWorksOrderCommand(latestQuote.Recipe, latestQuote.Quantity, orgName);
+                var qc = CreateCardRow(_industryOrderCardsRoot, $"QuoteCard_{latestQuote.Recipe}", new Color(0.10f, 0.22f, 0.34f, 0.95f), 48f);
+                var ql = CreateText(qc.transform,
+                    $"[BOM QUOTE] {latestQuote.Recipe} x{latestQuote.Quantity} · {latestQuote.IcDaysText} ICd ({latestQuote.WorkUnits} WU) · Fee {latestQuote.FeeText}\n{bomSb}",
+                    10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ql.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-136f, -2f));
+                _bomBookQuotedBtn = CreateButton(qc.transform, "BOOK QUOTED", new Color(0.16f, 0.50f, 0.40f), () => _emitCommand?.Invoke(bookCmd));
+                SetRect(_bomBookQuotedBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-128f, 5f), new Vector2(-8f, -5f));
+            }
+
+            // Wave NV: Private Ask Listed Notice card
+            if (privateAsk != null)
+            {
+                bool isYardCtx = !string.IsNullOrEmpty(slotsSummary) && slotsSummary.StartsWith("Shipyard", StringComparison.OrdinalIgnoreCase);
+                string takeCmd = TacSimEconomyParsers.BuildIndustryBuyShortfallCommand(isYardCtx, privateAsk.OrderId, privateAsk.GoodSlug);
+                var pc = CreateCardRow(_industryOrderCardsRoot, $"PrivAsk_{privateAsk.OrderId}", new Color(0.24f, 0.20f, 0.10f, 0.95f), 40f);
+                var pl = CreateText(pc.transform,
+                    $"[ASK LISTED] {privateAsk.Seller} listed {privateAsk.Quantity} {privateAsk.GoodSlug} @ {privateAsk.PriceText} for Order #{privateAsk.OrderId}",
+                    10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.94f, 0.72f));
+                SetRect(pl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-132f, -2f));
+                if (!string.IsNullOrEmpty(takeCmd))
+                {
+                    _takePrivateAskBtn = CreateButton(pc.transform, "TAKE ASK", new Color(0.56f, 0.38f, 0.12f), () => _emitCommand?.Invoke(takeCmd));
+                    SetRect(_takePrivateAskBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-124f, 5f), new Vector2(-8f, -5f));
+                }
+            }
 
             // Wave J: Ship Bay & Ordnance visual summary + 1-click work actions
             if (bay.HasReport)
@@ -3390,6 +3749,29 @@ namespace TacSim.UI
                         recordedFirstPayBill = true;
                         FirstOrderPayBillInteractableSnapshot = audit.CanAffordNextLine;
                         FirstOrderPayBillLabelSnapshot = payLbl;
+                    }
+
+                    // Wave NV: Per-shortfall targeted buy buttons (`+works/buy <id>=<good>` / `+yard/buy <id>=<good>`)
+                    if (ord.Shortfalls != null && ord.Shortfalls.Count > 0)
+                    {
+                        var sfRow = CreateCardRow(_industryOrderCardsRoot, $"OrderSf_{ord.OrderId}", new Color(0.06f, 0.12f, 0.20f, 0.90f), 30f);
+                        var sfLayout = sfRow.AddComponent<HorizontalLayoutGroup>();
+                        sfLayout.spacing = 4f;
+                        sfLayout.padding = new RectOffset(8, 8, 3, 3);
+                        sfLayout.childControlWidth = true;
+                        sfLayout.childControlHeight = true;
+                        sfLayout.childForceExpandWidth = true;
+                        sfLayout.childForceExpandHeight = true;
+                        for (int sfi = 0; sfi < ord.Shortfalls.Count && sfi < 4; sfi++)
+                        {
+                            var sf = ord.Shortfalls[sfi];
+                            string lineCmd = TacSimEconomyParsers.BuildIndustryBuyShortfallCommand(ord.IsYard, ord.OrderId, sf.GoodSlug);
+                            if (string.IsNullOrEmpty(lineCmd)) continue;
+                            var sfBtn = CreateButton(sfRow.transform, $"BUY {sf.RequiredQty} {sf.GoodSlug.ToUpperInvariant()}", new Color(0.16f, 0.30f, 0.44f), () => _emitCommand?.Invoke(lineCmd));
+                            var sfTxt = sfBtn.GetComponentInChildren<Text>();
+                            if (sfTxt != null) sfTxt.fontSize = 9;
+                            if (i == 0) _firstOrderShortfallBuyBtns.Add(sfBtn);
+                        }
                     }
                 }
                 else if (ord.Phase == IndustryOrderPhase.Ready)

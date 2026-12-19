@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
+using TacSim.World;
 
 namespace TacSim.UI
 {
@@ -445,7 +447,7 @@ namespace TacSim.UI
     /// Wave B (P0): Deterministic parsers turning `+market/jobs`, `+sortie/crew`, `+works`, `+yard`,
     /// and `+debts` server replies into structured interactive cards with direct 1-click actions.
     /// </summary>
-    public static class TacSimEconomyParsers
+    public static partial class TacSimEconomyParsers
     {
         private static readonly Regex RxJobLine = new Regex(
             @"^\s*([A-Za-z][A-Za-z0-9 _-]{1,24}):\s*(.+?)\.\s*Pays\s+(.+?)(?:,\s*bond\s+(.+?))?\.?\s*$",
@@ -4182,6 +4184,535 @@ namespace TacSim.UI
             }
 
             return book;
+        }
+    }
+
+    public static partial class TacSimEconomyParsers
+    {
+        // ── Wave NV: Complete 28-Recipe Works & 17-Hull Shipyard Catalog, BoM Quote, Commission & Refining Chains ──
+
+        public enum IndustryCatalogCategory
+        {
+            Refining = 0,
+            Munitions = 1,
+            Parts = 2,
+            Modules = 3,
+            LightYard = 4,
+            HeavyYard = 5,
+            Chains = 6
+        }
+
+        public sealed class IndustryCatalogEntry
+        {
+            public string Id;
+            public string Label;
+            public string InputsSummary;
+            public string OutputSummary;
+            public IndustryCatalogCategory Category;
+            public int WorkUnits;
+            public bool HeavyYardOnly;
+            public bool IsYard;
+        }
+
+        public sealed class ParsedIndustryQuoteBillItem
+        {
+            public string GoodSlug;
+            public int RequiredQty;
+            public bool IsPart;
+        }
+
+        public sealed class ParsedIndustryQuote
+        {
+            public string Recipe;
+            public int Quantity;
+            public bool IsYard;
+            public string BillText;
+            public List<ParsedIndustryQuoteBillItem> BillItems = new List<ParsedIndustryQuoteBillItem>();
+            public string IcDaysText;
+            public int WorkUnits;
+            public string FeeText;
+            public string BookingFeeText;
+        }
+
+        public sealed class ParsedCommissionedHull
+        {
+            public string OrderId;
+            public string Mark;
+        }
+
+        public sealed class ParsedPrivateAskNotice
+        {
+            public string OrderId;
+            public string Seller;
+            public int Quantity;
+            public string GoodSlug;
+            public string PriceText;
+        }
+
+        public sealed class OreRefiningChainStage
+        {
+            public string StageLabel;
+            public string RecipeId;
+            public string GoodSlug;
+            public double YieldTonnes;
+            public long ValueMinor;
+            public long UpliftVsRawMinor;
+            public string BestPortName;
+            public bool IsLiveBulletin;
+        }
+
+        public sealed class OreRefiningChainSummary
+        {
+            public string OreSlug;
+            public string OreLabel;
+            public int BatchOreTonnes;
+            public string PrimaryRecipeId;
+            public int HeldOreTonnes;
+            public int CraftableBatches;
+            public long RawBatchMinor;
+            public OreRefiningChainStage BestStage;
+            public List<OreRefiningChainStage> Stages = new List<OreRefiningChainStage>();
+        }
+
+        /// <summary>
+        /// Wave NV: All 28 works recipes from `crates/tacsim/content/industry/recipes-v2.json`,
+        /// pinned directly by `TacSimWaveNVIndustryTests`.
+        /// </summary>
+        public static readonly IndustryCatalogEntry[] WorksCatalog =
+        {
+            new IndustryCatalogEntry { Id = "ap_30", Label = "30 mm AP rounds", InputsSummary = "1 structural_alloys + 1 carbon_ore + 1 volatiles", OutputSummary = "500 ammo_ap_30", Category = IndustryCatalogCategory.Munitions, WorkUnits = 122 },
+            new IndustryCatalogEntry { Id = "ball_762", Label = "7.62 mm ball, boxed", InputsSummary = "1 structural_alloys + 1 carbon_ore + 1 volatiles", OutputSummary = "240 ammo_ball_762", Category = IndustryCatalogCategory.Munitions, WorkUnits = 122 },
+            new IndustryCatalogEntry { Id = "carbon_feedstock", Label = "Carbon feedstock pressing", InputsSummary = "5 carbon_ore", OutputSummary = "4 carbon_feedstock", Category = IndustryCatalogCategory.Refining, WorkUnits = 4 },
+            new IndustryCatalogEntry { Id = "fittings", Label = "Fittings batch", InputsSummary = "5 structural_alloys + 1 carbon_ore", OutputSummary = "5 industrial_parts", Category = IndustryCatalogCategory.Refining, WorkUnits = 6 },
+            new IndustryCatalogEntry { Id = "he_105", Label = "105 mm HE rounds", InputsSummary = "1 structural_alloys + 1 carbon_ore + 1 volatiles", OutputSummary = "40 ammo_he_105", Category = IndustryCatalogCategory.Munitions, WorkUnits = 122 },
+            new IndustryCatalogEntry { Id = "metals", Label = "Metal ore milling", InputsSummary = "10 metal_ore", OutputSummary = "4 metals", Category = IndustryCatalogCategory.Refining, WorkUnits = 2 },
+            new IndustryCatalogEntry { Id = "missile", Label = "Anti-armor missiles", InputsSummary = "1 structural_alloys + 1 carbon_ore + 1 volatiles", OutputSummary = "4 ammo_missile", Category = IndustryCatalogCategory.Munitions, WorkUnits = 122 },
+            new IndustryCatalogEntry { Id = "module_command", Label = "Command core module", InputsSummary = "4 instrument_boards + 2 strategic_ore", OutputSummary = "1 × Command core module", Category = IndustryCatalogCategory.Modules, WorkUnits = 96 },
+            new IndustryCatalogEntry { Id = "module_doctrine", Label = "Doctrine core module", InputsSummary = "1 instrument_boards + 1 strategic_ore", OutputSummary = "1 × Doctrine core module", Category = IndustryCatalogCategory.Modules, WorkUnits = 24 },
+            new IndustryCatalogEntry { Id = "module_line", Label = "Line core module", InputsSummary = "2 instrument_boards + 1 strategic_ore", OutputSummary = "1 × Line core module", Category = IndustryCatalogCategory.Modules, WorkUnits = 48 },
+            new IndustryCatalogEntry { Id = "mount_105", Label = "Main-gun mount", InputsSummary = "3 structural_alloys + 1 industrial_parts", OutputSummary = "1 × Main-gun mount", Category = IndustryCatalogCategory.Parts, WorkUnits = 120 },
+            new IndustryCatalogEntry { Id = "mount_30", Label = "Autocannon mount", InputsSummary = "1 structural_alloys + 1 industrial_parts", OutputSummary = "1 × Autocannon mount", Category = IndustryCatalogCategory.Parts, WorkUnits = 60 },
+            new IndustryCatalogEntry { Id = "mount_laser", Label = "Laser mount", InputsSummary = "2 structural_alloys + 2 industrial_parts + 1 instrument_boards", OutputSummary = "1 × Laser mount", Category = IndustryCatalogCategory.Parts, WorkUnits = 160 },
+            new IndustryCatalogEntry { Id = "mount_mg", Label = "Coaxial mounts", InputsSummary = "1 industrial_parts", OutputSummary = "10 × Coaxial mounts", Category = IndustryCatalogCategory.Parts, WorkUnits = 24 },
+            new IndustryCatalogEntry { Id = "pd_box", Label = "Point-defense rounds, boxed", InputsSummary = "1 structural_alloys + 1 carbon_ore + 1 volatiles", OutputSummary = "24 pd_box", Category = IndustryCatalogCategory.Munitions, WorkUnits = 122 },
+            new IndustryCatalogEntry { Id = "plant_hauler", Label = "Hauler plant", InputsSummary = "25 structural_alloys + 8 industrial_parts + 2 carbon_ore", OutputSummary = "1 × Hauler plant", Category = IndustryCatalogCategory.Parts, WorkUnits = 480 },
+            new IndustryCatalogEntry { Id = "plant_light", Label = "Light plants", InputsSummary = "1 industrial_parts + 1 carbon_ore", OutputSummary = "5 × Light plants", Category = IndustryCatalogCategory.Parts, WorkUnits = 60 },
+            new IndustryCatalogEntry { Id = "plant_vehicle", Label = "Vehicle plant", InputsSummary = "2 structural_alloys + 1 industrial_parts + 1 carbon_ore", OutputSummary = "1 × Vehicle plant", Category = IndustryCatalogCategory.Parts, WorkUnits = 96 },
+            new IndustryCatalogEntry { Id = "plant_walker", Label = "Walker plant", InputsSummary = "3 structural_alloys + 1 industrial_parts + 1 carbon_ore", OutputSummary = "1 × Walker plant", Category = IndustryCatalogCategory.Parts, WorkUnits = 120 },
+            new IndustryCatalogEntry { Id = "pod_eccm", Label = "ECCM pods", InputsSummary = "3 strategic_ore + 2 instrument_boards + 2 industrial_parts", OutputSummary = "10 × ECCM pods", Category = IndustryCatalogCategory.Parts, WorkUnits = 120 },
+            new IndustryCatalogEntry { Id = "pod_ecm", Label = "ECM pods", InputsSummary = "3 strategic_ore + 2 instrument_boards + 2 industrial_parts", OutputSummary = "10 × ECM pods", Category = IndustryCatalogCategory.Parts, WorkUnits = 120 },
+            new IndustryCatalogEntry { Id = "rack_lr", Label = "Long-range rack", InputsSummary = "1 structural_alloys + 1 industrial_parts", OutputSummary = "1 × Long-range rack", Category = IndustryCatalogCategory.Parts, WorkUnits = 72 },
+            new IndustryCatalogEntry { Id = "sight_thermal", Label = "Thermal sights", InputsSummary = "3 strategic_ore + 2 instrument_boards + 3 industrial_parts", OutputSummary = "10 × Thermal sights", Category = IndustryCatalogCategory.Parts, WorkUnits = 120 },
+            new IndustryCatalogEntry { Id = "sight_visual", Label = "Visual sights", InputsSummary = "2 strategic_ore + 1 instrument_boards + 3 industrial_parts", OutputSummary = "10 × Visual sights", Category = IndustryCatalogCategory.Parts, WorkUnits = 60 },
+            new IndustryCatalogEntry { Id = "spinal_round", Label = "Spinal gun rounds", InputsSummary = "1 structural_alloys + 1 carbon_ore + 1 volatiles", OutputSummary = "10 spinal_round", Category = IndustryCatalogCategory.Munitions, WorkUnits = 122 },
+            new IndustryCatalogEntry { Id = "structural_alloys", Label = "Alloy refining", InputsSummary = "5 metals", OutputSummary = "4 structural_alloys", Category = IndustryCatalogCategory.Refining, WorkUnits = 9 },
+            new IndustryCatalogEntry { Id = "torpedo", Label = "Space torpedoes", InputsSummary = "1 structural_alloys + 1 carbon_ore + 1 volatiles", OutputSummary = "2 torpedo", Category = IndustryCatalogCategory.Munitions, WorkUnits = 168 },
+            new IndustryCatalogEntry { Id = "volatiles", Label = "Ice ore milling", InputsSummary = "20 ice_ore", OutputSummary = "8 volatiles", Category = IndustryCatalogCategory.Refining, WorkUnits = 2 }
+        };
+
+        /// <summary>
+        /// Wave NV: All 17 shipyard hull recipes from `crates/tacsim/content/industry/hulls-v2.json`,
+        /// pinned directly by `TacSimWaveNVIndustryTests`.
+        /// </summary>
+        public static readonly IndustryCatalogEntry[] YardCatalog =
+        {
+            new IndustryCatalogEntry { Id = "dray", Label = "Dray hull", InputsSummary = "163 structural_alloys + 55 industrial_parts", OutputSummary = "Ceres & Stickney Yards", Category = IndustryCatalogCategory.LightYard, WorkUnits = 288, IsYard = true },
+            new IndustryCatalogEntry { Id = "dray_p", Label = "Dray-P hull", InputsSummary = "163 structural_alloys + 55 industrial_parts", OutputSummary = "Ceres & Stickney Yards", Category = IndustryCatalogCategory.LightYard, WorkUnits = 288, IsYard = true },
+            new IndustryCatalogEntry { Id = "tv_prospector", Label = "Prospector hull", InputsSummary = "5 structural_alloys + 2 industrial_parts", OutputSummary = "Ceres & Stickney Yards", Category = IndustryCatalogCategory.LightYard, WorkUnits = 48, IsYard = true },
+            new IndustryCatalogEntry { Id = "tv_escort", Label = "Escort hull", InputsSummary = "3 structural_alloys + 1 industrial_parts", OutputSummary = "Ceres & Stickney Yards", Category = IndustryCatalogCategory.LightYard, WorkUnits = 48, IsYard = true },
+            new IndustryCatalogEntry { Id = "tv_tender", Label = "Tender hull", InputsSummary = "6 structural_alloys + 2 industrial_parts", OutputSummary = "Ceres & Stickney Yards", Category = IndustryCatalogCategory.LightYard, WorkUnits = 48, IsYard = true },
+            new IndustryCatalogEntry { Id = "tv_wrecker", Label = "Wrecker hull", InputsSummary = "9 structural_alloys + 3 industrial_parts", OutputSummary = "Ceres & Stickney Yards", Category = IndustryCatalogCategory.LightYard, WorkUnits = 48, IsYard = true },
+            new IndustryCatalogEntry { Id = "scout_mk1", Label = "Mk1 scout car hull", InputsSummary = "12 structural_alloys + 4 industrial_parts", OutputSummary = "Stickney Heavy Yard", Category = IndustryCatalogCategory.HeavyYard, WorkUnits = 48, HeavyYardOnly = true, IsYard = true },
+            new IndustryCatalogEntry { Id = "line_tank", Label = "Line tank hull", InputsSummary = "20 structural_alloys + 7 industrial_parts", OutputSummary = "Stickney Heavy Yard", Category = IndustryCatalogCategory.HeavyYard, WorkUnits = 48, HeavyYardOnly = true, IsYard = true },
+            new IndustryCatalogEntry { Id = "line_tank_eccm", Label = "Line tank (ECCM) hull", InputsSummary = "20 structural_alloys + 7 industrial_parts", OutputSummary = "Stickney Heavy Yard", Category = IndustryCatalogCategory.HeavyYard, WorkUnits = 48, HeavyYardOnly = true, IsYard = true },
+            new IndustryCatalogEntry { Id = "line_tank_ecm", Label = "Line tank (ECM) hull", InputsSummary = "20 structural_alloys + 7 industrial_parts", OutputSummary = "Stickney Heavy Yard", Category = IndustryCatalogCategory.HeavyYard, WorkUnits = 48, HeavyYardOnly = true, IsYard = true },
+            new IndustryCatalogEntry { Id = "line_tank_laser", Label = "Line tank (laser) hull", InputsSummary = "19 structural_alloys + 7 industrial_parts", OutputSummary = "Stickney Heavy Yard", Category = IndustryCatalogCategory.HeavyYard, WorkUnits = 48, HeavyYardOnly = true, IsYard = true },
+            new IndustryCatalogEntry { Id = "line_tank_thermal", Label = "Line tank (thermal) hull", InputsSummary = "20 structural_alloys + 7 industrial_parts", OutputSummary = "Stickney Heavy Yard", Category = IndustryCatalogCategory.HeavyYard, WorkUnits = 48, HeavyYardOnly = true, IsYard = true },
+            new IndustryCatalogEntry { Id = "heavy_mk1", Label = "Mk1 heavy tank hull", InputsSummary = "34 structural_alloys + 12 industrial_parts", OutputSummary = "Stickney Heavy Yard", Category = IndustryCatalogCategory.HeavyYard, WorkUnits = 72, HeavyYardOnly = true, IsYard = true },
+            new IndustryCatalogEntry { Id = "biped_mk1", Label = "Mk1 biped hull", InputsSummary = "34 structural_alloys + 15 industrial_parts", OutputSummary = "Stickney Heavy Yard", Category = IndustryCatalogCategory.HeavyYard, WorkUnits = 72, HeavyYardOnly = true, IsYard = true },
+            new IndustryCatalogEntry { Id = "biped_mk2", Label = "Mk2 biped hull", InputsSummary = "37 structural_alloys + 16 industrial_parts", OutputSummary = "Stickney Heavy Yard", Category = IndustryCatalogCategory.HeavyYard, WorkUnits = 72, HeavyYardOnly = true, IsYard = true },
+            new IndustryCatalogEntry { Id = "tycho_crawler", Label = "Tycho crawler hull", InputsSummary = "100 structural_alloys + 34 industrial_parts", OutputSummary = "Stickney Heavy Yard", Category = IndustryCatalogCategory.HeavyYard, WorkUnits = 168, HeavyYardOnly = true, IsYard = true },
+            new IndustryCatalogEntry { Id = "tycho_lifter", Label = "Tycho lifter hull", InputsSummary = "441 structural_alloys + 147 industrial_parts", OutputSummary = "Stickney Heavy Yard", Category = IndustryCatalogCategory.HeavyYard, WorkUnits = 720, HeavyYardOnly = true, IsYard = true }
+        };
+
+        private static readonly HashSet<string> YardRecipeIdSet = BuildYardRecipeIdSet();
+
+        private static HashSet<string> BuildYardRecipeIdSet()
+        {
+            var s = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < YardCatalog.Length; i++) s.Add(YardCatalog[i].Id);
+            return s;
+        }
+
+        private static readonly Regex RxIndustryQuote = new Regex(
+            @"^([A-Za-z0-9_.-]+)\s+x(\d+):\s*bill\s+(.+?);\s*([^;()]+?)\s+IC\s+days?\s*\((\d+)\s+work\s+units?\);\s*fee\s+([^;]+?);\s*booking\s+fee\s+([^;]+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxYardCommission = new Regex(
+            @"^Order\s+(\d+):\s*the\s+yard\s+commissions\s+her\s+as\s+([^;]+?)(?:;|$)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxPrivateAskListed = new Regex(
+            @"^(.+?)\s+lists\s+you\s+(\d+)\s+([A-Za-z0-9_.:-]+)\s+at\s+(.+?)\s+each\s+for\s+order\s+(\d+);",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxQuoteBillItem = new Regex(
+            @"^\s*(\d+)\s+([A-Za-z0-9_.:-]+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static string SanitizeIndustryToken(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            var sb = new StringBuilder(raw.Length);
+            string trimmed = raw.Trim();
+            for (int i = 0; i < trimmed.Length; i++)
+            {
+                char ch = trimmed[i];
+                if (char.IsLetterOrDigit(ch) || ch == '_' || ch == '.' || ch == ':' || ch == '#' || ch == '-')
+                    sb.Append(ch);
+            }
+            return sb.ToString();
+        }
+
+        private static string SanitizeOrgBeneficiary(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            var sb = new StringBuilder(raw.Length);
+            string trimmed = raw.Trim();
+            for (int i = 0; i < trimmed.Length && sb.Length < 48; i++)
+            {
+                char ch = trimmed[i];
+                if (ch == '\r' || ch == '\n' || ch == ';' || ch == '=') continue;
+                sb.Append(ch);
+            }
+            return sb.ToString().Trim();
+        }
+
+        public static string BuildWorksQuoteCommand(string recipeId, int quantity = 1)
+        {
+            string safe = SanitizeIndustryToken(recipeId);
+            int qty = Math.Max(1, Math.Min(99, quantity));
+            return qty > 1 ? $"+works/quote {safe} {qty}" : $"+works/quote {safe}";
+        }
+
+        public static string BuildWorksOrderCommand(string recipeId, int quantity = 1, string orgName = null)
+        {
+            string safe = SanitizeIndustryToken(recipeId);
+            int qty = Math.Max(1, Math.Min(99, quantity));
+            string org = SanitizeOrgBeneficiary(orgName);
+            string core = qty > 1 ? $"+works/order {safe} {qty}" : $"+works/order {safe}";
+            return string.IsNullOrEmpty(org) ? core : $"{core}={org}";
+        }
+
+        public static string BuildYardOrderCommand(string recipeId, string orgName = null)
+        {
+            string safe = SanitizeIndustryToken(recipeId);
+            string org = SanitizeOrgBeneficiary(orgName);
+            return string.IsNullOrEmpty(org) ? $"+yard/order {safe}" : $"+yard/order {safe}={org}";
+        }
+
+        public static string BuildYardFundCommand(string recipeId, string orgName)
+        {
+            string safe = SanitizeIndustryToken(recipeId);
+            string org = SanitizeOrgBeneficiary(orgName);
+            if (string.IsNullOrEmpty(safe) || string.IsNullOrEmpty(org)) return string.Empty;
+            return $"+yard/fund {safe}={org}";
+        }
+
+        public static string BuildIndustryBuyShortfallCommand(bool isYard, string orderId, string goodSlug)
+        {
+            string safeOrd = SanitizeIndustryToken(orderId);
+            string safeGood = SanitizeIndustryToken(goodSlug).ToLowerInvariant();
+            if (safeGood.StartsWith("tacsim:", StringComparison.Ordinal))
+                safeGood = safeGood.Substring("tacsim:".Length);
+            if (string.IsNullOrEmpty(safeOrd) || string.IsNullOrEmpty(safeGood)) return string.Empty;
+            return $"{(isYard ? "+yard" : "+works")}/buy {safeOrd}={safeGood}";
+        }
+
+        public static string BuildBayStowCommand(string hullMark, string carrierHullId = null)
+        {
+            string safeHull = SanitizeOrgBeneficiary(hullMark);
+            if (string.IsNullOrEmpty(safeHull)) return string.Empty;
+            string safeCarrier = SanitizeOrgBeneficiary(carrierHullId);
+            return string.IsNullOrEmpty(safeCarrier)
+                ? $"+bay/stow {safeHull}"
+                : $"+bay/stow {safeHull}={safeCarrier}";
+        }
+
+        public static ParsedIndustryQuote ParseIndustryQuoteLine(string rawLine)
+        {
+            if (string.IsNullOrWhiteSpace(rawLine)) return null;
+            string plain = TacSimEconomyPanels.StripRichTags(rawLine).Trim();
+            var m = RxIndustryQuote.Match(plain);
+            if (!m.Success) return null;
+            string recipe = m.Groups[1].Value.Trim();
+            int qty = int.TryParse(m.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int qv) && qv > 0 ? qv : 1;
+            int wu = int.TryParse(m.Groups[5].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int wv) && wv >= 0 ? wv : 0;
+            string billText = m.Groups[3].Value.Trim();
+            var q = new ParsedIndustryQuote
+            {
+                Recipe = recipe,
+                Quantity = qty,
+                IsYard = YardRecipeIdSet.Contains(recipe),
+                BillText = billText,
+                IcDaysText = m.Groups[4].Value.Trim(),
+                WorkUnits = wu,
+                FeeText = m.Groups[6].Value.Trim(),
+                BookingFeeText = m.Groups[7].Value.Trim()
+            };
+            string[] parts = billText.Split(',');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                var im = RxQuoteBillItem.Match(parts[i]);
+                if (!im.Success) continue;
+                if (!int.TryParse(im.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rQty) || rQty <= 0)
+                    continue;
+                string slug = im.Groups[2].Value.Trim().TrimEnd('.').ToLowerInvariant();
+                if (slug.StartsWith("tacsim:", StringComparison.Ordinal))
+                    slug = slug.Substring("tacsim:".Length);
+                if (string.IsNullOrEmpty(slug)) continue;
+                q.BillItems.Add(new ParsedIndustryQuoteBillItem
+                {
+                    GoodSlug = slug,
+                    RequiredQty = rQty,
+                    IsPart = slug.IndexOf("part.", StringComparison.OrdinalIgnoreCase) >= 0
+                });
+            }
+            return q;
+        }
+
+        public static ParsedIndustryQuote ParseLatestIndustryQuote(IReadOnlyList<string> rawLines)
+        {
+            if (rawLines == null || rawLines.Count == 0) return null;
+            ParsedIndustryQuote latest = null;
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
+                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
+                for (int j = 0; j < lines.Length; j++)
+                {
+                    var parsed = ParseIndustryQuoteLine(lines[j]);
+                    if (parsed != null) latest = parsed;
+                }
+            }
+            return latest;
+        }
+
+        public static ParsedCommissionedHull ParseLatestCommissionedHull(IReadOnlyList<string> rawLines)
+        {
+            if (rawLines == null || rawLines.Count == 0) return null;
+            ParsedCommissionedHull latest = null;
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
+                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
+                for (int j = 0; j < lines.Length; j++)
+                {
+                    var m = RxYardCommission.Match(lines[j].Trim());
+                    if (m.Success)
+                    {
+                        latest = new ParsedCommissionedHull
+                        {
+                            OrderId = m.Groups[1].Value.Trim(),
+                            Mark = m.Groups[2].Value.Trim()
+                        };
+                    }
+                }
+            }
+            return latest;
+        }
+
+        public static ParsedPrivateAskNotice ParseLatestPrivateAskNotice(IReadOnlyList<string> rawLines)
+        {
+            if (rawLines == null || rawLines.Count == 0) return null;
+            ParsedPrivateAskNotice latest = null;
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
+                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
+                for (int j = 0; j < lines.Length; j++)
+                {
+                    var m = RxPrivateAskListed.Match(lines[j].Trim());
+                    if (m.Success)
+                    {
+                        int qty = int.TryParse(m.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int qv) && qv > 0 ? qv : 1;
+                        string slug = m.Groups[3].Value.Trim().ToLowerInvariant();
+                        if (slug.StartsWith("tacsim:", StringComparison.Ordinal))
+                            slug = slug.Substring("tacsim:".Length);
+                        latest = new ParsedPrivateAskNotice
+                        {
+                            Seller = m.Groups[1].Value.Trim(),
+                            Quantity = qty,
+                            GoodSlug = slug,
+                            PriceText = m.Groups[4].Value.Trim(),
+                            OrderId = m.Groups[5].Value.Trim()
+                        };
+                    }
+                }
+            }
+            return latest;
+        }
+
+        public static List<IndustryCatalogEntry> GetIndustryCatalogEntries(IndustryCatalogCategory category)
+        {
+            var list = new List<IndustryCatalogEntry>();
+            if (category == IndustryCatalogCategory.LightYard || category == IndustryCatalogCategory.HeavyYard)
+            {
+                for (int i = 0; i < YardCatalog.Length; i++)
+                {
+                    if (YardCatalog[i].Category == category) list.Add(YardCatalog[i]);
+                }
+            }
+            else if (category != IndustryCatalogCategory.Chains)
+            {
+                for (int i = 0; i < WorksCatalog.Length; i++)
+                {
+                    if (WorksCatalog[i].Category == category) list.Add(WorksCatalog[i]);
+                }
+            }
+            return list;
+        }
+
+        private static (long minor, string portName, bool isLive) ResolveChainUnitSell(
+            string slug,
+            TacSimTradeAndShipState trade)
+        {
+            long bestMinor = 0L;
+            string bestPort = "Corridor Ref";
+            bool isLive = false;
+            if (trade != null)
+            {
+                var quotes = trade.GetBulletinQuotesForGood(slug);
+                if (quotes != null)
+                {
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var q = quotes[i];
+                        if (q == null || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= 0L) continue;
+                        if (q.BestBidMinor.Value > bestMinor)
+                        {
+                            bestMinor = q.BestBidMinor.Value;
+                            bestPort = !string.IsNullOrEmpty(q.PortName) ? q.PortName : q.PortId;
+                            isLive = true;
+                        }
+                    }
+                }
+                if (trade.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (l == null || !l.IsWantedBid || l.Quantity <= 0 || l.UnitPriceMinor <= 0L) continue;
+                        string rawG = !string.IsNullOrEmpty(l.GoodCode) ? l.GoodCode : (l.ItemName ?? string.Empty);
+                        string g = rawG.Trim().ToLowerInvariant().Replace(" ", "_");
+                        if (g.StartsWith("tacsim:", StringComparison.Ordinal))
+                            g = g.Substring("tacsim:".Length);
+                        if (string.Equals(g, slug, StringComparison.OrdinalIgnoreCase) && l.UnitPriceMinor > bestMinor)
+                        {
+                            bestMinor = l.UnitPriceMinor;
+                            bestPort = !string.IsNullOrEmpty(trade.ActiveVenue) ? trade.ActiveVenue : "Local Port";
+                            isLive = true;
+                        }
+                    }
+                }
+            }
+            if (bestMinor > 0L) return (bestMinor, bestPort, isLive);
+            switch (slug)
+            {
+                case "metal_ore": return (7000L, "Ceres Freeport", false);
+                case "metals": return (31000L, "Stickney Yards", false);
+                case "structural_alloys": return (46000L, "Stickney Yards", false);
+                case "ice_ore": return (3500L, "Ceres Freeport", false);
+                case "volatiles": return (12000L, "Ceres Freeport", false);
+                case "carbon_ore": return (6000L, "Stickney Yards", false);
+                case "carbon_feedstock": return (11000L, "Stickney Yards", false);
+                default: return (0L, "Corridor Ref", false);
+            }
+        }
+
+        public static List<OreRefiningChainSummary> EvaluateOreRefiningChains(TacSimTradeAndShipState trade)
+        {
+            var defs = new (string oreSlug, string oreLabel, int batchT, string primaryId, (string stageLbl, string recId, string slug, double yieldT)[] steps)[]
+            {
+                (
+                    "metal_ore", "Metal Ore", 10, "metals",
+                    new[]
+                    {
+                        ("Milled Metals", "metals", "metals", 4.0),
+                        ("Smelted Alloys", "structural_alloys", "structural_alloys", 3.2)
+                    }
+                ),
+                (
+                    "ice_ore", "Ice Ore", 20, "volatiles",
+                    new[]
+                    {
+                        ("Milled Volatiles", "volatiles", "volatiles", 8.0)
+                    }
+                ),
+                (
+                    "carbon_ore", "Carbon Ore", 5, "carbon_feedstock",
+                    new[]
+                    {
+                        ("Pressed Carbon", "carbon_feedstock", "carbon_feedstock", 4.0)
+                    }
+                )
+            };
+
+            var outList = new List<OreRefiningChainSummary>(defs.Length);
+            for (int i = 0; i < defs.Length; i++)
+            {
+                var d = defs[i];
+                var rawQ = ResolveChainUnitSell(d.oreSlug, trade);
+                long rawVal = (long)Math.Round(d.batchT * (double)rawQ.minor, MidpointRounding.AwayFromZero);
+                var rawStage = new OreRefiningChainStage
+                {
+                    StageLabel = "Raw Ore",
+                    RecipeId = null,
+                    GoodSlug = d.oreSlug,
+                    YieldTonnes = d.batchT,
+                    ValueMinor = rawVal,
+                    UpliftVsRawMinor = 0L,
+                    BestPortName = rawQ.portName,
+                    IsLiveBulletin = rawQ.isLive
+                };
+                var summary = new OreRefiningChainSummary
+                {
+                    OreSlug = d.oreSlug,
+                    OreLabel = d.oreLabel,
+                    BatchOreTonnes = d.batchT,
+                    PrimaryRecipeId = d.primaryId,
+                    RawBatchMinor = rawVal,
+                    BestStage = rawStage
+                };
+                summary.Stages.Add(rawStage);
+
+                for (int s = 0; s < d.steps.Length; s++)
+                {
+                    var step = d.steps[s];
+                    var q = ResolveChainUnitSell(step.slug, trade);
+                    long val = (long)Math.Round(step.yieldT * (double)q.minor, MidpointRounding.AwayFromZero);
+                    var stage = new OreRefiningChainStage
+                    {
+                        StageLabel = step.stageLbl,
+                        RecipeId = step.recId,
+                        GoodSlug = step.slug,
+                        YieldTonnes = step.yieldT,
+                        ValueMinor = val,
+                        UpliftVsRawMinor = val - rawVal,
+                        BestPortName = q.portName,
+                        IsLiveBulletin = q.isLive
+                    };
+                    summary.Stages.Add(stage);
+                    if (stage.ValueMinor > summary.BestStage.ValueMinor)
+                        summary.BestStage = stage;
+                }
+
+                int held = trade != null ? Math.Max(0, trade.GetHoldCommodityQuantity(d.oreSlug)) : 0;
+                summary.HeldOreTonnes = held;
+                summary.CraftableBatches = Math.Min(99, held / Math.Max(1, d.batchT));
+                outList.Add(summary);
+            }
+            return outList;
         }
     }
 }

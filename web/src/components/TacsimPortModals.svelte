@@ -32,7 +32,13 @@
   import {
     auditIndustryOrder,
     buildArbitrageLoopCommands,
+    buildBayStowCommand,
+    buildIndustryBuyShortfallCommand,
     buildPriceChartGeometry,
+    buildWorksOrderCommand,
+    buildWorksQuoteCommand,
+    buildYardFundCommand,
+    buildYardOrderCommand,
     CORE_CATALOGUE_TIERS,
     evaluateAndRankJobBoardCards,
     formatEscortPostCommand,
@@ -110,6 +116,7 @@
     evaluateDestinationBackhaulBrief,
     evaluateHaulPostReadiness,
     evaluateHistoryLiveBookContext,
+    evaluateOreRefiningChains,
     evaluatePersonalListingBookAudit,
     evaluatePersonalPostPricing,
     evaluatePortLockerValuation,
@@ -205,6 +212,11 @@
   let legAwaitUntilHoursDraft = $state<string | number>("");
   let confirmClearPlanArmed = $state<boolean>(false);
   let armedIndustryCancelKey = $state<string | null>(null);
+  let worksCategoryFilter = $state<"all" | "refining" | "munitions" | "parts" | "modules" | "ready">("all");
+  let yardCategoryFilter = $state<"all" | "light_yard" | "heavy_yard">("all");
+  let worksBatchQtyDraft = $state<number>(1);
+  let industryOrgDraft = $state<string>("");
+  let armedYardFundRecipeId = $state<string | null>(null);
   let sailViaKirkwood = $state<boolean>(false);
   let selectedSimTourDrill = $state<string>("all");
   let selectedSimTourScope = $state<TournamentBoardScope>("all");
@@ -507,6 +519,39 @@
   }
   const parsedBayReport = $derived(parseBayLines(app.tacsim.bayReportLines ?? []));
   const parsedCoreDesk = $derived(parseCoreLines(app.tacsim.coreDeskLines ?? []));
+  const oreRefiningChains = $derived(
+    evaluateOreRefiningChains(app.tacsim.trade, app.tacsim.trade.stowage),
+  );
+  const isAtStickneyYard = $derived(
+    (app.tacsim.trade.venueId ?? "").trim().toLowerCase() === "stickney",
+  );
+  const normalizedWorksBatchQty = $derived(
+    Math.max(1, Math.min(99, Math.trunc(Number(worksBatchQtyDraft) || 1))),
+  );
+  const trimmedIndustryOrg = $derived(industryOrgDraft.trim());
+  const filteredWorksRecipes = $derived.by(() => {
+    if (worksCategoryFilter === "all") return WORKS_RECIPES;
+    if (worksCategoryFilter === "ready") {
+      return WORKS_RECIPES.filter((r) => {
+        const m = evaluateWorksRecipeMargin(r, app.tacsim.trade, app.tacsim.trade.stowage);
+        return Boolean(m?.inputsReadyInHold);
+      });
+    }
+    return WORKS_RECIPES.filter((r) => r.category === worksCategoryFilter);
+  });
+  const filteredYardRecipes = $derived.by(() => {
+    if (yardCategoryFilter === "all") return YARD_RECIPES;
+    return YARD_RECIPES.filter((y) => y.category === yardCategoryFilter);
+  });
+  function holdQtyForSlug(slug: string): number {
+    const want = slug.trim().toLowerCase().replace(/^tacsim:/, "");
+    let total = 0;
+    for (const line of app.tacsim.trade.stowage?.cargoLines ?? []) {
+      const g = (line.good ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+      if (g === want) total += Math.max(0, line.qty);
+    }
+    return total;
+  }
   const parsedAccountStanding = $derived(parseAccountStandingLines(app.tacsim.accountStandingLines ?? []));
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
   const parsedPilotCondition = $derived(parsePilotConditionLines(app.tacsim.pilotConditionLines ?? []));
@@ -4867,6 +4912,91 @@
               </section>
             {/if}
 
+            {#if parsedIndustryBoard.commissionedHull}
+              {@const comm = parsedIndustryBoard.commissionedHull}
+              {@const stowCmd = buildBayStowCommand(comm.mark, app.tacsim.trade.hullId)}
+              <section class="card-section industry-callout ready-card" aria-label="commissioned hull handoff">
+                <div class="card-section-head">
+                  <h3>Hull Commissioned — {comm.mark} (Order #{comm.orderId})</h3>
+                  <div class="industry-head-right">
+                    {#if stowCmd}
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        title={stowCmd}
+                        onclick={() => onCmd(stowCmd)}
+                      >
+                        Stow to Carrier Bay
+                      </button>
+                    {/if}
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => onCmd(`+bay ${comm.mark}`)}
+                    >
+                      Inspect in Bay
+                    </button>
+                  </div>
+                </div>
+                <p class="muted">
+                  Commissioned onto the yard floor. Use <code>{stowCmd ?? `+bay/stow ${comm.mark}`}</code> to load a ground rig directly into your docked carrier bay.
+                </p>
+              </section>
+            {/if}
+
+            {#if parsedIndustryBoard.latestQuote}
+              {@const q = parsedIndustryBoard.latestQuote}
+              {@const bookQuotedCmd =
+                q.facility === "yard"
+                  ? buildYardOrderCommand(q.recipe, trimmedIndustryOrg)
+                  : buildWorksOrderCommand(q.recipe, q.quantity, trimmedIndustryOrg)}
+              <section class="card-section industry-quote-card" aria-label="industry bill of materials quote">
+                <div class="card-section-head">
+                  <h3>
+                    BoM Quote: {q.recipe} ×{q.quantity}
+                    <span class="kind-pill">{q.facility === "yard" ? "SHIPYARD" : "WORKS"}</span>
+                  </h3>
+                  <div class="industry-head-right">
+                    <span class="pill-info">{q.icDaysText} ICd ({q.workUnits} WU)</span>
+                    <span class="muted">Fee {q.feeText} · Booking {q.bookingFeeText}</span>
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      title={bookQuotedCmd}
+                      onclick={() => onCmd(bookQuotedCmd)}
+                    >
+                      Book Quoted{trimmedIndustryOrg ? ` (${trimmedIndustryOrg})` : ""}
+                    </button>
+                  </div>
+                </div>
+                <div class="bom-chips">
+                  {#each q.billItems as bi (`${bi.goodSlug}-${bi.requiredQty}`)}
+                    {@const held = holdQtyForSlug(bi.goodSlug)}
+                    <span class="works-pill {held >= bi.requiredQty ? 'ready' : held > 0 ? 'partial' : 'neg'}">
+                      {bi.isPart ? "[PART] " : ""}{bi.goodSlug}: {held}/{bi.requiredQty}
+                    </span>
+                  {/each}
+                </div>
+              </section>
+            {/if}
+
+            {#if parsedIndustryBoard.privateAskNotice}
+              {@const pa = parsedIndustryBoard.privateAskNotice}
+              {@const takeCmd = buildIndustryBuyShortfallCommand(parsedIndustryBoard.facilityKind, pa.orderId, pa.goodSlug)}
+              <section class="card-section industry-callout" aria-label="private ask listed notice">
+                <div class="card-section-head">
+                  <span>
+                    <strong>{pa.seller}</strong> listed <strong>{pa.quantity} {pa.goodSlug}</strong> at {pa.priceText} for Order #{pa.orderId}
+                  </span>
+                  {#if takeCmd}
+                    <button type="button" class="buybtn sm" title={takeCmd} onclick={() => onCmd(takeCmd)}>
+                      Take Listed Ask
+                    </button>
+                  {/if}
+                </div>
+              </section>
+            {/if}
+
             {#if parsedIndustryBoard.slotsSummary || parsedIndustryBoard.orders.length > 0}
               {@const readyIndustryOrders = parsedIndustryBoard.orders.filter((o) => o.phase === "ready")}
               <div class="card-section" aria-label="active industry orders">
@@ -4922,6 +5052,23 @@
                             <span class={orderAudit.canAffordNextLine && !orderAudit.isCancelPastHalf ? "muted" : "warn-txt"}>
                               {orderAudit.summaryBadge}
                             </span>
+                          {/if}
+                          {#if ord.phase === "needs_bill" && ord.shortfalls.length > 0}
+                            <div class="shortfall-chip-row" aria-label={`shortfalls for order ${ord.orderId}`}>
+                              {#each ord.shortfalls as sf (`${ord.orderId}-${sf.goodSlug}`)}
+                                {@const lineBuyCmd = buildIndustryBuyShortfallCommand(ord.facility, ord.orderId, sf.goodSlug)}
+                                {#if lineBuyCmd}
+                                  <button
+                                    type="button"
+                                    class="ghost sm shortfall-buy-btn"
+                                    title={`Buy ${sf.goodSlug} directly into order #${ord.orderId} escrow (${lineBuyCmd})`}
+                                    onclick={() => onCmd(lineBuyCmd)}
+                                  >
+                                    Buy {sf.requiredQty} {sf.goodSlug}
+                                  </button>
+                                {/if}
+                              {/each}
+                            </div>
                           {/if}
                           {#if ord.phase === "running" || ord.phase === "ready"}
                             <div class="ord-bar"><div class="ord-fill" style={`width: ${pct}%`}></div></div>
@@ -5062,15 +5209,129 @@
               </div>
             </details>
 
+            <section class="card-section refining-chains-card" aria-label="ore refining chains">
+              <div class="card-section-head">
+                <h3>Ore-to-Goods Refining Value Chains</h3>
+                <span class="muted">Compare raw ore sale vs milling &amp; alloy smelting</span>
+              </div>
+              <div class="chain-grid">
+                {#each oreRefiningChains as ch (ch.oreSlug)}
+                  <div class="chain-card" class:chain-ready={ch.craftableBatches > 0}>
+                    <div class="chain-head">
+                      <strong>{ch.oreLabel} ({ch.batchOreTonnes}t batch)</strong>
+                      {#if ch.heldOreTonnes > 0}
+                        <span class="works-pill {ch.craftableBatches > 0 ? 'ready' : 'partial'}">
+                          Hold {ch.heldOreTonnes}t{ch.craftableBatches > 0 ? ` (${ch.craftableBatches}x)` : ""}
+                        </span>
+                      {/if}
+                    </div>
+                    <div class="chain-stages">
+                      {#each ch.stages as st, idx (st.stageLabel)}
+                        <span class="chain-stage" class:best={st.stageLabel === ch.bestStage.stageLabel && st.upliftVsRawMinor > 0}>
+                          {#if idx > 0}→ {/if}{st.stageLabel}: <strong>{formatMinorCredits(st.valueMinor)}</strong>
+                          {#if st.upliftVsRawMinor !== 0}
+                            <em class={st.upliftVsRawMinor > 0 ? "pos-txt" : "neg-txt"}>
+                              ({st.upliftVsRawMinor > 0 ? "+" : "−"}{formatMinorCredits(Math.abs(st.upliftVsRawMinor))})
+                            </em>
+                          {/if}
+                        </span>
+                      {/each}
+                    </div>
+                    <div class="chain-foot">
+                      <span class="muted">Best @ {ch.bestStage.bestPortName}</span>
+                      <div class="chain-btns">
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          onclick={() => onCmd(buildWorksQuoteCommand(ch.primaryRecipeId, Math.max(1, ch.craftableBatches)))}
+                        >
+                          Quote {ch.craftableBatches >= 2 ? `${ch.craftableBatches}x` : "1x"}
+                        </button>
+                        <button
+                          type="button"
+                          class="buybtn sm"
+                          onclick={() =>
+                            onCmd(
+                              buildWorksOrderCommand(
+                                ch.primaryRecipeId,
+                                Math.max(1, ch.craftableBatches),
+                                trimmedIndustryOrg,
+                              ),
+                            )}
+                        >
+                          Mill {ch.craftableBatches >= 2 ? `${ch.craftableBatches}x` : "1x"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            </section>
+
+            <div class="industry-controls-bar" aria-label="industry batch and organization controls">
+              <div class="ind-ctrl-group">
+                <span class="muted">Works Batch:</span>
+                {#each [1, 2, 5, 10] as presetQty (presetQty)}
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    class:active-chip={normalizedWorksBatchQty === presetQty}
+                    onclick={() => (worksBatchQtyDraft = presetQty)}
+                  >
+                    {presetQty}x
+                  </button>
+                {/each}
+                <input
+                  type="number"
+                  min="1"
+                  max="99"
+                  class="mini-input qty-mini"
+                  aria-label="works batch quantity"
+                  bind:value={worksBatchQtyDraft}
+                />
+              </div>
+              <div class="ind-ctrl-group">
+                <span class="muted">Beneficiary Org (optional):</span>
+                <input
+                  type="text"
+                  class="mini-input org-mini"
+                  aria-label="industry organization beneficiary"
+                  placeholder="e.g. HouseVane"
+                  bind:value={industryOrgDraft}
+                  oninput={() => (armedYardFundRecipeId = null)}
+                />
+                {#if trimmedIndustryOrg}
+                  <span class="works-pill batch">
+                    {isAtStickneyYard ? "Org Order & Stickney Treasury Fund Ready" : "Org Beneficiary Active"}
+                  </span>
+                {/if}
+              </div>
+            </div>
+
             <div class="tables">
               <section class="tcol">
-                <h3>Port Works — Milling, Munitions & Core Modules</h3>
+                <div class="col-filter-head">
+                  <h3>Port Works — Milling, Munitions &amp; Parts ({filteredWorksRecipes.length}/{WORKS_RECIPES.length})</h3>
+                  <div class="chip-bar" role="group" aria-label="works category filters">
+                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "all"} onclick={() => (worksCategoryFilter = "all")}>All ({WORKS_RECIPES.length})</button>
+                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "refining"} onclick={() => (worksCategoryFilter = "refining")}>Refining (5)</button>
+                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "munitions"} onclick={() => (worksCategoryFilter = "munitions")}>Munitions (7)</button>
+                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "parts"} onclick={() => (worksCategoryFilter = "parts")}>Parts (13)</button>
+                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "modules"} onclick={() => (worksCategoryFilter = "modules")}>Modules (3)</button>
+                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "ready"} onclick={() => (worksCategoryFilter = "ready")}>Ready in Hold</button>
+                  </div>
+                </div>
                 <div class="rows">
-                  {#each WORKS_RECIPES as r (r.id)}
+                  {#if filteredWorksRecipes.length === 0}
+                    <p class="muted">No works recipes match the current filter.</p>
+                  {/if}
+                  {#each filteredWorksRecipes as r (r.id)}
                     {@const margin = evaluateWorksRecipeMargin(r, app.tacsim.trade, app.tacsim.trade.stowage)}
+                    {@const quoteCmd = buildWorksQuoteCommand(r.id, normalizedWorksBatchQty)}
+                    {@const orderCmd = buildWorksOrderCommand(r.id, normalizedWorksBatchQty, trimmedIndustryOrg)}
                     <div class="lrow">
                       <div class="lmeta">
-                        <strong>{r.label}</strong>
+                        <strong>{r.label} <span class="muted">({r.workUnits} WU)</span></strong>
                         <span class="muted">{r.inputsSummary} → {r.outputSummary}</span>
                         {#if margin && (margin.hasOutputValuation || margin.inputsReadyInHold || margin.holdProgressText || margin.inputValueMinor > 0)}
                           <div class="works-margin-row" aria-label={`refining margin for ${r.id}`}>
@@ -5098,11 +5359,11 @@
                         {/if}
                       </div>
                       <div class="lact">
-                        <button type="button" class="ghost sm" onclick={() => onCmd(`+works/quote ${r.id}`)}>
-                          Quote
+                        <button type="button" class="ghost sm" title={quoteCmd} onclick={() => onCmd(quoteCmd)}>
+                          Quote{normalizedWorksBatchQty > 1 ? ` ${normalizedWorksBatchQty}x` : ""}
                         </button>
-                        <button type="button" class="buybtn" onclick={() => onCmd(`+works/order ${r.id}`)}>
-                          Book
+                        <button type="button" class="buybtn" title={orderCmd} onclick={() => onCmd(orderCmd)}>
+                          Book{normalizedWorksBatchQty > 1 ? ` ${normalizedWorksBatchQty}x` : ""}
                         </button>
                         {#if margin && margin.maxCraftableBatches >= 2}
                           <button
@@ -5110,7 +5371,7 @@
                             class="ghost sm"
                             aria-label={`Quote ${margin.maxCraftableBatches} batches of ${r.label}`}
                             title={`+works/quote ${r.id} ${margin.maxCraftableBatches}`}
-                            onclick={() => onCmd(`+works/quote ${r.id} ${margin.maxCraftableBatches}`)}
+                            onclick={() => onCmd(buildWorksQuoteCommand(r.id, margin.maxCraftableBatches))}
                           >
                             Quote {margin.maxCraftableBatches}x
                           </button>
@@ -5118,8 +5379,8 @@
                             type="button"
                             class="buybtn batch-max"
                             aria-label={`Book max ${margin.maxCraftableBatches} batches of ${r.label}`}
-                            title={`+works/order ${r.id} ${margin.maxCraftableBatches}`}
-                            onclick={() => onCmd(`+works/order ${r.id} ${margin.maxCraftableBatches}`)}
+                            title={buildWorksOrderCommand(r.id, margin.maxCraftableBatches, trimmedIndustryOrg)}
+                            onclick={() => onCmd(buildWorksOrderCommand(r.id, margin.maxCraftableBatches, trimmedIndustryOrg))}
                           >
                             Book {margin.maxCraftableBatches}x
                           </button>
@@ -5131,21 +5392,72 @@
               </section>
 
               <section class="tcol">
-                <h3>Shipyard — Light & Heavy Hull Commissioning</h3>
+                <div class="col-filter-head">
+                  <h3>Shipyard — Light &amp; Heavy Hulls ({filteredYardRecipes.length}/{YARD_RECIPES.length})</h3>
+                  <div class="chip-bar" role="group" aria-label="shipyard category filters">
+                    <button type="button" class="ghost sm" class:active-chip={yardCategoryFilter === "all"} onclick={() => (yardCategoryFilter = "all")}>All ({YARD_RECIPES.length})</button>
+                    <button type="button" class="ghost sm" class:active-chip={yardCategoryFilter === "light_yard"} onclick={() => (yardCategoryFilter = "light_yard")}>Light Yard (6)</button>
+                    <button type="button" class="ghost sm" class:active-chip={yardCategoryFilter === "heavy_yard"} onclick={() => (yardCategoryFilter = "heavy_yard")}>Stickney Heavy (11)</button>
+                  </div>
+                </div>
                 <div class="rows">
-                  {#each YARD_RECIPES as y (y.id)}
+                  {#each filteredYardRecipes as y (y.id)}
+                    {@const yMargin = evaluateWorksRecipeMargin(y, app.tacsim.trade, app.tacsim.trade.stowage)}
+                    {@const yOrderCmd = buildYardOrderCommand(y.id, trimmedIndustryOrg)}
+                    {@const yFundCmd = trimmedIndustryOrg ? buildYardFundCommand(y.id, trimmedIndustryOrg) : null}
                     <div class="lrow">
                       <div class="lmeta">
-                        <strong>{y.label}</strong>
+                        <strong>
+                          {y.label}
+                          <span class="muted">({y.workUnits} WU)</span>
+                          {#if y.heavyYardOnly}
+                            <span class="works-pill partial">Heavy Yard</span>
+                          {/if}
+                        </strong>
                         <span class="muted">{y.inputsSummary} · {y.outputSummary}</span>
+                        {#if yMargin && (yMargin.inputsReadyInHold || yMargin.holdProgressText || yMargin.inputValueMinor > 0)}
+                          <div class="works-margin-row">
+                            {#if yMargin.inputsReadyInHold}
+                              <span class="works-pill ready">Structural Bill Ready</span>
+                            {:else if yMargin.holdProgressText}
+                              <span class="works-pill partial">{yMargin.holdProgressText}</span>
+                            {/if}
+                            {#if yMargin.inputValueMinor > 0}
+                              <span class="muted">Est. bulk ~{formatMinorCredits(yMargin.inputValueMinor)} (+ parts)</span>
+                            {/if}
+                          </div>
+                        {/if}
                       </div>
                       <div class="lact">
                         <button type="button" class="ghost sm" onclick={() => onCmd(`+yard/quote ${y.id}`)}>
                           Quote
                         </button>
-                        <button type="button" class="sellbtn" onclick={() => onCmd(`+yard/order ${y.id}`)}>
+                        <button type="button" class="sellbtn" title={yOrderCmd} onclick={() => onCmd(yOrderCmd)}>
                           Order Hull
                         </button>
+                        {#if yFundCmd}
+                          <button
+                            type="button"
+                            class={armedYardFundRecipeId === y.id ? "buybtn sm" : "ghost sm"}
+                            disabled={!isAtStickneyYard}
+                            title={!isAtStickneyYard
+                              ? "Org treasury hull funding (+yard/fund) is available at Stickney Yards only"
+                              : armedYardFundRecipeId === y.id
+                                ? `Click again to fund ${y.label} from ${trimmedIndustryOrg} treasury (${yFundCmd})`
+                                : yFundCmd}
+                            onclick={() => {
+                              if (!isAtStickneyYard) return;
+                              if (armedYardFundRecipeId !== y.id) {
+                                armedYardFundRecipeId = y.id;
+                                return;
+                              }
+                              armedYardFundRecipeId = null;
+                              onCmd(yFundCmd);
+                            }}
+                          >
+                            {armedYardFundRecipeId === y.id ? "Confirm Org Fund?" : "Fund Org"}
+                          </button>
+                        {/if}
                       </div>
                     </div>
                   {/each}
@@ -11123,6 +11435,120 @@
     align-items: center;
     gap: 0.45rem;
     flex-wrap: wrap;
+  }
+
+  .industry-quote-card,
+  .industry-callout,
+  .refining-chains-card {
+    margin-bottom: 0.55rem;
+  }
+
+  .bom-chips,
+  .shortfall-chip-row,
+  .chip-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.3rem;
+  }
+
+  .shortfall-buy-btn {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+  }
+
+  .chain-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.5rem;
+    margin-top: 0.35rem;
+  }
+
+  .chain-card {
+    padding: 0.5rem 0.6rem;
+    border-radius: 6px;
+    border: 1px solid rgba(100, 148, 180, 0.25);
+    background: rgba(8, 22, 36, 0.65);
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .chain-card.chain-ready {
+    border-color: rgba(52, 211, 153, 0.52);
+    background: rgba(6, 48, 38, 0.35);
+  }
+
+  .chain-head,
+  .chain-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+
+  .chain-stages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    font-size: 0.74rem;
+  }
+
+  .chain-stage.best {
+    color: #6ee7b7;
+  }
+
+  .pos-txt {
+    color: #6ee7b7;
+    font-style: normal;
+  }
+
+  .neg-txt {
+    color: #fca5a5;
+    font-style: normal;
+  }
+
+  .chain-btns,
+  .ind-ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+  }
+
+  .industry-controls-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding: 0.45rem 0.6rem;
+    margin-bottom: 0.55rem;
+    border-radius: 6px;
+    border: 1px solid rgba(100, 148, 180, 0.24);
+    background: rgba(8, 20, 34, 0.55);
+  }
+
+  .qty-mini {
+    width: 3.4rem;
+  }
+
+  .org-mini {
+    width: 9.5rem;
+  }
+
+  .col-filter-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin-bottom: 0.45rem;
+  }
+
+  .active-chip {
+    border-color: rgba(56, 189, 248, 0.8) !important;
+    background: rgba(14, 74, 110, 0.65) !important;
+    color: #f0f9ff !important;
   }
 
   .deliver-hold-btn {

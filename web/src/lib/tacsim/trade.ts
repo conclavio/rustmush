@@ -4643,6 +4643,142 @@ export function evaluateWorksRecipeMargin(
   };
 }
 
+// ── Wave NV: Ore-to-Refined Multi-Stage Value Chain Comparator ───────────────
+
+export interface OreRefiningChainStage {
+  stageLabel: string;
+  recipeId: string | null;
+  goodSlug: string;
+  yieldTonnes: number;
+  valueMinor: number;
+  upliftVsRawMinor: number;
+  bestPortName: string;
+  isLiveBulletin: boolean;
+}
+
+export interface OreRefiningChainSummary {
+  oreSlug: string;
+  oreLabel: string;
+  batchOreTonnes: number;
+  primaryRecipeId: string;
+  heldOreTonnes: number;
+  craftableBatches: number;
+  rawBatchMinor: number;
+  bestStage: OreRefiningChainStage;
+  stages: OreRefiningChainStage[];
+}
+
+/**
+ * Wave NV: Evaluates the 3 canonical raw-ore refining chains (`metal_ore -> metals -> structural_alloys`,
+ * `ice_ore -> volatiles`, `carbon_ore -> carbon_feedstock`) against live port bids/bulletins and
+ * current hold ore reserves so miners can compare raw ore sales vs multi-stage milling/smelting.
+ */
+export function evaluateOreRefiningChains(
+  trade: Pick<PortTradeSnapshot, "asks" | "bids" | "marketBulletins" | "venueId"> | null | undefined,
+  stowage: StowageSnapshot | null | undefined,
+): OreRefiningChainSummary[] {
+  const heldBySlug = new Map<string, number>();
+  for (const line of stowage?.cargoLines ?? []) {
+    if (!line || line.qty <= 0) continue;
+    const slug = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+    if (!slug) continue;
+    heldBySlug.set(slug, (heldBySlug.get(slug) ?? 0) + line.qty);
+  }
+
+  const sellOf = (slug: string): { minor: number; portName: string; isLiveBulletin: boolean } => {
+    const live = resolveWorksOutputBestSell(slug, trade);
+    if (live) return live;
+    return {
+      minor: resolveWorksInputUnitMinor(slug, trade),
+      portName: "Corridor Ref",
+      isLiveBulletin: false,
+    };
+  };
+
+  const defs: Array<{
+    oreSlug: string;
+    oreLabel: string;
+    batchOreTonnes: number;
+    primaryRecipeId: string;
+    downstream: Array<{ stageLabel: string; recipeId: string; goodSlug: string; yieldTonnes: number }>;
+  }> = [
+    {
+      oreSlug: "metal_ore",
+      oreLabel: "Metal Ore",
+      batchOreTonnes: 10,
+      primaryRecipeId: "metals",
+      downstream: [
+        { stageLabel: "Milled Metals", recipeId: "metals", goodSlug: "metals", yieldTonnes: 4 },
+        { stageLabel: "Smelted Alloys", recipeId: "structural_alloys", goodSlug: "structural_alloys", yieldTonnes: 3.2 },
+      ],
+    },
+    {
+      oreSlug: "ice_ore",
+      oreLabel: "Ice Ore",
+      batchOreTonnes: 20,
+      primaryRecipeId: "volatiles",
+      downstream: [
+        { stageLabel: "Milled Volatiles", recipeId: "volatiles", goodSlug: "volatiles", yieldTonnes: 8 },
+      ],
+    },
+    {
+      oreSlug: "carbon_ore",
+      oreLabel: "Carbon Ore",
+      batchOreTonnes: 5,
+      primaryRecipeId: "carbon_feedstock",
+      downstream: [
+        { stageLabel: "Pressed Carbon", recipeId: "carbon_feedstock", goodSlug: "carbon_feedstock", yieldTonnes: 4 },
+      ],
+    },
+  ];
+
+  return defs.map((d) => {
+    const rawQuote = sellOf(d.oreSlug);
+    const rawBatchMinor = Math.round(d.batchOreTonnes * rawQuote.minor);
+    const rawStage: OreRefiningChainStage = {
+      stageLabel: "Raw Ore",
+      recipeId: null,
+      goodSlug: d.oreSlug,
+      yieldTonnes: d.batchOreTonnes,
+      valueMinor: rawBatchMinor,
+      upliftVsRawMinor: 0,
+      bestPortName: rawQuote.portName,
+      isLiveBulletin: rawQuote.isLiveBulletin,
+    };
+    const stages: OreRefiningChainStage[] = [rawStage];
+    let bestStage = rawStage;
+    for (const step of d.downstream) {
+      const q = sellOf(step.goodSlug);
+      const val = Math.round(step.yieldTonnes * q.minor);
+      const st: OreRefiningChainStage = {
+        stageLabel: step.stageLabel,
+        recipeId: step.recipeId,
+        goodSlug: step.goodSlug,
+        yieldTonnes: step.yieldTonnes,
+        valueMinor: val,
+        upliftVsRawMinor: val - rawBatchMinor,
+        bestPortName: q.portName,
+        isLiveBulletin: q.isLiveBulletin,
+      };
+      stages.push(st);
+      if (st.valueMinor > bestStage.valueMinor) bestStage = st;
+    }
+    const heldOreTonnes = heldBySlug.get(d.oreSlug) ?? 0;
+    const craftableBatches = Math.min(99, Math.floor(heldOreTonnes / d.batchOreTonnes));
+    return {
+      oreSlug: d.oreSlug,
+      oreLabel: d.oreLabel,
+      batchOreTonnes: d.batchOreTonnes,
+      primaryRecipeId: d.primaryRecipeId,
+      heldOreTonnes,
+      craftableBatches,
+      rawBatchMinor,
+      bestStage,
+      stages,
+    };
+  });
+}
+
 // ── Wave MF: Space Asteroid Mining Ore Hold Return-Port Valuation ────────────
 
 export interface OrbitalOreHoldReturnSummary {
