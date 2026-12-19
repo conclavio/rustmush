@@ -42,6 +42,7 @@
     buildCoopRefitCommand,
     buildIndustryBuyShortfallCommand,
     buildPriceChartGeometry,
+    BID_COMMODITY_GOODS,
     buildWorksOrderCommand,
     buildWorksQuoteCommand,
     buildYardFundCommand,
@@ -51,9 +52,16 @@
     evaluateCoopDrydockReadiness,
     formatEscortPostCommand,
     formatHaulPostCommand,
+    formatInvCrystallizeCommand,
+    formatInvDissolveCommand,
+    formatInvLotInspectCommand,
+    formatInvLotsCommand,
+    formatInvMergeCommand,
+    formatInvSplitCommand,
     formatJobCommand,
     formatMarketDepthCommand,
     formatMarketHistoryCommand,
+    formatPersonalBidCommand,
     formatPersonalPostCommand,
     isValidPersonalPostTarget,
     formatSailingOrderLegCommand,
@@ -74,8 +82,10 @@
     parseCoreLines,
     parseDebtLines,
     parseIndustryOrderLines,
+    parseInventoryLotsLines,
     parseJobBoardLines,
     parseMarketDepthLines,
+    parseMarketDirectoryLines,
     parseMarketHistoryLines,
     parsePersonalMarketLines,
     parsePilotConditionLines,
@@ -205,6 +215,27 @@
   let postPricingGoodRef = $state<string>("");
   let postPriceCrDraft = $state<number>(250);
   let postDaysDraft = $state<number>(7);
+  let postPrivateToDraft = $state<string>("");
+  let postAsOrgDraft = $state<string>("");
+  let postMarketVenueDraft = $state<string>("");
+  // Wave NX: Player Buy Bid composer, Lot Inspector & Operations drawer, and direct Locker sell source
+  let postBidOpen = $state<boolean>(false);
+  let bidGoodDraft = $state<string>("metals");
+  let bidQtyDraft = $state<number>(10);
+  let bidPriceCrDraft = $state<number>(200);
+  let bidDaysDraft = $state<number>(7);
+  let bidVaultChoice = $state<"locker" | "hold">("locker");
+  let bidPrivateToDraft = $state<string>("");
+  let bidMarketVenueDraft = $state<string>("");
+  let lotInspectorOpen = $state<boolean>(false);
+  let lotSplitQtyById = $state<Record<string, number>>({});
+  let selectedMergeLotIds = $state<string[]>([]);
+  let crystallizeVaultChoice = $state<"hold" | "locker">("hold");
+  let crystallizeGoodDraft = $state<string>("metals");
+  let crystallizeQtyDraft = $state<number>(5);
+  let crystallizeGradeDraft = $state<number>(0);
+  let armedDissolveLotId = $state<string | null>(null);
+  let exchangeSellSource = $state<"hold" | "locker">("hold");
   let armedWithdrawListingId = $state<string | null>(null);
   let armedWithdrawAllStale = $state<boolean>(false);
   let armedRoundTripKey = $state<string | null>(null);
@@ -608,7 +639,14 @@
   let coreShopOpen = $state(false);
   let sortieBoardOpen = $state(false);
   const personalPostPreviewCmd = $derived(
-    formatPersonalPostCommand(postTargetDraft, postPriceCrDraft, postDaysDraft),
+    formatPersonalPostCommand(
+      postTargetDraft,
+      postPriceCrDraft,
+      postDaysDraft,
+      postPrivateToDraft,
+      postAsOrgDraft,
+      postMarketVenueDraft,
+    ),
   );
   const legBuilderIsConsumable = $derived(
     legGoodDraft === "propellant" || legGoodDraft === "provisions",
@@ -643,6 +681,96 @@
   const modal = $derived(app.tacsim.activeModal);
   const trade = $derived(app.tacsim.trade);
   const st = $derived(trade.stowage);
+  // Wave NX: Lot Inspector, Listing Detail / Vendor Directory, Buy Bid Escrow & Direct Locker Sell
+  const parsedInventoryLots = $derived(
+    parseInventoryLotsLines(app.tacsim.inventoryLotsLines ?? []),
+  );
+  const parsedMarketDirectory = $derived(
+    parseMarketDirectoryLines(app.tacsim.marketDirectoryLines ?? []),
+  );
+  const activeBidTargetVaultId = $derived.by((): number | null => {
+    const lkId =
+      trade.locker?.open && typeof trade.locker.vaultId === "number" && trade.locker.vaultId > 0
+        ? trade.locker.vaultId
+        : null;
+    const holdId = typeof st.vaultId === "number" && st.vaultId > 0 ? st.vaultId : null;
+    if (bidVaultChoice === "locker") return lkId ?? holdId;
+    return holdId ?? lkId;
+  });
+  const personalBidPreviewCmd = $derived(
+    formatPersonalBidCommand(
+      bidGoodDraft,
+      bidQtyDraft,
+      bidPriceCrDraft,
+      activeBidTargetVaultId,
+      bidDaysDraft,
+      bidPrivateToDraft,
+      bidMarketVenueDraft,
+    ),
+  );
+  const personalBidEscrowMinor = $derived.by(() => {
+    const q = Math.max(0, Math.trunc(Number(bidQtyDraft) || 0));
+    const p = Math.max(0, Number(bidPriceCrDraft) || 0);
+    return Math.round(q * p * 100);
+  });
+  const personalBidAffordable = $derived(
+    personalBidEscrowMinor <= 0 ||
+      trade.creditsMinor <= 0 ||
+      personalBidEscrowMinor <= trade.creditsMinor,
+  );
+  const activeCrystallizeVaultId = $derived.by((): number | null => {
+    const lkId =
+      trade.locker?.open && typeof trade.locker.vaultId === "number" && trade.locker.vaultId > 0
+        ? trade.locker.vaultId
+        : null;
+    const holdId = typeof st.vaultId === "number" && st.vaultId > 0 ? st.vaultId : null;
+    if (crystallizeVaultChoice === "locker") return lkId ?? holdId;
+    return holdId ?? lkId;
+  });
+  const crystallizePreviewCmd = $derived(
+    formatInvCrystallizeCommand(
+      activeCrystallizeVaultId,
+      crystallizeGoodDraft,
+      crystallizeQtyDraft,
+      crystallizeGradeDraft,
+    ),
+  );
+  const selectedMergeCmd = $derived(formatInvMergeCommand(selectedMergeLotIds));
+  const activeSellFromVaultId = $derived.by((): number | null => {
+    if (exchangeSellSource !== "locker") return null;
+    const lk = trade.locker;
+    return lk?.open && typeof lk.vaultId === "number" && lk.vaultId > 0 ? lk.vaultId : null;
+  });
+  function getLockerOwnedQuantity(goodId: string, itemName: string): number {
+    const lk = trade.locker;
+    if (!lk?.open || !lk.items || lk.items.length === 0) return 0;
+    const wantG = normalizeGoodSlug(goodId);
+    const wantN = normalizeGoodSlug(itemName);
+    let total = 0;
+    for (const item of lk.items) {
+      const g = normalizeGoodSlug(item.good);
+      const l = normalizeGoodSlug(item.label);
+      if ((wantG && (g === wantG || l === wantG)) || (wantN && (g === wantN || l === wantN))) {
+        total += Math.max(0, item.qty);
+      }
+    }
+    return total;
+  }
+  function toggleMergeLot(lotId: string): void {
+    const id = lotId.toLowerCase();
+    if (selectedMergeLotIds.includes(id)) {
+      selectedMergeLotIds = selectedMergeLotIds.filter((x) => x !== id);
+    } else {
+      selectedMergeLotIds = [...selectedMergeLotIds, id];
+    }
+  }
+  function openVaultLotsInspector(vaultId: number | null | undefined): void {
+    lotInspectorOpen = true;
+    selectedMergeLotIds = [];
+    armedDissolveLotId = null;
+    const cmd = formatInvLotsCommand(vaultId);
+    if (cmd) runQuery(cmd);
+  }
   const haulPostReadiness = $derived(
     evaluateHaulPostReadiness(
       haulQtyDraft,
@@ -2395,15 +2523,38 @@
                   }
                 }}
               >
-                {postListingOpen ? "Hide Post Form" : "Post Listing"}
+                {postListingOpen ? "Hide Post Ask" : "Post Listing"}
               </button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  postBidOpen = !postBidOpen;
+                }}
+              >
+                {postBidOpen ? "Hide Buy Bid" : "Post Bid"}
+              </button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  if (lotInspectorOpen) {
+                    lotInspectorOpen = false;
+                  } else {
+                    openVaultLotsInspector(st.vaultId ?? trade.locker?.vaultId);
+                  }
+                }}
+              >
+                {lotInspectorOpen ? "Hide Lots" : "Inspect Lots"}
+              </button>
+              <button type="button" class="ghost sm" onclick={() => runQuery("+market/vendors")}>Vendors</button>
               <button type="button" class="ghost sm" onclick={() => runQuery("+locker")}>Check Locker</button>
               <button type="button" class="ghost sm" onclick={() => onCmd("+locker/open")}>Open Locker</button>
               <button type="button" class="ghost sm" onclick={() => runQuery("+debts")}>Arrears & Debts</button>
             </div>
           </div>
 
-          {#if postListingOpen || parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0 || parsedPersonalMarket.emptyListings || parsedPersonalMarket.emptyOrders || parsedPersonalMarket.notice}
+          {#if postListingOpen || postBidOpen || lotInspectorOpen || parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0 || parsedPersonalMarket.emptyListings || parsedPersonalMarket.emptyOrders || parsedPersonalMarket.notice || parsedInventoryLots.lots.length > 0 || parsedInventoryLots.inspectedDetail || parsedInventoryLots.empty || parsedInventoryLots.notice || parsedMarketDirectory.listingDetail || parsedMarketDirectory.vendors.length > 0 || parsedMarketDirectory.emptyVendors || parsedMarketDirectory.notice}
             <section class="personal-desk" aria-label="my listings and open quotes">
               <div class="card-section-head">
                 <h3>
@@ -2488,6 +2639,65 @@
                     Post Ask
                   </button>
                 </div>
+                <div class="post-listing-row" aria-label="post ask private otc and org options">
+                  <label class="post-num-field">
+                    <span class="muted">Private To (optional)</span>
+                    <input
+                      type="text"
+                      class="mini-input"
+                      aria-label="ask private buyer name or ref"
+                      bind:value={postPrivateToDraft}
+                      placeholder="player or #id"
+                    />
+                  </label>
+                  <label class="post-num-field">
+                    <span class="muted">Org Seller (as=)</span>
+                    <input
+                      type="text"
+                      class="mini-input"
+                      aria-label="ask seller org"
+                      bind:value={postAsOrgDraft}
+                      placeholder="org alias (optional)"
+                    />
+                  </label>
+                  <label class="post-num-field">
+                    <span class="muted">Venue (market=)</span>
+                    <input
+                      type="text"
+                      class="mini-input"
+                      aria-label="ask venue override"
+                      bind:value={postMarketVenueDraft}
+                      placeholder="here (or ceres/stickney)"
+                    />
+                  </label>
+                  {#if st.vaultId || trade.locker?.vaultId}
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => openVaultLotsInspector(st.vaultId ?? trade.locker?.vaultId)}
+                    >
+                      Pick Lot ID…
+                    </button>
+                  {/if}
+                </div>
+                {#if parsedInventoryLots.lots.length > 0}
+                  <div class="ppa-row" aria-label="discovered vault lot chips">
+                    <span class="muted">Vault Lots:</span>
+                    {#each parsedInventoryLots.lots as vLot (`pick-${vLot.lotId}`)}
+                      <button
+                        type="button"
+                        class="qchip"
+                        class:on={postTargetDraft.trim().toLowerCase() === vLot.lotId}
+                        onclick={() => {
+                          postTargetDraft = vLot.lotId;
+                          postPricingGoodRef = vLot.commodity;
+                        }}
+                      >
+                        {vLot.lotId} ({vLot.quantity} {vLot.commodity} g{vLot.grade})
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
                 {#if invalidPostTarget}
                   <div class="ppa-row" role="alert" aria-label="invalid personal post target">
                     <span class="muted">
@@ -2577,6 +2787,419 @@
                   </div>
                 {/if}
               {/if}
+              {#if postBidOpen}
+                <div class="post-pricing-assistant" aria-label="post player buy bid composer">
+                  <div class="ppa-row">
+                    <strong>Post Buy Bid (+market/bid)</strong>
+                    <span class="muted">
+                      Escrows total upfront; goods deliver into your selected vault.
+                    </span>
+                  </div>
+                  <div class="post-listing-row">
+                    <label class="post-num-field">
+                      <span class="muted">Commodity</span>
+                      <select
+                        class="mini-input"
+                        aria-label="buy bid commodity"
+                        bind:value={bidGoodDraft}
+                      >
+                        {#each BID_COMMODITY_GOODS as g (g.code)}
+                          <option value={g.code}>{g.label} ({g.code})</option>
+                        {/each}
+                      </select>
+                    </label>
+                    <label class="post-num-field">
+                      <span class="muted">Qty</span>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        class="mini-input num"
+                        aria-label="buy bid quantity"
+                        bind:value={bidQtyDraft}
+                      />
+                    </label>
+                    <label class="post-num-field">
+                      <span class="muted">Unit Price (cr)</span>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        class="mini-input num"
+                        aria-label="buy bid unit price credits"
+                        bind:value={bidPriceCrDraft}
+                      />
+                    </label>
+                    <label class="post-num-field">
+                      <span class="muted">Days</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="30"
+                        class="mini-input num"
+                        aria-label="buy bid duration days"
+                        bind:value={bidDaysDraft}
+                      />
+                    </label>
+                  </div>
+                  <div class="post-listing-row">
+                    <div class="act-row" role="group" aria-label="buy bid destination vault">
+                      <span class="muted">Deliver Into:</span>
+                      {#if trade.locker?.open && trade.locker.vaultId}
+                        <button
+                          type="button"
+                          class="qchip"
+                          class:on={activeBidTargetVaultId === trade.locker.vaultId}
+                          onclick={() => (bidVaultChoice = "locker")}
+                        >
+                          Port Locker (#{trade.locker.vaultId})
+                        </button>
+                      {/if}
+                      {#if st.vaultId}
+                        <button
+                          type="button"
+                          class="qchip"
+                          class:on={activeBidTargetVaultId === st.vaultId}
+                          onclick={() => (bidVaultChoice = "hold")}
+                        >
+                          Ship Hold (#{st.vaultId})
+                        </button>
+                      {/if}
+                      {#if !activeBidTargetVaultId}
+                        <span class="muted">Dock a ship or open a port locker for a vault ID.</span>
+                      {/if}
+                    </div>
+                    <label class="post-num-field">
+                      <span class="muted">Private To</span>
+                      <input
+                        type="text"
+                        class="mini-input"
+                        aria-label="buy bid private seller"
+                        bind:value={bidPrivateToDraft}
+                        placeholder="optional"
+                      />
+                    </label>
+                    <label class="post-num-field">
+                      <span class="muted">Venue</span>
+                      <input
+                        type="text"
+                        class="mini-input"
+                        aria-label="buy bid venue"
+                        bind:value={bidMarketVenueDraft}
+                        placeholder="here"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      disabled={personalBidPreviewCmd === null || !personalBidAffordable}
+                      title={personalBidPreviewCmd ?? "Requires valid commodity, qty, price, and vault"}
+                      onclick={() => {
+                        if (personalBidPreviewCmd && personalBidAffordable) {
+                          onCmd(personalBidPreviewCmd);
+                          runQuery("+market/mine");
+                        }
+                      }}
+                    >
+                      {!personalBidAffordable ? "Insufficient Credits" : "Post Buy Bid"}
+                    </button>
+                  </div>
+                  {#if personalBidEscrowMinor > 0}
+                    <div class="ppa-row">
+                      <span class="muted">
+                        Escrow Hold: <strong class="cr">{formatMinorCredits(personalBidEscrowMinor)}</strong>
+                        {#if trade.creditsMinor > 0}
+                          {" "}· Available: <strong>{formatMinorCredits(trade.creditsMinor)}</strong>
+                        {/if}
+                      </span>
+                      {#if personalBidPreviewCmd}
+                        <code class="muted">{personalBidPreviewCmd}</code>
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
+              {/if}
+              {#if lotInspectorOpen || parsedInventoryLots.lots.length > 0 || parsedInventoryLots.inspectedDetail || parsedInventoryLots.empty || parsedInventoryLots.notice}
+                <div class="post-pricing-assistant" aria-label="inventory lot inspector and operations">
+                  <div class="ppa-row">
+                    <strong>
+                      Vault Lot Inspector{#if parsedInventoryLots.endpointLabel}{" "}({parsedInventoryLots.endpointLabel}){/if}
+                    </strong>
+                    <div class="act-row">
+                      {#if st.vaultId}
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          onclick={() => openVaultLotsInspector(st.vaultId)}
+                        >
+                          Hold Lots (#{st.vaultId})
+                        </button>
+                      {/if}
+                      {#if trade.locker?.open && trade.locker.vaultId}
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          onclick={() => openVaultLotsInspector(trade.locker?.vaultId)}
+                        >
+                          Locker Lots (#{trade.locker.vaultId})
+                        </button>
+                      {/if}
+                      {#if selectedMergeCmd}
+                        <button
+                          type="button"
+                          class="buybtn sm"
+                          onclick={() => {
+                            if (selectedMergeCmd) {
+                              onCmd(selectedMergeCmd);
+                              selectedMergeLotIds = [];
+                              const refreshCmd = formatInvLotsCommand(
+                                parsedInventoryLots.vaultId ?? st.vaultId ?? trade.locker?.vaultId,
+                              );
+                              if (refreshCmd) runQuery(refreshCmd);
+                            }
+                          }}
+                        >
+                          Merge Selected ({selectedMergeLotIds.length})
+                        </button>
+                      {/if}
+                    </div>
+                  </div>
+                  {#if parsedInventoryLots.notice}
+                    <div class="ppa-row" role="status">
+                      <span class="ppa-pill">{parsedInventoryLots.notice}</span>
+                    </div>
+                  {/if}
+                  {#if activeCrystallizeVaultId}
+                    <div class="post-listing-row" aria-label="crystallize pooled cargo into lot">
+                      <span class="muted">Crystallize Pool:</span>
+                      {#if st.vaultId && trade.locker?.open && trade.locker.vaultId}
+                        <button
+                          type="button"
+                          class="qchip"
+                          class:on={activeCrystallizeVaultId === st.vaultId}
+                          onclick={() => (crystallizeVaultChoice = "hold")}
+                        >
+                          Hold #{st.vaultId}
+                        </button>
+                        <button
+                          type="button"
+                          class="qchip"
+                          class:on={activeCrystallizeVaultId === trade.locker.vaultId}
+                          onclick={() => (crystallizeVaultChoice = "locker")}
+                        >
+                          Locker #{trade.locker.vaultId}
+                        </button>
+                      {/if}
+                      <select
+                        class="mini-input"
+                        aria-label="crystallize good"
+                        bind:value={crystallizeGoodDraft}
+                      >
+                        {#each BID_COMMODITY_GOODS as g (`cry-${g.code}`)}
+                          <option value={g.code}>{g.label}</option>
+                        {/each}
+                      </select>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        class="mini-input num"
+                        aria-label="crystallize quantity"
+                        bind:value={crystallizeQtyDraft}
+                      />
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="1"
+                        class="mini-input num"
+                        aria-label="crystallize grade"
+                        title="Optional grade 0-100"
+                        bind:value={crystallizeGradeDraft}
+                      />
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        disabled={crystallizePreviewCmd === null}
+                        onclick={() => {
+                          if (crystallizePreviewCmd) {
+                            onCmd(crystallizePreviewCmd);
+                            const refreshCmd = formatInvLotsCommand(activeCrystallizeVaultId);
+                            if (refreshCmd) runQuery(refreshCmd);
+                          }
+                        }}
+                      >
+                        Crystallize Lot
+                      </button>
+                    </div>
+                  {/if}
+                  {#if parsedInventoryLots.lots.length > 0}
+                    <div class="action-cards">
+                      {#each parsedInventoryLots.lots as lot (lot.lotId)}
+                        {@const splitDraft = lotSplitQtyById[lot.lotId] ?? Math.max(1, Math.floor(lot.quantity / 2))}
+                        {@const isMergeChecked = selectedMergeLotIds.includes(lot.lotId)}
+                        <div class="action-card">
+                          <div class="ac-main">
+                            <div class="ac-top">
+                              <span class="kind-pill">{lot.lotId}</span>
+                              <strong>{lot.quantity} × {lot.commodity}</strong>
+                              <span class="muted">Grade {lot.grade}</span>
+                            </div>
+                          </div>
+                          <div class="ac-btns">
+                            <button
+                              type="button"
+                              class="ghost sm"
+                              onclick={() => {
+                                postListingOpen = true;
+                                postTargetDraft = lot.lotId;
+                                postPricingGoodRef = lot.commodity;
+                              }}
+                            >
+                              Post Ask
+                            </button>
+                            <button
+                              type="button"
+                              class="ghost sm"
+                              onclick={() => {
+                                const cmd = formatInvLotInspectCommand(lot.lotId);
+                                if (cmd) runQuery(cmd);
+                              }}
+                            >
+                              Lineage
+                            </button>
+                            <button
+                              type="button"
+                              class="qchip"
+                              class:on={isMergeChecked}
+                              onclick={() => toggleMergeLot(lot.lotId)}
+                            >
+                              {isMergeChecked ? "Merge ✓" : "Merge +"}
+                            </button>
+                            {#if lot.quantity >= 2}
+                              <input
+                                type="number"
+                                min="1"
+                                max={lot.quantity - 1}
+                                step="1"
+                                class="mini-input num"
+                                aria-label={`split quantity for ${lot.lotId}`}
+                                value={splitDraft}
+                                oninput={(e) => {
+                                  const v = Number.parseInt((e.currentTarget as HTMLInputElement).value, 10);
+                                  lotSplitQtyById = {
+                                    ...lotSplitQtyById,
+                                    [lot.lotId]: Number.isFinite(v) ? Math.max(1, Math.min(lot.quantity - 1, v)) : 1,
+                                  };
+                                }}
+                              />
+                              <button
+                                type="button"
+                                class="ghost sm"
+                                onclick={() => {
+                                  const cmd = formatInvSplitCommand(lot.lotId, splitDraft);
+                                  if (cmd) {
+                                    onCmd(cmd);
+                                    const refreshCmd = formatInvLotsCommand(lot.vaultId ?? parsedInventoryLots.vaultId);
+                                    if (refreshCmd) runQuery(refreshCmd);
+                                  }
+                                }}
+                              >
+                                Split
+                              </button>
+                            {/if}
+                            <button
+                              type="button"
+                              class="sellbtn sm"
+                              class:armed={armedDissolveLotId === lot.lotId}
+                              onclick={() => {
+                                if (armedDissolveLotId !== lot.lotId) {
+                                  armedDissolveLotId = lot.lotId;
+                                  return;
+                                }
+                                armedDissolveLotId = null;
+                                const cmd = formatInvDissolveCommand(lot.lotId);
+                                if (cmd) {
+                                  onCmd(cmd);
+                                  const refreshCmd = formatInvLotsCommand(lot.vaultId ?? parsedInventoryLots.vaultId);
+                                  if (refreshCmd) runQuery(refreshCmd);
+                                }
+                              }}
+                            >
+                              {armedDissolveLotId === lot.lotId ? "Confirm Dissolve" : "Dissolve"}
+                            </button>
+                          </div>
+                        </div>
+                      {/each}
+                    </div>
+                  {:else if parsedInventoryLots.empty}
+                    <p class="muted sailing-empty-hint">
+                      No exact crystallized lots in this vault yet. Crystallize pooled cargo above to post an exact lot ask.
+                    </p>
+                  {/if}
+                  {#if parsedInventoryLots.continuationCmd}
+                    <div class="ppa-row">
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => {
+                          if (parsedInventoryLots.continuationCmd) runQuery(parsedInventoryLots.continuationCmd);
+                        }}
+                      >
+                        Load More Lots
+                      </button>
+                    </div>
+                  {/if}
+                  {#if parsedInventoryLots.inspectedDetail}
+                    {@const det = parsedInventoryLots.inspectedDetail}
+                    <div class="ppa-row" aria-label="lot lineage detail">
+                      <strong>{det.lotId}</strong>
+                      <span class="muted">
+                        {det.quantity} {det.commodity} (grade {det.grade}) at {det.endpointText} · depth {det.lineageDepth}
+                      </span>
+                      {#each det.lineageLines as lLine (`lin-${lLine}`)}
+                        <span class="muted">· {lLine}</span>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+              {/if}
+              {#if parsedMarketDirectory.listingDetail || parsedMarketDirectory.vendors.length > 0 || parsedMarketDirectory.emptyVendors || parsedMarketDirectory.notice}
+                <div class="post-pricing-assistant" aria-label="listing details and market vendors">
+                  {#if parsedMarketDirectory.notice}
+                    <div class="ppa-row"><span class="ppa-pill high">{parsedMarketDirectory.notice}</span></div>
+                  {/if}
+                  {#if parsedMarketDirectory.listingDetail}
+                    {@const ld = parsedMarketDirectory.listingDetail}
+                    <div class="ppa-row" aria-label="listing supply detail">
+                      <span class="kind-pill">{ld.side === "bid" ? "Bid" : "Ask"} #{ld.listingId}</span>
+                      <strong>{ld.itemName}</strong>
+                      <span class="muted">{ld.quantityText} × {ld.unitPriceText} [{ld.venue}]{ld.shopName ? ` at ${ld.shopName}` : ""}</span>
+                      {#if ld.isPrivate}<span class="qtag">PRIVATE OTC</span>{/if}
+                      <span class="ppa-pill">Supply: {ld.supplyText}</span>
+                    </div>
+                  {/if}
+                  {#if parsedMarketDirectory.vendors.length > 0}
+                    <div class="ppa-row" aria-label="active market vendors">
+                      <strong>Active Vendors ({parsedMarketDirectory.vendors.length}):</strong>
+                      {#each parsedMarketDirectory.vendors as v (`ven-${v.vendorId}`)}
+                        <button
+                          type="button"
+                          class="qchip"
+                          title={`Filter exchange by ${v.name}`}
+                          onclick={() => {
+                            exchangeSearchQuery = v.name;
+                          }}
+                        >
+                          #{v.vendorId} {v.name} [{v.venue}]
+                        </button>
+                      {/each}
+                    </div>
+                  {:else if parsedMarketDirectory.emptyVendors}
+                    <p class="muted sailing-empty-hint">Nobody is trading right now.</p>
+                  {/if}
+                </div>
+              {/if}
               {#if openQuotesAudit.count > 0}
                 <div
                   class="open-quotes-audit-bar"
@@ -2624,6 +3247,12 @@
                           <span class="kind-pill">{item.side === "bid" ? "My Bid" : "My Ask"} #{item.listingId}</span>
                           <strong>{item.itemName}</strong>
                           <span class="muted">[{item.venue}]</span>
+                          {#if item.isPrivate}
+                            <span class="qtag">PRIVATE</span>
+                          {/if}
+                          {#if item.orgLabel}
+                            <span class="kind-pill">Org: {item.orgLabel}</span>
+                          {/if}
                           {#if audit}
                             <span
                               class="listing-audit-pill"
@@ -2645,6 +3274,14 @@
                             Target ~{audit.suggestedRepriceCr}cr
                           </span>
                         {/if}
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          title={`Inspect supply backing (+market/show ${item.listingId})`}
+                          onclick={() => runQuery(item.inspectCommand)}
+                        >
+                          Info
+                        </button>
                         <button
                           type="button"
                           class="sellbtn sm"
@@ -3072,9 +3709,31 @@
               </section>
 
               <section class="tcol">
-                <h3>
-                  Standing Bids (Sell From Hold){#if hasExchangeFilterActive}{" "}<span class="muted">({filteredBids.length}/{orderedBids.length})</span>{/if}
-                </h3>
+                <div class="card-section-head">
+                  <h3>
+                    Standing Bids ({activeSellFromVaultId ? `Sell From Locker #${activeSellFromVaultId}` : "Sell From Hold"}){#if hasExchangeFilterActive}{" "}<span class="muted">({filteredBids.length}/{orderedBids.length})</span>{/if}
+                  </h3>
+                  {#if trade.locker?.open && trade.locker.vaultId}
+                    <div class="act-row" role="group" aria-label="bid sell source vault">
+                      <button
+                        type="button"
+                        class="qchip"
+                        class:on={exchangeSellSource === "hold"}
+                        onclick={() => (exchangeSellSource = "hold")}
+                      >
+                        From Hold
+                      </button>
+                      <button
+                        type="button"
+                        class="qchip"
+                        class:on={exchangeSellSource === "locker"}
+                        onclick={() => (exchangeSellSource = "locker")}
+                      >
+                        From Locker (#{trade.locker.vaultId})
+                      </button>
+                    </div>
+                  {/if}
+                </div>
                 {#if filteredBids.length === 0}
                   {#if hasExchangeFilterActive && orderedBids.length > 0}
                     <p class="muted">
@@ -3097,7 +3756,9 @@
                   <div class="rows">
                     {#each filteredBids as row (row.listingId)}
                       {@const qty = resolveLotQty(row, true)}
-                      {@const ownedQty = getOwnedQuantity(st, row.goodId, row.itemName)}
+                      {@const ownedQty = activeSellFromVaultId
+                        ? getLockerOwnedQuantity(row.goodId, row.itemName)
+                        : getOwnedQuantity(st, row.goodId, row.itemName)}
                       {@const badge = getCommodityBadge(row.goodId)}
                       {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, true)}
                       {@const isRefitClear = !isTradeMatch && isRefitClearBid(row)}
@@ -3112,9 +3773,13 @@
                             <strong>
                               {#if isRefitClear}<span class="qtag">[REFIT CLEAR]</span>{" "}{:else if isTradeMatch}<span class="qtag">[QUEST]</span>{" "}{/if}{row.itemName}
                               {#if ownedQty > 0}
-                                <span class="owned-pill" aria-label={`Owned ${ownedQty} ${row.itemName}`}>Owned: {ownedQty}</span>
+                                <span class="owned-pill" aria-label={`Owned ${ownedQty} ${row.itemName}`}>
+                                  {activeSellFromVaultId ? `In Locker: ${ownedQty}` : `Owned: ${ownedQty}`}
+                                </span>
                               {:else}
-                                <span class="muted none-in-hold">(none in hold)</span>
+                                <span class="muted none-in-hold">
+                                  {activeSellFromVaultId ? "(none in locker)" : "(none in hold)"}
+                                </span>
                               {/if}
                             </strong>
                             <span class="muted">
@@ -3168,19 +3833,27 @@
                             type="button"
                             class="sellbtn"
                             disabled={!row.funded}
-                            title={row.funded ? (bidPreview.grossMinor > 0 ? `Sell ${qty} ${row.unit} for +${formatMinorCredits(bidPreview.grossMinor)}` : undefined) : "Buyer is not currently funded"}
-                            onclick={() => app.tacsim.sellListing(row, qty, false)}
+                            title={row.funded ? (bidPreview.grossMinor > 0 ? `Sell ${qty} ${row.unit} for +${formatMinorCredits(bidPreview.grossMinor)}${activeSellFromVaultId ? ` from locker #${activeSellFromVaultId}` : ""}` : undefined) : "Buyer is not currently funded"}
+                            onclick={() => app.tacsim.sellListing(row, qty, false, activeSellFromVaultId)}
                           >
-                            {row.funded ? `Sell ${qty}` : "Unfunded"}
+                            {row.funded ? (activeSellFromVaultId ? `Sell ${qty} (Locker)` : `Sell ${qty}`) : "Unfunded"}
                           </button>
                           <button
                             type="button"
                             class="ghost sm"
                             disabled={!row.funded}
-                            title={row.funded ? undefined : "Buyer is not currently funded"}
-                            onclick={() => app.tacsim.sellListing(row, qty, true)}
+                            title={row.funded ? (activeSellFromVaultId ? `Sell all matching stock from locker #${activeSellFromVaultId}` : undefined) : "Buyer is not currently funded"}
+                            onclick={() => app.tacsim.sellListing(row, qty, true, activeSellFromVaultId)}
                           >
                             All
+                          </button>
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            title={`Inspect listing #${row.listingId} supply (+market/show ${row.listingId})`}
+                            onclick={() => runQuery(`+market/show ${row.listingId}`)}
+                          >
+                            ?
                           </button>
                         </div>
                       </div>
@@ -9058,6 +9731,7 @@
                       {@const moveQty = lockerTransferQty === "all" ? item.qty : Math.min(item.qty, lockerTransferQty)}
                       {@const moveCmd = formatVaultMoveCommand(lk.vaultId, st.vaultId, item.good, moveQty)}
                       {@const lotVal = lkVal.byGood.get(item.good)}
+                      {@const lockerBid = findLocalFundedBidForItem(item)}
                       <div class="locker-row">
                         <div class="locker-row-meta">
                           <strong>{item.label}</strong>
@@ -9065,20 +9739,32 @@
                             {item.qty} {item.unit} ({(item.massKg / 1000).toFixed(1)} t){#if lotVal && lotVal.estValueMinor > 0}{" "}· ~{formatMinorCredits(lotVal.estValueMinor)}{#if lotVal.bestPortName}{" "}@ {lotVal.bestPortName}{/if}{/if}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          disabled={moveCmd === null}
-                          title={moveCmd === null ? "Dock your ship at this port to load into hold" : "Load cargo into ship hold"}
-                          onclick={() => {
-                            if (moveCmd) {
-                              onCmd(moveCmd);
-                              app.tacsim.requestPortTrade();
-                            }
-                          }}
-                        >
-                          ← Load {moveQty}
-                        </button>
+                        <div class="act-row">
+                          {#if lockerBid && lk.vaultId}
+                            <button
+                              type="button"
+                              class="sellbtn sm"
+                              title={`Sell directly from port locker #${lk.vaultId} into #${lockerBid.listingId} (${lockerBid.unitPriceText})`}
+                              onclick={() => app.tacsim.sellListing(lockerBid, Math.min(item.qty, lockerBid.quantity), true, lk.vaultId)}
+                            >
+                              Sell Locker
+                            </button>
+                          {/if}
+                          <button
+                            type="button"
+                            class="buybtn sm"
+                            disabled={moveCmd === null}
+                            title={moveCmd === null ? "Dock your ship at this port to load into hold" : "Load cargo into ship hold"}
+                            onclick={() => {
+                              if (moveCmd) {
+                                onCmd(moveCmd);
+                                app.tacsim.requestPortTrade();
+                              }
+                            }}
+                          >
+                            ← Load {moveQty}
+                          </button>
+                        </div>
                       </div>
                     {/each}
                   {/if}

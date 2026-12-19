@@ -7820,4 +7820,149 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     r2.unmount();
   });
+
+  it("Wave NX: Post Buy Bid composer, Lot Inspector & operations, Listing Show / Vendor Directory, OTC/Org Post Ask, and Direct Locker Selling", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 12_000,
+      cargoMaxKg: 100_000,
+      cargoL: 8_000,
+      cargoMaxL: 120_000,
+      propellantKg: 40_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "metals", label: "Refined Metals", qty: 12, unit: "t", massKg: 12_000 }],
+    });
+    app.tacsim.trade.stowage.vaultId = 101;
+    app.tacsim.trade.creditsMinor = 500_000;
+    app.tacsim.trade.creditsText = "5,000.00cr";
+    app.tacsim.trade.locker = {
+      open: true,
+      venue: "ceres",
+      vaultId: 202,
+      massKg: 8_000,
+      massLimitKg: 50_000,
+      volumeL: 4_000,
+      volumeLimitL: 60_000,
+      rateMinor: 500,
+      rateText: "5.00cr/day",
+      arrearsMinor: 0,
+      arrearsText: "0.00cr",
+      items: [{ good: "metals", label: "Refined Metals", qty: 8, unit: "t", massKg: 8_000 }],
+    };
+    app.tacsim.trade.bids = [
+      {
+        listingId: 77,
+        side: "bid",
+        goodId: "metals",
+        itemName: "Refined Metals",
+        vendorName: "Occator Smelter",
+        venue: "ceres",
+        quantity: 25,
+        unit: "t",
+        unitPriceMinor: 24_000,
+        unitPriceText: "240.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.inventoryLotsLines = [
+      "Lots at vault#101:",
+      "  lot#0123456789abcdef — 10 metals (grade 75)",
+      "  lot#fedcba9876543210 — 4 metals (grade 75)",
+      "lot#0123456789abcdef — 10 metals (grade 75) at vault#101, lineage depth 2",
+      "  origin: tacsim/extract/abcd1234",
+    ];
+    app.tacsim.marketDirectoryLines = [
+      "#77 Refined Metals — wanted 25 × 240.00cr [ceres] at Occator Smelter (private offer)",
+      "  supply: a standing bid, escrowed; the bidder buys this",
+      "#12 Occator Smelter — ceres",
+    ];
+
+    const sellSpy = vi.fn();
+    (app.tacsim as unknown as { sellListing: typeof sellSpy }).sellListing = sellSpy;
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+
+    // 1. Post Buy Bid composer with Locker destination & escrow check
+    await fireEvent.click(screen.getByRole("button", { name: "Post Bid" }));
+    const bidBox = screen.getByLabelText("post player buy bid composer");
+    expect(bidBox.textContent).toContain("Port Locker (#202)");
+    await fireEvent.change(screen.getByLabelText("buy bid commodity"), { target: { value: "metal_ore" } });
+    await fireEvent.input(screen.getByLabelText("buy bid quantity"), { target: { value: "10" } });
+    await fireEvent.input(screen.getByLabelText("buy bid unit price credits"), { target: { value: "80" } });
+    await fireEvent.input(screen.getByLabelText("buy bid duration days"), { target: { value: "5" } });
+    await fireEvent.input(screen.getByLabelText("buy bid private seller"), { target: { value: "Sera" } });
+    await fireEvent.input(screen.getByLabelText("buy bid venue"), { target: { value: "ceres" } });
+    onCmd.mockClear();
+    await fireEvent.click(within(bidBox).getByRole("button", { name: "Post Buy Bid" }));
+    expect(onCmd).toHaveBeenCalledWith(
+      "+market/bid tacsim:metal_ore qty=10 price=8000 into=202 days=5 to=Sera market=ceres",
+    );
+
+    // 2. Lot Inspector: Crystallize, Use for Post Ask (+ OTC/Org/Venue), Lineage, Split, Merge, 2-click Dissolve
+    const lotsBox = screen.getByLabelText("inventory lot inspector and operations");
+    expect(lotsBox.textContent).toContain("lot#0123456789abcdef");
+    expect(lotsBox.textContent).toContain("origin: tacsim/extract/abcd1234");
+
+    onCmd.mockClear();
+    await fireEvent.click(within(lotsBox).getByRole("button", { name: "Crystallize Lot" }));
+    expect(onCmd).toHaveBeenCalledWith("@inv/crystallize 101/metals=5");
+
+    // Pick lot into Post Ask + fill Private To, Org Seller, Venue
+    const postAskBtns = within(lotsBox).getAllByRole("button", { name: "Post Ask" });
+    await fireEvent.click(postAskBtns[0]!);
+    await fireEvent.input(screen.getByLabelText("ask private buyer name or ref"), { target: { value: "Vex" } });
+    await fireEvent.input(screen.getByLabelText("ask seller org"), { target: { value: "house_kestrel" } });
+    await fireEvent.input(screen.getByLabelText("ask venue override"), { target: { value: "stickney" } });
+    const postForm = screen.getByLabelText("post personal market listing");
+    onCmd.mockClear();
+    await fireEvent.click(within(postForm).getByRole("button", { name: "Post Ask" }));
+    expect(onCmd).toHaveBeenCalledWith(
+      "+market/post lot#0123456789abcdef price=25000 days=7 to=Vex as=house_kestrel market=stickney",
+    );
+
+    // Split, Merge, 2-click Dissolve
+    onCmd.mockClear();
+    await fireEvent.click(within(lotsBox).getAllByRole("button", { name: "Split" })[0]!);
+    expect(onCmd).toHaveBeenCalledWith("@inv/split lot#0123456789abcdef=5");
+
+    const mergeToggles = within(lotsBox).getAllByRole("button", { name: "Merge +" });
+    await fireEvent.click(mergeToggles[0]!);
+    await fireEvent.click(mergeToggles[1]!);
+    onCmd.mockClear();
+    await fireEvent.click(within(lotsBox).getByRole("button", { name: "Merge Selected (2)" }));
+    expect(onCmd).toHaveBeenCalledWith("@inv/merge lot#0123456789abcdef,lot#fedcba9876543210");
+
+    onCmd.mockClear();
+    const dissolveBtns = within(lotsBox).getAllByRole("button", { name: "Dissolve" });
+    await fireEvent.click(dissolveBtns[0]!);
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(within(lotsBox).getByRole("button", { name: "Confirm Dissolve" }));
+    expect(onCmd).toHaveBeenCalledWith("@inv/dissolve lot#0123456789abcdef");
+
+    // 3. Listing Detail & Vendor Directory cards + Vendors query
+    const dirBox = screen.getByLabelText("listing details and market vendors");
+    expect(dirBox.textContent).toContain("Supply: a standing bid, escrowed; the bidder buys this");
+    expect(dirBox.textContent).toContain("#12 Occator Smelter [ceres]");
+
+    // 4. Direct Sell From Locker toggle on Standing Bids -> passes locker vaultId 202
+    const srcGroup = screen.getByRole("group", { name: "bid sell source vault" });
+    await fireEvent.click(within(srcGroup).getByRole("button", { name: "From Locker (#202)" }));
+    expect(document.body.textContent).toContain("In Locker: 8");
+    sellSpy.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Sell 1 (Locker)" }));
+    expect(sellSpy).toHaveBeenCalledWith(expect.objectContaining({ listingId: 77 }), 1, false, 202);
+
+    r.unmount();
+
+    // 5. Direct Sell Locker button inside Inventory Port Locker pane
+    app.tacsim.activeModal = "inventory";
+    const rInv = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: /Port Locker/i }));
+    sellSpy.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Sell Locker" }));
+    expect(sellSpy).toHaveBeenCalledWith(expect.objectContaining({ listingId: 77 }), 8, true, 202);
+    rInv.unmount();
+  });
 });

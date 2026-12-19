@@ -3303,6 +3303,9 @@ export interface ParsedPersonalListingCard {
   unitPriceText: string;
   venue: string;
   withdrawCommand: string;
+  inspectCommand: string;
+  isPrivate?: boolean;
+  orgLabel?: string | null;
 }
 
 export interface ParsedOpenQuoteCard {
@@ -3328,8 +3331,9 @@ const MINE_BID_ROW_RE = /^#(\d+)\s+(.+?)\s+[—-]\s+wanted\s+(\d+)\s+[×x]\s+(.+
 const MINE_ASK_ROW_RE = /^#(\d+)\s+(.+?)\s+[—-]\s+(\d+)\s+[×x]\s+(.+?)\s+\[([^\]]+)\](.*)$/i;
 const MINE_COUNT_RE = /^You\s+hold\s+(\d+)\s+of\s+the\s+(\d+)\s+listings/i;
 const OPEN_QUOTE_ROW_RE = /^#(\d+)\s+(\d+\s+[×x]\s+.+?\s+=\s+[^—]+?)\s+[—-]\s+(.+)$/i;
-const LISTING_WITHDRAWN_RE = /^(?:Withdrew\s+#(\d+)|Bid\s+#(\d+)\s+withdrawn)/i;
-const PERSONAL_MARKET_NOTICE_RE = /^(?:Usage:\s*\+market\/post\b|No such lot\.|That lot is held\b|Listed for sale as #\d+|Bid #\d+:)/i;
+const LISTING_WITHDRAWN_RE = /^(?:Withdrew\s+(?:bid\s+)?#(\d+)|Bid\s+#(\d+)\s+withdrawn)/i;
+const PERSONAL_MARKET_NOTICE_RE =
+  /^(?:Usage:\s*\+market\/(?:post|bid)\b|No such (?:lot|vault|player|listing)\.|That lot is held\b|You do not act for\b|Listed for sale as #\d+|Put the .+ up for sale as #\d+|Bid #\d+:)/i;
 // Review B-58: Server `+market/post` (`crates/mush-market/src/commands.rs:1258-1266`,
 // `crates/mush-inventory/src/record.rs:231-240`) accepts ONLY a 16-hex lot id (`lot#<16hex>` or `<16hex>`)
 // or a titled `#<object>` id — never a bare commodity slug such as `metals`.
@@ -3340,15 +3344,24 @@ export function isValidPersonalPostTarget(targetLotOrHull: string | null | undef
   return clean.length > 0 && VALID_PERSONAL_POST_TARGET_RE.test(clean);
 }
 
+function sanitizeSingleToken(raw: string | null | undefined): string {
+  const clean = (raw ?? "").trim();
+  if (!clean || /\s/.test(clean)) return "";
+  return clean;
+}
+
 /**
  * Formats `+market/post <lot|#object> price=<minor>` converting human-readable credits into
  * server minor units (e.g. 250.00 -> price=25000). Rejects bare goods slugs (Review B-58).
+ * Wave NX: Supports optional `to=<player>`, `as=<org>`, and `market=<venue>`.
  */
 export function formatPersonalPostCommand(
   targetLotOrHull: string,
   priceCredits: number,
   days = 0,
   privateTo?: string | null,
+  asOrg?: string | null,
+  marketVenue?: string | null,
 ): string | null {
   const cleanTarget = (targetLotOrHull ?? "").trim();
   if (!isValidPersonalPostTarget(cleanTarget) || !Number.isFinite(priceCredits) || priceCredits <= 0) return null;
@@ -3356,9 +3369,424 @@ export function formatPersonalPostCommand(
   if (minor <= 0) return null;
   let cmd = `+market/post ${cleanTarget} price=${minor}`;
   if (Number.isFinite(days) && Math.trunc(days) > 0) cmd += ` days=${Math.trunc(days)}`;
-  const cleanTo = (privateTo ?? "").trim();
+  const cleanTo = sanitizeSingleToken(privateTo);
   if (cleanTo) cmd += ` to=${cleanTo}`;
+  const cleanOrg = sanitizeSingleToken(asOrg);
+  if (cleanOrg) cmd += ` as=${cleanOrg}`;
+  const cleanVenue = sanitizeSingleToken(marketVenue);
+  if (cleanVenue) cmd += ` market=${cleanVenue.toLowerCase()}`;
   return cmd;
+}
+
+/**
+ * Wave NX: Commodities selectable in the player `+market/bid` composer & crystallizer.
+ */
+export const BID_COMMODITY_GOODS: readonly EconomyGoodOption[] = [
+  { code: "metals", label: "Refined Metals" },
+  { code: "volatiles", label: "Volatiles & Ice" },
+  { code: "structural_alloys", label: "Structural Alloys" },
+  { code: "industrial_parts", label: "Industrial Parts" },
+  { code: "carbon_feedstock", label: "Carbon Feedstock" },
+  { code: "instrument_boards", label: "Instrument Boards" },
+  { code: "metal_ore", label: "Metal Ore" },
+  { code: "ice_ore", label: "Ice Ore" },
+  { code: "carbon_ore", label: "Carbon Ore" },
+  { code: "strategic_ore", label: "Strategic Ore" },
+  { code: "propellant", label: "Reaction Mass" },
+  { code: "provisions", label: "Crew Provisions" },
+];
+
+/**
+ * Wave NX: Formats `+market/bid tacsim:<good> qty=<n> price=<minor> into=<vault> [days=<d>] [to=<player>] [market=<venue>]`
+ * matching `crates/mush-market/src/commands.rs:1402-1466` (note: server rejects `as=<org>` on bids).
+ */
+export function formatPersonalBidCommand(
+  goodSlug: string,
+  qty: number,
+  priceCredits: number,
+  intoVaultId: number | null | undefined,
+  days = 0,
+  privateTo?: string | null,
+  marketVenue?: string | null,
+): string | null {
+  const cleanGood = (goodSlug ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+  if (!cleanGood || !/^[a-z0-9_]+$/.test(cleanGood)) return null;
+  if (!Number.isFinite(qty) || Math.trunc(qty) < 1) return null;
+  if (!Number.isFinite(priceCredits) || priceCredits <= 0) return null;
+  if (typeof intoVaultId !== "number" || !Number.isFinite(intoVaultId) || Math.trunc(intoVaultId) <= 0) {
+    return null;
+  }
+  const minor = Math.round(priceCredits * 100);
+  if (minor <= 0) return null;
+  let cmd = `+market/bid tacsim:${cleanGood} qty=${Math.trunc(qty)} price=${minor} into=${Math.trunc(intoVaultId)}`;
+  if (Number.isFinite(days) && Math.trunc(days) > 0) cmd += ` days=${Math.trunc(days)}`;
+  const cleanTo = sanitizeSingleToken(privateTo);
+  if (cleanTo) cmd += ` to=${cleanTo}`;
+  const cleanVenue = sanitizeSingleToken(marketVenue);
+  if (cleanVenue) cmd += ` market=${cleanVenue.toLowerCase()}`;
+  return cmd;
+}
+
+const VALID_LOT_ID_RE = /^(?:lot#)?[0-9a-f]{16}$/i;
+
+export function normalizeLotIdToken(lotId: string | null | undefined): string | null {
+  const clean = (lotId ?? "").trim();
+  if (!VALID_LOT_ID_RE.test(clean)) return null;
+  const hex = clean.toLowerCase().replace(/^lot#/, "");
+  return `lot#${hex}`;
+}
+
+export function formatInvLotsCommand(
+  vaultId: number | null | undefined,
+  commodityFilter?: string | null,
+  afterCursor?: string | null,
+): string | null {
+  if (typeof vaultId !== "number" || !Number.isFinite(vaultId) || Math.trunc(vaultId) <= 0) {
+    return null;
+  }
+  let cmd = `@inv/lots ${Math.trunc(vaultId)}`;
+  const cleanFilter = sanitizeSingleToken(commodityFilter).replace(/^tacsim:/i, "");
+  if (cleanFilter) cmd += ` ${cleanFilter}`;
+  const cleanAfter = sanitizeSingleToken(afterCursor);
+  if (cleanAfter) cmd += ` after=${cleanAfter}`;
+  return cmd;
+}
+
+export function formatInvLotInspectCommand(lotId: string): string | null {
+  const norm = normalizeLotIdToken(lotId);
+  return norm ? `@inv/lot ${norm}` : null;
+}
+
+export function formatInvSplitCommand(lotId: string, splitQty: number): string | null {
+  const norm = normalizeLotIdToken(lotId);
+  if (!norm || !Number.isFinite(splitQty) || Math.trunc(splitQty) < 1) return null;
+  return `@inv/split ${norm}=${Math.trunc(splitQty)}`;
+}
+
+export function formatInvMergeCommand(lotIds: readonly string[]): string | null {
+  const norms: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of lotIds) {
+    const norm = normalizeLotIdToken(raw);
+    if (!norm) return null;
+    if (!seen.has(norm)) {
+      seen.add(norm);
+      norms.push(norm);
+    }
+  }
+  if (norms.length < 2) return null;
+  return `@inv/merge ${norms.join(",")}`;
+}
+
+export function formatInvDissolveCommand(lotId: string): string | null {
+  const norm = normalizeLotIdToken(lotId);
+  return norm ? `@inv/dissolve ${norm}` : null;
+}
+
+export function formatInvCrystallizeCommand(
+  vaultId: number | null | undefined,
+  goodSlug: string,
+  qty: number,
+  grade?: number | null,
+): string | null {
+  if (typeof vaultId !== "number" || !Number.isFinite(vaultId) || Math.trunc(vaultId) <= 0) {
+    return null;
+  }
+  const cleanGood = (goodSlug ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+  if (!cleanGood || !/^[a-z0-9_]+$/.test(cleanGood)) return null;
+  if (!Number.isFinite(qty) || Math.trunc(qty) < 1) return null;
+  const g =
+    typeof grade === "number" && Number.isFinite(grade)
+      ? Math.max(0, Math.min(100, Math.trunc(grade)))
+      : null;
+  const base = `@inv/crystallize ${Math.trunc(vaultId)}/${cleanGood}=${Math.trunc(qty)}`;
+  return g !== null && g > 0 ? `${base}/${g}` : base;
+}
+
+export interface ParsedInventoryLot {
+  lotId: string;
+  quantity: number;
+  commodity: string;
+  grade: number;
+  vaultId: number | null;
+}
+
+export interface ParsedInventoryLotDetail {
+  lotId: string;
+  quantity: number;
+  commodity: string;
+  grade: number;
+  endpointText: string;
+  lineageDepth: number;
+  lineageLines: string[];
+}
+
+export interface ParsedInventoryLotsView {
+  vaultId: number | null;
+  endpointLabel: string | null;
+  lots: ParsedInventoryLot[];
+  empty: boolean;
+  continuationCmd: string | null;
+  inspectedDetail: ParsedInventoryLotDetail | null;
+  notice: string | null;
+}
+
+const INV_LOTS_HEAD_RE = /^Lots\s+at\s+(vault#(\d+)|[^:]+):$/i;
+const INV_LOT_ROW_RE =
+  /^(lot#[0-9a-f]{16})\s+[—-]\s+(\d+)\s+(\S+)\s+\(grade\s+(\d+)\)$/i;
+const INV_LOT_DETAIL_RE =
+  /^(lot#[0-9a-f]{16})\s+[—-]\s+(\d+)\s+(\S+)\s+\(grade\s+(\d+)\)\s+at\s+([^,]+),\s*lineage\s+depth\s+(\d+)$/i;
+const INV_LOT_LINEAGE_RE =
+  /^(?:origin:|heirloom:|gray:|split\s+from\s+|merged\s+from\s+|crystallized\s+from\s+|that\s+tranche\s+absorbed\s+|…\s+and\s+\d+\s+more\s+stored\s+parents)/i;
+const INV_LOTS_CONT_RE = /continue\s+with\s+(@inv\/lots\s+.+)$/i;
+const INV_LOTS_NOTICE_RE =
+  /^(?:No such (?:lot|endpoint)\.|Usage:\s*@inv\/|That is too many lots\.|How much\?|A grade is 0 to 100\.|Indivisible\b|Cannot merge\b|Merged\b|Split\b|Dissolved\b|Crystallized\b)/i;
+
+export function foldInventoryLotsLines(
+  current: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (sublines.length === 0) return null;
+
+  if (sublines.some((l) => INV_LOTS_HEAD_RE.test(l))) {
+    return [trimmed];
+  }
+  const relevant = sublines.some(
+    (l) =>
+      INV_LOT_ROW_RE.test(l) ||
+      INV_LOT_DETAIL_RE.test(l) ||
+      INV_LOT_LINEAGE_RE.test(l) ||
+      INV_LOTS_CONT_RE.test(l) ||
+      INV_LOTS_NOTICE_RE.test(l) ||
+      /^\(none\)$/i.test(l),
+  );
+  if (!relevant) return null;
+  const next = [...current, trimmed];
+  if (next.length > 80) next.splice(0, next.length - 80);
+  return next;
+}
+
+export function parseInventoryLotsLines(lines: readonly string[]): ParsedInventoryLotsView {
+  let vaultId: number | null = null;
+  let endpointLabel: string | null = null;
+  const lotsById = new Map<string, ParsedInventoryLot>();
+  let empty = false;
+  let continuationCmd: string | null = null;
+  let inspectedDetail: ParsedInventoryLotDetail | null = null;
+  let notice: string | null = null;
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      const hm = INV_LOTS_HEAD_RE.exec(line);
+      if (hm && hm[1]) {
+        endpointLabel = hm[1].trim();
+        vaultId = hm[2] ? Number.parseInt(hm[2], 10) : null;
+        lotsById.clear();
+        empty = false;
+        continuationCmd = null;
+        continue;
+      }
+      if (/^\(none\)$/i.test(line)) {
+        empty = true;
+        lotsById.clear();
+        continue;
+      }
+      const cm = INV_LOTS_CONT_RE.exec(line);
+      if (cm && cm[1]) {
+        continuationCmd = cm[1].trim();
+        continue;
+      }
+      const dm = INV_LOT_DETAIL_RE.exec(line);
+      if (dm && dm[1] && dm[2] && dm[3] && dm[4] && dm[5] && dm[6]) {
+        inspectedDetail = {
+          lotId: dm[1].toLowerCase(),
+          quantity: Number.parseInt(dm[2], 10),
+          commodity: dm[3].trim(),
+          grade: Number.parseInt(dm[4], 10),
+          endpointText: dm[5].trim(),
+          lineageDepth: Number.parseInt(dm[6], 10),
+          lineageLines: [],
+        };
+        continue;
+      }
+      if (inspectedDetail && INV_LOT_LINEAGE_RE.test(line)) {
+        inspectedDetail.lineageLines.push(line);
+        continue;
+      }
+      const rm = INV_LOT_ROW_RE.exec(line);
+      if (rm && rm[1] && rm[2] && rm[3] && rm[4]) {
+        const id = rm[1].toLowerCase();
+        lotsById.set(id, {
+          lotId: id,
+          quantity: Number.parseInt(rm[2], 10),
+          commodity: rm[3].trim(),
+          grade: Number.parseInt(rm[4], 10),
+          vaultId,
+        });
+        empty = false;
+        continue;
+      }
+      if (INV_LOTS_NOTICE_RE.test(line)) {
+        notice = line;
+      }
+    }
+  }
+
+  return {
+    vaultId,
+    endpointLabel,
+    lots: [...lotsById.values()],
+    empty: empty && lotsById.size === 0,
+    continuationCmd,
+    inspectedDetail,
+    notice,
+  };
+}
+
+export interface ParsedListingShowDetail {
+  listingId: string;
+  side: "ask" | "bid";
+  itemName: string;
+  quantityText: string;
+  unitPriceText: string;
+  venue: string;
+  shopName: string | null;
+  isPrivate: boolean;
+  supplyText: string;
+}
+
+export interface ParsedMarketVendorRow {
+  vendorId: string;
+  name: string;
+  venue: string;
+}
+
+export interface ParsedMarketDirectoryView {
+  listingDetail: ParsedListingShowDetail | null;
+  vendors: ParsedMarketVendorRow[];
+  emptyVendors: boolean;
+  notice: string | null;
+}
+
+const MARKET_SHOW_SUPPLY_RE = /^supply:\s*(.+)$/i;
+const MARKET_VENDOR_ROW_RE = /^#(\d+)\s+([^—\n]+?)\s+[—-]\s+([a-z0-9_.-]+)$/i;
+
+export function foldMarketDirectoryLines(
+  current: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (sublines.length === 0) return null;
+
+  if (sublines.some((l) => /^Nobody is trading\.?$/i.test(l))) {
+    const keepShow = current.filter((blk) =>
+      blk.split(/\r?\n/).some((l) => MARKET_SHOW_SUPPLY_RE.test(l.trim()) || MINE_ASK_ROW_RE.test(l.trim()) || MINE_BID_ROW_RE.test(l.trim())),
+    );
+    return [...keepShow, "Nobody is trading."];
+  }
+  const hasVendor = sublines.some((l) => MARKET_VENDOR_ROW_RE.test(l));
+  const hasShow = sublines.some(
+    (l) =>
+      MARKET_SHOW_SUPPLY_RE.test(l) ||
+      MINE_ASK_ROW_RE.test(l) ||
+      MINE_BID_ROW_RE.test(l) ||
+      /^No such listing\.?$/i.test(l),
+  );
+  if (!hasVendor && !hasShow) return null;
+
+  const next = [...current, trimmed];
+  if (next.length > 64) next.splice(0, next.length - 64);
+  return next;
+}
+
+export function parseMarketDirectoryLines(lines: readonly string[]): ParsedMarketDirectoryView {
+  let listingDetail: ParsedListingShowDetail | null = null;
+  let pendingShow: ParsedListingShowDetail | null = null;
+  const vendorsById = new Map<string, ParsedMarketVendorRow>();
+  let emptyVendors = false;
+  let notice: string | null = null;
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      if (/^Nobody is trading\.?$/i.test(line)) {
+        emptyVendors = true;
+        vendorsById.clear();
+        continue;
+      }
+      if (/^No such listing\.?$/i.test(line)) {
+        notice = line;
+        pendingShow = null;
+        continue;
+      }
+      const sm = MARKET_SHOW_SUPPLY_RE.exec(line);
+      if (sm && sm[1] && pendingShow) {
+        listingDetail = { ...pendingShow, supplyText: sm[1].trim() };
+        pendingShow = null;
+        continue;
+      }
+      const bm = MINE_BID_ROW_RE.exec(line);
+      if (bm && bm[1] && bm[2] && bm[3] && bm[4] && bm[5]) {
+        const tail = (bm[6] ?? "").trim();
+        const atM = /\bat\s+([^(]+?)(?:\s*\(|$)/i.exec(tail);
+        pendingShow = {
+          listingId: bm[1],
+          side: "bid",
+          itemName: bm[2].trim(),
+          quantityText: bm[3].trim(),
+          unitPriceText: bm[4].trim(),
+          venue: bm[5].trim(),
+          shopName: atM && atM[1] ? atM[1].trim() : null,
+          isPrivate: /\(private offer\)/i.test(tail),
+          supplyText: "",
+        };
+        continue;
+      }
+      const am = MINE_ASK_ROW_RE.exec(line);
+      if (am && am[1] && am[2] && am[3] && am[4] && am[5]) {
+        const tail = (am[6] ?? "").trim();
+        const atM = /\bat\s+([^(]+?)(?:\s*\(|$)/i.exec(tail);
+        pendingShow = {
+          listingId: am[1],
+          side: "ask",
+          itemName: am[2].trim(),
+          quantityText: am[3].trim(),
+          unitPriceText: am[4].trim(),
+          venue: am[5].trim(),
+          shopName: atM && atM[1] ? atM[1].trim() : null,
+          isPrivate: /\(private offer\)/i.test(tail),
+          supplyText: "",
+        };
+        continue;
+      }
+      const vm = MARKET_VENDOR_ROW_RE.exec(line);
+      if (vm && vm[1] && vm[2] && vm[3]) {
+        vendorsById.set(vm[1], {
+          vendorId: vm[1],
+          name: vm[2].trim(),
+          venue: vm[3].trim(),
+        });
+        emptyVendors = false;
+      }
+    }
+  }
+
+  return {
+    listingDetail,
+    vendors: [...vendorsById.values()],
+    emptyVendors: emptyVendors && vendorsById.size === 0,
+    notice,
+  };
 }
 
 /**
@@ -3463,6 +3891,7 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
   let emptyOrders = false;
   // Review B-20: Only accept listing rows inside an active `"Your listings:"` or `"Listed as <org>:"` block.
   let inPersonalListings = false;
+  let activeOrgLabel: string | null = null;
 
   for (const rawBlock of lines) {
     for (const rawLine of rawBlock.split(/\r?\n/)) {
@@ -3471,12 +3900,15 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
 
       if (/^Your listings:?$/i.test(line)) {
         inPersonalListings = true;
+        activeOrgLabel = null;
         listingsById.clear();
         emptyListings = false;
         continue;
       }
-      if (/^Listed as\s+.+:$/i.test(line)) {
+      const orgHeadM = /^Listed as\s+(.+):$/i.exec(line);
+      if (orgHeadM && orgHeadM[1]) {
         inPersonalListings = true;
+        activeOrgLabel = orgHeadM[1].trim();
         continue;
       }
 
@@ -3508,6 +3940,7 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
       const bm = inPersonalListings ? MINE_BID_ROW_RE.exec(line) : null;
       if (bm && bm[1] && bm[2] && bm[3] && bm[4] && bm[5]) {
         const id = bm[1];
+        const tail = (bm[6] ?? "").trim();
         listingsById.set(id, {
           listingId: id,
           side: "bid",
@@ -3516,6 +3949,9 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
           unitPriceText: bm[4].trim(),
           venue: bm[5].trim(),
           withdrawCommand: `+market/withdraw ${id}`,
+          inspectCommand: `+market/show ${id}`,
+          isPrivate: /\(private offer\)/i.test(tail),
+          orgLabel: activeOrgLabel,
         });
         emptyListings = false;
         continue;
@@ -3524,6 +3960,7 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
       const am = inPersonalListings ? MINE_ASK_ROW_RE.exec(line) : null;
       if (am && am[1] && am[2] && am[3] && am[4] && am[5]) {
         const id = am[1];
+        const tail = (am[6] ?? "").trim();
         listingsById.set(id, {
           listingId: id,
           side: "ask",
@@ -3532,6 +3969,9 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
           unitPriceText: am[4].trim(),
           venue: am[5].trim(),
           withdrawCommand: `+market/withdraw ${id}`,
+          inspectCommand: `+market/show ${id}`,
+          isPrivate: /\(private offer\)/i.test(tail),
+          orgLabel: activeOrgLabel,
         });
         emptyListings = false;
         continue;
