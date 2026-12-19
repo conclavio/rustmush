@@ -79,5 +79,57 @@ namespace TacSim.Tests
 
             Object.DestroyImmediate(host);
         }
+
+        [Test]
+        public void NormalizeResolutionCurveAndPowerPlant_HealsInvertedBoundsAndLifecycleStates()
+        {
+            JsonNode committed = null;
+            var host = new GameObject("HostBPNormalize");
+            var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+
+            var brokenRes = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.resolution"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {
+                    ""tacsim.resolution.stock"": {
+                        ""kind"": ""resolution"",
+                        ""def"": {
+                            ""label"": ""Broken Curve"",
+                            ""hit_curve"": [[2000, 700], [500, 400], [500, 100]],
+                            ""p_min"": 800,
+                            ""p_max"": 200,
+                            ""error_terms"": { ""shooter_speed"": -10 }
+                        }
+                    }
+                }
+            }");
+            view.Refresh(brokenRes, "tacsim.resolution.stock", ContentStudioCatalog.Empty());
+            Assert.GreaterOrEqual(view.LastResolutionAnalysis.Warnings.Count, 2);
+            int resFixes = view.TriggerNormalizeResolutionCurve();
+            Assert.GreaterOrEqual(resFixes, 3);
+            view.Refresh(committed, "tacsim.resolution.stock", ContentStudioCatalog.Empty());
+            Assert.AreEqual(0, view.LastResolutionAnalysis.Warnings.Count);
+            var refs = TacSimBallisticsPowerModel.EvaluateReferenceEngagements(view.LastResolutionAnalysis);
+            Assert.AreEqual(6, refs.Count);
+
+            var brokenPlant = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.plants"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {
+                    ""tacsim.plant.broken"": {
+                        ""kind"": ""plant"",
+                        ""def"": { ""label"": ""Broken Plant"", ""mass_kg"": 0, ""states"": [""online"", ""online""] }
+                    }
+                }
+            }");
+            committed = null;
+            view.Refresh(brokenPlant, "tacsim.plant.broken", ContentStudioCatalog.Empty());
+            Assert.GreaterOrEqual(view.LastPowerPlantAnalysis.Warnings.Count, 3);
+            int plantFixes = view.TriggerNormalizePowerPlant();
+            Assert.GreaterOrEqual(plantFixes, 3);
+            view.Refresh(committed, "tacsim.plant.broken", ContentStudioCatalog.Empty());
+            Assert.AreEqual(0, view.LastPowerPlantAnalysis.Warnings.Count);
+            Assert.GreaterOrEqual(view.LastPowerPlantAnalysis.MassKg, 50.0);
+
+            Object.DestroyImmediate(host);
+        }
     }
 }

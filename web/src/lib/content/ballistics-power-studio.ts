@@ -256,3 +256,160 @@ export function analyzePowerPlant(def: Record<string, unknown>): PowerPlantAnaly
               : "Capital Ship";
   return { label, massKg, massTons, sizeTier, states, warnings };
 }
+
+export interface ReferenceEngagementRow {
+  label: string;
+  targetWidthCm: number;
+  rangeM: number;
+  errorConeMrad: number;
+  angularSizeMrad: number;
+  xRatio: number;
+  hitChancePct: number;
+}
+
+export const REFERENCE_ENGAGEMENTS: ReadonlyArray<{
+  label: string;
+  targetWidthCm: number;
+  rangeM: number;
+  errorConeMrad: number;
+}> = [
+  { label: "Line Tank Front @ 500m", targetWidthCm: 350, rangeM: 500, errorConeMrad: 3.0 },
+  { label: "Line Tank Front @ 1.0km", targetWidthCm: 350, rangeM: 1000, errorConeMrad: 3.0 },
+  { label: "Line Tank Front @ 2.0km", targetWidthCm: 350, rangeM: 2000, errorConeMrad: 6.0 },
+  { label: "Scout Buggy @ 1.0km", targetWidthCm: 220, rangeM: 1000, errorConeMrad: 3.0 },
+  { label: "Heavy Walker @ 1.5km", targetWidthCm: 420, rangeM: 1500, errorConeMrad: 4.0 },
+  { label: "Recon Drone @ 500m", targetWidthCm: 100, rangeM: 500, errorConeMrad: 3.0 },
+];
+
+/** Evaluate hit probability across the 6 canonical Doc 16 direct-fire reference engagements. */
+export function evaluateReferenceEngagements(
+  analysis: ResolutionAnalysis,
+): ReferenceEngagementRow[] {
+  return REFERENCE_ENGAGEMENTS.map((ref) => {
+    const res = evaluateResolutionShot(
+      analysis,
+      ref.targetWidthCm,
+      ref.rangeM,
+      ref.errorConeMrad,
+    );
+    return {
+      label: ref.label,
+      targetWidthCm: ref.targetWidthCm,
+      rangeM: ref.rangeM,
+      errorConeMrad: ref.errorConeMrad,
+      angularSizeMrad: res.angularSizeMrad,
+      xRatio: res.xRatio,
+      hitChancePct: res.hitChancePct,
+    };
+  });
+}
+
+/** 1-click normalizer repairing inverted p_min/p_max, unsorted/non-monotonic hit_curve knots, and negative error_terms. */
+export function normalizeResolutionCurve(
+  def: Record<string, unknown>,
+): { patch: Record<string, unknown>; fixedCount: number } {
+  let fixedCount = 0;
+
+  let pMin = Math.round(Number(def.p_min ?? 10));
+  let pMax = Math.round(Number(def.p_max ?? 950));
+  const origPMin = pMin;
+  const origPMax = pMax;
+  if (!Number.isFinite(pMin) || pMin < 0 || pMin > 990) pMin = Math.max(0, Math.min(990, pMin || 10));
+  if (!Number.isFinite(pMax) || pMax <= pMin || pMax > 1000) {
+    pMax = Math.min(1000, Math.max(pMin + 10, pMax || 950));
+    if (pMax <= pMin) {
+      pMin = Math.max(0, pMax - 10);
+    }
+  }
+  if (pMin !== origPMin) fixedCount++;
+  if (pMax !== origPMax) fixedCount++;
+
+  const rawCurve = Array.isArray(def.hit_curve) ? def.hit_curve : [];
+  const parsed: Array<[number, number]> = rawCurve
+    .filter((pt): pt is [number, number] => Array.isArray(pt) && pt.length >= 2)
+    .map(([x, p]) => [Math.max(0, Math.round(Number(x) || 0)), Math.max(0, Math.min(1000, Math.round(Number(p) || 0)))]);
+
+  let normalized: Array<[number, number]>;
+  if (parsed.length < 2) {
+    normalized = [
+      [0, 0],
+      [1000, 350],
+      [16000, 980],
+    ];
+    fixedCount++;
+  } else {
+    const sorted = [...parsed].sort((a, b) => a[0] - b[0]);
+    normalized = [];
+    for (let i = 0; i < sorted.length; i++) {
+      let [x, p] = sorted[i]!;
+      if (i > 0) {
+        const prev = normalized[i - 1]!;
+        if (x <= prev[0]) x = prev[0] + 1;
+        if (p < prev[1]) p = prev[1];
+      }
+      normalized.push([x, p]);
+    }
+    const changed =
+      normalized.length !== rawCurve.length ||
+      normalized.some(([x, p], idx) => {
+        const orig = rawCurve[idx];
+        return !Array.isArray(orig) || Number(orig[0]) !== x || Number(orig[1]) !== p;
+      });
+    if (changed) fixedCount++;
+  }
+
+  const rawEt = isRecord(def.error_terms) ? def.error_terms : {};
+  const etDefaults: Record<string, number> = {
+    shooter_speed: 1000,
+    target_lateral_speed: 800,
+    gunnery: 1000,
+    sensor_condition: 500,
+  };
+  const nextEt: Record<string, number> = {};
+  for (const [k, fallback] of Object.entries(etDefaults)) {
+    const rawVal = Number(rawEt[k] ?? fallback);
+    const clamped = Number.isFinite(rawVal) ? Math.max(0, Math.min(5000, Math.round(rawVal))) : fallback;
+    if (rawEt[k] !== clamped) fixedCount++;
+    nextEt[k] = clamped;
+  }
+
+  return {
+    patch: {
+      p_min: pMin,
+      p_max: pMax,
+      hit_curve: normalized,
+      error_terms: nextEt,
+    },
+    fixedCount,
+  };
+}
+
+/** 1-click normalizer repairing invalid power plant mass_kg and missing lifecycle states (`off`, `starting`, `online`). */
+export function normalizePowerPlant(
+  def: Record<string, unknown>,
+): { patch: Record<string, unknown>; fixedCount: number } {
+  let fixedCount = 0;
+  const origMass = Number(def.mass_kg ?? 0);
+  const massKg = Number.isFinite(origMass) && origMass >= 50 ? Math.round(origMass) : 300;
+  if (massKg !== origMass) fixedCount++;
+
+  const rawStates = Array.isArray(def.states)
+    ? def.states.filter((s): s is string => typeof s === "string" && s.trim().length > 0).map((s) => s.trim())
+    : [];
+  const nextStates = Array.from(new Set(rawStates));
+  if (nextStates.length !== rawStates.length) fixedCount++;
+  for (const req of ["off", "starting", "online"]) {
+    if (!nextStates.includes(req)) {
+      nextStates.push(req);
+      fixedCount++;
+    }
+  }
+
+  return {
+    patch: {
+      mass_kg: massKg,
+      states: nextStates,
+    },
+    fixedCount,
+  };
+}

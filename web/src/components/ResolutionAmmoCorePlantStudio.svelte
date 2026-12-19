@@ -6,7 +6,10 @@
     analyzeComputeCore,
     analyzePowerPlant,
     analyzeResolution,
+    evaluateReferenceEngagements,
     evaluateResolutionShot,
+    normalizePowerPlant,
+    normalizeResolutionCurve,
   } from "$lib/content/ballistics-power-studio";
 
   let {
@@ -27,9 +30,64 @@
   const shotProbe = $derived(
     resolution ? evaluateResolutionShot(resolution, probeWidthCm, probeRangeM, probeErrorMrad) : null,
   );
+  const referenceRows = $derived(resolution ? evaluateReferenceEngagements(resolution) : []);
   const ammo = $derived(kind === "ammunition" ? analyzeAmmunition(def) : null);
   const core = $derived(kind === "core" ? analyzeComputeCore(def) : null);
   const plant = $derived(kind === "plant" ? analyzePowerPlant(def) : null);
+
+  function updateKnot(idx: number, field: 0 | 1, val: number): void {
+    if (!resolution) return;
+    const nextCurve = resolution.knots.map((k, i): [number, number] =>
+      i === idx
+        ? field === 0
+          ? [Math.max(0, Math.round(val)), k.pPermille]
+          : [k.x, Math.max(0, Math.min(1000, Math.round(val)))]
+        : [k.x, k.pPermille],
+    );
+    onPatch({ hit_curve: nextCurve });
+  }
+
+  function addKnot(): void {
+    if (!resolution) return;
+    const last = resolution.knots[resolution.knots.length - 1];
+    const nextX = last ? last.x + 2000 : 1000;
+    const nextP = last ? Math.min(1000, last.pPermille + 20) : 350;
+    onPatch({
+      hit_curve: [...resolution.knots.map((k) => [k.x, k.pPermille]), [nextX, nextP]],
+    });
+  }
+
+  function removeKnot(idx: number): void {
+    if (!resolution || resolution.knots.length <= 2) return;
+    onPatch({
+      hit_curve: resolution.knots
+        .filter((_, i) => i !== idx)
+        .map((k) => [k.x, k.pPermille]),
+    });
+  }
+
+  function patchErrorTerm(key: string, val: number): void {
+    if (!resolution) return;
+    onPatch({
+      error_terms: {
+        shooter_speed: resolution.errorTerms.shooterSpeed,
+        target_lateral_speed: resolution.errorTerms.targetLateralSpeed,
+        gunnery: resolution.errorTerms.gunnery,
+        sensor_condition: resolution.errorTerms.sensorCondition,
+        [key]: Math.max(0, Math.min(5000, Math.round(val))),
+      },
+    });
+  }
+
+  function handleNormalizeResolution(): void {
+    const res = normalizeResolutionCurve(def);
+    if (res.fixedCount > 0) onPatch(res.patch);
+  }
+
+  function handleNormalizePlant(): void {
+    const res = normalizePowerPlant(def);
+    if (res.fixedCount > 0) onPatch(res.patch);
+  }
 </script>
 
 {#if kind === "resolution" && resolution && shotProbe}
@@ -108,10 +166,117 @@
       </label>
     </div>
     {#if resolution.warnings.length > 0}
-      {#each resolution.warnings as w, idx (idx)}
-        <div class="bp-warn">Warning: {w}</div>
-      {/each}
+      <div class="bp-audit-warn" data-testid="resolution-curve-warnings">
+        {#each resolution.warnings as w, idx (idx)}
+          <div class="bp-warn">Warning: {w}</div>
+        {/each}
+        <button type="button" class="bp-fix-btn" onclick={handleNormalizeResolution}>
+          Normalize Hit Curve &amp; Bounds
+        </button>
+      </div>
     {/if}
+
+    <div class="bp-subbox" data-testid="resolution-error-terms">
+      <div class="bp-head">
+        <strong>Error-Cone Weight Multipliers (permille)</strong>
+      </div>
+      <div class="bp-grid">
+        <label class="bp-field">
+          <span>Shooter Speed</span>
+          <input
+            type="number"
+            min="0"
+            max="5000"
+            step="50"
+            value={resolution.errorTerms.shooterSpeed}
+            oninput={(e) => patchErrorTerm("shooter_speed", Number((e.currentTarget as HTMLInputElement).value) || 0)}
+          />
+        </label>
+        <label class="bp-field">
+          <span>Target Lateral</span>
+          <input
+            type="number"
+            min="0"
+            max="5000"
+            step="50"
+            value={resolution.errorTerms.targetLateralSpeed}
+            oninput={(e) => patchErrorTerm("target_lateral_speed", Number((e.currentTarget as HTMLInputElement).value) || 0)}
+          />
+        </label>
+        <label class="bp-field">
+          <span>Gunnery Weight</span>
+          <input
+            type="number"
+            min="0"
+            max="5000"
+            step="50"
+            value={resolution.errorTerms.gunnery}
+            oninput={(e) => patchErrorTerm("gunnery", Number((e.currentTarget as HTMLInputElement).value) || 0)}
+          />
+        </label>
+        <label class="bp-field">
+          <span>Sensor Condition</span>
+          <input
+            type="number"
+            min="0"
+            max="5000"
+            step="50"
+            value={resolution.errorTerms.sensorCondition}
+            oninput={(e) => patchErrorTerm("sensor_condition", Number((e.currentTarget as HTMLInputElement).value) || 0)}
+          />
+        </label>
+      </div>
+    </div>
+
+    <div class="bp-subbox" data-testid="resolution-knot-editor">
+      <div class="bp-head">
+        <strong>Hit-Curve Knots ({resolution.knots.length})</strong>
+        <button type="button" class="bp-small-btn" onclick={addKnot}>+ Add Knot</button>
+      </div>
+      <div class="knot-list">
+        {#each resolution.knots as k, idx (idx)}
+          <div class="knot-row">
+            <span class="knot-idx">#{idx + 1}</span>
+            <input
+              type="number"
+              min="0"
+              step="50"
+              aria-label="Knot {idx + 1} x ratio"
+              value={k.x}
+              onchange={(e) => updateKnot(idx, 0, Number((e.currentTarget as HTMLInputElement).value) || 0)}
+            />
+            <input
+              type="number"
+              min="0"
+              max="1000"
+              step="10"
+              aria-label="Knot {idx + 1} permille"
+              value={k.pPermille}
+              onchange={(e) => updateKnot(idx, 1, Number((e.currentTarget as HTMLInputElement).value) || 0)}
+            />
+            <span class="knot-pct">{(k.pPermille / 10).toFixed(1)}%</span>
+            {#if resolution.knots.length > 2}
+              <button type="button" class="bp-small-btn" onclick={() => removeKnot(idx)}>×</button>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    </div>
+
+    <div class="bp-subbox" data-testid="resolution-reference-table">
+      <strong>Canonical Engagement Table (Doc 16 §3.5)</strong>
+      <div class="breach-list">
+        {#each referenceRows as row (row.label)}
+          <div class="breach-row">
+            <span class="breach-lbl">{row.label}</span>
+            <div class="bar-track">
+              <div class="bar-fill hit-fill" style={`width: ${Math.min(100, row.hitChancePct)}%`}></div>
+            </div>
+            <span class="breach-val">{row.hitChancePct.toFixed(1)}% (x={row.xRatio})</span>
+          </div>
+        {/each}
+      </div>
+    </div>
   </div>
 {:else if kind === "ammunition" && ammo}
   <div class="bp-card">
@@ -234,9 +399,14 @@
       </label>
     </div>
     {#if plant.warnings.length > 0}
-      {#each plant.warnings as w, idx (idx)}
-        <div class="bp-warn">Warning: {w}</div>
-      {/each}
+      <div class="bp-audit-warn" data-testid="plant-lifecycle-warnings">
+        {#each plant.warnings as w, idx (idx)}
+          <div class="bp-warn">Warning: {w}</div>
+        {/each}
+        <button type="button" class="bp-fix-btn" onclick={handleNormalizePlant}>
+          Normalize Plant Lifecycle
+        </button>
+      </div>
     {/if}
   </div>
 {/if}
@@ -363,5 +533,63 @@
   .bp-warn {
     color: #ff7b72;
     font-size: 11px;
+  }
+  .bp-audit-warn {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    background: rgba(248, 81, 73, 0.08);
+    border: 1px solid rgba(248, 81, 73, 0.35);
+  }
+  .bp-fix-btn,
+  .bp-small-btn {
+    align-self: flex-start;
+    background: rgba(56, 139, 253, 0.18);
+    border: 1px solid rgba(88, 166, 255, 0.55);
+    color: #79c0ff;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .bp-subbox {
+    border-top: 1px solid #21262d;
+    padding-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 11px;
+  }
+  .knot-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .knot-row {
+    display: grid;
+    grid-template-columns: 28px 1fr 1fr 48px auto;
+    align-items: center;
+    gap: 5px;
+  }
+  .knot-row input {
+    background: #090c10;
+    color: #e6edf3;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 2px 5px;
+    font: inherit;
+    font-size: 11px;
+  }
+  .knot-idx,
+  .knot-pct {
+    color: #8b949e;
+    font-family: monospace;
+  }
+  .hit-fill {
+    background: #3fb950;
   }
 </style>
