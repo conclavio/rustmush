@@ -17,15 +17,19 @@
     addStationStorefrontItem,
     buildStationOverlays,
     castPackIdForStation,
+    duplicateStationRoom,
     extractStationBlueprint,
+    removeStationDeck,
     removeStationExit,
     removeStationFeature,
     removeStationRoom,
     removeStationStorefrontItem,
+    renameStationDeck,
     snapToGrid,
     updateStationExit,
     updateStationRoomMeta,
     updateStationRoomRect,
+    updateStationStorefrontItem,
     upsertStationNpcInCastDoc,
     upsertStationStorefrontInLaneDoc,
     validateStationBlueprint,
@@ -453,6 +457,38 @@
     onStatus?.(`Added deck "${label}".`);
   }
 
+  function handleRenameActiveDeck(nextName: string): void {
+    if (!documentJson) return;
+    const updated = renameStationDeck(documentJson, activeDeck, nextName);
+    if (updated !== documentJson) {
+      onChange(updated);
+      onStatus?.(`Renamed Deck ${activeDeck} to "${nextName.trim()}".`);
+    }
+  }
+
+  function handleRemoveActiveDeck(): void {
+    if (!documentJson || !blueprint) return;
+    const res = removeStationDeck(documentJson, activeDeck);
+    if (!res.removed) {
+      onError?.(res.error ?? `Could not remove Deck ${activeDeck}.`);
+      return;
+    }
+    const removedIdx = activeDeck;
+    const fallbackDeck = blueprint.decks.find((d) => d.index !== removedIdx);
+    if (fallbackDeck) activeDeck = fallbackDeck.index;
+    onChange(res.doc);
+    onStatus?.(`Removed empty Deck ${removedIdx}.`);
+  }
+
+  function handleDuplicateSelectedRoom(): void {
+    if (!documentJson || !selectedRoom) return;
+    const res = duplicateStationRoom(documentJson, selectedRoom.id);
+    if (!res.roomId) return;
+    selectedRoomId = res.roomId;
+    onChange(res.doc);
+    onStatus?.(`Duplicated ${selectedRoom.id} -> ${res.roomId}.`);
+  }
+
   function handleQuickFeature(kind: "counter" | "wall"): void {
     if (!documentJson || !selectedRoom) return;
     const [x0, y0, x1, y1] = selectedRoom.rect;
@@ -702,6 +738,33 @@
           />
           <button type="button" onclick={handleAddDeck}>+ Deck</button>
         </div>
+        {#if blueprint.decks.find((d) => d.index === activeDeck)}
+          {@const curDeck = blueprint.decks.find((d) => d.index === activeDeck)!}
+          {@const activeDeckEmpty =
+            blueprint.rooms.every((r) => r.floorIndex !== activeDeck) &&
+            blueprint.features.every((f) => f.floorIndex !== activeDeck)}
+          <div class="inline-add">
+            <input
+              type="text"
+              value={curDeck.name}
+              aria-label="Active deck name"
+              onchange={(e) => handleRenameActiveDeck((e.currentTarget as HTMLInputElement).value)}
+            />
+            <button
+              type="button"
+              class="danger-btn"
+              disabled={blueprint.decks.length <= 1 || !activeDeckEmpty}
+              title={blueprint.decks.length <= 1
+                ? "At least one deck is required"
+                : !activeDeckEmpty
+                  ? "Move or remove all rooms and features on this deck before removing it"
+                  : `Remove empty Deck ${activeDeck}`}
+              onclick={handleRemoveActiveDeck}
+            >
+              Remove Deck
+            </button>
+          </div>
+        {/if}
       </div>
 
       <div class="tool-controls">
@@ -1301,17 +1364,22 @@
             <div class="insp-section">
               <div class="sec-head">
                 <strong>{selectedRoom.id}</strong>
-                <button
-                  type="button"
-                  class="danger-btn"
-                  onclick={() => {
-                    if (!documentJson) return;
-                    onChange(removeStationRoom(documentJson, selectedRoom.id));
-                    selectedRoomId = null;
-                  }}
-                >
-                  Delete Room
-                </button>
+                <div class="row-btns">
+                  <button type="button" onclick={handleDuplicateSelectedRoom}>
+                    Duplicate Room
+                  </button>
+                  <button
+                    type="button"
+                    class="danger-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      onChange(removeStationRoom(documentJson, selectedRoom.id));
+                      selectedRoomId = null;
+                    }}
+                  >
+                    Delete Room
+                  </button>
+                </div>
               </div>
               <label class="field">
                 <span>Name</span>
@@ -1417,7 +1485,9 @@
                 <button type="button" onclick={() => nudgeSelectedRoom(-5, 0)}>W</button>
                 <button type="button" onclick={() => nudgeSelectedRoom(5, 0)}>E</button>
                 <button type="button" onclick={() => nudgeSelectedRoom(0, 0, 5, 0)}>W+</button>
+                <button type="button" onclick={() => nudgeSelectedRoom(0, 0, -5, 0)}>W-</button>
                 <button type="button" onclick={() => nudgeSelectedRoom(0, 0, 0, 5)}>H+</button>
+                <button type="button" onclick={() => nudgeSelectedRoom(0, 0, 0, -5)}>H-</button>
               </div>
               <div class="quick-actions">
                 <button type="button" onclick={() => handleQuickFeature("counter")}>Add Counter</button>
@@ -1500,15 +1570,58 @@
             <div class="insp-section">
               <strong>Storefront Manifolds ({blueprint.items.filter((it) => it.room === selectedRoom.id).length})</strong>
               {#each blueprint.items.filter((it) => it.room === selectedRoom.id) as item (item.id)}
-                <div class="list-row">
-                  <span><code>{item.id}</code> — {item.name}</span>
-                  <button
-                    type="button"
-                    class="danger-btn"
-                    onclick={() => documentJson && onChange(removeStationStorefrontItem(documentJson, item.id))}
-                  >
-                    Remove
-                  </button>
+                <div class="manifold-card">
+                  <div class="list-row">
+                    <code>{item.id}</code>
+                    <button
+                      type="button"
+                      class="danger-btn"
+                      onclick={() => documentJson && onChange(removeStationStorefrontItem(documentJson, item.id))}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                  <div class="field-row">
+                    <input
+                      type="text"
+                      aria-label={`Manifold ${item.id} name`}
+                      value={item.name}
+                      onchange={(e) =>
+                        documentJson &&
+                        onChange(
+                          updateStationStorefrontItem(documentJson, item.id, {
+                            name: (e.currentTarget as HTMLInputElement).value,
+                          }),
+                        )}
+                    />
+                    <select
+                      aria-label={`Manifold ${item.id} room`}
+                      value={item.room}
+                      onchange={(e) =>
+                        documentJson &&
+                        onChange(
+                          updateStationStorefrontItem(documentJson, item.id, {
+                            room: (e.currentTarget as HTMLSelectElement).value,
+                          }),
+                        )}
+                    >
+                      {#each blueprint.rooms as rm (rm.id)}
+                        <option value={rm.id}>{rm.name}</option>
+                      {/each}
+                    </select>
+                  </div>
+                  <input
+                    type="text"
+                    aria-label={`Manifold ${item.id} description`}
+                    value={item.desc}
+                    onchange={(e) =>
+                      documentJson &&
+                      onChange(
+                        updateStationStorefrontItem(documentJson, item.id, {
+                          desc: (e.currentTarget as HTMLInputElement).value,
+                        }),
+                      )}
+                  />
                 </div>
               {/each}
               <div class="inline-add">
@@ -2089,5 +2202,14 @@
   .prose-finding-row.err {
     color: #ffa198;
     border-color: rgba(248, 81, 73, 0.38);
+  }
+  .manifold-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 5px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid #30363d;
+    border-radius: 4px;
   }
 </style>

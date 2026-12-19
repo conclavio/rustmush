@@ -152,4 +152,65 @@ describe("StationLayoutStudio component", () => {
     await fireEvent.change(jumpSelect, { target: { value: "room.c00_cargo" } });
     expect(getByText("Freight Vault")).toBeTruthy();
   });
+
+  it("duplicates rooms without copying port.dock, renames/removes empty decks, and edits storefront manifolds inline", async () => {
+    const doc = makeStationDoc() as Record<string, unknown>;
+    const entries = doc.entries as Record<string, unknown>;
+    entries["item.berth_manifold"] = {
+      kind: "item",
+      def: {
+        name: "Berth Manifold",
+        desc: "Cargo transfer desk.",
+        room: "room.c01_berth",
+      },
+    };
+
+    let currentDoc = doc as JsonValue;
+    const onChange = vi.fn((next: JsonValue) => {
+      currentDoc = next;
+    });
+
+    const { getByRole, getByLabelText, rerender } = render(StationLayoutStudio, {
+      props: {
+        documentJson: currentDoc,
+        catalog: null,
+        rpc: null,
+        onChange,
+      },
+    });
+
+    // Duplicate room.c01_berth -> creates room.c01_berth_copy without port.dock
+    await fireEvent.click(getByRole("button", { name: "Duplicate Room" }));
+    const dupEntries = (currentDoc as { entries: Record<string, { def: { name: string; markers?: string[] } }> }).entries;
+    expect(dupEntries["room.c01_berth_copy"]).toBeTruthy();
+    expect(dupEntries["room.c01_berth_copy"]!.def.name).toBe("Visiting Berth Gallery (Copy)");
+    expect(dupEntries["room.c01_berth_copy"]!.def.markers).toBeUndefined();
+
+    // Edit storefront manifold name inline before re-rendering
+    await fireEvent.change(getByLabelText("Manifold item.berth_manifold name"), {
+      target: { value: "Dockside Exchange Manifold" },
+    });
+    const mfEntries = (currentDoc as { entries: Record<string, { def: { name: string } }> }).entries;
+    expect(mfEntries["item.berth_manifold"]!.def.name).toBe("Dockside Exchange Manifold");
+
+    // Switch to empty Deck 0 (Freight Deck), rename it, then remove it
+    await rerender({ documentJson: currentDoc, catalog: null, rpc: null, onChange });
+    await fireEvent.click(getByRole("tab", { name: /Deck 0: Freight Deck/i }));
+    await fireEvent.change(getByLabelText("Active deck name"), {
+      target: { value: "Lower Cargo Deck" },
+    });
+    const renamedStruct = (
+      currentDoc as { entries: Record<string, { def: { floors: Array<{ index: number; name: string }> } }> }
+    ).entries["structure.freeport_hub"]!.def;
+    expect(renamedStruct.floors.find((f) => f.index === 0)?.name).toBe("Lower Cargo Deck");
+
+    await rerender({ documentJson: currentDoc, catalog: null, rpc: null, onChange });
+    const removeDeckBtn = getByRole("button", { name: "Remove Deck" }) as HTMLButtonElement;
+    expect(removeDeckBtn.disabled).toBe(false);
+    await fireEvent.click(removeDeckBtn);
+    const prunedStruct = (
+      currentDoc as { entries: Record<string, { def: { floors: Array<{ index: number }> } }> }
+    ).entries["structure.freeport_hub"]!.def;
+    expect(prunedStruct.floors.some((f) => f.index === 0)).toBe(false);
+  });
 });

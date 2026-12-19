@@ -115,6 +115,46 @@ namespace TacSim.Tests
             Assert.IsNull(bp.Rooms.Find(r => r.Id == officeId));
             Assert.IsNull(bp.Exits.Find(e => e.Id == exitId));
             Assert.IsTrue(TacSimStationLayoutModel.Validate(bp).Exists(i => i.Code == "dangling_item_room"));
+
+            // Duplicate room strips port.dock, offsets non-overlapping footprint; rename/remove deck guards non-empty decks
+            doc = TacSimStationLayoutModel.DuplicateRoom(doc, "room.c01_berth", out string copyRoomId);
+            Assert.AreEqual("room.c01_berth_copy", copyRoomId);
+            bp = TacSimStationLayoutModel.ParseBlueprint(doc);
+            var copyRoom = bp.Rooms.Find(r => r.Id == copyRoomId);
+            Assert.IsNotNull(copyRoom);
+            Assert.AreEqual("Visiting Berth Gallery (Copy)", copyRoom.Name);
+            Assert.IsFalse(copyRoom.Markers.Contains("port.dock"));
+
+            doc = TacSimStationLayoutModel.RenameDeck(doc, 0, "Lower Freight Deck");
+            bp = TacSimStationLayoutModel.ParseBlueprint(doc);
+            Assert.AreEqual("Lower Freight Deck", bp.Decks.Find(d => d.Index == 0).Name);
+
+            // Cannot remove non-empty Deck 1; CAN remove empty Deck 0
+            doc = TacSimStationLayoutModel.RemoveDeck(doc, 1, out string nonEmptyErr);
+            Assert.IsFalse(string.IsNullOrEmpty(nonEmptyErr));
+            doc = TacSimStationLayoutModel.RemoveDeck(doc, 0, out string emptyErr);
+            Assert.IsTrue(string.IsNullOrEmpty(emptyErr));
+            bp = TacSimStationLayoutModel.ParseBlueprint(doc);
+            Assert.IsNull(bp.Decks.Find(d => d.Index == 0));
+
+            // Update/remove exit, feature, and storefront manifold parity
+            doc = TacSimStationLayoutModel.UpdateExit(doc, "exit.c01_c03", "hatch", "crew_key", "hidden");
+            bp = TacSimStationLayoutModel.ParseBlueprint(doc);
+            var updEx = bp.Exits.Find(e => e.Id == "exit.c01_c03");
+            Assert.AreEqual("hatch", updEx.PortalMode);
+            Assert.AreEqual("crew_key", updEx.Lock);
+            doc = TacSimStationLayoutModel.RemoveExit(doc, "exit.c01_c03");
+            doc = TacSimStationLayoutModel.RemoveFeature(doc, featId);
+            doc = TacSimStationLayoutModel.UpdateStorefrontItem(doc, itemId, "Spares Cage Mk2", "Updated alloy spares.", "room.c01_berth");
+            bp = TacSimStationLayoutModel.ParseBlueprint(doc);
+            var updItem = bp.Items.Find(i => i.Id == itemId);
+            Assert.AreEqual("Spares Cage Mk2", updItem.Name);
+            Assert.AreEqual("room.c01_berth", updItem.Room);
+            doc = TacSimStationLayoutModel.RemoveStorefrontItem(doc, itemId);
+            bp = TacSimStationLayoutModel.ParseBlueprint(doc);
+            Assert.IsNull(bp.Exits.Find(e => e.Id == "exit.c01_c03"));
+            Assert.IsNull(bp.Features.Find(f => f.Id == featId));
+            Assert.IsNull(bp.Items.Find(i => i.Id == itemId));
         }
 
         [Test]
@@ -274,6 +314,33 @@ namespace TacSim.Tests
             Assert.Greater(seeded, 0);
             Assert.IsNotNull(committed);
             Assert.Greater(committed["entries"][lowerId]["def"]["details"].Count, 0);
+
+            // Exercise room duplicate, deck rename/remove, exit update/remove, feature remove, and manifold update/remove on view
+            view.Refresh(committed, ContentStudioCatalog.Empty(), lowerId);
+            string dupId = view.TriggerDuplicateSelectedRoom();
+            Assert.AreEqual(lowerId + "_copy", dupId);
+            Assert.IsTrue(committed["entries"].ContainsKey(dupId));
+
+            view.Refresh(committed, ContentStudioCatalog.Empty(), "room.c01_berth");
+            Assert.IsTrue(view.TriggerRenameActiveDeck("Concourse Deck"));
+            Assert.AreEqual("Concourse Deck", TacSimStationLayoutModel.ParseBlueprint(committed).Decks.Find(d => d.Index == 1).Name);
+
+            view.Refresh(committed, ContentStudioCatalog.Empty(), "room.c01_berth");
+            Assert.IsFalse(view.TriggerRemoveActiveDeck(out string busyDeckErr));
+            Assert.IsFalse(string.IsNullOrEmpty(busyDeckErr));
+
+            Assert.IsTrue(view.TriggerUpdateStorefrontItem("item.occator_manifold", "Occator Exchange", "Updated board.", "room.c01_berth"));
+            Assert.AreEqual("Occator Exchange", committed["entries"]["item.occator_manifold"]["def"].Str("name", string.Empty));
+            view.Refresh(committed, ContentStudioCatalog.Empty(), "room.c01_berth");
+            Assert.IsTrue(view.TriggerRemoveStorefrontItem("item.occator_manifold"));
+            Assert.IsFalse(committed["entries"].ContainsKey("item.occator_manifold"));
+
+            view.Refresh(committed, ContentStudioCatalog.Empty(), "room.c01_berth");
+            Assert.IsTrue(view.TriggerUpdateExit("exit.c01_c03", "open"));
+            Assert.AreEqual("open", committed["entries"]["exit.c01_c03"]["def"]["portal"].Str("mode", string.Empty));
+            view.Refresh(committed, ContentStudioCatalog.Empty(), "room.c01_berth");
+            Assert.IsTrue(view.TriggerRemoveExit("exit.c01_c03"));
+            Assert.IsFalse(committed["entries"].ContainsKey("exit.c01_c03"));
 
             UnityEngine.Object.DestroyImmediate(go);
         }
