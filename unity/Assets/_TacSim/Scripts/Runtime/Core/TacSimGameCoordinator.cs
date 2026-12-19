@@ -1150,10 +1150,16 @@ namespace TacSim.Core
                     Hud.AppendLogLine($"<color=#88CCFF>[NET]</color> {MushProtocol.EscapeUnityRichText(MushAuthClient.RedactSensitiveTokens(status))}");
             };
             _ws.OnFatalSessionEnded += HandleFatalSessionEnded;
+            _ws.OnCommandRejected += reason =>
+            {
+                if (Hud != null && !string.IsNullOrEmpty(reason))
+                    Hud.AppendLogLine($"<color=#FF8866>[INPUT]</color> {MushProtocol.EscapeUnityRichText(reason)}");
+            };
         }
 
         private bool _awaitingAppendedTradePage;
         private float _silentUiQueryUntilUnscaled;
+        private float _lastVisibleCommandUnscaled = -100f;
 
         private void Update()
         {
@@ -1732,6 +1738,8 @@ namespace TacSim.Core
         public void SyncStageDirectorForTests(bool isAboardShip = false) => _stageDirector?.SyncFrame(isAboardShip, isTextInputFocused: false);
         public void TriggerSpaceQuickFireForTests() => HandleSpaceQuickFire();
         public void TriggerSpaceCombatHotkeyForTests(string actionKey, bool shiftHeld = false) => HandleSpaceCombatHotkey(actionKey, shiftHeld);
+        public void DispatchCommandForTests(string cmd) => ExecutePlayerCommand(cmd);
+        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine);
 
         private void HandleSpaceQuickFire()
         {
@@ -5181,10 +5189,15 @@ namespace TacSim.Core
             string safeCmd = MushProtocol.EscapeUnityRichText(cmd);
             if (isSilentQuery)
             {
-                _silentUiQueryUntilUnscaled = Time.unscaledTime + 2.0f;
+                // Review B-46: Do not arm the silent suppression window right after a visible mutation command
+                // (e.g. QUEUE LOOP emitting `+ship/order ...` followed immediately by `+ship/orders`), or the
+                // visible command's own server replies would be swallowed.
+                if (Time.unscaledTime - _lastVisibleCommandUnscaled >= 2.0f)
+                    _silentUiQueryUntilUnscaled = Time.unscaledTime + 2.0f;
             }
             else
             {
+                _lastVisibleCommandUnscaled = Time.unscaledTime;
                 _silentUiQueryUntilUnscaled = 0f;
                 Hud.AppendLogLine($"<color=#66CCFF>> {safeCmd}</color>");
             }
@@ -6146,6 +6159,7 @@ namespace TacSim.Core
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
 
             bool suppressCommsSpam = Hud.IsModalOpen &&
+                _silentUiQueryUntilUnscaled > 0f &&
                 Time.unscaledTime <= _silentUiQueryUntilUnscaled &&
                 !TacSimUiCommandSanitizer.ShouldAlwaysShowInComms(plainLine);
             if (!suppressCommsSpam)

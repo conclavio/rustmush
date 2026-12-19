@@ -2604,7 +2604,6 @@ export function computeBulletinArbitrageOpportunities(opts: {
 
   const byGood = marketBulletins?.byGood ?? null;
   const bestByKey = new Map<string, BulletinArbitrageOpportunity>();
-  let anyBulletinEvaluated = false;
 
   if (byGood && Object.keys(byGood).length > 0) {
     const normalizedBulletinIndex = new Map<string, PortBulletinQuote[]>();
@@ -2629,7 +2628,6 @@ export function computeBulletinArbitrageOpportunities(opts: {
 
       for (const q of quotes) {
         if (q.isCurrentPort) continue;
-        anyBulletinEvaluated = true;
         if (typeof q.bestBidMinor !== "number" || q.bestBidMinor <= ask.unitPriceMinor) continue;
         // Review B-55: exhausted remote bid (`bidQty <= 0`) buys zero units — never treat as unlimited.
         if (q.bidQty <= 0) continue;
@@ -2661,34 +2659,8 @@ export function computeBulletinArbitrageOpportunities(opts: {
     }
   }
 
-  // Fallback to classic Ceres <-> Stickney corridor reference bids when no bulletins are present.
-  if (!anyBulletinEvaluated && bestByKey.size === 0 && venue) {
-    const fallback = computeProfitableCorridorLoad(
-      venue,
-      asks,
-      goodsById,
-      stowage,
-      creditsMinor,
-      reserved,
-    );
-    if (fallback) {
-      const destPortId = fallback.destLabel.toLowerCase().includes("ceres") ? "ceres" : "stickney";
-      const remoteUnitBidMinor =
-        fallback.ask.unitPriceMinor + Math.round(fallback.estProfitMinor / Math.max(1, fallback.qty));
-      bestByKey.set(`${normalizeArbitrageGoodSlug(fallback.ask.goodId)}->${destPortId}`, {
-        ask: fallback.ask,
-        qty: fallback.qty,
-        destPortId,
-        destLabel: fallback.destLabel,
-        totalCostMinor: fallback.totalCostMinor,
-        estProfitMinor: fallback.estProfitMinor,
-        unitProfitCr: fallback.unitProfitCr,
-        remoteUnitBidMinor,
-        reservedFuelMinor: fallback.reservedFuelMinor,
-        isBulletinBacked: false,
-      });
-    }
-  }
+  // Review B-44: Show nothing when no live remote bulletin bid is known (never fall back to hard-coded bids).
+  void venue;
 
   const ranked = [...bestByKey.values()].sort(
     (a, b) => b.estProfitMinor - a.estProfitMinor || b.unitProfitCr - a.unitProfitCr,
@@ -2697,8 +2669,9 @@ export function computeBulletinArbitrageOpportunities(opts: {
 }
 
 /**
- * Wave 171: Computes a fuel-safe profitable corridor cargo load that fits the ship's remaining
+ * Wave 171 / Review B-44: Computes a fuel-safe profitable corridor cargo load that fits the ship's remaining
  * hold mass & volume while reserving credits for any missing route fuel & provisions top-up.
+ * Requires live remote Daily Port Bulletin bids — returns `null` when remote bids are unknown.
  */
 export function computeProfitableCorridorLoad(
   venue: string | null | undefined,
@@ -2707,60 +2680,29 @@ export function computeProfitableCorridorLoad(
   stowage: StowageSnapshot,
   creditsMinor: number,
   routeReserveMinor = 0,
+  marketBulletins?: PortTradeSnapshot["marketBulletins"],
 ): ProfitableCorridorLoadPlan | null {
-  if (!venue || asks.length === 0 || creditsMinor <= 0) return null;
-  const v = venue.trim().toLowerCase();
-  const isCeres = v.includes("ceres") || v.includes("occator") || v.includes("freeport");
-  const isStickney = v.includes("stickney") || v.includes("phobos");
-  if (!isCeres && !isStickney) return null;
-
-  const reserved = Math.max(0, Math.trunc(routeReserveMinor));
-  const spendableMinor = Math.max(0, creditsMinor - reserved);
-  if (spendableMinor <= 0) return null;
-
-  let best: ProfitableCorridorLoadPlan | null = null;
-  for (const ask of asks) {
-    if (ask.side !== "ask" || ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
-    const g = ask.goodId
-      .trim()
-      .toLowerCase()
-      .replace(/^tacsim:/, "")
-      .replace(/[\s-]+/g, "_");
-    let refBidMinor = 0;
-    let destLabel = "";
-    if (isCeres && (g === "metals" || g === "metal_concentrate" || g === "refined_metals")) {
-      refBidMinor = 28000;
-      destLabel = "Stickney Yards";
-    } else if (isStickney && g === "industrial_parts") {
-      refBidMinor = 60000;
-      destLabel = "Ceres Freeport";
-    } else {
-      continue;
-    }
-    const unitMarginMinor = refBidMinor - ask.unitPriceMinor;
-    if (unitMarginMinor <= 0) continue;
-
-    const fitUnits = computeRemainingFitUnits(ask, goodsById, stowage);
-    if (fitUnits === null || fitUnits <= 0) continue;
-    const affordUnits = Math.floor(spendableMinor / ask.unitPriceMinor);
-    const qty = Math.min(ask.quantity, fitUnits, affordUnits);
-    if (qty <= 0) continue;
-
-    const totalCostMinor = qty * ask.unitPriceMinor;
-    const estProfitMinor = qty * unitMarginMinor;
-    if (!best || estProfitMinor > best.estProfitMinor) {
-      best = {
-        ask,
-        qty,
-        destLabel,
-        totalCostMinor,
-        estProfitMinor,
-        unitProfitCr: Math.floor(unitMarginMinor / 100),
-        reservedFuelMinor: reserved,
-      };
-    }
-  }
-  return best;
+  if (!venue || asks.length === 0 || creditsMinor <= 0 || !marketBulletins) return null;
+  const best = computeBulletinArbitrageOpportunities({
+    venue,
+    asks,
+    marketBulletins,
+    goodsById,
+    stowage,
+    creditsMinor,
+    routeReserveMinor,
+    maxResults: 1,
+  })[0];
+  if (!best) return null;
+  return {
+    ask: best.ask,
+    qty: best.qty,
+    destLabel: best.destLabel,
+    totalCostMinor: best.totalCostMinor,
+    estProfitMinor: best.estProfitMinor,
+    unitProfitCr: best.unitProfitCr,
+    reservedFuelMinor: best.reservedFuelMinor,
+  };
 }
 
 export function supportsKirkwoodViaOption(
@@ -3298,20 +3240,12 @@ export function computeAskTradePreview(
 
   let bestRemoteBidMinor: number | null = null;
   let bestRemotePortName: string | null = null;
+  // Review B-44: Only show remote resale profit backed by live Daily Bulletin bids; never fall back to hard-coded bids.
+  void venue;
   const bestRemote = getBestBulletinBid(trade, row.goodId, true);
   if (bestRemote && bestRemote.bestBidMinor !== null && bestRemote.bestBidMinor > row.unitPriceMinor && row.unitPriceMinor > 0) {
     bestRemoteBidMinor = bestRemote.bestBidMinor;
     bestRemotePortName = bestRemote.portName;
-  } else if (venue && row.unitPriceMinor > 0) {
-    const v = venue.trim().toLowerCase();
-    const g = canonicalCargoGoodSlug(row.goodId);
-    if ((v.includes("ceres") || v.includes("occator") || v.includes("freeport")) && g === "metals" && row.unitPriceMinor < 28000) {
-      bestRemoteBidMinor = 28000;
-      bestRemotePortName = "Stickney";
-    } else if ((v.includes("stickney") || v.includes("phobos")) && g === "industrial_parts" && row.unitPriceMinor < 60000) {
-      bestRemoteBidMinor = 60000;
-      bestRemotePortName = "Ceres";
-    }
   }
   const projectedProfitMinor =
     bestRemoteBidMinor !== null && row.unitPriceMinor > 0 && bestRemoteBidMinor > row.unitPriceMinor
