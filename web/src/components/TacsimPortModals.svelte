@@ -94,7 +94,6 @@
     computeCargoPortfolioSummary,
     computeDockedTurnaroundPlan,
     computeMaxFitQuantity,
-    computeProfitableCorridorLoad,
     computeRemainingFitUnits,
     evaluateExchangeHoldLiquidation,
     computeRouteSupplyTopUps,

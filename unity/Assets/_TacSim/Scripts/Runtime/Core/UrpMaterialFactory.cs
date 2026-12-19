@@ -89,13 +89,27 @@ namespace TacSim.Core
         private static Shader FindLitShader() => FindSafeLitShader();
         private static Shader FindUnlitShader() => FindSafeUnlitShader();
 
+        private static string FormatColorCacheKey(Color c)
+        {
+            int r = Mathf.RoundToInt(c.r * 255f);
+            int g = Mathf.RoundToInt(c.g * 255f);
+            int b = Mathf.RoundToInt(c.b * 255f);
+            int a = Mathf.RoundToInt(c.a * 255f);
+            return $"{r},{g},{b},{a}";
+        }
+
         public static Material GetOpaque(string key, Color albedo, float smoothness = 0.35f, float metallic = 0.25f)
         {
-            string fullKey = $"opaque:{key}";
+            // Review B-39: Include quantized albedo/surface values in the cache key so callers reusing
+            // a logical key with distinct colors (e.g. fallback avatars) never overwrite or alias each other.
+            int s = Mathf.RoundToInt(smoothness * 100f);
+            int m = Mathf.RoundToInt(metallic * 100f);
+            string fullKey = $"opaque:{key}:{FormatColorCacheKey(albedo)}:{s}:{m}";
             if (Cache.TryGetValue(fullKey, out Material existing) && existing != null)
                 return existing;
 
             var mat = CreateMaterialSafe(FindLitShader(), $"TacSim_{key}");
+            mat.color = albedo;
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", albedo);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", albedo);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
@@ -107,11 +121,13 @@ namespace TacSim.Core
 
         public static Material GetEmissive(string key, Color baseColor, Color hdrEmission)
         {
-            string fullKey = $"emissive:{key}";
+            // Review B-39: Include quantized base and emission colors in the cache key.
+            string fullKey = $"emissive:{key}:{FormatColorCacheKey(baseColor)}:{FormatColorCacheKey(hdrEmission)}";
             if (Cache.TryGetValue(fullKey, out Material existing) && existing != null)
                 return existing;
 
             var mat = CreateMaterialSafe(FindLitShader(), $"TacSim_Emissive_{key}");
+            mat.color = baseColor;
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", baseColor);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", baseColor);
             mat.EnableKeyword("_EMISSION");

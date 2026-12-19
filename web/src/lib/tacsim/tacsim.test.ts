@@ -5757,15 +5757,39 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       isPersonal: false,
       funded: true,
     };
-    const plan = computeProfitableCorridorLoad("ceres", [ceresAsk], goods, baseStow, 520000, 120000);
+    // Review B-44: Without live remote bulletins, computeProfitableCorridorLoad returns null (no hard-coded bids).
+    expect(computeProfitableCorridorLoad("ceres", [ceresAsk], goods, baseStow, 520000, 120000)).toBeNull();
+    const stickneyBulletins = {
+      publishedIcDay: 24,
+      publishedIcSecs: 0,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          {
+            venue: "stickney",
+            portId: "stickney",
+            portName: "Stickney Yards",
+            bestBidMinor: 28000,
+            bestBidText: "280.00cr",
+            bidQty: 40,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+      },
+    };
+    const plan = computeProfitableCorridorLoad("ceres", [ceresAsk], goods, baseStow, 520000, 120000, stickneyBulletins);
     expect(plan).not.toBeNull();
     expect(plan!.qty).toBe(20);
     expect(plan!.totalCostMinor).toBe(400000);
     expect(plan!.estProfitMinor).toBe(160000);
     expect(plan!.destLabel).toBe("Stickney Yards");
-    expect(computeProfitableCorridorLoad("ceres", [ceresAsk], goods, baseStow, 100000, 120000)).toBeNull();
+    expect(computeProfitableCorridorLoad("ceres", [ceresAsk], goods, baseStow, 100000, 120000, stickneyBulletins)).toBeNull();
 
-    // 2. Live Exchange modal with sky_chart.json reserves 1200cr for +30t Stickney fuel and offers Load 20 Metals
+    // 2. Live Exchange modal with sky_chart.json reserves 1200cr for +30t Stickney fuel and offers Load 20 Metals once live bulletins arrive
     let ws: FakeSocket | null = null;
     const app = new GameApp({
       url: "ws://test/ws",
@@ -5821,6 +5845,24 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           funded: true,
         },
       ],
+      market_bulletins: {
+        published_ic_day: 24,
+        age_ic_hours: 1,
+        cadence: "daily",
+        by_good: {
+          metals: [
+            {
+              venue: "stickney",
+              port_id: "stickney",
+              port_name: "Stickney Yards",
+              best_bid_minor: 28000,
+              best_bid_text: "280.00cr",
+              bid_qty: 40,
+              is_current_port: false,
+            },
+          ],
+        },
+      },
       ship: {
         hull_id: "#77",
         hull_name: "Drift Kestrel",
@@ -5849,7 +5891,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     const profitBanner = screen.getByRole("status", { name: "profitable corridor cargo loader" });
-    expect(profitBanner.textContent).toContain("[CORRIDOR CARGO]");
+    expect(profitBanner.textContent).toContain("[BULLETIN TRADE]");
     expect(profitBanner.textContent).toContain("20 Metals → Stickney Yards");
     expect(profitBanner.textContent).toContain("Est. +1600cr profit");
     expect(profitBanner.textContent).toContain("reserving 1200cr for fuel/stores");
@@ -17029,5 +17071,83 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
     helmSpy.mockRestore();
+  });
+
+  it("Review PR5 (B-44): arbitrage and ask resale previews return empty/null when remote port bulletins are absent", async () => {
+    const { computeBulletinArbitrageOpportunities, computeAskTradePreview } = await import("./trade");
+    const goods = parseGoodsJson(readRepoContent("market/goods.json"));
+    const stow = {
+      cargoKg: 0,
+      cargoMaxKg: 100000,
+      cargoL: 0,
+      cargoMaxL: 120000,
+      propellantKg: 60000,
+      propellantMaxKg: 80000,
+      provisionsCrewDays: 40,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+      items: [],
+    };
+    const ceresMetalsAsk = {
+      listingId: 201,
+      side: "ask" as const,
+      goodId: "tacsim:metals",
+      itemName: "Metals",
+      quantity: 50,
+      unit: "t",
+      unitPriceMinor: 20000,
+      unitPriceText: "200.00cr",
+      venue: "ceres",
+      vendorName: "Freeport",
+      isPersonal: false,
+      funded: true,
+    };
+    const stickneyPartsAsk = {
+      listingId: 202,
+      side: "ask" as const,
+      goodId: "tacsim:industrial_parts",
+      itemName: "Industrial Parts",
+      quantity: 20,
+      unit: "t",
+      unitPriceMinor: 45000,
+      unitPriceText: "450.00cr",
+      venue: "stickney",
+      vendorName: "Stickney Yards",
+      isPersonal: false,
+      funded: true,
+    };
+
+    expect(
+      computeBulletinArbitrageOpportunities({
+        venue: "ceres",
+        asks: [ceresMetalsAsk],
+        marketBulletins: null,
+        goodsById: goods,
+        stowage: stow,
+        creditsMinor: 500000,
+      }),
+    ).toEqual([]);
+    expect(
+      computeBulletinArbitrageOpportunities({
+        venue: "stickney",
+        asks: [stickneyPartsAsk],
+        marketBulletins: null,
+        goodsById: goods,
+        stowage: stow,
+        creditsMinor: 500000,
+      }),
+    ).toEqual([]);
+
+    const askPreviewCeres = computeAskTradePreview(
+      { marketBulletins: null, creditsMinor: 500000 },
+      "ceres",
+      ceresMetalsAsk,
+      10,
+      goods,
+      stow,
+      true,
+    );
+    expect(askPreviewCeres.bestRemoteBidMinor).toBeNull();
+    expect(askPreviewCeres.projectedProfitMinor).toBeNull();
   });
 });

@@ -107,6 +107,10 @@ namespace TacSim.UI
             @"^(?<polity>[^:]{2,64}):\s*(?<detail>.+)$",
             RegexOptions.Compiled);
 
+        private static readonly Regex RxFineClause = new Regex(
+            @"\bfines?\s+(?<list>#\d+(?:\s*(?:,|and)\s*#\d+)*)",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
         private static readonly Regex RxFineId = new Regex(
             @"#(?<id>\d+)",
             RegexOptions.Compiled);
@@ -391,12 +395,18 @@ namespace TacSim.UI
                         Polity = rm.Groups["polity"].Value.Trim(),
                         Detail = rm.Groups["detail"].Value.Trim()
                     };
-                    var fineMatches = RxFineId.Matches(entry.Detail);
-                    for (int i = 0; i < fineMatches.Count; i++)
+                    // Review B-46: Only capture `#digits` inside explicit `fine(s) #...` clauses so
+                    // unrelated `#id` mentions (e.g. faction #3 or hull #42) never become unpaid fine IDs.
+                    var clauseMatches = RxFineClause.Matches(entry.Detail);
+                    for (int c = 0; c < clauseMatches.Count; c++)
                     {
-                        string fid = fineMatches[i].Groups["id"].Value;
-                        if (!entry.UnpaidFineIds.Contains(fid))
-                            entry.UnpaidFineIds.Add(fid);
+                        var fineMatches = RxFineId.Matches(clauseMatches[c].Groups["list"].Value);
+                        for (int i = 0; i < fineMatches.Count; i++)
+                        {
+                            string fid = fineMatches[i].Groups["id"].Value;
+                            if (!entry.UnpaidFineIds.Contains(fid))
+                                entry.UnpaidFineIds.Add(fid);
+                        }
                     }
                     _snapshot.Restrictions.Add(entry);
                     return true;

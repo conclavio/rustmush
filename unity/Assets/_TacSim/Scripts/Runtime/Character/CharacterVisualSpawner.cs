@@ -73,6 +73,10 @@ namespace TacSim.Character
         private TacSimAvatarProfile _appliedAvatarProfile;
         private string _appliedAvatarWireSpec = string.Empty;
         private readonly List<Material> _ownedCustomMaterials = new List<Material>();
+        private readonly Dictionary<Renderer, Material[]> _originalRendererMaterials = new Dictionary<Renderer, Material[]>();
+
+        public int OwnedCustomMaterialCountForTests => _ownedCustomMaterials.Count;
+        public static int RepairedMaterialCacheCountForTests => RepairedMaterialCache.Count;
 
         public bool HasAuthoredLocomotionClips => _hasAuthoredLocomotionClips;
         public bool HasActiveVisual => _activeModel != null;
@@ -1225,6 +1229,7 @@ namespace TacSim.Character
         private void ClearCurrent()
         {
             ReleaseOwnedCustomMaterials();
+            _originalRendererMaterials.Clear();
             _appliedAvatarProfile = null;
             _appliedAvatarWireSpec = string.Empty;
             _animator = null;
@@ -1367,10 +1372,20 @@ namespace TacSim.Character
             bool backpackOn = profile.HasGear(AvatarGearFlags.Backpack);
 
             var suitClone = new Material(UrpMaterialFactory.GetOpaque("CustomFallbackSuit", primary, 0.48f, 0.35f));
+            if (suitClone.HasProperty("_BaseColor")) suitClone.SetColor("_BaseColor", primary);
+            if (suitClone.HasProperty("_Color")) suitClone.SetColor("_Color", primary);
             var skinTone = Color.Lerp(new Color(0.86f, 0.72f, 0.62f), new Color(0.42f, 0.28f, 0.20f), Mathf.Clamp01(profile.Face / 4f));
-            var headClone = new Material(UrpMaterialFactory.GetOpaque("CustomFallbackHead", headgearOn ? primary : skinTone, headgearOn ? 0.45f : 0.22f, headgearOn ? 0.3f : 0.05f));
+            Color headColor = headgearOn ? primary : skinTone;
+            var headClone = new Material(UrpMaterialFactory.GetOpaque("CustomFallbackHead", headColor, headgearOn ? 0.45f : 0.22f, headgearOn ? 0.3f : 0.05f));
+            if (headClone.HasProperty("_BaseColor")) headClone.SetColor("_BaseColor", headColor);
+            if (headClone.HasProperty("_Color")) headClone.SetColor("_Color", headColor);
             var visorClone = new Material(UrpMaterialFactory.GetEmissive("CustomFallbackVisor", accent * 0.45f, accent * 1.8f));
+            if (visorClone.HasProperty("_BaseColor")) visorClone.SetColor("_BaseColor", accent * 0.45f);
+            if (visorClone.HasProperty("_Color")) visorClone.SetColor("_Color", accent * 0.45f);
+            if (visorClone.HasProperty("_EmissionColor")) visorClone.SetColor("_EmissionColor", accent * 1.8f);
             var hairClone = new Material(UrpMaterialFactory.GetOpaque("CustomFallbackHair", hairCol, 0.2f, 0.05f));
+            if (hairClone.HasProperty("_BaseColor")) hairClone.SetColor("_BaseColor", hairCol);
+            if (hairClone.HasProperty("_Color")) hairClone.SetColor("_Color", hairCol);
             _ownedCustomMaterials.Add(suitClone);
             _ownedCustomMaterials.Add(headClone);
             _ownedCustomMaterials.Add(visorClone);
@@ -1743,15 +1758,31 @@ namespace TacSim.Character
             }
         }
 
+        private Material[] CaptureOrGetOriginalSharedMaterials(Renderer r)
+        {
+            if (r == null) return null;
+            if (_originalRendererMaterials.TryGetValue(r, out Material[] cached) && cached != null)
+                return cached;
+            Material[] live = r.sharedMaterials;
+            if (live == null) return null;
+            var copy = new Material[live.Length];
+            Array.Copy(live, copy, live.Length);
+            _originalRendererMaterials[r] = copy;
+            return copy;
+        }
+
         private void ApplyHairTintToRenderer(Renderer r, Material presetOverride, Color rootCol, Color tipCol, bool useOmbre)
         {
-            Material[] srcMats = r.sharedMaterials;
+            // Review B-54: Always clone from the immutable original (or sanitized preset) material rather
+            // than chaining clones of transient `_CustomHair` materials across edits.
+            Material[] srcMats = CaptureOrGetOriginalSharedMaterials(r);
             if (srcMats == null || srcMats.Length == 0) return;
             var next = new Material[srcMats.Length];
             for (int i = 0; i < srcMats.Length; i++)
             {
-                Material baseMat = presetOverride != null ? presetOverride : srcMats[i];
-                if (baseMat == null) continue;
+                Material rawBase = presetOverride != null ? presetOverride : srcMats[i];
+                if (rawBase == null) continue;
+                Material baseMat = GetSanitizedMaterialOrSelf(rawBase);
                 var clone = new Material(baseMat) { name = baseMat.name + "_CustomHair" };
                 _ownedCustomMaterials.Add(clone);
                 if (clone.HasProperty("_Root_Color")) clone.SetColor("_Root_Color", rootCol);
@@ -1768,13 +1799,14 @@ namespace TacSim.Character
 
         private void ApplyOutfitMaterialToRenderer(Renderer r, Material targetBase, bool customColors, Color primaryCol, Color accentCol, bool weathered)
         {
-            Material[] srcMats = r.sharedMaterials;
+            Material[] srcMats = CaptureOrGetOriginalSharedMaterials(r);
             int count = (srcMats != null && srcMats.Length > 0) ? srcMats.Length : 1;
-            bool needsClone = customColors || weathered;
-            Material assigned = targetBase;
+            Material sanitizedBase = targetBase != null ? GetSanitizedMaterialOrSelf(targetBase) : null;
+            bool needsClone = sanitizedBase != null && (customColors || weathered);
+            Material assigned = sanitizedBase;
             if (needsClone)
             {
-                var clone = new Material(targetBase) { name = targetBase.name + "_CustomSuit" };
+                var clone = new Material(sanitizedBase) { name = sanitizedBase.name + "_CustomSuit" };
                 _ownedCustomMaterials.Add(clone);
                 if (customColors)
                 {
@@ -2027,7 +2059,12 @@ namespace TacSim.Character
 
         private static Material GetSanitizedMaterialOrSelf(Material src)
         {
-            if (RepairedMaterialCache.TryGetValue(src, out Material cached) && cached != null)
+            if (src == null) return null;
+            bool isTransientOwnedClone =
+                src.name.EndsWith("_CustomHair", StringComparison.Ordinal) ||
+                src.name.EndsWith("_CustomSuit", StringComparison.Ordinal);
+
+            if (!isTransientOwnedClone && RepairedMaterialCache.TryGetValue(src, out Material cached) && cached != null)
                 return cached;
 
             Shader sh = src.shader;
@@ -2047,6 +2084,15 @@ namespace TacSim.Character
                 Texture mainTex = TryGetFirstTexture(src, "_BaseMap", "_Basecolor_Map", "_BaseColor_Map", "_BaseColorMap", "_MainTex");
                 Color tint = src.HasProperty("_BaseColor") ? src.GetColor("_BaseColor")
                            : (src.HasProperty("_Color") ? src.GetColor("_Color") : new Color(0.12f, 0.11f, 0.11f));
+
+                if (isTransientOwnedClone)
+                {
+                    src.shader = urpLit;
+                    if (mainTex != null && src.HasProperty("_BaseMap")) src.SetTexture("_BaseMap", mainTex);
+                    if (src.HasProperty("_BaseColor")) src.SetColor("_BaseColor", tint);
+                    if (src.HasProperty("_Smoothness")) src.SetFloat("_Smoothness", 0.25f);
+                    return src;
+                }
 
                 var fallback = new Material(urpLit) { name = src.name + "_URP" };
                 if (mainTex != null && fallback.HasProperty("_BaseMap"))
@@ -2071,6 +2117,16 @@ namespace TacSim.Character
 
                 if (isPlaceholder || missingAlphaKeyword)
                 {
+                    // Review B-54: Repair transient owned `_CustomHair` clones in place instead of cloning
+                    // and leaking them into the static `RepairedMaterialCache` on every edit.
+                    if (isTransientOwnedClone)
+                    {
+                        src.EnableKeyword("_ALPHATEST_ON");
+                        if (src.HasProperty("_AlphaClip")) src.SetFloat("_AlphaClip", 1f);
+                        if (src.HasProperty("_AlphaCutoffEnable")) src.SetFloat("_AlphaCutoffEnable", 1f);
+                        return src;
+                    }
+
                     var clone = new Material(src) { name = src.name + "_Fixed" };
                     clone.EnableKeyword("_ALPHATEST_ON");
                     if (clone.HasProperty("_AlphaClip")) clone.SetFloat("_AlphaClip", 1f);

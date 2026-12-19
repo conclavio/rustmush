@@ -655,14 +655,23 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(_boundSpaceSlewLockCmd);
             return true;
         }
-        public bool ClickSpaceNextHostileForTests()
+        public Button SpaceAimNoseButtonForTests => _spaceAimNoseBtn;
+        public Button SpaceLeadNoseButtonForTests => _spaceLeadNoseBtn;
+        public Button SpaceAlphaStrikeButtonForTests => _spaceAlphaStrikeBtn;
+        public Button SpaceNextHostileButtonForTests => _spaceNextHostileBtn;
+
+        public bool ClickSpaceNextHostileForTests() => TriggerSpaceNextHostile();
+        public bool TriggerSpaceNextHostile()
         {
+            if (_spaceNextHostileBtn != null && !_spaceNextHostileBtn.interactable) return false;
             if (_space == null || _space.IsHullWrecked || _space.IsDockingActive) return false;
             string curLock = !string.IsNullOrEmpty(_space.LockedContactId)
                 ? _space.LockedContactId
                 : (_space.ActiveLock != null ? _space.ActiveLock.ShipId : string.Empty);
             string nextId = TacSimSpaceCombatTactics.PickNextSpaceHostileId(_space.RadarBlips, curLock, +1);
-            if (string.IsNullOrEmpty(nextId) || !MushProtocol.TryValidateSafeCommandToken(nextId, out string safeId))
+            if (string.IsNullOrEmpty(nextId) ||
+                string.Equals(nextId, curLock, StringComparison.OrdinalIgnoreCase) ||
+                !MushProtocol.TryValidateSafeCommandToken(nextId, out string safeId))
                 return false;
             OnCommandRequested?.Invoke($"+tac/lock {safeId}");
             return true;
@@ -670,9 +679,11 @@ namespace TacSim.UI
         public string ArenaFireButtonLabelSnapshot => _fireBtnLabel != null ? _fireBtnLabel.text : string.Empty;
         public string ArenaWeaponTextSnapshot => _arenaWeaponText != null ? _arenaWeaponText.text : string.Empty;
         public string SpaceAimNoseButtonLabelSnapshot => _spaceAimNoseLabel != null ? _spaceAimNoseLabel.text : string.Empty;
-        public bool ClickAimNoseLockedForTests()
+        public bool ClickAimNoseLockedForTests() => TriggerSpaceAimNose();
+        public bool TriggerSpaceAimNose()
         {
             if (_spaceAimNoseBtn == null || !_spaceAimNoseBtn.interactable || _space == null) return false;
+            if (_space.IsHullWrecked || _space.IsDockingActive) return false;
             if (!_space.TryGetLockedContactBearingPitchDeg(out int brg, out int pit)) return false;
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(brg, pit));
             return true;
@@ -682,9 +693,12 @@ namespace TacSim.UI
         public string SpaceAlphaStrikeLabelSnapshot => _spaceAlphaStrikeLabel != null ? _spaceAlphaStrikeLabel.text : string.Empty;
         public bool IsSpaceAlphaStrikeInteractable => _spaceAlphaStrikeBtn != null && _spaceAlphaStrikeBtn.interactable;
         public bool IsSpaceClearLockInteractable => _spaceClearLockBtn != null && _spaceClearLockBtn.interactable;
-        public bool ClickSpaceLeadNoseForTests()
+        public bool ClickSpaceLeadNoseForTests() => TriggerSpaceLeadNose();
+        public bool TriggerSpaceLeadNose()
         {
             if (_spaceLeadNoseBtn == null || !_spaceLeadNoseBtn.interactable || _space == null) return false;
+            if (_space.IsHullWrecked || _space.IsDockingActive) return false;
+            if (_space.IsLockedContactDerelictOrFriendly(out _)) return false;
             if (!_space.TryGetLockedBallisticLeadDeg(out int brg, out int pit, out _)) return false;
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(brg, pit));
             return true;
@@ -891,7 +905,7 @@ namespace TacSim.UI
         public bool IsSpaceLockHulkInteractable => _spaceLockHulkBtn != null && _spaceLockHulkBtn.interactable;
         public bool IsSpaceApproachInteractable => _spaceApproachBtn != null && _spaceApproachBtn.interactable;
         public bool IsSpaceMatchInteractable => _spaceMatchBtn != null && _spaceMatchBtn.interactable;
-        public bool IsSpaceDockInteractable => _spaceDockBtn != null && _spaceDockBtn.interactable;
+        public bool IsSpaceDockInteractable => _spaceFireCard != null && _spaceFireCard.activeSelf && _spaceDockBtn != null && _spaceDockBtn.interactable;
         public string SpaceDockButtonLabelSnapshot => _spaceDockLabel != null ? _spaceDockLabel.text : string.Empty;
         public bool IsSpaceTowInteractable => _spaceTowBtn != null && _spaceTowBtn.interactable;
         public bool IsSpaceRelTowInteractable => _spaceRelTowBtn != null && _spaceRelTowBtn.interactable;
@@ -1166,7 +1180,7 @@ namespace TacSim.UI
             if (_arena?.State?.IsWreck == true) return false;
             if (string.Equals(preset?.Trim(), "assault", StringComparison.OrdinalIgnoreCase) &&
                 _arena != null &&
-                (_arena.IsPowerNotOnline || !_arena.State.Armed || _arena.AreAllArenaWeaponsDry()))
+                (_arena.State == null || _arena.IsPowerNotOnline || !_arena.State.Armed || _arena.AreAllArenaWeaponsDry()))
             {
                 return false;
             }
@@ -1500,12 +1514,16 @@ namespace TacSim.UI
         public bool TriggerSurfaceActionSlot(int slotIndex)
         {
             if (slotIndex < 0 || slotIndex >= _surfaceSlotActions.Count) return false;
-            // Slot 7 (index 6) dynamically triggers Return Port when ore is stowed and ready!
-            if (slotIndex == 6 && IsSurfaceReturnPortButtonVisible && !string.IsNullOrEmpty(_surfReturnPortId))
+            // Slot 7 (index 6) dynamically triggers Return Port when ore is stowed and ready — respect live interactable guard (B-05).
+            if (slotIndex == 6 && IsSurfaceReturnPortButtonVisible)
             {
+                if (_surfReturnPortBtn == null || !_surfReturnPortBtn.interactable || string.IsNullOrEmpty(_surfReturnPortId))
+                    return false;
                 OnCommandRequested?.Invoke($"+ship/plan {_surfReturnPortId}");
                 return true;
             }
+            if (slotIndex < _surfaceSlotChrome.Count && _surfaceSlotChrome[slotIndex].Button != null && !_surfaceSlotChrome[slotIndex].Button.interactable)
+                return false;
             _surfaceSlotActions[slotIndex]?.Invoke();
             return true;
         }
@@ -4168,33 +4186,17 @@ namespace TacSim.UI
             _spaceSalvoToggleLabel = _spaceSalvoToggleBtn.GetComponentInChildren<Text>();
             if (_spaceSalvoToggleLabel != null) _spaceSalvoToggleLabel.fontSize = 9;
 
-            _spaceAimNoseBtn = CreateBtn(lockBtnsArea.transform, "AIM NOSE", new Color(0.18f, 0.42f, 0.56f), () =>
-            {
-                if (_space != null && _space.TryGetLockedContactBearingPitchDeg(out int brg, out int pit))
-                    OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(brg, pit));
-            });
+            _spaceAimNoseBtn = CreateBtn(lockBtnsArea.transform, "AIM NOSE", new Color(0.18f, 0.42f, 0.56f), () => TriggerSpaceAimNose());
             _spaceAimNoseLabel = _spaceAimNoseBtn.GetComponentInChildren<Text>();
             if (_spaceAimNoseLabel != null) _spaceAimNoseLabel.fontSize = 9;
             _spaceAimNoseBtn.interactable = false;
 
-            _spaceLeadNoseBtn = CreateBtn(lockBtnsArea.transform, "LEAD NOSE", new Color(0.24f, 0.44f, 0.34f), () =>
-            {
-                if (_space != null && _space.TryGetLockedBallisticLeadDeg(out int lBrg, out int lPit, out _))
-                    OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(lBrg, lPit));
-            });
+            _spaceLeadNoseBtn = CreateBtn(lockBtnsArea.transform, "LEAD NOSE", new Color(0.24f, 0.44f, 0.34f), () => TriggerSpaceLeadNose());
             _spaceLeadNoseLabel = _spaceLeadNoseBtn.GetComponentInChildren<Text>();
             if (_spaceLeadNoseLabel != null) _spaceLeadNoseLabel.fontSize = 9;
             _spaceLeadNoseBtn.interactable = false;
 
-            _spaceAlphaStrikeBtn = CreateBtn(lockBtnsArea.transform, "ALPHA", new Color(0.58f, 0.16f, 0.18f), () =>
-            {
-                if (_space == null) return;
-                string lockId = _space.ActiveLock != null ? _space.ActiveLock.ShipId : _space.LockedContactId;
-                var alpha = TacSimSpaceCombatTactics.EvaluateSpaceAlphaStrike(_space.FireMounts, lockId, _spaceTorpedoSalvoCount);
-                if (alpha.Commands == null) return;
-                for (int i = 0; i < alpha.Commands.Length; i++)
-                    OnCommandRequested?.Invoke(alpha.Commands[i]);
-            });
+            _spaceAlphaStrikeBtn = CreateBtn(lockBtnsArea.transform, "ALPHA", new Color(0.58f, 0.16f, 0.18f), () => TriggerSpaceAlphaStrike());
             _spaceAlphaStrikeLabel = _spaceAlphaStrikeBtn.GetComponentInChildren<Text>();
             if (_spaceAlphaStrikeLabel != null) _spaceAlphaStrikeLabel.fontSize = 9;
             _spaceAlphaStrikeBtn.interactable = false;
@@ -4212,16 +4214,7 @@ namespace TacSim.UI
             var clrLbl = _spaceClearLockBtn.GetComponentInChildren<Text>();
             if (clrLbl != null) clrLbl.fontSize = 9;
 
-            _spaceNextHostileBtn = CreateBtn(lockBtnsArea.transform, "NEXT FOE", new Color(0.42f, 0.22f, 0.18f), () =>
-            {
-                if (_space == null) return;
-                string curLock = !string.IsNullOrEmpty(_space.LockedContactId)
-                    ? _space.LockedContactId
-                    : (_space.ActiveLock != null ? _space.ActiveLock.ShipId : string.Empty);
-                string nextId = TacSimSpaceCombatTactics.PickNextSpaceHostileId(_space.RadarBlips, curLock, +1);
-                if (!string.IsNullOrEmpty(nextId) && MushProtocol.TryValidateSafeCommandToken(nextId, out string safeId))
-                    OnCommandRequested?.Invoke($"+tac/lock {safeId}");
-            });
+            _spaceNextHostileBtn = CreateBtn(lockBtnsArea.transform, "NEXT FOE", new Color(0.42f, 0.22f, 0.18f), () => TriggerSpaceNextHostile());
             _spaceNextHostileLabel = _spaceNextHostileBtn.GetComponentInChildren<Text>();
             if (_spaceNextHostileLabel != null) _spaceNextHostileLabel.fontSize = 8;
             _spaceNextHostileBtn.interactable = false;
@@ -4588,6 +4581,9 @@ namespace TacSim.UI
                     if (_spacePicketRunBtn != null) _spacePicketRunBtn.interactable = !hiddenHullWrecked && hiddenHasBurnDv;
                     if (_spacePicketStopBtn != null) _spacePicketStopBtn.interactable = !hiddenHullWrecked && _space.ThrottlePermille > 0;
                     if (_spaceManeuverCutThrustBtn != null) _spaceManeuverCutThrustBtn.interactable = !hiddenHullWrecked && _space.ThrottlePermille > 0;
+                    if (_spaceDockBtn != null) _spaceDockBtn.interactable = false;
+                    if (_spaceDockLabel != null) _spaceDockLabel.text = "DOCK TGT";
+                    if (_spaceDockBg != null) _spaceDockBg.color = new Color(0.16f, 0.36f, 0.52f);
                 }
                 if (_space != null && _space.IsDockingActive)
                 {
@@ -4608,9 +4604,11 @@ namespace TacSim.UI
                     ActiveSpaceVectorAlignmentSnapshot = string.Empty;
                     IsSpaceAimNoseAligned = false;
                     IsSpaceLeadNoseAligned = false;
-                    if (_spaceDockBtn != null) _spaceDockBtn.interactable = true;
-                    if (_spaceDockLabel != null) _spaceDockLabel.text = "ABORT DOCK";
-                    if (_spaceDockBg != null) _spaceDockBg.color = new Color(0.68f, 0.20f, 0.18f);
+                    // Review B-46: `_spaceFireCard` is hidden during active docking (the visible Docking HUD / Helm Ops button handles ABORT DOCK).
+                    // Never mark the hidden card's dock button interactable or leave stale "ABORT DOCK" styling on it.
+                    if (_spaceDockBtn != null) _spaceDockBtn.interactable = false;
+                    if (_spaceDockLabel != null) _spaceDockLabel.text = "DOCK TGT";
+                    if (_spaceDockBg != null) _spaceDockBg.color = new Color(0.16f, 0.36f, 0.52f);
                     IsSpaceLockInPdcRangeSnapshot = false;
                     if (_spaceBandDiagramText != null)
                     {

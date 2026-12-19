@@ -370,6 +370,17 @@ namespace TacSim.UI
             _activeStage = stage;
         }
 
+        public bool HasEntryWithTitleForTests(string exactTitle)
+        {
+            if (string.IsNullOrEmpty(exactTitle)) return false;
+            for (int i = 0; i < _allEntries.Count; i++)
+            {
+                if (string.Equals(_allEntries[i].Title, exactTitle, StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
+
         public void SetOpen(bool open)
         {
             if (_modalRoot == null) return;
@@ -495,8 +506,11 @@ namespace TacSim.UI
                         bool arenaUnarmed = _arena.IsUnarmedHull;
                         bool arenaWeaponsUnavailable = powerNotOnline || allWeaponsDry || arenaUnarmed;
                         bool hasLockedArenaCt = _arena.TryGetLockedContact(out var lockedArenaCt) && lockedArenaCt != null;
-                        bool lockedNonFireable = hasLockedArenaCt &&
-                            (lockedArenaCt.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lockedArenaCt) || TacSimGroundCombatTactics.IsNeutralContact(lockedArenaCt));
+                        bool lockedNonFireable = !string.IsNullOrEmpty(st.LockedDesignator) &&
+                            (!hasLockedArenaCt ||
+                             lockedArenaCt.IsWreck ||
+                             TacSimGroundCombatTactics.IsFriendlyContact(lockedArenaCt) ||
+                             TacSimGroundCombatTactics.IsNeutralContact(lockedArenaCt));
                         string squadPrefix = (st.Detachment != null && !string.IsNullOrEmpty(st.Detachment.AllOrderPrefill))
                             ? st.Detachment.AllOrderPrefill
                             : "order all ";
@@ -648,11 +662,19 @@ namespace TacSim.UI
                     {
                         bool powerNotOnline = _arena.IsPowerNotOnline;
                         bool arenaUnarmed = _arena.IsUnarmedHull;
-                        bool lockedNonFireable = _arena.TryGetLockedContact(out var lockedCmdCt) &&
-                            lockedCmdCt != null &&
-                            (lockedCmdCt.IsWreck || TacSimGroundCombatTactics.IsFriendlyContact(lockedCmdCt) || TacSimGroundCombatTactics.IsNeutralContact(lockedCmdCt));
+                        // Review B-45: Require at least one ready weapon with ammo, and conservatively treat
+                        // a locked designator missing from the contact list as non-fireable (matching hotkeys).
+                        bool hasReadyWeapon = st.Weapons.Count == 0 ||
+                            st.Weapons.Exists(w => w != null && w.Ready && !(w.RoundsMax > 0 && w.Rounds <= 0));
+                        bool hasLockedDesig = !string.IsNullOrEmpty(st.LockedDesignator);
+                        bool lockedNonFireable = hasLockedDesig &&
+                            (!_arena.TryGetLockedContact(out var lockedCmdCt) ||
+                             lockedCmdCt == null ||
+                             lockedCmdCt.IsWreck ||
+                             TacSimGroundCombatTactics.IsFriendlyContact(lockedCmdCt) ||
+                             TacSimGroundCombatTactics.IsNeutralContact(lockedCmdCt));
                         _allEntries.Add(new PaletteEntry("ARENA", "Toggle Auto-Lock Nearest [L]", _arena.HasAutoLockRule ? "Disable standing auto-lock rule" : "LOCK nearest WHEN nolock", () => _arena.ToggleAutoLockRule(), "auto lock rule nearest"));
-                        if (!arenaUnarmed && !allWeaponsDry && !lockedNonFireable && !powerNotOnline)
+                        if (!arenaUnarmed && !allWeaponsDry && hasReadyWeapon && !lockedNonFireable && !powerNotOnline)
                         {
                             _allEntries.Add(new PaletteEntry("ARENA", "Fire Main Weapon [Space]", "fire", () => OnArenaActionRequested?.Invoke("fire"), "shoot gun cannon"));
                             _allEntries.Add(new PaletteEntry("ARENA", "Volley All Weapons [G]", "fire all", () => OnArenaActionRequested?.Invoke("fire all"), "salvo alpha strike volley"));
