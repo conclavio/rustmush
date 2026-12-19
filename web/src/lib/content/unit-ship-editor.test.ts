@@ -195,4 +195,16 @@ describe("Ship & Combat Unit Designer model", () => {
     expect(dupIssues.some((i) => i.code === "duplicate_section_id")).toBe(true);
     expect(dupIssues.some((i) => i.code === "duplicate_component_id")).toBe(true);
   });
+
+  it("guards non-finite numeric patches and preserves doc ref on missing interior room removal", () => {
+    const doc = sampleDrayDoc();
+    expect(updateSectionArmor(doc, "hull", "front", Number.NaN)).toBe(doc);
+    expect(updateSectionInternals(doc, "hull", Number.POSITIVE_INFINITY)).toBe(doc);
+    expect(removeShipInteriorRoom(doc, "nonexistent_room")).toBe(doc);
+
+    const patchedId = updateUnitIdentity(doc, { sensorHeightCm: Number.NaN, heatMax: Number.NaN });
+    const parsedId = extractUnitShipModel(patchedId)!;
+    expect(parsedId.sensorHeightCm).toBe(1500);
+    expect(parsedId.heatMax).toBe(1000);
+  });
 });

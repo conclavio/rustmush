@@ -183,4 +183,13 @@ describe("quest-editor (Cut CS.2)", () => {
     expect(reloaded?.checkpoints[3]?.objective.market).toBe("stickney");
     expect(saved.manifest.requires.some((r) => r.id === "neighborhood.stickney_yards")).toBe(true);
   });
+
+  it("clamps non-finite or sub-1 objective quantities to >= 1 on parse and serialize", () => {
+    const [q] = extractQuestModels(SAMPLE_QUEST_DOC);
+    expect(q).toBeDefined();
+    q!.checkpoints[0]!.objective.quantity = Number.NaN;
+    const saved = applyQuestModelToDoc(SAMPLE_QUEST_DOC, q!);
+    const [reloaded] = extractQuestModels(saved);
+    expect(reloaded?.checkpoints[0]?.objective.quantity).toBe(1);
+  });
 });

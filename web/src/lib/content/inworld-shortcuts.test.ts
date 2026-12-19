@@ -93,5 +93,9 @@ describe("inworld-shortcuts", () => {
 
     const unit = resolveUnitShortcut("Dray", catalog);
     expect(unit?.packId).toBe("tacsim.pack.dray");
+
+    // Non-positive maxCount returns empty list without mutating results
+    expect(resolveNearbyNpcShortcuts(room, catalog, 0)).toEqual([]);
+    expect(resolveNearbyNpcShortcuts(room, catalog, -3)).toEqual([]);
   });
 });

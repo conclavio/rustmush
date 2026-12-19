@@ -175,4 +175,24 @@ describe("global-search & workspace snapshots", () => {
     const bad = ws2.importSnapshotJson("{invalid");
     expect(bad.ok).toBe(false);
   });
+
+  it("resolves dynamic lane pack IDs for port hits and reverse references", () => {
+    const cat = sampleCatalog();
+    cat.packs.push({
+      id: "tacsim.lane.vesta_pallas",
+      repo_path: "lane/vesta_pallas.json",
+      family: "corridor",
+      kind: "campaign_seed",
+      version: 1,
+      entry_count: 5,
+      latched_version: null,
+      retired: false,
+    });
+    const portHit = searchCatalog(cat, "ceres_port", "port", Number.NaN)[0];
+    expect(portHit?.packId).toBe("tacsim.lane.vesta_pallas");
+    const impact = findEntityReferences("neighborhood.ceres_freeport", cat);
+    expect(impact.references.find((r) => r.sourceKind === "Port")?.sourcePackId).toBe(
+      "tacsim.lane.vesta_pallas",
+    );
+  });
 });

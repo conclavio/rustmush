@@ -141,6 +141,39 @@ namespace TacSim.Tests
 
             var removedComp = TacSimUnitDesignerModel.RemoveComponent(next, 1);
             Assert.AreEqual(1, TacSimUnitDesignerModel.Parse(removedComp).Components.Count);
+
+            // Corrupt non-numeric fields parse as null, capability refId parses, non-walkable room[0] does not break BFS, and no-op room removal preserves doc ref
+            var edgeDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.edge"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.unit.edge"": {
+                        ""kind"": ""unit"",
+                        ""def"": {
+                            ""label"": ""Edge"", ""class"": ""hauler"",
+                            ""heat_max"": ""bad"", ""heat_dissipation_per_s"": ""bad"",
+                            ""sections"": [{ ""id"": ""hull"", ""facets"": [{ ""id"": ""front"", ""armor"": 50 }], ""internals"": 100 }],
+                            ""components"": [{ ""id"": ""aux"", ""section"": ""hull"", ""role"": { ""kind"": ""utility"", ""capability"": ""tacsim.aux"" } }],
+                            ""logistics"": { ""dry_mass_t"": 100, ""stowage"": { ""cargo"": { ""limits"": { ""si.mass_kg"": ""bad"" } } } },
+                            ""interior"": {
+                                ""space"": ""missing_lock"",
+                                ""rooms"": [
+                                    { ""id"": ""stowage"", ""name"": ""Stowage"", ""kind"": ""stowage"" },
+                                    { ""id"": ""bridge"", ""name"": ""Bridge"", ""kind"": ""walkable"" },
+                                    { ""id"": ""galley"", ""name"": ""Galley"", ""kind"": ""walkable"" }
+                                ],
+                                ""exits"": [{ ""from"": ""bridge"", ""to"": ""galley"", ""names"": [""Galley"", ""Bridge""] }]
+                            }
+                        }
+                    }
+                }
+            }");
+            var edgeParsed = TacSimUnitDesignerModel.Parse(edgeDoc);
+            Assert.IsNull(edgeParsed.HeatMax);
+            Assert.IsNull(edgeParsed.HeatDissipationPerS);
+            Assert.IsNull(edgeParsed.Stowage[0].MaxMassKg);
+            Assert.AreEqual("tacsim.aux", edgeParsed.Components[0].RefId);
+            Assert.IsFalse(TacSimUnitDesignerModel.Validate(edgeParsed).Exists(i => i.Code == "unreachable_compartment"));
+            Assert.AreSame(edgeDoc, TacSimUnitDesignerModel.RemoveInteriorRoom(edgeDoc, "nonexistent"));
         }
 
         [Test]

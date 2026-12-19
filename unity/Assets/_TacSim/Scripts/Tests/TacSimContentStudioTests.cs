@@ -400,5 +400,98 @@ namespace TacSim.Tests
 
             UnityEngine.Object.DestroyImmediate(go);
         }
+
+        [Test]
+        public void NpcQuestCorridorAndStowage_PreserveCrewOfferPassengerRelocationSelfPackOmissionAndRegionEntries()
+        {
+            // 1. crew_offer preservation + stale companion cleanup on role switch to station
+            var offerDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.crew.ceres"", ""version"": 1, ""requires"": [] },
+                ""entries"": {
+                    ""npc.vasquez"": { ""kind"": ""npc"", ""def"": { ""name"": ""Vasquez"", ""room"": ""room.c10"", ""room_pack"": ""neighborhood.ceres_freeport"", ""profile"": { ""cooldown_s"": ""bad"" } } },
+                    ""crew_offer.vasquez"": { ""kind"": ""crew_offer"", ""def"": { ""npc"": ""npc.vasquez"", ""terms"": { ""port"": ""ceres_port"", ""duties"": [""mining""], ""mission_scope"": ""contract_rig"" } } }
+                }
+            }");
+            var npcs = TacSimContentStudioModel.ExtractNpcModels(offerDoc);
+            Assert.AreEqual(1, npcs.Count);
+            Assert.IsNull(npcs[0].CooldownSeconds);
+            Assert.AreEqual("crew_offer", npcs[0].CrewTerms.EntryKind);
+            Assert.AreEqual("crew_offer.vasquez", npcs[0].CrewTerms.EntryKey);
+            Assert.AreEqual("contract_rig", npcs[0].CrewTerms.MissionScope);
+
+            var reappliedOffer = TacSimContentStudioModel.ApplyNpcModelToDoc(offerDoc, npcs[0]);
+            Assert.IsTrue(reappliedOffer["entries"].ContainsKey("crew_offer.vasquez"));
+            Assert.AreEqual("crew_offer", reappliedOffer["entries"]["crew_offer.vasquez"].Str("kind"));
+            Assert.AreEqual("contract_rig", reappliedOffer["entries"]["crew_offer.vasquez"]["def"]["terms"].Str("mission_scope"));
+
+            npcs[0].Role = "station";
+            var switchedToStation = TacSimContentStudioModel.ApplyNpcModelToDoc(reappliedOffer, npcs[0]);
+            Assert.IsFalse(switchedToStation["entries"].ContainsKey("crew_offer.vasquez"));
+
+            // 2. Passenger relocation flips colliding destination so origin != destination
+            var passDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.passengers.ceres"", ""version"": 1, ""requires"": [] },
+                ""entries"": {
+                    ""npc.pax"": { ""kind"": ""npc"", ""def"": { ""name"": ""Pax"", ""room"": ""room.c01"", ""room_pack"": ""neighborhood.ceres_freeport"", ""profile"": {} } },
+                    ""passenger.pax"": { ""kind"": ""passenger"", ""def"": { ""npc"": ""npc.pax"", ""origin"": ""ceres_port"", ""destination"": ""stickney_port"", ""opening_fare_minor"": 30000, ""max_fare_minor"": 50000, ""funding_minor"": 55000 } }
+                }
+            }");
+            var paxList = TacSimContentStudioModel.ExtractNpcModels(passDoc);
+            var cat = ContentStudioCatalog.Parse(JsonNode.Parse(@"{
+                ""ports"": [{ ""id"": ""stickney_port"", ""venue"": ""stickney"", ""area"": ""neighborhood.stickney_yards"" }],
+                ""stations"": [{ ""pack_id"": ""neighborhood.stickney_yards"", ""rooms"": [{ ""id"": ""room.p01"", ""name"": ""Dock"" }] }]
+            }"));
+            TacSimContentStudioModel.RelocateNpcToPort(paxList[0], "stickney_port", cat);
+            Assert.AreEqual("stickney_port", paxList[0].PassengerTerms.Origin);
+            Assert.AreEqual("ceres_port", paxList[0].PassengerTerms.Destination);
+            var savedPax = TacSimContentStudioModel.ApplyNpcModelToDoc(passDoc, paxList[0]);
+            Assert.AreEqual(30000L, savedPax["entries"]["passenger.pax"]["def"].Long("opening_fare_minor", 0));
+
+            // 3. ApplyQuestModelToDoc omits self npc_pack, adds cross-pack prereq & objective npc_pack with version 2 for stickney passengers
+            var qDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.quests.demo"", ""version"": 1, ""requires"": [] },
+                ""entries"": {}
+            }");
+            var qm = new StudioQuestModel
+            {
+                EntryId = "quest.demo",
+                Npc = "npc.local",
+                NpcPack = "tacsim.quests.demo",
+                PrerequisiteKind = "completed",
+                PrerequisiteQuest = "tacsim.passengers.stickney/quest.intro",
+                Title = "Demo",
+            };
+            qm.Checkpoints.Add(new StudioQuestCheckpoint
+            {
+                Id = "step_1",
+                RoomPack = "neighborhood.ceres_freeport",
+                RoomEntry = "room.c01",
+                Detail = "ignored_on_non_obs",
+                Objective = new StudioQuestObjective { Kind = "contact", NpcPack = "tacsim.cast.ceres_freeport", Npc = "npc.oduya" },
+            });
+            var savedQ = TacSimContentStudioModel.ApplyQuestModelToDoc(qDoc, qm);
+            Assert.IsFalse(savedQ["entries"]["quest.demo"]["def"].ContainsKey("npc_pack"));
+            Assert.IsFalse(savedQ["entries"]["quest.demo"]["def"]["checkpoints"][0].ContainsKey("detail"));
+            var reqs = savedQ["manifest"]["requires"].AsArray();
+            Assert.IsTrue(reqs.Exists(r => r.Str("id") == "tacsim.passengers.stickney" && r.Int("version") == 2));
+            Assert.IsTrue(reqs.Exists(r => r.Str("id") == "tacsim.cast.ceres_freeport"));
+
+            // 4. Corridor region entry extraction + NaN stowage guard + no-op RemoveRoomDetail
+            var regDoc = JsonNode.Parse(@"{
+                ""entries"": {
+                    ""region.ceres_freeport"": { ""kind"": ""region"", ""def"": { ""name"": ""Ceres"", ""body"": ""ceres"", ""background"": { ""surface"": ""ice"" }, ""extent"": [[0,0],[400,250]] } }
+                }
+            }");
+            var corr = TacSimContentStudioModel.ExtractCorridorEntries(regDoc);
+            Assert.AreEqual(1, corr.Count);
+            Assert.AreEqual("region", corr[0].Kind);
+            Assert.That(corr[0].Subtitle, Does.Contain("400x250m"));
+
+            var safeStow = TacSimContentStudioModel.ComputeHoldStowage(double.NaN, double.PositiveInfinity, "stow.bulk");
+            Assert.Greater(safeStow.DrayMaxUnits, 0);
+
+            var roomDef = JsonNode.Parse(@"{ ""name"": ""Dock"", ""details"": { ""hatch"": ""Steel."" } }");
+            Assert.AreSame(roomDef, TacSimContentStudioModel.RemoveRoomDetail(roomDef, "missing"));
+        }
     }
 }
