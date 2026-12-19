@@ -47,6 +47,7 @@ namespace TacSim.UI
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public StudioRelayNetworkReport LastRelayReport { get; private set; }
         public StudioOuterBodiesReport LastOuterBodiesReport { get; private set; }
+        public StudioPortStorefrontEconomicsReport LastStorefrontEconomics { get; private set; }
 
         public TacSimCorridorView(
             Transform parent,
@@ -90,6 +91,14 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(portId)) return;
             var next = TacSimCorridorArbitrageModel.CycleClaimBlockTenure(_doc, portId, blockId);
             _onCommitDoc?.Invoke(next, $"Cycled claim block {blockId} tenure on {portId}.");
+        }
+
+        public void TriggerFixPortInvertedSpreads()
+        {
+            if (_doc == null || string.IsNullOrEmpty(_selectedEntryId)) return;
+            var next = TacSimStorefrontEconomicsModel.RepairPortInvertedSpreads(_doc, _selectedEntryId, 10.0, out int fixedCount);
+            if (fixedCount > 0)
+                _onCommitDoc?.Invoke(next, $"Repaired {fixedCount} inverted storefront spread(s) on {_selectedEntryId}.");
         }
 
         private string ResolveMiningSitePortId()
@@ -160,6 +169,15 @@ namespace TacSim.UI
                 tel.Append($"{r.From} -> {r.To} ({r.DurationDays:0.#}d, haz {r.MaxHazard})");
             }
             _telemetryText.text = tel.ToString();
+            LastStorefrontEconomics = null;
+            if (!string.IsNullOrEmpty(_selectedEntryId) && _doc["entries"][_selectedEntryId].IsObject && _doc["entries"][_selectedEntryId].Str("kind", string.Empty) == "port")
+            {
+                LastStorefrontEconomics = TacSimStorefrontEconomicsModel.AnalyzePort(_doc["entries"][_selectedEntryId]["def"], _catalog.Goods);
+                if (LastStorefrontEconomics.Vendors.Count > 0)
+                {
+                    _telemetryText.text += $"\nStorefronts ({LastStorefrontEconomics.Venue}): Stock {LastStorefrontEconomics.TotalStockValuationCr:0} cr | Mill {LastStorefrontEconomics.TotalDailyMillProfitCr:+#;-#;0} cr/d | Loops {LastStorefrontEconomics.SamePortArbitrageGoods.Count}";
+                }
+            }
 
             int count = Math.Min(map.Ports.Count, MaxTiles);
             EnsureTiles(count);
@@ -256,6 +274,7 @@ namespace TacSim.UI
                 tel.Append($"  |  Span {est.FromId}->{est.ToId}: {est.DistanceAu:0.##} AU ({est.DurationDays:0.#}d @ 500mg)");
             }
             _telemetryText.text = tel.ToString();
+            LastStorefrontEconomics = null;
 
             int count = Math.Min(report.Bodies.Count, MaxTiles);
             EnsureTiles(count);
