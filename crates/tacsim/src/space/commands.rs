@@ -4992,7 +4992,9 @@ fn tac_decoy(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             return Err(CmdError::msg("Ship not found in active space bubble."));
         };
         if ship.status != HullStatus::Operational {
-            return Err(CmdError::msg("Cannot deploy decoys while hull is disabled."));
+            return Err(CmdError::msg(
+                "Cannot deploy decoys while hull is disabled.",
+            ));
         }
         if ship.decoys_remaining == 0 {
             return Err(CmdError::msg("No ECM decoy canisters remaining."));
@@ -7248,9 +7250,7 @@ fn helm_coolant(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             return Err(CmdError::msg("Ship not found in active space bubble."));
         };
         if ship.status != HullStatus::Operational {
-            return Err(CmdError::msg(
-                "Cannot vent coolant while hull is disabled.",
-            ));
+            return Err(CmdError::msg("Cannot vent coolant while hull is disabled."));
         }
         if ship.heat_permille == 0 {
             return Err(CmdError::msg(
@@ -8407,10 +8407,7 @@ mod space_engineering_tests {
 
     fn has_cmd_error(out: &[(Audience, OutputEvent)]) -> bool {
         out.iter().any(|(_, ev)| match ev {
-            OutputEvent::Sys(rt) => rt
-                .spans()
-                .iter()
-                .any(|s| s.tag.as_deref() == Some("error")),
+            OutputEvent::Sys(rt) => rt.spans().iter().any(|s| s.tag.as_deref() == Some("error")),
             _ => false,
         })
     }
@@ -8432,9 +8429,12 @@ mod space_engineering_tests {
                 ..crate::TacsimConfig::default()
             })),
         ]);
-        let hull =
-            tw.world_mut()
-                .create(mush_core::ObjKind::Thing, "M/V Engineering Dray", ObjId(1), None)?;
+        let hull = tw.world_mut().create(
+            mush_core::ObjKind::Thing,
+            "M/V Engineering Dray",
+            ObjId(1),
+            None,
+        )?;
         let bridge = tw.world_mut().create(
             mush_core::ObjKind::Room,
             "Engineering Dray Bridge",
@@ -8461,12 +8461,13 @@ mod space_engineering_tests {
                 },
             );
             if let Some(sid) = StationId::new(role_token) {
-                let entry = sim.assignments.entry(hull).or_insert_with(|| {
-                    mush_sim::HostAssignments {
-                        host: hull,
-                        seats: BTreeMap::new(),
-                    }
-                });
+                let entry =
+                    sim.assignments
+                        .entry(hull)
+                        .or_insert_with(|| mush_sim::HostAssignments {
+                            host: hull,
+                            seats: BTreeMap::new(),
+                        });
                 entry.seats.insert(
                     sid,
                     mush_sim::StationAssignment {
