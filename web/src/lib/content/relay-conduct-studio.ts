@@ -1,6 +1,7 @@
 // Pure DOM-free Relay Service Tariff / Congestion SLA Simulator and
 // Safe-Conduct Convoy Escort & Transit Matrix Analyzer (Content Studio PR 32).
 import type { JsonValue } from "../proto";
+import type { CatalogData } from "./store";
 
 export interface RelayGovernmentEntry {
   port: string;
@@ -285,4 +286,522 @@ export function toggleConductRoleCase(
   }
   root[roleKey] = list;
   return next;
+}
+
+export type RelayServiceAuditCode =
+  | "INVALID_UNIT_OR_BURST"
+  | "WINDOW_OVERFLOW"
+  | "INVERTED_DEFERRED_DELAY"
+  | "SHORT_MSG_EXCEEDS_BURST"
+  | "INVERTED_RETAIL_TARIFF"
+  | "INVERTED_BILLING_LADDER"
+  | "UNKNOWN_GOV_PORT"
+  | "DUPLICATE_GOV_PORT";
+
+export interface RelayServiceAuditFinding {
+  severity: "error" | "warning";
+  code: RelayServiceAuditCode;
+  message: string;
+}
+
+export interface RelayServiceAuditReport {
+  burstBytesCap: number;
+  windowEndS: number;
+  governmentsVerified: number;
+  errorCount: number;
+  warningCount: number;
+  slaScore: number;
+  findings: RelayServiceAuditFinding[];
+}
+
+export function auditRelayServiceSla(
+  doc: JsonValue,
+  catalog: CatalogData | null = null,
+): RelayServiceAuditReport {
+  const root = asObject(doc) ?? {};
+  const policy = asObject(root.policy) ?? {};
+  const retail = asObject(root.retail) ?? {};
+  const billing = asObject(root.billing) ?? {};
+  const tariff = asObject(billing.tariff) ?? {};
+  const findings: RelayServiceAuditFinding[] = [];
+
+  const bytesPerUnit = Math.round(asNumber(policy.bytes_per_unit, 0));
+  const shortMsgBytes = Math.round(asNumber(policy.short_message_bytes, 0));
+  const burstUnits = Math.round(asNumber(policy.burst_units, 0));
+  const stdDelayS = Math.round(asNumber(policy.standard_delay_s, 60));
+  const defMinS = Math.round(asNumber(policy.deferred_min_s, 7200));
+  const periodS = Math.round(asNumber(policy.window_period_s, 86400));
+  const startS = Math.round(asNumber(policy.window_start_s, 0));
+  const durS = Math.round(asNumber(policy.window_duration_s, 3600));
+
+  if (bytesPerUnit <= 0 || burstUnits <= 0) {
+    findings.push({
+      severity: "error",
+      code: "INVALID_UNIT_OR_BURST",
+      message: `bytes_per_unit (${bytesPerUnit}) and burst_units (${burstUnits}) must both be positive.`,
+    });
+  }
+
+  const burstBytesCap = Math.max(0, bytesPerUnit) * Math.max(0, burstUnits);
+  if (burstBytesCap > 0 && shortMsgBytes > burstBytesCap) {
+    findings.push({
+      severity: "warning",
+      code: "SHORT_MSG_EXCEEDS_BURST",
+      message: `short_message_bytes (${shortMsgBytes} B) exceeds burst capacity (${burstBytesCap} B).`,
+    });
+  }
+
+  const windowEndS = startS + durS;
+  if (periodS <= 0 || durS <= 0 || startS < 0 || windowEndS > periodS) {
+    findings.push({
+      severity: "error",
+      code: "WINDOW_OVERFLOW",
+      message: `Transmission window [${startS}s .. ${windowEndS}s] does not fit within period ${periodS}s.`,
+    });
+  }
+
+  if (defMinS <= stdDelayS) {
+    findings.push({
+      severity: "warning",
+      code: "INVERTED_DEFERRED_DELAY",
+      message: `deferred_min_s (${defMinS}s) must exceed standard_delay_s (${stdDelayS}s).`,
+    });
+  }
+
+  const rStd = asNumber(retail.standard_minor, 0);
+  const rPri = asNumber(retail.priority_minor, 0);
+  if (rPri < rStd) {
+    findings.push({
+      severity: "error",
+      code: "INVERTED_RETAIL_TARIFF",
+      message: `Retail priority (${rPri}) is below standard (${rStd}).`,
+    });
+  }
+
+  const bStd = asNumber(tariff.standard_minor, 0);
+  const bPri = asNumber(tariff.priority_minor, 0);
+  const bSov = asNumber(tariff.sovereign_minor, 0);
+  if (bPri < bStd || bSov < bPri) {
+    findings.push({
+      severity: "error",
+      code: "INVERTED_BILLING_LADDER",
+      message: `Billing tariff ladder (${bStd} / ${bPri} / ${bSov}) must satisfy standard <= priority <= sovereign.`,
+    });
+  }
+
+  const knownPorts = new Set((catalog?.ports ?? []).map((p) => p.id));
+  const seenPorts = new Set<string>();
+  let governmentsVerified = 0;
+  for (const rawGov of asArray(billing.governments)) {
+    const gov = asObject(rawGov);
+    if (!gov) continue;
+    const portId = asString(gov.port).trim();
+    if (!portId) continue;
+    if (seenPorts.has(portId)) {
+      findings.push({
+        severity: "warning",
+        code: "DUPLICATE_GOV_PORT",
+        message: `Government concession port "${portId}" appears multiple times.`,
+      });
+    } else {
+      seenPorts.add(portId);
+    }
+    if (knownPorts.size > 0) {
+      if (!knownPorts.has(portId)) {
+        findings.push({
+          severity: "error",
+          code: "UNKNOWN_GOV_PORT",
+          message: `Government concession port "${portId}" is not declared in corridor ports.`,
+        });
+      } else {
+        governmentsVerified++;
+      }
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.length - errorCount;
+  const slaScore = Math.max(0, 100 - errorCount * 20 - warningCount * 8);
+  return {
+    burstBytesCap,
+    windowEndS,
+    governmentsVerified,
+    errorCount,
+    warningCount,
+    slaScore,
+    findings,
+  };
+}
+
+export function repairRelayServiceSla(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
+  const next = cloneJson(doc);
+  const root = asObject(next);
+  if (!root) return { doc: next, fixedCount: 0 };
+  let fixedCount = 0;
+
+  const policy = asObject(root.policy) ?? {};
+  root.policy = policy;
+  let bytesPerUnit = Math.round(asNumber(policy.bytes_per_unit, 0));
+  if (bytesPerUnit <= 0) {
+    bytesPerUnit = 128;
+    policy.bytes_per_unit = bytesPerUnit;
+    fixedCount++;
+  }
+  let burstUnits = Math.round(asNumber(policy.burst_units, 0));
+  if (burstUnits <= 0) {
+    burstUnits = 8;
+    policy.burst_units = burstUnits;
+    fixedCount++;
+  }
+  const burstCap = bytesPerUnit * burstUnits;
+  const shortMsg = Math.round(asNumber(policy.short_message_bytes, burstCap));
+  if (shortMsg > burstCap) {
+    policy.short_message_bytes = burstCap;
+    fixedCount++;
+  }
+  let periodS = Math.round(asNumber(policy.window_period_s, 86400));
+  if (periodS <= 0) {
+    periodS = 86400;
+    policy.window_period_s = periodS;
+    fixedCount++;
+  }
+  let startS = Math.round(asNumber(policy.window_start_s, 0));
+  let durS = Math.round(asNumber(policy.window_duration_s, 3600));
+  if (startS < 0 || startS >= periodS) {
+    startS = 0;
+    policy.window_start_s = 0;
+    fixedCount++;
+  }
+  if (durS <= 0 || startS + durS > periodS) {
+    durS = Math.max(60, Math.min(3600, periodS - startS));
+    policy.window_duration_s = durS;
+    fixedCount++;
+  }
+  const stdDelayS = Math.max(0, Math.round(asNumber(policy.standard_delay_s, 60)));
+  const defMinS = Math.round(asNumber(policy.deferred_min_s, 7200));
+  if (defMinS <= stdDelayS) {
+    policy.deferred_min_s = stdDelayS + 3600;
+    fixedCount++;
+  }
+
+  const retail = asObject(root.retail) ?? {};
+  root.retail = retail;
+  const rStd = Math.max(1, Math.round(asNumber(retail.standard_minor, 100)));
+  const rPri = Math.round(asNumber(retail.priority_minor, rStd * 5));
+  if (rPri < rStd) {
+    retail.priority_minor = rStd * 5;
+    fixedCount++;
+  }
+
+  const billing = asObject(root.billing) ?? {};
+  root.billing = billing;
+  const tariff = asObject(billing.tariff) ?? {};
+  billing.tariff = tariff;
+  const bStd = Math.max(1, Math.round(asNumber(tariff.standard_minor, 2500)));
+  let bPri = Math.round(asNumber(tariff.priority_minor, bStd * 4));
+  let bSov = Math.round(asNumber(tariff.sovereign_minor, bPri * 5));
+  if (bPri < bStd) {
+    bPri = bStd * 4;
+    tariff.priority_minor = bPri;
+    fixedCount++;
+  }
+  if (bSov < bPri) {
+    bSov = bPri * 5;
+    tariff.sovereign_minor = bSov;
+    fixedCount++;
+  }
+
+  if (Array.isArray(billing.governments)) {
+    const seen = new Set<string>();
+    const deduped: JsonValue[] = [];
+    for (const rawGov of billing.governments) {
+      const gov = asObject(rawGov);
+      const portId = gov ? asString(gov.port).trim() : "";
+      if (portId && seen.has(portId)) {
+        fixedCount++;
+        continue;
+      }
+      if (portId) seen.add(portId);
+      deduped.push(rawGov);
+    }
+    billing.governments = deduped;
+  }
+
+  return { doc: next, fixedCount };
+}
+
+export type ProvingConductAuditCode =
+  | "UNKNOWN_ESCORT_UNIT"
+  | "UNKNOWN_CARRIER_UNIT"
+  | "UNKNOWN_CARGO_COMMODITY"
+  | "INCOMPATIBLE_CARGO_STOWAGE"
+  | "CARGO_EXCEEDS_MASS_LIMIT"
+  | "CARGO_EXCEEDS_VOLUME_LIMIT"
+  | "INVALID_MAXIMUM_MS"
+  | "EMPTY_OR_DUP_SEEDS"
+  | "ORPHAN_ROLE_CASE"
+  | "UNCOVERED_CASE";
+
+export interface ProvingConductAuditFinding {
+  severity: "error" | "warning";
+  code: ProvingConductAuditCode;
+  message: string;
+}
+
+export interface ProvingConductAuditReport {
+  cargoLotMassKg: number;
+  cargoLotVolL: number;
+  cargoLimitMassKg: number;
+  cargoLimitVolL: number;
+  cargoStowage: string;
+  errorCount: number;
+  warningCount: number;
+  conductScore: number;
+  findings: ProvingConductAuditFinding[];
+}
+
+export function auditProvingConduct(
+  doc: JsonValue,
+  catalog: CatalogData | null = null,
+): ProvingConductAuditReport {
+  const root = asObject(doc) ?? {};
+  const cargo = asObject(root.cargo) ?? {};
+  const limits = asObject(cargo.limits) ?? {};
+  const findings: ProvingConductAuditFinding[] = [];
+
+  const escort = asString(root.escort).trim();
+  const carrier = asString(root.carrier).trim();
+  const knownUnits = new Set((catalog?.units ?? []).map((u) => u.unit_id));
+  if (knownUnits.size > 0) {
+    if (!knownUnits.has(escort)) {
+      findings.push({
+        severity: "error",
+        code: "UNKNOWN_ESCORT_UNIT",
+        message: `Escort unit "${escort || "(empty)"}" is not in the live unit catalog.`,
+      });
+    }
+    if (!knownUnits.has(carrier)) {
+      findings.push({
+        severity: "error",
+        code: "UNKNOWN_CARRIER_UNIT",
+        message: `Carrier unit "${carrier || "(empty)"}" is not in the live unit catalog.`,
+      });
+    }
+  }
+
+  const commodity = asString(cargo.commodity).trim();
+  const qty = Math.max(0, Math.round(asNumber(cargo.quantity, 0)));
+  const limitMassKg = Math.max(0, asNumber(limits["si.mass_kg"], 0));
+  const limitVolL = Math.max(0, asNumber(limits["si.volume_l"], 0));
+  const accepts = asArray(cargo.accepts)
+    .map((v) => asString(v).trim())
+    .filter((v) => v.length > 0);
+
+  let lotMassKg = 0;
+  let lotVolL = 0;
+  let cargoStowage = "";
+  const goods = catalog?.goods ?? [];
+  if (goods.length > 0 && commodity) {
+    const matched = goods.find((g) => g.id === commodity);
+    if (!matched) {
+      findings.push({
+        severity: "error",
+        code: "UNKNOWN_CARGO_COMMODITY",
+        message: `Cargo commodity "${commodity}" is not declared in market/goods.json.`,
+      });
+    } else {
+      cargoStowage = matched.stowage ?? "";
+      lotMassKg = qty * Number(matched.measures?.["si.mass_kg"] ?? 0);
+      lotVolL = qty * Number(matched.measures?.["si.volume_l"] ?? 0);
+      if (cargoStowage && accepts.length > 0 && !accepts.includes(cargoStowage)) {
+        findings.push({
+          severity: "error",
+          code: "INCOMPATIBLE_CARGO_STOWAGE",
+          message: `Commodity "${commodity}" requires stowage "${cargoStowage}", not accepted by [${accepts.join(", ")}].`,
+        });
+      }
+      if (limitMassKg > 0 && lotMassKg > limitMassKg) {
+        findings.push({
+          severity: "error",
+          code: "CARGO_EXCEEDS_MASS_LIMIT",
+          message: `Cargo lot mass (${lotMassKg} kg) exceeds compartment limit (${limitMassKg} kg).`,
+        });
+      }
+      if (limitVolL > 0 && lotVolL > limitVolL) {
+        findings.push({
+          severity: "error",
+          code: "CARGO_EXCEEDS_VOLUME_LIMIT",
+          message: `Cargo lot volume (${lotVolL} L) exceeds compartment limit (${limitVolL} L).`,
+        });
+      }
+    }
+  }
+
+  const maxMs = Math.round(asNumber(root.maximum_ms, 0));
+  if (maxMs < 10000) {
+    findings.push({
+      severity: "error",
+      code: "INVALID_MAXIMUM_MS",
+      message: `maximum_ms (${maxMs} ms) must be at least 10,000 ms for convoy transit.`,
+    });
+  }
+
+  const seeds = asArray(root.seeds)
+    .map((v) => Math.round(asNumber(v, -1)))
+    .filter((v) => v >= 0);
+  if (seeds.length === 0 || new Set(seeds).size !== seeds.length) {
+    findings.push({
+      severity: "warning",
+      code: "EMPTY_OR_DUP_SEEDS",
+      message:
+        seeds.length === 0
+          ? "At least one deterministic proving seed is required."
+          : "Duplicate deterministic seeds found in seeds list.",
+    });
+  }
+
+  const cases = asArray(root.cases)
+    .map((v) => asString(v).trim())
+    .filter((v) => v.length > 0);
+  const caseSet = new Set(cases);
+  const escortCases = asArray(root.escort_cases)
+    .map((v) => asString(v).trim())
+    .filter((v) => v.length > 0);
+  const transitCases = asArray(root.transit_cases)
+    .map((v) => asString(v).trim())
+    .filter((v) => v.length > 0);
+
+  for (const c of escortCases) {
+    if (!caseSet.has(c)) {
+      findings.push({
+        severity: "error",
+        code: "ORPHAN_ROLE_CASE",
+        message: `escort_cases references unknown case "${c}".`,
+      });
+    }
+  }
+  for (const c of transitCases) {
+    if (!caseSet.has(c)) {
+      findings.push({
+        severity: "error",
+        code: "ORPHAN_ROLE_CASE",
+        message: `transit_cases references unknown case "${c}".`,
+      });
+    }
+  }
+  const escortSet = new Set(escortCases);
+  const transitSet = new Set(transitCases);
+  for (const c of cases) {
+    if (!escortSet.has(c) && !transitSet.has(c)) {
+      findings.push({
+        severity: "warning",
+        code: "UNCOVERED_CASE",
+        message: `Proving case "${c}" is assigned to neither Escort nor Transit.`,
+      });
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.length - errorCount;
+  const conductScore = Math.max(0, 100 - errorCount * 18 - warningCount * 8);
+  return {
+    cargoLotMassKg: lotMassKg,
+    cargoLotVolL: lotVolL,
+    cargoLimitMassKg: limitMassKg,
+    cargoLimitVolL: limitVolL,
+    cargoStowage,
+    errorCount,
+    warningCount,
+    conductScore,
+    findings,
+  };
+}
+
+export function repairProvingConduct(
+  doc: JsonValue,
+  catalog: CatalogData | null = null,
+): { doc: JsonValue; fixedCount: number } {
+  const next = cloneJson(doc);
+  const root = asObject(next);
+  if (!root) return { doc: next, fixedCount: 0 };
+  let fixedCount = 0;
+
+  // 1. Timeout floor
+  if (Math.round(asNumber(root.maximum_ms, 0)) < 10000) {
+    root.maximum_ms = 60000;
+    fixedCount++;
+  }
+
+  // 2. Seeds non-empty & unique
+  const rawSeeds = asArray(root.seeds)
+    .map((v) => Math.round(asNumber(v, -1)))
+    .filter((v) => v >= 0);
+  const uniqueSeeds = Array.from(new Set(rawSeeds));
+  if (uniqueSeeds.length === 0) {
+    root.seeds = [2350];
+    fixedCount++;
+  } else if (uniqueSeeds.length !== rawSeeds.length) {
+    root.seeds = uniqueSeeds;
+    fixedCount++;
+  }
+
+  // 3. Prune orphan role cases & cover uncovered cases
+  const cases = asArray(root.cases)
+    .map((v) => asString(v).trim())
+    .filter((v) => v.length > 0);
+  const caseSet = new Set(cases);
+  const rawEscort = asArray(root.escort_cases).map((v) => asString(v).trim());
+  const rawTransit = asArray(root.transit_cases).map((v) => asString(v).trim());
+  const cleanEscort = Array.from(new Set(rawEscort.filter((c) => caseSet.has(c))));
+  const cleanTransit = Array.from(new Set(rawTransit.filter((c) => caseSet.has(c))));
+  if (cleanEscort.length !== rawEscort.length) {
+    fixedCount += Math.abs(rawEscort.length - cleanEscort.length);
+  }
+  if (cleanTransit.length !== rawTransit.length) {
+    fixedCount += Math.abs(rawTransit.length - cleanTransit.length);
+  }
+  const eSet = new Set(cleanEscort);
+  const tSet = new Set(cleanTransit);
+  for (const c of cases) {
+    if (!eSet.has(c) && !tSet.has(c)) {
+      cleanTransit.push(c);
+      tSet.add(c);
+      fixedCount++;
+    }
+  }
+  root.escort_cases = cleanEscort;
+  root.transit_cases = cleanTransit;
+
+  // 4. Cargo stowage compatibility & mass/volume limits against goods catalog
+  const cargo = asObject(root.cargo);
+  const goods = catalog?.goods ?? [];
+  if (cargo && goods.length > 0) {
+    const commodity = asString(cargo.commodity).trim();
+    const matched = goods.find((g) => g.id === commodity);
+    if (matched) {
+      const accepts = asArray(cargo.accepts)
+        .map((v) => asString(v).trim())
+        .filter((v) => v.length > 0);
+      if (matched.stowage && !accepts.includes(matched.stowage)) {
+        accepts.push(matched.stowage);
+        cargo.accepts = accepts;
+        fixedCount++;
+      }
+      const qty = Math.max(0, Math.round(asNumber(cargo.quantity, 0)));
+      const reqMass = qty * Number(matched.measures?.["si.mass_kg"] ?? 0);
+      const reqVol = qty * Number(matched.measures?.["si.volume_l"] ?? 0);
+      const limits = asObject(cargo.limits) ?? {};
+      cargo.limits = limits;
+      if (reqMass > 0 && asNumber(limits["si.mass_kg"], 0) < reqMass) {
+        limits["si.mass_kg"] = Math.ceil(reqMass);
+        fixedCount++;
+      }
+      if (reqVol > 0 && asNumber(limits["si.volume_l"], 0) < reqVol) {
+        limits["si.volume_l"] = Math.ceil(reqVol);
+        fixedCount++;
+      }
+    }
+  }
+
+  return { doc: next, fixedCount };
 }

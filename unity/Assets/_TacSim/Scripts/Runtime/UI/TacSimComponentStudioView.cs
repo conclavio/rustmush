@@ -72,7 +72,9 @@ namespace TacSim.UI
         public StudioArenaReport LastArenaReport { get; private set; }
         public StudioArenaRouteAuditReport LastArenaRouteAudit { get; private set; }
         public StudioRelayServiceReport LastRelayServiceReport { get; private set; }
+        public StudioRelayServiceAuditReport LastRelayServiceAudit { get; private set; }
         public StudioProvingConductReport LastProvingConductReport { get; private set; }
+        public StudioProvingConductAuditReport LastProvingConductAudit { get; private set; }
         public StudioMindEnvelopeReport LastMindEnvelopeReport { get; private set; }
         public StudioDoctrineManifestReport LastDoctrineManifestReport { get; private set; }
         public StudioPowerPlantAnalysis LastPowerPlantAnalysis { get; private set; }
@@ -166,6 +168,17 @@ namespace TacSim.UI
         public void TriggerAction(int slot)
         {
             if (_doc == null || !_doc.IsObject) return;
+
+            if (_shape == ComponentDocShape.RelayService && slot == 1)
+            {
+                TriggerRepairRelayServiceSla();
+                return;
+            }
+            if (_shape == ComponentDocShape.ProvingConduct && slot == 1)
+            {
+                TriggerRepairProvingConduct();
+                return;
+            }
 
             if (_shape == ComponentDocShape.MindScript)
             {
@@ -584,30 +597,54 @@ namespace TacSim.UI
         private void RenderRelayService(List<(string label, float pct, string value, Color color)> bars)
         {
             var rep = TacSimRelayConductModel.AnalyzeRelayService(_doc);
+            var audit = TacSimRelayConductModel.AuditRelayServiceSla(_doc, _catalog);
             LastRelayServiceReport = rep;
-            _headerText.text = $"Relay Service Tariff & Congestion Policy ({rep.GovernmentCount} govs)";
-            _telemetryText.text = $"Unit: {rep.BytesPerUnit} B  |  Burst: {rep.BurstUnits} u  |  Duty: {rep.WindowDutyCyclePct:0.##}%  |  Retail: {rep.RetailStandardCr:0.##} / {rep.RetailPriorityCr:0.##} cr";
+            LastRelayServiceAudit = audit;
+            _headerText.text = $"Relay Service Tariff & Congestion Policy ({rep.GovernmentCount} govs · SLA {audit.SlaScore}%)";
+            _telemetryText.text = $"Unit: {rep.BytesPerUnit} B  |  Burst: {rep.BurstUnits} u ({audit.BurstBytesCap} B)  |  Duty: {rep.WindowDutyCyclePct:0.##}%  |  Retail: {rep.RetailStandardCr:0.##} / {rep.RetailPriorityCr:0.##} cr";
             _chartTitleText.text = "RELAY BILLING TARIFF LADDER (CREDITS / PERIOD)";
             double maxTariff = Math.Max(1.0, rep.BillingSovereignCr);
             bars.Add(("Standard", (float)(rep.BillingStandardCr / maxTariff), $"{rep.BillingStandardCr:0.##} cr", new Color(0.28f, 0.62f, 0.94f)));
             bars.Add(("Priority", (float)(rep.BillingPriorityCr / maxTariff), $"{rep.BillingPriorityCr:0.##} cr", new Color(0.84f, 0.56f, 0.20f)));
             bars.Add(("Sovereign", 1f, $"{rep.BillingSovereignCr:0.##} cr", new Color(0.68f, 0.42f, 0.92f)));
-            _detailText.text = rep.Warnings.Count > 0 ? string.Join("\n", rep.Warnings) : "All relay SLA and tariff invariants passed.";
-            SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+            _detailText.text = audit.Findings.Count > 0
+                ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
+                : "All relay SLA, window, tariff, and port concession invariants passed.";
+            SetActionLabels("Normalize SLA", "Inspect", "Inspect", "Inspect");
+        }
+
+        public int TriggerRepairRelayServiceSla()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RelayService) return 0;
+            var next = TacSimRelayConductModel.RepairRelayServiceSla(_doc, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} relay SLA / tariff field(s).");
+            return fixedCount;
         }
 
         private void RenderProvingConduct(List<(string label, float pct, string value, Color color)> bars)
         {
             var rep = TacSimRelayConductModel.AnalyzeProvingConduct(_doc);
+            var audit = TacSimRelayConductModel.AuditProvingConduct(_doc, _catalog);
             LastProvingConductReport = rep;
-            _headerText.text = $"Safe-Conduct Proving Matrix ({rep.Name})";
-            _telemetryText.text = $"Escort: {rep.EscortUnit}  |  Carrier: {rep.CarrierUnit}  |  Seeds: {rep.SeedCount} ({rep.MaximumS}s cap)";
+            LastProvingConductAudit = audit;
+            _headerText.text = $"Safe-Conduct Proving Matrix ({rep.Name} · Health {audit.ConductScore}%)";
+            _telemetryText.text = $"Escort: {rep.EscortUnit}  |  Carrier: {rep.CarrierUnit}  |  Seeds: {rep.SeedCount} ({rep.MaximumS}s cap)  |  Lot: {audit.CargoLotMassKg:0.#}/{audit.CargoLimitMassKg:0.#} kg";
             _chartTitleText.text = "ROLE COVERAGE ACROSS PROVING CASES";
             float denom = Math.Max(1, rep.TotalCases);
             bars.Add(("Escort Role", rep.EscortCount / denom, $"{rep.EscortCount} / {rep.TotalCases} cases", new Color(0.24f, 0.74f, 0.42f)));
             bars.Add(("Transit Role", rep.TransitCount / denom, $"{rep.TransitCount} / {rep.TotalCases} cases", new Color(0.28f, 0.62f, 0.94f)));
-            _detailText.text = rep.Warnings.Count > 0 ? string.Join("\n", rep.Warnings) : "All safe-conduct cases covered with valid seeds.";
-            SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+            _detailText.text = audit.Findings.Count > 0
+                ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
+                : "All safe-conduct units, cargo stowage/limits, and role cases verified.";
+            SetActionLabels("Repair Conduct", "Inspect", "Inspect", "Inspect");
+        }
+
+        public int TriggerRepairProvingConduct()
+        {
+            if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return 0;
+            var next = TacSimRelayConductModel.RepairProvingConduct(_doc, _catalog, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Repaired {fixedCount} safe-conduct matrix / cargo field(s).");
+            return fixedCount;
         }
 
         private void RenderMindEnvelope(List<(string label, float pct, string value, Color color)> bars)

@@ -3,9 +3,14 @@
   // Safe-Conduct Convoy Escort & Transit Matrix Studio (`proving/conduct.json`)
   // (Content Studio PR 32).
   import type { JsonValue } from "../lib/proto";
+  import type { CatalogData } from "../lib/content/store";
   import {
     analyzeProvingConduct,
     analyzeRelayService,
+    auditProvingConduct,
+    auditRelayServiceSla,
+    repairProvingConduct,
+    repairRelayServiceSla,
     toggleConductRoleCase,
     updateRelayServiceField,
   } from "../lib/content/relay-conduct-studio";
@@ -13,10 +18,12 @@
   let {
     documentJson,
     shape,
+    catalog = null,
     onChange,
   }: {
     documentJson: JsonValue;
     shape: "relay_service" | "proving_conduct";
+    catalog?: CatalogData | null;
     onChange: (nextDoc: JsonValue) => void;
   } = $props();
 
@@ -25,9 +32,25 @@
   const relayReport = $derived(
     shape === "relay_service" ? analyzeRelayService(documentJson, sampleBytes) : null,
   );
+  const relayAudit = $derived(
+    shape === "relay_service" ? auditRelayServiceSla(documentJson, catalog) : null,
+  );
   const conductReport = $derived(
     shape === "proving_conduct" ? analyzeProvingConduct(documentJson) : null,
   );
+  const conductAudit = $derived(
+    shape === "proving_conduct" ? auditProvingConduct(documentJson, catalog) : null,
+  );
+
+  function handleRepairRelaySla(): void {
+    const res = repairRelayServiceSla(documentJson);
+    if (res.fixedCount > 0) onChange(res.doc);
+  }
+
+  function handleRepairConduct(): void {
+    const res = repairProvingConduct(documentJson, catalog);
+    if (res.fixedCount > 0) onChange(res.doc);
+  }
 </script>
 
 {#if shape === "relay_service" && relayReport}
@@ -46,6 +69,29 @@
         Governments: <strong>{relayReport.governments.length}</strong>
       </span>
     </div>
+
+    {#if relayAudit}
+      <div class="rc-audit" class:warn={relayAudit.findings.length > 0} data-testid="relay-service-audit">
+        <div class="rc-audit-head">
+          <span>
+            SLA &amp; Concession Health: <strong>{relayAudit.slaScore}%</strong>
+            ({relayAudit.errorCount} errors, {relayAudit.warningCount} warnings · Burst cap: {relayAudit.burstBytesCap} B)
+          </span>
+          {#if relayAudit.findings.length > 0}
+            <button type="button" class="fix-btn" onclick={handleRepairRelaySla}>
+              Normalize Relay SLA &amp; Tariffs
+            </button>
+          {/if}
+        </div>
+        {#if relayAudit.findings.length > 0}
+          <ul class="audit-list">
+            {#each relayAudit.findings as f, idx (idx)}
+              <li class:err={f.severity === "error"}>[{f.code}] {f.message}</li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
 
     {#if relayReport.warnings.length > 0}
       <div class="rc-warn" role="status">
@@ -179,7 +225,7 @@
 
         <div class="gov-list">
           <strong>Concession Governments ({relayReport.governments.length})</strong>
-          {#each relayReport.governments as gov (gov.port)}
+          {#each relayReport.governments as gov, idx (`${gov.port}-${idx}`)}
             <div class="gov-row">
               <code>{gov.port}</code>
               <span>{gov.government}</span>
@@ -206,6 +252,29 @@
         Seeds: <strong>{conductReport.seeds.length} ({conductReport.maximumS}s cap)</strong>
       </span>
     </div>
+
+    {#if conductAudit}
+      <div class="rc-audit" class:warn={conductAudit.findings.length > 0} data-testid="proving-conduct-audit">
+        <div class="rc-audit-head">
+          <span>
+            Cross-Pack Conduct Health: <strong>{conductAudit.conductScore}%</strong>
+            ({conductAudit.errorCount} errors, {conductAudit.warningCount} warnings{#if conductAudit.cargoLotMassKg > 0} · Lot: {conductAudit.cargoLotMassKg}/{conductAudit.cargoLimitMassKg} kg, {conductAudit.cargoLotVolL}/{conductAudit.cargoLimitVolL} L{/if})
+          </span>
+          {#if conductAudit.findings.length > 0}
+            <button type="button" class="fix-btn" onclick={handleRepairConduct}>
+              Repair Conduct Matrix &amp; Cargo Bounds
+            </button>
+          {/if}
+        </div>
+        {#if conductAudit.findings.length > 0}
+          <ul class="audit-list">
+            {#each conductAudit.findings as f, idx (idx)}
+              <li class:err={f.severity === "error"}>[{f.code}] {f.message}</li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
 
     {#if conductReport.warnings.length > 0}
       <div class="rc-warn" role="status">
@@ -386,5 +455,47 @@
   }
   .muted {
     color: #94a3b8;
+  }
+  .rc-audit {
+    padding: 6px 8px;
+    border-radius: 5px;
+    background: rgba(16, 185, 129, 0.08);
+    border: 1px solid rgba(52, 211, 153, 0.32);
+    font-size: 11px;
+    color: #e2e8f0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .rc-audit.warn {
+    background: rgba(217, 119, 6, 0.12);
+    border-color: rgba(251, 191, 36, 0.45);
+  }
+  .rc-audit-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  .audit-list {
+    margin: 0;
+    padding-left: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .audit-list li.err {
+    color: #fca5a5;
+  }
+  .fix-btn {
+    background: rgba(56, 189, 248, 0.18);
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    color: #7dd3fc;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
   }
 </style>
