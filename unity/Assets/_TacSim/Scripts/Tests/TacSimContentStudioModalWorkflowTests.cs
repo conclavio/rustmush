@@ -215,5 +215,101 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void StationLayoutView_CrossDeckExitWiringAndCompanionNpcStorefrontReassignment_StageIntoWorkspace()
+        {
+            var go = new GameObject("StudioStationWiringHost");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                using (var ws = new MushWsClient())
+                {
+                    modal.BindClient(ws);
+                    modal.SetStudioOpen(true);
+                    Assert.IsTrue(ws.TryDequeueOutbound(out string catWire));
+                    InjectCatalog(ws, JsonNode.Parse(catWire)["d"].ULong("id"));
+
+                    var stationDoc = JsonNode.Parse(@"{
+                        ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""kind"": ""neighborhood"", ""version"": 4, ""requires"": [], ""digest"": ""0000000000000000000000000000000000000000000000000000000000000000"" },
+                        ""entries"": {
+                            ""structure.freeport_hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [
+                                { ""index"": 0, ""name"": ""Freight Deck"", ""height_m"": 6, ""z_offset_m"": 0 },
+                                { ""index"": 1, ""name"": ""Public Deck"", ""height_m"": 4.5, ""z_offset_m"": 6 }
+                            ] } },
+                            ""room.c01_berth"": { ""kind"": ""room"", ""def"": { ""name"": ""Visiting Berth"", ""short_desc"": ""Berth"", ""desc"": ""Berth"", ""kind"": ""indoor"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""structure.freeport_hub"", 1] }, ""footprint"": { ""rect"": [[110, 110], [210, 125]] }, ""details"": {} } },
+                            ""room.c03_arrivals"": { ""kind"": ""room"", ""def"": { ""name"": ""Arrivals"", ""short_desc"": ""Arrivals"", ""desc"": ""Arrivals"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.freeport_hub"", 1] }, ""footprint"": { ""rect"": [[110, 125], [140, 150]] }, ""details"": {} } },
+                            ""room.c00_cargo"": { ""kind"": ""room"", ""def"": { ""name"": ""Freight Vault"", ""short_desc"": ""Vault"", ""desc"": ""Vault"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.freeport_hub"", 0] }, ""footprint"": { ""rect"": [[110, 110], [160, 130]] }, ""details"": {} } },
+                            ""item.arrivals_manifold"": { ""kind"": ""item"", ""def"": { ""name"": ""Arrivals Manifold"", ""desc"": ""Desk"", ""room"": ""room.c03_arrivals"" } }
+                        }
+                    }");
+                    var castDoc = JsonNode.Parse(@"{
+                        ""manifest"": { ""id"": ""tacsim.cast.ceres_freeport"", ""kind"": ""campaign_seed"", ""version"": 1, ""requires"": [], ""digest"": ""0000000000000000000000000000000000000000000000000000000000000000"" },
+                        ""entries"": {
+                            ""npc.kessler"": { ""kind"": ""npc"", ""def"": { ""name"": ""Kessler"", ""tier"": ""minor"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c01_berth"", ""profile"": { ""persona"": ""Veteran."" } } }
+                        }
+                    }");
+                    var laneDoc = JsonNode.Parse(@"{
+                        ""manifest"": { ""id"": ""tacsim.lane.ceres_phobos"", ""kind"": ""campaign_seed"", ""version"": 55, ""requires"": [], ""digest"": ""0000000000000000000000000000000000000000000000000000000000000000"" },
+                        ""entries"": {
+                            ""ceres_port"": { ""kind"": ""port"", ""def"": { ""location"": ""ceres_freeport"", ""area"": ""neighborhood.ceres_freeport"", ""vendors"": [
+                                { ""org"": ""freeport_exchange"", ""storefront"": ""neighborhood.ceres_freeport.room.c01_berth"", ""signatory"": ""neighborhood.ceres_freeport.npc.kessler"", ""stock"": [], ""asks"": [], ""bids"": [] }
+                            ] } }
+                        }
+                    }");
+
+                    var view = modal.StationLayoutView;
+                    Assert.IsNotNull(view);
+                    modal.Workspace.StageEdit("neighborhood.ceres_freeport", "atlas/neighborhood.ceres_freeport.json", stationDoc, stationDoc);
+                    view.Refresh(stationDoc, modal.Catalog, "room.c01_berth");
+                    view.SetCompanionDocs(
+                        castDoc, "tacsim.cast.ceres_freeport", "cast/ceres_freeport.json",
+                        laneDoc, "tacsim.lane.ceres_phobos", "lane/ceres_phobos.json",
+                        "ceres_port");
+
+                    // 1. Connect exit options, emerald armed highlight, and cross-deck one-way hatch
+                    view.ToggleConnectExitMode();
+                    Assert.IsTrue(view.ConnectExitMode);
+                    Assert.AreEqual("room.c01_berth", view.ConnectSourceRoomId);
+                    Assert.AreEqual("door", view.CycleConnectPortalMode());
+                    view.SetConnectExitOptions("hatch", true);
+                    Assert.AreEqual("hatch", view.ConnectPortalMode);
+                    Assert.IsTrue(view.ConnectOneWay);
+
+                    string exitId = view.TriggerConnectRooms("room.c01_berth", "room.c00_cargo");
+                    Assert.AreEqual("exit.c01_berth_c00_cargo", exitId);
+                    Assert.IsFalse(view.ConnectExitMode);
+
+                    // 2. Companion NPC upsert, room reassignment, and removal staged into modal Workspace
+                    string newNpcId = view.TriggerUpsertStationNpc(null, "Mira Chen", "minor", "Customs clerk.", "room.c01_berth");
+                    Assert.AreEqual("npc.mira_chen", newNpcId);
+                    Assert.IsTrue(view.TriggerReassignStationNpcRoom("npc.kessler", "room.c03_arrivals"));
+                    Assert.IsTrue(view.TriggerRemoveStationNpc("npc.mira_chen"));
+
+                    var stagedCast = modal.Workspace.Get("tacsim.cast.ceres_freeport");
+                    Assert.IsNotNull(stagedCast);
+                    Assert.AreEqual("room.c03_arrivals", stagedCast.CurrentDoc["entries"]["npc.kessler"]["def"].Str("room", ""));
+                    Assert.IsFalse(stagedCast.CurrentDoc["entries"].ContainsKey("npc.mira_chen"));
+
+                    // 3. Companion storefront vendor room reassignment (resolving to item.arrivals_manifold), upsert, and removal
+                    Assert.IsTrue(view.TriggerReassignStationVendorRoom(0, "room.c03_arrivals", "npc.kessler"));
+                    var stagedLane = modal.Workspace.Get("tacsim.lane.ceres_phobos");
+                    Assert.IsNotNull(stagedLane);
+                    var v0 = stagedLane.CurrentDoc["entries"]["ceres_port"]["def"]["vendors"][0];
+                    Assert.AreEqual("neighborhood.ceres_freeport.item.arrivals_manifold", v0.Str("storefront", ""));
+                    Assert.AreEqual("neighborhood.ceres_freeport.npc.kessler", v0.Str("signatory", ""));
+
+                    Assert.IsTrue(view.TriggerUpsertStationVendor(null, "belt_chandlery", "room.c01_berth", "npc.kessler", "water", 15, 300));
+                    Assert.AreEqual(2, modal.Workspace.Get("tacsim.lane.ceres_phobos").CurrentDoc["entries"]["ceres_port"]["def"]["vendors"].Count);
+                    Assert.IsTrue(view.TriggerRemoveStationVendor(1));
+                    Assert.AreEqual(1, modal.Workspace.Get("tacsim.lane.ceres_phobos").CurrentDoc["entries"]["ceres_port"]["def"]["vendors"].Count);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
     }
 }

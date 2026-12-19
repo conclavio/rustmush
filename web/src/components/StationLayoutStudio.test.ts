@@ -324,4 +324,189 @@ describe("StationLayoutStudio component", () => {
     await fireEvent.click(publishLaneBtn);
     expect(rpc.request).toHaveBeenCalledWith(expect.objectContaining({ op: "publish", id: "tacsim.lane.ceres_phobos" }));
   });
+
+  it("wires cross-deck exits with portal mode, one-way flag, rubber-band preview, and reassigns NPCs and storefront vendors across rooms", async () => {
+    const doc = makeStationDoc() as Record<string, unknown>;
+    const entries = doc.entries as Record<string, unknown>;
+    entries["room.c00_cargo"] = {
+      kind: "room",
+      def: {
+        name: "Freight Vault",
+        short_desc: "Cargo hold.",
+        desc: "Lower freight vault.",
+        kind: "indoor",
+        surface: { floor: ["structure.freeport_hub", 0] },
+        footprint: { rect: [[110, 110], [160, 130]] },
+        details: {},
+      },
+    };
+    entries["item.arrivals_manifold"] = {
+      kind: "item",
+      def: {
+        name: "Arrivals Manifold",
+        desc: "Customs trade desk.",
+        room: "room.c03_arrivals",
+      },
+    };
+
+    let currentDoc = doc as JsonValue;
+    const onChange = vi.fn((next: JsonValue) => {
+      currentDoc = next;
+    });
+    const companionUpdates: Array<{ packId: string; repoPath: string; doc: JsonValue }> = [];
+    const onCompanionChange = vi.fn((packId: string, repoPath: string, nextDoc: JsonValue) => {
+      companionUpdates.push({ packId, repoPath, doc: nextDoc });
+    });
+
+    const castDoc: JsonValue = {
+      manifest: { id: "tacsim.cast.ceres_freeport", kind: "campaign_seed", version: 1, requires: [] },
+      entries: {
+        "npc.kessler": {
+          kind: "npc",
+          def: {
+            name: "Kessler",
+            tier: "minor",
+            room_pack: "neighborhood.ceres_freeport",
+            room: "room.c01_berth",
+            profile: { persona: "Harbor veteran." },
+          },
+        },
+        "npc.chen": {
+          kind: "npc",
+          def: {
+            name: "Mira Chen",
+            tier: "minor",
+            room_pack: "neighborhood.ceres_freeport",
+            room: "room.c03_arrivals",
+            profile: { persona: "Customs inspector." },
+          },
+        },
+      },
+    };
+    const laneDoc: JsonValue = {
+      manifest: { id: "tacsim.lane.ceres_phobos", kind: "campaign_seed", version: 55, requires: [] },
+      entries: {
+        ceres_port: {
+          kind: "port",
+          def: {
+            location: "ceres_freeport",
+            area: "neighborhood.ceres_freeport",
+            venue: "neighborhood.ceres_freeport",
+            orgs: [{ id: "freeport_exchange", capital_major: 100000 }],
+            vendors: [
+              {
+                org: "freeport_exchange",
+                storefront: "neighborhood.ceres_freeport.room.c01_berth",
+                signatory: "neighborhood.ceres_freeport.npc.kessler",
+                stock: [{ good: "metals", qty: 50, grade: 50, issue: 1 }],
+                asks: [{ good: "metals", price_major: 210, boards: ["exchange"] }],
+                bids: [{ good: "water", price_major: 9, intake: 100, boards: ["exchange"] }],
+              },
+            ],
+          },
+        },
+      },
+    };
+    const rpc = {
+      request: vi.fn(async (req: { op: string; id?: string }) => {
+        if (req.op === "read" && req.id === "tacsim.cast.ceres_freeport") {
+          return { status: "document", id: req.id, repo_path: "cast/ceres_freeport.json", latched_version: 1, retired: false, content: castDoc };
+        }
+        if (req.op === "read" && req.id === "tacsim.lane.ceres_phobos") {
+          return { status: "document", id: req.id, repo_path: "lane/ceres_phobos.json", latched_version: 55, retired: false, content: laneDoc };
+        }
+        return { status: "error", code: "not_found", message: "missing" };
+      }),
+    };
+    const catalog = {
+      packs: [
+        { id: "tacsim.cast.ceres_freeport", repo_path: "cast/ceres_freeport.json", kind: "campaign_seed", version: 1, latched_version: 1, retired: false },
+        { id: "tacsim.lane.ceres_phobos", repo_path: "lane/ceres_phobos.json", kind: "campaign_seed", version: 55, latched_version: 55, retired: false },
+      ],
+      npcs: [],
+      units: [],
+      stations: [],
+      ports: [],
+      quests: [],
+    };
+
+    const { container, getByRole, getByLabelText, getByTestId, findByLabelText } = render(StationLayoutStudio, {
+      props: {
+        documentJson: currentDoc,
+        catalog: catalog as never,
+        rpc: rpc as never,
+        onChange,
+        onCompanionChange,
+      },
+    });
+
+    // 1. Arm Connect Exit wiring bar, preview rubber-band line, and wire cross-deck one-way hatch
+    await fireEvent.click(getByRole("button", { name: "Connect Exit" }));
+    expect(getByTestId("connect-exit-bar")).toBeTruthy();
+
+    const svg = container.querySelector("svg.blueprint-svg") as SVGSVGElement;
+    svg.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 200, height: 200, right: 200, bottom: 200, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    await fireEvent.pointerMove(svg, { clientX: 120, clientY: 80 });
+    expect(getByTestId("connect-exit-preview")).toBeTruthy();
+
+    await fireEvent.change(getByLabelText("Connect exit portal mode"), { target: { value: "hatch" } });
+    await fireEvent.click(getByLabelText("One-way exit"));
+    await fireEvent.change(getByLabelText("Connect exit target room"), { target: { value: "room.c00_cargo" } });
+
+    const createdExit = (
+      currentDoc as { entries: Record<string, { def: { from: string; to: string; names: string[]; portal: { mode: string; dz_m: number; at: unknown[] } } }> }
+    ).entries["exit.c01_berth_c00_cargo"]?.def;
+    expect(createdExit).toBeTruthy();
+    expect(createdExit!.from).toBe("room.c01_berth");
+    expect(createdExit!.to).toBe("room.c00_cargo");
+    expect(createdExit!.names.length).toBe(1);
+    expect(createdExit!.portal.mode).toBe("hatch");
+    expect(createdExit!.portal.dz_m).toBe(-6);
+    expect(Array.isArray(createdExit!.portal.at)).toBe(true);
+
+    // 2. NPCs tab: show all station NPCs, move npc.kessler to room.c03_arrivals, then remove npc.chen
+    await fireEvent.click(getByRole("button", { name: /NPCs \(/i }));
+    await fireEvent.click(getByLabelText("Show all station NPCs"));
+    const moveKessler = (await findByLabelText("Move NPC npc.kessler to room")) as HTMLSelectElement;
+    await fireEvent.change(moveKessler, { target: { value: "room.c03_arrivals" } });
+
+    const latestCastAfterMove = companionUpdates[companionUpdates.length - 1]!.doc as {
+      entries: Record<string, { def: { room: string } }>;
+    };
+    expect(latestCastAfterMove.entries["npc.kessler"]!.def.room).toBe("room.c03_arrivals");
+
+    await fireEvent.click(getByLabelText("Remove NPC npc.chen"));
+    const latestCastAfterRemove = companionUpdates[companionUpdates.length - 1]!.doc as {
+      entries: Record<string, unknown>;
+    };
+    expect(latestCastAfterRemove.entries["npc.chen"]).toBeUndefined();
+
+    // 3. Storefronts tab: reassign vendor room (auto-resolving to item.arrivals_manifold), signatory, stock, add ask, remove
+    await fireEvent.click(getByRole("button", { name: /Storefronts \(/i }));
+    const vendorRoomSelect = (await findByLabelText("Vendor freeport_exchange room")) as HTMLSelectElement;
+    await fireEvent.change(vendorRoomSelect, { target: { value: "room.c03_arrivals" } });
+    const laneAfterRoom = companionUpdates[companionUpdates.length - 1]!.doc as {
+      entries: { ceres_port: { def: { vendors: Array<{ storefront: string; signatory: string; stock: Array<{ qty: number }>; asks: Array<{ good: string }> }> } } };
+    };
+    expect(laneAfterRoom.entries.ceres_port.def.vendors[0]!.storefront).toBe(
+      "neighborhood.ceres_freeport.item.arrivals_manifold",
+    );
+
+    await fireEvent.change(getByLabelText("Vendor freeport_exchange signatory"), { target: { value: "npc.kessler" } });
+    await fireEvent.click(getByRole("button", { name: "Edit Quotes" }));
+    await fireEvent.change(getByLabelText("Vendor freeport_exchange stock metals"), { target: { value: "250" } });
+    await fireEvent.click(getByRole("button", { name: "+ Ask" }));
+    const laneAfterQuotes = companionUpdates[companionUpdates.length - 1]!.doc as {
+      entries: { ceres_port: { def: { vendors: Array<{ stock: Array<{ good: string; qty: number }>; asks: Array<{ good: string }> }> } } };
+    };
+    expect(laneAfterQuotes.entries.ceres_port.def.vendors[0]!.stock[0]!.qty).toBe(250);
+    expect(laneAfterQuotes.entries.ceres_port.def.vendors[0]!.asks.length).toBe(2);
+
+    await fireEvent.click(getByLabelText("Remove vendor freeport_exchange"));
+    const laneAfterRemove = companionUpdates[companionUpdates.length - 1]!.doc as {
+      entries: { ceres_port: { def: { vendors: unknown[] } } };
+    };
+    expect(laneAfterRemove.entries.ceres_port.def.vendors.length).toBe(0);
+  });
 });

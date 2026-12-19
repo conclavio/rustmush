@@ -2314,6 +2314,16 @@ namespace TacSim.UI
                 {
                     SelectedEntryId = roomId;
                     RefreshEntryList();
+                },
+                (packId, repoPath, companionDoc, msg) =>
+                {
+                    var existing = Workspace.Get(packId);
+                    JsonNode baseline = existing != null && !string.IsNullOrEmpty(existing.BaselinePrettyJson)
+                        ? JsonNode.Parse(existing.BaselinePrettyJson)
+                        : companionDoc;
+                    Workspace.StageEdit(packId, repoPath, baseline, companionDoc);
+                    StatusMessage = msg;
+                    RefreshBanner();
                 });
 
             // Visual Ship & Combat Unit Designer View (mounted inside rightPane when Units tab is active)

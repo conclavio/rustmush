@@ -19,12 +19,17 @@
     castPackIdForStation,
     duplicateStationRoom,
     extractStationBlueprint,
+    reassignStationNpcRoom,
+    reassignStationVendorStorefront,
     removeStationDeck,
     removeStationExit,
     removeStationFeature,
+    removeStationNpcInCastDoc,
     removeStationRoom,
+    removeStationStorefrontInLaneDoc,
     removeStationStorefrontItem,
     renameStationDeck,
+    resolveStorefrontRefForRoom,
     snapToGrid,
     updateStationExit,
     updateStationRoomMeta,
@@ -95,6 +100,13 @@
   let zoom = $state<number>(1);
   let selectedRoomId = $state<string | null>(null);
   let connectSourceRoomId = $state<string | null>(null);
+  let connectPortalMode = $state<string>("");
+  let connectOneWay = $state<boolean>(false);
+  let connectHoverWorld = $state<[number, number] | null>(null);
+  let connectQuickTargetId = $state<string>("");
+  let showAllStationNpcs = $state<boolean>(false);
+  let newAskGood = $state<string>("provisions");
+  let newAskPrice = $state<number>(14);
 
   // Companion documents loaded lazily over RPC so staff can co-edit NPCs & storefronts right on the map
   let loadedForStation = $state<string>("");
@@ -332,6 +344,24 @@
     onStatus?.(`Added ${created.roomId} on Deck ${activeDeck}.`);
   }
 
+  function commitConnectExit(fromId: string, toId: string): void {
+    if (!documentJson || !fromId || !toId || fromId === toId) return;
+    const created = addStationExit(documentJson, {
+      from: fromId,
+      to: toId,
+      mode: connectPortalMode || undefined,
+      oneWay: connectOneWay,
+    });
+    onChange(created.doc);
+    const arrow = connectOneWay ? "->" : "<->";
+    onStatus?.(`Connected ${fromId} ${arrow} ${toId} (${created.exitId}).`);
+    connectSourceRoomId = null;
+    connectHoverWorld = null;
+    connectQuickTargetId = "";
+    activeTool = "select";
+    selectedRoomId = toId;
+  }
+
   function handleRoomClick(room: StationRoomNode, event: MouseEvent): void {
     event.stopPropagation();
     if (activeTool === "connect-exit" && documentJson) {
@@ -342,17 +372,10 @@
       }
       if (connectSourceRoomId === room.id) {
         connectSourceRoomId = null;
+        connectHoverWorld = null;
         return;
       }
-      const created = addStationExit(documentJson, {
-        from: connectSourceRoomId,
-        to: room.id,
-      });
-      onChange(created.doc);
-      onStatus?.(`Connected ${connectSourceRoomId} <-> ${room.id} (${created.exitId}).`);
-      connectSourceRoomId = null;
-      activeTool = "select";
-      selectedRoomId = room.id;
+      commitConnectExit(connectSourceRoomId, room.id);
       return;
     }
     selectedRoomId = room.id;
@@ -392,6 +415,10 @@
   }
 
   function handleSvgPointerMove(event: PointerEvent): void {
+    if (activeTool === "connect-exit" && connectSourceRoomId) {
+      const pt = svgPointToWorld(event.clientX, event.clientY);
+      connectHoverWorld = pt;
+    }
     if (!dragState || !documentJson) return;
     const pt = svgPointToWorld(event.clientX, event.clientY);
     if (!pt) return;
@@ -595,6 +622,41 @@
     newNpcPersona = "";
   }
 
+  function handleMoveStationNpc(entryId: string, targetRoomId: string): void {
+    if (!blueprint || !castDoc || !targetRoomId) return;
+    const nextCast = reassignStationNpcRoom(castDoc, entryId, targetRoomId);
+    if (nextCast === castDoc) return;
+    castDoc = nextCast;
+    castDirty = true;
+    const cId = castPackIdForStation(blueprint.packId);
+    onCompanionChange?.(
+      cId,
+      castRepoPath || `cast/${blueprint.packId.replace(/^neighborhood\./, "")}.json`,
+      nextCast,
+    );
+    onStatus?.(`Relocated ${entryId} to ${targetRoomId} in ${cId}.`);
+  }
+
+  function handleRemoveStationNpc(entryId: string): void {
+    if (!blueprint || !castDoc) return;
+    const nextCast = removeStationNpcInCastDoc(castDoc, entryId);
+    if (nextCast === castDoc) return;
+    castDoc = nextCast;
+    castDirty = true;
+    if (editingNpcId === entryId) {
+      editingNpcId = null;
+      newNpcName = "";
+      newNpcPersona = "";
+    }
+    const cId = castPackIdForStation(blueprint.packId);
+    onCompanionChange?.(
+      cId,
+      castRepoPath || `cast/${blueprint.packId.replace(/^neighborhood\./, "")}.json`,
+      nextCast,
+    );
+    onStatus?.(`Removed ${entryId} from ${cId}.`);
+  }
+
   async function publishCompanionPack(packId: string, doc: JsonValue | null): Promise<void> {
     if (!rpc || !doc) return;
     companionBusy = true;
@@ -687,6 +749,101 @@
     laneDoc = nextLane;
     laneDirty = true;
     onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
+  }
+
+  function updateVendorStockQty(vendor: StationVendorOverlay, stockIdx: number, nextQty: number): void {
+    if (!overlays?.portId || !laneDoc) return;
+    const nextStock = vendor.stock.map((s, i) => (i === stockIdx ? { ...s, qty: Math.max(0, nextQty) } : s));
+    const nextLane = upsertStationStorefrontInLaneDoc(laneDoc, overlays.portId, vendor.index, {
+      org: vendor.org,
+      storefront: vendor.storefront,
+      signatory: vendor.signatory,
+      agent: vendor.agent,
+      stock: nextStock,
+      asks: vendor.asks,
+      bids: vendor.bids,
+    });
+    laneDoc = nextLane;
+    laneDirty = true;
+    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
+  }
+
+  function updateVendorBidPrice(vendor: StationVendorOverlay, bidIdx: number, nextPrice: number): void {
+    if (!overlays?.portId || !laneDoc) return;
+    const nextBids = vendor.bids.map((b, i) => (i === bidIdx ? { ...b, priceMajor: Math.max(1, nextPrice) } : b));
+    const nextLane = upsertStationStorefrontInLaneDoc(laneDoc, overlays.portId, vendor.index, {
+      org: vendor.org,
+      storefront: vendor.storefront,
+      signatory: vendor.signatory,
+      agent: vendor.agent,
+      stock: vendor.stock,
+      asks: vendor.asks,
+      bids: nextBids,
+    });
+    laneDoc = nextLane;
+    laneDirty = true;
+    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
+  }
+
+  function addVendorAskQuote(vendor: StationVendorOverlay): void {
+    if (!overlays?.portId || !laneDoc || !newAskGood.trim()) return;
+    const goodId = newAskGood.trim();
+    const price = Math.max(1, Math.round(newAskPrice) || 1);
+    const nextAsks = [...vendor.asks, { good: goodId, priceMajor: price, boards: ["exchange"] }];
+    const hasStock = vendor.stock.some((s) => s.good === goodId);
+    const nextStock = hasStock
+      ? vendor.stock
+      : [...vendor.stock, { good: goodId, qty: 200, grade: 50, issue: 1 }];
+    const nextLane = upsertStationStorefrontInLaneDoc(laneDoc, overlays.portId, vendor.index, {
+      org: vendor.org,
+      storefront: vendor.storefront,
+      signatory: vendor.signatory,
+      agent: vendor.agent,
+      stock: nextStock,
+      asks: nextAsks,
+      bids: vendor.bids,
+    });
+    laneDoc = nextLane;
+    laneDirty = true;
+    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
+    onStatus?.(`Added ask quote for ${goodId} (${price} cr) on ${vendor.org}.`);
+  }
+
+  function handleReassignVendorRoom(vendor: StationVendorOverlay, targetRoomId: string): void {
+    if (!blueprint || !overlays?.portId || !laneDoc || !targetRoomId) return;
+    const nextRef = resolveStorefrontRefForRoom(blueprint, targetRoomId);
+    const nextLane = reassignStationVendorStorefront(laneDoc, overlays.portId, vendor.index, {
+      storefront: nextRef,
+    });
+    if (nextLane === laneDoc) return;
+    laneDoc = nextLane;
+    laneDirty = true;
+    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
+    onStatus?.(`Reassigned storefront ${vendor.org} -> ${nextRef}.`);
+  }
+
+  function handleReassignVendorSignatory(vendor: StationVendorOverlay, nextNpcEntryId: string): void {
+    if (!blueprint || !overlays?.portId || !laneDoc) return;
+    const nextSig = nextNpcEntryId ? `${blueprint.packId}.${nextNpcEntryId}` : "";
+    const nextLane = reassignStationVendorStorefront(laneDoc, overlays.portId, vendor.index, {
+      signatory: nextSig,
+    });
+    if (nextLane === laneDoc) return;
+    laneDoc = nextLane;
+    laneDirty = true;
+    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
+    onStatus?.(`Updated signatory for ${vendor.org} -> ${nextSig || "(none)"}.`);
+  }
+
+  function handleRemoveVendor(vendor: StationVendorOverlay): void {
+    if (!overlays?.portId || !laneDoc) return;
+    const nextLane = removeStationStorefrontInLaneDoc(laneDoc, overlays.portId, vendor.index);
+    if (nextLane === laneDoc) return;
+    laneDoc = nextLane;
+    laneDirty = true;
+    if (selectedVendorIdx === vendor.index) selectedVendorIdx = null;
+    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
+    onStatus?.(`Removed vendor ${vendor.org} from ${overlays.portId}.`);
   }
 
   function handleAutoTidyDeck(): void {
@@ -850,6 +1007,63 @@
         </label>
       </div>
     </div>
+
+    {#if activeTool === "connect-exit"}
+      {@const srcRoom = connectSourceRoomId ? roomById.get(connectSourceRoomId) ?? null : null}
+      <div class="connect-exit-bar" data-testid="connect-exit-bar" role="region" aria-label="Exit wiring controls">
+        <span class="connect-badge">
+          {#if srcRoom}
+            Wiring from: <strong>{srcRoom.name}</strong> (D{srcRoom.floorIndex}) — click destination room on any deck
+          {:else}
+            Wiring Exit: click a source room on the blueprint
+          {/if}
+        </span>
+        <label class="walk-pick">
+          <span>Portal:</span>
+          <select aria-label="Connect exit portal mode" bind:value={connectPortalMode}>
+            <option value="">auto</option>
+            <option value="door">door</option>
+            <option value="open">open</option>
+            <option value="stair">stair</option>
+            <option value="ladder">ladder</option>
+            <option value="hatch">hatch</option>
+          </select>
+        </label>
+        <label class="walk-toggle">
+          <input type="checkbox" aria-label="One-way exit" bind:checked={connectOneWay} />
+          <span>One-way</span>
+        </label>
+        {#if srcRoom}
+          <label class="walk-pick">
+            <span>Connect to:</span>
+            <select
+              aria-label="Connect exit target room"
+              value={connectQuickTargetId}
+              onchange={(e) => {
+                const dest = (e.currentTarget as HTMLSelectElement).value;
+                if (dest && connectSourceRoomId) commitConnectExit(connectSourceRoomId, dest);
+              }}
+            >
+              <option value="">Pick target room (any deck)…</option>
+              {#each blueprint.rooms.filter((r) => r.id !== srcRoom.id) as rm (rm.id)}
+                <option value={rm.id}>D{rm.floorIndex}: {rm.name}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        <button
+          type="button"
+          onclick={() => {
+            activeTool = "select";
+            connectSourceRoomId = null;
+            connectHoverWorld = null;
+            connectQuickTargetId = "";
+          }}
+        >
+          Cancel Wiring
+        </button>
+      </div>
+    {/if}
 
     {#if walkability}
       <div class="walkability-bar" aria-label="Station walkability and pathfinder controls">
@@ -1203,7 +1417,10 @@
           onclick={handleCanvasClick}
           onpointermove={handleSvgPointerMove}
           onpointerup={endRoomDrag}
-          onpointerleave={endRoomDrag}
+          onpointerleave={() => {
+            endRoomDrag();
+            connectHoverWorld = null;
+          }}
         >
           <defs>
             <pattern id="bp-grid" width="10" height="10" patternUnits="userSpaceOnUse">
@@ -1339,6 +1556,25 @@
               />
             {/if}
           {/each}
+
+          <!-- Interactive rubber-band preview when wiring an exit on the active deck -->
+          {#if activeTool === "connect-exit" && connectSourceRoomId && connectHoverWorld}
+            {@const previewSrc = roomById.get(connectSourceRoomId)}
+            {#if previewSrc && previewSrc.floorIndex === activeDeck}
+              {@const sr = roomDisplayRect(previewSrc)}
+              <line
+                data-testid="connect-exit-preview"
+                x1={(sr[0] + sr[2]) / 2}
+                y1={toSvgY((sr[1] + sr[3]) / 2)}
+                x2={connectHoverWorld[0]}
+                y2={toSvgY(connectHoverWorld[1])}
+                stroke="#34d399"
+                stroke-width="1.3"
+                stroke-dasharray="2.4 1.4"
+                pointer-events="none"
+              />
+            {/if}
+          {/if}
         </svg>
 
         <div class="legend-bar">
@@ -1663,37 +1899,77 @@
           <div class="insp-section">
             <div class="sec-head">
               <strong>Station Cast ({overlays?.castPackId})</strong>
-              {#if castDirty && castDoc && rpc}
-                <button
-                  type="button"
-                  class="primary-btn"
-                  disabled={companionBusy}
-                  onclick={() =>
-                    overlays && void publishCompanionPack(overlays.castPackId, castDoc)}
-                >
-                  {companionBusy ? "Publishing..." : "Publish Cast Pack"}
-                </button>
-              {/if}
+              <div class="row-btns">
+                <label class="walk-toggle">
+                  <input
+                    type="checkbox"
+                    aria-label="Show all station NPCs"
+                    bind:checked={showAllStationNpcs}
+                  />
+                  <span>All rooms</span>
+                </label>
+                {#if castDirty && castDoc && rpc}
+                  <button
+                    type="button"
+                    class="primary-btn"
+                    disabled={companionBusy}
+                    onclick={() =>
+                      overlays && void publishCompanionPack(overlays.castPackId, castDoc)}
+                  >
+                    {companionBusy ? "Publishing..." : "Publish Cast Pack"}
+                  </button>
+                {/if}
+              </div>
             </div>
-            {#each (overlays?.npcs ?? []).filter((n) => !selectedRoom || n.room === selectedRoom.id) as npc (npc.entryId)}
+            {#each (overlays?.npcs ?? []).filter((n) => showAllStationNpcs || !selectedRoom || n.room === selectedRoom.id) as npc (npc.entryId)}
               <div class="list-row">
                 <div>
                   <strong>{npc.name}</strong> <code>{npc.entryId}</code> ({npc.tier})
+                  {#if showAllStationNpcs}
+                    <span class="muted">[{npc.room}]</span>
+                  {/if}
                   {#if npc.signatoryOf.length > 0}
                     <span class="tag-pill">Signatory: {npc.signatoryOf.join(", ")}</span>
                   {/if}
                 </div>
-                <button
-                  type="button"
-                  onclick={() => {
-                    editingNpcId = npc.entryId;
-                    newNpcName = npc.name;
-                    newNpcTier = npc.tier;
-                    newNpcPersona = npc.persona;
-                  }}
-                >
-                  Edit
-                </button>
+                <div class="row-btns">
+                  {#if castDoc}
+                    <select
+                      aria-label={`Move NPC ${npc.entryId} to room`}
+                      value={npc.room}
+                      onchange={(e) =>
+                        handleMoveStationNpc(
+                          npc.entryId,
+                          (e.currentTarget as HTMLSelectElement).value,
+                        )}
+                    >
+                      {#each blueprint.rooms as rm (rm.id)}
+                        <option value={rm.id}>D{rm.floorIndex}: {rm.name}</option>
+                      {/each}
+                    </select>
+                  {/if}
+                  <button
+                    type="button"
+                    onclick={() => {
+                      editingNpcId = npc.entryId;
+                      newNpcName = npc.name;
+                      newNpcTier = npc.tier;
+                      newNpcPersona = npc.persona;
+                    }}
+                  >
+                    Edit
+                  </button>
+                  {#if castDoc}
+                    <button
+                      type="button"
+                      class="danger-btn"
+                      aria-label={`Remove NPC ${npc.entryId}`}
+                      onclick={() => handleRemoveStationNpc(npc.entryId)}
+                    >
+                      Remove
+                    </button>
+                  {/if}
+                </div>
               </div>
             {/each}
 
@@ -1738,17 +2014,71 @@
               <div class="vendor-card" class:selected={selectedVendorIdx === vendor.index}>
                 <div class="sec-head">
                   <strong>{vendor.org}</strong>
-                  <button
-                    type="button"
-                    onclick={() =>
-                      (selectedVendorIdx = selectedVendorIdx === vendor.index ? null : vendor.index)}
-                  >
-                    {selectedVendorIdx === vendor.index ? "Collapse" : "Edit Quotes"}
-                  </button>
+                  <div class="row-btns">
+                    <button
+                      type="button"
+                      onclick={() =>
+                        (selectedVendorIdx = selectedVendorIdx === vendor.index ? null : vendor.index)}
+                    >
+                      {selectedVendorIdx === vendor.index ? "Collapse" : "Edit Quotes"}
+                    </button>
+                    {#if laneDoc}
+                      <button
+                        type="button"
+                        class="danger-btn"
+                        aria-label={`Remove vendor ${vendor.org}`}
+                        onclick={() => handleRemoveVendor(vendor)}
+                      >
+                        Remove
+                      </button>
+                    {/if}
+                  </div>
                 </div>
                 <div class="muted">
                   Storefront: <code>{vendor.storefront}</code> | Room: <code>{vendor.resolvedRoomId || "n/a"}</code>
                 </div>
+                {#if laneDoc && overlays?.portId}
+                  <div class="field-row">
+                    <label class="field">
+                      <span>Assigned Room</span>
+                      <select
+                        aria-label={`Vendor ${vendor.org} room`}
+                        value={vendor.resolvedRoomId}
+                        onchange={(e) =>
+                          handleReassignVendorRoom(
+                            vendor,
+                            (e.currentTarget as HTMLSelectElement).value,
+                          )}
+                      >
+                        {#if !vendor.resolvedRoomId}
+                          <option value="">(unlinked)</option>
+                        {/if}
+                        {#each blueprint.rooms as rm (rm.id)}
+                          <option value={rm.id}>D{rm.floorIndex}: {rm.name}</option>
+                        {/each}
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span>Signatory</span>
+                      <select
+                        aria-label={`Vendor ${vendor.org} signatory`}
+                        value={vendor.signatory.startsWith(`${blueprint.packId}.`)
+                          ? vendor.signatory.slice(blueprint.packId.length + 1)
+                          : vendor.signatory}
+                        onchange={(e) =>
+                          handleReassignVendorSignatory(
+                            vendor,
+                            (e.currentTarget as HTMLSelectElement).value,
+                          )}
+                      >
+                        <option value="">(none)</option>
+                        {#each overlays.npcs as npc (npc.entryId)}
+                          <option value={npc.entryId}>{npc.name} ({npc.entryId})</option>
+                        {/each}
+                      </select>
+                    </label>
+                  </div>
+                {/if}
                 <div class="muted">
                   Stock: {vendor.stock.length} | Asks: {vendor.asks.length} | Bids: {vendor.bids.length}
                 </div>
@@ -1759,6 +2089,7 @@
                       <input
                         type="number"
                         min="1"
+                        aria-label={`Vendor ${vendor.org} ask ${ask.good}`}
                         value={ask.priceMajor}
                         onchange={(e) =>
                           updateVendorAskPrice(
@@ -1769,6 +2100,57 @@
                       />
                     </div>
                   {/each}
+                  {#each vendor.bids as bid, bi (bid.good)}
+                    <div class="list-row">
+                      <span>Bid <code>{bid.good}</code></span>
+                      <input
+                        type="number"
+                        min="1"
+                        aria-label={`Vendor ${vendor.org} bid ${bid.good}`}
+                        value={bid.priceMajor}
+                        onchange={(e) =>
+                          updateVendorBidPrice(
+                            vendor,
+                            bi,
+                            Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
+                          )}
+                      />
+                    </div>
+                  {/each}
+                  {#each vendor.stock as stk, si (stk.good)}
+                    <div class="list-row">
+                      <span>Stock <code>{stk.good}</code> (G{stk.grade})</span>
+                      <input
+                        type="number"
+                        min="0"
+                        aria-label={`Vendor ${vendor.org} stock ${stk.good}`}
+                        value={stk.qty}
+                        onchange={(e) =>
+                          updateVendorStockQty(
+                            vendor,
+                            si,
+                            Math.max(0, Number((e.currentTarget as HTMLInputElement).value) || 0),
+                          )}
+                      />
+                    </div>
+                  {/each}
+                  {#if laneDoc}
+                    <div class="inline-add">
+                      <input
+                        type="text"
+                        placeholder="Add ask good"
+                        aria-label={`New ask good for ${vendor.org}`}
+                        bind:value={newAskGood}
+                      />
+                      <input
+                        type="number"
+                        min="1"
+                        aria-label={`New ask price for ${vendor.org}`}
+                        bind:value={newAskPrice}
+                      />
+                      <button type="button" onclick={() => addVendorAskQuote(vendor)}>+ Ask</button>
+                    </div>
+                  {/if}
                 {/if}
               </div>
             {/each}
@@ -2106,6 +2488,22 @@
     padding: 16px;
     color: #94a3b8;
     font-size: 13px;
+  }
+  .connect-exit-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    background: rgba(6, 78, 59, 0.32);
+    border: 1px solid rgba(52, 211, 153, 0.55);
+    border-radius: 6px;
+    font-size: 12px;
+    color: #d1fae5;
+  }
+  .connect-badge {
+    font-size: 12px;
+    color: #a7f3d0;
   }
   .walkability-bar {
     display: flex;

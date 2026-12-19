@@ -1193,7 +1193,7 @@ namespace TacSim.UI
             return next;
         }
 
-        public static JsonNode AddExit(JsonNode doc, string fromRoom, string toRoom, out string createdExitId, string mode = "", string lockKind = "", string forwardName = "", string reverseName = "")
+        public static JsonNode AddExit(JsonNode doc, string fromRoom, string toRoom, out string createdExitId, string mode = "", string lockKind = "", string forwardName = "", string reverseName = "", bool oneWay = false)
         {
             createdExitId = string.Empty;
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(fromRoom) || string.IsNullOrEmpty(toRoom))
@@ -1282,7 +1282,8 @@ namespace TacSim.UI
                 ? reverseName.Trim()
                 : $"{(rFrom != null ? rFrom.Name : fromRoom)} <{char.ToUpperInvariant(fSlug[0])}>;{fSlug}";
             names.Add(JsonNode.FromString(fwdLbl));
-            names.Add(JsonNode.FromString(revLbl));
+            if (!oneWay)
+                names.Add(JsonNode.FromString(revLbl));
 
             var def = JsonNode.NewObject();
             def["from"] = JsonNode.FromString(fromRoom);
@@ -1458,6 +1459,265 @@ namespace TacSim.UI
             var entries = next["entries"];
             if (!entries.IsObject || !entries.ContainsKey(itemId)) return doc;
             entries.RemoveKey(itemId);
+            return next;
+        }
+
+        // ---------------------------------------------------------------------
+        // Companion Cast (`cast/<station>.json`) & Lane (`lane/*.json`) Parity
+        // ---------------------------------------------------------------------
+
+        public static string ResolveStorefrontRefForRoom(StationBlueprint blueprint, string roomId)
+        {
+            if (blueprint == null || string.IsNullOrWhiteSpace(roomId)) return string.Empty;
+            string cleanRoom = roomId.Trim();
+            for (int i = 0; i < blueprint.Items.Count; i++)
+            {
+                if (string.Equals(blueprint.Items[i].Room, cleanRoom, StringComparison.Ordinal))
+                    return blueprint.PackId + "." + blueprint.Items[i].Id;
+            }
+            return blueprint.PackId + "." + cleanRoom;
+        }
+
+        public static JsonNode UpsertStationNpcInCastDoc(
+            JsonNode castDoc,
+            string stationPackId,
+            string entryId,
+            string name,
+            string roomId,
+            string tier,
+            string persona,
+            out string createdEntryId,
+            string background = null,
+            string speechStyle = null)
+        {
+            createdEntryId = string.Empty;
+            if (castDoc == null || !castDoc.IsObject || string.IsNullOrWhiteSpace(stationPackId))
+                return castDoc;
+            var next = castDoc.Clone();
+            if (!next["entries"].IsObject) next["entries"] = JsonNode.NewObject();
+            var entries = next["entries"];
+
+            string resolvedId = string.IsNullOrWhiteSpace(entryId) ? string.Empty : entryId.Trim();
+            if (string.IsNullOrEmpty(resolvedId))
+            {
+                string baseId = "npc." + SlugifyToken(name, "clerk");
+                resolvedId = baseId;
+                int suffix = 2;
+                while (entries.ContainsKey(resolvedId))
+                {
+                    resolvedId = baseId + "_" + suffix.ToString(CultureInfo.InvariantCulture);
+                    suffix++;
+                }
+            }
+            else if (!resolvedId.StartsWith("npc.", StringComparison.Ordinal))
+            {
+                resolvedId = "npc." + SlugifyToken(resolvedId, "clerk");
+            }
+            createdEntryId = resolvedId;
+
+            JsonNode existingEntry = entries.ContainsKey(resolvedId) ? entries[resolvedId] : null;
+            JsonNode existingDef = existingEntry != null && existingEntry.IsObject && existingEntry["def"].IsObject
+                ? existingEntry["def"].Clone()
+                : JsonNode.NewObject();
+            JsonNode profile = existingDef["profile"].IsObject
+                ? existingDef["profile"].Clone()
+                : JsonNode.NewObject();
+
+            string cleanPersona = !string.IsNullOrWhiteSpace(persona)
+                ? persona.Trim()
+                : profile.Str("persona", "Practical station specialist who keeps the ledger moving.");
+            string cleanBackground = !string.IsNullOrWhiteSpace(background)
+                ? background.Trim()
+                : profile.Str("background", "Assigned to the station desk and familiar with port traffic.");
+            string cleanSpeech = !string.IsNullOrWhiteSpace(speechStyle)
+                ? speechStyle.Trim()
+                : profile.Str("speech_style", "Concise, direct dockside register.");
+
+            profile["persona"] = JsonNode.FromString(cleanPersona);
+            profile["background"] = JsonNode.FromString(cleanBackground);
+            profile["speech_style"] = JsonNode.FromString(cleanSpeech);
+            if (!profile["knows"].IsArray)
+            {
+                var knows = JsonNode.NewArray();
+                knows.Add(JsonNode.FromString("Station berth procedures and local desk postings."));
+                profile["knows"] = knows;
+            }
+            if (!profile["does_not_know"].IsArray)
+            {
+                var dnk = JsonNode.NewArray();
+                dnk.Add(JsonNode.FromString("Unpublished council deliberations."));
+                profile["does_not_know"] = dnk;
+            }
+            if (!profile["fallback"].IsArray)
+            {
+                var fb = JsonNode.NewArray();
+                fb.Add(JsonNode.FromString("Check the public board for current figures."));
+                profile["fallback"] = fb;
+            }
+
+            string normalizedTier = (tier == "major" || tier == "minor" || tier == "extra")
+                ? tier
+                : (existingDef.Str("tier", string.Empty) == "major" || existingDef.Str("tier", string.Empty) == "minor" || existingDef.Str("tier", string.Empty) == "extra"
+                    ? existingDef.Str("tier", "minor")
+                    : "minor");
+
+            existingDef["name"] = JsonNode.FromString(string.IsNullOrWhiteSpace(name) ? "Station Clerk" : name.Trim());
+            existingDef["room_pack"] = JsonNode.FromString(stationPackId.Trim());
+            if (!string.IsNullOrWhiteSpace(roomId))
+                existingDef["room"] = JsonNode.FromString(roomId.Trim());
+            existingDef["tier"] = JsonNode.FromString(normalizedTier);
+            existingDef["profile"] = profile;
+            if (!existingDef["tags"].IsArray)
+            {
+                var tags = JsonNode.NewArray();
+                tags.Add(JsonNode.FromString("corridor_trade"));
+                existingDef["tags"] = tags;
+            }
+
+            var entry = JsonNode.NewObject();
+            entry["kind"] = JsonNode.FromString("npc");
+            entry["def"] = existingDef;
+            entries[resolvedId] = entry;
+            return next;
+        }
+
+        public static JsonNode ReassignStationNpcRoom(JsonNode castDoc, string entryId, string targetRoomId)
+        {
+            if (castDoc == null || !castDoc.IsObject || string.IsNullOrWhiteSpace(entryId) || string.IsNullOrWhiteSpace(targetRoomId))
+                return castDoc;
+            string cleanId = entryId.Trim();
+            var next = castDoc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject || !entries.ContainsKey(cleanId)) return castDoc;
+            var entry = entries[cleanId];
+            if (!entry.IsObject || entry.Str("kind", string.Empty) != "npc" || !entry["def"].IsObject)
+                return castDoc;
+            entry["def"]["room"] = JsonNode.FromString(targetRoomId.Trim());
+            return next;
+        }
+
+        public static JsonNode RemoveStationNpcInCastDoc(JsonNode castDoc, string entryId)
+        {
+            if (castDoc == null || !castDoc.IsObject || string.IsNullOrWhiteSpace(entryId))
+                return castDoc;
+            string cleanId = entryId.Trim();
+            var next = castDoc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject || !entries.ContainsKey(cleanId)) return castDoc;
+            entries.RemoveKey(cleanId);
+            return next;
+        }
+
+        public static JsonNode UpsertStationStorefrontInLaneDoc(
+            JsonNode laneDoc,
+            string portId,
+            int? vendorIndex,
+            string org,
+            string storefront,
+            string signatory,
+            string initialGood = "provisions",
+            long initialAskMajor = 12,
+            long initialStockQty = 500,
+            string agent = null)
+        {
+            if (laneDoc == null || !laneDoc.IsObject || string.IsNullOrWhiteSpace(portId))
+                return laneDoc;
+            var next = laneDoc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject || !entries.ContainsKey(portId)) return laneDoc;
+            var def = entries[portId]["def"];
+            if (!def.IsObject) return laneDoc;
+
+            var existingVendors = def["vendors"].IsArray ? def["vendors"] : JsonNode.NewArray();
+            var nextVendors = JsonNode.NewArray();
+            bool replacing = vendorIndex.HasValue && vendorIndex.Value >= 0 && vendorIndex.Value < existingVendors.Count;
+
+            JsonNode updated = replacing && existingVendors[vendorIndex.Value].IsObject
+                ? existingVendors[vendorIndex.Value].Clone()
+                : JsonNode.NewObject();
+
+            updated["org"] = JsonNode.FromString(string.IsNullOrWhiteSpace(org) ? "freeport_exchange" : org.Trim());
+            updated["storefront"] = JsonNode.FromString(storefront != null ? storefront.Trim() : string.Empty);
+            updated["agent"] = JsonNode.FromString(!string.IsNullOrWhiteSpace(agent) ? agent.Trim() : updated.Str("agent", portId + ".clerk"));
+            updated["signatory"] = JsonNode.FromString(signatory != null ? signatory.Trim() : string.Empty);
+
+            if (!updated["stock"].IsArray)
+            {
+                var stock = JsonNode.NewArray();
+                var line = JsonNode.NewObject();
+                line["good"] = JsonNode.FromString(string.IsNullOrWhiteSpace(initialGood) ? "provisions" : initialGood.Trim());
+                line["qty"] = JsonNode.FromLong(Math.Max(0L, initialStockQty));
+                line["grade"] = JsonNode.FromLong(50L);
+                line["issue"] = JsonNode.FromLong(1L);
+                stock.Add(line);
+                updated["stock"] = stock;
+            }
+            if (!updated["asks"].IsArray)
+            {
+                var asks = JsonNode.NewArray();
+                var ask = JsonNode.NewObject();
+                ask["good"] = JsonNode.FromString(string.IsNullOrWhiteSpace(initialGood) ? "provisions" : initialGood.Trim());
+                ask["price_major"] = JsonNode.FromLong(Math.Max(1L, initialAskMajor));
+                var boards = JsonNode.NewArray();
+                boards.Add(JsonNode.FromString("exchange"));
+                ask["boards"] = boards;
+                asks.Add(ask);
+                updated["asks"] = asks;
+            }
+            if (!updated["bids"].IsArray)
+                updated["bids"] = JsonNode.NewArray();
+
+            for (int i = 0; i < existingVendors.Count; i++)
+            {
+                if (replacing && i == vendorIndex.Value) nextVendors.Add(updated);
+                else nextVendors.Add(existingVendors[i].Clone());
+            }
+            if (!replacing) nextVendors.Add(updated);
+            def["vendors"] = nextVendors;
+            return next;
+        }
+
+        public static JsonNode ReassignStationVendorStorefront(
+            JsonNode laneDoc,
+            string portId,
+            int vendorIndex,
+            string nextStorefront = null,
+            string nextSignatory = null)
+        {
+            if (laneDoc == null || !laneDoc.IsObject || string.IsNullOrWhiteSpace(portId))
+                return laneDoc;
+            var next = laneDoc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject || !entries.ContainsKey(portId)) return laneDoc;
+            var def = entries[portId]["def"];
+            if (!def.IsObject || !def["vendors"].IsArray) return laneDoc;
+            var vendors = def["vendors"];
+            if (vendorIndex < 0 || vendorIndex >= vendors.Count || !vendors[vendorIndex].IsObject)
+                return laneDoc;
+            if (!string.IsNullOrWhiteSpace(nextStorefront))
+                vendors[vendorIndex]["storefront"] = JsonNode.FromString(nextStorefront.Trim());
+            if (nextSignatory != null)
+                vendors[vendorIndex]["signatory"] = JsonNode.FromString(nextSignatory.Trim());
+            return next;
+        }
+
+        public static JsonNode RemoveStationStorefrontInLaneDoc(JsonNode laneDoc, string portId, int vendorIndex)
+        {
+            if (laneDoc == null || !laneDoc.IsObject || string.IsNullOrWhiteSpace(portId))
+                return laneDoc;
+            var next = laneDoc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject || !entries.ContainsKey(portId)) return laneDoc;
+            var def = entries[portId]["def"];
+            if (!def.IsObject || !def["vendors"].IsArray) return laneDoc;
+            var vendors = def["vendors"];
+            if (vendorIndex < 0 || vendorIndex >= vendors.Count) return laneDoc;
+            var kept = JsonNode.NewArray();
+            for (int i = 0; i < vendors.Count; i++)
+            {
+                if (i != vendorIndex) kept.Add(vendors[i].Clone());
+            }
+            def["vendors"] = kept;
             return next;
         }
 

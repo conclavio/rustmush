@@ -1377,6 +1377,7 @@ export function addStationExit(
     mode?: string;
     lock?: string;
     visibility?: string;
+    oneWay?: boolean;
   },
 ): { doc: JsonValue; exitId: string } {
   const next = cloneDoc(doc);
@@ -1457,7 +1458,7 @@ export function addStationExit(
   const def: Record<string, unknown> = {
     from: params.from,
     to: params.to,
-    names: [fwdLabel, revLabel],
+    names: params.oneWay ? [fwdLabel] : [fwdLabel, revLabel],
     portal,
   };
   if (params.lock?.trim()) def.lock = params.lock.trim();
@@ -1770,5 +1771,81 @@ export function upsertStationStorefrontInLaneDoc(
     vendors.push(updated);
   }
   def.vendors = vendors;
+  return next as JsonValue;
+}
+
+export function reassignStationNpcRoom(
+  castDoc: JsonValue,
+  entryId: string,
+  targetRoomId: string,
+): JsonValue {
+  const cleanId = entryId.trim();
+  const cleanRoom = targetRoomId.trim();
+  if (!cleanId || !cleanRoom) return castDoc;
+  const next = cloneDoc(castDoc);
+  const entries = asObj(next.entries);
+  const entry = asObj(entries?.[cleanId]);
+  const def = asObj(entry?.def);
+  if (!entry || !def || asStr(entry.kind) !== "npc") return castDoc;
+  def.room = cleanRoom;
+  return next as JsonValue;
+}
+
+export function removeStationNpcInCastDoc(
+  castDoc: JsonValue,
+  entryId: string,
+): JsonValue {
+  const cleanId = entryId.trim();
+  if (!cleanId) return castDoc;
+  const next = cloneDoc(castDoc);
+  const entries = asObj(next.entries);
+  if (!entries || !(cleanId in entries)) return castDoc;
+  delete entries[cleanId];
+  return next as JsonValue;
+}
+
+export function resolveStorefrontRefForRoom(
+  blueprint: StationBlueprint,
+  roomId: string,
+): string {
+  const roomItem = blueprint.items.find((it) => it.room === roomId);
+  return `${blueprint.packId}.${roomItem ? roomItem.id : roomId}`;
+}
+
+export function reassignStationVendorStorefront(
+  laneDoc: JsonValue,
+  portId: string,
+  vendorIndex: number,
+  patch: { storefront?: string; signatory?: string },
+): JsonValue {
+  const next = cloneDoc(laneDoc);
+  const entries = asObj(next.entries);
+  const portEntry = asObj(entries?.[portId]);
+  const def = asObj(portEntry?.def);
+  if (!def || !Array.isArray(def.vendors)) return laneDoc;
+  if (vendorIndex < 0 || vendorIndex >= def.vendors.length) return laneDoc;
+  const vendor = asObj(def.vendors[vendorIndex]);
+  if (!vendor) return laneDoc;
+  if (patch.storefront !== undefined && patch.storefront.trim()) {
+    vendor.storefront = patch.storefront.trim();
+  }
+  if (patch.signatory !== undefined) {
+    vendor.signatory = patch.signatory.trim();
+  }
+  return next as JsonValue;
+}
+
+export function removeStationStorefrontInLaneDoc(
+  laneDoc: JsonValue,
+  portId: string,
+  vendorIndex: number,
+): JsonValue {
+  const next = cloneDoc(laneDoc);
+  const entries = asObj(next.entries);
+  const portEntry = asObj(entries?.[portId]);
+  const def = asObj(portEntry?.def);
+  if (!def || !Array.isArray(def.vendors)) return laneDoc;
+  if (vendorIndex < 0 || vendorIndex >= def.vendors.length) return laneDoc;
+  def.vendors.splice(vendorIndex, 1);
   return next as JsonValue;
 }
