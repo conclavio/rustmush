@@ -30,6 +30,9 @@ namespace TacSim.UI
         public int NetProfitCr;
         public int NetProfitPerDayCr;
         public int RiskAdjustedPerDayCr;
+        public int CapitalRequiredCr;
+        public double RoiPct;
+        public int? BreakEvenFillPct;
         public bool IsSamePortLoop;
         public bool IsDominantOutlier;
         public bool StowageIncompatible;
@@ -42,6 +45,9 @@ namespace TacSim.UI
     {
         public string HullId = "dray";
         public string HullLabel = "Dray Freighter (100t)";
+        public int HoldFillPct = 100;
+        public double FuelCostMultiplier = 1.0;
+        public int ProfitableLegCount;
         public int MedianNetPerDayCr;
         public StudioVoyageLegSummary BestLeg;
         public int OutlierCount;
@@ -143,10 +149,20 @@ namespace TacSim.UI
         public static StudioCorridorVoyageReport Simulate(
             JsonNode corridorDoc,
             IReadOnlyList<StudioGoodEntry> goods = null,
-            string hullId = "dray")
+            string hullId = "dray",
+            int holdFillPct = 100,
+            double fuelCostMultiplier = 1.0)
         {
             var hull = GetHull(hullId);
-            var rep = new StudioCorridorVoyageReport { HullId = hull.Id, HullLabel = hull.Label };
+            int clampedFill = Math.Max(10, Math.Min(100, holdFillPct));
+            double clampedFuel = Math.Round(Math.Max(0.25, Math.Min(4.0, double.IsNaN(fuelCostMultiplier) ? 1.0 : fuelCostMultiplier)), 2, MidpointRounding.AwayFromZero);
+            var rep = new StudioCorridorVoyageReport
+            {
+                HullId = hull.Id,
+                HullLabel = hull.Label,
+                HoldFillPct = clampedFill,
+                FuelCostMultiplier = clampedFuel,
+            };
             if (corridorDoc == null || !corridorDoc.IsObject) return rep;
             var entries = corridorDoc["entries"].AsObject();
             if (entries == null) return rep;
@@ -320,14 +336,20 @@ namespace TacSim.UI
                 if (!found) { rawDays = sameLoop ? 0.5 : 4.0; haz = 0; intr = 0; hops = sameLoop ? 0 : 1; }
                 double effDays = Math.Round(Math.Max(0.5, (sameLoop ? 0.5 : rawDays) * hull.TimeFactor), 2, MidpointRounding.AwayFromZero);
                 buyPort.Stock.TryGetValue(g, out double buyStock);
-                bool thinMarket = sellIntake > 0 && sellIntake < holdUnits;
+                int effectiveHold = Math.Max(1, (int)Math.Floor(holdUnits * clampedFill / 100.0));
+                bool thinMarket = sellIntake > 0 && sellIntake < effectiveHold;
                 // B-132: cap saleable load by destination bid intake when intake is declared.
-                int units = sellIntake > 0 ? Math.Min(holdUnits, sellIntake) : holdUnits;
-                int gross = (int)Math.Round(units * (sellPrice - buyPrice), MidpointRounding.AwayFromZero);
-                int opCost = (int)Math.Round(effDays * hull.DailyCostCr, MidpointRounding.AwayFromZero);
+                int units = sellIntake > 0 ? Math.Min(effectiveHold, sellIntake) : effectiveHold;
+                double unitMargin = sellPrice - buyPrice;
+                int gross = (int)Math.Round(units * unitMargin, MidpointRounding.AwayFromZero);
+                int opCost = (int)Math.Round(effDays * hull.DailyCostCr * clampedFuel, MidpointRounding.AwayFromZero);
                 int net = gross - opCost;
                 int netDay = (int)Math.Round(net / Math.Max(0.5, effDays), MidpointRounding.AwayFromZero);
                 int riskAdj = (int)Math.Round(netDay / (1.0 + haz * 0.15 + intr * 0.1), MidpointRounding.AwayFromZero);
+                int capReq = (int)Math.Round(units * buyPrice, MidpointRounding.AwayFromZero);
+                double roiPct = capReq > 0 ? Math.Round(net * 100.0 / capReq, 1, MidpointRounding.AwayFromZero) : 0.0;
+                int beUnits = unitMargin > 0 ? (int)Math.Ceiling(opCost / unitMargin) : int.MaxValue;
+                int? beFill = beUnits <= holdUnits ? (int?)Math.Min(100, (int)Math.Ceiling(beUnits * 100.0 / holdUnits)) : null;
 
                 rep.Legs.Add(new StudioVoyageLegSummary
                 {
@@ -352,6 +374,9 @@ namespace TacSim.UI
                     NetProfitCr = net,
                     NetProfitPerDayCr = netDay,
                     RiskAdjustedPerDayCr = riskAdj,
+                    CapitalRequiredCr = capReq,
+                    RoiPct = roiPct,
+                    BreakEvenFillPct = beFill,
                     IsSamePortLoop = sameLoop,
                     StowageIncompatible = stowIncompatible,
                     UsedReverseFallback = usedReverseFallback,
@@ -376,6 +401,7 @@ namespace TacSim.UI
             for (int i = 0; i < rep.Legs.Count; i++)
             {
                 var leg = rep.Legs[i];
+                if (leg.NetProfitCr > 0) rep.ProfitableLegCount++;
                 if (leg.IsSamePortLoop)
                 {
                     leg.IsDominantOutlier = true;
@@ -405,6 +431,124 @@ namespace TacSim.UI
             }
 
             return rep;
+        }
+
+        /// <summary>
+        /// Author or rebalance a cross-port commodity trade leg by upserting an ask + stock
+        /// on the buy port's primary vendor and a bid + intake on the sell port's primary vendor
+        /// (exact parity with web upsertCorridorTradeLeg).
+        /// </summary>
+        public static JsonNode UpsertCorridorTradeLeg(
+            JsonNode corridorDoc,
+            string buyPortId,
+            string sellPortId,
+            string goodId,
+            double askCr,
+            double bidCr,
+            out bool applied,
+            int stockQty = 100,
+            int bidIntake = 80)
+        {
+            applied = false;
+            string buyId = (buyPortId ?? string.Empty).Trim();
+            string sellId = (sellPortId ?? string.Empty).Trim();
+            string good = (goodId ?? string.Empty).Trim();
+            if (corridorDoc == null || !corridorDoc.IsObject ||
+                string.IsNullOrEmpty(buyId) || string.IsNullOrEmpty(sellId) || string.IsNullOrEmpty(good) ||
+                string.Equals(buyId, sellId, StringComparison.Ordinal) ||
+                !(askCr > 0.0) || !(bidCr > 0.0))
+            {
+                return corridorDoc;
+            }
+
+            var clone = corridorDoc.Clone();
+            var entries = clone["entries"];
+            if (!entries.IsObject) return corridorDoc;
+            var buyEntry = entries[buyId];
+            var sellEntry = entries[sellId];
+            if (!buyEntry.IsObject || !string.Equals(buyEntry.Str("kind", string.Empty), "port", StringComparison.Ordinal) ||
+                !sellEntry.IsObject || !string.Equals(sellEntry.Str("kind", string.Empty), "port", StringComparison.Ordinal))
+            {
+                return corridorDoc;
+            }
+
+            var buyVendors = buyEntry["def"]["vendors"].AsArray();
+            var sellVendors = sellEntry["def"]["vendors"].AsArray();
+            if (buyVendors == null || buyVendors.Count == 0 || sellVendors == null || sellVendors.Count == 0)
+                return corridorDoc;
+
+            int safeStock = Math.Max(1, stockQty);
+            int safeIntake = Math.Max(1, bidIntake);
+            double askPrice = Math.Round(askCr, 2, MidpointRounding.AwayFromZero);
+            double bidPrice = Math.Round(bidCr, 2, MidpointRounding.AwayFromZero);
+
+            var bv = buyVendors[0];
+            if (!bv["asks"].IsArray) bv["asks"] = JsonNode.NewArray();
+            var asks = bv["asks"].AsArray();
+            bool updatedAsk = false;
+            for (int i = 0; i < asks.Count; i++)
+            {
+                if (asks[i].IsObject && string.Equals(asks[i].Str("good", string.Empty), good, StringComparison.Ordinal))
+                {
+                    asks[i]["price_major"] = JsonNode.FromDouble(askPrice);
+                    updatedAsk = true;
+                    break;
+                }
+            }
+            if (!updatedAsk)
+            {
+                var a = JsonNode.NewObject();
+                a["good"] = JsonNode.FromString(good);
+                a["price_major"] = JsonNode.FromDouble(askPrice);
+                bv["asks"].Add(a);
+            }
+
+            if (!bv["stock"].IsArray) bv["stock"] = JsonNode.NewArray();
+            var stock = bv["stock"].AsArray();
+            bool updatedStock = false;
+            for (int i = 0; i < stock.Count; i++)
+            {
+                if (stock[i].IsObject && string.Equals(stock[i].Str("good", string.Empty), good, StringComparison.Ordinal))
+                {
+                    int curQty = Math.Max(0, stock[i].Int("qty", 0));
+                    stock[i]["qty"] = JsonNode.FromLong(Math.Max(curQty, safeStock));
+                    updatedStock = true;
+                    break;
+                }
+            }
+            if (!updatedStock)
+            {
+                var s = JsonNode.NewObject();
+                s["good"] = JsonNode.FromString(good);
+                s["qty"] = JsonNode.FromLong(safeStock);
+                bv["stock"].Add(s);
+            }
+
+            var sv = sellVendors[0];
+            if (!sv["bids"].IsArray) sv["bids"] = JsonNode.NewArray();
+            var bids = sv["bids"].AsArray();
+            bool updatedBid = false;
+            for (int i = 0; i < bids.Count; i++)
+            {
+                if (bids[i].IsObject && string.Equals(bids[i].Str("good", string.Empty), good, StringComparison.Ordinal))
+                {
+                    bids[i]["price_major"] = JsonNode.FromDouble(bidPrice);
+                    bids[i]["intake"] = JsonNode.FromLong(safeIntake);
+                    updatedBid = true;
+                    break;
+                }
+            }
+            if (!updatedBid)
+            {
+                var b = JsonNode.NewObject();
+                b["good"] = JsonNode.FromString(good);
+                b["price_major"] = JsonNode.FromDouble(bidPrice);
+                b["intake"] = JsonNode.FromLong(safeIntake);
+                sv["bids"].Add(b);
+            }
+
+            applied = true;
+            return clone;
         }
     }
 }

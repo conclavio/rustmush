@@ -10,7 +10,10 @@ import { computeEngineHitProbPct, evaluateEngineHitPermille } from "./catalog-ed
 import { resolveEngineHitDamage, simulateUnitDuel } from "./combat-duel-sim";
 import { computeCorridorArbitrage } from "./corridor-arbitrage";
 import { auditCorridorNetwork } from "./corridor-network-audit";
-import { simulateCorridorVoyages } from "./corridor-voyage-sim";
+import {
+  simulateCorridorVoyages,
+  upsertCorridorTradeLeg,
+} from "./corridor-voyage-sim";
 import { analyzeGovernedHardware } from "./hardware-relay-studio";
 import { auditIndustryPack } from "./industry-facility-audit";
 import { auditLookSilhouette } from "./look-silhouette-audit";
@@ -513,5 +516,59 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(integrity.warningCount, `tpl=${tpl.id}`).toBe(0);
       expect(created.model.checkpoints[0]!.roomEntry, `tpl=${tpl.id}`).toBe("room.s01_dock");
     }
+
+    // Corridor voyage sensitivity & quick trade leg upsert parity
+    const cvs = FIXTURE.corridorVoyageSensitivity;
+    const sensGoods: GoodCatalogEntry[] = [
+      {
+        id: "metals",
+        label: "Metals",
+        family: null,
+        class: "trade",
+        ledger_unit: "t",
+        quote_unit: "t",
+        stowage: "stow.bulk",
+        measures: { "si.mass_kg": 1000, "si.volume_l": 1000 },
+        reference_major: 100,
+      },
+      {
+        id: "water",
+        label: "Water",
+        family: null,
+        class: "trade",
+        ledger_unit: "t",
+        quote_unit: "t",
+        stowage: "stow.bulk",
+        measures: { "si.mass_kg": 1000, "si.volume_l": 1000 },
+        reference_major: 30,
+      },
+    ];
+    const sensRep = simulateCorridorVoyages(cvs.doc as JsonValue, sensGoods, "dray", {
+      holdFillPct: cvs.holdFillPct,
+      fuelCostMultiplier: cvs.fuelCostMultiplier,
+    });
+    expect(sensRep.bestLeg?.unitsLoaded).toBe(cvs.expected.unitsLoaded);
+    expect(sensRep.bestLeg?.operatingCostCr).toBe(cvs.expected.operatingCostCr);
+    expect(sensRep.bestLeg?.netProfitCr).toBe(cvs.expected.netProfitCr);
+    expect(sensRep.bestLeg?.capitalRequiredCr).toBe(cvs.expected.capitalRequiredCr);
+    expect(sensRep.bestLeg?.roiPct).toBe(cvs.expected.roiPct);
+    expect(sensRep.bestLeg?.breakEvenFillPct).toBe(cvs.expected.breakEvenFillPct);
+
+    const legRes = upsertCorridorTradeLeg(cvs.doc as JsonValue, {
+      buyPortId: "ceres_port",
+      sellPortId: "stickney_port",
+      goodId: "water",
+      askCr: 30,
+      bidCr: 90,
+      stockQty: 120,
+      bidIntake: 75,
+    });
+    expect(legRes.applied).toBe(true);
+    const afterRep = simulateCorridorVoyages(legRes.doc, sensGoods, "dray", {
+      holdFillPct: cvs.holdFillPct,
+      fuelCostMultiplier: cvs.fuelCostMultiplier,
+    });
+    expect(afterRep.legs).toHaveLength(cvs.expected.afterUpsertLegCount);
+    expect(afterRep.profitableLegCount).toBe(cvs.expected.afterUpsertProfitableCount);
   });
 });

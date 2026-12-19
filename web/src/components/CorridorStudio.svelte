@@ -483,6 +483,7 @@
         <CorridorVoyageSimPanel
           {documentJson}
           goods={catalog?.goods ?? []}
+          onApplyDoc={onChange}
         />
       {/if}
     </div>

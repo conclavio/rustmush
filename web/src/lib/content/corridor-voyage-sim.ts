@@ -65,6 +65,9 @@ export interface VoyageLegSummary {
   netProfitCr: number;
   netProfitPerDayCr: number;
   riskAdjustedPerDayCr: number;
+  capitalRequiredCr: number;
+  roiPct: number;
+  breakEvenFillPct: number | null;
   isSamePortLoop: boolean;
   isDominantOutlier: boolean;
   stowageIncompatible: boolean;
@@ -73,8 +76,16 @@ export interface VoyageLegSummary {
   thinMarket: boolean;
 }
 
+export interface VoyageSensitivityOptions {
+  holdFillPct?: number;
+  fuelCostMultiplier?: number;
+}
+
 export interface CorridorVoyageSimReport {
   hull: FreighterHullPreset;
+  holdFillPct: number;
+  fuelCostMultiplier: number;
+  profitableLegCount: number;
   legs: VoyageLegSummary[];
   medianNetPerDayCr: number;
   bestLeg: VoyageLegSummary | null;
@@ -214,16 +225,31 @@ export function simulateCorridorVoyages(
     Pick<GoodCatalogEntry, "id" | "label" | "measures"> & { stowage?: string }
   > = [],
   hullId = "dray",
+  sensitivity: VoyageSensitivityOptions = {},
 ): CorridorVoyageSimReport {
   const hull =
     FREIGHTER_HULL_PRESETS.find((h) => h.id === hullId) ??
     FREIGHTER_HULL_PRESETS[0]!;
+  const holdFillPct = Math.max(
+    10,
+    Math.min(100, Math.round(Number.isFinite(sensitivity.holdFillPct) ? sensitivity.holdFillPct! : 100)),
+  );
+  const fuelCostMultiplier =
+    Math.round(
+      Math.max(
+        0.25,
+        Math.min(4.0, Number.isFinite(sensitivity.fuelCostMultiplier) ? sensitivity.fuelCostMultiplier! : 1.0),
+      ) * 100,
+    ) / 100;
   const root = asObj(corridorDoc ?? undefined);
   const entries = asObj(root?.entries);
 
   if (!entries) {
     return {
       hull,
+      holdFillPct,
+      fuelCostMultiplier,
+      profitableLegCount: 0,
       legs: [],
       medianNetPerDayCr: 0,
       bestLeg: null,
@@ -412,18 +438,37 @@ export function simulateCorridorVoyages(
 
     const buyStockQty = Math.round(bestBuy.port.stock.get(goodId) ?? 0);
     const sellBidIntake = bestSell.intake;
-    const thinMarket = sellBidIntake > 0 && sellBidIntake < holdCapacityUnits;
+    const effectiveHoldCapacity = Math.max(
+      1,
+      Math.floor((holdCapacityUnits * holdFillPct) / 100),
+    );
+    const thinMarket = sellBidIntake > 0 && sellBidIntake < effectiveHoldCapacity;
     // B-132: cap saleable load by destination bid intake when intake is declared.
     const unitsLoaded =
-      sellBidIntake > 0 ? Math.min(holdCapacityUnits, sellBidIntake) : holdCapacityUnits;
+      sellBidIntake > 0
+        ? Math.min(effectiveHoldCapacity, sellBidIntake)
+        : effectiveHoldCapacity;
     const grossProfitCr = Math.round(unitsLoaded * unitMargin);
-    const operatingCostCr = Math.round(effectiveDays * hull.dailyOperatingCostCr);
+    const operatingCostCr = Math.round(
+      effectiveDays * hull.dailyOperatingCostCr * fuelCostMultiplier,
+    );
     const netProfitCr = grossProfitCr - operatingCostCr;
     const netProfitPerDayCr = Math.round(netProfitCr / Math.max(0.5, effectiveDays));
     const riskAdjustedPerDayCr = Math.round(
       netProfitPerDayCr /
         (1 + cumulativeHazard * 0.15 + cumulativeInterdiction * 0.1),
     );
+    const capitalRequiredCr = Math.round(unitsLoaded * bestBuy.price);
+    const roiPct =
+      capitalRequiredCr > 0
+        ? Math.round((netProfitCr * 1000) / capitalRequiredCr) / 10
+        : 0;
+    const breakEvenUnits =
+      unitMargin > 0 ? Math.ceil(operatingCostCr / unitMargin) : Number.POSITIVE_INFINITY;
+    const breakEvenFillPct =
+      breakEvenUnits <= holdCapacityUnits
+        ? Math.min(100, Math.ceil((breakEvenUnits * 100) / holdCapacityUnits))
+        : null;
 
     legs.push({
       goodId,
@@ -447,6 +492,9 @@ export function simulateCorridorVoyages(
       netProfitCr,
       netProfitPerDayCr,
       riskAdjustedPerDayCr,
+      capitalRequiredCr,
+      roiPct,
+      breakEvenFillPct,
       isSamePortLoop,
       isDominantOutlier: false,
       stowageIncompatible,
@@ -509,6 +557,9 @@ export function simulateCorridorVoyages(
 
   return {
     hull,
+    holdFillPct,
+    fuelCostMultiplier,
+    profitableLegCount: legs.filter((l) => l.netProfitCr > 0).length,
     legs,
     medianNetPerDayCr,
     bestLeg: legs[0] ?? null,
@@ -517,4 +568,93 @@ export function simulateCorridorVoyages(
     unreachableLegCount,
     warnings,
   };
+}
+
+export interface UpsertTradeLegParams {
+  buyPortId: string;
+  sellPortId: string;
+  goodId: string;
+  askCr: number;
+  bidCr: number;
+  stockQty?: number;
+  bidIntake?: number;
+}
+
+/**
+ * Author or rebalance a cross-port commodity trade leg by upserting an ask + stock
+ * on the buy port's primary vendor and a bid + intake on the sell port's primary vendor.
+ */
+export function upsertCorridorTradeLeg(
+  corridorDoc: JsonValue,
+  params: UpsertTradeLegParams,
+): { doc: JsonValue; applied: boolean; reason?: string } {
+  const buyPortId = params.buyPortId.trim();
+  const sellPortId = params.sellPortId.trim();
+  const goodId = params.goodId.trim();
+  if (!buyPortId || !sellPortId || !goodId) {
+    return { doc: corridorDoc, applied: false, reason: "Buy port, sell port, and commodity are required." };
+  }
+  if (buyPortId === sellPortId) {
+    return { doc: corridorDoc, applied: false, reason: "Buy and sell ports must differ to avoid same-port loops." };
+  }
+  if (!(params.askCr > 0) || !(params.bidCr > 0)) {
+    return { doc: corridorDoc, applied: false, reason: "Ask and bid prices must be positive." };
+  }
+
+  const clone = JSON.parse(JSON.stringify(corridorDoc)) as Record<string, unknown>;
+  const entries = asObj(clone.entries as JsonValue);
+  if (!entries) {
+    return { doc: corridorDoc, applied: false, reason: "Corridor entries missing." };
+  }
+  const buyEntry = asObj(entries[buyPortId]);
+  const sellEntry = asObj(entries[sellPortId]);
+  if (!buyEntry || buyEntry.kind !== "port" || !sellEntry || sellEntry.kind !== "port") {
+    return { doc: corridorDoc, applied: false, reason: "Target buy or sell port entry not found." };
+  }
+  const buyDef = asObj(buyEntry.def);
+  const sellDef = asObj(sellEntry.def);
+  const buyVendors = Array.isArray(buyDef?.vendors) ? (buyDef!.vendors as JsonObject[]) : [];
+  const sellVendors = Array.isArray(sellDef?.vendors) ? (sellDef!.vendors as JsonObject[]) : [];
+  if (buyVendors.length === 0 || sellVendors.length === 0) {
+    return { doc: corridorDoc, applied: false, reason: "Both ports need at least one vendor storefront." };
+  }
+
+  const stockQty = Math.max(1, Math.round(params.stockQty ?? 100));
+  const bidIntake = Math.max(1, Math.round(params.bidIntake ?? 80));
+  const askPrice = Math.round(params.askCr * 100) / 100;
+  const bidPrice = Math.round(params.bidCr * 100) / 100;
+
+  // Buy vendor: upsert ask and ensure stock
+  const bv = buyVendors[0]!;
+  const asks = Array.isArray(bv.asks) ? [...(bv.asks as JsonObject[])] : [];
+  const askIdx = asks.findIndex((a) => asStr(a?.good) === goodId);
+  if (askIdx >= 0) {
+    asks[askIdx] = { ...asks[askIdx], good: goodId, price_major: askPrice };
+  } else {
+    asks.push({ good: goodId, price_major: askPrice });
+  }
+  bv.asks = asks;
+
+  const stock = Array.isArray(bv.stock) ? [...(bv.stock as JsonObject[])] : [];
+  const stIdx = stock.findIndex((s) => asStr(s?.good) === goodId);
+  if (stIdx >= 0) {
+    const curQty = Math.max(0, asNum(stock[stIdx]?.qty, 0));
+    stock[stIdx] = { ...stock[stIdx], good: goodId, qty: Math.max(curQty, stockQty) };
+  } else {
+    stock.push({ good: goodId, qty: stockQty });
+  }
+  bv.stock = stock;
+
+  // Sell vendor: upsert bid
+  const sv = sellVendors[0]!;
+  const bids = Array.isArray(sv.bids) ? [...(sv.bids as JsonObject[])] : [];
+  const bidIdx = bids.findIndex((b) => asStr(b?.good) === goodId);
+  if (bidIdx >= 0) {
+    bids[bidIdx] = { ...bids[bidIdx], good: goodId, price_major: bidPrice, intake: bidIntake };
+  } else {
+    bids.push({ good: goodId, price_major: bidPrice, intake: bidIntake });
+  }
+  sv.bids = bids;
+
+  return { doc: clone as JsonValue, applied: true };
 }
