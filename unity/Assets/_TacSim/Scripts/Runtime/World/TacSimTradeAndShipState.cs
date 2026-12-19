@@ -4162,6 +4162,302 @@ namespace TacSim.World
             return true;
         }
 
+        public struct SailingOrderLegPreview
+        {
+            public bool IsBuy;
+            public bool IsConsumable;
+            public string GoodSlug;
+            public string GoodLabel;
+            public string QtyMode;
+            public int RequestedQty;
+            public int EffectiveQty;
+            public int MaxFitQty;
+            public int AffordableQty;
+            public int HeldQty;
+            public int RecommendedClampQty;
+            public long RequiredMassKg;
+            public long RequiredVolumeL;
+            public long UnitPriceMinor;
+            public long EstTotalMinor;
+            public long DestBidMinor;
+            public string DestPortName;
+            public long UnitMarginMinor;
+            public long EstTripProfitMinor;
+            public long AvgCostMinor;
+            public long EstSellNetPnlMinor;
+            public bool ExceedsCapacity;
+            public bool ShortCredits;
+            public bool NotHeld;
+            public bool ExceedsHold;
+            public bool CapMismatch;
+            public string CapMismatchNote;
+            public string SummaryText;
+        }
+
+        /// <summary>
+        /// Wave NO: Evaluates a `+ship/order buy|sell` leg draft against live hold mass/volume room,
+        /// tankage/stores capacity, credit balance, local live book, and destination Daily Port Bulletin
+        /// bids so captains see fit, cost, clamp recommendation, and projected trip margin before queuing.
+        /// </summary>
+        public bool TryEvaluateSailingOrderLegPreview(
+            bool isBuy,
+            string goodCode,
+            string qtyMode,
+            int requestedQty,
+            int priceLimitMajor,
+            string destPortId,
+            out SailingOrderLegPreview preview)
+        {
+            preview = default;
+            string slug = CanonicalCargoGoodSlug(goodCode);
+            if (string.IsNullOrEmpty(slug))
+                return false;
+
+            string mode = string.IsNullOrWhiteSpace(qtyMode) ? "count" : qtyMode.Trim().ToLowerInvariant();
+            bool isPropellant = slug == "propellant";
+            bool isProvisions = slug == "provisions";
+            bool isConsumable = isPropellant || isProvisions;
+
+            var goodDef = FindGoodByNameOrCode(slug);
+            string goodLabel = goodDef != null && !string.IsNullOrEmpty(goodDef.Label)
+                ? goodDef.Label
+                : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(slug.Replace('_', ' '));
+            int unitMassKg = goodDef != null && goodDef.MassKgPerUnit > 0 ? goodDef.MassKgPerUnit : 1000;
+            int unitVolL = goodDef != null && goodDef.VolumeLPerUnit > 0 ? goodDef.VolumeLPerUnit : 1200;
+
+            string normDest = (destPortId ?? string.Empty).Trim().ToLowerInvariant();
+            string destName = !string.IsNullOrEmpty(normDest) ? FormatArrivalPortDisplayName(normDest) : "destination";
+
+            int heldQty = 0;
+            long avgCostMinor = 0L;
+            for (int listIdx = 0; listIdx < 2; listIdx++)
+            {
+                var list = listIdx == 0 ? CargoLots : SupplyLots;
+                if (list == null) continue;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var lot = list[i];
+                    if (lot == null || lot.Quantity <= 0) continue;
+                    string g = CanonicalCargoGoodSlug(!string.IsNullOrEmpty(lot.GoodId) ? lot.GoodId : lot.Label);
+                    if (string.Equals(g, slug, StringComparison.OrdinalIgnoreCase))
+                    {
+                        heldQty += lot.Quantity;
+                        if (avgCostMinor <= 0L && lot.AvgCostMinor.HasValue && lot.AvgCostMinor.Value > 0L)
+                            avgCostMinor = lot.AvgCostMinor.Value;
+                    }
+                }
+            }
+            if (isPropellant && heldQty <= 0) heldQty = Math.Max(0, TankTonnes);
+            if (isProvisions && heldQty <= 0) heldQty = Math.Max(0, StoresCrewDays);
+
+            long localAskMinor = 0L;
+            long localBidMinor = 0L;
+            if (Listings != null)
+            {
+                for (int i = 0; i < Listings.Count; i++)
+                {
+                    var row = Listings[i];
+                    if (row == null || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                    string g = CanonicalCargoGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
+                    if (!string.Equals(g, slug, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!row.IsWantedBid)
+                    {
+                        if (localAskMinor <= 0L || row.UnitPriceMinor < localAskMinor)
+                            localAskMinor = row.UnitPriceMinor;
+                    }
+                    else if (row.IsFunded && row.UnitPriceMinor > localBidMinor)
+                    {
+                        localBidMinor = row.UnitPriceMinor;
+                    }
+                }
+            }
+
+            long destBidMinor = 0L;
+            var quotes = GetBulletinQuotesForGood(slug);
+            if (quotes != null)
+            {
+                for (int i = 0; i < quotes.Count; i++)
+                {
+                    var q = quotes[i];
+                    if (q == null) continue;
+                    string qPort = (!string.IsNullOrEmpty(q.PortId) ? q.PortId : (q.Venue ?? string.Empty)).Trim().ToLowerInvariant();
+                    if (q.IsCurrentPort)
+                    {
+                        if (localAskMinor <= 0L && q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L && q.AskQuantity > 0)
+                            localAskMinor = q.BestAskMinor.Value;
+                        if (localBidMinor <= 0L && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L && q.BidQuantity > 0)
+                            localBidMinor = q.BestBidMinor.Value;
+                    }
+                    if (!string.IsNullOrEmpty(normDest) && string.Equals(qPort, normDest, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!string.IsNullOrEmpty(q.PortName)) destName = q.PortName;
+                        if (q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L && q.BidQuantity > 0)
+                            destBidMinor = Math.Max(destBidMinor, q.BestBidMinor.Value);
+                    }
+                }
+            }
+
+            long refMinor = goodDef != null && goodDef.ReferencePriceCr > 0 ? (long)goodDef.ReferencePriceCr * 100L : 0L;
+            long limitMinor = priceLimitMajor > 0 ? (long)priceLimitMajor * 100L : 0L;
+
+            if (isBuy)
+            {
+                int maxFit;
+                if (isPropellant)
+                    maxFit = Math.Max(0, TankLimitTonnes - TankTonnes);
+                else if (isProvisions)
+                    maxFit = Math.Max(0, StoresLimitCrewDays - StoresCrewDays);
+                else
+                {
+                    long freeKg = Math.Max(0L, (long)(HoldMassLimitTonnes - HoldMassTonnes) * 1000L);
+                    long freeL = Math.Max(0L, (long)Math.Round(Math.Max(0f, HoldVolumeLimitM3 - HoldVolumeM3) * 1000f));
+                    maxFit = (int)Math.Min(int.MaxValue, Math.Min(freeKg / unitMassKg, freeL / unitVolL));
+                }
+
+                int effQty = (mode == "fill" && isConsumable) ? maxFit : Math.Max(0, requestedQty);
+                long unitBuyMinor = localAskMinor > 0L ? localAskMinor : (limitMinor > 0L ? limitMinor : refMinor);
+                long estSpendMinor = effQty > 0 && unitBuyMinor > 0L ? unitBuyMinor * effQty : 0L;
+                int affordable = unitBuyMinor > 0L && CreditsMinor > 0L
+                    ? (int)Math.Min(int.MaxValue, CreditsMinor / unitBuyMinor)
+                    : 0;
+                bool exceedsCap = mode != "fill" && effQty > maxFit;
+                bool shortCredits = CreditsMinor > 0L && estSpendMinor > CreditsMinor;
+                int clampTarget = maxFit;
+                if (CreditsMinor > 0L && unitBuyMinor > 0L)
+                    clampTarget = Math.Min(clampTarget, affordable);
+                int recClamp = (exceedsCap || shortCredits) && mode != "fill" && clampTarget > 0 && clampTarget < effQty
+                    ? clampTarget
+                    : 0;
+
+                bool capMismatch = limitMinor > 0L && localAskMinor > 0L && limitMinor < localAskMinor;
+                string capNote = capMismatch
+                    ? string.Format(CultureInfo.InvariantCulture, "Max {0}cr < ask {1:0.00}cr", priceLimitMajor, localAskMinor / 100m)
+                    : string.Empty;
+
+                long unitMargin = !isConsumable && unitBuyMinor > 0L && destBidMinor > 0L ? destBidMinor - unitBuyMinor : 0L;
+                long estProfit = !isConsumable && effQty > 0 && unitBuyMinor > 0L && destBidMinor > 0L ? unitMargin * effQty : 0L;
+                long reqKg = isConsumable ? 0L : (long)effQty * unitMassKg;
+                long reqL = isConsumable ? 0L : (long)effQty * unitVolL;
+
+                var sb = new System.Text.StringBuilder(180);
+                string unit = isProvisions ? "d" : "t";
+                if (isConsumable)
+                {
+                    sb.Append(exceedsCap
+                        ? $"Over Cap ({effQty}/{maxFit}{unit} free)"
+                        : $"Fits ({effQty}/{maxFit}{unit} free)");
+                }
+                else
+                {
+                    sb.Append(exceedsCap
+                        ? string.Format(CultureInfo.InvariantCulture, "Over Hold ({0}t / {1:0.0}m³; max {2}t)", reqKg / 1000L, reqL / 1000.0, maxFit)
+                        : string.Format(CultureInfo.InvariantCulture, "Hold +{0}t / {1:0.0}m³ (max {2}t)", reqKg / 1000L, reqL / 1000.0, maxFit));
+                }
+                if (estSpendMinor > 0L)
+                {
+                    sb.Append(string.Format(CultureInfo.InvariantCulture, " · Est {0:0.00}cr", estSpendMinor / 100m));
+                    if (shortCredits)
+                        sb.Append(string.Format(CultureInfo.InvariantCulture, " (Short {0:0.00}cr)", (estSpendMinor - CreditsMinor) / 100m));
+                }
+                if (capMismatch)
+                    sb.Append($" · {capNote}");
+                if (!isConsumable && destBidMinor > 0L && unitBuyMinor > 0L && effQty > 0)
+                {
+                    sb.Append(string.Format(
+                        CultureInfo.InvariantCulture,
+                        " · {0} Bid {1:0.00}cr ({2:+0.00;-0.00;0.00}cr/t · Est {3:+0.00;-0.00;0.00}cr)",
+                        destName,
+                        destBidMinor / 100m,
+                        unitMargin / 100m,
+                        estProfit / 100m));
+                }
+
+                preview = new SailingOrderLegPreview
+                {
+                    IsBuy = true,
+                    IsConsumable = isConsumable,
+                    GoodSlug = slug,
+                    GoodLabel = goodLabel,
+                    QtyMode = mode,
+                    RequestedQty = requestedQty,
+                    EffectiveQty = effQty,
+                    MaxFitQty = maxFit,
+                    AffordableQty = affordable,
+                    HeldQty = heldQty,
+                    RecommendedClampQty = recClamp,
+                    RequiredMassKg = reqKg,
+                    RequiredVolumeL = reqL,
+                    UnitPriceMinor = unitBuyMinor,
+                    EstTotalMinor = estSpendMinor,
+                    DestBidMinor = destBidMinor,
+                    DestPortName = destName,
+                    UnitMarginMinor = unitMargin,
+                    EstTripProfitMinor = estProfit,
+                    ExceedsCapacity = exceedsCap,
+                    ShortCredits = shortCredits,
+                    CapMismatch = capMismatch,
+                    CapMismatchNote = capNote,
+                    SummaryText = sb.ToString()
+                };
+                return true;
+            }
+            else
+            {
+                int effQty = mode == "all" ? heldQty : Math.Max(0, requestedQty);
+                bool notHeld = heldQty <= 0;
+                bool exceedsHold = mode != "all" && heldQty > 0 && requestedQty > heldQty;
+                int recClamp = exceedsHold ? heldQty : 0;
+                long unitSellMinor = destBidMinor > 0L ? destBidMinor : (localBidMinor > 0L ? localBidMinor : refMinor);
+                string sellPortLabel = destBidMinor > 0L ? destName : (!string.IsNullOrEmpty(ActiveVenue) ? FormatArrivalPortDisplayName(ActiveVenue) : "Port");
+                long estProceeds = effQty > 0 && unitSellMinor > 0L ? unitSellMinor * effQty : 0L;
+                long estNetPnl = effQty > 0 && unitSellMinor > 0L && avgCostMinor > 0L ? (unitSellMinor - avgCostMinor) * effQty : 0L;
+                bool capMismatch = limitMinor > 0L && unitSellMinor > 0L && limitMinor > unitSellMinor;
+                string capNote = capMismatch
+                    ? string.Format(CultureInfo.InvariantCulture, "Min {0}cr > bid {1:0.00}cr", priceLimitMajor, unitSellMinor / 100m)
+                    : string.Empty;
+
+                string unit = isProvisions ? "d" : "t";
+                var sb = new System.Text.StringBuilder(180);
+                if (notHeld)
+                    sb.Append($"Not Held (0{unit} {goodLabel})");
+                else if (exceedsHold)
+                    sb.Append($"Exceeds Hold ({requestedQty}/{heldQty}{unit} held)");
+                else
+                    sb.Append($"Hold {heldQty}{unit} (selling {effQty}{unit})");
+                if (estProceeds > 0L)
+                    sb.Append(string.Format(CultureInfo.InvariantCulture, " · Est {0:0.00}cr @ {1}", estProceeds / 100m, sellPortLabel));
+                if (avgCostMinor > 0L && estProceeds > 0L)
+                    sb.Append(string.Format(CultureInfo.InvariantCulture, " (Net {0:+0.00;-0.00;0.00}cr)", estNetPnl / 100m));
+                if (capMismatch)
+                    sb.Append($" · {capNote}");
+
+                preview = new SailingOrderLegPreview
+                {
+                    IsBuy = false,
+                    IsConsumable = isConsumable,
+                    GoodSlug = slug,
+                    GoodLabel = goodLabel,
+                    QtyMode = mode,
+                    RequestedQty = requestedQty,
+                    EffectiveQty = effQty,
+                    HeldQty = heldQty,
+                    RecommendedClampQty = recClamp,
+                    UnitPriceMinor = unitSellMinor,
+                    EstTotalMinor = estProceeds,
+                    DestBidMinor = destBidMinor,
+                    DestPortName = sellPortLabel,
+                    AvgCostMinor = avgCostMinor,
+                    EstSellNetPnlMinor = estNetPnl,
+                    NotHeld = notHeld,
+                    ExceedsHold = exceedsHold,
+                    CapMismatch = capMismatch,
+                    CapMismatchNote = capNote,
+                    SummaryText = sb.ToString()
+                };
+                return true;
+            }
+        }
+
         public struct CoopBuyoutForecast
         {
             public long ShortfallMinor;

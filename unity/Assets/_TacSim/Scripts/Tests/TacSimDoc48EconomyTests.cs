@@ -5856,5 +5856,91 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNO_SailingOrderLegBuilderHoldFitBudgetClampAndMarginPreview()
+        {
+            var rootGo = new GameObject("WaveNOSailingLegBuilderTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                // Hydrate 20t free hold (80/100t used), 3000cr credits, Ceres metals ask @ 200cr, Stickney metals bid @ 280cr, and 12t volatiles held @ 100cr avg cost
+                trade.SelectedDestinationPort = "stickney";
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 300000,
+                    ""listings"": [
+                        { ""id"": 501, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Refined Metals"", ""available_qty"": 50, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""vendor_name"": ""Ceres House"", ""funded"": true }
+                    ],
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 44, ""published_ic_secs"": 3801600, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 80, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                            ],
+                            ""volatiles"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 16000, ""best_bid_text"": ""160.00cr"", ""bid_qty"": 60, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 80000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 96000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 60, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""unit"": ""t"", ""avg_cost_minor"": 10000 }
+                            ]
+                        }
+                    }
+                }"));
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+
+                // 1. Buy 25t metals exceeds 20t hold AND 15t credit budget (3000cr / 200cr = 15t) -> warns & offers CLAMP 15
+                hud.SetSailingLegDraftForTests(isBuy: true, goodSlug: "metals", qty: 25, qtyMode: "count", priceLimitMajor: 210);
+                Assert.IsTrue(hud.IsSailingLegPreviewVisible);
+                StringAssert.Contains("[LEG CHECK]", hud.SailingLegPreviewSummarySnapshot);
+                StringAssert.Contains("Over Hold", hud.SailingLegPreviewSummarySnapshot);
+                StringAssert.Contains("Short 2000.00cr", hud.SailingLegPreviewSummarySnapshot);
+                StringAssert.Contains("Stickney Yards Bid 280.00cr (+80.00cr/t · Est +2000.00cr)", hud.SailingLegPreviewSummarySnapshot);
+                Assert.IsTrue(hud.IsSailingLegClampVisible);
+                Assert.AreEqual(15, hud.SailingLegClampQtySnapshot);
+                Assert.AreEqual("CLAMP 15", hud.SailingLegClampLabelSnapshot);
+
+                // 2. Clicking CLAMP 15 clamps quantity to 15t -> flips to [LEG FIT] and queues +ship/order buy metals 15 max=210 short=partial
+                Assert.IsTrue(hud.TriggerClampSailingLegQtyForTests());
+                StringAssert.Contains("[LEG FIT]", hud.SailingLegPreviewSummarySnapshot);
+                StringAssert.Contains("Est 3000.00cr", hud.SailingLegPreviewSummarySnapshot);
+                StringAssert.Contains("Est +1200.00cr", hud.SailingLegPreviewSummarySnapshot);
+                Assert.IsFalse(hud.IsSailingLegClampVisible);
+                Assert.AreEqual("+ship/order buy metals 15 max=210 short=partial", hud.SailingLegPreviewCommandSnapshot);
+                emitted.Clear();
+                Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
+                Assert.AreEqual("+ship/order buy metals 15 max=210 short=partial", emitted[0]);
+                Assert.AreEqual("+ship/orders", emitted[1]);
+
+                // 3. Sell 20t volatiles exceeds 12t held -> offers CLAMP 12; clamping shows Stickney proceeds 1920.00cr (Net +720.00cr)
+                hud.SetSailingLegDraftForTests(isBuy: false, goodSlug: "volatiles", qty: 20, qtyMode: "count", priceLimitMajor: 150);
+                StringAssert.Contains("[LEG CHECK]", hud.SailingLegPreviewSummarySnapshot);
+                StringAssert.Contains("Exceeds Hold (20/12t held)", hud.SailingLegPreviewSummarySnapshot);
+                Assert.AreEqual(12, hud.SailingLegClampQtySnapshot);
+                Assert.IsTrue(hud.TriggerClampSailingLegQtyForTests());
+                StringAssert.Contains("[LEG FIT]", hud.SailingLegPreviewSummarySnapshot);
+                StringAssert.Contains("Est 1920.00cr @ Stickney Yards (Net +720.00cr)", hud.SailingLegPreviewSummarySnapshot);
+                Assert.AreEqual("+ship/order sell volatiles 12 min=150 short=partial", hud.SailingLegPreviewCommandSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -6556,3 +6556,311 @@ export function evaluateHaulPostReadiness(
     estNetAfterFeeMinor,
   };
 }
+
+// ── Wave NO: Sailing Order Leg Builder Hold Fit, Budget & Margin Preview ────
+
+export interface SailingOrderLegPreview {
+  isBuy: boolean;
+  isConsumable: boolean;
+  goodSlug: string;
+  goodLabel: string;
+  qtyMode: "count" | "fill" | "all";
+  requestedQty: number;
+  effectiveQty: number;
+  maxFitQty: number;
+  affordableQty: number;
+  heldQty: number;
+  recommendedClampQty: number;
+  requiredMassKg: number;
+  requiredVolumeL: number;
+  unitPriceMinor: number;
+  estTotalMinor: number;
+  destBidMinor: number;
+  destPortName: string;
+  unitMarginMinor: number;
+  estTripProfitMinor: number;
+  avgCostMinor: number;
+  estSellNetPnlMinor: number;
+  exceedsCapacity: boolean;
+  shortCredits: boolean;
+  notHeld: boolean;
+  exceedsHold: boolean;
+  capMismatch: boolean;
+  capMismatchNote: string;
+  hasWarning: boolean;
+  summaryText: string;
+}
+
+/**
+ * Wave NO: Evaluates a `+ship/order buy|sell` leg draft against live hold mass/volume room,
+ * tankage/stores capacity, credit balance, local live book, and destination Daily Port Bulletin
+ * bids so captains see fit, cost, clamp recommendation, and projected trip margin before queuing.
+ */
+export function evaluateSailingOrderLegPreview(
+  action: "buy" | "sell",
+  goodCode: string | null | undefined,
+  qtyMode: "count" | "fill" | "all",
+  requestedQty: number,
+  priceLimitMajor: number | null | undefined,
+  destPortId: string | null | undefined,
+  trade:
+    | Pick<PortTradeSnapshot, "venueId" | "creditsMinor" | "asks" | "bids" | "marketBulletins">
+    | null
+    | undefined,
+  stowage: StowageSnapshot | null | undefined,
+  goodsById?: ReadonlyMap<string, GoodItemDef> | null,
+): SailingOrderLegPreview | null {
+  const slug = canonicalCargoGoodSlug(goodCode ?? "");
+  if (!slug) return null;
+
+  const isBuy = action === "buy";
+  const isPropellant = slug === "propellant";
+  const isProvisions = slug === "provisions";
+  const isConsumable = isPropellant || isProvisions;
+
+  const def = goodsById ? goodsById.get(slug) ?? goodsById.get(`tacsim:${slug}`) : undefined;
+  const goodLabel =
+    def?.label ||
+    slug
+      .split("_")
+      .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : ""))
+      .join(" ");
+  const unitMassKg = def && def.massKgPerUnit > 0 ? def.massKgPerUnit : 1000;
+  const unitVolL = def && def.volumeLPerUnit > 0 ? def.volumeLPerUnit : 1200;
+
+  const normDest = (destPortId ?? "").trim().toLowerCase();
+  const destEntry = CORRIDOR_DESTINATIONS.find((d) => d.id.toLowerCase() === normDest);
+  let destName = destEntry?.label ?? (normDest || "destination");
+
+  let heldQty = 0;
+  let avgCostMinor = 0;
+  for (const list of [stowage?.cargoLines ?? [], stowage?.supplyLines ?? []]) {
+    for (const lot of list) {
+      if (!lot || lot.qty <= 0) continue;
+      const g = canonicalCargoGoodSlug(lot.good || lot.label);
+      if (g === slug) {
+        heldQty += lot.qty;
+        if (avgCostMinor <= 0 && typeof lot.avgCostMinor === "number" && lot.avgCostMinor > 0) {
+          avgCostMinor = lot.avgCostMinor;
+        }
+      }
+    }
+  }
+  if (isPropellant && heldQty <= 0 && stowage) {
+    heldQty = Math.max(0, Math.floor((stowage.propellantKg ?? 0) / 1000));
+  }
+  if (isProvisions && heldQty <= 0 && stowage) {
+    heldQty = Math.max(0, Math.floor(stowage.provisionsCrewDays ?? 0));
+  }
+
+  let localAskMinor = 0;
+  let localBidMinor = 0;
+  for (const row of trade?.asks ?? []) {
+    if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
+    const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
+    if (g === slug && (localAskMinor <= 0 || row.unitPriceMinor < localAskMinor)) {
+      localAskMinor = row.unitPriceMinor;
+    }
+  }
+  for (const row of trade?.bids ?? []) {
+    if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0 || !row.funded) continue;
+    const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
+    if (g === slug && row.unitPriceMinor > localBidMinor) {
+      localBidMinor = row.unitPriceMinor;
+    }
+  }
+
+  let destBidMinor = 0;
+  const quotes =
+    trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
+  for (const q of quotes ?? []) {
+    if (!q) continue;
+    const qPort = (q.portId || q.venue || "").trim().toLowerCase();
+    if (q.isCurrentPort) {
+      if (localAskMinor <= 0 && q.bestAskMinor !== null && q.bestAskMinor > 0 && q.askQty > 0) {
+        localAskMinor = q.bestAskMinor;
+      }
+      if (localBidMinor <= 0 && q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
+        localBidMinor = q.bestBidMinor;
+      }
+    }
+    if (normDest && qPort === normDest) {
+      if (q.portName) destName = q.portName;
+      if (q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
+        destBidMinor = Math.max(destBidMinor, q.bestBidMinor);
+      }
+    }
+  }
+
+  const refMinor = def && def.referencePriceCr > 0 ? Math.round(def.referencePriceCr * 100) : 0;
+  const cleanLimit =
+    typeof priceLimitMajor === "number" && Number.isFinite(priceLimitMajor) && Math.trunc(priceLimitMajor) > 0
+      ? Math.trunc(priceLimitMajor)
+      : 0;
+  const limitMinor = cleanLimit * 100;
+  const creditsMinor = trade?.creditsMinor ?? 0;
+  const cleanReq = Number.isFinite(requestedQty) && requestedQty > 0 ? Math.trunc(requestedQty) : 0;
+
+  if (isBuy) {
+    let maxFit = 0;
+    if (isPropellant) {
+      const freeKg = Math.max(0, (stowage?.propellantMaxKg ?? 80_000) - (stowage?.propellantKg ?? 0));
+      maxFit = Math.floor(freeKg / 1000);
+    } else if (isProvisions) {
+      maxFit = Math.max(0, Math.floor((stowage?.provisionsMaxCrewDays ?? 120) - (stowage?.provisionsCrewDays ?? 0)));
+    } else {
+      const freeKg = Math.max(0, (stowage?.cargoMaxKg ?? 100_000) - (stowage?.cargoKg ?? 0));
+      const freeL = Math.max(0, (stowage?.cargoMaxL ?? 120_000) - (stowage?.cargoL ?? 0));
+      maxFit = Math.min(Math.floor(freeKg / unitMassKg), Math.floor(freeL / unitVolL));
+    }
+
+    const effQty = qtyMode === "fill" && isConsumable ? maxFit : cleanReq;
+    const unitBuyMinor = localAskMinor > 0 ? localAskMinor : limitMinor > 0 ? limitMinor : refMinor;
+    const estSpendMinor = effQty > 0 && unitBuyMinor > 0 ? unitBuyMinor * effQty : 0;
+    const affordable = unitBuyMinor > 0 && creditsMinor > 0 ? Math.floor(creditsMinor / unitBuyMinor) : 0;
+    const exceedsCapacity = qtyMode !== "fill" && effQty > maxFit;
+    const shortCredits = creditsMinor > 0 && estSpendMinor > creditsMinor;
+    let clampTarget = maxFit;
+    if (creditsMinor > 0 && unitBuyMinor > 0) clampTarget = Math.min(clampTarget, affordable);
+    const recommendedClampQty =
+      (exceedsCapacity || shortCredits) && qtyMode !== "fill" && clampTarget > 0 && clampTarget < effQty
+        ? clampTarget
+        : 0;
+
+    const capMismatch = limitMinor > 0 && localAskMinor > 0 && limitMinor < localAskMinor;
+    const capMismatchNote = capMismatch
+      ? `Max ${cleanLimit}cr < ask ${(localAskMinor / 100).toFixed(2)}cr`
+      : "";
+
+    const unitMarginMinor = !isConsumable && unitBuyMinor > 0 && destBidMinor > 0 ? destBidMinor - unitBuyMinor : 0;
+    const estTripProfitMinor =
+      !isConsumable && effQty > 0 && unitBuyMinor > 0 && destBidMinor > 0 ? unitMarginMinor * effQty : 0;
+    const reqKg = isConsumable ? 0 : effQty * unitMassKg;
+    const reqL = isConsumable ? 0 : effQty * unitVolL;
+
+    const parts: string[] = [];
+    const unit = isProvisions ? "d" : "t";
+    if (isConsumable) {
+      parts.push(exceedsCapacity ? `Over Cap (${effQty}/${maxFit}${unit} free)` : `Fits (${effQty}/${maxFit}${unit} free)`);
+    } else {
+      parts.push(
+        exceedsCapacity
+          ? `Over Hold (${Math.round(reqKg / 1000)}t / ${(reqL / 1000).toFixed(1)}m³; max ${maxFit}t)`
+          : `Hold +${Math.round(reqKg / 1000)}t / ${(reqL / 1000).toFixed(1)}m³ (max ${maxFit}t)`,
+      );
+    }
+    if (estSpendMinor > 0) {
+      let spend = `Est ${formatMinorCredits(estSpendMinor)}`;
+      if (shortCredits) spend += ` (Short ${formatMinorCredits(estSpendMinor - creditsMinor)})`;
+      parts.push(spend);
+    }
+    if (capMismatch) parts.push(capMismatchNote);
+    if (!isConsumable && destBidMinor > 0 && unitBuyMinor > 0 && effQty > 0) {
+      const uSign = unitMarginMinor >= 0 ? "+" : "";
+      const pSign = estTripProfitMinor >= 0 ? "+" : "";
+      parts.push(
+        `${destName} Bid ${formatMinorCredits(destBidMinor)} (${uSign}${formatMinorCredits(unitMarginMinor)}/t · Est ${pSign}${formatMinorCredits(estTripProfitMinor)})`,
+      );
+    }
+
+    const hasWarning =
+      exceedsCapacity || shortCredits || capMismatch || (destBidMinor > 0 && unitMarginMinor < 0);
+
+    return {
+      isBuy: true,
+      isConsumable,
+      goodSlug: slug,
+      goodLabel,
+      qtyMode,
+      requestedQty: cleanReq,
+      effectiveQty: effQty,
+      maxFitQty: maxFit,
+      affordableQty: affordable,
+      heldQty,
+      recommendedClampQty,
+      requiredMassKg: reqKg,
+      requiredVolumeL: reqL,
+      unitPriceMinor: unitBuyMinor,
+      estTotalMinor: estSpendMinor,
+      destBidMinor,
+      destPortName: destName,
+      unitMarginMinor,
+      estTripProfitMinor,
+      avgCostMinor: 0,
+      estSellNetPnlMinor: 0,
+      exceedsCapacity,
+      shortCredits,
+      notHeld: false,
+      exceedsHold: false,
+      capMismatch,
+      capMismatchNote,
+      hasWarning,
+      summaryText: parts.join(" · "),
+    };
+  }
+
+  const effQty = qtyMode === "all" ? heldQty : cleanReq;
+  const notHeld = heldQty <= 0;
+  const exceedsHold = qtyMode !== "all" && heldQty > 0 && cleanReq > heldQty;
+  const recommendedClampQty = exceedsHold ? heldQty : 0;
+  const unitSellMinor = destBidMinor > 0 ? destBidMinor : localBidMinor > 0 ? localBidMinor : refMinor;
+  const sellPortLabel =
+    destBidMinor > 0
+      ? destName
+      : CORRIDOR_DESTINATIONS.find((d) => d.id.toLowerCase() === (trade?.venueId ?? "").toLowerCase())?.label ??
+        (trade?.venueId || "Port");
+  const estProceeds = effQty > 0 && unitSellMinor > 0 ? unitSellMinor * effQty : 0;
+  const estNetPnl = effQty > 0 && unitSellMinor > 0 && avgCostMinor > 0 ? (unitSellMinor - avgCostMinor) * effQty : 0;
+  const capMismatch = limitMinor > 0 && unitSellMinor > 0 && limitMinor > unitSellMinor;
+  const capMismatchNote = capMismatch
+    ? `Min ${cleanLimit}cr > bid ${(unitSellMinor / 100).toFixed(2)}cr`
+    : "";
+
+  const unit = isProvisions ? "d" : "t";
+  const parts: string[] = [];
+  if (notHeld) parts.push(`Not Held (0${unit} ${goodLabel})`);
+  else if (exceedsHold) parts.push(`Exceeds Hold (${cleanReq}/${heldQty}${unit} held)`);
+  else parts.push(`Hold ${heldQty}${unit} (selling ${effQty}${unit})`);
+
+  if (estProceeds > 0) {
+    let proc = `Est ${formatMinorCredits(estProceeds)} @ ${sellPortLabel}`;
+    if (avgCostMinor > 0) {
+      const nSign = estNetPnl >= 0 ? "+" : "";
+      proc += ` (Net ${nSign}${formatMinorCredits(estNetPnl)})`;
+    }
+    parts.push(proc);
+  }
+  if (capMismatch) parts.push(capMismatchNote);
+
+  return {
+    isBuy: false,
+    isConsumable,
+    goodSlug: slug,
+    goodLabel,
+    qtyMode,
+    requestedQty: cleanReq,
+    effectiveQty: effQty,
+    maxFitQty: 0,
+    affordableQty: 0,
+    heldQty,
+    recommendedClampQty,
+    requiredMassKg: 0,
+    requiredVolumeL: 0,
+    unitPriceMinor: unitSellMinor,
+    estTotalMinor: estProceeds,
+    destBidMinor,
+    destPortName: sellPortLabel,
+    unitMarginMinor: 0,
+    estTripProfitMinor: 0,
+    avgCostMinor,
+    estSellNetPnlMinor: estNetPnl,
+    exceedsCapacity: false,
+    shortCredits: false,
+    notHeld,
+    exceedsHold,
+    capMismatch,
+    capMismatchNote,
+    hasWarning: notHeld || exceedsHold || capMismatch,
+    summaryText: parts.join(" · "),
+  };
+}
