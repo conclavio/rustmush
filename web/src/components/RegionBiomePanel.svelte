@@ -3,7 +3,9 @@
   // (Content Studio PR 26).
   import {
     analyzeRegionBiome,
+    auditRegionBiome,
     findBannedTermsInText,
+    normalizeRegionBiomeBounds,
     patchRegionBackground,
     patchRegionTheme,
   } from "$lib/content/station-prose-linter";
@@ -20,7 +22,15 @@
   let sampleProse = $state<string>("");
 
   const region = $derived(analyzeRegionBiome(def));
+  const audit = $derived(auditRegionBiome(def));
   const sampleHits = $derived(findBannedTermsInText(sampleProse, region.bannedTerms));
+
+  function handleNormalizeBounds(): void {
+    const res = normalizeRegionBiomeBounds(def);
+    if (res.fixedCount > 0) {
+      onChangeDef(res.def);
+    }
+  }
 
   function addBanned(): void {
     const clean = newBannedTerm.trim();
@@ -40,8 +50,29 @@
   <div class="region-head">
     <strong>Region Biome &amp; Theme Studio — {region.name} ({region.kind})</strong>
     <span class="region-pill">
-      Extent: {region.widthM} × {region.heightM} · Res: {region.groundResolutionCm} cm · Datum: {region.datumM} m
+      Extent: {region.widthM} × {region.heightM}m ({audit.gridCols}×{audit.gridRows} cells) · Res: {region.groundResolutionCm} cm · Datum: {region.datumM} m
     </span>
+  </div>
+
+  <div class="biome-audit" class:warn={audit.findings.length > 0} data-testid="region-biome-audit">
+    <div class="region-head">
+      <span>
+        Biome &amp; Theme Health: <strong>{audit.biomeScore}%</strong>
+        ({audit.errorCount} errors, {audit.warningCount} warnings · Relief grade: {audit.reliefGradePct}% · Body: {region.body || "unset"})
+      </span>
+      {#if audit.findings.length > 0}
+        <button type="button" class="fix-btn" onclick={handleNormalizeBounds}>
+          Normalize Biome &amp; Theme Bounds
+        </button>
+      {/if}
+    </div>
+    {#if audit.findings.length > 0}
+      <ul class="audit-list">
+        {#each audit.findings as f, idx (idx)}
+          <li class:err={f.severity === "error"}>[{f.code}] {f.message}</li>
+        {/each}
+      </ul>
+    {/if}
   </div>
 
   <svg viewBox="0 0 320 110" class="region-svg" aria-label="Region biome terrain profile">
@@ -275,5 +306,36 @@
   .muted {
     color: #8b949e;
     font-size: 11px;
+  }
+  .biome-audit {
+    padding: 6px 8px;
+    border-radius: 5px;
+    background: rgba(63, 185, 80, 0.08);
+    border: 1px solid rgba(63, 185, 80, 0.3);
+    font-size: 11px;
+    color: #c9d1d9;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .biome-audit.warn {
+    background: rgba(210, 153, 34, 0.1);
+    border-color: rgba(210, 153, 34, 0.45);
+  }
+  .audit-list {
+    margin: 0;
+    padding-left: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .audit-list li.err {
+    color: #ff7b72;
+  }
+  .fix-btn {
+    background: rgba(56, 139, 253, 0.18) !important;
+    border-color: rgba(88, 166, 255, 0.55) !important;
+    color: #79c0ff !important;
+    font-weight: 600;
   }
 </style>
