@@ -6,6 +6,7 @@
   import {
     buildPackDependencyDag,
     syncStagedRequiresVersions,
+    type DependencyEdgeStatus,
   } from "../lib/content/pack-dependency-dag";
 
   let {
@@ -30,8 +31,8 @@
   const dag = $derived(buildPackDependencyDag(stagedFiles, catalogPacks));
   const nodeById = $derived(new Map(dag.nodes.map((n) => [n.id, n])));
 
-  function edgeColor(status: "ok" | "version_drift" | "missing"): string {
-    if (status === "missing") return "#f87171";
+  function edgeColor(status: DependencyEdgeStatus): string {
+    if (status === "missing" || status === "self_cycle") return "#f87171";
     if (status === "version_drift") return "#fbbf24";
     return "#34d399";
   }
@@ -57,14 +58,17 @@
       {#if dag.missingCount > 0}
         <span class="chip err">{dag.missingCount} missing</span>
       {/if}
+      {#if dag.duplicateRequiresCount > 0}
+        <span class="chip warn">{dag.duplicateRequiresCount} duplicate requires</span>
+      {/if}
       {#if dag.driftCount > 0}
         <span class="chip warn">{dag.driftCount} version drift</span>
-      {:else if dag.missingCount === 0 && dag.cyclePackIds.length === 0}
+      {:else if dag.missingCount === 0 && dag.cyclePackIds.length === 0 && dag.duplicateRequiresCount === 0}
         <span class="chip ok">Pins Synced</span>
       {/if}
-      {#if onApplyUpdates && dag.driftCount > 0}
+      {#if onApplyUpdates && (dag.driftCount > 0 || dag.selfCycleCount > 0 || dag.duplicateRequiresCount > 0)}
         <button type="button" class="sync-btn" onclick={handleSyncPins}>
-          Sync Drifted Requires Pins
+          {dag.driftCount > 0 ? "Sync Drifted Requires Pins" : "Repair Requires Pins"}
         </button>
       {/if}
     </div>

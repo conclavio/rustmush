@@ -11,6 +11,8 @@ namespace TacSim.UI
         public string Label = string.Empty;
         public int OpsCeiling;
         public double TickIntervalS;
+        public int MemoryKeyLimit;
+        public int LineToLimit;
         public double UtilizationPct;
         public bool Fits;
     }
@@ -47,13 +49,21 @@ namespace TacSim.UI
 
         private static readonly string[] KnownApis =
         {
-            "space", "space_contact", "space_mount", "arm", "disarm", "startup",
-            "lock", "fire", "emcon", "hold", "goto", "helm", "speed", "slots",
-            "t_ms", "lands_ms", "ranges", "health_permille", "is_dry", "contact",
-            "best_hostile", "line_to", "entry_cell", "entry_interior_cell",
-            "stand_off_cell", "would_overheat", "arc", "fall_back_to_waypoint",
-            "hold_advance_arrived", "trace", "move_to", "stop", "scan", "mine",
-            "dock", "undock", "say", "hail"
+            "space", "space_contact", "space_mount", "course", "course_of",
+            "arm", "disarm", "startup", "lock", "fire", "emcon", "hold",
+            "goto", "goto_off", "helm", "speed", "slots",
+            "t_ms", "lands_ms", "decide_ms", "repath_ms", "cell_cm",
+            "leash_cells", "station_cells", "screen_half_arc_mdeg", "stand_ticks",
+            "exposure_front", "exposure_flank", "exposure_rear", "arrive_cells",
+            "blocked", "cover",
+            "ranges", "health_permille", "is_dry", "holds_a_hostile", "fight_limit_cm",
+            "contact", "best_hostile", "line_to", "terrain_at", "spot_cell",
+            "entry_cell", "entry_interior_cell", "far_entry_cell", "stand_off_cell",
+            "patrol_step", "hold_arrived", "hold_contains", "hold_advance_arrived",
+            "fall_back_to_waypoint", "would_overheat",
+            "sin_m", "cos_m", "bearing_to", "range_to", "arc", "stand_off_want",
+            "rand", "clamp", "isqrt",
+            "trace", "move_to", "stop", "scan", "mine", "dock", "undock", "say", "hail"
         };
 
         private static readonly string[] ForbiddenCalls =
@@ -66,38 +76,77 @@ namespace TacSim.UI
             "get", "len", "keys", "values", "contains", "is_empty", "clear"
         };
 
-        private static string StripLineComments(string normalizedSource)
+        private static string StripComments(string normalizedSource, out bool hasUnclosedBlockComment)
         {
-            string[] lines = normalizedSource.Split('\n');
             var sb = new StringBuilder(normalizedSource.Length);
-            for (int l = 0; l < lines.Length; l++)
+            bool inString = false;
+            bool escaped = false;
+            bool inLineComment = false;
+            bool inBlockComment = false;
+            int len = normalizedSource.Length;
+
+            for (int i = 0; i < len; i++)
             {
-                if (l > 0) sb.Append('\n');
-                string line = lines[l];
-                bool inString = false;
-                bool escaped = false;
-                int cut = line.Length;
-                for (int i = 0; i < line.Length; i++)
+                char ch = normalizedSource[i];
+                char next = i + 1 < len ? normalizedSource[i + 1] : '\0';
+
+                if (inLineComment)
                 {
-                    char ch = line[i];
-                    if (inString)
+                    if (ch == '\n')
                     {
-                        if (escaped) escaped = false;
-                        else if (ch == '\\') escaped = true;
-                        else if (ch == '"') inString = false;
+                        inLineComment = false;
+                        sb.Append('\n');
                     }
-                    else if (ch == '"')
-                    {
-                        inString = true;
-                    }
-                    else if (ch == '/' && i + 1 < line.Length && line[i + 1] == '/')
-                    {
-                        cut = i;
-                        break;
-                    }
+                    continue;
                 }
-                sb.Append(line, 0, cut);
+
+                if (inBlockComment)
+                {
+                    if (ch == '*' && next == '/')
+                    {
+                        inBlockComment = false;
+                        sb.Append(' ');
+                        i++;
+                    }
+                    else if (ch == '\n')
+                    {
+                        sb.Append('\n');
+                    }
+                    continue;
+                }
+
+                if (inString)
+                {
+                    sb.Append(ch);
+                    if (escaped) escaped = false;
+                    else if (ch == '\\') escaped = true;
+                    else if (ch == '"') inString = false;
+                    continue;
+                }
+
+                if (ch == '"')
+                {
+                    inString = true;
+                    sb.Append(ch);
+                }
+                else if (ch == '/' && next == '/')
+                {
+                    inLineComment = true;
+                    i++;
+                }
+                else if (ch == '/' && next == '*')
+                {
+                    inBlockComment = true;
+                    sb.Append(' ');
+                    i++;
+                }
+                else
+                {
+                    sb.Append(ch);
+                }
             }
+
+            hasUnclosedBlockComment = inBlockComment;
             return sb.ToString();
         }
 
@@ -106,7 +155,7 @@ namespace TacSim.UI
             string text = source ?? string.Empty;
             string normalized = text.Replace("\r\n", "\n");
             string[] lines = normalized.Split('\n');
-            string codeOnly = StripLineComments(normalized);
+            string codeOnly = StripComments(normalized, out bool hasUnclosedBlockComment);
             string[] strippedLines = codeOnly.Split('\n');
             int codeLines = 0;
             for (int i = 0; i < strippedLines.Length; i++)
@@ -138,11 +187,25 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(key) && !analysis.MemoryKeys.Contains(key))
                     analysis.MemoryKeys.Add(key);
             }
+            var memBracketMatches = Regex.Matches(codeOnly, @"\bthis\s*\[\s*""([^""]+)""\s*\]\s*(?:=|\+=|-=|\*=|/=)");
+            for (int i = 0; i < memBracketMatches.Count; i++)
+            {
+                string key = memBracketMatches[i].Groups[1].Value;
+                if (!string.IsNullOrEmpty(key) && !analysis.MemoryKeys.Contains(key))
+                    analysis.MemoryKeys.Add(key);
+            }
 
             var cardGetMatches = Regex.Matches(codeOnly, @"\b(?:card|c)\.get\s*\(\s*""([^""]+)""\s*\)");
             for (int i = 0; i < cardGetMatches.Count; i++)
             {
                 string key = cardGetMatches[i].Groups[1].Value;
+                if (!string.IsNullOrEmpty(key) && !analysis.CardParams.Contains(key))
+                    analysis.CardParams.Add(key);
+            }
+            var cardBracketMatches = Regex.Matches(codeOnly, @"\b(?:card|c)\s*\[\s*""([^""]+)""\s*\]");
+            for (int i = 0; i < cardBracketMatches.Count; i++)
+            {
+                string key = cardBracketMatches[i].Groups[1].Value;
                 if (!string.IsNullOrEmpty(key) && !analysis.CardParams.Contains(key))
                     analysis.CardParams.Add(key);
             }
@@ -182,24 +245,26 @@ namespace TacSim.UI
             double loopWeight = analysis.LoopCount == 0 ? 1.0 : 1.0 + analysis.LoopCount * 0.85;
             analysis.EstimatedOps = (int)Math.Round(baseOps * loopWeight);
 
-            (string cls, string lbl, int cap, double tick)[] tiers =
+            (string cls, string lbl, int cap, double tick, int memCap, int lineCap)[] tiers =
             {
-                ("I", "Class I (Doctrine)", 1500, 1.0),
-                ("II", "Class II (Line)", 3000, 0.5),
-                ("III", "Class III (Command)", 4500, 0.25),
+                ("I", "Class I (Doctrine)", 1500, 1.0, 32, 2),
+                ("II", "Class II (Line)", 3000, 0.5, 64, 4),
+                ("III", "Class III (Command)", 4500, 0.25, 128, 6),
             };
             analysis.RecommendedClass = "exceeds";
             for (int i = 0; i < tiers.Length; i++)
             {
                 var t = tiers[i];
                 double util = Math.Round((analysis.EstimatedOps / (double)t.cap) * 100.0, 1);
-                bool fits = analysis.EstimatedOps <= t.cap;
+                bool fits = analysis.EstimatedOps <= t.cap && analysis.MemoryKeys.Count <= t.memCap;
                 analysis.CoreFits.Add(new StudioCoreClassFit
                 {
                     CoreClass = t.cls,
                     Label = t.lbl,
                     OpsCeiling = t.cap,
                     TickIntervalS = t.tick,
+                    MemoryKeyLimit = t.memCap,
+                    LineToLimit = t.lineCap,
                     UtilizationPct = util,
                     Fits = fits,
                 });
@@ -207,6 +272,8 @@ namespace TacSim.UI
                     analysis.RecommendedClass = t.cls;
             }
 
+            if (hasUnclosedBlockComment)
+                analysis.Warnings.Add("Unclosed /* block comment detected; script will fail compilation.");
             if (!analysis.HasThinkFn)
                 analysis.Warnings.Add("Missing required `fn think(v, c)` entry point.");
             if (Regex.IsMatch(codeOnly, @"\bloop\s*\{"))

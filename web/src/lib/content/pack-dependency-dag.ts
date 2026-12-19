@@ -4,7 +4,7 @@
 import type { JsonValue } from "../proto";
 import type { PackSummary } from "./store";
 
-export type DependencyEdgeStatus = "ok" | "version_drift" | "missing";
+export type DependencyEdgeStatus = "ok" | "version_drift" | "missing" | "self_cycle";
 
 export interface PackDependencyEdge {
   fromPackId: string;
@@ -35,6 +35,8 @@ export interface PackDependencyDagReport {
   cyclePackIds: string[];
   driftCount: number;
   missingCount: number;
+  selfCycleCount: number;
+  duplicateRequiresCount: number;
   width: number;
   height: number;
 }
@@ -136,11 +138,19 @@ export function buildPackDependencyDag(
   const edges: PackDependencyEdge[] = [];
   const depsMap = new Map<string, string[]>();
   const dependentsMap = new Map<string, string[]>();
+  let selfCycleCount = 0;
+  let duplicateRequiresCount = 0;
 
   for (const s of stagedById.values()) {
     const depIds: string[] = [];
+    const seenReqIds = new Set<string>();
     for (const req of s.requires) {
-      depIds.push(req.id);
+      if (seenReqIds.has(req.id)) {
+        duplicateRequiresCount += 1;
+      } else {
+        seenReqIds.add(req.id);
+        depIds.push(req.id);
+      }
       allNodeIds.add(req.id);
 
       const stagedTarget = stagedById.get(req.id);
@@ -149,8 +159,14 @@ export function buildPackDependencyDag(
         stagedTarget?.version ?? catalogTarget?.version ?? null;
 
       let status: DependencyEdgeStatus = "ok";
-      if (actualVersion === null) status = "missing";
-      else if (actualVersion !== req.version) status = "version_drift";
+      if (req.id === s.id) {
+        status = "self_cycle";
+        selfCycleCount += 1;
+      } else if (actualVersion === null) {
+        status = "missing";
+      } else if (actualVersion !== req.version) {
+        status = "version_drift";
+      }
 
       edges.push({
         fromPackId: s.id,
@@ -160,9 +176,11 @@ export function buildPackDependencyDag(
         status,
       });
 
-      const list = dependentsMap.get(req.id) ?? [];
-      if (!list.includes(s.id)) list.push(s.id);
-      dependentsMap.set(req.id, list);
+      if (req.id !== s.id) {
+        const list = dependentsMap.get(req.id) ?? [];
+        if (!list.includes(s.id)) list.push(s.id);
+        dependentsMap.set(req.id, list);
+      }
     }
     depsMap.set(s.id, depIds);
   }
@@ -177,7 +195,10 @@ export function buildPackDependencyDag(
   }
   for (const sid of stagedIds) {
     for (const dep of depsMap.get(sid) ?? []) {
-      if (stagedById.has(dep) && dep !== sid) {
+      if (dep === sid) {
+        // Direct self-dependency blocks topological publish and flags a cycle
+        inDegree.set(sid, (inDegree.get(sid) ?? 0) + 1);
+      } else if (stagedById.has(dep)) {
         inDegree.set(sid, (inDegree.get(sid) ?? 0) + 1);
         stagedDependents.get(dep)?.push(sid);
       }
@@ -292,6 +313,8 @@ export function buildPackDependencyDag(
     cyclePackIds,
     driftCount: edges.filter((e) => e.status === "version_drift").length,
     missingCount: edges.filter((e) => e.status === "missing").length,
+    selfCycleCount,
+    duplicateRequiresCount,
     width,
     height,
   };
@@ -323,29 +346,46 @@ export function syncStagedRequiresVersions(
     const next = cloneJson(f.currentDoc);
     const root = asObject(next);
     const manifest = asObject(root?.manifest);
+    const packId = asString(manifest?.id, f.id);
     const reqs = asArray(manifest?.requires);
+    if (!manifest || !Array.isArray(manifest.requires)) continue;
+
     let touched = false;
+    const cleanedReqs: JsonValue[] = [];
+    const seenIds = new Set<string>();
 
     for (const raw of reqs) {
       const req = asObject(raw);
       const reqId = asString(req?.id);
-      if (!req || !reqId) continue;
+      if (!req || !reqId) {
+        cleanedReqs.push(raw);
+        continue;
+      }
+      // Strip illegal self-dependency or duplicate requires entry
+      if (reqId === packId || seenIds.has(reqId)) {
+        touched = true;
+        syncedPins += 1;
+        continue;
+      }
+      seenIds.add(reqId);
       const actual = versionMap.get(reqId);
       if (actual !== undefined && asNumber(req.version, 0) !== actual) {
         req.version = actual;
         touched = true;
         syncedPins += 1;
       }
+      cleanedReqs.push(req);
     }
 
     if (touched) {
+      manifest.requires = cleanedReqs;
       updates.push({ id: f.id, nextDoc: next });
     }
   }
 
   const summary =
     syncedPins > 0
-      ? `Synchronized ${syncedPins} requires version pin(s) across ${updates.length} staged pack(s).`
+      ? `Synchronized ${syncedPins} requires pin(s) across ${updates.length} staged pack(s).`
       : "All staged pack dependency pins are already up to date.";
 
   return { updates, syncedPins, summary };

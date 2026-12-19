@@ -4,8 +4,10 @@ import {
   addEnvelopePreset,
   analyzeDoctrineManifest,
   analyzeMindEnvelope,
+  auditDoctrineTriad,
   clampAndSyncEnvelopePresets,
   repairDoctrineManifest,
+  syncManifestToTriad,
   updateEnvelopePresetValue,
   updateEnvelopeWidgetField,
 } from "./mind-envelope-studio";
@@ -227,5 +229,132 @@ describe("mind-envelope-studio", () => {
     expect(mAfter.sourceShaValid).toBe(true);
     expect(mAfter.envelopeShaValid).toBe(true);
     expect(mAfter.warnings).toHaveLength(0);
+  });
+
+  it("enforces schema.rs uniqueness/scale/missing-field/profile-cap checks and audits + syncs full doctrine triads", () => {
+    const schemaViolations: JsonValue = {
+      schema: {
+        sections: [
+          {
+            id: "dup_sec",
+            label: "First",
+            station: "helm",
+            fields: [
+              {
+                id: "band",
+                label: "Band",
+                widget: { kind: "slider", min: 0, max: 100, step: 10, default: 50, scale: 7 },
+              },
+              {
+                id: "mode",
+                label: "Mode",
+                widget: { kind: "choice", choices: ["hold", "hold", "orbit"], default: "hold" },
+              },
+            ],
+          },
+          {
+            id: "dup_sec",
+            label: "Second",
+            station: "fire",
+            fields: [
+              {
+                id: "band",
+                label: "Dup Band",
+                widget: { kind: "slider", min: 0, max: 100, step: 10, default: 50, scale: 1 },
+              },
+            ],
+          },
+        ],
+      },
+      presets: {
+        Drill: { band: 50 }, // missing 'mode'
+        drill: { band: 50, mode: "hold" }, // case collision
+      },
+      profiles: {
+        A: { band: 50, mode: "hold" },
+        B: { band: 50, mode: "hold" },
+        C: { band: 50, mode: "hold" }, // exceeds Class I cap (2)
+      },
+      declared_class: "I",
+    };
+
+    const rep = analyzeMindEnvelope(schemaViolations);
+    expect(rep.findings.some((f) => f.code === "DUPLICATE_SECTION_ID")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "DUPLICATE_FIELD_ID")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "SLIDER_SCALE_INVALID")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "CHOICE_DUPLICATE_OPTION")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "PRESET_MISSING_FIELD")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "CASE_COLLISION_CARD_NAME")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "PROFILE_COUNT_EXCEEDS_CLASS")).toBe(true);
+
+    // Repair fixes invalid scale, duplicate choices, and backfills missing preset fields
+    const singleSecBroken: JsonValue = {
+      schema: {
+        sections: [
+          {
+            id: "s1",
+            label: "S1",
+            station: "helm",
+            fields: [
+              {
+                id: "band",
+                label: "Band",
+                widget: { kind: "slider", min: 0, max: 100, step: 10, default: 50, scale: 3 },
+              },
+              {
+                id: "mode",
+                label: "Mode",
+                widget: { kind: "choice", choices: ["hold", "hold", "orbit"], default: "hold" },
+              },
+            ],
+          },
+        ],
+      },
+      presets: { Drill: { band: 50 } },
+      declared_class: "I",
+    };
+    const { updated: repairedEnv } = clampAndSyncEnvelopePresets(singleSecBroken);
+    const cleanRep = analyzeMindEnvelope(repairedEnv);
+    expect(cleanRep.score).toBe(100);
+    expect(cleanRep.presets.Drill?.mode).toBe("hold");
+
+    // Cross-document triad audit + 1-click manifest sync
+    const script = [
+      "fn helper(v) { hold(); }",
+      "fn think(v, c) {",
+      "    this.goal = [1, 2];",
+      "    let b = c.get(\"band_permille\");",
+      "    let s = c.get(\"stance\");",
+      "    let o = c.get(\"opening\");",
+      "    let ghost = c.get(\"undeclared_param\");",
+      "    if b > 0 && s != \"\" && o && ghost > 0 { helper(v); }",
+      "}",
+    ].join("\n");
+    const driftedManifest: JsonValue = {
+      name: "Test Triad",
+      content_id: "house.test_triad",
+      declared_class: "I",
+      ops_ceiling: 1500,
+      mind_abi: "rhai=1.26.0;api=9;stock=3",
+      source_bytes: 12,
+      memory_keys: [],
+      functions: ["think"],
+    };
+
+    const triadBefore = auditDoctrineTriad(script, SAMPLE_ENVELOPE, driftedManifest);
+    expect(triadBefore.findings.some((f) => f.code === "UNDECLARED_CARD_PARAM" && f.symbol === "undeclared_param")).toBe(true);
+    expect(triadBefore.findings.some((f) => f.code === "UNDECLARED_MEMORY_KEY" && f.symbol === "goal")).toBe(true);
+    expect(triadBefore.findings.some((f) => f.code === "UNDECLARED_MANIFEST_FN" && f.symbol === "helper")).toBe(true);
+    expect(triadBefore.findings.some((f) => f.code === "TRIAD_CLASS_MISMATCH")).toBe(true);
+    expect(triadBefore.findings.some((f) => f.code === "TRIAD_ABI_MISMATCH")).toBe(true);
+    expect(triadBefore.findings.some((f) => f.code === "SOURCE_BYTES_DRIFT")).toBe(true);
+
+    const { updated: syncedMan, fixedCount } = syncManifestToTriad(script, SAMPLE_ENVELOPE, driftedManifest);
+    expect(fixedCount).toBe(5);
+    const cleanScript = script.replace("let ghost = c.get(\"undeclared_param\");", "let ghost = 1;");
+    const { updated: syncedClean } = syncManifestToTriad(cleanScript, SAMPLE_ENVELOPE, syncedMan);
+    const triadAfter = auditDoctrineTriad(cleanScript, SAMPLE_ENVELOPE, syncedClean);
+    expect(triadAfter.score).toBe(100);
+    expect(triadAfter.findings).toEqual([]);
   });
 });
