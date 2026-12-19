@@ -37,6 +37,7 @@ namespace TacSim.UI
         public bool AffordsBond;
         public long BondDeficitMinor;
         public string BondFitText;
+        public bool MissingHull;
         public bool IsTakeable;
     }
 
@@ -139,8 +140,22 @@ namespace TacSim.UI
         public string NextDue = string.Empty;
         public string HoldReason = string.Empty;
         public readonly List<ParsedSailingOrderCard> Orders = new List<ParsedSailingOrderCard>();
-        public int RemainingSlots => Math.Max(0, MaxOrders - Orders.Count);
-        public bool IsQueueFull => Orders.Count >= MaxOrders;
+        /// <summary>
+        /// Review B-159: Count of unfinished (<c>!IsTerminal</c>) orders occupying the server's 16-order cap
+        /// (`crates/tacsim/src/port/orders.rs:1668-1676` auto-evicts oldest `Done`/`Skipped` rows).
+        /// </summary>
+        public int ActiveOrderCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < Orders.Count; i++)
+                    if (Orders[i] != null && !Orders[i].IsTerminal) n++;
+                return n;
+            }
+        }
+        public int RemainingSlots => Math.Max(0, MaxOrders - ActiveOrderCount);
+        public bool IsQueueFull => ActiveOrderCount >= MaxOrders;
     }
 
     public sealed class ParsedCoopStatement
@@ -674,25 +689,128 @@ namespace TacSim.UI
             ["line core module"] = 250.0, ["command core module"] = 500.0,
         };
 
-        private static double ResolveHaulGoodUnitMassKg(string rawGoodText, Func<string, double> resolveGoodMassKg)
+        private static readonly Dictionary<string, double> DefaultGoodUnitVolumeL = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["metals"] = 400.0, ["metal concentrate"] = 400.0,
+            ["volatiles"] = 1400.0, ["water ice"] = 1400.0,
+            ["structural_alloys"] = 300.0, ["structural alloy stock"] = 300.0,
+            ["industrial_parts"] = 2300.0, ["yard fittings, crated"] = 2300.0, ["yard fittings"] = 2300.0,
+            ["propellant"] = 1000.0, ["reaction mass"] = 1000.0,
+            ["provisions"] = 10.0, ["voyage provisions"] = 10.0,
+            ["instrument_boards"] = 2550.0, ["instrument boards, crated"] = 2550.0, ["instrument boards"] = 2550.0,
+            ["carbon_feedstock"] = 600.0, ["carbon billet, pressed"] = 600.0, ["carbon billet"] = 600.0,
+            ["metal_ore"] = 500.0, ["metal ore, run-of-mine"] = 500.0, ["metal ore"] = 500.0,
+            ["ice_ore"] = 1000.0, ["ice ore, run-of-mine"] = 1000.0, ["ice ore"] = 1000.0,
+            ["carbon_ore"] = 1200.0, ["carbon ore, run-of-mine"] = 1200.0, ["carbon ore"] = 1200.0,
+            ["strategic_ore"] = 600.0, ["strategic ore, run-of-mine"] = 600.0, ["strategic ore"] = 600.0,
+            ["ammo_ap_30"] = 1.0, ["30 mm ap rounds"] = 1.0,
+            ["ammo_ball_762"] = 3.0, ["7.62 mm ball, boxed"] = 3.0,
+            ["ammo_he_105"] = 30.0, ["105 mm he rounds"] = 30.0,
+            ["ammo_missile"] = 100.0, ["anti-armor missiles, canistered"] = 100.0,
+            ["torpedo"] = 500.0, ["space torpedoes, canistered"] = 500.0,
+            ["spinal_round"] = 120.0, ["spinal gun rounds"] = 120.0,
+            ["pd_box"] = 80.0, ["point-defense rounds, boxed"] = 80.0,
+            ["relay_blank"] = 2000.0, ["relay blanks, crated"] = 2000.0,
+            ["105 mm cannon mount"] = 2400.0, ["30 mm autocannon mount"] = 500.0,
+            ["laser mount, mark 1"] = 1200.0, ["long-range missile rack"] = 800.0,
+            ["coaxial machine gun"] = 40.0, ["visual sight, mark 1"] = 90.0,
+            ["thermal sight, mark 1"] = 130.0, ["jamming pod, mark 1"] = 160.0,
+            ["counter-jamming pod, mark 1"] = 120.0, ["light power plant"] = 300.0,
+            ["vehicle power plant"] = 1800.0, ["walker power plant"] = 2500.0,
+            ["hauler power plant"] = 30000.0, ["doctrine core module"] = 150.0,
+            ["line core module"] = 250.0, ["command core module"] = 500.0,
+        };
+
+        private static readonly Dictionary<string, string> DefaultGoodStowage = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["propellant"] = "stow.propellant", ["reaction mass"] = "stow.propellant",
+            ["provisions"] = "stow.provisions", ["voyage provisions"] = "stow.provisions",
+            ["metal_ore"] = "stow.ore", ["metal ore, run-of-mine"] = "stow.ore", ["metal ore"] = "stow.ore",
+            ["ice_ore"] = "stow.ore", ["ice ore, run-of-mine"] = "stow.ore", ["ice ore"] = "stow.ore",
+            ["carbon_ore"] = "stow.ore", ["carbon ore, run-of-mine"] = "stow.ore", ["carbon ore"] = "stow.ore",
+            ["strategic_ore"] = "stow.ore", ["strategic ore, run-of-mine"] = "stow.ore", ["strategic ore"] = "stow.ore",
+        };
+
+        private static (double massKg, double volumeL, string stowage) ResolveHaulGoodSpec(
+            string rawGoodText,
+            Func<string, double> resolveGoodMassKg,
+            Func<string, (double massKg, double volumeL, string stowage)> resolveGoodSpec = null)
         {
             string clean = (rawGoodText ?? string.Empty).Trim().ToLowerInvariant();
             if (clean.StartsWith("tacsim:", StringComparison.Ordinal)) clean = clean.Substring(7);
-            if (string.IsNullOrEmpty(clean)) return 1000.0;
+            if (string.IsNullOrEmpty(clean)) return (1000.0, 1000.0, "stow.bulk");
             int commaIdx = clean.IndexOf(',');
             string slugGuess = (commaIdx >= 0 ? clean.Substring(0, commaIdx) : clean).Trim().Replace('-', '_').Replace(' ', '_');
             while (slugGuess.Contains("__")) slugGuess = slugGuess.Replace("__", "_");
 
-            if (resolveGoodMassKg != null)
+            double massKg = 0.0;
+            double volumeL = 0.0;
+            string stowage = string.Empty;
+
+            if (resolveGoodSpec != null)
+            {
+                var spec = resolveGoodSpec(clean);
+                if (spec.massKg <= 0.0 && spec.volumeL <= 0.0 && string.IsNullOrEmpty(spec.stowage))
+                    spec = resolveGoodSpec(slugGuess);
+                massKg = spec.massKg;
+                volumeL = spec.volumeL;
+                stowage = (spec.stowage ?? string.Empty).Trim().ToLowerInvariant();
+            }
+            if (massKg <= 0.0 && resolveGoodMassKg != null)
             {
                 double m = resolveGoodMassKg(clean);
-                if (m > 0.0) return m;
-                m = resolveGoodMassKg(slugGuess);
-                if (m > 0.0) return m;
+                if (m <= 0.0) m = resolveGoodMassKg(slugGuess);
+                massKg = m;
             }
-            if (DefaultGoodUnitMassKg.TryGetValue(clean, out double byClean)) return byClean;
-            if (DefaultGoodUnitMassKg.TryGetValue(slugGuess, out double bySlug)) return bySlug;
-            return 1000.0;
+            if (massKg <= 0.0)
+            {
+                if (DefaultGoodUnitMassKg.TryGetValue(clean, out double byClean)) massKg = byClean;
+                else if (DefaultGoodUnitMassKg.TryGetValue(slugGuess, out double bySlug)) massKg = bySlug;
+                else massKg = 1000.0;
+            }
+            if (volumeL <= 0.0)
+            {
+                if (DefaultGoodUnitVolumeL.TryGetValue(clean, out double byCleanV)) volumeL = byCleanV;
+                else if (DefaultGoodUnitVolumeL.TryGetValue(slugGuess, out double bySlugV)) volumeL = bySlugV;
+                else volumeL = massKg;
+            }
+            if (string.IsNullOrEmpty(stowage))
+            {
+                if (DefaultGoodStowage.TryGetValue(clean, out string byCleanS)) stowage = byCleanS;
+                else if (DefaultGoodStowage.TryGetValue(slugGuess, out string bySlugS)) stowage = bySlugS;
+                else stowage = "stow.bulk";
+            }
+            return (massKg, volumeL, stowage);
+        }
+
+        private static string FormatTonnesCompact(double tonnes)
+        {
+            if (tonnes <= 0.0 || double.IsNaN(tonnes) || double.IsInfinity(tonnes)) return "0";
+            if (tonnes < 1.0)
+            {
+                string s = tonnes.ToString("0.##", CultureInfo.InvariantCulture);
+                return string.IsNullOrEmpty(s) ? "0.01" : s;
+            }
+            double rounded = Math.Round(tonnes, 1, MidpointRounding.AwayFromZero);
+            return Math.Abs(rounded - Math.Truncate(rounded)) < 0.001
+                ? ((long)Math.Truncate(rounded)).ToString(CultureInfo.InvariantCulture)
+                : rounded.ToString("0.0", CultureInfo.InvariantCulture);
+        }
+
+        private static bool HullClassRejectsOreStowage(string hullClass, string hullUnit)
+        {
+            string cls = (hullClass ?? string.Empty).Trim().ToLowerInvariant();
+            string unit = (hullUnit ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(cls) && string.IsNullOrEmpty(unit)) return false;
+            if (cls.Contains("dray-p") || cls.Contains("prospector") || cls.Contains("lifter") ||
+                unit.Contains("dray_p") || unit.Contains("lifter"))
+                return false;
+            return true;
+        }
+
+        private static double ResolveHaulGoodUnitMassKg(string rawGoodText, Func<string, double> resolveGoodMassKg)
+        {
+            return ResolveHaulGoodSpec(rawGoodText, resolveGoodMassKg).massKg;
         }
 
         /// <summary>
@@ -794,7 +912,8 @@ namespace TacSim.UI
                 hasHoldCapacity,
                 0L,
                 out synergySummary,
-                null);
+                null,
+                hasKnownBalance: false);
         }
 
         public static List<RankedJobBoardCard> EvaluateAndRankJobCards(
@@ -805,7 +924,16 @@ namespace TacSim.UI
             bool hasHoldCapacity,
             long availCreditsMinor,
             out string synergySummary,
-            Func<string, double> resolveGoodMassKg = null)
+            Func<string, double> resolveGoodMassKg = null,
+            bool? hasKnownBalance = null,
+            long? freeHoldKg = null,
+            long? freeHoldL = null,
+            long? freeTankKg = null,
+            int? freeStoresDays = null,
+            string hullClass = null,
+            string hullUnit = null,
+            string activeHullRef = null,
+            Func<string, (double massKg, double volumeL, string stowage)> resolveGoodSpec = null)
         {
             synergySummary = string.Empty;
             var ranked = new List<RankedJobBoardCard>();
@@ -814,6 +942,19 @@ namespace TacSim.UI
             string selPort = NormalizeJobPortToken(selectedDestPort, out string selLabel);
             string cargoPort = NormalizeJobPortToken(bestCargoDestPort, out string cargoLabel);
             int safeFreeHold = Math.Max(0, freeHoldTonnes);
+            long safeFreeHoldKg = freeHoldKg.HasValue && freeHoldKg.Value >= 0L
+                ? freeHoldKg.Value
+                : (long)safeFreeHold * 1000L;
+            bool hasVolumeCheck = freeHoldL.HasValue && freeHoldL.Value >= 0L;
+            long safeFreeHoldL = hasVolumeCheck ? freeHoldL.Value : 0L;
+            bool hasTankCheck = freeTankKg.HasValue && freeTankKg.Value >= 0L;
+            long safeFreeTankKg = hasTankCheck ? freeTankKg.Value : 0L;
+            bool hasStoresCheck = freeStoresDays.HasValue && freeStoresDays.Value >= 0;
+            int safeFreeStoresDays = hasStoresCheck ? freeStoresDays.Value : 0;
+            bool rejectsOre = HullClassRejectsOreStowage(hullClass, hullUnit);
+            // Review B-157: When balance is explicitly known (even 0.00cr), enforce bond check against 0.
+            bool balanceKnown = hasKnownBalance.HasValue ? hasKnownBalance.Value : availCreditsMinor > 0L;
+            long safeAvailCredits = Math.Max(0L, availCreditsMinor);
 
             int synergyCount = 0;
             double synergyPayTotal = 0.0;
@@ -831,7 +972,11 @@ namespace TacSim.UI
 
                 bool isHaul = !string.IsNullOrEmpty(card.Kind) &&
                     card.Kind.IndexOf("haul", StringComparison.OrdinalIgnoreCase) >= 0;
+                double haulMassKgExact = 0.0;
                 double haulMassTonnesExact = 0.0;
+                double haulVolumeLExact = 0.0;
+                int haulQtyUnits = 0;
+                string haulStowage = "stow.bulk";
                 string carryDestRaw = null;
                 if (isHaul && !string.IsNullOrEmpty(card.Subject))
                 {
@@ -840,12 +985,16 @@ namespace TacSim.UI
                         int.TryParse(cm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int qtyUnits) &&
                         qtyUnits > 0)
                     {
-                        double unitMassKg = ResolveHaulGoodUnitMassKg(cm.Groups[2].Value, resolveGoodMassKg);
+                        var spec = ResolveHaulGoodSpec(cm.Groups[2].Value, resolveGoodMassKg, resolveGoodSpec);
                         carryDestRaw = cm.Groups[3].Value;
-                        if (unitMassKg > 0.0)
+                        if (spec.massKg > 0.0)
                         {
-                            haulMassTonnesExact = (qtyUnits * unitMassKg) / 1000.0;
-                            econ.HaulTonnes = Math.Max(1, (int)Math.Ceiling(haulMassTonnesExact));
+                            haulQtyUnits = qtyUnits;
+                            haulMassKgExact = qtyUnits * spec.massKg;
+                            haulMassTonnesExact = haulMassKgExact / 1000.0;
+                            haulVolumeLExact = qtyUnits * spec.volumeL;
+                            haulStowage = spec.stowage;
+                            econ.HaulTonnes = haulMassTonnesExact >= 1.0 ? (int)Math.Ceiling(haulMassTonnesExact) : 1;
                         }
                     }
                     else
@@ -856,6 +1005,14 @@ namespace TacSim.UI
                         {
                             econ.HaulTonnes = t;
                             haulMassTonnesExact = t;
+                            haulMassKgExact = t * 1000.0;
+                            haulQtyUnits = t;
+                            string goodHint = Regex.Replace(card.Subject, @"^\s*\d+\s*(?:t\b|tonnes?\b)?\s*", string.Empty, RegexOptions.IgnoreCase);
+                            int toIdx = goodHint.IndexOf(" to ", StringComparison.OrdinalIgnoreCase);
+                            if (toIdx >= 0) goodHint = goodHint.Substring(0, toIdx);
+                            var spec = ResolveHaulGoodSpec(goodHint.Trim(), resolveGoodMassKg, resolveGoodSpec);
+                            haulVolumeLExact = t * spec.volumeL;
+                            haulStowage = spec.stowage;
                         }
                     }
                 }
@@ -895,19 +1052,94 @@ namespace TacSim.UI
                     }
                 }
 
-                if (isHaul && econ.HaulTonnes > 0 && hasHoldCapacity)
+                // Review B-176: Mirror server `PortCapacity::plan_check` (compartment stowage, exact mass kg, packed volume L).
+                if (isHaul && haulMassKgExact > 0.0 && hasHoldCapacity)
                 {
                     econ.HasHoldCheck = true;
-                    if (econ.HaulTonnes <= safeFreeHold)
+                    if (string.Equals(haulStowage, "stow.provisions", StringComparison.Ordinal))
                     {
-                        econ.FitsHold = true;
-                        econ.HoldFitText = $"Fits hold ({econ.HaulTonnes}/{safeFreeHold}t free)";
+                        if (hasStoresCheck)
+                        {
+                            if (haulQtyUnits <= safeFreeStoresDays)
+                            {
+                                econ.FitsHold = true;
+                                econ.HoldFitText = $"Fits locker ({haulQtyUnits}/{safeFreeStoresDays}d free)";
+                            }
+                            else
+                            {
+                                econ.FitsHold = false;
+                                econ.HoldDeficitTonnes = Math.Max(1, (int)Math.Ceiling(((haulQtyUnits - safeFreeStoresDays) * 4.0) / 1000.0));
+                                econ.HoldFitText = $"Over locker (+{haulQtyUnits - safeFreeStoresDays}d short)";
+                            }
+                        }
+                        else if (haulMassKgExact <= safeFreeHoldKg)
+                        {
+                            econ.FitsHold = true;
+                            econ.HoldFitText = $"Fits hold ({FormatTonnesCompact(haulMassTonnesExact)}/{FormatTonnesCompact(safeFreeHoldKg / 1000.0)}t free)";
+                        }
+                        else
+                        {
+                            econ.FitsHold = false;
+                            econ.HoldDeficitTonnes = Math.Max(1, (int)Math.Ceiling((haulMassKgExact - safeFreeHoldKg) / 1000.0));
+                            econ.HoldFitText = $"Over hold (+{econ.HoldDeficitTonnes}t short)";
+                        }
+                    }
+                    else if (string.Equals(haulStowage, "stow.propellant", StringComparison.Ordinal))
+                    {
+                        if (hasTankCheck)
+                        {
+                            if (haulMassKgExact <= safeFreeTankKg)
+                            {
+                                econ.FitsHold = true;
+                                econ.HoldFitText = $"Fits tank ({FormatTonnesCompact(haulMassTonnesExact)}/{FormatTonnesCompact(safeFreeTankKg / 1000.0)}t free)";
+                            }
+                            else
+                            {
+                                econ.FitsHold = false;
+                                econ.HoldDeficitTonnes = Math.Max(1, (int)Math.Ceiling((haulMassKgExact - safeFreeTankKg) / 1000.0));
+                                econ.HoldFitText = $"Over tank (+{econ.HoldDeficitTonnes}t short)";
+                            }
+                        }
+                        else if (haulMassKgExact <= safeFreeHoldKg)
+                        {
+                            econ.FitsHold = true;
+                            econ.HoldFitText = $"Fits hold ({FormatTonnesCompact(haulMassTonnesExact)}/{FormatTonnesCompact(safeFreeHoldKg / 1000.0)}t free)";
+                        }
+                        else
+                        {
+                            econ.FitsHold = false;
+                            econ.HoldDeficitTonnes = Math.Max(1, (int)Math.Ceiling((haulMassKgExact - safeFreeHoldKg) / 1000.0));
+                            econ.HoldFitText = $"Over hold (+{econ.HoldDeficitTonnes}t short)";
+                        }
+                    }
+                    else if (string.Equals(haulStowage, "stow.ore", StringComparison.Ordinal) && rejectsOre)
+                    {
+                        econ.FitsHold = false;
+                        econ.HoldDeficitTonnes = Math.Max(1, (int)Math.Ceiling(haulMassTonnesExact));
+                        econ.HoldFitText = "Ore hold required (Dray-P)";
                     }
                     else
                     {
-                        econ.FitsHold = false;
-                        econ.HoldDeficitTonnes = econ.HaulTonnes - safeFreeHold;
-                        econ.HoldFitText = $"Over hold (+{econ.HoldDeficitTonnes}t short)";
+                        bool massFits = haulMassKgExact <= safeFreeHoldKg;
+                        bool volumeFits = !hasVolumeCheck || haulVolumeLExact <= safeFreeHoldL;
+                        if (massFits && volumeFits)
+                        {
+                            econ.FitsHold = true;
+                            econ.HoldFitText = $"Fits hold ({FormatTonnesCompact(haulMassTonnesExact)}/{FormatTonnesCompact(safeFreeHoldKg / 1000.0)}t free)";
+                        }
+                        else if (!massFits)
+                        {
+                            econ.FitsHold = false;
+                            econ.HoldDeficitTonnes = Math.Max(1, (int)Math.Ceiling((haulMassKgExact - safeFreeHoldKg) / 1000.0));
+                            econ.HoldFitText = $"Over hold (+{econ.HoldDeficitTonnes}t short)";
+                        }
+                        else
+                        {
+                            econ.FitsHold = false;
+                            double volShortM3 = Math.Max(0.1, (haulVolumeLExact - safeFreeHoldL) / 1000.0);
+                            econ.HoldDeficitTonnes = Math.Max(1, (int)Math.Ceiling(volShortM3));
+                            econ.HoldFitText = string.Format(CultureInfo.InvariantCulture, "Over volume (+{0:0.0} m³ short)", volShortM3);
+                        }
                     }
                 }
                 else
@@ -915,7 +1147,7 @@ namespace TacSim.UI
                     econ.FitsHold = true;
                 }
 
-                // Wave NS: Parse hauler bond, compute Bond ROI, and audit against live credits
+                // Wave NS / Review B-157: Parse hauler bond, compute Bond ROI, and audit against known credits (including 0cr).
                 econ.AffordsBond = true;
                 if (!string.IsNullOrEmpty(card.BondText))
                 {
@@ -927,10 +1159,10 @@ namespace TacSim.UI
                         econ.BondMinor = (long)Math.Round(bondVal * 100.0);
                         if (econ.PayMajor > 0.0)
                             econ.BondRoiPct = (int)Math.Round((econ.PayMajor * 100.0) / bondVal);
-                        if (availCreditsMinor > 0L)
+                        if (balanceKnown)
                         {
                             econ.HasBondCheck = true;
-                            if (econ.BondMinor <= availCreditsMinor)
+                            if (econ.BondMinor <= safeAvailCredits)
                             {
                                 econ.AffordsBond = true;
                                 econ.BondFitText = econ.BondRoiPct > 0
@@ -940,7 +1172,7 @@ namespace TacSim.UI
                             else
                             {
                                 econ.AffordsBond = false;
-                                econ.BondDeficitMinor = econ.BondMinor - availCreditsMinor;
+                                econ.BondDeficitMinor = econ.BondMinor - safeAvailCredits;
                                 econ.BondFitText = string.Format(
                                     CultureInfo.InvariantCulture,
                                     "Short Bond (-{0:0.00}cr)",
@@ -949,7 +1181,12 @@ namespace TacSim.UI
                         }
                     }
                 }
-                econ.IsTakeable = (!econ.HasHoldCheck || econ.FitsHold) && (!econ.HasBondCheck || econ.AffordsBond);
+                // Review B-175: Escort jobs missing a `#<u32>` hull are NOT takeable and excluded by Takeable Only.
+                bool requiresHull = !string.IsNullOrEmpty(card.PrimaryCommand) &&
+                    card.PrimaryCommand.IndexOf("<hull>", StringComparison.OrdinalIgnoreCase) >= 0;
+                econ.MissingHull = requiresHull && activeHullRef != null &&
+                    string.IsNullOrEmpty(ResolveJobCommandWithHull(card.PrimaryCommand, activeHullRef));
+                econ.IsTakeable = (!econ.HasHoldCheck || econ.FitsHold) && (!econ.HasBondCheck || econ.AffordsBond) && !econ.MissingHull;
 
                 ranked.Add(new RankedJobBoardCard
                 {
@@ -988,19 +1225,22 @@ namespace TacSim.UI
             return ranked;
         }
 
+        private static readonly Regex RxValidHullDbref = new Regex(@"^#\d+$", RegexOptions.Compiled);
+
         /// <summary>
-        /// Review B-14: Substitutes the server's `&lt;hull&gt;` placeholder (`+escort/accept N with=&lt;hull&gt;`)
-        /// with the player's actual hull ref and refuses any command that still contains `&lt;` or `&gt;`.
+        /// Review B-14 / B-158: Substitutes the server's `&lt;hull&gt;` placeholder (`+escort/accept N with=&lt;hull&gt;`)
+        /// strictly with a valid `#&lt;u32&gt;` hull dbref (`crates/tacsim/src/services/escort.rs:1221-1227`) and refuses
+        /// any hull name or command that still contains `&lt;` or `&gt;`.
         /// </summary>
         public static string ResolveJobCommandWithHull(string rawCmd, string activeHullRef)
         {
-            string cmd = (rawCmd ?? string.Empty).Trim();
+            string cmd = (rawCmd ?? string.Empty).Trim().Replace('‹', '<').Replace('›', '>');
             if (string.IsNullOrEmpty(cmd)) return string.Empty;
             string resolved = cmd;
             if (resolved.IndexOf("<hull>", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 string hull = (activeHullRef ?? string.Empty).Trim();
-                if (string.IsNullOrEmpty(hull) || hull.IndexOf('<') >= 0 || hull.IndexOf('>') >= 0)
+                if (!RxValidHullDbref.IsMatch(hull))
                     return string.Empty;
                 resolved = Regex.Replace(resolved, @"<hull>", hull, RegexOptions.IgnoreCase);
             }
@@ -1040,7 +1280,7 @@ namespace TacSim.UI
             if (rawLines == null || rawLines.Count == 0) return result;
 
             bool isYard = false;
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var indexByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
             for (int i = 0; i < rawLines.Count; i++)
             {
@@ -1055,8 +1295,11 @@ namespace TacSim.UI
                     var fh = RxFacilityHead.Match(line);
                     if (fh.Success)
                     {
+                        // Review B-179: Fresh facility status header replaces previous dump so stale progress/shortfalls never stick.
                         isYard = string.Equals(fh.Groups[1].Value, "yard", StringComparison.OrdinalIgnoreCase);
                         slotsSummary = $"{(isYard ? "Shipyard" : "Works")}: {fh.Groups[2].Value.Trim()}";
+                        result.Clear();
+                        indexByKey.Clear();
                         continue;
                     }
 
@@ -1065,7 +1308,6 @@ namespace TacSim.UI
                     {
                         string id = om.Groups[1].Value;
                         string key = (isYard ? "yard:" : "works:") + id;
-                        if (!seen.Add(key)) continue;
 
                         int qty = 1;
                         int.TryParse(om.Groups[3].Value, out qty);
@@ -1088,7 +1330,7 @@ namespace TacSim.UI
                         }
 
                         string prefix = isYard ? "+yard" : "+works";
-                        result.Add(new ParsedIndustryOrderCard
+                        var card = new ParsedIndustryOrderCard
                         {
                             OrderId = id,
                             IsYard = isYard,
@@ -1102,7 +1344,14 @@ namespace TacSim.UI
                             CollectCommand = $"{prefix}/collect {id}",
                             CancelCommand = $"{prefix}/cancel {id}",
                             Shortfalls = ParseIndustryOrderShortfalls(state)
-                        });
+                        };
+                        if (indexByKey.TryGetValue(key, out int existingIdx))
+                            result[existingIdx] = card;
+                        else
+                        {
+                            indexByKey[key] = result.Count;
+                            result.Add(card);
+                        }
                     }
                 }
             }
@@ -1110,7 +1359,8 @@ namespace TacSim.UI
         }
 
         private static readonly Regex RxOrderShortTail = new Regex(@"\bshort\s+(.+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOrderShortItem = new Regex(@"^\s*(\d+)\s+([a-z0-9_:-]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        // Review B-156: Include `.` so canonical Shipyard part slugs (`tacsim.part.plant.hauler_mk1`) are not truncated to `tacsim`.
+        private static readonly Regex RxOrderShortItem = new Regex(@"^\s*(\d+)\s+([a-z0-9_.:-]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static List<IndustryOrderShortfall> ParseIndustryOrderShortfalls(string stateText)
         {
@@ -1124,7 +1374,7 @@ namespace TacSim.UI
                 var im = RxOrderShortItem.Match(parts[i]);
                 if (!im.Success) continue;
                 if (!int.TryParse(im.Groups[1].Value, out int qty) || qty <= 0) continue;
-                string slug = im.Groups[2].Value.Trim().ToLowerInvariant();
+                string slug = im.Groups[2].Value.Trim().TrimEnd('.').ToLowerInvariant();
                 if (slug.StartsWith("tacsim:", StringComparison.Ordinal))
                     slug = slug.Substring("tacsim:".Length);
                 if (string.IsNullOrEmpty(slug)) continue;
@@ -1134,25 +1384,51 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Wave NU: Mirrors `crates/mush-industry/src/provider.rs::cancel_cutoff` (`progress_units * 2 > total_units`).
+        /// Wave NU / Review B-173: Mirrors `crates/mush-industry/src/provider.rs::cancel_cutoff`
+        /// (`progress_units * 2 > total_units`) and `WorkOrderState::AwaitingDelivery` (`"done, delivering"`).
         /// </summary>
         public static bool IsIndustryOrderCancelPastHalf(ParsedIndustryOrderCard ord)
         {
-            return ord != null &&
-                ord.Phase == IndustryOrderPhase.Running &&
-                ord.ProgressTotal > 0 &&
+            if (ord == null || ord.Phase != IndustryOrderPhase.Running) return false;
+            if (!string.IsNullOrEmpty(ord.StateText) &&
+                ord.StateText.IndexOf("delivering", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            return ord.ProgressTotal > 0 &&
                 (long)ord.ProgressDone * 2L > (long)ord.ProgressTotal;
         }
 
         /// <summary>
-        /// Wave NU: Audits an active Works/Shipyard order for multi-input hold deliveries,
-        /// live market ask buy-in cost, hold savings, credit affordability on `+works/buy`,
-        /// and the server's past-half cancel cutoff.
+        /// Wave NU / Review B-178: Audits an active Works/Shipyard order for multi-input hold deliveries,
+        /// live market ask buy-in cost (strictly pricing `shortfalls[0]` capped by ask depth for `+works/buy`),
+        /// hold savings, credit affordability, and the server's past-half / delivering cancel cutoff.
         /// </summary>
         public static IndustryOrderBillAudit AuditIndustryOrder(
             ParsedIndustryOrderCard ord,
             Func<string, int> resolveHoldQty,
             Func<string, long> resolveBestLocalAskMinor,
+            long availableCreditsMinor,
+            bool hasKnownBalance)
+        {
+            return AuditIndustryOrder(
+                ord,
+                resolveHoldQty,
+                resolveBestLocalAskMinor != null
+                    ? (Func<string, int, (long nextLineCost, long fullLineCost, long cheapestUnit)>)(
+                        (slug, reqQty) =>
+                        {
+                            long u = Math.Max(0L, resolveBestLocalAskMinor(slug));
+                            long c = u * Math.Max(0, reqQty);
+                            return (c, c, u);
+                        })
+                    : null,
+                availableCreditsMinor,
+                hasKnownBalance);
+        }
+
+        public static IndustryOrderBillAudit AuditIndustryOrder(
+            ParsedIndustryOrderCard ord,
+            Func<string, int> resolveHoldQty,
+            Func<string, int, (long nextLineCost, long fullLineCost, long cheapestUnit)> resolveLocalAskBook,
             long availableCreditsMinor,
             bool hasKnownBalance)
         {
@@ -1164,10 +1440,13 @@ namespace TacSim.UI
 
             if (ord.Phase == IndustryOrderPhase.NeedsBill && ord.Shortfalls != null && ord.Shortfalls.Count > 0)
             {
+                bool firstValidShortfall = true;
                 for (int i = 0; i < ord.Shortfalls.Count; i++)
                 {
                     var sf = ord.Shortfalls[i];
                     if (sf.RequiredQty <= 0 || string.IsNullOrEmpty(sf.GoodSlug)) continue;
+                    bool isFirstLine = firstValidShortfall;
+                    firstValidShortfall = false;
 
                     int held = resolveHoldQty != null ? Math.Max(0, resolveHoldQty(sf.GoodSlug)) : 0;
                     int deliverQty = Math.Min(sf.RequiredQty, held);
@@ -1188,15 +1467,15 @@ namespace TacSim.UI
                         audit.DeliverAllCommands.Add(cmd);
                     }
 
-                    long unitAsk = resolveBestLocalAskMinor != null ? Math.Max(0L, resolveBestLocalAskMinor(sf.GoodSlug)) : 0L;
-                    if (unitAsk > 0L)
+                    if (resolveLocalAskBook != null)
                     {
-                        long lineAsk = unitAsk * sf.RequiredQty;
-                        audit.FullBillAskMinor += lineAsk;
-                        if (audit.NextLineAskMinor <= 0L)
-                            audit.NextLineAskMinor = lineAsk;
-                        if (deliverQty > 0)
-                            audit.HoldSavingsMinor += unitAsk * deliverQty;
+                        var book = resolveLocalAskBook(sf.GoodSlug, sf.RequiredQty);
+                        if (isFirstLine && book.nextLineCost > 0L)
+                            audit.NextLineAskMinor = book.nextLineCost;
+                        if (book.fullLineCost > 0L)
+                            audit.FullBillAskMinor += book.fullLineCost;
+                        if (deliverQty > 0 && book.cheapestUnit > 0L)
+                            audit.HoldSavingsMinor += book.cheapestUnit * deliverQty;
                     }
                 }
 
@@ -1231,7 +1510,10 @@ namespace TacSim.UI
 
             if (audit.IsCancelPastHalf)
             {
-                audit.SummaryBadge = "Past 50% (Cancel Locked)";
+                audit.SummaryBadge = (!string.IsNullOrEmpty(ord.StateText) &&
+                    ord.StateText.IndexOf("delivering", StringComparison.OrdinalIgnoreCase) >= 0)
+                    ? "Done · Delivering (Cancel Locked)"
+                    : "Past 50% (Cancel Locked)";
             }
             else if (audit.HasPricedShortfall)
             {

@@ -7483,5 +7483,160 @@ namespace TacSim.Tests
             Assert.AreEqual(86, kirkwood.FreeHoldTonnes);
             Assert.AreEqual(70000L * 12L, kirkwood.EstFullHoldMinor, "B-203: Strategic ore payout must cap at 12t bid_qty");
         }
+
+        [Test]
+        public void ReviewPR3_WavesNsNtNuAlignment_AndBoundaryCoverage()
+        {
+            // 1. B-156, B-173, B-178, B-179: +yard dotted tacsim.part.* shortfalls, AwaitingDelivery cancel lock,
+            //    header reset + latest-wins dedup, and ask-depth / shortfalls[0]-only NextLineAskMinor
+            var parsedOrders = TacSimEconomyParsers.ParseIndustryOrderLines(new[]
+            {
+                "The works here: 2 slots, 1 free.",
+                "  Order 5: metals x1, running, 1 of 10 work units.",
+                "The yard here: 2 slots, 0 free.",
+                "  Order 9: dray x1, booked, short 1 tacsim.part.plant.hauler_mk1, 2 tacsim.part.sensor.lidar_s1.",
+                "  Order 10: dray x1, done, delivering.",
+            }, out string slotsSummary);
+            Assert.AreEqual("Shipyard: 2 slots, 0 free", slotsSummary);
+            Assert.AreEqual(2, parsedOrders.Count, "B-179: Fresh yard header must clear stale works rows");
+            Assert.AreEqual(2, parsedOrders[0].Shortfalls.Count);
+            Assert.AreEqual("tacsim.part.plant.hauler_mk1", parsedOrders[0].Shortfalls[0].GoodSlug, "B-156: Dotted part slug must not truncate to tacsim");
+            Assert.AreEqual("tacsim.part.sensor.lidar_s1", parsedOrders[0].Shortfalls[1].GoodSlug, "B-156: Trailing period must be trimmed");
+            Assert.IsTrue(TacSimEconomyParsers.IsIndustryOrderCancelPastHalf(parsedOrders[1]), "B-173: done, delivering must lock cancel");
+
+            var trade = new TacSimTradeAndShipState();
+            trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                ""enabled"": true, ""venue"": ""stickney"", ""credits_minor"": 10000, ""balance_text"": ""100.00cr"",
+                ""listings"": [
+                    { ""id"": 601, ""side"": ""ask"", ""good"": ""tacsim.part.sensor.lidar_s1"", ""good_label"": ""Lidar S1"", ""available_qty"": 1, ""unit_price_minor"": 50000, ""funded"": true }
+                ],
+                ""ship"": null
+            }"));
+            var auditYard = TacSimEconomyParsers.AuditIndustryOrder(
+                parsedOrders[0],
+                slug => slug == "tacsim.part.plant.hauler_mk1" ? 1 : 0,
+                (slug, reqQty) =>
+                {
+                    trade.EvaluateLocalAskBook(slug, reqQty, out long nextC, out long fullC, out long unitP);
+                    return (nextC, fullC, unitP);
+                },
+                trade.CreditsMinor,
+                trade.HasCreditBalance);
+            Assert.AreEqual(0L, auditYard.NextLineAskMinor, "B-178: Missing shortfalls[0] ask must NOT steal shortfalls[1]'s price");
+            Assert.IsTrue(auditYard.CanAffordNextLine);
+            Assert.AreEqual(50000L, auditYard.FullBillAskMinor, "B-178: Full bill must cap by available_qty=1");
+            Assert.AreEqual("+yard/deliver 9=tacsim.part.plant.hauler_mk1 1", auditYard.DeliverAllCommands[0]);
+
+            // 2. B-174: ship: null zeroes HoldMassLimitTonnes and HasAuthoritativeStowage = false (no phantom 100t)
+            Assert.IsFalse(trade.HasAuthoritativeStowage);
+            Assert.AreEqual(0, trade.HoldMassLimitTonnes);
+
+            // 3. B-157, B-158, B-175, B-176: 0cr bond failure, Escort dbref-only (reject hull name), Need Hull excluded,
+            //    Haul checks volume, ore stowage, provisions locker, and sub-tonne mass
+            Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 4 with=<hull> go", "Slack Water"), "B-158: Hull name must be rejected");
+            Assert.AreEqual("+escort/accept 4 with=#402 go", TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 4 with=#402 go", "#402"));
+
+            var jobCards = TacSimEconomyParsers.ParseJobBoardLines(new[]
+            {
+                "Haul: carry 40 30 mm AP rounds to Stickney Yards. Pays 200.00cr, bond 50.00cr.",
+                "  3 IC days; posted by Armorer. Take it: +haul/accept 301",
+                "Haul: carry 40 yard fittings, crated to Stickney Yards. Pays 4,000.00cr.",
+                "  5 IC days; posted by Yard. Take it: +haul/accept 302",
+                "Haul: carry 10 metal ore, run-of-mine to Ceres Freeport. Pays 900.00cr.",
+                "  5 IC days; posted by Miner. Take it: +haul/accept 303",
+                "Haul: carry 80 voyage provisions to Voltaire Anchorage. Pays 600.00cr.",
+                "  3 IC days; posted by Station. Take it: +haul/accept 304",
+                "Escort: escort Slack Water to Stickney Yards. Pays 1,500.00cr, bond 300.00cr.",
+                "  4 IC days; posted by Captain. Take it: +escort/accept 305 with=<hull>",
+            });
+            var ranked = TacSimEconomyParsers.EvaluateAndRankJobCards(
+                jobCards,
+                "stickney",
+                string.Empty,
+                50,
+                true,
+                0L,
+                out _,
+                null,
+                hasKnownBalance: true,
+                freeHoldKg: 50000L,
+                freeHoldL: 60000L,
+                freeStoresDays: 90,
+                hullClass: "Dray",
+                activeHullRef: string.Empty);
+            RankedJobBoardCard FindJob(string needle) => ranked.Find(r => r.Card.Subject.Contains(needle));
+            Assert.IsTrue(FindJob("40 30 mm AP rounds").Economics.FitsHold);
+            StringAssert.Contains("0.04/50t free", FindJob("40 30 mm AP rounds").Economics.HoldFitText);
+            Assert.IsFalse(FindJob("40 30 mm AP rounds").Economics.AffordsBond, "B-157: 0cr known balance must fail bond check");
+            Assert.IsFalse(FindJob("40 30 mm AP rounds").Economics.IsTakeable);
+            Assert.IsFalse(FindJob("40 yard fittings").Economics.FitsHold, "B-176: 40 industrial_parts = 92 m3 > 60 m3");
+            StringAssert.Contains("Over volume", FindJob("40 yard fittings").Economics.HoldFitText);
+            Assert.IsFalse(FindJob("10 metal ore").Economics.FitsHold, "B-176: Dray rejects stow.ore");
+            StringAssert.Contains("Ore hold required", FindJob("10 metal ore").Economics.HoldFitText);
+            Assert.IsTrue(FindJob("80 voyage provisions").Economics.FitsHold, "B-176: 80d <= 90d locker");
+            Assert.AreEqual("Fits locker (80/90d free)", FindJob("80 voyage provisions").Economics.HoldFitText);
+            Assert.IsTrue(FindJob("escort Slack Water").Economics.MissingHull, "B-175: Missing hull must flag MissingHull");
+            Assert.IsFalse(FindJob("escort Slack Water").Economics.IsTakeable, "B-175: Need Hull Escort must not be takeable");
+
+            // 4. B-159, B-160, B-177, B-181, B-205: Mixed 16-order sailing queue, all 16 cards rendered,
+            //    Await Rigs cycle does not leak "10", Clear Queue disabled when empty & disarms on mutation,
+            //    and empty Job Board clears Wave NS snapshots
+            var rootGo = new GameObject("PR3_HudTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var st = new TacSimTradeAndShipState();
+                hud.BindTradeState(st);
+                hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
+
+                // B-181: Clear Queue disabled on empty plan
+                Assert.IsFalse(hud.SailingClearQueueButtonForTests.interactable, "B-181: Clear Queue must be disabled on empty plan");
+                Assert.IsFalse(hud.TriggerSailingClearQueueForTests());
+
+                // B-177: Cycling Buy -> Sell -> Await TV must NOT leak default "10" into until=10h, and back restores "10"
+                hud.SailingLegActionButtonForTests.onClick.Invoke(); // buy -> sell
+                hud.SailingLegActionButtonForTests.onClick.Invoke(); // sell -> await
+                Assert.AreEqual("+ship/order await tv all", hud.SailingLegPreviewCommandSnapshot,
+                    "B-177: Cycling to AWAIT TV must not leak default qty '10' into until=10h");
+                hud.SailingLegActionButtonForTests.onClick.Invoke(); // await -> buy
+                StringAssert.Contains("buy metals 10", hud.SailingLegPreviewCommandSnapshot,
+                    "B-177: Cycling back from AWAIT TV must restore buy qty '10'");
+
+                // B-159 + B-160: 16-order plan with 12 done + 4 pending renders ALL 16 rows and has 12 remaining slots
+                var lines = new List<string> { "The Slack Water's sailing plan (DR-02), revision 18: running." };
+                for (int i = 1; i <= 12; i++) lines.Add($"  {i}. stop — done");
+                for (int i = 13; i <= 16; i++) lines.Add($"  {i}. stop — {(i == 13 ? "next" : "pending")}");
+                foreach (var l in lines)
+                    st.IngestServerLine(l, 1f, out _);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+                Assert.AreEqual(16, hud.ParsedSailingOrderCount);
+                Assert.AreEqual(4, hud.ActiveSailingOrderCount, "B-159: Only unfinished orders occupy the 16-order cap");
+                Assert.IsFalse(hud.IsSailingPlanQueueFull, "B-159: 12 done + 4 pending must NOT lock out queuing");
+                Assert.AreEqual(16, hud.RenderedSailingOrderCardCount, "B-160: All 16 sailing order cards must be rendered");
+                Assert.IsTrue(hud.SailingClearQueueButtonForTests.interactable);
+
+                // B-181: Arm Clear Queue, then trigger Pause -> Clear Queue disarms
+                Assert.IsFalse(hud.TriggerSailingClearQueueForTests());
+                Assert.IsTrue(hud.IsSailingClearArmed);
+                hud.TriggerToggleSailingPlanPauseForTests();
+                Assert.IsFalse(hud.IsSailingClearArmed, "B-181: Plan mutation must disarm Clear Queue confirmation");
+
+                // B-205: Empty Job Board clears Wave NS takeable snapshots
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
+                {
+                    "Haul: carry 5 metal concentrate to Stickney Yards. Pays 500.00cr.",
+                    "  3 IC days; posted by Yard. Take it: +haul/accept 901"
+                });
+                Assert.AreEqual(1, hud.EconomyPanels.TakeableJobCountSnapshot);
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[] { "No jobs on this board." });
+                Assert.AreEqual(0, hud.EconomyPanels.TakeableJobCountSnapshot, "B-205: Empty job board must reset TakeableJobCountSnapshot");
+                Assert.AreEqual(0, hud.EconomyPanels.VisibleJobCardCountSnapshot, "B-205: Empty job board must reset VisibleJobCardCountSnapshot");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

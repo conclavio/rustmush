@@ -133,7 +133,8 @@ namespace TacSim.UI
             @"^\s*(this IC week|last IC week|\d+\s+IC weeks ago):\s*ask\s+([^,]+),\s*bid\s+(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        private static readonly Regex RxTagStrip = new Regex(@"<[^>]+>", RegexOptions.Compiled);
+        // Review B-158 / B-175: Only strip actual Unity rich-text tags — never delete server command placeholders like `<hull>` or `<qty>`.
+        private static readonly Regex RxTagStrip = new Regex(@"</?(?:color(?:=[^>]*)?|b|i|size(?:=[^>]*)?|material(?:=[^>]*)?|quad(?:\s+[^>]*)?)>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex RxDecimal = new Regex(@"(-?\d+(?:\.\d+)?)", RegexOptions.Compiled);
         private static readonly Regex RxHullDbref = new Regex(@"^#[1-9]\d*$", RegexOptions.Compiled);
 
@@ -1632,7 +1633,11 @@ namespace TacSim.UI
         public static string StripRichTags(string line)
         {
             if (string.IsNullOrEmpty(line)) return string.Empty;
-            return RxTagStrip.Replace(line, string.Empty);
+            string stripped = RxTagStrip.Replace(line, string.Empty);
+            // Restore angle-bracket server placeholders escaped by `MushProtocol.EscapeUnityRichText` (`‹hull›` -> `<hull>`).
+            if (stripped.IndexOf('‹') >= 0 || stripped.IndexOf('›') >= 0)
+                stripped = stripped.Replace('‹', '<').Replace('›', '>');
+            return stripped;
         }
 
         private static double? ParseMajorPrice(string text)
@@ -2838,6 +2843,15 @@ namespace TacSim.UI
             if (_jobCardsRoot == null || _jobCardsPanel == null) return;
             if (totalCards == 0)
             {
+                // Review B-205: Clear Wave NS job board snapshots & filter button on empty board.
+                JobsSynergySummarySnapshot = string.Empty;
+                FirstJobCardTextSnapshot = string.Empty;
+                JobsCardsSummarySnapshot = string.Empty;
+                TakeableJobCountSnapshot = 0;
+                VisibleJobCardCountSnapshot = 0;
+                FirstJobPrimaryInteractableSnapshot = false;
+                FirstJobPrimaryLabelSnapshot = string.Empty;
+                RefreshJobsTakeableFilterVisuals();
                 UpdateJobsVerticalLayout();
                 return;
             }
@@ -2993,18 +3007,43 @@ namespace TacSim.UI
             string selectedPort = _resolveSelectedPort != null ? _resolveSelectedPort() : string.Empty;
             string bestCargoPort = string.Empty;
             int freeHoldTonnes = 0;
+            long? freeHoldKg = null;
+            long? freeHoldL = null;
+            long? freeTankKg = null;
+            int? freeStoresDays = null;
             bool hasHoldCap = false;
             long availCreditsMinor = 0L;
+            bool hasKnownBalance = false;
+            string hullClass = string.Empty;
+            string hullUnit = string.Empty;
+            // Review B-158: Escort accept strictly requires `#<u32>` dbref — NEVER fall back to `ShipHullName`.
+            string activeHullRef = trade != null
+                ? (trade.ShipHullId ?? string.Empty)
+                : (_resolveEscortHullRef != null ? (_resolveEscortHullRef() ?? string.Empty) : string.Empty);
+            if (string.IsNullOrWhiteSpace(activeHullRef) && _resolveEscortHullRef != null)
+                activeHullRef = _resolveEscortHullRef() ?? string.Empty;
             if (trade != null)
             {
                 if (trade.TryEstimateBestDestinationCargoPayout(out string bestPortId, out _))
                     bestCargoPort = bestPortId;
-                if (trade.HoldMassLimitTonnes > 0)
+                // Review B-174: Require authoritative stowage before claiming hold room (never phantom 100t when ship: null).
+                if (trade.HasAuthoritativeStowage && trade.HoldMassLimitKg > 0L)
                 {
                     hasHoldCap = true;
-                    freeHoldTonnes = Math.Max(0, trade.HoldMassLimitTonnes - trade.HoldMassTonnes);
+                    long fKg = Math.Max(0L, trade.HoldMassLimitKg - trade.HoldMassKg);
+                    freeHoldKg = fKg;
+                    freeHoldTonnes = (int)(fKg / 1000L);
+                    if (trade.HoldVolumeLimitL > 0L)
+                        freeHoldL = Math.Max(0L, trade.HoldVolumeLimitL - trade.HoldVolumeL);
+                    if (trade.TankLimitTonnes > 0)
+                        freeTankKg = Math.Max(0L, (long)(trade.TankLimitTonnes - trade.TankTonnes) * 1000L);
+                    if (trade.StoresLimitCrewDays > 0)
+                        freeStoresDays = Math.Max(0, trade.StoresLimitCrewDays - trade.StoresCrewDays);
                 }
                 availCreditsMinor = trade.CreditsMinor;
+                hasKnownBalance = trade.HasCreditBalance;
+                hullClass = trade.ShipHullClass ?? string.Empty;
+                hullUnit = trade.ShipUnitId ?? string.Empty;
             }
             var rankedJobs = TacSimEconomyParsers.EvaluateAndRankJobCards(
                 cards,
@@ -3014,11 +3053,22 @@ namespace TacSim.UI
                 hasHoldCap,
                 availCreditsMinor,
                 out string synergySummary,
-                trade != null
-                    ? (Func<string, double>)(g =>
+                null,
+                hasKnownBalance: hasKnownBalance,
+                freeHoldKg: freeHoldKg,
+                freeHoldL: freeHoldL,
+                freeTankKg: freeTankKg,
+                freeStoresDays: freeStoresDays,
+                hullClass: hullClass,
+                hullUnit: hullUnit,
+                activeHullRef: activeHullRef,
+                resolveGoodSpec: trade != null
+                    ? (Func<string, (double massKg, double volumeL, string stowage)>)(g =>
                     {
                         var def = trade.FindGoodByNameOrCode(g);
-                        return def != null && def.MassKgPerUnit > 0 ? def.MassKgPerUnit : 0.0;
+                        return def != null
+                            ? (def.MassKgPerUnit, def.VolumeLPerUnit, def.Stowage ?? string.Empty)
+                            : (0.0, 0.0, string.Empty);
                     })
                     : null);
             int takeableCount = 0;
@@ -3043,10 +3093,6 @@ namespace TacSim.UI
                 var synLbl = CreateText(synCard.transform, synergySummary, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.66f, 1f, 0.84f));
                 SetRect(synLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
             }
-
-            string activeHullRef = trade != null
-                ? (!string.IsNullOrWhiteSpace(trade.ShipHullId) ? trade.ShipHullId : trade.ShipHullName)
-                : string.Empty;
 
             var jobSummarySb = new StringBuilder();
             for (int i = 0; i < displayJobs.Count; i++)
@@ -3292,7 +3338,12 @@ namespace TacSim.UI
                 var audit = TacSimEconomyParsers.AuditIndustryOrder(
                     ord,
                     slug => tradeForDeliver != null ? tradeForDeliver.GetHoldCommodityQuantity(slug) : 0,
-                    slug => ResolveBestLocalAskMinor(tradeForDeliver, slug),
+                    (slug, reqQty) =>
+                    {
+                        if (tradeForDeliver == null) return (0L, 0L, 0L);
+                        tradeForDeliver.EvaluateLocalAskBook(slug, reqQty, out long nextC, out long fullC, out long unitP);
+                        return (nextC, fullC, unitP);
+                    },
                     availCreditsMinor,
                     hasKnownBalance);
 

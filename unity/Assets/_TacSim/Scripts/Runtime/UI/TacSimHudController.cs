@@ -677,7 +677,20 @@ namespace TacSim.UI
 
         public int ParsedSailingOrderCount => _lastParsedSailingPlan != null ? _lastParsedSailingPlan.Orders.Count : 0;
         public int SailingPlanRemainingSlots => _lastParsedSailingPlan != null ? _lastParsedSailingPlan.RemainingSlots : ParsedSailingPlan.MaxOrders;
+        public int ActiveSailingOrderCount => _lastParsedSailingPlan != null ? _lastParsedSailingPlan.ActiveOrderCount : 0;
         public bool IsSailingPlanQueueFull => _lastParsedSailingPlan != null && _lastParsedSailingPlan.IsQueueFull;
+        public int RenderedSailingOrderCardCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _sailingOrderRowPool.Count; i++)
+                    if (_sailingOrderRowPool[i].Root != null && _sailingOrderRowPool[i].Root.activeSelf) n++;
+                return n;
+            }
+        }
+        public Button SailingLegActionButtonForTests => _sailingLegActionBtn;
+        public Button SailingClearQueueButtonForTests => _sailingClearQueueBtn;
         public string SailingPlanHeaderSnapshot => _sailingPlanHeaderText != null ? _sailingPlanHeaderText.text : string.Empty;
         public string SailingPlanStateSnapshot => _lastParsedSailingPlan != null ? _lastParsedSailingPlan.PlanState : string.Empty;
         public string SailingPlanPnlSnapshot { get; private set; } = string.Empty;
@@ -889,6 +902,8 @@ namespace TacSim.UI
         private bool _sailingClearArmed;
         private bool _sailingLegIsBuy = true;
         private string _sailingLegAction = "buy";
+        private string _sailingLegSavedQtyText = "10";
+        private string _sailingLegSavedAwaitHoursText = string.Empty;
         private int _sailingAwaitRigSlot;
         private int _sailingAwaitUntilHours;
         private int _sailingLegGoodIndex;
@@ -1037,6 +1052,7 @@ namespace TacSim.UI
         public bool TriggerQueueCustomSailingLegForTests()
         {
             if (IsSailingPlanQueueFull || string.IsNullOrEmpty(_sailingLegPreviewCmd)) return false;
+            DisarmSailingClearConfirm();
             OnCommandSubmitted?.Invoke(_sailingLegPreviewCmd);
             OnCommandSubmitted?.Invoke("+ship/orders");
             return true;
@@ -2370,6 +2386,7 @@ namespace TacSim.UI
             {
                 _tradePanel.SetActive(false);
                 EconomyPanels?.DisarmConfirm();
+                DisarmSailingClearConfirm();
                 EconomyPanels?.BatchQueue.Clear();
                 BatchQueue.Clear();
             });
@@ -2798,11 +2815,20 @@ namespace TacSim.UI
             ConfigureTopStripButtonLabel(_sailingQuickTopUpBtn);
             _sailingQuickTopUpBtn.gameObject.SetActive(false);
             CreateButton(row1.transform, "+ Bunker Fuel (fill)", new Color(0.48f, 0.32f, 0.12f), () =>
-                OnCommandSubmitted?.Invoke("+ship/order buy propellant fill"));
+            {
+                DisarmSailingClearConfirm();
+                OnCommandSubmitted?.Invoke("+ship/order buy propellant fill");
+            });
             CreateButton(row1.transform, "+ Provisions (fill)", new Color(0.32f, 0.26f, 0.48f), () =>
-                OnCommandSubmitted?.Invoke("+ship/order buy provisions fill"));
+            {
+                DisarmSailingClearConfirm();
+                OnCommandSubmitted?.Invoke("+ship/order buy provisions fill");
+            });
             CreateButton(row1.transform, "+ Buy Metals", new Color(0.14f, 0.44f, 0.36f), () =>
-                OnCommandSubmitted?.Invoke($"+ship/order buy metals {GetOrderTradeQty()}"));
+            {
+                DisarmSailingClearConfirm();
+                OnCommandSubmitted?.Invoke($"+ship/order buy metals {GetOrderTradeQty()}");
+            });
 
             var row2 = CreatePanel(_sailingTabBody.transform, "OrderRow2", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -136f), new Vector2(0f, -94f), Color.clear);
             _sailingOrderRow2Rect = row2.GetComponent<RectTransform>();
@@ -2813,11 +2839,20 @@ namespace TacSim.UI
             _sailingViaToggleLbl = _sailingViaToggleBtn.GetComponentInChildren<Text>();
             _sailingViaToggleBtn.gameObject.SetActive(false);
             CreateButton(row2.transform, "+ Sell Volatiles (all)", new Color(0.46f, 0.34f, 0.14f), () =>
-                OnCommandSubmitted?.Invoke("+ship/order sell volatiles all"));
+            {
+                DisarmSailingClearConfirm();
+                OnCommandSubmitted?.Invoke("+ship/order sell volatiles all");
+            });
             CreateButton(row2.transform, "+ Sell Alloys (all)", new Color(0.46f, 0.34f, 0.14f), () =>
-                OnCommandSubmitted?.Invoke("+ship/order sell structural_alloys all"));
+            {
+                DisarmSailingClearConfirm();
+                OnCommandSubmitted?.Invoke("+ship/order sell structural_alloys all");
+            });
             _sailingDepartBtn = CreateButton(row2.transform, "+ Queue Depart", new Color(0.16f, 0.50f, 0.42f), () =>
-                InvokeSailingCorridorCommand("+ship/order depart"));
+            {
+                DisarmSailingClearConfirm();
+                InvokeSailingCorridorCommand("+ship/order depart");
+            });
             _sailingDepartBtnLbl = _sailingDepartBtn.GetComponentInChildren<Text>();
             _sailingTopLoopBtn = CreateButton(row2.transform, "Queue Top Loop", new Color(0.14f, 0.54f, 0.36f), () => TriggerQueueTopBulletinLoop());
             _sailingTopLoopBtnLbl = _sailingTopLoopBtn.GetComponentInChildren<Text>();
@@ -2828,10 +2863,15 @@ namespace TacSim.UI
             ConfigureTopStripButtonLabel(_sailingBackhaulBtn);
             _sailingBackhaulBtn.gameObject.SetActive(false);
             CreateButton(row2.transform, "Standing Orders", new Color(0.16f, 0.32f, 0.44f), () =>
-                OnCommandSubmitted?.Invoke("+ship/orders"));
+            {
+                DisarmSailingClearConfirm();
+                OnCommandSubmitted?.Invoke("+ship/orders");
+            });
             _sailingClearQueueBtn = CreateButton(row2.transform, "Clear Queue", new Color(0.44f, 0.18f, 0.20f), () =>
                 TriggerSailingClearQueue());
             _sailingClearQueueBtnLbl = _sailingClearQueueBtn.GetComponentInChildren<Text>();
+            // Review B-181: Disable Clear Queue on an empty sailing plan.
+            _sailingClearQueueBtn.interactable = false;
 
             // Wave NO / NT: Custom Sailing Order Leg Builder row (Buy / Sell / Await Rigs) + live Preview strip
             var row3 = CreatePanel(_sailingTabBody.transform, "OrderRow3", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -176f), new Vector2(0f, -140f), Color.clear);
@@ -2849,11 +2889,24 @@ namespace TacSim.UI
                 }
                 else if (_sailingLegAction == "sell")
                 {
+                    // Review B-177: Preserve buy/sell qty separately so default "10" never leaks into `until=10h`.
+                    if (_sailingLegQtyInput != null)
+                    {
+                        _sailingLegSavedQtyText = _sailingLegQtyInput.text;
+                        _sailingLegQtyInput.text = _sailingLegSavedAwaitHoursText;
+                    }
                     _sailingLegAction = "await";
                     _sailingLegIsBuy = false;
                 }
                 else
                 {
+                    if (_sailingLegQtyInput != null)
+                    {
+                        _sailingLegSavedAwaitHoursText = _sailingLegQtyInput.text;
+                        _sailingLegQtyInput.text = string.IsNullOrWhiteSpace(_sailingLegSavedQtyText)
+                            ? "10"
+                            : _sailingLegSavedQtyText;
+                    }
                     _sailingLegAction = "buy";
                     _sailingLegIsBuy = true;
                     if (_sailingLegQtyMode == "all") _sailingLegQtyMode = "count";
@@ -2885,9 +2938,12 @@ namespace TacSim.UI
                     int nextIdx = (curIdx + 1) % SailingAwaitHourPresets.Length;
                     _sailingAwaitUntilHours = SailingAwaitHourPresets[nextIdx];
                     if (_sailingLegQtyInput != null)
-                        _sailingLegQtyInput.text = _sailingAwaitUntilHours > 0
+                    {
+                        _sailingLegSavedAwaitHoursText = _sailingAwaitUntilHours > 0
                             ? _sailingAwaitUntilHours.ToString(CultureInfo.InvariantCulture)
                             : string.Empty;
+                        _sailingLegQtyInput.text = _sailingLegSavedAwaitHoursText;
+                    }
                 }
                 else
                 {
@@ -2941,15 +2997,32 @@ namespace TacSim.UI
             if (_sailingPlanPauseBtnLbl != null) _sailingPlanPauseBtnLbl.fontSize = 10;
             SetRect(_sailingPlanPauseBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-112f, -24f), new Vector2(-6f, -4f));
 
-            var ordListGo = new GameObject("SailingOrderCardsContent", typeof(RectTransform), typeof(VerticalLayoutGroup));
-            ordListGo.transform.SetParent(_sailingOrdersCardsPanel.transform, false);
-            SetRect(ordListGo.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 4f), new Vector2(-6f, -28f));
+            // Review B-160: Scrollable order card viewport so all 16 standing orders remain rendered & interactive.
+            var ordViewport = CreatePanel(_sailingOrdersCardsPanel.transform, "SailingOrderCardsViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 4f), new Vector2(-6f, -28f), Color.clear);
+            ordViewport.AddComponent<RectMask2D>();
+            var ordScroll = ordViewport.AddComponent<ScrollRect>();
+            var ordListGo = new GameObject("SailingOrderCardsContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            ordListGo.transform.SetParent(ordViewport.transform, false);
+            var ordListRt = ordListGo.GetComponent<RectTransform>();
+            ordListRt.anchorMin = new Vector2(0f, 1f);
+            ordListRt.anchorMax = new Vector2(1f, 1f);
+            ordListRt.pivot = new Vector2(0.5f, 1f);
+            ordListRt.offsetMin = Vector2.zero;
+            ordListRt.offsetMax = Vector2.zero;
             var oVlg = ordListGo.GetComponent<VerticalLayoutGroup>();
             oVlg.spacing = 4f;
             oVlg.childControlWidth = true;
             oVlg.childControlHeight = true;
             oVlg.childForceExpandWidth = true;
             oVlg.childForceExpandHeight = false;
+            var oCsf = ordListGo.GetComponent<ContentSizeFitter>();
+            oCsf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            oCsf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            ordScroll.viewport = ordViewport.GetComponent<RectTransform>();
+            ordScroll.content = ordListRt;
+            ordScroll.horizontal = false;
+            ordScroll.vertical = true;
+            ordScroll.movementType = ScrollRect.MovementType.Clamped;
             _sailingOrderCardsContent = ordListGo.transform;
             _sailingOrdersCardsPanel.SetActive(false);
 
@@ -4319,6 +4392,7 @@ namespace TacSim.UI
             {
                 _tradePanel.SetActive(false);
                 EconomyPanels?.DisarmConfirm();
+                DisarmSailingClearConfirm();
                 EconomyPanels?.BatchQueue.Clear();
                 BatchQueue.Clear();
                 return true;
@@ -7757,6 +7831,7 @@ namespace TacSim.UI
         private bool TriggerToggleSailingPlanPause()
         {
             if (_lastParsedSailingPlan == null) return false;
+            DisarmSailingClearConfirm();
             bool pausedOrHeld = string.Equals(_lastParsedSailingPlan.PlanState, "paused", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(_lastParsedSailingPlan.PlanState, "held", StringComparison.OrdinalIgnoreCase);
             OnCommandSubmitted?.Invoke(pausedOrHeld ? "+ship/order resume" : "+ship/order pause");
@@ -9638,6 +9713,11 @@ namespace TacSim.UI
 
         private bool TriggerSailingClearQueue()
         {
+            if (ParsedSailingOrderCount <= 0)
+            {
+                DisarmSailingClearConfirm();
+                return false;
+            }
             if (!_sailingClearArmed)
             {
                 _sailingClearArmed = true;
@@ -9679,12 +9759,12 @@ namespace TacSim.UI
                 _sailingLegClampQty = 0;
                 if (_sailingLegQueueBtn != null) _sailingLegQueueBtn.interactable = !queueFull && !string.IsNullOrEmpty(_sailingLegPreviewCmd);
                 if (_sailingLegQueueBtnLbl != null)
-                    _sailingLegQueueBtnLbl.text = queueFull ? $"QUEUE FULL ({ParsedSailingOrderCount}/{ParsedSailingPlan.MaxOrders})" : "+ Queue Leg";
+                    _sailingLegQueueBtnLbl.text = queueFull ? $"QUEUE FULL ({ActiveSailingOrderCount}/{ParsedSailingPlan.MaxOrders})" : "+ Queue Leg";
                 if (_sailingLegPreviewStrip != null && _sailingLegPreviewLabel != null)
                 {
                     string targetLabel = _sailingAwaitRigSlot > 0 ? $"Rig #{_sailingAwaitRigSlot}" : "all surface rigs";
                     int capH = untilH > 0 ? untilH : TacSimEconomyParsers.MaxAwaitRigIcHours;
-                    string queueClause = queueFull ? $" · QUEUE FULL ({ParsedSailingOrderCount}/{ParsedSailingPlan.MaxOrders})" : string.Empty;
+                    string queueClause = queueFull ? $" · QUEUE FULL ({ActiveSailingOrderCount}/{ParsedSailingPlan.MaxOrders})" : string.Empty;
                     string awaitTag = queueFull ? "<color=#FFAA55><b>[QUEUE FULL]</b></color>" : "<color=#55EEAA><b>[MINING BRIDGE]</b></color>";
                     _sailingLegPreviewLabel.text = $"{awaitTag} Await {targetLabel} parked in bay (cap {capH} IC h) before next leg{queueClause}";
                     SetRect(_sailingLegPreviewLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-12f, -2f));
@@ -9725,7 +9805,7 @@ namespace TacSim.UI
 
             if (_sailingLegQueueBtn != null) _sailingLegQueueBtn.interactable = !queueFull && !string.IsNullOrEmpty(_sailingLegPreviewCmd);
             if (_sailingLegQueueBtnLbl != null)
-                _sailingLegQueueBtnLbl.text = queueFull ? $"QUEUE FULL ({ParsedSailingOrderCount}/{ParsedSailingPlan.MaxOrders})" : "+ Queue Leg";
+                _sailingLegQueueBtnLbl.text = queueFull ? $"QUEUE FULL ({ActiveSailingOrderCount}/{ParsedSailingPlan.MaxOrders})" : "+ Queue Leg";
 
             if (_sailingLegPreviewStrip == null || _sailingLegPreviewLabel == null || _boundTradeState == null)
             {
@@ -10070,6 +10150,7 @@ namespace TacSim.UI
             // Review B-171 / B-204: Enforce remaining sailing plan slot budget before filing loop legs.
             if (_lastParsedSailingPlan != null && _lastParsedSailingPlan.RemainingSlots < cmds.Count)
                 return false;
+            DisarmSailingClearConfirm();
             for (int i = 0; i < cmds.Count; i++)
                 OnCommandSubmitted?.Invoke(cmds[i]);
             OnCommandSubmitted?.Invoke("+ship/orders");
@@ -10139,6 +10220,7 @@ namespace TacSim.UI
             // Review B-171 / B-204: Enforce remaining sailing plan slot budget before filing backhaul legs.
             if (_lastParsedSailingPlan != null && _lastParsedSailingPlan.RemainingSlots < cmds.Count)
                 return false;
+            DisarmSailingClearConfirm();
             for (int i = 0; i < cmds.Count; i++)
                 OnCommandSubmitted?.Invoke(cmds[i]);
             OnCommandSubmitted?.Invoke("+ship/orders");
@@ -10186,9 +10268,14 @@ namespace TacSim.UI
             _lastParsedSailingPlan = TacSimEconomyParsers.ParseSailingPlanLines(combined);
 
             int count = _lastParsedSailingPlan.Orders.Count;
+            int activeCount = _lastParsedSailingPlan.ActiveOrderCount;
+            // Review B-181: Disable Clear Queue whenever the sailing plan is empty.
+            if (_sailingClearQueueBtn != null) _sailingClearQueueBtn.interactable = count > 0;
             if (count == 0)
             {
                 DisarmSailingClearConfirm();
+                for (int i = 0; i < _sailingOrderRowPool.Count; i++)
+                    _sailingOrderRowPool[i].Root.SetActive(false);
                 _sailingOrdersCardsPanel.SetActive(false);
                 if (_sailingPlanOutputText != null)
                     _sailingPlanOutputText.rectTransform.offsetMax = new Vector2(-12f, 0f);
@@ -10200,7 +10287,35 @@ namespace TacSim.UI
             {
                 _sailingTopLoopBtn.interactable = false;
                 if (_sailingTopLoopBtnLbl != null)
-                    _sailingTopLoopBtnLbl.text = $"Need 3 Slots ({count}/{ParsedSailingPlan.MaxOrders})";
+                    _sailingTopLoopBtnLbl.text = $"Need 3 Slots ({activeCount}/{ParsedSailingPlan.MaxOrders})";
+            }
+            if (_sailingBackhaulBtn != null && _hasDestBackhaul)
+            {
+                var bhLegs = new List<TacSimTradeAndShipState.SailingOrderLegInput>(count);
+                for (int bi = 0; bi < count; bi++)
+                {
+                    var bo = _lastParsedSailingPlan.Orders[bi];
+                    bhLegs.Add(new TacSimTradeAndShipState.SailingOrderLegInput
+                    {
+                        Summary = bo.Summary,
+                        PortLabel = bo.PortLabel,
+                        IsTerminal = bo.IsTerminal
+                    });
+                }
+                string termPort = TacSimTradeAndShipState.ResolveSailingPlanTerminalPortId(
+                    bhLegs,
+                    ResolveCurrentOriginPortForSailing());
+                bool bhNeedsPre = !string.Equals(
+                    TacSimTradeAndShipState.ResolveCanonicalVenuePortId(_cachedDestBackhaul.DestPortId),
+                    termPort,
+                    StringComparison.OrdinalIgnoreCase);
+                int bhSlotsNeeded = bhNeedsPre ? 4 : 3;
+                if (_lastParsedSailingPlan.RemainingSlots < bhSlotsNeeded)
+                {
+                    _sailingBackhaulBtn.interactable = false;
+                    if (_sailingBackhaulBtnLbl != null)
+                        _sailingBackhaulBtnLbl.text = $"Need {bhSlotsNeeded} Slots ({activeCount}/{ParsedSailingPlan.MaxOrders})";
+                }
             }
 
             var legInputs = new List<TacSimTradeAndShipState.SailingOrderLegInput>(count);
@@ -10231,13 +10346,15 @@ namespace TacSim.UI
             string capTag = _lastParsedSailingPlan.IsQueueFull
                 ? $" <color=#FF9955>[QUEUE FULL]</color>"
                 : string.Empty;
+            string doneSuffix = count > activeCount ? $" · {count - activeCount} done" : string.Empty;
             if (_sailingPlanHeaderText != null)
-                _sailingPlanHeaderText.text = $"<color=#66EEAA><b>SAILING PLAN [{stBadge}]</b></color> ({count}/{ParsedSailingPlan.MaxOrders} {(count == 1 ? "leg" : "legs")}){capTag}{duePart}{pnlPart}";
+                _sailingPlanHeaderText.text = $"<color=#66EEAA><b>SAILING PLAN [{stBadge}]</b></color> ({activeCount}/{ParsedSailingPlan.MaxOrders} {(activeCount == 1 ? "leg" : "legs")}{doneSuffix}){capTag}{duePart}{pnlPart}";
             if (_sailingPlanPauseBtnLbl != null)
                 _sailingPlanPauseBtnLbl.text = pausedOrHeld ? "RESUME PLAN" : "PAUSE PLAN";
 
-            int shown = Math.Min(count, 4);
-            float panelHeight = 32f + shown * 30f;
+            // Review B-160: Render all standing order cards (up to 16) in the scrollable viewport instead of truncating at 4.
+            int shown = count;
+            float panelHeight = 32f + Math.Min(shown, 5) * 30f;
             if (_sailingOrdersCardsRt != null)
                 _sailingOrdersCardsRt.offsetMin = new Vector2(8f, -(panelHeight + 6f));
             if (_sailingPlanOutputText != null)
@@ -10260,17 +10377,27 @@ namespace TacSim.UI
                 row.OnMoveUp = () =>
                 {
                     if (string.IsNullOrEmpty(upCmd)) return;
+                    DisarmSailingClearConfirm();
                     OnCommandSubmitted?.Invoke(upCmd);
                     OnCommandSubmitted?.Invoke("+ship/orders");
                 };
                 row.OnMoveDown = () =>
                 {
                     if (string.IsNullOrEmpty(downCmd)) return;
+                    DisarmSailingClearConfirm();
                     OnCommandSubmitted?.Invoke(downCmd);
                     OnCommandSubmitted?.Invoke("+ship/orders");
                 };
-                row.OnSkip = () => OnCommandSubmitted?.Invoke(skipCmd);
-                row.OnStrike = () => OnCommandSubmitted?.Invoke(strikeCmd);
+                row.OnSkip = () =>
+                {
+                    DisarmSailingClearConfirm();
+                    OnCommandSubmitted?.Invoke(skipCmd);
+                };
+                row.OnStrike = () =>
+                {
+                    DisarmSailingClearConfirm();
+                    OnCommandSubmitted?.Invoke(strikeCmd);
+                };
                 bool editable = !ord.IsTerminal && !ord.IsInflight;
                 row.MoveUpButton.gameObject.SetActive(editable);
                 row.MoveUpButton.interactable = ord.CanMoveUp;

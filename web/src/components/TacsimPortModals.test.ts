@@ -7450,7 +7450,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(remoteRtBtn.textContent).toContain("Starts at");
     r2.unmount();
 
-    // 3. B-66: Real server haul subject with unit-counted provisions (500 * 4kg = 2t) to Voltaire Anchorage (deimos)
+    // 3. B-66 / B-176: Real server haul subject with unit-counted bulk ammo (2000 * 1kg = 2t) to Voltaire Anchorage (deimos),
+    //    while 500 voyage provisions accurately trips the 120d provisions locker cap (90d free -> Over locker).
     const app3 = makeApp(quests, "trade", {
       cargoKg: 95_000,
       cargoMaxKg: 100_000,
@@ -7464,9 +7465,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     });
     app3.tacsim.selectedDestination = "deimos";
     app3.tacsim.jobBoardLines = [
-      "Jobs on this board (1):",
+      "Jobs on this board (2):",
+      "Haul: carry 2000 30 mm AP rounds to Voltaire Anchorage (duty 5%). Pays 1,200.00cr, bond 400.00cr.",
+      "  3 IC days from acceptance; posted by Station. Take it: +haul/accept 88",
       "Haul: carry 500 voyage provisions to Voltaire Anchorage (duty 5%). Pays 1,200.00cr, bond 400.00cr.",
-      "  3 IC days from acceptance; posted by Station. Take it: +haul/take 88 go",
+      "  3 IC days from acceptance; posted by Station. Take it: +haul/accept 89",
     ];
     const r3 = render(TacsimPortModals, { props: { app: app3, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
@@ -7475,6 +7478,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const cards3 = [...screen.getByLabelText("open job board cards").querySelectorAll(".action-card")];
     expect(cards3[0]?.textContent).toContain("600cr/t");
     expect(cards3[0]?.textContent).toContain("Fits hold (2/5t free)");
+    expect(cards3[1]?.textContent).toContain("Over locker (+410d short)");
     r3.unmount();
   });
 
@@ -7514,6 +7518,72 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.input(qtyInput, { target: { value: "0" } });
     const postHaulBtn = screen.getByRole("button", { name: /Post Haul/i }) as HTMLButtonElement;
     expect(postHaulBtn.disabled).toBe(true);
+    r3.unmount();
+  });
+
+  it("Review PR 3 / T-22: UI enforces 0cr bond block, Need Hull exclusion, mixed 16-order sailing queue, Clear Plan disarm, and AwaitingDelivery 100% cancel lock", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+
+    // 1. B-157 + B-175: 0cr known balance blocks bonded haul & missing hull excludes Escort from Takeable Only
+    const app1 = makeApp(quests, "trade");
+    (app1.tacsim as unknown as { activeHullRef: string }).activeHullRef = "";
+    app1.tacsim.trade.creditsMinor = 0;
+    app1.tacsim.trade.creditsText = "0.00cr";
+    app1.tacsim.trade.hasCreditBalance = true;
+    app1.tacsim.jobBoardLines = [
+      "Haul: carry 5 metal concentrate to Stickney Yards. Pays 500.00cr, bond 100.00cr.",
+      "  3 IC days; posted by Yard. Take it: +haul/accept 401",
+      "Escort: escort Slack Water to Stickney Yards. Pays 900.00cr.",
+      "  3 IC days; posted by Capt. Take it: +escort/accept 402 with=<hull>",
+    ];
+    const r1 = render(TacsimPortModals, { props: { app: app1, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+    const sec1 = screen.getByLabelText("open job board cards");
+    expect(within(sec1).getByRole("button", { name: "Takeable Only (0/2)" })).toBeTruthy();
+    expect((within(sec1).getByRole("button", { name: "Short Bond" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(sec1).getByRole("button", { name: "Need Hull" }) as HTMLButtonElement).disabled).toBe(true);
+    r1.unmount();
+
+    // 2. B-159 + B-181: 16 sailing rows with 12 done + 4 pending leaves 12 free slots, and mutating disarms Clear Plan
+    const app2 = makeApp(quests, "sailing");
+    app2.tacsim.sailingOrderLines = [
+      "The Slack Water's sailing plan (DR-02), revision 15: running.",
+      ...Array.from({ length: 12 }, (_, i) => `  ${i + 1}. stop — done`),
+      ...Array.from({ length: 4 }, (_, i) => `  ${i + 13}. stop — ${i === 0 ? "next" : "pending"}`),
+    ];
+    const r2 = render(TacsimPortModals, { props: { app: app2, onCmd } });
+    const itin2 = screen.getByLabelText("filed sailing plan orders");
+    expect(itin2.textContent).toContain("(4/16 legs · 12 done)");
+    const queueLegBtn2 = within(itin2).getByRole("button", { name: "Queue Leg" }) as HTMLButtonElement;
+    expect(queueLegBtn2.disabled).toBe(false);
+    // Arm Clear Plan, then click Pause Plan -> Clear Plan must disarm back to "Clear Plan"
+    await fireEvent.click(within(itin2).getByRole("button", { name: "Clear Plan" }));
+    expect(within(itin2).getByRole("button", { name: "Confirm Clear?" })).toBeTruthy();
+    await fireEvent.click(within(itin2).getByRole("button", { name: "Pause Plan" }));
+    expect(within(itin2).getByRole("button", { name: "Clear Plan" })).toBeTruthy();
+    r2.unmount();
+
+    // 3. B-173 + B-180: "done, delivering" renders 100% bar & locked Past Half button; Works Status disarms armed Cancel
+    const app3 = makeApp(quests, "trade");
+    app3.tacsim.industryOrderLines = [
+      "The yard here: 2 slots, 0 free.",
+      "  Order 50: dray x1, done, delivering.",
+      "  Order 51: dray x1, booked, short 1 tacsim.part.plant.hauler_mk1.",
+    ];
+    const r3 = render(TacsimPortModals, { props: { app: app3, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+    const indSec = screen.getByLabelText("active industry orders");
+    const indCards = [...indSec.querySelectorAll(".action-card")];
+    expect(indCards[0]?.textContent).toContain("Done · Delivering (Cancel Locked)");
+    expect((within(indCards[0] as HTMLElement).getByRole("button", { name: "Past Half" }) as HTMLButtonElement).disabled).toBe(true);
+    const barFill = indCards[0]?.querySelector(".ord-fill") as HTMLElement | null;
+    expect(barFill?.getAttribute("style")).toContain("width: 100%");
+    // Arm Cancel on Order #51, then click Works Status -> Cancel must disarm
+    await fireEvent.click(within(indCards[1] as HTMLElement).getByRole("button", { name: "Cancel" }));
+    expect(within(indCards[1] as HTMLElement).getByRole("button", { name: "Confirm Cancel?" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Works Status" }));
+    expect(within(indCards[1] as HTMLElement).getByRole("button", { name: "Cancel" })).toBeTruthy();
     r3.unmount();
   });
 });

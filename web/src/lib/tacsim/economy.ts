@@ -780,6 +780,8 @@ const CREW_BOARD_CMD_RE = /^\s*Board:\s*(\+sortie\/board\s+#\d+)\s*$/i;
  * `crates/tacsim/src/services/escort.rs:1619`) with the player's actual hull ref and refuses
  * any command that still contains literal `<` or `>` placeholders.
  */
+const VALID_HULL_DBREF_RE = /^#\d+$/;
+
 export function resolveJobCommandWithHull(
   rawCmd: string | null | undefined,
   activeHullRef: string | null | undefined,
@@ -789,7 +791,9 @@ export function resolveJobCommandWithHull(
   let resolved = cmd;
   if (/<hull>/i.test(resolved)) {
     const hull = (activeHullRef ?? "").trim();
-    if (!hull || /[<>]/.test(hull)) return null;
+    // Review B-158: Server escort accept (`crates/tacsim/src/services/escort.rs:1221-1227`)
+    // strictly parses `#<u32>` dbrefs; never substitute a hull name or placeholder.
+    if (!VALID_HULL_DBREF_RE.test(hull)) return null;
     resolved = resolved.replace(/<hull>/gi, hull);
   }
   if (/[<>]/.test(resolved)) return null;
@@ -953,6 +957,7 @@ export interface JobCardEconomics {
   affordsBond: boolean;
   bondDeficitMinor: number;
   bondFitText: string | null;
+  missingHull: boolean;
   isTakeable: boolean;
 }
 
@@ -1050,7 +1055,104 @@ const DEFAULT_GOOD_UNIT_MASS_KG: Readonly<Record<string, number>> = {
   "command core module": 500,
 };
 
-type JobBoardGoodMassRef = { id?: string; label?: string; massKgPerUnit?: number; massKg?: number };
+/**
+ * Review B-176: Shipped `si.volume_l` per unit (`crates/tacsim/content/market/goods.json`)
+ * and compartment stowage tags (`stow.bulk`, `stow.ore`, `stow.propellant`, `stow.provisions`).
+ */
+const DEFAULT_GOOD_UNIT_VOLUME_L: Record<string, number> = {
+  metals: 400,
+  "metal concentrate": 400,
+  volatiles: 1400,
+  "water ice": 1400,
+  structural_alloys: 300,
+  "structural alloy stock": 300,
+  industrial_parts: 2300,
+  "yard fittings, crated": 2300,
+  "yard fittings": 2300,
+  propellant: 1000,
+  "reaction mass": 1000,
+  provisions: 10,
+  "voyage provisions": 10,
+  instrument_boards: 2550,
+  "instrument boards, crated": 2550,
+  "instrument boards": 2550,
+  carbon_feedstock: 600,
+  "carbon billet, pressed": 600,
+  "carbon billet": 600,
+  metal_ore: 500,
+  "metal ore, run-of-mine": 500,
+  "metal ore": 500,
+  ice_ore: 1000,
+  "ice ore, run-of-mine": 1000,
+  "ice ore": 1000,
+  carbon_ore: 1200,
+  "carbon ore, run-of-mine": 1200,
+  "carbon ore": 1200,
+  strategic_ore: 600,
+  "strategic ore, run-of-mine": 600,
+  "strategic ore": 600,
+  ammo_ap_30: 1,
+  "30 mm ap rounds": 1,
+  ammo_ball_762: 3,
+  "7.62 mm ball, boxed": 3,
+  ammo_he_105: 30,
+  "105 mm he rounds": 30,
+  ammo_missile: 100,
+  "anti-armor missiles, canistered": 100,
+  torpedo: 500,
+  "space torpedoes, canistered": 500,
+  spinal_round: 120,
+  "spinal gun rounds": 120,
+  pd_box: 80,
+  "point-defense rounds, boxed": 80,
+  relay_blank: 2000,
+  "relay blanks, crated": 2000,
+  "105 mm cannon mount": 2400,
+  "30 mm autocannon mount": 500,
+  "laser mount, mark 1": 1200,
+  "long-range missile rack": 800,
+  "coaxial machine gun": 40,
+  "visual sight, mark 1": 90,
+  "thermal sight, mark 1": 130,
+  "jamming pod, mark 1": 160,
+  "counter-jamming pod, mark 1": 120,
+  "light power plant": 300,
+  "vehicle power plant": 1800,
+  "walker power plant": 2500,
+  "hauler power plant": 30000,
+  "doctrine core module": 150,
+  "line core module": 250,
+  "command core module": 500,
+};
+
+const DEFAULT_GOOD_STOWAGE: Record<string, string> = {
+  propellant: "stow.propellant",
+  "reaction mass": "stow.propellant",
+  provisions: "stow.provisions",
+  "voyage provisions": "stow.provisions",
+  metal_ore: "stow.ore",
+  "metal ore, run-of-mine": "stow.ore",
+  "metal ore": "stow.ore",
+  ice_ore: "stow.ore",
+  "ice ore, run-of-mine": "stow.ore",
+  "ice ore": "stow.ore",
+  carbon_ore: "stow.ore",
+  "carbon ore, run-of-mine": "stow.ore",
+  "carbon ore": "stow.ore",
+  strategic_ore: "stow.ore",
+  "strategic ore, run-of-mine": "stow.ore",
+  "strategic ore": "stow.ore",
+};
+
+type JobBoardGoodMassRef = {
+  id?: string;
+  label?: string;
+  massKgPerUnit?: number;
+  massKg?: number;
+  volumeLPerUnit?: number;
+  volumeL?: number;
+  stowage?: string;
+};
 
 function extractGoodMassKg(def: JobBoardGoodMassRef | undefined): number {
   if (!def) return 0;
@@ -1063,31 +1165,73 @@ function extractGoodMassKg(def: JobBoardGoodMassRef | undefined): number {
   return val;
 }
 
-function resolveHaulGoodUnitMassKg(
+function extractGoodVolumeL(def: JobBoardGoodMassRef | undefined): number {
+  if (!def) return 0;
+  return typeof def.volumeLPerUnit === "number" && Number.isFinite(def.volumeLPerUnit) && def.volumeLPerUnit > 0
+    ? def.volumeLPerUnit
+    : typeof def.volumeL === "number" && Number.isFinite(def.volumeL) && def.volumeL > 0
+      ? def.volumeL
+      : 0;
+}
+
+function resolveHaulGoodSpec(
   rawGoodText: string,
   goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>,
-): number {
+): { massKg: number; volumeL: number; stowage: string } {
   const clean = rawGoodText.trim().toLowerCase().replace(/^tacsim:/, "");
-  if (!clean) return 1000;
+  if (!clean) return { massKg: 1000, volumeL: 1000, stowage: "stow.bulk" };
   const slugGuess = clean.replace(/,.*$/, "").replace(/[\s-]+/g, "_");
+  let matchedDef: JobBoardGoodMassRef | undefined;
   if (goodsById) {
-    const direct = goodsById.get(clean) ?? goodsById.get(slugGuess);
-    const directMass = extractGoodMassKg(direct);
-    if (directMass > 0) return directMass;
-    for (const def of goodsById.values()) {
-      const lbl = (def.label ?? "").trim().toLowerCase();
-      const id = (def.id ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
-      if (lbl === clean || id === clean || id === slugGuess) {
-        const mass = extractGoodMassKg(def);
-        if (mass > 0) return mass;
+    matchedDef = goodsById.get(clean) ?? goodsById.get(slugGuess);
+    if (!matchedDef) {
+      for (const def of goodsById.values()) {
+        const lbl = (def.label ?? "").trim().toLowerCase();
+        const id = (def.id ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+        if (lbl === clean || id === clean || id === slugGuess) {
+          matchedDef = def;
+          break;
+        }
       }
     }
   }
-  const byClean = DEFAULT_GOOD_UNIT_MASS_KG[clean];
-  if (typeof byClean === "number") return byClean;
-  const bySlug = DEFAULT_GOOD_UNIT_MASS_KG[slugGuess];
-  if (typeof bySlug === "number") return bySlug;
-  return 1000;
+  const massFromDef = extractGoodMassKg(matchedDef);
+  const massKg =
+    massFromDef > 0
+      ? massFromDef
+      : (DEFAULT_GOOD_UNIT_MASS_KG[clean] ?? DEFAULT_GOOD_UNIT_MASS_KG[slugGuess] ?? 1000);
+  const volFromDef = extractGoodVolumeL(matchedDef);
+  const volumeL =
+    volFromDef > 0
+      ? volFromDef
+      : (DEFAULT_GOOD_UNIT_VOLUME_L[clean] ?? DEFAULT_GOOD_UNIT_VOLUME_L[slugGuess] ?? massKg);
+  const stowage =
+    (matchedDef?.stowage && matchedDef.stowage.trim().toLowerCase()) ||
+    DEFAULT_GOOD_STOWAGE[clean] ||
+    DEFAULT_GOOD_STOWAGE[slugGuess] ||
+    "stow.bulk";
+  return { massKg, volumeL, stowage };
+}
+
+function formatTonnesCompact(tonnes: number): string {
+  if (!Number.isFinite(tonnes) || tonnes <= 0) return "0";
+  if (tonnes < 1) {
+    const fixed = tonnes.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+    return fixed || "0.01";
+  }
+  const rounded = Math.round(tonnes * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+function hullClassRejectsOreStowage(hullClass?: string | null, hullUnit?: string | null): boolean {
+  const cls = (hullClass ?? "").trim().toLowerCase();
+  const unit = (hullUnit ?? "").trim().toLowerCase();
+  if (!cls && !unit) return false;
+  if (cls.includes("dray-p") || cls.includes("prospector") || cls.includes("lifter") || unit.includes("dray_p") || unit.includes("lifter")) {
+    return false;
+  }
+  // Standard Dray, Corvette, Halcyon, and Raider holds accept only `stow.bulk` (`units/*.json`).
+  return true;
 }
 
 /**
@@ -1150,11 +1294,40 @@ export function evaluateAndRankJobBoardCards(params: {
   selectedDestPort?: string | null;
   bestCargoDestPort?: string | null;
   freeHoldTonnes?: number | null;
+  freeHoldKg?: number | null;
+  freeHoldL?: number | null;
+  freeTankKg?: number | null;
+  freeStoresDays?: number | null;
   hasHoldCapacity?: boolean;
+  hullClass?: string | null;
+  hullUnit?: string | null;
+  activeHullRef?: string | null;
   availCreditsMinor?: number | null;
+  hasKnownBalance?: boolean;
   goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>;
 }): JobBoardRankingResult {
-  const { cards, selectedDestPort, bestCargoDestPort, freeHoldTonnes, hasHoldCapacity, availCreditsMinor, goodsById } = params;
+  const {
+    cards,
+    selectedDestPort,
+    bestCargoDestPort,
+    freeHoldTonnes,
+    freeHoldKg,
+    freeHoldL,
+    freeTankKg,
+    freeStoresDays,
+    hasHoldCapacity,
+    hullClass,
+    hullUnit,
+    activeHullRef,
+    availCreditsMinor,
+    hasKnownBalance,
+    goodsById,
+  } = params;
+  // Review B-157: Distinguish known 0.00cr balance (cannot afford any bond) from unhydrated/unknown balance.
+  const balanceIsKnown =
+    typeof hasKnownBalance === "boolean"
+      ? hasKnownBalance
+      : typeof availCreditsMinor === "number" && Number.isFinite(availCreditsMinor) && availCreditsMinor >= 0;
   const safeAvailCredits =
     typeof availCreditsMinor === "number" && Number.isFinite(availCreditsMinor) && availCreditsMinor > 0
       ? Math.trunc(availCreditsMinor)
@@ -1173,6 +1346,17 @@ export function evaluateAndRankJobBoardCards(params: {
   const selPort = normalizeJobPortToken(selectedDestPort);
   const cargoPort = normalizeJobPortToken(bestCargoDestPort);
   const safeFreeHold = Math.max(0, Math.floor(freeHoldTonnes ?? 0));
+  const safeFreeHoldKg =
+    typeof freeHoldKg === "number" && Number.isFinite(freeHoldKg) && freeHoldKg >= 0
+      ? Math.trunc(freeHoldKg)
+      : safeFreeHold * 1000;
+  const hasVolumeCheck = typeof freeHoldL === "number" && Number.isFinite(freeHoldL) && freeHoldL >= 0;
+  const safeFreeHoldL = hasVolumeCheck ? Math.trunc(freeHoldL!) : 0;
+  const hasTankCheck = typeof freeTankKg === "number" && Number.isFinite(freeTankKg) && freeTankKg >= 0;
+  const safeFreeTankKg = hasTankCheck ? Math.trunc(freeTankKg!) : 0;
+  const hasStoresCheck = typeof freeStoresDays === "number" && Number.isFinite(freeStoresDays) && freeStoresDays >= 0;
+  const safeFreeStoresDays = hasStoresCheck ? Math.trunc(freeStoresDays!) : 0;
+  const rejectsOre = hullClassRejectsOreStowage(hullClass, hullUnit);
 
   let synergyCount = 0;
   let synergyPayTotal = 0;
@@ -1185,17 +1369,25 @@ export function evaluateAndRankJobBoardCards(params: {
 
     const isHaul = (card.kind || "").toLowerCase().includes("haul");
     let haulTonnes = 0;
+    let haulMassKgExact = 0;
     let haulMassTonnesExact = 0;
+    let haulVolumeLExact = 0;
+    let haulQtyUnits = 0;
+    let haulStowage = "stow.bulk";
     let carryDestRaw: string | null = null;
     if (isHaul && card.subject) {
       const cm = HAUL_CARRY_SUBJECT_RE.exec(card.subject);
       if (cm && cm[1] && cm[2]) {
         const qtyUnits = Number(cm[1]);
-        const unitMassKg = resolveHaulGoodUnitMassKg(cm[2], goodsById);
+        const spec = resolveHaulGoodSpec(cm[2], goodsById);
         carryDestRaw = cm[3] ?? null;
-        if (Number.isFinite(qtyUnits) && qtyUnits > 0 && unitMassKg > 0) {
-          haulMassTonnesExact = (qtyUnits * unitMassKg) / 1000;
-          haulTonnes = Math.max(1, Math.ceil(haulMassTonnesExact));
+        if (Number.isFinite(qtyUnits) && qtyUnits > 0 && spec.massKg > 0) {
+          haulQtyUnits = Math.trunc(qtyUnits);
+          haulMassKgExact = qtyUnits * spec.massKg;
+          haulMassTonnesExact = haulMassKgExact / 1000;
+          haulVolumeLExact = qtyUnits * spec.volumeL;
+          haulStowage = spec.stowage;
+          haulTonnes = haulMassTonnesExact >= 1 ? Math.ceil(haulMassTonnesExact) : 1;
         }
       } else {
         const tm = HAUL_TONNES_EXPLICIT_RE.exec(card.subject) ?? HAUL_TONNES_LEADING_RE.exec(card.subject);
@@ -1203,6 +1395,16 @@ export function evaluateAndRankJobBoardCards(params: {
         if (Number.isFinite(parsedT) && parsedT > 0) {
           haulTonnes = Math.trunc(parsedT);
           haulMassTonnesExact = haulTonnes;
+          haulMassKgExact = haulTonnes * 1000;
+          haulQtyUnits = haulTonnes;
+          // Try inferring stowage & volume from explicit subject text (e.g. `30 t volatiles` or `15 t alloys`)
+          const goodHint = card.subject
+            .replace(/^\s*\d+\s*(?:t\b|tonnes?\b)?\s*/i, "")
+            .replace(/\s+to\s+.*$/i, "")
+            .trim();
+          const spec = resolveHaulGoodSpec(goodHint, goodsById);
+          haulVolumeLExact = haulTonnes * spec.volumeL;
+          haulStowage = spec.stowage;
         }
       }
     }
@@ -1242,15 +1444,67 @@ export function evaluateAndRankJobBoardCards(params: {
     let fitsHold = true;
     let holdDeficitTonnes = 0;
     let holdFitText: string | null = null;
-    if (isHaul && haulTonnes > 0 && hasHoldCapacity) {
+    // Review B-176: Mirror server `PortCapacity::plan_check` (`market.rs:1030-1060`):
+    // check compartment stowage tag, exact mass (kg), and exact packed volume (L).
+    if (isHaul && haulMassKgExact > 0 && hasHoldCapacity) {
       hasHoldCheck = true;
-      if (haulTonnes <= safeFreeHold) {
-        fitsHold = true;
-        holdFitText = `Fits hold (${haulTonnes}/${safeFreeHold}t free)`;
-      } else {
+      if (haulStowage === "stow.provisions") {
+        if (hasStoresCheck) {
+          if (haulQtyUnits <= safeFreeStoresDays) {
+            fitsHold = true;
+            holdFitText = `Fits locker (${haulQtyUnits}/${safeFreeStoresDays}d free)`;
+          } else {
+            fitsHold = false;
+            holdDeficitTonnes = Math.max(1, Math.ceil(((haulQtyUnits - safeFreeStoresDays) * 4) / 1000));
+            holdFitText = `Over locker (+${haulQtyUnits - safeFreeStoresDays}d short)`;
+          }
+        } else if (haulMassKgExact <= safeFreeHoldKg) {
+          fitsHold = true;
+          holdFitText = `Fits hold (${formatTonnesCompact(haulMassTonnesExact)}/${formatTonnesCompact(safeFreeHoldKg / 1000)}t free)`;
+        } else {
+          fitsHold = false;
+          holdDeficitTonnes = Math.max(1, Math.ceil((haulMassKgExact - safeFreeHoldKg) / 1000));
+          holdFitText = `Over hold (+${holdDeficitTonnes}t short)`;
+        }
+      } else if (haulStowage === "stow.propellant") {
+        if (hasTankCheck) {
+          const tankFreeT = safeFreeTankKg / 1000;
+          if (haulMassKgExact <= safeFreeTankKg) {
+            fitsHold = true;
+            holdFitText = `Fits tank (${formatTonnesCompact(haulMassTonnesExact)}/${formatTonnesCompact(tankFreeT)}t free)`;
+          } else {
+            fitsHold = false;
+            holdDeficitTonnes = Math.max(1, Math.ceil((haulMassKgExact - safeFreeTankKg) / 1000));
+            holdFitText = `Over tank (+${holdDeficitTonnes}t short)`;
+          }
+        } else if (haulMassKgExact <= safeFreeHoldKg) {
+          fitsHold = true;
+          holdFitText = `Fits hold (${formatTonnesCompact(haulMassTonnesExact)}/${formatTonnesCompact(safeFreeHoldKg / 1000)}t free)`;
+        } else {
+          fitsHold = false;
+          holdDeficitTonnes = Math.max(1, Math.ceil((haulMassKgExact - safeFreeHoldKg) / 1000));
+          holdFitText = `Over hold (+${holdDeficitTonnes}t short)`;
+        }
+      } else if (haulStowage === "stow.ore" && rejectsOre) {
         fitsHold = false;
-        holdDeficitTonnes = haulTonnes - safeFreeHold;
-        holdFitText = `Over hold (+${holdDeficitTonnes}t short)`;
+        holdDeficitTonnes = Math.max(1, Math.ceil(haulMassTonnesExact));
+        holdFitText = "Ore hold required (Dray-P)";
+      } else {
+        const massFits = haulMassKgExact <= safeFreeHoldKg;
+        const volumeFits = !hasVolumeCheck || haulVolumeLExact <= safeFreeHoldL;
+        if (massFits && volumeFits) {
+          fitsHold = true;
+          holdFitText = `Fits hold (${formatTonnesCompact(haulMassTonnesExact)}/${formatTonnesCompact(safeFreeHoldKg / 1000)}t free)`;
+        } else if (!massFits) {
+          fitsHold = false;
+          holdDeficitTonnes = Math.max(1, Math.ceil((haulMassKgExact - safeFreeHoldKg) / 1000));
+          holdFitText = `Over hold (+${holdDeficitTonnes}t short)`;
+        } else {
+          fitsHold = false;
+          const volShortM3 = Math.max(0.1, (haulVolumeLExact - safeFreeHoldL) / 1000);
+          holdDeficitTonnes = Math.max(1, Math.ceil(volShortM3));
+          holdFitText = `Over volume (+${volShortM3.toFixed(1)} m³ short)`;
+        }
       }
     }
 
@@ -1266,7 +1520,7 @@ export function evaluateAndRankJobBoardCards(params: {
       if (Number.isFinite(parsedBond) && parsedBond > 0) {
         bondMinor = Math.round(parsedBond * 100);
         if (payMajor > 0) bondRoiPct = Math.round((payMajor * 100) / parsedBond);
-        if (safeAvailCredits > 0) {
+        if (balanceIsKnown) {
           hasBondCheck = true;
           if (bondMinor <= safeAvailCredits) {
             affordsBond = true;
@@ -1279,7 +1533,11 @@ export function evaluateAndRankJobBoardCards(params: {
         }
       }
     }
-    const isTakeable = (!hasHoldCheck || fitsHold) && (!hasBondCheck || affordsBond);
+    // Review B-175: Escort jobs missing a valid `#<u32>` hull are NOT takeable and must be excluded by Takeable Only.
+    const requiresHull = /<hull>/i.test(card.primaryCommand || "");
+    const missingHull =
+      requiresHull && activeHullRef !== undefined && resolveJobCommandWithHull(card.primaryCommand, activeHullRef) === null;
+    const isTakeable = (!hasHoldCheck || fitsHold) && (!hasBondCheck || affordsBond) && !missingHull;
 
     return {
       card,
@@ -1301,6 +1559,7 @@ export function evaluateAndRankJobBoardCards(params: {
         affordsBond,
         bondDeficitMinor,
         bondFitText,
+        missingHull,
         isTakeable,
       },
       originalIndex,
@@ -1352,7 +1611,7 @@ export function parseIndustryOrderLines(lines: readonly string[]): ParsedIndustr
   let facilityKind: "works" | "yard" = "works";
   let slotsSummary: string | null = null;
   const orders: ParsedIndustryOrderCard[] = [];
-  const seenIds = new Set<string>();
+  const indexByKey = new Map<string, number>();
 
   for (const rawBlock of lines) {
     for (const rawLine of rawBlock.split(/\r?\n/)) {
@@ -1361,8 +1620,11 @@ export function parseIndustryOrderLines(lines: readonly string[]): ParsedIndustr
 
       const head = FACILITY_HEAD_RE.exec(line);
       if (head && head[1] && head[2]) {
+        // Review B-179: Fresh facility header starts a new board snapshot so stale progress/shortfalls never stick.
         facilityKind = head[1].toLowerCase() === "yard" ? "yard" : "works";
         slotsSummary = `${facilityKind === "yard" ? "Shipyard" : "Works"}: ${head[2].trim()}`;
+        orders.length = 0;
+        indexByKey.clear();
         continue;
       }
 
@@ -1370,8 +1632,6 @@ export function parseIndustryOrderLines(lines: readonly string[]): ParsedIndustr
       if (ord && ord[1] && ord[2] && ord[3] && ord[4]) {
         const orderId = ord[1];
         const key = `${facilityKind}:${orderId}`;
-        if (seenIds.has(key)) continue;
-        seenIds.add(key);
 
         const recipe = ord[2];
         const quantity = Math.max(1, Number.parseInt(ord[3], 10) || 1);
@@ -1388,12 +1648,12 @@ export function parseIndustryOrderLines(lines: readonly string[]): ParsedIndustr
           phase = "needs_bill";
         } else if (low.includes("running") || low.includes("delivering")) {
           phase = "running";
-        } else if (low.includes("cancelled") || low.includes("failed")) {
+        } else if (low.includes("cancelled") || low.includes("canceled") || low.includes("failed")) {
           phase = "closed";
         }
 
         const prefix = facilityKind === "yard" ? "+yard" : "+works";
-        orders.push({
+        const card: ParsedIndustryOrderCard = {
           orderId,
           facility: facilityKind,
           recipe,
@@ -1406,7 +1666,14 @@ export function parseIndustryOrderLines(lines: readonly string[]): ParsedIndustr
           collectCommand: `${prefix}/collect ${orderId}`,
           cancelCommand: `${prefix}/cancel ${orderId}`,
           shortfalls: parseIndustryOrderShortfalls(stateText),
-        });
+        };
+        const existingIdx = indexByKey.get(key);
+        if (existingIdx !== undefined) {
+          orders[existingIdx] = card;
+        } else {
+          indexByKey.set(key, orders.length);
+          orders.push(card);
+        }
       }
     }
   }
@@ -1415,7 +1682,8 @@ export function parseIndustryOrderLines(lines: readonly string[]): ParsedIndustr
 }
 
 const ORDER_SHORT_TAIL_RE = /\bshort\s+(.+)$/i;
-const ORDER_SHORT_ITEM_RE = /^\s*(\d+)\s+([a-z0-9_:-]+)/i;
+// Review B-156: Include `.` so canonical Shipyard part slugs (`tacsim.part.plant.hauler_mk1`) are not truncated to `tacsim`.
+const ORDER_SHORT_ITEM_RE = /^\s*(\d+)\s+([a-z0-9_.:-]+)/i;
 
 export function parseIndustryOrderShortfalls(stateText: string): IndustryOrderShortfall[] {
   const tm = ORDER_SHORT_TAIL_RE.exec(stateText ?? "");
@@ -1426,7 +1694,7 @@ export function parseIndustryOrderShortfalls(stateText: string): IndustryOrderSh
     if (!im || !im[1] || !im[2]) continue;
     const requiredQty = Number.parseInt(im[1], 10);
     if (!Number.isFinite(requiredQty) || requiredQty <= 0) continue;
-    const goodSlug = im[2].trim().toLowerCase().replace(/^tacsim:/, "");
+    const goodSlug = im[2].trim().replace(/\.+$/, "").toLowerCase().replace(/^tacsim:/, "");
     if (!goodSlug) continue;
     out.push({ goodSlug, requiredQty });
   }
@@ -1492,12 +1760,14 @@ export interface IndustryOrderBillAudit {
 }
 
 /**
- * Wave NU: Mirrors `crates/mush-industry/src/provider.rs::cancel_cutoff`
- * (`progress_units * 2 > total_units`).
+ * Wave NU / Review B-173: Mirrors `crates/mush-industry/src/provider.rs::cancel_cutoff`
+ * (`progress_units * 2 > total_units`) and `WorkOrderState::AwaitingDelivery` (`"done, delivering"`,
+ * which refuses cancel with `CANCEL_DONE`).
  */
 export function isIndustryOrderCancelPastHalf(order: ParsedIndustryOrderCard): boolean {
+  if (order.phase !== "running") return false;
+  if ((order.stateText ?? "").toLowerCase().includes("delivering")) return true;
   return (
-    order.phase === "running" &&
     order.progressTotal !== null &&
     order.progressTotal > 0 &&
     order.progressDone !== null &&
@@ -1506,15 +1776,16 @@ export function isIndustryOrderCancelPastHalf(order: ParsedIndustryOrderCard): b
 }
 
 /**
- * Wave NU: Audits an active Works/Shipyard order for multi-input hold deliveries,
- * live local ask buy-in cost, hold savings, credit affordability on `+works/buy`,
- * and the server's past-half cancel cutoff.
+ * Wave NU / Review B-178, B-180: Audits an active Works/Shipyard order for multi-input hold deliveries,
+ * live local ask buy-in cost (strictly pricing `shortfalls[0]` capped by ask `available_qty` for `+works/buy`),
+ * hold savings, credit affordability, and the server's past-half / delivering cancel cutoff.
  */
 export function auditIndustryOrder(
   order: ParsedIndustryOrderCard,
   cargoLines: readonly { good: string; label?: string; qty: number }[] | null | undefined,
   asks: readonly { goodId?: string; good?: string; goodCode?: string; unitPriceMinor?: number; quantity?: number; availableQty?: number; qty?: number }[] | null | undefined,
   availableCreditsMinor: number | null | undefined,
+  hasKnownBalanceOverride?: boolean,
 ): IndustryOrderBillAudit {
   const deliveries: IndustryHoldDeliveryAction[] = [];
   const deliverAllCommands: string[] = [];
@@ -1534,7 +1805,7 @@ export function auditIndustryOrder(
       }
     }
 
-    const bestAskBySlug = new Map<string, number>();
+    const asksBySlug = new Map<string, Array<{ price: number; qty: number }>>();
     if (asks) {
       for (const ask of asks) {
         if (!ask) continue;
@@ -1543,16 +1814,25 @@ export function auditIndustryOrder(
         if (qty <= 0 || price <= 0) continue;
         const slug = (ask.goodId ?? ask.good ?? ask.goodCode ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
         if (!slug) continue;
-        const prev = bestAskBySlug.get(slug);
-        if (prev === undefined || price < prev) {
-          bestAskBySlug.set(slug, price);
+        let arr = asksBySlug.get(slug);
+        if (!arr) {
+          arr = [];
+          asksBySlug.set(slug, arr);
         }
+        arr.push({ price, qty: Math.trunc(qty) });
+      }
+      for (const arr of asksBySlug.values()) {
+        arr.sort((a, b) => a.price - b.price);
       }
     }
 
     const prefix = order.facility === "yard" ? "+yard" : "+works";
+    let firstValidShortfall = true;
     for (const sf of order.shortfalls) {
       if (sf.requiredQty <= 0 || !sf.goodSlug) continue;
+      const isFirstLine = firstValidShortfall;
+      firstValidShortfall = false;
+
       const held = heldBySlug.get(sf.goodSlug) ?? 0;
       const deliverQty = Math.min(sf.requiredQty, held);
       if (deliverQty > 0) {
@@ -1571,12 +1851,25 @@ export function auditIndustryOrder(
         deliverAllCommands.push(command);
       }
 
-      const unitAsk = bestAskBySlug.get(sf.goodSlug) ?? 0;
-      if (unitAsk > 0) {
-        const lineAsk = unitAsk * sf.requiredQty;
+      const book = asksBySlug.get(sf.goodSlug);
+      if (book && book.length > 0) {
+        const cheapest = book[0]!;
+        // Review B-178: `+works/buy` buys ONLY `shortfalls[0]` (`pools.rs:1857-1895`) and takes at most
+        // one standing ask's `available_qty`. Never steal `shortfalls[1]`'s price or multiply past ask depth.
+        if (isFirstLine) {
+          const buyableNow = Math.min(sf.requiredQty, cheapest.qty);
+          nextLineAskMinor = cheapest.price * buyableNow;
+        }
+        let rem = sf.requiredQty;
+        let lineAsk = 0;
+        for (const level of book) {
+          if (rem <= 0) break;
+          const take = Math.min(rem, level.qty);
+          lineAsk += level.price * take;
+          rem -= take;
+        }
         fullBillAskMinor += lineAsk;
-        if (nextLineAskMinor <= 0) nextLineAskMinor = lineAsk;
-        if (deliverQty > 0) holdSavingsMinor += unitAsk * deliverQty;
+        if (deliverQty > 0) holdSavingsMinor += cheapest.price * deliverQty;
       }
     }
     // Review B-153: Multi-item works/yard delivery uses the atomic `=all` server verb
@@ -1597,15 +1890,17 @@ export function auditIndustryOrder(
 
   const hasPricedShortfall = fullBillAskMinor > 0 || nextLineAskMinor > 0;
   const hasKnownBalance =
-    typeof availableCreditsMinor === "number" &&
-    Number.isFinite(availableCreditsMinor) &&
-    availableCreditsMinor >= 0;
+    typeof hasKnownBalanceOverride === "boolean"
+      ? hasKnownBalanceOverride
+      : typeof availableCreditsMinor === "number" &&
+        Number.isFinite(availableCreditsMinor) &&
+        availableCreditsMinor >= 0;
 
   let canAffordNextLine = true;
   let nextLineShortfallMinor = 0;
   let fullBillShortfallMinor = 0;
   if (hasPricedShortfall && hasKnownBalance) {
-    const avail = Math.max(0, Math.trunc(availableCreditsMinor));
+    const avail = Math.max(0, Math.trunc(availableCreditsMinor ?? 0));
     if (nextLineAskMinor > 0 && avail < nextLineAskMinor) {
       canAffordNextLine = false;
       nextLineShortfallMinor = nextLineAskMinor - avail;
@@ -1617,7 +1912,9 @@ export function auditIndustryOrder(
 
   let summaryBadge: string | null = null;
   if (isCancelPastHalf) {
-    summaryBadge = "Past 50% (Cancel Locked)";
+    summaryBadge = (order.stateText ?? "").toLowerCase().includes("delivering")
+      ? "Done · Delivering (Cancel Locked)"
+      : "Past 50% (Cancel Locked)";
   } else if (hasPricedShortfall) {
     const parts: string[] = [`Bill ~${(fullBillAskMinor / 100).toFixed(2)}cr`];
     if (holdSavingsMinor > 0) {
@@ -1875,6 +2172,8 @@ export interface ParsedSailingPlan {
   nextDue: string | null;
   holdReason: string | null;
   orders: ParsedSailingOrderCard[];
+  /** Review B-159: Count of unfinished (`!isTerminal`) orders that actually occupy the 16-order cap. */
+  activeOrderCount: number;
   remainingSlots: number;
   isQueueFull: boolean;
 }
@@ -2063,9 +2362,12 @@ export function parseSailingPlanLines(lines: readonly string[]): ParsedSailingPl
   if (orders.length > 0 && planState === "empty") {
     planState = "running";
   }
-  const remainingSlots = Math.max(0, MAX_SAILING_PLAN_ORDERS - orders.length);
-  const isQueueFull = orders.length >= MAX_SAILING_PLAN_ORDERS;
-  return { hullLabel, revision, planState, nextDue, holdReason, orders, remainingSlots, isQueueFull };
+  // Review B-159: Server `orders.rs:1668-1676` auto-evicts oldest `Done | Skipped` rows when filing at 16,
+  // refusing (`ORDERS_FULL`) only when all 16 orders are unfinished (`!isTerminal`).
+  const activeOrderCount = orders.filter((o) => !o.isTerminal).length;
+  const remainingSlots = Math.max(0, MAX_SAILING_PLAN_ORDERS - activeOrderCount);
+  const isQueueFull = activeOrderCount >= MAX_SAILING_PLAN_ORDERS;
+  return { hullLabel, revision, planState, nextDue, holdReason, orders, activeOrderCount, remainingSlots, isQueueFull };
 }
 
 export interface ParsedCoopStatement {

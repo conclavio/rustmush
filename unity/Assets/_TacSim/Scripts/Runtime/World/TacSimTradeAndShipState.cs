@@ -553,6 +553,8 @@ namespace TacSim.World
         /// </summary>
         public string ShipHullId { get; private set; } = string.Empty;
         public string ShipHullName { get; private set; } = string.Empty;
+        public string ShipHullClass { get; private set; } = string.Empty;
+        public string ShipUnitId { get; private set; } = string.Empty;
 
         // Active voyage / passage ETA (hydrated from structured `port.trade` `ship.voyage` or `+ship` lines)
         public bool IsVoyageUnderWay { get; private set; }
@@ -5473,6 +5475,8 @@ namespace TacSim.World
             _hasExplicitCredits = false;
             ShipHullId = string.Empty;
             ShipHullName = string.Empty;
+            ShipHullClass = string.Empty;
+            ShipUnitId = string.Empty;
             RecentArrivalPort = string.Empty;
             ClearVoyageState();
             _clearListingsOnNextRow = false;
@@ -5638,6 +5642,63 @@ namespace TacSim.World
                 return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Review B-178: Evaluates public local asks for a Works/Shipyard bill shortfall, returning:
+        /// - <paramref name="nextLineBuyCostMinor"/>: exact cost of one `+works/buy` purchase (cheapest ask capped at its <c>available_qty</c>),
+        /// - <paramref name="fullLineCostMinor"/>: ask-book cost walking ascending asks up to <paramref name="requiredQty"/>,
+        /// - <paramref name="cheapestUnitPriceMinor"/>: lowest available ask unit price (for hold savings estimate).
+        /// </summary>
+        public void EvaluateLocalAskBook(
+            string goodSlug,
+            int requiredQty,
+            out long nextLineBuyCostMinor,
+            out long fullLineCostMinor,
+            out long cheapestUnitPriceMinor)
+        {
+            nextLineBuyCostMinor = 0L;
+            fullLineCostMinor = 0L;
+            cheapestUnitPriceMinor = 0L;
+            if (requiredQty <= 0 || Listings == null || Listings.Count == 0 || string.IsNullOrWhiteSpace(goodSlug))
+                return;
+            string want = CanonicalCargoGoodSlug(goodSlug);
+            if (string.IsNullOrEmpty(want))
+                want = goodSlug.Trim().ToLowerInvariant();
+            if (want.StartsWith("tacsim:", StringComparison.Ordinal))
+                want = want.Substring("tacsim:".Length);
+
+            var levels = new List<(long price, int qty)>();
+            for (int i = 0; i < Listings.Count; i++)
+            {
+                var row = Listings[i];
+                if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L)
+                    continue;
+                string g = CanonicalCargoGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
+                if (string.IsNullOrEmpty(g))
+                    g = (!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName ?? string.Empty).Trim().ToLowerInvariant();
+                if (g.StartsWith("tacsim:", StringComparison.Ordinal))
+                    g = g.Substring("tacsim:".Length);
+                if (!string.Equals(g, want, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                levels.Add((row.UnitPriceMinor, row.Quantity));
+            }
+            if (levels.Count == 0) return;
+            levels.Sort((a, b) => a.price.CompareTo(b.price));
+
+            cheapestUnitPriceMinor = levels[0].price;
+            int firstTake = Math.Min(requiredQty, levels[0].qty);
+            nextLineBuyCostMinor = cheapestUnitPriceMinor * firstTake;
+
+            int rem = requiredQty;
+            long total = 0L;
+            for (int i = 0; i < levels.Count && rem > 0; i++)
+            {
+                int take = Math.Min(rem, levels[i].qty);
+                total += levels[i].price * take;
+                rem -= take;
+            }
+            fullLineCostMinor = total;
         }
 
         public static string FormatOneClickSellCommand(ulong listingId, int quantity, bool sellAll)
@@ -5843,6 +5904,8 @@ namespace TacSim.World
             string prevVoyageDest = VoyageDestination;
             ShipHullId = shipObj.IsObject ? NormalizeHullRef(shipObj.Str("hull_id", string.Empty)) : string.Empty;
             ShipHullName = shipObj.IsObject ? shipObj.Str("hull_name", string.Empty).Trim() : string.Empty;
+            ShipHullClass = shipObj.IsObject ? shipObj.Str("class", shipObj.Str("hull_class", string.Empty)).Trim() : string.Empty;
+            ShipUnitId = shipObj.IsObject ? shipObj.Str("unit", string.Empty).Trim() : string.Empty;
             ShipDockedPort = (shipObj.IsObject && shipObj.Bool("docked", false))
                 ? shipObj.Str("port", string.Empty).Trim()
                 : string.Empty;
@@ -5940,6 +6003,14 @@ namespace TacSim.World
                 HoldMassLimitKg = 0L;
                 HoldVolumeL = 0L;
                 HoldVolumeLimitL = 0L;
+                HoldMassTonnes = 0;
+                HoldMassLimitTonnes = 0;
+                HoldVolumeM3 = 0f;
+                HoldVolumeLimitM3 = 0f;
+                TankTonnes = 0;
+                TankLimitTonnes = 0;
+                StoresCrewDays = 0;
+                StoresLimitCrewDays = 0;
             }
 
             var lockerObj = data["locker"];
