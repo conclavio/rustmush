@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import CatalogStudio from "./CatalogStudio.svelte";
 import { emptyCatalog } from "$lib/content/store";
+import type { JsonValue } from "$lib/proto";
 
 describe("CatalogStudio.svelte", () => {
   it("renders weapon dispersion cone SVG and adds a range band", async () => {
@@ -111,5 +112,128 @@ describe("CatalogStudio.svelte", () => {
     };
     render(CatalogStudio, { documentJson: tariffDoc, onChange });
     expect(screen.getByText("Within 1,000 cr Bay Ceiling")).toBeTruthy();
+  });
+
+  it("duplicates and removes rules-pack entries, goods rows, and cab templates with unique IDs and single-item guards", async () => {
+    const onChange = vi.fn();
+    const multiRulesDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.space_fits" },
+      entries: {
+        "tacsim.space_fit.corvette": {
+          kind: "space_fit",
+          def: {
+            label: "Corvette Fit",
+            unit: "tacsim.unit.corvette",
+            decoys: 4,
+            mounts: [
+              { id: "mount_1", mount: "tacsim.space_mount.rotary_pd", magazine: 2000 },
+              { id: "mount_3", mount: "tacsim.space_mount.turret_laser" },
+            ],
+          },
+        },
+        "tacsim.space_fit.corvette_copy": {
+          kind: "space_fit",
+          def: {
+            label: "Existing Copy",
+            unit: "tacsim.unit.corvette",
+            decoys: 2,
+            mounts: [],
+          },
+        },
+      },
+    };
+
+    const { rerender } = render(CatalogStudio, { documentJson: multiRulesDoc, onChange });
+
+    // Adding a mount uses collision-free nextUniqueMountId ("mount_2", not "mount_3")
+    await fireEvent.click(screen.getByRole("button", { name: "Add Mount" }));
+    const withMount = onChange.mock.calls[0]![0] as {
+      entries: Record<string, { def: { mounts: Array<{ id: string }> } }>;
+    };
+    expect(withMount.entries["tacsim.space_fit.corvette"]!.def.mounts.map((m) => m.id)).toEqual([
+      "mount_1",
+      "mount_3",
+      "mount_2",
+    ]);
+
+    // Duplicating a rules-pack entry skips existing "_copy" -> "_copy_2"
+    await fireEvent.click(screen.getByRole("button", { name: "Duplicate Entry" }));
+    const withDupEntry = onChange.mock.calls[1]![0] as {
+      entries: Record<string, { def: { label: string } }>;
+    };
+    expect(Object.keys(withDupEntry.entries)).toContain("tacsim.space_fit.corvette_copy_2");
+    expect(withDupEntry.entries["tacsim.space_fit.corvette_copy_2"]!.def.label).toBe("Corvette Fit (Copy)");
+
+    // Rerender with the duplicated doc and remove the active duplicated entry
+    await rerender({ documentJson: withDupEntry as unknown as JsonValue, onChange });
+    await fireEvent.click(screen.getByRole("button", { name: "Remove Entry" }));
+    const afterRemoveEntry = onChange.mock.calls[2]![0] as {
+      entries: Record<string, unknown>;
+    };
+    expect(Object.keys(afterRemoveEntry.entries)).not.toContain("tacsim.space_fit.corvette_copy_2");
+    expect(Object.keys(afterRemoveEntry.entries)).toHaveLength(2);
+
+    // Goods table duplicate & single-good removal guard
+    const singleGoodDoc = {
+      goods: [
+        {
+          id: "iron_ore",
+          label: "Iron ore",
+          family: "metals",
+          class: "commodity",
+          ledger_unit: "t",
+          quote_unit: "t",
+          stowage: "stow.ore",
+          measures: { "si.mass_kg": 1000, "si.volume_l": 450 },
+          reference_major: 95,
+        },
+      ],
+      measures: ["si.mass_kg", "si.volume_l"],
+    };
+    await rerender({ documentJson: singleGoodDoc, onChange });
+    const removeGoodBtn = screen.getByRole("button", { name: "Remove Good" }) as HTMLButtonElement;
+    expect(removeGoodBtn.disabled).toBe(true);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Duplicate Good" }));
+    const withDupGood = onChange.mock.calls[3]![0] as {
+      goods: Array<{ id: string; label: string }>;
+    };
+    expect(withDupGood.goods.map((g) => g.id)).toEqual(["iron_ore", "iron_ore_copy"]);
+    expect(withDupGood.goods[1]!.label).toBe("Iron ore (Copy)");
+
+    await rerender({ documentJson: withDupGood as unknown as JsonValue, onChange });
+    await fireEvent.click(screen.getByRole("button", { name: "Remove Good" }));
+    const afterRemoveGood = onChange.mock.calls[4]![0] as {
+      goods: Array<{ id: string }>;
+    };
+    expect(afterRemoveGood.goods.map((g) => g.id)).toEqual(["iron_ore"]);
+
+    // Cab templates duplicate clears applies[] to avoid conflicts & allows safe removal
+    const cabDoc = {
+      version: 1,
+      templates: {
+        armour_cab: {
+          applies: ["tacsim.unit.line_tank"],
+          logistics: { berths: 1, occupant_allowance_kg: 100, payload_ceiling_kg: 220 },
+        },
+      },
+    };
+    await rerender({ documentJson: cabDoc, onChange });
+    expect((screen.getByRole("button", { name: "Remove Template" }) as HTMLButtonElement).disabled).toBe(true);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Duplicate Template" }));
+    const withDupCab = onChange.mock.calls[5]![0] as {
+      templates: Record<string, { applies: string[]; logistics: { berths: number } }>;
+    };
+    expect(withDupCab.templates["armour_cab_copy"]).toBeTruthy();
+    expect(withDupCab.templates["armour_cab_copy"]!.applies).toEqual([]);
+    expect(withDupCab.templates["armour_cab_copy"]!.logistics.berths).toBe(1);
+
+    await rerender({ documentJson: withDupCab as unknown as JsonValue, onChange });
+    await fireEvent.click(screen.getByRole("button", { name: "Remove Template" }));
+    const afterRemoveCab = onChange.mock.calls[6]![0] as {
+      templates: Record<string, unknown>;
+    };
+    expect(Object.keys(afterRemoveCab.templates)).toEqual(["armour_cab"]);
   });
 });

@@ -463,5 +463,237 @@ namespace TacSim.UI
             }
             return res;
         }
+
+        public static string NextUniqueCatalogKey(IEnumerable<string> existingKeys, string baseKey, string suffix = "_copy")
+        {
+            var existing = new HashSet<string>(StringComparer.Ordinal);
+            if (existingKeys != null)
+            {
+                foreach (string k in existingKeys)
+                    if (!string.IsNullOrEmpty(k)) existing.Add(k);
+            }
+            string cleanBase = string.IsNullOrWhiteSpace(baseKey) ? "entry" : baseKey.Trim();
+            string suf = suffix ?? string.Empty;
+            string first = cleanBase + suf;
+            if (!existing.Contains(first)) return first;
+            int n = 2;
+            while (existing.Contains(first + "_" + n.ToString(CultureInfo.InvariantCulture))) n++;
+            return first + "_" + n.ToString(CultureInfo.InvariantCulture);
+        }
+
+        public static string NextUniqueMountId(IEnumerable<string> existingIds, string prefix = "mount")
+        {
+            var existing = new HashSet<string>(StringComparer.Ordinal);
+            if (existingIds != null)
+            {
+                foreach (string id in existingIds)
+                    if (!string.IsNullOrEmpty(id)) existing.Add(id);
+            }
+            string cleanPrefix = string.IsNullOrWhiteSpace(prefix) ? "mount" : prefix.Trim();
+            int n = 1;
+            while (existing.Contains(cleanPrefix + "_" + n.ToString(CultureInfo.InvariantCulture))) n++;
+            return cleanPrefix + "_" + n.ToString(CultureInfo.InvariantCulture);
+        }
+
+        public static JsonNode RemoveWeaponBand(JsonNode doc, string entryId, int bandIdx)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            if (!doc["entries"][entryId].IsObject || !doc["entries"][entryId]["def"].IsObject) return doc;
+            var rawBands = doc["entries"][entryId]["def"]["bands"].AsArray();
+            if (rawBands == null || rawBands.Count <= 1 || bandIdx < 0 || bandIdx >= rawBands.Count) return doc;
+            var clone = doc.Clone();
+            var oldBands = clone["entries"][entryId]["def"]["bands"].AsArray();
+            var nextBands = JsonNode.NewArray();
+            for (int i = 0; i < oldBands.Count; i++)
+            {
+                if (i == bandIdx) continue;
+                nextBands.Add(oldBands[i]);
+            }
+            clone["entries"][entryId]["def"]["bands"] = nextBands;
+            return clone;
+        }
+
+        public static JsonNode RemoveSpaceFitMount(JsonNode doc, string entryId, int mountIndex)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            if (!doc["entries"][entryId].IsObject || !doc["entries"][entryId]["def"].IsObject) return doc;
+            var rawMounts = doc["entries"][entryId]["def"]["mounts"].AsArray();
+            if (rawMounts == null || mountIndex < 0 || mountIndex >= rawMounts.Count) return doc;
+            var clone = doc.Clone();
+            var oldMounts = clone["entries"][entryId]["def"]["mounts"].AsArray();
+            var nextMounts = JsonNode.NewArray();
+            for (int i = 0; i < oldMounts.Count; i++)
+            {
+                if (i == mountIndex) continue;
+                nextMounts.Add(oldMounts[i]);
+            }
+            clone["entries"][entryId]["def"]["mounts"] = nextMounts;
+            return clone;
+        }
+
+        public static JsonNode RemoveRecipeLine(JsonNode doc, string entryId, string side, int lineIndex)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId) || string.IsNullOrEmpty(side)) return doc;
+            if (!doc["entries"][entryId].IsObject || !doc["entries"][entryId]["def"].IsObject) return doc;
+            var rawLines = doc["entries"][entryId]["def"][side].AsArray();
+            if (rawLines == null || lineIndex < 0 || lineIndex >= rawLines.Count) return doc;
+            var clone = doc.Clone();
+            var oldLines = clone["entries"][entryId]["def"][side].AsArray();
+            var nextLines = JsonNode.NewArray();
+            for (int i = 0; i < oldLines.Count; i++)
+            {
+                if (i == lineIndex) continue;
+                nextLines.Add(oldLines[i]);
+            }
+            clone["entries"][entryId]["def"][side] = nextLines;
+            return clone;
+        }
+
+        public static JsonNode DuplicateRulesPackEntry(JsonNode doc, string entryId, out string newEntryId)
+        {
+            newEntryId = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            var entriesObj = doc["entries"].AsObject();
+            if (entriesObj == null || !entriesObj.TryGetValue(entryId, out JsonNode src) || !src.IsObject) return doc;
+            newEntryId = NextUniqueCatalogKey(entriesObj.Keys, entryId, "_copy");
+            var clone = doc.Clone();
+            var clonedEntry = src.Clone();
+            if (clonedEntry["def"].IsObject)
+            {
+                string label = clonedEntry["def"].Str("label", string.Empty);
+                if (!string.IsNullOrWhiteSpace(label))
+                    clonedEntry["def"]["label"] = JsonNode.FromString(label.Trim() + " (Copy)");
+            }
+            clone["entries"][newEntryId] = clonedEntry;
+            return clone;
+        }
+
+        public static JsonNode RemoveRulesPackEntry(JsonNode doc, string entryId, out bool removed, out string nextEntryId)
+        {
+            removed = false;
+            nextEntryId = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            var entriesObj = doc["entries"].AsObject();
+            if (entriesObj == null || !entriesObj.TryGetValue(entryId, out JsonNode src) || !src.IsObject) return doc;
+            var keys = new List<string>(entriesObj.Keys);
+            if (keys.Count <= 1)
+            {
+                nextEntryId = entryId;
+                return doc;
+            }
+            int idx = keys.IndexOf(entryId);
+            var clone = doc.Clone();
+            clone["entries"].RemoveKey(entryId);
+            keys.RemoveAt(idx);
+            nextEntryId = keys[Math.Min(idx, keys.Count - 1)];
+            removed = true;
+            return clone;
+        }
+
+        public static JsonNode DuplicateGoodRow(JsonNode doc, string goodId, out string newGoodId)
+        {
+            newGoodId = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(goodId)) return doc;
+            var rawGoods = doc["goods"].AsArray();
+            if (rawGoods == null) return doc;
+            int idx = -1;
+            var existingIds = new List<string>(rawGoods.Count);
+            for (int i = 0; i < rawGoods.Count; i++)
+            {
+                string id = rawGoods[i].IsObject ? rawGoods[i].Str("id", string.Empty) : string.Empty;
+                existingIds.Add(id);
+                if (idx < 0 && string.Equals(id, goodId, StringComparison.Ordinal)) idx = i;
+            }
+            if (idx < 0) return doc;
+            newGoodId = NextUniqueCatalogKey(existingIds, goodId, "_copy");
+            var clone = doc.Clone();
+            var oldGoods = clone["goods"].AsArray();
+            var clonedRow = oldGoods[idx].Clone();
+            clonedRow["id"] = JsonNode.FromString(newGoodId);
+            string label = clonedRow.Str("label", string.Empty);
+            if (!string.IsNullOrWhiteSpace(label))
+                clonedRow["label"] = JsonNode.FromString(label.Trim() + " (Copy)");
+            var nextGoods = JsonNode.NewArray();
+            for (int i = 0; i < oldGoods.Count; i++)
+            {
+                nextGoods.Add(oldGoods[i]);
+                if (i == idx) nextGoods.Add(clonedRow);
+            }
+            clone["goods"] = nextGoods;
+            return clone;
+        }
+
+        public static JsonNode RemoveGoodRow(JsonNode doc, string goodId, out bool removed, out string nextGoodId)
+        {
+            removed = false;
+            nextGoodId = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(goodId)) return doc;
+            var rawGoods = doc["goods"].AsArray();
+            if (rawGoods == null) return doc;
+            int idx = -1;
+            for (int i = 0; i < rawGoods.Count; i++)
+            {
+                if (rawGoods[i].IsObject && string.Equals(rawGoods[i].Str("id", string.Empty), goodId, StringComparison.Ordinal))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx < 0) return doc;
+            if (rawGoods.Count <= 1)
+            {
+                nextGoodId = goodId;
+                return doc;
+            }
+            var clone = doc.Clone();
+            var oldGoods = clone["goods"].AsArray();
+            var nextGoods = JsonNode.NewArray();
+            for (int i = 0; i < oldGoods.Count; i++)
+            {
+                if (i == idx) continue;
+                nextGoods.Add(oldGoods[i]);
+            }
+            clone["goods"] = nextGoods;
+            int nextIdx = Math.Min(idx, nextGoods.Count - 1);
+            nextGoodId = nextIdx >= 0 && nextGoods[nextIdx].IsObject ? nextGoods[nextIdx].Str("id", string.Empty) : string.Empty;
+            removed = true;
+            return clone;
+        }
+
+        public static JsonNode DuplicateCabTemplate(JsonNode doc, string templateKey, out string newTemplateKey)
+        {
+            newTemplateKey = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(templateKey)) return doc;
+            var templatesObj = doc["templates"].AsObject();
+            if (templatesObj == null || !templatesObj.TryGetValue(templateKey, out JsonNode src) || !src.IsObject) return doc;
+            newTemplateKey = NextUniqueCatalogKey(templatesObj.Keys, templateKey, "_copy");
+            var clone = doc.Clone();
+            var clonedTmpl = src.Clone();
+            clonedTmpl["applies"] = JsonNode.NewArray();
+            clone["templates"][newTemplateKey] = clonedTmpl;
+            return clone;
+        }
+
+        public static JsonNode RemoveCabTemplate(JsonNode doc, string templateKey, out bool removed, out string nextTemplateKey)
+        {
+            removed = false;
+            nextTemplateKey = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(templateKey)) return doc;
+            var templatesObj = doc["templates"].AsObject();
+            if (templatesObj == null || !templatesObj.TryGetValue(templateKey, out JsonNode src) || !src.IsObject) return doc;
+            var keys = new List<string>(templatesObj.Keys);
+            if (keys.Count <= 1)
+            {
+                nextTemplateKey = templateKey;
+                return doc;
+            }
+            int idx = keys.IndexOf(templateKey);
+            var clone = doc.Clone();
+            clone["templates"].RemoveKey(templateKey);
+            keys.RemoveAt(idx);
+            nextTemplateKey = keys[Math.Min(idx, keys.Count - 1)];
+            removed = true;
+            return clone;
+        }
     }
 }

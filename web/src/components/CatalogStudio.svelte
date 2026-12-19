@@ -15,8 +15,15 @@
     computeWeaponBallistics,
     computeWorkshopTariffPreview,
     detectComponentDocShape,
+    duplicateCabTemplate,
+    duplicateGoodRow,
+    duplicateRulesPackEntry,
+    nextUniqueMountId,
     parseSpaceMountSummary,
+    removeCabTemplate,
+    removeGoodRow,
     removeRecipeLine,
+    removeRulesPackEntry,
     removeSpaceFitMount,
     removeWeaponBand,
     toggleCabTemplateUnit,
@@ -134,6 +141,20 @@
       });
   });
 
+  const totalRuleEntryCount = $derived.by(() => {
+    if (shape !== "rules_pack" || !documentJson || typeof documentJson !== "object") return 0;
+    const entries = (documentJson as Record<string, unknown>).entries;
+    return entries && typeof entries === "object" && !Array.isArray(entries)
+      ? Object.keys(entries as Record<string, unknown>).length
+      : 0;
+  });
+
+  const totalGoodCount = $derived.by(() => {
+    if (shape !== "goods_table" || !documentJson || typeof documentJson !== "object") return 0;
+    const list = (documentJson as Record<string, unknown>).goods;
+    return Array.isArray(list) ? list.length : 0;
+  });
+
   const activeRuleEntry = $derived(
     rulesEntries.find((e) => e.id === selectedId) ?? rulesEntries[0] ?? null,
   );
@@ -237,7 +258,39 @@
           {@const def = activeRuleEntry.def}
           <div class="inspector-head">
             <h4>{String(def.label ?? activeRuleEntry.id)} (<code>{activeRuleEntry.id}</code>)</h4>
-            <span class="kind-pill accent">{activeRuleEntry.kind}</span>
+            <div class="head-actions">
+              <span class="kind-pill accent">{activeRuleEntry.kind}</span>
+              <button
+                type="button"
+                class="mini-btn"
+                onclick={() => {
+                  if (!documentJson) return;
+                  const res = duplicateRulesPackEntry(documentJson, activeRuleEntry.id);
+                  if (res.entryId) {
+                    selectedId = res.entryId;
+                    onChange(res.doc);
+                  }
+                }}
+              >
+                Duplicate Entry
+              </button>
+              <button
+                type="button"
+                class="mini-btn danger"
+                disabled={totalRuleEntryCount <= 1}
+                title={totalRuleEntryCount <= 1 ? "Rules packs require at least one entry" : "Remove this entry from the pack"}
+                onclick={() => {
+                  if (!documentJson) return;
+                  const res = removeRulesPackEntry(documentJson, activeRuleEntry.id);
+                  if (res.removed) {
+                    selectedId = res.nextEntryId;
+                    onChange(res.doc);
+                  }
+                }}
+              >
+                Remove Entry
+              </button>
+            </div>
           </div>
 
           {#if activeRuleEntry.kind === "weapon"}
@@ -1268,7 +1321,10 @@
                     documentJson &&
                     onChange(
                       addSpaceFitMount(documentJson, activeRuleEntry.id, {
-                        id: `mount_${mounts.length + 1}`,
+                        id: nextUniqueMountId(
+                          mounts.map((m) => String(m.id ?? "")),
+                          "mount",
+                        ),
                         mount: "tacsim.space_mount.rotary_pd",
                         magazine: 2000,
                       }),
@@ -2190,7 +2246,41 @@
           )}
           {@const drayMassPct = Math.min(100, Math.round(((stowSummary.drayMaxUnits * massKg) / 100_000) * 100))}
           {@const drayVolPct = Math.min(100, Math.round(((stowSummary.drayMaxUnits * volL) / 120_000) * 100))}
-          <h4>{String(activeGood.label)} (<code>{String(activeGood.id)}</code>)</h4>
+          <div class="inspector-head">
+            <h4>{String(activeGood.label)} (<code>{String(activeGood.id)}</code>)</h4>
+            <div class="head-actions">
+              <button
+                type="button"
+                class="mini-btn"
+                onclick={() => {
+                  if (!documentJson) return;
+                  const res = duplicateGoodRow(documentJson, String(activeGood.id));
+                  if (res.goodId) {
+                    selectedId = res.goodId;
+                    onChange(res.doc);
+                  }
+                }}
+              >
+                Duplicate Good
+              </button>
+              <button
+                type="button"
+                class="mini-btn danger"
+                disabled={totalGoodCount <= 1}
+                title={totalGoodCount <= 1 ? "Goods tables require at least one commodity" : "Remove this commodity row"}
+                onclick={() => {
+                  if (!documentJson) return;
+                  const res = removeGoodRow(documentJson, String(activeGood.id));
+                  if (res.removed) {
+                    selectedId = res.nextGoodId;
+                    onChange(res.doc);
+                  }
+                }}
+              >
+                Remove Good
+              </button>
+            </div>
+          </div>
 
           <div class="field-grid">
             <label class="field-label">
@@ -2579,7 +2669,41 @@
         {#if activeCabTemplate}
           {@const logi = (activeCabTemplate.tmpl.logistics ?? {}) as Record<string, number>}
           {@const applies = Array.isArray(activeCabTemplate.tmpl.applies) ? (activeCabTemplate.tmpl.applies as string[]) : []}
-          <h4>Cab Template: <code>{activeCabTemplate.key}</code></h4>
+          <div class="inspector-head">
+            <h4>Cab Template: <code>{activeCabTemplate.key}</code></h4>
+            <div class="head-actions">
+              <button
+                type="button"
+                class="mini-btn"
+                onclick={() => {
+                  if (!documentJson) return;
+                  const res = duplicateCabTemplate(documentJson, activeCabTemplate.key);
+                  if (res.templateKey) {
+                    selectedId = res.templateKey;
+                    onChange(res.doc);
+                  }
+                }}
+              >
+                Duplicate Template
+              </button>
+              <button
+                type="button"
+                class="mini-btn danger"
+                disabled={cabTemplateEntries.length <= 1}
+                title={cabTemplateEntries.length <= 1 ? "Cab templates require at least one template" : "Remove this cab template"}
+                onclick={() => {
+                  if (!documentJson) return;
+                  const res = removeCabTemplate(documentJson, activeCabTemplate.key);
+                  if (res.removed) {
+                    selectedId = res.nextTemplateKey;
+                    onChange(res.doc);
+                  }
+                }}
+              >
+                Remove Template
+              </button>
+            </div>
+          </div>
           <div class="field-grid">
             <label class="field-label">
               <span>Berths</span>
@@ -3085,6 +3209,12 @@
     justify-content: space-between;
     align-items: center;
     gap: 8px;
+  }
+  .head-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
   }
   .card-sub {
     font-size: 11px;
