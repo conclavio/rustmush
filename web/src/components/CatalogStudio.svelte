@@ -44,6 +44,7 @@
     analyzeSpaceFit,
     balanceSpaceFitRcsDamping,
     flipDualModeLaserPosture,
+    repairSpaceFit,
   } from "$lib/content/space-fit-audit";
   import {
     auditGoodsCatalog,
@@ -1368,6 +1369,21 @@
                           )}
                       >
                         Flip Laser to Defense
+                      </button>
+                    {/if}
+                    {#if fitAudit.findings.length > 0}
+                      <button
+                        type="button"
+                        class="mini-btn"
+                        onclick={() => {
+                          if (!documentJson) return;
+                          const res = repairSpaceFit(documentJson, activeRuleEntry.id);
+                          if (res.fixedCount > 0) {
+                            onChange(res.doc);
+                          }
+                        }}
+                      >
+                        Heal Space Fit
                       </button>
                     {/if}
                   </div>

@@ -83,12 +83,31 @@ export function analyzeSpaceFit(def: JsonValue | null): SpaceFitAuditReport {
     }
 
     if (ref.includes("laser")) {
+      const declaredModes = Array.isArray(m.modes)
+        ? m.modes.filter((x): x is string => typeof x === "string")
+        : [];
+      const validMode =
+        (mode === "defence" || mode === "offence") &&
+        (declaredModes.length === 0 || declaredModes.includes(mode));
+      if (!validMode) {
+        findings.push({
+          severity: "error",
+          code: "INVALID_LASER_MODE",
+          message: `Laser mount '${id || ref}' has invalid mode '${mode}'.`,
+        });
+      }
       if (mode === "defence") defenseLasers += 1;
       else offenseLasers += 1;
     } else if (ref.includes("rotary_pd")) {
       rotaryPds += 1;
-      totalPdcRounds += mag;
-      if (mag < 1000) {
+      totalPdcRounds += Math.max(0, mag);
+      if (mag <= 0) {
+        findings.push({
+          severity: "error",
+          code: "EMPTY_WEAPON_MAGAZINE",
+          message: `Rotary mount '${id || ref}' has an empty magazine (${mag} rounds).`,
+        });
+      } else if (mag < 1000) {
         findings.push({
           severity: "warning",
           code: "LOW_PDC_MAGAZINE",
@@ -97,10 +116,24 @@ export function analyzeSpaceFit(def: JsonValue | null): SpaceFitAuditReport {
       }
     } else if (ref.includes("tubes")) {
       torpedoTubes += 1;
-      totalTorpRounds += mag;
+      totalTorpRounds += Math.max(0, mag);
+      if (mag <= 0) {
+        findings.push({
+          severity: "error",
+          code: "EMPTY_WEAPON_MAGAZINE",
+          message: `Torpedo mount '${id || ref}' has an empty magazine (${mag} torpedoes).`,
+        });
+      }
     } else if (ref.includes("spinal")) {
       spinalGuns += 1;
-      totalSpinalRounds += mag;
+      totalSpinalRounds += Math.max(0, mag);
+      if (mag <= 0) {
+        findings.push({
+          severity: "error",
+          code: "EMPTY_WEAPON_MAGAZINE",
+          message: `Spinal mount '${id || ref}' has an empty magazine (${mag} rounds).`,
+        });
+      }
     }
   }
 
@@ -137,6 +170,20 @@ export function analyzeSpaceFit(def: JsonValue | null): SpaceFitAuditReport {
     typeof rcs.roll_rate_mdeg_s_per_frame === "number"
       ? rcs.roll_rate_mdeg_s_per_frame
       : 240;
+  const kgPerPulse =
+    typeof rcs.kg_per_pulse_batch === "number" ? rcs.kg_per_pulse_batch : null;
+  if (
+    transDv <= 0 ||
+    attRate <= 0 ||
+    rollRate <= 0 ||
+    (kgPerPulse !== null && kgPerPulse <= 0)
+  ) {
+    findings.push({
+      severity: "error",
+      code: "NON_POSITIVE_RCS_RATE",
+      message: "Thruster authority rates and pulse propellant mass must all be positive.",
+    });
+  }
   const dampTrans =
     typeof rcs.damp_trans_mmps_per_frame === "number" ? rcs.damp_trans_mmps_per_frame : 15;
   const dampAtt =
@@ -249,4 +296,130 @@ export function flipDualModeLaserPosture(
   entries[entryId] = entry;
   next.entries = entries;
   return next as JsonValue;
+}
+
+/**
+ * 1-click space-fit healer: deduplicates mount IDs, fixes invalid laser modes,
+ * tops up empty/low kinetic magazines, restores decoys when zero, and repairs
+ * non-positive RCS rates + unbalanced damping ratios.
+ */
+export function repairSpaceFit(
+  doc: JsonValue,
+  entryId: string,
+): { doc: JsonValue; fixedCount: number } {
+  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(next.entries);
+  const entry = asRecord(entries[entryId]);
+  const def = asRecord(entry.def);
+  if (Object.keys(def).length === 0) return { doc, fixedCount: 0 };
+
+  let fixedCount = 0;
+  const mounts = Array.isArray(def.mounts) ? [...def.mounts] : [];
+  const seen = new Set<string>();
+  for (let i = 0; i < mounts.length; i++) {
+    const m = { ...asRecord(mounts[i]) };
+    const rawId = typeof m.id === "string" ? m.id : "";
+    const ref = typeof m.mount === "string" ? m.mount : "";
+    if (rawId) {
+      if (seen.has(rawId)) {
+        let suffix = 2;
+        let cand = `${rawId}_${suffix}`;
+        while (seen.has(cand)) {
+          suffix++;
+          cand = `${rawId}_${suffix}`;
+        }
+        m.id = cand;
+        seen.add(cand);
+        fixedCount++;
+      } else {
+        seen.add(rawId);
+      }
+    }
+
+    if (ref.includes("laser")) {
+      const mode = typeof m.mode === "string" ? m.mode : "offence";
+      const declared = Array.isArray(m.modes)
+        ? m.modes.filter((x): x is string => typeof x === "string")
+        : [];
+      const valid =
+        (mode === "defence" || mode === "offence") &&
+        (declared.length === 0 || declared.includes(mode));
+      if (!valid) {
+        const pick =
+          declared.find((x) => x === "defence" || x === "offence") ?? "defence";
+        m.mode = pick;
+        fixedCount++;
+      }
+    } else if (ref.includes("rotary_pd")) {
+      const mag = typeof m.magazine === "number" ? m.magazine : 0;
+      if (mag < 1000) {
+        m.magazine = 2000;
+        fixedCount++;
+      }
+    } else if (ref.includes("tubes")) {
+      const mag = typeof m.magazine === "number" ? m.magazine : 0;
+      if (mag <= 0) {
+        m.magazine = 8;
+        fixedCount++;
+      }
+    } else if (ref.includes("spinal")) {
+      const mag = typeof m.magazine === "number" ? m.magazine : 0;
+      if (mag <= 0) {
+        m.magazine = 20;
+        fixedCount++;
+      }
+    }
+    mounts[i] = m;
+  }
+  def.mounts = mounts;
+
+  const decoys = typeof def.decoys === "number" ? def.decoys : 0;
+  if (decoys <= 0) {
+    def.decoys = 4;
+    fixedCount++;
+  }
+
+  const rcs = { ...asRecord(def.rcs) };
+  if (Object.keys(rcs).length > 0) {
+    if (typeof rcs.trans_dv_mmps_per_frame !== "number" || rcs.trans_dv_mmps_per_frame <= 0) {
+      rcs.trans_dv_mmps_per_frame = 40;
+      fixedCount++;
+    }
+    if (
+      typeof rcs.attitude_rate_mdeg_s_per_frame !== "number" ||
+      rcs.attitude_rate_mdeg_s_per_frame <= 0
+    ) {
+      rcs.attitude_rate_mdeg_s_per_frame = 200;
+      fixedCount++;
+    }
+    if (
+      typeof rcs.roll_rate_mdeg_s_per_frame !== "number" ||
+      rcs.roll_rate_mdeg_s_per_frame <= 0
+    ) {
+      rcs.roll_rate_mdeg_s_per_frame = 240;
+      fixedCount++;
+    }
+    if (typeof rcs.kg_per_pulse_batch === "number" && rcs.kg_per_pulse_batch <= 0) {
+      rcs.kg_per_pulse_batch = 15;
+      fixedCount++;
+    }
+    const transDv = Number(rcs.trans_dv_mmps_per_frame);
+    const attRate = Number(rcs.attitude_rate_mdeg_s_per_frame);
+    const rollRate = Number(rcs.roll_rate_mdeg_s_per_frame);
+    const tPct = ratioPct(Number(rcs.damp_trans_mmps_per_frame ?? 0), transDv);
+    const aPct = ratioPct(Number(rcs.damp_attitude_mdeg_s_per_frame ?? 0), attRate);
+    const rPct = ratioPct(Number(rcs.damp_roll_mdeg_s_per_frame ?? 0), rollRate);
+    if (tPct < 35 || tPct > 75 || aPct < 35 || aPct > 75 || rPct < 35 || rPct > 75) {
+      rcs.damp_trans_mmps_per_frame = Math.max(1, Math.round(transDv * 0.5));
+      rcs.damp_attitude_mdeg_s_per_frame = Math.max(1, Math.round(attRate * 0.5));
+      rcs.damp_roll_mdeg_s_per_frame = Math.max(1, Math.round(rollRate * 0.5));
+      fixedCount++;
+    }
+    def.rcs = rcs;
+  }
+
+  entry.def = def;
+  entries[entryId] = entry;
+  next.entries = entries;
+  return { doc: fixedCount > 0 ? (next as JsonValue) : doc, fixedCount };
 }

@@ -41,6 +41,7 @@
   import {
     analyzeShipInterior,
     connectShipCompartments,
+    healShipInterior,
     repairShipReturnHatch,
     syncShipBerthSlotCapacity,
   } from "$lib/content/ship-interior-audit";
@@ -993,6 +994,22 @@
                     }}
                   >
                     Sync Berths Slot ({interiorAudit.berths})
+                  </button>
+                {/if}
+                {#if interiorAudit.findings.length > 0 && documentJson}
+                  <button
+                    type="button"
+                    class="primary-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const res = healShipInterior(documentJson);
+                      if (res.fixedCount > 0) {
+                        onChange(res.doc);
+                        onStatus?.(`Healed ${res.fixedCount} ship interior issue(s).`);
+                      }
+                    }}
+                  >
+                    Heal Ship Interior
                   </button>
                 {/if}
               </div>

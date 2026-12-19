@@ -94,4 +94,41 @@ describe("auditShipLogisticsRail & repairShipLogisticsRail", () => {
     expect(after.berths).toBe(1);
     expect(after.effectiveLandingMg).toBe(50);
   });
+
+  it("matches stow.provisions and stow.ore bays by accepts tag even under custom locker/hopper keys", () => {
+    const prospector: JsonValue = {
+      manifest: { id: "tacsim.pack.custom_prospector", version: 1 },
+      entries: {
+        "tacsim.unit.custom_prospector": {
+          kind: "unit",
+          def: {
+            label: "Prospector Tender",
+            class: "hauler",
+            logistics: {
+              dry_mass_t: 120,
+              stowage: {
+                hopper: { accepts: ["stow.ore"], limits: { "si.mass_kg": 12000 } },
+                tank: { accepts: ["stow.propellant"], limits: { "si.mass_kg": 40000 } },
+                locker: { accepts: ["stow.provisions"], limits: { "si.mass_kg": 240 } },
+              },
+              berths: 2,
+              occupant_allowance_kg: 100,
+              payload_ceiling_kg: 53000,
+              drive: {
+                class: "coast_hauler",
+                law: { flip: { accel_mg: 1000, exhaust_kms: 26833, landing_accel_mg: 50 } },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const rep = auditShipLogisticsRail(prospector);
+    // 240 kg / (2 berths * 2 kg/day) = 60 days
+    expect(rep.provisionsCrewDays).toBe(60);
+    expect(rep.crossings.length).toBe(4);
+    expect(rep.crossings[0]!.withinTank).toBe(true);
+    expect(rep.errorCount).toBe(0);
+  });
 });

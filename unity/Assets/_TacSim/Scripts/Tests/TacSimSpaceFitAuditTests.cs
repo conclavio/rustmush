@@ -50,5 +50,52 @@ namespace TacSim.Tests
             Assert.AreEqual(2.0, clean.ScreenCapacity, 0.01);
             Assert.AreEqual(100, clean.ReadinessScore);
         }
+
+        [Test]
+        public void SpaceFitAuditFlagsBrokenModesEmptyMagazinesNonPositiveRcsAndHealsInOneClick()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.space_fits"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
+                ""entries"": {
+                    ""tacsim.space_fit.corvette"": {
+                        ""kind"": ""space_fit"",
+                        ""def"": {
+                            ""label"": ""Broken Corvette"",
+                            ""unit"": ""tacsim.unit.corvette"",
+                            ""decoys"": 0,
+                            ""rcs"": {
+                                ""trans_dv_mmps_per_frame"": 0,
+                                ""attitude_rate_mdeg_s_per_frame"": 200,
+                                ""roll_rate_mdeg_s_per_frame"": 240,
+                                ""damp_trans_mmps_per_frame"": 0,
+                                ""damp_attitude_mdeg_s_per_frame"": 10,
+                                ""damp_roll_mdeg_s_per_frame"": 120,
+                                ""kg_per_pulse_batch"": 0
+                            },
+                            ""mounts"": [
+                                { ""id"": ""laser_1"", ""mount"": ""tacsim.space_mount.turret_laser"", ""modes"": [""defence""], ""mode"": ""offence"" },
+                                { ""id"": ""laser_1"", ""mount"": ""tacsim.space_mount.rotary_pd"", ""magazine"": 0 },
+                                { ""id"": ""tubes_1"", ""mount"": ""tacsim.space_mount.twin_tubes"", ""magazine"": 0 },
+                                { ""id"": ""spinal_1"", ""mount"": ""tacsim.space_mount.spinal_gun"", ""magazine"": 0 }
+                            ]
+                        }
+                    }
+                }
+            }");
+
+            var before = TacSimSpaceFitAuditModel.Analyze(doc["entries"]["tacsim.space_fit.corvette"]["def"]);
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "DUPLICATE_MOUNT_ID"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "INVALID_LASER_MODE"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "EMPTY_WEAPON_MAGAZINE"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_RCS_RATE"));
+            Assert.AreEqual(1, before.TorpedoTubes);
+            Assert.AreEqual(1, before.SpinalGuns);
+
+            var healed = TacSimSpaceFitAuditModel.RepairSpaceFit(doc, "tacsim.space_fit.corvette", out int fixedCount);
+            Assert.GreaterOrEqual(fixedCount, 7);
+            var after = TacSimSpaceFitAuditModel.Analyze(healed["entries"]["tacsim.space_fit.corvette"]["def"]);
+            Assert.AreEqual(0, after.Findings.Count);
+            Assert.AreEqual(100, after.ReadinessScore);
+        }
     }
 }

@@ -19,6 +19,8 @@ namespace TacSim.UI
         public int DefenseLasers;
         public int OffenseLasers;
         public int RotaryPds;
+        public int TorpedoTubes;
+        public int SpinalGuns;
         public int Decoys;
         public double ScreenCapacity;
         public string ScreenRating = "unscreened"; // "warship" | "hauler" | "unscreened"
@@ -72,14 +74,31 @@ namespace TacSim.UI
 
                     if (mRef.IndexOf("laser", StringComparison.Ordinal) >= 0)
                     {
+                        var modesArr = m["modes"].AsArray();
+                        bool declaredHasMode = modesArr == null || modesArr.Count == 0;
+                        if (modesArr != null)
+                        {
+                            for (int k = 0; k < modesArr.Count; k++)
+                                if (modesArr[k].Kind == JsonKind.String && modesArr[k].AsString() == mode) { declaredHasMode = true; break; }
+                        }
+                        if ((mode != "defence" && mode != "offence") || !declaredHasMode)
+                        {
+                            errors++;
+                            rep.Findings.Add(new StudioSpaceFitFinding { Severity = "error", Code = "INVALID_LASER_MODE", Message = $"Laser mount '{id}' has invalid mode '{mode}'." });
+                        }
                         if (mode == "defence") rep.DefenseLasers++;
                         else rep.OffenseLasers++;
                     }
                     else if (mRef.IndexOf("rotary_pd", StringComparison.Ordinal) >= 0)
                     {
                         rep.RotaryPds++;
-                        totalPdc += mag;
-                        if (mag < 1000)
+                        totalPdc += Math.Max(0, mag);
+                        if (mag <= 0)
+                        {
+                            errors++;
+                            rep.Findings.Add(new StudioSpaceFitFinding { Severity = "error", Code = "EMPTY_WEAPON_MAGAZINE", Message = $"Rotary mount '{id}' has an empty magazine ({mag})." });
+                        }
+                        else if (mag < 1000)
                         {
                             warnings++;
                             rep.Findings.Add(new StudioSpaceFitFinding { Severity = "warning", Code = "LOW_PDC_MAGAZINE", Message = $"Rotary mount '{id}' carries only {mag} rounds." });
@@ -87,11 +106,23 @@ namespace TacSim.UI
                     }
                     else if (mRef.IndexOf("tubes", StringComparison.Ordinal) >= 0)
                     {
-                        totalTorp += mag;
+                        rep.TorpedoTubes++;
+                        totalTorp += Math.Max(0, mag);
+                        if (mag <= 0)
+                        {
+                            errors++;
+                            rep.Findings.Add(new StudioSpaceFitFinding { Severity = "error", Code = "EMPTY_WEAPON_MAGAZINE", Message = $"Torpedo mount '{id}' has an empty magazine ({mag})." });
+                        }
                     }
                     else if (mRef.IndexOf("spinal", StringComparison.Ordinal) >= 0)
                     {
-                        totalSpinal += mag;
+                        rep.SpinalGuns++;
+                        totalSpinal += Math.Max(0, mag);
+                        if (mag <= 0)
+                        {
+                            errors++;
+                            rep.Findings.Add(new StudioSpaceFitFinding { Severity = "error", Code = "EMPTY_WEAPON_MAGAZINE", Message = $"Spinal mount '{id}' has an empty magazine ({mag})." });
+                        }
                     }
                 }
             }
@@ -113,6 +144,13 @@ namespace TacSim.UI
             double tDv = rcs.IsObject ? rcs.Double("trans_dv_mmps_per_frame", 30.0) : 30.0;
             double aRate = rcs.IsObject ? rcs.Double("attitude_rate_mdeg_s_per_frame", 180.0) : 180.0;
             double rRate = rcs.IsObject ? rcs.Double("roll_rate_mdeg_s_per_frame", 240.0) : 240.0;
+            bool hasKgPulse = rcs.IsObject && rcs.ContainsKey("kg_per_pulse_batch") && !rcs["kg_per_pulse_batch"].IsNull;
+            double kgPulse = hasKgPulse ? rcs.Double("kg_per_pulse_batch", 0.0) : 1.0;
+            if (tDv <= 0.0 || aRate <= 0.0 || rRate <= 0.0 || (hasKgPulse && kgPulse <= 0.0))
+            {
+                errors++;
+                rep.Findings.Add(new StudioSpaceFitFinding { Severity = "error", Code = "NON_POSITIVE_RCS_RATE", Message = "RCS authority rates and pulse propellant mass must be positive." });
+            }
             double dt = rcs.IsObject ? rcs.Double("damp_trans_mmps_per_frame", 15.0) : 15.0;
             double da = rcs.IsObject ? rcs.Double("damp_attitude_mdeg_s_per_frame", 90.0) : 90.0;
             double dr = rcs.IsObject ? rcs.Double("damp_roll_mdeg_s_per_frame", 120.0) : 120.0;
@@ -171,6 +209,122 @@ namespace TacSim.UI
                 }
             }
             return next;
+        }
+
+        public static JsonNode RepairSpaceFit(JsonNode doc, string entryId, out int fixedCount)
+        {
+            fixedCount = 0;
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            var def = next["entries"].IsObject && next["entries"][entryId].IsObject ? next["entries"][entryId]["def"] : null;
+            if (def == null || !def.IsObject) return doc;
+
+            int changes = 0;
+            var mounts = def["mounts"].AsArray();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            if (mounts != null)
+            {
+                for (int i = 0; i < mounts.Count; i++)
+                {
+                    var m = mounts[i];
+                    if (!m.IsObject) continue;
+                    string id = m.Str("id", string.Empty);
+                    string mRef = m.Str("mount", string.Empty);
+                    if (!string.IsNullOrEmpty(id))
+                    {
+                        if (!seen.Add(id))
+                        {
+                            int suffix = 2;
+                            string cand = $"{id}_{suffix}";
+                            while (!seen.Add(cand)) { suffix++; cand = $"{id}_{suffix}"; }
+                            m["id"] = JsonNode.FromString(cand);
+                            changes++;
+                        }
+                    }
+
+                    if (mRef.IndexOf("laser", StringComparison.Ordinal) >= 0)
+                    {
+                        string mode = m.Str("mode", "offence");
+                        var modesArr = m["modes"].AsArray();
+                        bool declaredHas = modesArr == null || modesArr.Count == 0;
+                        string firstValid = null;
+                        if (modesArr != null)
+                        {
+                            for (int k = 0; k < modesArr.Count; k++)
+                            {
+                                if (modesArr[k].Kind != JsonKind.String) continue;
+                                string mv = modesArr[k].AsString();
+                                if (mv == mode) declaredHas = true;
+                                if (firstValid == null && (mv == "defence" || mv == "offence")) firstValid = mv;
+                            }
+                        }
+                        if ((mode != "defence" && mode != "offence") || !declaredHas)
+                        {
+                            m["mode"] = JsonNode.FromString(firstValid ?? "defence");
+                            changes++;
+                        }
+                    }
+                    else if (mRef.IndexOf("rotary_pd", StringComparison.Ordinal) >= 0)
+                    {
+                        if (m.Int("magazine", 0) < 1000)
+                        {
+                            m["magazine"] = JsonNode.FromLong(2000L);
+                            changes++;
+                        }
+                    }
+                    else if (mRef.IndexOf("tubes", StringComparison.Ordinal) >= 0)
+                    {
+                        if (m.Int("magazine", 0) <= 0)
+                        {
+                            m["magazine"] = JsonNode.FromLong(8L);
+                            changes++;
+                        }
+                    }
+                    else if (mRef.IndexOf("spinal", StringComparison.Ordinal) >= 0)
+                    {
+                        if (m.Int("magazine", 0) <= 0)
+                        {
+                            m["magazine"] = JsonNode.FromLong(20L);
+                            changes++;
+                        }
+                    }
+                }
+            }
+
+            if (def.Int("decoys", 0) <= 0)
+            {
+                def["decoys"] = JsonNode.FromLong(4L);
+                changes++;
+            }
+
+            if (def["rcs"].IsObject)
+            {
+                var rcs = def["rcs"];
+                if (rcs.Double("trans_dv_mmps_per_frame", 0.0) <= 0.0) { rcs["trans_dv_mmps_per_frame"] = JsonNode.FromLong(40L); changes++; }
+                if (rcs.Double("attitude_rate_mdeg_s_per_frame", 0.0) <= 0.0) { rcs["attitude_rate_mdeg_s_per_frame"] = JsonNode.FromLong(200L); changes++; }
+                if (rcs.Double("roll_rate_mdeg_s_per_frame", 0.0) <= 0.0) { rcs["roll_rate_mdeg_s_per_frame"] = JsonNode.FromLong(240L); changes++; }
+                if (rcs.ContainsKey("kg_per_pulse_batch") && !rcs["kg_per_pulse_batch"].IsNull && rcs.Double("kg_per_pulse_batch", 0.0) <= 0.0)
+                {
+                    rcs["kg_per_pulse_batch"] = JsonNode.FromLong(15L);
+                    changes++;
+                }
+                double tDv = rcs.Double("trans_dv_mmps_per_frame", 40.0);
+                double aRate = rcs.Double("attitude_rate_mdeg_s_per_frame", 200.0);
+                double rRate = rcs.Double("roll_rate_mdeg_s_per_frame", 240.0);
+                int tp = RatioPct(rcs.Double("damp_trans_mmps_per_frame", 0.0), tDv);
+                int ap = RatioPct(rcs.Double("damp_attitude_mdeg_s_per_frame", 0.0), aRate);
+                int rp = RatioPct(rcs.Double("damp_roll_mdeg_s_per_frame", 0.0), rRate);
+                if (tp < 35 || tp > 75 || ap < 35 || ap > 75 || rp < 35 || rp > 75)
+                {
+                    rcs["damp_trans_mmps_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(tDv * 0.5)));
+                    rcs["damp_attitude_mdeg_s_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(aRate * 0.5)));
+                    rcs["damp_roll_mdeg_s_per_frame"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(rRate * 0.5)));
+                    changes++;
+                }
+            }
+
+            fixedCount = changes;
+            return changes > 0 ? next : doc;
         }
     }
 }

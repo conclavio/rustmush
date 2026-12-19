@@ -494,11 +494,8 @@ namespace TacSim.UI
 
                 var exits = JsonNode.NewArray();
                 exits.Add(MakeInteriorExit("airlock", "deck", new[] { "Inner Hatch <IN>;in;inner;deck", "Airlock <AL>;al;airlock;forward" }));
-                exits.Add(MakeInteriorExit("deck", "airlock", new[] { "Airlock <AL>;al;airlock;forward", "Inner Hatch <IN>;in;inner;deck" }));
                 exits.Add(MakeInteriorExit("deck", "bridge", new[] { "Bridge <U>;bridge;up;u", "Passage <D>;deck;passage;down;d" }));
-                exits.Add(MakeInteriorExit("bridge", "deck", new[] { "Passage <D>;deck;passage;down;d", "Bridge <U>;bridge;up;u" }));
                 exits.Add(MakeInteriorExit("deck", "engineering", new[] { "Engineering <E>;e;engineering;aft", "Passage <F>;f;deck;passage;forward" }));
-                exits.Add(MakeInteriorExit("engineering", "deck", new[] { "Passage <F>;f;deck;passage;forward", "Engineering <E>;e;engineering;aft" }));
 
                 var gauges = JsonNode.NewObject();
                 gauges["cargo"] = MakeStringArray(new[] { "deck", "bridge" });

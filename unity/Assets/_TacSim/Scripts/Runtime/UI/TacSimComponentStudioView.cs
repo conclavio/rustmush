@@ -991,6 +991,14 @@ namespace TacSim.UI
             return fixedCount;
         }
 
+        public int TriggerRepairSpaceFit()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return 0;
+            var next = TacSimSpaceFitAuditModel.RepairSpaceFit(_doc, _entryId, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Healed {fixedCount} space fit issue(s) on {_entryId}.");
+            return fixedCount;
+        }
+
         public void TriggerNormalizeGroundWeaponBounds()
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
