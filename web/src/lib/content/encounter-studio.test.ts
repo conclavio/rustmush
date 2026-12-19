@@ -65,7 +65,8 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
     const uneven = mutateScenarioSpawn(doc, 0, "red", { type: "add", cell: [101, 97] });
     const rep2 = analyzeProvingScenarios(uneven);
     expect(rep2.scenarios[0]!.red.length).toBe(2);
-    expect(rep2.warnings.length).toBe(1);
+    // Flags both asymmetric counts AND non-6 deployment count per side (B-127)
+    expect(rep2.warnings.length).toBe(2);
   });
 
   it("analyzes space picket cast orbital closest approach and validates 64-hex digests", () => {
@@ -151,7 +152,7 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
     expect(picketAfter.intercept?.closingSpeedMs).toBeGreaterThan(10);
     expect(auditPicketCast(aligned.doc).encounterScore).toBe(100);
 
-    // Cross-team collision + centerline mirror collision
+    // Cross-team collision + centerline mirror collision + 6-per-side enforcement (B-127)
     const collidingScenarios: JsonValue = {
       format: 1,
       ground: "tacsim.arena.proving_ground",
@@ -161,10 +162,24 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
         { name: "centerline", mode: "skirmish", red: [[128, 97]], blue: [] },
       ],
     };
-    expect(auditProvingScenarios(collidingScenarios).errorCount).toBe(1);
+    const scAuditBefore = auditProvingScenarios(collidingScenarios);
+    expect(scAuditBefore.errorCount).toBe(3); // 1 cell collision + 2 non-6 deployment errors
     const repairedSc = repairProvingScenarios(collidingScenarios);
     expect(repairedSc.fixedCount).toBeGreaterThanOrEqual(2);
+    const repScAfter = analyzeProvingScenarios(repairedSc.doc);
+    expect(repScAfter.scenarios[0]!.red).toHaveLength(6);
+    expect(repScAfter.scenarios[0]!.blue).toHaveLength(6);
+    expect(repScAfter.scenarios[1]!.red).toHaveLength(6);
+    expect(repScAfter.scenarios[1]!.blue).toHaveLength(6);
     expect(auditProvingScenarios(repairedSc.doc).encounterScore).toBe(100);
+
+    // Picket cast stale doctrine_sha256 detection and resync (B-127)
+    const doctrineSources = { picket: "fn think(v, c) { hold(); }\n" };
+    const staleAudit = auditPicketCast(aligned.doc, null, doctrineSources);
+    expect(staleAudit.findings.some((f) => f.code === "STALE_DOCTRINE_SHA256" && f.subject === "corvette")).toBe(true);
+    const resyncedPicket = alignPicketInterceptVector(aligned.doc, doctrineSources);
+    expect(resyncedPicket.fixedCount).toBeGreaterThanOrEqual(1);
+    expect(auditPicketCast(resyncedPicket.doc, null, doctrineSources).encounterScore).toBe(100);
 
     // Schema 5 raider duplicate ID, unit resolve_permille overflow, bad director thresholds, bad schema
     const badRaiders: JsonValue = {

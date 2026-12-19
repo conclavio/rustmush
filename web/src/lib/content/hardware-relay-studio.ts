@@ -88,6 +88,16 @@ export interface RelayNetworkReport {
 }
 
 const CLASS_LABELS = ["Class I", "Class II", "Class III"] as const;
+export const MAX_MONTHLY_DIES = 1024;
+export const MAX_DIE_CHAIN_LINES = 4;
+export const MAX_DIE_CHAIN_UNITS = 1000;
+export const FORBIDDEN_DIE_CHAIN_GOOD = "tacsim.electronics";
+export const REQUIRED_TANK_MINOR = 10_000_000;
+export const REQUIRED_FITTING_MINOR = 10_000;
+
+function compareOrdinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -130,11 +140,19 @@ export function analyzeGovernedHardware(
   const prices = priceLookup(goods);
   const warnings: string[] = [];
 
+  const ungovernMinor = Number(def.ungovern_minor ?? 10_000);
+  const fittingMinor = Number(def.fitting_minor ?? REQUIRED_FITTING_MINOR);
   if (!Number.isFinite(tankMinor) || tankMinor <= 0) {
     warnings.push("Tank reference price (tank_minor) must be positive.");
   }
   if (fittingFeeCr < 0 || ungovernFeeCr < 0) {
     warnings.push("Hardware fitting and ungovern fees cannot be negative.");
+  }
+  if (Number.isFinite(ungovernMinor) && (ungovernMinor < 1 || ungovernMinor > tankMinor)) {
+    warnings.push(`Ungovern fee (${ungovernMinor} minor) must lie in 1..${tankMinor}.`);
+  }
+  if (Number.isFinite(fittingMinor) && fittingMinor !== REQUIRED_FITTING_MINOR) {
+    warnings.push(`Fitting fee (${fittingMinor} minor) must match v1 protocol (${REQUIRED_FITTING_MINOR}).`);
   }
 
   const tiers: HardwareClassTierSummary[] = [];
@@ -151,6 +169,11 @@ export function analyzeGovernedHardware(
     const seenGoods = new Set<string>();
     let materialCostCr = 0;
     let hasInvalidLine = false;
+    let prevGood: string | null = null;
+    let outOfOrder = false;
+    if (rawLines.length > MAX_DIE_CHAIN_LINES) {
+      warnings.push(`${CLASS_LABELS[i]} die chain names ${rawLines.length} goods (loader max ${MAX_DIE_CHAIN_LINES}).`);
+    }
     for (const item of rawLines) {
       if (!isRecord(item)) {
         hasInvalidLine = true;
@@ -160,6 +183,12 @@ export function analyzeGovernedHardware(
       const rawUnits = Number(item.units ?? 0);
       if (!good || !Number.isFinite(rawUnits) || rawUnits <= 0) {
         hasInvalidLine = true;
+      }
+      if (Number.isFinite(rawUnits) && rawUnits > MAX_DIE_CHAIN_UNITS) {
+        warnings.push(`${CLASS_LABELS[i]} die chain "${good}" takes ${rawUnits} units (loader max ${MAX_DIE_CHAIN_UNITS}).`);
+      }
+      if (good === FORBIDDEN_DIE_CHAIN_GOOD) {
+        warnings.push(`${CLASS_LABELS[i]} die chain cannot require "${FORBIDDEN_DIE_CHAIN_GOOD}".`);
       }
       const units = Math.max(0, Number.isFinite(rawUnits) ? rawUnits : 0);
       const known = prices.has(good);
@@ -172,11 +201,18 @@ export function analyzeGovernedHardware(
           warnings.push(`${CLASS_LABELS[i]} die chain repeats commodity "${good}".`);
         } else {
           seenGoods.add(good);
+          if (prevGood !== null && compareOrdinal(prevGood, good) >= 0) {
+            outOfOrder = true;
+          }
+          prevGood = good;
         }
       }
       if (goods.length > 0 && !known && good) {
         warnings.push(`${CLASS_LABELS[i]} die chain references unknown commodity "${good}".`);
       }
+    }
+    if (outOfOrder) {
+      warnings.push(`${CLASS_LABELS[i]} die chain commodities must be in strictly ascending order.`);
     }
     if (hasInvalidLine) {
       warnings.push(`${CLASS_LABELS[i]} die chain contains a line with missing commodity or non-positive units.`);
@@ -188,6 +224,8 @@ export function analyzeGovernedHardware(
 
     if (dies <= 0) {
       warnings.push(`${CLASS_LABELS[i]} monthly die quota is zero (halted supply).`);
+    } else if (dies > MAX_MONTHLY_DIES) {
+      warnings.push(`${CLASS_LABELS[i]} monthly die quota (${dies}) exceeds loader max ${MAX_MONTHLY_DIES}.`);
     }
     if (grossMarginCr < 0) {
       warnings.push(
@@ -264,7 +302,12 @@ export function updateHardwareClassTuple(
   const entry = entries[entryId];
   if (!entry || !isRecord(entry.def)) return doc;
   const cur = readThreeNumbers(entry.def[field], [1, 2, 4]);
-  cur[classIndex] = Math.max(0, Math.round(nextValue));
+  const rounded = Math.round(nextValue);
+  if (field === "monthly_dies") {
+    cur[classIndex] = Math.max(1, Math.min(MAX_MONTHLY_DIES, rounded));
+  } else {
+    cur[classIndex] = Math.max(1, rounded);
+  }
   entry.def[field] = cur;
   return clone as JsonValue;
 }
@@ -293,8 +336,8 @@ export function mutateDieChainLine(
         chain[i] = raw
           .filter(isRecord)
           .map((item) => ({
-            good: String(item.good ?? ""),
-            units: Math.max(1, Number(item.units ?? 1)),
+            good: String(item.good ?? "").trim(),
+            units: Math.max(1, Math.min(MAX_DIE_CHAIN_UNITS, Math.round(Number(item.units ?? 1)))),
           }));
       }
     }
@@ -302,13 +345,31 @@ export function mutateDieChainLine(
 
   const bucket = chain[classIndex]!;
   if (action.type === "add") {
-    bucket.push({ good: action.good.trim() || "strategic_ore", units: Math.max(1, Math.round(action.units)) });
+    const cleanGood = action.good.trim() || "strategic_ore";
+    if (cleanGood === FORBIDDEN_DIE_CHAIN_GOOD) return doc;
+    const clampedUnits = Math.max(1, Math.min(MAX_DIE_CHAIN_UNITS, Math.round(action.units)));
+    const existing = bucket.find((l) => l.good === cleanGood);
+    if (existing || bucket.length >= MAX_DIE_CHAIN_LINES) return doc;
+    bucket.push({ good: cleanGood, units: clampedUnits });
+    bucket.sort((a, b) => compareOrdinal(a.good, b.good));
   } else if (action.type === "update" && bucket[action.lineIndex]) {
     const existing = bucket[action.lineIndex]!;
-    bucket[action.lineIndex] = {
-      good: action.good !== undefined ? action.good : existing.good,
-      units: action.units !== undefined ? Math.max(1, Math.round(action.units)) : existing.units,
-    };
+    const nextGood = action.good !== undefined ? action.good.trim() : existing.good;
+    if (!nextGood || nextGood === FORBIDDEN_DIE_CHAIN_GOOD) return doc;
+    const nextUnits =
+      action.units !== undefined
+        ? Math.max(1, Math.min(MAX_DIE_CHAIN_UNITS, Math.round(action.units)))
+        : existing.units;
+    bucket[action.lineIndex] = { good: nextGood, units: nextUnits };
+    // Merge any duplicate created by renaming good, then maintain loader's strictly ascending order
+    const byGood = new Map<string, number>();
+    for (const line of bucket) {
+      byGood.set(line.good, Math.min(MAX_DIE_CHAIN_UNITS, (byGood.get(line.good) ?? 0) + line.units));
+    }
+    chain[classIndex] = [...byGood.entries()]
+      .sort(([a], [b]) => compareOrdinal(a, b))
+      .slice(0, MAX_DIE_CHAIN_LINES)
+      .map(([good, units]) => ({ good, units }));
   } else if (action.type === "remove") {
     chain[classIndex] = bucket.filter((_, idx) => idx !== action.lineIndex);
   }
@@ -361,20 +422,21 @@ export function repairGovernedHardware(
   const divisor = Math.pow(10, scale);
   const prices = priceLookup(goods);
 
-  // 1. Clamp integration_permille and non-negative fees / positive tank reference
-  const rawTankMinor = Number(def.tank_minor ?? 10_000_000);
+  // 1. Clamp integration_permille and loader-valid fees / tank reference
+  const rawTankMinor = Number(def.tank_minor ?? REQUIRED_TANK_MINOR);
   if (!Number.isFinite(rawTankMinor) || rawTankMinor <= 0) {
-    def.tank_minor = 10_000_000;
+    def.tank_minor = REQUIRED_TANK_MINOR;
     fixedCount++;
   }
-  const rawFitting = Number(def.fitting_minor ?? 10_000);
-  if (!Number.isFinite(rawFitting) || rawFitting < 0) {
-    def.fitting_minor = 0;
+  const effectiveTankMinor = Number(def.tank_minor ?? REQUIRED_TANK_MINOR);
+  const rawFitting = Number(def.fitting_minor ?? REQUIRED_FITTING_MINOR);
+  if (!Number.isFinite(rawFitting) || rawFitting !== REQUIRED_FITTING_MINOR) {
+    def.fitting_minor = REQUIRED_FITTING_MINOR;
     fixedCount++;
   }
-  const rawUngovern = Number(def.ungovern_minor ?? 10_000);
-  if (!Number.isFinite(rawUngovern) || rawUngovern < 0) {
-    def.ungovern_minor = 0;
+  const rawUngovern = Number(def.ungovern_minor ?? REQUIRED_FITTING_MINOR);
+  if (!Number.isFinite(rawUngovern) || rawUngovern < 1 || rawUngovern > effectiveTankMinor) {
+    def.ungovern_minor = Math.max(1, Math.min(effectiveTankMinor, Number.isFinite(rawUngovern) && rawUngovern > 0 ? Math.round(rawUngovern) : REQUIRED_FITTING_MINOR));
     fixedCount++;
   }
   const rawPerm = Number(def.integration_permille ?? 100);
@@ -386,7 +448,7 @@ export function repairGovernedHardware(
     fixedCount++;
   }
 
-  // 2. Merge duplicate commodities inside each class die_chain
+  // 2. Merge duplicates, drop forbidden good, clamp units 1..1000, sort ascending, cap <= 4 lines
   const rawChain = Array.isArray(def.die_chain) ? def.die_chain : [];
   const nextChain: Array<Array<{ good: string; units: number }>> = [[], [], []];
   const matCostsCr = [0, 0, 0];
@@ -394,6 +456,7 @@ export function repairGovernedHardware(
   for (let i = 0; i < 3; i++) {
     const rawLines = Array.isArray(rawChain[i]) ? (rawChain[i] as unknown[]) : [];
     const byGood = new Map<string, number>();
+    const inputOrder: string[] = [];
     for (const item of rawLines) {
       if (!isRecord(item)) {
         chainChanged = true;
@@ -401,15 +464,27 @@ export function repairGovernedHardware(
       }
       const g = String(item.good ?? "").trim();
       const rawU = Number(item.units ?? 1);
-      const u = Number.isFinite(rawU) ? Math.max(1, Math.round(rawU)) : 1;
-      if (!g) {
+      const u = Number.isFinite(rawU)
+        ? Math.max(1, Math.min(MAX_DIE_CHAIN_UNITS, Math.round(rawU)))
+        : 1;
+      if (!g || g === FORBIDDEN_DIE_CHAIN_GOOD) {
         chainChanged = true;
         continue;
       }
       if (byGood.has(g) || !Number.isFinite(rawU) || rawU !== u) chainChanged = true;
-      byGood.set(g, (byGood.get(g) ?? 0) + u);
+      else inputOrder.push(g);
+      byGood.set(g, Math.min(MAX_DIE_CHAIN_UNITS, (byGood.get(g) ?? 0) + u));
     }
-    const merged = [...byGood.entries()].map(([good, units]) => ({ good, units }));
+    const sortedEntries = [...byGood.entries()].sort(([a], [b]) => compareOrdinal(a, b));
+    if (
+      sortedEntries.length > MAX_DIE_CHAIN_LINES ||
+      sortedEntries.some(([g], idx) => inputOrder[idx] !== g)
+    ) {
+      chainChanged = true;
+    }
+    const merged = sortedEntries
+      .slice(0, MAX_DIE_CHAIN_LINES)
+      .map(([good, units]) => ({ good, units }));
     nextChain[i] = merged;
     let cost = 0;
     for (const line of merged) {
@@ -422,12 +497,12 @@ export function repairGovernedHardware(
     fixedCount++;
   }
 
-  // 3. Enforce positive, non-increasing monthly_dies (Class I >= II >= III >= 1)
+  // 3. Enforce bounded, non-increasing monthly_dies (1024 >= Class I >= II >= III >= 1)
   const rawDies = readThreeNumbers(def.monthly_dies, [64, 16, 4]);
   const nextDies: [number, number, number] = [
-    Math.max(1, Math.round(rawDies[0])),
-    Math.max(1, Math.round(rawDies[1])),
-    Math.max(1, Math.round(rawDies[2])),
+    Math.max(1, Math.min(MAX_MONTHLY_DIES, Math.round(rawDies[0]))),
+    Math.max(1, Math.min(MAX_MONTHLY_DIES, Math.round(rawDies[1]))),
+    Math.max(1, Math.min(MAX_MONTHLY_DIES, Math.round(rawDies[2]))),
   ];
   if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];
   if (nextDies[2] > nextDies[1]) nextDies[1] = nextDies[2];

@@ -18,6 +18,7 @@
     duplicateCabTemplate,
     duplicateGoodRow,
     duplicateRulesPackEntry,
+    isLaserSpaceMountId,
     nextUniqueMountId,
     parseSpaceMountSummary,
     removeCabTemplate,
@@ -26,6 +27,7 @@
     removeRulesPackEntry,
     removeSpaceFitMount,
     removeWeaponBand,
+    spaceMountMagazineCap,
     toggleCabTemplateUnit,
     updateCabTemplateLogistics,
     updateGoodRow,
@@ -110,6 +112,32 @@
 
   let selectedId = $state<string>("");
   let searchQuery = $state<string>("");
+
+  function commitBoundedInt(
+    raw: string,
+    min: number,
+    max: number,
+    fallback: number,
+    clampOnCommit: boolean,
+    apply: (v: number) => void,
+  ): void {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      if (clampOnCommit) apply(Math.max(min, Math.min(max, fallback)));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      if (clampOnCommit) apply(Math.max(min, Math.min(max, fallback)));
+      return;
+    }
+    const rounded = Math.round(parsed);
+    if (clampOnCommit) {
+      apply(Math.max(min, Math.min(max, rounded)));
+    } else if (rounded >= min && rounded <= max) {
+      apply(rounded);
+    }
+  }
 
   const shape = $derived(detectComponentDocShape(documentJson));
   const goodsCatalog = $derived(catalog?.goods ?? []);
@@ -333,62 +361,118 @@
                 </select>
               </label>
               <label class="field-label">
-                <span>Cycle ms (≥ 5000 ms CC.2 floor)</span>
+                <span>Cycle ms (5000..3600000 ms CC.2 floor)</span>
                 <input
                   type="number"
                   min="5000"
+                  max="3600000"
                   step="500"
                   value={Number(def.cycle_ms ?? 6000)}
                   oninput={(e) =>
-                    patchRuleDef(activeRuleEntry.id, {
-                      cycle_ms: Math.max(
-                        5000,
-                        Number((e.currentTarget as HTMLInputElement).value) || 5000,
-                      ),
-                    })}
+                    commitBoundedInt(
+                      (e.currentTarget as HTMLInputElement).value,
+                      5000,
+                      3600000,
+                      5000,
+                      false,
+                      (cycle_ms) => patchRuleDef(activeRuleEntry.id, { cycle_ms }),
+                    )}
+                  onchange={(e) =>
+                    commitBoundedInt(
+                      (e.currentTarget as HTMLInputElement).value,
+                      5000,
+                      3600000,
+                      5000,
+                      true,
+                      (cycle_ms) => patchRuleDef(activeRuleEntry.id, { cycle_ms }),
+                    )}
                 />
               </label>
               <label class="field-label">
-                <span>Burst Rounds</span>
+                <span>Burst Rounds (1..1000)</span>
                 <input
                   type="number"
                   min="1"
+                  max="1000"
                   value={Number(def.burst_rounds ?? 1)}
                   oninput={(e) =>
-                    patchRuleDef(activeRuleEntry.id, {
-                      burst_rounds: Math.max(
-                        1,
-                        Number((e.currentTarget as HTMLInputElement).value) || 1,
-                      ),
-                    })}
+                    commitBoundedInt(
+                      (e.currentTarget as HTMLInputElement).value,
+                      1,
+                      1000,
+                      1,
+                      false,
+                      (burst_rounds) => patchRuleDef(activeRuleEntry.id, { burst_rounds }),
+                    )}
+                  onchange={(e) =>
+                    commitBoundedInt(
+                      (e.currentTarget as HTMLInputElement).value,
+                      1,
+                      1000,
+                      1,
+                      true,
+                      (burst_rounds) => patchRuleDef(activeRuleEntry.id, { burst_rounds }),
+                    )}
                 />
               </label>
               <label class="field-label">
                 <span>Muzzle Speed (cm/s)</span>
                 <input
                   type="number"
-                  min="0"
+                  min={String(def.delivery ?? "direct") === "beam" ? "0" : "1"}
+                  max={String(def.delivery ?? "direct") === "beam" ? "0" : "3000000000"}
                   step="5000"
-                  value={Number(def.muzzle_speed_cms ?? 0)}
-                  oninput={(e) =>
-                    patchRuleDef(activeRuleEntry.id, {
-                      muzzle_speed_cms: Math.max(
-                        0,
-                        Number((e.currentTarget as HTMLInputElement).value) || 0,
-                      ),
-                    })}
+                  disabled={String(def.delivery ?? "direct") === "beam"}
+                  value={String(def.delivery ?? "direct") === "beam" ? 0 : Number(def.muzzle_speed_cms ?? 0)}
+                  oninput={(e) => {
+                    const isBeam = String(def.delivery ?? "direct") === "beam";
+                    commitBoundedInt(
+                      (e.currentTarget as HTMLInputElement).value,
+                      isBeam ? 0 : 1,
+                      isBeam ? 0 : 3_000_000_000,
+                      isBeam ? 0 : 100000,
+                      false,
+                      (muzzle_speed_cms) => patchRuleDef(activeRuleEntry.id, { muzzle_speed_cms }),
+                    );
+                  }}
+                  onchange={(e) => {
+                    const isBeam = String(def.delivery ?? "direct") === "beam";
+                    commitBoundedInt(
+                      (e.currentTarget as HTMLInputElement).value,
+                      isBeam ? 0 : 1,
+                      isBeam ? 0 : 3_000_000_000,
+                      isBeam ? 0 : 100000,
+                      true,
+                      (muzzle_speed_cms) => patchRuleDef(activeRuleEntry.id, { muzzle_speed_cms }),
+                    );
+                  }}
                 />
               </label>
               <label class="field-label">
-                <span>Heat per Shot</span>
+                <span>Heat per Shot (0..100000)</span>
                 <input
                   type="number"
                   min="0"
+                  max="100000"
                   value={Number(def.heat_per_shot ?? 0)}
                   oninput={(e) =>
-                    patchRuleDef(activeRuleEntry.id, {
-                      heat_per_shot: Number((e.currentTarget as HTMLInputElement).value) || 0,
-                    })}
+                    commitBoundedInt(
+                      (e.currentTarget as HTMLInputElement).value,
+                      0,
+                      100000,
+                      0,
+                      false,
+                      (heat_per_shot) => patchRuleDef(activeRuleEntry.id, { heat_per_shot }),
+                    )}
+                  onchange={(e) =>
+                    commitBoundedInt(
+                      (e.currentTarget as HTMLInputElement).value,
+                      0,
+                      100000,
+                      0,
+                      true,
+                      (heat_per_shot) => patchRuleDef(activeRuleEntry.id, { heat_per_shot }),
+                    )}
                 />
               </label>
               <label class="field-label">
@@ -472,38 +556,79 @@
                       <span>Range (m)</span>
                       <input
                         type="number"
-                        min="10"
+                        min="1"
+                        max="100000"
                         step="50"
                         value={Math.round(Number(band.max_range_cm ?? 0) / 100)}
                         oninput={(e) =>
                           documentJson &&
-                          onChange(
-                            updateWeaponBand(documentJson, activeRuleEntry.id, idx, {
-                              max_range_cm:
-                                Math.max(
-                                  10,
-                                  Number((e.currentTarget as HTMLInputElement).value) || 10,
-                                ) * 100,
-                            }),
+                          commitBoundedInt(
+                            (e.currentTarget as HTMLInputElement).value,
+                            1,
+                            100000,
+                            10,
+                            false,
+                            (rangeM) =>
+                              onChange(
+                                updateWeaponBand(documentJson, activeRuleEntry.id, idx, {
+                                  max_range_cm: rangeM * 100,
+                                }),
+                              ),
+                          )}
+                        onchange={(e) =>
+                          documentJson &&
+                          commitBoundedInt(
+                            (e.currentTarget as HTMLInputElement).value,
+                            1,
+                            100000,
+                            10,
+                            true,
+                            (rangeM) =>
+                              onChange(
+                                updateWeaponBand(documentJson, activeRuleEntry.id, idx, {
+                                  max_range_cm: rangeM * 100,
+                                }),
+                              ),
                           )}
                       />
                     </label>
                     <label class="inline-num">
-                      <span>mrad</span>
+                      <span>mrad (1..10000)</span>
                       <input
                         type="number"
-                        min="0"
-                        step="0.5"
-                        value={Number(band.dispersion_mrad ?? 0)}
+                        min="1"
+                        max="10000"
+                        step="1"
+                        value={Number(band.dispersion_mrad ?? 1)}
                         oninput={(e) =>
                           documentJson &&
-                          onChange(
-                            updateWeaponBand(documentJson, activeRuleEntry.id, idx, {
-                              dispersion_mrad: Math.max(
-                                0,
-                                Number((e.currentTarget as HTMLInputElement).value) || 0,
+                          commitBoundedInt(
+                            (e.currentTarget as HTMLInputElement).value,
+                            1,
+                            10000,
+                            1,
+                            false,
+                            (dispersion_mrad) =>
+                              onChange(
+                                updateWeaponBand(documentJson, activeRuleEntry.id, idx, {
+                                  dispersion_mrad,
+                                }),
                               ),
-                            }),
+                          )}
+                        onchange={(e) =>
+                          documentJson &&
+                          commitBoundedInt(
+                            (e.currentTarget as HTMLInputElement).value,
+                            1,
+                            10000,
+                            1,
+                            true,
+                            (dispersion_mrad) =>
+                              onChange(
+                                updateWeaponBand(documentJson, activeRuleEntry.id, idx, {
+                                  dispersion_mrad,
+                                }),
+                              ),
                           )}
                       />
                     </label>
@@ -999,255 +1124,319 @@
               </label>
               {#if mountSummary.familyKind === "tubes"}
                 <label class="field-label">
-                  <span>Salvo Size</span>
+                  <span>Salvo Size (1..8)</span>
                   <input
                     type="number"
                     min="1"
+                    max="8"
                     value={Number(p.salvo ?? 2)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", {
-                          salvo: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 8, 1, false, (salvo) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", { salvo })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 8, 1, true, (salvo) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", { salvo })),
                       )}
                   />
                 </label>
                 <label class="field-label">
-                  <span>Reload (ms)</span>
+                  <span>Reload (5000..3600000 ms)</span>
                   <input
                     type="number"
-                    min="1000"
+                    min="5000"
+                    max="3600000"
                     step="500"
                     value={Number(p.reload_ms ?? 8000)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", {
-                          reload_ms: Math.max(1000, Number((e.currentTarget as HTMLInputElement).value) || 1000),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 5000, 3600000, 5000, false, (reload_ms) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", { reload_ms })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 5000, 3600000, 5000, true, (reload_ms) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", { reload_ms })),
                       )}
                   />
                 </label>
                 <label class="field-label">
-                  <span>Warhead Damage</span>
+                  <span>Warhead Damage (1..100000)</span>
                   <input
                     type="number"
                     min="1"
+                    max="100000"
                     value={Number(p.warhead_damage ?? 180)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", {
-                          warhead_damage: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 100000, 1, false, (warhead_damage) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", { warhead_damage })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 100000, 1, true, (warhead_damage) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", { warhead_damage })),
                       )}
                   />
                 </label>
                 <label class="field-label">
-                  <span>Torpedo Delta-V (m/s)</span>
+                  <span>Torpedo Delta-V (1..100000 m/s)</span>
                   <input
                     type="number"
-                    min="500"
+                    min="1"
+                    max="100000"
                     step="500"
                     value={Number(p.dv_mps ?? 12000)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", {
-                          dv_mps: Math.max(500, Number((e.currentTarget as HTMLInputElement).value) || 500),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 100000, 500, false, (dv_mps) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", { dv_mps })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 100000, 500, true, (dv_mps) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "tubes", { dv_mps })),
                       )}
                   />
                 </label>
               {:else if mountSummary.familyKind === "laser"}
                 <label class="field-label">
-                  <span>Base Damage</span>
+                  <span>Base Damage (1..100000)</span>
                   <input
                     type="number"
                     min="1"
+                    max="100000"
                     value={Number(p.base_damage ?? 30)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", {
-                          base_damage: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 100000, 1, false, (base_damage) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", { base_damage })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 100000, 1, true, (base_damage) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", { base_damage })),
                       )}
                   />
                 </label>
                 <label class="field-label">
-                  <span>Half-Damage Falloff (m)</span>
+                  <span>Half-Damage Falloff (1000..2000000 m)</span>
                   <input
                     type="number"
                     min="1000"
+                    max="2000000"
                     step="1000"
                     value={Number(p.falloff_half_m ?? 25000)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", {
-                          falloff_half_m: Math.max(1000, Number((e.currentTarget as HTMLInputElement).value) || 1000),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1000, 2000000, 1000, false, (falloff_half_m) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", { falloff_half_m })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1000, 2000000, 1000, true, (falloff_half_m) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", { falloff_half_m })),
                       )}
                   />
                 </label>
                 <label class="field-label">
-                  <span>Max Range (m)</span>
+                  <span>Max Range (1..2000000 m)</span>
                   <input
                     type="number"
-                    min="5000"
+                    min="1"
+                    max="2000000"
                     step="5000"
                     value={Number(p.max_range_m ?? 150000)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", {
-                          max_range_m: Math.max(5000, Number((e.currentTarget as HTMLInputElement).value) || 5000),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 2000000, 5000, false, (max_range_m) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", { max_range_m })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 2000000, 5000, true, (max_range_m) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", { max_range_m })),
                       )}
                   />
                 </label>
                 <label class="field-label">
-                  <span>Missile Defense Range (m)</span>
+                  <span>Missile Defense Range (1..2000000 m)</span>
                   <input
                     type="number"
-                    min="1000"
+                    min="1"
+                    max="2000000"
                     step="1000"
                     value={Number(p.defence_range_m ?? 45000)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", {
-                          defence_range_m: Math.max(1000, Number((e.currentTarget as HTMLInputElement).value) || 1000),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 2000000, 1000, false, (defence_range_m) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", { defence_range_m })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 2000000, 1000, true, (defence_range_m) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "laser", { defence_range_m })),
                       )}
                   />
                 </label>
               {:else if mountSummary.familyKind === "spinal"}
                 <label class="field-label">
-                  <span>Muzzle Velocity (m/s)</span>
+                  <span>Muzzle Velocity (1000..1000000 m/s)</span>
                   <input
                     type="number"
                     min="1000"
+                    max="1000000"
                     step="1000"
                     value={Number(p.muzzle_mps ?? 20000)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", {
-                          muzzle_mps: Math.max(1000, Number((e.currentTarget as HTMLInputElement).value) || 1000),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1000, 1000000, 1000, false, (muzzle_mps) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", { muzzle_mps })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1000, 1000000, 1000, true, (muzzle_mps) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", { muzzle_mps })),
                       )}
                   />
                 </label>
                 <label class="field-label">
-                  <span>Round Damage</span>
+                  <span>Round Damage (1..100000)</span>
                   <input
                     type="number"
                     min="1"
+                    max="100000"
                     value={Number(p.round_damage ?? 145)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", {
-                          round_damage: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 100000, 1, false, (round_damage) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", { round_damage })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 100000, 1, true, (round_damage) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", { round_damage })),
                       )}
                   />
                 </label>
                 <label class="field-label">
-                  <span>Max Range (m)</span>
+                  <span>Max Range (1..2000000 m)</span>
                   <input
                     type="number"
-                    min="10000"
+                    min="1"
+                    max="2000000"
                     step="10000"
                     value={Number(p.max_range_m ?? 250000)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", {
-                          max_range_m: Math.max(10000, Number((e.currentTarget as HTMLInputElement).value) || 10000),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 2000000, 10000, false, (max_range_m) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", { max_range_m })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 2000000, 10000, true, (max_range_m) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", { max_range_m })),
                       )}
                   />
                 </label>
                 <label class="field-label">
-                  <span>Cycle (ms)</span>
+                  <span>Cycle (5000..3600000 ms)</span>
                   <input
                     type="number"
-                    min="1000"
+                    min="5000"
+                    max="3600000"
                     step="500"
                     value={Number(p.cycle_ms ?? 6000)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", {
-                          cycle_ms: Math.max(1000, Number((e.currentTarget as HTMLInputElement).value) || 1000),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 5000, 3600000, 5000, false, (cycle_ms) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", { cycle_ms })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 5000, 3600000, 5000, true, (cycle_ms) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "spinal", { cycle_ms })),
                       )}
                   />
                 </label>
               {:else if mountSummary.familyKind === "point_defence"}
                 <label class="field-label">
-                  <span>Envelope (m)</span>
+                  <span>Envelope (1..2000000 m)</span>
                   <input
                     type="number"
-                    min="500"
+                    min="1"
+                    max="2000000"
                     step="500"
                     value={Number(p.envelope_m ?? 4000)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", {
-                          envelope_m: Math.max(500, Number((e.currentTarget as HTMLInputElement).value) || 500),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 2000000, 500, false, (envelope_m) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", { envelope_m })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 2000000, 500, true, (envelope_m) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", { envelope_m })),
                       )}
                   />
                 </label>
                 <label class="field-label">
-                  <span>Damage per Burst</span>
+                  <span>Damage per Burst (1..1000)</span>
                   <input
                     type="number"
                     min="1"
+                    max="1000"
                     value={Number(p.damage_per_burst ?? 50)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", {
-                          damage_per_burst: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 1000, 1, false, (damage_per_burst) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", { damage_per_burst })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 1000, 1, true, (damage_per_burst) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", { damage_per_burst })),
                       )}
                   />
                 </label>
                 <label class="field-label">
-                  <span>Cycle (ms)</span>
+                  <span>Cycle (250..3600000 ms)</span>
                   <input
                     type="number"
-                    min="100"
-                    step="100"
+                    min="250"
+                    max="3600000"
+                    step="50"
                     value={Number(p.cycle_ms ?? 500)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", {
-                          cycle_ms: Math.max(100, Number((e.currentTarget as HTMLInputElement).value) || 100),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 250, 3600000, 250, false, (cycle_ms) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", { cycle_ms })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 250, 3600000, 250, true, (cycle_ms) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", { cycle_ms })),
                       )}
                   />
                 </label>
                 <label class="field-label">
-                  <span>Burst Rounds</span>
+                  <span>Burst Rounds (1..10000)</span>
                   <input
                     type="number"
                     min="1"
+                    max="10000"
                     value={Number(p.burst_rounds ?? 50)}
                     oninput={(e) =>
                       documentJson &&
-                      onChange(
-                        updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", {
-                          burst_rounds: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1),
-                        }),
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 10000, 1, false, (burst_rounds) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", { burst_rounds })),
+                      )}
+                    onchange={(e) =>
+                      documentJson &&
+                      commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 10000, 1, true, (burst_rounds) =>
+                        onChange(updateSpaceMountFamily(documentJson, activeRuleEntry.id, "point_defence", { burst_rounds })),
                       )}
                   />
                 </label>
@@ -1280,43 +1469,48 @@
                 />
               </label>
               <label class="field-label">
-                <span>Decoy Countermeasures</span>
+                <span>Decoy Countermeasures (0..64)</span>
                 <input
                   type="number"
                   min="0"
+                  max="64"
                   value={Number(def.decoys ?? 0)}
                   oninput={(e) =>
-                    patchRuleDef(activeRuleEntry.id, {
-                      decoys: Math.max(0, Number((e.currentTarget as HTMLInputElement).value) || 0),
-                    })}
+                    commitBoundedInt((e.currentTarget as HTMLInputElement).value, 0, 64, 0, false, (decoys) =>
+                      patchRuleDef(activeRuleEntry.id, { decoys }),
+                    )}
+                  onchange={(e) =>
+                    commitBoundedInt((e.currentTarget as HTMLInputElement).value, 0, 64, 0, true, (decoys) =>
+                      patchRuleDef(activeRuleEntry.id, { decoys }),
+                    )}
                 />
               </label>
               <label class="field-label">
-                <span>RCS Attitude (mdeg/s/frame)</span>
+                <span>RCS Attitude (1..10000 mdeg/s/frame)</span>
                 <input
                   type="number"
-                  min="10"
+                  min="1"
+                  max="10000"
                   value={Number(rcs.attitude_rate_mdeg_s_per_frame ?? 180)}
                   oninput={(e) =>
-                    patchRuleDef(activeRuleEntry.id, {
-                      rcs: {
-                        ...rcs,
-                        attitude_rate_mdeg_s_per_frame: Math.max(
-                          10,
-                          Number((e.currentTarget as HTMLInputElement).value) || 10,
-                        ),
-                      },
-                    })}
+                    commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 10000, 10, false, (attitude_rate_mdeg_s_per_frame) =>
+                      patchRuleDef(activeRuleEntry.id, { rcs: { ...rcs, attitude_rate_mdeg_s_per_frame } }),
+                    )}
+                  onchange={(e) =>
+                    commitBoundedInt((e.currentTarget as HTMLInputElement).value, 1, 10000, 10, true, (attitude_rate_mdeg_s_per_frame) =>
+                      patchRuleDef(activeRuleEntry.id, { rcs: { ...rcs, attitude_rate_mdeg_s_per_frame } }),
+                    )}
                 />
               </label>
             </div>
 
             <div class="calc-box">
               <div class="calc-head">
-                <strong>Space Combat Hardpoint Loadout ({mounts.length} mounts)</strong>
+                <strong>Space Combat Hardpoint Loadout ({mounts.length}/16 mounts)</strong>
                 <button
                   type="button"
                   class="mini-btn"
+                  disabled={mounts.length >= 16}
                   onclick={() =>
                     documentJson &&
                     onChange(
@@ -1335,12 +1529,15 @@
               </div>
               <div class="band-editor-list">
                 {#each mounts as m, idx (idx)}
+                  {@const mountIdStr = String(m.mount ?? "")}
+                  {@const isLaserMount = isLaserSpaceMountId(mountIdStr)}
+                  {@const magCap = spaceMountMagazineCap(mountIdStr) ?? 60000}
                   <div class="band-row">
                     <input
                       class="compact-text"
                       type="text"
                       value={String(m.id ?? "")}
-                      oninput={(e) =>
+                      onchange={(e) =>
                         documentJson &&
                         onChange(
                           updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, {
@@ -1350,7 +1547,7 @@
                     />
                     <select
                       class="compact-select"
-                      value={String(m.mount ?? "")}
+                      value={mountIdStr}
                       onchange={(e) =>
                         documentJson &&
                         onChange(
@@ -1366,21 +1563,53 @@
                       <option value="tacsim.space_mount.spinal_gun">spinal_gun</option>
                       <option value="tacsim.space_mount.spinal_gun_slow">spinal_gun_slow</option>
                     </select>
-                    <label class="inline-num">
-                      <span>Mag</span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={Number(m.magazine ?? 0)}
-                        oninput={(e) =>
-                          documentJson &&
-                          onChange(
-                            updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, {
-                              magazine: Math.max(0, Number((e.currentTarget as HTMLInputElement).value) || 0),
-                            }),
-                          )}
-                      />
-                    </label>
+                    {#if isLaserMount}
+                      {@const laserModes = Array.isArray(m.modes) ? (m.modes as string[]) : ["offence", "defence"]}
+                      <label class="inline-num">
+                        <span>Start Mode</span>
+                        <select
+                          class="compact-select"
+                          value={String(m.mode ?? laserModes[0] ?? "offence")}
+                          onchange={(e) => {
+                            const nextMode = (e.currentTarget as HTMLSelectElement).value;
+                            const nextModes = laserModes.includes(nextMode)
+                              ? laserModes
+                              : [...laserModes, nextMode];
+                            if (documentJson) {
+                              onChange(
+                                updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, {
+                                  modes: nextModes,
+                                  mode: nextMode,
+                                }),
+                              );
+                            }
+                          }}
+                        >
+                          <option value="offence">offence</option>
+                          <option value="defence">defence</option>
+                        </select>
+                      </label>
+                    {:else}
+                      <label class="inline-num">
+                        <span>Mag</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max={magCap}
+                          value={Number(m.magazine ?? 0)}
+                          oninput={(e) =>
+                            documentJson &&
+                            commitBoundedInt((e.currentTarget as HTMLInputElement).value, 0, magCap, 0, false, (magazine) =>
+                              onChange(updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, { magazine })),
+                            )}
+                          onchange={(e) =>
+                            documentJson &&
+                            commitBoundedInt((e.currentTarget as HTMLInputElement).value, 0, magCap, 0, true, (magazine) =>
+                              onChange(updateSpaceFitMount(documentJson, activeRuleEntry.id, idx, { magazine })),
+                            )}
+                        />
+                      </label>
+                    {/if}
                     <button
                       type="button"
                       class="mini-btn danger"
@@ -2028,15 +2257,23 @@
                         <button
                           type="button"
                           class="mini-btn"
-                          onclick={() =>
-                            documentJson &&
+                          disabled={tier.dieChain.length >= 4}
+                          onclick={() => {
+                            if (!documentJson) return;
+                            const used = new Set(tier.dieChain.map((l) => l.good));
+                            const nextGood =
+                              goodsCatalog.find(
+                                (g) => g.id !== "tacsim.electronics" && !used.has(g.id),
+                              )?.id ??
+                              (!used.has("strategic_ore") ? "strategic_ore" : `material_${tier.dieChain.length + 1}`);
                             onChange(
                               mutateDieChainLine(documentJson, activeRuleEntry.id, tier.classIndex, {
                                 type: "add",
-                                good: goodsCatalog[0]?.id ?? "strategic_ore",
+                                good: nextGood,
                                 units: 1,
                               }),
-                            )}
+                            );
+                          }}
                         >
                           Add Material
                         </button>

@@ -95,6 +95,12 @@ namespace TacSim.UI
     public static class TacSimHardwareRelayModel
     {
         private static readonly string[] ClassLabels = { "Class I", "Class II", "Class III" };
+        public const int MaxMonthlyDies = 1024;
+        public const int MaxDieChainLines = 4;
+        public const int MaxDieChainUnits = 1000;
+        public const string ForbiddenDieChainGood = "tacsim.electronics";
+        public const long RequiredTankMinor = 10000000L;
+        public const long RequiredFittingMinor = 10000L;
 
         public static StudioGovernedHardwareReport AnalyzeGovernedHardware(
             JsonNode def,
@@ -106,16 +112,22 @@ namespace TacSim.UI
             int scale = Math.Max(0, def.Int("scale", 2));
             double divisor = Math.Pow(10.0, scale);
             report.TankUnitId = def.Str("tank", "tacsim.unit.line_tank");
-            long tankMinor = def.Long("tank_minor", 10000000L);
+            long tankMinor = def.Long("tank_minor", RequiredTankMinor);
+            long fittingMinor = def.Long("fitting_minor", RequiredFittingMinor);
+            long ungovernMinor = def.Long("ungovern_minor", RequiredFittingMinor);
             report.TankPriceCr = tankMinor / divisor;
-            report.FittingFeeCr = def.Long("fitting_minor", 10000L) / divisor;
-            report.UngovernFeeCr = def.Long("ungovern_minor", 10000L) / divisor;
+            report.FittingFeeCr = fittingMinor / divisor;
+            report.UngovernFeeCr = ungovernMinor / divisor;
             report.IntegrationPermille = def.Int("integration_permille", 100);
 
             if (tankMinor <= 0L)
                 report.Warnings.Add("Tank reference price (tank_minor) must be positive.");
             if (report.FittingFeeCr < 0.0 || report.UngovernFeeCr < 0.0)
                 report.Warnings.Add("Hardware fitting and ungovern fees cannot be negative.");
+            if (ungovernMinor < 1L || (tankMinor > 0L && ungovernMinor > tankMinor))
+                report.Warnings.Add($"Ungovern fee ({ungovernMinor} minor) must lie in 1..{tankMinor}.");
+            if (fittingMinor != RequiredFittingMinor)
+                report.Warnings.Add($"Fitting fee ({fittingMinor} minor) must match v1 protocol ({RequiredFittingMinor}).");
 
             var prices = new Dictionary<string, double>(StringComparer.Ordinal);
             if (goodsCatalog != null)
@@ -146,12 +158,16 @@ namespace TacSim.UI
 
                 double matCost = 0.0;
                 bool hasInvalidLine = false;
+                bool outOfOrder = false;
+                string prevGood = null;
                 var seenGoods = new HashSet<string>(StringComparer.Ordinal);
                 if (rawChain != null && i < rawChain.Count)
                 {
                     var lines = rawChain[i].AsArray();
                     if (lines != null)
                     {
+                        if (lines.Count > MaxDieChainLines)
+                            report.Warnings.Add($"{ClassLabels[i]} die chain names {lines.Count} goods (loader max {MaxDieChainLines}).");
                         for (int j = 0; j < lines.Count; j++)
                         {
                             var item = lines[j];
@@ -164,6 +180,10 @@ namespace TacSim.UI
                             int rawUnits = item.Int("units", 0);
                             if (string.IsNullOrEmpty(good) || rawUnits <= 0)
                                 hasInvalidLine = true;
+                            if (rawUnits > MaxDieChainUnits)
+                                report.Warnings.Add($"{ClassLabels[i]} die chain \"{good}\" takes {rawUnits} units (loader max {MaxDieChainUnits}).");
+                            if (string.Equals(good, ForbiddenDieChainGood, StringComparison.Ordinal))
+                                report.Warnings.Add($"{ClassLabels[i]} die chain cannot require \"{ForbiddenDieChainGood}\".");
                             int units = Math.Max(0, rawUnits);
                             bool known = prices.TryGetValue(good, out double unitCr);
                             double lineTotal = unitCr * units;
@@ -176,13 +196,26 @@ namespace TacSim.UI
                                 LineTotalCr = lineTotal,
                                 Known = known,
                             });
-                            if (!string.IsNullOrEmpty(good) && !seenGoods.Add(good))
-                                report.Warnings.Add($"{ClassLabels[i]} die chain repeats commodity \"{good}\".");
+                            if (!string.IsNullOrEmpty(good))
+                            {
+                                if (!seenGoods.Add(good))
+                                {
+                                    report.Warnings.Add($"{ClassLabels[i]} die chain repeats commodity \"{good}\".");
+                                }
+                                else
+                                {
+                                    if (prevGood != null && string.CompareOrdinal(prevGood, good) >= 0)
+                                        outOfOrder = true;
+                                    prevGood = good;
+                                }
+                            }
                             if (prices.Count > 0 && !known && !string.IsNullOrEmpty(good))
                                 report.Warnings.Add($"{ClassLabels[i]} die chain references unknown commodity \"{good}\".");
                         }
                     }
                 }
+                if (outOfOrder)
+                    report.Warnings.Add($"{ClassLabels[i]} die chain commodities must be in strictly ascending order.");
                 if (hasInvalidLine)
                     report.Warnings.Add($"{ClassLabels[i]} die chain contains a line with missing commodity or non-positive units.");
 
@@ -194,6 +227,8 @@ namespace TacSim.UI
 
                 if (tier.MonthlyDies <= 0)
                     report.Warnings.Add($"{ClassLabels[i]} monthly die quota is zero.");
+                else if (tier.MonthlyDies > MaxMonthlyDies)
+                    report.Warnings.Add($"{ClassLabels[i]} monthly die quota ({tier.MonthlyDies}) exceeds loader max {MaxMonthlyDies}.");
                 if (tier.GrossMarginCr < 0.0)
                     report.Warnings.Add($"{ClassLabels[i]} core price is below material cost.");
 
@@ -249,7 +284,10 @@ namespace TacSim.UI
             if (!entry.IsObject || !entry["def"].IsObject) return doc;
             var def = entry["def"];
             long[] cur = ReadThreeLongs(def[field], 1L, 2L, 4L);
-            cur[classIndex] = Math.Max(0L, nextValue);
+            if (field == "monthly_dies")
+                cur[classIndex] = Math.Max(1L, Math.Min(MaxMonthlyDies, nextValue));
+            else
+                cur[classIndex] = Math.Max(1L, nextValue);
             var arr = JsonNode.NewArray();
             for (int i = 0; i < 3; i++) arr.Add(JsonNode.FromLong(cur[i]));
             def[field] = arr;
@@ -284,7 +322,7 @@ namespace TacSim.UI
                         for (int j = 0; j < arr.Count; j++)
                         {
                             if (!arr[j].IsObject) continue;
-                            buckets[i].Add((arr[j].Str("good", string.Empty), Math.Max(1, arr[j].Int("units", 1))));
+                            buckets[i].Add((arr[j].Str("good", string.Empty).Trim(), Math.Max(1, Math.Min(MaxDieChainUnits, arr[j].Int("units", 1)))));
                         }
                     }
                 }
@@ -294,14 +332,31 @@ namespace TacSim.UI
             if (actionType == "add")
             {
                 string g = !string.IsNullOrWhiteSpace(good) ? good.Trim() : "strategic_ore";
-                bucket.Add((g, Math.Max(1, units ?? 1)));
+                if (string.Equals(g, ForbiddenDieChainGood, StringComparison.Ordinal)) return doc;
+                int clamped = Math.Max(1, Math.Min(MaxDieChainUnits, units ?? 1));
+                int matchIdx = bucket.FindIndex(l => string.Equals(l.good, g, StringComparison.Ordinal));
+                if (matchIdx >= 0 || bucket.Count >= MaxDieChainLines) return doc;
+                bucket.Add((g, clamped));
+                bucket.Sort((a, b) => string.CompareOrdinal(a.good, b.good));
             }
             else if (actionType == "update" && lineIndex >= 0 && lineIndex < bucket.Count)
             {
                 var cur = bucket[lineIndex];
-                bucket[lineIndex] = (
-                    good != null ? good : cur.good,
-                    units.HasValue ? Math.Max(1, units.Value) : cur.units);
+                string nextG = good != null ? good.Trim() : cur.good;
+                if (string.IsNullOrEmpty(nextG) || string.Equals(nextG, ForbiddenDieChainGood, StringComparison.Ordinal)) return doc;
+                int nextU = units.HasValue ? Math.Max(1, Math.Min(MaxDieChainUnits, units.Value)) : cur.units;
+                bucket[lineIndex] = (nextG, nextU);
+                var merged = new Dictionary<string, int>(StringComparer.Ordinal);
+                for (int k = 0; k < bucket.Count; k++)
+                {
+                    string gk = bucket[k].good;
+                    merged[gk] = Math.Min(MaxDieChainUnits, (merged.TryGetValue(gk, out int prevU) ? prevU : 0) + bucket[k].units);
+                }
+                var sortedKeys = new List<string>(merged.Keys);
+                sortedKeys.Sort(StringComparer.Ordinal);
+                bucket.Clear();
+                for (int k = 0; k < sortedKeys.Count && k < MaxDieChainLines; k++)
+                    bucket.Add((sortedKeys[k], merged[sortedKeys[k]]));
             }
             else if (actionType == "remove" && lineIndex >= 0 && lineIndex < bucket.Count)
             {
@@ -367,22 +422,24 @@ namespace TacSim.UI
                     prices[goodsCatalog[i].Id] = goodsCatalog[i].ReferenceMajor;
             }
 
-            long rawTankMinor = def.Long("tank_minor", 10000000L);
+            long rawTankMinor = def.Long("tank_minor", RequiredTankMinor);
             if (rawTankMinor <= 0L)
             {
-                defObj["tank_minor"] = JsonNode.FromLong(10000000L);
+                defObj["tank_minor"] = JsonNode.FromLong(RequiredTankMinor);
+                rawTankMinor = RequiredTankMinor;
                 fixedCount++;
             }
-            long rawFitting = def.Long("fitting_minor", 10000L);
-            if (rawFitting < 0L)
+            long rawFitting = def.Long("fitting_minor", RequiredFittingMinor);
+            if (rawFitting != RequiredFittingMinor)
             {
-                defObj["fitting_minor"] = JsonNode.FromLong(0L);
+                defObj["fitting_minor"] = JsonNode.FromLong(RequiredFittingMinor);
                 fixedCount++;
             }
-            long rawUngovern = def.Long("ungovern_minor", 10000L);
-            if (rawUngovern < 0L)
+            long rawUngovern = def.Long("ungovern_minor", RequiredFittingMinor);
+            if (rawUngovern < 1L || rawUngovern > rawTankMinor)
             {
-                defObj["ungovern_minor"] = JsonNode.FromLong(0L);
+                long nextUngovern = rawUngovern > 0L ? Math.Min(rawTankMinor, rawUngovern) : RequiredFittingMinor;
+                defObj["ungovern_minor"] = JsonNode.FromLong(Math.Max(1L, nextUngovern));
                 fixedCount++;
             }
 
@@ -400,7 +457,7 @@ namespace TacSim.UI
             bool chainChanged = rawChain == null || rawChain.Count != 3;
             for (int i = 0; i < 3; i++)
             {
-                var order = new List<string>();
+                var inputOrder = new List<string>();
                 var sums = new Dictionary<string, int>(StringComparer.Ordinal);
                 var lines = (rawChain != null && i < rawChain.Count) ? rawChain[i].AsArray() : null;
                 if (lines != null)
@@ -410,18 +467,29 @@ namespace TacSim.UI
                         if (!lines[j].IsObject) { chainChanged = true; continue; }
                         string g = lines[j].Str("good", string.Empty).Trim();
                         int rawU = lines[j].Int("units", 1);
-                        int u = Math.Max(1, rawU);
-                        if (string.IsNullOrEmpty(g)) { chainChanged = true; continue; }
+                        int u = Math.Max(1, Math.Min(MaxDieChainUnits, rawU));
+                        if (string.IsNullOrEmpty(g) || string.Equals(g, ForbiddenDieChainGood, StringComparison.Ordinal)) { chainChanged = true; continue; }
                         if (u != rawU) chainChanged = true;
-                        if (sums.ContainsKey(g)) { chainChanged = true; sums[g] += u; }
-                        else { order.Add(g); sums[g] = u; }
+                        if (sums.ContainsKey(g)) { chainChanged = true; sums[g] = Math.Min(MaxDieChainUnits, sums[g] + u); }
+                        else { inputOrder.Add(g); sums[g] = u; }
+                    }
+                }
+                var sortedOrder = new List<string>(inputOrder);
+                sortedOrder.Sort(StringComparer.Ordinal);
+                if (sortedOrder.Count > MaxDieChainLines) chainChanged = true;
+                for (int j = 0; j < sortedOrder.Count && j < inputOrder.Count; j++)
+                {
+                    if (!string.Equals(sortedOrder[j], inputOrder[j], StringComparison.Ordinal))
+                    {
+                        chainChanged = true;
+                        break;
                     }
                 }
                 var tierArr = JsonNode.NewArray();
                 double cost = 0.0;
-                for (int j = 0; j < order.Count; j++)
+                for (int j = 0; j < sortedOrder.Count && j < MaxDieChainLines; j++)
                 {
-                    string g = order[j];
+                    string g = sortedOrder[j];
                     int u = sums[g];
                     if (prices.TryGetValue(g, out double p)) cost += p * u;
                     var obj = JsonNode.NewObject();
@@ -439,7 +507,12 @@ namespace TacSim.UI
             }
 
             long[] rawDies = ReadThreeLongs(def["monthly_dies"], 64L, 16L, 4L);
-            long[] nextDies = { Math.Max(1L, rawDies[0]), Math.Max(1L, rawDies[1]), Math.Max(1L, rawDies[2]) };
+            long[] nextDies =
+            {
+                Math.Max(1L, Math.Min(MaxMonthlyDies, rawDies[0])),
+                Math.Max(1L, Math.Min(MaxMonthlyDies, rawDies[1])),
+                Math.Max(1L, Math.Min(MaxMonthlyDies, rawDies[2])),
+            };
             if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];
             if (nextDies[2] > nextDies[1]) nextDies[1] = nextDies[2];
             if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];

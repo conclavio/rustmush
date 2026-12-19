@@ -212,9 +212,9 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
           kind: "npc",
           def: { name: "Kessler", tier: "minor", room: "room.c10", room_pack: "neighborhood.ceres_freeport", profile: {} },
         },
-        "crew_for_hire.kessler": {
-          kind: "crew_for_hire",
-          def: { npc: "npc.kessler", port: "ceres_port", duties: ["recovery"], fee_minor: 50000, daily_wage_minor: 2500, schema: 1 },
+        "crew.kessler": {
+          kind: "crew_offer",
+          def: { npc: "npc.kessler", terms: { schema: 1, port: "ceres_port", mission_scope: "patrol", duties: ["recovery"] } },
         },
       },
     };
@@ -231,18 +231,18 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     // Oduya is code_bound -> Remove NPC button is disabled
     expect((screen.getByRole("button", { name: "Remove NPC" }) as HTMLButtonElement).disabled).toBe(true);
 
-    // Select Kessler -> Duplicate NPC creates npc.kessler_copy + crew_for_hire.kessler_copy
+    // Select Kessler -> Duplicate NPC creates npc.kessler_copy + crew.kessler_copy
     await fireEvent.click(screen.getByRole("button", { name: /npc\.kessler/i }));
     await fireEvent.click(screen.getByRole("button", { name: "Duplicate NPC" }));
     const dupNpcDoc = nChange.mock.calls[0]![0] as { entries: Record<string, unknown> };
     expect(dupNpcDoc.entries["npc.kessler_copy"]).toBeTruthy();
-    expect(dupNpcDoc.entries["crew_for_hire.kessler_copy"]).toBeTruthy();
+    expect(dupNpcDoc.entries["crew.kessler_copy"]).toBeTruthy();
 
     // Re-select Kessler (duplicate switched selection to the new copy) and remove Kessler + companion entry
     await fireEvent.click(screen.getByRole("button", { name: /npc\.kessler/i }));
     await fireEvent.click(screen.getByRole("button", { name: "Remove NPC" }));
     const remNpcDoc = nChange.mock.calls[1]![0] as { entries: Record<string, unknown> };
     expect(remNpcDoc.entries["npc.kessler"]).toBeUndefined();
-    expect(remNpcDoc.entries["crew_for_hire.kessler"]).toBeUndefined();
+    expect(remNpcDoc.entries["crew.kessler"]).toBeUndefined();
   });
 });

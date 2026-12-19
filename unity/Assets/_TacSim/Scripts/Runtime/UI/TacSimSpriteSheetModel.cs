@@ -759,6 +759,22 @@ namespace TacSim.UI
             for (int i = 0; i < sheet.Wreck.Count; i++) ResizeRowsInPlace(sheet.Wreck[i], w, h);
         }
 
+        private static int CardinalWreckIndex(string facing)
+        {
+            switch (facing)
+            {
+                case "front": return 0;
+                case "rear": return 1;
+                case "right":
+                case "front_right":
+                case "rear_right": return 2;
+                case "left":
+                case "front_left":
+                case "rear_left": return 3;
+                default: return 0;
+            }
+        }
+
         public static StudioSpritePlaybackResult ResolvePlaybackFrame(
             StudioSpriteSheetModel sheet,
             string facing,
@@ -786,9 +802,19 @@ namespace TacSim.UI
             int NormStep(int len) => ((step % len) + len) % len;
             if (mode == "wreck")
             {
-                src = f.Wreck != null && f.Wreck.Count > 0
-                    ? f.Wreck
-                    : (sheet.Wreck.Count > 0 ? sheet.Wreck[NormStep(sheet.Wreck.Count)] : f.Still);
+                if (f.Wreck != null && f.Wreck.Count > 0)
+                {
+                    src = f.Wreck;
+                }
+                else if (sheet.Wreck.Count > 0)
+                {
+                    src = sheet.Wreck[CardinalWreckIndex(facing) % sheet.Wreck.Count];
+                    mirrored = false;
+                }
+                else
+                {
+                    src = f.Still;
+                }
             }
             else if (mode == "moving" && f.Moving.Count > 0)
             {
@@ -932,7 +958,7 @@ namespace TacSim.UI
 
             if (string.Equals(kind, "drone", StringComparison.OrdinalIgnoreCase))
             {
-                sheet.Anchor = new StudioPixelCoord(8, 12);
+                sheet.Anchor = new StudioPixelCoord(8, 10);
                 string[] droneStill =
                 {
                     "................", "..kkk......kkk..", ".kmmmk....kmmmk.", "...kskkkkkksk...",
@@ -979,7 +1005,7 @@ namespace TacSim.UI
             }
 
             bool isWalker = string.Equals(kind, "walker", StringComparison.OrdinalIgnoreCase);
-            if (isWalker) sheet.Anchor = new StudioPixelCoord(8, 13);
+            if (isWalker) sheet.Anchor = new StudioPixelCoord(6, 13);
 
             string[] frontStill = isWalker
                 ? new[]
@@ -993,7 +1019,7 @@ namespace TacSim.UI
                 {
                     "................", "......kkkk......", ".....kllllk.....", ".....ktmmtk.....",
                     "....kkttttkk....", "..kkddttttddkk..", ".krkdtlggltdkrk.", ".kukdttttttdkuk.",
-                    ".krkddddddddkrk.", ".kukkkkkkkkkkuk.", ".krk........krk.", ".kuk........kuk.",
+                    ".krkddddddddkrk.", ".kukkkkkkkkkkuk.", ".krkksssssskkrk.", ".kuk........kuk.",
                     ".kkk........kkk.", "................",
                 };
             string[] frontMove = isWalker
@@ -1008,7 +1034,7 @@ namespace TacSim.UI
                 {
                     "................", "......kkkk......", ".....kllllk.....", ".....ktmmtk.....",
                     "....kkttttkk....", "..kkddttttddkk..", ".kukdtlggltdkuk.", ".krkdttttttdkrk.",
-                    ".kukddddddddkuk.", ".krkkkkkkkkkkrk.", ".kuk........kuk.", ".krk........krk.",
+                    ".kukddddddddkuk.", ".krkkkkkkkkkkrk.", ".kukksssssskkuk.", ".krk........krk.",
                     ".kkk........kkk.", "................",
                 };
             string[] sideStill = isWalker

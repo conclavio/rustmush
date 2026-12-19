@@ -153,10 +153,25 @@ namespace TacSim.Tests
                     { ""name"": ""centerline"", ""mode"": ""skirmish"", ""red"": [[128, 97]], ""blue"": [] }
                 ]
             }");
-            Assert.AreEqual(1, TacSimEncounterStudioModel.AuditProvingScenarios(collidingScenarios).ErrorCount);
+            Assert.AreEqual(3, TacSimEncounterStudioModel.AuditProvingScenarios(collidingScenarios).ErrorCount);
             var fixedSc = TacSimEncounterStudioModel.RepairProvingScenarios(collidingScenarios, out int scFixes);
             Assert.GreaterOrEqual(scFixes, 2);
+            var fixedScReport = TacSimEncounterStudioModel.AnalyzeProvingScenarios(fixedSc);
+            Assert.AreEqual(6, fixedScReport.Scenarios[0].RedCount);
+            Assert.AreEqual(6, fixedScReport.Scenarios[0].BlueCount);
             Assert.AreEqual(100, TacSimEncounterStudioModel.AuditProvingScenarios(fixedSc).EncounterScore);
+
+            // B-127: detect and resync stale doctrine_sha256 in picket cast
+            var doctrineSrc = new System.Collections.Generic.Dictionary<string, string>
+            {
+                ["picket"] = "fn think(v, c) { hold(); }\n",
+            };
+            var stalePicket = TacSimEncounterStudioModel.AuditPicketCast(aligned, null, doctrineSrc);
+            Assert.IsTrue(stalePicket.Findings.Exists(f => f.Code == "STALE_DOCTRINE_SHA256" && f.Subject == "corvette"));
+            var resyncedPicket = TacSimEncounterStudioModel.AlignPicketInterceptVector(aligned, out int dFixes, doctrineSrc);
+            Assert.GreaterOrEqual(dFixes, 1);
+            Assert.AreEqual(TacSimMindEnvelopeModel.ComputeSha256HexUtf8(doctrineSrc["picket"]), resyncedPicket["corvette"].Str("doctrine_sha256"));
+            Assert.AreEqual(100, TacSimEncounterStudioModel.AuditPicketCast(resyncedPicket, null, doctrineSrc).EncounterScore);
 
             var badRaiders = JsonNode.Parse(@"{
                 ""schema"": 4,

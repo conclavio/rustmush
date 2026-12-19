@@ -105,9 +105,9 @@ function normalizePrereqTarget(
   packId: string,
   prereqRaw: string,
   localIds: Set<string>,
-): { targetId: string; crossPack: boolean; dangling: boolean } {
+): { targetId: string; crossPack: boolean; dangling: boolean; unqualified: boolean } {
   const trimmed = prereqRaw.trim();
-  if (!trimmed) return { targetId: "", crossPack: false, dangling: false };
+  if (!trimmed) return { targetId: "", crossPack: false, dangling: false, unqualified: false };
   if (trimmed.includes("/")) {
     const [p, entry] = trimmed.split("/", 2);
     if (p === packId && entry) {
@@ -115,14 +115,18 @@ function normalizePrereqTarget(
         targetId: entry,
         crossPack: false,
         dangling: !localIds.has(entry),
+        unqualified: false,
       };
     }
-    return { targetId: trimmed, crossPack: true, dangling: false };
+    return { targetId: trimmed, crossPack: true, dangling: false, unqualified: false };
   }
+  // Runtime compares `row.key.source == *quest`, where `source` is always `<pack_id>/<entry_id>`
+  // (crates/tacsim/src/quest/commands.rs:257-265). A bare entry id can never match.
   return {
     targetId: trimmed,
     crossPack: false,
     dangling: !localIds.has(trimmed),
+    unqualified: true,
   };
 }
 
@@ -161,11 +165,15 @@ export function buildQuestDagLayout(
   const externalIds: string[] = [];
   const parentOf = new Map<string, string>();
   const danglingPrereqs: string[] = [];
+  const unqualifiedPrereqs: string[] = [];
   const rawEdges: Array<{ fromId: string; toId: string; crossPack: boolean }> = [];
 
   for (const q of quests) {
     if (q.prerequisiteKind === "completed" && q.prerequisiteQuest.trim()) {
       const norm = normalizePrereqTarget(packId, q.prerequisiteQuest, localIds);
+      if (norm.unqualified) {
+        unqualifiedPrereqs.push(`${q.entryId} -> ${norm.targetId}`);
+      }
       if (norm.crossPack) {
         if (!externalIds.includes(norm.targetId)) externalIds.push(norm.targetId);
         parentOf.set(q.entryId, norm.targetId);
@@ -239,6 +247,9 @@ export function buildQuestDagLayout(
 
   for (const d of danglingPrereqs) {
     warnings.push(`Missing intra-pack prerequisite: ${d}`);
+  }
+  for (const u of unqualifiedPrereqs) {
+    warnings.push(`Unqualified bare prerequisite (must use pack_id/entry_id): ${u}`);
   }
   for (const c of cycles) {
     warnings.push(`Prerequisite cycle detected at ${c}`);

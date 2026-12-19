@@ -2,9 +2,12 @@
 // (`field/raiders.json`), and Space Picket Cast (`space/picket_cast.json`)
 // Studio model, geometry/intercept calculators, validators, and patchers (PR 24).
 import type { JsonValue } from "../proto";
+import { sha256HexUtf8 } from "./mind-envelope-studio";
 import type { CatalogData } from "./store";
 
 export const RAMP_REACH_CELLS = 4;
+// Matches `crates/tacsim/src/minds/bulk/scenarios.rs:273-280`: non-empty red/blue deployments must have 6 cells.
+export const PROVING_DEPLOYMENT_CELLS = 6;
 
 export interface RaiderUnitDraft {
   unit: string;
@@ -356,6 +359,14 @@ export function analyzeProvingScenarios(doc: JsonValue | null): ProvingScenarios
     if (symmetryDelta > 0) {
       warnings.push(`Scenario "${String(s.name ?? index)}" has asymmetric spawn count (Red ${red.length} vs Blue ${blue.length}).`);
     }
+    if (
+      (red.length > 0 && red.length !== PROVING_DEPLOYMENT_CELLS) ||
+      (blue.length > 0 && blue.length !== PROVING_DEPLOYMENT_CELLS)
+    ) {
+      warnings.push(
+        `Scenario "${String(s.name ?? index)}" non-empty deployments must have exactly ${PROVING_DEPLOYMENT_CELLS} cells per side (found Red ${red.length}, Blue ${blue.length}).`,
+      );
+    }
     return {
       index,
       name: String(s.name ?? `scenario_${index}`),
@@ -383,12 +394,13 @@ export function mutateScenarioSpawn(
   if (!sc) return doc;
   const cells = Array.isArray(sc[side]) ? [...(sc[side] as unknown[])] : [];
   if (action.type === "add") {
+    if (cells.length >= PROVING_DEPLOYMENT_CELLS) return doc;
     cells.push([
       Math.max(0, Math.min(255, Math.round(action.cell[0]))),
       Math.max(0, Math.min(255, Math.round(action.cell[1]))),
     ]);
   } else if (action.type === "remove") {
-    if (cells.length <= 1 || action.cellIndex < 0 || action.cellIndex >= cells.length) {
+    if (action.cellIndex < 0 || action.cellIndex >= cells.length) {
       return doc;
     }
     cells.splice(action.cellIndex, 1);
@@ -621,10 +633,12 @@ export type EncounterAuditFindingCode =
   | "INVALID_SCENARIO_MODE"
   | "UNKNOWN_CHASSIS_UNIT"
   | "ASYMMETRIC_SPAWN_COUNT"
+  | "INVALID_DEPLOYMENT_SIZE"
   | "DUPLICATE_SPAWN_CELL"
   | "OUT_OF_BOUNDS_SPAWN"
   | "UNKNOWN_PICKET_UNIT"
   | "INVALID_DOCTRINE_SHA256"
+  | "STALE_DOCTRINE_SHA256"
   | "DIVERGING_INTERCEPT_VECTOR"
   | "WIDE_MISS_CPA";
 
@@ -967,6 +981,17 @@ export function auditProvingScenarios(
         message: `Scenario "${sc.name}" has asymmetric spawn count (Red ${sc.red.length} vs Blue ${sc.blue.length}).`,
       });
     }
+    if (
+      (sc.red.length > 0 && sc.red.length !== PROVING_DEPLOYMENT_CELLS) ||
+      (sc.blue.length > 0 && sc.blue.length !== PROVING_DEPLOYMENT_CELLS)
+    ) {
+      findings.push({
+        severity: "error",
+        code: "INVALID_DEPLOYMENT_SIZE",
+        subject: sc.name,
+        message: `Scenario "${sc.name}" non-empty red/blue deployments must have exactly ${PROVING_DEPLOYMENT_CELLS} cells (found Red ${sc.red.length}, Blue ${sc.blue.length}).`,
+      });
+    }
     const seen = new Set<string>();
     for (const [x, y] of [...sc.red, ...sc.blue]) {
       if (x < 0 || x > 255 || y < 0 || y > 255) {
@@ -1094,31 +1119,48 @@ export function repairProvingScenarios(doc: JsonValue): { doc: JsonValue; fixedC
 
     let red = dedupClamp(rawRed);
     let blue = dedupClamp(rawBlue);
-    if (red.length !== blue.length) {
-      if (red.length > 0) {
+    if (red.length === 0 && blue.length > 0) {
+      const occupied = new Set(blue.map(([x, y]) => `${x},${y}`));
+      red = blue.map(([bx, by]) => pickFreeCell(256 - bx, by, occupied));
+      fixedCount++;
+    }
+    if (red.length > 0) {
+      if (red.length > PROVING_DEPLOYMENT_CELLS) {
+        red = red.slice(0, PROVING_DEPLOYMENT_CELLS);
+        fixedCount++;
+      } else if (red.length < PROVING_DEPLOYMENT_CELLS) {
         const occupied = new Set(red.map(([x, y]) => `${x},${y}`));
+        const anchor = red[red.length - 1] ?? [100, 97];
+        let step = 1;
+        while (red.length < PROVING_DEPLOYMENT_CELLS) {
+          red.push(pickFreeCell(anchor[0], anchor[1] + step, occupied));
+          step++;
+        }
+        fixedCount++;
+      }
+      const occupied = new Set(red.map(([x, y]) => `${x},${y}`));
+      if (blue.length !== PROVING_DEPLOYMENT_CELLS) {
         blue = red.map(([rx, ry]) => pickFreeCell(256 - rx, ry, occupied));
         fixedCount++;
-      } else if (blue.length > 0) {
-        const occupied = new Set(blue.map(([x, y]) => `${x},${y}`));
-        red = blue.map(([bx, by]) => pickFreeCell(256 - bx, by, occupied));
-        fixedCount++;
-      }
-    } else if (red.length > 0) {
-      // Resolve cross-team cell collisions while preserving equal team counts
-      const occupied = new Set(red.map(([x, y]) => `${x},${y}`));
-      const resolvedBlue: Array<[number, number]> = [];
-      for (const [bx, by] of blue) {
-        const key = `${bx},${by}`;
-        if (occupied.has(key)) {
-          resolvedBlue.push(pickFreeCell(256 - bx, by, occupied));
+      } else {
+        let collided = false;
+        const resolvedBlue: Array<[number, number]> = [];
+        for (const [bx, by] of blue) {
+          if (occupied.has(`${bx},${by}`)) {
+            collided = true;
+            resolvedBlue.push(pickFreeCell(256 - bx, by, occupied));
+          } else {
+            occupied.add(`${bx},${by}`);
+            resolvedBlue.push([bx, by]);
+          }
+        }
+        if (collided) {
+          blue = resolvedBlue;
           fixedCount++;
-        } else {
-          occupied.add(key);
-          resolvedBlue.push([bx, by]);
         }
       }
-      blue = resolvedBlue;
+    } else {
+      blue = [];
     }
     sc.red = red;
     sc.blue = blue;
@@ -1130,6 +1172,7 @@ export function repairProvingScenarios(doc: JsonValue): { doc: JsonValue; fixedC
 export function auditPicketCast(
   doc: JsonValue | null,
   catalog: CatalogData | null = null,
+  doctrineSources?: Readonly<Record<string, string>>,
 ): EncounterAuditReport {
   const report = analyzePicketCast(doc);
   const findings: EncounterAuditFinding[] = [];
@@ -1151,6 +1194,16 @@ export function auditPicketCast(
         subject: a.key,
         message: `Picket actor "${a.key}" doctrine_sha256 must be 64 lowercase hex characters.`,
       });
+    } else if (doctrineSources && a.doctrine && a.doctrine in doctrineSources) {
+      const expected = sha256HexUtf8(doctrineSources[a.doctrine]!);
+      if (a.doctrineSha256 !== expected) {
+        findings.push({
+          severity: "error",
+          code: "STALE_DOCTRINE_SHA256",
+          subject: a.key,
+          message: `Picket actor "${a.key}" pins stale doctrine_sha256 for "${a.doctrine}" (expected ${expected.slice(0, 12)}…).`,
+        });
+      }
     }
   }
   if (!report.droneDigestValid) {
@@ -1160,6 +1213,16 @@ export function auditPicketCast(
       subject: "drone",
       message: "Drone doctrine_sha256 must be 64 lowercase hex characters.",
     });
+  } else if (doctrineSources && report.droneDoctrine && report.droneDoctrine in doctrineSources) {
+    const expected = sha256HexUtf8(doctrineSources[report.droneDoctrine]!);
+    if (report.droneSha256 !== expected) {
+      findings.push({
+        severity: "error",
+        code: "STALE_DOCTRINE_SHA256",
+        subject: "drone",
+        message: `Drone pins stale doctrine_sha256 for "${report.droneDoctrine}" (expected ${expected.slice(0, 12)}…).`,
+      });
+    }
   }
   if (report.intercept) {
     if (report.intercept.closingSpeedMs <= 0) {
@@ -1233,7 +1296,10 @@ function alignTargetToCorvette(
  * the moving corvette (guaranteed CPA = 0 km) and normalizing any uppercase
  * 64-hex doctrine_sha256 digests to lowercase.
  */
-export function alignPicketInterceptVector(doc: JsonValue): { doc: JsonValue; fixedCount: number } {
+export function alignPicketInterceptVector(
+  doc: JsonValue,
+  doctrineSources?: Readonly<Record<string, string>>,
+): { doc: JsonValue; fixedCount: number } {
   if (!isRecord(doc)) {
     return { doc, fixedCount: 0 };
   }
@@ -1242,7 +1308,17 @@ export function alignPicketInterceptVector(doc: JsonValue): { doc: JsonValue; fi
 
   for (const key of ["corvette", "raider", "interdictor", "drone"] as const) {
     const node = next[key];
-    if (!isRecord(node) || typeof node.doctrine_sha256 !== "string") continue;
+    if (!isRecord(node)) continue;
+    const doctrineName = typeof node.doctrine === "string" ? node.doctrine.trim() : "";
+    if (doctrineSources && doctrineName && doctrineName in doctrineSources) {
+      const expected = sha256HexUtf8(doctrineSources[doctrineName]!);
+      if (node.doctrine_sha256 !== expected) {
+        node.doctrine_sha256 = expected;
+        fixedCount++;
+        continue;
+      }
+    }
+    if (typeof node.doctrine_sha256 !== "string") continue;
     const trimmed = node.doctrine_sha256.trim();
     if (HEX64_ANYCASE_RE.test(trimmed) && trimmed !== trimmed.toLowerCase()) {
       node.doctrine_sha256 = trimmed.toLowerCase();

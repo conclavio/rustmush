@@ -132,7 +132,7 @@ namespace TacSim.Tests
                             ""integration_permille"": 1500,
                             ""monthly_dies"": [0, 8, 16],
                             ""die_chain"": [
-                                [{ ""good"": ""instrument_boards"", ""units"": 1 }],
+                                [{ ""good"": ""instrument_boards"", ""units"": 1 }, { ""good"": ""instrument_boards"", ""units"": 1 }],
                                 [{ ""good"": ""instrument_boards"", ""units"": 2 }],
                                 [{ ""good"": ""instrument_boards"", ""units"": 4 }]
                             ]
@@ -145,11 +145,13 @@ namespace TacSim.Tests
                 }
             }");
 
-            var withDup = TacSimHardwareRelayModel.MutateDieChainLine(brokenHw, "tacsim.hardware.catalogue", 0, "add", -1, "instrument_boards", 1);
-            var badRep = TacSimHardwareRelayModel.AnalyzeGovernedHardware(withDup["entries"]["tacsim.hardware.catalogue"]["def"], goods);
+            // MutateDieChainLine rejects duplicate good and disallowed tacsim.electronics (B-121)
+            Assert.AreSame(brokenHw, TacSimHardwareRelayModel.MutateDieChainLine(brokenHw, "tacsim.hardware.catalogue", 0, "add", -1, "instrument_boards", 1));
+            Assert.AreSame(brokenHw, TacSimHardwareRelayModel.MutateDieChainLine(brokenHw, "tacsim.hardware.catalogue", 0, "add", -1, "tacsim.electronics", 1));
+            var badRep = TacSimHardwareRelayModel.AnalyzeGovernedHardware(brokenHw["entries"]["tacsim.hardware.catalogue"]["def"], goods);
             Assert.GreaterOrEqual(badRep.Warnings.Count, 4);
 
-            var fixedCat = TacSimHardwareRelayModel.RepairGovernedHardware(withDup, "tacsim.hardware.catalogue", goods, out int c1);
+            var fixedCat = TacSimHardwareRelayModel.RepairGovernedHardware(brokenHw, "tacsim.hardware.catalogue", goods, out int c1);
             Assert.GreaterOrEqual(c1, 4);
             var postCat = TacSimHardwareRelayModel.AnalyzeGovernedHardware(fixedCat["entries"]["tacsim.hardware.catalogue"]["def"], goods);
             Assert.AreEqual(0, postCat.Warnings.Count);

@@ -356,7 +356,11 @@ namespace TacSim.UI
                     if (!InBounds(x, y, cols, rows))
                         report.Diagnostics.Add($"[TANK_OUT_OF_BOUNDS] Tank '{id}' ({x}, {y}) is outside grid.");
 
-                    if (zoneByTeam.TryGetValue(team, out var z))
+                    if (!zoneByTeam.TryGetValue(team, out var z))
+                    {
+                        report.Diagnostics.Add($"[NO_TEAM_ENTRY_ZONE] Tank '{id}' has no entry zone for team '{team}'.");
+                    }
+                    else
                     {
                         int minX = Math.Min(z.x0, z.x1);
                         int maxX = Math.Max(z.x0, z.x1);
@@ -529,6 +533,7 @@ namespace TacSim.UI
             }
             if (!exists)
             {
+                if (nodes.Count >= MaxWaypointNodes) return doc;
                 var nodeObj = JsonNode.NewObject();
                 nodeObj["id"] = JsonNode.FromString(cleanId);
                 nodeObj["x"] = JsonNode.FromLong(cx);
@@ -539,6 +544,15 @@ namespace TacSim.UI
             if (!string.IsNullOrWhiteSpace(connectToId) && !string.Equals(connectToId.Trim(), cleanId, StringComparison.Ordinal))
             {
                 string peer = connectToId.Trim();
+                bool peerExists = false;
+                for (int i = 0; i < nodes.Count; i++)
+                {
+                    if (nodes[i].IsObject && string.Equals(nodes[i].Str("id", string.Empty), peer, StringComparison.Ordinal))
+                    {
+                        peerExists = true;
+                        break;
+                    }
+                }
                 var edges = wp["edges"].AsArray();
                 if (edges == null)
                 {
@@ -546,26 +560,29 @@ namespace TacSim.UI
                     wp.AsObject()["edges"] = ea;
                     edges = ea.AsArray();
                 }
-                bool alreadyConnected = false;
-                for (int i = 0; i < edges.Count; i++)
+                if (peerExists && edges.Count < MaxWaypointEdges)
                 {
-                    var existing = edges[i].AsArray();
-                    if (existing == null || existing.Count < 2) continue;
-                    string ea = existing[0].AsString(string.Empty);
-                    string eb = existing[1].AsString(string.Empty);
-                    if ((string.Equals(ea, peer, StringComparison.Ordinal) && string.Equals(eb, cleanId, StringComparison.Ordinal)) ||
-                        (string.Equals(ea, cleanId, StringComparison.Ordinal) && string.Equals(eb, peer, StringComparison.Ordinal)))
+                    bool alreadyConnected = false;
+                    for (int i = 0; i < edges.Count; i++)
                     {
-                        alreadyConnected = true;
-                        break;
+                        var existing = edges[i].AsArray();
+                        if (existing == null || existing.Count < 2) continue;
+                        string ea = existing[0].AsString(string.Empty);
+                        string eb = existing[1].AsString(string.Empty);
+                        if ((string.Equals(ea, peer, StringComparison.Ordinal) && string.Equals(eb, cleanId, StringComparison.Ordinal)) ||
+                            (string.Equals(ea, cleanId, StringComparison.Ordinal) && string.Equals(eb, peer, StringComparison.Ordinal)))
+                        {
+                            alreadyConnected = true;
+                            break;
+                        }
                     }
-                }
-                if (!alreadyConnected)
-                {
-                    var pair = JsonNode.NewArray();
-                    pair.AsArray().Add(JsonNode.FromString(peer));
-                    pair.AsArray().Add(JsonNode.FromString(cleanId));
-                    edges.Add(pair);
+                    if (!alreadyConnected)
+                    {
+                        var pair = JsonNode.NewArray();
+                        pair.AsArray().Add(JsonNode.FromString(peer));
+                        pair.AsArray().Add(JsonNode.FromString(cleanId));
+                        edges.Add(pair);
+                    }
                 }
             }
 
@@ -586,9 +603,27 @@ namespace TacSim.UI
             {
                 var t = tanks[i];
                 if (!t.IsObject || !string.Equals(t.Str("id", string.Empty), tankId, StringComparison.Ordinal)) continue;
+                string team = t.Str("team", "red");
+                int minX = 0, maxX = cols - 1, minY = 0, maxY = rows - 1;
+                var rawZones = def["entry_zones"].AsArray();
+                if (rawZones != null)
+                {
+                    for (int zi = 0; zi < rawZones.Count; zi++)
+                    {
+                        var z = rawZones[zi];
+                        if (z.IsObject && string.Equals(z.Str("team", string.Empty), team, StringComparison.Ordinal))
+                        {
+                            minX = Math.Max(0, Math.Min(z.Int("x0", 0), z.Int("x1", cols - 1)));
+                            maxX = Math.Min(cols - 1, Math.Max(z.Int("x0", 0), z.Int("x1", cols - 1)));
+                            minY = Math.Max(0, Math.Min(z.Int("y0", 0), z.Int("y1", rows - 1)));
+                            maxY = Math.Min(rows - 1, Math.Max(z.Int("y0", 0), z.Int("y1", rows - 1)));
+                            break;
+                        }
+                    }
+                }
                 var obj = t.AsObject();
-                if (x.HasValue) obj["x"] = JsonNode.FromLong(Math.Max(0, Math.Min(cols - 1, x.Value)));
-                if (y.HasValue) obj["y"] = JsonNode.FromLong(Math.Max(0, Math.Min(rows - 1, y.Value)));
+                if (x.HasValue) obj["x"] = JsonNode.FromLong(Math.Max(minX, Math.Min(maxX, x.Value)));
+                if (y.HasValue) obj["y"] = JsonNode.FromLong(Math.Max(minY, Math.Min(maxY, y.Value)));
                 if (headingMdeg.HasValue) obj["heading_mdeg"] = JsonNode.FromLong(((headingMdeg.Value % 360000) + 360000) % 360000);
                 if (!string.IsNullOrWhiteSpace(unit)) obj["unit"] = JsonNode.FromString(unit.Trim());
                 break;
@@ -644,7 +679,8 @@ namespace TacSim.UI
                 int rx = r.Int("x", 6);
                 int ry = r.Int("y", 97);
                 int hdg = r.Int("heading_mdeg", 90000);
-                int flippedHdg = (((hdg + 180000) % 360000) + 360000) % 360000;
+                int normHdg = ((hdg % 360000) + 360000) % 360000;
+                int mirroredHdg = (360000 - normHdg) % 360000;
                 string redId = r.Str("id", "red_" + (i + 1));
                 string blueId = redId.StartsWith("red_", StringComparison.Ordinal) ? "blue_" + redId.Substring(4) : "blue_" + (i + 1);
                 string redName = r.Str("name", "Red Tank " + (i + 1));
@@ -661,7 +697,7 @@ namespace TacSim.UI
                 b["team"] = JsonNode.FromString("blue");
                 b["x"] = JsonNode.FromLong(cell.x);
                 b["y"] = JsonNode.FromLong(cell.y);
-                b["heading_mdeg"] = JsonNode.FromLong(flippedHdg);
+                b["heading_mdeg"] = JsonNode.FromLong(mirroredHdg);
                 b["unit"] = JsonNode.FromString(r.Str("unit", "tacsim.unit.line_tank"));
                 rebuilt.Add(b);
             }

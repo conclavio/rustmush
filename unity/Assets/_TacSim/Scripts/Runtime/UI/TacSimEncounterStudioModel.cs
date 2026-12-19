@@ -201,6 +201,8 @@ namespace TacSim.UI
                 int delta = Math.Abs(rCount - bCount);
                 string name = sc.Str("name", $"scenario_{i}");
                 if (delta > 0) rep.Warnings.Add($"Scenario \"{name}\" has asymmetric spawn counts ({rCount} vs {bCount}).");
+                if ((rCount > 0 && rCount != 6) || (bCount > 0 && bCount != 6))
+                    rep.Warnings.Add($"Scenario \"{name}\" non-empty deployments must have exactly 6 cells per side ({rCount} vs {bCount}).");
                 rep.Scenarios.Add(new StudioProvingScenarioSummary
                 {
                     Name = name,
@@ -587,6 +589,8 @@ namespace TacSim.UI
                     int bCount = blue != null ? blue.Count : 0;
                     if (rCount != bCount)
                         AddFinding(rep, false, "ASYMMETRIC_SPAWN_COUNT", name, $"Scenario \"{name}\" asymmetric spawn count ({rCount} vs {bCount}).");
+                    if ((rCount > 0 && rCount != 6) || (bCount > 0 && bCount != 6))
+                        AddFinding(rep, true, "INVALID_DEPLOYMENT_SIZE", name, $"Scenario \"{name}\" non-empty deployments must have exactly 6 cells per side (found Red {rCount}, Blue {bCount}).");
                     var seen = new HashSet<string>(StringComparer.Ordinal);
                     CheckCells(rep, name, red, seen);
                     CheckCells(rep, name, blue, seen);
@@ -682,38 +686,57 @@ namespace TacSim.UI
                 }
                 var red = CleanCells(sc["red"].AsArray(), ref fixes);
                 var blue = CleanCells(sc["blue"].AsArray(), ref fixes);
-                if (red.Count != blue.Count)
+                if (red.Count == 0 && blue.Count > 0)
                 {
-                    if (red.Count > 0)
+                    var occupied = new HashSet<string>(StringComparer.Ordinal);
+                    for (int b = 0; b < blue.Count; b++) occupied.Add($"{blue[b].x},{blue[b].y}");
+                    for (int b = 0; b < blue.Count; b++) red.Add(PickFreeCell(256 - blue[b].x, blue[b].y, occupied));
+                    fixes++;
+                }
+                if (red.Count > 0)
+                {
+                    if (red.Count > 6)
+                    {
+                        red.RemoveRange(6, red.Count - 6);
+                        fixes++;
+                    }
+                    else if (red.Count < 6)
                     {
                         var occupied = new HashSet<string>(StringComparer.Ordinal);
                         for (int r = 0; r < red.Count; r++) occupied.Add($"{red[r].x},{red[r].y}");
+                        var anchor = red[red.Count - 1];
+                        int step = 1;
+                        while (red.Count < 6)
+                        {
+                            red.Add(PickFreeCell(anchor.x, anchor.y + step, occupied));
+                            step++;
+                        }
+                        fixes++;
+                    }
+                    var occ = new HashSet<string>(StringComparer.Ordinal);
+                    for (int r = 0; r < red.Count; r++) occ.Add($"{red[r].x},{red[r].y}");
+                    if (blue.Count != 6)
+                    {
                         blue.Clear();
                         for (int r = 0; r < red.Count; r++)
-                            blue.Add(PickFreeCell(256 - red[r].x, red[r].y, occupied));
+                            blue.Add(PickFreeCell(256 - red[r].x, red[r].y, occ));
                         fixes++;
                     }
-                    else if (blue.Count > 0)
+                    else
                     {
-                        var occupied = new HashSet<string>(StringComparer.Ordinal);
-                        for (int b = 0; b < blue.Count; b++) occupied.Add($"{blue[b].x},{blue[b].y}");
                         for (int b = 0; b < blue.Count; b++)
-                            red.Add(PickFreeCell(256 - blue[b].x, blue[b].y, occupied));
-                        fixes++;
-                    }
-                }
-                else if (red.Count > 0)
-                {
-                    var occupied = new HashSet<string>(StringComparer.Ordinal);
-                    for (int r = 0; r < red.Count; r++) occupied.Add($"{red[r].x},{red[r].y}");
-                    for (int b = 0; b < blue.Count; b++)
-                    {
-                        if (!occupied.Add($"{blue[b].x},{blue[b].y}"))
                         {
-                            blue[b] = PickFreeCell(256 - blue[b].x, blue[b].y, occupied);
-                            fixes++;
+                            if (!occ.Add($"{blue[b].x},{blue[b].y}"))
+                            {
+                                blue[b] = PickFreeCell(256 - blue[b].x, blue[b].y, occ);
+                                fixes++;
+                            }
                         }
                     }
+                }
+                else
+                {
+                    blue.Clear();
                 }
                 sc["red"] = ToCellArray(red);
                 sc["blue"] = ToCellArray(blue);
@@ -754,7 +777,10 @@ namespace TacSim.UI
             return arr;
         }
 
-        public static StudioEncounterAuditReport AuditPicketCast(JsonNode doc, ContentStudioCatalog catalog = null)
+        public static StudioEncounterAuditReport AuditPicketCast(
+            JsonNode doc,
+            ContentStudioCatalog catalog = null,
+            IReadOnlyDictionary<string, string> doctrineSources = null)
         {
             var rep = new StudioEncounterAuditReport();
             if (doc == null || !doc.IsObject) return rep;
@@ -771,11 +797,37 @@ namespace TacSim.UI
                 string uid = a.Str("unit", string.Empty);
                 if (knownUnits.Count > 0 && !string.IsNullOrEmpty(uid) && !knownUnits.Contains(uid))
                     AddFinding(rep, true, "UNKNOWN_PICKET_UNIT", keys[i], $"Actor \"{keys[i]}\" references unknown unit \"{uid}\".");
-                if (!IsLowerHex64(a.Str("doctrine_sha256", string.Empty)))
+                string sha = a.Str("doctrine_sha256", string.Empty);
+                if (!IsLowerHex64(sha))
+                {
                     AddFinding(rep, true, "INVALID_DOCTRINE_SHA256", keys[i], $"Actor \"{keys[i]}\" doctrine_sha256 is invalid.");
+                }
+                else if (doctrineSources != null)
+                {
+                    string docName = a.Str("doctrine", string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(docName) && doctrineSources.TryGetValue(docName, out string src))
+                    {
+                        string expected = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(src);
+                        if (!string.Equals(sha, expected, StringComparison.Ordinal))
+                            AddFinding(rep, true, "STALE_DOCTRINE_SHA256", keys[i], $"Actor \"{keys[i]}\" pins stale doctrine_sha256 for \"{docName}\".");
+                    }
+                }
             }
             if (!picket.DroneDigestValid)
+            {
                 AddFinding(rep, true, "INVALID_DOCTRINE_SHA256", "drone", "Drone doctrine_sha256 is invalid.");
+            }
+            else if (doctrineSources != null && doc["drone"].IsObject)
+            {
+                string droneDoc = doc["drone"].Str("doctrine", string.Empty).Trim();
+                string droneSha = doc["drone"].Str("doctrine_sha256", string.Empty);
+                if (!string.IsNullOrEmpty(droneDoc) && doctrineSources.TryGetValue(droneDoc, out string src))
+                {
+                    string expected = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(src);
+                    if (!string.Equals(droneSha, expected, StringComparison.Ordinal))
+                        AddFinding(rep, true, "STALE_DOCTRINE_SHA256", "drone", $"Drone pins stale doctrine_sha256 for \"{droneDoc}\".");
+                }
+            }
             if (picket.HasIntercept)
             {
                 if (picket.ClosingSpeedMs <= 0.0)
@@ -819,7 +871,10 @@ namespace TacSim.UI
             return false;
         }
 
-        public static JsonNode AlignPicketInterceptVector(JsonNode doc, out int fixedCount)
+        public static JsonNode AlignPicketInterceptVector(
+            JsonNode doc,
+            out int fixedCount,
+            IReadOnlyDictionary<string, string> doctrineSources = null)
         {
             fixedCount = 0;
             if (doc == null || !doc.IsObject) return doc;
@@ -829,6 +884,17 @@ namespace TacSim.UI
             {
                 var node = next[digestKeys[i]];
                 if (!node.IsObject) continue;
+                string docName = node.Str("doctrine", string.Empty).Trim();
+                if (doctrineSources != null && !string.IsNullOrEmpty(docName) && doctrineSources.TryGetValue(docName, out string src))
+                {
+                    string expected = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(src);
+                    if (!string.Equals(node.Str("doctrine_sha256", string.Empty), expected, StringComparison.Ordinal))
+                    {
+                        node["doctrine_sha256"] = JsonNode.FromString(expected);
+                        fixedCount++;
+                        continue;
+                    }
+                }
                 string sha = node.Str("doctrine_sha256", string.Empty).Trim();
                 if (IsAnyCaseHex64(sha))
                 {

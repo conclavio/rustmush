@@ -11,6 +11,7 @@ import type { GoodCatalogEntry } from "./store";
 
 const SAMPLE_GOODS: GoodCatalogEntry[] = [
   { id: "instrument_boards", label: "Instrument Boards", family: null, class: "manufactured", ledger_unit: "unit", quote_unit: "unit", stowage: "stow.general", measures: {}, reference_major: 500 },
+  { id: "refined_alloy", label: "Refined Alloy", family: null, class: "manufactured", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 200 },
   { id: "strategic_ore", label: "Strategic Ore", family: null, class: "raw", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 200 },
 ];
 
@@ -57,7 +58,7 @@ describe("hardware-relay-studio", () => {
 
     const addedChain = mutateDieChainLine(bumped, "tacsim.hardware.catalogue", 0, {
       type: "add",
-      good: "strategic_ore",
+      good: "refined_alloy",
       units: 3,
     });
     const chainReport = analyzeGovernedHardware(
@@ -66,6 +67,21 @@ describe("hardware-relay-studio", () => {
     );
     expect(chainReport.tiers[0]!.dieChain.length).toBe(3);
     expect(chainReport.tiers[0]!.materialCostCr).toBe(1300);
+    // Rejects duplicate good and disallowed tacsim.electronics (B-121)
+    expect(
+      mutateDieChainLine(addedChain, "tacsim.hardware.catalogue", 0, {
+        type: "add",
+        good: "strategic_ore",
+        units: 1,
+      }),
+    ).toBe(addedChain);
+    expect(
+      mutateDieChainLine(addedChain, "tacsim.hardware.catalogue", 0, {
+        type: "add",
+        good: "tacsim.electronics",
+        units: 1,
+      }),
+    ).toBe(addedChain);
 
     const recReport = analyzeHardwareRecipe(doc.entries.core_integrate.def);
     expect(recReport.scaleClass2).toBe(2);

@@ -1202,7 +1202,7 @@ namespace TacSim.UI
         public long FeeMinor = 50000;
         public long DailyWageMinor = 2500;
         public string EntryKey = string.Empty;
-        public string EntryKind = "crew_for_hire";
+        public string EntryKind = "crew_offer";
         public string MissionScope = string.Empty;
     }
 
@@ -1734,7 +1734,7 @@ namespace TacSim.UI
 
             string crewKey = model.CrewTerms != null && !string.IsNullOrWhiteSpace(model.CrewTerms.EntryKey)
                 ? model.CrewTerms.EntryKey.Trim()
-                : $"crew_for_hire.{model.Slug}";
+                : $"crew.{model.Slug}";
             string passKey = model.PassengerTerms != null && !string.IsNullOrWhiteSpace(model.PassengerTerms.EntryKey)
                 ? model.PassengerTerms.EntryKey.Trim()
                 : $"passenger.{model.Slug}";
@@ -1743,35 +1743,24 @@ namespace TacSim.UI
             {
                 entries.RemoveKey(passKey);
                 entries.RemoveKey($"passenger.{model.Slug}");
+                entries.RemoveKey($"crew_for_hire.{model.Slug}");
                 var crewEntry = JsonNode.NewObject();
-                if (string.Equals(model.CrewTerms.EntryKind, "crew_offer", StringComparison.Ordinal))
-                {
-                    var terms = JsonNode.NewObject();
-                    terms["duties"] = ToStringArrayNode(model.CrewTerms.Duties);
-                    terms["mission_scope"] = JsonNode.FromString(
-                        !string.IsNullOrWhiteSpace(model.CrewTerms.MissionScope)
-                            ? model.CrewTerms.MissionScope
-                            : "subordinate_operator");
-                    terms["port"] = JsonNode.FromString(model.CrewTerms.Port ?? "ceres_port");
-                    terms["schema"] = JsonNode.FromLong(1);
-                    var crewDef = JsonNode.NewObject();
-                    crewDef["npc"] = JsonNode.FromString(model.EntryId);
-                    crewDef["terms"] = terms;
-                    crewEntry["kind"] = JsonNode.FromString("crew_offer");
-                    crewEntry["def"] = crewDef;
-                }
-                else
-                {
-                    var crewDef = JsonNode.NewObject();
-                    crewDef["schema"] = JsonNode.FromLong(1);
-                    crewDef["npc"] = JsonNode.FromString(model.EntryId);
-                    crewDef["port"] = JsonNode.FromString(model.CrewTerms.Port ?? "ceres_port");
-                    crewDef["duties"] = ToStringArrayNode(model.CrewTerms.Duties);
-                    crewDef["fee_minor"] = JsonNode.FromLong(model.CrewTerms.FeeMinor);
-                    crewDef["daily_wage_minor"] = JsonNode.FromLong(model.CrewTerms.DailyWageMinor);
-                    crewEntry["kind"] = JsonNode.FromString("crew_for_hire");
-                    crewEntry["def"] = crewDef;
-                }
+                var duties = model.CrewTerms.Duties != null && model.CrewTerms.Duties.Count > 0
+                    ? model.CrewTerms.Duties
+                    : new List<string> { "recovery" };
+                var terms = JsonNode.NewObject();
+                terms["duties"] = ToStringArrayNode(duties);
+                terms["mission_scope"] = JsonNode.FromString(
+                    !string.IsNullOrWhiteSpace(model.CrewTerms.MissionScope)
+                        ? model.CrewTerms.MissionScope
+                        : "subordinate_operator");
+                terms["port"] = JsonNode.FromString(!string.IsNullOrWhiteSpace(model.CrewTerms.Port) ? model.CrewTerms.Port : "ceres");
+                terms["schema"] = JsonNode.FromLong(1);
+                var crewDef = JsonNode.NewObject();
+                crewDef["npc"] = JsonNode.FromString(model.EntryId);
+                crewDef["terms"] = terms;
+                crewEntry["kind"] = JsonNode.FromString("crew_offer");
+                crewEntry["def"] = crewDef;
                 entries[crewKey] = crewEntry;
             }
             else if (string.Equals(model.Role, "passenger", StringComparison.Ordinal) && model.PassengerTerms != null)
@@ -1781,24 +1770,14 @@ namespace TacSim.UI
                 entries.RemoveKey($"crew.{model.Slug}");
                 var passDef = JsonNode.NewObject();
                 passDef["npc"] = JsonNode.FromString(model.EntryId);
-                passDef["origin"] = JsonNode.FromString(model.PassengerTerms.Origin ?? "ceres_port");
-                passDef["destination"] = JsonNode.FromString(model.PassengerTerms.Destination ?? "stickney_port");
-                if (model.PassengerTerms.OpeningFareMinor.HasValue)
-                {
-                    long openFare = model.PassengerTerms.OpeningFareMinor.Value;
-                    long maxFare = model.PassengerTerms.MaxFareMinor ?? openFare;
-                    long funding = model.PassengerTerms.FundingMinor ?? maxFare;
-                    passDef["opening_fare_minor"] = JsonNode.FromLong(openFare);
-                    passDef["max_fare_minor"] = JsonNode.FromLong(maxFare);
-                    passDef["funding_minor"] = JsonNode.FromLong(funding);
-                }
-                else
-                {
-                    passDef["fare_minor"] = JsonNode.FromLong(model.PassengerTerms.FareMinor);
-                    passDef["deadline_days"] = JsonNode.FromLong(model.PassengerTerms.DeadlineDays);
-                    passDef["opening"] = JsonNode.FromString(model.PassengerTerms.Opening ?? string.Empty);
-                    passDef["settled"] = JsonNode.FromString(model.PassengerTerms.Settled ?? string.Empty);
-                }
+                passDef["origin"] = JsonNode.FromString(!string.IsNullOrWhiteSpace(model.PassengerTerms.Origin) ? model.PassengerTerms.Origin : "ceres");
+                passDef["destination"] = JsonNode.FromString(!string.IsNullOrWhiteSpace(model.PassengerTerms.Destination) ? model.PassengerTerms.Destination : "stickney");
+                long openFare = Math.Max(1L, model.PassengerTerms.OpeningFareMinor ?? (model.PassengerTerms.FareMinor > 0 ? model.PassengerTerms.FareMinor : 30000L));
+                long maxFare = Math.Max(openFare, model.PassengerTerms.MaxFareMinor ?? openFare);
+                long funding = Math.Max(maxFare, model.PassengerTerms.FundingMinor ?? maxFare);
+                passDef["opening_fare_minor"] = JsonNode.FromLong(openFare);
+                passDef["max_fare_minor"] = JsonNode.FromLong(maxFare);
+                passDef["funding_minor"] = JsonNode.FromLong(funding);
                 var passEntry = JsonNode.NewObject();
                 passEntry["kind"] = JsonNode.FromString("passenger");
                 passEntry["def"] = passDef;

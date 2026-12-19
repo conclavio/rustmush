@@ -86,7 +86,7 @@ namespace TacSim.Tests
                 ""id"": ""muzzle_test"", ""label"": ""Muzzle Test"", ""short"": ""MT"",
                 ""size_cm"": [400, 200], ""units"": [""tacsim.unit.line_tank""],
                 ""sprites"": {
-                    ""size"": [8, 8], ""anchor"": [4, 7],
+                    ""size"": [8, 8], ""anchor"": [1, 7],
                     ""palette"": { ""t"": ""team"", ""k"": ""black"" },
                     ""facings"": {
                         ""front"": {
@@ -101,7 +101,9 @@ namespace TacSim.Tests
             Assert.GreaterOrEqual(fixedCount, 1);
             var muzzle = centered["sprites"]["facings"]["front"]["muzzles"]["cannon"];
             Assert.AreEqual(4, muzzle[0].AsInt());
-            Assert.AreEqual(3, muzzle[1].AsInt());
+            Assert.AreEqual(0, muzzle[1].AsInt());
+            Assert.AreEqual(4, centered["sprites"]["anchor"][0].AsInt());
+            Assert.AreEqual(7, centered["sprites"]["anchor"][1].AsInt());
         }
 
         [Test]

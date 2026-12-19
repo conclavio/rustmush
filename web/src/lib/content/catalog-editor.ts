@@ -702,23 +702,35 @@ export function updateWeaponBand(
   const entry = asRecord(entries[entryId]);
   const def = asRecord(entry.def);
   const bands = Array.isArray(def.bands) ? [...def.bands] : [];
-  bands[bandIdx] = { ...asRecord(bands[bandIdx]), ...patch };
+  const nextBand = { ...asRecord(bands[bandIdx]) };
+  if (patch.max_range_cm !== undefined && Number.isFinite(patch.max_range_cm)) {
+    nextBand.max_range_cm = Math.max(1, Math.min(10_000_000, Math.round(patch.max_range_cm)));
+  }
+  if (patch.dispersion_mrad !== undefined && Number.isFinite(patch.dispersion_mrad)) {
+    nextBand.dispersion_mrad = Math.max(1, Math.min(10_000, Math.round(patch.dispersion_mrad)));
+  }
+  bands[bandIdx] = nextBand;
   entries[entryId] = { ...entry, def: { ...def, bands } };
   clone.entries = entries;
   return clone as JsonValue;
 }
 
-/** Append a new range band to a weapon entry. */
+/** Append a new range band to a weapon entry (up to loader cap of 8 bands). */
 export function addWeaponBand(doc: JsonValue, entryId: string): JsonValue {
   if (!hasObjectEntry(doc, entryId)) return doc;
+  const rawDef = asRecord(asRecord(asRecord(doc).entries)[entryId]).def;
+  const rawBands = Array.isArray(asRecord(rawDef).bands) ? (asRecord(rawDef).bands as unknown[]) : [];
+  if (rawBands.length >= 8) return doc;
   const clone = cloneObj(doc);
   const entries = asRecord(clone.entries);
   const entry = asRecord(entries[entryId]);
   const def = asRecord(entry.def);
   const bands = Array.isArray(def.bands) ? [...def.bands] : [];
   const prev = bands.length > 0 ? asRecord(bands[bands.length - 1]) : null;
-  const nextRangeCm = prev ? finiteNum(prev.max_range_cm, 100000) + 100000 : 100000;
-  const nextDisp = prev ? finiteNum(prev.dispersion_mrad, 3) + 3 : 3;
+  const prevRange = prev ? finiteNum(prev.max_range_cm, 100000) : 0;
+  if (prevRange >= 10_000_000) return doc;
+  const nextRangeCm = Math.min(10_000_000, prev ? prevRange + 100000 : 100000);
+  const nextDisp = Math.max(1, Math.min(10_000, Math.round(prev ? finiteNum(prev.dispersion_mrad, 3) + 3 : 3)));
   bands.push({ max_range_cm: nextRangeCm, dispersion_mrad: nextDisp });
   entries[entryId] = { ...entry, def: { ...def, bands } };
   clone.entries = entries;
@@ -774,6 +786,65 @@ export function updateSpaceMountFamily(
   return clone as JsonValue;
 }
 
+/** True when a `space_mount` row ID refers to a laser mount (which uses `modes`/`mode`, never `magazine`). */
+export function isLaserSpaceMountId(mountId: string): boolean {
+  return mountId.toLowerCase().includes("laser");
+}
+
+/** Loader magazine cap for a `space_mount` row ID (`null` for lasers). */
+export function spaceMountMagazineCap(mountId: string): number | null {
+  if (isLaserSpaceMountId(mountId)) return null;
+  const lower = mountId.toLowerCase();
+  if (lower.includes("pd") || lower.includes("rotary") || lower.includes("point_defence")) {
+    return 1_000_000;
+  }
+  return 60_000;
+}
+
+/** Sensible default magazine size when switching a space fit mount to a non-laser family. */
+export function defaultSpaceMountMagazine(mountId: string): number {
+  const lower = mountId.toLowerCase();
+  if (lower.includes("pd") || lower.includes("rotary") || lower.includes("point_defence")) return 2000;
+  if (lower.includes("tube")) return 12;
+  return 40;
+}
+
+function sanitizeSpaceFitMount(
+  mountObj: Record<string, unknown>,
+  otherIds: ReadonlySet<string>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...mountObj };
+  const rawId = typeof out.id === "string" ? out.id.trim() : "";
+  if (!rawId || otherIds.has(rawId)) {
+    out.id = nextUniqueMountId(otherIds, rawId || "mount");
+  } else {
+    out.id = rawId;
+  }
+  const mountId = typeof out.mount === "string" ? out.mount.trim() : "tacsim.space_mount.rotary_pd";
+  out.mount = mountId;
+
+  if (isLaserSpaceMountId(mountId)) {
+    delete out.magazine;
+    const rawModes = Array.isArray(out.modes)
+      ? out.modes.filter((m): m is string => m === "offence" || m === "defence")
+      : [];
+    const uniqueModes = [...new Set(rawModes)];
+    const modes = uniqueModes.length > 0 ? uniqueModes : ["offence", "defence"];
+    out.modes = modes;
+    const curMode = typeof out.mode === "string" ? out.mode : "";
+    out.mode = modes.includes(curMode) ? curMode : modes[0]!;
+  } else {
+    delete out.modes;
+    delete out.mode;
+    const cap = spaceMountMagazineCap(mountId) ?? 60_000;
+    const rawMag = typeof out.magazine === "number" && Number.isFinite(out.magazine)
+      ? out.magazine
+      : defaultSpaceMountMagazine(mountId);
+    out.magazine = Math.max(0, Math.min(cap, Math.round(rawMag)));
+  }
+  return out;
+}
+
 /** Add, patch, or remove a mount slot inside a `space_fit` entry. */
 export function addSpaceFitMount(
   doc: JsonValue,
@@ -781,12 +852,16 @@ export function addSpaceFitMount(
   mountSpec: { id: string; mount: string; magazine?: number; modes?: string[]; mode?: string },
 ): JsonValue {
   if (!hasObjectEntry(doc, entryId)) return doc;
+  const rawDef = asRecord(asRecord(asRecord(doc).entries)[entryId]).def;
+  const rawMounts = Array.isArray(asRecord(rawDef).mounts) ? (asRecord(rawDef).mounts as unknown[]) : [];
+  if (rawMounts.length >= 16) return doc;
   const clone = cloneObj(doc);
   const entries = asRecord(clone.entries);
   const entry = asRecord(entries[entryId]);
   const def = asRecord(entry.def);
   const mounts = Array.isArray(def.mounts) ? [...def.mounts] : [];
-  mounts.push(mountSpec);
+  const otherIds = new Set(mounts.map((m) => String(asRecord(m).id ?? "")));
+  mounts.push(sanitizeSpaceFitMount({ ...mountSpec }, otherIds));
   entries[entryId] = { ...entry, def: { ...def, mounts } };
   clone.entries = entries;
   return clone as JsonValue;
@@ -807,7 +882,13 @@ export function updateSpaceFitMount(
   const entry = asRecord(entries[entryId]);
   const def = asRecord(entry.def);
   const mounts = Array.isArray(def.mounts) ? [...def.mounts] : [];
-  mounts[mountIndex] = { ...asRecord(mounts[mountIndex]), ...patch };
+  const otherIds = new Set(
+    mounts
+      .filter((_, idx) => idx !== mountIndex)
+      .map((m) => String(asRecord(m).id ?? "")),
+  );
+  const merged = { ...asRecord(mounts[mountIndex]), ...patch };
+  mounts[mountIndex] = sanitizeSpaceFitMount(merged, otherIds);
   entries[entryId] = { ...entry, def: { ...def, mounts } };
   clone.entries = entries;
   return clone as JsonValue;

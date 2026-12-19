@@ -1626,10 +1626,10 @@ export function upsertStationNpcInCastDoc(
     room: string;
     tier: string;
     persona: string;
-    background: string;
-    speechStyle: string;
-    interfaces: string[];
-    commandRefs: string[];
+    background?: string;
+    speechStyle?: string;
+    interfaces?: string[];
+    commandRefs?: string[];
   },
 ): { doc: JsonValue; entryId: string } {
   const next = cloneDoc(castDoc);
@@ -1652,12 +1652,24 @@ export function upsertStationNpcInCastDoc(
   const existing = asObj(asObj(entries[entryId])?.def);
   const existingProfile = asObj(existing?.profile) ?? {};
 
+  const nextBackground =
+    params.background !== undefined && params.background.trim().length > 0
+      ? params.background.trim()
+      : asStr(existingProfile.background) ||
+        "Assigned to the station desk and familiar with port traffic.";
+  const nextSpeechStyle =
+    params.speechStyle !== undefined && params.speechStyle.trim().length > 0
+      ? params.speechStyle.trim()
+      : asStr(existingProfile.speech_style) || "Concise, direct dockside register.";
+
   const profile: Record<string, unknown> = {
     ...existingProfile,
-    persona: params.persona.trim() || "Practical station specialist who keeps the ledger moving.",
-    background:
-      params.background.trim() || "Assigned to the station desk and familiar with port traffic.",
-    speech_style: params.speechStyle.trim() || "Concise, direct dockside register.",
+    persona:
+      params.persona.trim() ||
+      asStr(existingProfile.persona) ||
+      "Practical station specialist who keeps the ledger moving.",
+    background: nextBackground,
+    speech_style: nextSpeechStyle,
     knows: Array.isArray(existingProfile.knows)
       ? existingProfile.knows
       : ["Station berth procedures and local desk postings."],
@@ -1668,17 +1680,28 @@ export function upsertStationNpcInCastDoc(
       ? existingProfile.fallback
       : ["Check the public board for current figures."],
   };
-  if (params.interfaces.length > 0) profile.interfaces = [...params.interfaces];
-  else delete profile.interfaces;
-  if (params.commandRefs.length > 0) profile.command_refs = [...params.commandRefs];
-  else delete profile.command_refs;
+  if (params.interfaces !== undefined) {
+    if (params.interfaces.length > 0) profile.interfaces = [...params.interfaces];
+    else delete profile.interfaces;
+  }
+  if (params.commandRefs !== undefined) {
+    if (params.commandRefs.length > 0) profile.command_refs = [...params.commandRefs];
+    else delete profile.command_refs;
+  }
+
+  const normalizedTier =
+    params.tier === "major" || params.tier === "minor" || params.tier === "extra"
+      ? params.tier
+      : existing?.tier === "major" || existing?.tier === "minor" || existing?.tier === "extra"
+        ? (existing.tier as string)
+        : "minor";
 
   const def: Record<string, unknown> = {
     ...(existing ?? {}),
     name: params.name.trim() || "Station Clerk",
     room_pack: stationPackId,
     room: params.room,
-    tier: params.tier || "supporting",
+    tier: normalizedTier,
     profile,
   };
   if (!Array.isArray(def.tags)) def.tags = ["corridor_trade"];

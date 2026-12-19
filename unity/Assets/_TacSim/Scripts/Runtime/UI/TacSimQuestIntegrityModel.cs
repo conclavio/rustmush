@@ -110,6 +110,16 @@ namespace TacSim.UI
                         int slashIdx = pre.IndexOf('/');
                         string prePack = slashIdx >= 0 ? pre.Substring(0, slashIdx) : string.Empty;
                         string preEntry = slashIdx >= 0 ? pre.Substring(slashIdx + 1) : pre;
+                        if (slashIdx < 0 || string.IsNullOrWhiteSpace(prePack) || string.IsNullOrWhiteSpace(preEntry))
+                        {
+                            rep.Findings.Add(new StudioQuestIntegrityFinding
+                            {
+                                IsError = true,
+                                Code = "UNQUALIFIED_PREREQUISITE_QUEST",
+                                QuestId = q.EntryId,
+                                Message = $"Quest '{q.EntryId}' prerequisite '{pre}' must be pack-qualified as 'pack_id/entry_id'.",
+                            });
+                        }
                         bool isSamePack = slashIdx < 0 || string.IsNullOrEmpty(normalizedPackId) || string.Equals(prePack, normalizedPackId, StringComparison.Ordinal);
                         if (isSamePack && string.Equals(preEntry, q.EntryId, StringComparison.Ordinal))
                         {
@@ -282,12 +292,10 @@ namespace TacSim.UI
                     cg.Paths.Add(kv.Value[i].path);
                     cg.QuestIds.Add(kv.Value[i].questId);
                 }
-                cg.Balanced = kv.Value.Count >= 2 && distinct.Count == kv.Value.Count;
+                cg.Balanced = distinct.Count >= 2;
                 rep.ChoiceGroups.Add(cg);
-                if (kv.Value.Count < 2)
-                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = false, Code = "SINGLE_BRANCH_CHOICE_GROUP", QuestId = kv.Value[0].questId, Message = $"Choice group '{kv.Key}' only has 1 branch." });
-                else if (distinct.Count < kv.Value.Count)
-                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "DUPLICATE_CHOICE_PATH", QuestId = kv.Value[0].questId, Message = $"Choice group '{kv.Key}' has duplicate choice_path labels." });
+                if (distinct.Count < 2)
+                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = false, Code = "SINGLE_BRANCH_CHOICE_GROUP", QuestId = kv.Value[0].questId, Message = $"Choice group '{kv.Key}' only has {distinct.Count} distinct path." });
             }
 
             for (int i = 0; i < rep.Findings.Count; i++)

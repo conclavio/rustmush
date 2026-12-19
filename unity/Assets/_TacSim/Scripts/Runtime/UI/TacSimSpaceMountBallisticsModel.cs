@@ -42,6 +42,21 @@ namespace TacSim.UI
 
     public static class TacSimSpaceMountBallisticsModel
     {
+        public const int FiredCycleFloorMs = 5000;
+        public const int AutoCycleFloorMs = 250;
+        public const int MaxCycleMs = 3600000;
+        public const int MaxDamage = 100000;
+        public const long MaxRangeM = 2000000L;
+        public const long MinLaserFalloffM = 1000L;
+        public const int MaxSalvo = 8;
+        public const long MaxTorpedoAccelMps2 = 10000L;
+        public const long MaxTorpedoDvMps = 100000L;
+        public const long MinSpinalMuzzleMps = 1000L;
+        public const long MaxSpinalMuzzleMps = 1000000L;
+        public const int MaxBurstRounds = 10000;
+        public const int MaxPdBurstDamage = 1000;
+        public const int MaxHeatPermille = 1000;
+
         public static StudioSpaceMountBallisticsReport Analyze(JsonNode def)
         {
             var rep = new StudioSpaceMountBallisticsReport();
@@ -54,11 +69,16 @@ namespace TacSim.UI
             {
                 rep.FamilyKind = "tubes";
                 var t = family["tubes"];
-                int salvo = Math.Max(1, t.Int("salvo", 2));
-                double reloadMs = Math.Max(100.0, t.Double("reload_ms", 8000.0));
-                double accel = Math.Max(1.0, t.Double("accel_mps2", 250.0));
-                double dv = Math.Max(100.0, t.Double("dv_mps", 12000.0));
-                int dmg = Math.Max(0, t.Int("warhead_damage", 180));
+                int rawSalvo = t.Int("salvo", 2);
+                double rawReloadMs = t.Double("reload_ms", 8000.0);
+                double rawAccel = t.Double("accel_mps2", 250.0);
+                double rawDv = t.Double("dv_mps", 12000.0);
+                int rawDmg = t.Int("warhead_damage", 180);
+                int salvo = Math.Max(1, rawSalvo);
+                double reloadMs = Math.Max(100.0, rawReloadMs);
+                double accel = Math.Max(1.0, rawAccel);
+                double dv = Math.Max(100.0, rawDv);
+                int dmg = Math.Max(0, rawDmg);
 
                 rep.AccelG = Math.Round(accel / 9.81, 1, MidpointRounding.AwayFromZero);
                 rep.BurnDurationS = Math.Round(dv / accel, 1, MidpointRounding.AwayFromZero);
@@ -78,27 +98,45 @@ namespace TacSim.UI
                         NumericValue = tof
                     });
                 }
-                if (reloadMs < 4000.0)
-                    AddFinding(rep, "warn", "FAST_RELOAD_FLOOR", $"Tube reload ({reloadMs:0} ms) below 4,000 ms floor.");
-                if (dv < 4000.0)
-                    AddFinding(rep, "warn", "LOW_TORPEDO_DV", $"Torpedo delta-v ({dv:0} m/s) below 4,000 m/s threshold.");
+                if (rawReloadMs < FiredCycleFloorMs || rawReloadMs > MaxCycleMs)
+                    AddFinding(rep, "error", "FAST_RELOAD_FLOOR", $"Tube reload ({rawReloadMs:0} ms) violates loader bounds ({FiredCycleFloorMs}..{MaxCycleMs} ms).");
+                if (rawSalvo < 1 || rawSalvo > MaxSalvo)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Tube salvo ({rawSalvo}) must lie in 1..{MaxSalvo}.");
+                if (rawAccel < 1.0 || rawAccel > MaxTorpedoAccelMps2)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Torpedo accel ({rawAccel:0} m/s^2) must lie in 1..{MaxTorpedoAccelMps2}.");
+                if (rawDv < 1.0 || rawDv > MaxTorpedoDvMps)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Torpedo delta-v ({rawDv:0} m/s) must lie in 1..{MaxTorpedoDvMps}.");
+                else if (rawDv < 4000.0)
+                    AddFinding(rep, "warn", "LOW_TORPEDO_DV", $"Torpedo delta-v ({rawDv:0} m/s) below 4,000 m/s threshold.");
+                if (rawDmg < 1 || rawDmg > MaxDamage)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Warhead damage ({rawDmg}) must lie in 1..{MaxDamage}.");
             }
             else if (family["laser"].IsObject)
             {
                 rep.FamilyKind = "laser";
                 var l = family["laser"];
-                double baseDmg = Math.Max(0.0, l.Double("base_damage", 30.0));
-                double halfM = Math.Max(1000.0, l.Double("falloff_half_m", 25000.0));
-                double maxM = Math.Max(1000.0, l.Double("max_range_m", 150000.0));
-                double defM = Math.Max(0.0, l.Double("defence_range_m", 45000.0));
-                double heat = Math.Max(0.0, l.Double("heat_per_shot_permille", 140.0));
+                double rawBaseDmg = l.Double("base_damage", 30.0);
+                double rawHalfM = l.Double("falloff_half_m", 25000.0);
+                double rawMaxM = l.Double("max_range_m", 150000.0);
+                double rawDefM = l.Double("defence_range_m", 45000.0);
+                double rawHeat = l.Double("heat_per_shot_permille", 140.0);
+                double baseDmg = Math.Max(0.0, rawBaseDmg);
+                double halfM = Math.Max(1000.0, rawHalfM);
+                double maxM = Math.Max(1000.0, rawMaxM);
+                double defM = Math.Max(0.0, rawDefM);
+                double heat = Math.Max(0.0, rawHeat);
                 var modes = l["modes"];
-                double offCycle = modes.IsObject && modes["offence"].IsObject ? Math.Max(100.0, modes["offence"].Double("cycle_ms", 5000.0)) : 5000.0;
-                double defCycle = modes.IsObject && modes["defence"].IsObject ? Math.Max(100.0, modes["defence"].Double("cycle_ms", 4000.0)) : 4000.0;
+                bool hasOff = modes.IsObject && modes["offence"].IsObject;
+                bool hasDef = modes.IsObject && modes["defence"].IsObject;
+                double rawOffCycle = hasOff ? modes["offence"].Double("cycle_ms", 5000.0) : 5000.0;
+                double rawDefCycle = hasDef ? modes["defence"].Double("cycle_ms", 4000.0) : 4000.0;
+                double offCycle = Math.Max(100.0, rawOffCycle);
+                double defCycle = Math.Max(100.0, rawDefCycle);
 
                 rep.MaxRangeKm = Math.Round(maxM / 1000.0, 1, MidpointRounding.AwayFromZero);
                 rep.SustainedDpm = (int)Math.Round(baseDmg * (60000.0 / offCycle), MidpointRounding.AwayFromZero);
-                rep.HeatPerMinPermille = (int)Math.Round(heat * (60000.0 / Math.Min(offCycle, defCycle)), MidpointRounding.AwayFromZero);
+                double fastest = hasOff && hasDef ? Math.Min(offCycle, defCycle) : (hasDef ? defCycle : offCycle);
+                rep.HeatPerMinPermille = (int)Math.Round(heat * (60000.0 / fastest), MidpointRounding.AwayFromZero);
 
                 int[] probes = { 0, (int)Math.Round(halfM / 1000.0, MidpointRounding.AwayFromZero), (int)Math.Round(defM / 1000.0, MidpointRounding.AwayFromZero), (int)Math.Round(maxM / 1000.0, MidpointRounding.AwayFromZero) };
                 Array.Sort(probes);
@@ -117,10 +155,21 @@ namespace TacSim.UI
                     });
                 }
 
+                if (rawBaseDmg < 1.0 || rawBaseDmg > MaxDamage)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Laser base_damage ({rawBaseDmg:0}) must lie in 1..{MaxDamage}.");
+                if (rawHalfM < MinLaserFalloffM || rawHalfM > MaxRangeM)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Laser falloff_half_m ({rawHalfM:0} m) must lie in {MinLaserFalloffM}..{MaxRangeM}.");
+                if (rawMaxM < 1.0 || rawMaxM > MaxRangeM || rawDefM < 1.0 || rawDefM > MaxRangeM)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Laser range fields must lie in 1..{MaxRangeM} m.");
+                if (rawHeat < 0.0 || rawHeat > MaxHeatPermille)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Laser heat_per_shot_permille ({rawHeat:0}) must lie in 0..{MaxHeatPermille}.");
                 if (defM > maxM)
                     AddFinding(rep, "error", "DEFENSE_EXCEEDS_MAX_RANGE", $"Defense range ({defM / 1000.0:0} km) exceeds max range ({maxM / 1000.0:0} km).");
-                if (offCycle < 5000.0 || defCycle < 1000.0)
-                    AddFinding(rep, "error", "LASER_CYCLE_UNDER_FLOOR", $"Laser cycle ({offCycle:0} ms offense / {defCycle:0} ms defense) under Doc 49 floor.");
+                if (!hasOff && !hasDef)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", "Laser must declare at least one mode (offence or defence).");
+                if ((hasOff && (rawOffCycle < FiredCycleFloorMs || rawOffCycle > MaxCycleMs)) ||
+                    (hasDef && (rawDefCycle < AutoCycleFloorMs || rawDefCycle > MaxCycleMs)))
+                    AddFinding(rep, "error", "LASER_CYCLE_UNDER_FLOOR", $"Laser cycle ({rawOffCycle:0} ms offense / {rawDefCycle:0} ms defense) violates loader floor (5,000 ms / 250 ms).");
                 if (rep.HeatPerMinPermille > 2400)
                     AddFinding(rep, "warn", "EXTREME_HEAT_RATE", $"Peak laser thermal load ({rep.HeatPerMinPermille} permille/min) saturates radiators.");
             }
@@ -128,11 +177,16 @@ namespace TacSim.UI
             {
                 rep.FamilyKind = "spinal";
                 var s = family["spinal"];
-                double muzzle = Math.Max(100.0, s.Double("muzzle_mps", 20000.0));
-                double maxM = Math.Max(1000.0, s.Double("max_range_m", 250000.0));
-                double dmg = Math.Max(0.0, s.Double("round_damage", 145.0));
-                double heat = Math.Max(0.0, s.Double("heat_per_shot_permille", 220.0));
-                double cycle = Math.Max(100.0, s.Double("cycle_ms", 6000.0));
+                double rawMuzzle = s.Double("muzzle_mps", 20000.0);
+                double rawMaxM = s.Double("max_range_m", 250000.0);
+                double rawDmg = s.Double("round_damage", 145.0);
+                double rawHeat = s.Double("heat_per_shot_permille", 220.0);
+                double rawCycle = s.Double("cycle_ms", 6000.0);
+                double muzzle = Math.Max(100.0, rawMuzzle);
+                double maxM = Math.Max(1000.0, rawMaxM);
+                double dmg = Math.Max(0.0, rawDmg);
+                double heat = Math.Max(0.0, rawHeat);
+                double cycle = Math.Max(100.0, rawCycle);
 
                 rep.MaxRangeKm = Math.Round(maxM / 1000.0, 1, MidpointRounding.AwayFromZero);
                 rep.SustainedDpm = (int)Math.Round(dmg * (60000.0 / cycle), MidpointRounding.AwayFromZero);
@@ -155,21 +209,39 @@ namespace TacSim.UI
                         NumericValue = tof
                     });
                 }
-                if (cycle < 4000.0)
-                    AddFinding(rep, "warn", "SPINAL_CYCLE_UNDER_FLOOR", $"Spinal cycle ({cycle:0} ms) under 4,000 ms floor.");
-                if (muzzle < 5000.0)
-                    AddFinding(rep, "warn", "LOW_MUZZLE_VELOCITY", $"Spinal velocity ({muzzle:0} m/s) too slow past 50 km.");
+                if (rawCycle < FiredCycleFloorMs || rawCycle > MaxCycleMs)
+                    AddFinding(rep, "error", "SPINAL_CYCLE_UNDER_FLOOR", $"Spinal cycle ({rawCycle:0} ms) violates loader bounds ({FiredCycleFloorMs}..{MaxCycleMs} ms).");
+                if (rawMuzzle < MinSpinalMuzzleMps || rawMuzzle > MaxSpinalMuzzleMps)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Spinal muzzle velocity ({rawMuzzle:0} m/s) must lie in {MinSpinalMuzzleMps}..{MaxSpinalMuzzleMps}.");
+                else if (rawMuzzle < 5000.0)
+                    AddFinding(rep, "warn", "LOW_MUZZLE_VELOCITY", $"Spinal velocity ({rawMuzzle:0} m/s) too slow past 50 km.");
+                if (rawMaxM < 1.0 || rawMaxM > MaxRangeM)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Spinal max_range_m ({rawMaxM:0} m) must lie in 1..{MaxRangeM}.");
+                if (rawDmg < 1.0 || rawDmg > MaxDamage)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Spinal round_damage ({rawDmg:0}) must lie in 1..{MaxDamage}.");
+                if (rawHeat < 0.0 || rawHeat > MaxHeatPermille)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Spinal heat_per_shot_permille ({rawHeat:0}) must lie in 0..{MaxHeatPermille}.");
             }
             else if (family["point_defence"].IsObject)
             {
                 rep.FamilyKind = "point_defence";
                 var pd = family["point_defence"];
                 double envM = pd.Double("envelope_m", 4000.0);
-                double cycle = Math.Max(100.0, pd.Double("cycle_ms", 500.0));
+                double rawCycle = pd.Double("cycle_ms", 500.0);
+                double cycle = Math.Max(100.0, rawCycle);
                 double burstDmg = pd.Double("damage_per_burst", 50.0);
+                int rawBurstRounds = pd.Int("burst_rounds", 50);
 
                 rep.MaxRangeKm = Math.Round(Math.Max(0.0, envM) / 1000.0, 1, MidpointRounding.AwayFromZero);
                 rep.SustainedDpm = (int)Math.Round(Math.Max(0.0, burstDmg) * (60000.0 / cycle), MidpointRounding.AwayFromZero);
+                if (rawCycle < AutoCycleFloorMs || rawCycle > MaxCycleMs)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Point-defense cycle_ms ({rawCycle:0} ms) must lie in {AutoCycleFloorMs}..{MaxCycleMs}.");
+                if (rawBurstRounds < 1 || rawBurstRounds > MaxBurstRounds)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Point-defense burst_rounds ({rawBurstRounds}) must lie in 1..{MaxBurstRounds}.");
+                if (envM > MaxRangeM)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Point-defense envelope_m ({envM:0} m) exceeds max {MaxRangeM} m.");
+                if (burstDmg > MaxPdBurstDamage)
+                    AddFinding(rep, "error", "OUT_OF_LOADER_BOUNDS", $"Point-defense damage_per_burst ({burstDmg:0}) exceeds max {MaxPdBurstDamage}.");
                 if (burstDmg <= 0.0 || envM <= 0.0)
                 {
                     AddFinding(rep, "error", "ZERO_BURST_DAMAGE", "Point-defense envelope and burst damage must be positive.");
@@ -218,25 +290,37 @@ namespace TacSim.UI
             {
                 var t = family["tubes"];
                 if ((t.ContainsKey("salvo") && !IsNumeric(t["salvo"])) || t.Int("salvo", 2) < 1) { t["salvo"] = JsonNode.FromLong(1L); fixedCount++; }
-                if ((t.ContainsKey("reload_ms") && !IsNumeric(t["reload_ms"])) || t.Double("reload_ms", 8000.0) < 4000.0) { t["reload_ms"] = JsonNode.FromLong(4000L); fixedCount++; }
+                else if (t.Int("salvo", 2) > MaxSalvo) { t["salvo"] = JsonNode.FromLong(MaxSalvo); fixedCount++; }
+                if ((t.ContainsKey("reload_ms") && !IsNumeric(t["reload_ms"])) || t.Double("reload_ms", 8000.0) < FiredCycleFloorMs) { t["reload_ms"] = JsonNode.FromLong(FiredCycleFloorMs); fixedCount++; }
+                else if (t.Double("reload_ms", 8000.0) > MaxCycleMs) { t["reload_ms"] = JsonNode.FromLong(MaxCycleMs); fixedCount++; }
+                if ((t.ContainsKey("accel_mps2") && !IsNumeric(t["accel_mps2"])) || t.Double("accel_mps2", 250.0) < 1.0) { t["accel_mps2"] = JsonNode.FromLong(1L); fixedCount++; }
+                else if (t.Double("accel_mps2", 250.0) > MaxTorpedoAccelMps2) { t["accel_mps2"] = JsonNode.FromLong(MaxTorpedoAccelMps2); fixedCount++; }
                 if ((t.ContainsKey("dv_mps") && !IsNumeric(t["dv_mps"])) || t.Double("dv_mps", 12000.0) < 4000.0) { t["dv_mps"] = JsonNode.FromLong(4000L); fixedCount++; }
+                else if (t.Double("dv_mps", 12000.0) > MaxTorpedoDvMps) { t["dv_mps"] = JsonNode.FromLong(MaxTorpedoDvMps); fixedCount++; }
                 if ((t.ContainsKey("warhead_damage") && !IsNumeric(t["warhead_damage"])) || t.Int("warhead_damage", 180) <= 0) { t["warhead_damage"] = JsonNode.FromLong(180L); fixedCount++; }
+                else if (t.Int("warhead_damage", 180) > MaxDamage) { t["warhead_damage"] = JsonNode.FromLong(MaxDamage); fixedCount++; }
             }
             else if (family["laser"].IsObject)
             {
                 var l = family["laser"];
-                long maxM = Math.Max(1000L, (long)Math.Round(l.Double("max_range_m", 150000.0), MidpointRounding.AwayFromZero));
+                if ((l.ContainsKey("base_damage") && !IsNumeric(l["base_damage"])) || l.Double("base_damage", 30.0) < 1.0) { l["base_damage"] = JsonNode.FromLong(1L); fixedCount++; }
+                else if (l.Double("base_damage", 30.0) > MaxDamage) { l["base_damage"] = JsonNode.FromLong(MaxDamage); fixedCount++; }
+                if ((l.ContainsKey("max_range_m") && !IsNumeric(l["max_range_m"])) || l.Double("max_range_m", 150000.0) < 1.0) { l["max_range_m"] = JsonNode.FromLong(1000L); fixedCount++; }
+                else if (l.Double("max_range_m", 150000.0) > MaxRangeM) { l["max_range_m"] = JsonNode.FromLong(MaxRangeM); fixedCount++; }
+                long maxM = Math.Min(MaxRangeM, Math.Max(1000L, (long)Math.Round(l.Double("max_range_m", 150000.0), MidpointRounding.AwayFromZero)));
+                if ((l.ContainsKey("falloff_half_m") && !IsNumeric(l["falloff_half_m"])) || l.Double("falloff_half_m", 25000.0) < MinLaserFalloffM) { l["falloff_half_m"] = JsonNode.FromLong(MinLaserFalloffM); fixedCount++; }
+                else if (l.Double("falloff_half_m", 25000.0) > MaxRangeM) { l["falloff_half_m"] = JsonNode.FromLong(MaxRangeM); fixedCount++; }
                 if (l.ContainsKey("defence_range_m") && !IsNumeric(l["defence_range_m"]))
                 {
-                    l["defence_range_m"] = JsonNode.FromLong(0L);
+                    l["defence_range_m"] = JsonNode.FromLong(1000L);
                     fixedCount++;
                 }
                 else
                 {
-                    double defM = l.Double("defence_range_m", 0.0);
-                    if (defM < 0.0)
+                    double defM = l.Double("defence_range_m", 1000.0);
+                    if (defM < 1.0)
                     {
-                        l["defence_range_m"] = JsonNode.FromLong(0L);
+                        l["defence_range_m"] = JsonNode.FromLong(1L);
                         fixedCount++;
                     }
                     else if (defM > maxM)
@@ -245,17 +329,42 @@ namespace TacSim.UI
                         fixedCount++;
                     }
                 }
+                if ((l.ContainsKey("heat_per_shot_permille") && !IsNumeric(l["heat_per_shot_permille"])) || l.Double("heat_per_shot_permille", 140.0) < 0.0) { l["heat_per_shot_permille"] = JsonNode.FromLong(0L); fixedCount++; }
+                else if (l.Double("heat_per_shot_permille", 140.0) > MaxHeatPermille) { l["heat_per_shot_permille"] = JsonNode.FromLong(MaxHeatPermille); fixedCount++; }
                 if (l["modes"].IsObject)
                 {
                     var modes = l["modes"];
-                    if (modes["offence"].IsObject && ((modes["offence"].ContainsKey("cycle_ms") && !IsNumeric(modes["offence"]["cycle_ms"])) || modes["offence"].Double("cycle_ms", 5000.0) < 5000.0))
+                    if (modes["offence"].IsObject)
                     {
-                        modes["offence"]["cycle_ms"] = JsonNode.FromLong(5000L);
-                        fixedCount++;
+                        if ((modes["offence"].ContainsKey("cycle_ms") && !IsNumeric(modes["offence"]["cycle_ms"])) || modes["offence"].Double("cycle_ms", 5000.0) < FiredCycleFloorMs)
+                        {
+                            modes["offence"]["cycle_ms"] = JsonNode.FromLong(FiredCycleFloorMs);
+                            fixedCount++;
+                        }
+                        else if (modes["offence"].Double("cycle_ms", 5000.0) > MaxCycleMs)
+                        {
+                            modes["offence"]["cycle_ms"] = JsonNode.FromLong(MaxCycleMs);
+                            fixedCount++;
+                        }
                     }
-                    if (modes["defence"].IsObject && ((modes["defence"].ContainsKey("cycle_ms") && !IsNumeric(modes["defence"]["cycle_ms"])) || modes["defence"].Double("cycle_ms", 4000.0) < 1000.0))
+                    if (modes["defence"].IsObject)
                     {
-                        modes["defence"]["cycle_ms"] = JsonNode.FromLong(1000L);
+                        if ((modes["defence"].ContainsKey("cycle_ms") && !IsNumeric(modes["defence"]["cycle_ms"])) || modes["defence"].Double("cycle_ms", 4000.0) < AutoCycleFloorMs)
+                        {
+                            modes["defence"]["cycle_ms"] = JsonNode.FromLong(AutoCycleFloorMs);
+                            fixedCount++;
+                        }
+                        else if (modes["defence"].Double("cycle_ms", 4000.0) > MaxCycleMs)
+                        {
+                            modes["defence"]["cycle_ms"] = JsonNode.FromLong(MaxCycleMs);
+                            fixedCount++;
+                        }
+                    }
+                    if (!modes["offence"].IsObject && !modes["defence"].IsObject)
+                    {
+                        var offObj = JsonNode.NewObject();
+                        offObj["cycle_ms"] = JsonNode.FromLong(FiredCycleFloorMs);
+                        modes["offence"] = offObj;
                         fixedCount++;
                     }
                 }
@@ -263,16 +372,28 @@ namespace TacSim.UI
             else if (family["spinal"].IsObject)
             {
                 var s = family["spinal"];
-                if ((s.ContainsKey("cycle_ms") && !IsNumeric(s["cycle_ms"])) || s.Double("cycle_ms", 6000.0) < 4000.0) { s["cycle_ms"] = JsonNode.FromLong(4000L); fixedCount++; }
+                if ((s.ContainsKey("cycle_ms") && !IsNumeric(s["cycle_ms"])) || s.Double("cycle_ms", 6000.0) < FiredCycleFloorMs) { s["cycle_ms"] = JsonNode.FromLong(FiredCycleFloorMs); fixedCount++; }
+                else if (s.Double("cycle_ms", 6000.0) > MaxCycleMs) { s["cycle_ms"] = JsonNode.FromLong(MaxCycleMs); fixedCount++; }
                 if ((s.ContainsKey("muzzle_mps") && !IsNumeric(s["muzzle_mps"])) || s.Double("muzzle_mps", 20000.0) < 5000.0) { s["muzzle_mps"] = JsonNode.FromLong(5000L); fixedCount++; }
+                else if (s.Double("muzzle_mps", 20000.0) > MaxSpinalMuzzleMps) { s["muzzle_mps"] = JsonNode.FromLong(MaxSpinalMuzzleMps); fixedCount++; }
+                if ((s.ContainsKey("max_range_m") && !IsNumeric(s["max_range_m"])) || s.Double("max_range_m", 250000.0) < 1.0) { s["max_range_m"] = JsonNode.FromLong(1000L); fixedCount++; }
+                else if (s.Double("max_range_m", 250000.0) > MaxRangeM) { s["max_range_m"] = JsonNode.FromLong(MaxRangeM); fixedCount++; }
                 if ((s.ContainsKey("round_damage") && !IsNumeric(s["round_damage"])) || s.Double("round_damage", 145.0) <= 0.0) { s["round_damage"] = JsonNode.FromLong(145L); fixedCount++; }
+                else if (s.Double("round_damage", 145.0) > MaxDamage) { s["round_damage"] = JsonNode.FromLong(MaxDamage); fixedCount++; }
+                if ((s.ContainsKey("heat_per_shot_permille") && !IsNumeric(s["heat_per_shot_permille"])) || s.Double("heat_per_shot_permille", 220.0) < 0.0) { s["heat_per_shot_permille"] = JsonNode.FromLong(0L); fixedCount++; }
+                else if (s.Double("heat_per_shot_permille", 220.0) > MaxHeatPermille) { s["heat_per_shot_permille"] = JsonNode.FromLong(MaxHeatPermille); fixedCount++; }
             }
             else if (family["point_defence"].IsObject)
             {
                 var pd = family["point_defence"];
                 if ((pd.ContainsKey("envelope_m") && !IsNumeric(pd["envelope_m"])) || pd.Double("envelope_m", 0.0) <= 0.0) { pd["envelope_m"] = JsonNode.FromLong(4000L); fixedCount++; }
+                else if (pd.Double("envelope_m", 4000.0) > MaxRangeM) { pd["envelope_m"] = JsonNode.FromLong(MaxRangeM); fixedCount++; }
                 if ((pd.ContainsKey("damage_per_burst") && !IsNumeric(pd["damage_per_burst"])) || pd.Double("damage_per_burst", 0.0) <= 0.0) { pd["damage_per_burst"] = JsonNode.FromLong(50L); fixedCount++; }
-                if (pd.ContainsKey("cycle_ms") && (!IsNumeric(pd["cycle_ms"]) || pd.Double("cycle_ms", 500.0) < 100.0)) { pd["cycle_ms"] = JsonNode.FromLong(500L); fixedCount++; }
+                else if (pd.Double("damage_per_burst", 50.0) > MaxPdBurstDamage) { pd["damage_per_burst"] = JsonNode.FromLong(MaxPdBurstDamage); fixedCount++; }
+                if (pd.ContainsKey("cycle_ms") && (!IsNumeric(pd["cycle_ms"]) || pd.Double("cycle_ms", 500.0) < AutoCycleFloorMs)) { pd["cycle_ms"] = JsonNode.FromLong(AutoCycleFloorMs); fixedCount++; }
+                else if (pd.ContainsKey("cycle_ms") && pd.Double("cycle_ms", 500.0) > MaxCycleMs) { pd["cycle_ms"] = JsonNode.FromLong(MaxCycleMs); fixedCount++; }
+                if (pd.ContainsKey("burst_rounds") && (!IsNumeric(pd["burst_rounds"]) || pd.Int("burst_rounds", 50) < 1)) { pd["burst_rounds"] = JsonNode.FromLong(1L); fixedCount++; }
+                else if (pd.ContainsKey("burst_rounds") && pd.Int("burst_rounds", 50) > MaxBurstRounds) { pd["burst_rounds"] = JsonNode.FromLong(MaxBurstRounds); fixedCount++; }
             }
             return fixedCount > 0 ? next : doc;
         }

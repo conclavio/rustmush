@@ -114,6 +114,10 @@ namespace TacSim.UI
                     else
                         crossPack = true;
                 }
+                else
+                {
+                    result.Warnings.Add($"Unqualified bare prerequisite (must use pack_id/entry_id): {q.EntryId} -> {raw}");
+                }
 
                 if (crossPack)
                 {

@@ -29,7 +29,9 @@ namespace TacSim.UI
         public string EntityId = string.Empty;
         public readonly List<StudioEntityReferenceHit> References = new List<StudioEntityReferenceHit>();
         public readonly List<string> CodeBoundWarnings = new List<string>();
-        public bool SafeToRename => References.Count == 0 && CodeBoundWarnings.Count == 0;
+        public bool Traced = true;
+        public string UntracedReason = string.Empty;
+        public bool SafeToRename => Traced && References.Count == 0 && CodeBoundWarnings.Count == 0;
     }
 
     /// <summary>
@@ -392,11 +394,42 @@ namespace TacSim.UI
             return counts;
         }
 
-        public static StudioEntityReferenceReport FindEntityReferences(string entityId, ContentStudioCatalog catalog)
+        public static StudioEntityReferenceReport FindEntityReferences(
+            string entityId,
+            ContentStudioCatalog catalog,
+            string entityKind = null)
         {
             string id = (entityId ?? string.Empty).Trim();
             var report = new StudioEntityReferenceReport { EntityId = id };
             if (string.IsNullOrEmpty(id) || catalog == null) return report;
+
+            string effectiveKind = string.IsNullOrWhiteSpace(entityKind) || string.Equals(entityKind, "all", StringComparison.OrdinalIgnoreCase)
+                ? string.Empty
+                : entityKind.Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(effectiveKind))
+            {
+                for (int i = 0; i < catalog.Goods.Count; i++)
+                {
+                    if (string.Equals(catalog.Goods[i].Id, id, StringComparison.Ordinal)) { effectiveKind = "good"; break; }
+                }
+                if (string.IsNullOrEmpty(effectiveKind))
+                {
+                    for (int i = 0; i < catalog.Units.Count; i++)
+                    {
+                        if (string.Equals(catalog.Units[i].UnitId, id, StringComparison.Ordinal)) { effectiveKind = "unit"; break; }
+                    }
+                }
+                if (string.IsNullOrEmpty(effectiveKind))
+                {
+                    bool isPack = false;
+                    bool isStation = false;
+                    for (int i = 0; i < catalog.Packs.Count; i++)
+                        if (string.Equals(catalog.Packs[i].Id, id, StringComparison.Ordinal)) { isPack = true; break; }
+                    for (int i = 0; i < catalog.Stations.Count; i++)
+                        if (string.Equals(catalog.Stations[i].PackId, id, StringComparison.Ordinal)) { isStation = true; break; }
+                    if (isPack && !isStation) effectiveKind = "pack";
+                }
+            }
 
             string lanePackId = ResolveLanePackId(catalog);
             for (int i = 0; i < catalog.Ports.Count; i++)
@@ -572,6 +605,22 @@ namespace TacSim.UI
                         Relation = $"Jurisdiction '{cl.Jurisdiction}' | {cl.RockCount} rock(s)",
                     });
                 }
+            }
+
+            if (effectiveKind == "good")
+            {
+                report.Traced = false;
+                report.UntracedReason = "Not traced for goods: markets, hardware chains, recipes, and quests are not scanned client-side.";
+            }
+            else if (effectiveKind == "unit")
+            {
+                report.Traced = false;
+                report.UntracedReason = "Partial trace only: unit looks are checked, but arenas, encounters, picket cast, and ship rosters are not scanned client-side.";
+            }
+            else if (effectiveKind == "pack")
+            {
+                report.Traced = false;
+                report.UntracedReason = "Partial trace only: pack manifest requires, cross-pack room exits, and quest prerequisites are not scanned client-side.";
             }
 
             return report;

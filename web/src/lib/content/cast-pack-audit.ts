@@ -42,8 +42,12 @@ export interface CastPackAuditReport {
   packScore: number;
 }
 
+// Matches `mush_npc::profile::MAX_PROFILE_COMMAND_REFS` (crates/mush-npc/src/profile.rs:279-281).
+export const MAX_PROFILE_COMMAND_REFS = 8;
+
+// Crew hiring lives under `+sortie` (`crates/tacsim/src/detachment/crew/commands.rs:9-18`).
 const INTERFACE_COMMAND_MAP: Record<string, string> = {
-  hire: "+crew",
+  hire: "+sortie",
   passenger: "+passage",
   quest: "+quest",
   coop: "+coop",
@@ -134,7 +138,16 @@ export function auditCastPack(
       }
     }
 
-    // Interface <-> command_refs parity
+    // Interface <-> command_refs parity & MAX_PROFILE_COMMAND_REFS cap
+    if (npc.commandRefs.length > MAX_PROFILE_COMMAND_REFS) {
+      findings.push({
+        severity: "error",
+        code: "TOO_MANY_COMMAND_REFS",
+        targetKind: "npc",
+        entryId: npc.entryId,
+        message: `${npc.name} declares ${npc.commandRefs.length} command refs (loader cap is ${MAX_PROFILE_COMMAND_REFS}).`,
+      });
+    }
     const missingCmds = missingCommandsFor(npc);
     if (missingCmds.length > 0) {
       driftedCommandCount += 1;
@@ -291,14 +304,16 @@ export function syncAllPackCommands(
 
   for (const npc of npcs) {
     const missing = missingCommandsFor(npc);
-    if (missing.length === 0) continue;
+    const availableSlots = Math.max(0, MAX_PROFILE_COMMAND_REFS - npc.commandRefs.length);
+    const toAdd = missing.slice(0, availableSlots);
+    if (toAdd.length === 0) continue;
     const merged: NpcEditorModel = {
       ...npc,
-      commandRefs: [...npc.commandRefs, ...missing],
+      commandRefs: [...npc.commandRefs, ...toAdd],
     };
     current = applyNpcModelToDoc(current, merged);
     updatedNpcCount += 1;
-    addedCommandCount += missing.length;
+    addedCommandCount += toAdd.length;
   }
 
   return {

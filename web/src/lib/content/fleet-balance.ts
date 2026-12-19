@@ -193,6 +193,14 @@ export function buildFleetBalanceReport(
   };
 }
 
+function escapeMarkdownCell(text: string): string {
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/\|/g, "\\|")
+    .replace(/\r?\n/g, " ")
+    .trim();
+}
+
 /** Export the fleet balance comparison matrix as a clean Markdown table. */
 export function exportFleetBalanceMarkdown(report: FleetBalanceReport): string {
   const lines: string[] = [
@@ -202,10 +210,11 @@ export function exportFleetBalanceMarkdown(report: FleetBalanceReport): string {
   for (const r of report.rows) {
     const marker = r.isActiveDraft ? " (Draft)" : "";
     const role = r.isShip ? "Ship" : "Unit";
-    const safeLabel = r.label.replace(/\|/g, "/");
-    const notes = (r.anomalies.length > 0 ? r.anomalies.join("; ") : "OK").replace(/\|/g, "/");
+    const safeLabel = escapeMarkdownCell(r.label);
+    const safeClass = escapeMarkdownCell(r.unitClass);
+    const notes = escapeMarkdownCell(r.anomalies.length > 0 ? r.anomalies.join("; ") : "OK");
     lines.push(
-      `| ${safeLabel}${marker} | ${r.unitClass} | ${role} | ${r.totalArmor} | ${r.totalInternals} | ${r.totalEhp} | ${r.weaponCount} | ${r.dryMassT} | ${notes} |`,
+      `| ${safeLabel}${marker} | ${safeClass} | ${role} | ${r.totalArmor} | ${r.totalInternals} | ${r.totalEhp} | ${r.weaponCount} | ${r.dryMassT} | ${notes} |`,
     );
   }
   return lines.join("\n");

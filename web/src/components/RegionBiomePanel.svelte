@@ -108,7 +108,16 @@
         <option value="ground">ground</option>
         <option value="rubble">rubble</option>
         <option value="paved">paved</option>
+        <option value="road">road</option>
+        <option value="floor">floor</option>
+        <option value="platform">platform</option>
         <option value="grass">grass</option>
+        <option value="woods_light">woods_light</option>
+        <option value="woods_heavy">woods_heavy</option>
+        <option value="water">water</option>
+        <option value="water_deep">water_deep</option>
+        <option value="wall">wall</option>
+        <option value="door">door</option>
         <option value="void">void</option>
       </select>
     </label>

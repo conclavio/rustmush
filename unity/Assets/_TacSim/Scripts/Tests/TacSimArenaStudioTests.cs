@@ -17,6 +17,10 @@ namespace TacSim.Tests
                 ""cols"": 256,
                 ""rows"": 256,
                 ""cell_cm"": 1000,
+                ""entry_zones"": [
+                  { ""team"": ""red"", ""x0"": 0, ""y0"": 0, ""x1"": 15, ""y1"": 255 },
+                  { ""team"": ""blue"", ""x0"": 240, ""y0"": 0, ""x1"": 255, ""y1"": 255 }
+                ],
                 ""key_spots"": [
                   { ""name"": ""The Crossroads"", ""x"": 128, ""y"": 97 },
                   { ""name"": ""The Ford"", ""x"": 64, ""y"": 97 }
@@ -65,6 +69,13 @@ namespace TacSim.Tests
             Assert.AreEqual(2, balanced.RedCount);
             Assert.AreEqual(2, balanced.BlueCount);
             Assert.AreEqual(0, balanced.Diagnostics.Count);
+            // B-148: mirroring reflects east/west heading (45 deg -> 315 deg, not +180 deg)
+            var diagDoc = TacSimArenaStudioModel.UpdateTankSpawn(doc, "red_1", null, null, 45000);
+            var diagMirrored = TacSimArenaStudioModel.MirrorRedToBlueSpawns(diagDoc);
+            var diagTanks = diagMirrored["entries"]["tacsim.arena.proving_ground"]["def"]["tanks"].AsArray();
+            var mirroredBlue1 = diagTanks.Find(t => t.Str("id") == "blue_1");
+            Assert.IsNotNull(mirroredBlue1);
+            Assert.AreEqual(315000, mirroredBlue1.Int("heading_mdeg"));
 
             var moved = TacSimArenaStudioModel.MoveKeySpot(mirrored, "The Crossroads", 140, 100);
             var withWp = TacSimArenaStudioModel.AddWaypointNode(moved, "spur_north", 140, 150, "xroads");

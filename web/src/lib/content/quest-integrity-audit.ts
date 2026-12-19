@@ -147,6 +147,14 @@ export function auditQuestPack(
         const slashIdx = pre.indexOf("/");
         const prePack = slashIdx >= 0 ? pre.slice(0, slashIdx) : "";
         const preEntry = slashIdx >= 0 ? pre.slice(slashIdx + 1) : pre;
+        if (slashIdx < 0 || !prePack.trim() || !preEntry.trim()) {
+          findings.push({
+            severity: "error",
+            code: "UNQUALIFIED_PREREQUISITE_QUEST",
+            questId: q.entryId,
+            message: `Quest '${q.entryId}' prerequisite '${pre}' must be pack-qualified as 'pack_id/entry_id' (bare ids never match at runtime).`,
+          });
+        }
         const isSamePack = slashIdx < 0 || !normalizedPackId || prePack === normalizedPackId;
         if (isSamePack && preEntry === q.entryId) {
           findings.push({
@@ -428,20 +436,15 @@ export function auditQuestPack(
   const choiceGroups: QuestChoiceGroupAudit[] = [];
   for (const [group, rec] of choiceMap.entries()) {
     const distinctPaths = new Set(rec.paths);
-    const balanced = rec.questIds.length >= 2 && distinctPaths.size === rec.questIds.length;
-    if (rec.questIds.length < 2) {
+    // Runtime blocks only `taken.group == choice.group && taken.path != choice.path` (quest/commands.rs:249),
+    // so multiple quests sharing the same `(group, path)` along one branch are valid.
+    const balanced = distinctPaths.size >= 2;
+    if (distinctPaths.size < 2) {
       findings.push({
         severity: "warning",
         code: "SINGLE_BRANCH_CHOICE_GROUP",
         questId: rec.questIds[0] ?? "",
-        message: `Choice group '${group}' only has 1 branch; players need at least 2 mutually exclusive options.`,
-      });
-    } else if (distinctPaths.size < rec.questIds.length) {
-      findings.push({
-        severity: "error",
-        code: "DUPLICATE_CHOICE_PATH",
-        questId: rec.questIds[0] ?? "",
-        message: `Choice group '${group}' contains duplicate choice_path labels.`,
+        message: `Choice group '${group}' only has ${distinctPaths.size} distinct path; players need at least 2 mutually exclusive options.`,
       });
     }
     choiceGroups.push({

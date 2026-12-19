@@ -62,7 +62,6 @@ function sampleDrayDoc(): JsonValue {
           silhouettes: [
             { band: "front", width_cm: 1800, height_cm: 1600 },
             { band: "left", width_cm: 6000, height_cm: 1600 },
-            { band: "top", width_cm: 6000, height_cm: 1800 },
           ],
           sensor_height_cm: 1500,
           heat_max: 1000,
@@ -87,6 +86,7 @@ function sampleDrayDoc(): JsonValue {
             rooms: [
               { id: "airlock", name: "Airlock", kind: "walkable", short_desc: "Lock.", desc: "Airlock.", details: {} },
               { id: "bridge", name: "Bridge", kind: "walkable", short_desc: "Bridge.", desc: "Couches.", details: {} },
+              { id: "stowage", name: "Stowage", kind: "store", short_desc: "Hold.", desc: "Cargo hold.", details: {} },
             ],
             exits: [{ from: "airlock", to: "bridge", names: ["Bridge <U>;u", "Airlock <D>;d"] }],
           },
@@ -103,7 +103,7 @@ describe("Ship & Combat Unit Designer model", () => {
     expect(model.isShip).toBe(true);
     expect(model.totalArmor).toBe(520);
     expect(model.totalInternals).toBe(1000);
-    expect(model.interiorRooms).toHaveLength(2);
+    expect(model.interiorRooms).toHaveLength(3);
     expect(validateUnitShipModel(model)).toEqual([]);
 
     const perf = computeShipPerformance(model);
@@ -144,7 +144,7 @@ describe("Ship & Combat Unit Designer model", () => {
     expect(model.components).toHaveLength(2);
     expect(model.accelMg).toBe(2000);
     expect(model.berths).toBe(4);
-    expect(model.interiorRooms).toHaveLength(3);
+    expect(model.interiorRooms).toHaveLength(4);
     expect(validateUnitShipModel(model)).toEqual([]);
 
     // Removing a component and room cleanly updates counts
@@ -152,7 +152,7 @@ describe("Ship & Combat Unit Designer model", () => {
     doc = removeShipInteriorRoom(doc, "medbay");
     model = extractUnitShipModel(doc)!;
     expect(model.components).toHaveLength(1);
-    expect(model.interiorRooms).toHaveLength(2);
+    expect(model.interiorRooms).toHaveLength(3);
   });
 
   it("flags duplicate sections/components, seeds zero thermal sink on laser mount, and scrubs interior gauges on room removal", () => {

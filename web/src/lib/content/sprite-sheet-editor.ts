@@ -551,6 +551,24 @@ export function resizeSpriteSheet(
   };
 }
 
+function cardinalWreckIndex(facing: SpriteFacing): number {
+  // Matches `crates/mush-pixel/src/look.rs` `Sheet::wreck_frame` cardinal indexing.
+  switch (facing) {
+    case "front":
+      return 0;
+    case "rear":
+      return 1;
+    case "right":
+    case "front_right":
+    case "rear_right":
+      return 2;
+    case "left":
+    case "front_left":
+    case "rear_left":
+      return 3;
+  }
+}
+
 /** Resolve which pixel rows to display for live playback at a given facing, mode, and step. */
 export function resolvePlaybackFrame(
   sheet: SpriteSheetModel,
@@ -575,9 +593,14 @@ export function resolvePlaybackFrame(
   };
   let baseRows: string[] | null = null;
   if (mode === "wreck") {
-    baseRows =
-      resolved.wreck ??
-      (sheet.wreck.length > 0 ? sheet.wreck[normStep(sheet.wreck.length)]! : resolved.still);
+    if (resolved.wreck) {
+      baseRows = resolved.wreck;
+    } else if (sheet.wreck.length > 0) {
+      baseRows = sheet.wreck[cardinalWreckIndex(facing) % sheet.wreck.length]!;
+      mirrored = false;
+    } else {
+      baseRows = resolved.still;
+    }
   } else if (mode === "moving" && resolved.moving.length > 0) {
     baseRows = resolved.moving[normStep(resolved.moving.length)]!;
   } else {
@@ -821,7 +844,7 @@ export function buildStarterSpriteSheet(
     return {
       width: 16,
       height: 14,
-      anchor: [8, 13],
+      anchor: [6, 13],
       palette,
       facings: {
         front: { still: frontStill, moving: [frontMoveA, frontMoveB], wreck: null, muzzles: { [weaponId]: [12, 5] } },
@@ -884,7 +907,7 @@ export function buildStarterSpriteSheet(
     return {
       width: 16,
       height: 14,
-      anchor: [8, 12],
+      anchor: [8, 10],
       palette,
       facings: {
         front: { still: frontStill, moving: [frontMoveA, frontStill], wreck: null, muzzles: { [weaponId]: [8, 8] } },
@@ -907,7 +930,7 @@ export function buildStarterSpriteSheet(
     ".kukdttttttdkuk.",
     ".krkddddddddkrk.",
     ".kukkkkkkkkkkuk.",
-    ".krk........krk.",
+    ".krkksssssskkrk.",
     ".kuk........kuk.",
     ".kkk........kkk.",
     "................",
@@ -923,7 +946,7 @@ export function buildStarterSpriteSheet(
     ".krkdttttttdkrk.",
     ".kukddddddddkuk.",
     ".krkkkkkkkkkkrk.",
-    ".kuk........kuk.",
+    ".kukksssssskkuk.",
     ".krk........krk.",
     ".kkk........kkk.",
     "................",

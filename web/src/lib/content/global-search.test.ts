@@ -158,6 +158,16 @@ describe("global-search & workspace snapshots", () => {
     const fqImpact = findEntityReferences("neighborhood.ceres_freeport.room.c02_dock", cat);
     expect(fqImpact.safeToRename).toBe(false);
     expect(fqImpact.references.some((r) => r.sourceKind === "Port Room Binding")).toBe(true);
+
+    // B-130: goods, units, and packs never claim safeToRename / "Zero cross-references" client-side
+    const goodImpact = findEntityReferences("water", cat, "good");
+    expect(goodImpact.traced).toBe(false);
+    expect(goodImpact.safeToRename).toBe(false);
+    expect(goodImpact.untracedReason).toContain("Not traced for goods");
+
+    const unitAutoImpact = findEntityReferences("tacsim.unit.line_tank", cat);
+    expect(unitAutoImpact.traced).toBe(false);
+    expect(unitAutoImpact.safeToRename).toBe(false);
   });
 
   it("exports and restores portable multi-file workspace snapshots cleanly", () => {

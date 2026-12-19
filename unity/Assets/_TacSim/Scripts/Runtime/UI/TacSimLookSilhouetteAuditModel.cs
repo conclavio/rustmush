@@ -231,8 +231,8 @@ namespace TacSim.UI
                                 nonEmptyFacings++;
                                 if (fillPct < minFill) minFill = fillPct;
                                 if (fillPct > maxFill) maxFill = fillPct;
-                                if (Math.Abs(g.OffsetX) >= 2 || Math.Abs(g.OffsetY) >= 2)
-                                    AddFinding(rep, "warn", "OFF_CENTER_SPRITE", $"Sprite facing '{fn}' is off-center by ({g.OffsetX}, {g.OffsetY}) px.");
+                                if (Math.Abs(g.OffsetX) >= 2)
+                                    AddFinding(rep, "warn", "OFF_CENTER_SPRITE", $"Sprite facing '{fn}' is horizontally off-center by {g.OffsetX} px.");
                             }
                         }
                     }
@@ -294,14 +294,19 @@ namespace TacSim.UI
                 int sH = sprites["size"][1].AsInt();
                 if (sW > 0 && sH > 0)
                 {
+                    int? anchorDx = null;
                     foreach (var kv in sprites["facings"].AsObject())
                     {
                         var fm = kv.Value;
                         if (!fm.IsObject) continue;
-                        if (fm["still"].IsArray && TryCenterGrid(ExtractStrings(fm["still"]), sW, sH, out var cStill, out int dx, out int dy))
+                        int facingDx = 0;
+                        if (fm["still"].IsArray && TryCenterGrid(ExtractStrings(fm["still"]), sW, sH, out var cStill, out int dx, out _, centerY: false))
                         {
                             fm["still"] = ToJsonStringArray(cStill);
+                            facingDx = dx;
                             fixedCount++;
+                            if (string.Equals(kv.Key, "front", StringComparison.Ordinal) || !anchorDx.HasValue)
+                                anchorDx = dx;
                             if (fm["muzzles"].IsObject)
                             {
                                 var muzzlesObj = fm["muzzles"].AsObject();
@@ -313,7 +318,7 @@ namespace TacSim.UI
                                     if (pair != null && pair.Count >= 2)
                                     {
                                         int mx = Math.Max(0, Math.Min(sW - 1, pair[0].AsInt(0) + dx));
-                                        int my = Math.Max(0, Math.Min(sH - 1, pair[1].AsInt(0) + dy));
+                                        int my = Math.Max(0, Math.Min(sH - 1, pair[1].AsInt(0)));
                                         var shifted = JsonNode.NewArray();
                                         shifted.Add(JsonNode.FromLong(mx));
                                         shifted.Add(JsonNode.FromLong(my));
@@ -327,17 +332,60 @@ namespace TacSim.UI
                             var mov = fm["moving"].AsArray();
                             for (int i = 0; i < mov.Count; i++)
                             {
-                                if (mov[i].IsArray && TryCenterGrid(ExtractStrings(mov[i]), sW, sH, out var cMov, out _, out _))
+                                if (!mov[i].IsArray) continue;
+                                var mRows = ExtractStrings(mov[i]);
+                                bool ok = facingDx != 0
+                                    ? TryShiftGrid(mRows, sW, sH, facingDx, 0, out var cMov)
+                                    : TryCenterGrid(mRows, sW, sH, out cMov, out _, out _, centerY: false);
+                                if (ok)
                                 {
                                     mov[i] = ToJsonStringArray(cMov);
                                     fixedCount++;
                                 }
                             }
                         }
-                        if (fm["wreck"].IsArray && TryCenterGrid(ExtractStrings(fm["wreck"]), sW, sH, out var cWreck, out _, out _))
+                        if (fm["wreck"].IsArray)
                         {
-                            fm["wreck"] = ToJsonStringArray(cWreck);
-                            fixedCount++;
+                            var wRows = ExtractStrings(fm["wreck"]);
+                            bool ok = facingDx != 0
+                                ? TryShiftGrid(wRows, sW, sH, facingDx, 0, out var cWreck)
+                                : TryCenterGrid(wRows, sW, sH, out cWreck, out _, out _, centerY: false);
+                            if (ok)
+                            {
+                                fm["wreck"] = ToJsonStringArray(cWreck);
+                                fixedCount++;
+                            }
+                        }
+                    }
+                    if (sprites["wreck"].IsArray)
+                    {
+                        var wArr = sprites["wreck"].AsArray();
+                        for (int i = 0; i < wArr.Count; i++)
+                        {
+                            if (!wArr[i].IsArray) continue;
+                            var wRows = ExtractStrings(wArr[i]);
+                            bool ok = anchorDx.HasValue && anchorDx.Value != 0
+                                ? TryShiftGrid(wRows, sW, sH, anchorDx.Value, 0, out var cWreck)
+                                : TryCenterGrid(wRows, sW, sH, out cWreck, out _, out _, centerY: false);
+                            if (ok)
+                            {
+                                wArr[i] = ToJsonStringArray(cWreck);
+                                fixedCount++;
+                            }
+                        }
+                    }
+                    if (anchorDx.HasValue && anchorDx.Value != 0 && sprites["anchor"].IsArray && sprites["anchor"].Count >= 2)
+                    {
+                        int baseAx = sprites["anchor"][0].AsInt(0);
+                        int baseAy = sprites["anchor"][1].AsInt(0);
+                        int nextAx = Math.Max(0, Math.Min(sW - 1, baseAx + anchorDx.Value));
+                        int nextAy = Math.Max(0, Math.Min(sH - 1, baseAy));
+                        if (nextAx != baseAx)
+                        {
+                            var nextAnchor = JsonNode.NewArray();
+                            nextAnchor.Add(JsonNode.FromLong(nextAx));
+                            nextAnchor.Add(JsonNode.FromLong(nextAy));
+                            sprites["anchor"] = nextAnchor;
                         }
                     }
                 }
@@ -444,17 +492,12 @@ namespace TacSim.UI
             };
         }
 
-        private static bool TryCenterGrid(List<string> rows, int w, int h, out List<string> centered, out int dx, out int dy)
+        private static bool TryShiftGrid(List<string> rows, int w, int h, int dx, int dy, out List<string> shifted)
         {
-            centered = null;
-            dx = 0;
-            dy = 0;
+            shifted = null;
             var g = AnalyzeGrid(rows, w, h);
-            if (g.Opaque == 0) return false;
-            dx = -g.OffsetX;
-            dy = -g.OffsetY;
-            if (dx == 0 && dy == 0) return false;
-            if (g.MinX + dx < 0 || g.MaxX + dx >= w || g.MinY + dy < 0 || g.MaxY + dy >= h) { dx = 0; dy = 0; return false; }
+            if (g.Opaque == 0 || (dx == 0 && dy == 0)) return false;
+            if (g.MinX + dx < 0 || g.MaxX + dx >= w || g.MinY + dy < 0 || g.MaxY + dy >= h) return false;
 
             var grid = new char[h, w];
             for (int y = 0; y < h; y++)
@@ -470,12 +513,30 @@ namespace TacSim.UI
                     grid[y + dy, x + dx] = c;
                 }
             }
-            centered = new List<string>(h);
+            shifted = new List<string>(h);
             var buf = new char[w];
             for (int y = 0; y < h; y++)
             {
                 for (int x = 0; x < w; x++) buf[x] = grid[y, x];
-                centered.Add(new string(buf));
+                shifted.Add(new string(buf));
+            }
+            return true;
+        }
+
+        private static bool TryCenterGrid(List<string> rows, int w, int h, out List<string> centered, out int dx, out int dy, bool centerY = true)
+        {
+            centered = null;
+            dx = 0;
+            dy = 0;
+            var g = AnalyzeGrid(rows, w, h);
+            if (g.Opaque == 0) return false;
+            dx = -g.OffsetX;
+            dy = centerY ? -g.OffsetY : 0;
+            if (!TryShiftGrid(rows, w, h, dx, dy, out centered))
+            {
+                dx = 0;
+                dy = 0;
+                return false;
             }
             return true;
         }
