@@ -528,4 +528,70 @@ async fn content_pr_coordinator_accepts_raw_rhai_and_rejects_json_mind_wrapper_o
         .await
         .expect("bad manifest");
     assert_eq!(pr_bad_manifest.status(), StatusCode::BAD_REQUEST);
+
+    // 4. Duplicate paths are flagged as invalid in /preflight (matching /pr rejection)
+    let valid_json = "{\"manifest\":{\"id\":\"tacsim.pack.dup\",\"version\":1},\"entries\":{}}\n";
+    let pf_dup = client
+        .post(format!("http://{addr}/api/content-studio/preflight"))
+        .bearer_auth("rhai-guard-token-69")
+        .json(&json!({
+            "base_branch": "main",
+            "files": [
+                { "path": "units/dup.json", "content": valid_json },
+                { "path": "crates/tacsim/content/units/dup.json", "content": valid_json }
+            ]
+        }))
+        .send()
+        .await
+        .expect("dup preflight");
+    assert_eq!(pf_dup.status(), StatusCode::OK);
+    let pf_dup_json: Value = pf_dup.json().await.expect("pf dup json");
+    assert_eq!(pf_dup_json["ok"], json!(false));
+    assert_eq!(pf_dup_json["has_errors"], json!(true));
+    assert_eq!(pf_dup_json["files"][1]["status"], json!("invalid"));
+
+    // 5. Non-positive manifest.version and .lock base branch are rejected; next_command escapes quotes
+    let zero_ver = "{\"manifest\":{\"id\":\"tacsim.pack.zero\",\"version\":0},\"entries\":{}}\n";
+    let pr_zero_ver = client
+        .post(format!("http://{addr}/api/content-studio/pr"))
+        .bearer_auth("rhai-guard-token-69")
+        .json(&json!({
+            "branch_slug": "zero-ver",
+            "dry_run": true,
+            "files": [{ "path": "units/zero.json", "content": zero_ver }]
+        }))
+        .send()
+        .await
+        .expect("zero version pr");
+    assert_eq!(pr_zero_ver.status(), StatusCode::BAD_REQUEST);
+
+    let bad_branch = client
+        .post(format!("http://{addr}/api/content-studio/preflight"))
+        .bearer_auth("rhai-guard-token-69")
+        .json(&json!({
+            "base_branch": "main.lock",
+            "files": [{ "path": "units/dup.json", "content": valid_json }]
+        }))
+        .send()
+        .await
+        .expect("bad branch preflight");
+    assert_eq!(bad_branch.status(), StatusCode::BAD_REQUEST);
+
+    let quoted_title_pr = client
+        .post(format!("http://{addr}/api/content-studio/pr"))
+        .bearer_auth("rhai-guard-token-69")
+        .json(&json!({
+            "branch_slug": "quoted-title",
+            "title": "feat(station): update \"Ceres\" $100",
+            "dry_run": true,
+            "files": [{ "path": "units/dup.json", "content": valid_json }]
+        }))
+        .send()
+        .await
+        .expect("quoted title pr");
+    assert_eq!(quoted_title_pr.status(), StatusCode::OK);
+    let q_json: Value = quoted_title_pr.json().await.expect("quoted title json");
+    let cmd = q_json["next_command"].as_str().unwrap_or("");
+    assert!(!cmd.contains("\"Ceres\""));
+    assert!(!cmd.contains("$100"));
 }

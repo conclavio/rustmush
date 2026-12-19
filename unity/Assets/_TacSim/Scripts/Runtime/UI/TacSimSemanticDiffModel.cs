@@ -76,7 +76,7 @@ namespace TacSim.UI
                     continue;
                 }
                 var baselineNode = JsonNode.Parse(f.BaselinePrettyJson);
-                var diff = Compute(baselineNode, f.CurrentDoc, 12);
+                var diff = Compute(baselineNode, f.SignedDoc ?? f.CurrentDoc, 12);
                 int shown = 0;
                 int meaningfulCount = 0;
                 for (int c = 0; c < diff.Changes.Count; c++)
@@ -225,11 +225,14 @@ namespace TacSim.UI
             string aCanon = after.ToJson();
             if (string.Equals(bCanon, aCanon, StringComparison.Ordinal)) return;
 
+            bool bothNumeric = (before.Kind == JsonKind.Int || before.Kind == JsonKind.Float) &&
+                               (after.Kind == JsonKind.Int || after.Kind == JsonKind.Float);
             double? delta = null;
-            if (before.Kind != JsonKind.String && after.Kind != JsonKind.String &&
-                double.TryParse(bCanon, NumberStyles.Float, CultureInfo.InvariantCulture, out double bNum) &&
-                double.TryParse(aCanon, NumberStyles.Float, CultureInfo.InvariantCulture, out double aNum))
+            if (bothNumeric)
             {
+                double bNum = before.AsDouble(0.0);
+                double aNum = after.AsDouble(0.0);
+                if (Math.Abs(aNum - bNum) < 1e-12) return;
                 delta = Math.Round(aNum - bNum, 3);
             }
             string bFmt = FormatCompact(before);

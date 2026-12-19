@@ -245,6 +245,13 @@ fn validate_staged_file_content(norm_path: &str, content: &str) -> Result<(), St
                     "File `{norm_path}` manifest must be an object with a non-empty string `id`."
                 ));
             }
+            if let Some(ver) = manifest.get("version")
+                && !ver.as_u64().is_some_and(|v| v >= 1)
+            {
+                return Err(format!(
+                    "File `{norm_path}` manifest `version` must be a positive integer."
+                ));
+            }
         }
     } else if norm_path.ends_with(".rhai") {
         if content.trim().is_empty() {
@@ -362,8 +369,11 @@ fn validate_ref_name(raw: &str) -> Result<String, String> {
         || trimmed.starts_with('-')
         || trimmed.starts_with('/')
         || trimmed.ends_with('/')
+        || trimmed.ends_with('.')
+        || trimmed.ends_with(".lock")
         || trimmed.contains("..")
         || trimmed.contains("//")
+        || trimmed.contains("@{")
         || trimmed.contains('\\')
         || trimmed.contains(' ')
         || trimmed.contains('\0')
@@ -729,8 +739,15 @@ async fn apply_in_worktree(
         (raw_diff, false)
     };
 
+    let safe_title: String = title
+        .chars()
+        .map(|c| match c {
+            '"' | '`' | '$' | '\\' | '\n' | '\r' => '\'',
+            _ => c,
+        })
+        .collect();
     let next_command = format!(
-        "git push -u origin {branch} && gh pr create --base {base_branch} --head {branch} --title \"{title}\""
+        "git push -u origin {branch} && gh pr create --base {base_branch} --head {branch} --title \"{safe_title}\""
     );
 
     if dry_run {
@@ -1042,9 +1059,22 @@ pub(crate) async fn preflight_content_pr(
     };
 
     let mut reports = Vec::with_capacity(req.files.len());
+    let mut seen_paths = BTreeSet::new();
     let mut has_conflicts = false;
     let mut has_errors = false;
     for file in &req.files {
+        if let Ok(norm_path) = normalize_allowlisted_path(&file.path)
+            && !seen_paths.insert(norm_path.clone())
+        {
+            has_errors = true;
+            reports.push(PreflightFileReport {
+                path: norm_path.clone(),
+                status: "invalid".to_owned(),
+                upstream_exists: false,
+                detail: format!("Duplicate path in preflight submission: `{norm_path}`."),
+            });
+            continue;
+        }
         let (rep, conflict, invalid) = evaluate_preflight_file(&repo_dir, &base_sha, file).await;
         has_conflicts |= conflict;
         has_errors |= invalid;

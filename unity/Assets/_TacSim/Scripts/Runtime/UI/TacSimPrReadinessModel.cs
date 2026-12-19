@@ -360,19 +360,36 @@ namespace TacSim.UI
             if (path.EndsWith(".rhai", StringComparison.OrdinalIgnoreCase))
             {
                 if (string.IsNullOrEmpty(trimmed)) return "empty Rhai script";
-                if (trimmed.StartsWith("{", StringComparison.Ordinal) && trimmed.IndexOf("\"mind_script\"", StringComparison.Ordinal) >= 0)
-                    return "contains serialized JSON wrapper instead of raw Rhai";
+                if (trimmed.StartsWith("{", StringComparison.Ordinal))
+                {
+                    var parsed = JsonNode.Parse(trimmed);
+                    if (parsed != null && parsed.IsObject)
+                    {
+                        bool isMindWrapper = string.Equals(parsed.Str("kind", string.Empty), "mind_script", StringComparison.Ordinal)
+                            || (parsed.ContainsKey("source") && parsed.ContainsKey("repo_path"));
+                        if (isMindWrapper)
+                            return "contains serialized JSON wrapper instead of raw Rhai";
+                    }
+                }
                 return null;
             }
             if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
             {
                 var parsed = JsonNode.Parse(content);
                 if (parsed == null || !parsed.IsObject) return "JSON root must be an object";
-                var manifest = parsed["manifest"];
-                if (manifest != null && manifest.IsObject)
+                if (parsed.ContainsKey("manifest"))
                 {
+                    var manifest = parsed["manifest"];
+                    if (manifest == null || !manifest.IsObject)
+                        return "manifest must be an object with a non-empty string id";
                     string mid = manifest.Str("id", string.Empty);
                     if (string.IsNullOrWhiteSpace(mid)) return "manifest.id must be a non-empty string";
+                    if (manifest.ContainsKey("version"))
+                    {
+                        var ver = manifest["version"];
+                        if (ver == null || ver.Kind != JsonKind.Int || ver.AsLong(0) < 1)
+                            return "manifest.version must be a positive integer";
+                    }
                 }
             }
             return null;
@@ -381,15 +398,16 @@ namespace TacSim.UI
         private static string ClassifyRepoFamily(string repoPath)
         {
             string norm = (repoPath ?? string.Empty).Replace('\\', '/');
-            if (norm.IndexOf("world/", StringComparison.Ordinal) >= 0) return "station";
+            if (norm.IndexOf("world/", StringComparison.Ordinal) >= 0 || norm.IndexOf("atlas/neighborhood.", StringComparison.Ordinal) >= 0) return "station";
             if (norm.IndexOf("cast/", StringComparison.Ordinal) >= 0 || norm.IndexOf("crew/", StringComparison.Ordinal) >= 0 || norm.IndexOf("passengers/", StringComparison.Ordinal) >= 0) return "cast";
             if (norm.IndexOf("quests/", StringComparison.Ordinal) >= 0) return "quest";
             if (norm.IndexOf("units/", StringComparison.Ordinal) >= 0) return "unit";
             if (norm.IndexOf("looks/", StringComparison.Ordinal) >= 0) return "look";
             if (norm.IndexOf("minds/", StringComparison.Ordinal) >= 0) return "mind";
-            if (norm.IndexOf("lane/", StringComparison.Ordinal) >= 0 || norm.IndexOf("atlas/", StringComparison.Ordinal) >= 0) return "corridor";
+            if (norm.IndexOf("proving/", StringComparison.Ordinal) >= 0 || norm.IndexOf("field/", StringComparison.Ordinal) >= 0) return "encounter";
+            if (norm.IndexOf("lane/", StringComparison.Ordinal) >= 0 || norm.IndexOf("atlas/", StringComparison.Ordinal) >= 0 || norm.IndexOf("relays/", StringComparison.Ordinal) >= 0 || norm.IndexOf("sky/", StringComparison.Ordinal) >= 0) return "corridor";
             if (norm.IndexOf("market/", StringComparison.Ordinal) >= 0 || norm.IndexOf("industry/", StringComparison.Ordinal) >= 0) return "economy";
-            if (norm.IndexOf("weapons/", StringComparison.Ordinal) >= 0 || norm.IndexOf("sensors/", StringComparison.Ordinal) >= 0 || norm.IndexOf("space/", StringComparison.Ordinal) >= 0) return "component";
+            if (norm.IndexOf("weapons/", StringComparison.Ordinal) >= 0 || norm.IndexOf("sensors/", StringComparison.Ordinal) >= 0 || norm.IndexOf("space/", StringComparison.Ordinal) >= 0 || norm.IndexOf("ammunition/", StringComparison.Ordinal) >= 0 || norm.IndexOf("plants/", StringComparison.Ordinal) >= 0 || norm.IndexOf("tools/", StringComparison.Ordinal) >= 0 || norm.IndexOf("hardware/", StringComparison.Ordinal) >= 0) return "component";
             return "content";
         }
 
@@ -402,7 +420,8 @@ namespace TacSim.UI
             else if (name.EndsWith(".manifest.json", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 14);
             else if (name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 5);
             else if (name.EndsWith(".rhai", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 5);
-            if (name.StartsWith("region.", StringComparison.OrdinalIgnoreCase)) name = name.Substring(7);
+            if (name.StartsWith("neighborhood.", StringComparison.OrdinalIgnoreCase)) name = name.Substring(13);
+            else if (name.StartsWith("region.", StringComparison.OrdinalIgnoreCase)) name = name.Substring(7);
             return string.IsNullOrEmpty(name) ? "pack" : name;
         }
 
