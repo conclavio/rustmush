@@ -50,6 +50,7 @@ namespace TacSim.UI
         public int ActiveBarCount { get; private set; }
         public StudioSupplyChainGraph LastSupplyChainGraph { get; private set; }
         public StudioIndustryAuditReport LastIndustryAudit { get; private set; }
+        public StudioHullLayupAuditReport LastHullLayupAudit { get; private set; }
         public StudioSpaceFitAuditReport LastSpaceFitAudit { get; private set; }
         public StudioSpaceMountBallisticsReport LastSpaceMountBallistics { get; private set; }
         public StudioSensorEwReport LastSensorEwReport { get; private set; }
@@ -390,7 +391,11 @@ namespace TacSim.UI
                 LastSupplyChainGraph = supply;
                 var indAudit = TacSimIndustryAuditModel.Audit(_doc, _catalog.Goods);
                 LastIndustryAudit = indAudit;
+                var hullAudit = TacSimHullLayupAuditModel.Audit(_doc, _catalog.Units, _catalog.Goods);
+                LastHullLayupAudit = hullAudit;
                 string supplyLine = $"Supply-Chain DAG: {supply.Recipes.Count} recipes, {supply.Commodities.Count} commodities, {supply.EdgeCount} edges, Avg Margin {supply.AverageMarginPct:0.#}%, Underwater: {supply.UnderwaterRecipeIds.Count}\nFacility Audit: Balance {indAudit.BalanceScore}% ({indAudit.Facilities.Count} facilities, Median {indAudit.MedianCrPerHour:0.#} cr/hr, Outliers: {indAudit.OutlierCount})";
+                if (hullAudit.IsHullPack)
+                    supplyLine += $"\nShipyard Hull Layup Parity: {hullAudit.HealthScore}% ({hullAudit.HullCount} hulls: {hullAudit.LightHullCount} light / {hullAudit.HeavyHullCount} heavy, {hullAudit.TotalSlipwayHours}h slipway, {hullAudit.ErrorCount} err / {hullAudit.WarningCount} warn)";
                 _detailText.text = econ.UnknownCommodities.Count > 0
                     ? supplyLine + "\nUnpriced commodities: " + string.Join(", ", econ.UnknownCommodities)
                     : supplyLine + "\nAll inputs and outputs matched catalog reference prices.";
@@ -807,6 +812,13 @@ namespace TacSim.UI
             if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
             var next = TacSimSensorEwMatrixModel.NormalizeBounds(_doc, _entryId, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} sensor counter-detection bound(s) on {_entryId}.");
+        }
+
+        public void TriggerRepairHullLayup()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack) return;
+            var next = TacSimHullLayupAuditModel.Repair(_doc, _catalog?.Units, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Synced {fixedCount} shipyard hull layup invariant(s).");
         }
 
         private void RenderMindScript(List<(string label, float pct, string value, Color color)> bars)

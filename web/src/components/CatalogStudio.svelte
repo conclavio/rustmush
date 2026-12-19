@@ -36,6 +36,10 @@
     rebalanceRecipeWorkUnits,
   } from "$lib/content/industry-facility-audit";
   import {
+    auditHullLayupPack,
+    repairHullLayupPack,
+  } from "$lib/content/hull-layup-audit";
+  import {
     analyzeSpaceFit,
     balanceSpaceFitRcsDamping,
     flipDualModeLaserPosture,
@@ -1631,6 +1635,52 @@
             </div>
 
             {#if documentJson}
+              {@const hullAudit = auditHullLayupPack(documentJson, unitsCatalog, goodsCatalog)}
+              {#if hullAudit.isHullPack}
+                {@const activeHullRow = hullAudit.rows.find((r) => r.entryId === activeRuleEntry.id) ?? null}
+                <div class="calc-box" data-testid="hull-layup-audit">
+                  <div class="calc-head">
+                    <strong>
+                      Shipyard Hull Layup Parity: {hullAudit.healthScore}% · {hullAudit.hullCount} hulls ({hullAudit.lightHullCount} light / {hullAudit.heavyHullCount} heavy) · {hullAudit.totalSlipwayHours}h slipway
+                    </strong>
+                    {#if hullAudit.findings.length > 0}
+                      <button
+                        type="button"
+                        class="mini-btn"
+                        onclick={() => {
+                          if (!documentJson) return;
+                          const { doc: fixed, fixedCount } = repairHullLayupPack(
+                            documentJson,
+                            unitsCatalog,
+                          );
+                          if (fixedCount > 0) onChange(fixed);
+                        }}
+                      >
+                        Sync Hull Layup BOM
+                      </button>
+                    {/if}
+                  </div>
+                  {#if activeHullRow}
+                    <div class="card-sub">
+                      Dry Mass: {activeHullRow.dryMassT > 0 ? `${activeHullRow.dryMassT}t` : "unmatched"} · Bulk: {activeHullRow.alloysT}t alloys / {activeHullRow.fittingsT}t parts ({activeHullRow.alloySharePct}% vs {activeHullRow.expectedSharePct}% target) · Build: {activeHullRow.buildDays}d{activeHullRow.expectedDays !== null ? ` (target ${activeHullRow.expectedDays}d)` : ""} · Yard: {activeHullRow.yardTier} · Bill: {activeHullRow.totalHullBillCr.toLocaleString()} cr ({activeHullRow.materialsCr.toLocaleString()} mat + {activeHullRow.laborAndMarginCr.toLocaleString()} yard)
+                    </div>
+                  {/if}
+                  {#if hullAudit.findings.length > 0}
+                    <div class="ind-findings">
+                      {#each hullAudit.findings.slice(0, 8) as hf, hIdx (`${hf.code}-${hf.entryId}-${hIdx}`)}
+                        <button
+                          type="button"
+                          class="ind-find-btn"
+                          class:err={hf.severity === "error"}
+                          onclick={() => (selectedId = hf.entryId)}
+                        >
+                          [{hf.code}] {hf.message}
+                        </button>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+              {/if}
               {@const indAudit = auditIndustryPack(documentJson, goodsCatalog)}
               <div class="calc-box" aria-label="Industry facility and margin balance audit">
                 <div class="calc-head">
