@@ -128,5 +128,84 @@ namespace TacSim.Tests
             Assert.IsTrue(mAfter.EnvelopeShaValid);
             Assert.AreEqual(0, mAfter.Warnings.Count);
         }
+
+        [Test]
+        public void MindEnvelopeSchemaUniquenessMissingFieldsAndTriadAuditSyncWork()
+        {
+            var badSchema = JsonNode.Parse(@"{
+                ""schema"": {
+                    ""sections"": [
+                        {
+                            ""id"": ""dup_sec"", ""label"": ""S1"", ""station"": ""helm"",
+                            ""fields"": [
+                                { ""id"": ""band"", ""label"": ""Band"", ""widget"": { ""kind"": ""slider"", ""min"": 0, ""max"": 100, ""step"": 10, ""default"": 50, ""scale"": 7 } },
+                                { ""id"": ""mode"", ""label"": ""Mode"", ""widget"": { ""kind"": ""choice"", ""choices"": [""hold"", ""hold"", ""orbit""], ""default"": ""hold"" } }
+                            ]
+                        },
+                        {
+                            ""id"": ""dup_sec"", ""label"": ""S2"", ""station"": ""fire"",
+                            ""fields"": [
+                                { ""id"": ""band"", ""label"": ""Dup"", ""widget"": { ""kind"": ""slider"", ""min"": 0, ""max"": 100, ""step"": 10, ""default"": 50, ""scale"": 1 } }
+                            ]
+                        }
+                    ]
+                },
+                ""presets"": { ""Drill"": { ""band"": 50 }, ""drill"": { ""band"": 50, ""mode"": ""hold"" } },
+                ""profiles"": { ""A"": { ""band"": 50, ""mode"": ""hold"" }, ""B"": { ""band"": 50, ""mode"": ""hold"" }, ""C"": { ""band"": 50, ""mode"": ""hold"" } },
+                ""declared_class"": ""I""
+            }");
+
+            var rep = TacSimMindEnvelopeModel.AnalyzeEnvelope(badSchema);
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "DUPLICATE_SECTION_ID"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "DUPLICATE_FIELD_ID"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "SLIDER_SCALE_INVALID"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "CHOICE_DUPLICATE_OPTION"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "PRESET_MISSING_FIELD"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "CASE_COLLISION_CARD_NAME"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "PROFILE_COUNT_EXCEEDS_CLASS"));
+
+            var singleSec = JsonNode.Parse(@"{
+                ""schema"": {
+                    ""sections"": [{
+                        ""id"": ""s1"", ""label"": ""S1"", ""station"": ""helm"",
+                        ""fields"": [
+                            { ""id"": ""band"", ""label"": ""Band"", ""widget"": { ""kind"": ""slider"", ""min"": 0, ""max"": 100, ""step"": 10, ""default"": 50, ""scale"": 3 } },
+                            { ""id"": ""mode"", ""label"": ""Mode"", ""widget"": { ""kind"": ""choice"", ""choices"": [""hold"", ""hold"", ""orbit""], ""default"": ""hold"" } }
+                        ]
+                    }]
+                },
+                ""presets"": { ""Drill"": { ""band"": 50 } },
+                ""declared_class"": ""II"",
+                ""mind_abi"": ""rhai=1.26.0;api=10;stock=3""
+            }");
+            var fixedEnv = TacSimMindEnvelopeModel.ClampAndSyncPresets(singleSec, out int fixes);
+            Assert.GreaterOrEqual(fixes, 3);
+            var cleanEnv = TacSimMindEnvelopeModel.AnalyzeEnvelope(fixedEnv);
+            Assert.AreEqual(100, cleanEnv.Score);
+            Assert.AreEqual("hold", cleanEnv.Presets["Drill"]["mode"].AsString());
+
+            // Triad audit + sync
+            string script = "fn helper(v) { hold(); }\nfn think(v, c) {\n    this.goal = [1, 2];\n    let b = c.get(\"band\");\n    let m = c.get(\"mode\");\n    let ghost = c.get(\"undeclared_param\");\n    if b > 0 && m != \"\" && ghost > 0 { helper(v); }\n}";
+            var driftedMan = JsonNode.Parse(@"{
+                ""name"": ""Test"", ""content_id"": ""house.test"",
+                ""declared_class"": ""I"", ""ops_ceiling"": 1500,
+                ""mind_abi"": ""rhai=1.26.0;api=9;stock=3"", ""source_bytes"": 10,
+                ""memory_keys"": [], ""functions"": [""think""]
+            }");
+            var triadBefore = TacSimMindEnvelopeModel.AuditDoctrineTriad(script, fixedEnv, driftedMan);
+            Assert.IsTrue(triadBefore.Findings.Exists(f => f.Code == "UNDECLARED_CARD_PARAM" && f.Symbol == "undeclared_param"));
+            Assert.IsTrue(triadBefore.Findings.Exists(f => f.Code == "UNDECLARED_MEMORY_KEY" && f.Symbol == "goal"));
+            Assert.IsTrue(triadBefore.Findings.Exists(f => f.Code == "UNDECLARED_MANIFEST_FN" && f.Symbol == "helper"));
+            Assert.IsTrue(triadBefore.Findings.Exists(f => f.Code == "TRIAD_CLASS_MISMATCH"));
+            Assert.IsTrue(triadBefore.Findings.Exists(f => f.Code == "TRIAD_ABI_MISMATCH"));
+            Assert.IsTrue(triadBefore.Findings.Exists(f => f.Code == "SOURCE_BYTES_DRIFT"));
+
+            string cleanScript = script.Replace("c.get(\"undeclared_param\")", "1");
+            var syncedMan = TacSimMindEnvelopeModel.SyncManifestToTriad(cleanScript, fixedEnv, driftedMan, out int syncFixes);
+            Assert.AreEqual(5, syncFixes);
+            var triadAfter = TacSimMindEnvelopeModel.AuditDoctrineTriad(cleanScript, fixedEnv, syncedMan);
+            Assert.AreEqual(100, triadAfter.Score);
+            Assert.AreEqual(0, triadAfter.Findings.Count);
+        }
     }
 }

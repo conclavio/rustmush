@@ -209,5 +209,47 @@ describe("batch-rebalance macro engine", () => {
     const railAudit = auditShipLogisticsRail(shipUp.affectedFiles[0]!.nextDoc);
     expect(railAudit.railHealthScore).toBe(100);
     expect(railAudit.payloadCeilingKg).toBeGreaterThanOrEqual(railAudit.payloadFloorKg);
+
+    // Non-finite deltaPct is a safe no-op
+    const nanPrev = previewBatchMacro(staged, {
+      kind: "scale_goods_prices",
+      deltaPct: Number.NaN,
+      filterText: "",
+    });
+    expect(nanPrev.totalFieldsChanged).toBe(0);
+
+    // Non-'cargo' named holds (e.g. ore_hold accepting stow.ore) are also scaled safely
+    const oreShip: Array<{ id: string; repoPath: string; currentDoc: JsonValue }> = [
+      {
+        id: "units.ore_barge",
+        repoPath: "units/ore_barge.json",
+        currentDoc: {
+          entries: {
+            "tacsim.unit.ore_barge": {
+              kind: "unit",
+              def: {
+                label: "Ore Barge",
+                class: "hauler",
+                logistics: {
+                  berths: 2,
+                  occupant_allowance_kg: 100,
+                  payload_ceiling_kg: 120000,
+                  stowage: {
+                    ore_hold: { accepts: ["stow.ore"], limits: { "si.mass_kg": 100000, "si.volume_l": 80000 } },
+                    propellant: { accepts: ["stow.propellant"], limits: { "si.mass_kg": 15000 } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    ];
+    const oreScaled = previewBatchMacro(oreShip, {
+      kind: "scale_ship_payload_drive",
+      deltaPct: 25,
+      filterText: "ore",
+    });
+    expect(oreScaled.totalFieldsChanged).toBe(3); // mass_kg, volume_l, lifted payload_ceiling_kg
   });
 });

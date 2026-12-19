@@ -78,4 +78,37 @@ describe("mind-script-editor", () => {
     expect(analysis.warnings.some((w) => w.includes("32"))).toBe(true);
     expect(analysis.warnings.some((w) => w.includes("24 chars"))).toBe(true);
   });
+
+  it("strips block comments, detects unclosed block comments, bracket memory/card ops, and Class I memory caps", () => {
+    const withBlockComments = [
+      "/* Multi-line block comment with sleep(5) and eval(\"bad\")",
+      "   and fn phantom() {} that must be ignored */",
+      "fn think(view, card) {",
+      "    this[\"stance_key\"] = 1;",
+      "    let lim = card[\"band_m\"];",
+      "    let t = terrain_at([4, 5]);",
+      "    let c = clamp(lim, 10, 500);",
+      "    if t != () && c > 0 { hold(); }",
+      "}",
+    ].join("\n");
+
+    const clean = analyzeMindScript(withBlockComments);
+    expect(clean.functions).toEqual(["think"]);
+    expect(clean.forbiddenSymbols).toEqual([]);
+    expect(clean.memoryKeys).toContain("stance_key");
+    expect(clean.cardParams).toContain("band_m");
+    expect(clean.apiCalls).toContain("terrain_at");
+    expect(clean.apiCalls).toContain("clamp");
+    expect(clean.warnings).toEqual([]);
+
+    const unclosed = analyzeMindScript("fn think(v, c) { hold(); } /* unclosed");
+    expect(unclosed.warnings.some((w) => w.includes("Unclosed /*"))).toBe(true);
+
+    // 35 memory keys exceeds Class I cap (32) so Class I fit must be false while Class II fits
+    const manyKeys = Array.from({ length: 35 }, (_, i) => `    this.k_${i} = ${i};`).join("\n");
+    const classII = analyzeMindScript(`fn think(v, c) {\n${manyKeys}\n    hold();\n}`);
+    expect(classII.coreFits[0]?.fits).toBe(false);
+    expect(classII.coreFits[1]?.fits).toBe(true);
+    expect(classII.recommendedClass).toBe("II");
+  });
 });

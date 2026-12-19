@@ -56,7 +56,7 @@ namespace TacSim.UI
                 DeltaPct = spec != null ? spec.DeltaPct : 0.0,
                 FilterText = spec?.FilterText ?? string.Empty,
             };
-            if (stagedFiles == null || spec == null || Math.Abs(spec.DeltaPct) < 1e-9)
+            if (stagedFiles == null || spec == null || double.IsNaN(spec.DeltaPct) || double.IsInfinity(spec.DeltaPct) || Math.Abs(spec.DeltaPct) < 1e-9)
             {
                 preview.Summary = "No batch changes.";
                 return preview;
@@ -180,14 +180,27 @@ namespace TacSim.UI
                         for (int f = 0; f < facets.Count; f++)
                         {
                             var fac = facets[f];
-                            if (!fac.IsObject || !fac.ContainsKey("armor")) continue;
-                            long before = fac.Long("armor", 0);
-                            long after = ScaleLong(before, deltaPct, 1);
-                            if (after != before)
+                            if (!fac.IsObject) continue;
+                            if (fac.ContainsKey("armor"))
                             {
-                                fac["armor"] = JsonNode.FromLong(after);
-                                if (fac.ContainsKey("armor_max")) fac["armor_max"] = JsonNode.FromLong(after);
-                                Record($"{kv.Key}.{secId}.{fac.Str("id", "facet")}: {before} -> {after}");
+                                long before = fac.Long("armor", 0);
+                                long after = ScaleLong(before, deltaPct, 1);
+                                if (after != before)
+                                {
+                                    fac["armor"] = JsonNode.FromLong(after);
+                                    if (fac.ContainsKey("armor_max")) fac["armor_max"] = JsonNode.FromLong(after);
+                                    Record($"{kv.Key}.{secId}.{fac.Str("id", "facet")}: {before} -> {after}");
+                                }
+                            }
+                            else if (fac.ContainsKey("armor_max"))
+                            {
+                                long before = fac.Long("armor_max", 0);
+                                long after = ScaleLong(before, deltaPct, 1);
+                                if (after != before)
+                                {
+                                    fac["armor_max"] = JsonNode.FromLong(after);
+                                    Record($"{kv.Key}.{secId}.{fac.Str("id", "facet")}: {before} -> {after}");
+                                }
                             }
                         }
                     }
@@ -306,27 +319,51 @@ namespace TacSim.UI
                     if (!Matches(filterLower, kv.Key, def.Str("label", string.Empty), def.Str("class", string.Empty))) continue;
 
                     var stow = log["stowage"];
-                    if (stow.IsObject && stow["cargo"].IsObject && stow["cargo"]["limits"].IsObject)
+                    if (stow.IsObject)
                     {
-                        var lim = stow["cargo"]["limits"];
-                        if (lim.ContainsKey("si.mass_kg"))
+                        foreach (var bayKv in stow.AsObject())
                         {
-                            long before = lim.Long("si.mass_kg", 0);
-                            long after = ScaleLong(before, deltaPct, 1000);
-                            if (after != before)
+                            var bay = bayKv.Value;
+                            if (!bay.IsObject || !bay["limits"].IsObject) continue;
+                            string bayKey = bayKv.Key;
+                            var acceptsArr = bay["accepts"].AsArray();
+                            bool hasAccepts = acceptsArr != null && acceptsArr.Count > 0;
+                            bool allUtility = hasAccepts;
+                            bool hasCargoTag = false;
+                            if (acceptsArr != null)
                             {
-                                lim["si.mass_kg"] = JsonNode.FromLong(after);
-                                Record($"{kv.Key}.cargo.mass_kg: {before} -> {after}");
+                                for (int ai = 0; ai < acceptsArr.Count; ai++)
+                                {
+                                    string tag = acceptsArr[ai].Kind == JsonKind.String ? acceptsArr[ai].AsString() : string.Empty;
+                                    if (tag != "stow.propellant" && tag != "stow.provisions") allUtility = false;
+                                    if (tag == "stow.bulk" || tag == "stow.general" || tag == "stow.ore" || tag == "stow.cargo" || tag == "stow.container")
+                                        hasCargoTag = true;
+                                }
                             }
-                        }
-                        if (lim.ContainsKey("si.volume_l"))
-                        {
-                            long before = lim.Long("si.volume_l", 0);
-                            long after = ScaleLong(before, deltaPct, 1000);
-                            if (after != before)
+                            bool isUtilityBay = bayKey == "propellant" || bayKey == "provisions" || allUtility;
+                            bool isCargoBay = bayKey == "cargo" || (!isUtilityBay && hasCargoTag);
+                            if (!isCargoBay) continue;
+
+                            var lim = bay["limits"];
+                            if (lim.ContainsKey("si.mass_kg"))
                             {
-                                lim["si.volume_l"] = JsonNode.FromLong(after);
-                                Record($"{kv.Key}.cargo.volume_l: {before} -> {after}");
+                                long before = lim.Long("si.mass_kg", 0);
+                                long after = ScaleLong(before, deltaPct, 1000);
+                                if (after != before)
+                                {
+                                    lim["si.mass_kg"] = JsonNode.FromLong(after);
+                                    Record($"{kv.Key}.{bayKey}.mass_kg: {before} -> {after}");
+                                }
+                            }
+                            if (lim.ContainsKey("si.volume_l"))
+                            {
+                                long before = lim.Long("si.volume_l", 0);
+                                long after = ScaleLong(before, deltaPct, 1000);
+                                if (after != before)
+                                {
+                                    lim["si.volume_l"] = JsonNode.FromLong(after);
+                                    Record($"{kv.Key}.{bayKey}.volume_l: {before} -> {after}");
+                                }
                             }
                         }
                     }

@@ -158,6 +158,35 @@ namespace TacSim.Tests
             Assert.IsTrue(badSandbox.Warnings.Exists(w => w.Contains("Sandbox-disabled")));
             Assert.IsTrue(badSandbox.Warnings.Exists(w => w.Contains("24 chars")));
 
+            string withBlockComments =
+                "/* Block comment with sleep(5) and eval(\"x\") and fn fake() {} */\n" +
+                "fn think(view, card) {\n" +
+                "    this[\"stance_key\"] = 1;\n" +
+                "    let lim = card[\"band_m\"];\n" +
+                "    let t = terrain_at([4, 5]);\n" +
+                "    let c = clamp(lim, 10, 500);\n" +
+                "    if t != () && c > 0 { hold(); }\n" +
+                "}";
+            var cleanBlock = TacSimMindScriptModel.Analyze(withBlockComments);
+            CollectionAssert.AreEqual(new[] { "think" }, cleanBlock.Functions);
+            Assert.AreEqual(0, cleanBlock.ForbiddenSymbols.Count);
+            Assert.Contains("stance_key", cleanBlock.MemoryKeys);
+            Assert.Contains("band_m", cleanBlock.CardParams);
+            Assert.Contains("terrain_at", cleanBlock.ApiCalls);
+            Assert.Contains("clamp", cleanBlock.ApiCalls);
+            Assert.AreEqual(0, cleanBlock.Warnings.Count);
+
+            var unclosedBlock = TacSimMindScriptModel.Analyze("fn think(v, c) { hold(); } /* unclosed");
+            Assert.IsTrue(unclosedBlock.Warnings.Exists(w => w.Contains("Unclosed /*")));
+
+            var sbMany = new System.Text.StringBuilder("fn think(v, c) {\n");
+            for (int k = 0; k < 35; k++) sbMany.Append("    this.k_").Append(k).Append(" = ").Append(k).Append(";\n");
+            sbMany.Append("    hold();\n}");
+            var classII = TacSimMindScriptModel.Analyze(sbMany.ToString());
+            Assert.IsFalse(classII.CoreFits[0].Fits);
+            Assert.IsTrue(classII.CoreFits[1].Fits);
+            Assert.AreEqual("II", classII.RecommendedClass);
+
             var rootGo = new GameObject("TestMindViewRoot");
             try
             {

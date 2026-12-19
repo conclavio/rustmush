@@ -47,6 +47,28 @@ namespace TacSim.UI
         public int Score = 100;
     }
 
+    public sealed class StudioDoctrineTriadFinding
+    {
+        public string Severity = "error";
+        public string Code = string.Empty;
+        public string Symbol = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioDoctrineTriadReport
+    {
+        public readonly List<string> ScriptFunctions = new List<string>();
+        public readonly List<string> ScriptMemoryKeys = new List<string>();
+        public readonly List<string> ScriptCardParams = new List<string>();
+        public readonly List<string> EnvelopeFieldIds = new List<string>();
+        public readonly List<string> ManifestFunctions = new List<string>();
+        public readonly List<string> ManifestMemoryKeys = new List<string>();
+        public readonly List<StudioDoctrineTriadFinding> Findings = new List<StudioDoctrineTriadFinding>();
+        public int ErrorCount;
+        public int WarningCount;
+        public int Score = 100;
+    }
+
     public sealed class StudioDoctrineManifestReport
     {
         public string Name = string.Empty;
@@ -64,11 +86,44 @@ namespace TacSim.UI
         public int FunctionCount;
         public int MemoryKeyCount;
         public List<string> Functions = new List<string>();
+        public List<string> MemoryKeys = new List<string>();
         public List<string> Warnings = new List<string>();
     }
 
     public static class TacSimMindEnvelopeModel
     {
+        public const int MaxEnvelopeSections = 16;
+        public const int MaxEnvelopeFields = 64;
+        public const int MaxChoiceOptions = 32;
+        public const int MaxEnvelopePresets = 8;
+
+        public static int MaxProfilesForClass(string declaredClass)
+        {
+            if (declaredClass == "0") return 1;
+            if (declaredClass == "I") return 2;
+            if (declaredClass == "II") return 3;
+            if (declaredClass == "III") return 4;
+            return 2;
+        }
+
+        public static int MaxMemoryKeysForClass(string declaredClass)
+        {
+            if (declaredClass == "0") return 16;
+            if (declaredClass == "I") return 32;
+            if (declaredClass == "II") return 64;
+            if (declaredClass == "III") return 128;
+            return 32;
+        }
+
+        private static bool IsValidSliderScale(JsonNode n)
+        {
+            if (!IsNumeric(n)) return false;
+            double v = n.AsDouble();
+            if (Math.Abs(v - Math.Round(v)) > 1e-6) return false;
+            long iv = (long)Math.Round(v);
+            return iv == 1L || iv == 10L || iv == 100L || iv == 1000L;
+        }
+
         private static bool IsNumeric(JsonNode n) => n != null && (n.Kind == JsonKind.Int || n.Kind == JsonKind.Float);
 
         private static bool IsOffStep(double v, double min, double step)
@@ -86,17 +141,25 @@ namespace TacSim.UI
             report.DeclaredClass = doc.Str("declared_class", "II");
             report.MindAbi = doc.Str("mind_abi", string.Empty);
 
+            if (report.DeclaredClass != "0" && report.DeclaredClass != "I" && report.DeclaredClass != "II" && report.DeclaredClass != "III")
+                AddFinding(report, "error", "INVALID_DECLARED_CLASS", string.Empty, string.Empty, $"declared_class '{report.DeclaredClass}' must be 0, I, II, or III.");
+
             var fieldMap = new Dictionary<string, StudioEnvelopeField>(StringComparer.Ordinal);
+            var seenSections = new HashSet<string>(StringComparer.Ordinal);
             var schema = doc["schema"];
             var sections = schema.IsObject ? schema["sections"].AsArray() : null;
             if (sections != null)
             {
                 report.SectionCount = sections.Count;
+                if (sections.Count > MaxEnvelopeSections)
+                    AddFinding(report, "error", "TOO_MANY_SECTIONS", string.Empty, string.Empty, $"Envelope defines {sections.Count} sections, exceeding limit ({MaxEnvelopeSections}).");
                 for (int s = 0; s < sections.Count; s++)
                 {
                     var sec = sections[s];
                     if (!sec.IsObject) continue;
                     string secId = sec.Str("id", $"sec_{s}");
+                    if (!seenSections.Add(secId))
+                        AddFinding(report, "error", "DUPLICATE_SECTION_ID", string.Empty, string.Empty, $"Duplicate section identifier '{secId}'.");
                     string secLabel = sec.Str("label", secId);
                     string station = sec.Str("station", "helm");
                     var fields = sec["fields"].AsArray();
@@ -107,6 +170,8 @@ namespace TacSim.UI
                         if (!fo.IsObject) continue;
                         string fid = fo.Str("id", string.Empty);
                         if (string.IsNullOrEmpty(fid)) continue;
+                        if (fieldMap.ContainsKey(fid))
+                            AddFinding(report, "error", "DUPLICATE_FIELD_ID", string.Empty, fid, $"Duplicate field identifier '{fid}'; field IDs must be globally unique across sections.");
                         var w = fo["widget"];
                         string kind = w.IsObject ? w.Str("kind", "slider") : "slider";
                         var field = new StudioEnvelopeField
@@ -140,6 +205,10 @@ namespace TacSim.UI
                                 AddFinding(report, "error", "SLIDER_BOUNDS_INVALID", string.Empty, fid, $"Slider '{fid}' min > max.");
                             if (field.Step <= 0.0)
                                 AddFinding(report, "error", "SLIDER_STEP_INVALID", string.Empty, fid, $"Slider '{fid}' step must be > 0.");
+                            if (w.IsObject && w.ContainsKey("scale") && !w["scale"].IsNull && !IsValidSliderScale(w["scale"]))
+                                AddFinding(report, "error", "SLIDER_SCALE_INVALID", string.Empty, fid, $"Slider '{fid}' scale must be 1, 10, 100, or 1000.");
+                            if (field.Min <= field.Max && field.Step > 0.0 && IsOffStep(field.Max, field.Min, field.Step))
+                                AddFinding(report, "warning", "SLIDER_MAX_OFF_STEP", string.Empty, fid, $"Slider '{fid}' max ({field.Max}) does not lie on step grid.");
                             double dv = IsNumeric(field.DefaultValue) ? field.DefaultValue.AsDouble() : field.Min;
                             if (dv < field.Min || dv > field.Max)
                                 AddFinding(report, "error", "DEFAULT_OUT_OF_RANGE", string.Empty, fid, $"Slider '{fid}' default {dv} outside [{field.Min}, {field.Max}].");
@@ -149,8 +218,16 @@ namespace TacSim.UI
                             string ds = field.DefaultValue != null ? field.DefaultValue.AsString() : string.Empty;
                             if (field.Choices.Count == 0)
                                 AddFinding(report, "error", "CHOICE_EMPTY", string.Empty, fid, $"Choice '{fid}' has no options.");
-                            else if (!field.Choices.Contains(ds))
-                                AddFinding(report, "error", "CHOICE_DEFAULT_INVALID", string.Empty, fid, $"Choice '{fid}' default '{ds}' not in choices.");
+                            else
+                            {
+                                if (field.Choices.Count > MaxChoiceOptions)
+                                    AddFinding(report, "error", "CHOICE_TOO_MANY_OPTIONS", string.Empty, fid, $"Choice '{fid}' has {field.Choices.Count} options, exceeding limit ({MaxChoiceOptions}).");
+                                var distinctChoices = new HashSet<string>(field.Choices, StringComparer.Ordinal);
+                                if (distinctChoices.Count != field.Choices.Count)
+                                    AddFinding(report, "error", "CHOICE_DUPLICATE_OPTION", string.Empty, fid, $"Choice '{fid}' contains duplicate option identifiers.");
+                                if (!field.Choices.Contains(ds))
+                                    AddFinding(report, "error", "CHOICE_DEFAULT_INVALID", string.Empty, fid, $"Choice '{fid}' default '{ds}' not in choices.");
+                            }
                         }
 
                         report.Fields.Add(field);
@@ -159,8 +236,20 @@ namespace TacSim.UI
                 }
             }
 
+            if (report.Fields.Count > MaxEnvelopeFields)
+                AddFinding(report, "error", "TOO_MANY_FIELDS", string.Empty, string.Empty, $"Envelope defines {report.Fields.Count} fields, exceeding limit ({MaxEnvelopeFields}).");
+
             var presetsObj = doc["presets"].AsObject();
             var profilesObj = doc["profiles"].AsObject();
+            if (presetsObj != null && presetsObj.Count > MaxEnvelopePresets)
+                AddFinding(report, "error", "TOO_MANY_PRESETS", string.Empty, string.Empty, $"Envelope defines {presetsObj.Count} presets, exceeding limit ({MaxEnvelopePresets}).");
+            int classProfileCap = MaxProfilesForClass(report.DeclaredClass);
+            if (profilesObj != null && profilesObj.Count > classProfileCap)
+                AddFinding(report, "error", "PROFILE_COUNT_EXCEEDS_CLASS", string.Empty, string.Empty, $"Class {report.DeclaredClass} carries at most {classProfileCap} profiles (found {profilesObj.Count}).");
+
+            CheckCaseCollisions(report, "presets", presetsObj);
+            CheckCaseCollisions(report, "profiles", profilesObj);
+
             var nameSet = new HashSet<string>(StringComparer.Ordinal);
             if (presetsObj != null)
             {
@@ -182,6 +271,12 @@ namespace TacSim.UI
                 var parsed = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
                 if (src != null)
                 {
+                    for (int fi = 0; fi < report.Fields.Count; fi++)
+                    {
+                        string reqFid = report.Fields[fi].Id;
+                        if (!src.ContainsKey(reqFid))
+                            AddFinding(report, "error", "PRESET_MISSING_FIELD", pName, reqFid, $"Preset '{pName}' is missing required schema field '{reqFid}'.");
+                    }
                     foreach (var kv in src)
                     {
                         parsed[kv.Key] = kv.Value;
@@ -372,6 +467,11 @@ namespace TacSim.UI
                                 w["step"] = FromNumber(step);
                                 fixedCount++;
                             }
+                            if (w.ContainsKey("scale") && !w["scale"].IsNull && !IsValidSliderScale(w["scale"]))
+                            {
+                                w["scale"] = JsonNode.FromLong(1L);
+                                fixedCount++;
+                            }
                             var defNode = w["default"];
                             double dv = IsNumeric(defNode) ? defNode.AsDouble() : min;
                             if (!IsNumeric(defNode) || dv < min || dv > max)
@@ -386,14 +486,24 @@ namespace TacSim.UI
                         else if (kind == "choice")
                         {
                             var choices = new List<string>();
+                            var seenChoices = new HashSet<string>(StringComparer.Ordinal);
+                            int rawCount = 0;
                             if (w["choices"].IsArray)
                             {
                                 var arr = w["choices"].AsArray();
+                                rawCount = arr.Count;
                                 for (int c = 0; c < arr.Count; c++)
                                 {
                                     string opt = arr[c].AsString();
-                                    if (!string.IsNullOrEmpty(opt)) choices.Add(opt);
+                                    if (!string.IsNullOrEmpty(opt) && seenChoices.Add(opt)) choices.Add(opt);
                                 }
+                            }
+                            if (choices.Count != rawCount && w["choices"].IsArray)
+                            {
+                                var dedupArr = JsonNode.NewArray();
+                                for (int c = 0; c < choices.Count; c++) dedupArr.Add(JsonNode.FromString(choices[c]));
+                                w["choices"] = dedupArr;
+                                fixedCount++;
                             }
                             string ds = w["default"].Kind == JsonKind.String ? w["default"].AsString() : string.Empty;
                             if (choices.Count > 0 && !choices.Contains(ds))
@@ -410,8 +520,8 @@ namespace TacSim.UI
             var fieldMap = new Dictionary<string, StudioEnvelopeField>(StringComparer.Ordinal);
             for (int i = 0; i < rep.Fields.Count; i++) fieldMap[rep.Fields[i].Id] = rep.Fields[i];
 
-            fixedCount += RepairBucket(next["presets"], fieldMap);
-            fixedCount += RepairBucket(next["profiles"], fieldMap);
+            fixedCount += RepairBucket(next["presets"], fieldMap, rep.Fields);
+            fixedCount += RepairBucket(next["profiles"], fieldMap, rep.Fields);
 
             var pObj = next["presets"].AsObject();
             var prObj = next["profiles"].AsObject();
@@ -453,6 +563,39 @@ namespace TacSim.UI
                 if (!next["functions"].IsArray) next["functions"] = JsonNode.NewArray();
                 next["functions"].AsArray().Add(JsonNode.FromString("think"));
                 fixedCount++;
+            }
+            else if (next["functions"].IsArray)
+            {
+                var seenFns = new HashSet<string>(StringComparer.Ordinal);
+                var dedupFns = JsonNode.NewArray();
+                bool dupFn = false;
+                for (int i = 0; i < rep.Functions.Count; i++)
+                {
+                    if (seenFns.Add(rep.Functions[i])) dedupFns.Add(JsonNode.FromString(rep.Functions[i]));
+                    else dupFn = true;
+                }
+                if (dupFn)
+                {
+                    next["functions"] = dedupFns;
+                    fixedCount++;
+                }
+            }
+
+            if (next["memory_keys"].IsArray)
+            {
+                var seenMem = new HashSet<string>(StringComparer.Ordinal);
+                var dedupMem = JsonNode.NewArray();
+                bool dupMem = false;
+                for (int i = 0; i < rep.MemoryKeys.Count; i++)
+                {
+                    if (seenMem.Add(rep.MemoryKeys[i])) dedupMem.Add(JsonNode.FromString(rep.MemoryKeys[i]));
+                    else dupMem = true;
+                }
+                if (dupMem)
+                {
+                    next["memory_keys"] = dedupMem;
+                    fixedCount++;
+                }
             }
 
             string srcSha = next.Str("source_sha256", string.Empty);
@@ -506,7 +649,15 @@ namespace TacSim.UI
                 }
                 rep.FunctionCount = rep.Functions.Count;
             }
-            if (doc["memory_keys"].IsArray) rep.MemoryKeyCount = doc["memory_keys"].Count;
+            if (doc["memory_keys"].IsArray)
+            {
+                var marr = doc["memory_keys"].AsArray();
+                for (int i = 0; i < marr.Count; i++)
+                {
+                    if (marr[i].Kind == JsonKind.String) rep.MemoryKeys.Add(marr[i].AsString());
+                }
+                rep.MemoryKeyCount = rep.MemoryKeys.Count;
+            }
 
             rep.IsHouseOrAcceptance = !string.IsNullOrEmpty(rep.SourceSha256) || !string.IsNullOrEmpty(rep.ContentId) || rep.FunctionCount > 0;
             rep.SourceShaValid = string.IsNullOrEmpty(rep.SourceSha256) || IsHex64(rep.SourceSha256);
@@ -521,8 +672,143 @@ namespace TacSim.UI
                 rep.Warnings.Add($"Ops ceiling ({rep.OpsCeiling}) exceeds Class {cls} cap ({cap}).");
             if (rep.IsHouseOrAcceptance && !rep.Functions.Contains("think"))
                 rep.Warnings.Add("Declared functions list is missing entrypoint 'think'.");
+            if (rep.Functions.Count > TacSimMindScriptModel.MaxSandboxFunctions)
+                rep.Warnings.Add($"Declared functions ({rep.Functions.Count}) exceed D-UM-25 sandbox limit ({TacSimMindScriptModel.MaxSandboxFunctions}).");
+            if (new HashSet<string>(rep.Functions, StringComparer.Ordinal).Count != rep.Functions.Count)
+                rep.Warnings.Add("Declared functions list contains duplicate entries.");
+
+            int memCap = MaxMemoryKeysForClass(cls);
+            if (rep.MemoryKeys.Count > memCap)
+                rep.Warnings.Add($"Declared memory_keys ({rep.MemoryKeys.Count}) exceed Class {cls} cap ({memCap}, D-UM-30).");
+            var badMemKeys = new List<string>();
+            for (int i = 0; i < rep.MemoryKeys.Count; i++)
+            {
+                if (rep.MemoryKeys[i].Length == 0 || rep.MemoryKeys[i].Length > TacSimMindScriptModel.MaxSandboxMemoryKeyChars)
+                    badMemKeys.Add(rep.MemoryKeys[i]);
+            }
+            if (badMemKeys.Count > 0)
+                rep.Warnings.Add($"Declared memory_keys contain empty or >24-char key(s) (D-UM-30): {string.Join(", ", badMemKeys)}.");
+            if (new HashSet<string>(rep.MemoryKeys, StringComparer.Ordinal).Count != rep.MemoryKeys.Count)
+                rep.Warnings.Add("Declared memory_keys list contains duplicate entries.");
 
             return rep;
+        }
+
+        public static StudioDoctrineTriadReport AuditDoctrineTriad(string scriptSource, JsonNode envelopeDoc, JsonNode manifestDoc)
+        {
+            var script = TacSimMindScriptModel.Analyze(scriptSource ?? string.Empty);
+            var env = AnalyzeEnvelope(envelopeDoc);
+            var man = AnalyzeDoctrineManifest(manifestDoc);
+
+            var rep = new StudioDoctrineTriadReport();
+            rep.ScriptFunctions.AddRange(script.Functions);
+            rep.ScriptMemoryKeys.AddRange(script.MemoryKeys);
+            rep.ScriptCardParams.AddRange(script.CardParams);
+            for (int i = 0; i < env.Fields.Count; i++) rep.EnvelopeFieldIds.Add(env.Fields[i].Id);
+            rep.ManifestFunctions.AddRange(man.Functions);
+            rep.ManifestMemoryKeys.AddRange(man.MemoryKeys);
+
+            var envFieldSet = new HashSet<string>(rep.EnvelopeFieldIds, StringComparer.Ordinal);
+            var scriptParamSet = new HashSet<string>(script.CardParams, StringComparer.Ordinal);
+            var manFnSet = new HashSet<string>(man.Functions, StringComparer.Ordinal);
+            var manMemSet = new HashSet<string>(man.MemoryKeys, StringComparer.Ordinal);
+            bool hasEnvelope = envelopeDoc != null && envelopeDoc.IsObject;
+            bool hasManifest = manifestDoc != null && manifestDoc.IsObject;
+
+            if (hasEnvelope)
+            {
+                for (int i = 0; i < script.CardParams.Count; i++)
+                {
+                    string p = script.CardParams[i];
+                    if (!envFieldSet.Contains(p))
+                        AddTriadFinding(rep, "error", "UNDECLARED_CARD_PARAM", p, $"Script reads card param '{p}' which is not declared in envelope schema.");
+                }
+                if (!string.IsNullOrWhiteSpace(scriptSource))
+                {
+                    for (int i = 0; i < rep.EnvelopeFieldIds.Count; i++)
+                    {
+                        string fid = rep.EnvelopeFieldIds[i];
+                        if (!scriptParamSet.Contains(fid))
+                            AddTriadFinding(rep, "warning", "UNUSED_ENVELOPE_FIELD", fid, $"Envelope field '{fid}' is never read by the Rhai script.");
+                    }
+                }
+            }
+
+            if (hasManifest)
+            {
+                for (int i = 0; i < script.MemoryKeys.Count; i++)
+                {
+                    string k = script.MemoryKeys[i];
+                    if (!manMemSet.Contains(k))
+                        AddTriadFinding(rep, "warning", "UNDECLARED_MEMORY_KEY", k, $"Script writes memory key '{k}' not listed in manifest memory_keys.");
+                }
+                for (int i = 0; i < script.Functions.Count; i++)
+                {
+                    string fn = script.Functions[i];
+                    if (!manFnSet.Contains(fn))
+                        AddTriadFinding(rep, "warning", "UNDECLARED_MANIFEST_FN", fn, $"Script defines function '{fn}' not listed in manifest functions.");
+                }
+                if (man.SourceBytes > 0L && man.SourceBytes != script.ByteCount)
+                    AddTriadFinding(rep, "warning", "SOURCE_BYTES_DRIFT", string.Empty, $"Manifest source_bytes ({man.SourceBytes}) differs from script byte count ({script.ByteCount}).");
+            }
+
+            if (hasEnvelope && hasManifest)
+            {
+                if (!string.IsNullOrEmpty(env.DeclaredClass) && !string.IsNullOrEmpty(man.DeclaredClass) && env.DeclaredClass != man.DeclaredClass)
+                    AddTriadFinding(rep, "error", "TRIAD_CLASS_MISMATCH", string.Empty, $"Envelope declared_class ('{env.DeclaredClass}') disagrees with manifest ('{man.DeclaredClass}').");
+                if (!string.IsNullOrEmpty(env.MindAbi) && !string.IsNullOrEmpty(man.MindAbi) && env.MindAbi != man.MindAbi)
+                    AddTriadFinding(rep, "error", "TRIAD_ABI_MISMATCH", string.Empty, $"Envelope mind_abi ('{env.MindAbi}') disagrees with manifest ('{man.MindAbi}').");
+            }
+
+            rep.Score = Math.Max(0, 100 - rep.ErrorCount * 15 - rep.WarningCount * 5);
+            return rep;
+        }
+
+        public static JsonNode SyncManifestToTriad(string scriptSource, JsonNode envelopeDoc, JsonNode manifestDoc, out int fixedCount)
+        {
+            fixedCount = 0;
+            if (manifestDoc == null || !manifestDoc.IsObject) return manifestDoc;
+            var script = TacSimMindScriptModel.Analyze(scriptSource ?? string.Empty);
+            var env = AnalyzeEnvelope(envelopeDoc);
+            var man = AnalyzeDoctrineManifest(manifestDoc);
+            var next = manifestDoc.Clone();
+
+            if (script.Functions.Count > 0 && !SequenceEqual(man.Functions, script.Functions))
+            {
+                var arr = JsonNode.NewArray();
+                for (int i = 0; i < script.Functions.Count; i++) arr.Add(JsonNode.FromString(script.Functions[i]));
+                next["functions"] = arr;
+                fixedCount++;
+            }
+            if (!SequenceEqual(man.MemoryKeys, script.MemoryKeys))
+            {
+                var arr = JsonNode.NewArray();
+                for (int i = 0; i < script.MemoryKeys.Count; i++) arr.Add(JsonNode.FromString(script.MemoryKeys[i]));
+                next["memory_keys"] = arr;
+                fixedCount++;
+            }
+            if (script.ByteCount > 0 && man.SourceBytes != script.ByteCount)
+            {
+                next["source_bytes"] = JsonNode.FromLong(script.ByteCount);
+                fixedCount++;
+            }
+            if (envelopeDoc != null && envelopeDoc.IsObject)
+            {
+                if (!string.IsNullOrEmpty(env.DeclaredClass) && man.DeclaredClass != env.DeclaredClass)
+                {
+                    if (next.ContainsKey("declared_class") || !next.ContainsKey("core"))
+                        next["declared_class"] = JsonNode.FromString(env.DeclaredClass);
+                    else
+                        next["core"] = JsonNode.FromString(env.DeclaredClass);
+                    fixedCount++;
+                }
+                if (!string.IsNullOrEmpty(env.MindAbi) && !string.IsNullOrEmpty(man.MindAbi) && man.MindAbi != env.MindAbi)
+                {
+                    next["mind_abi"] = JsonNode.FromString(env.MindAbi);
+                    fixedCount++;
+                }
+            }
+            return next;
         }
 
         public static string FormatValue(StudioEnvelopeField field, JsonNode val)
@@ -536,7 +822,10 @@ namespace TacSim.UI
             return string.IsNullOrEmpty(field.Unit) ? s : $"{s} {field.Unit}";
         }
 
-        private static int RepairBucket(JsonNode bucketNode, Dictionary<string, StudioEnvelopeField> fieldMap)
+        private static int RepairBucket(
+            JsonNode bucketNode,
+            Dictionary<string, StudioEnvelopeField> fieldMap,
+            List<StudioEnvelopeField> orderedFields)
         {
             int fixes = 0;
             var bucket = bucketNode != null ? bucketNode.AsObject() : null;
@@ -586,8 +875,56 @@ namespace TacSim.UI
                         fixes++;
                     }
                 }
+                for (int fi = 0; fi < orderedFields.Count; fi++)
+                {
+                    var spec = orderedFields[fi];
+                    if (pMap.ContainsKey(spec.Id)) continue;
+                    pMap[spec.Id] = spec.DefaultValue != null && !spec.DefaultValue.IsNull
+                        ? spec.DefaultValue.Clone()
+                        : (spec.Kind == "toggle"
+                            ? JsonNode.FromBool(false)
+                            : spec.Kind == "choice"
+                                ? JsonNode.FromString(spec.Choices.Count > 0 ? spec.Choices[0] : string.Empty)
+                                : FromNumber(spec.Min));
+                    fixes++;
+                }
             }
             return fixes;
+        }
+
+        private static void CheckCaseCollisions(
+            StudioMindEnvelopeReport report,
+            string bucketName,
+            Dictionary<string, JsonNode> bucket)
+        {
+            if (bucket == null) return;
+            var lowerSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in bucket)
+            {
+                if (!lowerSeen.Add(kv.Key))
+                    AddFinding(report, "error", "CASE_COLLISION_CARD_NAME", kv.Key, string.Empty, $"Duplicate {bucketName} name '{kv.Key}' collides case-insensitively with another card.");
+            }
+        }
+
+        private static bool SequenceEqual(List<string> a, List<string> b)
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+                if (!string.Equals(a[i], b[i], StringComparison.Ordinal)) return false;
+            return true;
+        }
+
+        private static void AddTriadFinding(StudioDoctrineTriadReport rep, string severity, string code, string symbol, string msg)
+        {
+            rep.Findings.Add(new StudioDoctrineTriadFinding
+            {
+                Severity = severity,
+                Code = code,
+                Symbol = symbol,
+                Message = msg,
+            });
+            if (severity == "error") rep.ErrorCount++;
+            else rep.WarningCount++;
         }
 
         private static JsonNode FromNumber(double v) =>

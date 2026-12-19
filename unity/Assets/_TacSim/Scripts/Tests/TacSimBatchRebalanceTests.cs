@@ -68,6 +68,22 @@ namespace TacSim.Tests
             var rail = TacSimShipLogisticsRailAuditModel.Analyze(shipUp.AffectedFiles[0].NextDoc);
             Assert.AreEqual(100, rail.RailHealthScore);
             Assert.GreaterOrEqual(rail.PayloadCeilingKg, rail.PayloadFloorKg);
+
+            // Non-finite DeltaPct is a safe no-op
+            var nanPrev = TacSimBatchRebalanceModel.PreviewBatchMacro(ws2.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleGoodsPrices, DeltaPct = double.NaN });
+            Assert.AreEqual(0, nanPrev.TotalFieldsChanged);
+
+            // armor_max-only facet + non-'cargo' named ore hold parity
+            var ws3 = new ContentWorkspaceChangeSet();
+            ws3.StageEdit("units.armor_max_only", "units/armor_max.json", null, JsonNode.Parse(@"{""entries"":{""tacsim.unit.am"":{""kind"":""unit"",""def"":{""label"":""AM"",""class"":""tank"",""sections"":[{""id"":""hull"",""facets"":[{""id"":""front"",""armor_max"":300}]}]}}}}"));
+            ws3.StageEdit("units.ore_barge", "units/ore_barge.json", null, JsonNode.Parse(@"{""entries"":{""tacsim.unit.ore_barge"":{""kind"":""unit"",""def"":{""label"":""Ore Barge"",""class"":""hauler"",""logistics"":{""berths"":2,""occupant_allowance_kg"":100,""payload_ceiling_kg"":120000,""stowage"":{""ore_hold"":{""accepts"":[""stow.ore""],""limits"":{""si.mass_kg"":100000,""si.volume_l"":80000}},""propellant"":{""accepts"":[""stow.propellant""],""limits"":{""si.mass_kg"":15000}}}}}}}}"));
+
+            var amPrev = TacSimBatchRebalanceModel.PreviewBatchMacro(ws3.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleUnitArmor, DeltaPct = 10 });
+            Assert.AreEqual(1, amPrev.TotalFieldsChanged);
+            Assert.AreEqual(330L, amPrev.AffectedFiles[0].NextDoc["entries"]["tacsim.unit.am"]["def"]["sections"][0]["facets"][0].Long("armor_max", 0));
+
+            var orePrev = TacSimBatchRebalanceModel.PreviewBatchMacro(ws3.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleShipPayloadDrive, DeltaPct = 25, FilterText = "ore" });
+            Assert.AreEqual(3, orePrev.TotalFieldsChanged);
         }
     }
 }
