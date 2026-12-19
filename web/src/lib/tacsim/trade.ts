@@ -5845,6 +5845,20 @@ export function evaluateOrbitalMiningClusters(
   return out;
 }
 
+export type OrbitalClusterZoneFilter = "all" | "core" | "frontier";
+
+/**
+ * Wave NP: Filters ranked orbital mining clusters by zone risk posture (`all`, `core`, `frontier`).
+ */
+export function filterOrbitalMiningClusters(
+  clusters: readonly OrbitalMiningClusterSummary[],
+  filter: OrbitalClusterZoneFilter,
+): OrbitalMiningClusterSummary[] {
+  if (filter === "all") return [...clusters];
+  if (filter === "core") return clusters.filter((c) => c.zone === "Core");
+  return clusters.filter((c) => c.zone === "Frontier");
+}
+
 export interface DestinationTopBidEntry {
   goodSlug: string;
   goodLabel: string;

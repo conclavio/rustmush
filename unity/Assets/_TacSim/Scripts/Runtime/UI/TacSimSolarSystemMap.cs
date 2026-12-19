@@ -30,12 +30,47 @@ namespace TacSim.UI
         public TacSimSolarChartFrame CurrentFrame { get; private set; }
         public string SelectedBodyId { get; private set; }
         public string SelectedPortId { get; private set; }
+        public enum OrbitalClusterZoneFilter
+        {
+            All = 0,
+            Core = 1,
+            Frontier = 2
+        }
+
         public string SelectedClusterId { get; private set; } = string.Empty;
+        public OrbitalClusterZoneFilter ClusterZoneFilter { get; private set; } = OrbitalClusterZoneFilter.All;
+        public int VisibleClusterCountSnapshot => _cachedClusters.Count;
+        public string BestBeltClusterIdSnapshot { get; private set; } = string.Empty;
+        public string BestBeltRecommendationSnapshot { get; private set; } = string.Empty;
+        public string ClusterZoneButtonLabelSnapshot => _clusterZoneBtnLbl != null ? _clusterZoneBtnLbl.text : string.Empty;
         public string OrbitalClustersSummarySnapshot { get; private set; } = string.Empty;
         public bool IsClusterAutopilotVisible => _clusterAutopilotBtn != null && _clusterAutopilotBtn.gameObject.activeSelf;
         public bool IsClusterAutopilotInteractable => _clusterAutopilotBtn != null && _clusterAutopilotBtn.gameObject.activeSelf && _clusterAutopilotBtn.interactable;
         public string ClusterAutopilotButtonLabelSnapshot => _clusterAutopilotBtnLbl != null ? _clusterAutopilotBtnLbl.text : string.Empty;
         public bool TriggerClusterAutopilotForTests() => TriggerSelectedClusterAutopilot();
+        public bool TriggerBestBeltAutopilotForTests()
+        {
+            if (_cachedClusters.Count == 0) return false;
+            bool hullWrecked = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
+            bool dockingActive = _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
+            if (hullWrecked || dockingActive || IsShipDockedForClusterAutopilot()) return false;
+            string cmd = _cachedClusters[0].AutopilotCommand;
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+        public void SetClusterZoneFilter(OrbitalClusterZoneFilter filter)
+        {
+            ClusterZoneFilter = filter;
+            RebuildSidebarList();
+            RefreshSelectedDossier();
+        }
+        public OrbitalClusterZoneFilter CycleClusterZoneFilter()
+        {
+            var next = (OrbitalClusterZoneFilter)(((int)ClusterZoneFilter + 1) % 3);
+            SetClusterZoneFilter(next);
+            return ClusterZoneFilter;
+        }
         public string ClusterLicenseStatusSnapshot { get; private set; } = string.Empty;
         public bool IsClusterLicenseButtonVisible => _clusterLicenseBtn != null && _clusterLicenseBtn.gameObject.activeSelf;
         public bool IsClusterLicenseButtonInteractable => _clusterLicenseBtn != null && _clusterLicenseBtn.gameObject.activeSelf && _clusterLicenseBtn.interactable;
@@ -90,6 +125,9 @@ namespace TacSim.UI
         private Button _groundBtn;
         private Image _groundBtnImg;
         private Text _groundBtnLbl;
+        private Button _clusterZoneBtn;
+        private Image _clusterZoneBtnImg;
+        private Text _clusterZoneBtnLbl;
         private Button _clusterAutopilotBtn;
         private Image _clusterAutopilotBtnImg;
         private Text _clusterAutopilotBtnLbl;
@@ -98,6 +136,7 @@ namespace TacSim.UI
         private Image _clusterLicenseBtnImg;
         private Text _clusterLicenseBtnLbl;
         private string _activeClusterLicenseCmd = string.Empty;
+        private readonly List<TacSimTradeAndShipState.OrbitalMiningClusterSummary> _allClusters = new List<TacSimTradeAndShipState.OrbitalMiningClusterSummary>();
         private readonly List<TacSimTradeAndShipState.OrbitalMiningClusterSummary> _cachedClusters = new List<TacSimTradeAndShipState.OrbitalMiningClusterSummary>();
         private Button _questFocusBtn;
         private Text _questFocusBtnLbl;
@@ -334,6 +373,10 @@ namespace TacSim.UI
 
             _windowBtn = CreateButton(actRow2.transform, "LAUNCH WINDOWS", new Color(0.24f, 0.34f, 0.52f), DispatchWindowScan);
             _sailingTabBtn = CreateButton(actRow2.transform, "OPEN SAILING PLAN", new Color(0.46f, 0.34f, 0.14f), DispatchOpenSailingPlan);
+            _clusterZoneBtn = CreateButton(actRow2.transform, "BELTS: ALL", new Color(0.16f, 0.34f, 0.44f), () => CycleClusterZoneFilter());
+            _clusterZoneBtnImg = _clusterZoneBtn.GetComponent<Image>();
+            _clusterZoneBtnLbl = _clusterZoneBtn.GetComponentInChildren<Text>();
+            _clusterZoneBtn.gameObject.SetActive(false);
             _clusterAutopilotBtn = CreateButton(actRow2.transform, "BELT AUTOPILOT", new Color(0.42f, 0.32f, 0.12f), () => TriggerSelectedClusterAutopilot());
             _clusterAutopilotBtnImg = _clusterAutopilotBtn.GetComponent<Image>();
             _clusterAutopilotBtnLbl = _clusterAutopilotBtn.GetComponentInChildren<Text>();
@@ -994,20 +1037,67 @@ namespace TacSim.UI
                 le.preferredHeight = 26f;
             }
 
-            // 3. Wave MR: Orbital Asteroid Mining Clusters with live Daily Bulletin ore valuation & 1-click Autopilot
+            // 3. Wave MR + NP: Orbital Asteroid Mining Clusters with zone risk filter, syndicate risk flag, and Best-Belt recommender
+            _allClusters.Clear();
             _cachedClusters.Clear();
             OrbitalClustersSummarySnapshot = string.Empty;
+            BestBeltClusterIdSnapshot = string.Empty;
+            BestBeltRecommendationSnapshot = string.Empty;
+            int coreCount = 0;
+            int frontierCount = 0;
             if (_boundTradeState != null)
             {
-                var clusters = _boundTradeState.EvaluateOrbitalMiningClusters();
-                _cachedClusters.AddRange(clusters);
-                var cSb = new StringBuilder(256);
-                for (int ci = 0; ci < clusters.Count; ci++)
+                var all = _boundTradeState.EvaluateOrbitalMiningClusters();
+                _allClusters.AddRange(all);
+                for (int ci = 0; ci < all.Count; ci++)
                 {
-                    var cl = clusters[ci];
+                    var cl = all[ci];
+                    bool isCore = string.Equals(cl.Zone, "Core", StringComparison.OrdinalIgnoreCase);
+                    if (isCore) coreCount++;
+                    else frontierCount++;
+
+                    bool matchesZone = ClusterZoneFilter == OrbitalClusterZoneFilter.All ||
+                        (ClusterZoneFilter == OrbitalClusterZoneFilter.Core && isCore) ||
+                        (ClusterZoneFilter == OrbitalClusterZoneFilter.Frontier && !isCore);
+                    if (matchesZone)
+                        _cachedClusters.Add(cl);
+                }
+
+                if (!string.IsNullOrEmpty(SelectedClusterId))
+                {
+                    bool stillVisible = false;
+                    for (int i = 0; i < _cachedClusters.Count; i++)
+                    {
+                        if (string.Equals(_cachedClusters[i].ClusterId, SelectedClusterId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            stillVisible = true;
+                            break;
+                        }
+                    }
+                    if (!stillVisible) SelectedClusterId = string.Empty;
+                }
+
+                if (_cachedClusters.Count > 0)
+                {
+                    var best = _cachedClusters[0];
+                    BestBeltClusterIdSnapshot = best.ClusterId;
+                    long bestCrPerT = (long)Math.Round(best.TopBidMinor / 100.0);
+                    long bestHoldCr = (long)Math.Round(best.EstFullHoldMinor / 100.0);
+                    string riskTag = best.IsSyndicateHeld
+                        ? " · [SYNDICATE RISK]"
+                        : (string.Equals(best.Zone, "Core", StringComparison.OrdinalIgnoreCase) ? " · [SAFE COMMONS]" : string.Empty);
+                    BestBeltRecommendationSnapshot =
+                        $"BEST BELT: {best.Label} ({best.Zone} · {best.TopOreLabel} {bestCrPerT:0}cr/t @ {best.BestPortLabel} · ~{bestHoldCr:0}cr / {best.FreeHoldTonnes}t free){riskTag}";
+                }
+
+                var cSb = new StringBuilder(256);
+                for (int ci = 0; ci < _cachedClusters.Count; ci++)
+                {
+                    var cl = _cachedClusters[ci];
                     long crPerT = (long)Math.Round(cl.TopBidMinor / 100.0);
                     long holdCr = (long)Math.Round(cl.EstFullHoldMinor / 100.0);
-                    string line = $"[BELT] {cl.Label} ({cl.Zone} · {cl.RockComposition} · {cl.TopOreLabel} {crPerT:0}cr/t · ~{holdCr:0}cr hold)";
+                    string riskSuffix = cl.IsSyndicateHeld ? " · [SYNDICATE RISK]" : string.Empty;
+                    string line = $"[BELT] {cl.Label} ({cl.Zone} · {cl.RockComposition} · {cl.TopOreLabel} {crPerT:0}cr/t · ~{holdCr:0}cr hold){riskSuffix}";
                     if (ci > 0) cSb.Append(" | ");
                     cSb.Append(line);
                     bool isSelCl = string.Equals(SelectedClusterId, cl.ClusterId, StringComparison.OrdinalIgnoreCase);
@@ -1021,6 +1111,27 @@ namespace TacSim.UI
                     cLe.preferredHeight = 28f;
                 }
                 OrbitalClustersSummarySnapshot = cSb.ToString();
+            }
+            if (_clusterZoneBtn != null)
+            {
+                bool showZone = _allClusters.Count > 0;
+                _clusterZoneBtn.gameObject.SetActive(showZone);
+                if (showZone && _clusterZoneBtnLbl != null)
+                {
+                    _clusterZoneBtnLbl.text = ClusterZoneFilter == OrbitalClusterZoneFilter.Core
+                        ? $"BELTS: CORE ({coreCount})"
+                        : (ClusterZoneFilter == OrbitalClusterZoneFilter.Frontier
+                            ? $"BELTS: FRONTIER ({frontierCount})"
+                            : $"BELTS: ALL ({_allClusters.Count})");
+                }
+                if (_clusterZoneBtnImg != null)
+                {
+                    _clusterZoneBtnImg.color = ClusterZoneFilter == OrbitalClusterZoneFilter.Core
+                        ? new Color(0.14f, 0.48f, 0.36f)
+                        : (ClusterZoneFilter == OrbitalClusterZoneFilter.Frontier
+                            ? new Color(0.54f, 0.34f, 0.12f)
+                            : new Color(0.16f, 0.34f, 0.44f));
+                }
             }
             RefreshClusterAutopilotButton();
         }
