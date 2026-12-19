@@ -885,8 +885,8 @@
 
             <div class="duel-kpis">
               <div class="kpi-box">
-                <span class="muted">Effective DPS</span>
-                <strong>{duelSim.totalEffectiveDps}</strong>
+                <span class="muted">Armor / Internal DPS</span>
+                <strong>{duelSim.totalArmorEffectiveDps} / {duelSim.totalEffectiveDps}</strong>
               </div>
               <div class="kpi-box">
                 <span class="muted">Armor Breach ({duelSim.targetArmor})</span>
@@ -894,7 +894,9 @@
               </div>
               <div class="kpi-box">
                 <span class="muted">Est. Time to Kill</span>
-                <strong>{duelSim.timeToKillS !== null ? `${duelSim.timeToKillS} s` : "—"}</strong>
+                <strong>
+                  {duelSim.timeToKillS !== null ? `${duelSim.timeToKillS} s` : "—"}{duelSim.runsDryBeforeKill ? " (runs dry!)" : ""}
+                </strong>
               </div>
               <div class="kpi-box">
                 <span class="muted">Thermal Sink</span>
@@ -906,9 +908,11 @@
             {#each duelSim.weapons as wp (wp.slotId)}
               <div class="list-row">
                 <span>
-                  <strong>{wp.label}</strong> (<code>{wp.slotId}</code>) — {wp.inRange ? `${wp.hitProbPct}% hit` : "out of range"}
+                  <strong>{wp.label}</strong> (<code>{wp.slotId}</code>) — {wp.inRange ? `${wp.hitProbPct}% hit` : "out of range"}{wp.delivery === "beam" ? " · 1/5 vs armor" : ""}
                 </span>
-                <span>{wp.effectiveDps} eff. DPS (raw {wp.rawDps})</span>
+                <span>
+                  {wp.armorEffectiveDps} arm / {wp.effectiveDps} int DPS · {wp.ammoEnduranceS}s load{wp.runsDryBeforeKill ? " (dry)" : ""}
+                </span>
               </div>
             {/each}
 

@@ -30,5 +30,41 @@ namespace TacSim.Tests
             Assert.AreEqual(180, hauler.ExpectedHullDamage);
             Assert.AreEqual("Hauler Screen (Leaks)", hauler.ScreenRating);
         }
+
+        [Test]
+        public void CombatDuelModel_EnforcesDoc49BeamRuleSideFacetsAmmoDryOutBipedAndIncomingThreats()
+        {
+            var tankDraft = TacSimContentWizardModel.BuildNewUnitDraft("doc49_tank", "Doc49 Tank", "line_tank");
+            var tank = TacSimUnitDesignerModel.Parse(tankDraft.Primary.Doc);
+            Assert.IsNotNull(tank);
+
+            // Side facet maps left/right (250), not front (400)
+            Assert.AreEqual(400, TacSimCombatDuelModel.FacetArmorForUnit(tank, "front"));
+            Assert.AreEqual(250, TacSimCombatDuelModel.FacetArmorForUnit(tank, "side"));
+            Assert.AreEqual(150, TacSimCombatDuelModel.FacetArmorForUnit(tank, "rear"));
+
+            var mirrorSide = TacSimCombatDuelModel.SimulateUnitDuel(tank, "mirror", 800.0, "side");
+            Assert.AreEqual(250, mirrorSide.TargetArmor);
+            Assert.AreEqual(3, mirrorSide.IncomingThreats.Count);
+            Assert.Less(mirrorSide.IncomingThreats[0].BreachSideS.Value, mirrorSide.IncomingThreats[0].BreachFrontS.Value);
+
+            var biped = TacSimCombatDuelModel.SimulateUnitDuel(tank, "biped_mk1", 800.0, "front");
+            Assert.AreEqual("Biped Walker Mk1", biped.TargetLabel);
+            Assert.AreEqual(450, biped.TargetArmor);
+
+            // Beam 1/5th armor rule
+            for (int i = 0; i < tank.Components.Count; i++)
+                if (tank.Components[i].RoleKind == "weapon") tank.Components[i].RefId = "tacsim.weapon.laser_mk1";
+            var laserDuel = TacSimCombatDuelModel.SimulateUnitDuel(tank, "line_tank", 600.0, "front");
+            Assert.AreEqual("beam", laserDuel.Weapons[0].Delivery);
+            Assert.AreEqual(laserDuel.TotalEffectiveDps * TacSimCombatDuelModel.BeamArmorMultiplier, laserDuel.TotalArmorEffectiveDps, 0.15);
+
+            // 4-round missile rack runs dry vs Heavy Tank
+            for (int i = 0; i < tank.Components.Count; i++)
+                if (tank.Components[i].RoleKind == "weapon") tank.Components[i].RefId = "tacsim.weapon.missile_lr";
+            var missileDuel = TacSimCombatDuelModel.SimulateUnitDuel(tank, "heavy_mk1", 2500.0, "front");
+            Assert.AreEqual(120, missileDuel.Weapons[0].AmmoEnduranceS);
+            Assert.IsTrue(missileDuel.RunsDryBeforeKill);
+        }
     }
 }
