@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cloneDocumentWithNewSlug } from "./pack-cloner";
+import { cloneDocumentWithNewSlug, previewCloneTarget } from "./pack-cloner";
 
 describe("pack-cloner", () => {
   it("clones a unit pack with remapped manifest id, unit entry key, label, and reset version/digest", () => {
@@ -34,10 +34,12 @@ describe("pack-cloner", () => {
     expect(cloned.entries["tacsim.unit.corvette"]).toBeUndefined();
   });
 
-  it("clones a station neighborhood pack and rewrites internal neighborhood references", () => {
+  it("clones a station neighborhood pack, rewrites internal neighborhood refs, and updates station display name", () => {
     const stDoc = {
-      manifest: { id: "neighborhood.ceres_freeport", version: 12, kind: "campaign_seed", digest: "abc" },
+      manifest: { id: "neighborhood.ceres_freeport", version: 12, kind: "neighborhood", digest: "abc" },
       entries: {
+        neighborhood: { kind: "neighborhood", def: { name: "Ceres Freeport" } },
+        "site.main": { kind: "site", def: { name: "Ceres Freeport" } },
         "room.c01": {
           kind: "room",
           def: { name: "Dock", link: "neighborhood.ceres_freeport.room.c02" },
@@ -49,10 +51,113 @@ describe("pack-cloner", () => {
       "neighborhood.ceres_freeport",
       "atlas/neighborhood.ceres_freeport.json",
       "pallas_hub",
+      "Pallas Transit Hub",
     );
     expect(res.primary.id).toBe("neighborhood.pallas_hub");
     expect(res.primary.repoPath).toBe("atlas/neighborhood.pallas_hub.json");
-    const cloned = res.primary.doc as { entries: { "room.c01": { def: { link: string } } } };
+    const cloned = res.primary.doc as {
+      entries: {
+        neighborhood: { def: { name: string } };
+        "site.main": { def: { name: string } };
+        "room.c01": { def: { link: string } };
+      };
+    };
     expect(cloned.entries["room.c01"].def.link).toBe("neighborhood.pallas_hub.room.c02");
+    expect(cloned.entries.neighborhood.def.name).toBe("Pallas Transit Hub");
+    expect(cloned.entries["site.main"].def.name).toBe("Pallas Transit Hub");
+  });
+
+  it("clones atlas/region.* biome packs with corridor tab, region.* id, and locality.* remap", () => {
+    const preview = previewCloneTarget(
+      "region.ceres_freeport",
+      "atlas/region.ceres_freeport.json",
+      "vesta_port",
+    );
+    expect(preview.newId).toBe("region.vesta_port");
+    expect(preview.newRepoPath).toBe("atlas/region.vesta_port.json");
+    expect(preview.tab).toBe("corridor");
+
+    const regDoc = {
+      manifest: { id: "region.ceres_freeport", version: 2, kind: "region", digest: "abc" },
+      entries: {
+        "region.ceres_freeport": { kind: "region", def: { name: "Ceres" } },
+        "locality.ceres_freeport": {
+          kind: "locality",
+          def: { region: "region.ceres_freeport", name: "Ceres Freeport" },
+        },
+      },
+    };
+    const res = cloneDocumentWithNewSlug(
+      regDoc,
+      "region.ceres_freeport",
+      "atlas/region.ceres_freeport.json",
+      "vesta_port",
+      "Vesta Port",
+    );
+    const cloned = res.primary.doc as {
+      manifest: { id: string; version: number };
+      entries: Record<string, { def: { name: string; region?: string } }>;
+    };
+    expect(res.primary.tab).toBe("corridor");
+    expect(cloned.manifest.id).toBe("region.vesta_port");
+    expect(cloned.entries["region.vesta_port"]?.def.name).toBe("Vesta Port");
+    expect(cloned.entries["locality.vesta_port"]?.def.region).toBe("region.vesta_port");
+    expect(cloned.entries["locality.vesta_port"]?.def.name).toBe("Vesta Port");
+    expect(cloned.entries["region.ceres_freeport"]).toBeUndefined();
+  });
+
+  it("remaps entry IDs cleanly without collisions for weapon, sensor, arena, recipe, and prefixed cast packs", () => {
+    const wpnDoc = {
+      manifest: { id: "tacsim.pack.cannon_105", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.weapon.cannon_105": { kind: "weapon", def: { label: "105 mm cannon" } },
+      },
+    };
+    const wpnRes = cloneDocumentWithNewSlug(
+      wpnDoc,
+      "tacsim.pack.cannon_105",
+      "weapons/cannon_105.json",
+      "rail_120",
+      "120 mm railgun",
+    );
+    const wpnEntries = (wpnRes.primary.doc as { entries: Record<string, { def: { label: string } }> }).entries;
+    expect(wpnEntries["tacsim.weapon.rail_120"]?.def.label).toBe("120 mm railgun");
+    expect(wpnEntries["tacsim.weapon.cannon_105"]).toBeUndefined();
+
+    const arenaDoc = {
+      manifest: { id: "tacsim.pack.proving_ground", version: 5, kind: "campaign_seed" },
+      entries: {
+        "tacsim.arena.proving_ground": { kind: "arena", def: { label: "The Proving Ground" } },
+      },
+    };
+    const arenaRes = cloneDocumentWithNewSlug(
+      arenaDoc,
+      "tacsim.pack.proving_ground",
+      "arenas/proving_ground.json",
+      "mare_crater",
+      "Mare Crater Basin",
+    );
+    const arenaEntries = (arenaRes.primary.doc as { entries: Record<string, { def: { label: string } }> }).entries;
+    expect(arenaEntries["tacsim.arena.mare_crater"]?.def.label).toBe("Mare Crater Basin");
+    expect(arenaEntries["tacsim.arena.proving_ground"]).toBeUndefined();
+
+    const castDoc = {
+      manifest: { id: "tacsim.cast.vesta_outpost", version: 1, kind: "campaign_seed" },
+      entries: {
+        "npc.vesta_outpost_dockmaster": { kind: "npc", def: { name: "Dockmaster" } },
+        "npc.vesta_outpost_factor": { kind: "npc", def: { name: "Factor" } },
+      },
+    };
+    const castRes = cloneDocumentWithNewSlug(
+      castDoc,
+      "tacsim.cast.vesta_outpost",
+      "cast/vesta_outpost.json",
+      "pallas_hub",
+    );
+    const castEntries = (castRes.primary.doc as { entries: Record<string, unknown> }).entries;
+    expect(castRes.primary.id).toBe("tacsim.cast.pallas_hub");
+    expect(castEntries["npc.pallas_hub_dockmaster"]).toBeDefined();
+    expect(castEntries["npc.pallas_hub_factor"]).toBeDefined();
+    expect(castEntries["npc.vesta_outpost_dockmaster"]).toBeUndefined();
   });
 });

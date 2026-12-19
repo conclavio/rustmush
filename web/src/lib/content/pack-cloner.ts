@@ -1,12 +1,19 @@
-// One-Click Pack & Document Cloner: deep-clones any existing station, unit/ship,
-// look, weapon/component, cast, quest, or mind script under a fresh slug with
-// remapped manifest IDs, internal references, and reset version/digest
-// (Content Studio PR 15).
+// One-Click Pack & Document Cloner: deep-clones any existing station, region biome,
+// unit/ship, look, weapon/sensor/space-mount/ammo/arena/recipe, cast, quest, or mind
+// script under a fresh slug with remapped manifest IDs, collision-free entry keys,
+// deep internal reference rewriting, and reset version/digest (Content Studio PR 15 & PR 67).
 import type { JsonValue } from "../proto";
 import { newPackRegistrationSnippet, type StudioSubTab } from "./store";
 import { sanitizeSlug, type WizardResult } from "./studio-wizards";
 
 const ZERO_DIGEST = "0".repeat(64);
+
+export interface CloneTargetPreview {
+  slug: string;
+  newId: string;
+  newRepoPath: string;
+  tab: StudioSubTab;
+}
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -33,9 +40,14 @@ function replaceStringPrefixDeep(val: unknown, oldPrefix: string, newPrefix: str
 
 function inferTabForPath(repoPath: string): StudioSubTab {
   if (repoPath.startsWith("atlas/neighborhood.")) return "stations";
+  if (repoPath.startsWith("atlas/region.")) return "corridor";
   if (repoPath.startsWith("units/")) return "units";
   if (repoPath.startsWith("crates/mush-pixel/looks/")) return "looks";
-  if (repoPath.startsWith("cast/") || repoPath.startsWith("crew/") || repoPath.startsWith("passengers/")) {
+  if (
+    repoPath.startsWith("cast/") ||
+    repoPath.startsWith("crew/") ||
+    repoPath.startsWith("passengers/")
+  ) {
     return "npcs";
   }
   if (repoPath.startsWith("quests/")) return "quests";
@@ -49,6 +61,9 @@ function deriveNewRepoPath(originalRepoPath: string, slug: string): string {
   const clean = originalRepoPath.trim();
   if (clean.startsWith("atlas/neighborhood.")) {
     return `atlas/neighborhood.${slug}.json`;
+  }
+  if (clean.startsWith("atlas/region.")) {
+    return `atlas/region.${slug}.json`;
   }
   if (clean.startsWith("crates/mush-pixel/looks/")) {
     return `crates/mush-pixel/looks/${slug}.json`;
@@ -65,13 +80,19 @@ function deriveNewRepoPath(originalRepoPath: string, slug: string): string {
 }
 
 function deriveNewPackId(originalId: string, originalRepoPath: string, slug: string): string {
-  if (originalRepoPath.startsWith("crates/mush-pixel/looks/")) {
+  const cleanRepo = originalRepoPath.trim();
+  if (cleanRepo.startsWith("crates/mush-pixel/looks/")) {
     return `crates/mush-pixel/looks/${slug}.json`;
   }
-  if (originalRepoPath.endsWith(".rhai")) {
+  if (cleanRepo.endsWith(".rhai")) {
     return `minds/${slug}.rhai`;
   }
-  if (originalId.startsWith("neighborhood.")) return `neighborhood.${slug}`;
+  if (originalId.startsWith("neighborhood.") || cleanRepo.startsWith("atlas/neighborhood.")) {
+    return `neighborhood.${slug}`;
+  }
+  if (originalId.startsWith("region.") || cleanRepo.startsWith("atlas/region.")) {
+    return `region.${slug}`;
+  }
   if (originalId.startsWith("tacsim.cast.")) return `tacsim.cast.${slug}`;
   if (originalId.startsWith("tacsim.crew.")) return `tacsim.crew.${slug}`;
   if (originalId.startsWith("tacsim.passengers.")) return `tacsim.passengers.${slug}`;
@@ -80,10 +101,50 @@ function deriveNewPackId(originalId: string, originalRepoPath: string, slug: str
   return `tacsim.pack.${slug}`;
 }
 
+/** Preview the derived slug, pack ID, repo path, and target tab before staging a clone. */
+export function previewCloneTarget(
+  originalId: string,
+  originalRepoPath: string,
+  rawNewSlug: string,
+): CloneTargetPreview {
+  const slug = sanitizeSlug(rawNewSlug, "cloned_pack");
+  const newRepoPath = deriveNewRepoPath(originalRepoPath, slug);
+  const newId = deriveNewPackId(originalId, originalRepoPath, slug);
+  const tab = inferTabForPath(newRepoPath);
+  return { slug, newId, newRepoPath, tab };
+}
+
+function remapSingleMatchingEntry(
+  cloned: unknown,
+  prefix: string,
+  nextKey: string,
+  label: string,
+): { doc: unknown; remapped: string | null } {
+  if (!isRecord(cloned) || !isRecord(cloned.entries)) return { doc: cloned, remapped: null };
+  const matching = Object.keys(cloned.entries).filter((k) => k.startsWith(prefix));
+  if (matching.length !== 1) return { doc: cloned, remapped: null };
+  const oldKey = matching[0]!;
+  let nextDoc: unknown = cloned;
+  if (oldKey !== nextKey) {
+    nextDoc = replaceStringPrefixDeep(cloned, oldKey, nextKey);
+  }
+  if (label && isRecord(nextDoc) && isRecord(nextDoc.entries)) {
+    const targetEntry = nextDoc.entries[nextKey];
+    if (isRecord(targetEntry) && isRecord(targetEntry.def)) {
+      if (typeof targetEntry.def.label === "string" || !("name" in targetEntry.def)) {
+        targetEntry.def.label = label;
+      } else if (typeof targetEntry.def.name === "string") {
+        targetEntry.def.name = label;
+      }
+    }
+  }
+  return { doc: nextDoc, remapped: oldKey !== nextKey ? `${oldKey} -> ${nextKey}` : null };
+}
+
 /**
  * Deep-clone an active Content Studio document under a new slug & optional display label,
- * remapping `manifest.id`, resetting `version: 1` & `digest`, rewriting internal ID
- * references, and returning a ready-to-stage `WizardResult`.
+ * remapping `manifest.id`, resetting `version: 1` & `digest`, rewriting collision-prone
+ * entry IDs & internal references across all pack families, and returning a ready-to-stage `WizardResult`.
  */
 export function cloneDocumentWithNewSlug(
   sourceDoc: JsonValue,
@@ -92,54 +153,181 @@ export function cloneDocumentWithNewSlug(
   rawNewSlug: string,
   rawNewLabel?: string,
 ): WizardResult {
-  const slug = sanitizeSlug(rawNewSlug, "cloned_pack");
-  const newRepoPath = deriveNewRepoPath(originalRepoPath, slug);
-  const newId = deriveNewPackId(originalId, originalRepoPath, slug);
-  const tab = inferTabForPath(newRepoPath);
+  const { slug, newRepoPath, newId, tab } = previewCloneTarget(
+    originalId,
+    originalRepoPath,
+    rawNewSlug,
+  );
+  const cleanRepo = originalRepoPath.trim();
   const label = rawNewLabel?.trim() || "";
+  const remappedNotes: string[] = [];
 
   let cloned: unknown = JSON.parse(JSON.stringify(sourceDoc));
 
-  // 1. Station neighborhood pack: remap `neighborhood.<old>` references across the whole tree
-  if (originalId.startsWith("neighborhood.") && newId.startsWith("neighborhood.")) {
-    cloned = replaceStringPrefixDeep(cloned, originalId, newId);
-  }
-
-  // 2. Unit pack: remap `tacsim.unit.<oldSlug>` -> `tacsim.unit.<slug>`
-  if (originalRepoPath.startsWith("units/") && isRecord(cloned) && isRecord(cloned.entries)) {
-    const unitKey = Object.keys(cloned.entries).find((k) => k.startsWith("tacsim.unit."));
-    const nextUnitKey = `tacsim.unit.${slug}`;
-    if (unitKey && unitKey !== nextUnitKey) {
-      cloned = replaceStringPrefixDeep(cloned, unitKey, nextUnitKey);
+  // 1. Station neighborhood pack: remap `neighborhood.<old>` references & optional station display name
+  if (
+    (originalId.startsWith("neighborhood.") || cleanRepo.startsWith("atlas/neighborhood.")) &&
+    newId.startsWith("neighborhood.")
+  ) {
+    if (originalId && originalId !== newId) {
+      cloned = replaceStringPrefixDeep(cloned, originalId, newId);
+      remappedNotes.push(`${originalId} -> ${newId}`);
     }
     if (label && isRecord(cloned) && isRecord(cloned.entries)) {
-      const targetEntry = cloned.entries[nextUnitKey];
-      if (isRecord(targetEntry) && isRecord(targetEntry.def)) {
-        targetEntry.def.label = label;
+      const nb = cloned.entries.neighborhood;
+      const oldName =
+        isRecord(nb) && isRecord(nb.def) && typeof nb.def.name === "string" ? nb.def.name : "";
+      if (isRecord(nb) && isRecord(nb.def)) {
+        nb.def.name = label;
+      }
+      if (oldName) {
+        for (const entry of Object.values(cloned.entries)) {
+          if (!isRecord(entry) || !isRecord(entry.def)) continue;
+          const kind = entry.kind;
+          if (
+            (kind === "site" || kind === "locality" || kind === "structure") &&
+            entry.def.name === oldName
+          ) {
+            entry.def.name = label;
+          }
+        }
       }
     }
   }
 
-  // 3. Look JSON: update label and optionally bind matching unit slug
-  if (originalRepoPath.startsWith("crates/mush-pixel/looks/") && isRecord(cloned)) {
+  // 2. Region biome pack (`atlas/region.<slug>.json`): remap `region.<old>` & `locality.<old>`
+  if (
+    (originalId.startsWith("region.") || cleanRepo.startsWith("atlas/region.")) &&
+    newId.startsWith("region.") &&
+    isRecord(cloned) &&
+    isRecord(cloned.entries)
+  ) {
+    const oldRegionKey = Object.keys(cloned.entries).find((k) => k.startsWith("region."));
+    if (oldRegionKey && oldRegionKey !== newId) {
+      cloned = replaceStringPrefixDeep(cloned, oldRegionKey, newId);
+      remappedNotes.push(`${oldRegionKey} -> ${newId}`);
+      const oldStem = oldRegionKey.slice("region.".length);
+      const oldLocalityKey = `locality.${oldStem}`;
+      const newLocalityKey = `locality.${slug}`;
+      if (
+        oldStem &&
+        isRecord(cloned) &&
+        isRecord(cloned.entries) &&
+        oldLocalityKey in cloned.entries &&
+        oldLocalityKey !== newLocalityKey
+      ) {
+        cloned = replaceStringPrefixDeep(cloned, oldLocalityKey, newLocalityKey);
+        remappedNotes.push(`${oldLocalityKey} -> ${newLocalityKey}`);
+      }
+    }
+    if (label && isRecord(cloned) && isRecord(cloned.entries)) {
+      const regEntry = cloned.entries[newId];
+      if (isRecord(regEntry) && isRecord(regEntry.def)) regEntry.def.name = label;
+      const locEntry = cloned.entries[`locality.${slug}`];
+      if (isRecord(locEntry) && isRecord(locEntry.def)) locEntry.def.name = label;
+    }
+  }
+
+  // 3. Single-entry rules/seed packs: remap family entry ID to avoid load-time duplicate ID collisions
+  const familyEntryPrefixes: Array<[string, string]> = [
+    ["units/", "tacsim.unit."],
+    ["weapons/", "tacsim.weapon."],
+    ["sensors/", "tacsim.sensor."],
+    ["ammunition/", "tacsim.ammunition."],
+    ["space/", "tacsim.space_mount."],
+    ["arenas/", "tacsim.arena."],
+  ];
+  let remappedSingleFamily = false;
+  for (const [folderPrefix, entryPrefix] of familyEntryPrefixes) {
+    if (cleanRepo.startsWith(folderPrefix)) {
+      const r = remapSingleMatchingEntry(cloned, entryPrefix, `${entryPrefix}${slug}`, label);
+      cloned = r.doc;
+      if (r.remapped) {
+        remappedNotes.push(r.remapped);
+        remappedSingleFamily = true;
+      }
+      break;
+    }
+  }
+
+  // 3b. Single-entry quest or recipe pack
+  if (!remappedSingleFamily && cleanRepo.startsWith("quests/") && isRecord(cloned) && isRecord(cloned.entries)) {
+    const questKeys = Object.keys(cloned.entries).filter(
+      (k) => k.startsWith("quest.") || k.startsWith("tacsim.quest."),
+    );
+    if (questKeys.length === 1) {
+      const oldKey = questKeys[0]!;
+      const prefix = oldKey.startsWith("tacsim.quest.") ? "tacsim.quest." : "quest.";
+      const r = remapSingleMatchingEntry(cloned, prefix, `${prefix}${slug}`, label);
+      cloned = r.doc;
+      if (r.remapped) {
+        remappedNotes.push(r.remapped);
+        remappedSingleFamily = true;
+      }
+    }
+  } else if (
+    !remappedSingleFamily &&
+    cleanRepo.startsWith("industry/") &&
+    isRecord(cloned) &&
+    isRecord(cloned.entries)
+  ) {
+    const keys = Object.keys(cloned.entries);
+    if (keys.length === 1) {
+      const oldKey = keys[0]!;
+      const entry = cloned.entries[oldKey];
+      if (isRecord(entry) && entry.kind === "recipe" && oldKey !== slug) {
+        cloned = replaceStringPrefixDeep(cloned, oldKey, slug);
+        remappedNotes.push(`${oldKey} -> ${slug}`);
+        remappedSingleFamily = true;
+      }
+    }
+  }
+
+  // 3c. Cast/crew/passenger pack: when all NPC IDs share `npc.<oldStem>_`, remap prefix to `npc.<slug>_`
+  if (
+    (cleanRepo.startsWith("cast/") ||
+      cleanRepo.startsWith("crew/") ||
+      cleanRepo.startsWith("passengers/")) &&
+    isRecord(cloned) &&
+    isRecord(cloned.entries)
+  ) {
+    const fileStem = cleanRepo
+      .slice(cleanRepo.lastIndexOf("/") + 1)
+      .replace(/\.json$/i, "");
+    const oldNpcPrefix = fileStem ? `npc.${fileStem}_` : "";
+    const newNpcPrefix = `npc.${slug}_`;
+    const npcKeys = Object.keys(cloned.entries).filter((k) => k.startsWith("npc."));
+    if (
+      oldNpcPrefix &&
+      oldNpcPrefix !== newNpcPrefix &&
+      npcKeys.length > 0 &&
+      npcKeys.every((k) => k.startsWith(oldNpcPrefix))
+    ) {
+      cloned = replaceStringPrefixDeep(cloned, oldNpcPrefix, newNpcPrefix);
+      remappedNotes.push(`${oldNpcPrefix}* -> ${newNpcPrefix}*`);
+    }
+  }
+
+  // 4. Look JSON: update label and bind matching unit slug
+  if (cleanRepo.startsWith("crates/mush-pixel/looks/") && isRecord(cloned)) {
     if (label) cloned.label = label;
     cloned.units = [`tacsim.unit.${slug}`];
   }
 
-  // 4. Mind script wrapper
-  if (originalRepoPath.endsWith(".rhai") && isRecord(cloned)) {
+  // 5. Mind script wrapper
+  if (cleanRepo.endsWith(".rhai") && isRecord(cloned)) {
     cloned.repo_path = newRepoPath;
     cloned.sha256 = ZERO_DIGEST;
   }
 
-  // 5. Standard signed pack manifest reset (`id`, `version: 1`, `digest`)
+  // 6. Standard signed pack manifest reset (`id`, `version: 1`, `digest`)
   if (isRecord(cloned) && isRecord(cloned.manifest)) {
     cloned.manifest.id = newId;
     cloned.manifest.version = 1;
     cloned.manifest.digest = ZERO_DIGEST;
 
-    // If single non-unit entry has a `def.label`, apply custom label when given
-    if (label && !originalRepoPath.startsWith("units/") && isRecord(cloned.entries)) {
+    // If single entry has a `def.label` or `def.name`, apply custom label when given
+    if (label && isRecord(cloned.entries)) {
       const keys = Object.keys(cloned.entries);
       if (keys.length === 1) {
         const first = cloned.entries[keys[0]!];
@@ -151,6 +339,9 @@ export function cloneDocumentWithNewSlug(
     }
   }
 
+  const remapSuffix =
+    remappedNotes.length > 0 ? ` [remapped: ${remappedNotes.join(", ")}]` : "";
+
   return {
     primary: {
       id: newId,
@@ -160,6 +351,6 @@ export function cloneDocumentWithNewSlug(
       registrationSnippet: newPackRegistrationSnippet(newId, newRepoPath),
     },
     companions: [],
-    summary: `Cloned ${originalRepoPath} -> ${newRepoPath} (${newId}) and staged into Workspace.`,
+    summary: `Cloned ${cleanRepo} -> ${newRepoPath} (${newId})${remapSuffix} and staged into Workspace.`,
   };
 }

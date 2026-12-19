@@ -20,7 +20,7 @@
   import StudioWizardModal from "./StudioWizardModal.svelte";
   import GlobalSearchModal from "./GlobalSearchModal.svelte";
   import type { WizardResult } from "$lib/content/studio-wizards";
-  import { cloneDocumentWithNewSlug } from "$lib/content/pack-cloner";
+  import { cloneDocumentWithNewSlug, previewCloneTarget } from "$lib/content/pack-cloner";
   import {
     ContentWorkspace,
     fullRepoPath,
@@ -75,6 +75,11 @@
   let showCloneBar = $state<boolean>(false);
   let cloneSlug = $state<string>("");
   let cloneLabel = $state<string>("");
+  const clonePreview = $derived(
+    showCloneBar && cloneSlug.trim().length > 0 && selectedPackId
+      ? previewCloneTarget(selectedPackId, repoPath, cloneSlug)
+      : null,
+  );
 
   const WORKSPACE_STORAGE_KEY = "rustmush.content_studio.workspace_snapshot.v1";
 
@@ -697,6 +702,11 @@
       <button type="button" class="primary" onclick={submitCloneActive}>
         Stage Cloned File
       </button>
+      {#if clonePreview}
+        <span class="muted">
+          Target: <code>{clonePreview.newRepoPath}</code> (<code>{clonePreview.newId}</code>)
+        </span>
+      {/if}
     </div>
   {/if}
 
