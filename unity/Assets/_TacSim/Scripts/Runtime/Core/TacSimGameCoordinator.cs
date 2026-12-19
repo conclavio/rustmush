@@ -2833,6 +2833,8 @@ namespace TacSim.Core
             if (cmd == "surface:mine") return $"+tv/{safeSlot} mine go";
             if (cmd == "surface:mine_stop") return $"+tv/{safeSlot} mine stop";
             if (cmd == "surface:plan_clear") return $"+tv/{safeSlot} plan clear";
+            if (cmd == "surface:launch") return $"+tv/{safeSlot} launch go";
+            if (cmd == "surface:dump") return $"+tv/{safeSlot} dump go";
             if (cmd == "surface:unload") return $"+tv/{safeSlot} unload go";
             if (cmd == "surface:recover") return $"+tv/{safeSlot} recover go";
             if (cmd == "surface:claim_stake") return $"+claim/stake {safeSlot} go";
@@ -4892,6 +4894,7 @@ namespace TacSim.Core
             }
             if (cmd == "surface:scan" || cmd == "surface:sound" || cmd == "surface:mine" ||
                 cmd == "surface:mine_stop" || cmd == "surface:plan_clear" ||
+                cmd == "surface:launch" || cmd == "surface:dump" ||
                 cmd.StartsWith("surface:plan:", StringComparison.OrdinalIgnoreCase) ||
                 cmd == "surface:unload" || cmd == "surface:recover" || cmd == "surface:claim_stake")
             {

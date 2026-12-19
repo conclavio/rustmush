@@ -51,7 +51,27 @@ namespace TacSim.UI
         public string SurfaceOreMarketSnapshot { get; private set; } = string.Empty;
         public string SurfaceFleetExtractionSnapshot { get; private set; } = string.Empty;
         public string SurfaceAutomationStatusSnapshot { get; private set; } = string.Empty;
+        public string SurfaceBayStatusSnapshot { get; private set; } = string.Empty;
         public bool IsSurfaceDrillInteractable => _surfMineBtn != null && _surfMineBtn.interactable;
+        public bool IsSurfaceLaunchVisible => _surfLaunchBtn != null && _surfLaunchBtn.gameObject.activeSelf;
+        public bool IsSurfaceLaunchInteractable => _surfLaunchBtn != null && _surfLaunchBtn.gameObject.activeSelf && _surfLaunchBtn.interactable;
+        public string SurfaceLaunchLabelSnapshot => _surfLaunchBtnLbl != null ? _surfLaunchBtnLbl.text : string.Empty;
+        public bool IsSurfaceDumpVisible => _surfDumpBtn != null && _surfDumpBtn.gameObject.activeSelf;
+        public bool IsSurfaceDumpInteractable => _surfDumpBtn != null && _surfDumpBtn.gameObject.activeSelf && _surfDumpBtn.interactable;
+        public string SurfaceDumpLabelSnapshot => _surfDumpBtnLbl != null ? _surfDumpBtnLbl.text : string.Empty;
+        public bool IsSurfaceDumpArmed => _surfDumpArmed;
+        public bool TriggerSurfaceLaunchForTests()
+        {
+            if (!IsSurfaceLaunchInteractable) return false;
+            OnCommandRequested?.Invoke("surface:launch");
+            return true;
+        }
+        public bool TriggerSurfaceDumpForTests()
+        {
+            if (!IsSurfaceDumpInteractable) return false;
+            HandleSurfaceDumpClick();
+            return true;
+        }
         public bool IsSurfaceAutoPlanVisible => _surfAutoPlanBtn != null && _surfAutoPlanBtn.gameObject.activeSelf;
         public bool IsSurfaceAutoPlanInteractable => _surfAutoPlanBtn != null && _surfAutoPlanBtn.gameObject.activeSelf && _surfAutoPlanBtn.interactable;
         public string SurfaceAutoPlanLabelSnapshot => _surfAutoPlanBtnLbl != null ? _surfAutoPlanBtnLbl.text : string.Empty;
@@ -1434,6 +1454,14 @@ namespace TacSim.UI
         private Button _surfStopRunBtn;
         private Image _surfStopRunBtnImg;
         private Text _surfStopRunBtnLbl;
+        private Button _surfLaunchBtn;
+        private Text _surfLaunchBtnLbl;
+        private Button _surfDumpBtn;
+        private Image _surfDumpBtnImg;
+        private Text _surfDumpBtnLbl;
+        private bool _surfDumpArmed;
+        private int _surfDumpArmedSlot = -1;
+        private int _surfDumpArmedTonnes = -1;
         private readonly List<Image> _surfPipeBtnImages = new List<Image>(4);
         private readonly List<Text> _surfPipeBtnLabels = new List<Text>(4);
         private Button _surfReturnPortBtn;
@@ -5249,6 +5277,24 @@ namespace TacSim.UI
             _surfStopRunBtnLbl = _surfStopRunBtn.GetComponentInChildren<Text>();
             if (_surfStopRunBtnLbl != null) _surfStopRunBtnLbl.fontSize = 10;
             _surfStopRunBtn.gameObject.SetActive(false);
+
+            _surfLaunchBtn = CreateBtn(_surfAutoOpsRow.transform, "LAUNCH RIG", new Color(0.16f, 0.56f, 0.36f), () =>
+            {
+                if (_surfLaunchBtn != null && _surfLaunchBtn.interactable)
+                    OnCommandRequested?.Invoke("surface:launch");
+            });
+            _surfLaunchBtn.name = "SurfaceLaunchRigBtn";
+            _surfLaunchBtnLbl = _surfLaunchBtn.GetComponentInChildren<Text>();
+            if (_surfLaunchBtnLbl != null) _surfLaunchBtnLbl.fontSize = 10;
+            _surfLaunchBtn.gameObject.SetActive(false);
+
+            _surfDumpBtn = CreateBtn(_surfAutoOpsRow.transform, "DUMP SPOIL", new Color(0.52f, 0.28f, 0.14f), HandleSurfaceDumpClick);
+            _surfDumpBtn.name = "SurfaceDumpSpoilBtn";
+            _surfDumpBtnImg = _surfDumpBtn.GetComponent<Image>();
+            _surfDumpBtnLbl = _surfDumpBtn.GetComponentInChildren<Text>();
+            if (_surfDumpBtnLbl != null) _surfDumpBtnLbl.fontSize = 10;
+            _surfDumpBtn.gameObject.SetActive(false);
+
             _surfAutoOpsRow.SetActive(false);
 
             _surfaceReadingsText = CreateTxt(card.transform, "WASD or Left-Click terrain to drive Rig 1.\n1) Click SCAN 9 FIELDS  2) Drive near beacon & SOUND  3) CORE / DRILL!", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
@@ -5284,6 +5330,31 @@ namespace TacSim.UI
             });
 
             _surfaceHudRoot.SetActive(false);
+        }
+
+        private void HandleSurfaceDumpClick()
+        {
+            if (_surface == null || !_surface.RigOnGround || _surface.HopperLoadedTonnes <= 0)
+                return;
+            if (!_surfDumpArmed || _surfDumpArmedSlot != _surface.AddressedRigSlot || _surfDumpArmedTonnes != _surface.HopperLoadedTonnes)
+            {
+                _surfDumpArmed = true;
+                _surfDumpArmedSlot = _surface.AddressedRigSlot;
+                _surfDumpArmedTonnes = _surface.HopperLoadedTonnes;
+                if (_surfDumpBtnLbl != null)
+                    _surfDumpBtnLbl.text = $"CONFIRM DUMP ({_surface.HopperLoadedTonnes}t)";
+                if (_surfDumpBtnImg != null)
+                    _surfDumpBtnImg.color = new Color(0.76f, 0.16f, 0.16f);
+                return;
+            }
+            _surfDumpArmed = false;
+            _surfDumpArmedSlot = -1;
+            _surfDumpArmedTonnes = -1;
+            OnCommandRequested?.Invoke("surface:dump");
+            if (_surfDumpBtnLbl != null)
+                _surfDumpBtnLbl.text = $"DUMP SPOIL ({_surface.HopperLoadedTonnes}t)";
+            if (_surfDumpBtnImg != null)
+                _surfDumpBtnImg.color = new Color(0.52f, 0.28f, 0.14f);
         }
 
         public void RefreshSurfaceHud()
@@ -5322,7 +5393,40 @@ namespace TacSim.UI
                             : (bestBeacon.IsRich ? new Color(0.14f, 0.52f, 0.36f) : new Color(0.14f, 0.44f, 0.56f));
                 }
             }
-            // Wave MU: Automated Fill-Plan Builder & Active Drill Run Stop Controls
+            // Wave MU + MW: Automated Fill-Plan Builder, Active Drill Run Stop, Bay Launch & Guarded Spoil Dump Controls
+            bool isRigInBay = _surface.OwnedRigs != null && _surface.OwnedRigs.Count > 0 && !_surface.RigOnGround;
+            SurfaceBayStatusSnapshot = isRigInBay ? $"IN BAY — LAUNCH RIG {_surface.AddressedRigSlot}" : "ON GROUND";
+            if (_surfDumpArmed && (_surfDumpArmedSlot != _surface.AddressedRigSlot || _surfDumpArmedTonnes != _surface.HopperLoadedTonnes || isRigInBay || _surface.HopperLoadedTonnes <= 0))
+            {
+                _surfDumpArmed = false;
+                _surfDumpArmedSlot = -1;
+                _surfDumpArmedTonnes = -1;
+            }
+            if (_surfLaunchBtn != null)
+            {
+                _surfLaunchBtn.gameObject.SetActive(isRigInBay);
+                _surfLaunchBtn.interactable = isRigInBay;
+                if (_surfLaunchBtnLbl != null && isRigInBay)
+                    _surfLaunchBtnLbl.text = $"LAUNCH RIG {_surface.AddressedRigSlot}";
+            }
+            bool showDump = !isRigInBay && _surface.HopperLoadedTonnes > 0;
+            if (_surfDumpBtn != null)
+            {
+                _surfDumpBtn.gameObject.SetActive(showDump);
+                _surfDumpBtn.interactable = showDump;
+                if (showDump)
+                {
+                    if (_surfDumpBtnLbl != null)
+                        _surfDumpBtnLbl.text = _surfDumpArmed
+                            ? $"CONFIRM DUMP ({_surface.HopperLoadedTonnes}t)"
+                            : $"DUMP SPOIL ({_surface.HopperLoadedTonnes}t)";
+                    if (_surfDumpBtnImg != null)
+                        _surfDumpBtnImg.color = _surfDumpArmed
+                            ? new Color(0.76f, 0.16f, 0.16f)
+                            : new Color(0.52f, 0.28f, 0.14f);
+                }
+            }
+
             _surfAutoPlanCmd = string.Empty;
             SurfaceAutomationStatusSnapshot = string.Empty;
             var autoParts = new List<string>(2);
@@ -5343,7 +5447,7 @@ namespace TacSim.UI
                 if (_surfAutoPlanBtnImg != null)
                     _surfAutoPlanBtnImg.color = new Color(0.58f, 0.30f, 0.14f);
             }
-            else if (_surface.SoundedPocketTargets != null && _surface.SoundedPocketTargets.Count > 0)
+            else if (!isRigInBay && _surface.SoundedPocketTargets != null && _surface.SoundedPocketTargets.Count > 0)
             {
                 showAutoPlan = true;
                 autoPlanInteractable = !isLowBattery;
@@ -5386,7 +5490,7 @@ namespace TacSim.UI
                 _surfStopRunBtn.gameObject.SetActive(showStopRun);
                 _surfStopRunBtn.interactable = stopRunInteractable;
             }
-            bool showAutoRow = showAutoPlan || showStopRun;
+            bool showAutoRow = showAutoPlan || showStopRun || isRigInBay || showDump;
             if (_surfAutoOpsRow != null)
             {
                 _surfAutoOpsRow.SetActive(showAutoRow);
@@ -5478,11 +5582,13 @@ namespace TacSim.UI
             _surfReturnPortId = string.Empty;
             if (_surfScanBtnBg != null) _surfScanBtnBg.color = new Color(0.14f, 0.44f, 0.54f);
             if (_surfSoundBtnBg != null) _surfSoundBtnBg.color = new Color(0.52f, 0.36f, 0.12f);
-            if (_surfMineBtn != null) _surfMineBtn.interactable = !isHopperFull && !isLowBattery;
-            if (_surfMineBtnBg != null) _surfMineBtnBg.color = (isHopperFull || isLowBattery) ? new Color(0.24f, 0.24f, 0.28f) : new Color(0.14f, 0.52f, 0.34f);
+            if (_surfMineBtn != null) _surfMineBtn.interactable = !isRigInBay && !isHopperFull && !isLowBattery;
+            if (_surfMineBtnBg != null) _surfMineBtnBg.color = (isRigInBay || isHopperFull || isLowBattery) ? new Color(0.24f, 0.24f, 0.28f) : new Color(0.14f, 0.52f, 0.34f);
             if (_surfUnloadBtnBg != null) _surfUnloadBtnBg.color = isHopperFull ? new Color(0.76f, 0.44f, 0.12f) : new Color(0.22f, 0.40f, 0.48f);
             if (_surfRecoverBtnBg != null) _surfRecoverBtnBg.color = isLowBattery ? new Color(0.76f, 0.22f, 0.18f) : new Color(0.28f, 0.28f, 0.44f);
             if (_surfReturnPortBtn != null) _surfReturnPortBtn.gameObject.SetActive(false);
+            if (isRigInBay)
+                sb.AppendLine($"<color=#77FFBB><b>[IN VEHICLE BAY — LAUNCH RIG {_surface.AddressedRigSlot}]</b></color> Click LAUNCH RIG to drive down the ramp onto the site.");
             if (isHopperFull)
                 sb.AppendLine($"<color=#FFCC55><b>[HOPPER FULL — UNLOAD/RECOVER]</b></color> Hopper at {_surface.HopperLoadedTonnes}/{_surface.HopperCapacityTonnes}t — unload at pad or recover rig.");
             if (isLowBattery)

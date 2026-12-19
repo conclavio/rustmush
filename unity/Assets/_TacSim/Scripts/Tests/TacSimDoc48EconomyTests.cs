@@ -4364,5 +4364,94 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMW_GroundMiningBayLaunchAndTwoClickSpoilDumpControls()
+        {
+            var rootGo = new GameObject("WaveMWRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.Overlays.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                var surfGo = new GameObject("WaveMWSurface");
+                surfGo.transform.SetParent(rootGo.transform, false);
+                var surface = surfGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                hud.Overlays.BindControllers(surface, null, null);
+                surface.EnterSurfaceMode();
+
+                // 1. Rig cradled in Vehicle Bay (cell: null) -> shows LAUNCH RIG 1, disables CORE/DRILL, hides AUTO-FILL & DUMP
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1 in bay"" }
+                        ],
+                        ""readings"": [
+                            { ""target"": ""A"", ""cell"": [3, 3], ""m"": 30, ""dir"": ""NE"", ""line"": ""A 30m NE strategic_ore rich pocket"" }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                Assert.AreEqual("IN BAY — LAUNCH RIG 1", hud.Overlays.SurfaceBayStatusSnapshot);
+                Assert.IsTrue(hud.Overlays.IsSurfaceLaunchVisible);
+                Assert.IsTrue(hud.Overlays.IsSurfaceLaunchInteractable);
+                Assert.AreEqual("LAUNCH RIG 1", hud.Overlays.SurfaceLaunchLabelSnapshot);
+                Assert.IsFalse(hud.Overlays.IsSurfaceDrillInteractable);
+                Assert.IsFalse(hud.Overlays.IsSurfaceAutoPlanVisible);
+                Assert.IsFalse(hud.Overlays.IsSurfaceDumpVisible);
+
+                Assert.IsTrue(hud.Overlays.TriggerSurfaceLaunchForTests());
+                Assert.AreEqual("surface:launch", emitted[emitted.Count - 1]);
+                Assert.AreEqual("+tv/1 launch go", TacSimGameCoordinator.ResolveSurfaceCommand(emitted[emitted.Count - 1], 1));
+
+                // 2. Rig deployed on ground with 4/6t hopper -> hides LAUNCH, enables DRILL, shows 2-click DUMP SPOIL (4t)
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [3, 3], ""charge_pct"": 80, ""hopper"": ""4 of 6 t"", ""line"": ""Rig 1 on ground"" }
+                        ],
+                        ""readings"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+
+                Assert.AreEqual("ON GROUND", hud.Overlays.SurfaceBayStatusSnapshot);
+                Assert.IsFalse(hud.Overlays.IsSurfaceLaunchVisible);
+                Assert.IsTrue(hud.Overlays.IsSurfaceDrillInteractable);
+                Assert.IsTrue(hud.Overlays.IsSurfaceDumpVisible);
+                Assert.AreEqual("DUMP SPOIL (4t)", hud.Overlays.SurfaceDumpLabelSnapshot);
+                Assert.IsFalse(hud.Overlays.IsSurfaceDumpArmed);
+
+                // First click arms confirmation without emitting
+                int countBefore = emitted.Count;
+                Assert.IsTrue(hud.Overlays.TriggerSurfaceDumpForTests());
+                Assert.AreEqual(countBefore, emitted.Count);
+                Assert.IsTrue(hud.Overlays.IsSurfaceDumpArmed);
+                Assert.AreEqual("CONFIRM DUMP (4t)", hud.Overlays.SurfaceDumpLabelSnapshot);
+
+                // Second click emits surface:dump -> +tv/1 dump go and disarms
+                Assert.IsTrue(hud.Overlays.TriggerSurfaceDumpForTests());
+                Assert.AreEqual(countBefore + 1, emitted.Count);
+                Assert.AreEqual("surface:dump", emitted[emitted.Count - 1]);
+                Assert.AreEqual("+tv/1 dump go", TacSimGameCoordinator.ResolveSurfaceCommand(emitted[emitted.Count - 1], 1));
+                Assert.IsFalse(hud.Overlays.IsSurfaceDumpArmed);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
