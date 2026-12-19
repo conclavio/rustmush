@@ -84,6 +84,12 @@
     normalizeGroundWeaponBounds,
   } from "$lib/content/ground-weapon-audit";
   import {
+    SHIPPED_WEAPON_BENCHMARKS,
+    WEAPON_ROLE_PRESETS,
+    applyWeaponRolePreset,
+    compareWeaponDefs,
+  } from "$lib/content/weapon-compare";
+  import {
     analyzeMindScript,
     buildMindStarterTemplate,
   } from "$lib/content/mind-script-editor";
@@ -112,6 +118,9 @@
 
   let selectedId = $state<string>("");
   let searchQuery = $state<string>("");
+  let weaponRolePresetId = $state<string>("tank_cannon");
+  let weaponCompareTargetId = $state<string>("tacsim.weapon.cannon_105");
+  let weaponCompareTargetWidthM = $state<number>(3.5);
 
   function commitBoundedInt(
     raw: string,
@@ -326,6 +335,33 @@
             {@const cone = computeDispersionConeGeometry(ballistics, 460, 136)}
             {@const rawBands = Array.isArray(def.bands) ? (def.bands as Array<Record<string, unknown>>) : []}
             {@const weaponAudit = auditGroundWeaponDef(def as JsonValue)}
+            {@const weaponCompare = compareWeaponDefs(
+              def as JsonValue,
+              String(def.label ?? activeRuleEntry.id),
+              weaponCompareTargetId,
+              documentJson,
+              weaponCompareTargetWidthM,
+            )}
+            <div class="preset-bar" data-testid="weapon-preset-bar">
+              <label class="inline-num">
+                <span>Role Preset</span>
+                <select aria-label="Weapon role preset" bind:value={weaponRolePresetId}>
+                  {#each WEAPON_ROLE_PRESETS as pr (pr.id)}
+                    <option value={pr.id}>{pr.label}</option>
+                  {/each}
+                </select>
+              </label>
+              <button
+                type="button"
+                class="mini-btn"
+                onclick={() => {
+                  if (!documentJson) return;
+                  onChange(applyWeaponRolePreset(documentJson, activeRuleEntry.id, weaponRolePresetId));
+                }}
+              >
+                Apply Weapon Preset
+              </button>
+            </div>
             <div class="field-grid">
               <label class="field-label">
                 <span>Label</span>
@@ -686,6 +722,93 @@
               {#each weaponAudit.findings as wf, wIdx (`${wf.code}-${wIdx}`)}
                 <div class="warn-line">[{wf.code}] {wf.message}</div>
               {/each}
+            </div>
+
+            <div class="calc-box" data-testid="weapon-compare-panel">
+              <div class="calc-head">
+                <strong>Hit-Curve Comparison vs {weaponCompare.rightLabel}</strong>
+                <div class="head-actions">
+                  <select aria-label="Compare weapon against" bind:value={weaponCompareTargetId}>
+                    {#if rulesEntries.filter((e) => e.kind === "weapon" && e.id !== activeRuleEntry.id).length > 0}
+                      <optgroup label="Pack Sibling Weapons">
+                        {#each rulesEntries.filter((e) => e.kind === "weapon" && e.id !== activeRuleEntry.id) as sib (sib.id)}
+                          <option value={sib.id}>{String(sib.def.label ?? sib.id)}</option>
+                        {/each}
+                      </optgroup>
+                    {/if}
+                    <optgroup label="Doc 49 Benchmarks">
+                      {#each SHIPPED_WEAPON_BENCHMARKS as bm (bm.id)}
+                        <option value={bm.id}>{bm.label}</option>
+                      {/each}
+                    </optgroup>
+                  </select>
+                  <select aria-label="Comparison target width" bind:value={weaponCompareTargetWidthM}>
+                    <option value={2.4}>2.4 m Scout</option>
+                    <option value={3.5}>3.5 m Tank</option>
+                    <option value={5.2}>5.2 m Walker</option>
+                    <option value={18.0}>18.0 m Ship</option>
+                  </select>
+                </div>
+              </div>
+              <svg
+                class="visual-chart"
+                viewBox="0 0 460 120"
+                role="img"
+                aria-label="Weapon hit probability comparison chart"
+              >
+                <line x1="36" y1="14" x2="438" y2="14" stroke="#21262d" stroke-dasharray="3 3" />
+                <line x1="36" y1="54" x2="438" y2="54" stroke="#21262d" stroke-dasharray="3 3" />
+                <line x1="36" y1="94" x2="438" y2="94" stroke="#30363d" />
+                <text x="4" y="18" fill="#8b949e" font-size="9">100%</text>
+                <text x="10" y="58" fill="#8b949e" font-size="9">50%</text>
+                <text x="16" y="98" fill="#8b949e" font-size="9">0%</text>
+                <polyline
+                  fill="none"
+                  stroke="#58a6ff"
+                  stroke-width="2"
+                  points={weaponCompare.samples
+                    .map((s) => {
+                      const x = 36 + (s.rangeM / Math.max(1, weaponCompare.maxChartRangeM)) * 402;
+                      const y = 94 - (s.leftHitPct / 100) * 80;
+                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                    })
+                    .join(" ")}
+                />
+                <polyline
+                  fill="none"
+                  stroke="#f0883e"
+                  stroke-width="1.8"
+                  stroke-dasharray="4 3"
+                  points={weaponCompare.samples
+                    .map((s) => {
+                      const x = 36 + (s.rangeM / Math.max(1, weaponCompare.maxChartRangeM)) * 402;
+                      const y = 94 - (s.rightHitPct / 100) * 80;
+                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                    })
+                    .join(" ")}
+                />
+                {#each [0, Math.floor(weaponCompare.samples.length / 2), weaponCompare.samples.length - 1] as si (si)}
+                  {@const pt = weaponCompare.samples[si]}
+                  {#if pt}
+                    {@const tx = 36 + (pt.rangeM / Math.max(1, weaponCompare.maxChartRangeM)) * 402}
+                    <text x={Math.min(416, tx - 12)} y="112" fill="#8b949e" font-size="9">{pt.rangeM}m</text>
+                  {/if}
+                {/each}
+              </svg>
+              <div class="band-list" data-testid="weapon-compare-metrics">
+                <span class="band-pill">
+                  Max Range: {weaponCompare.leftMaxRangeM}m vs {weaponCompare.rightMaxRangeM}m ({weaponCompare.leftMaxRangeM - weaponCompare.rightMaxRangeM >= 0 ? "+" : ""}{weaponCompare.leftMaxRangeM - weaponCompare.rightMaxRangeM}m)
+                </span>
+                <span class="band-pill">
+                  RoF: {weaponCompare.leftRpm} vs {weaponCompare.rightRpm} rds/min
+                </span>
+                <span class="band-pill">
+                  Heat/min: {weaponCompare.leftHeatPerMin} vs {weaponCompare.rightHeatPerMin}
+                </span>
+                <span class="band-pill">
+                  Hit @ 500/1000/1500m: {weaponCompare.leftHit500}/{weaponCompare.leftHit1000}/{weaponCompare.leftHit1500}% vs {weaponCompare.rightHit500}/{weaponCompare.rightHit1000}/{weaponCompare.rightHit1500}%
+                </span>
+              </div>
             </div>
           {:else if activeRuleEntry.kind === "ammunition"}
             <div class="field-grid">
@@ -3753,5 +3876,16 @@
   .ind-find-btn.err {
     color: #ff7b72;
     border-color: #6e2d2d;
+  }
+  .preset-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    border-radius: 5px;
+    margin-bottom: 6px;
   }
 </style>

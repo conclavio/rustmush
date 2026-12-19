@@ -236,4 +236,51 @@ describe("CatalogStudio.svelte", () => {
     };
     expect(Object.keys(afterRemoveCab.templates)).toEqual(["armour_cab"]);
   });
+
+  it("applies weapon role presets and renders hit-probability comparison overlay chart", async () => {
+    const weaponPack: JsonValue = {
+      manifest: { id: "tacsim.weapon.proto", kind: "rules", version: 1, requires: [], digest: "0".repeat(64) },
+      entries: {
+        "tacsim.weapon.proto": {
+          kind: "weapon",
+          def: {
+            label: "Proto Cannon",
+            ammunition: "tacsim.ammo.slug",
+            delivery: "direct",
+            cycle_ms: 10000,
+            burst_rounds: 1,
+            muzzle_speed_cms: 120000,
+            heat_per_shot: 12,
+            bands: [{ max_range_cm: 120000, dispersion_mrad: 4 }],
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    render(CatalogStudio, { documentJson: weaponPack, onChange });
+
+    expect(screen.getByTestId("weapon-preset-bar")).toBeTruthy();
+    expect(screen.getByTestId("weapon-compare-panel")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Weapon hit probability comparison chart" })).toBeTruthy();
+
+    await fireEvent.change(screen.getByLabelText("Weapon role preset"), {
+      target: { value: "beam_laser" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Apply Weapon Preset" }));
+    const updated = onChange.mock.calls[0]![0] as {
+      entries: Record<string, { def: { delivery: string; muzzle_speed_cms: number; heat_per_shot: number; label: string } }>;
+    };
+    expect(updated.entries["tacsim.weapon.proto"]!.def.delivery).toBe("beam");
+    expect(updated.entries["tacsim.weapon.proto"]!.def.muzzle_speed_cms).toBe(0);
+    expect(updated.entries["tacsim.weapon.proto"]!.def.heat_per_shot).toBe(22);
+    expect(updated.entries["tacsim.weapon.proto"]!.def.label).toBe("Proto Cannon");
+
+    await fireEvent.change(screen.getByLabelText("Compare weapon against"), {
+      target: { value: "tacsim.weapon.laser_mk1" },
+    });
+    await fireEvent.change(screen.getByLabelText("Comparison target width"), {
+      target: { value: "18" },
+    });
+    expect(screen.getByTestId("weapon-compare-metrics").textContent).toContain("2400m");
+  });
 });

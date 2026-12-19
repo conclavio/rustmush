@@ -385,5 +385,50 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentView_WeaponRolePresetsAndHitCurveComparison_MatchWebParity()
+        {
+            var host = new GameObject("CompViewWeaponCompareHost");
+            try
+            {
+                JsonNode lastDoc = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => lastDoc = doc);
+                var catalog = MakeCatalog();
+                var weaponDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.weapon.proto"", ""kind"": ""rules"", ""version"": 1, ""requires"": [], ""digest"": ""0000000000000000000000000000000000000000000000000000000000000000"" },
+                    ""entries"": {
+                        ""tacsim.weapon.proto"": { ""kind"": ""weapon"", ""def"": {
+                            ""label"": ""Proto Cannon"", ""ammunition"": ""tacsim.ammo.slug"",
+                            ""delivery"": ""direct"", ""cycle_ms"": 10000, ""burst_rounds"": 1, ""muzzle_speed_cms"": 120000, ""heat_per_shot"": 12,
+                            ""bands"": [{ ""max_range_cm"": 120000, ""dispersion_mrad"": 4 }]
+                        } }
+                    }
+                }");
+
+                view.Refresh(weaponDoc, "tacsim.weapon.proto", catalog);
+                Assert.IsNotNull(view.LastWeaponComparison);
+                Assert.AreEqual(8, view.LastWeaponComparison.Samples.Count);
+                StringAssert.Contains("Compare vs 105 mm Cannon (Doc 49)", view.TelemetryText);
+
+                Assert.IsTrue(view.TriggerApplyWeaponPreset("sniper_rail"));
+                Assert.IsNotNull(lastDoc);
+                var railDef = lastDoc["entries"]["tacsim.weapon.proto"]["def"];
+                Assert.AreEqual("Proto Cannon", railDef.Str("label", ""));
+                Assert.AreEqual("tacsim.ammo.slug", railDef.Str("ammunition", ""));
+                Assert.AreEqual(15000L, railDef.Long("cycle_ms", 0));
+                Assert.AreEqual(28L, railDef.Long("heat_per_shot", 0));
+
+                view.Refresh(lastDoc, "tacsim.weapon.proto", catalog);
+                view.SetCompareWeaponTarget("tacsim.weapon.laser_mk1", 18.0);
+                Assert.AreEqual(3200, view.LastWeaponComparison.LeftMaxRangeM);
+                Assert.AreEqual(2400, view.LastWeaponComparison.RightMaxRangeM);
+                Assert.GreaterOrEqual(view.LastWeaponComparison.LeftHit1000, 90);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }
