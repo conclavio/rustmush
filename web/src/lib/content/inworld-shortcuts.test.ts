@@ -73,8 +73,12 @@ describe("inworld-shortcuts", () => {
       exits: [],
       ambient: {
         atlas: {
+          // Real server ambient.atlas shape (mush-atlas/src/module.rs): room is in pack/entry,
+          // while neighborhood_entry holds the neighborhood id ("neighborhood").
+          pack: "neighborhood.ceres_freeport",
+          entry: "room.c05_registry",
           neighborhood_pack: "neighborhood.ceres_freeport",
-          neighborhood_entry: "room.c05_registry",
+          neighborhood_entry: "neighborhood",
         },
       },
     };
@@ -85,6 +89,20 @@ describe("inworld-shortcuts", () => {
       packId: "neighborhood.ceres_freeport",
       entryId: "room.c05_registry",
     });
+
+    // Even when a second room exists and display name differs, atlas.entry wins over neighborhood_entry
+    catalog.stations[0]!.rooms.unshift({
+      id: "room.c01_airlock",
+      name: "Arrivals Airlock",
+      zone: "dock",
+      tags: [],
+      details: [],
+    });
+    const renamedRoom: RoomView = {
+      ...room,
+      name: "Unrelated Display Title",
+    };
+    expect(resolveRoomShortcut(renamedRoom, catalog)?.entryId).toBe("room.c05_registry");
 
     const npcs = resolveNearbyNpcShortcuts(room, catalog);
     expect(npcs).toHaveLength(1);

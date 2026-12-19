@@ -2,6 +2,7 @@
 // In-World Staff Quick-Jump Context Resolver (Content Studio PR 10).
 using System;
 using System.Collections.Generic;
+using TacSim.Core;
 using TacSim.Net;
 using UnityEngine;
 
@@ -30,10 +31,10 @@ namespace TacSim.UI
             if (room == null || catalog == null || catalog.Stations.Count == 0) return null;
 
             string atlasPack = room.Atlas != null
-                ? (!string.IsNullOrWhiteSpace(room.Atlas.NeighborhoodPack) ? room.Atlas.NeighborhoodPack.Trim() : (room.Atlas.Pack ?? string.Empty).Trim())
+                ? (!string.IsNullOrWhiteSpace(room.Atlas.Pack) ? room.Atlas.Pack.Trim() : (room.Atlas.NeighborhoodPack ?? string.Empty).Trim())
                 : string.Empty;
             string atlasEntry = room.Atlas != null
-                ? (!string.IsNullOrWhiteSpace(room.Atlas.NeighborhoodEntry) ? room.Atlas.NeighborhoodEntry.Trim() : (room.Atlas.Entry ?? string.Empty).Trim())
+                ? (!string.IsNullOrWhiteSpace(room.Atlas.Entry) ? room.Atlas.Entry.Trim() : (room.Atlas.NeighborhoodEntry ?? string.Empty).Trim())
                 : string.Empty;
 
             if (!string.IsNullOrEmpty(atlasPack))
@@ -212,6 +213,7 @@ namespace TacSim.UI
 
         private GameObject _root;
         private Transform _stage;
+        private Camera _previewCamera;
         private readonly List<GameObject> _spawned = new List<GameObject>();
 
         public bool IsEnabled { get; private set; }
@@ -221,6 +223,7 @@ namespace TacSim.UI
         public string SelectedFocusId { get; private set; } = string.Empty;
         public int SpawnedMeshCount => _spawned.Count;
         public GameObject RootObject => _root;
+        public Camera PreviewCamera => _previewCamera;
 
         public void SetEnabled(bool enabled)
         {
@@ -229,11 +232,13 @@ namespace TacSim.UI
             {
                 ClearMeshes();
                 ActiveMode = StudioPreview3DMode.None;
+                if (_previewCamera != null) _previewCamera.enabled = false;
                 if (_root != null) _root.SetActive(false);
                 return;
             }
             EnsureRoot();
             _root.SetActive(true);
+            if (_previewCamera != null) _previewCamera.enabled = true;
         }
 
         public void SetPreviewYaw(float degrees)
@@ -402,6 +407,7 @@ namespace TacSim.UI
                 UnityEngine.Object.DestroyImmediate(_root);
                 _root = null;
                 _stage = null;
+                _previewCamera = null;
             }
             IsEnabled = false;
             ActiveMode = StudioPreview3DMode.None;
@@ -416,6 +422,29 @@ namespace TacSim.UI
             stageGo.transform.SetParent(_root.transform, false);
             _stage = stageGo.transform;
             _stage.localRotation = Quaternion.Euler(0f, YawDeg, 0f);
+
+            // B-120: dedicated isolated preview camera observing the turntable rig.
+            var camGo = new GameObject("ContentStudioPreviewCamera");
+            camGo.transform.SetParent(_root.transform, false);
+            camGo.transform.localPosition = new Vector3(0f, 3.2f, -5.5f);
+            camGo.transform.LookAt(_stage.position);
+            _previewCamera = camGo.AddComponent<Camera>();
+            _previewCamera.fieldOfView = 45f;
+            _previewCamera.nearClipPlane = 0.1f;
+            _previewCamera.farClipPlane = 200f;
+            _previewCamera.clearFlags = CameraClearFlags.SolidColor;
+            _previewCamera.backgroundColor = new Color(0.03f, 0.05f, 0.09f, 1f);
+            _previewCamera.depth = 10f;
+            _previewCamera.enabled = IsEnabled;
+        }
+
+        private static string ColorCacheKey(Color color)
+        {
+            int r = Mathf.Clamp(Mathf.RoundToInt(color.r * 255f), 0, 255);
+            int g = Mathf.Clamp(Mathf.RoundToInt(color.g * 255f), 0, 255);
+            int b = Mathf.Clamp(Mathf.RoundToInt(color.b * 255f), 0, 255);
+            int a = Mathf.Clamp(Mathf.RoundToInt(color.a * 255f), 0, 255);
+            return $"studio3d_{r:x2}{g:x2}{b:x2}{a:x2}";
         }
 
         private GameObject SpawnPrimitive(string name, PrimitiveType type, Vector3 localPos, Vector3 localScale, Color color)
@@ -428,9 +457,8 @@ namespace TacSim.UI
             var mr = go.GetComponent<MeshRenderer>();
             if (mr != null)
             {
-                var mat = new Material(Shader.Find("Standard"));
-                mat.color = color;
-                mr.sharedMaterial = mat;
+                // B-120: reuse cached URP-compatible materials from UrpMaterialFactory (no Standard shader, no per-refresh leak).
+                mr.sharedMaterial = UrpMaterialFactory.GetOpaque(ColorCacheKey(color), color, smoothness: 0.35f, metallic: 0.2f);
             }
             return go;
         }

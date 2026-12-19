@@ -122,6 +122,7 @@ namespace TacSim.Net
         };
 
         private MushAuthSession _activeAuth;
+        public string ActiveBaseHttpUrl => _activeAuth != null ? (_activeAuth.BaseHttpUrl ?? string.Empty) : string.Empty;
         private string _activeCharKey;
         private ulong _lastSeq;
         private ulong _nextQueryId = 1;

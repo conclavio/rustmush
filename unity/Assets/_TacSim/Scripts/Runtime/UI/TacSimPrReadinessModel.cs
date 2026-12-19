@@ -111,16 +111,15 @@ namespace TacSim.UI
             report.PayloadFileCount = wireFiles.Count;
             report.HistoricalSnapshotCount = Math.Max(0, wireFiles.Count - count);
 
-            long totalBytes = 0;
             int oversizedFiles = 0;
             int nearLimitFiles = 0;
             var seenPaths = new HashSet<string>(StringComparer.Ordinal);
+            var serializedFilesArr = JsonNode.NewArray();
             for (int w = 0; w < wireFiles.Count; w++)
             {
                 string wp = wireFiles[w].path;
                 string wc = wireFiles[w].content ?? string.Empty;
                 int bLen = Encoding.UTF8.GetByteCount(wc);
-                totalBytes += bLen;
                 if (bLen > MaxPrFileBytes) oversizedFiles++;
                 else if (bLen > MaxPrFileBytes * 3 / 4) nearLimitFiles++;
                 if (!seenPaths.Add(wp) && !report.DuplicatePaths.Contains(wp))
@@ -128,6 +127,23 @@ namespace TacSim.UI
                 string contentErr = ValidateWireFileContent(wp, wc);
                 if (!string.IsNullOrEmpty(contentErr))
                     report.InvalidContentPaths.Add($"{wp} ({contentErr})");
+                var fileNode = JsonNode.NewObject();
+                fileNode["path"] = JsonNode.FromString(wp);
+                fileNode["content"] = JsonNode.FromString(wc);
+                serializedFilesArr.Add(fileNode);
+            }
+            // B-113: measure the serialized JSON request body (including escaping overhead) against the 4 MiB server body cap.
+            long totalBytes = 0;
+            if (wireFiles.Count > 0)
+            {
+                var reqEnvelope = JsonNode.NewObject();
+                reqEnvelope["branch_slug"] = JsonNode.FromString("content-update");
+                reqEnvelope["title"] = JsonNode.FromString("feat(content): Content Studio update");
+                reqEnvelope["body"] = JsonNode.FromString(string.Empty);
+                reqEnvelope["base_branch"] = JsonNode.FromString("main");
+                reqEnvelope["dry_run"] = JsonNode.FromBool(false);
+                reqEnvelope["files"] = serializedFilesArr;
+                totalBytes = Encoding.UTF8.GetByteCount(reqEnvelope.ToJson());
             }
 
             for (int i = 0; i < count; i++)
@@ -210,6 +226,9 @@ namespace TacSim.UI
                         }
                     }
                 }
+
+                if (sem.Truncated)
+                    Elevate("high", "Large diff truncated beyond 60 semantic changes");
 
                 if (fr.CodeBoundTouched.Count > 0)
                     Elevate("high", $"Touches code-bound actor(s): {string.Join(", ", fr.CodeBoundTouched)}");
@@ -370,12 +389,7 @@ namespace TacSim.UI
                     {
                         var parsed = JsonNode.Parse(trimmed);
                         if (parsed != null && parsed.IsObject)
-                        {
-                            bool isMindWrapper = string.Equals(parsed.Str("kind", string.Empty), "mind_script", StringComparison.Ordinal)
-                                || (parsed.ContainsKey("source") && parsed.ContainsKey("repo_path"));
-                            if (isMindWrapper)
-                                return "contains serialized JSON wrapper instead of raw Rhai";
-                        }
+                            return "contains serialized JSON object instead of raw Rhai";
                     }
                     catch
                     {

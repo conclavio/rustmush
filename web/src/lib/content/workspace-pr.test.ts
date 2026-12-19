@@ -2,8 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ContentWorkspace,
   buildOfflinePrBundle,
+  buildPreflightPrFilesAsync,
   buildStagedPrFiles,
+  computeSha256Hex,
   computeUnifiedDiff,
+  formatBaselineForHash,
   formatStagedFileContent,
   fullRepoPath,
   submitContentPr,
@@ -64,7 +67,7 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
       body: "Updated via Content Studio.",
       baseBranch: "main",
     });
-    expect(bundle.applyScript).toContain("git checkout -b content-studio/ceres-trade-update main");
+    expect(bundle.applyScript).toContain("git checkout -b 'content-studio/ceres-trade-update' 'main'");
     expect(bundle.applyScript).toContain("gh pr create");
     expect(fullRepoPath("crates/mush-pixel/looks/dray.json")).toBe("crates/mush-pixel/looks/dray.json");
   });
@@ -174,8 +177,8 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
       [{ path: "crates/tacsim/content/units/dray.json", content: "{}\n" }],
       {
         branchSlug: "markdown-safe",
-        title: "feat(content): update `dray`\nwith $50 cost",
-        body: "## Summary\n- Updated `crates/tacsim/content/units/dray.json` ($100)",
+        title: "feat(content): update `dray`'s\n$50 cost",
+        body: "## Summary\n- Updated `crates/tacsim/content/units/dray.json` ($100) 'quote'",
         baseBranch: "main",
       },
     );
@@ -183,9 +186,111 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
       .split("\n")
       .find((l) => l.startsWith("gh pr create"));
     expect(ghLine).toBeDefined();
-    expect(ghLine).toContain("\\`crates/tacsim/content/units/dray.json\\`");
-    expect(ghLine).toContain("\\$100");
-    expect(ghLine).toContain("\\n- Updated");
-    expect(bundle.applyScript).not.toContain('git commit -m "feat(content): update `dray`\n');
+    expect(ghLine).toContain("--title 'feat(content): update `dray`'\\''s $50 cost'");
+    expect(bundle.applyScript).toContain("'\\''quote'\\''");
+    expect(bundle.applyScript).not.toContain('git commit -m "feat(content): update');
+  });
+
+  it("B-69: preserves author staged edits and baselines when an upstream check cascades to a dependent pack", () => {
+    const ws = new ContentWorkspace();
+    const laneBase = { manifest: { id: "tacsim.lane.ceres_phobos", version: 55, requires: [] }, entries: {} };
+    const laneEdit = { manifest: { id: "tacsim.lane.ceres_phobos", version: 56, requires: [] }, entries: {} };
+    const relayBase = {
+      manifest: {
+        id: "tacsim.relay.luna_ceres",
+        version: 46,
+        requires: [{ id: "tacsim.lane.ceres_phobos", version: 55 }],
+      },
+      entries: { relay_note: "shipped" },
+    };
+    const relayAuthorEdit = {
+      manifest: {
+        id: "tacsim.relay.luna_ceres",
+        version: 46,
+        requires: [{ id: "tacsim.lane.ceres_phobos", version: 55 }],
+      },
+      entries: { relay_note: "author custom edit" },
+    };
+
+    ws.stageEdit("tacsim.lane.ceres_phobos", "lane/ceres_phobos.json", laneBase, laneEdit, 55);
+    ws.stageEdit("tacsim.relay.luna_ceres", "relays/luna_ceres.json", relayBase, relayAuthorEdit, 46);
+
+    ws.markChecked("tacsim.lane.ceres_phobos", "lane/ceres_phobos.json", laneEdit, "aaaa", [], [
+      {
+        id: "tacsim.relay.luna_ceres",
+        repo_path: "relays/luna_ceres.json",
+        version: 47,
+        digest: "bbbb",
+        pack: {
+          manifest: {
+            id: "tacsim.relay.luna_ceres",
+            version: 47,
+            requires: [{ id: "tacsim.lane.ceres_phobos", version: 56 }],
+          },
+          entries: { relay_note: "shipped" },
+        },
+        baseline: relayBase,
+      },
+      {
+        id: "tacsim.cast.unstaged_dep",
+        repo_path: "cast/unstaged_dep.json",
+        version: 2,
+        digest: "cccc",
+        pack: { manifest: { id: "tacsim.cast.unstaged_dep", version: 2 }, entries: {} },
+        baseline: { manifest: { id: "tacsim.cast.unstaged_dep", version: 1 }, entries: {} },
+      },
+    ]);
+
+    const relay = ws.get("tacsim.relay.luna_ceres")!;
+    expect((relay.currentDoc as { entries: { relay_note: string } }).entries.relay_note).toBe("author custom edit");
+    const relayManifest = (relay.currentDoc as { manifest: { version: number; requires: Array<{ id: string; version: number }> } }).manifest;
+    expect(relayManifest.version).toBe(47);
+    expect(relayManifest.requires[0]?.version).toBe(56);
+    expect(relay.baselineDoc).toEqual(relayBase);
+    expect(relay.checked).toBe(false);
+    expect(relay.cascade).toBe(false);
+
+    // Pure unstaged cascade pack keeps server-supplied shipped baseline for preflight drift detection
+    const unstaged = ws.get("tacsim.cast.unstaged_dep")!;
+    expect(unstaged.cascade).toBe(true);
+    expect(unstaged.baselineDoc).toEqual({ manifest: { id: "tacsim.cast.unstaged_dep", version: 1 }, entries: {} });
+  });
+
+  it("B-113 & B-147: sends baseline_sha256 in async preflight and round-trips Unity snapshots with baselinePrettyJson", async () => {
+    const ws = new ContentWorkspace();
+    const base = { b: 2, a: 1 };
+    const next = { b: 3, a: 1 };
+    ws.stageEdit("tacsim.pack.test", "units/test.json", base, next);
+
+    const pfFiles = await buildPreflightPrFilesAsync(ws.list());
+    expect(pfFiles).toHaveLength(1);
+    const expectedSha = await computeSha256Hex(formatBaselineForHash("units/test.json", base));
+    if (expectedSha) {
+      expect(pfFiles[0]!.baseline_sha256).toBe(expectedSha);
+      expect(pfFiles[0]!.baseline_content).toBeUndefined();
+    }
+
+    // Unity legacy snapshot with baselinePrettyJson restores baselineDoc losslessly on Web
+    const unitySnap = JSON.stringify({
+      schema: 1,
+      kind: "rustmush_content_workspace_snapshot",
+      files: [
+        {
+          id: "tacsim.pack.dray",
+          repoPath: "units/dray.json",
+          baselinePrettyJson: '{\n  "label": "Dray"\n}',
+          currentDoc: { label: "Dray Mk2" },
+          checked: true,
+          digest: "deadbeef",
+          cascade: false,
+          latchedVersion: 3,
+          preserveHistorical: true,
+        },
+      ],
+    });
+    const ws2 = new ContentWorkspace();
+    expect(ws2.importSnapshotJson(unitySnap)).toEqual({ ok: true, count: 1 });
+    expect(ws2.get("tacsim.pack.dray")?.baselineDoc).toEqual({ label: "Dray" });
+    expect(ws2.get("tacsim.pack.dray")?.preserveHistorical).toBe(true);
   });
 });

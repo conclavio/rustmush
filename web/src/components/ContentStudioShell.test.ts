@@ -209,20 +209,20 @@ describe("ContentStudio shell routing, workspace sync, and shortcuts", () => {
       target: { value: rawBox.value.replace("Kessler", "Kessler-II") },
     });
 
-    // Undo via Undo button and verify workspace snapshot reverted to Kessler
+    // Undo via Undo button: B-70 unstages the zero-diff file back to clean baseline and clears autosave
     await fireEvent.click(getByRole("button", { name: "Undo" }));
-    const snapAfterUndo = globalThis.localStorage?.getItem(
-      "rustmush.content_studio.workspace_snapshot.v1",
+    const autosaveAfterUndo = globalThis.localStorage?.getItem(
+      "rustmush.content_studio.workspace_autosave.v1",
     );
-    expect(snapAfterUndo).toContain('"name": "Kessler"');
-    expect(snapAfterUndo).not.toContain("Kessler-II");
+    expect(autosaveAfterUndo).toBeNull();
+    expect(getByRole("tab", { name: /Workspace & PR \(0\)/ })).toBeTruthy();
 
-    // Redo via Ctrl+Y and verify Kessler-II is back in staged workspace
+    // Redo via Ctrl+Y: Kessler-II is re-staged into workspace autosave (separate from explicit snapshots)
     await fireEvent.keyDown(window, { key: "y", ctrlKey: true });
-    const snapAfterRedo = globalThis.localStorage?.getItem(
-      "rustmush.content_studio.workspace_snapshot.v1",
+    const autosaveAfterRedo = globalThis.localStorage?.getItem(
+      "rustmush.content_studio.workspace_autosave.v1",
     );
-    expect(snapAfterRedo).toContain("Kessler-II");
+    expect(autosaveAfterRedo).toContain("Kessler-II");
 
     // Ctrl+S triggers Check & Sign
     await fireEvent.keyDown(window, { key: "s", ctrlKey: true });

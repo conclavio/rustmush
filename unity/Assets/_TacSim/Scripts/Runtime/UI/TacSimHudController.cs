@@ -4641,6 +4641,7 @@ namespace TacSim.UI
                 (DisplayOptions == null || !DisplayOptions.IsOpen) &&
                 (BugReportModal == null || !BugReportModal.IsOpen) &&
                 !(ResolveActiveMindTerminal()?.IsTerminalOpen ?? false) &&
+                !(ResolveActiveContentStudio()?.IsStudioOpen ?? false) &&
                 !(Overlays?.IsLobbyModalOpen ?? false);
 
             if (gameplayHotkeysReady)
@@ -4739,7 +4740,7 @@ namespace TacSim.UI
                 {
                     KeybindHelp?.TriggerMacroSlot(2);
                 }
-                else if (Input.GetKeyDown(KeyCode.F8))
+                else if (Input.GetKeyDown(KeyCode.F8) && !shiftHeld)
                 {
                     KeybindHelp?.TriggerMacroSlot(3);
                 }

@@ -21,7 +21,10 @@ namespace TacSim.Tests
             Assert.IsNotNull(files);
             Assert.AreEqual(1, files.Count);
             Assert.AreEqual("crates/tacsim/content/units/dray.json", files[0].Str("path", string.Empty));
-            StringAssert.Contains("Old Dray", files[0].Str("baseline_content", string.Empty));
+            Assert.IsFalse(files[0].ContainsKey("baseline_content"));
+            Assert.AreEqual(
+                TacSimContentPrCoordinator.ComputeSha256Hex("{\"label\":\"Old Dray\"}"),
+                files[0].Str("baseline_sha256", string.Empty));
             StringAssert.Contains("New Dray", files[0].Str("content", string.Empty));
 
             var respNode = JsonNode.Parse(@"{

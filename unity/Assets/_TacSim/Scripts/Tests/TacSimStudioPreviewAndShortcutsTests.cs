@@ -40,8 +40,11 @@ namespace TacSim.Tests
                 Name = "Registry & Co-op Desk",
                 Atlas = new AtlasRoomAmbient
                 {
+                    // B-147: real server ambient.atlas puts the room id in Pack/Entry and neighborhood id in NeighborhoodEntry.
+                    Pack = "neighborhood.ceres_freeport",
+                    Entry = "room.c05_registry",
                     NeighborhoodPack = "neighborhood.ceres_freeport",
-                    NeighborhoodEntry = "room.c05_registry",
+                    NeighborhoodEntry = "neighborhood",
                 },
             };
             room.Contents.Add(new MushObjRef { Id = "#99", Name = "Oduya" });
@@ -51,6 +54,12 @@ namespace TacSim.Tests
             Assert.AreEqual(ContentStudioTab.Stations, rm.Tab);
             Assert.AreEqual("neighborhood.ceres_freeport", rm.PackId);
             Assert.AreEqual("room.c05_registry", rm.EntryId);
+
+            // Even with a different display name and earlier rooms in the list, Atlas.Entry wins over NeighborhoodEntry
+            cat.Stations[0].Rooms.Insert(0, new StudioRoomEntry { Id = "room.c01_airlock", Name = "Airlock" });
+            room.Name = "Unrelated Display Title";
+            var rmByEntry = TacSimInWorldShortcutResolver.ResolveRoomShortcut(room, cat);
+            Assert.AreEqual("room.c05_registry", rmByEntry.EntryId);
 
             var npcs = TacSimInWorldShortcutResolver.ResolveNearbyNpcShortcuts(room, cat);
             Assert.AreEqual(1, npcs.Count);
@@ -68,6 +77,9 @@ namespace TacSim.Tests
             {
                 bridge.SetEnabled(true);
                 Assert.IsTrue(bridge.IsEnabled);
+                // B-120: dedicated preview camera is created and enabled with the preview rig
+                Assert.IsNotNull(bridge.PreviewCamera);
+                Assert.IsTrue(bridge.PreviewCamera.enabled);
 
                 var bp = new StationBlueprint
                 {
@@ -84,6 +96,14 @@ namespace TacSim.Tests
                 // 1 deck slab + 2 rooms + 1 exit connector = 4 meshes
                 Assert.AreEqual(4, bridge.SpawnedMeshCount);
                 Assert.AreEqual("room.b", bridge.SelectedFocusId);
+                // B-120: primitives share cached URP materials (never Standard shader)
+                var firstMr = bridge.RootObject.GetComponentsInChildren<MeshRenderer>(true)[0];
+                Assert.IsNotNull(firstMr.sharedMaterial);
+                Assert.AreNotEqual("Standard", firstMr.sharedMaterial.shader.name);
+                var matBeforeRefresh = firstMr.sharedMaterial;
+                bridge.RebuildStationBlockout(bp, "room.b");
+                var firstMrAfter = bridge.RootObject.GetComponentsInChildren<MeshRenderer>(true)[0];
+                Assert.AreSame(matBeforeRefresh, firstMrAfter.sharedMaterial, "B-120: refresh must reuse cached material without leaking.");
 
                 // Switch to Unit 3D Turntable mode
                 var unit = new UnitShipModel { UnitId = "tacsim.unit.corvette", IsShip = true };
@@ -102,6 +122,7 @@ namespace TacSim.Tests
                 bridge.SetEnabled(false);
                 Assert.AreEqual(0, bridge.SpawnedMeshCount);
                 Assert.AreEqual(StudioPreview3DMode.None, bridge.ActiveMode);
+                Assert.IsFalse(bridge.PreviewCamera.enabled);
             }
         }
 

@@ -799,6 +799,7 @@ namespace TacSim.UI
         public int Version = 1;
         public string Digest = string.Empty;
         public JsonNode Pack;
+        public JsonNode Baseline;
     }
 
     public sealed class StagedContentFile
@@ -915,18 +916,117 @@ namespace TacSim.UI
                 {
                     var dep = cascade[i];
                     if (dep == null || string.IsNullOrWhiteSpace(dep.Id) || dep.Pack == null) continue;
-                    _files[dep.Id] = new StagedContentFile
+                    string depBaseJson = dep.Baseline != null && !dep.Baseline.IsNull
+                        ? dep.Baseline.ToPrettyJson()
+                        : string.Empty;
+                    if (_files.TryGetValue(dep.Id, out StagedContentFile prev) && !prev.IsCascade && prev.CurrentDoc != null)
                     {
-                        Id = dep.Id,
-                        RepoPath = dep.RepoPath,
-                        CurrentDoc = dep.Pack.Clone(),
-                        SignedDoc = dep.Pack.Clone(),
-                        Digest = dep.Digest ?? string.Empty,
-                        IsChecked = true,
-                        IsCascade = true,
-                    };
+                        // B-69: preserve author's staged edits on dependent pack; merge only the bumped requires pin
+                        // and version floor, then mark unsigned so it gets re-signed with the author's edits intact.
+                        prev.CurrentDoc = MergeCascadeRequiresIntoDraft(prev.CurrentDoc, dep.Pack, id);
+                        if (string.IsNullOrEmpty(prev.BaselinePrettyJson) && !string.IsNullOrEmpty(depBaseJson))
+                            prev.BaselinePrettyJson = depBaseJson;
+                        if (string.IsNullOrEmpty(prev.RepoPath))
+                            prev.RepoPath = dep.RepoPath ?? string.Empty;
+                        prev.SignedDoc = null;
+                        prev.Digest = string.Empty;
+                        prev.IsChecked = false;
+                        prev.IsCascade = false;
+                        prev.Refusals.Clear();
+                    }
+                    else
+                    {
+                        string keepBase = prev != null && !string.IsNullOrEmpty(prev.BaselinePrettyJson)
+                            ? prev.BaselinePrettyJson
+                            : depBaseJson;
+                        int? keepLatch = prev != null ? prev.LatchedVersion : null;
+                        bool keepHist = prev != null && prev.PreserveHistorical;
+                        _files[dep.Id] = new StagedContentFile
+                        {
+                            Id = dep.Id,
+                            RepoPath = dep.RepoPath ?? string.Empty,
+                            BaselinePrettyJson = keepBase,
+                            CurrentDoc = dep.Pack.Clone(),
+                            SignedDoc = dep.Pack.Clone(),
+                            Digest = dep.Digest ?? string.Empty,
+                            IsChecked = true,
+                            IsCascade = true,
+                            LatchedVersion = keepLatch,
+                            PreserveHistorical = keepHist,
+                        };
+                    }
                 }
             }
+        }
+
+        private static JsonNode MergeCascadeRequiresIntoDraft(JsonNode existingDoc, JsonNode cascadeDoc, string checkedPackId)
+        {
+            var merged = existingDoc.Clone();
+            if (!merged.IsObject || cascadeDoc == null || !cascadeDoc.IsObject) return merged;
+            var mm = merged["manifest"];
+            var cm = cascadeDoc["manifest"];
+            if (!mm.IsObject || !cm.IsObject) return merged;
+
+            var pinUpdates = new Dictionary<string, long>(StringComparer.Ordinal);
+            var cReqs = cm["requires"].AsArray();
+            if (cReqs != null)
+            {
+                for (int i = 0; i < cReqs.Count; i++)
+                {
+                    var r = cReqs[i];
+                    if (!r.IsObject) continue;
+                    string rid = r.Str("id", string.Empty);
+                    long rver = r.Long("version", 0);
+                    if (!string.IsNullOrEmpty(rid) && rver > 0 &&
+                        (string.IsNullOrEmpty(checkedPackId) || string.Equals(rid, checkedPackId, StringComparison.Ordinal)))
+                    {
+                        pinUpdates[rid] = rver;
+                    }
+                }
+            }
+
+            if (pinUpdates.Count > 0)
+            {
+                var nextReqs = JsonNode.NewArray();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var existingReqs = mm["requires"].AsArray();
+                if (existingReqs != null)
+                {
+                    for (int i = 0; i < existingReqs.Count; i++)
+                    {
+                        var cloneReq = existingReqs[i].Clone();
+                        if (cloneReq.IsObject)
+                        {
+                            string rid = cloneReq.Str("id", string.Empty);
+                            if (pinUpdates.TryGetValue(rid, out long nextVer))
+                            {
+                                cloneReq["version"] = JsonNode.FromLong(nextVer);
+                                seen.Add(rid);
+                            }
+                        }
+                        nextReqs.Add(cloneReq);
+                    }
+                }
+                foreach (var kv in pinUpdates)
+                {
+                    if (!seen.Contains(kv.Key))
+                    {
+                        var added = JsonNode.NewObject();
+                        added["id"] = JsonNode.FromString(kv.Key);
+                        added["version"] = JsonNode.FromLong(kv.Value);
+                        nextReqs.Add(added);
+                    }
+                }
+                mm["requires"] = nextReqs;
+            }
+
+            long cascadeVer = cm.Long("version", 0);
+            long curVer = mm.Long("version", 1);
+            if (cascadeVer > curVer)
+                mm["version"] = JsonNode.FromLong(cascadeVer);
+
+            mm["digest"] = JsonNode.FromString(new string('0', 64));
+            return merged;
         }
 
         public void MarkPublished(string id, JsonNode publishedDoc, int? latchedVersion = null)
@@ -982,9 +1082,23 @@ namespace TacSim.UI
                 item["id"] = JsonNode.FromString(f.Id);
                 item["repoPath"] = JsonNode.FromString(f.RepoPath);
                 item["baselinePrettyJson"] = JsonNode.FromString(f.BaselinePrettyJson ?? string.Empty);
+                JsonNode baselineNode = JsonNode.Null;
+                if (!string.IsNullOrWhiteSpace(f.BaselinePrettyJson))
+                {
+                    try
+                    {
+                        var parsedBase = JsonNode.Parse(f.BaselinePrettyJson);
+                        baselineNode = parsedBase ?? JsonNode.FromString(f.BaselinePrettyJson);
+                    }
+                    catch
+                    {
+                        baselineNode = JsonNode.FromString(f.BaselinePrettyJson);
+                    }
+                }
+                item["baselineDoc"] = baselineNode;
                 item["currentDoc"] = f.CurrentDoc != null ? f.CurrentDoc.Clone() : JsonNode.NewObject();
                 item["checked"] = JsonNode.FromBool(f.IsChecked);
-                item["digest"] = JsonNode.FromString(f.Digest ?? string.Empty);
+                item["digest"] = string.IsNullOrEmpty(f.Digest) ? JsonNode.Null : JsonNode.FromString(f.Digest);
                 item["cascade"] = JsonNode.FromBool(f.IsCascade);
                 if (f.LatchedVersion.HasValue)
                     item["latchedVersion"] = JsonNode.FromLong(f.LatchedVersion.Value);

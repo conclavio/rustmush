@@ -21,6 +21,7 @@
     type StorefrontGoodSpec,
   } from "$lib/content/storefront-bundle";
   import type { CatalogData } from "$lib/content/store";
+  import { fullRepoPath, type StagedWorkspaceFile } from "$lib/content/workspace-pr";
 
   export type WizardDomain = "station" | "unit" | "look" | "component" | "storefront";
 
@@ -57,12 +58,14 @@
     onClose,
     initialDomain = "station",
     catalog,
+    stagedFiles = [],
   }: {
     onGenerate: (result: WizardResult) => void;
     onSubmitStorefront?: (spec: StorefrontBundleSpec) => void | Promise<void>;
     onClose: () => void;
     initialDomain?: WizardDomain;
     catalog?: CatalogData;
+    stagedFiles?: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath">>;
   } = $props();
 
   let domain = $state<WizardDomain>("station");
@@ -143,7 +146,16 @@
   );
 
   const targetFiles = $derived.by(() => {
-    const existingIds = new Set((catalog?.packs ?? []).map((p) => p.id));
+    const existingIds = new Set<string>([
+      ...(catalog?.packs ?? []).map((p) => p.id),
+      ...stagedFiles.map((f) => f.id),
+    ]);
+    const existingPaths = new Set<string>([
+      ...(catalog?.packs ?? []).map((p) => fullRepoPath(p.repo_path)),
+      ...stagedFiles.map((f) => fullRepoPath(f.repoPath)),
+    ]);
+    const isExisting = (id: string, repoPath: string): boolean =>
+      existingIds.has(id) || existingPaths.has(fullRepoPath(repoPath));
     const clean = sanitizeSlug(
       slug,
       domain === "station"
@@ -161,21 +173,21 @@
         {
           id: `neighborhood.${clean}`,
           repoPath: `atlas/neighborhood.${clean}.json`,
-          exists: existingIds.has(`neighborhood.${clean}`),
+          exists: isExisting(`neighborhood.${clean}`, `atlas/neighborhood.${clean}.json`),
         },
       ];
       if (includeStarterCast) {
         files.push({
           id: `tacsim.cast.${clean}`,
           repoPath: `cast/${clean}.json`,
-          exists: existingIds.has(`tacsim.cast.${clean}`),
+          exists: isExisting(`tacsim.cast.${clean}`, `cast/${clean}.json`),
         });
       }
       if (includeRegionPack) {
         files.push({
           id: `region.${clean}`,
           repoPath: `atlas/region.${clean}.json`,
-          exists: existingIds.has(`region.${clean}`),
+          exists: isExisting(`region.${clean}`, `atlas/region.${clean}.json`),
         });
       }
       return files;
@@ -185,13 +197,13 @@
         {
           id: `tacsim.pack.${clean}`,
           repoPath: `units/${clean}.json`,
-          exists: existingIds.has(`tacsim.pack.${clean}`),
+          exists: isExisting(`tacsim.pack.${clean}`, `units/${clean}.json`),
         },
       ];
     }
     if (domain === "look") {
       const rp = `crates/mush-pixel/looks/${clean}.json`;
-      return [{ id: rp, repoPath: rp, exists: existingIds.has(rp) }];
+      return [{ id: rp, repoPath: rp, exists: isExisting(rp, rp) }];
     }
     if (domain === "storefront") {
       const st = sanitizeSlug(sfStationSlug, "ceres_freeport");
@@ -199,9 +211,9 @@
       const castId = `tacsim.cast.${st}`;
       const laneId = "tacsim.lane.ceres_phobos";
       return [
-        { id: stId, repoPath: `atlas/${stId}.json`, exists: existingIds.has(stId) },
-        { id: castId, repoPath: `cast/${st}.json`, exists: existingIds.has(castId) },
-        { id: laneId, repoPath: "lane/ceres_phobos.json", exists: existingIds.has(laneId) },
+        { id: stId, repoPath: `atlas/${stId}.json`, exists: isExisting(stId, `atlas/${stId}.json`) },
+        { id: castId, repoPath: `cast/${st}.json`, exists: isExisting(castId, `cast/${st}.json`) },
+        { id: laneId, repoPath: "lane/ceres_phobos.json", exists: isExisting(laneId, "lane/ceres_phobos.json") },
       ];
     }
     const folder =
@@ -216,10 +228,14 @@
       {
         id: `tacsim.pack.${clean}`,
         repoPath: `${folder}/${clean}.json`,
-        exists: existingIds.has(`tacsim.pack.${clean}`),
+        exists: isExisting(`tacsim.pack.${clean}`, `${folder}/${clean}.json`),
       },
     ];
   });
+
+  const hasNonStorefrontCollision = $derived(
+    domain !== "storefront" && targetFiles.some((f) => f.exists),
+  );
 
   function addStorefrontGood(): void {
     const used = new Set(sfGoods.map((g) => g.good.trim().toLowerCase()));
@@ -329,6 +345,7 @@
   }
 
   function submitWizard(): void {
+    if (hasNonStorefrontCollision) return;
     if (domain === "station") {
       onGenerate(
         buildNewStationDraft({
@@ -688,16 +705,21 @@
     {#each targetFiles as f (f.repoPath)}
       <span class="file-chip" class:patch={f.exists}>
         <code>{f.repoPath}</code>
-        <em>{f.exists ? "patch" : "new"}</em>
+        <em>{f.exists ? (domain === "storefront" ? "patch" : "exists") : "new"}</em>
       </span>
     {/each}
+    {#if hasNonStorefrontCollision}
+      <strong class="bundle-err">
+        Target pack or path already exists in catalog or workspace — choose a unique slug.
+      </strong>
+    {/if}
   </div>
 
   <div class="wiz-foot">
     <button
       type="button"
       class="primary"
-      disabled={storefrontValidation !== null && !storefrontValidation.ok}
+      disabled={hasNonStorefrontCollision || (storefrontValidation !== null && !storefrontValidation.ok)}
       onclick={submitWizard}
     >
       Generate &amp; Stage into Workspace

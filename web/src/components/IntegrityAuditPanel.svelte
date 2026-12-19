@@ -71,10 +71,14 @@
     </div>
     <span
       class="score-pill"
-      class:ready={report.releaseReady && report.readinessScore >= 90}
-      class:warn={!report.releaseReady || report.readinessScore < 90}
+      class:ready={report.catalogLoaded && report.releaseReady && report.readinessScore >= 90}
+      class:warn={!report.catalogLoaded || !report.releaseReady || report.readinessScore < 90}
     >
-      Readiness {report.readinessScore}% {report.releaseReady ? "· Ready" : "· Action Needed"}
+      {#if !report.catalogLoaded}
+        Catalog Not Loaded
+      {:else}
+        Readiness {report.readinessScore}% {report.releaseReady ? "· Ready" : "· Action Needed"}
+      {/if}
     </span>
     {#if dashboard.topPriorityPackId}
       <button
@@ -201,9 +205,11 @@
 
   {#if visibleFindings.length === 0 && (!showDrift || visibleDrift.length === 0)}
     <div class="audit-clean">
-      {report.findings.length === 0 && report.drift.length === 0
-        ? "All audited cross-pack references, station rooms, units, industry recipes, and source digests are clean."
-        : "No findings or drift entries match the current filter."}
+      {!report.catalogLoaded
+        ? "Catalog not loaded yet. Connect to the server and refresh to audit packs."
+        : report.findings.length === 0 && report.drift.length === 0
+          ? "All audited cross-pack references, station rooms, units, industry recipes, and source digests are clean."
+          : "No findings or drift entries match the current filter."}
     </div>
   {:else}
     <div class="audit-list">

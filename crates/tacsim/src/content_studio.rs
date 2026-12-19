@@ -3496,6 +3496,7 @@ fn compute_cascade(pack: &mush_content::Pack) -> Vec<Value> {
         let Ok(mut dep_val) = serde_json::from_str::<Value>(spec.bytes) else {
             continue;
         };
+        let baseline_val = dep_val.clone();
         let Some(reqs) = dep_val
             .get_mut("manifest")
             .and_then(|m| m.get_mut("requires"))
@@ -3541,6 +3542,7 @@ fn compute_cascade(pack: &mush_content::Pack) -> Vec<Value> {
                     "version": unsigned.manifest().version(),
                     "digest": hex,
                     "pack": dep_val,
+                    "baseline": baseline_val,
                 }));
             }
         }

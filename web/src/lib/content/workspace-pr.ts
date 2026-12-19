@@ -75,6 +75,7 @@ export type PreflightFileStatus =
 export interface PreflightPrFile {
   path: string;
   baseline_content?: string;
+  baseline_sha256?: string;
   content: string;
 }
 
@@ -120,6 +121,47 @@ export function fullRepoPath(repoPath: string): string {
 
 export function formatCanonicalJson(doc: JsonValue): string {
   return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+function sortJsonKeysDeep(val: JsonValue): JsonValue {
+  if (Array.isArray(val)) {
+    return val.map((item) => sortJsonKeysDeep(item));
+  }
+  if (val && typeof val === "object") {
+    const out: Record<string, JsonValue> = {};
+    for (const k of Object.keys(val).sort()) {
+      out[k] = sortJsonKeysDeep((val as Record<string, JsonValue>)[k]!);
+    }
+    return out;
+  }
+  return val;
+}
+
+/**
+ * Serialize a staged baseline document into the exact byte form hashed for
+ * `/api/content-studio/preflight` `baseline_sha256` verification:
+ * compact key-sorted JSON (matching Rust `serde_json::to_string`) for `.json`
+ * files and raw LF-normalized text for `.rhai` scripts.
+ */
+export function formatBaselineForHash(repoPath: string, doc: JsonValue): string {
+  if (repoPath.trim().toLowerCase().endsWith(".rhai")) {
+    return formatStagedFileContent(repoPath, doc);
+  }
+  return JSON.stringify(sortJsonKeysDeep(doc));
+}
+
+export async function computeSha256Hex(text: string): Promise<string | null> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return null;
+  try {
+    const encoded = new TextEncoder().encode(text);
+    const digest = await subtle.digest("SHA-256", encoded);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -178,6 +220,41 @@ export function buildPreflightPrFiles(
         : undefined,
       content: formatStagedFileContent(f.repoPath, f.currentDoc),
     });
+    if (f.preserveHistorical && f.baselineDoc && f.latchedVersion !== null) {
+      const snapPath = historicalSnapshotPath(f.repoPath, f.latchedVersion);
+      out.push({
+        path: fullRepoPath(snapPath),
+        content: formatStagedFileContent(snapPath, f.baselineDoc),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Build a compact `/api/content-studio/preflight` payload list using `baseline_sha256`
+ * instead of duplicating full baseline file contents over the 4 MiB wire budget (B-113).
+ * Falls back to `baseline_content` if SubtleCrypto is unavailable.
+ */
+export async function buildPreflightPrFilesAsync(
+  files: ReadonlyArray<StagedWorkspaceFile>,
+): Promise<PreflightPrFile[]> {
+  const out: PreflightPrFile[] = [];
+  for (const f of files) {
+    const entry: PreflightPrFile = {
+      path: fullRepoPath(f.repoPath),
+      content: formatStagedFileContent(f.repoPath, f.currentDoc),
+    };
+    if (f.baselineDoc !== null) {
+      const hashInput = formatBaselineForHash(f.repoPath, f.baselineDoc);
+      const sha = await computeSha256Hex(hashInput);
+      if (sha) {
+        entry.baseline_sha256 = sha;
+      } else {
+        entry.baseline_content = formatStagedFileContent(f.repoPath, f.baselineDoc);
+      }
+    }
+    out.push(entry);
     if (f.preserveHistorical && f.baselineDoc && f.latchedVersion !== null) {
       const snapPath = historicalSnapshotPath(f.repoPath, f.latchedVersion);
       out.push({
@@ -352,20 +429,41 @@ export class ContentWorkspace {
       const depPath = typeof dep.repo_path === "string" ? dep.repo_path : "";
       const depDigest = typeof dep.digest === "string" ? dep.digest : null;
       const depPack = dep.pack as JsonValue | undefined;
+      const depBaseline =
+        dep.baseline && typeof dep.baseline === "object"
+          ? (JSON.parse(JSON.stringify(dep.baseline)) as JsonValue)
+          : null;
       if (!depId || !depPath || !depPack) continue;
       const prev = this.#files.get(depId);
-      this.#files.set(depId, {
-        id: depId,
-        repoPath: depPath,
-        baselineDoc: prev?.baselineDoc ?? null,
-        currentDoc: JSON.parse(JSON.stringify(depPack)) as JsonValue,
-        checked: true,
-        digest: depDigest,
-        refusals: [],
-        cascade: true,
-        latchedVersion: prev?.latchedVersion ?? null,
-        preserveHistorical: prev?.preserveHistorical ?? false,
-      });
+      if (prev && !prev.cascade) {
+        // B-69: preserve author's staged edits on dependent pack; only merge the bumped
+        // requires pin and version floor from the cascade entry, then mark unsigned so it
+        // is re-signed with the author's edits intact.
+        const merged = mergeCascadeRequiresIntoDraft(prev.currentDoc, depPack, id);
+        this.#files.set(depId, {
+          ...prev,
+          repoPath: prev.repoPath || depPath,
+          baselineDoc: prev.baselineDoc ?? depBaseline,
+          currentDoc: merged,
+          checked: false,
+          digest: null,
+          refusals: [],
+          cascade: false,
+        });
+      } else {
+        this.#files.set(depId, {
+          id: depId,
+          repoPath: depPath,
+          baselineDoc: prev?.baselineDoc ?? depBaseline,
+          currentDoc: JSON.parse(JSON.stringify(depPack)) as JsonValue,
+          checked: true,
+          digest: depDigest,
+          refusals: [],
+          cascade: true,
+          latchedVersion: prev?.latchedVersion ?? null,
+          preserveHistorical: prev?.preserveHistorical ?? false,
+        });
+      }
     }
   }
 
@@ -456,13 +554,28 @@ export class ContentWorkspace {
         }
         const cleanId = f.id.trim();
         const cleanPath = f.repoPath.trim();
+        let baselineDoc: JsonValue | null =
+          f.baselineDoc !== undefined && f.baselineDoc !== null
+            ? (f.baselineDoc as JsonValue)
+            : null;
+        if (
+          baselineDoc === null &&
+          typeof f.baselinePrettyJson === "string" &&
+          f.baselinePrettyJson.trim().length > 0
+        ) {
+          try {
+            baselineDoc = JSON.parse(f.baselinePrettyJson) as JsonValue;
+          } catch {
+            baselineDoc = f.baselinePrettyJson;
+          }
+        }
         next.set(cleanId, {
           id: cleanId,
           repoPath: cleanPath,
-          baselineDoc: (f.baselineDoc as JsonValue | null) ?? null,
+          baselineDoc,
           currentDoc: (f.currentDoc as JsonValue) ?? {},
           checked: Boolean(f.checked),
-          digest: typeof f.digest === "string" ? f.digest : null,
+          digest: typeof f.digest === "string" && f.digest.length > 0 ? f.digest : null,
           refusals: Array.isArray(f.refusals)
             ? f.refusals.filter((r): r is string => typeof r === "string")
             : [],
@@ -486,13 +599,80 @@ export class ContentWorkspace {
   }
 }
 
-function escapeShellDoubleQuoted(raw: string, collapseNewlines = false): string {
-  return raw
-    .replace(/\\/g, "\\\\")
-    .replace(/"/g, '\\"')
-    .replace(/\$/g, "\\$")
-    .replace(/`/g, "\\`")
-    .replace(/\r\n|\r|\n/g, collapseNewlines ? " " : "\\n");
+function mergeCascadeRequiresIntoDraft(
+  existingDoc: JsonValue,
+  cascadeDoc: JsonValue,
+  checkedPackId: string,
+): JsonValue {
+  const merged = JSON.parse(JSON.stringify(existingDoc)) as JsonValue;
+  if (
+    !merged ||
+    typeof merged !== "object" ||
+    Array.isArray(merged) ||
+    !cascadeDoc ||
+    typeof cascadeDoc !== "object" ||
+    Array.isArray(cascadeDoc)
+  ) {
+    return merged;
+  }
+  const mergedRoot = merged as Record<string, unknown>;
+  const cascadeRoot = cascadeDoc as Record<string, unknown>;
+  const mergedManifest = mergedRoot.manifest;
+  const cascadeManifest = cascadeRoot.manifest;
+  if (
+    !mergedManifest ||
+    typeof mergedManifest !== "object" ||
+    Array.isArray(mergedManifest) ||
+    !cascadeManifest ||
+    typeof cascadeManifest !== "object" ||
+    Array.isArray(cascadeManifest)
+  ) {
+    return merged;
+  }
+  const mm = mergedManifest as Record<string, unknown>;
+  const cm = cascadeManifest as Record<string, unknown>;
+  const cReqs = Array.isArray(cm.requires) ? cm.requires : [];
+  const pinUpdates = new Map<string, number>();
+  for (const r of cReqs) {
+    if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+    const ro = r as Record<string, unknown>;
+    if (typeof ro.id === "string" && typeof ro.version === "number" && Number.isFinite(ro.version)) {
+      if (!checkedPackId || ro.id === checkedPackId) {
+        pinUpdates.set(ro.id, ro.version);
+      }
+    }
+  }
+  if (pinUpdates.size > 0) {
+    const existingReqs = Array.isArray(mm.requires) ? [...mm.requires] : [];
+    const seen = new Set<string>();
+    const nextReqs = existingReqs.map((r) => {
+      if (!r || typeof r !== "object" || Array.isArray(r)) return r;
+      const ro = { ...(r as Record<string, unknown>) };
+      if (typeof ro.id === "string" && pinUpdates.has(ro.id)) {
+        ro.version = pinUpdates.get(ro.id)!;
+        seen.add(ro.id);
+      }
+      return ro;
+    });
+    for (const [reqId, reqVer] of pinUpdates.entries()) {
+      if (!seen.has(reqId)) {
+        nextReqs.push({ id: reqId, version: reqVer });
+      }
+    }
+    mm.requires = nextReqs;
+  }
+  if (typeof cm.version === "number" && Number.isFinite(cm.version)) {
+    const curVer = typeof mm.version === "number" && Number.isFinite(mm.version) ? mm.version : 1;
+    if (cm.version > curVer) {
+      mm.version = cm.version;
+    }
+  }
+  mm.digest = "0".repeat(64);
+  return merged;
+}
+
+function shellSingleQuote(raw: string): string {
+  return `'${raw.replace(/'/g, "'\\''")}'`;
 }
 
 export function buildOfflinePrBundle(
@@ -514,16 +694,19 @@ export function buildOfflinePrBundle(
     body: opts.body || "Authored in RustMUSH Content Studio.",
     files,
   };
-  const safeTitle = escapeShellDoubleQuoted(bundle.title, true);
-  const safeBody = escapeShellDoubleQuoted(bundle.body, false);
+  const safeBase = shellSingleQuote(bundle.base_branch);
+  const safeBranch = shellSingleQuote(branch);
+  const safeTitle = shellSingleQuote(bundle.title.replace(/\r\n|\r|\n/g, " "));
+  const safeBody = shellSingleQuote(bundle.body);
+  const safePaths = files.map((f) => shellSingleQuote(f.path)).join(" ");
   const applyScript = [
     `# Apply downloaded content-studio-pr-bundle.json and open a GitHub PR`,
-    `git checkout -b ${branch} ${bundle.base_branch}`,
+    `git checkout -b ${safeBranch} ${safeBase}`,
     `node -e "const fs=require('fs'),p=require('path'),b=JSON.parse(fs.readFileSync('content-studio-pr-bundle.json','utf8'));for(const f of b.files){fs.mkdirSync(p.dirname(f.path),{recursive:true});fs.writeFileSync(f.path,f.content);}"`,
-    `git add ${files.map((f) => f.path).join(" ")}`,
-    `git commit -m "${safeTitle}"`,
-    `git push -u origin ${branch}`,
-    `gh pr create --base ${bundle.base_branch} --head ${branch} --title "${safeTitle}" --body "${safeBody}"`,
+    `git add -- ${safePaths}`,
+    `git commit -m ${safeTitle}`,
+    `git push -u origin ${safeBranch}`,
+    `gh pr create --base ${safeBase} --head ${safeBranch} --title ${safeTitle} --body ${safeBody}`,
   ].join("\n");
   return {
     bundleJson: `${JSON.stringify(bundle, null, 2)}\n`,
