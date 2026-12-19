@@ -53,10 +53,27 @@ export interface SpaceMountBallisticsReport {
   warnCount: number;
 }
 
+function isObject(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === "object" && !Array.isArray(val);
+}
+
 function asRecord(val: unknown): Record<string, unknown> {
-  return val && typeof val === "object" && !Array.isArray(val)
-    ? (val as Record<string, unknown>)
-    : {};
+  return isObject(val) ? val : {};
+}
+
+function asFiniteNum(val: unknown, fallback: number): number {
+  if (val === null || val === undefined || (typeof val === "string" && val.trim() === "")) {
+    return fallback;
+  }
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function isFiniteField(val: unknown): boolean {
+  if (val === null || val === undefined || (typeof val === "string" && val.trim() === "")) {
+    return false;
+  }
+  return Number.isFinite(Number(val));
 }
 
 function torpedoTimeToDistanceS(
@@ -104,14 +121,14 @@ export function analyzeSpaceMountBallistics(
     warnCount: 0,
   };
 
-  if (family.tubes && typeof family.tubes === "object") {
+  if (isObject(family.tubes)) {
     rep.familyKind = "tubes";
-    const t = asRecord(family.tubes);
-    const salvo = Math.max(1, Number(t.salvo ?? 2));
-    const reloadMs = Math.max(100, Number(t.reload_ms ?? 8000));
-    const accel = Math.max(1, Number(t.accel_mps2 ?? 250));
-    const dv = Math.max(100, Number(t.dv_mps ?? 12000));
-    const dmg = Math.max(0, Number(t.warhead_damage ?? 180));
+    const t = family.tubes;
+    const salvo = Math.max(1, asFiniteNum(t.salvo, 2));
+    const reloadMs = Math.max(100, asFiniteNum(t.reload_ms, 8000));
+    const accel = Math.max(1, asFiniteNum(t.accel_mps2, 250));
+    const dv = Math.max(100, asFiniteNum(t.dv_mps, 12000));
+    const dmg = Math.max(0, asFiniteNum(t.warhead_damage, 180));
 
     rep.accelG = Number((accel / 9.81).toFixed(1));
     rep.burnDurationS = Number((dv / accel).toFixed(1));
@@ -145,17 +162,17 @@ export function analyzeSpaceMountBallistics(
         message: `Torpedo delta-v (${dv} m/s) is below 4,000 m/s interception threshold.`,
       });
     }
-  } else if (family.laser && typeof family.laser === "object") {
+  } else if (isObject(family.laser)) {
     rep.familyKind = "laser";
-    const l = asRecord(family.laser);
-    const baseDmg = Math.max(0, Number(l.base_damage ?? 30));
-    const halfM = Math.max(1000, Number(l.falloff_half_m ?? 25000));
-    const maxM = Math.max(1000, Number(l.max_range_m ?? 150000));
-    const defM = Math.max(0, Number(l.defence_range_m ?? 45000));
-    const heat = Math.max(0, Number(l.heat_per_shot_permille ?? 140));
+    const l = family.laser;
+    const baseDmg = Math.max(0, asFiniteNum(l.base_damage, 30));
+    const halfM = Math.max(1000, asFiniteNum(l.falloff_half_m, 25000));
+    const maxM = Math.max(1000, asFiniteNum(l.max_range_m, 150000));
+    const defM = Math.max(0, asFiniteNum(l.defence_range_m, 45000));
+    const heat = Math.max(0, asFiniteNum(l.heat_per_shot_permille, 140));
     const modes = asRecord(l.modes);
-    const offCycle = Math.max(100, Number(asRecord(modes.offence).cycle_ms ?? 5000));
-    const defCycle = Math.max(100, Number(asRecord(modes.defence).cycle_ms ?? 4000));
+    const offCycle = Math.max(100, asFiniteNum(asRecord(modes.offence).cycle_ms, 5000));
+    const defCycle = Math.max(100, asFiniteNum(asRecord(modes.defence).cycle_ms, 4000));
 
     rep.maxRangeKm = Number((maxM / 1000).toFixed(1));
     rep.sustainedDpm = Math.round(baseDmg * (60_000 / offCycle));
@@ -196,14 +213,14 @@ export function analyzeSpaceMountBallistics(
         message: `Peak laser thermal load (${rep.heatPerMinPermille} permille/min) rapidly saturates radiators.`,
       });
     }
-  } else if (family.spinal && typeof family.spinal === "object") {
+  } else if (isObject(family.spinal)) {
     rep.familyKind = "spinal";
-    const s = asRecord(family.spinal);
-    const muzzle = Math.max(100, Number(s.muzzle_mps ?? 20000));
-    const maxM = Math.max(1000, Number(s.max_range_m ?? 250000));
-    const dmg = Math.max(0, Number(s.round_damage ?? 145));
-    const heat = Math.max(0, Number(s.heat_per_shot_permille ?? 220));
-    const cycle = Math.max(100, Number(s.cycle_ms ?? 6000));
+    const s = family.spinal;
+    const muzzle = Math.max(100, asFiniteNum(s.muzzle_mps, 20000));
+    const maxM = Math.max(1000, asFiniteNum(s.max_range_m, 250000));
+    const dmg = Math.max(0, asFiniteNum(s.round_damage, 145));
+    const heat = Math.max(0, asFiniteNum(s.heat_per_shot_permille, 220));
+    const cycle = Math.max(100, asFiniteNum(s.cycle_ms, 6000));
 
     rep.maxRangeKm = Number((maxM / 1000).toFixed(1));
     rep.sustainedDpm = Math.round(dmg * (60_000 / cycle));
@@ -235,12 +252,12 @@ export function analyzeSpaceMountBallistics(
         message: `Spinal muzzle velocity (${muzzle} m/s) makes shots trivially dodgeable past 50 km.`,
       });
     }
-  } else if (family.point_defence && typeof family.point_defence === "object") {
+  } else if (isObject(family.point_defence)) {
     rep.familyKind = "point_defence";
-    const pd = asRecord(family.point_defence);
-    const envM = Number(pd.envelope_m ?? 4000);
-    const cycle = Math.max(100, Number(pd.cycle_ms ?? 500));
-    const burstDmg = Number(pd.damage_per_burst ?? 50);
+    const pd = family.point_defence;
+    const envM = asFiniteNum(pd.envelope_m, 4000);
+    const cycle = Math.max(100, asFiniteNum(pd.cycle_ms, 500));
+    const burstDmg = asFiniteNum(pd.damage_per_burst, 50);
 
     rep.maxRangeKm = Number((Math.max(0, envM) / 1000).toFixed(1));
     rep.sustainedDpm = Math.round(Math.max(0, burstDmg) * (60_000 / cycle));
@@ -294,77 +311,86 @@ export function normalizeSpaceMountBounds(
   const family = asRecord(def.family);
   let fixedCount = 0;
 
-  if (family.tubes && typeof family.tubes === "object") {
-    const t = asRecord(family.tubes);
-    if (Number(t.salvo ?? 2) < 1) {
+  if (isObject(family.tubes)) {
+    const t = family.tubes;
+    if ((t.salvo !== undefined && !isFiniteField(t.salvo)) || asFiniteNum(t.salvo, 2) < 1) {
       t.salvo = 1;
       fixedCount++;
     }
-    if (Number(t.reload_ms ?? 8000) < 4000) {
+    if ((t.reload_ms !== undefined && !isFiniteField(t.reload_ms)) || asFiniteNum(t.reload_ms, 8000) < 4000) {
       t.reload_ms = 4000;
       fixedCount++;
     }
-    if (Number(t.dv_mps ?? 12000) < 4000) {
+    if ((t.dv_mps !== undefined && !isFiniteField(t.dv_mps)) || asFiniteNum(t.dv_mps, 12000) < 4000) {
       t.dv_mps = 4000;
       fixedCount++;
     }
-    if (Number(t.warhead_damage ?? 180) <= 0) {
+    if ((t.warhead_damage !== undefined && !isFiniteField(t.warhead_damage)) || asFiniteNum(t.warhead_damage, 180) <= 0) {
       t.warhead_damage = 180;
       fixedCount++;
     }
     family.tubes = t;
-  } else if (family.laser && typeof family.laser === "object") {
-    const l = asRecord(family.laser);
-    const maxM = Math.max(1000, Number(l.max_range_m ?? 150000));
-    const defM = Number(l.defence_range_m ?? 0);
-    if (defM < 0) {
+  } else if (isObject(family.laser)) {
+    const l = family.laser;
+    const maxM = Math.max(1000, Math.round(asFiniteNum(l.max_range_m, 150000)));
+    if (l.defence_range_m !== undefined && !isFiniteField(l.defence_range_m)) {
       l.defence_range_m = 0;
       fixedCount++;
-    } else if (defM > maxM) {
-      l.defence_range_m = maxM;
-      fixedCount++;
+    } else {
+      const defM = asFiniteNum(l.defence_range_m, 0);
+      if (defM < 0) {
+        l.defence_range_m = 0;
+        fixedCount++;
+      } else if (defM > maxM) {
+        l.defence_range_m = maxM;
+        fixedCount++;
+      }
     }
     const modes = asRecord(l.modes);
-    const off = asRecord(modes.offence);
-    if (Number(off.cycle_ms ?? 5000) < 5000) {
-      off.cycle_ms = 5000;
-      modes.offence = off;
-      fixedCount++;
+    if (isObject(modes.offence)) {
+      const off = modes.offence;
+      if ((off.cycle_ms !== undefined && !isFiniteField(off.cycle_ms)) || asFiniteNum(off.cycle_ms, 5000) < 5000) {
+        off.cycle_ms = 5000;
+        modes.offence = off;
+        fixedCount++;
+      }
     }
-    const df = asRecord(modes.defence);
-    if (Number(df.cycle_ms ?? 4000) < 1000) {
-      df.cycle_ms = 1000;
-      modes.defence = df;
-      fixedCount++;
+    if (isObject(modes.defence)) {
+      const df = modes.defence;
+      if ((df.cycle_ms !== undefined && !isFiniteField(df.cycle_ms)) || asFiniteNum(df.cycle_ms, 4000) < 1000) {
+        df.cycle_ms = 1000;
+        modes.defence = df;
+        fixedCount++;
+      }
     }
     if (Object.keys(modes).length > 0) l.modes = modes;
     family.laser = l;
-  } else if (family.spinal && typeof family.spinal === "object") {
-    const s = asRecord(family.spinal);
-    if (Number(s.cycle_ms ?? 6000) < 4000) {
+  } else if (isObject(family.spinal)) {
+    const s = family.spinal;
+    if ((s.cycle_ms !== undefined && !isFiniteField(s.cycle_ms)) || asFiniteNum(s.cycle_ms, 6000) < 4000) {
       s.cycle_ms = 4000;
       fixedCount++;
     }
-    if (Number(s.muzzle_mps ?? 20000) < 5000) {
+    if ((s.muzzle_mps !== undefined && !isFiniteField(s.muzzle_mps)) || asFiniteNum(s.muzzle_mps, 20000) < 5000) {
       s.muzzle_mps = 5000;
       fixedCount++;
     }
-    if (Number(s.round_damage ?? 145) <= 0) {
+    if ((s.round_damage !== undefined && !isFiniteField(s.round_damage)) || asFiniteNum(s.round_damage, 145) <= 0) {
       s.round_damage = 145;
       fixedCount++;
     }
     family.spinal = s;
-  } else if (family.point_defence && typeof family.point_defence === "object") {
-    const pd = asRecord(family.point_defence);
-    if (Number(pd.envelope_m ?? 0) <= 0) {
+  } else if (isObject(family.point_defence)) {
+    const pd = family.point_defence;
+    if ((pd.envelope_m !== undefined && !isFiniteField(pd.envelope_m)) || asFiniteNum(pd.envelope_m, 0) <= 0) {
       pd.envelope_m = 4000;
       fixedCount++;
     }
-    if (Number(pd.damage_per_burst ?? 0) <= 0) {
+    if ((pd.damage_per_burst !== undefined && !isFiniteField(pd.damage_per_burst)) || asFiniteNum(pd.damage_per_burst, 0) <= 0) {
       pd.damage_per_burst = 50;
       fixedCount++;
     }
-    if (pd.cycle_ms !== undefined && Number(pd.cycle_ms) < 100) {
+    if (pd.cycle_ms !== undefined && (!isFiniteField(pd.cycle_ms) || asFiniteNum(pd.cycle_ms, 500) < 100)) {
       pd.cycle_ms = 500;
       fixedCount++;
     }
@@ -375,5 +401,5 @@ export function normalizeSpaceMountBounds(
   entry.def = def;
   entries[entryId] = entry;
   clone.entries = entries;
-  return { doc: clone as unknown as JsonValue, fixedCount };
+  return { doc: fixedCount > 0 ? (clone as unknown as JsonValue) : doc, fixedCount };
 }

@@ -134,5 +134,36 @@ namespace TacSim.Tests
             long r2 = bands[2].Long("max_range_cm", 0L);
             Assert.IsTrue(r0 < r1 && r1 < r2 && r2 <= TacSimGroundWeaponAuditModel.MaxRangeCm);
         }
+
+        [Test]
+        public void CorruptNonNumericBeamMuzzleAndHeatAreFlaggedAndRepaired()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.corrupt_gun"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.weapon.corrupt_gun"": {
+                        ""kind"": ""weapon"",
+                        ""def"": {
+                            ""label"": ""Corrupt Beam"",
+                            ""delivery"": ""beam"",
+                            ""bands"": [{ ""max_range_cm"": 120000, ""dispersion_mrad"": 3 }],
+                            ""cycle_ms"": 5000,
+                            ""ammunition"": ""tacsim.ammunition.laser_charge"",
+                            ""burst_rounds"": 1,
+                            ""muzzle_speed_cms"": ""bad"",
+                            ""heat_per_shot"": ""bad""
+                        }
+                    }
+                }
+            }");
+            var before = TacSimGroundWeaponAuditModel.Analyze(doc["entries"]["tacsim.weapon.corrupt_gun"]["def"]);
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "BEAM_NONZERO_MUZZLE"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "EXCESSIVE_HEAT_PER_SHOT"));
+
+            var repaired = TacSimGroundWeaponAuditModel.NormalizeBounds(doc, "tacsim.weapon.corrupt_gun", out int fixedCount);
+            Assert.AreEqual(2, fixedCount);
+            var after = TacSimGroundWeaponAuditModel.Analyze(repaired["entries"]["tacsim.weapon.corrupt_gun"]["def"]);
+            Assert.AreEqual(0, after.ErrorCount);
+        }
     }
 }

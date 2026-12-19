@@ -171,14 +171,14 @@ export function auditGroundWeaponDef(def: JsonValue | null): GroundWeaponAuditRe
       const b = asRecord(raw);
       const rCm = Number(b?.max_range_cm ?? 0);
       const disp = Number(b?.dispersion_mrad ?? 0);
-      if (rCm > maxRangeCm) maxRangeCm = rCm;
+      if (Number.isFinite(rCm) && rCm > maxRangeCm) maxRangeCm = rCm;
       if (!Number.isFinite(rCm) || rCm <= prevCm || rCm > WEAPON_MAX_RANGE_CM) {
         ascendingBroken = true;
       }
       if (!Number.isFinite(disp) || disp < 1 || disp > WEAPON_MAX_DISPERSION_MRAD) {
         dispersionBroken = true;
       }
-      prevCm = rCm;
+      if (Number.isFinite(rCm)) prevCm = rCm;
     }
     if (ascendingBroken) {
       findings.push({
@@ -199,24 +199,25 @@ export function auditGroundWeaponDef(def: JsonValue | null): GroundWeaponAuditRe
   const safeCycle = Math.max(1, Number.isFinite(cycleMs) && cycleMs > 0 ? cycleMs : WEAPON_CYCLE_FLOOR_MS);
   const safeBurst = Math.max(1, Number.isFinite(burstRounds) && burstRounds > 0 ? burstRounds : 1);
   const safeHeat = Math.max(0, Number.isFinite(heatPerShot) ? heatPerShot : 0);
+  const safeMuzzle = Number.isFinite(muzzleSpeedCms) ? Math.max(0, muzzleSpeedCms) : 0;
 
   const engagedPulsesPerCycle = Math.round((safeCycle / ENGAGED_PULSE_MS) * 10) / 10;
   const pullsPerMinute = Math.round((60_000 / safeCycle) * 10) / 10;
   const roundsPerMinute = Math.round(pullsPerMinute * safeBurst * 10) / 10;
-  const muzzleSpeedMps = Math.round((Math.max(0, muzzleSpeedCms) / 100) * 10) / 10;
+  const muzzleSpeedMps = Math.round((safeMuzzle / 100) * 10) / 10;
   const maxRangeM = Math.round(maxRangeCm / 100);
   const arenaDiagonalPct = Math.min(999, Math.round((maxRangeM / PROVING_GROUND_DIAGONAL_M) * 100));
   const flightTime600mS =
     delivery === "beam"
       ? 0
-      : muzzleSpeedCms > 0
-        ? Math.round((60_000 / muzzleSpeedCms) * 100) / 100
+      : safeMuzzle > 0
+        ? Math.round((60_000 / safeMuzzle) * 100) / 100
         : null;
   const flightTimeMaxS =
     delivery === "beam"
       ? 0
-      : muzzleSpeedCms > 0 && maxRangeCm > 0
-        ? Math.round((maxRangeCm / muzzleSpeedCms) * 100) / 100
+      : safeMuzzle > 0 && maxRangeCm > 0
+        ? Math.round((maxRangeCm / safeMuzzle) * 100) / 100
         : null;
 
   const heatPerPull = safeHeat * safeBurst;
@@ -348,11 +349,16 @@ export function normalizeGroundWeaponBounds(
   } else {
     const parsed = rawBands.slice(0, WEAPON_MAX_BANDS).map((raw) => {
       const b = asRecord(raw);
+      const rawRange = Number(b?.max_range_cm ?? 100_000);
+      const rawDisp = Number(b?.dispersion_mrad ?? 4);
       return {
-        max_range_cm: Math.max(1_000, Math.min(WEAPON_MAX_RANGE_CM, Math.round(Number(b?.max_range_cm ?? 100_000)))),
+        max_range_cm: Math.max(
+          1_000,
+          Math.min(WEAPON_MAX_RANGE_CM, Number.isFinite(rawRange) ? Math.round(rawRange) : 100_000),
+        ),
         dispersion_mrad: Math.max(
           1,
-          Math.min(WEAPON_MAX_DISPERSION_MRAD, Math.round(Number(b?.dispersion_mrad ?? 4))),
+          Math.min(WEAPON_MAX_DISPERSION_MRAD, Number.isFinite(rawDisp) ? Math.round(rawDisp) : 4),
         ),
       };
     });

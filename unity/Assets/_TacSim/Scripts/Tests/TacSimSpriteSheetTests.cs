@@ -193,6 +193,19 @@ namespace TacSim.Tests
             Assert.IsFalse(veh.Facings["front"].Muzzles.ContainsKey("  "));
             Assert.AreEqual(new StudioPixelCoord(15, 13), veh.Facings["front"].Muzzles["coax"]);
             Assert.AreEqual(0, TacSimSpriteSheetModel.Validate(veh).Count);
+
+            // ApplyToDoc omits empty muzzles object when only whitespace keys exist, and PaintPixel pads missing rows
+            var cleanSheet = TacSimSpriteSheetModel.BuildStarterSheet("vehicle", "cannon");
+            cleanSheet.Facings["front"].Muzzles.Clear();
+            cleanSheet.Facings["front"].Muzzles["   "] = new StudioPixelCoord(1, 1);
+            var saved = TacSimSpriteSheetModel.ApplyToDoc(null, cleanSheet);
+            Assert.IsFalse(saved["sprites"]["facings"]["front"].ContainsKey("muzzles"));
+
+            cleanSheet.Facings["front"].Still.Clear();
+            cleanSheet.Facings["front"].Still.Add("kk");
+            TacSimSpriteSheetModel.PaintPixel(cleanSheet, "front", "still", 0, 5, 10, 'g', false);
+            Assert.AreEqual(14, cleanSheet.Facings["front"].Still.Count);
+            Assert.AreEqual('g', cleanSheet.Facings["front"].Still[10][5]);
         }
     }
 }

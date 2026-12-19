@@ -105,7 +105,10 @@ namespace TacSim.UI
             if (weaponsObj != null)
             {
                 foreach (var kv in weaponsObj)
-                    model.Weapons[kv.Key] = kv.Value.AsString(string.Empty);
+                {
+                    if (kv.Value.Kind == JsonKind.String)
+                        model.Weapons[kv.Key] = kv.Value.AsString(string.Empty);
+                }
             }
 
             if (doc["doll"].IsObject)
@@ -120,8 +123,8 @@ namespace TacSim.UI
                 {
                     for (int i = 0; i < rowsArr.Count; i++)
                     {
-                        string r = rowsArr[i].AsString(string.Empty);
-                        doll.Rows.Add(r);
+                        if (rowsArr[i].Kind == JsonKind.String)
+                            doll.Rows.Add(rowsArr[i].AsString(string.Empty));
                     }
                 }
                 doll.Height = doll.Rows.Count;
@@ -685,8 +688,10 @@ namespace TacSim.UI
                         if (used.Add(pool[k])) chosen = pool[k];
                     }
                 }
+                if (chosen == '\0') continue;
                 doll.Legend.Add(new StudioDollLegendEntry { Glyph = chosen, Section = sec, Facet = string.Empty });
             }
+            if (doll.Legend.Count == 0) return BuildStarterDoll(view);
 
             char[,] grid = new char[8, 14];
             for (int y = 0; y < 8; y++)
@@ -742,14 +747,20 @@ namespace TacSim.UI
             int fixedCount = 0;
             var validUnits = new List<string>();
             var seenValidUnits = new HashSet<string>(StringComparer.Ordinal);
+            int trimmedUnits = 0;
             for (int i = 0; i < look.Units.Count; i++)
             {
-                string uid = (look.Units[i] ?? string.Empty).Trim();
-                if (byId.ContainsKey(uid) && seenValidUnits.Add(uid)) validUnits.Add(uid);
+                string rawUnit = look.Units[i] ?? string.Empty;
+                string uid = rawUnit.Trim();
+                if (byId.ContainsKey(uid) && seenValidUnits.Add(uid))
+                {
+                    validUnits.Add(uid);
+                    if (!string.Equals(uid, rawUnit, StringComparison.Ordinal)) trimmedUnits++;
+                }
             }
-            if (validUnits.Count > 0 && validUnits.Count < look.Units.Count)
+            if (validUnits.Count > 0 && (validUnits.Count < look.Units.Count || trimmedUnits > 0))
             {
-                fixedCount += look.Units.Count - validUnits.Count;
+                fixedCount += (look.Units.Count - validUnits.Count) + trimmedUnits;
                 look.Units.Clear();
                 look.Units.AddRange(validUnits);
             }
@@ -778,20 +789,30 @@ namespace TacSim.UI
                     if (seenWpn.Add(u.WeaponSlots[w])) unionWeapons.Add(u.WeaponSlots[w]);
             }
 
-            if (unionWeapons.Count > 0)
+            var cleanWeapons = new Dictionary<string, string>(StringComparer.Ordinal);
+            var weaponKeys = new List<string>(look.Weapons.Keys);
+            for (int i = 0; i < weaponKeys.Count; i++)
             {
-                var orphanKeys = new List<string>();
-                foreach (var kv in look.Weapons)
+                string rawKey = weaponKeys[i];
+                string val = look.Weapons[rawKey];
+                string cleanKey = (rawKey ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(cleanKey))
                 {
-                    if (!seenWpn.Contains((kv.Key ?? string.Empty).Trim()))
-                        orphanKeys.Add(kv.Key);
-                }
-                for (int i = 0; i < orphanKeys.Count; i++)
-                {
-                    look.Weapons.Remove(orphanKeys[i]);
                     fixedCount++;
+                    continue;
                 }
+                if (unionWeapons.Count > 0 && !seenWpn.Contains(cleanKey))
+                {
+                    fixedCount++;
+                    continue;
+                }
+                if (!string.Equals(cleanKey, rawKey, StringComparison.Ordinal))
+                    fixedCount++;
+                if (!cleanWeapons.TryGetValue(cleanKey, out string existingBadge) || string.IsNullOrWhiteSpace(existingBadge) || string.Equals(cleanKey, rawKey, StringComparison.Ordinal))
+                    cleanWeapons[cleanKey] = val;
             }
+            look.Weapons.Clear();
+            foreach (var kv in cleanWeapons) look.Weapons[kv.Key] = kv.Value;
 
             for (int i = 0; i < unionWeapons.Count; i++)
             {

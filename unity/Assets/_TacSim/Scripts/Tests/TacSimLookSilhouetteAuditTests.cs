@@ -132,5 +132,24 @@ namespace TacSim.Tests
             Assert.AreEqual("error", finding.Severity);
             StringAssert.Contains("Q, Z", finding.Message);
         }
+
+        [Test]
+        public void LookSilhouetteAudit_PreservesDocReferenceOnNoOpAutoCenter()
+        {
+            var centered = JsonNode.Parse(@"{
+                ""id"": ""centered_biped"",
+                ""label"": ""Centered Biped"",
+                ""short"": ""CB"",
+                ""size_cm"": [520, 1100],
+                ""doll"": {
+                    ""view"": ""top"",
+                    ""legend"": { ""H"": { ""section"": ""hull"" } },
+                    ""rows"": [""...."", "".HH."", "".HH."", ""....""]
+                }
+            }");
+            var result = TacSimLookSilhouetteAuditModel.AutoCenterLookFrames(centered, out int fixedCount);
+            Assert.AreEqual(0, fixedCount);
+            Assert.AreSame(centered, result);
+        }
     }
 }

@@ -199,6 +199,11 @@ namespace TacSim.UI
             return rep;
         }
 
+        private static bool IsNumeric(JsonNode node)
+        {
+            return node != null && (node.Kind == JsonKind.Int || node.Kind == JsonKind.Float);
+        }
+
         public static JsonNode NormalizeBounds(JsonNode doc, string entryId, out int fixedCount)
         {
             fixedCount = 0;
@@ -212,35 +217,43 @@ namespace TacSim.UI
             if (family["tubes"].IsObject)
             {
                 var t = family["tubes"];
-                if (t.Int("salvo", 2) < 1) { t["salvo"] = JsonNode.FromLong(1L); fixedCount++; }
-                if (t.Double("reload_ms", 8000.0) < 4000.0) { t["reload_ms"] = JsonNode.FromLong(4000L); fixedCount++; }
-                if (t.Double("dv_mps", 12000.0) < 4000.0) { t["dv_mps"] = JsonNode.FromLong(4000L); fixedCount++; }
-                if (t.Int("warhead_damage", 180) <= 0) { t["warhead_damage"] = JsonNode.FromLong(180L); fixedCount++; }
+                if ((t.ContainsKey("salvo") && !IsNumeric(t["salvo"])) || t.Int("salvo", 2) < 1) { t["salvo"] = JsonNode.FromLong(1L); fixedCount++; }
+                if ((t.ContainsKey("reload_ms") && !IsNumeric(t["reload_ms"])) || t.Double("reload_ms", 8000.0) < 4000.0) { t["reload_ms"] = JsonNode.FromLong(4000L); fixedCount++; }
+                if ((t.ContainsKey("dv_mps") && !IsNumeric(t["dv_mps"])) || t.Double("dv_mps", 12000.0) < 4000.0) { t["dv_mps"] = JsonNode.FromLong(4000L); fixedCount++; }
+                if ((t.ContainsKey("warhead_damage") && !IsNumeric(t["warhead_damage"])) || t.Int("warhead_damage", 180) <= 0) { t["warhead_damage"] = JsonNode.FromLong(180L); fixedCount++; }
             }
             else if (family["laser"].IsObject)
             {
                 var l = family["laser"];
                 long maxM = Math.Max(1000L, (long)Math.Round(l.Double("max_range_m", 150000.0), MidpointRounding.AwayFromZero));
-                double defM = l.Double("defence_range_m", 0.0);
-                if (defM < 0.0)
+                if (l.ContainsKey("defence_range_m") && !IsNumeric(l["defence_range_m"]))
                 {
                     l["defence_range_m"] = JsonNode.FromLong(0L);
                     fixedCount++;
                 }
-                else if (defM > maxM)
+                else
                 {
-                    l["defence_range_m"] = JsonNode.FromLong(maxM);
-                    fixedCount++;
+                    double defM = l.Double("defence_range_m", 0.0);
+                    if (defM < 0.0)
+                    {
+                        l["defence_range_m"] = JsonNode.FromLong(0L);
+                        fixedCount++;
+                    }
+                    else if (defM > maxM)
+                    {
+                        l["defence_range_m"] = JsonNode.FromLong(maxM);
+                        fixedCount++;
+                    }
                 }
                 if (l["modes"].IsObject)
                 {
                     var modes = l["modes"];
-                    if (modes["offence"].IsObject && modes["offence"].Double("cycle_ms", 5000.0) < 5000.0)
+                    if (modes["offence"].IsObject && ((modes["offence"].ContainsKey("cycle_ms") && !IsNumeric(modes["offence"]["cycle_ms"])) || modes["offence"].Double("cycle_ms", 5000.0) < 5000.0))
                     {
                         modes["offence"]["cycle_ms"] = JsonNode.FromLong(5000L);
                         fixedCount++;
                     }
-                    if (modes["defence"].IsObject && modes["defence"].Double("cycle_ms", 4000.0) < 1000.0)
+                    if (modes["defence"].IsObject && ((modes["defence"].ContainsKey("cycle_ms") && !IsNumeric(modes["defence"]["cycle_ms"])) || modes["defence"].Double("cycle_ms", 4000.0) < 1000.0))
                     {
                         modes["defence"]["cycle_ms"] = JsonNode.FromLong(1000L);
                         fixedCount++;
@@ -250,16 +263,16 @@ namespace TacSim.UI
             else if (family["spinal"].IsObject)
             {
                 var s = family["spinal"];
-                if (s.Double("cycle_ms", 6000.0) < 4000.0) { s["cycle_ms"] = JsonNode.FromLong(4000L); fixedCount++; }
-                if (s.Double("muzzle_mps", 20000.0) < 5000.0) { s["muzzle_mps"] = JsonNode.FromLong(5000L); fixedCount++; }
-                if (s.Double("round_damage", 145.0) <= 0.0) { s["round_damage"] = JsonNode.FromLong(145L); fixedCount++; }
+                if ((s.ContainsKey("cycle_ms") && !IsNumeric(s["cycle_ms"])) || s.Double("cycle_ms", 6000.0) < 4000.0) { s["cycle_ms"] = JsonNode.FromLong(4000L); fixedCount++; }
+                if ((s.ContainsKey("muzzle_mps") && !IsNumeric(s["muzzle_mps"])) || s.Double("muzzle_mps", 20000.0) < 5000.0) { s["muzzle_mps"] = JsonNode.FromLong(5000L); fixedCount++; }
+                if ((s.ContainsKey("round_damage") && !IsNumeric(s["round_damage"])) || s.Double("round_damage", 145.0) <= 0.0) { s["round_damage"] = JsonNode.FromLong(145L); fixedCount++; }
             }
             else if (family["point_defence"].IsObject)
             {
                 var pd = family["point_defence"];
-                if (pd.Double("envelope_m", 0.0) <= 0.0) { pd["envelope_m"] = JsonNode.FromLong(4000L); fixedCount++; }
-                if (pd.Double("damage_per_burst", 0.0) <= 0.0) { pd["damage_per_burst"] = JsonNode.FromLong(50L); fixedCount++; }
-                if (pd.ContainsKey("cycle_ms") && pd.Double("cycle_ms", 500.0) < 100.0) { pd["cycle_ms"] = JsonNode.FromLong(500L); fixedCount++; }
+                if ((pd.ContainsKey("envelope_m") && !IsNumeric(pd["envelope_m"])) || pd.Double("envelope_m", 0.0) <= 0.0) { pd["envelope_m"] = JsonNode.FromLong(4000L); fixedCount++; }
+                if ((pd.ContainsKey("damage_per_burst") && !IsNumeric(pd["damage_per_burst"])) || pd.Double("damage_per_burst", 0.0) <= 0.0) { pd["damage_per_burst"] = JsonNode.FromLong(50L); fixedCount++; }
+                if (pd.ContainsKey("cycle_ms") && (!IsNumeric(pd["cycle_ms"]) || pd.Double("cycle_ms", 500.0) < 100.0)) { pd["cycle_ms"] = JsonNode.FromLong(500L); fixedCount++; }
             }
             return fixedCount > 0 ? next : doc;
         }

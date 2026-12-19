@@ -167,7 +167,8 @@ export function auditHullLayupPack(
     const outputs = Array.isArray(def.outputs) ? def.outputs : [];
     const firstOut = asRecord(outputs[0]);
     const kitCommodity = String(firstOut?.commodity ?? "");
-    const outUnits = Number(firstOut?.units ?? 0);
+    const rawOutUnits = Number(firstOut?.units ?? 0);
+    const outUnits = Number.isFinite(rawOutUnits) ? rawOutUnits : 0;
     const expectedKit = `${HULL_KIT_PREFIX}${entryId}`;
 
     const inputs = Array.isArray(def.inputs) ? def.inputs : [];
@@ -208,7 +209,8 @@ export function auditHullLayupPack(
     const expectedSharePct = expectedStructureSharePct(unitClass);
     const alloySharePct = totalBulkT > 0 ? Math.round((alloysT / totalBulkT) * 100) : 0;
 
-    const workUnits = Math.max(0, Number(def.work_units ?? 0));
+    const rawWorkUnits = Number(def.work_units ?? 0);
+    const workUnits = Number.isFinite(rawWorkUnits) ? Math.max(0, rawWorkUnits) : 0;
     const buildDays = Math.round((workUnits / WORK_UNITS_PER_DAY) * 10) / 10;
     const expectedDays = dryMassT > 0 ? expectedHullBuildDays(dryMassT) : null;
     const expectedWorkUnits = expectedDays !== null ? expectedDays * WORK_UNITS_PER_DAY : null;
@@ -449,13 +451,14 @@ export function repairHullLayupPack(
     }
 
     // 4. Work units vs dry_mass_t (24h * max(2, ceil(dry_mass_t / 20))) or positive floor
+    const rawWu = Number(def.work_units ?? 0);
     if (dryMassT > 0) {
       const expectedWu = expectedHullBuildDays(dryMassT) * WORK_UNITS_PER_DAY;
-      if (Number(def.work_units ?? 0) !== expectedWu) {
+      if (!Number.isFinite(rawWu) || rawWu !== expectedWu) {
         def.work_units = expectedWu;
         fixedCount++;
       }
-    } else if (Number(def.work_units ?? 0) <= 0) {
+    } else if (!Number.isFinite(rawWu) || rawWu <= 0) {
       def.work_units = 2 * WORK_UNITS_PER_DAY;
       fixedCount++;
     }

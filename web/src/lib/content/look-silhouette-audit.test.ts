@@ -177,4 +177,26 @@ describe("auditLookSilhouette & autoCenterLookFrames", () => {
     expect(finding?.severity).toBe("error");
     expect(finding?.message).toContain("Q, Z");
   });
+
+  it("trims padded model ids and preserves input doc reference on no-op auto-center", () => {
+    const models = [
+      { id: "mc.lt.fox_biped", size_cm: [963, 1100] as [number, number], asset_pack: "Mechs", bytes: 1000, has_sheet: true },
+    ];
+    const centeredDoc: JsonValue = {
+      id: "centered_biped",
+      label: "Centered Biped",
+      short: "CB",
+      model: "  mc.lt.fox_biped  ",
+      size_cm: [520, 1100],
+      doll: {
+        view: "top",
+        legend: { H: { section: "hull" } },
+        rows: ["....", ".HH.", ".HH.", "...."],
+      },
+    };
+    expect(auditLookSilhouette(centeredDoc, models).findings).toEqual([]);
+    const noop = autoCenterLookFrames(centeredDoc);
+    expect(noop.fixedCount).toBe(0);
+    expect(noop.doc).toBe(centeredDoc);
+  });
 });
