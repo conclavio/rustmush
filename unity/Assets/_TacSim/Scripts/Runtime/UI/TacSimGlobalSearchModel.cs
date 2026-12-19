@@ -168,7 +168,7 @@ namespace TacSim.UI
                             Kind = "look",
                             EntityId = lk.Id,
                             Title = $"{lk.Label} [{lk.Short}]",
-                            Subtitle = $"{lk.RepoPath} | model {lk.Model}",
+                            Subtitle = $"{lk.RepoPath} | model {(string.IsNullOrEmpty(lk.Model) ? "none" : lk.Model)}",
                             PackId = lk.Id,
                             Tab = ContentStudioTab.Looks,
                             Badge = "Look",
@@ -212,6 +212,7 @@ namespace TacSim.UI
 
             if (Allow("port"))
             {
+                string lanePackId = ResolveLanePackId(catalog);
                 for (int i = 0; i < catalog.Ports.Count; i++)
                 {
                     var p = catalog.Ports[i];
@@ -226,7 +227,7 @@ namespace TacSim.UI
                             EntityId = p.Id,
                             Title = $"{venueLabel} ({p.Id})",
                             Subtitle = $"{p.Area} | {p.Orgs.Count} org(s) | {p.Vendors.Count} vendor(s)",
-                            PackId = "tacsim.lane.ceres_phobos",
+                            PackId = lanePackId,
                             Tab = ContentStudioTab.Corridor,
                             Badge = "Port",
                             Score = sc,
@@ -297,6 +298,7 @@ namespace TacSim.UI
             var report = new StudioEntityReferenceReport { EntityId = id };
             if (string.IsNullOrEmpty(id) || catalog == null) return report;
 
+            string lanePackId = ResolveLanePackId(catalog);
             for (int i = 0; i < catalog.Ports.Count; i++)
             {
                 var p = catalog.Ports[i];
@@ -305,7 +307,7 @@ namespace TacSim.UI
                     report.References.Add(new StudioEntityReferenceHit
                     {
                         SourceKind = "Port",
-                        SourcePackId = "tacsim.lane.ceres_phobos",
+                        SourcePackId = lanePackId,
                         SourceTab = ContentStudioTab.Corridor,
                         SourceLabel = p.Id,
                         Relation = "Port area binds to this station neighborhood pack",
@@ -320,7 +322,7 @@ namespace TacSim.UI
                         report.References.Add(new StudioEntityReferenceHit
                         {
                             SourceKind = "Port Room Binding",
-                            SourcePackId = "tacsim.lane.ceres_phobos",
+                            SourcePackId = lanePackId,
                             SourceTab = ContentStudioTab.Corridor,
                             SourceLabel = $"{p.Id} :: {kv.Key}",
                             Relation = $"Port role '{kv.Key}' points to {kv.Value}",
@@ -332,7 +334,7 @@ namespace TacSim.UI
                     report.References.Add(new StudioEntityReferenceHit
                     {
                         SourceKind = "Port Vendor/Org",
-                        SourcePackId = "tacsim.lane.ceres_phobos",
+                        SourcePackId = lanePackId,
                         SourceTab = ContentStudioTab.Corridor,
                         SourceLabel = p.Id,
                         Relation = "Listed in port orgs/vendors",
@@ -431,6 +433,26 @@ namespace TacSim.UI
             }
 
             return report;
+        }
+
+        private static string ResolveLanePackId(ContentStudioCatalog catalog)
+        {
+            if (catalog != null)
+            {
+                for (int i = 0; i < catalog.Packs.Count; i++)
+                {
+                    var pk = catalog.Packs[i];
+                    string rp = pk.RepoPath ?? string.Empty;
+                    string id = pk.Id ?? string.Empty;
+                    if (rp.StartsWith("lane/", StringComparison.Ordinal) ||
+                        rp.Contains("/lane/") ||
+                        id.StartsWith("tacsim.lane.", StringComparison.Ordinal))
+                    {
+                        return id;
+                    }
+                }
+            }
+            return "tacsim.lane.ceres_phobos";
         }
 
         private static ContentStudioTab TabForPackFamily(string family, string id, string repoPath)

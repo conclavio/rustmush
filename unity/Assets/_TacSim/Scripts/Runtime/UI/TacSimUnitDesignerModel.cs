@@ -198,8 +198,10 @@ namespace TacSim.UI
                 Label = def.Str("label", unitId),
                 UnitClass = def.Str("class", "armour"),
                 SensorHeightCm = def.Int("sensor_height_cm", 150),
-                HeatMax = def.ContainsKey("heat_max") && !def["heat_max"].IsNull ? (int?)def.Int("heat_max", 0) : null,
-                HeatDissipationPerS = def.ContainsKey("heat_dissipation_per_s") && !def["heat_dissipation_per_s"].IsNull
+                HeatMax = def.ContainsKey("heat_max") && (def["heat_max"].Kind == JsonKind.Int || def["heat_max"].Kind == JsonKind.Float)
+                    ? (int?)def.Int("heat_max", 0)
+                    : null,
+                HeatDissipationPerS = def.ContainsKey("heat_dissipation_per_s") && (def["heat_dissipation_per_s"].Kind == JsonKind.Int || def["heat_dissipation_per_s"].Kind == JsonKind.Float)
                     ? (int?)def.Int("heat_dissipation_per_s", 0)
                     : null,
                 Note = def.Str("note", string.Empty),
@@ -268,6 +270,7 @@ namespace TacSim.UI
                         if (string.IsNullOrEmpty(refId)) refId = role.Str("core", string.Empty);
                         if (string.IsNullOrEmpty(refId)) refId = role.Str("plant", string.Empty);
                         if (string.IsNullOrEmpty(refId)) refId = role.Str("tool", string.Empty);
+                        if (string.IsNullOrEmpty(refId)) refId = role.Str("capability", string.Empty);
                     }
                     m.Components.Add(new UnitComponentInfo
                     {
@@ -370,9 +373,15 @@ namespace TacSim.UI
                         var bay = new UnitStowageBayInfo
                         {
                             Id = kv.Key,
-                            MaxMassKg = limits.IsObject && limits.ContainsKey("si.mass_kg") ? (double?)limits.Double("si.mass_kg", 0.0) : null,
-                            MaxVolumeL = limits.IsObject && limits.ContainsKey("si.volume_l") ? (double?)limits.Double("si.volume_l", 0.0) : null,
-                            MaxItems = kv.Value.ContainsKey("maximum_items") ? (int?)kv.Value.Int("maximum_items", 0) : null,
+                            MaxMassKg = limits.IsObject && limits.ContainsKey("si.mass_kg") && (limits["si.mass_kg"].Kind == JsonKind.Int || limits["si.mass_kg"].Kind == JsonKind.Float)
+                                ? (double?)limits.Double("si.mass_kg", 0.0)
+                                : null,
+                            MaxVolumeL = limits.IsObject && limits.ContainsKey("si.volume_l") && (limits["si.volume_l"].Kind == JsonKind.Int || limits["si.volume_l"].Kind == JsonKind.Float)
+                                ? (double?)limits.Double("si.volume_l", 0.0)
+                                : null,
+                            MaxItems = kv.Value.ContainsKey("maximum_items") && (kv.Value["maximum_items"].Kind == JsonKind.Int || kv.Value["maximum_items"].Kind == JsonKind.Float)
+                                ? (int?)kv.Value.Int("maximum_items", 0)
+                                : null,
                         };
                         ContentStudioCatalog.ReadStringList(kv.Value["accepts"], bay.Accepts);
                         m.Stowage.Add(bay);
@@ -569,7 +578,23 @@ namespace TacSim.UI
                     adj[ex.From].Add(ex.To);
                     adj[ex.To].Add(ex.From);
                 }
-                string start = roomSet.Contains(m.InteriorSpace) ? m.InteriorSpace : m.InteriorRooms[0].Id;
+                string start = null;
+                if (roomSet.Contains(m.InteriorSpace))
+                {
+                    start = m.InteriorSpace;
+                }
+                else
+                {
+                    for (int i = 0; i < m.InteriorRooms.Count; i++)
+                    {
+                        if (m.InteriorRooms[i].Kind == "walkable")
+                        {
+                            start = m.InteriorRooms[i].Id;
+                            break;
+                        }
+                    }
+                    if (string.IsNullOrEmpty(start)) start = m.InteriorRooms[0].Id;
+                }
                 var seen = new HashSet<string>(StringComparer.Ordinal) { start };
                 var q = new Queue<string>();
                 q.Enqueue(start);
@@ -608,7 +633,7 @@ namespace TacSim.UI
             {
                 if (secArr[i].Str("id", string.Empty) != sectionId) continue;
                 var facets = secArr[i]["facets"].AsArray();
-                if (facets == null) return next;
+                if (facets == null) return doc;
                 for (int j = 0; j < facets.Count; j++)
                 {
                     int cur = facets[j].Int("armor", 0);
@@ -802,6 +827,35 @@ namespace TacSim.UI
         public static JsonNode RemoveInteriorRoom(JsonNode doc, string roomId)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(roomId)) return doc;
+            if (!TryFindUnitDef(doc, out _, out JsonNode rawDef)) return doc;
+            var rawInterior = rawDef["interior"];
+            var rawRooms = rawInterior.IsObject ? rawInterior["rooms"].AsArray() : null;
+            if (rawRooms == null) return doc;
+            bool touched = false;
+            for (int i = 0; i < rawRooms.Count && !touched; i++)
+                if (rawRooms[i].Str("id", string.Empty) == roomId) touched = true;
+            var rawExits = rawInterior["exits"].AsArray();
+            if (rawExits != null)
+            {
+                for (int i = 0; i < rawExits.Count && !touched; i++)
+                    if (rawExits[i].Str("from", string.Empty) == roomId || rawExits[i].Str("to", string.Empty) == roomId) touched = true;
+            }
+            var rawGauges = rawInterior["gauges"].AsObject();
+            if (rawGauges != null && !touched)
+            {
+                foreach (var kv in rawGauges)
+                {
+                    var gArr = kv.Value.AsArray();
+                    if (gArr == null) continue;
+                    for (int i = 0; i < gArr.Count; i++)
+                    {
+                        if (gArr[i].AsString(string.Empty) == roomId) { touched = true; break; }
+                    }
+                    if (touched) break;
+                }
+            }
+            if (!touched) return doc;
+
             var next = doc.Clone();
             if (!TryFindUnitDef(next, out _, out JsonNode def)) return doc;
             var interior = def["interior"];
@@ -859,8 +913,11 @@ namespace TacSim.UI
             if (!TryFindUnitDef(next, out _, out JsonNode def)) return doc;
             if (!def["logistics"].IsObject) def["logistics"] = JsonNode.NewObject();
             var log = def["logistics"];
-            if (dryMassT.HasValue) log["dry_mass_t"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(dryMassT.Value)));
-            if (accelMg.HasValue || exhaustKms.HasValue)
+            if (dryMassT.HasValue && !double.IsNaN(dryMassT.Value) && !double.IsInfinity(dryMassT.Value))
+                log["dry_mass_t"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(dryMassT.Value, MidpointRounding.AwayFromZero)));
+            bool validAccel = accelMg.HasValue && !double.IsNaN(accelMg.Value) && !double.IsInfinity(accelMg.Value);
+            bool validExhaust = exhaustKms.HasValue && !double.IsNaN(exhaustKms.Value) && !double.IsInfinity(exhaustKms.Value);
+            if (validAccel || validExhaust)
             {
                 if (!log["drive"].IsObject)
                 {
@@ -871,8 +928,8 @@ namespace TacSim.UI
                 if (!log["drive"]["law"].IsObject) log["drive"]["law"] = JsonNode.NewObject();
                 if (!log["drive"]["law"]["flip"].IsObject) log["drive"]["law"]["flip"] = JsonNode.NewObject();
                 var flip = log["drive"]["law"]["flip"];
-                if (accelMg.HasValue) flip["accel_mg"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(accelMg.Value)));
-                if (exhaustKms.HasValue) flip["exhaust_kms"] = JsonNode.FromLong(Math.Max(100L, (long)Math.Round(exhaustKms.Value)));
+                if (validAccel) flip["accel_mg"] = JsonNode.FromLong(Math.Max(1L, (long)Math.Round(accelMg.Value, MidpointRounding.AwayFromZero)));
+                if (validExhaust) flip["exhaust_kms"] = JsonNode.FromLong(Math.Max(100L, (long)Math.Round(exhaustKms.Value, MidpointRounding.AwayFromZero)));
             }
             return next;
         }
@@ -920,8 +977,9 @@ namespace TacSim.UI
                 var ex = JsonNode.NewObject();
                 ex["from"] = JsonNode.FromString(connectFrom);
                 ex["to"] = JsonNode.FromString(roomId);
+                string roomLabel = string.IsNullOrWhiteSpace(name) ? roomId : name.Trim();
                 var names = JsonNode.NewArray();
-                names.Add(JsonNode.FromString($"{name} <{char.ToUpperInvariant(roomId[0])}>;{roomId}"));
+                names.Add(JsonNode.FromString($"{roomLabel} <{char.ToUpperInvariant(roomId[0])}>;{roomId}"));
                 names.Add(JsonNode.FromString($"{connectFrom} <O>;o;{connectFrom}"));
                 ex["names"] = names;
                 interior["exits"].Add(ex);

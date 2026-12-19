@@ -125,6 +125,13 @@ namespace TacSim.Tests
             var fqImpact = TacSimGlobalSearchModel.FindEntityReferences("neighborhood.ceres_freeport.room.c02_dock", cat);
             Assert.IsFalse(fqImpact.SafeToRename);
             Assert.IsTrue(fqImpact.References.Exists(r => r.SourceKind == "Port Room Binding"));
+
+            // Dynamic lane pack resolution for ports & clean "model none" fallback on unmodelled looks
+            cat.Packs.Add(new StudioPackSummary { Id = "tacsim.lane.vesta_pallas", RepoPath = "lane/vesta_pallas.json", Family = "corridor", Version = 1 });
+            Assert.AreEqual("tacsim.lane.vesta_pallas", TacSimGlobalSearchModel.SearchCatalog(cat, "ceres_port", "port")[0].PackId);
+            Assert.AreEqual("tacsim.lane.vesta_pallas", TacSimGlobalSearchModel.FindEntityReferences("neighborhood.ceres_freeport", cat).References.Find(r => r.SourceKind == "Port").SourcePackId);
+            cat.Looks.Add(new StudioLookCatalogEntry { Id = "crates/mush-pixel/looks/unmodelled.json", RepoPath = "crates/mush-pixel/looks/unmodelled.json", Label = "Unmodelled Drone", Short = "UD", Model = string.Empty });
+            Assert.That(TacSimGlobalSearchModel.SearchCatalog(cat, "Unmodelled Drone", "look")[0].Subtitle, Does.Contain("model none"));
         }
 
         [Test]
@@ -132,6 +139,9 @@ namespace TacSim.Tests
         {
             var ws1 = new ContentWorkspaceChangeSet();
             ws1.StageEdit("tacsim.pack.line_tank", "units/line_tank.json", JsonNode.Parse(@"{""v"":1}"), JsonNode.Parse(@"{""v"":2}"));
+            ws1.Get("tacsim.pack.line_tank").LatchedVersion = 3;
+            ws1.Get("tacsim.pack.line_tank").PreserveHistorical = true;
+            ws1.Get("tacsim.pack.line_tank").Refusals.Add("needs sign");
             ws1.StageEdit("crates/mush-pixel/looks/tracked_tank.json", "crates/mush-pixel/looks/tracked_tank.json", null, JsonNode.Parse(@"{""label"":""Tank""}"));
 
             string snap = ws1.ExportSnapshotJson();
@@ -139,7 +149,18 @@ namespace TacSim.Tests
             bool ok = ws2.ImportSnapshotJson(snap, out int count, out string err);
             Assert.IsTrue(ok, err);
             Assert.AreEqual(2, count);
-            Assert.AreEqual(2, ws2.Get("tacsim.pack.line_tank").CurrentDoc.Int("v", 0));
+            var restored = ws2.Get("tacsim.pack.line_tank");
+            Assert.AreEqual(2, restored.CurrentDoc.Int("v", 0));
+            Assert.AreEqual(3, restored.LatchedVersion);
+            Assert.IsTrue(restored.PreserveHistorical);
+            Assert.AreEqual(1, restored.Refusals.Count);
+
+            // Cross-client compatibility: Web snapshot using baselineDoc imports cleanly into Unity
+            string webSnap = @"{ ""schema"": 1, ""files"": [{ ""id"": ""  tacsim.pack.dray  "", ""repoPath"": ""  units/dray.json  "", ""baselineDoc"": { ""v"": 1 }, ""currentDoc"": { ""v"": 2 }, ""latchedVersion"": 1, ""preserveHistorical"": true }] }";
+            Assert.IsTrue(ws2.ImportSnapshotJson(webSnap, out int webCount, out _));
+            Assert.AreEqual(1, webCount);
+            Assert.That(ws2.Get("tacsim.pack.dray").BaselinePrettyJson, Does.Contain("\"v\": 1"));
+            Assert.IsTrue(ws2.Get("tacsim.pack.dray").PreserveHistorical);
 
             bool bad = ws2.ImportSnapshotJson("{not-json", out _, out string badErr);
             Assert.IsFalse(bad);

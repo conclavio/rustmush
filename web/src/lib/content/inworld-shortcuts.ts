@@ -42,7 +42,7 @@ export function resolveRoomShortcut(
       const matchedRoom =
         (atlasEntry && station.rooms.find((r) => r.id === atlasEntry)) ||
         station.rooms.find(
-          (r) => r.name.toLowerCase() === room.name.trim().toLowerCase(),
+          (r) => r.name.trim().toLowerCase() === room.name.trim().toLowerCase(),
         ) ||
         station.rooms[0];
       return {
@@ -61,8 +61,8 @@ export function resolveRoomShortcut(
   for (const st of catalog.stations) {
     for (const rm of st.rooms) {
       if (
-        rm.id.toLowerCase() === targetName ||
-        rm.name.toLowerCase() === targetName
+        rm.id.trim().toLowerCase() === targetName ||
+        rm.name.trim().toLowerCase() === targetName
       ) {
         return {
           tab: "stations",
@@ -87,7 +87,8 @@ export function resolveNearbyNpcShortcuts(
   catalog: CatalogData | null | undefined,
   maxCount = 6,
 ): StudioJumpTarget[] {
-  if (!room || !catalog || catalog.npcs.length === 0) return [];
+  const cap = Number.isFinite(maxCount) ? Math.max(0, Math.trunc(maxCount)) : 6;
+  if (!room || !catalog || catalog.npcs.length === 0 || cap === 0) return [];
 
   const occupantNames = new Set(
     (room.contents ?? [])
@@ -100,7 +101,7 @@ export function resolveNearbyNpcShortcuts(
   const seen = new Set<string>();
 
   const pushNpc = (n: CatalogData["npcs"][number]) => {
-    if (seen.has(n.entry_id) || results.length >= maxCount) return;
+    if (seen.has(n.entry_id) || results.length >= cap) return;
     seen.add(n.entry_id);
     results.push({
       tab: "npcs",

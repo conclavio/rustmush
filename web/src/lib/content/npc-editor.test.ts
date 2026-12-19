@@ -159,4 +159,26 @@ describe("npc-editor (Cut CS.1)", () => {
     });
     expect(extractLorePools(nextDoc)[0]?.entries).toHaveLength(2);
   });
+
+  it("never adds self pack ID to manifest.requires and guards non-finite numeric fields", () => {
+    const selfDoc = {
+      manifest: { id: "neighborhood.ceres_freeport", version: 4, kind: "neighborhood", requires: [] },
+      entries: {
+        "npc.local": {
+          kind: "npc",
+          def: {
+            name: "Local",
+            room: "room.c01",
+            room_pack: "neighborhood.ceres_freeport",
+            profile: { cooldown_s: Number.NaN, daily_tokens: Number.POSITIVE_INFINITY },
+          },
+        },
+      },
+    };
+    const [npc] = extractNpcModels(selfDoc);
+    expect(npc?.cooldownS).toBeNull();
+    expect(npc?.dailyTokens).toBeNull();
+    const applied = applyNpcModelToDoc(selfDoc, npc!) as { manifest: { requires: Array<{ id: string }> } };
+    expect(applied.manifest.requires.some((r) => r.id === "neighborhood.ceres_freeport")).toBe(false);
+  });
 });

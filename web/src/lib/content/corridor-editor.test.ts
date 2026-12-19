@@ -339,4 +339,25 @@ describe("corridor-editor (CS.4 & CS.5b)", () => {
       "Solid pressure bulkhead.",
     );
   });
+
+  it("guards out-of-range org/vendor indices, non-finite site metrics, and no-op detail removals", () => {
+    const portDef = extractCorridorEntries(sampleLane).find((e) => e.id === "ceres_port")!.def;
+    expect(updatePortOrg(portDef, -1, { name: "Bad" })).toBe(portDef);
+    expect(updatePortOrg(portDef, 99, { name: "Bad" })).toBe(portDef);
+    expect(removePortOrg(portDef, -1)).toBe(portDef);
+    expect(removePortOrg(portDef, 99)).toBe(portDef);
+    expect(removePortVendor(portDef, -1)).toBe(portDef);
+    expect(removePortVendor(portDef, 99)).toBe(portDef);
+
+    const cleanedSite = updatePortSiteBlock(portDef, "A", {
+      prospectivity: Number.NaN,
+      worked_permille: Number.POSITIVE_INFINITY,
+    });
+    const blkA = extractPortSite(cleanedSite)?.blocks.find((b) => b.id === "A");
+    expect(blkA?.prospectivity).toBe(0);
+    expect(blkA?.worked_permille).toBe(0);
+
+    const roomDef = { name: "Dock", details: { hatch: "Steel hatch." } };
+    expect(removeRoomDetail(roomDef, "nonexistent")).toBe(roomDef);
+  });
 });

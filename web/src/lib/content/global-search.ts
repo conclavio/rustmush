@@ -58,6 +58,16 @@ function matchScore(queryLower: string, primary: string, secondary: string): num
   return 0;
 }
 
+function resolveLanePackId(catalog: CatalogData): string {
+  const lanePack = catalog.packs.find(
+    (pk) =>
+      pk.repo_path.startsWith("lane/") ||
+      pk.repo_path.includes("/lane/") ||
+      pk.id.startsWith("tacsim.lane."),
+  );
+  return lanePack?.id ?? "tacsim.lane.ceres_phobos";
+}
+
 function tabForPackFamily(family: string, id: string, repoPath: string): StudioSubTab {
   if (
     id.startsWith("neighborhood.") ||
@@ -204,14 +214,16 @@ export function searchCatalog(
 
   if (allow("model")) {
     for (const m of catalog.models) {
-      const sc = matchScore(q, m.id, `${m.asset_pack} ${m.size_cm[0]}x${m.size_cm[1]}`);
+      const wCm = m.size_cm?.[0] ?? 0;
+      const hCm = m.size_cm?.[1] ?? 0;
+      const sc = matchScore(q, m.id, `${m.asset_pack} ${wCm}x${hCm}`);
       if (sc > 0) {
         const ownerLook = catalog.looks.find((l) => l.model === m.id);
         hits.push({
           kind: "model",
           entityId: m.id,
           title: m.id,
-          subtitle: `${m.size_cm[0]}x${m.size_cm[1]} cm · ${m.asset_pack}`,
+          subtitle: `${wCm}x${hCm} cm · ${m.asset_pack}`,
           packId: ownerLook?.id ?? catalog.looks[0]?.id ?? "",
           tab: "looks",
           badge: ownerLook ? "In Use" : "Baked",
@@ -222,6 +234,7 @@ export function searchCatalog(
   }
 
   if (allow("port")) {
+    const lanePackId = resolveLanePackId(catalog);
     for (const p of catalog.ports) {
       const sec = `${p.id} ${p.location} ${p.area} ${p.orgs.join(" ")} ${p.vendors.join(" ")}`;
       const sc = matchScore(q, p.venue || p.id, sec);
@@ -231,7 +244,7 @@ export function searchCatalog(
           entityId: p.id,
           title: `${p.venue || p.id} (${p.id})`,
           subtitle: `${p.area} · ${p.orgs.length} org(s) · ${p.vendors.length} vendor(s)`,
-          packId: "tacsim.lane.ceres_phobos",
+          packId: lanePackId,
           tab: "corridor",
           badge: "Port",
           score: sc,
@@ -278,7 +291,8 @@ export function searchCatalog(
   }
 
   hits.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
-  return hits.slice(0, Math.max(1, limit));
+  const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.trunc(limit)) : 40;
+  return hits.slice(0, safeLimit);
 }
 
 /**
@@ -298,11 +312,12 @@ export function findEntityReferences(
   }
 
   // 1. Check Ports referencing station area, room IDs, or vendors/orgs
+  const lanePackId = resolveLanePackId(catalog);
   for (const p of catalog.ports) {
     if (p.area === id) {
       refs.push({
         sourceKind: "Port",
-        sourcePackId: "tacsim.lane.ceres_phobos",
+        sourcePackId: lanePackId,
         sourceTab: "corridor",
         sourceLabel: `${p.venue || p.id} (${p.id})`,
         relation: "Port area binds to this station neighborhood pack",
@@ -316,7 +331,7 @@ export function findEntityReferences(
       ) {
         refs.push({
           sourceKind: "Port Room Binding",
-          sourcePackId: "tacsim.lane.ceres_phobos",
+          sourcePackId: lanePackId,
           sourceTab: "corridor",
           sourceLabel: `${p.venue || p.id} :: ${role}`,
           relation: `Port role "${role}" points to ${roomRef}`,
@@ -326,7 +341,7 @@ export function findEntityReferences(
     if (p.vendors.includes(id) || p.orgs.includes(id)) {
       refs.push({
         sourceKind: "Port Vendor/Org",
-        sourcePackId: "tacsim.lane.ceres_phobos",
+        sourcePackId: lanePackId,
         sourceTab: "corridor",
         sourceLabel: p.id,
         relation: "Listed in port orgs/vendors",

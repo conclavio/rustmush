@@ -862,6 +862,16 @@ namespace TacSim.UI
                 item["checked"] = JsonNode.FromBool(f.IsChecked);
                 item["digest"] = JsonNode.FromString(f.Digest ?? string.Empty);
                 item["cascade"] = JsonNode.FromBool(f.IsCascade);
+                if (f.LatchedVersion.HasValue)
+                    item["latchedVersion"] = JsonNode.FromLong(f.LatchedVersion.Value);
+                item["preserveHistorical"] = JsonNode.FromBool(f.PreserveHistorical);
+                if (f.Refusals.Count > 0)
+                {
+                    var refArr = JsonNode.NewArray();
+                    for (int r = 0; r < f.Refusals.Count; r++)
+                        refArr.Add(JsonNode.FromString(f.Refusals[r]));
+                    item["refusals"] = refArr;
+                }
                 arr.Add(item);
             }
             root["files"] = arr;
@@ -903,19 +913,30 @@ namespace TacSim.UI
             {
                 var f = arr[i];
                 if (!f.IsObject) continue;
-                string id = f.Str("id", string.Empty);
-                string repoPath = f.Str("repoPath", string.Empty);
+                string id = f.Str("id", string.Empty).Trim();
+                string repoPath = f.Str("repoPath", string.Empty).Trim();
                 if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(repoPath)) continue;
-                next[id] = new StagedContentFile
+                string baseline = f.Str("baselinePrettyJson", string.Empty);
+                if (string.IsNullOrEmpty(baseline) && f.ContainsKey("baselineDoc") && !f["baselineDoc"].IsNull)
+                    baseline = f["baselineDoc"].ToPrettyJson();
+                int? latchedVer = f.ContainsKey("latchedVersion") &&
+                                  (f["latchedVersion"].Kind == JsonKind.Int || f["latchedVersion"].Kind == JsonKind.Float)
+                    ? (int?)f.Int("latchedVersion", 0)
+                    : null;
+                var restored = new StagedContentFile
                 {
                     Id = id,
                     RepoPath = repoPath,
-                    BaselinePrettyJson = f.Str("baselinePrettyJson", string.Empty),
+                    BaselinePrettyJson = baseline,
                     CurrentDoc = f["currentDoc"].IsObject ? f["currentDoc"].Clone() : JsonNode.NewObject(),
                     IsChecked = f.Bool("checked", false),
                     Digest = f.Str("digest", string.Empty),
                     IsCascade = f.Bool("cascade", false),
+                    LatchedVersion = latchedVer,
+                    PreserveHistorical = f.Bool("preserveHistorical", false),
                 };
+                ContentStudioCatalog.ReadStringList(f["refusals"], restored.Refusals);
+                next[id] = restored;
             }
             _files.Clear();
             foreach (var kv in next) _files[kv.Key] = kv.Value;
@@ -942,6 +963,9 @@ namespace TacSim.UI
         public readonly List<string> Duties = new List<string> { "recovery" };
         public long FeeMinor = 50000;
         public long DailyWageMinor = 2500;
+        public string EntryKey = string.Empty;
+        public string EntryKind = "crew_for_hire";
+        public string MissionScope = string.Empty;
     }
 
     public sealed class StudioPassengerTerms
@@ -950,9 +974,13 @@ namespace TacSim.UI
         public string Origin = "ceres_port";
         public string Destination = "stickney_port";
         public long FareMinor = 45000;
+        public long? OpeningFareMinor;
+        public long? MaxFareMinor;
+        public long? FundingMinor;
         public int DeadlineDays = 14;
         public string Opening = string.Empty;
         public string Settled = string.Empty;
+        public string EntryKey = string.Empty;
     }
 
     public sealed class StudioNpcModel
@@ -1203,6 +1231,20 @@ namespace TacSim.UI
             return 1;
         }
 
+        private static int InferRequiredPackVersion(string packId)
+        {
+            if (!string.IsNullOrEmpty(packId) && packId.StartsWith("neighborhood.", StringComparison.Ordinal))
+                return RequiredNeighborhoodVersion(packId);
+            if (string.Equals(packId, "tacsim.passengers.stickney", StringComparison.Ordinal))
+                return 2;
+            return 1;
+        }
+
+        private static bool IsNumericNode(JsonNode node)
+        {
+            return node != null && (node.Kind == JsonKind.Int || node.Kind == JsonKind.Float);
+        }
+
         // ---- NPC & Cast ----
 
         public static List<StudioNpcModel> ExtractNpcModels(JsonNode doc)
@@ -1230,7 +1272,9 @@ namespace TacSim.UI
                 if (string.Equals(kind, "crew_for_hire", StringComparison.Ordinal) ||
                     string.Equals(kind, "crew_offer", StringComparison.Ordinal))
                 {
-                    var termsNode = def["terms"].IsObject ? def["terms"] : def;
+                    var termsNode = string.Equals(kind, "crew_offer", StringComparison.Ordinal) && def["terms"].IsObject
+                        ? def["terms"]
+                        : def;
                     var ct = new StudioCrewTerms
                     {
                         Schema = 1,
@@ -1238,6 +1282,9 @@ namespace TacSim.UI
                         Port = termsNode.Str("port", "ceres_port"),
                         FeeMinor = termsNode.Long("fee_minor", 50000),
                         DailyWageMinor = termsNode.Long("daily_wage_minor", 2500),
+                        EntryKey = kv.Key,
+                        EntryKind = string.Equals(kind, "crew_offer", StringComparison.Ordinal) ? "crew_offer" : "crew_for_hire",
+                        MissionScope = termsNode.Str("mission_scope", string.Empty),
                     };
                     ct.Duties.Clear();
                     var dutiesArr = termsNode["duties"].AsArray();
@@ -1255,15 +1302,30 @@ namespace TacSim.UI
                 }
                 else if (string.Equals(kind, "passenger", StringComparison.Ordinal))
                 {
+                    long? openingFare = def.ContainsKey("opening_fare_minor") && IsNumericNode(def["opening_fare_minor"])
+                        ? (long?)def.Long("opening_fare_minor", 0)
+                        : null;
+                    long? maxFare = def.ContainsKey("max_fare_minor") && IsNumericNode(def["max_fare_minor"])
+                        ? (long?)def.Long("max_fare_minor", 0)
+                        : null;
+                    long? funding = def.ContainsKey("funding_minor") && IsNumericNode(def["funding_minor"])
+                        ? (long?)def.Long("funding_minor", 0)
+                        : null;
                     passengerByNpc[npcRef] = new StudioPassengerTerms
                     {
                         Npc = npcRef,
                         Origin = def.Str("origin", "ceres_port"),
                         Destination = def.Str("destination", "stickney_port"),
-                        FareMinor = def.Long("fare_minor", def.Long("opening_fare_minor", 40000)),
+                        FareMinor = def.ContainsKey("fare_minor") && IsNumericNode(def["fare_minor"])
+                            ? def.Long("fare_minor", 40000)
+                            : (openingFare ?? 40000),
+                        OpeningFareMinor = openingFare,
+                        MaxFareMinor = maxFare,
+                        FundingMinor = funding,
                         DeadlineDays = def.Int("deadline_days", 14),
                         Opening = def.Str("opening", string.Empty),
                         Settled = def.Str("settled", string.Empty),
+                        EntryKey = kv.Key,
                     };
                 }
             }
@@ -1300,10 +1362,10 @@ namespace TacSim.UI
                     RoomPack = def.Str("room_pack", defaultRoomPack),
                     Room = def.Str("room", "room.c04_concourse"),
                     Enabled = !profile.IsObject || profile.Bool("enabled", true),
-                    CooldownSeconds = profile.IsObject && profile.ContainsKey("cooldown_s") && !profile["cooldown_s"].IsNull
+                    CooldownSeconds = profile.IsObject && profile.ContainsKey("cooldown_s") && IsNumericNode(profile["cooldown_s"])
                         ? (int?)profile.Int("cooldown_s", 15)
                         : null,
-                    DailyTokens = profile.IsObject && profile.ContainsKey("daily_tokens") && !profile["daily_tokens"].IsNull
+                    DailyTokens = profile.IsObject && profile.ContainsKey("daily_tokens") && IsNumericNode(profile["daily_tokens"])
                         ? (long?)profile.Long("daily_tokens", 0)
                         : null,
                     Persona = profile.IsObject ? profile.Str("persona", string.Empty) : string.Empty,
@@ -1432,36 +1494,85 @@ namespace TacSim.UI
             npcEntry["def"] = npcDef;
             entries[model.EntryId] = npcEntry;
 
+            string crewKey = model.CrewTerms != null && !string.IsNullOrWhiteSpace(model.CrewTerms.EntryKey)
+                ? model.CrewTerms.EntryKey.Trim()
+                : $"crew_for_hire.{model.Slug}";
+            string passKey = model.PassengerTerms != null && !string.IsNullOrWhiteSpace(model.PassengerTerms.EntryKey)
+                ? model.PassengerTerms.EntryKey.Trim()
+                : $"passenger.{model.Slug}";
+
             if (string.Equals(model.Role, "crew", StringComparison.Ordinal) && model.CrewTerms != null)
             {
-                string crewKey = $"crew.{model.Slug}";
-                var crewDef = JsonNode.NewObject();
-                crewDef["schema"] = JsonNode.FromLong(1);
-                crewDef["npc"] = JsonNode.FromString(model.EntryId);
-                crewDef["port"] = JsonNode.FromString(model.CrewTerms.Port ?? "ceres_port");
-                crewDef["duties"] = ToStringArrayNode(model.CrewTerms.Duties);
-                crewDef["fee_minor"] = JsonNode.FromLong(model.CrewTerms.FeeMinor);
-                crewDef["daily_wage_minor"] = JsonNode.FromLong(model.CrewTerms.DailyWageMinor);
+                entries.RemoveKey(passKey);
+                entries.RemoveKey($"passenger.{model.Slug}");
                 var crewEntry = JsonNode.NewObject();
-                crewEntry["kind"] = JsonNode.FromString("crew_for_hire");
-                crewEntry["def"] = crewDef;
+                if (string.Equals(model.CrewTerms.EntryKind, "crew_offer", StringComparison.Ordinal))
+                {
+                    var terms = JsonNode.NewObject();
+                    terms["duties"] = ToStringArrayNode(model.CrewTerms.Duties);
+                    terms["mission_scope"] = JsonNode.FromString(
+                        !string.IsNullOrWhiteSpace(model.CrewTerms.MissionScope)
+                            ? model.CrewTerms.MissionScope
+                            : "subordinate_operator");
+                    terms["port"] = JsonNode.FromString(model.CrewTerms.Port ?? "ceres_port");
+                    terms["schema"] = JsonNode.FromLong(1);
+                    var crewDef = JsonNode.NewObject();
+                    crewDef["npc"] = JsonNode.FromString(model.EntryId);
+                    crewDef["terms"] = terms;
+                    crewEntry["kind"] = JsonNode.FromString("crew_offer");
+                    crewEntry["def"] = crewDef;
+                }
+                else
+                {
+                    var crewDef = JsonNode.NewObject();
+                    crewDef["schema"] = JsonNode.FromLong(1);
+                    crewDef["npc"] = JsonNode.FromString(model.EntryId);
+                    crewDef["port"] = JsonNode.FromString(model.CrewTerms.Port ?? "ceres_port");
+                    crewDef["duties"] = ToStringArrayNode(model.CrewTerms.Duties);
+                    crewDef["fee_minor"] = JsonNode.FromLong(model.CrewTerms.FeeMinor);
+                    crewDef["daily_wage_minor"] = JsonNode.FromLong(model.CrewTerms.DailyWageMinor);
+                    crewEntry["kind"] = JsonNode.FromString("crew_for_hire");
+                    crewEntry["def"] = crewDef;
+                }
                 entries[crewKey] = crewEntry;
             }
             else if (string.Equals(model.Role, "passenger", StringComparison.Ordinal) && model.PassengerTerms != null)
             {
-                string passKey = $"passenger.{model.Slug}";
+                entries.RemoveKey(crewKey);
+                entries.RemoveKey($"crew_for_hire.{model.Slug}");
+                entries.RemoveKey($"crew.{model.Slug}");
                 var passDef = JsonNode.NewObject();
                 passDef["npc"] = JsonNode.FromString(model.EntryId);
                 passDef["origin"] = JsonNode.FromString(model.PassengerTerms.Origin ?? "ceres_port");
                 passDef["destination"] = JsonNode.FromString(model.PassengerTerms.Destination ?? "stickney_port");
-                passDef["fare_minor"] = JsonNode.FromLong(model.PassengerTerms.FareMinor);
-                passDef["deadline_days"] = JsonNode.FromLong(model.PassengerTerms.DeadlineDays);
-                passDef["opening"] = JsonNode.FromString(model.PassengerTerms.Opening ?? string.Empty);
-                passDef["settled"] = JsonNode.FromString(model.PassengerTerms.Settled ?? string.Empty);
+                if (model.PassengerTerms.OpeningFareMinor.HasValue)
+                {
+                    long openFare = model.PassengerTerms.OpeningFareMinor.Value;
+                    long maxFare = model.PassengerTerms.MaxFareMinor ?? openFare;
+                    long funding = model.PassengerTerms.FundingMinor ?? maxFare;
+                    passDef["opening_fare_minor"] = JsonNode.FromLong(openFare);
+                    passDef["max_fare_minor"] = JsonNode.FromLong(maxFare);
+                    passDef["funding_minor"] = JsonNode.FromLong(funding);
+                }
+                else
+                {
+                    passDef["fare_minor"] = JsonNode.FromLong(model.PassengerTerms.FareMinor);
+                    passDef["deadline_days"] = JsonNode.FromLong(model.PassengerTerms.DeadlineDays);
+                    passDef["opening"] = JsonNode.FromString(model.PassengerTerms.Opening ?? string.Empty);
+                    passDef["settled"] = JsonNode.FromString(model.PassengerTerms.Settled ?? string.Empty);
+                }
                 var passEntry = JsonNode.NewObject();
                 passEntry["kind"] = JsonNode.FromString("passenger");
                 passEntry["def"] = passDef;
                 entries[passKey] = passEntry;
+            }
+            else
+            {
+                entries.RemoveKey(crewKey);
+                entries.RemoveKey($"crew_for_hire.{model.Slug}");
+                entries.RemoveKey($"crew.{model.Slug}");
+                entries.RemoveKey(passKey);
+                entries.RemoveKey($"passenger.{model.Slug}");
             }
 
             EnsureManifestRequires(next, model.RoomPack);
@@ -1506,7 +1617,15 @@ namespace TacSim.UI
             if (model.CrewTerms != null)
                 model.CrewTerms.Port = port.Id;
             if (model.PassengerTerms != null)
+            {
                 model.PassengerTerms.Origin = port.Id;
+                if (string.Equals(model.PassengerTerms.Destination, port.Id, StringComparison.Ordinal))
+                {
+                    model.PassengerTerms.Destination = string.Equals(port.Id, "ceres_port", StringComparison.Ordinal)
+                        ? "stickney_port"
+                        : "ceres_port";
+                }
+            }
 
             string newPortTag = $"port_{port.Venue}";
             for (int i = model.Tags.Count - 1; i >= 0; i--)
@@ -1678,10 +1797,13 @@ namespace TacSim.UI
             var next = doc != null && doc.IsObject ? doc.Clone() : JsonNode.NewObject();
             if (!next["entries"].IsObject)
                 next["entries"] = JsonNode.NewObject();
+            string selfPackId = next["manifest"].IsObject ? next["manifest"].Str("id", string.Empty).Trim() : string.Empty;
 
             var def = JsonNode.NewObject();
             def["npc"] = JsonNode.FromString(quest.Npc ?? "npc.oduya");
-            def["npc_pack"] = JsonNode.FromString(quest.NpcPack ?? "neighborhood.ceres_freeport");
+            string npcPack = (quest.NpcPack ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(npcPack) && !string.Equals(npcPack, selfPackId, StringComparison.Ordinal))
+                def["npc_pack"] = JsonNode.FromString(npcPack);
             def["title"] = JsonNode.FromString(quest.Title ?? string.Empty);
             def["destination"] = JsonNode.FromString(quest.Destination ?? "ceres");
             def["introduction"] = JsonNode.FromString(quest.Introduction ?? string.Empty);
@@ -1690,11 +1812,15 @@ namespace TacSim.UI
             if (string.Equals(quest.PrerequisiteKind, "completed", StringComparison.Ordinal) &&
                 !string.IsNullOrWhiteSpace(quest.PrerequisiteQuest))
             {
+                string prereqRef = quest.PrerequisiteQuest.Trim();
                 var pre = JsonNode.NewObject();
                 var comp = JsonNode.NewObject();
-                comp["quest"] = JsonNode.FromString(quest.PrerequisiteQuest.Trim());
+                comp["quest"] = JsonNode.FromString(prereqRef);
                 pre["completed"] = comp;
                 def["prerequisite"] = pre;
+                int slashIdx = prereqRef.IndexOf('/');
+                if (slashIdx > 0)
+                    EnsureManifestRequires(next, prereqRef.Substring(0, slashIdx));
             }
             else if (string.Equals(quest.PrerequisiteKind, "paid_passage", StringComparison.Ordinal))
             {
@@ -1707,8 +1833,9 @@ namespace TacSim.UI
 
             if (!string.IsNullOrWhiteSpace(quest.TurnInNpc))
                 def["turn_in_npc"] = JsonNode.FromString(quest.TurnInNpc.Trim());
-            if (!string.IsNullOrWhiteSpace(quest.TurnInNpcPack))
-                def["turn_in_npc_pack"] = JsonNode.FromString(quest.TurnInNpcPack.Trim());
+            string turnInPack = (quest.TurnInNpcPack ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(turnInPack) && !string.Equals(turnInPack, selfPackId, StringComparison.Ordinal))
+                def["turn_in_npc_pack"] = JsonNode.FromString(turnInPack);
             if (!string.IsNullOrWhiteSpace(quest.TurnInDestination))
                 def["turn_in_destination"] = JsonNode.FromString(quest.TurnInDestination.Trim());
             if (!string.IsNullOrWhiteSpace(quest.Category))
@@ -1735,13 +1862,26 @@ namespace TacSim.UI
                 cpNode["title"] = JsonNode.FromString(cp.Title ?? string.Empty);
                 cpNode["room_pack"] = JsonNode.FromString(cp.RoomPack ?? "neighborhood.ceres_freeport");
                 cpNode["room_entry"] = JsonNode.FromString(cp.RoomEntry ?? "room.c05_registry");
-                if (!string.IsNullOrEmpty(cp.Detail))
-                    cpNode["detail"] = JsonNode.FromString(cp.Detail);
                 cpNode["instructions"] = JsonNode.FromString(cp.Instructions ?? string.Empty);
 
-                var objNode = SerializeQuestObjective(cp.Objective);
-                if (objNode != null)
-                    cpNode["objective"] = objNode;
+                bool isObservation = cp.Objective == null ||
+                                     string.Equals(cp.Objective.Kind, "observation", StringComparison.Ordinal);
+                if (isObservation)
+                {
+                    if (!string.IsNullOrEmpty(cp.Detail))
+                        cpNode["detail"] = JsonNode.FromString(cp.Detail);
+                }
+                else
+                {
+                    var objNode = SerializeQuestObjective(cp.Objective);
+                    if (objNode != null)
+                    {
+                        cpNode["objective"] = objNode;
+                        string objNpcPack = objNode.Str("npc_pack", string.Empty).Trim();
+                        if (!string.IsNullOrEmpty(objNpcPack))
+                            EnsureManifestRequires(next, objNpcPack);
+                    }
+                }
 
                 cpsArr.Add(cpNode);
                 EnsureManifestRequires(next, cp.RoomPack);
@@ -1752,9 +1892,9 @@ namespace TacSim.UI
             entry["kind"] = JsonNode.FromString("quest");
             entry["def"] = def;
             next["entries"][quest.EntryId] = entry;
-            EnsureManifestRequires(next, quest.NpcPack);
-            if (!string.IsNullOrWhiteSpace(quest.TurnInNpcPack))
-                EnsureManifestRequires(next, quest.TurnInNpcPack.Trim());
+            EnsureManifestRequires(next, npcPack);
+            if (!string.IsNullOrEmpty(turnInPack))
+                EnsureManifestRequires(next, turnInPack);
             return next;
         }
 
@@ -1860,8 +2000,8 @@ namespace TacSim.UI
                     double maxRangeCm = b.Double("max_range_cm", 0.0);
                     double dispMrad = b.Double("dispersion_mrad", 0.0);
                     double maxRangeM = maxRangeCm / 100.0;
-                    double dispRadiusM = Math.Round((maxRangeM * dispMrad) / 1000.0, 2);
-                    double flightTimeS = speedCms > 0.0 ? Math.Round(maxRangeCm / speedCms, 2) : 0.0;
+                    double dispRadiusM = Math.Round((maxRangeM * dispMrad) / 1000.0, 2, MidpointRounding.AwayFromZero);
+                    double flightTimeS = speedCms > 0.0 ? Math.Round(maxRangeCm / speedCms, 2, MidpointRounding.AwayFromZero) : 0.0;
                     summary.Bands.Add(new WeaponBandPreview
                     {
                         BandIndex = i + 1,
@@ -1874,14 +2014,14 @@ namespace TacSim.UI
             }
 
             summary.MaxRangeM = summary.Bands.Count > 0 ? summary.Bands[summary.Bands.Count - 1].MaxRangeM : 0.0;
-            summary.RoundsPerMinute = Math.Round((60000.0 / cycleMs) * burst, 1);
+            summary.RoundsPerMinute = Math.Round((60000.0 / cycleMs) * burst, 1, MidpointRounding.AwayFromZero);
             return summary;
         }
 
         public static HoldStowageSummary ComputeHoldStowage(double massKg, double volumeL, string stowage)
         {
-            double safeMass = Math.Max(1.0, massKg);
-            double safeVol = Math.Max(1.0, volumeL);
+            double safeMass = !double.IsNaN(massKg) && !double.IsInfinity(massKg) ? Math.Max(1.0, massKg) : 1.0;
+            double safeVol = !double.IsNaN(volumeL) && !double.IsInfinity(volumeL) ? Math.Max(1.0, volumeL) : 1.0;
             if (string.Equals(stowage, "stow.propellant", StringComparison.Ordinal) ||
                 string.Equals(stowage, "stow.provisions", StringComparison.Ordinal))
             {
@@ -1984,12 +2124,20 @@ namespace TacSim.UI
                 {
                     string origin = def.Str("origin", def.Str("from", "?"));
                     string dest = def.Str("destination", def.Str("to", "?"));
-                    double durS = def.Double("duration_seconds", 0.0);
-                    if (durS <= 0.0 && def["legs"].IsArray)
+                    double durS;
+                    if (def.ContainsKey("duration_seconds") && IsNumericNode(def["duration_seconds"]))
                     {
-                        var legs = def["legs"].AsArray();
-                        for (int i = 0; i < legs.Count; i++)
-                            durS += legs[i].Double("base_s", 0.0);
+                        durS = def.Double("duration_seconds", 0.0);
+                    }
+                    else
+                    {
+                        durS = 0.0;
+                        if (def["legs"].IsArray)
+                        {
+                            var legs = def["legs"].AsArray();
+                            for (int i = 0; i < legs.Count; i++)
+                                durS += legs[i].Double("base_s", 0.0);
+                        }
                     }
                     double days = durS / 86400.0;
                     result.Add(new CorridorEntrySummary
@@ -2048,6 +2196,32 @@ namespace TacSim.UI
                         Kind = "feature",
                         Label = def.Str("name", id),
                         Subtitle = $"feature | {def.Str("feature_kind", def.Str("kind", "wall"))}",
+                        ReadOnly = false,
+                        Def = def,
+                    });
+                }
+                else if (kind == "region")
+                {
+                    string name = def.Str("name", id);
+                    string body = def.Str("body", string.Empty);
+                    if (string.IsNullOrEmpty(body)) body = "sol";
+                    string surface = def["background"].IsObject ? def["background"].Str("surface", "regolith") : "regolith";
+                    double w = 0.0, h = 0.0;
+                    var ext = def["extent"].AsArray();
+                    if (ext != null && ext.Count >= 2 && ext[0].IsArray && ext[1].IsArray && ext[0].Count >= 2 && ext[1].Count >= 2)
+                    {
+                        w = Math.Abs(ext[1][0].AsDouble(0.0) - ext[0][0].AsDouble(0.0));
+                        h = Math.Abs(ext[1][1].AsDouble(0.0) - ext[0][1].AsDouble(0.0));
+                    }
+                    string subtitle = (w > 0.0 && h > 0.0)
+                        ? string.Format(CultureInfo.InvariantCulture, "{0} | {1} | {2:0.##}x{3:0.##}m", body, surface, w, h)
+                        : $"{body} | {surface} | region";
+                    result.Add(new CorridorEntrySummary
+                    {
+                        Id = id,
+                        Kind = "region",
+                        Label = name,
+                        Subtitle = subtitle,
                         ReadOnly = false,
                         Def = def,
                     });
@@ -2158,9 +2332,10 @@ namespace TacSim.UI
 
         public static JsonNode RemoveRoomDetail(JsonNode roomDef, string keyword)
         {
-            var next = roomDef != null && roomDef.IsObject ? roomDef.Clone() : JsonNode.NewObject();
-            if (next["details"].IsObject && !string.IsNullOrEmpty(keyword))
-                next["details"].RemoveKey(keyword);
+            if (roomDef == null || !roomDef.IsObject || string.IsNullOrEmpty(keyword)) return roomDef;
+            if (!roomDef["details"].IsObject || !roomDef["details"].ContainsKey(keyword)) return roomDef;
+            var next = roomDef.Clone();
+            next["details"].RemoveKey(keyword);
             return next;
         }
 
@@ -2194,7 +2369,7 @@ namespace TacSim.UI
             }
             var dep = JsonNode.NewObject();
             dep["id"] = JsonNode.FromString(depPackId);
-            dep["version"] = JsonNode.FromLong(RequiredNeighborhoodVersion(depPackId));
+            dep["version"] = JsonNode.FromLong(InferRequiredPackVersion(depPackId));
             manifest["requires"].Add(dep);
         }
     }

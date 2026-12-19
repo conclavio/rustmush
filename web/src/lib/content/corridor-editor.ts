@@ -249,7 +249,7 @@ export function extractCorridorEntries(
         kind: "region",
         label: name,
         subtitle:
-          w > 0 && h > 0
+          Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0
             ? `${body} · ${surface} · ${w}×${h}m`
             : `${body} · ${surface} · region`,
         readOnly: false,
@@ -317,6 +317,8 @@ export function updatePortOrg(
   index: number,
   patch: Partial<PortOrgDraft>,
 ): Record<string, unknown> {
+  const rawOrgs = Array.isArray(def.orgs) ? def.orgs : [];
+  if (index < 0 || index >= rawOrgs.length) return def;
   const next = JSON.parse(JSON.stringify(def)) as Record<string, unknown>;
   const orgs = Array.isArray(next.orgs) ? [...next.orgs] : [];
   const existing = asRecord(orgs[index]);
@@ -350,6 +352,8 @@ export function removePortOrg(
   def: Record<string, unknown>,
   index: number,
 ): Record<string, unknown> {
+  const rawOrgs = Array.isArray(def.orgs) ? def.orgs : [];
+  if (index < 0 || index >= rawOrgs.length) return def;
   const next = JSON.parse(JSON.stringify(def)) as Record<string, unknown>;
   const orgs = Array.isArray(next.orgs) ? [...next.orgs] : [];
   orgs.splice(index, 1);
@@ -431,6 +435,8 @@ export function updatePortVendor(
   index: number,
   draft: PortVendorDraft,
 ): Record<string, unknown> {
+  const rawVendors = Array.isArray(def.vendors) ? def.vendors : [];
+  if (index < 0 || index >= rawVendors.length) return def;
   const next = JSON.parse(JSON.stringify(def)) as Record<string, unknown>;
   const vendors = Array.isArray(next.vendors) ? [...next.vendors] : [];
   const existing = asRecord(vendors[index]);
@@ -512,6 +518,8 @@ export function removePortVendor(
   def: Record<string, unknown>,
   index: number,
 ): Record<string, unknown> {
+  const rawVendors = Array.isArray(def.vendors) ? def.vendors : [];
+  if (index < 0 || index >= rawVendors.length) return def;
   const next = JSON.parse(JSON.stringify(def)) as Record<string, unknown>;
   const vendors = Array.isArray(next.vendors) ? [...next.vendors] : [];
   vendors.splice(index, 1);
@@ -607,14 +615,14 @@ export function updatePortSiteBlock(
     }
   }
   if (patch.prospectivity !== undefined) {
-    if (patch.prospectivity > 0) {
+    if (Number.isFinite(patch.prospectivity) && patch.prospectivity > 0) {
       updated.prospectivity = patch.prospectivity;
     } else {
       delete updated.prospectivity;
     }
   }
   if (patch.worked_permille !== undefined) {
-    if (patch.worked_permille > 0) {
+    if (Number.isFinite(patch.worked_permille) && patch.worked_permille > 0) {
       updated.worked_permille = patch.worked_permille;
     } else {
       delete updated.worked_permille;
@@ -899,6 +907,8 @@ export function removeRoomDetail(
   def: Record<string, unknown>,
   keyword: string,
 ): Record<string, unknown> {
+  const rawDetails = asRecord(def.details);
+  if (!(keyword in rawDetails)) return def;
   const next = JSON.parse(JSON.stringify(def)) as Record<string, unknown>;
   const details = asRecord(next.details);
   delete details[keyword];
