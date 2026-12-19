@@ -37,6 +37,8 @@ import {
   foldMarketHistoryLine,
   foldMiningClaimsLines,
   foldPersonalMarketLines,
+  foldInventoryLotsLines,
+  foldMarketDirectoryLines,
   foldPilotConditionLines,
   foldSailingOrderLines,
   foldSortieBoardLines,
@@ -214,6 +216,8 @@ export type PendingSysParserFamily =
   | "activeRoster"
   | "activeContracts"
   | "personalMarket"
+  | "inventoryLots"
+  | "marketDirectory"
   | "bayReport"
   | "coreDesk"
   | "accountStanding"
@@ -258,10 +262,20 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (
     head === "+market/mine" ||
     head === "+market/post" ||
+    head === "+market/bid" ||
     head === "+market/withdraw" ||
     head === "+market/orders" ||
     head === "+market/accept"
   ) out.push("personalMarket");
+  else if (head === "+market/show" || head === "+market/vendors") out.push("marketDirectory");
+  else if (
+    head === "@inv/lots" ||
+    head === "@inv/lot" ||
+    head === "@inv/split" ||
+    head === "@inv/merge" ||
+    head === "@inv/dissolve" ||
+    head === "@inv/crystallize"
+  ) out.push("inventoryLots");
   else if (head === "+works" || head.startsWith("+works/") || head === "+yard" || head.startsWith("+yard/")) out.push("industry");
   else if (head === "+debts" || head.startsWith("+debts/")) out.push("debts");
   // Review B-161: Include `+ship/plan`, `+ship`, `+ship/hold`, `+ship/undock`, `+ship/lift`.
@@ -392,6 +406,10 @@ export class TacsimPortStore {
 
   /** Latest `+market/mine` & `+market/orders` lines for Player Market Desk cards. */
   personalMarketLines = $state<string[]>([]);
+  /** Wave NX: Latest `@inv/lots` & `@inv/lot` lines for the Lot Inspector & Operations drawer. */
+  inventoryLotsLines = $state<string[]>([]);
+  /** Wave NX: Latest `+market/show` & `+market/vendors` lines for Listing Detail & Vendor Directory. */
+  marketDirectoryLines = $state<string[]>([]);
   /** Wave J: Latest `+bay` / `+bay/order` lines for Visual Ship Bay & Ordnance panel. */
   bayReportLines = $state<string[]>([]);
   /** Wave J: Latest `+core` & `+core/offers` lines for Governed Core Shop cards. */
@@ -661,6 +679,8 @@ export class TacsimPortStore {
     this.activeRosterLines = [];
     this.activeContractLines = [];
     this.personalMarketLines = [];
+    this.inventoryLotsLines = [];
+    this.marketDirectoryLines = [];
     this.batchDispatcher.clear();
     this.bayReportLines = [];
     this.coreDeskLines = [];
@@ -1133,6 +1153,22 @@ export class TacsimPortStore {
       if (personal !== null) {
         this.personalMarketLines = personal;
         markConsumed(pPersonal);
+      }
+    }
+    const pLots = this.#pendingQueryEntry("inventoryLots", now);
+    if (pLots) {
+      const invLots = foldInventoryLotsLines(this.inventoryLotsLines, line);
+      if (invLots !== null) {
+        this.inventoryLotsLines = invLots;
+        markConsumed(pLots);
+      }
+    }
+    const pDir = this.#pendingQueryEntry("marketDirectory", now);
+    if (pDir) {
+      const dir = foldMarketDirectoryLines(this.marketDirectoryLines, line);
+      if (dir !== null) {
+        this.marketDirectoryLines = dir;
+        markConsumed(pDir);
       }
     }
     const pBay = this.#pendingQueryEntry("bayReport", now);
@@ -2234,8 +2270,13 @@ export class TacsimPortStore {
     );
   }
 
-  sellListing(row: PortListingRow, qty: number, sellAll = false): void {
-    const cmd = formatOneClickSellCommand(row.listingId, qty, sellAll);
+  sellListing(
+    row: PortListingRow,
+    qty: number,
+    sellAll = false,
+    fromVaultId?: number | null,
+  ): void {
+    const cmd = formatOneClickSellCommand(row.listingId, qty, sellAll, fromVaultId);
     this.#pushModalLine(`> ${cmd}`);
     tacsimAudio.playMarketFillChime();
     this.#hooks.sendCommand(cmd);

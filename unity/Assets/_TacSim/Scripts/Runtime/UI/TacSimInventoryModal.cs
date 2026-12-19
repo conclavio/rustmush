@@ -148,6 +148,38 @@ namespace TacSim.UI
 
         private readonly List<string> _lockerBulkStowCmds = new List<string>();
         private readonly List<string> _lockerBulkLoadCmds = new List<string>();
+        // Wave NX: Direct sell from port locker (`+market/sell <bid>=all from=<lockerVaultId>`)
+        private readonly Dictionary<string, Button> _lockerDirectSellBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+
+        public bool TriggerLockerDirectSellForTests(string goodId)
+        {
+            if (string.IsNullOrWhiteSpace(goodId) || !_lockerDirectSellBtns.TryGetValue(goodId.Trim(), out var btn) || btn == null || !btn.interactable)
+                return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        private MarketListingRow FindLocalFundedBidForLockerGood(string goodId, string label)
+        {
+            if (_trade == null || _trade.Listings == null) return null;
+            string wantG = (goodId ?? string.Empty).Trim().ToLowerInvariant();
+            if (wantG.StartsWith("tacsim:", StringComparison.Ordinal)) wantG = wantG.Substring("tacsim:".Length);
+            string wantL = (label ?? string.Empty).Trim().ToLowerInvariant();
+            MarketListingRow best = null;
+            for (int i = 0; i < _trade.Listings.Count; i++)
+            {
+                var row = _trade.Listings[i];
+                if (row == null || !row.IsWantedBid || !row.IsFunded || row.Quantity <= 0) continue;
+                string rg = (row.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                if (rg.StartsWith("tacsim:", StringComparison.Ordinal)) rg = rg.Substring("tacsim:".Length);
+                string rn = (row.ItemName ?? string.Empty).Trim().ToLowerInvariant();
+                bool matches = (!string.IsNullOrEmpty(wantG) && (rg == wantG || rn == wantG)) ||
+                               (!string.IsNullOrEmpty(wantL) && (rg == wantL || rn == wantL));
+                if (!matches) continue;
+                if (best == null || row.UnitPriceMinor > best.UnitPriceMinor) best = row;
+            }
+            return best;
+        }
         private Button _lockerStowAllBtn;
         private Text _lockerStowAllBtnLbl;
         private Button _lockerLoadAllBtn;
@@ -1125,6 +1157,7 @@ namespace TacSim.UI
                 long remHoldMassKg = holdMaxKg > 0 ? Math.Max(0L, holdMaxKg - holdUsedKg) : long.MaxValue;
                 int loadFitTonnes = 0;
 
+                _lockerDirectSellBtns.Clear();
                 for (int i = 0; i < _trade.PortLockerItems.Count; i++)
                 {
                     var lot = _trade.PortLockerItems[i];
@@ -1166,8 +1199,20 @@ namespace TacSim.UI
 
                     var row = CreatePanel(_lockerVaultListRoot, $"LockerTransfer_{lot.GoodId}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.06f, 0.16f, 0.19f, 0.94f));
                     row.AddComponent<LayoutElement>().preferredHeight = 32f;
+                    var localBid = FindLocalFundedBidForLockerGood(lot.GoodId, lot.Label);
+                    bool canDirectSell = !IsTurnaroundBlocked && _trade.PortLockerOpen && _trade.PortLockerVaultId > 0UL && localBid != null;
                     var lbl = CreateText(row.transform, rowText, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-118f, 0f));
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(canDirectSell ? -224f : -118f, 0f));
+                    if (canDirectSell)
+                    {
+                        string sellCmd = TacSimTradeAndShipState.FormatOneClickSellCommand(localBid.ListingId, lot.Quantity, sellAll: true, fromVaultId: _trade.PortLockerVaultId);
+                        var sellBtn = CreateButton(row.transform, "SELL LOCKER", new Color(0.56f, 0.34f, 0.14f), () =>
+                        {
+                            OnTransferCommandRequested?.Invoke(sellCmd);
+                        });
+                        SetRect(sellBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-218f, 3f), new Vector2(-116f, -3f));
+                        if (!string.IsNullOrEmpty(lot.GoodId)) _lockerDirectSellBtns[lot.GoodId] = sellBtn;
+                    }
                     var btn = CreateButton(row.transform, "<- LOAD", canMove ? new Color(0.14f, 0.48f, 0.58f) : new Color(0.22f, 0.26f, 0.30f), () =>
                     {
                         if (canMove) OnTransferCommandRequested?.Invoke(moveCmd);

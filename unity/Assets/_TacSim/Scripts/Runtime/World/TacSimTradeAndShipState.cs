@@ -5750,11 +5750,14 @@ namespace TacSim.World
             fullLineCostMinor = total;
         }
 
-        public static string FormatOneClickSellCommand(ulong listingId, int quantity, bool sellAll)
+        public static string FormatOneClickSellCommand(ulong listingId, int quantity, bool sellAll, ulong fromVaultId = 0UL)
         {
-            if (sellAll)
-                return $"+market/sell {listingId}=all";
-            return $"+market/sell {listingId}={Mathf.Max(1, quantity)}";
+            string cmd = sellAll
+                ? $"+market/sell {listingId}=all"
+                : $"+market/sell {listingId}={Mathf.Max(1, quantity)}";
+            if (fromVaultId > 0UL)
+                cmd += $" from={fromVaultId}";
+            return cmd;
         }
 
         /// <summary>

@@ -1647,9 +1647,15 @@ export function formatOneClickSellCommand(
   listingId: number,
   quantity: number,
   sellAll = false,
+  fromVaultId?: number | null,
 ): string {
-  if (sellAll) return `+market/sell ${listingId}=all`;
-  return `+market/sell ${listingId}=${Math.max(1, Math.trunc(quantity))}`;
+  const base = sellAll
+    ? `+market/sell ${listingId}=all`
+    : `+market/sell ${listingId}=${Math.max(1, Math.trunc(quantity))}`;
+  if (typeof fromVaultId === "number" && Number.isFinite(fromVaultId) && Math.trunc(fromVaultId) > 0) {
+    return `${base} from=${Math.trunc(fromVaultId)}`;
+  }
+  return base;
 }
 
 export type OrbitalFlipBurnPhase = "departing" | "accel" | "flip" | "brake" | "approach";

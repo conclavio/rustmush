@@ -197,6 +197,9 @@ namespace TacSim.UI
         private InputField _postTargetInput;
         private InputField _postPriceInput;
         private InputField _postDaysInput;
+        private InputField _postPrivateToInput;
+        private InputField _postAsOrgInput;
+        private InputField _postMarketVenueInput;
         private Text _postPricingHintText;
         private Button _postUndercutBtn;
         private Text _postUndercutBtnLbl;
@@ -204,6 +207,69 @@ namespace TacSim.UI
         private Text _postMatchAskBtnLbl;
         private Button _postMatchBidBtn;
         private Text _postMatchBidBtnLbl;
+        // Wave NX: Player Buy Bid (`+market/bid`), Vault Lot Inspector (`@inv/*`), and Market Directory (`+market/show`, `+market/vendors`)
+        private static readonly (string code, string label)[] BidCommodityGoods =
+        {
+            ("metals", "Refined Metals"),
+            ("volatiles", "Volatiles & Ice"),
+            ("structural_alloys", "Structural Alloys"),
+            ("industrial_parts", "Industrial Parts"),
+            ("carbon_feedstock", "Carbon Feedstock"),
+            ("instrument_boards", "Instrument Boards"),
+            ("metal_ore", "Metal Ore"),
+            ("ice_ore", "Ice Ore"),
+            ("carbon_ore", "Carbon Ore"),
+            ("strategic_ore", "Strategic Ore"),
+            ("propellant", "Reaction Mass"),
+            ("provisions", "Crew Provisions"),
+        };
+        private GameObject _postBidPanel;
+        private int _selectedBidGoodIndex;
+        private Button _bidGoodBtn;
+        private Text _bidGoodBtnLbl;
+        private InputField _bidQtyInput;
+        private InputField _bidPriceInput;
+        private InputField _bidDaysInput;
+        private InputField _bidPrivateToInput;
+        private InputField _bidVenueInput;
+        private bool _bidUseLockerVault = true;
+        private Button _bidVaultBtn;
+        private Text _bidVaultBtnLbl;
+        private Text _bidEscrowHintText;
+        private Button _bidSubmitBtn;
+        private GameObject _lotInspectorPanel;
+        private Transform _lotCardsRoot;
+        private Text _lotInspectorHeaderText;
+        private InputField _crystallizeGoodInput;
+        private InputField _crystallizeQtyInput;
+        private InputField _crystallizeGradeInput;
+        private bool _crystallizeUseLockerVault;
+        private Button _crystallizeVaultBtn;
+        private Text _crystallizeVaultBtnLbl;
+        private Button _crystallizeSubmitBtn;
+        private Button _lotMergeSelectedBtn;
+        private Text _lotMergeSelectedBtnLbl;
+        private Button _lotHoldQueryBtn;
+        private Button _lotLockerQueryBtn;
+        private readonly HashSet<string> _selectedMergeLots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _lotUseAskButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _lotInspectButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _lotSplitButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _lotMergeToggleButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _lotDissolveButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private string _armedDissolveLotId = string.Empty;
+        private GameObject _marketDirectoryCard;
+        private Text _marketDirectoryText;
+        private Button _marketVendorsBtn;
+        private readonly Dictionary<string, Button> _listingShowButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        public ParsedInventoryLotsView LatestInventoryLots { get; private set; } = new ParsedInventoryLotsView();
+        public ParsedMarketDirectoryView LatestMarketDirectory { get; private set; } = new ParsedMarketDirectoryView();
+        public bool IsPersonalBidOpen => _postBidPanel != null && _postBidPanel.activeSelf;
+        public bool IsLotInspectorOpen => _lotInspectorPanel != null && _lotInspectorPanel.activeSelf;
+        public string BidEscrowHintSnapshot => _bidEscrowHintText != null ? _bidEscrowHintText.text : string.Empty;
+        public string MarketDirectorySnapshot => _marketDirectoryText != null ? _marketDirectoryText.text : string.Empty;
+        public int ParsedInventoryLotCount => LatestInventoryLots != null ? LatestInventoryLots.Lots.Count : 0;
+        public int ParsedMarketVendorCount => LatestMarketDirectory != null ? LatestMarketDirectory.Vendors.Count : 0;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -751,11 +817,20 @@ namespace TacSim.UI
             RefreshPersonalPostPricingAssistant();
         }
 
-        public void SetPersonalPostTargetAndPriceForTests(string target, decimal priceCr, int days = 7)
+        public void SetPersonalPostTargetAndPriceForTests(
+            string target,
+            decimal priceCr,
+            int days = 7,
+            string privateTo = null,
+            string asOrg = null,
+            string marketVenue = null)
         {
             if (_postTargetInput != null) _postTargetInput.text = target ?? string.Empty;
             if (_postPriceInput != null) _postPriceInput.text = priceCr.ToString("0", CultureInfo.InvariantCulture);
             if (_postDaysInput != null) _postDaysInput.text = days.ToString(CultureInfo.InvariantCulture);
+            if (_postPrivateToInput != null) _postPrivateToInput.text = privateTo ?? string.Empty;
+            if (_postAsOrgInput != null) _postAsOrgInput.text = asOrg ?? string.Empty;
+            if (_postMarketVenueInput != null) _postMarketVenueInput.text = marketVenue ?? string.Empty;
             RefreshPersonalPostPricingAssistant();
         }
 
@@ -777,9 +852,200 @@ namespace TacSim.UI
             if (!decimal.TryParse(_postPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal priceCr) || priceCr <= 0m)
                 return false;
             int days = _postDaysInput != null && int.TryParse(_postDaysInput.text.Trim(), out int d) && d > 0 ? d : 7;
-            string cmd = TacSimEconomyParsers.FormatPersonalPostCommand(_postTargetInput.text, priceCr, days);
+            string to = _postPrivateToInput != null ? _postPrivateToInput.text : string.Empty;
+            string org = _postAsOrgInput != null ? _postAsOrgInput.text : string.Empty;
+            string venue = _postMarketVenueInput != null ? _postMarketVenueInput.text : string.Empty;
+            string cmd = TacSimEconomyParsers.FormatPersonalPostCommand(_postTargetInput.text, priceCr, days, to, org, venue);
             if (string.IsNullOrEmpty(cmd)) return false;
             _emitCommand?.Invoke(cmd);
+            return true;
+        }
+
+        public void SetPersonalBidOpen(bool open)
+        {
+            if (_postBidPanel == null) return;
+            _postBidPanel.SetActive(open);
+            if (open) RefreshPersonalBidEscrowPreview();
+            UpdateHistoryVerticalLayout();
+        }
+
+        public void SetLotInspectorOpen(bool open)
+        {
+            if (_lotInspectorPanel == null) return;
+            _lotInspectorPanel.SetActive(open);
+            UpdateHistoryVerticalLayout();
+        }
+
+        private ulong ResolveActiveBidVaultId()
+        {
+            var trade = _resolveTradeState != null ? _resolveTradeState() : null;
+            if (trade == null) return 0UL;
+            ulong lk = trade.PortLockerOpen ? trade.PortLockerVaultId : 0UL;
+            ulong hold = trade.ShipHoldVaultId;
+            return _bidUseLockerVault ? (lk > 0UL ? lk : hold) : (hold > 0UL ? hold : lk);
+        }
+
+        private ulong ResolveActiveCrystallizeVaultId()
+        {
+            var trade = _resolveTradeState != null ? _resolveTradeState() : null;
+            if (trade == null) return 0UL;
+            ulong lk = trade.PortLockerOpen ? trade.PortLockerVaultId : 0UL;
+            ulong hold = trade.ShipHoldVaultId;
+            return _crystallizeUseLockerVault ? (lk > 0UL ? lk : hold) : (hold > 0UL ? hold : lk);
+        }
+
+        public void RefreshPersonalBidEscrowPreview()
+        {
+            var trade = _resolveTradeState != null ? _resolveTradeState() : null;
+            ulong vaultId = ResolveActiveBidVaultId();
+            if (_bidGoodBtnLbl != null)
+                _bidGoodBtnLbl.text = $"Good: {BidCommodityGoods[_selectedBidGoodIndex].code}";
+            if (_bidVaultBtnLbl != null)
+            {
+                bool isLocker = trade != null && trade.PortLockerOpen && vaultId == trade.PortLockerVaultId && vaultId > 0UL;
+                _bidVaultBtnLbl.text = vaultId > 0UL
+                    ? (isLocker ? $"Into: Locker #{vaultId}" : $"Into: Hold #{vaultId}")
+                    : "Into: No Vault";
+            }
+            int qty = _bidQtyInput != null && int.TryParse(_bidQtyInput.text.Trim(), out int q) ? Math.Max(0, q) : 0;
+            decimal priceCr = 0m;
+            if (_bidPriceInput != null)
+                decimal.TryParse(_bidPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out priceCr);
+            long escrowMinor = (qty > 0 && priceCr > 0m) ? (long)Math.Round(qty * priceCr * 100m, MidpointRounding.AwayFromZero) : 0L;
+            bool affordable = escrowMinor <= 0L || trade == null || !trade.HasCreditBalance || escrowMinor <= trade.CreditsMinor;
+            if (_bidEscrowHintText != null)
+            {
+                if (vaultId == 0UL)
+                    _bidEscrowHintText.text = "Dock a ship or open a Port Locker for a destination vault (+market/bid).";
+                else if (escrowMinor > 0L)
+                {
+                    string status = affordable ? "AFFORDABLE" : "INSUFFICIENT CREDITS";
+                    _bidEscrowHintText.text = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "ESCROW: {0:0.00}cr into vault#{1} · [{2}]",
+                        escrowMinor / 100m,
+                        vaultId,
+                        status);
+                }
+                else
+                {
+                    _bidEscrowHintText.text = $"Enter qty and unit price (cr) to post a standing buy bid into vault#{vaultId}.";
+                }
+            }
+            if (_bidSubmitBtn != null) _bidSubmitBtn.interactable = vaultId > 0UL && escrowMinor > 0L && affordable;
+        }
+
+        public void SetPersonalBidDraftForTests(
+            string goodSlug,
+            int qty,
+            decimal priceCr,
+            bool useLockerVault = true,
+            int days = 7,
+            string privateTo = null,
+            string marketVenue = null)
+        {
+            for (int i = 0; i < BidCommodityGoods.Length; i++)
+            {
+                if (string.Equals(BidCommodityGoods[i].code, (goodSlug ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    _selectedBidGoodIndex = i;
+                    break;
+                }
+            }
+            _bidUseLockerVault = useLockerVault;
+            if (_bidQtyInput != null) _bidQtyInput.text = qty.ToString(CultureInfo.InvariantCulture);
+            if (_bidPriceInput != null) _bidPriceInput.text = priceCr.ToString("0", CultureInfo.InvariantCulture);
+            if (_bidDaysInput != null) _bidDaysInput.text = days.ToString(CultureInfo.InvariantCulture);
+            if (_bidPrivateToInput != null) _bidPrivateToInput.text = privateTo ?? string.Empty;
+            if (_bidVenueInput != null) _bidVenueInput.text = marketVenue ?? string.Empty;
+            SetPersonalBidOpen(true);
+        }
+
+        public bool TriggerPersonalBidSubmitForTests()
+        {
+            if (_bidSubmitBtn == null || !_bidSubmitBtn.interactable) return false;
+            _bidSubmitBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerInvLotsQueryForTests(bool lockerVault)
+        {
+            var btn = lockerVault ? _lotLockerQueryBtn : _lotHoldQueryBtn;
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerCrystallizeForTests(string goodSlug, int qty, int grade = 0, bool useLockerVault = false)
+        {
+            _crystallizeUseLockerVault = useLockerVault;
+            if (_crystallizeGoodInput != null) _crystallizeGoodInput.text = goodSlug ?? "metals";
+            if (_crystallizeQtyInput != null) _crystallizeQtyInput.text = qty.ToString(CultureInfo.InvariantCulture);
+            if (_crystallizeGradeInput != null) _crystallizeGradeInput.text = grade.ToString(CultureInfo.InvariantCulture);
+            if (_crystallizeSubmitBtn == null) return false;
+            _crystallizeSubmitBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerUseLotForAskForTests(string lotId)
+        {
+            if (string.IsNullOrWhiteSpace(lotId) || !_lotUseAskButtons.TryGetValue(lotId.Trim(), out var btn) || btn == null)
+                return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerInspectLotForTests(string lotId)
+        {
+            if (string.IsNullOrWhiteSpace(lotId) || !_lotInspectButtons.TryGetValue(lotId.Trim(), out var btn) || btn == null)
+                return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerSplitLotForTests(string lotId)
+        {
+            if (string.IsNullOrWhiteSpace(lotId) || !_lotSplitButtons.TryGetValue(lotId.Trim(), out var btn) || btn == null)
+                return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerToggleMergeLotForTests(string lotId)
+        {
+            if (string.IsNullOrWhiteSpace(lotId) || !_lotMergeToggleButtons.TryGetValue(lotId.Trim(), out var btn) || btn == null)
+                return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerMergeSelectedLotsForTests()
+        {
+            if (_lotMergeSelectedBtn == null || !_lotMergeSelectedBtn.interactable) return false;
+            _lotMergeSelectedBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerDissolveLotForTests(string lotId)
+        {
+            if (string.IsNullOrWhiteSpace(lotId) || !_lotDissolveButtons.TryGetValue(lotId.Trim(), out var btn) || btn == null)
+                return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerMarketVendorsForTests()
+        {
+            if (_marketVendorsBtn == null) return false;
+            _marketVendorsBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerListingShowForTests(string listingId)
+        {
+            if (string.IsNullOrWhiteSpace(listingId) || !_listingShowButtons.TryGetValue(listingId.Trim(), out var btn) || btn == null)
+                return false;
+            btn.onClick.Invoke();
             return true;
         }
         public string HistoryQuestBannerTextForTests => _historyQuestLabel != null ? _historyQuestLabel.text : string.Empty;
@@ -1282,6 +1548,13 @@ namespace TacSim.UI
             SetSelectedSurveyId("ahuna-a");
             ApplyQuestGuidance(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, false);
             ClearHistorySeries();
+            LatestInventoryLots = new ParsedInventoryLotsView();
+            LatestMarketDirectory = new ParsedMarketDirectoryView();
+            _selectedMergeLots.Clear();
+            _armedDissolveLotId = string.Empty;
+            if (_postBidPanel != null) _postBidPanel.SetActive(false);
+            if (_lotInspectorPanel != null) _lotInspectorPanel.SetActive(false);
+            if (_marketDirectoryCard != null) _marketDirectoryCard.SetActive(false);
             ClearCardsContainer(_debtCardsRoot, _debtCardsPanel);
             ClearCardsContainer(_jobCardsRoot, _jobCardsPanel);
             ClearCardsContainer(_industryOrderCardsRoot, _industryOrderCardsPanel);
@@ -1300,6 +1573,7 @@ namespace TacSim.UI
             _armedWithdrawListingId = string.Empty;
             _armedWithdrawAllStale = false;
             _staleListingWithdrawCmds.Clear();
+            _listingShowButtons.Clear();
             _openQuoteAcceptCmds.Clear();
             OpenQuotesAuditSummarySnapshot = string.Empty;
             _openQuotesBatchAffordable = true;
@@ -1390,8 +1664,26 @@ namespace TacSim.UI
             if (_postAskPanel != null && _postAskPanel.activeSelf)
             {
                 var rt = _postAskPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 66f), new Vector2(0f, y));
-                y -= 70f;
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 96f), new Vector2(0f, y));
+                y -= 100f;
+            }
+            if (_postBidPanel != null && _postBidPanel.activeSelf)
+            {
+                var rt = _postBidPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 96f), new Vector2(0f, y));
+                y -= 100f;
+            }
+            if (_lotInspectorPanel != null && _lotInspectorPanel.activeSelf)
+            {
+                var rt = _lotInspectorPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 134f), new Vector2(0f, y));
+                y -= 138f;
+            }
+            if (_marketDirectoryCard != null && _marketDirectoryCard.activeSelf)
+            {
+                var rt = _marketDirectoryCard.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 54f), new Vector2(0f, y));
+                y -= 58f;
             }
             if (_historyQuestBanner != null && _historyQuestBanner.activeSelf)
             {
@@ -2084,6 +2376,8 @@ namespace TacSim.UI
 
                 RefreshHistoryLiveStrip();
                 RebuildHistoryDepthCard(echoLines);
+                RebuildInventoryLotCards(echoLines);
+                RebuildMarketDirectoryCard(echoLines);
                 RebuildDebtCards(echoLines);
                 if (_historyOutputText != null) _historyOutputText.text = joined;
             }
@@ -2221,6 +2515,19 @@ namespace TacSim.UI
             _depthVenueBtnLbl = depthVenBtn.GetComponentInChildren<Text>();
             CreateButton(actRow, "My Listings", new Color(0.20f, 0.34f, 0.44f), () => _emitCommand?.Invoke("+market/mine"));
             CreateButton(actRow, "Post Ask", new Color(0.16f, 0.48f, 0.44f), () => SetPersonalPostOpen(!IsPersonalPostOpen));
+            CreateButton(actRow, "Post Bid", new Color(0.16f, 0.42f, 0.56f), () => SetPersonalBidOpen(!IsPersonalBidOpen));
+            CreateButton(actRow, "Lots", new Color(0.24f, 0.40f, 0.48f), () =>
+            {
+                bool open = !IsLotInspectorOpen;
+                SetLotInspectorOpen(open);
+                if (open)
+                {
+                    var trade = _resolveTradeState != null ? _resolveTradeState() : null;
+                    ulong vid = trade != null ? (trade.ShipHoldVaultId > 0UL ? trade.ShipHoldVaultId : (trade.PortLockerOpen ? trade.PortLockerVaultId : 0UL)) : 0UL;
+                    if (vid > 0UL) _emitCommand?.Invoke(TacSimEconomyParsers.FormatInvLotsCommand(vid));
+                }
+            });
+            _marketVendorsBtn = CreateButton(actRow, "Vendors", new Color(0.22f, 0.34f, 0.46f), () => _emitCommand?.Invoke("+market/vendors"));
             CreateButton(actRow, "Check Locker", new Color(0.18f, 0.42f, 0.36f), () => _emitCommand?.Invoke("+locker"));
             CreateButton(actRow, "Open Locker", new Color(0.16f, 0.50f, 0.38f), () => _emitCommand?.Invoke("+locker/open"));
             CreateButton(actRow, "Debts", new Color(0.46f, 0.28f, 0.16f), () => _emitCommand?.Invoke("+debts"));
@@ -2286,7 +2593,7 @@ namespace TacSim.UI
             SetRect(_historyDepthText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 3f), new Vector2(-10f, -3f));
             _historyDepthCard.SetActive(false);
 
-            _postAskPanel = CreatePanel(HistoryTabBody.transform, "PersonalPostAskPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -228f), new Vector2(0f, -162f), new Color(0.05f, 0.12f, 0.20f, 0.96f));
+            _postAskPanel = CreatePanel(HistoryTabBody.transform, "PersonalPostAskPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -258f), new Vector2(0f, -162f), new Color(0.05f, 0.12f, 0.20f, 0.96f));
             var postInputsRow = CreateRow(_postAskPanel.transform, "PostAskInputsRow", -32f, -4f);
             _postTargetInput = CreateMiniInput(postInputsRow, "Lot ID/#Hull", string.Empty);
             _postTargetInput.onValueChanged.AddListener(_ => RefreshPersonalPostPricingAssistant());
@@ -2311,9 +2618,128 @@ namespace TacSim.UI
                         _historyOutputText.text = "<color=#FFCC66>Click CONFIRM POST to submit your personal listing (+market/post).</color>";
                 },
                 onConfirmed: () => TriggerPersonalPostSubmitForTests());
+            var postOtcRow = CreateRow(_postAskPanel.transform, "PostAskOtcRow", -64f, -36f);
+            _postPrivateToInput = CreateMiniInput(postOtcRow, "Private to=", string.Empty);
+            _postAsOrgInput = CreateMiniInput(postOtcRow, "Org as=", string.Empty);
+            _postMarketVenueInput = CreateMiniInput(postOtcRow, "Venue market=", string.Empty);
             _postPricingHintText = CreateText(_postAskPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.94f, 0.98f));
             SetRect(_postPricingHintText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 4f), new Vector2(-10f, 28f));
             _postAskPanel.SetActive(false);
+
+            // Wave NX: Player Buy Bid (`+market/bid`) composer
+            _postBidPanel = CreatePanel(HistoryTabBody.transform, "PersonalPostBidPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -258f), new Vector2(0f, -162f), new Color(0.05f, 0.13f, 0.22f, 0.96f));
+            var bidInputsRow = CreateRow(_postBidPanel.transform, "PostBidInputsRow", -32f, -4f);
+            _bidGoodBtn = CreateButton(bidInputsRow, $"Good: {BidCommodityGoods[0].code}", new Color(0.16f, 0.36f, 0.48f), () =>
+            {
+                _selectedBidGoodIndex = (_selectedBidGoodIndex + 1) % BidCommodityGoods.Length;
+                RefreshPersonalBidEscrowPreview();
+            });
+            _bidGoodBtnLbl = _bidGoodBtn.GetComponentInChildren<Text>();
+            _bidQtyInput = CreateMiniInput(bidInputsRow, "Qty", "10");
+            _bidQtyInput.onValueChanged.AddListener(_ => RefreshPersonalBidEscrowPreview());
+            _bidPriceInput = CreateMiniInput(bidInputsRow, "Price cr", "200");
+            _bidPriceInput.onValueChanged.AddListener(_ => RefreshPersonalBidEscrowPreview());
+            _bidDaysInput = CreateMiniInput(bidInputsRow, "Days", "7");
+            _bidVaultBtn = CreateButton(bidInputsRow, "Into: Locker", new Color(0.18f, 0.40f, 0.38f), () =>
+            {
+                _bidUseLockerVault = !_bidUseLockerVault;
+                RefreshPersonalBidEscrowPreview();
+            });
+            _bidVaultBtnLbl = _bidVaultBtn.GetComponentInChildren<Text>();
+            _bidSubmitBtn = CreateConfirmButton(
+                bidInputsRow,
+                "post_personal_bid",
+                "Post Bid",
+                "CONFIRM BID",
+                new Color(0.16f, 0.50f, 0.58f),
+                onFirstClickPreview: () =>
+                {
+                    if (_historyOutputText != null)
+                        _historyOutputText.text = "<color=#FFCC66>Click CONFIRM BID to escrow credits and post your buy bid (+market/bid).</color>";
+                },
+                onConfirmed: () =>
+                {
+                    ulong vid = ResolveActiveBidVaultId();
+                    if (vid == 0UL) return;
+                    if (_bidQtyInput == null || !int.TryParse(_bidQtyInput.text.Trim(), out int q) || q < 1) return;
+                    if (_bidPriceInput == null || !decimal.TryParse(_bidPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal p) || p <= 0m) return;
+                    int d = _bidDaysInput != null && int.TryParse(_bidDaysInput.text.Trim(), out int pd) && pd > 0 ? pd : 7;
+                    string to = _bidPrivateToInput != null ? _bidPrivateToInput.text : string.Empty;
+                    string venue = _bidVenueInput != null ? _bidVenueInput.text : string.Empty;
+                    string cmd = TacSimEconomyParsers.FormatPersonalBidCommand(BidCommodityGoods[_selectedBidGoodIndex].code, q, p, vid, d, to, venue);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            var bidOtcRow = CreateRow(_postBidPanel.transform, "PostBidOtcRow", -64f, -36f);
+            _bidPrivateToInput = CreateMiniInput(bidOtcRow, "Private to=", string.Empty);
+            _bidVenueInput = CreateMiniInput(bidOtcRow, "Venue market=", string.Empty);
+            _bidEscrowHintText = CreateText(_postBidPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.94f, 0.98f));
+            SetRect(_bidEscrowHintText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 4f), new Vector2(-10f, 28f));
+            _postBidPanel.SetActive(false);
+
+            // Wave NX: Vault Lot Inspector (`@inv/lots`, `@inv/lot`, `@inv/split`, `@inv/merge`, `@inv/dissolve`, `@inv/crystallize`)
+            _lotInspectorPanel = CreatePanel(HistoryTabBody.transform, "VaultLotInspectorPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -296f), new Vector2(0f, -162f), new Color(0.04f, 0.11f, 0.18f, 0.96f));
+            var lotBarRow = CreateRow(_lotInspectorPanel.transform, "LotInspectorBarRow", -30f, -2f);
+            _lotHoldQueryBtn = CreateButton(lotBarRow, "Hold Lots", new Color(0.16f, 0.42f, 0.54f), () =>
+            {
+                var trade = _resolveTradeState != null ? _resolveTradeState() : null;
+                if (trade != null && trade.ShipHoldVaultId > 0UL)
+                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatInvLotsCommand(trade.ShipHoldVaultId));
+            });
+            _lotLockerQueryBtn = CreateButton(lotBarRow, "Locker Lots", new Color(0.16f, 0.46f, 0.38f), () =>
+            {
+                var trade = _resolveTradeState != null ? _resolveTradeState() : null;
+                if (trade != null && trade.PortLockerOpen && trade.PortLockerVaultId > 0UL)
+                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatInvLotsCommand(trade.PortLockerVaultId));
+            });
+            _crystallizeVaultBtn = CreateButton(lotBarRow, "Cryst: Hold", new Color(0.20f, 0.34f, 0.44f), () =>
+            {
+                _crystallizeUseLockerVault = !_crystallizeUseLockerVault;
+                if (_crystallizeVaultBtnLbl != null)
+                    _crystallizeVaultBtnLbl.text = _crystallizeUseLockerVault ? "Cryst: Locker" : "Cryst: Hold";
+            });
+            _crystallizeVaultBtnLbl = _crystallizeVaultBtn.GetComponentInChildren<Text>();
+            _crystallizeGoodInput = CreateMiniInput(lotBarRow, "Good", "metals");
+            _crystallizeQtyInput = CreateMiniInput(lotBarRow, "Qty", "5");
+            _crystallizeGradeInput = CreateMiniInput(lotBarRow, "Grade", "0");
+            _crystallizeSubmitBtn = CreateButton(lotBarRow, "Crystallize", new Color(0.18f, 0.52f, 0.42f), () =>
+            {
+                ulong vid = ResolveActiveCrystallizeVaultId();
+                if (vid == 0UL) return;
+                string gSlug = _crystallizeGoodInput != null ? _crystallizeGoodInput.text : "metals";
+                int qty = _crystallizeQtyInput != null && int.TryParse(_crystallizeQtyInput.text.Trim(), out int cq) ? cq : 0;
+                int grade = _crystallizeGradeInput != null && int.TryParse(_crystallizeGradeInput.text.Trim(), out int cg) ? cg : 0;
+                string cmd = TacSimEconomyParsers.FormatInvCrystallizeCommand(vid, gSlug, qty, grade);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _lotMergeSelectedBtn = CreateButton(lotBarRow, "Merge (0)", new Color(0.28f, 0.42f, 0.58f), () =>
+            {
+                var ids = new List<string>(_selectedMergeLots);
+                ids.Sort(StringComparer.Ordinal);
+                string cmd = TacSimEconomyParsers.FormatInvMergeCommand(ids);
+                if (!string.IsNullOrEmpty(cmd))
+                {
+                    _selectedMergeLots.Clear();
+                    _emitCommand?.Invoke(cmd);
+                }
+            });
+            _lotMergeSelectedBtnLbl = _lotMergeSelectedBtn.GetComponentInChildren<Text>();
+            _lotMergeSelectedBtn.interactable = false;
+            _lotInspectorHeaderText = CreateText(_lotInspectorPanel.transform, "Query Hold Lots or Locker Lots (@inv/lots) to inspect, split, merge, dissolve, or post exact lots.", 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.75f, 0.90f, 0.96f));
+            SetRect(_lotInspectorHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -50f), new Vector2(-8f, -32f));
+            var lotScrollPanel = BuildCardSection(_lotInspectorPanel.transform, "LotCardsScroll", -132f, -52f, out _lotCardsRoot);
+            lotScrollPanel.SetActive(true);
+            _lotInspectorPanel.SetActive(false);
+
+            // Wave NX: Market Listing Detail (`+market/show`) & Vendor Directory (`+market/vendors`) card
+            _marketDirectoryCard = CreatePanel(HistoryTabBody.transform, "MarketDirectoryCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -216f), new Vector2(0f, -162f), new Color(0.05f, 0.12f, 0.21f, 0.96f));
+            CreatePanel(_marketDirectoryCard.transform, "MarketDirectoryAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.46f, 0.86f, 1f, 1f));
+            _marketDirectoryText = CreateText(_marketDirectoryCard.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+            _marketDirectoryText.supportRichText = true;
+            _marketDirectoryText.resizeTextForBestFit = true;
+            _marketDirectoryText.resizeTextMinSize = 9;
+            _marketDirectoryText.resizeTextMaxSize = 11;
+            SetRect(_marketDirectoryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 3f), new Vector2(-10f, -3f));
+            _marketDirectoryCard.SetActive(false);
 
             _debtCardsPanel = BuildCardSection(HistoryTabBody.transform, "DebtCardsPanel", -258f, -162f, out _debtCardsRoot);
             _debtCardsPanel.SetActive(false);
@@ -3014,6 +3440,160 @@ namespace TacSim.UI
             UpdateHistoryVerticalLayout();
         }
 
+        private void RebuildInventoryLotCards(IReadOnlyList<string> echoLines)
+        {
+            var view = TacSimEconomyParsers.ParseInventoryLotsLines(echoLines);
+            bool hasContent = view.Lots.Count > 0 || view.Empty || view.InspectedDetail != null || !string.IsNullOrEmpty(view.Notice);
+            if (!hasContent) return;
+            LatestInventoryLots = view;
+            if (_lotInspectorPanel == null || _lotCardsRoot == null) return;
+
+            for (int c = _lotCardsRoot.childCount - 1; c >= 0; c--)
+                UnityEngine.Object.Destroy(_lotCardsRoot.GetChild(c).gameObject);
+            _lotUseAskButtons.Clear();
+            _lotInspectButtons.Clear();
+            _lotSplitButtons.Clear();
+            _lotMergeToggleButtons.Clear();
+            _lotDissolveButtons.Clear();
+            _selectedMergeLots.Clear();
+            _armedDissolveLotId = string.Empty;
+            if (_lotMergeSelectedBtn != null) _lotMergeSelectedBtn.interactable = false;
+            if (_lotMergeSelectedBtnLbl != null) _lotMergeSelectedBtnLbl.text = "Merge (0)";
+
+            var hdrSb = new StringBuilder(128);
+            hdrSb.Append(!string.IsNullOrEmpty(view.EndpointLabel) ? $"Vault {view.EndpointLabel}: {view.Lots.Count} lot(s)" : $"Vault Lots: {view.Lots.Count}");
+            if (view.InspectedDetail != null)
+            {
+                var d = view.InspectedDetail;
+                hdrSb.Append($" · Lineage {d.LotId} (depth {d.LineageDepth}");
+                if (d.LineageLines.Count > 0) hdrSb.Append(": ").Append(string.Join("; ", d.LineageLines));
+                hdrSb.Append(")");
+            }
+            if (!string.IsNullOrEmpty(view.Notice)) hdrSb.Append(" · ").Append(view.Notice);
+            if (_lotInspectorHeaderText != null) _lotInspectorHeaderText.text = hdrSb.ToString();
+
+            for (int i = 0; i < view.Lots.Count; i++)
+            {
+                var lot = view.Lots[i];
+                string capLotId = lot.LotId;
+                string capCommodity = lot.Commodity;
+                int capSplitQty = Math.Max(1, lot.Quantity / 2);
+                var row = CreateCardRow(_lotCardsRoot, $"LotCard_{lot.LotId}", new Color(0.08f, 0.16f, 0.25f, 0.95f), 34f);
+                var lbl = CreateText(row.transform, $"{lot.LotId} · {lot.Quantity} x {lot.Commodity} (grade {lot.Grade})", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-340f, -2f));
+
+                var useBtn = CreateButton(row.transform, "ASK", new Color(0.16f, 0.48f, 0.42f), () =>
+                {
+                    SetPersonalPostOpen(true);
+                    _postPricingGoodRef = capCommodity;
+                    if (_postTargetInput != null) _postTargetInput.text = capLotId;
+                    RefreshPersonalPostPricingAssistant();
+                });
+                SetRect(useBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-334f, 3f), new Vector2(-282f, -3f));
+                _lotUseAskButtons[capLotId] = useBtn;
+
+                var infoBtn = CreateButton(row.transform, "INFO", new Color(0.18f, 0.36f, 0.50f), () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatInvLotInspectCommand(capLotId);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+                SetRect(infoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-278f, 3f), new Vector2(-224f, -3f));
+                _lotInspectButtons[capLotId] = infoBtn;
+
+                Button mergeBtn = null;
+                Text mergeLbl = null;
+                mergeBtn = CreateButton(row.transform, "MRG+", new Color(0.22f, 0.34f, 0.48f), () =>
+                {
+                    if (!_selectedMergeLots.Add(capLotId)) _selectedMergeLots.Remove(capLotId);
+                    bool picked = _selectedMergeLots.Contains(capLotId);
+                    if (mergeLbl != null) mergeLbl.text = picked ? "MRG*" : "MRG+";
+                    if (_lotMergeSelectedBtn != null) _lotMergeSelectedBtn.interactable = _selectedMergeLots.Count >= 2;
+                    if (_lotMergeSelectedBtnLbl != null) _lotMergeSelectedBtnLbl.text = $"Merge ({_selectedMergeLots.Count})";
+                });
+                mergeLbl = mergeBtn.GetComponentInChildren<Text>();
+                SetRect(mergeBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-220f, 3f), new Vector2(-162f, -3f));
+                _lotMergeToggleButtons[capLotId] = mergeBtn;
+
+                if (lot.Quantity >= 2)
+                {
+                    var splitBtn = CreateButton(row.transform, $"SPL {capSplitQty}", new Color(0.24f, 0.40f, 0.52f), () =>
+                    {
+                        string cmd = TacSimEconomyParsers.FormatInvSplitCommand(capLotId, capSplitQty);
+                        if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                    });
+                    SetRect(splitBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-158f, 3f), new Vector2(-94f, -3f));
+                    _lotSplitButtons[capLotId] = splitBtn;
+                }
+
+                Button dissBtn = null;
+                Text dissLbl = null;
+                dissBtn = CreateButton(row.transform, "DISSOLVE", new Color(0.48f, 0.22f, 0.20f), () =>
+                {
+                    if (!string.Equals(_armedDissolveLotId, capLotId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _armedDissolveLotId = capLotId;
+                        if (dissLbl != null) dissLbl.text = "CONFIRM";
+                        return;
+                    }
+                    _armedDissolveLotId = string.Empty;
+                    string cmd = TacSimEconomyParsers.FormatInvDissolveCommand(capLotId);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+                dissLbl = dissBtn.GetComponentInChildren<Text>();
+                SetRect(dissBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 3f), new Vector2(-6f, -3f));
+                _lotDissolveButtons[capLotId] = dissBtn;
+            }
+
+            if (!string.IsNullOrEmpty(view.ContinuationCommand))
+            {
+                string capCont = view.ContinuationCommand;
+                var moreRow = CreateCardRow(_lotCardsRoot, "LotsLoadMoreRow", new Color(0.08f, 0.18f, 0.28f, 0.92f), 30f);
+                var moreBtn = CreateButton(moreRow.transform, "LOAD MORE LOTS", new Color(0.18f, 0.42f, 0.56f), () => _emitCommand?.Invoke(capCont));
+                SetRect(moreBtn.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(8f, 3f), new Vector2(-8f, -3f));
+            }
+
+            _lotInspectorPanel.SetActive(true);
+            UpdateHistoryVerticalLayout();
+        }
+
+        private void RebuildMarketDirectoryCard(IReadOnlyList<string> echoLines)
+        {
+            var view = TacSimEconomyParsers.ParseMarketDirectoryLines(echoLines);
+            bool hasContent = view.ListingDetail != null || view.Vendors.Count > 0 || view.EmptyVendors || !string.IsNullOrEmpty(view.Notice);
+            if (!hasContent) return;
+            LatestMarketDirectory = view;
+            if (_marketDirectoryCard == null || _marketDirectoryText == null) return;
+
+            var sb = new StringBuilder(192);
+            if (!string.IsNullOrEmpty(view.Notice))
+                sb.AppendLine($"<color=#FF9977><b>{MushProtocol.EscapeUnityRichText(view.Notice)}</b></color>");
+            if (view.ListingDetail != null)
+            {
+                var ld = view.ListingDetail;
+                string kind = ld.IsBid ? "BID" : "ASK";
+                string priv = ld.IsPrivate ? " <color=#FFCC66>[PRIVATE]</color>" : string.Empty;
+                string shop = !string.IsNullOrEmpty(ld.ShopName) ? $" at {MushProtocol.EscapeUnityRichText(ld.ShopName)}" : string.Empty;
+                sb.AppendLine($"<color=#66EECC><b>[{kind} #{ld.ListingId}]</b></color> <b>{MushProtocol.EscapeUnityRichText(ld.ItemName)}</b> · {ld.QuantityText} x {MushProtocol.EscapeUnityRichText(ld.UnitPriceText)} [{MushProtocol.EscapeUnityRichText(ld.Venue)}]{shop}{priv} · Supply: <b>{MushProtocol.EscapeUnityRichText(ld.SupplyText)}</b>");
+            }
+            if (view.Vendors.Count > 0)
+            {
+                sb.Append($"<color=#88DDFF><b>VENDORS ({view.Vendors.Count}):</b></color> ");
+                for (int i = 0; i < view.Vendors.Count; i++)
+                {
+                    if (i > 0) sb.Append("  |  ");
+                    var v = view.Vendors[i];
+                    sb.Append($"#{v.VendorId} {MushProtocol.EscapeUnityRichText(v.Name)} [{MushProtocol.EscapeUnityRichText(v.Venue)}]");
+                }
+            }
+            else if (view.EmptyVendors)
+            {
+                sb.Append("Nobody is trading right now.");
+            }
+            _marketDirectoryText.text = sb.ToString().TrimEnd();
+            _marketDirectoryCard.SetActive(true);
+            UpdateHistoryVerticalLayout();
+        }
+
         private void RebuildDebtCards(IReadOnlyList<string> echoLines)
         {
             ClearCardsContainer(_debtCardsRoot, _debtCardsPanel);
@@ -3070,6 +3650,7 @@ namespace TacSim.UI
             _armedWithdrawListingId = string.Empty;
             _armedWithdrawAllStale = false;
             _staleListingWithdrawCmds.Clear();
+            _listingShowButtons.Clear();
             _openQuoteAcceptCmds.Clear();
             OpenQuotesAuditSummarySnapshot = string.Empty;
             _openQuotesBatchAffordable = true;
@@ -3154,14 +3735,20 @@ namespace TacSim.UI
                     : new Color(0.09f, 0.19f, 0.30f, 0.95f);
                 var card = CreateCardRow(_debtCardsRoot, $"MyListingCard_{l.ListingId}", bgCol, 40f);
                 string tag = l.IsBid ? "MY BID" : "MY ASK";
+                string privTag = l.IsPrivate ? " [PRIVATE]" : string.Empty;
+                string orgTag = !string.IsNullOrEmpty(l.OrgLabel) ? $" [ORG: {l.OrgLabel}]" : string.Empty;
                 string targetHint = hasAudit && audit.IsStale && !l.IsBid && audit.SuggestedRepriceCr > 0
                     ? $" · Target ~{audit.SuggestedRepriceCr}cr"
                     : string.Empty;
                 string auditSuffix = hasAudit ? $" · [{audit.BadgeText}]{targetHint}" : string.Empty;
                 var lbl = CreateText(card.transform,
-                    $"[{tag} #{l.ListingId}] {l.ItemName} · {l.QuantityText} x {l.UnitPriceText} [{l.Venue}]{auditSuffix}",
+                    $"[{tag} #{l.ListingId}]{privTag}{orgTag} {l.ItemName} · {l.QuantityText} x {l.UnitPriceText} [{l.Venue}]{auditSuffix}",
                     11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-148f, -2f));
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-206f, -2f));
+                string showCmd = string.IsNullOrEmpty(l.InspectCommand) ? $"+market/show {l.ListingId}" : l.InspectCommand;
+                var showBtn = CreateButton(card.transform, "INFO", new Color(0.18f, 0.36f, 0.48f), () => _emitCommand?.Invoke(showCmd));
+                SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-200f, 4f), new Vector2(-144f, -4f));
+                _listingShowButtons[capListingId] = showBtn;
                 Button btn = null;
                 Text btnLbl = null;
                 btn = CreateButton(card.transform, "WITHDRAW", new Color(0.46f, 0.20f, 0.22f), () =>

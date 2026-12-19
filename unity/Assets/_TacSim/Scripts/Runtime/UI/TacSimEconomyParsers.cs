@@ -232,6 +232,69 @@ namespace TacSim.UI
         public string UnitPriceText = string.Empty;
         public string Venue = string.Empty;
         public string WithdrawCommand = string.Empty;
+        public string InspectCommand = string.Empty;
+        public bool IsPrivate;
+        public string OrgLabel = string.Empty;
+    }
+
+    // Wave NX: Inventory Lot Inspector (`@inv/lots`, `@inv/lot`) and Market Directory (`+market/show`, `+market/vendors`) models
+    public sealed class ParsedInventoryLot
+    {
+        public string LotId = string.Empty;
+        public int Quantity;
+        public string Commodity = string.Empty;
+        public int Grade;
+        public ulong VaultId;
+    }
+
+    public sealed class ParsedInventoryLotDetail
+    {
+        public string LotId = string.Empty;
+        public int Quantity;
+        public string Commodity = string.Empty;
+        public int Grade;
+        public string EndpointText = string.Empty;
+        public int LineageDepth;
+        public readonly List<string> LineageLines = new List<string>();
+    }
+
+    public sealed class ParsedInventoryLotsView
+    {
+        public ulong VaultId;
+        public string EndpointLabel = string.Empty;
+        public readonly List<ParsedInventoryLot> Lots = new List<ParsedInventoryLot>();
+        public bool Empty;
+        public string ContinuationCommand = string.Empty;
+        public ParsedInventoryLotDetail InspectedDetail;
+        public string Notice = string.Empty;
+    }
+
+    public sealed class ParsedListingShowDetail
+    {
+        public string ListingId = string.Empty;
+        public bool IsBid;
+        public string ItemName = string.Empty;
+        public string QuantityText = string.Empty;
+        public string UnitPriceText = string.Empty;
+        public string Venue = string.Empty;
+        public string ShopName = string.Empty;
+        public bool IsPrivate;
+        public string SupplyText = string.Empty;
+    }
+
+    public sealed class ParsedMarketVendorRow
+    {
+        public string VendorId = string.Empty;
+        public string Name = string.Empty;
+        public string Venue = string.Empty;
+    }
+
+    public sealed class ParsedMarketDirectoryView
+    {
+        public ParsedListingShowDetail ListingDetail;
+        public readonly List<ParsedMarketVendorRow> Vendors = new List<ParsedMarketVendorRow>();
+        public bool EmptyVendors;
+        public string Notice = string.Empty;
     }
 
     public sealed class ParsedOpenQuoteCard
@@ -554,12 +617,42 @@ namespace TacSim.UI
         private static readonly Regex RxOpenQuoteRow = new Regex(
             @"^#(\d+)\s+(\d+\s+[×x]\s+.+?\s+=\s+[^—]+?)\s+[—-]\s+(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        // Review B-58: Server `+market/post` usage/refusal notices (`crates/mush-market/src/commands.rs:1255-1273`).
+        // Review B-58 / Wave NX: Server `+market/post` & `+market/bid` usage/refusal/confirmation notices.
         private static readonly Regex RxPersonalMarketNotice = new Regex(
-            @"^(?:Usage:\s*\+market/post\b|No such lot\.|That lot is\b|Only a titled object or inventory lot\b|You don't hold\b|Listing fee\b)",
+            @"^(?:Usage:\s*\+market/(?:post|bid)\b|No such (?:lot|vault|player|listing)\.|That lot is\b|Only a titled object or inventory lot\b|You don't hold\b|You do not act for\b|Listing fee\b|Listed for sale as #\d+|Put the .+ up for sale as #\d+|Bid #\d+:)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex RxValidPersonalPostTarget = new Regex(
             @"^(?:(?:lot#)?[0-9a-f]{16}|#\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxValidLotId = new Regex(
+            @"^(?:lot#)?[0-9a-f]{16}$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxInvLotsHead = new Regex(
+            @"^Lots\s+at\s+(vault#(\d+)|[^:]+):$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxInvLotRow = new Regex(
+            @"^(lot#[0-9a-f]{16})\s+[—-]\s+(\d+)\s+(\S+)\s+\(grade\s+(\d+)\)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxInvLotDetail = new Regex(
+            @"^(lot#[0-9a-f]{16})\s+[—-]\s+(\d+)\s+(\S+)\s+\(grade\s+(\d+)\)\s+at\s+([^,]+),\s*lineage\s+depth\s+(\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxInvLotLineage = new Regex(
+            @"^(?:origin:|heirloom:|gray:|split\s+from\s+|merged\s+from\s+|crystallized\s+from\s+|that\s+tranche\s+absorbed\s+|…\s+and\s+\d+\s+more\s+stored\s+parents)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxInvLotsCont = new Regex(
+            @"continue\s+with\s+(@inv/lots\s+.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxInvLotsNotice = new Regex(
+            @"^(?:No such (?:lot|endpoint)\.|Usage:\s*@inv/|That is too many lots\.|How much\?|A grade is 0 to 100\.|Indivisible\b|Cannot merge\b|Merged\b|Split\b|Dissolved\b|Crystallized\b)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMarketShowSupply = new Regex(
+            @"^supply:\s*(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMarketVendorRow = new Regex(
+            @"^#(\d+)\s+([^—\n]+?)\s+[—-]\s+([a-z0-9_.-]+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMarketShowShop = new Regex(
+            @"\bat\s+([^(]+?)(?:\s*\(|$)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static List<ParsedJobBoardCard> ParseJobBoardLines(IReadOnlyList<string> rawLines)
@@ -1976,17 +2069,334 @@ namespace TacSim.UI
             return !string.IsNullOrEmpty(clean) && RxValidPersonalPostTarget.IsMatch(clean);
         }
 
-        public static string FormatPersonalPostCommand(string targetLotOrHull, decimal priceCredits, int days = 0, string privateTo = null)
+        private static string SanitizeSingleToken(string raw)
+        {
+            string clean = (raw ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(clean)) return string.Empty;
+            for (int i = 0; i < clean.Length; i++)
+            {
+                if (char.IsWhiteSpace(clean[i])) return string.Empty;
+            }
+            return clean;
+        }
+
+        public static string FormatPersonalPostCommand(
+            string targetLotOrHull,
+            decimal priceCredits,
+            int days = 0,
+            string privateTo = null,
+            string asOrg = null,
+            string marketVenue = null)
         {
             string cleanTarget = (targetLotOrHull ?? string.Empty).Trim();
             if (!IsValidPersonalPostTarget(cleanTarget) || priceCredits <= 0m) return string.Empty;
             long minor = (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero);
             if (minor <= 0) return string.Empty;
-            var sb = new System.Text.StringBuilder(64);
+            var sb = new System.Text.StringBuilder(96);
             sb.Append("+market/post ").Append(cleanTarget).Append(" price=").Append(minor);
             if (days > 0) sb.Append(" days=").Append(days);
-            if (!string.IsNullOrWhiteSpace(privateTo)) sb.Append(" to=").Append(privateTo.Trim());
+            string cleanTo = SanitizeSingleToken(privateTo);
+            if (!string.IsNullOrEmpty(cleanTo)) sb.Append(" to=").Append(cleanTo);
+            string cleanOrg = SanitizeSingleToken(asOrg);
+            if (!string.IsNullOrEmpty(cleanOrg)) sb.Append(" as=").Append(cleanOrg);
+            string cleanVenue = SanitizeSingleToken(marketVenue);
+            if (!string.IsNullOrEmpty(cleanVenue)) sb.Append(" market=").Append(cleanVenue.ToLowerInvariant());
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// Wave NX: Formats `+market/bid tacsim:&lt;good&gt; qty=&lt;n&gt; price=&lt;minor&gt; into=&lt;vault&gt;`
+        /// (`crates/mush-market/src/commands.rs:1402-1466`). Note: server rejects `as=&lt;org&gt;` on bids.
+        /// </summary>
+        public static string FormatPersonalBidCommand(
+            string goodSlug,
+            int quantity,
+            decimal priceCredits,
+            ulong intoVaultId,
+            int days = 0,
+            string privateTo = null,
+            string marketVenue = null)
+        {
+            string cleanGood = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
+            if (cleanGood.StartsWith("tacsim:", StringComparison.Ordinal)) cleanGood = cleanGood.Substring("tacsim:".Length);
+            if (string.IsNullOrEmpty(cleanGood) || !Regex.IsMatch(cleanGood, @"^[a-z0-9_]+$")) return string.Empty;
+            if (quantity < 1 || priceCredits <= 0m || intoVaultId == 0UL) return string.Empty;
+            long minor = (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero);
+            if (minor <= 0L) return string.Empty;
+            var sb = new System.Text.StringBuilder(96);
+            sb.Append("+market/bid tacsim:").Append(cleanGood)
+              .Append(" qty=").Append(quantity)
+              .Append(" price=").Append(minor)
+              .Append(" into=").Append(intoVaultId);
+            if (days > 0) sb.Append(" days=").Append(days);
+            string cleanTo = SanitizeSingleToken(privateTo);
+            if (!string.IsNullOrEmpty(cleanTo)) sb.Append(" to=").Append(cleanTo);
+            string cleanVenue = SanitizeSingleToken(marketVenue);
+            if (!string.IsNullOrEmpty(cleanVenue)) sb.Append(" market=").Append(cleanVenue.ToLowerInvariant());
+            return sb.ToString();
+        }
+
+        public static string NormalizeLotIdToken(string lotId)
+        {
+            string clean = (lotId ?? string.Empty).Trim();
+            if (!RxValidLotId.IsMatch(clean)) return string.Empty;
+            string low = clean.ToLowerInvariant();
+            if (low.StartsWith("lot#", StringComparison.Ordinal)) return low;
+            return "lot#" + low;
+        }
+
+        public static string FormatInvLotsCommand(ulong vaultId, string commodityFilter = null, string afterCursor = null)
+        {
+            if (vaultId == 0UL) return string.Empty;
+            var sb = new System.Text.StringBuilder(48);
+            sb.Append("@inv/lots ").Append(vaultId);
+            string cleanFilter = SanitizeSingleToken(commodityFilter);
+            if (cleanFilter.StartsWith("tacsim:", StringComparison.OrdinalIgnoreCase))
+                cleanFilter = cleanFilter.Substring("tacsim:".Length);
+            if (!string.IsNullOrEmpty(cleanFilter)) sb.Append(' ').Append(cleanFilter);
+            string cleanAfter = SanitizeSingleToken(afterCursor);
+            if (!string.IsNullOrEmpty(cleanAfter)) sb.Append(" after=").Append(cleanAfter);
+            return sb.ToString();
+        }
+
+        public static string FormatInvLotInspectCommand(string lotId)
+        {
+            string norm = NormalizeLotIdToken(lotId);
+            return string.IsNullOrEmpty(norm) ? string.Empty : $"@inv/lot {norm}";
+        }
+
+        public static string FormatInvSplitCommand(string lotId, int splitQty)
+        {
+            string norm = NormalizeLotIdToken(lotId);
+            if (string.IsNullOrEmpty(norm) || splitQty < 1) return string.Empty;
+            return $"@inv/split {norm}={splitQty}";
+        }
+
+        public static string FormatInvMergeCommand(IReadOnlyList<string> lotIds)
+        {
+            if (lotIds == null || lotIds.Count < 2) return string.Empty;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var ordered = new List<string>(lotIds.Count);
+            for (int i = 0; i < lotIds.Count; i++)
+            {
+                string norm = NormalizeLotIdToken(lotIds[i]);
+                if (string.IsNullOrEmpty(norm)) return string.Empty;
+                if (seen.Add(norm)) ordered.Add(norm);
+            }
+            if (ordered.Count < 2) return string.Empty;
+            return "@inv/merge " + string.Join(",", ordered);
+        }
+
+        public static string FormatInvDissolveCommand(string lotId)
+        {
+            string norm = NormalizeLotIdToken(lotId);
+            return string.IsNullOrEmpty(norm) ? string.Empty : $"@inv/dissolve {norm}";
+        }
+
+        public static string FormatInvCrystallizeCommand(ulong vaultId, string goodSlug, int quantity, int grade = 0)
+        {
+            if (vaultId == 0UL || quantity < 1) return string.Empty;
+            string cleanGood = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
+            if (cleanGood.StartsWith("tacsim:", StringComparison.Ordinal)) cleanGood = cleanGood.Substring("tacsim:".Length);
+            if (string.IsNullOrEmpty(cleanGood) || !Regex.IsMatch(cleanGood, @"^[a-z0-9_]+$")) return string.Empty;
+            int g = Math.Max(0, Math.Min(100, grade));
+            return g > 0
+                ? $"@inv/crystallize {vaultId}/{cleanGood}={quantity}/{g}"
+                : $"@inv/crystallize {vaultId}/{cleanGood}={quantity}";
+        }
+
+        /// <summary>
+        /// Wave NX: Parses `@inv/lots` &amp; `@inv/lot` server replies into structured lot cards and lineage details.
+        /// </summary>
+        public static ParsedInventoryLotsView ParseInventoryLotsLines(IReadOnlyList<string> rawLines)
+        {
+            var view = new ParsedInventoryLotsView();
+            if (rawLines == null || rawLines.Count == 0) return view;
+            var indexById = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
+                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
+                for (int j = 0; j < lines.Length; j++)
+                {
+                    string line = lines[j].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    var hm = RxInvLotsHead.Match(line);
+                    if (hm.Success)
+                    {
+                        view.EndpointLabel = hm.Groups[1].Value.Trim();
+                        ulong vid = 0UL;
+                        if (hm.Groups[2].Success)
+                            ulong.TryParse(hm.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out vid);
+                        view.VaultId = vid;
+                        view.Lots.Clear();
+                        indexById.Clear();
+                        view.Empty = false;
+                        view.ContinuationCommand = string.Empty;
+                        continue;
+                    }
+                    if (line.Equals("(none)", StringComparison.OrdinalIgnoreCase))
+                    {
+                        view.Empty = true;
+                        view.Lots.Clear();
+                        indexById.Clear();
+                        continue;
+                    }
+                    var cm = RxInvLotsCont.Match(line);
+                    if (cm.Success)
+                    {
+                        view.ContinuationCommand = cm.Groups[1].Value.Trim();
+                        continue;
+                    }
+                    var dm = RxInvLotDetail.Match(line);
+                    if (dm.Success)
+                    {
+                        int.TryParse(dm.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int q);
+                        int.TryParse(dm.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int g);
+                        int.TryParse(dm.Groups[6].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int depth);
+                        view.InspectedDetail = new ParsedInventoryLotDetail
+                        {
+                            LotId = dm.Groups[1].Value.ToLowerInvariant(),
+                            Quantity = q,
+                            Commodity = dm.Groups[3].Value.Trim(),
+                            Grade = g,
+                            EndpointText = dm.Groups[5].Value.Trim(),
+                            LineageDepth = depth
+                        };
+                        continue;
+                    }
+                    if (view.InspectedDetail != null && RxInvLotLineage.IsMatch(line))
+                    {
+                        view.InspectedDetail.LineageLines.Add(line);
+                        continue;
+                    }
+                    var rm = RxInvLotRow.Match(line);
+                    if (rm.Success)
+                    {
+                        string id = rm.Groups[1].Value.ToLowerInvariant();
+                        int.TryParse(rm.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int q);
+                        int.TryParse(rm.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int g);
+                        var lot = new ParsedInventoryLot
+                        {
+                            LotId = id,
+                            Quantity = q,
+                            Commodity = rm.Groups[3].Value.Trim(),
+                            Grade = g,
+                            VaultId = view.VaultId
+                        };
+                        if (indexById.TryGetValue(id, out int idx)) view.Lots[idx] = lot;
+                        else { indexById[id] = view.Lots.Count; view.Lots.Add(lot); }
+                        view.Empty = false;
+                        continue;
+                    }
+                    if (RxInvLotsNotice.IsMatch(line))
+                    {
+                        view.Notice = line;
+                    }
+                }
+            }
+            if (view.Lots.Count > 0) view.Empty = false;
+            return view;
+        }
+
+        /// <summary>
+        /// Wave NX: Parses `+market/show &lt;id&gt;` and `+market/vendors` server replies.
+        /// </summary>
+        public static ParsedMarketDirectoryView ParseMarketDirectoryLines(IReadOnlyList<string> rawLines)
+        {
+            var view = new ParsedMarketDirectoryView();
+            if (rawLines == null || rawLines.Count == 0) return view;
+            var vendorIndexById = new Dictionary<string, int>(StringComparer.Ordinal);
+            ParsedListingShowDetail pendingShow = null;
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
+                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
+                for (int j = 0; j < lines.Length; j++)
+                {
+                    string line = lines[j].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    if (line.Equals("Nobody is trading.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        view.EmptyVendors = true;
+                        view.Vendors.Clear();
+                        vendorIndexById.Clear();
+                        continue;
+                    }
+                    if (line.Equals("No such listing.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        view.Notice = line;
+                        pendingShow = null;
+                        continue;
+                    }
+                    var sm = RxMarketShowSupply.Match(line);
+                    if (sm.Success && pendingShow != null)
+                    {
+                        pendingShow.SupplyText = sm.Groups[1].Value.Trim();
+                        view.ListingDetail = pendingShow;
+                        pendingShow = null;
+                        continue;
+                    }
+                    var bm = RxMineBidRow.Match(line);
+                    if (bm.Success)
+                    {
+                        string tail = bm.Groups[6].Value.Trim();
+                        var atM = RxMarketShowShop.Match(tail);
+                        pendingShow = new ParsedListingShowDetail
+                        {
+                            ListingId = bm.Groups[1].Value,
+                            IsBid = true,
+                            ItemName = bm.Groups[2].Value.Trim(),
+                            QuantityText = bm.Groups[3].Value.Trim(),
+                            UnitPriceText = bm.Groups[4].Value.Trim(),
+                            Venue = bm.Groups[5].Value.Trim(),
+                            ShopName = atM.Success ? atM.Groups[1].Value.Trim() : string.Empty,
+                            IsPrivate = tail.IndexOf("(private offer)", StringComparison.OrdinalIgnoreCase) >= 0
+                        };
+                        continue;
+                    }
+                    var am = RxMineAskRow.Match(line);
+                    if (am.Success)
+                    {
+                        string tail = am.Groups[6].Value.Trim();
+                        var atM = RxMarketShowShop.Match(tail);
+                        pendingShow = new ParsedListingShowDetail
+                        {
+                            ListingId = am.Groups[1].Value,
+                            IsBid = false,
+                            ItemName = am.Groups[2].Value.Trim(),
+                            QuantityText = am.Groups[3].Value.Trim(),
+                            UnitPriceText = am.Groups[4].Value.Trim(),
+                            Venue = am.Groups[5].Value.Trim(),
+                            ShopName = atM.Success ? atM.Groups[1].Value.Trim() : string.Empty,
+                            IsPrivate = tail.IndexOf("(private offer)", StringComparison.OrdinalIgnoreCase) >= 0
+                        };
+                        continue;
+                    }
+                    var vm = RxMarketVendorRow.Match(line);
+                    if (vm.Success)
+                    {
+                        string vid = vm.Groups[1].Value;
+                        var vRow = new ParsedMarketVendorRow
+                        {
+                            VendorId = vid,
+                            Name = vm.Groups[2].Value.Trim(),
+                            Venue = vm.Groups[3].Value.Trim()
+                        };
+                        if (vendorIndexById.TryGetValue(vid, out int idx)) view.Vendors[idx] = vRow;
+                        else { vendorIndexById[vid] = view.Vendors.Count; view.Vendors.Add(vRow); }
+                        view.EmptyVendors = false;
+                    }
+                }
+            }
+            if (view.Vendors.Count > 0) view.EmptyVendors = false;
+            return view;
         }
 
         /// <summary>
@@ -2284,6 +2694,7 @@ namespace TacSim.UI
             var quotesById = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             // Review B-20: Only accept listing rows inside an active `"Your listings:"` or `"Listed as <org>:"` section.
             bool inPersonalListings = false;
+            string activeOrgLabel = string.Empty;
 
             for (int i = 0; i < rawLines.Count; i++)
             {
@@ -2299,6 +2710,7 @@ namespace TacSim.UI
                         line.Equals("Your listings", StringComparison.OrdinalIgnoreCase))
                     {
                         inPersonalListings = true;
+                        activeOrgLabel = string.Empty;
                         desk.Listings.Clear();
                         listingsById.Clear();
                         desk.EmptyListings = false;
@@ -2307,6 +2719,7 @@ namespace TacSim.UI
                     if (line.StartsWith("Listed as ", StringComparison.OrdinalIgnoreCase) && line.EndsWith(":", StringComparison.Ordinal))
                     {
                         inPersonalListings = true;
+                        activeOrgLabel = line.Substring("Listed as ".Length, line.Length - "Listed as ".Length - 1).Trim();
                         continue;
                     }
 
@@ -2345,6 +2758,7 @@ namespace TacSim.UI
                     if (bm.Success)
                     {
                         string id = bm.Groups[1].Value;
+                        string tail = bm.Groups[6].Value.Trim();
                         var card = new ParsedPersonalListingCard
                         {
                             ListingId = id,
@@ -2353,7 +2767,10 @@ namespace TacSim.UI
                             QuantityText = bm.Groups[3].Value.Trim(),
                             UnitPriceText = bm.Groups[4].Value.Trim(),
                             Venue = bm.Groups[5].Value.Trim(),
-                            WithdrawCommand = $"+market/withdraw {id}"
+                            WithdrawCommand = $"+market/withdraw {id}",
+                            InspectCommand = $"+market/show {id}",
+                            IsPrivate = tail.IndexOf("(private offer)", StringComparison.OrdinalIgnoreCase) >= 0,
+                            OrgLabel = activeOrgLabel
                         };
                         if (listingsById.TryGetValue(id, out int idx)) desk.Listings[idx] = card;
                         else { listingsById[id] = desk.Listings.Count; desk.Listings.Add(card); }
@@ -2365,6 +2782,7 @@ namespace TacSim.UI
                     if (am.Success)
                     {
                         string id = am.Groups[1].Value;
+                        string tail = am.Groups[6].Value.Trim();
                         var card = new ParsedPersonalListingCard
                         {
                             ListingId = id,
@@ -2373,7 +2791,10 @@ namespace TacSim.UI
                             QuantityText = am.Groups[3].Value.Trim(),
                             UnitPriceText = am.Groups[4].Value.Trim(),
                             Venue = am.Groups[5].Value.Trim(),
-                            WithdrawCommand = $"+market/withdraw {id}"
+                            WithdrawCommand = $"+market/withdraw {id}",
+                            InspectCommand = $"+market/show {id}",
+                            IsPrivate = tail.IndexOf("(private offer)", StringComparison.OrdinalIgnoreCase) >= 0,
+                            OrgLabel = activeOrgLabel
                         };
                         if (listingsById.TryGetValue(id, out int idx)) desk.Listings[idx] = card;
                         else { listingsById[id] = desk.Listings.Count; desk.Listings.Add(card); }

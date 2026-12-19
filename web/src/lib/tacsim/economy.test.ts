@@ -19,9 +19,16 @@ import {
   evaluateAndRankJobBoardCards,
   formatEscortPostCommand,
   formatHaulPostCommand,
+  formatInvCrystallizeCommand,
+  formatInvDissolveCommand,
+  formatInvLotInspectCommand,
+  formatInvLotsCommand,
+  formatInvMergeCommand,
+  formatInvSplitCommand,
   formatJobCommand,
   formatMarketDepthCommand,
   formatMarketHistoryCommand,
+  formatPersonalBidCommand,
   formatPersonalPostCommand,
   formatSailingOrderLegCommand,
   formatSurveyAcceptCommand,
@@ -31,6 +38,8 @@ import {
   foldBayLines,
   foldCoopStatementLines,
   foldCoreLines,
+  foldInventoryLotsLines,
+  foldMarketDirectoryLines,
   foldMiningClaimsLines,
   foldPersonalMarketLines,
   foldPilotConditionLines,
@@ -51,7 +60,9 @@ import {
   parseCoreLines,
   parseDebtLines,
   parseIndustryOrderLines,
+  parseInventoryLotsLines,
   parseJobBoardLines,
+  parseMarketDirectoryLines,
   parseMarketHistoryLines,
   parseMiningClaimsLines,
   parsePersonalMarketLines,
@@ -1346,5 +1357,93 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mixedPlan.activeOrderCount).toBe(4);
     expect(mixedPlan.remainingSlots).toBe(12);
     expect(mixedPlan.isQueueFull).toBe(false);
+  });
+
+  it("Wave NX: formats buy bids, OTC/org asks, @inv lot ops, parses lot lineage, listing show, vendors, and bid withdrawal", () => {
+    // 1. Upgraded Post Ask with private OTC, org seller, and venue override
+    expect(
+      formatPersonalPostCommand("lot#0123456789abcdef", 250, 14, "Vex", "house_kestrel", "stickney"),
+    ).toBe("+market/post lot#0123456789abcdef price=25000 days=14 to=Vex as=house_kestrel market=stickney");
+
+    // 2. Player Buy Bid (`+market/bid`) formatter
+    expect(
+      formatPersonalBidCommand("metal_ore", 20, 65, 202, 5, "#19", "ceres"),
+    ).toBe("+market/bid tacsim:metal_ore qty=20 price=6500 into=202 days=5 to=#19 market=ceres");
+    expect(formatPersonalBidCommand("metals", 0, 100, 202)).toBeNull();
+    expect(formatPersonalBidCommand("metals", 5, 100, null)).toBeNull();
+
+    // 3. Inventory lot operation formatters
+    expect(formatInvLotsCommand(101, "tacsim:metals")).toBe("@inv/lots 101 metals");
+    expect(formatInvLotInspectCommand("0123456789abcdef")).toBe("@inv/lot lot#0123456789abcdef");
+    expect(formatInvSplitCommand("lot#0123456789abcdef", 4)).toBe("@inv/split lot#0123456789abcdef=4");
+    expect(formatInvMergeCommand(["lot#0123456789abcdef", "fedcba9876543210"])).toBe(
+      "@inv/merge lot#0123456789abcdef,lot#fedcba9876543210",
+    );
+    expect(formatInvDissolveCommand("lot#0123456789abcdef")).toBe("@inv/dissolve lot#0123456789abcdef");
+    expect(formatInvCrystallizeCommand(101, "metals", 6, 80)).toBe("@inv/crystallize 101/metals=6/80");
+    expect(formatInvCrystallizeCommand(101, "metals", 6, 0)).toBe("@inv/crystallize 101/metals=6");
+
+    // 4. Lot Inspector fold & parse (including continuation + @inv/lot lineage)
+    let lotAcc: string[] = [];
+    for (const line of [
+      "Lots at vault#101:",
+      "  lot#0123456789abcdef — 10 metals (grade 75)",
+      "  lot#fedcba9876543210 — 4 metals (grade 75)",
+      "  … 64 records visited and more remain; continue with @inv/lots 101 after=cursor99",
+      "lot#0123456789abcdef — 10 metals (grade 75) at vault#101, lineage depth 2",
+      "  origin: tacsim/extract/abcd1234",
+    ]) {
+      const next = foldInventoryLotsLines(lotAcc, line);
+      if (next) lotAcc = next;
+    }
+    const parsedLots = parseInventoryLotsLines(lotAcc);
+    expect(parsedLots.vaultId).toBe(101);
+    expect(parsedLots.lots).toHaveLength(2);
+    expect(parsedLots.continuationCmd).toBe("@inv/lots 101 after=cursor99");
+    expect(parsedLots.inspectedDetail?.lineageDepth).toBe(2);
+    expect(parsedLots.inspectedDetail?.lineageLines).toEqual(["origin: tacsim/extract/abcd1234"]);
+
+    // 5. Listing detail (`+market/show`) & Vendor directory (`+market/vendors`) fold & parse
+    let dirAcc: string[] = [];
+    for (const line of [
+      "#77 Refined Metals — wanted 25 × 240.00cr [ceres] at Occator Smelter (private offer)",
+      "  supply: a standing bid, escrowed; the bidder buys this",
+      "#12 Occator Smelter — ceres",
+      "#15 Stickney Yard Factor — stickney",
+    ]) {
+      const next = foldMarketDirectoryLines(dirAcc, line);
+      if (next) dirAcc = next;
+    }
+    const parsedDir = parseMarketDirectoryLines(dirAcc);
+    expect(parsedDir.listingDetail?.side).toBe("bid");
+    expect(parsedDir.listingDetail?.isPrivate).toBe(true);
+    expect(parsedDir.listingDetail?.shopName).toBe("Occator Smelter");
+    expect(parsedDir.listingDetail?.supplyText).toBe("a standing bid, escrowed; the bidder buys this");
+    expect(parsedDir.vendors).toHaveLength(2);
+    expect(parsedDir.vendors[1]?.name).toBe("Stickney Yard Factor");
+
+    // 6. Bid withdrawal pruning ("Withdrew bid #901; what it still held is yours again.") & org/private tags
+    let pmAcc: string[] = [];
+    for (const line of [
+      "Your listings:",
+      "#901 Refined Metals — wanted 10 × 200.00cr [ceres] (private offer)",
+      "You hold 1 of the 8 listings a seller may.",
+      "Listed as House Kestrel:",
+      "#902 Structural Alloys — 5 × 420.00cr [stickney]",
+    ]) {
+      const next = foldPersonalMarketLines(pmAcc, line);
+      if (next) pmAcc = next;
+    }
+    const beforeWithdraw = parsePersonalMarketLines(pmAcc);
+    expect(beforeWithdraw.listings).toHaveLength(2);
+    expect(beforeWithdraw.listings[0]?.isPrivate).toBe(true);
+    expect(beforeWithdraw.listings[1]?.orgLabel).toBe("House Kestrel");
+    const afterWithdrawAcc = foldPersonalMarketLines(
+      pmAcc,
+      "Withdrew bid #901; what it still held is yours again.",
+    );
+    expect(afterWithdrawAcc).not.toBeNull();
+    const afterWithdraw = parsePersonalMarketLines(afterWithdrawAcc!);
+    expect(afterWithdraw.listings.map((l) => l.listingId)).toEqual(["902"]);
   });
 });
