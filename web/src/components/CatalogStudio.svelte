@@ -61,6 +61,10 @@
     normalizeSpaceMountBounds,
   } from "$lib/content/space-mount-ballistics";
   import {
+    analyzeSensorEwMatrix,
+    normalizeSensorCounterBounds,
+  } from "$lib/content/sensor-ew-matrix";
+  import {
     analyzeMindScript,
     buildMindStarterTemplate,
   } from "$lib/content/mind-script-editor";
@@ -508,6 +512,7 @@
             />
           {:else if activeRuleEntry.kind === "sensor"}
             {@const profile = computeSensorProfile(def as JsonValue)}
+            {@const ewReport = analyzeSensorEwMatrix(def as JsonValue)}
             <div class="field-grid">
               <label class="field-label">
                 <span>Label</span>
@@ -648,6 +653,50 @@
                     />
                   </label>
                 </div>
+              {:else if ewReport.role === "filter"}
+                {@const em = (def.emission ?? {}) as Record<string, number>}
+                <strong>
+                  Counter-Filter Recovery: +{Number(em.attenuation_recovery ?? 25)} attenuation · +{Number(em.signature_recovery_permille ?? 75)} permille signature burn-through
+                </strong>
+                <div class="field-grid">
+                  <label class="field-label">
+                    <span>Attenuation Recovery</span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={Number(em.attenuation_recovery ?? 25)}
+                      oninput={(e) =>
+                        patchRuleDef(activeRuleEntry.id, {
+                          emission: {
+                            ...em,
+                            attenuation_recovery: Math.max(
+                              0,
+                              Number((e.currentTarget as HTMLInputElement).value) || 0,
+                            ),
+                          },
+                        })}
+                    />
+                  </label>
+                  <label class="field-label">
+                    <span>Signature Recovery (permille)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="1000"
+                      value={Number(em.signature_recovery_permille ?? 75)}
+                      oninput={(e) =>
+                        patchRuleDef(activeRuleEntry.id, {
+                          emission: {
+                            ...em,
+                            signature_recovery_permille: Math.max(
+                              0,
+                              Number((e.currentTarget as HTMLInputElement).value) || 0,
+                            ),
+                          },
+                        })}
+                    />
+                  </label>
+                </div>
               {:else}
                 <strong>
                   Detection Envelope: {profile.maxRangeM} m max · Share {profile.shareRangeM} m · Classify {profile.classifyAfterS} s
@@ -669,6 +718,39 @@
                   </div>
                 {/if}
               {/if}
+            </div>
+            <div class="calc-box" data-testid="sensor-ew-matrix">
+              <div class="calc-head">
+                <strong>
+                  Doc 16 Counter-Detection Matrix ({ewReport.clearRangeM}m clear → {ewReport.jammedOnePodRangeM}m jammed → {ewReport.burnThroughOnePodRangeM}m filtered)
+                </strong>
+                {#if documentJson && ewReport.findings.length > 0}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const { doc: fixed, fixedCount } = normalizeSensorCounterBounds(
+                        documentJson,
+                        activeRuleEntry.id,
+                      );
+                      if (fixedCount > 0) onChange(fixed);
+                    }}
+                  >
+                    Normalize Sensor Bounds
+                  </button>
+                {/if}
+              </div>
+              <div class="band-list">
+                {#each ewReport.scenarios as sc (sc.id)}
+                  <span class="band-pill">
+                    <strong>{sc.label}:</strong> {sc.rangeM} m ({sc.lightWoodsPierced ? "pierces light woods" : "blocked by woods"})
+                  </span>
+                {/each}
+              </div>
+              {#each ewReport.findings as f, idx (`${f.code}-${idx}`)}
+                <div class="warn-line">[{f.code}] {f.message}</div>
+              {/each}
             </div>
           {:else if activeRuleEntry.kind === "core"}
             <div class="field-grid">

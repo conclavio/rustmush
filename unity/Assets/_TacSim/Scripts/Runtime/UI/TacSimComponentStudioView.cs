@@ -52,6 +52,7 @@ namespace TacSim.UI
         public StudioIndustryAuditReport LastIndustryAudit { get; private set; }
         public StudioSpaceFitAuditReport LastSpaceFitAudit { get; private set; }
         public StudioSpaceMountBallisticsReport LastSpaceMountBallistics { get; private set; }
+        public StudioSensorEwReport LastSensorEwReport { get; private set; }
         public StudioGoodsAuditReport LastGoodsAudit { get; private set; }
         public StudioWorkshopTariffAuditReport LastWorkshopAudit { get; private set; }
         public StudioCabTemplatesAuditReport LastCabTemplatesAudit { get; private set; }
@@ -307,9 +308,11 @@ namespace TacSim.UI
             else if (kind == "sensor")
             {
                 var prof = TacSimComponentStudioModel.ComputeSensorProfile(def);
+                var ew = TacSimSensorEwMatrixModel.Analyze(def);
+                LastSensorEwReport = ew;
                 if (prof.IsJammer)
                 {
-                    _telemetryText.text = $"ECM Jamming Bubble: {prof.JammingRadiusM} m radius  |  Attenuation +{prof.JammingAttenuation}  |  Signature {prof.JammingSignaturePct}%";
+                    _telemetryText.text = $"Jamming Bubble: {prof.JammingRadiusM} m radius  |  Attenuation +{prof.JammingAttenuation}  |  Signature {prof.JammingSignaturePct}%\nVs Mk1 Sight: {ew.ClearRangeM}m -> {ew.JammedOnePodRangeM}m jammed ({ew.BurnThroughOnePodRangeM}m filtered)";
                     _chartTitleText.text = "JAMMING ATTENUATION & SIGNATURE REDUCTION";
                     bars.Add(("Bubble Radius", Math.Min(1f, prof.JammingRadiusM / 120f), $"{prof.JammingRadiusM} m", new Color(0.84f, 0.44f, 0.24f)));
                     bars.Add(("Attenuation", Math.Min(1f, prof.JammingAttenuation / 60f), $"+{prof.JammingAttenuation}", new Color(0.86f, 0.64f, 0.22f)));
@@ -317,7 +320,7 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    _telemetryText.text = $"Sight Max Range: {prof.MaxRangeM} m  |  Share: {prof.ShareRangeM} m  |  Max Attenuation: {prof.MaxAttenuation}  |  Classify: {prof.ClassifyAfterS:0.#} s";
+                    _telemetryText.text = $"Sight Max Range: {prof.MaxRangeM} m  |  Share: {prof.ShareRangeM} m  |  Max Attenuation: {prof.MaxAttenuation}  |  Classify: {prof.ClassifyAfterS:0.#} s\nCounter-Detection: {ew.ClearRangeM}m clear -> {ew.JammedOnePodRangeM}m jammed -> {ew.BurnThroughOnePodRangeM}m filtered";
                     _chartTitleText.text = "TERRAIN DETECTION RANGE PROFILE (MOVING / STOPPED)";
                     for (int i = 0; i < prof.TerrainPoints.Count && i < MaxBars; i++)
                     {
@@ -326,7 +329,7 @@ namespace TacSim.UI
                         bars.Add((tp.Terrain, ratio, $"{tp.MovingRangeM}m / {tp.StoppedRangeM}m", new Color(0.28f, 0.74f, 0.68f)));
                     }
                 }
-                _detailText.text = def.Str("note", string.Empty);
+                _detailText.text = ew.Findings.Count > 0 ? $"{ew.Findings[0].Code}: {ew.Findings[0].Message}" : def.Str("note", string.Empty);
                 SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
             }
             else if (kind == "space_mount")
@@ -797,6 +800,13 @@ namespace TacSim.UI
             if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
             var next = TacSimSpaceMountBallisticsModel.NormalizeBounds(_doc, _entryId, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} space mount bound(s) on {_entryId}.");
+        }
+
+        public void TriggerNormalizeSensorBounds()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
+            var next = TacSimSensorEwMatrixModel.NormalizeBounds(_doc, _entryId, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} sensor counter-detection bound(s) on {_entryId}.");
         }
 
         private void RenderMindScript(List<(string label, float pct, string value, Color color)> bars)
