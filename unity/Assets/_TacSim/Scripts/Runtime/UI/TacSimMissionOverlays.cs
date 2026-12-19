@@ -53,6 +53,23 @@ namespace TacSim.UI
         public string SurfaceAutomationStatusSnapshot { get; private set; } = string.Empty;
         public string SurfaceBayStatusSnapshot { get; private set; } = string.Empty;
         public string SurfaceFleetTriageSnapshot { get; private set; } = string.Empty;
+        public string SurfaceReadingPortfolioSnapshot { get; private set; } = string.Empty;
+        public bool IsSurfaceReadingFilterVisible => _surfReadingFilterBtn != null && _surfReadingFilterBtn.gameObject.activeSelf;
+        public string SurfaceReadingFilterLabelSnapshot => _surfReadingFilterBtnLbl != null ? _surfReadingFilterBtnLbl.text : string.Empty;
+        public bool CycleSurfaceReadingFilterForTests()
+        {
+            if (_surface == null || !IsSurfaceReadingFilterVisible) return false;
+            _surface.CycleReadingFilterMode();
+            RefreshSurfaceHud();
+            return true;
+        }
+        public bool SetSurfaceReadingFilterForTests(TacSim.Surface.SurfaceReadingFilterMode mode)
+        {
+            if (_surface == null) return false;
+            _surface.SetReadingFilterMode(mode);
+            RefreshSurfaceHud();
+            return true;
+        }
         public bool IsSurfaceFleetTriageVisible => _surfFleetTriageBtn != null && _surfFleetTriageBtn.gameObject.activeSelf;
         public string SurfaceFleetTriageLabelSnapshot => _surfFleetTriageBtnLbl != null ? _surfFleetTriageBtnLbl.text : string.Empty;
         public bool TriggerSurfaceFleetTriageForTests()
@@ -1511,6 +1528,9 @@ namespace TacSim.UI
         private Button _surfFleetTriageBtn;
         private Image _surfFleetTriageBtnImg;
         private Text _surfFleetTriageBtnLbl;
+        private Button _surfReadingFilterBtn;
+        private Image _surfReadingFilterBtnImg;
+        private Text _surfReadingFilterBtnLbl;
         private int _surfFleetTriageSlot = -1;
         private string _surfFleetTriageCmd = string.Empty;
         private bool _surfDumpArmed;
@@ -5521,6 +5541,16 @@ namespace TacSim.UI
             if (_surfFleetTriageBtnLbl != null) _surfFleetTriageBtnLbl.fontSize = 10;
             _surfFleetTriageBtn.gameObject.SetActive(false);
 
+            _surfReadingFilterBtn = CreateBtn(_surfAutoOpsRow.transform, "POCKETS: ALL", new Color(0.16f, 0.34f, 0.46f), () =>
+            {
+                CycleSurfaceReadingFilterForTests();
+            });
+            _surfReadingFilterBtn.name = "SurfaceReadingFilterBtn";
+            _surfReadingFilterBtnImg = _surfReadingFilterBtn.GetComponent<Image>();
+            _surfReadingFilterBtnLbl = _surfReadingFilterBtn.GetComponentInChildren<Text>();
+            if (_surfReadingFilterBtnLbl != null) _surfReadingFilterBtnLbl.fontSize = 10;
+            _surfReadingFilterBtn.gameObject.SetActive(false);
+
             _surfAutoOpsRow.SetActive(false);
 
             _surfaceReadingsText = CreateTxt(card.transform, "WASD or Left-Click terrain to drive Rig 1.\n1) Click SCAN 9 FIELDS  2) Drive near beacon & SOUND  3) CORE / DRILL!", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
@@ -5802,7 +5832,47 @@ namespace TacSim.UI
                 _surfFleetTriageBtn.interactable = showFleetTriage;
             }
 
-            bool showAutoRow = showAutoPlan || showStopRun || isRigInBay || showDump || showFleetTriage;
+            // Wave NH: Pocket Yield Portfolio Summary & Rich/Fair Filter Toggle
+            var portfolio = _surface.ReadingPortfolio;
+            SurfaceReadingPortfolioSnapshot = string.Empty;
+            bool showReadingFilter = portfolio.TotalCount >= 2 && (portfolio.RichCount > 0 || portfolio.FairCount > 0);
+            if (portfolio.TotalCount > 0)
+            {
+                string filterSuffix = _surface.ReadingFilterMode == TacSim.Surface.SurfaceReadingFilterMode.RichOnly
+                    ? $" [FILTER: RICH {portfolio.FilteredCount}/{portfolio.TotalCount}]"
+                    : (_surface.ReadingFilterMode == TacSim.Surface.SurfaceReadingFilterMode.RichAndFair
+                        ? $" [FILTER: RICH+ {portfolio.FilteredCount}/{portfolio.TotalCount}]"
+                        : string.Empty);
+                SurfaceReadingPortfolioSnapshot = portfolio.SummaryText + filterSuffix;
+            }
+            if (_surfReadingFilterBtn != null)
+            {
+                _surfReadingFilterBtn.gameObject.SetActive(showReadingFilter);
+                _surfReadingFilterBtn.interactable = showReadingFilter;
+                if (showReadingFilter)
+                {
+                    if (_surfReadingFilterBtnLbl != null)
+                    {
+                        _surfReadingFilterBtnLbl.text = _surface.ReadingFilterMode switch
+                        {
+                            TacSim.Surface.SurfaceReadingFilterMode.RichAndFair => $"RICH+ ({portfolio.FilteredCount}/{portfolio.TotalCount})",
+                            TacSim.Surface.SurfaceReadingFilterMode.RichOnly => $"RICH ({portfolio.FilteredCount}/{portfolio.TotalCount})",
+                            _ => $"ALL POCKETS ({portfolio.TotalCount})"
+                        };
+                    }
+                    if (_surfReadingFilterBtnImg != null)
+                    {
+                        _surfReadingFilterBtnImg.color = _surface.ReadingFilterMode switch
+                        {
+                            TacSim.Surface.SurfaceReadingFilterMode.RichOnly => new Color(0.62f, 0.44f, 0.10f),
+                            TacSim.Surface.SurfaceReadingFilterMode.RichAndFair => new Color(0.14f, 0.48f, 0.36f),
+                            _ => new Color(0.16f, 0.34f, 0.46f)
+                        };
+                    }
+                }
+            }
+
+            bool showAutoRow = showAutoPlan || showStopRun || isRigInBay || showDump || showFleetTriage || showReadingFilter;
             if (_surfAutoOpsRow != null)
             {
                 _surfAutoOpsRow.SetActive(showAutoRow);
@@ -5982,6 +6052,10 @@ namespace TacSim.UI
                     : string.Empty;
                 SurfaceFleetExtractionSnapshot = $"FLEET HOPPERS: {fleetLoadedT}/{fleetCapT}t{fleetValPart}{loadsPart}";
                 sb.AppendLine($"<color=#99DDFF><b>FLEET HOPPERS:</b></color> {fleetLoadedT}/{fleetCapT}t{MushProtocol.EscapeUnityRichText(fleetValPart)}{MushProtocol.EscapeUnityRichText(loadsPart)}");
+            }
+            if (!string.IsNullOrEmpty(SurfaceReadingPortfolioSnapshot))
+            {
+                sb.AppendLine($"<color=#FFDD77><b>{MushProtocol.EscapeUnityRichText(SurfaceReadingPortfolioSnapshot)}</b></color>");
             }
             string recommendedFam = string.Empty;
             QuestSurfaceMiningStatus activeQuestMine = default;
