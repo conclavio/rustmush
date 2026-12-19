@@ -202,6 +202,93 @@ namespace TacSim.UI
             _onCommitDoc?.Invoke(updated, $"Added Deck {nextIdx} to {_blueprint.Name}.");
         }
 
+        public bool TriggerRenameActiveDeck(string newName)
+        {
+            if (_doc == null || string.IsNullOrWhiteSpace(newName)) return false;
+            var updated = TacSimStationLayoutModel.RenameDeck(_doc, ActiveDeckIndex, newName);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Renamed Deck {ActiveDeckIndex} to {newName.Trim()}.");
+            return true;
+        }
+
+        public bool TriggerRemoveActiveDeck(out string error)
+        {
+            error = string.Empty;
+            if (_doc == null || _blueprint == null)
+            {
+                error = "No station document loaded.";
+                return false;
+            }
+            var updated = TacSimStationLayoutModel.RemoveDeck(_doc, ActiveDeckIndex, out error);
+            if (!string.IsNullOrEmpty(error) || ReferenceEquals(updated, _doc)) return false;
+            int removedDeck = ActiveDeckIndex;
+            for (int i = 0; i < _blueprint.Decks.Count; i++)
+            {
+                if (_blueprint.Decks[i].Index != removedDeck)
+                {
+                    ActiveDeckIndex = _blueprint.Decks[i].Index;
+                    break;
+                }
+            }
+            _onCommitDoc?.Invoke(updated, $"Removed empty Deck {removedDeck}.");
+            return true;
+        }
+
+        public string TriggerDuplicateSelectedRoom()
+        {
+            if (_doc == null || string.IsNullOrEmpty(SelectedRoomId)) return string.Empty;
+            var updated = TacSimStationLayoutModel.DuplicateRoom(_doc, SelectedRoomId, out string newRoomId);
+            if (string.IsNullOrEmpty(newRoomId)) return string.Empty;
+            SelectedRoomId = newRoomId;
+            _onCommitDoc?.Invoke(updated, $"Duplicated room -> {newRoomId}.");
+            return newRoomId;
+        }
+
+        public bool TriggerUpdateExit(string exitId, string mode, string lockKind = null, string visibility = null)
+        {
+            if (_doc == null || string.IsNullOrEmpty(exitId)) return false;
+            var updated = TacSimStationLayoutModel.UpdateExit(_doc, exitId, mode, lockKind, visibility);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Updated exit {exitId}.");
+            return true;
+        }
+
+        public bool TriggerRemoveExit(string exitId)
+        {
+            if (_doc == null || string.IsNullOrEmpty(exitId)) return false;
+            var updated = TacSimStationLayoutModel.RemoveExit(_doc, exitId);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Removed exit {exitId}.");
+            return true;
+        }
+
+        public bool TriggerRemoveFeature(string featureId)
+        {
+            if (_doc == null || string.IsNullOrEmpty(featureId)) return false;
+            var updated = TacSimStationLayoutModel.RemoveFeature(_doc, featureId);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Removed feature {featureId}.");
+            return true;
+        }
+
+        public bool TriggerUpdateStorefrontItem(string itemId, string name = null, string desc = null, string roomId = null)
+        {
+            if (_doc == null || string.IsNullOrEmpty(itemId)) return false;
+            var updated = TacSimStationLayoutModel.UpdateStorefrontItem(_doc, itemId, name, desc, roomId);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Updated storefront manifold {itemId}.");
+            return true;
+        }
+
+        public bool TriggerRemoveStorefrontItem(string itemId)
+        {
+            if (_doc == null || string.IsNullOrEmpty(itemId)) return false;
+            var updated = TacSimStationLayoutModel.RemoveStorefrontItem(_doc, itemId);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Removed storefront manifold {itemId}.");
+            return true;
+        }
+
         public void TriggerAddRoom()
         {
             if (_doc == null || _blueprint == null) return;
