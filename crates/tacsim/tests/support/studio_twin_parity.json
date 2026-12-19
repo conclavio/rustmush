@@ -570,5 +570,13 @@
       "corridor_courier",
       "port_security"
     ]
+  },
+  "questTemplatesAndAutoWire": {
+    "templates": [
+      { "id": "port_trade_run", "checkpoints": 3, "estimatedMinutes": 9.5, "pacingScore": 100 },
+      { "id": "station_inspection", "checkpoints": 3, "estimatedMinutes": 7.0, "pacingScore": 100 },
+      { "id": "passenger_charter", "checkpoints": 2, "estimatedMinutes": 8.0, "pacingScore": 100 },
+      { "id": "surface_survey", "checkpoints": 3, "estimatedMinutes": 19.0, "pacingScore": 100 }
+    ]
   }
 }

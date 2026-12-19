@@ -91,6 +91,43 @@ namespace TacSim.UI
             return fixedCount;
         }
 
+        public bool TriggerAddQuestFromTemplate(string templateId, bool chainFromSelected = false)
+        {
+            if (_doc == null || !_doc.IsObject) return false;
+            var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
+            var active = chainFromSelected ? FindQuest(quests, _selectedEntryId) : null;
+            var nextDoc = TacSimContentStudioModel.CreateQuestFromTemplate(
+                _doc,
+                templateId,
+                _packId,
+                _catalog,
+                out StudioQuestModel created,
+                active);
+            if (created == null) return false;
+            _selectedEntryId = created.EntryId;
+            string msg = active != null
+                ? $"Chained {created.Title} ({created.EntryId}) after {active.EntryId}."
+                : $"Added {created.Title} ({created.EntryId}) from template {templateId}.";
+            _onCommitDoc?.Invoke(nextDoc, msg);
+            return true;
+        }
+
+        public int TriggerAutoWireActiveQuest()
+        {
+            if (_doc == null || !_doc.IsObject) return 0;
+            var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
+            var active = FindQuest(quests, _selectedEntryId);
+            if (active == null) return 0;
+            int changed = TacSimContentStudioModel.AutoWireQuestCheckpoints(active, _catalog);
+            if (changed > 0)
+            {
+                _onCommitDoc?.Invoke(
+                    TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active),
+                    $"Auto-wired {changed} checkpoint(s) on {active.EntryId} from live catalog.");
+            }
+            return changed;
+        }
+
         public StudioNpcProbeResult ProbeActiveNpc(string query)
         {
             if (_doc == null || !_doc.IsObject) return null;

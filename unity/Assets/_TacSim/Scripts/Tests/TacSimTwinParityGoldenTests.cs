@@ -445,6 +445,45 @@ namespace TacSim.Tests
                 Assert.AreEqual(100, pBat.GroundingScorePct, $"Preset {pid} must score 100%");
                 Assert.AreEqual(0, TacSimNpcDialogueSimModel.AssemblePromptPreview(created, null).MissingCommands.Count, $"Preset {pid} must have zero missing commands");
             }
+
+            // Quest templates & auto-wire parity across live catalog stations/cast/goods
+            var qCat = ContentStudioCatalog.Empty();
+            var st = new StudioStationEntry { PackId = "neighborhood.stickney_yards", Version = 4 };
+            var r1 = new StudioRoomEntry { Id = "room.s01_dock", Name = "Dock" };
+            r1.Details.Add("dock manifest");
+            st.Rooms.Add(r1);
+            st.Rooms.Add(new StudioRoomEntry { Id = "room.s02_exchange", Name = "Exchange" });
+            qCat.Stations.Add(st);
+            var giverNpc = new StudioNpcCatalogEntry
+            {
+                PackId = "tacsim.cast.stickney_yards",
+                EntryId = "npc.stickney_chief",
+                Name = "Chief",
+                RoomPack = "neighborhood.stickney_yards",
+                Room = "room.s01_dock",
+                Role = "station",
+                QuestCount = 1,
+            };
+            giverNpc.Interfaces.Add("quest");
+            qCat.Npcs.Add(giverNpc);
+            qCat.Goods.Add(new StudioGoodEntry { Id = "water", Label = "Water", GoodClass = "trade" });
+
+            var qBase = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.quests.twin_pack"",""version"":1,""requires"":[]},""entries"":{}}");
+            var tplArr = fx["questTemplatesAndAutoWire"]["templates"].AsArray();
+            for (int i = 0; i < tplArr.Count; i++)
+            {
+                var t = tplArr[i];
+                string tid = t.Str("id", "");
+                TacSimContentStudioModel.CreateQuestFromTemplate(qBase, tid, "tacsim.quests.twin_pack", qCat, out StudioQuestModel qm);
+                var pacing = TacSimNpcDialogueSimModel.AnalyzeQuestPacing(qm);
+                var integrity = TacSimQuestIntegrityModel.AuditPack(new List<StudioQuestModel> { qm }, qCat, "tacsim.quests.twin_pack");
+                Assert.AreEqual(t.Int("checkpoints", 0), qm.Checkpoints.Count, $"tpl={tid}");
+                Assert.AreEqual(t.Double("estimatedMinutes", 0.0), pacing.EstimatedMinutes, 0.01, $"tpl={tid}");
+                Assert.AreEqual(t.Int("pacingScore", 0), pacing.PacingScore, $"tpl={tid}");
+                Assert.AreEqual(0, integrity.ErrorCount, $"tpl={tid} errors");
+                Assert.AreEqual(0, integrity.WarningCount, $"tpl={tid} warnings");
+                Assert.AreEqual("room.s01_dock", qm.Checkpoints[0].RoomEntry, $"tpl={tid}");
+            }
         }
     }
 }

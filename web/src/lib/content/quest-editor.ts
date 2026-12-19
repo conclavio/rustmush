@@ -1,7 +1,12 @@
 // Pure data model, validation bounds, DAG builder, and JSON patchers for
 // Cut CS.2 — Quest Studio (doc 34 §4, D-34-8, D-34-9).
 import type { JsonValue } from "../proto";
-import { requiredNeighborhoodVersion, utf8ByteLength } from "./npc-editor";
+import {
+  nextUniqueEntryId,
+  requiredNeighborhoodVersion,
+  utf8ByteLength,
+} from "./npc-editor";
+import type { CatalogData } from "./store";
 
 export { utf8ByteLength };
 
@@ -535,4 +540,396 @@ export function removeQuestFromDoc(
   const entries = asRecord(clone.entries);
   delete entries[entryId];
   return { doc: clone as JsonValue, removed: true };
+}
+
+export type QuestTemplateId =
+  | "port_trade_run"
+  | "station_inspection"
+  | "passenger_charter"
+  | "surface_survey";
+
+export interface QuestTemplateSpec {
+  id: QuestTemplateId;
+  label: string;
+  baseSlug: string;
+  title: string;
+  destination: string;
+  category: string;
+  rewardSummary: string;
+  introduction: string;
+  completion: string;
+  checkpoints: QuestCheckpointModel[];
+}
+
+function makeObjective(partial: Partial<QuestObjectiveModel> & { kind: ObjectiveKind }): QuestObjectiveModel {
+  return {
+    kind: partial.kind,
+    origin: partial.origin ?? "ceres",
+    destination: partial.destination ?? "stickney",
+    market: partial.market ?? "ceres",
+    unit: partial.unit ?? "tacsim.unit.dray_p",
+    commodity: partial.commodity ?? "industrial_parts",
+    quantity: partial.quantity ?? 1,
+    npcPack: partial.npcPack ?? "neighborhood.ceres_freeport",
+    npc: partial.npc ?? "npc.akintola",
+    mode: partial.mode ?? "scan",
+  };
+}
+
+export const QUEST_TEMPLATES: readonly QuestTemplateSpec[] = [
+  {
+    id: "port_trade_run",
+    label: "Port Trade Run (3 steps)",
+    baseSlug: "trade_run",
+    title: "Corridor Fittings Trade Run",
+    destination: "ceres",
+    category: "trade",
+    rewardSummary: "Market spread profit and harbor trade standing.",
+    introduction:
+      "Pick up a manifest of industrial fittings at Ceres, haul them down the corridor, and settle the sale on arrival.",
+    completion:
+      "The captain delivered the fittings manifest and settled accounts on schedule.",
+    checkpoints: [
+      {
+        id: "step_1",
+        title: "Acquire Industrial Fittings",
+        roomPack: "neighborhood.ceres_freeport",
+        roomEntry: "room.c05_registry",
+        detail: "",
+        instructions: "Purchase 2 units of industrial_parts on the Ceres market board.",
+        objective: makeObjective({
+          kind: "market_purchase",
+          market: "ceres",
+          commodity: "industrial_parts",
+          quantity: 2,
+        }),
+      },
+      {
+        id: "step_2",
+        title: "Haul Corridor Cargo",
+        roomPack: "neighborhood.ceres_freeport",
+        roomEntry: "room.c05_registry",
+        detail: "",
+        instructions: "Carry the fittings manifest from Ceres to Stickney.",
+        objective: makeObjective({
+          kind: "trade",
+          origin: "ceres",
+          destination: "stickney",
+          commodity: "industrial_parts",
+          quantity: 2,
+        }),
+      },
+      {
+        id: "step_3",
+        title: "Settle Sale at Destination",
+        roomPack: "neighborhood.ceres_freeport",
+        roomEntry: "room.c05_registry",
+        detail: "",
+        instructions: "Sell 2 units of industrial_parts at the Stickney market counter.",
+        objective: makeObjective({
+          kind: "market_sale",
+          market: "stickney",
+          commodity: "industrial_parts",
+          quantity: 2,
+        }),
+      },
+    ],
+  },
+  {
+    id: "station_inspection",
+    label: "Station Inspection Tour (3 steps)",
+    baseSlug: "inspection_tour",
+    title: "Freeport Berth Inspection Tour",
+    destination: "ceres",
+    category: "station",
+    rewardSummary: "Registry clearance and local factor introduction.",
+    introduction:
+      "Walk the concourse to check the posted registry board, confirm your co-op standing, and introduce yourself to the dock factor.",
+    completion:
+      "The captain completed the station tour and logged in with the dock factor.",
+    checkpoints: [
+      {
+        id: "step_1",
+        title: "Inspect Registry Notice",
+        roomPack: "neighborhood.ceres_freeport",
+        roomEntry: "room.c05_registry",
+        detail: "registry board",
+        instructions: "Examine the posted registry board and run +quest/check.",
+        objective: makeObjective({ kind: "observation" }),
+      },
+      {
+        id: "step_2",
+        title: "Confirm Co-op Enrollment",
+        roomPack: "neighborhood.ceres_freeport",
+        roomEntry: "room.c05_registry",
+        detail: "",
+        instructions: "Enroll with the local port cooperative via +coop.",
+        objective: makeObjective({ kind: "coop_enrolment" }),
+      },
+      {
+        id: "step_3",
+        title: "Report to Port Contact",
+        roomPack: "neighborhood.ceres_freeport",
+        roomEntry: "room.c05_registry",
+        detail: "",
+        instructions: "Check in with the assigned port factor to close the inspection.",
+        objective: makeObjective({
+          kind: "contact",
+          npcPack: "neighborhood.ceres_freeport",
+          npc: "npc.akintola",
+        }),
+      },
+    ],
+  },
+  {
+    id: "passenger_charter",
+    label: "Passenger Charter Lift (2 steps)",
+    baseSlug: "passenger_charter",
+    title: "Corridor Passenger Charter",
+    destination: "ceres",
+    category: "passage",
+    rewardSummary: "Negotiated cabin fare and corridor reputation.",
+    introduction:
+      "Meet the waiting courier at the concourse, agree on a fair cabin rate, and deliver them safely to Stickney.",
+    completion:
+      "The captain completed the paid passenger charter on time.",
+    checkpoints: [
+      {
+        id: "step_1",
+        title: "Meet Prospective Passenger",
+        roomPack: "neighborhood.ceres_freeport",
+        roomEntry: "room.c05_registry",
+        detail: "",
+        instructions: "Introduce yourself to the waiting passenger and check berth terms.",
+        objective: makeObjective({
+          kind: "contact",
+          npcPack: "neighborhood.ceres_freeport",
+          npc: "npc.akintola",
+        }),
+      },
+      {
+        id: "step_2",
+        title: "Complete Paid Passage",
+        roomPack: "neighborhood.ceres_freeport",
+        roomEntry: "room.c05_registry",
+        detail: "",
+        instructions: "Use +passage to accept and settle the Ceres-to-Stickney charter.",
+        objective: makeObjective({
+          kind: "paid_passage",
+          origin: "ceres",
+          destination: "stickney",
+          npcPack: "neighborhood.ceres_freeport",
+          npc: "npc.akintola",
+        }),
+      },
+    ],
+  },
+  {
+    id: "surface_survey",
+    label: "Surface Survey & Ore Sample (3 steps)",
+    baseSlug: "surface_survey",
+    title: "Belt Claim Survey & Core Sample",
+    destination: "ceres",
+    category: "survey",
+    rewardSummary: "Claim assay data and raw metal ore haul.",
+    introduction:
+      "Take a survey commission from the harbor office, run an orbital scan on an active cluster, and bring back a raw ore core.",
+    completion:
+      "The captain logged the orbital scan and returned with an assayed ore sample.",
+    checkpoints: [
+      {
+        id: "step_1",
+        title: "Accept Survey Commission",
+        roomPack: "neighborhood.ceres_freeport",
+        roomEntry: "room.c05_registry",
+        detail: "",
+        instructions: "Claim an active survey commission at the registry desk.",
+        objective: makeObjective({ kind: "survey_commission" }),
+      },
+      {
+        id: "step_2",
+        title: "Execute Orbital Scan",
+        roomPack: "neighborhood.ceres_freeport",
+        roomEntry: "room.c05_registry",
+        detail: "",
+        instructions: "Scan a belt claim block with your survey scanner.",
+        objective: makeObjective({ kind: "survey", mode: "scan" }),
+      },
+      {
+        id: "step_3",
+        title: "Extract Surface Ore Sample",
+        roomPack: "neighborhood.ceres_freeport",
+        roomEntry: "room.c05_registry",
+        detail: "",
+        instructions: "Mine 4 units of metal_ore from the surveyed surface block.",
+        objective: makeObjective({
+          kind: "surface_mine",
+          commodity: "metal_ore",
+          quantity: 4,
+        }),
+      },
+    ],
+  },
+];
+
+/**
+ * Bind missing/invalid checkpoint rooms, observation details, contact/passenger NPCs,
+ * and commodities against live catalog stations, cast, and goods.
+ */
+export function autoWireQuestCheckpoints(
+  quest: QuestEditorModel,
+  catalog: CatalogData | null,
+): { quest: QuestEditorModel; changedCount: number } {
+  const stations = (catalog?.stations ?? []).filter((s) => s.rooms.length > 0);
+  const npcs = catalog?.npcs ?? [];
+  const goods = catalog?.goods ?? [];
+  let changedCount = 0;
+
+  const nextCheckpoints = quest.checkpoints.map((cp, idx) => {
+    let roomPack = cp.roomPack;
+    let roomEntry = cp.roomEntry;
+    let detail = cp.detail;
+    let obj = { ...cp.objective };
+    let touched = false;
+
+    if (stations.length > 0) {
+      let station = stations.find((s) => s.pack_id === roomPack);
+      let room = station?.rooms.find((r) => r.id === roomEntry);
+      if (!station || !room) {
+        station = station ?? stations[0]!;
+        room = station.rooms[idx % station.rooms.length]!;
+        if (roomPack !== station.pack_id || roomEntry !== room.id) {
+          roomPack = station.pack_id;
+          roomEntry = room.id;
+          touched = true;
+        }
+      }
+      if (obj.kind === "observation") {
+        if (room.details.length > 0 && (!detail.trim() || !room.details.includes(detail.trim()))) {
+          detail = room.details[0]!;
+          touched = true;
+        } else if (!detail.trim()) {
+          detail = "registry board";
+          touched = true;
+        }
+      }
+    } else if (obj.kind === "observation" && !detail.trim()) {
+      detail = "registry board";
+      touched = true;
+    }
+
+    if (npcs.length > 0) {
+      if (obj.kind === "contact" && !npcs.some((n) => n.entry_id === obj.npc)) {
+        const picked =
+          npcs.find((n) => n.room_pack === roomPack) ?? npcs[0]!;
+        const pickedPack = picked.pack_id.startsWith("tacsim.cast.")
+          ? picked.room_pack
+          : picked.pack_id;
+        obj = { ...obj, npc: picked.entry_id, npcPack: pickedPack || roomPack };
+        touched = true;
+      } else if (
+        (obj.kind === "passenger" || obj.kind === "paid_passage") &&
+        !npcs.some((n) => n.entry_id === obj.npc)
+      ) {
+        const picked =
+          npcs.find((n) => n.role === "passenger") ?? npcs[0]!;
+        const pickedPack = picked.pack_id.startsWith("tacsim.cast.")
+          ? picked.room_pack
+          : picked.pack_id;
+        obj = { ...obj, npc: picked.entry_id, npcPack: pickedPack || roomPack };
+        touched = true;
+      }
+    }
+
+    if (
+      goods.length > 0 &&
+      (obj.kind === "trade" ||
+        obj.kind === "market_purchase" ||
+        obj.kind === "market_sale" ||
+        obj.kind === "surface_mine") &&
+      !goods.some((g) => g.id === obj.commodity)
+    ) {
+      obj = { ...obj, commodity: goods[0]!.id };
+      touched = true;
+    }
+
+    if (touched) changedCount++;
+    return {
+      ...cp,
+      roomPack,
+      roomEntry,
+      detail,
+      objective: obj,
+    };
+  });
+
+  if (changedCount === 0) {
+    return { quest, changedCount: 0 };
+  }
+  return {
+    quest: { ...quest, checkpoints: nextCheckpoints },
+    changedCount,
+  };
+}
+
+/**
+ * Create a complete, integrity-checked, 100%-pacing quest from one of the
+ * 4 canonical templates, optionally chained onto an existing prerequisite quest.
+ */
+export function createQuestFromTemplate(
+  doc: JsonValue,
+  templateId: QuestTemplateId | string,
+  packId: string,
+  catalog: CatalogData | null,
+  chainFromQuest: QuestEditorModel | null = null,
+): { doc: JsonValue; model: QuestEditorModel; entryId: string } {
+  const tpl =
+    QUEST_TEMPLATES.find((t) => t.id === templateId) ?? QUEST_TEMPLATES[0]!;
+  const { entryId } = nextUniqueEntryId(doc, "quest", tpl.baseSlug);
+
+  const npcs = catalog?.npcs ?? [];
+  const giver =
+    npcs.find(
+      (n) => n.interfaces.includes("quest") && n.quest_count < QUEST_BOUNDS.maxQuestsPerNpc,
+    ) ??
+    npcs[0] ??
+    null;
+  const npcId = giver?.entry_id ?? "npc.oduya";
+  const npcPack = giver
+    ? giver.pack_id.startsWith("tacsim.cast.")
+      ? giver.room_pack
+      : giver.pack_id
+    : "neighborhood.ceres_freeport";
+
+  const trimmedPack = packId.trim();
+  const baseModel: QuestEditorModel = {
+    entryId,
+    npc: npcId,
+    npcPack: npcPack || "neighborhood.ceres_freeport",
+    prerequisiteKind: chainFromQuest ? "completed" : "open",
+    prerequisiteQuest: chainFromQuest
+      ? trimmedPack
+        ? `${trimmedPack}/${chainFromQuest.entryId}`
+        : chainFromQuest.entryId
+      : "",
+    choiceGroup: "",
+    choicePath: "",
+    category: tpl.category,
+    rewardSummary: tpl.rewardSummary,
+    title: tpl.title,
+    destination: tpl.destination,
+    introduction: tpl.introduction,
+    completion: tpl.completion,
+    checkpoints: tpl.checkpoints.map((cp) => ({
+      ...cp,
+      objective: { ...cp.objective },
+    })),
+  };
+
+  const { quest: wired } = autoWireQuestCheckpoints(baseModel, catalog);
+  return {
+    doc: applyQuestModelToDoc(doc, wired),
+    model: wired,
+    entryId,
+  };
 }
