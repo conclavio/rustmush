@@ -8,37 +8,103 @@ namespace TacSim.Tests
     public sealed class TacSimContentWizardTests
     {
         [Test]
-        public void WizardModel_GeneratesValidStationShipAndComponentPacks()
+        public void WizardModel_GeneratesEngineValidStationShipAndComponentPacksScoring100()
         {
             Assert.AreEqual("vesta_deep_hub", TacSimContentWizardModel.SanitizeSlug("Vesta Deep Hub!"));
 
-            var station = TacSimContentWizardModel.BuildNewStationDraft("vesta_outpost", "Vesta Outpost", "orbital_hub", 2, true);
-            Assert.AreEqual("atlas/neighborhood.vesta_outpost.json", station.Primary.RepoPath);
-            Assert.AreEqual(1, station.Companions.Count);
-            Assert.AreEqual("cast/vesta_outpost.json", station.Companions[0].RepoPath);
+            // Multi-deck station + companion Cast + optional Region Biome pack
+            string[] stationArchetypes = { "orbital_hub", "mining_outpost", "drydock_bay", "relay_platform" };
+            for (int a = 0; a < stationArchetypes.Length; a++)
+            {
+                string arch = stationArchetypes[a];
+                var station = TacSimContentWizardModel.BuildNewStationDraft("vesta_" + arch, "Vesta " + arch, arch, 3, true, true);
+                Assert.AreEqual($"atlas/neighborhood.vesta_{arch}.json", station.Primary.RepoPath);
+                Assert.AreEqual(2, station.Companions.Count);
+                Assert.AreEqual($"cast/vesta_{arch}.json", station.Companions[0].RepoPath);
+                Assert.AreEqual($"atlas/region.vesta_{arch}.json", station.Companions[1].RepoPath);
 
-            var bp = TacSimStationLayoutModel.ParseBlueprint(station.Primary.Doc);
-            Assert.AreEqual(2, bp.Decks.Count);
-            Assert.GreaterOrEqual(bp.Rooms.Count, 5);
-            var bpIssues = TacSimStationLayoutModel.Validate(bp);
-            int bpErrors = 0;
-            for (int i = 0; i < bpIssues.Count; i++) if (bpIssues[i].IsError) bpErrors++;
-            Assert.AreEqual(0, bpErrors);
+                var bp = TacSimStationLayoutModel.ParseBlueprint(station.Primary.Doc);
+                Assert.AreEqual("Vesta " + arch, bp.Name);
+                Assert.AreEqual(3, bp.Decks.Count);
+                Assert.GreaterOrEqual(bp.Rooms.Count, 6);
+                Assert.AreEqual(0, TacSimStationLayoutModel.Validate(bp).Count, $"Expected 0 issues for {arch}");
+                Assert.AreEqual(100, TacSimStationProseLinterModel.LintStationProse(bp).ProseScore);
+                Assert.AreEqual(100, TacSimStationDetailAuditModel.Audit(bp).DetailScore);
 
-            var ship = TacSimContentWizardModel.BuildNewUnitDraft("clipper_mk1", "Clipper Fast Hauler", "bulk_hauler");
-            Assert.AreEqual("units/clipper_mk1.json", ship.Primary.RepoPath);
-            var parsedShip = TacSimUnitDesignerModel.Parse(ship.Primary.Doc);
-            Assert.IsNotNull(parsedShip);
-            Assert.IsTrue(parsedShip.IsShip);
-            Assert.AreEqual(3, parsedShip.Sections.Count);
-            Assert.AreEqual(3, parsedShip.InteriorRooms.Count);
-            var unitIssues = TacSimUnitDesignerModel.Validate(parsedShip);
-            int uErrors = 0;
-            for (int i = 0; i < unitIssues.Count; i++) if (unitIssues[i].IsError) uErrors++;
-            Assert.AreEqual(0, uErrors);
+                if (arch == "relay_platform") Assert.AreEqual("relay_compound", bp.Category);
+                if (arch == "mining_outpost") Assert.AreEqual("surface_site", bp.Category);
 
+                var regEntry = station.Companions[1].Doc["entries"]["region.vesta_" + arch]["def"];
+                var regAudit = TacSimStationProseLinterModel.AuditRegionBiome(regEntry);
+                Assert.AreEqual(100, regAudit.BiomeScore);
+                Assert.AreEqual(0, regAudit.Findings.Count);
+            }
+
+            // Default station draft keeps 1 companion (starter Cast)
+            var defaultStation = TacSimContentWizardModel.BuildNewStationDraft("vesta_outpost", "Vesta Outpost", "orbital_hub", 2, true);
+            Assert.AreEqual(1, defaultStation.Companions.Count);
+            Assert.AreEqual("cast/vesta_outpost.json", defaultStation.Companions[0].RepoPath);
+
+            // All 6 Unit & Ship archetypes pass hardpoint, logistics rail, and ship interior auditors at 100%
+            string[] unitArchetypes = { "bulk_hauler", "corvette", "line_tank", "scout_recon", "assault_biped", "drone" };
+            for (int u = 0; u < unitArchetypes.Length; u++)
+            {
+                string arch = unitArchetypes[u];
+                var draft = TacSimContentWizardModel.BuildNewUnitDraft("test_" + arch, "Test " + arch, arch);
+                Assert.AreEqual($"units/test_{arch}.json", draft.Primary.RepoPath);
+                var parsed = TacSimUnitDesignerModel.Parse(draft.Primary.Doc);
+                Assert.IsNotNull(parsed);
+                Assert.AreEqual(0, TacSimUnitDesignerModel.Validate(parsed).Count);
+
+                var hp = TacSimUnitHardpointAuditModel.Analyze(draft.Primary.Doc);
+                Assert.AreEqual(100, hp.ReadinessScore, $"Hardpoint readiness for {arch}");
+                Assert.AreEqual(0, hp.MissingRequires.Count);
+                Assert.IsTrue(hp.HasPowerPlant);
+
+                if (arch == "bulk_hauler" || arch == "corvette")
+                {
+                    Assert.IsTrue(parsed.IsShip);
+                    Assert.AreEqual(3, parsed.Sections.Count);
+                    Assert.AreEqual(5, parsed.InteriorRooms.Count);
+                    var perf = TacSimUnitDesignerModel.ComputeShipPerformance(parsed);
+                    Assert.Greater(perf.LoadedDeltaVKms, 1000.0);
+                    var rail = TacSimShipLogisticsRailAuditModel.Analyze(draft.Primary.Doc);
+                    Assert.AreEqual(100, rail.RailHealthScore);
+                    Assert.AreEqual(0, rail.Findings.Count);
+                    var interior = TacSimShipInteriorAuditModel.Analyze(draft.Primary.Doc);
+                    Assert.AreEqual(100, interior.ReadinessScore);
+                    Assert.AreEqual(0, interior.AsymmetricHatches.Count);
+                    Assert.IsTrue(interior.BerthsInSync);
+                }
+                else
+                {
+                    Assert.IsFalse(parsed.IsShip);
+                    Assert.Greater(parsed.MaxSpeedCms, 0);
+                    if (arch == "scout_recon") Assert.AreEqual("wheeled", parsed.MobilityKind);
+                    if (arch == "assault_biped") Assert.AreEqual("legged", parsed.MobilityKind);
+                    if (arch == "line_tank") Assert.AreEqual("tracked", parsed.MobilityKind);
+                }
+            }
+
+            // All 4 Component archetypes (including sensor_ecm and space_mount parity!)
             var wpn = TacSimContentWizardModel.BuildNewComponentDraft("rail_75", "75 mm railgun", "weapon");
             Assert.AreEqual(ComponentDocShape.RulesPack, TacSimContentStudioModel.DetectComponentDocShape(wpn.Primary.Doc));
+            var wpnAudit = TacSimGroundWeaponAuditModel.Analyze(wpn.Primary.Doc["entries"]["tacsim.weapon.rail_75"]["def"]);
+            Assert.AreEqual(100, wpnAudit.HealthScore);
+            Assert.AreEqual(0, wpnAudit.Findings.Count);
+
+            var ecm = TacSimContentWizardModel.BuildNewComponentDraft("jammer_mk2", "Mk2 ECM Pod", "sensor_ecm");
+            Assert.AreEqual("sensors/jammer_mk2.json", ecm.Primary.RepoPath);
+            Assert.AreEqual("sensor", ecm.Primary.Doc["entries"]["tacsim.sensor.jammer_mk2"].Str("kind", string.Empty));
+
+            var mount = TacSimContentWizardModel.BuildNewComponentDraft("pd_laser_mk2", "PD Laser Mk2", "space_mount");
+            Assert.AreEqual("space/pd_laser_mk2.json", mount.Primary.RepoPath);
+            Assert.AreEqual("space_mount", mount.Primary.Doc["entries"]["tacsim.space_mount.pd_laser_mk2"].Str("kind", string.Empty));
+            Assert.AreEqual(45000, mount.Primary.Doc["entries"]["tacsim.space_mount.pd_laser_mk2"]["def"]["family"]["laser"].Int("defence_range_m", 0));
+
+            var rec = TacSimContentWizardModel.BuildNewComponentDraft("alloy_plates", "Alloy Plates", "recipe");
+            Assert.AreEqual("industry/alloy_plates.json", rec.Primary.RepoPath);
+            Assert.AreEqual("tacsim.works", rec.Primary.Doc["entries"]["alloy_plates"]["def"]["requires"][0].AsString(string.Empty));
         }
 
         [Test]
@@ -58,6 +124,9 @@ namespace TacSim.Tests
             Assert.AreEqual(ContentStudioTab.Units, modal.ActiveTab);
             Assert.AreEqual("tacsim.pack.clipper_mk1", modal.SelectedDocumentId);
             Assert.AreEqual(3, modal.Workspace.Count);
+
+            modal.CreateNewStationFromWizard("ceres_annex", "Ceres Annex", "relay_platform", 1, includeRegionPack: true);
+            Assert.AreEqual(6, modal.Workspace.Count);
 
             UnityEngine.Object.DestroyImmediate(go);
         }

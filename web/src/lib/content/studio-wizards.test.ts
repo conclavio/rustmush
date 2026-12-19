@@ -4,10 +4,26 @@ import {
   buildNewStationDraft,
   buildNewUnitDraft,
   sanitizeSlug,
+  type ComponentArchetype,
+  type StationArchetype,
+  type UnitArchetype,
 } from "./studio-wizards";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
-import { extractUnitShipModel, validateUnitShipModel } from "./unit-ship-editor";
+import { auditStationDetails } from "./station-detail-audit";
+import { auditRegionBiome, lintStationProse } from "./station-prose-linter";
+import { extractNpcModels } from "./npc-editor";
+import { auditCastPack } from "./cast-pack-audit";
+import {
+  computeShipPerformance,
+  extractUnitShipModel,
+  validateUnitShipModel,
+} from "./unit-ship-editor";
+import { analyzeUnitHardpoints } from "./unit-hardpoint-audit";
+import { analyzeShipInterior } from "./ship-interior-audit";
+import { auditShipLogisticsRail } from "./ship-logistics-rail-audit";
 import { computeWeaponBallistics, detectComponentDocShape } from "./catalog-editor";
+import { auditGroundWeaponDef } from "./ground-weapon-audit";
+import { auditIndustryPack } from "./industry-facility-audit";
 
 describe("studio-wizards", () => {
   it("sanitizes slugs cleanly", () => {
@@ -15,63 +31,160 @@ describe("studio-wizards", () => {
     expect(sanitizeSlug("   ", "fallback")).toBe("fallback");
   });
 
-  it("generates a valid multi-deck station neighborhood + companion cast NPCs with zero geometry errors", () => {
-    const res = buildNewStationDraft({
+  it("generates engine-valid multi-deck station neighborhoods + cast + optional region pack with 100% auditor scores", () => {
+    const archetypes: StationArchetype[] = [
+      "orbital_hub",
+      "mining_outpost",
+      "drydock_bay",
+      "relay_platform",
+    ];
+    for (const archetype of archetypes) {
+      const res = buildNewStationDraft({
+        slug: `vesta_${archetype}`,
+        name: `Vesta ${archetype}`,
+        archetype,
+        decks: 3,
+        includeStarterCast: true,
+        includeRegionPack: true,
+      });
+      expect(res.primary.repoPath).toBe(`atlas/neighborhood.vesta_${archetype}.json`);
+      expect(res.companions).toHaveLength(2);
+      expect(res.companions[0]?.repoPath).toBe(`cast/vesta_${archetype}.json`);
+      expect(res.companions[1]?.repoPath).toBe(`atlas/region.vesta_${archetype}.json`);
+
+      const bp = extractStationBlueprint(res.primary.doc);
+      expect(bp).not.toBeNull();
+      expect(bp!.name).toBe(`Vesta ${archetype}`);
+      expect(bp!.decks).toHaveLength(3);
+      expect(bp!.rooms.length).toBeGreaterThanOrEqual(6);
+      expect(bp!.rooms.some((r) => r.markers.includes("port.dock"))).toBe(true);
+      expect(bp!.rooms.every((r) => r.structureId.startsWith("structure."))).toBe(true);
+      expect(bp!.rooms.some((r) => r.floorIndex === 1)).toBe(true);
+      expect(bp!.rooms.some((r) => r.floorIndex === 2)).toBe(true);
+      expect(bp!.exits.some((e) => e.portalMode === "lift" && e.dzM === 5)).toBe(true);
+      if (archetype === "relay_platform") expect(bp!.category).toBe("relay_compound");
+      if (archetype === "mining_outpost") expect(bp!.category).toBe("surface_site");
+
+      // Zero errors AND zero warnings (no false deck-0 room_overlap!)
+      expect(validateStationBlueprint(bp!)).toHaveLength(0);
+      expect(lintStationProse(bp!).proseScore).toBe(100);
+      expect(auditStationDetails(bp!).detailScore).toBe(100);
+
+      // Companion cast pack scores 100%
+      const npcs = extractNpcModels(res.companions[0]!.doc);
+      expect(npcs).toHaveLength(2);
+      const castAudit = auditCastPack(npcs, [], null);
+      expect(castAudit.packScore).toBe(100);
+      expect(castAudit.driftedCommandCount).toBe(0);
+
+      // Companion region biome pack scores 100%
+      const regEntries = (res.companions[1]!.doc as { entries: Record<string, { def: Record<string, unknown> }> }).entries;
+      const regAudit = auditRegionBiome(regEntries[`region.vesta_${archetype}`]!.def);
+      expect(regAudit.biomeScore).toBe(100);
+      expect(regAudit.findings).toHaveLength(0);
+    }
+
+    // Default call keeps 1 companion (starter cast only, region opt-in)
+    const defRes = buildNewStationDraft({
       slug: "vesta_outpost",
       name: "Vesta Outpost",
       archetype: "orbital_hub",
       decks: 2,
       includeStarterCast: true,
     });
-    expect(res.primary.repoPath).toBe("atlas/neighborhood.vesta_outpost.json");
-    expect(res.companions).toHaveLength(1);
-    expect(res.companions[0]?.repoPath).toBe("cast/vesta_outpost.json");
-
-    const bp = extractStationBlueprint(res.primary.doc);
-    expect(bp).not.toBeNull();
-    expect(bp?.decks).toHaveLength(2);
-    expect(bp!.rooms.length).toBeGreaterThanOrEqual(5);
-    const issues = validateStationBlueprint(bp!).filter((i) => i.severity === "error");
-    expect(issues).toHaveLength(0);
+    expect(defRes.companions).toHaveLength(1);
+    expect(defRes.companions[0]?.repoPath).toBe("cast/vesta_outpost.json");
   });
 
-  it("generates valid Ship and Ground Combat Unit packs passing unit validator", () => {
-    const ship = buildNewUnitDraft({
-      slug: "clipper_mk1",
-      label: "Clipper Fast Freighter",
-      archetype: "bulk_hauler",
-    });
-    expect(ship.primary.repoPath).toBe("units/clipper_mk1.json");
-    const parsedShip = extractUnitShipModel(ship.primary.doc);
-    expect(parsedShip?.isShip).toBe(true);
-    expect(parsedShip?.sections).toHaveLength(3);
-    expect(parsedShip?.interiorRooms).toHaveLength(3);
-    const shipErrors = parsedShip
-      ? validateUnitShipModel(parsedShip).filter((i) => i.severity === "error")
-      : [];
-    expect(shipErrors).toHaveLength(0);
+  it("generates engine-valid Ship and Combat Unit packs scoring 100% across hardpoint, interior, and logistics rail auditors", () => {
+    const archetypes: UnitArchetype[] = [
+      "bulk_hauler",
+      "corvette",
+      "line_tank",
+      "scout_recon",
+      "assault_biped",
+      "drone",
+    ];
+    for (const archetype of archetypes) {
+      const draft = buildNewUnitDraft({
+        slug: `test_${archetype}`,
+        label: `Test ${archetype}`,
+        archetype,
+      });
+      expect(draft.primary.repoPath).toBe(`units/test_${archetype}.json`);
+      const parsed = extractUnitShipModel(draft.primary.doc);
+      expect(parsed).not.toBeNull();
+      expect(validateUnitShipModel(parsed!)).toHaveLength(0);
+      expect(parsed!.facetBands).toHaveLength(5);
+      expect(parsed!.facetBands.every((b) => b.totalWeight === 100)).toBe(true);
+      expect(parsed!.silhouettes).toHaveLength(5);
+      expect(parsed!.components.some((c) => c.roleKind === "power")).toBe(true);
+      expect(parsed!.components.some((c) => c.refId === "tacsim.core.class_1")).toBe(false);
 
-    const tank = buildNewUnitDraft({
-      slug: "medium_mk2",
-      label: "Mk2 Medium Tank",
-      archetype: "line_tank",
-    });
-    const parsedTank = extractUnitShipModel(tank.primary.doc);
-    expect(parsedTank?.isShip).toBe(false);
-    expect(parsedTank?.sections).toHaveLength(2);
+      const hp = analyzeUnitHardpoints(draft.primary.doc);
+      expect(hp.readinessScore).toBe(100);
+      expect(hp.missingRequires).toHaveLength(0);
+      expect(hp.unusedRequires).toHaveLength(0);
+      expect(hp.hasPowerPlant).toBe(true);
+      expect(hp.hasCore).toBe(true);
+
+      if (archetype === "bulk_hauler" || archetype === "corvette") {
+        expect(parsed!.isShip).toBe(true);
+        expect(parsed!.sections).toHaveLength(3);
+        expect(parsed!.interiorRooms).toHaveLength(5);
+        const perf = computeShipPerformance(parsed!);
+        expect(perf.loadedDeltaVKms).toBeGreaterThan(1000);
+        const rail = auditShipLogisticsRail(draft.primary.doc);
+        expect(rail.railHealthScore).toBe(100);
+        expect(rail.findings).toHaveLength(0);
+        const interior = analyzeShipInterior(draft.primary.doc);
+        expect(interior.readinessScore).toBe(100);
+        expect(interior.asymmetricHatches).toHaveLength(0);
+        expect(interior.berthsInSync).toBe(true);
+      } else {
+        expect(parsed!.isShip).toBe(false);
+        expect(parsed!.maxSpeedCms).toBeGreaterThan(0);
+        if (archetype === "scout_recon") expect(parsed!.mobilityKind).toBe("wheeled");
+        if (archetype === "assault_biped") expect(parsed!.mobilityKind).toBe("legged");
+        if (archetype === "line_tank") {
+          expect(parsed!.mobilityKind).toBe("tracked");
+          expect(parsed!.sections).toHaveLength(2);
+        }
+      }
+    }
   });
 
-  it("generates valid Weapon, Sensor/ECM, Space Mount, and Industry Recipe packs", () => {
+  it("generates engine-valid Weapon, Sensor/ECM, Space Mount, and Industry Recipe packs passing auditors at 100%", () => {
+    const compArchetypes: ComponentArchetype[] = [
+      "weapon",
+      "sensor_ecm",
+      "space_mount",
+      "recipe",
+    ];
+    for (const archetype of compArchetypes) {
+      const draft = buildNewComponentDraft({
+        slug: `custom_${archetype}`,
+        label: `Custom ${archetype}`,
+        archetype,
+      });
+      expect(detectComponentDocShape(draft.primary.doc)).toBe("rules_pack");
+    }
+
     const w = buildNewComponentDraft({
       slug: "rail_75",
       label: "75 mm railgun",
       archetype: "weapon",
     });
-    expect(detectComponentDocShape(w.primary.doc)).toBe("rules_pack");
-    const def = (w.primary.doc as { entries?: Record<string, { def?: unknown }> }).entries?.[
-      "tacsim.weapon.rail_75"
-    ]?.def;
-    expect(computeWeaponBallistics(def as never).maxRangeM).toBe(2400);
+    const wRoot = w.primary.doc as {
+      manifest: { requires: Array<{ id: string }> };
+      entries: Record<string, { def: Record<string, unknown> }>;
+    };
+    expect(wRoot.manifest.requires.some((r) => r.id === "tacsim.pack.he_105")).toBe(true);
+    const wDef = wRoot.entries["tacsim.weapon.rail_75"]!.def;
+    expect(computeWeaponBallistics(wDef as never).maxRangeM).toBe(2400);
+    const wAudit = auditGroundWeaponDef(wDef as never);
+    expect(wAudit.healthScore).toBe(100);
+    expect(wAudit.findings).toHaveLength(0);
 
     const rec = buildNewComponentDraft({
       slug: "alloy_plates",
@@ -79,5 +192,8 @@ describe("studio-wizards", () => {
       archetype: "recipe",
     });
     expect(rec.primary.repoPath).toBe("industry/alloy_plates.json");
+    const recAudit = auditIndustryPack(rec.primary.doc, []);
+    expect(recAudit.balanceScore).toBe(100);
+    expect(recAudit.findings).toHaveLength(0);
   });
 });

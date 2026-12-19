@@ -152,7 +152,7 @@ namespace TacSim.UI
             "tacsim.plant.walker_mk1",
             "tacsim.plant.hauler_mk1",
             "tacsim.plant.capital_mk1",
-            "tacsim.plant.relay_mk1",
+            "tacsim.plant.station_mk1",
         };
 
         public static UnitShipModel Parse(JsonNode doc)
