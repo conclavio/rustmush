@@ -774,6 +774,7 @@
         <WorkspacePrDrawer
           {stagedFiles}
           catalogPacks={catalog.packs}
+          codeBoundIds={catalog.npcs.filter((n) => n.code_bound).map((n) => n.entry_id)}
           {checkingAll}
           onCheckAll={checkAllStaged}
           onSelectFile={(id) => void loadPack(id)}
