@@ -270,8 +270,14 @@ namespace TacSim.UI
 
             if (RelayCargoRx.IsMatch(trimmed) ||
                 trimmed == "The lunar relay foundry is unavailable" ||
-                trimmed == "The lunar relay foundry needs repair")
+                trimmed == "The lunar relay foundry needs repair" ||
+                trimmed.StartsWith("The lunar relay foundry has not been commissioned yet", StringComparison.OrdinalIgnoreCase))
             {
+                if (trimmed.StartsWith("The lunar relay foundry has not been commissioned yet", StringComparison.OrdinalIgnoreCase))
+                {
+                    Snapshot.HasFoundryData = false;
+                    Snapshot.Receipts.Clear();
+                }
                 Snapshot.FoundryNotice = trimmed;
                 return true;
             }
@@ -299,8 +305,11 @@ namespace TacSim.UI
             if (trimmed == "Postmaster consent recorded." ||
                 trimmed.StartsWith("Fleet refit complete;", StringComparison.Ordinal) ||
                 trimmed.StartsWith("Fleet pair removed to the Lunar dock", StringComparison.Ordinal) ||
-                trimmed.StartsWith("Fleet refit restored using", StringComparison.Ordinal))
+                trimmed.StartsWith("Fleet refit restored using", StringComparison.Ordinal) ||
+                trimmed.StartsWith("Fleet program not present", StringComparison.OrdinalIgnoreCase))
             {
+                if (trimmed.StartsWith("Fleet program not present", StringComparison.OrdinalIgnoreCase))
+                    Snapshot.HasFleetData = false;
                 Snapshot.FleetNotice = trimmed;
                 return true;
             }

@@ -66,7 +66,7 @@ namespace TacSim.UI
 
     public sealed class OperationWorkOffer
     {
-        public string Kind = string.Empty; // "haul" or "escort"
+        public string Kind = string.Empty; // "haul", "escort", or "bid"
         public string JobId = string.Empty;
         public string Summary = string.Empty;
         public string Pay = string.Empty;
@@ -180,6 +180,11 @@ namespace TacSim.UI
             @"^Escort\s+(?<id>\d+)\s+for\s+the\s+Freeport:\s*(?<body1>.+?);\s*pays\s+(?<pay>.+?)\.\s*Take\s+it\s+at\s+(?<venue>[^:]+):",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        // Review B-182: Server `op_page.rs:526-527` emits Republic customs bids under `Open work:`.
+        private static readonly Regex RxOpBid = new Regex(
+            @"^The\s+Republic's\s+bid:\s*(?<body1>.+?)\s+at\s+(?<pay>.+?)\s+a\s+tonne\s+at\s+(?<venue>[^.]+)\.\s*Sell\s+into\s+it\s+there:\s*\+market/sell\s+(?<id>\d+)=",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
         private static readonly Regex RxChronicleArchiveHeader = new Regex(
             @"^Previously,\s+in\s+the\s+chronicle\s+\(archive\s+page\s+(?<page>\d+)\):",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -256,6 +261,8 @@ namespace TacSim.UI
             }
             if (string.Equals(offer.Kind, "haul", StringComparison.OrdinalIgnoreCase))
                 return $"+haul/accept {job}";
+            if (string.Equals(offer.Kind, "bid", StringComparison.OrdinalIgnoreCase))
+                return $"+market/sell {job}=all";
             if (string.Equals(offer.Kind, "escort", StringComparison.OrdinalIgnoreCase))
             {
                 string cleanHull = (hullId ?? string.Empty).Trim();
@@ -749,6 +756,8 @@ namespace TacSim.UI
 
             if (_opInWorkSection)
             {
+                if (string.Equals(trimmed, "No job is posted for it now.", StringComparison.OrdinalIgnoreCase))
+                    return true;
                 var hm = RxOpHaul.Match(trimmed);
                 if (hm.Success)
                 {
@@ -772,6 +781,19 @@ namespace TacSim.UI
                         Summary = em.Groups["body1"].Value.Trim(),
                         Pay = em.Groups["pay"].Value.Trim(),
                         Venue = em.Groups["venue"].Value.Trim()
+                    });
+                    return true;
+                }
+                var bm = RxOpBid.Match(trimmed);
+                if (bm.Success)
+                {
+                    _snapshot.Operation.OpenWork.Add(new OperationWorkOffer
+                    {
+                        Kind = "bid",
+                        JobId = bm.Groups["id"].Value,
+                        Summary = bm.Groups["body1"].Value.Trim(),
+                        Pay = bm.Groups["pay"].Value.Trim(),
+                        Venue = bm.Groups["venue"].Value.Trim()
                     });
                     return true;
                 }

@@ -228,7 +228,8 @@ function foldLine(
   if (
     RELAY_CARGO_RE.test(trimmed) ||
     trimmed === "The lunar relay foundry is unavailable" ||
-    trimmed === "The lunar relay foundry needs repair"
+    trimmed === "The lunar relay foundry needs repair" ||
+    trimmed === "The lunar relay foundry has not been commissioned yet."
   ) {
     return { next: { ...state, foundryNotice: trimmed }, changed: true };
   }
@@ -259,6 +260,7 @@ function foldLine(
 
   if (
     trimmed === "Postmaster consent recorded." ||
+    /^Fleet program not present\.?$/i.test(trimmed) ||
     trimmed.startsWith("Fleet refit complete;") ||
     trimmed.startsWith("Fleet pair removed to the Lunar dock") ||
     trimmed.startsWith("Fleet refit restored using")

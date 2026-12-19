@@ -247,6 +247,9 @@ namespace TacSim.UI
             return "+npc/lore " + cleanNpc + "=" + cleanTopic;
         }
 
+        public bool IsInPlayerAuthoredStream =>
+            _stream == StreamMode.RecapLines || _stream == StreamMode.IntelList;
+
         public bool IngestOutput(string text)
         {
             if (string.IsNullOrEmpty(text)) return false;
@@ -296,6 +299,15 @@ namespace TacSim.UI
                     Snapshot.RecapNotice = string.Empty;
                     _stream = StreamMode.RecapLines;
                 }
+                return true;
+            }
+
+            if ((trimmed.StartsWith("Nothing of scene #", StringComparison.OrdinalIgnoreCase) &&
+                 trimmed.IndexOf("is archived yet", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                string.Equals(trimmed, "No such archive page.", StringComparison.OrdinalIgnoreCase))
+            {
+                Snapshot.RecapNotice = trimmed;
+                _stream = StreamMode.None;
                 return true;
             }
 

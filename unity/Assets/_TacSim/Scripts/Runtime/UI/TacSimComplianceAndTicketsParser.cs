@@ -224,6 +224,9 @@ namespace TacSim.UI
             return $"+job/comment #{id}={body}";
         }
 
+        public bool IsInPlayerAuthoredStream =>
+            _stream == StreamMode.JobsTable || _stream == StreamMode.JobDetail;
+
         public bool IngestOutput(string rawBlock)
         {
             if (string.IsNullOrWhiteSpace(rawBlock)) return false;
@@ -427,7 +430,7 @@ namespace TacSim.UI
                     if (trimmed.StartsWith("Showing ", StringComparison.Ordinal))
                     {
                         _stream = StreamMode.None;
-                        return false;
+                        return true;
                     }
                     var tr = RxJobsTableRow.Match(trimmed);
                     if (!tr.Success)

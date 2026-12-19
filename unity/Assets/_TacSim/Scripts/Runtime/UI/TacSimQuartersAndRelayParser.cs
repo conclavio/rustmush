@@ -309,7 +309,8 @@ namespace TacSim.UI
                 return true;
             }
             if (trimmed.StartsWith("Retail tariff v", StringComparison.Ordinal) ||
-                trimmed.StartsWith("No paid service composed", StringComparison.Ordinal))
+                trimmed.StartsWith("No paid service composed", StringComparison.Ordinal) ||
+                trimmed.StartsWith("Exchange charter capitalization pending", StringComparison.OrdinalIgnoreCase))
             {
                 int cut = trimmed.IndexOf("+relay/outbox", StringComparison.OrdinalIgnoreCase);
                 _snapshot.RelayTariffLine = cut > 0 ? trimmed.Substring(0, cut).Trim() : trimmed;
@@ -369,6 +370,16 @@ namespace TacSim.UI
                     if (trimmed.StartsWith("waiting for you:", StringComparison.OrdinalIgnoreCase))
                     {
                         _currentTenancy.PendingNotice = trimmed.Substring("waiting for you:".Length).Trim();
+                        return true;
+                    }
+                    // Review B-185: Server `+home` emits indented `funding:`, `inspection:`, `defaults:`, `notice:` lines.
+                    if (trimmed.StartsWith("funding:", StringComparison.OrdinalIgnoreCase) ||
+                        trimmed.StartsWith("inspection:", StringComparison.OrdinalIgnoreCase) ||
+                        trimmed.StartsWith("defaults:", StringComparison.OrdinalIgnoreCase) ||
+                        trimmed.StartsWith("notice:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (string.IsNullOrEmpty(_currentTenancy.PendingNotice))
+                            _currentTenancy.PendingNotice = trimmed;
                         return true;
                     }
                     return false;

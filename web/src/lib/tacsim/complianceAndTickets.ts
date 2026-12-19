@@ -101,6 +101,8 @@ export function emptyComplianceAndTicketsState(): ComplianceAndTicketsState {
 }
 
 const POLITY_DETAIL_RE = /^([^:]{2,64}):\s*(.+)$/;
+// Review B-187 (B-46 twin): Only extract `#<id>` inside fine clauses, never ship/hull dbrefs elsewhere on the line.
+const FINE_CLAUSE_RE = /\bfines?\b[^.;]*/gi;
 const FINE_ID_RE = /#(\d+)/g;
 const STANDING_LOSS_RE = /^([^:]{2,64}):\s*(-?\d+)\.?$/;
 const IMPOUNDED_HULL_RE = /^The Registry holds the core fitted on the\s+(.+?)\s+impounded\.$/i;
@@ -358,9 +360,11 @@ function foldSingleLine(
       if (!rm) return { next: state, changed: false };
       const detail = (rm[2] ?? "").trim();
       const unpaidFineIds: string[] = [];
-      for (const m of detail.matchAll(FINE_ID_RE)) {
-        const fid = m[1];
-        if (fid && !unpaidFineIds.includes(fid)) unpaidFineIds.push(fid);
+      for (const clause of detail.matchAll(FINE_CLAUSE_RE)) {
+        for (const m of clause[0].matchAll(FINE_ID_RE)) {
+          const fid = m[1];
+          if (fid && !unpaidFineIds.includes(fid)) unpaidFineIds.push(fid);
+        }
       }
       return {
         next: {
@@ -395,7 +399,8 @@ function foldSingleLine(
 
     case "jobs_table": {
       if (trimmed.startsWith("Showing ")) {
-        return { next: { ...state, stream: "none" }, changed: false };
+        // Review B-185: Consume `+jobs` pagination footer so silent refreshes don't leak it to scrollback.
+        return { next: { ...state, stream: "none" }, changed: true };
       }
       const tr = JOBS_ROW_RE.exec(trimmed);
       if (!tr) return { next: { ...state, stream: "none" }, changed: false };

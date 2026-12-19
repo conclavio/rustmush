@@ -80,6 +80,8 @@ namespace TacSim.UI
         private const int MaxCheckpointRows = 3;
         private const int MaxSeatRows = 4;
         private const int MaxEnvelopeRows = 4;
+        private const float AutoRefreshCooldownSeconds = 2.5f;
+        private readonly float[] _lastAutoRefreshAt = { -100f, -100f, -100f, -100f, -100f, -100f, -100f, -100f };
 
         private sealed class PooledRouteRow
         {
@@ -901,7 +903,7 @@ namespace TacSim.UI
             _partyCreateInput = CreateInputField(body.transform, "New party / convoy name (e.g. Stickney Escort)...", new Vector2(0f, 1f), new Vector2(0.68f, 1f), new Vector2(10f, -38f), new Vector2(-4f, -8f));
             var createBtn = CreateButton(body.transform, "FORM PARTY", new Color(0.14f, 0.48f, 0.38f), SubmitCreateParty);
             SetRect(createBtn.GetComponent<RectTransform>(), new Vector2(0.69f, 1f), new Vector2(0.84f, 1f), new Vector2(2f, -38f), new Vector2(-2f, -8f));
-            var refBtn = CreateButton(body.transform, "REFRESH", new Color(0.14f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+party"));
+            var refBtn = CreateButton(body.transform, "REFRESH", new Color(0.14f, 0.36f, 0.48f), RequestPartyRefresh);
             SetRect(refBtn.GetComponent<RectTransform>(), new Vector2(0.85f, 1f), new Vector2(1f, 1f), new Vector2(2f, -38f), new Vector2(-10f, -8f));
 
             // Middle: Pending Invitations + Active Parties
@@ -928,7 +930,7 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(cmd))
                     {
                         OnCommandRequested?.Invoke(cmd);
-                        OnCommandRequested?.Invoke("+party");
+                        RequestPartyRefresh();
                     }
                 });
                 SetRect(card.AcceptBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-160f, 5f), new Vector2(-84f, -5f));
@@ -938,7 +940,7 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(cmd))
                     {
                         OnCommandRequested?.Invoke(cmd);
-                        OnCommandRequested?.Invoke("+party");
+                        RequestPartyRefresh();
                     }
                 });
                 SetRect(card.DeclineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-80f, 5f), new Vector2(-6f, -5f));
@@ -975,7 +977,7 @@ namespace TacSim.UI
                     if (!ConsumeOrArmConfirm($"party_leave:{pid}", card.LeaveBtn, "LEAVE", "CONFIRM LEAVE"))
                         return;
                     OnCommandRequested?.Invoke(cmd);
-                    OnCommandRequested?.Invoke("+party");
+                    RequestPartyRefresh();
                 });
                 SetRect(card.LeaveBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-160f, 14f), new Vector2(-86f, -14f));
                 card.DisbandBtn = CreateButton(go.transform, "DISBAND", new Color(0.50f, 0.18f, 0.20f), () =>
@@ -986,7 +988,7 @@ namespace TacSim.UI
                     if (!ConsumeOrArmConfirm($"party_disband:{pid}", card.DisbandBtn, "DISBAND", "CONFIRM DISBAND"))
                         return;
                     OnCommandRequested?.Invoke(cmd);
-                    OnCommandRequested?.Invoke("+party");
+                    RequestPartyRefresh();
                 });
                 SetRect(card.DisbandBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-82f, 14f), new Vector2(-6f, -14f));
                 card.Root = go;
@@ -1197,11 +1199,12 @@ namespace TacSim.UI
             var relayPane = CreatePanel(body.transform, "RelayPane", new Vector2(0f, 0f), new Vector2(1f, 0.46f), new Vector2(8f, 8f), new Vector2(-8f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
             var relayTitle = CreateText(relayPane.transform, "CORRIDOR RELAY BOARD, FOUNDRY & MOBILE FLEET", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
             SetRect(relayTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.48f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
-            var stockBtn = CreateButton(relayPane.transform, "STOCK", new Color(0.20f, 0.34f, 0.46f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayPairStockCommand()); RequestRelayRefresh(); });
+            // Review B-188: Refresh only the affected relay subsystem on action buttons instead of bursting all 4 relay queries.
+            var stockBtn = CreateButton(relayPane.transform, "STOCK", new Color(0.20f, 0.34f, 0.46f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayPairStockCommand()); OnCommandRequested?.Invoke("+relaypair"); });
             SetRect(stockBtn.GetComponent<RectTransform>(), new Vector2(0.49f, 1f), new Vector2(0.61f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
-            var fundBtn = CreateButton(relayPane.transform, "FUND FLEET", new Color(0.14f, 0.46f, 0.38f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayFleetFundCommand()); RequestRelayRefresh(); });
+            var fundBtn = CreateButton(relayPane.transform, "FUND FLEET", new Color(0.14f, 0.46f, 0.38f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayFleetFundCommand()); OnCommandRequested?.Invoke("+relayfleet"); });
             SetRect(fundBtn.GetComponent<RectTransform>(), new Vector2(0.62f, 1f), new Vector2(0.76f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
-            var consentBtn = CreateButton(relayPane.transform, "CONSENT", new Color(0.52f, 0.36f, 0.14f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayFleetConsentCommand()); RequestRelayRefresh(); });
+            var consentBtn = CreateButton(relayPane.transform, "CONSENT", new Color(0.52f, 0.36f, 0.14f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayFleetConsentCommand()); OnCommandRequested?.Invoke("+relayfleet"); });
             SetRect(consentBtn.GetComponent<RectTransform>(), new Vector2(0.77f, 1f), new Vector2(0.88f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
             var relayRefBtn = CreateButton(relayPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestRelayRefresh);
             SetRect(relayRefBtn.GetComponent<RectTransform>(), new Vector2(0.89f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
@@ -1586,6 +1589,14 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(cmd);
         }
 
+        private void RequestPartyRefresh()
+        {
+            // Review B-186: Clear `_stream` before each `+party` so an invitations-only reply
+            // clears any stale party card from a previous query.
+            _squadState.PrepareFreshPartyQuery();
+            OnCommandRequested?.Invoke("+party");
+        }
+
         private void SubmitCreateParty()
         {
             if (_partyCreateInput == null) return;
@@ -1593,7 +1604,7 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(cmd)) return;
             _partyCreateInput.text = string.Empty;
             OnCommandRequested?.Invoke(cmd);
-            OnCommandRequested?.Invoke("+party");
+            RequestPartyRefresh();
         }
 
         private string _selectedPartyId = string.Empty;
@@ -1693,7 +1704,7 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(cmd)) return;
             _partyInviteInput.text = string.Empty;
             OnCommandRequested?.Invoke(cmd);
-            OnCommandRequested?.Invoke("+party");
+            RequestPartyRefresh();
         }
 
         private void SubmitUninvitePilot()
@@ -1704,7 +1715,7 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(cmd)) return;
             _partyInviteInput.text = string.Empty;
             OnCommandRequested?.Invoke(cmd);
-            OnCommandRequested?.Invoke("+party");
+            RequestPartyRefresh();
         }
 
         private void SubmitKickPilot()
@@ -1717,7 +1728,7 @@ namespace TacSim.UI
                 return;
             _partyInviteInput.text = string.Empty;
             OnCommandRequested?.Invoke(cmd);
-            OnCommandRequested?.Invoke("+party");
+            RequestPartyRefresh();
         }
 
         private void SubmitAssignRole()
@@ -1730,7 +1741,7 @@ namespace TacSim.UI
             _partyRoleWhoInput.text = string.Empty;
             if (_partyRoleLabelInput != null) _partyRoleLabelInput.text = string.Empty;
             OnCommandRequested?.Invoke(cmd);
-            OnCommandRequested?.Invoke("+party");
+            RequestPartyRefresh();
         }
 
         private void SubmitSaveNote()
@@ -1783,6 +1794,7 @@ namespace TacSim.UI
             _mailQuotaLabel = string.Empty;
             _activeHullId = string.Empty;
             _armedHomeLeave = false;
+            for (int i = 0; i < _lastAutoRefreshAt.Length; i++) _lastAutoRefreshAt[i] = -100f;
             DisarmConfirmButtons();
             _squadState.Reset();
             _quartersRelay.Reset();
@@ -1814,14 +1826,28 @@ namespace TacSim.UI
             RefreshUi();
         }
 
+        private bool ConsumeAutoRefreshSlot(SocialModalTab tab)
+        {
+            int idx = (int)tab;
+            if (idx < 0 || idx >= _lastAutoRefreshAt.Length) return true;
+            float now = Time.unscaledTime;
+            if (now - _lastAutoRefreshAt[idx] < AutoRefreshCooldownSeconds)
+                return false;
+            _lastAutoRefreshAt[idx] = now;
+            return true;
+        }
+
         private void RefreshCurrentTabFromServer()
         {
+            // Review B-188: Throttle automatic open/tab-switch refreshes per tab so rapid clicks
+            // never burst into the server's rate limiter.
+            if (!ConsumeAutoRefreshSlot(ActiveTab)) return;
             switch (ActiveTab)
             {
                 case SocialModalTab.OnlineWho: OnRefreshWhoRequested?.Invoke(); break;
                 case SocialModalTab.Mail: OnRefreshMailRequested?.Invoke(_activeMailFolder); break;
                 case SocialModalTab.Channels: OnRefreshComsysRequested?.Invoke(); break;
-                case SocialModalTab.PartySquad: OnCommandRequested?.Invoke("+party"); break;
+                case SocialModalTab.PartySquad: RequestPartyRefresh(); break;
                 case SocialModalTab.LogAndLaw:
                     OnCommandRequested?.Invoke("+law");
                     OnCommandRequested?.Invoke("+notes");
@@ -1831,7 +1857,10 @@ namespace TacSim.UI
                 case SocialModalTab.QuartersRelay:
                     RequestHomeRefresh();
                     OnCommandRequested?.Invoke("+stations");
-                    RequestRelayRefresh();
+                    // Only pull core relay board & receipts on auto-tab-open; foundry/fleet pull via manual REFRESH.
+                    _quartersRelay.PrepareFreshRelayReceiptsQuery();
+                    OnCommandRequested?.Invoke("+relay");
+                    OnCommandRequested?.Invoke("+relay/receipts");
                     break;
                 case SocialModalTab.TravelWatch:
                     RequestTravelRefresh();
@@ -1942,28 +1971,63 @@ namespace TacSim.UI
             bool allowTravelSeatsOrders,
             bool allowRelayFoundryMuster)
         {
+            return IngestSystemLineScoped(
+                plain, rich,
+                allowSquadAndLog, false,
+                allowQuartersAndRelay, false,
+                allowTravelSeatsOrders, false,
+                allowRelayFoundryMuster, false,
+                out _, out _);
+        }
+
+        /// <summary>
+        /// Review B-165 &amp; B-189: Reports exact per-family silent consumption and whether the line
+        /// was consumed by a player-authored Sys stream (`+party`/`+notes`) so chat-offer scraping stays fenced.
+        /// </summary>
+        public bool IngestSystemLineScoped(
+            string plain,
+            string rich,
+            bool allowSquadAndLog, bool silentSquadAndLog,
+            bool allowQuartersAndRelay, bool silentQuartersAndRelay,
+            bool allowTravelSeatsOrders, bool silentTravelSeatsOrders,
+            bool allowRelayFoundryMuster, bool silentRelayFoundryMuster,
+            out bool consumedBySilent,
+            out bool consumedByPlayerAuthored)
+        {
+            consumedBySilent = false;
+            consumedByPlayerAuthored = false;
             if (string.IsNullOrWhiteSpace(plain)) return false;
             bool consumed = false;
-            if (allowSquadAndLog && _squadState.IngestOutput(plain))
+            if (allowSquadAndLog)
             {
-                RefreshSquadAndLogUi();
-                consumed = true;
+                bool wasPlayerAuthored = _squadState.IsInPlayerAuthoredStream;
+                if (_squadState.IngestOutput(plain))
+                {
+                    RefreshSquadAndLogUi();
+                    consumed = true;
+                    if (silentSquadAndLog) consumedBySilent = true;
+                    if (wasPlayerAuthored || _squadState.IsInPlayerAuthoredStream)
+                        consumedByPlayerAuthored = true;
+                }
             }
             if (allowQuartersAndRelay && _quartersRelay.IngestOutput(plain))
             {
                 RefreshQuartersAndRelayUi();
                 consumed = true;
+                if (silentQuartersAndRelay) consumedBySilent = true;
             }
             if (allowTravelSeatsOrders && _travelSeatsOrders.IngestOutput(plain))
             {
                 RefreshTravelSeatsOrdersUi();
                 consumed = true;
+                if (silentTravelSeatsOrders) consumedBySilent = true;
             }
             if (allowRelayFoundryMuster && _relayFoundryMuster.IngestOutput(plain))
             {
                 RefreshQuartersAndRelayUi();
                 RefreshTravelSeatsOrdersUi();
                 consumed = true;
+                if (silentRelayFoundryMuster) consumedBySilent = true;
             }
             AppendMailReaderLineOnly(plain, rich);
             return consumed;

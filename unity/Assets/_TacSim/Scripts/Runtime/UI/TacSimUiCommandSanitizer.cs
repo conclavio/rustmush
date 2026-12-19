@@ -133,6 +133,10 @@ namespace TacSim.UI
             return plainLine.IndexOf("refused", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    plainLine.IndexOf("cannot ", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    plainLine.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   plainLine.IndexOf("doing that too fast", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   plainLine.IndexOf("too many commands queued", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   plainLine.IndexOf("too many actions are committing", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   plainLine.IndexOf("still committing", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    plainLine.IndexOf("clearance granted", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    plainLine.IndexOf("berth clamps", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    plainLine.IndexOf("docked at", StringComparison.OrdinalIgnoreCase) >= 0 ||

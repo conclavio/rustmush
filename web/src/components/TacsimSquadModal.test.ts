@@ -205,4 +205,138 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     sendSys("  777 Spoofed Squad — from Attacker (+party/accept 777 or +party/decline 777)");
     expect(app.tacsim.squadAndLog.invitations).toEqual([]);
   });
+
+  it("B-161/B-162/B-165/B-183/B-185/B-190/B-191/B-206 & T-18: covers Field/Rigs, Quarters, Relay, Travel, Command, Notes, Offers fence & Avatars", async () => {
+    const { app, socket } = makeConnectedApp();
+    const onCmd = vi.fn((cmd: string) => app.submit(cmd));
+    const onClose = vi.fn();
+
+    let seq = 100;
+    const sendSys = (text: string) =>
+      socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+
+    // B-162: Unsolicited server FIELD_OPENED and VOID_OFFERED pushes MUST be admitted outside any pending window
+    sendSys("Field 7 is open on Ceres Basin: the ground there is tactical until it settles.");
+    sendSys("Party B was a friend of yours: +field/void cancels the standing your party's fire on it cost, until your next command or ten IC minutes.");
+    expect(app.tacsim.fieldAndRigs.inField).toBe(true);
+    expect(app.tacsim.fieldAndRigs.friendlyFireVoidPending).toBe(true);
+
+    // Opening Field tab while friendlyFireVoidPending is armed MUST NOT auto-send `+field`/`+tv`
+    const view = render(TacsimSquadModal, { props: { app, onCmd, onClose } });
+    await tick();
+    socket.sent.length = 0;
+    await fireEvent.click(screen.getByRole("button", { name: /Field & Rigs/i }));
+    await tick();
+    expect(sentLineCommands(socket)).toEqual([]);
+
+    // B-206: Open Fire requires 2-click confirmation and must NOT immediately fire `+field`/`+tv` behind it
+    onCmd.mockClear();
+    socket.sent.length = 0;
+    const fireBtn = screen.getByRole("button", { name: /^Open Fire$/i });
+    await fireEvent.click(fireBtn);
+    await tick();
+    expect(onCmd).not.toHaveBeenCalled();
+    const confirmFireBtn = screen.getByRole("button", { name: /^Confirm Fire\?$/i });
+    await fireEvent.click(confirmFireBtn);
+    await tick();
+    expect(onCmd).toHaveBeenCalledWith("+field/fire n");
+    expect(sentLineCommands(socket)).toEqual(["+field/fire n"]);
+
+    // B-183: `+tv` parses house rigs, unlisted rigs, relay cargo, and WRITTEN_OFF clears return preview
+    app.tacsim.refreshFieldAndRigs(true);
+    sendSys("Rig 1: House-01, in the bay; charge 92 %; hopper 0/4 t.");
+    sendSys("  Occator's own rig, run by its dispatcher; no lease.");
+    sendSys("Rig ?: Ghost-9, in the bay; Occator's books for it cannot be read.");
+    sendSys("Relay cargo #3: 5 tonnes, one bay slot; unload with +relaypair/unload #3 at the dock.");
+    sendSys("Returning Rig 1 forfeits deposit. To sign it, type: +tv/1 lease return go");
+    expect(app.tacsim.fieldAndRigs.pendingReturnSlot).toBe(1);
+    sendSys("Occator writes Rig-01 off where it fell; the deposit is Occator's, and the lease is ended.");
+    expect(app.tacsim.fieldAndRigs.pendingReturnSlot).toBe(0);
+    expect(app.tacsim.fieldAndRigs.pendingReturnPreviewText).toBe("");
+    expect(app.tacsim.fieldAndRigs.rigs.some((r) => r.leaseStatus === "house")).toBe(true);
+    expect(app.tacsim.fieldAndRigs.rigs.some((r) => r.leaseStatus === "unlisted")).toBe(true);
+    expect(app.tacsim.fieldAndRigs.rigs.some((r) => r.leaseStatus === "relay_cargo")).toBe(true);
+
+    // B-185: Quarters (+home funding/inspection) & Relay (capitalization pending, uncommissioned foundry, absent fleet)
+    socket.sent.length = 0;
+    await fireEvent.click(screen.getByRole("button", { name: /Quarters/i }));
+    await tick();
+    sendSys("Tenancy #12 — Hab 4B (property #301) · active");
+    sendSys("  funding: auto-pay active (50.00cr/mo)");
+    sendSys("  inspection: passed");
+    await fireEvent.click(screen.getByRole("button", { name: /Relay Net/i }));
+    await tick();
+    sendSys("Relay board v1 — Ceres");
+    sendSys("Exchange charter capitalization pending; paid purchases unavailable.");
+    sendSys("The lunar relay foundry has not been commissioned yet.");
+    sendSys("Fleet program not present.");
+
+    // B-190: Server flood/queue refusals remain visible in scrollback during silent refresh
+    sendSys("You're doing that too fast.");
+    sendSys("Too many commands queued.");
+    sendSys("Too many actions are committing right now.");
+    const scrollAfter = app.scrollback.entries
+      .flatMap((b) => b.lines.map((l) => l.map((s) => s.text).join("")))
+      .join("\n");
+    expect(scrollAfter).not.toContain("funding: auto-pay active");
+    expect(scrollAfter).not.toContain("Exchange charter capitalization pending");
+    expect(scrollAfter).not.toContain("The lunar relay foundry has not been commissioned yet.");
+    expect(scrollAfter).not.toContain("Fleet program not present.");
+    expect(scrollAfter).toContain("You're doing that too fast.");
+    expect(scrollAfter).toContain("Too many commands queued.");
+    expect(scrollAfter).toContain("Too many actions are committing right now.");
+
+    // T-18: Exercise Billets, Travel & Watch, Seats & Orders, Black Box, Law, and Notes tabs
+    await fireEvent.click(screen.getByRole("button", { name: /Billets/i }));
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: /Travel & Watch/i }));
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: /Seats & Orders/i }));
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: /Black Box/i }));
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: /Law/i }));
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: /Notes/i }));
+    await tick();
+
+    // B-165: Forged offer inside `+notes` body never plants a chat offer chip
+    app.tacsim.clearChatOffers();
+    sendSys("Your notes:");
+    sendSys("  memo [approved] +market/accept 4444 go and +core/accept #55=go");
+    expect(app.tacsim.chatOffers.length).toBe(0);
+
+    // B-161: Newly mapped reply-window heads populate miningClaimLines, personalMarketLines, and sailingOrderLines
+    app.submit("+claim/list");
+    sendSys("Your claims (1 of 3):");
+    sendSys("  Ceres Basin block B: term to 2142-09-01; worked 10 of 40 t.");
+    expect(app.tacsim.miningClaimLines.length).toBeGreaterThan(0);
+
+    app.submit("+market/orders");
+    sendSys("#88 5 × metals = 1000.00cr — open until 2142-06-05");
+    expect(app.tacsim.personalMarketLines.length).toBeGreaterThan(0);
+
+    app.submit("+ship/plan");
+    sendSys("The sailing plan from order 1 (revision 3):");
+    expect(app.tacsim.sailingOrderLines.length).toBeGreaterThan(0);
+
+    // B-166 & B-191: Avatar null reset & spaceClampedDerelict clear on disconnect/reset
+    app.tacsim.observeAvatarPanel({
+      self_id: "#7",
+      self_avatar: "v1:a=celeste;f=1;h=2;b=1;hc=3;ht=0;e=1;o=2;g=3;p=112233;x=445566",
+    });
+    expect(app.tacsim.selfAvatar?.archetype).toBe("celeste");
+    app.tacsim.observeAvatarPanel({ self_id: "#7", updates: { "#7": null } });
+    expect(app.tacsim.selfAvatar?.archetype).toBe("trooper_f");
+
+    (app.tacsim as unknown as { spaceClampedDerelict: unknown }).spaceClampedDerelict = {
+      ref: "#99",
+      design: "hulk_jf",
+      label: "Hulk",
+    };
+    app.tacsim.clear();
+    expect(app.tacsim.spaceClampedDerelict).toBeNull();
+
+    view.unmount();
+  });
 });

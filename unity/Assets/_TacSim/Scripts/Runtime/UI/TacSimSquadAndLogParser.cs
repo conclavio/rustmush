@@ -314,6 +314,11 @@ namespace TacSim.UI
             return $"+note {who}/{cat}=";
         }
 
+        public bool IsInPlayerAuthoredStream =>
+            _stream == StreamMode.PartiesMine ||
+            _stream == StreamMode.PartiesInvites ||
+            _stream == StreamMode.NotesList;
+
         public bool IngestOutput(string rawBlock)
         {
             if (string.IsNullOrWhiteSpace(rawBlock)) return false;
@@ -558,29 +563,29 @@ namespace TacSim.UI
                             }
                             return true;
                         }
-                        if (!string.Equals(trimmed, "(nobody)", StringComparison.OrdinalIgnoreCase))
-                        {
-                            string[] members = trimmed.Split(',');
-                            for (int i = 0; i < members.Length; i++)
-                            {
-                                string m = members[i].Trim();
-                                if (string.IsNullOrEmpty(m)) continue;
-                                var rm = RxMemberRole.Match(m);
-                                if (rm.Success)
-                                {
-                                    _currentParty.Members.Add(new PartyMemberEntry
-                                    {
-                                        Name = rm.Groups["name"].Value.Trim(),
-                                        Role = rm.Groups["role"].Value.Trim()
-                                    });
-                                }
-                                else
-                                {
-                                    _currentParty.Members.Add(new PartyMemberEntry { Name = m });
-                                }
-                            }
+                        if (string.Equals(trimmed, "(nobody)", StringComparison.OrdinalIgnoreCase))
                             return true;
+
+                        string[] members = trimmed.Split(',');
+                        for (int i = 0; i < members.Length; i++)
+                        {
+                            string m = members[i].Trim();
+                            if (string.IsNullOrEmpty(m)) continue;
+                            var rm = RxMemberRole.Match(m);
+                            if (rm.Success)
+                            {
+                                _currentParty.Members.Add(new PartyMemberEntry
+                                {
+                                    Name = rm.Groups["name"].Value.Trim(),
+                                    Role = rm.Groups["role"].Value.Trim()
+                                });
+                            }
+                            else
+                            {
+                                _currentParty.Members.Add(new PartyMemberEntry { Name = m });
+                            }
                         }
+                        return true;
                     }
                     return false;
 

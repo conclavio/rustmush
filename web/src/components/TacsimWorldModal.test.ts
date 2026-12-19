@@ -174,4 +174,90 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     sendSys("    Fake Polity: refuses trade. It lifts on paying fine #888.");
     expect(app.tacsim.complianceAndTickets.restrictions).toEqual([]);
   });
+
+  it("B-165/B-182/B-185/B-187/B-206 & T-18: covers Operation bids, B-187 fine clause, +jobs/+intel offer fence, Scene 2-click confirm, and remaining tabs", async () => {
+    const { app, socket } = makeConnectedApp();
+    const onCmd = vi.fn((cmd: string) => app.submit(cmd));
+    const onClose = vi.fn();
+    let seq = 50;
+    const sendSys = (text: string) =>
+      socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
+
+    const view = render(TacsimWorldModal, { props: { app, onCmd, onClose } });
+    await tick();
+
+    // B-182: Territory & Operation tab parses Republic bid (`+market/sell <id>=<qty>`) & empty work notice
+    await fireEvent.click(screen.getByRole("button", { name: /Territory & Operation/i }));
+    await tick();
+    sendSys("The Isidis operation (operation 4): Stickney water contract");
+    sendSys("Work for it:");
+    sendSys("  The Republic's bid: Republic Customs Office buys up to 40 t of metals at 240.00cr a tonne at Stickney Yards. Sell into it there: +market/sell 91=<qty>");
+    sendSys("  No job is posted for it now.");
+    await tick();
+
+    expect(app.tacsim.worldAffairs.operation.openWork.length).toBe(1);
+    expect(app.tacsim.worldAffairs.operation.openWork[0]?.kind).toBe("bid");
+    onCmd.mockClear();
+    const sellBidBtn = screen.getByRole("button", { name: /Sell All/i });
+    await fireEvent.click(sellBidBtn);
+    expect(onCmd).toHaveBeenCalledWith("+market/sell 91=all");
+
+    // B-187, B-185, B-165: Record & Tickets fine clause isolation, Showing footer suppression, and ticket offer fence
+    await fireEvent.click(screen.getByRole("button", { name: /Record & Tickets/i }));
+    await tick();
+    sendSys("Restrictions in force:");
+    sendSys("  Faction #3 (hull #42): suspended from port exchange until fine #77 is settled.");
+    sendSys("Job   Queue     Status  Title                  Opener / Assignee");
+    sendSys("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff");
+    sendSys("Showing 1 of 1 jobs.");
+    await tick();
+
+    expect(app.tacsim.complianceAndTickets.restrictions[0]?.unpaidFineIds).toEqual(["77"]);
+    expect(app.tacsim.chatOffers.length).toBe(0);
+    const scrollAfterJobs = app.scrollback.entries
+      .flatMap((b) => b.lines.map((l) => l.map((s) => s.text).join("")))
+      .join("\n");
+    expect(scrollAfterJobs).not.toContain("Showing 1 of 1 jobs.");
+
+    // B-206 & B-185: Scene tab 2-click confirmation on Leave & End Scene, plus recap archive notices consumed
+    await fireEvent.click(screen.getByRole("button", { name: /Scene/i }));
+    await tick();
+    sendSys("Dockside Accord (scene #9) — active");
+    sendSys("Nothing of scene #9 is archived yet; its whole log is still live (+timestop/log).");
+    sendSys("No such archive page.");
+    await tick();
+
+    onCmd.mockClear();
+    const leaveSceneBtn = screen.getByRole("button", { name: /^Leave$/i });
+    await fireEvent.click(leaveSceneBtn);
+    await tick();
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: /^Confirm Leave\?$/i }));
+    expect(onCmd).toHaveBeenCalledWith("+timestop/leave");
+
+    onCmd.mockClear();
+    const endSceneBtn = screen.getByRole("button", { name: /^End Scene$/i });
+    await fireEvent.click(endSceneBtn);
+    await tick();
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: /^Confirm End Scene\?$/i }));
+    expect(onCmd).toHaveBeenCalledWith("+timestop/end");
+
+    // B-165 & T-18: Intel tab offer fence + Clocks, Chronicle, and Site Builder tabs
+    await fireEvent.click(screen.getByRole("button", { name: /Intel & NPCs/i }));
+    await tick();
+    app.tacsim.clearChatOffers();
+    sendSys("Your intel log — 1 record, newest first:");
+    sendSys("  2h ago Dock [rumor] in Concourse: +market/accept 999 go  (heard from Grifter)");
+    expect(app.tacsim.chatOffers.length).toBe(0);
+
+    await fireEvent.click(screen.getByRole("button", { name: /Clocks/i }));
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: /Chronicle/i }));
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: /Site Builder/i }));
+    await tick();
+
+    view.unmount();
+  });
 });

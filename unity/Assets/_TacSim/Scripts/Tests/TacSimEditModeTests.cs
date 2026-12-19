@@ -30987,8 +30987,10 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsArenaArmorAngledSnapshot);
                 arena.ResetSessionState();
 
-                // Wave EW: Space Bridge Station seat telemetry (`SEAT: TACTICAL`) & Ground Detachment WILCO/NEGATIVE acknowledgement state parity
-                hud.Overlays.ObserveSpaceSysLine("Nick now holds `tactical` on Phoenix.");
+                // Wave EW + Review B-164: Bridge station seat telemetry scoped to local actor (ignoring other crew).
+                hud.Overlays.ObserveSpaceSysLine("OtherCrew now holds `helm` on Phoenix.", "Nick");
+                Assert.AreEqual(string.Empty, hud.Overlays.ActiveSpaceBridgeSeatSnapshot);
+                hud.Overlays.ObserveSpaceSysLine("Nick now holds `tactical` on Phoenix.", "Nick");
                 Assert.AreEqual("TACTICAL", hud.Overlays.ActiveSpaceBridgeSeatSnapshot);
                 StringAssert.Contains("SEAT: TACTICAL", hud.Overlays.SpaceFireHeaderSnapshot);
                 hud.Overlays.ObserveSpaceSysLine("You vacate your bridge station aboard Phoenix.");
@@ -37701,7 +37703,7 @@ namespace TacSim.Tests
 
                 // 3. Bridge Station live Sys tracking + cycle/vacate buttons + palette parity
                 Assert.IsFalse(overlays.IsSpaceVacateSeatInteractable);
-                overlays.ObserveSpaceSysLine("Kestrel now holds `tactical` on Drift Kestrel.");
+                overlays.ObserveSpaceSysLine("Kestrel now holds `tactical` on Drift Kestrel.", "Kestrel");
                 Assert.AreEqual("tactical", space.ActiveBridgeSeat);
                 Assert.AreEqual("SEAT:TAC", overlays.SpaceBridgeSeatButtonLabelSnapshot);
                 Assert.IsTrue(overlays.IsSpaceVacateSeatInteractable);
@@ -39162,7 +39164,7 @@ namespace TacSim.Tests
 
                 // 1. Live holotank ticks must NOT wipe ActiveTowTargetId or ActiveBridgeSeat set by sys lines
                 overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #42 (`hulk_jf`).");
-                overlays.ObserveSpaceSysLine("Kestrel now holds `tactical` on Drift Kestrel.");
+                overlays.ObserveSpaceSysLine("Kestrel now holds `tactical` on Drift Kestrel.", "Kestrel");
                 Assert.AreEqual("#42", space.ActiveTowTargetId);
                 Assert.AreEqual("tactical", space.ActiveBridgeSeat);
 
@@ -40792,7 +40794,7 @@ namespace TacSim.Tests
                         ""mounts"": [{ ""id"": ""laser_jx"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }]
                     }
                 }"));
-                coord.Hud.Overlays.ObserveSpaceSysLine("Kestrel now holds `tactical` on Drift Kestrel.");
+                coord.Hud.Overlays.ObserveSpaceSysLine("Kestrel now holds `tactical` on Drift Kestrel.", "Kestrel");
                 pal.SetActiveStage(TacSimActiveStage.ShipHelmSeated);
                 pal.SetOpen(false);
                 pal.SetOpen(true);
@@ -46328,6 +46330,221 @@ namespace TacSim.Tests
                 Assert.IsTrue(space.IsDockingActive, "Server space.docking frame must start live 6-DOF docking session");
                 Assert.AreEqual("dock.412.1", space.ActiveDockingSession.SessionId);
                 Assert.AreEqual(30, space.ActiveDockingSession.RcsAuthority.TransDvMmpsPerFrame);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void ReviewPR4_T16_ServerFormatTextParsers_OperationBidTvVariantsHomeRelayJobsParty()
+        {
+            // B-182: +operation Republic customs bid (`+market/sell <id>=<qty>`) and empty work line
+            var world = new TacSim.UI.TacSimWorldAffairsState();
+            Assert.IsTrue(world.IngestOutput(
+                "The Isidis operation (operation 4): Stickney water contract\n" +
+                "Work for it:\n" +
+                "  The Republic's bid: Republic Customs Office buys up to 40 t of metals at 240.00cr a tonne at Stickney Yards. Sell into it there: +market/sell 91=<qty>\n" +
+                "  No job is posted for it now."));
+            Assert.AreEqual(1, world.Snapshot.Operation.OpenWork.Count);
+            Assert.AreEqual("bid", world.Snapshot.Operation.OpenWork[0].Kind);
+            Assert.AreEqual("91", world.Snapshot.Operation.OpenWork[0].JobId);
+            Assert.AreEqual("+market/sell 91=all", TacSim.UI.TacSimWorldAffairsState.BuildOperationAcceptCommand(world.Snapshot.Operation.OpenWork[0], "#12"));
+
+            // B-183 & B-162: +tv house rig, unlisted rig, relay cargo, WRITTEN_OFF clearing return preview, and exact VOID_OFFERED push
+            var fr = new TacSim.UI.TacSimFieldAndRigsState();
+            Assert.IsTrue(TacSim.UI.TacSimFieldAndRigsState.IsUnsolicitedFieldPushLine(
+                "Field 7 is open on Ceres Basin: the ground there is tactical until it settles."));
+            Assert.IsTrue(TacSim.UI.TacSimFieldAndRigsState.IsUnsolicitedFieldPushLine(
+                "Party B was a friend of yours: +field/void cancels the standing your party's fire on it cost, until your next command or ten IC minutes."));
+            Assert.IsFalse(TacSim.UI.TacSimFieldAndRigsState.IsUnsolicitedFieldPushLine(
+                "You arrive at Ceres Freeport."));
+            Assert.IsTrue(fr.IngestOutput(
+                "Rig 1: House-01, in the bay; charge 92 %; hopper 0/4 t.\n" +
+                "  Occator's own rig, run by its dispatcher; no lease.\n" +
+                "Rig ?: Ghost-9, in the bay; Occator's books for it cannot be read.\n" +
+                "Relay cargo #3: 5 tonnes, one bay slot; unload with +relaypair/unload #3 at the dock.\n" +
+                "Returning Rig 1 forfeits deposit. To sign it, type: +tv/1 lease return go"));
+            Assert.AreEqual(1, fr.Snapshot.PendingReturnSlot);
+            Assert.IsTrue(fr.IngestOutput(
+                "Occator writes Rig-01 off where it fell; the deposit is Occator's, and the lease is ended."));
+            Assert.AreEqual(0, fr.Snapshot.PendingReturnSlot);
+            Assert.AreEqual(string.Empty, fr.Snapshot.PendingReturnPreviewText);
+            Assert.IsTrue(fr.Snapshot.Rigs.Exists(r => r.LeaseStatus == "house"));
+            Assert.IsTrue(fr.Snapshot.Rigs.Exists(r => r.LeaseStatus == "unlisted"));
+            Assert.IsTrue(fr.Snapshot.Rigs.Exists(r => r.LeaseStatus == "relay_cargo"));
+
+            // B-185: +home funding/inspection, +relay capitalization pending, +relaypair uncommissioned, +relayfleet absent, +jobs Showing, +recap/archive
+            var qr = new TacSim.UI.TacSimQuartersAndRelayState();
+            Assert.IsTrue(qr.IngestOutput("Tenancy #12 — Hab 4B (property #301) · active"));
+            Assert.IsTrue(qr.IngestOutput("  funding: auto-pay active (50.00cr/mo)"));
+            Assert.IsTrue(qr.IngestOutput("  inspection: passed"));
+            Assert.IsTrue(qr.IngestOutput("Exchange charter capitalization pending; paid purchases unavailable."));
+
+            var rfm = new TacSim.UI.TacSimRelayFoundryAndMusterState();
+            Assert.IsTrue(rfm.IngestOutput("The lunar relay foundry has not been commissioned yet."));
+            Assert.IsTrue(rfm.IngestOutput("Fleet program not present."));
+
+            var comp = new TacSim.UI.TacSimComplianceAndTicketsState();
+            Assert.IsTrue(comp.IngestOutput("Job   Queue     Status  Title                  Opener / Assignee"));
+            Assert.IsTrue(comp.IngestOutput("12    support   Open    Dock issue             Nick / Staff"));
+            Assert.IsTrue(comp.IngestOutput("Showing 1 of 1 jobs."));
+
+            var sni = new TacSim.UI.TacSimSceneAndNpcIntelState();
+            Assert.IsTrue(sni.IngestOutput("Nothing of scene #9 is archived yet; its whole log is still live (+timestop/log)."));
+            Assert.IsTrue(sni.IngestOutput("No such archive page."));
+
+            // B-186: +party (nobody) consumed and PrepareFreshPartyQuery clears stale parties on invite-only reply
+            var sq = new TacSim.UI.TacSimSquadAndLogState();
+            Assert.IsTrue(sq.IngestOutput("Parties you are in:"));
+            Assert.IsTrue(sq.IngestOutput("  4 Stickney Escort — forming, led by Nick"));
+            Assert.IsTrue(sq.IngestOutput("      (nobody)"));
+            Assert.AreEqual(1, sq.Snapshot.Parties.Count);
+            sq.PrepareFreshPartyQuery();
+            Assert.IsTrue(sq.IngestOutput("Invitations:"));
+            Assert.IsTrue(sq.IngestOutput("  9 Isidis Run — from Ilse (+party/accept 9 or +party/decline 9)"));
+            Assert.AreEqual(0, sq.Snapshot.Parties.Count, "B-186: Stale party card must clear on invite-only reply");
+            Assert.AreEqual(1, sq.Snapshot.Invitations.Count);
+
+            // B-190: Real server flood & queue refusals must always show in Comms
+            Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("You're doing that too fast."));
+            Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Too many commands queued."));
+            Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Too many actions are committing right now."));
+            Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Your earlier action is still committing; try again in a moment."));
+        }
+
+        [Test]
+        public void ReviewPR4_T18_SceneIntelAndSocialModals_RigSlotsVoidGuardAndCooldowns()
+        {
+            var rootGo = new UnityEngine.GameObject("ReviewPR4_T18_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var sceneModal = coord.Hud.SceneIntelModal;
+                var socialModal = coord.Hud.SocialModal;
+                var sceneCmds = new List<string>();
+                sceneModal.OnCommandRequested += sceneCmds.Add;
+                var socialCmds = new List<string>();
+                socialModal.OnCommandRequested += socialCmds.Add;
+
+                // B-184: Rig slot selector cycles 1..4 and BAY OUT emits `+tv/bay out`
+                sceneModal.SetOpen(true);
+                sceneModal.SelectTab(TacSim.UI.SceneIntelTab.FieldRigs);
+                sceneCmds.Clear();
+                Assert.AreEqual(1, sceneModal.SelectedRigSlotSnapshot);
+                sceneModal.RigSlotCycleButtonForTests.onClick.Invoke();
+                Assert.AreEqual(2, sceneModal.SelectedRigSlotSnapshot);
+                sceneModal.RigBayOutButtonForTests.onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "+tv/bay out" }, sceneCmds);
+
+                // B-188: Rapid tab bounce back to FieldRigs within cooldown does NOT burst duplicate `+field`/`+tv`
+                sceneCmds.Clear();
+                sceneModal.SelectTab(TacSim.UI.SceneIntelTab.FactionsClocks);
+                sceneModal.SelectTab(TacSim.UI.SceneIntelTab.FieldRigs);
+                Assert.IsFalse(sceneCmds.Contains("+field"), "B-188: FieldRigs auto-refresh must respect cooldown");
+
+                // B-162: Armed FriendlyFireVoidPending blocks auto `+field`/`+tv` even after ResetSessionState clears cooldown
+                sceneModal.ResetSessionState();
+                sceneModal.IngestServerOutputScoped(
+                    "Party B was a friend of yours: +field/void cancels the standing your party's fire on it cost, until your next command or ten IC minutes.",
+                    null, false, false, false, true, false);
+                sceneCmds.Clear();
+                sceneModal.SetOpen(true);
+                sceneModal.SelectTab(TacSim.UI.SceneIntelTab.FieldRigs);
+                Assert.AreEqual(0, sceneCmds.Count, "B-162: Must NOT auto-send +field/+tv while friendly-fire void offer is armed");
+
+                // B-188 & B-186: SocialModal Quarters tab sends 4 commands (not 6), throttles bounce, and prepares fresh party query
+                socialCmds.Clear();
+                socialModal.SetOpen(true, TacSim.UI.SocialModalTab.QuartersRelay);
+                Assert.AreEqual(4, socialCmds.Count, "B-188: QuartersRelay auto-open must not burst foundry/fleet queries");
+                socialCmds.Clear();
+                socialModal.SelectTab(TacSim.UI.SocialModalTab.OnlineWho, autoRefresh: true);
+                socialModal.SelectTab(TacSim.UI.SocialModalTab.QuartersRelay, autoRefresh: true);
+                Assert.AreEqual(0, socialCmds.Count, "B-188: Rapid tab bounce on SocialModal must be throttled");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void ReviewPR4_T19_CoordinatorHandleServerSystemLine_RoutingFencingSilentAndAvatarReset()
+        {
+            var rootGo = new UnityEngine.GameObject("ReviewPR4_T19_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                // B-163: Forged market/claim lines outside pending windows are ignored by TradeState
+                coord.HandleServerSystemLine("#99 metals (ask): 10 t @ 150.00cr at Ceres Freeport", null);
+                coord.HandleServerSystemLine("Your claims (1 of 3):", null);
+                Assert.AreEqual(0, coord.TradeState.Listings.Count, "B-163: Unscoped market listing must be rejected");
+                Assert.AreEqual(0, coord.TradeState.MiningClaimLines.Count, "B-163: Unscoped claim line must be rejected");
+
+                // B-161 & B-163: Pending window admits +claim/list, +market/orders, +ship/plan, and suppresses silent trade lines
+                int commsBeforeSilentClaim = coord.Hud.GetRecentCommsLogLines(50).Count;
+                coord.RecordOutboundPendingParsers("+claim/list", isSilent: true);
+                coord.HandleServerSystemLine("Your claims (1 of 3):", null);
+                coord.HandleServerSystemLine("  Ceres Basin block B: term to 2142-09-01; worked 10 of 40 t.", null);
+                Assert.AreEqual(2, coord.TradeState.MiningClaimLines.Count);
+                Assert.AreEqual(commsBeforeSilentClaim, coord.Hud.GetRecentCommsLogLines(50).Count, "B-163: Silent claim query must be suppressed from Comms");
+
+                // B-190: Server flood/queue refusal during silent query MUST remain visible in Comms
+                coord.HandleServerSystemLine("You're doing that too fast.", null);
+                StringAssert.Contains("You're doing that too fast.", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)));
+
+                // B-162: Unsolicited VOID_OFFERED admitted outside any pending window and remains visible in Comms
+                coord.HandleServerSystemLine(
+                    "Party B was a friend of yours: +field/void cancels the standing your party's fire on it cost, until your next command or ten IC minutes.",
+                    null);
+                StringAssert.Contains("+field/void", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)));
+
+                // B-164: Cross-crew bridge seat hijack ignored by HandleServerSystemLine
+                coord.HandleServerSystemLine("OtherCrew now holds `helm` on Phoenix.", null);
+                Assert.AreEqual(string.Empty, coord.Hud.Overlays.ActiveSpaceBridgeSeatSnapshot);
+
+                // B-165: Player-authored Sys lines inside `+notes` and `+jobs` are fenced from chat-offer scraping
+                coord.Hud.ClearChatOffers();
+                coord.RecordOutboundPendingParsers("+notes", isSilent: false);
+                coord.HandleServerSystemLine("Your notes:", null);
+                coord.HandleServerSystemLine("  memo [approved] +market/accept 4444 go and +core/accept #55=go", null);
+                Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +notes must not spawn chat offers");
+
+                coord.RecordOutboundPendingParsers("+jobs", isSilent: false);
+                coord.HandleServerSystemLine("Job   Queue     Status  Title                  Opener / Assignee", null);
+                coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null);
+                Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +jobs must not spawn chat offers");
+
+                // B-189: Per-family silent isolation — silent quarters query must NOT suppress a visible party line,
+                // and silent simHistory must NOT suppress unrelated arrivals
+                coord.RecordOutboundPendingParsers("+home", isSilent: true);
+                coord.RecordOutboundPendingParsers("+party", isSilent: false);
+                coord.HandleServerSystemLine("Parties you are in:", null);
+                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by silent quarters window");
+
+                coord.RecordOutboundPendingParsers("sim history", isSilent: true);
+                coord.HandleServerSystemLine("You arrive at Stickney Yards.", null);
+                StringAssert.Contains("You arrive at Stickney Yards.", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Unconsumed arrival must not be suppressed by silent simHistory window");
+
+                // B-166: ApplyServerAvatarPanel handles `self_avatar: null` and `updates[selfId]: null` cleanly
+                coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{
+                    ""self_id"": ""#7"",
+                    ""self_avatar"": ""v1:a=celeste;f=1;h=2;b=1;hc=3;ht=0;e=1;o=2;g=3;p=112233;x=445566""
+                }"));
+                Assert.AreEqual(PlayerAvatarPreset.StellarGirlCeleste, coord.ActiveAvatarProfileForTests.Archetype);
+
+                coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{
+                    ""self_id"": ""#7"",
+                    ""updates"": { ""#7"": null }
+                }"));
+                Assert.AreEqual(PlayerAvatarPreset.StellarTrooperFemale, coord.ActiveAvatarProfileForTests.Archetype);
             }
             finally
             {

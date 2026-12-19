@@ -6451,22 +6451,55 @@ namespace TacSim.World
 
         public bool IngestServerLine(string rawLine, float currentTimeS, out List<string> followUpCommands)
         {
+            return IngestServerLineScoped(
+                rawLine, currentTimeS,
+                allowMarket: true,
+                allowShipAndSailing: true,
+                allowCoopCredit: true,
+                allowMiningClaims: true,
+                out followUpCommands,
+                out _, out _, out _, out _);
+        }
+
+        /// <summary>
+        /// Review B-163 (B-01/B-25 Unity parity): Scopes query-driven trade, sailing-plan,
+        /// credit/co-op, and mining/claims text parsers to active outbound reply windows while
+        /// always admitting unsolicited server voyage, docking, contract, and condition pushes.
+        /// </summary>
+        public bool IngestServerLineScoped(
+            string rawLine,
+            float currentTimeS,
+            bool allowMarket,
+            bool allowShipAndSailing,
+            bool allowCoopCredit,
+            bool allowMiningClaims,
+            out List<string> followUpCommands,
+            out bool consumedMarket,
+            out bool consumedShipAndSailing,
+            out bool consumedCoopCredit,
+            out bool consumedMiningClaims)
+        {
             followUpCommands = null;
+            consumedMarket = false;
+            consumedShipAndSailing = false;
+            consumedCoopCredit = false;
+            consumedMiningClaims = false;
             if (string.IsNullOrWhiteSpace(rawLine))
                 return false;
 
             string line = rawLine.Trim();
             bool mutated = false;
 
-            if (string.Equals(line, "Nothing is for sale.", StringComparison.OrdinalIgnoreCase))
+            if (allowMarket && string.Equals(line, "Nothing is for sale.", StringComparison.OrdinalIgnoreCase))
             {
                 Listings.Clear();
                 _clearListingsOnNextRow = false;
+                consumedMarket = true;
                 OnStateChanged?.Invoke();
                 return true;
             }
 
-            Match lm = ListingRegex.Match(line);
+            Match lm = allowMarket ? ListingRegex.Match(line) : Match.Empty;
             if (lm.Success && ulong.TryParse(lm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong lid))
             {
                 if (_clearListingsOnNextRow)
@@ -6504,6 +6537,7 @@ namespace TacSim.World
                 if (existing >= 0) Listings[existing] = row;
                 else Listings.Add(row);
 
+                consumedMarket = true;
                 OnStateChanged?.Invoke();
                 return true;
             }
@@ -6597,70 +6631,79 @@ namespace TacSim.World
                 mutated = true;
             }
 
-            Match hm = ShipHoldSummaryRegex.Match(line);
-            if (hm.Success)
+            if (allowShipAndSailing)
             {
-                HasAuthoritativeStowage = true;
-                HoldMassTonnes = ParseIntSafe(hm.Groups[1].Value, HoldMassTonnes);
-                HoldMassLimitTonnes = Mathf.Max(1, ParseIntSafe(hm.Groups[2].Value, HoldMassLimitTonnes));
-                HoldVolumeM3 = ParseFloatSafe(hm.Groups[3].Value, HoldVolumeM3);
-                HoldVolumeLimitM3 = Mathf.Max(1f, ParseFloatSafe(hm.Groups[4].Value, HoldVolumeLimitM3));
-                HoldMassKg = (long)Math.Max(0, HoldMassTonnes) * 1000L;
-                HoldMassLimitKg = (long)Math.Max(1, HoldMassLimitTonnes) * 1000L;
-                HoldVolumeL = Math.Max(0L, RoundHalfUp(HoldVolumeM3 * 1000.0));
-                HoldVolumeLimitL = Math.Max(1000L, RoundHalfUp(HoldVolumeLimitM3 * 1000.0));
-                mutated = true;
+                Match hm = ShipHoldSummaryRegex.Match(line);
+                if (hm.Success)
+                {
+                    HasAuthoritativeStowage = true;
+                    HoldMassTonnes = ParseIntSafe(hm.Groups[1].Value, HoldMassTonnes);
+                    HoldMassLimitTonnes = Mathf.Max(1, ParseIntSafe(hm.Groups[2].Value, HoldMassLimitTonnes));
+                    HoldVolumeM3 = ParseFloatSafe(hm.Groups[3].Value, HoldVolumeM3);
+                    HoldVolumeLimitM3 = Mathf.Max(1f, ParseFloatSafe(hm.Groups[4].Value, HoldVolumeLimitM3));
+                    HoldMassKg = (long)Math.Max(0, HoldMassTonnes) * 1000L;
+                    HoldMassLimitKg = (long)Math.Max(1, HoldMassLimitTonnes) * 1000L;
+                    HoldVolumeL = Math.Max(0L, RoundHalfUp(HoldVolumeM3 * 1000.0));
+                    HoldVolumeLimitL = Math.Max(1000L, RoundHalfUp(HoldVolumeLimitM3 * 1000.0));
+                    consumedShipAndSailing = true;
+                    mutated = true;
+                }
+
+                Match tm = TankPairRegex.Match(line);
+                if (tm.Success)
+                {
+                    string a = tm.Groups[1].Success && tm.Groups[1].Length > 0 ? tm.Groups[1].Value : tm.Groups[3].Value;
+                    string b = tm.Groups[2].Success && tm.Groups[2].Length > 0 ? tm.Groups[2].Value : tm.Groups[4].Value;
+                    TankTonnes = ParseIntSafe(a, TankTonnes);
+                    TankLimitTonnes = Mathf.Max(1, ParseIntSafe(b, TankLimitTonnes));
+                    consumedShipAndSailing = true;
+                    mutated = true;
+                }
+
+                Match sm = LockerPairRegex.Match(line);
+                if (sm.Success)
+                {
+                    string a = sm.Groups[1].Success && sm.Groups[1].Length > 0 ? sm.Groups[1].Value : sm.Groups[3].Value;
+                    string b = sm.Groups[2].Success && sm.Groups[2].Length > 0 ? sm.Groups[2].Value : sm.Groups[4].Value;
+                    StoresCrewDays = ParseIntSafe(a, StoresCrewDays);
+                    StoresLimitCrewDays = Mathf.Max(1, ParseIntSafe(b, StoresLimitCrewDays));
+                    consumedShipAndSailing = true;
+                    mutated = true;
+                }
+
+                Match totM = LoadCellTotalRegex.Match(line);
+                if (totM.Success)
+                {
+                    HasAuthoritativeStowage = true;
+                    HoldMassTonnes = ParseIntSafe(totM.Groups[1].Value, HoldMassTonnes);
+                    HoldVolumeM3 = ParseFloatSafe(totM.Groups[2].Value, HoldVolumeM3);
+                    HoldMassKg = (long)Math.Max(0, HoldMassTonnes) * 1000L;
+                    HoldVolumeL = Math.Max(0L, RoundHalfUp(HoldVolumeM3 * 1000.0));
+                    consumedShipAndSailing = true;
+                    mutated = true;
+                }
+
+                Match limM = LoadCellLimitRegex.Match(line);
+                if (limM.Success)
+                {
+                    HasAuthoritativeStowage = true;
+                    HoldMassLimitTonnes = Mathf.Max(1, ParseIntSafe(limM.Groups[1].Value, HoldMassLimitTonnes));
+                    HoldVolumeLimitM3 = Mathf.Max(1f, ParseFloatSafe(limM.Groups[2].Value, HoldVolumeLimitM3));
+                    HoldMassLimitKg = (long)Math.Max(1, HoldMassLimitTonnes) * 1000L;
+                    HoldVolumeLimitL = Math.Max(1000L, RoundHalfUp(HoldVolumeLimitM3 * 1000.0));
+                    consumedShipAndSailing = true;
+                    mutated = true;
+                }
             }
 
-            Match tm = TankPairRegex.Match(line);
-            if (tm.Success)
-            {
-                string a = tm.Groups[1].Success && tm.Groups[1].Length > 0 ? tm.Groups[1].Value : tm.Groups[3].Value;
-                string b = tm.Groups[2].Success && tm.Groups[2].Length > 0 ? tm.Groups[2].Value : tm.Groups[4].Value;
-                TankTonnes = ParseIntSafe(a, TankTonnes);
-                TankLimitTonnes = Mathf.Max(1, ParseIntSafe(b, TankLimitTonnes));
-                mutated = true;
-            }
-
-            Match sm = LockerPairRegex.Match(line);
-            if (sm.Success)
-            {
-                string a = sm.Groups[1].Success && sm.Groups[1].Length > 0 ? sm.Groups[1].Value : sm.Groups[3].Value;
-                string b = sm.Groups[2].Success && sm.Groups[2].Length > 0 ? sm.Groups[2].Value : sm.Groups[4].Value;
-                StoresCrewDays = ParseIntSafe(a, StoresCrewDays);
-                StoresLimitCrewDays = Mathf.Max(1, ParseIntSafe(b, StoresLimitCrewDays));
-                mutated = true;
-            }
-
-            Match totM = LoadCellTotalRegex.Match(line);
-            if (totM.Success)
-            {
-                HasAuthoritativeStowage = true;
-                HoldMassTonnes = ParseIntSafe(totM.Groups[1].Value, HoldMassTonnes);
-                HoldVolumeM3 = ParseFloatSafe(totM.Groups[2].Value, HoldVolumeM3);
-                HoldMassKg = (long)Math.Max(0, HoldMassTonnes) * 1000L;
-                HoldVolumeL = Math.Max(0L, RoundHalfUp(HoldVolumeM3 * 1000.0));
-                mutated = true;
-            }
-
-            Match limM = LoadCellLimitRegex.Match(line);
-            if (limM.Success)
-            {
-                HasAuthoritativeStowage = true;
-                HoldMassLimitTonnes = Mathf.Max(1, ParseIntSafe(limM.Groups[1].Value, HoldMassLimitTonnes));
-                HoldVolumeLimitM3 = Mathf.Max(1f, ParseFloatSafe(limM.Groups[2].Value, HoldVolumeLimitM3));
-                HoldMassLimitKg = (long)Math.Max(1, HoldMassLimitTonnes) * 1000L;
-                HoldVolumeLimitL = Math.Max(1000L, RoundHalfUp(HoldVolumeLimitM3 * 1000.0));
-                mutated = true;
-            }
-
-            if (!lm.Success)
+            if (allowCoopCredit && !lm.Success)
             {
                 // Prefer `{available} available` in `+credit` ("Credit: 100.00cr posted, 30.00cr held, 70.00cr available.")
                 Match availM = AvailableCreditRegex.Match(line);
                 if (availM.Success)
                 {
                     CreditsText = availM.Groups[1].Value.Replace(" ", "");
+                    consumedCoopCredit = true;
                     mutated = true;
                 }
                 else if (line.StartsWith("Cash:", StringComparison.OrdinalIgnoreCase) ||
@@ -6670,111 +6713,127 @@ namespace TacSim.World
                     if (cm.Success)
                     {
                         CreditsText = cm.Groups[1].Value.Replace(" ", "");
+                        consumedCoopCredit = true;
                         mutated = true;
                     }
                 }
             }
 
-            Match struckMatch = Regex.Match(line, @"^Order\s+(\d+)\s+is\s+struck\s+from\s+the\s+sailing\s+plan", RegexOptions.IgnoreCase);
-            if (struckMatch.Success)
+            if (allowShipAndSailing)
             {
-                string idToken = struckMatch.Groups[1].Value;
-                int removed = SailingOrderLines.RemoveAll(s =>
-                    Regex.IsMatch(s, @"^\s*" + Regex.Escape(idToken) + @"[.:]\s") ||
-                    s.StartsWith($"Order {idToken} ", StringComparison.OrdinalIgnoreCase));
-                if (removed > 0)
+                Match struckMatch = Regex.Match(line, @"^Order\s+(\d+)\s+is\s+struck\s+from\s+the\s+sailing\s+plan", RegexOptions.IgnoreCase);
+                if (struckMatch.Success)
+                {
+                    string idToken = struckMatch.Groups[1].Value;
+                    int removed = SailingOrderLines.RemoveAll(s =>
+                        Regex.IsMatch(s, @"^\s*" + Regex.Escape(idToken) + @"[.:]\s") ||
+                        s.StartsWith($"Order {idToken} ", StringComparison.OrdinalIgnoreCase));
+                    consumedShipAndSailing = true;
+                    if (removed > 0)
+                        mutated = true;
+                }
+                else if ((line.IndexOf("sailing plan (", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                          line.IndexOf("revision ", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                         line.StartsWith("The sailing plan from order ", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Fresh `+ship/orders` or `+ship/plan` header resets previous cached order rows
+                    SailingOrderLines.Clear();
+                    SailingPlanMetaLines.Clear();
+                    SailingPlanMetaLines.Add(line);
+                    consumedShipAndSailing = true;
                     mutated = true;
-            }
-            else if ((line.IndexOf("sailing plan (", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                      line.IndexOf("revision ", StringComparison.OrdinalIgnoreCase) >= 0) ||
-                     line.StartsWith("The sailing plan from order ", StringComparison.OrdinalIgnoreCase))
-            {
-                // Fresh `+ship/orders` or `+ship/plan` header resets previous cached order rows
-                SailingOrderLines.Clear();
-                SailingPlanMetaLines.Clear();
-                SailingPlanMetaLines.Add(line);
-                mutated = true;
-            }
-            else if (line.StartsWith("Next due:", StringComparison.OrdinalIgnoreCase) ||
-                     line.StartsWith("Waiting:", StringComparison.OrdinalIgnoreCase) ||
-                     line.StartsWith("Held:", StringComparison.OrdinalIgnoreCase) ||
-                     line.StartsWith("The sailing plan is paused", StringComparison.OrdinalIgnoreCase) ||
-                     line.StartsWith("The sailing plan is resumed", StringComparison.OrdinalIgnoreCase) ||
-                     line.StartsWith("The sailing plan runs again", StringComparison.OrdinalIgnoreCase))
-            {
-                if (SailingPlanMetaLines.Count >= 12) SailingPlanMetaLines.RemoveAt(0);
-                SailingPlanMetaLines.Add(line);
-                mutated = true;
-            }
-            else if (Regex.IsMatch(line, @"^\s*\d+[.:]\s*(?:buy|sell|depart|stop|await)\b", RegexOptions.IgnoreCase) ||
-                     Regex.IsMatch(line, @"^\s*\d+\.\s+.+\s+—\s+", RegexOptions.IgnoreCase) ||
-                     (line.StartsWith("Order ", StringComparison.OrdinalIgnoreCase) && line.IndexOf(" filed:", StringComparison.OrdinalIgnoreCase) > 0))
-            {
-                if (SailingOrderLines.Count >= 16) SailingOrderLines.RemoveAt(0);
-                SailingOrderLines.Add(line);
-                mutated = true;
-            }
-            else if (line.IndexOf("sailing plan is cleared", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     line.IndexOf("Sailing plan cleared", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     line.StartsWith("No sailing plan is filed for", StringComparison.OrdinalIgnoreCase) ||
-                     line.IndexOf("no sailing plan", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     line.IndexOf("nothing left to do", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     line.IndexOf("holds no orders", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     line.IndexOf("has no orders", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     line.IndexOf("No orders are filed", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                SailingOrderLines.Clear();
-                SailingPlanMetaLines.Clear();
-                mutated = true;
+                }
+                else if (line.StartsWith("Next due:", StringComparison.OrdinalIgnoreCase) ||
+                         line.StartsWith("Waiting:", StringComparison.OrdinalIgnoreCase) ||
+                         line.StartsWith("Held:", StringComparison.OrdinalIgnoreCase) ||
+                         line.StartsWith("The sailing plan is paused", StringComparison.OrdinalIgnoreCase) ||
+                         line.StartsWith("The sailing plan is resumed", StringComparison.OrdinalIgnoreCase) ||
+                         line.StartsWith("The sailing plan runs again", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (SailingPlanMetaLines.Count >= 12) SailingPlanMetaLines.RemoveAt(0);
+                    SailingPlanMetaLines.Add(line);
+                    consumedShipAndSailing = true;
+                    mutated = true;
+                }
+                else if (Regex.IsMatch(line, @"^\s*\d+[.:]\s*(?:buy|sell|depart|stop|await)\b", RegexOptions.IgnoreCase) ||
+                         Regex.IsMatch(line, @"^\s*\d+\.\s+.+\s+—\s+", RegexOptions.IgnoreCase) ||
+                         (line.StartsWith("Order ", StringComparison.OrdinalIgnoreCase) && line.IndexOf(" filed:", StringComparison.OrdinalIgnoreCase) > 0))
+                {
+                    if (SailingOrderLines.Count >= 16) SailingOrderLines.RemoveAt(0);
+                    SailingOrderLines.Add(line);
+                    consumedShipAndSailing = true;
+                    mutated = true;
+                }
+                else if (line.IndexOf("sailing plan is cleared", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         line.IndexOf("Sailing plan cleared", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         line.StartsWith("No sailing plan is filed for", StringComparison.OrdinalIgnoreCase) ||
+                         line.IndexOf("no sailing plan", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         line.IndexOf("nothing left to do", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         line.IndexOf("holds no orders", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         line.IndexOf("has no orders", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         line.IndexOf("No orders are filed", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    SailingOrderLines.Clear();
+                    SailingPlanMetaLines.Clear();
+                    consumedShipAndSailing = true;
+                    mutated = true;
+                }
             }
 
-            if (line.StartsWith("Statement: the ", StringComparison.OrdinalIgnoreCase) &&
-                line.IndexOf("First Captain program", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (allowCoopCredit)
             {
-                CoopStatementLines.Clear();
-                CoopStatementLines.Add(line);
-                mutated = true;
-            }
-            else if (line.Equals("You hold no charter.", StringComparison.OrdinalIgnoreCase))
-            {
-                CoopStatementLines.Clear();
-                CoopStatementLines.Add(line);
-                mutated = true;
-            }
-            else if (CoopStatementLines.Count > 0 &&
-                     (line.StartsWith("Terms: stake ", StringComparison.OrdinalIgnoreCase) ||
-                      line.StartsWith("Sales:", StringComparison.OrdinalIgnoreCase) ||
-                      line.StartsWith("Cash:", StringComparison.OrdinalIgnoreCase) ||
-                      line.StartsWith("Charter:", StringComparison.OrdinalIgnoreCase)))
-            {
-                if (CoopStatementLines.Count < 8)
+                if (line.StartsWith("Statement: the ", StringComparison.OrdinalIgnoreCase) &&
+                    line.IndexOf("First Captain program", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    CoopStatementLines.Clear();
                     CoopStatementLines.Add(line);
-                mutated = true;
-            }
+                    consumedCoopCredit = true;
+                    mutated = true;
+                }
+                else if (line.Equals("You hold no charter.", StringComparison.OrdinalIgnoreCase))
+                {
+                    CoopStatementLines.Clear();
+                    CoopStatementLines.Add(line);
+                    consumedCoopCredit = true;
+                    mutated = true;
+                }
+                else if (CoopStatementLines.Count > 0 &&
+                         (line.StartsWith("Terms: stake ", StringComparison.OrdinalIgnoreCase) ||
+                          line.StartsWith("Sales:", StringComparison.OrdinalIgnoreCase) ||
+                          line.StartsWith("Cash:", StringComparison.OrdinalIgnoreCase) ||
+                          line.StartsWith("Charter:", StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (CoopStatementLines.Count < 8)
+                        CoopStatementLines.Add(line);
+                    consumedCoopCredit = true;
+                    mutated = true;
+                }
 
-            bool isCreditLine =
-                line.StartsWith("Credit:", StringComparison.OrdinalIgnoreCase) ||
-                line.Equals("No credit account is open in your name.", StringComparison.OrdinalIgnoreCase);
-            bool isLicenseLine =
-                line.StartsWith("You hold no prospecting license.", StringComparison.OrdinalIgnoreCase) ||
-                line.StartsWith("Your prospecting license from the ", StringComparison.OrdinalIgnoreCase) ||
-                line.StartsWith("Your license lapsed at ", StringComparison.OrdinalIgnoreCase) ||
-                line.IndexOf("has suspended your prospecting license", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                line.IndexOf("licenses you to prospect at its sites", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                line.IndexOf("extends your license", StringComparison.OrdinalIgnoreCase) >= 0;
-            if (isCreditLine || isLicenseLine)
-            {
-                AccountStandingLines.RemoveAll(existing =>
-                    (isCreditLine && (existing.StartsWith("Credit:", StringComparison.OrdinalIgnoreCase) ||
-                                      existing.Equals("No credit account is open in your name.", StringComparison.OrdinalIgnoreCase))) ||
-                    (isLicenseLine && (existing.StartsWith("You hold no prospecting license.", StringComparison.OrdinalIgnoreCase) ||
-                                       existing.StartsWith("Your prospecting license from the ", StringComparison.OrdinalIgnoreCase) ||
-                                       existing.StartsWith("Your license lapsed at ", StringComparison.OrdinalIgnoreCase) ||
-                                       existing.IndexOf("has suspended your prospecting license", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                       existing.IndexOf("licenses you to prospect at its sites", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                       existing.IndexOf("extends your license", StringComparison.OrdinalIgnoreCase) >= 0)));
-                AccountStandingLines.Add(line);
-                mutated = true;
+                bool isCreditLine =
+                    line.StartsWith("Credit:", StringComparison.OrdinalIgnoreCase) ||
+                    line.Equals("No credit account is open in your name.", StringComparison.OrdinalIgnoreCase);
+                bool isLicenseLine =
+                    line.StartsWith("You hold no prospecting license.", StringComparison.OrdinalIgnoreCase) ||
+                    line.StartsWith("Your prospecting license from the ", StringComparison.OrdinalIgnoreCase) ||
+                    line.StartsWith("Your license lapsed at ", StringComparison.OrdinalIgnoreCase) ||
+                    line.IndexOf("has suspended your prospecting license", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    line.IndexOf("licenses you to prospect at its sites", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    line.IndexOf("extends your license", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (isCreditLine || isLicenseLine)
+                {
+                    AccountStandingLines.RemoveAll(existing =>
+                        (isCreditLine && (existing.StartsWith("Credit:", StringComparison.OrdinalIgnoreCase) ||
+                                          existing.Equals("No credit account is open in your name.", StringComparison.OrdinalIgnoreCase))) ||
+                        (isLicenseLine && (existing.StartsWith("You hold no prospecting license.", StringComparison.OrdinalIgnoreCase) ||
+                                           existing.StartsWith("Your prospecting license from the ", StringComparison.OrdinalIgnoreCase) ||
+                                           existing.StartsWith("Your license lapsed at ", StringComparison.OrdinalIgnoreCase) ||
+                                           existing.IndexOf("has suspended your prospecting license", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                           existing.IndexOf("licenses you to prospect at its sites", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                           existing.IndexOf("extends your license", StringComparison.OrdinalIgnoreCase) >= 0)));
+                    AccountStandingLines.Add(line);
+                    consumedCoopCredit = true;
+                    mutated = true;
+                }
             }
 
             bool isConditionLine =
@@ -6792,153 +6851,163 @@ namespace TacSim.World
                 mutated = true;
             }
 
-            bool isOrbitalPingLine = false;
-            Match pingHeadM = OrbitalPingHeaderRegex.Match(line);
-            if (pingHeadM.Success)
+            if (allowMiningClaims)
             {
-                OrbitalAssayClusterName = pingHeadM.Groups[1].Value.Trim();
-                OrbitalAssayZone = pingHeadM.Groups[2].Value.Trim();
-                OrbitalRockAssays.Clear();
-                isOrbitalPingLine = true;
-                mutated = true;
-            }
-            else
-            {
-                Match pingRockM = OrbitalPingRockRegex.Match(line);
-                if (pingRockM.Success)
+                bool isOrbitalPingLine = false;
+                Match pingHeadM = OrbitalPingHeaderRegex.Match(line);
+                if (pingHeadM.Success)
                 {
-                    string rId = pingRockM.Groups[1].Value.Trim().ToUpperInvariant();
-                    string rAlias = pingRockM.Groups[2].Value.Trim();
-                    string rSpec = pingRockM.Groups[3].Value.Trim().ToUpperInvariant();
-                    int rRange = ParseIntSafe(pingRockM.Groups[4].Value, 0);
-                    float rSpeed = ParseFloatSafe(pingRockM.Groups[5].Value, 0f);
-                    string rResRaw = pingRockM.Groups[6].Value;
-                    string rTenureRaw = pingRockM.Groups[7].Value.Trim().TrimEnd('.');
-                    var reserves = new List<OrbitalRockReserveEntry>();
-                    foreach (Match rm in OrbitalReserveEntryRegex.Matches(rResRaw))
-                    {
-                        string goodSlug = rm.Groups[1].Value.Trim().ToLowerInvariant();
-                        int tonnes = ParseIntSafe(rm.Groups[2].Value, 0);
-                        int sv = rm.Groups[3].Success ? ParseIntSafe(rm.Groups[3].Value, 0) : 0;
-                        if (!string.IsNullOrEmpty(goodSlug))
-                        {
-                            reserves.Add(new OrbitalRockReserveEntry
-                            {
-                                GoodId = goodSlug,
-                                Tonnes = tonnes,
-                                SpecificVolumeLPerT = sv
-                            });
-                        }
-                    }
-                    OrbitalRockTenureKind tenureKind = ClassifyOrbitalRockTenure(rTenureRaw, out string tenureLabel);
-                    OrbitalRockAssays[rId] = new OrbitalRockAssayRecord
-                    {
-                        RockId = rId,
-                        Alias = rAlias,
-                        SpectralCode = rSpec,
-                        RangeM = rRange,
-                        RelSpeedMps = rSpeed,
-                        Reserves = reserves,
-                        TenureKind = tenureKind,
-                        TenureLabel = tenureLabel,
-                        TenureRaw = rTenureRaw
-                    };
+                    OrbitalAssayClusterName = pingHeadM.Groups[1].Value.Trim();
+                    OrbitalAssayZone = pingHeadM.Groups[2].Value.Trim();
+                    OrbitalRockAssays.Clear();
                     isOrbitalPingLine = true;
+                    consumedMiningClaims = true;
                     mutated = true;
                 }
                 else
                 {
-                    Match statusM = OrbitalMineStatusRegex.Match(line);
-                    if (statusM.Success)
+                    Match pingRockM = OrbitalPingRockRegex.Match(line);
+                    if (pingRockM.Success)
                     {
-                        string matchedRaw = statusM.Groups[3].Value.Trim();
-                        string matchedId = string.Empty;
-                        if (matchedRaw.StartsWith("Block ", StringComparison.OrdinalIgnoreCase) && matchedRaw.Length >= 7)
-                            matchedId = matchedRaw.Substring(6, 1).ToUpperInvariant();
-                        string laserRaw = statusM.Groups[4].Value.Trim();
-                        bool laserActive = !laserRaw.Equals("idle", StringComparison.OrdinalIgnoreCase);
-                        string laserRock = string.Empty;
-                        string laserFamily = string.Empty;
-                        int laserYield = 0;
-                        if (laserActive)
+                        string rId = pingRockM.Groups[1].Value.Trim().ToUpperInvariant();
+                        string rAlias = pingRockM.Groups[2].Value.Trim();
+                        string rSpec = pingRockM.Groups[3].Value.Trim().ToUpperInvariant();
+                        int rRange = ParseIntSafe(pingRockM.Groups[4].Value, 0);
+                        float rSpeed = ParseFloatSafe(pingRockM.Groups[5].Value, 0f);
+                        string rResRaw = pingRockM.Groups[6].Value;
+                        string rTenureRaw = pingRockM.Groups[7].Value.Trim().TrimEnd('.');
+                        var reserves = new List<OrbitalRockReserveEntry>();
+                        foreach (Match rm in OrbitalReserveEntryRegex.Matches(rResRaw))
                         {
-                            Match lm2 = OrbitalMineStatusLaserRegex.Match(laserRaw);
-                            if (lm2.Success)
+                            string goodSlug = rm.Groups[1].Value.Trim().ToLowerInvariant();
+                            int tonnes = ParseIntSafe(rm.Groups[2].Value, 0);
+                            int sv = rm.Groups[3].Success ? ParseIntSafe(rm.Groups[3].Value, 0) : 0;
+                            if (!string.IsNullOrEmpty(goodSlug))
                             {
-                                laserRock = lm2.Groups[1].Value.Trim().ToUpperInvariant();
-                                laserFamily = lm2.Groups[2].Value.Trim().ToLowerInvariant();
-                                laserYield = ParseIntSafe(lm2.Groups[3].Value, 0);
+                                reserves.Add(new OrbitalRockReserveEntry
+                                {
+                                    GoodId = goodSlug,
+                                    Tonnes = tonnes,
+                                    SpecificVolumeLPerT = sv
+                                });
                             }
                         }
-                        OrbitalMiningStatus = new OrbitalMiningStatusSnapshot
+                        OrbitalRockTenureKind tenureKind = ClassifyOrbitalRockTenure(rTenureRaw, out string tenureLabel);
+                        OrbitalRockAssays[rId] = new OrbitalRockAssayRecord
                         {
-                            Active = true,
-                            ClusterName = statusM.Groups[1].Value.Trim(),
-                            ClusterId = statusM.Groups[2].Value.Trim().ToLowerInvariant(),
-                            MatchedRock = matchedId,
-                            LaserActive = laserActive,
-                            LaserRock = laserRock,
-                            LaserFamily = laserFamily,
-                            LaserYieldTonnes = laserYield,
-                            ActiveDrones = ParseIntSafe(statusM.Groups[5].Value, 0),
-                            MaxDrones = Mathf.Max(1, ParseIntSafe(statusM.Groups[6].Value, 4)),
-                            FrontierBloomHeat = ParseIntSafe(statusM.Groups[7].Value, 0),
-                            HoldUsedTonnes = ParseIntSafe(statusM.Groups[8].Value, 0),
-                            HoldCapTonnes = ParseIntSafe(statusM.Groups[9].Value, 0)
+                            RockId = rId,
+                            Alias = rAlias,
+                            SpectralCode = rSpec,
+                            RangeM = rRange,
+                            RelSpeedMps = rSpeed,
+                            Reserves = reserves,
+                            TenureKind = tenureKind,
+                            TenureLabel = tenureLabel,
+                            TenureRaw = rTenureRaw
                         };
                         isOrbitalPingLine = true;
+                        consumedMiningClaims = true;
                         mutated = true;
                     }
-                    else if (line.StartsWith("Mining status aboard ", StringComparison.OrdinalIgnoreCase) &&
-                             line.IndexOf("not in an orbital cluster", StringComparison.OrdinalIgnoreCase) >= 0)
+                    else
                     {
-                        OrbitalMiningStatus = default;
-                        OrbitalRockAssays.Clear();
-                        OrbitalAssayClusterName = string.Empty;
-                        OrbitalAssayZone = string.Empty;
-                        isOrbitalPingLine = true;
-                        mutated = true;
+                        Match statusM = OrbitalMineStatusRegex.Match(line);
+                        if (statusM.Success)
+                        {
+                            string matchedRaw = statusM.Groups[3].Value.Trim();
+                            string matchedId = string.Empty;
+                            if (matchedRaw.StartsWith("Block ", StringComparison.OrdinalIgnoreCase) && matchedRaw.Length >= 7)
+                                matchedId = matchedRaw.Substring(6, 1).ToUpperInvariant();
+                            string laserRaw = statusM.Groups[4].Value.Trim();
+                            bool laserActive = !laserRaw.Equals("idle", StringComparison.OrdinalIgnoreCase);
+                            string laserRock = string.Empty;
+                            string laserFamily = string.Empty;
+                            int laserYield = 0;
+                            if (laserActive)
+                            {
+                                Match lm2 = OrbitalMineStatusLaserRegex.Match(laserRaw);
+                                if (lm2.Success)
+                                {
+                                    laserRock = lm2.Groups[1].Value.Trim().ToUpperInvariant();
+                                    laserFamily = lm2.Groups[2].Value.Trim().ToLowerInvariant();
+                                    laserYield = ParseIntSafe(lm2.Groups[3].Value, 0);
+                                }
+                            }
+                            OrbitalMiningStatus = new OrbitalMiningStatusSnapshot
+                            {
+                                Active = true,
+                                ClusterName = statusM.Groups[1].Value.Trim(),
+                                ClusterId = statusM.Groups[2].Value.Trim().ToLowerInvariant(),
+                                MatchedRock = matchedId,
+                                LaserActive = laserActive,
+                                LaserRock = laserRock,
+                                LaserFamily = laserFamily,
+                                LaserYieldTonnes = laserYield,
+                                ActiveDrones = ParseIntSafe(statusM.Groups[5].Value, 0),
+                                MaxDrones = Mathf.Max(1, ParseIntSafe(statusM.Groups[6].Value, 4)),
+                                FrontierBloomHeat = ParseIntSafe(statusM.Groups[7].Value, 0),
+                                HoldUsedTonnes = ParseIntSafe(statusM.Groups[8].Value, 0),
+                                HoldCapTonnes = ParseIntSafe(statusM.Groups[9].Value, 0)
+                            };
+                            isOrbitalPingLine = true;
+                            consumedMiningClaims = true;
+                            mutated = true;
+                        }
+                        else if (line.StartsWith("Mining status aboard ", StringComparison.OrdinalIgnoreCase) &&
+                                 line.IndexOf("not in an orbital cluster", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            OrbitalMiningStatus = default;
+                            OrbitalRockAssays.Clear();
+                            OrbitalAssayClusterName = string.Empty;
+                            OrbitalAssayZone = string.Empty;
+                            isOrbitalPingLine = true;
+                            consumedMiningClaims = true;
+                            mutated = true;
+                        }
                     }
                 }
-            }
 
-            bool isOwnClaimReset =
-                line.StartsWith("Your claims (", StringComparison.OrdinalIgnoreCase) ||
-                line.Equals("You hold no claims.", StringComparison.OrdinalIgnoreCase);
-            bool isRegReset =
-                line.StartsWith("The ", StringComparison.OrdinalIgnoreCase) &&
-                line.IndexOf("'s claims at ", StringComparison.OrdinalIgnoreCase) > 0;
-            bool isClaimBody = !isOrbitalPingLine && (
-                (line.IndexOf(" block ", StringComparison.OrdinalIgnoreCase) > 0 &&
-                 line.IndexOf(": term to ", StringComparison.OrdinalIgnoreCase) > 0) ||
-                line.StartsWith("Block ", StringComparison.OrdinalIgnoreCase) ||
-                (line.IndexOf("open,", StringComparison.OrdinalIgnoreCase) > 0 && line.IndexOf("commons, unclaimed", StringComparison.OrdinalIgnoreCase) > 0) ||
-                line.Equals("No block is under claim.", StringComparison.OrdinalIgnoreCase));
-            if (isOwnClaimReset)
-            {
-                MiningClaimLines.RemoveAll(s =>
-                    s.StartsWith("Your claims (", StringComparison.OrdinalIgnoreCase) ||
-                    s.Equals("You hold no claims.", StringComparison.OrdinalIgnoreCase) ||
-                    (s.IndexOf(" block ", StringComparison.OrdinalIgnoreCase) > 0 &&
-                     s.IndexOf(": term to ", StringComparison.OrdinalIgnoreCase) > 0));
-                MiningClaimLines.Add(line);
-                mutated = true;
-            }
-            else if (isRegReset)
-            {
-                MiningClaimLines.RemoveAll(s =>
-                    (s.StartsWith("The ", StringComparison.OrdinalIgnoreCase) && s.IndexOf("'s claims at ", StringComparison.OrdinalIgnoreCase) > 0) ||
-                    s.StartsWith("Block ", StringComparison.OrdinalIgnoreCase) ||
-                    s.IndexOf("commons, unclaimed", StringComparison.OrdinalIgnoreCase) > 0 ||
-                    s.Equals("No block is under claim.", StringComparison.OrdinalIgnoreCase));
-                MiningClaimLines.Add(line);
-                mutated = true;
-            }
-            else if (isClaimBody)
-            {
-                if (MiningClaimLines.Count >= 48) MiningClaimLines.RemoveAt(0);
-                MiningClaimLines.Add(line);
-                mutated = true;
+                bool isOwnClaimReset =
+                    line.StartsWith("Your claims (", StringComparison.OrdinalIgnoreCase) ||
+                    line.Equals("You hold no claims.", StringComparison.OrdinalIgnoreCase);
+                bool isRegReset =
+                    line.StartsWith("The ", StringComparison.OrdinalIgnoreCase) &&
+                    line.IndexOf("'s claims at ", StringComparison.OrdinalIgnoreCase) > 0;
+                bool isClaimBody = !isOrbitalPingLine && (
+                    (line.IndexOf(" block ", StringComparison.OrdinalIgnoreCase) > 0 &&
+                     line.IndexOf(": term to ", StringComparison.OrdinalIgnoreCase) > 0) ||
+                    line.StartsWith("Block ", StringComparison.OrdinalIgnoreCase) ||
+                    (line.IndexOf("open,", StringComparison.OrdinalIgnoreCase) > 0 && line.IndexOf("commons, unclaimed", StringComparison.OrdinalIgnoreCase) > 0) ||
+                    line.Equals("No block is under claim.", StringComparison.OrdinalIgnoreCase));
+                if (isOwnClaimReset)
+                {
+                    MiningClaimLines.RemoveAll(s =>
+                        s.StartsWith("Your claims (", StringComparison.OrdinalIgnoreCase) ||
+                        s.Equals("You hold no claims.", StringComparison.OrdinalIgnoreCase) ||
+                        (s.IndexOf(" block ", StringComparison.OrdinalIgnoreCase) > 0 &&
+                         s.IndexOf(": term to ", StringComparison.OrdinalIgnoreCase) > 0));
+                    MiningClaimLines.Add(line);
+                    consumedMiningClaims = true;
+                    mutated = true;
+                }
+                else if (isRegReset)
+                {
+                    MiningClaimLines.RemoveAll(s =>
+                        (s.StartsWith("The ", StringComparison.OrdinalIgnoreCase) && s.IndexOf("'s claims at ", StringComparison.OrdinalIgnoreCase) > 0) ||
+                        s.StartsWith("Block ", StringComparison.OrdinalIgnoreCase) ||
+                        s.IndexOf("commons, unclaimed", StringComparison.OrdinalIgnoreCase) > 0 ||
+                        s.Equals("No block is under claim.", StringComparison.OrdinalIgnoreCase));
+                    MiningClaimLines.Add(line);
+                    consumedMiningClaims = true;
+                    mutated = true;
+                }
+                else if (isClaimBody)
+                {
+                    if (MiningClaimLines.Count >= 48) MiningClaimLines.RemoveAt(0);
+                    MiningClaimLines.Add(line);
+                    consumedMiningClaims = true;
+                    mutated = true;
+                }
             }
 
             if (mutated)
