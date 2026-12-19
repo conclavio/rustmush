@@ -73,9 +73,15 @@ describe("studio-wizards", () => {
       expect(lintStationProse(bp!).proseScore).toBe(100);
       expect(auditStationDetails(bp!).detailScore).toBe(100);
 
-      // Companion cast pack scores 100%
+      // Companion cast pack scores 100% and nests interfaces/command_refs inside def.profile
       const npcs = extractNpcModels(res.companions[0]!.doc);
       expect(npcs).toHaveLength(2);
+      const dockmaster = npcs.find((n) => n.entryId.endsWith("_dockmaster"));
+      const factor = npcs.find((n) => n.entryId.endsWith("_factor"));
+      expect(dockmaster?.interfaces).toEqual(["quest", "help"]);
+      expect(dockmaster?.commandRefs).toEqual(["+ship", "+quest"]);
+      expect(factor?.interfaces).toEqual(["help"]);
+      expect(factor?.commandRefs).toEqual(["+market"]);
       const castAudit = auditCastPack(npcs, [], null);
       expect(castAudit.packScore).toBe(100);
       expect(castAudit.driftedCommandCount).toBe(0);
@@ -245,6 +251,19 @@ describe("studio-wizards", () => {
       ]);
       expect(bindRep.bindingScore).toBe(100);
       expect(bindRep.findings).toEqual([]);
+      expect(look.weapons.coax_mg).toBe("MG");
     }
+
+    // Blank/whitespace-only sections & weaponSlots fall back cleanly to archetype defaults
+    const blankFallback = buildNewLookDraft({
+      slug: "blank_scout",
+      label: "Blank Scout",
+      sections: ["  ", ""],
+      weaponSlots: ["   "],
+      spriteKind: "vehicle",
+    });
+    const blankLook = parseUnitLook(blankFallback.primary.doc)!;
+    expect(Object.keys(blankLook.weapons)).toEqual(["primary_weapon"]);
+    expect(validateUnitLook(blankLook)).toEqual([]);
   });
 });

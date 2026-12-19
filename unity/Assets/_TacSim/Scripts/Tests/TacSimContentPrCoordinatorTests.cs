@@ -112,5 +112,37 @@ namespace TacSim.Tests
             }
             Assert.AreEqual("fn think(s) { trace(\"v1\"); }\n", rhaiBase);
         }
+
+        [Test]
+        public void HistoricalSnapshotsAndRawBaselines_UseCanonicalD34PathsAndNeverCrash()
+        {
+            Assert.AreEqual("crates/tacsim/content/units/dray.json", TacSimContentPrCoordinator.FullRepoPath("\\units\\dray.json"));
+            Assert.AreEqual("relays/luna_ceres-v3.json", TacSimContentPrCoordinator.HistoricalSnapshotPath("relays/luna_ceres.json", 3));
+            Assert.AreEqual("passengers/stickney_v2.json", TacSimContentPrCoordinator.HistoricalSnapshotPath("passengers/stickney.json", 2));
+            Assert.AreEqual(
+                "crates/tacsim/content/passengers/stickney_v4.json",
+                TacSimContentPrCoordinator.HistoricalSnapshotPath("crates\\tacsim\\content\\passengers\\stickney.json", 4));
+
+            var rawBaselineStage = new StagedContentFile
+            {
+                Id = "minds/picket.rhai",
+                RepoPath = "minds/picket.rhai",
+                BaselinePrettyJson = "fn think(v) { hold(); }",
+                CurrentDoc = JsonNode.Parse(@"{""kind"":""mind_script"",""source"":""fn think(v) { fire(); }""}"),
+                LatchedVersion = 1,
+                PreserveHistorical = true,
+            };
+
+            var staged = TacSimContentPrCoordinator.BuildStagedPrFiles(new[] { rawBaselineStage });
+            Assert.AreEqual(2, staged.Count);
+            Assert.AreEqual("crates/tacsim/content/minds/picket.rhai-v1.json", staged[1].path);
+            Assert.AreEqual("fn think(v) { hold(); }\n", staged[1].content);
+
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit("minds/picket.rhai", "minds/picket.rhai", null, rawBaselineStage.CurrentDoc);
+            ws.Get("minds/picket.rhai").BaselinePrettyJson = "fn think(v) { hold(); }";
+            var preflight = TacSimContentPrCoordinator.BuildPreflightRequestPayload(ws, "main");
+            Assert.AreEqual("fn think(v) { hold(); }\n", preflight["files"][0].Str("baseline_content", string.Empty));
+        }
     }
 }

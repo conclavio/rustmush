@@ -181,7 +181,7 @@ namespace TacSim.UI
 
         public static string FullRepoPath(string repoPath)
         {
-            string trimmed = (repoPath ?? string.Empty).Trim();
+            string trimmed = (repoPath ?? string.Empty).Trim().Replace('\\', '/').TrimStart('/');
             if (trimmed.StartsWith("crates/tacsim/content/", StringComparison.Ordinal) ||
                 trimmed.StartsWith("crates/mush-pixel/looks/", StringComparison.Ordinal))
             {
@@ -332,10 +332,24 @@ namespace TacSim.UI
 
         public static string HistoricalSnapshotPath(string repoPath, int version)
         {
-            string clean = (repoPath ?? string.Empty).Trim();
-            if (clean.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                return clean.Substring(0, clean.Length - 5) + ".v" + version + ".json";
-            return clean + ".v" + version;
+            return TacSimContentStudioModel.HistoricalSnapshotPath(repoPath, version);
+        }
+
+        private static string FormatBaselineContent(string repoPath, string baselinePrettyJson)
+        {
+            if (string.IsNullOrEmpty(baselinePrettyJson)) return string.Empty;
+            try
+            {
+                var baseNode = JsonNode.Parse(baselinePrettyJson);
+                if (baseNode != null && !baseNode.IsNull)
+                    return FormatStagedFileContent(repoPath, baseNode);
+            }
+            catch
+            {
+                // Raw non-JSON baseline (e.g., plain Rhai source) falls through to raw normalized text.
+            }
+            string norm = baselinePrettyJson.Replace("\r\n", "\n");
+            return norm.EndsWith("\n", StringComparison.Ordinal) ? norm : norm + "\n";
         }
 
         public static List<(string path, string content)> BuildStagedPrFiles(IReadOnlyList<StagedContentFile> files)
@@ -350,10 +364,7 @@ namespace TacSim.UI
                 outList.Add((FullRepoPath(f.RepoPath), FormatStagedFileContent(f.RepoPath, effectiveDoc)));
                 if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
                 {
-                    var baseNode = JsonNode.Parse(f.BaselinePrettyJson);
-                    string baseContent = baseNode != null && !baseNode.IsNull
-                        ? FormatStagedFileContent(f.RepoPath, baseNode)
-                        : f.BaselinePrettyJson + "\n";
+                    string baseContent = FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson);
                     outList.Add((FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.LatchedVersion.Value)), baseContent));
                 }
             }
@@ -455,10 +466,7 @@ namespace TacSim.UI
                     item["path"] = JsonNode.FromString(FullRepoPath(f.RepoPath));
                     if (!string.IsNullOrEmpty(f.BaselinePrettyJson))
                     {
-                        var baseNode = JsonNode.Parse(f.BaselinePrettyJson);
-                        string baseText = baseNode != null && !baseNode.IsNull
-                            ? FormatStagedFileContent(f.RepoPath, baseNode)
-                            : f.BaselinePrettyJson + "\n";
+                        string baseText = FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson);
                         item["baseline_content"] = JsonNode.FromString(baseText);
                     }
                     item["content"] = JsonNode.FromString(FormatStagedFileContent(f.RepoPath, effectiveDoc));

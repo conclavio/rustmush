@@ -266,4 +266,20 @@ describe("Station Layout & Storefront Editor model", () => {
     expect(overlays.npcs.find((n) => n.entryId === "npc.mira_chen")?.signatoryOf).toContain("occator");
     expect(validateStationBlueprint(bp, overlays)).toEqual([]);
   });
+
+  it("normalizes degenerate room rects and guards non-finite snap/deck/dz_m inputs", () => {
+    expect(snapToGrid(Number.NaN, 5)).toBe(0);
+    const deckDoc = addStationDeck(sampleStationDoc(), { name: "Aux", heightM: Number.NaN });
+    const deckBp = extractStationBlueprint(deckDoc)!;
+    expect(deckBp.decks.find((d) => d.name === "Aux")?.heightM).toBe(4.5);
+
+    const added = addStationRoom(sampleStationDoc(), {
+      name: "Tiny Locker",
+      floorIndex: 1,
+      rect: [150, 150, 150, 150],
+    });
+    const room = extractStationBlueprint(added.doc)!.rooms.find((r) => r.id === added.roomId)!;
+    expect(room.rect[2] - room.rect[0]).toBeGreaterThanOrEqual(2);
+    expect(room.rect[3] - room.rect[1]).toBeGreaterThanOrEqual(2);
+  });
 });

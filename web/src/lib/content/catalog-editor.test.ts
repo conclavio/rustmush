@@ -401,4 +401,38 @@ describe("catalog-editor (Cut CS.3 + Component & Industry Studio)", () => {
     expect(ore.drayLimitingFactor).toBe("incompatible hold");
     expect(ore.drayPMaxUnits).toBe(86);
   });
+
+  it("guards non-finite numbers and preserves doc reference on missing entries or out-of-range indices", () => {
+    expect(computeCircularHitProbPct(Number.NaN)).toBe(100);
+    expect(computeHoldStowage(Number.NaN, Number.POSITIVE_INFINITY, "stow.bulk").drayMaxUnits).toBeGreaterThan(0);
+
+    const badRecipe = computeRecipeEconomics(
+      {
+        inputs: [{ commodity: "structural_alloys", units: "corrupt" as unknown as number }],
+        outputs: [{ commodity: "industrial_parts", units: 2 }],
+        work_units: "bad" as unknown as number,
+      },
+      SAMPLE_GOODS,
+    );
+    expect(Number.isFinite(badRecipe.inputCostCr)).toBe(true);
+    expect(Number.isFinite(badRecipe.valuePerWorkUnitCr)).toBe(true);
+    expect(badRecipe.workUnits).toBe(1);
+
+    const pack = {
+      manifest: { id: "tacsim.pack.test" },
+      entries: {
+        "tacsim.weapon.test": {
+          kind: "weapon",
+          def: { bands: [{ max_range_cm: 100000, dispersion_mrad: 3 }] },
+        },
+      },
+    };
+    expect(addWeaponBand(pack, "tacsim.weapon.missing")).toBe(pack);
+    expect(updateWeaponBand(pack, "tacsim.weapon.test", 99, { dispersion_mrad: 4 })).toBe(pack);
+    expect(removeRecipeLine(pack, "tacsim.recipe.missing", "inputs", 0)).toBe(pack);
+
+    const cab = { templates: { standard: { applies: [], logistics: { berths: 1 } } } };
+    expect(toggleCabTemplateUnit(cab, "missing_cab", "tacsim.unit.dray")).toBe(cab);
+    expect(updateCabTemplateLogistics(cab, "missing_cab", { berths: 2 })).toBe(cab);
+  });
 });

@@ -177,7 +177,10 @@ export function computeSemanticDiff(
     const b = formatCompact(before);
     const a = formatCompact(after);
     const delta =
-      typeof before === "number" && typeof after === "number"
+      typeof before === "number" &&
+      typeof after === "number" &&
+      Number.isFinite(before) &&
+      Number.isFinite(after)
         ? Math.round((after - before) * 1000) / 1000
         : null;
     const deltaTag =

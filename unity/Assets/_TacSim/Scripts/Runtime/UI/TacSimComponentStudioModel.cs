@@ -94,9 +94,10 @@ namespace TacSim.UI
         /// </summary>
         public static int ComputeCircularHitProbPct(double dispersionRadiusM, double targetRadiusM = 2.5)
         {
-            if (dispersionRadiusM <= 0.01) return 100;
-            double prob = 1.0 - Math.Exp(-(targetRadiusM * targetRadiusM) / (2.0 * dispersionRadiusM * dispersionRadiusM));
-            return Math.Max(1, Math.Min(100, (int)Math.Round(prob * 100.0)));
+            if (double.IsNaN(dispersionRadiusM) || double.IsInfinity(dispersionRadiusM) || dispersionRadiusM <= 0.01) return 100;
+            double safeTarget = !double.IsNaN(targetRadiusM) && !double.IsInfinity(targetRadiusM) && targetRadiusM > 0.0 ? targetRadiusM : 2.5;
+            double prob = 1.0 - Math.Exp(-(safeTarget * safeTarget) / (2.0 * dispersionRadiusM * dispersionRadiusM));
+            return Math.Max(1, Math.Min(100, (int)Math.Round(prob * 100.0, MidpointRounding.AwayFromZero)));
         }
 
         public static double ComputeWeaponHeatPerMinute(JsonNode weaponDef)
@@ -104,15 +105,15 @@ namespace TacSim.UI
             if (weaponDef == null || !weaponDef.IsObject) return 0.0;
             long cycleMs = Math.Max(1000L, weaponDef.Long("cycle_ms", 6000L));
             double heat = Math.Max(0.0, weaponDef.Double("heat_per_shot", 0.0));
-            return Math.Round((60000.0 / cycleMs) * heat, 1);
+            return Math.Round((60000.0 / cycleMs) * heat, 1, MidpointRounding.AwayFromZero);
         }
 
         public static JsonNode AddWeaponBand(JsonNode doc, string entryId)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            if (!doc["entries"][entryId].IsObject || !doc["entries"][entryId]["def"].IsObject) return doc;
             var clone = doc.Clone();
             var entry = clone["entries"][entryId];
-            if (!entry.IsObject || !entry["def"].IsObject) return clone;
             var def = entry["def"];
             var bands = def["bands"].IsArray ? def["bands"] : JsonNode.NewArray();
             long nextRangeCm = 100000L;
@@ -134,9 +135,9 @@ namespace TacSim.UI
         public static JsonNode AdjustWeaponCycleMs(JsonNode doc, string entryId, long deltaMs)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            if (!doc["entries"][entryId].IsObject || !doc["entries"][entryId]["def"].IsObject) return doc;
             var clone = doc.Clone();
             var entry = clone["entries"][entryId];
-            if (!entry.IsObject || !entry["def"].IsObject) return clone;
             long cur = entry["def"].Long("cycle_ms", 6000L);
             entry["def"]["cycle_ms"] = JsonNode.FromLong(Math.Max(5000L, cur + deltaMs));
             return clone;
@@ -152,7 +153,7 @@ namespace TacSim.UI
             res.MaxRangeM = maxRangeCells * 10;
             res.ShareRangeM = shareCells * 10;
             res.MaxAttenuation = sensorDef.Int("max_attenuation", 0);
-            res.ClassifyAfterS = Math.Round(sensorDef.Double("classify_after_ms", 0.0) / 1000.0, 1);
+            res.ClassifyAfterS = Math.Round(sensorDef.Double("classify_after_ms", 0.0) / 1000.0, 1, MidpointRounding.AwayFromZero);
             res.SeesWrecks = sensorDef.Bool("sees_wrecks", false);
 
             var jam = sensorDef["jamming"];
@@ -161,7 +162,7 @@ namespace TacSim.UI
             {
                 res.JammingRadiusM = jam.Int("radius_cells", 0) * 10;
                 res.JammingAttenuation = jam.Int("attenuation_cost", 0);
-                res.JammingSignaturePct = (int)Math.Round(jam.Double("signature_permille", 1000.0) / 10.0);
+                res.JammingSignaturePct = (int)Math.Round(jam.Double("signature_permille", 1000.0) / 10.0, MidpointRounding.AwayFromZero);
             }
 
             var sig = sensorDef["signature"].AsArray();
@@ -178,8 +179,8 @@ namespace TacSim.UI
                         Terrain = row.Str("class", "ground"),
                         MovingPermille = mov,
                         StoppedPermille = stop,
-                        MovingRangeM = (int)Math.Round((res.MaxRangeM * mov) / 1000.0),
-                        StoppedRangeM = (int)Math.Round((res.MaxRangeM * stop) / 1000.0),
+                        MovingRangeM = (int)Math.Round((res.MaxRangeM * mov) / 1000.0, MidpointRounding.AwayFromZero),
+                        StoppedRangeM = (int)Math.Round((res.MaxRangeM * stop) / 1000.0, MidpointRounding.AwayFromZero),
                     });
                 }
             }
@@ -236,7 +237,7 @@ namespace TacSim.UI
                 var p = fam["point_defence"];
                 int cycleMs = Math.Max(100, p.Int("cycle_ms", 500));
                 int dmgBurst = p.Int("damage_per_burst", 50);
-                int dps = (int)Math.Round((1000.0 / cycleMs) * dmgBurst);
+                int dps = (int)Math.Round((1000.0 / cycleMs) * dmgBurst, MidpointRounding.AwayFromZero);
                 double envKm = p.Double("envelope_m", 4000.0) / 1000.0;
                 res.FamilyKind = "point_defence";
                 res.Headline = string.Format(CultureInfo.InvariantCulture, "{0} dmg / {1} ms ({2} DPS) | Envelope {3:0.#} km", dmgBurst, cycleMs, dps, envKm);
@@ -252,9 +253,9 @@ namespace TacSim.UI
         public static JsonNode AddSpaceFitMount(JsonNode doc, string entryId, string mountId, string mountRef, int magazine)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            if (!doc["entries"][entryId].IsObject || !doc["entries"][entryId]["def"].IsObject) return doc;
             var clone = doc.Clone();
             var entry = clone["entries"][entryId];
-            if (!entry.IsObject || !entry["def"].IsObject) return clone;
             var mounts = entry["def"]["mounts"].IsArray ? entry["def"]["mounts"] : JsonNode.NewArray();
             var m = JsonNode.NewObject();
             m["id"] = JsonNode.FromString(mountId);
@@ -268,9 +269,9 @@ namespace TacSim.UI
         public static JsonNode AdjustSpaceFitDecoys(JsonNode doc, string entryId, int delta)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            if (!doc["entries"][entryId].IsObject || !doc["entries"][entryId]["def"].IsObject) return doc;
             var clone = doc.Clone();
             var entry = clone["entries"][entryId];
-            if (!entry.IsObject || !entry["def"].IsObject) return clone;
             int cur = entry["def"].Int("decoys", 0);
             entry["def"]["decoys"] = JsonNode.FromLong(Math.Max(0, cur + delta));
             return clone;
@@ -304,7 +305,7 @@ namespace TacSim.UI
                     bool known = prices.TryGetValue(cid, out double price);
                     if (!known && !string.IsNullOrEmpty(cid) && !res.UnknownCommodities.Contains(cid))
                         res.UnknownCommodities.Add(cid);
-                    double lineTotal = Math.Round(units * price, 2);
+                    double lineTotal = Math.Round(units * price, 2, MidpointRounding.AwayFromZero);
                     total += lineTotal;
                     target.Add(new RecipeLineCost
                     {
@@ -320,23 +321,23 @@ namespace TacSim.UI
             ReadLines(recipeDef["inputs"], res.Inputs, out double inTotal);
             ReadLines(recipeDef["outputs"], res.Outputs, out double outTotal);
 
-            res.InputCostCr = Math.Round(inTotal, 2);
-            res.OutputValueCr = Math.Round(outTotal, 2);
-            res.GrossMarginCr = Math.Round(res.OutputValueCr - res.InputCostCr, 2);
+            res.InputCostCr = Math.Round(inTotal, 2, MidpointRounding.AwayFromZero);
+            res.OutputValueCr = Math.Round(outTotal, 2, MidpointRounding.AwayFromZero);
+            res.GrossMarginCr = Math.Round(res.OutputValueCr - res.InputCostCr, 2, MidpointRounding.AwayFromZero);
             res.MarginPct = res.InputCostCr > 0.0
-                ? Math.Round((res.GrossMarginCr / res.InputCostCr) * 100.0, 1)
+                ? Math.Round((res.GrossMarginCr / res.InputCostCr) * 100.0, 1, MidpointRounding.AwayFromZero)
                 : (res.OutputValueCr > 0.0 ? 100.0 : 0.0);
             res.WorkUnits = Math.Max(1, recipeDef.Int("work_units", 1));
-            res.ValuePerWorkUnitCr = Math.Round(res.GrossMarginCr / res.WorkUnits, 1);
+            res.ValuePerWorkUnitCr = Math.Round(res.GrossMarginCr / res.WorkUnits, 1, MidpointRounding.AwayFromZero);
             return res;
         }
 
         public static JsonNode AddRecipeLine(JsonNode doc, string entryId, string side, string commodity, int units)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            if (!doc["entries"][entryId].IsObject || !doc["entries"][entryId]["def"].IsObject) return doc;
             var clone = doc.Clone();
             var entry = clone["entries"][entryId];
-            if (!entry.IsObject || !entry["def"].IsObject) return clone;
             var arr = entry["def"][side].IsArray ? entry["def"][side] : JsonNode.NewArray();
             var line = JsonNode.NewObject();
             line["commodity"] = JsonNode.FromString(commodity);
@@ -349,9 +350,9 @@ namespace TacSim.UI
         public static JsonNode AdjustRecipeWorkUnits(JsonNode doc, string entryId, int delta)
         {
             if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            if (!doc["entries"][entryId].IsObject || !doc["entries"][entryId]["def"].IsObject) return doc;
             var clone = doc.Clone();
             var entry = clone["entries"][entryId];
-            if (!entry.IsObject || !entry["def"].IsObject) return clone;
             int cur = entry["def"].Int("work_units", 1);
             entry["def"]["work_units"] = JsonNode.FromLong(Math.Max(1, cur + delta));
             return clone;
@@ -365,17 +366,17 @@ namespace TacSim.UI
             res.RepairPointCr = t.Double("cost_per_structural_point_repair", 100.0) / 100.0;
             res.RepairPointSec = t.Int("duration_ic_per_structural_point_repair", 36);
             res.ReconstructSectionCr = t.Double("base_cost_reconstruct_section", 80000.0) / 100.0;
-            res.ReconstructSectionHours = Math.Round(t.Double("base_duration_ic_reconstruct_section", 28800.0) / 3600.0, 2);
+            res.ReconstructSectionHours = Math.Round(t.Double("base_duration_ic_reconstruct_section", 28800.0) / 3600.0, 2, MidpointRounding.AwayFromZero);
             res.RepairComponentCr = t.Double("cost_repair_component", 20000.0) / 100.0;
-            res.RepairComponentHours = Math.Round(t.Double("duration_ic_repair_component", 7200.0) / 3600.0, 2);
+            res.RepairComponentHours = Math.Round(t.Double("duration_ic_repair_component", 7200.0) / 3600.0, 2, MidpointRounding.AwayFromZero);
             res.ReplaceComponentCr = t.Double("labor_cost_replace_component", 40000.0) / 100.0;
-            res.ReplaceComponentHours = Math.Round(t.Double("duration_ic_replace_component", 14400.0) / 3600.0, 2);
+            res.ReplaceComponentHours = Math.Round(t.Double("duration_ic_replace_component", 14400.0) / 3600.0, 2, MidpointRounding.AwayFromZero);
             res.AmmoRoundCr = t.Double("cost_per_ammo_round", 25.0) / 100.0;
-            res.RearmHours = Math.Round(t.Double("duration_ic_rearm_component", 1800.0) / 3600.0, 2);
+            res.RearmHours = Math.Round(t.Double("duration_ic_rearm_component", 1800.0) / 3600.0, 2, MidpointRounding.AwayFromZero);
             res.MinMult = t.Double("min_multiplier_permille", 500.0) / 1000.0;
             res.MaxMult = t.Double("max_multiplier_permille", 2000.0) / 1000.0;
-            res.RefitMinCr = Math.Round(res.ReplaceComponentCr * res.MinMult, 2);
-            res.RefitMaxCr = Math.Round(res.ReplaceComponentCr * res.MaxMult, 2);
+            res.RefitMinCr = Math.Round(res.ReplaceComponentCr * res.MinMult, 2, MidpointRounding.AwayFromZero);
+            res.RefitMaxCr = Math.Round(res.ReplaceComponentCr * res.MaxMult, 2, MidpointRounding.AwayFromZero);
             res.ExceedsBayCeiling = res.RefitMaxCr > 1000.0;
             return res;
         }
@@ -391,10 +392,10 @@ namespace TacSim.UI
 
         public static JsonNode ToggleCabTemplateUnit(JsonNode doc, string templateKey, string unitId)
         {
-            if (doc == null || !doc.IsObject || !doc["templates"].IsObject) return doc;
+            if (doc == null || !doc.IsObject || !doc["templates"].IsObject || string.IsNullOrEmpty(templateKey)) return doc;
+            if (!doc["templates"][templateKey].IsObject) return doc;
             var clone = doc.Clone();
             var tmpl = clone["templates"][templateKey];
-            if (!tmpl.IsObject) return clone;
             var applies = tmpl["applies"].IsArray ? tmpl["applies"] : JsonNode.NewArray();
             var next = JsonNode.NewArray();
             bool existed = false;
@@ -415,10 +416,10 @@ namespace TacSim.UI
 
         public static JsonNode AdjustCabTemplateLogistics(JsonNode doc, string templateKey, string field, long delta, long floor)
         {
-            if (doc == null || !doc.IsObject || !doc["templates"].IsObject) return doc;
+            if (doc == null || !doc.IsObject || !doc["templates"].IsObject || string.IsNullOrEmpty(templateKey)) return doc;
+            if (!doc["templates"][templateKey].IsObject) return doc;
             var clone = doc.Clone();
             var tmpl = clone["templates"][templateKey];
-            if (!tmpl.IsObject) return clone;
             if (!tmpl["logistics"].IsObject) tmpl["logistics"] = JsonNode.NewObject();
             long cur = tmpl["logistics"].Long(field, floor);
             tmpl["logistics"][field] = JsonNode.FromLong(Math.Max(floor, cur + delta));
@@ -434,7 +435,7 @@ namespace TacSim.UI
             {
                 var p = role["drill"];
                 res.RoleKind = "drill";
-                double cycleMin = Math.Round(p.Double("cycle_s", 1800.0) / 60.0, 1);
+                double cycleMin = Math.Round(p.Double("cycle_s", 1800.0) / 60.0, 1, MidpointRounding.AwayFromZero);
                 var y = p["yield_t"];
                 res.Highlights.Add(string.Format(CultureInfo.InvariantCulture, "Cycle: {0:0.#} min | Draw: {1} cu | Rock factor: {2}", cycleMin, p.Int("energy_cu", 0), p.Int("rock_factor", 1)));
                 res.Highlights.Add(string.Format(CultureInfo.InvariantCulture, "Yield lean/fair/rich: {0}/{1}/{2} t", y.Int("lean", 0), y.Int("fair", 0), y.Int("rich", 0)));
@@ -444,10 +445,10 @@ namespace TacSim.UI
                 var p = role["battery"];
                 res.RoleKind = "battery";
                 long cap = p.Long("capacity_cu", 100000L);
-                long reserve = (long)Math.Round((cap * p.Double("reserve_permille", 50.0)) / 1000.0);
+                long reserve = (long)Math.Round((cap * p.Double("reserve_permille", 50.0)) / 1000.0, MidpointRounding.AwayFromZero);
                 long usable = Math.Max(0L, cap - reserve);
                 double regolithPerKm = p.Double("drive_cu_per_nominal_cell", 15.0) * 1.5 * 100.0;
-                double km = regolithPerKm > 0.0 ? Math.Round(usable / regolithPerKm, 1) : 0.0;
+                double km = regolithPerKm > 0.0 ? Math.Round(usable / regolithPerKm, 1, MidpointRounding.AwayFromZero) : 0.0;
                 res.Highlights.Add(string.Format(CultureInfo.InvariantCulture, "Usable: {0} cu (reserve {1} cu) | Recharge {2} cu/hr", usable, reserve, p.Long("bay_recharge_cu_per_ic_hour", 50000L)));
                 res.Highlights.Add(string.Format(CultureInfo.InvariantCulture, "Regolith range: ~{0:0.#} km | ~{1} drill cycles", km, usable / 2000L));
             }

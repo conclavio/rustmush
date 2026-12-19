@@ -108,7 +108,7 @@ export interface PreflightContentPrResponse {
 }
 
 export function fullRepoPath(repoPath: string): string {
-  const trimmed = repoPath.trim();
+  const trimmed = repoPath.trim().replace(/\\/g, "/").replace(/^\/+/, "");
   if (
     trimmed.startsWith("crates/tacsim/content/") ||
     trimmed.startsWith("crates/mush-pixel/looks/")
@@ -430,9 +430,11 @@ export class ContentWorkspace {
         if (typeof f.id !== "string" || !f.id.trim() || typeof f.repoPath !== "string" || !f.repoPath.trim()) {
           continue;
         }
-        next.set(f.id, {
-          id: f.id,
-          repoPath: f.repoPath,
+        const cleanId = f.id.trim();
+        const cleanPath = f.repoPath.trim();
+        next.set(cleanId, {
+          id: cleanId,
+          repoPath: cleanPath,
           baselineDoc: (f.baselineDoc as JsonValue | null) ?? null,
           currentDoc: (f.currentDoc as JsonValue) ?? {},
           checked: Boolean(f.checked),
@@ -441,7 +443,10 @@ export class ContentWorkspace {
             ? f.refusals.filter((r): r is string => typeof r === "string")
             : [],
           cascade: Boolean(f.cascade),
-          latchedVersion: typeof f.latchedVersion === "number" ? f.latchedVersion : null,
+          latchedVersion:
+            typeof f.latchedVersion === "number" && Number.isFinite(f.latchedVersion)
+              ? f.latchedVersion
+              : null,
           preserveHistorical: Boolean(f.preserveHistorical),
         });
       }
@@ -455,6 +460,15 @@ export class ContentWorkspace {
       };
     }
   }
+}
+
+function escapeShellDoubleQuoted(raw: string, collapseNewlines = false): string {
+  return raw
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/\$/g, "\\$")
+    .replace(/`/g, "\\`")
+    .replace(/\r\n|\r|\n/g, collapseNewlines ? " " : "\\n");
 }
 
 export function buildOfflinePrBundle(
@@ -476,14 +490,16 @@ export function buildOfflinePrBundle(
     body: opts.body || "Authored in RustMUSH Content Studio.",
     files,
   };
+  const safeTitle = escapeShellDoubleQuoted(bundle.title, true);
+  const safeBody = escapeShellDoubleQuoted(bundle.body, false);
   const applyScript = [
     `# Apply downloaded content-studio-pr-bundle.json and open a GitHub PR`,
     `git checkout -b ${branch} ${bundle.base_branch}`,
     `node -e "const fs=require('fs'),p=require('path'),b=JSON.parse(fs.readFileSync('content-studio-pr-bundle.json','utf8'));for(const f of b.files){fs.mkdirSync(p.dirname(f.path),{recursive:true});fs.writeFileSync(f.path,f.content);}"`,
     `git add ${files.map((f) => f.path).join(" ")}`,
-    `git commit -m "${bundle.title.replace(/"/g, '\\"')}"`,
+    `git commit -m "${safeTitle}"`,
     `git push -u origin ${branch}`,
-    `gh pr create --base ${bundle.base_branch} --head ${branch} --title "${bundle.title.replace(/"/g, '\\"')}" --body "${bundle.body.replace(/"/g, '\\"')}"`,
+    `gh pr create --base ${bundle.base_branch} --head ${branch} --title "${safeTitle}" --body "${safeBody}"`,
   ].join("\n");
   return {
     bundleJson: `${JSON.stringify(bundle, null, 2)}\n`,

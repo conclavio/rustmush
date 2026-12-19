@@ -145,4 +145,47 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(diff.removed).toBe(1);
     expect(diff.lines.some((l) => l.kind === "add" && l.text.includes('trace("v2")'))).toBe(true);
   });
+
+  it("normalizes Windows/leading-slash repo paths, trims snapshot imports, and escapes shell metacharacters in offline PR scripts", () => {
+    expect(fullRepoPath("\\units\\dray.json")).toBe("crates/tacsim/content/units/dray.json");
+    expect(fullRepoPath("/crates/mush-pixel/looks/dray.json")).toBe(
+      "crates/mush-pixel/looks/dray.json",
+    );
+
+    const ws = new ContentWorkspace();
+    const imported = ws.importSnapshotJson(
+      JSON.stringify({
+        schema: 1,
+        files: [
+          {
+            id: "  tacsim.pack.dray  ",
+            repoPath: "  units/dray.json  ",
+            currentDoc: { manifest: { version: 2 } },
+            latchedVersion: "bad",
+          },
+        ],
+      }),
+    );
+    expect(imported).toEqual({ ok: true, count: 1 });
+    expect(ws.get("tacsim.pack.dray")?.repoPath).toBe("units/dray.json");
+    expect(ws.get("tacsim.pack.dray")?.latchedVersion).toBeNull();
+
+    const bundle = buildOfflinePrBundle(
+      [{ path: "crates/tacsim/content/units/dray.json", content: "{}\n" }],
+      {
+        branchSlug: "markdown-safe",
+        title: "feat(content): update `dray`\nwith $50 cost",
+        body: "## Summary\n- Updated `crates/tacsim/content/units/dray.json` ($100)",
+        baseBranch: "main",
+      },
+    );
+    const ghLine = bundle.applyScript
+      .split("\n")
+      .find((l) => l.startsWith("gh pr create"));
+    expect(ghLine).toBeDefined();
+    expect(ghLine).toContain("\\`crates/tacsim/content/units/dray.json\\`");
+    expect(ghLine).toContain("\\$100");
+    expect(ghLine).toContain("\\n- Updated");
+    expect(bundle.applyScript).not.toContain('git commit -m "feat(content): update `dray`\n');
+  });
 });

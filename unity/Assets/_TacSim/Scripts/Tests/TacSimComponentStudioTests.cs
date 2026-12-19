@@ -99,6 +99,17 @@ namespace TacSim.Tests
             }"));
             Assert.AreEqual("battery", battery.RoleKind);
             Assert.That(battery.Highlights[0], Does.Contain("95000 cu"));
+
+            // Non-finite hit probability guard & no-op reference preservation on missing entry/template keys
+            Assert.AreEqual(100, TacSimComponentStudioModel.ComputeCircularHitProbPct(double.NaN));
+            Assert.AreSame(weaponPack, TacSimComponentStudioModel.AddWeaponBand(weaponPack, "tacsim.weapon.missing"));
+            Assert.AreSame(weaponPack, TacSimComponentStudioModel.AdjustWeaponCycleMs(weaponPack, "tacsim.weapon.missing", 1000L));
+            Assert.AreSame(weaponPack, TacSimComponentStudioModel.AddSpaceFitMount(weaponPack, "tacsim.space_fit.missing", "m1", "ref", 1));
+            Assert.AreSame(weaponPack, TacSimComponentStudioModel.AdjustSpaceFitDecoys(weaponPack, "tacsim.space_fit.missing", 1));
+            Assert.AreSame(weaponPack, TacSimComponentStudioModel.AddRecipeLine(weaponPack, "missing_rec", "inputs", "iron_ore", 1));
+            Assert.AreSame(weaponPack, TacSimComponentStudioModel.AdjustRecipeWorkUnits(weaponPack, "missing_rec", 1));
+            Assert.AreSame(cab, TacSimComponentStudioModel.ToggleCabTemplateUnit(cab, "missing_cab", "tacsim.unit.dray"));
+            Assert.AreSame(cab, TacSimComponentStudioModel.AdjustCabTemplateLogistics(cab, "missing_cab", "berths", 1L, 1L));
         }
 
         [Test]
