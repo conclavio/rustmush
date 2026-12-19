@@ -1470,6 +1470,122 @@ namespace TacSim.UI
             return cur;
         }
 
+        public static JsonNode ApplyArmorDistributionProfile(JsonNode doc, string profileId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(profileId)) return doc;
+            int wFront, wLeft, wRight, wRear, wTop, wBottom;
+            switch (profileId.Trim())
+            {
+                case "frontal_assault":
+                    wFront = 45; wLeft = 17; wRight = 17; wRear = 11; wTop = 10; wBottom = 10;
+                    break;
+                case "balanced_line":
+                    wFront = 32; wLeft = 20; wRight = 20; wRear = 16; wTop = 12; wBottom = 12;
+                    break;
+                case "flank_escort":
+                    wFront = 24; wLeft = 26; wRight = 26; wRear = 14; wTop = 10; wBottom = 10;
+                    break;
+                case "all_round_brawler":
+                    wFront = 25; wLeft = 25; wRight = 25; wRear = 25; wTop = 15; wBottom = 15;
+                    break;
+                default:
+                    return doc;
+            }
+
+            int WeightFor(string fid)
+            {
+                switch ((fid ?? string.Empty).ToLowerInvariant())
+                {
+                    case "front": return wFront;
+                    case "left": return wLeft;
+                    case "right": return wRight;
+                    case "rear": return wRear;
+                    case "top": return wTop;
+                    case "bottom": return wBottom;
+                    default: return 15;
+                }
+            }
+
+            var next = doc.Clone();
+            if (!TryFindUnitDef(next, out _, out JsonNode def)) return doc;
+            var sections = def["sections"].AsArray();
+            if (sections == null) return doc;
+
+            bool changed = false;
+            for (int s = 0; s < sections.Count; s++)
+            {
+                var sec = sections[s];
+                var facetsArr = sec.IsObject ? sec["facets"].AsArray() : null;
+                if (facetsArr == null || facetsArr.Count == 0) continue;
+
+                var facets = new List<JsonNode>();
+                for (int i = 0; i < facetsArr.Count; i++)
+                    if (facetsArr[i].IsObject) facets.Add(facetsArr[i]);
+                if (facets.Count == 0) continue;
+
+                long total = 0;
+                var weights = new int[facets.Count];
+                long weightSum = 0;
+                for (int i = 0; i < facets.Count; i++)
+                {
+                    total += Math.Max(0L, (long)Math.Round(facets[i].Double("armor", 0.0), MidpointRounding.AwayFromZero));
+                    int w = WeightFor(facets[i].Str("id", string.Empty));
+                    weights[i] = w;
+                    weightSum += w;
+                }
+                if (total <= 0 || weightSum <= 0) continue;
+
+                var alloc = new long[facets.Count];
+                var rems = new List<(int idx, long rem)>(facets.Count);
+                long assigned = 0;
+                for (int i = 0; i < facets.Count; i++)
+                {
+                    long prod = total * weights[i];
+                    long b = prod / weightSum;
+                    alloc[i] = b;
+                    assigned += b;
+                    rems.Add((i, prod % weightSum));
+                }
+                rems.Sort((a, b) => b.rem != a.rem ? b.rem.CompareTo(a.rem) : a.idx.CompareTo(b.idx));
+                long leftover = total - assigned;
+                for (int k = 0; k < leftover && k < rems.Count; k++)
+                    alloc[rems[k].idx] += 1;
+
+                int leftIdx = -1, rightIdx = -1, frontIdx = -1, otherIdx = -1;
+                for (int i = 0; i < facets.Count; i++)
+                {
+                    string fid = facets[i].Str("id", string.Empty).ToLowerInvariant();
+                    if (fid == "left") leftIdx = i;
+                    else if (fid == "right") rightIdx = i;
+                    else
+                    {
+                        if (fid == "front") frontIdx = i;
+                        if (otherIdx < 0) otherIdx = i;
+                    }
+                }
+                if (leftIdx >= 0 && rightIdx >= 0 && weights[leftIdx] == weights[rightIdx] && alloc[leftIdx] == alloc[rightIdx] + 1)
+                {
+                    int sinkIdx = frontIdx >= 0 ? frontIdx : otherIdx;
+                    if (sinkIdx >= 0)
+                    {
+                        alloc[leftIdx] -= 1;
+                        alloc[sinkIdx] += 1;
+                    }
+                }
+
+                for (int i = 0; i < facets.Count; i++)
+                {
+                    long cur = Math.Max(0L, (long)Math.Round(facets[i].Double("armor", 0.0), MidpointRounding.AwayFromZero));
+                    if (cur != alloc[i])
+                    {
+                        facets[i]["armor"] = JsonNode.FromLong(alloc[i]);
+                        changed = true;
+                    }
+                }
+            }
+            return changed ? next : doc;
+        }
+
         private static bool HasRoomId(JsonNode roomsArr, string id)
         {
             for (int i = 0; i < roomsArr.Count; i++)

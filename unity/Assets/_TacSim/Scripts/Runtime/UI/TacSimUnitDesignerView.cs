@@ -37,6 +37,7 @@ namespace TacSim.UI
         public GameObject Root => _root;
         public UnitShipModel CurrentModel => _model;
         public DuelSimulationResult LastDuelResult { get; private set; }
+        public TacSimCombatDuelModel.StudioDuelRangeSweepReport LastRangeSweep { get; private set; }
         public string DuelTargetId { get; private set; } = string.Empty;
         public double DuelRangeM { get; private set; } = 1000.0;
         public string DuelFacet { get; private set; } = "front";
@@ -223,6 +224,15 @@ namespace TacSim.UI
             var updated = TacSimUnitDesignerModel.MirrorSymmetricArmor(_doc);
             if (ReferenceEquals(updated, _doc)) return false;
             _onCommitDoc?.Invoke(updated, "Balanced left/right facet & twin-section armor symmetrically.");
+            return true;
+        }
+
+        public bool TriggerApplyArmorProfile(string profileId)
+        {
+            if (_doc == null || string.IsNullOrWhiteSpace(profileId)) return false;
+            var updated = TacSimUnitDesignerModel.ApplyArmorDistributionProfile(_doc, profileId);
+            if (ReferenceEquals(updated, _doc)) return false;
+            _onCommitDoc?.Invoke(updated, $"Applied '{profileId}' armor distribution profile (total armor conserved).");
             return true;
         }
 
@@ -528,8 +538,12 @@ namespace TacSim.UI
                 effectiveTargetId, _fleetUnits, _loadedDuelTarget);
             LastDuelResult = TacSimCombatDuelModel.SimulateUnitDuel(
                 _model, effectiveTargetId, DuelRangeM, DuelFacet, null, catalogTarget);
+            LastRangeSweep = TacSimCombatDuelModel.SweepDuelAcrossRanges(
+                _model, effectiveTargetId, DuelFacet, null, catalogTarget);
             string ttk = LastDuelResult.TimeToKillS.HasValue ? $"{LastDuelResult.TimeToKillS.Value:0.#}s{(LastDuelResult.RunsDryBeforeKill ? " (dry)" : string.Empty)}" : "n/a";
             sb.AppendLine($"Duel @ {LastDuelResult.RangeM:0}m ({LastDuelResult.TargetFacet}) vs {LastDuelResult.TargetLabel}: {LastDuelResult.TotalArmorEffectiveDps:0.##}/{LastDuelResult.TotalEffectiveDps:0.##} arm/int DPS  |  Est TTK {ttk}  |  {LastDuelResult.ThermalStatus}");
+            string bestSweepTtk = LastRangeSweep.BestTtkS.HasValue ? $"{LastRangeSweep.BestTtkS.Value:0.#}s @ {LastRangeSweep.BestTtkRangeM:0}m" : "n/a";
+            sb.AppendLine($"Range Sweep (250-2000m): {LastRangeSweep.EnvelopeVerdict}  |  Optimal {LastRangeSweep.OptimalStandOffRangeM:0}m  |  Best TTK {bestSweepTtk}  |  Favorable {LastRangeSweep.FavorableRangeCount}/{LastRangeSweep.Rows.Count}");
             LastFleetBalanceReport = TacSimFleetBalanceModel.BuildReport(_fleetUnits, _model);
             sb.AppendLine($"Fleet Balance ({LastFleetBalanceReport.Rows.Count} units): {LastFleetBalanceReport.ActiveArmorPercentile}th class pct  |  Class median {LastFleetBalanceReport.ClassMedianArmor} ({LastFleetBalanceReport.ActiveVsClassMedianPct:+#;-#;0}%)  |  Anomalies: {LastFleetBalanceReport.AnomalyCount}");
             LastVulnerabilityReport = TacSimUnitVulnerabilityModel.Analyze(_doc);

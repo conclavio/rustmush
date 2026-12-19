@@ -1389,3 +1389,125 @@ export function applyUnitLoadoutPreset(doc: JsonValue, presetId: string): JsonVa
   }
   return cur;
 }
+
+export type ArmorProfilePresetId =
+  | "frontal_assault"
+  | "balanced_line"
+  | "flank_escort"
+  | "all_round_brawler";
+
+export interface ArmorProfilePreset {
+  id: ArmorProfilePresetId;
+  shortLabel: string;
+  summary: string;
+  weights: Readonly<Record<string, number>>;
+}
+
+export const ARMOR_DISTRIBUTION_PROFILES: readonly ArmorProfilePreset[] = [
+  {
+    id: "frontal_assault",
+    shortLabel: "Frontal Assault",
+    summary: "Concentrates ~45% of each section's armor on the front arc for spearhead duels.",
+    weights: { front: 45, left: 17, right: 17, rear: 11, top: 10, bottom: 10 },
+  },
+  {
+    id: "balanced_line",
+    shortLabel: "Balanced Line",
+    summary: "Standard line-tank weighting (32% front, 20% flanks, 16% rear, 12% roof).",
+    weights: { front: 32, left: 20, right: 20, rear: 16, top: 12, bottom: 12 },
+  },
+  {
+    id: "flank_escort",
+    shortLabel: "Flank Escort",
+    summary: "Reinforces left/right flank arcs equally with the glacis for convoy screening.",
+    weights: { front: 24, left: 26, right: 26, rear: 14, top: 10, bottom: 10 },
+  },
+  {
+    id: "all_round_brawler",
+    shortLabel: "All-Round Brawler",
+    summary: "Equal 360-degree armor protection across front, flanks, and rear for urban brawls.",
+    weights: { front: 25, left: 25, right: 25, rear: 25, top: 15, bottom: 15 },
+  },
+];
+
+/**
+ * Redistribute each section's armor budget across its existing facets according to
+ * a tactical armor profile using exact integer Largest-Remainder allocation so total
+ * section & hull armor is 100% conserved.
+ */
+export function applyArmorDistributionProfile(
+  doc: JsonValue,
+  profileId: ArmorProfilePresetId | string,
+): JsonValue {
+  const preset = ARMOR_DISTRIBUTION_PROFILES.find((p) => p.id === profileId);
+  if (!preset) return doc;
+  const next = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(next);
+  if (!found || !Array.isArray(found.def.sections)) return doc;
+
+  let changed = false;
+  for (const rawSec of found.def.sections) {
+    const sec = asObj(rawSec);
+    if (!sec || !Array.isArray(sec.facets) || sec.facets.length === 0) continue;
+    const facets = sec.facets
+      .map((f) => asObj(f))
+      .filter((f): f is Record<string, unknown> => f !== null);
+    if (facets.length === 0) continue;
+
+    let total = 0;
+    const weights: number[] = [];
+    let weightSum = 0;
+    for (const f of facets) {
+      total += Math.max(0, Math.round(asNum(f.armor, 0)));
+      const fid = asStr(f.id).toLowerCase();
+      const w = preset.weights[fid] ?? 15;
+      weights.push(w);
+      weightSum += w;
+    }
+    if (total <= 0 || weightSum <= 0) continue;
+
+    const alloc = new Array<number>(facets.length).fill(0);
+    const rems: Array<{ idx: number; rem: number }> = [];
+    let assigned = 0;
+    for (let i = 0; i < facets.length; i++) {
+      const prod = total * weights[i]!;
+      const base = Math.floor(prod / weightSum);
+      alloc[i] = base;
+      assigned += base;
+      rems.push({ idx: i, rem: prod % weightSum });
+    }
+    rems.sort((a, b) => (b.rem !== a.rem ? b.rem - a.rem : a.idx - b.idx));
+    let leftover = total - assigned;
+    for (let k = 0; k < leftover && k < rems.length; k++) {
+      alloc[rems[k]!.idx] = alloc[rems[k]!.idx]! + 1;
+    }
+
+    // Preserve exact left/right armor symmetry when both flanks share equal profile weight
+    const leftIdx = facets.findIndex((f) => asStr(f.id).toLowerCase() === "left");
+    const rightIdx = facets.findIndex((f) => asStr(f.id).toLowerCase() === "right");
+    if (
+      leftIdx >= 0 &&
+      rightIdx >= 0 &&
+      weights[leftIdx] === weights[rightIdx] &&
+      alloc[leftIdx] === alloc[rightIdx]! + 1
+    ) {
+      const sinkIdx =
+        facets.findIndex((f) => asStr(f.id).toLowerCase() === "front") >= 0
+          ? facets.findIndex((f) => asStr(f.id).toLowerCase() === "front")
+          : facets.findIndex((_, idx) => idx !== leftIdx && idx !== rightIdx);
+      if (sinkIdx >= 0) {
+        alloc[leftIdx] = alloc[leftIdx]! - 1;
+        alloc[sinkIdx] = alloc[sinkIdx]! + 1;
+      }
+    }
+
+    for (let i = 0; i < facets.length; i++) {
+      const cur = Math.max(0, Math.round(asNum(facets[i]!.armor, 0)));
+      if (cur !== alloc[i]) {
+        facets[i]!.armor = alloc[i]!;
+        changed = true;
+      }
+    }
+  }
+  return changed ? (next as JsonValue) : doc;
+}

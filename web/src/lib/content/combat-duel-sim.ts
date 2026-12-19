@@ -588,3 +588,160 @@ export function simulateSpaceTorpedoScreen(opts: {
     screenRating,
   };
 }
+
+export const CANONICAL_SWEEP_RANGES_M: readonly number[] = [250, 500, 1000, 1500, 2000];
+
+export type DuelFacet = "front" | "side" | "rear";
+
+export type DuelEnvelopeVerdict =
+  | "dominant_all_range"
+  | "long_range_specialist"
+  | "mid_range_line"
+  | "close_brawler"
+  | "outmatched"
+  | "unarmed";
+
+export interface DuelRangeSweepRow {
+  rangeM: number;
+  inRangeWeaponCount: number;
+  maxWeaponHitPct: number;
+  totalEffectiveDps: number;
+  totalArmorEffectiveDps: number;
+  timeToBreachS: number | null;
+  timeToKillS: number | null;
+  bestIncomingBreachS: number | null;
+  survivabilityMarginS: number | null;
+  favorable: boolean;
+  runsDryBeforeKill: boolean;
+}
+
+export interface DuelRangeSweepReport {
+  targetLabel: string;
+  targetFacet: DuelFacet;
+  rows: DuelRangeSweepRow[];
+  engagedRangeCount: number;
+  favorableRangeCount: number;
+  bestTtkRangeM: number;
+  bestTtkS: number | null;
+  optimalStandOffRangeM: number;
+  maxEffectiveRangeM: number;
+  envelopeVerdict: DuelEnvelopeVerdict;
+}
+
+function roundAwayFromZeroDuel(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+/**
+ * Sweep `simulateUnitDuel` across canonical engagement distances (250m..2000m)
+ * to surface optimal stand-off range, TTK curve, and survivability margin vs benchmark fire.
+ */
+export function sweepDuelAcrossRanges(
+  attacker: UnitShipModel,
+  opts: {
+    targetPresetId: string;
+    targetFacet: DuelFacet;
+    weaponOverrides?: Record<string, Partial<WeaponBallisticsPreset>>;
+    targetUnit?: UnitShipModel | null;
+    rangesM?: readonly number[];
+  },
+): DuelRangeSweepReport {
+  const ranges =
+    opts.rangesM && opts.rangesM.length > 0 ? opts.rangesM : CANONICAL_SWEEP_RANGES_M;
+  const rows: DuelRangeSweepRow[] = [];
+  let targetLabel = "";
+  let engagedRangeCount = 0;
+  let favorableRangeCount = 0;
+  let bestTtkRangeM = 0;
+  let bestTtkS: number | null = null;
+  let bestMarginRangeM = 0;
+  let bestMarginS: number | null = null;
+  let maxEffectiveRangeM = 0;
+
+  for (const rawRange of ranges) {
+    const sim = simulateUnitDuel(attacker, {
+      targetPresetId: opts.targetPresetId,
+      rangeM: rawRange,
+      targetFacet: opts.targetFacet,
+      weaponOverrides: opts.weaponOverrides,
+      targetUnit: opts.targetUnit,
+    });
+    if (!targetLabel) targetLabel = sim.targetLabel;
+    const inRangeWeaponCount = sim.weapons.filter((w) => w.inRange).length;
+    let maxWeaponHitPct = 0;
+    for (const w of sim.weapons) {
+      if (w.hitProbPct > maxWeaponHitPct) maxWeaponHitPct = w.hitProbPct;
+    }
+
+    let bestIncomingBreachS: number | null = null;
+    for (const th of sim.incomingThreats) {
+      const val = opts.targetFacet === "front" ? th.breachFrontS : th.breachSideS;
+      if (val !== null && (bestIncomingBreachS === null || val < bestIncomingBreachS)) {
+        bestIncomingBreachS = val;
+      }
+    }
+
+    const survivabilityMarginS =
+      sim.timeToKillS !== null && bestIncomingBreachS !== null
+        ? roundAwayFromZeroDuel((bestIncomingBreachS - sim.timeToKillS) * 10) / 10
+        : null;
+    const favorable =
+      sim.timeToKillS !== null &&
+      (bestIncomingBreachS === null || sim.timeToKillS <= bestIncomingBreachS);
+
+    if (sim.timeToKillS !== null) {
+      engagedRangeCount++;
+      if (sim.rangeM > maxEffectiveRangeM) maxEffectiveRangeM = sim.rangeM;
+      if (bestTtkS === null || sim.timeToKillS < bestTtkS) {
+        bestTtkS = sim.timeToKillS;
+        bestTtkRangeM = sim.rangeM;
+      }
+      if (survivabilityMarginS !== null && (bestMarginS === null || survivabilityMarginS > bestMarginS)) {
+        bestMarginS = survivabilityMarginS;
+        bestMarginRangeM = sim.rangeM;
+      }
+    }
+    if (favorable) favorableRangeCount++;
+
+    rows.push({
+      rangeM: sim.rangeM,
+      inRangeWeaponCount,
+      maxWeaponHitPct,
+      totalEffectiveDps: sim.totalEffectiveDps,
+      totalArmorEffectiveDps: sim.totalArmorEffectiveDps,
+      timeToBreachS: sim.timeToBreachS,
+      timeToKillS: sim.timeToKillS,
+      bestIncomingBreachS,
+      survivabilityMarginS,
+      favorable,
+      runsDryBeforeKill: sim.runsDryBeforeKill,
+    });
+  }
+
+  const optimalStandOffRangeM = bestMarginS !== null ? bestMarginRangeM : bestTtkRangeM;
+  const envelopeVerdict: DuelEnvelopeVerdict =
+    engagedRangeCount === 0
+      ? "unarmed"
+      : favorableRangeCount === rows.length
+        ? "dominant_all_range"
+        : favorableRangeCount === 0
+          ? "outmatched"
+          : optimalStandOffRangeM >= 1500
+            ? "long_range_specialist"
+            : optimalStandOffRangeM >= 1000
+              ? "mid_range_line"
+              : "close_brawler";
+
+  return {
+    targetLabel,
+    targetFacet: opts.targetFacet,
+    rows,
+    engagedRangeCount,
+    favorableRangeCount,
+    bestTtkRangeM,
+    bestTtkS,
+    optimalStandOffRangeM,
+    maxEffectiveRangeM,
+    envelopeVerdict,
+  };
+}

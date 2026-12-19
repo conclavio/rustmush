@@ -1682,6 +1682,119 @@ namespace TacSim.Tests
                 Assert.AreEqual(mp.Int("memoryKeyCount", -1), rep.MemoryKeyCount);
                 Assert.AreEqual(mp.Int("profileCount", -1), rep.ProfileCount);
             }
+
+            // Unit Multi-Range Duel Sweep & Budget-Conserving Armor Allocation Profiles (engine #43)
+            var urSec = fx["unitRangeSweepAndArmorProfiles"];
+            var tankSeed = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 4, ""kind"": ""rules_definition"" },
+                ""entries"": {
+                    ""tacsim.unit.line_tank"": {
+                        ""kind"": ""unit"",
+                        ""def"": {
+                            ""label"": ""Line Tank"", ""class"": ""armour"",
+                            ""sections"": [{
+                                ""id"": ""hull"",
+                                ""facets"": [
+                                    { ""id"": ""front"", ""armor"": 400 },
+                                    { ""id"": ""left"", ""armor"": 250 },
+                                    { ""id"": ""right"", ""armor"": 250 },
+                                    { ""id"": ""rear"", ""armor"": 150 },
+                                    { ""id"": ""top"", ""armor"": 100 }
+                                ],
+                                ""internals"": 200
+                            }],
+                            ""components"": [
+                                { ""id"": ""cannon"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.cannon_105"" } },
+                                { ""id"": ""coax"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.mg_coax"" } }
+                            ],
+                            ""silhouettes"": [
+                                { ""band"": ""front"", ""width_cm"": 350, ""height_cm"": 240 },
+                                { ""band"": ""left"", ""width_cm"": 700, ""height_cm"": 240 }
+                            ]
+                        }
+                    }
+                }
+            }");
+
+            JsonNode frontalDoc = tankSeed;
+            var apArr = urSec["armorProfiles"].AsArray();
+            for (int i = 0; i < apArr.Count; i++)
+            {
+                var ap = apArr[i];
+                string apid = ap.Str("id", "");
+                var red = TacSimUnitDesignerModel.ApplyArmorDistributionProfile(tankSeed, apid);
+                if (apid == "frontal_assault") frontalDoc = red;
+                var model = TacSimUnitDesignerModel.Parse(red);
+                var hull = model.Sections[0];
+                Assert.AreEqual(ap.Int("total", -1), hull.TotalArmor, $"profile={apid} total");
+                int fArm = 0, lArm = 0, rArm = 0, bArm = 0, tArm = 0;
+                for (int j = 0; j < hull.Facets.Count; j++)
+                {
+                    if (hull.Facets[j].Id == "front") fArm = hull.Facets[j].Armor;
+                    if (hull.Facets[j].Id == "left") lArm = hull.Facets[j].Armor;
+                    if (hull.Facets[j].Id == "right") rArm = hull.Facets[j].Armor;
+                    if (hull.Facets[j].Id == "rear") bArm = hull.Facets[j].Armor;
+                    if (hull.Facets[j].Id == "top") tArm = hull.Facets[j].Armor;
+                }
+                Assert.AreEqual(ap.Int("front", -1), fArm);
+                Assert.AreEqual(ap.Int("left", -1), lArm);
+                Assert.AreEqual(ap.Int("right", -1), rArm);
+                Assert.AreEqual(ap.Int("rear", -1), bArm);
+                Assert.AreEqual(ap.Int("top", -1), tArm);
+            }
+
+            var swBefore = TacSimCombatDuelModel.SweepDuelAcrossRanges(TacSimUnitDesignerModel.Parse(tankSeed), "line_tank", "front");
+            var expSwBefore = urSec["sweepBeforeFrontal"];
+            Assert.AreEqual(expSwBefore.Int("engagedRangeCount", -1), swBefore.EngagedRangeCount);
+            Assert.AreEqual(expSwBefore.Int("favorableRangeCount", -1), swBefore.FavorableRangeCount);
+            Assert.AreEqual(expSwBefore.Double("bestTtkRangeM", -1), swBefore.BestTtkRangeM, 0.01);
+            Assert.AreEqual(expSwBefore.Double("bestTtkS", -1), swBefore.BestTtkS.Value, 0.01);
+            Assert.AreEqual(expSwBefore.Double("optimalStandOffRangeM", -1), swBefore.OptimalStandOffRangeM, 0.01);
+            Assert.AreEqual(expSwBefore.Double("maxEffectiveRangeM", -1), swBefore.MaxEffectiveRangeM, 0.01);
+            Assert.AreEqual(expSwBefore.Str("envelopeVerdict", ""), swBefore.EnvelopeVerdict);
+            Assert.AreEqual(expSwBefore.Double("row250MarginS", -999), swBefore.Rows[0].SurvivabilityMarginS.Value, 0.01);
+            Assert.AreEqual(expSwBefore.Double("row1000TtkS", -999), swBefore.Rows[2].TimeToKillS.Value, 0.01);
+
+            var swAfter = TacSimCombatDuelModel.SweepDuelAcrossRanges(TacSimUnitDesignerModel.Parse(frontalDoc), "line_tank", "front");
+            var expSwAfter = urSec["sweepAfterFrontal"];
+            Assert.AreEqual(expSwAfter.Int("engagedRangeCount", -1), swAfter.EngagedRangeCount);
+            Assert.AreEqual(expSwAfter.Int("favorableRangeCount", -1), swAfter.FavorableRangeCount);
+            Assert.AreEqual(expSwAfter.Double("bestTtkRangeM", -1), swAfter.BestTtkRangeM, 0.01);
+            Assert.AreEqual(expSwAfter.Double("bestTtkS", -1), swAfter.BestTtkS.Value, 0.01);
+            Assert.AreEqual(expSwAfter.Double("optimalStandOffRangeM", -1), swAfter.OptimalStandOffRangeM, 0.01);
+            Assert.AreEqual(expSwAfter.Double("maxEffectiveRangeM", -1), swAfter.MaxEffectiveRangeM, 0.01);
+            Assert.AreEqual(expSwAfter.Str("envelopeVerdict", ""), swAfter.EnvelopeVerdict);
+            Assert.AreEqual(expSwAfter.Double("row250MarginS", -999), swAfter.Rows[0].SurvivabilityMarginS.Value, 0.01);
+            Assert.AreEqual(expSwAfter.Double("row500MarginS", -999), swAfter.Rows[1].SurvivabilityMarginS.Value, 0.01);
+
+            var heavyAcDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.heavy_ac"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {
+                    ""tacsim.unit.heavy_ac"": {
+                        ""kind"": ""unit"",
+                        ""def"": {
+                            ""label"": ""Heavy AC"", ""class"": ""armour"",
+                            ""sections"": [{ ""id"": ""hull"", ""facets"": [{ ""id"": ""front"", ""armor"": 700 }, { ""id"": ""left"", ""armor"": 400 }, { ""id"": ""right"", ""armor"": 400 }], ""internals"": 320 }],
+                            ""components"": [
+                                { ""id"": ""ac_l"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.autocannon_30"" } },
+                                { ""id"": ""ac_r"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.autocannon_30"" } }
+                            ],
+                            ""silhouettes"": [{ ""band"": ""front"", ""width_cm"": 350, ""height_cm"": 240 }]
+                        }
+                    }
+                }
+            }");
+            var swHeavy = TacSimCombatDuelModel.SweepDuelAcrossRanges(TacSimUnitDesignerModel.Parse(heavyAcDoc), "line_tank", "front");
+            var expHeavy = urSec["sweepHeavyTwinAc"];
+            Assert.AreEqual(expHeavy.Int("engagedRangeCount", -1), swHeavy.EngagedRangeCount);
+            Assert.AreEqual(expHeavy.Int("favorableRangeCount", -1), swHeavy.FavorableRangeCount);
+            Assert.AreEqual(expHeavy.Double("bestTtkRangeM", -1), swHeavy.BestTtkRangeM, 0.01);
+            Assert.AreEqual(expHeavy.Double("bestTtkS", -1), swHeavy.BestTtkS.Value, 0.01);
+            Assert.AreEqual(expHeavy.Double("optimalStandOffRangeM", -1), swHeavy.OptimalStandOffRangeM, 0.01);
+            Assert.AreEqual(expHeavy.Double("maxEffectiveRangeM", -1), swHeavy.MaxEffectiveRangeM, 0.01);
+            Assert.AreEqual(expHeavy.Str("envelopeVerdict", ""), swHeavy.EnvelopeVerdict);
+            Assert.AreEqual(expHeavy.Double("row1000MarginS", -999), swHeavy.Rows[2].SurvivabilityMarginS.Value, 0.01);
+            Assert.AreEqual(expHeavy.Double("row1500MarginS", -999), swHeavy.Rows[3].SurvivabilityMarginS.Value, 0.01);
         }
     }
 }

@@ -1311,5 +1311,46 @@
       { "id": "class_2_line", "declaredClass": "II", "opsCeiling": 3000, "functionCount": 4, "memoryKeyCount": 4, "profileCount": 3 },
       { "id": "class_3_command", "declaredClass": "III", "opsCeiling": 4500, "functionCount": 6, "memoryKeyCount": 6, "profileCount": 4 }
     ]
+  },
+  "unitRangeSweepAndArmorProfiles": {
+    "armorProfiles": [
+      { "id": "frontal_assault", "total": 1150, "front": 519, "left": 195, "right": 195, "rear": 126, "top": 115 },
+      { "id": "balanced_line", "total": 1150, "front": 368, "left": 230, "right": 230, "rear": 184, "top": 138 },
+      { "id": "flank_escort", "total": 1150, "front": 276, "left": 299, "right": 299, "rear": 161, "top": 115 },
+      { "id": "all_round_brawler", "total": 1150, "front": 250, "left": 250, "right": 250, "rear": 250, "top": 150 }
+    ],
+    "sweepBeforeFrontal": {
+      "engagedRangeCount": 5,
+      "favorableRangeCount": 0,
+      "bestTtkRangeM": 250,
+      "bestTtkS": 66.0,
+      "optimalStandOffRangeM": 250,
+      "maxEffectiveRangeM": 2000,
+      "envelopeVerdict": "outmatched",
+      "row250MarginS": -1.1,
+      "row1000TtkS": 227.3
+    },
+    "sweepAfterFrontal": {
+      "engagedRangeCount": 5,
+      "favorableRangeCount": 2,
+      "bestTtkRangeM": 250,
+      "bestTtkS": 66.0,
+      "optimalStandOffRangeM": 250,
+      "maxEffectiveRangeM": 2000,
+      "envelopeVerdict": "close_brawler",
+      "row250MarginS": 18.3,
+      "row500MarginS": 18.1
+    },
+    "sweepHeavyTwinAc": {
+      "engagedRangeCount": 5,
+      "favorableRangeCount": 4,
+      "bestTtkRangeM": 250,
+      "bestTtkS": 72.5,
+      "optimalStandOffRangeM": 2000,
+      "maxEffectiveRangeM": 2000,
+      "envelopeVerdict": "long_range_specialist",
+      "row1000MarginS": 74.3,
+      "row1500MarginS": -513.9
+    }
   }
 }

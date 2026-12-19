@@ -1539,5 +1539,58 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void UnitDesignerView_ArmorProfileAndRangeSweep_ConserveBudgetAndShiftEnvelope()
+        {
+            var host = new GameObject("UnitSweepHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimUnitDesignerView(host.transform, null, (d, _) => committed = d);
+                var tankDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 4, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.unit.line_tank"": {
+                            ""kind"": ""unit"",
+                            ""def"": {
+                                ""label"": ""Line Tank"", ""class"": ""armour"",
+                                ""sections"": [{
+                                    ""id"": ""hull"",
+                                    ""facets"": [
+                                        { ""id"": ""front"", ""armor"": 400 },
+                                        { ""id"": ""left"", ""armor"": 250 },
+                                        { ""id"": ""right"", ""armor"": 250 },
+                                        { ""id"": ""rear"", ""armor"": 150 },
+                                        { ""id"": ""top"", ""armor"": 100 }
+                                    ],
+                                    ""internals"": 200
+                                }],
+                                ""components"": [
+                                    { ""id"": ""cannon"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.cannon_105"" } },
+                                    { ""id"": ""coax"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.mg_coax"" } }
+                                ],
+                                ""silhouettes"": [{ ""band"": ""front"", ""width_cm"": 350, ""height_cm"": 240 }]
+                            }
+                        }
+                    }
+                }");
+                view.Refresh(tankDoc);
+                Assert.IsNotNull(view.LastRangeSweep);
+                Assert.AreEqual("outmatched", view.LastRangeSweep.EnvelopeVerdict);
+                Assert.AreEqual(0, view.LastRangeSweep.FavorableRangeCount);
+
+                Assert.IsTrue(view.TriggerApplyArmorProfile("frontal_assault"));
+                Assert.IsNotNull(committed);
+                view.Refresh(committed);
+                Assert.AreEqual(1150, view.CurrentModel.TotalArmor);
+                Assert.AreEqual("close_brawler", view.LastRangeSweep.EnvelopeVerdict);
+                Assert.AreEqual(2, view.LastRangeSweep.FavorableRangeCount);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

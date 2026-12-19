@@ -24,7 +24,7 @@ import {
 } from "./ballistics-power-studio";
 import { previewBatchMacro } from "./batch-rebalance";
 import { computeEngineHitProbPct, evaluateEngineHitPermille } from "./catalog-editor";
-import { resolveEngineHitDamage, simulateUnitDuel } from "./combat-duel-sim";
+import { resolveEngineHitDamage, simulateUnitDuel, sweepDuelAcrossRanges } from "./combat-duel-sim";
 import { computeCorridorArbitrage } from "./corridor-arbitrage";
 import { auditCorridorNetwork } from "./corridor-network-audit";
 import {
@@ -160,7 +160,11 @@ import { stampStationWingTemplate } from "./station-autolayout";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import { extractMultiDeckStack, findShortestRoomPath } from "./station-walkability";
 import { buildBenchmarkComparisonUnit, compareUnits } from "./unit-compare";
-import type { UnitShipModel } from "./unit-ship-editor";
+import {
+  applyArmorDistributionProfile,
+  extractUnitShipModel,
+  type UnitShipModel,
+} from "./unit-ship-editor";
 import { compareWeaponDefs } from "./weapon-compare";
 import {
   applyWorkshopTariffPreset,
@@ -1994,5 +1998,125 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rep.memoryKeys).toHaveLength(mp.memoryKeyCount);
       expect(rep.profiles).toHaveLength(mp.profileCount);
     }
+
+    // Unit Multi-Range Duel Sweep & Budget-Conserving Armor Allocation Profiles (engine #43)
+    const urSec = FIXTURE.unitRangeSweepAndArmorProfiles;
+    const tankSeed: JsonValue = {
+      manifest: { id: "tacsim.pack.line_tank", version: 4, kind: "rules_definition" },
+      entries: {
+        "tacsim.unit.line_tank": {
+          kind: "unit",
+          def: {
+            label: "Line Tank",
+            class: "armour",
+            sections: [
+              {
+                id: "hull",
+                facets: [
+                  { id: "front", armor: 400 },
+                  { id: "left", armor: 250 },
+                  { id: "right", armor: 250 },
+                  { id: "rear", armor: 150 },
+                  { id: "top", armor: 100 },
+                ],
+                internals: 200,
+              },
+            ],
+            components: [
+              { id: "cannon", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.cannon_105" } },
+              { id: "coax", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.mg_coax" } },
+            ],
+            silhouettes: [
+              { band: "front", width_cm: 350, height_cm: 240 },
+              { band: "left", width_cm: 700, height_cm: 240 },
+            ],
+          },
+        },
+      },
+    };
+
+    let frontalDoc: JsonValue = tankSeed;
+    for (const ap of urSec.armorProfiles as Array<{
+      id: string;
+      total: number;
+      front: number;
+      left: number;
+      right: number;
+      rear: number;
+      top: number;
+    }>) {
+      const redistributed = applyArmorDistributionProfile(tankSeed, ap.id);
+      if (ap.id === "frontal_assault") frontalDoc = redistributed;
+      const model = extractUnitShipModel(redistributed)!;
+      const hull = model.sections[0]!;
+      expect(hull.totalArmor, `profile=${ap.id} total`).toBe(ap.total);
+      expect(hull.facets.find((f) => f.id === "front")?.armor).toBe(ap.front);
+      expect(hull.facets.find((f) => f.id === "left")?.armor).toBe(ap.left);
+      expect(hull.facets.find((f) => f.id === "right")?.armor).toBe(ap.right);
+      expect(hull.facets.find((f) => f.id === "rear")?.armor).toBe(ap.rear);
+      expect(hull.facets.find((f) => f.id === "top")?.armor).toBe(ap.top);
+    }
+
+    const swBefore = sweepDuelAcrossRanges(extractUnitShipModel(tankSeed)!, {
+      targetPresetId: "line_tank",
+      targetFacet: "front",
+    });
+    expect(swBefore.engagedRangeCount).toBe(urSec.sweepBeforeFrontal.engagedRangeCount);
+    expect(swBefore.favorableRangeCount).toBe(urSec.sweepBeforeFrontal.favorableRangeCount);
+    expect(swBefore.bestTtkRangeM).toBe(urSec.sweepBeforeFrontal.bestTtkRangeM);
+    expect(swBefore.bestTtkS).toBe(urSec.sweepBeforeFrontal.bestTtkS);
+    expect(swBefore.optimalStandOffRangeM).toBe(urSec.sweepBeforeFrontal.optimalStandOffRangeM);
+    expect(swBefore.maxEffectiveRangeM).toBe(urSec.sweepBeforeFrontal.maxEffectiveRangeM);
+    expect(swBefore.envelopeVerdict).toBe(urSec.sweepBeforeFrontal.envelopeVerdict);
+    expect(swBefore.rows[0]?.survivabilityMarginS).toBe(urSec.sweepBeforeFrontal.row250MarginS);
+    expect(swBefore.rows[2]?.timeToKillS).toBe(urSec.sweepBeforeFrontal.row1000TtkS);
+
+    const swAfter = sweepDuelAcrossRanges(extractUnitShipModel(frontalDoc)!, {
+      targetPresetId: "line_tank",
+      targetFacet: "front",
+    });
+    expect(swAfter.engagedRangeCount).toBe(urSec.sweepAfterFrontal.engagedRangeCount);
+    expect(swAfter.favorableRangeCount).toBe(urSec.sweepAfterFrontal.favorableRangeCount);
+    expect(swAfter.bestTtkRangeM).toBe(urSec.sweepAfterFrontal.bestTtkRangeM);
+    expect(swAfter.bestTtkS).toBe(urSec.sweepAfterFrontal.bestTtkS);
+    expect(swAfter.optimalStandOffRangeM).toBe(urSec.sweepAfterFrontal.optimalStandOffRangeM);
+    expect(swAfter.maxEffectiveRangeM).toBe(urSec.sweepAfterFrontal.maxEffectiveRangeM);
+    expect(swAfter.envelopeVerdict).toBe(urSec.sweepAfterFrontal.envelopeVerdict);
+    expect(swAfter.rows[0]?.survivabilityMarginS).toBe(urSec.sweepAfterFrontal.row250MarginS);
+    expect(swAfter.rows[1]?.survivabilityMarginS).toBe(urSec.sweepAfterFrontal.row500MarginS);
+
+    const heavyAcDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.heavy_ac", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.unit.heavy_ac": {
+          kind: "unit",
+          def: {
+            label: "Heavy AC",
+            class: "armour",
+            sections: [
+              { id: "hull", facets: [{ id: "front", armor: 700 }, { id: "left", armor: 400 }, { id: "right", armor: 400 }], internals: 320 },
+            ],
+            components: [
+              { id: "ac_l", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.autocannon_30" } },
+              { id: "ac_r", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.autocannon_30" } },
+            ],
+            silhouettes: [{ band: "front", width_cm: 350, height_cm: 240 }],
+          },
+        },
+      },
+    };
+    const swHeavy = sweepDuelAcrossRanges(extractUnitShipModel(heavyAcDoc)!, {
+      targetPresetId: "line_tank",
+      targetFacet: "front",
+    });
+    expect(swHeavy.engagedRangeCount).toBe(urSec.sweepHeavyTwinAc.engagedRangeCount);
+    expect(swHeavy.favorableRangeCount).toBe(urSec.sweepHeavyTwinAc.favorableRangeCount);
+    expect(swHeavy.bestTtkRangeM).toBe(urSec.sweepHeavyTwinAc.bestTtkRangeM);
+    expect(swHeavy.bestTtkS).toBe(urSec.sweepHeavyTwinAc.bestTtkS);
+    expect(swHeavy.optimalStandOffRangeM).toBe(urSec.sweepHeavyTwinAc.optimalStandOffRangeM);
+    expect(swHeavy.maxEffectiveRangeM).toBe(urSec.sweepHeavyTwinAc.maxEffectiveRangeM);
+    expect(swHeavy.envelopeVerdict).toBe(urSec.sweepHeavyTwinAc.envelopeVerdict);
+    expect(swHeavy.rows[2]?.survivabilityMarginS).toBe(urSec.sweepHeavyTwinAc.row1000MarginS);
+    expect(swHeavy.rows[3]?.survivabilityMarginS).toBe(urSec.sweepHeavyTwinAc.row1500MarginS);
   });
 });
