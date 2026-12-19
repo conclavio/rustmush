@@ -43,6 +43,7 @@ namespace TacSim.UI
 
         public GameObject Root => _root;
         public CorridorVisualMode ActiveMode { get; private set; } = CorridorVisualMode.Map;
+        public string SelectedVoyageHullId { get; private set; } = "dray";
         public int ActiveTileCount { get; private set; }
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public StudioRelayNetworkReport LastRelayReport { get; private set; }
@@ -80,6 +81,12 @@ namespace TacSim.UI
             RenderCurrentMode();
         }
 
+        public void SetVoyageHull(string hullId)
+        {
+            SelectedVoyageHullId = string.IsNullOrEmpty(hullId) ? "dray" : hullId;
+            if (ActiveMode == CorridorVisualMode.Arbitrage) RenderCurrentMode();
+        }
+
         public void Refresh(JsonNode doc, string selectedEntryId, ContentStudioCatalog catalog)
         {
             _doc = doc;
@@ -103,6 +110,15 @@ namespace TacSim.UI
             var next = TacSimStorefrontEconomicsModel.RepairPortInvertedSpreads(_doc, _selectedEntryId, 10.0, out int fixedCount);
             if (fixedCount > 0)
                 _onCommitDoc?.Invoke(next, $"Repaired {fixedCount} inverted storefront spread(s) on {_selectedEntryId}.");
+        }
+
+        public StudioStorefrontRepairReport TriggerRepairPortStorefrontIssues()
+        {
+            if (_doc == null || string.IsNullOrEmpty(_selectedEntryId)) return new StudioStorefrontRepairReport();
+            var next = TacSimStorefrontEconomicsModel.RepairPortStorefrontIssues(_doc, _selectedEntryId, _catalog?.Goods, out var report, 10.0, 100);
+            if (report.TotalFixed > 0)
+                _onCommitDoc?.Invoke(next, $"Healed {report.TotalFixed} storefront issue(s) on {_selectedEntryId} ({report.FixedSpreads} spreads, {report.SeededStock} stock, {report.RepairedPrices} prices).");
+            return report;
         }
 
         public void TriggerSymmetrizeRoutes()
@@ -411,15 +427,18 @@ namespace TacSim.UI
         private void RenderArbitrage()
         {
             var rows = TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(_doc, _catalog.Goods);
-            LastVoyageReport = TacSimCorridorVoyageModel.Simulate(_doc, _catalog.Goods, "dray");
+            LastVoyageReport = TacSimCorridorVoyageModel.Simulate(_doc, _catalog.Goods, SelectedVoyageHullId);
             int loops = 0;
             for (int i = 0; i < rows.Count; i++) if (rows[i].IsSamePortLoop) loops++;
 
-            _headerText.text = $"Cross-Port Trade Arbitrage Matrix  ({rows.Count} priced commodities)";
+            _headerText.text = $"Cross-Port Trade Arbitrage Matrix  ({rows.Count} priced commodities | Hull: {LastVoyageReport.HullLabel})";
+            string mismatchNote = LastVoyageReport.IncompatibleLegCount > 0
+                ? $" | Hold mismatches: {LastVoyageReport.IncompatibleLegCount}"
+                : string.Empty;
             _telemetryText.text = loops > 0
-                ? $"WARNING: {loops} same-port arbitrage loop(s) detected! Check vendor ask/bid spreads."
+                ? $"WARNING: {loops} same-port arbitrage loop(s) detected! Check vendor ask/bid spreads.{mismatchNote}"
                 : rows.Count > 0
-                    ? $"Top Route: {rows[0].GoodLabel} ({rows[0].BuyVenue} -> {rows[0].SellVenue}) +{rows[0].FullHoldProfitCr} cr / {rows[0].HoldShipLabel}"
+                    ? $"Top Route: {rows[0].GoodLabel} ({rows[0].BuyVenue} -> {rows[0].SellVenue}) +{rows[0].FullHoldProfitCr} cr / {rows[0].HoldShipLabel}{mismatchNote}"
                     : "No overlapping vendor asks and bids in this corridor document.";
 
             int count = Math.Min(rows.Count, 8);

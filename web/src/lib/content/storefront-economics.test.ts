@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   analyzePortStorefrontEconomics,
   repairPortInvertedSpreads,
+  repairPortStorefrontIssues,
 } from "./storefront-economics";
 
 function makePortDef(): Record<string, unknown> {
@@ -58,5 +59,70 @@ describe("storefront-economics", () => {
     const clean = analyzePortStorefrontEconomics(nextDef);
     expect(clean.samePortArbitrageGoods).toEqual([]);
     expect(clean.vendors[0]?.invertedSpreadCount).toBe(0);
+  });
+
+  it("accounts for shipped process-mill co-inputs, guards unpriced quotes, and heals all storefront issues in one click", () => {
+    const portDef: Record<string, unknown> = {
+      venue: "stickney",
+      orgs: [{ id: "stickney_yards", capital_major: 50000 }],
+      vendors: [
+        {
+          org: "stickney_yards",
+          stock: [{ good: "ammo_ap_30", qty: 4800 }],
+          asks: [
+            { good: "ammo_ap_30", price_major: 12 },
+            { good: "volatiles", price_major: 0 },
+          ],
+          bids: [
+            { good: "structural_alloys", price_major: 460, intake: 10 },
+            { good: "carbon_ore", price_major: 60, intake: 20 },
+            { good: "ammo_ap_30", price_major: 15, intake: 100 },
+          ],
+          mill: [
+            {
+              kind: "process",
+              ore: "structural_alloys",
+              into: "ammo_ap_30",
+              ratio: { ore: 1, product: 500 },
+              with: { good: "carbon_ore", per_ratio: 1 },
+              batch_t: 1,
+              per_ic_day_t: 1,
+              floor_t: 4800,
+            },
+          ],
+        },
+      ],
+    };
+
+    const rep = analyzePortStorefrontEconomics(portDef, [
+      { id: "volatiles", reference_major: 100 },
+    ]);
+    // Unpriced ask (price_major: 0) must NOT create a bogus same-port loop on volatiles
+    expect(rep.samePortArbitrageGoods).toEqual(["ammo_ap_30"]);
+    expect(rep.totalUnpricedQuotes).toBe(1);
+    expect(rep.totalUnstockedAsks).toBe(1);
+
+    // Process mill: (460 + 60) / 500 = 1.04 cr cost vs 12 cr ask => margin 11.0 cr/unit * 500 = 5500 cr/day
+    const mill = rep.vendors[0]?.mills[0];
+    expect(mill?.kind).toBe("process");
+    expect(mill?.withGood).toBe("carbon_ore");
+    expect(mill?.withUnitCostCr).toBe(60);
+    expect(mill?.marginPerOutputCr).toBe(11);
+    expect(mill?.dailyProfitCr).toBe(5500);
+
+    const healed = repairPortStorefrontIssues(portDef, [
+      { id: "volatiles", reference_major: 100 },
+    ]);
+    expect(healed.repairedPrices).toBe(1);
+    expect(healed.seededStock).toBe(1);
+    expect(healed.fixedSpreads).toBe(1);
+    expect(healed.totalFixed).toBe(3);
+
+    const after = analyzePortStorefrontEconomics(healed.nextDef, [
+      { id: "volatiles", reference_major: 100 },
+    ]);
+    expect(after.samePortArbitrageGoods).toEqual([]);
+    expect(after.totalUnpricedQuotes).toBe(0);
+    expect(after.totalUnstockedAsks).toBe(0);
   });
 });
