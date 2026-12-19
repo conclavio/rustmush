@@ -381,21 +381,32 @@ namespace TacSim.World
         public const long PortLockerMaxKg = 20000L;
         public const long PortLockerMaxL = 40000L;
 
+        // Review B-198: Fixed Co-op programme reference prices (`ceres_phobos.json:2845`)
+        // take precedence over `goods.json` `reference_major` per `proceeds.rs:166-179`.
+        private static readonly Dictionary<string, long> CoopFixedReferenceMinor =
+            new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "metal_ore", 3500L },
+                { "ice_ore", 1750L },
+            };
+
+        // Review B-198: Corridor reference vendor asks (`ceres_phobos.json:2835-2844`)
+        // used by `proceeds.rs:199-222` before falling back to `goods.json` `reference_major`.
         private static readonly Dictionary<string, long> DefaultGoodReferenceMinor =
             new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase)
             {
                 { "metals", 20000L },
                 { "volatiles", 10000L },
-                { "structural_alloys", 40000L },
-                { "industrial_parts", 40000L },
+                { "structural_alloys", 45000L },
+                { "industrial_parts", 52000L },
                 { "propellant", 4000L },
                 { "provisions", 1000L },
-                { "instrument_boards", 60000L },
+                { "instrument_boards", 90000L },
                 { "carbon_feedstock", 25000L },
                 { "metal_ore", 3500L },
                 { "ice_ore", 1750L },
-                { "carbon_ore", 3000L },
-                { "strategic_ore", 35000L },
+                { "carbon_ore", 6000L },
+                { "strategic_ore", 80000L },
             };
 
         public struct SaleProceedsBreakdown
@@ -413,6 +424,41 @@ namespace TacSim.World
         {
             string slug = CanonicalCargoGoodSlug(goodCodeOrName);
             if (string.IsNullOrEmpty(slug)) return 0L;
+            // 1. Fixed programme reference_minor (`proceeds.rs:166-172`: metal_ore 35cr, ice_ore 17.50cr).
+            if (CoopFixedReferenceMinor.TryGetValue(slug, out long fixedRef) && fixedRef > 0L)
+                return fixedRef;
+            // 2. Explicit reference carried on live cargo lot.
+            if (CargoLots != null)
+            {
+                for (int i = 0; i < CargoLots.Count; i++)
+                {
+                    var lot = CargoLots[i];
+                    if (lot == null || lot.ReferenceMinor <= 0L) continue;
+                    string g = CanonicalCargoGoodSlug(!string.IsNullOrEmpty(lot.GoodId) ? lot.GoodId : lot.Label);
+                    if (string.Equals(g, slug, StringComparison.OrdinalIgnoreCase))
+                        return lot.ReferenceMinor;
+                }
+            }
+            // 3. Corridor reference vendor ask (`proceeds.rs:199-222`).
+            if (DefaultGoodReferenceMinor.TryGetValue(slug, out long builtIn) && builtIn > 0L)
+                return builtIn;
+            // 4. `goods.json` `reference_major` baseline (`proceeds.rs:224-240`).
+            var def = FindGoodByNameOrCode(slug);
+            if (def != null && def.ReferencePriceCr > 0)
+                return (long)def.ReferencePriceCr * 100L;
+            if (slug.EndsWith("_ore", StringComparison.OrdinalIgnoreCase) && fallbackBidMinor > 0L)
+                return fallbackBidMinor / 2L;
+            return 0L;
+        }
+
+        /// <summary>
+        /// Review B-198: Import duty reference price (`crates/tacsim/src/port/import_duty.rs:74-82`)
+        /// ALWAYS uses `goods.json` `reference_major` first rather than Co-op `programme.reference_minor`.
+        /// </summary>
+        public long ResolveImportDutyReferencePriceMinor(string goodCodeOrName)
+        {
+            string slug = CanonicalCargoGoodSlug(goodCodeOrName);
+            if (string.IsNullOrEmpty(slug)) return 0L;
             var def = FindGoodByNameOrCode(slug);
             if (def != null && def.ReferencePriceCr > 0)
                 return (long)def.ReferencePriceCr * 100L;
@@ -427,11 +473,7 @@ namespace TacSim.World
                         return lot.ReferenceMinor;
                 }
             }
-            if (DefaultGoodReferenceMinor.TryGetValue(slug, out long builtIn) && builtIn > 0L)
-                return builtIn;
-            if (slug.EndsWith("_ore", StringComparison.OrdinalIgnoreCase) && fallbackBidMinor > 0L)
-                return fallbackBidMinor / 2L;
-            return 0L;
+            return DefaultGoodReferenceMinor.TryGetValue(slug, out long builtIn) && builtIn > 0L ? builtIn : 0L;
         }
 
         public static SaleProceedsBreakdown ComputeSaleNetProceeds(
@@ -441,7 +483,8 @@ namespace TacSim.World
             bool charterLocked = false,
             int? coopSharePermille = null,
             bool isPersonal = false,
-            int importDutyPermille = 0)
+            int importDutyPermille = 0,
+            long? dutyReferenceMinor = null)
         {
             int qty = Math.Max(0, quantity);
             long unitPrice = Math.Max(0L, unitPriceMinor);
@@ -450,6 +493,7 @@ namespace TacSim.World
                 return default;
 
             long refMinor = Math.Max(0L, referenceMinor);
+            long dutyRefMinor = Math.Max(0L, dutyReferenceMinor ?? refMinor);
             int permille = coopSharePermille.HasValue && coopSharePermille.Value >= 0
                 ? Math.Min(900, coopSharePermille.Value)
                 : (charterLocked ? CoopDefaultSharePermille : 0);
@@ -463,8 +507,8 @@ namespace TacSim.World
                 ? (grossMinor * PersonalSaleLevyPermille) / 1000L
                 : 0L;
             int dutyPermille = Math.Max(0, importDutyPermille);
-            long importDutyMinor = (dutyPermille > 0 && refMinor > 0L)
-                ? Math.Min(grossMinor, (refMinor * qty * dutyPermille) / 1000L)
+            long importDutyMinor = (dutyPermille > 0 && dutyRefMinor > 0L)
+                ? Math.Min(grossMinor, (dutyRefMinor * qty * dutyPermille) / 1000L)
                 : 0L;
             long totalDeductions = Math.Min(grossMinor, coopShareMinor + venueCutMinor + venueLevyMinor + importDutyMinor);
             return new SaleProceedsBreakdown
@@ -1006,8 +1050,9 @@ namespace TacSim.World
 
             plan.TotalCostMinor = (plan.HasFuel ? plan.Fuel.CostMinor : 0L) +
                                   (plan.HasStores ? plan.Stores.CostMinor : 0L);
+            // Review B-199: 0 credits with a known balance is broke, NOT unlimited.
             plan.CanBuyAll = plan.HasFuel && plan.HasStores &&
-                             (CreditsMinor <= 0 || plan.TotalCostMinor <= CreditsMinor);
+                             (!HasCreditBalance || plan.TotalCostMinor <= CreditsMinor);
             return true;
         }
 
@@ -1581,8 +1626,9 @@ namespace TacSim.World
                 }
             }
 
+            // Review B-199: 0 credits with a known balance is broke, NOT unlimited.
             plan.CanBuyAll = plan.HasFuelBuy && plan.HasStoresBuy &&
-                (CreditsMinor <= 0 || plan.TotalCostMinor <= CreditsMinor);
+                (!HasCreditBalance || plan.TotalCostMinor <= CreditsMinor);
             return plan;
         }
 
@@ -1845,6 +1891,7 @@ namespace TacSim.World
             public string OreSlug;
             public string OreLabel;
             public long BestBidMinor;
+            public int BestBidQty;
             public string BestPortLabel;
             public bool IsLiveBulletin;
             public int FreeHoldTonnes;
@@ -1908,12 +1955,14 @@ namespace TacSim.World
             }
 
             long bestBidMinor = fallbackBidMinor;
+            int bestBidQty = 0;
             string bestPort = fallbackPort;
             bool isLive = false;
             if (TryGetBestBulletinBid(oreSlug, out var bQuote, excludeCurrentPort: false) &&
                 bQuote.BestBidMinor.HasValue && bQuote.BestBidMinor.Value > 0)
             {
                 bestBidMinor = bQuote.BestBidMinor.Value;
+                bestBidQty = bQuote.BidQuantity > 0 ? bQuote.BidQuantity : 0;
                 bestPort = !string.IsNullOrEmpty(bQuote.PortName) ? bQuote.PortName : fallbackPort;
                 isLive = true;
             }
@@ -1922,15 +1971,17 @@ namespace TacSim.World
             int freeHold = HasAuthoritativeStowage
                 ? (int)Math.Max(0L, (HoldMassLimitKg - HoldMassKg) / 1000L)
                 : 0;
+            int sellableTonnes = bestBidQty > 0 ? Math.Min(freeHold, bestBidQty) : freeHold;
             quote = new WashFamilyOreMarketQuote
             {
                 OreSlug = oreSlug,
                 OreLabel = oreLabel,
                 BestBidMinor = bestBidMinor,
+                BestBidQty = bestBidQty,
                 BestPortLabel = bestPort,
                 IsLiveBulletin = isLive,
                 FreeHoldTonnes = freeHold,
-                EstFullHoldMinor = freeHold > 0 ? bestBidMinor * freeHold : 0
+                EstFullHoldMinor = sellableTonnes > 0 ? bestBidMinor * sellableTonnes : 0
             };
             return true;
         }
@@ -2878,6 +2929,7 @@ namespace TacSim.World
             public string OreSlug;
             public string OreLabel;
             public long BestBidMinor;
+            public int BestBidQty;
             public string BestPortLabel;
             public bool IsLiveBulletin;
             public bool IsPrimaryDefault;
@@ -2936,6 +2988,7 @@ namespace TacSim.World
                     OreSlug = q.OreSlug,
                     OreLabel = q.OreLabel,
                     BestBidMinor = q.BestBidMinor,
+                    BestBidQty = q.BestBidQty,
                     BestPortLabel = q.BestPortLabel,
                     IsLiveBulletin = q.IsLiveBulletin,
                     IsPrimaryDefault = defs[i].isPrimary,
@@ -2990,10 +3043,10 @@ namespace TacSim.World
                 ("saturn_b_ring_edge", "Saturn B-Ring Edge", "Frontier", "Open Claims", "titan", "C / C / S", new[] { "C-TYPE", "S-TYPE" }, false)
             };
 
-            int freeHold = HoldMassLimitTonnes > 0
-                ? Math.Max(0, HoldMassLimitTonnes - HoldMassTonnes)
-                : 100;
-            int estTonnes = freeHold > 0 ? freeHold : 100;
+            // Review B-201 / B-139: A full hold shows 0t free (never invent 100t); only fall back when stowage is absent.
+            int estTonnes = HasAuthoritativeStowage
+                ? (int)Math.Max(0L, (HoldMassLimitKg - HoldMassKg) / 1000L)
+                : (HoldMassLimitTonnes > 0 ? Math.Max(0, HoldMassLimitTonnes - HoldMassTonnes) : 0);
 
             var list = new List<OrbitalMiningClusterSummary>(defs.Length);
             for (int i = 0; i < defs.Length; i++)
@@ -3001,6 +3054,7 @@ namespace TacSim.World
                 var d = defs[i];
                 string topOre = "Metal Ore";
                 long topBid = 0;
+                int topBidQty = 0;
                 string bestPort = "Ceres Freeport";
                 bool hasM = false;
                 for (int si = 0; si < d.spectrals.Length; si++)
@@ -3013,11 +3067,14 @@ namespace TacSim.World
                         if (opts[oi].BestBidMinor > topBid)
                         {
                             topBid = opts[oi].BestBidMinor;
+                            topBidQty = opts[oi].BestBidQty;
                             topOre = opts[oi].OreLabel;
                             bestPort = opts[oi].BestPortLabel;
                         }
                     }
                 }
+                // Review B-203: Cap full-hold payout by live port bid intake (`bid_qty`).
+                int sellableTonnes = topBidQty > 0 ? Math.Min(estTonnes, topBidQty) : estTonnes;
                 list.Add(new OrbitalMiningClusterSummary
                 {
                     ClusterId = d.id,
@@ -3032,7 +3089,7 @@ namespace TacSim.World
                     TopBidMinor = topBid,
                     BestPortLabel = bestPort,
                     FreeHoldTonnes = estTonnes,
-                    EstFullHoldMinor = topBid * estTonnes,
+                    EstFullHoldMinor = topBid * sellableTonnes,
                     AutopilotCommand = $"+helm/autopilot {d.id}"
                 });
             }
@@ -6270,9 +6327,10 @@ namespace TacSim.World
             long unitMinor = askRow.UnitPriceMinor > 0
                 ? askRow.UnitPriceMinor
                 : (long)Math.Round(askRow.UnitPriceMajor * 100m);
-            if (CreditsMinor > 0 && unitMinor > 0)
+            // Review B-199: 0 credits with a known balance clamps quick-buy quantity to 0, NOT unlimited.
+            if (HasCreditBalance && unitMinor > 0)
             {
-                int affordable = (int)Math.Min(int.MaxValue, CreditsMinor / unitMinor);
+                int affordable = (int)Math.Min(int.MaxValue, Math.Max(0L, CreditsMinor) / unitMinor);
                 qty = Mathf.Min(qty, affordable);
             }
             return Mathf.Max(0, qty);

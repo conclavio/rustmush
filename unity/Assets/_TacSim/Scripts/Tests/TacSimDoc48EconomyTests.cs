@@ -1546,7 +1546,8 @@ namespace TacSim.Tests
                 }"));
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
                 Assert.IsTrue(hud.TriggerExchangeProfitLoadQueueLoopForTests(includeConsumableFill: true));
-                CollectionAssert.Contains(emitted, "+ship/order buy volatiles 20 max=95 short=partial");
+                // Review B-171: Buy leg uses `short=hold` so 0-fill buys pause instead of sailing empty.
+                CollectionAssert.Contains(emitted, "+ship/order buy volatiles 20 max=95 short=hold");
                 CollectionAssert.Contains(emitted, "+ship/order buy propellant fill short=partial");
                 CollectionAssert.Contains(emitted, "+ship/order buy provisions fill short=partial");
                 CollectionAssert.Contains(emitted, "+ship/order depart luna");
@@ -3709,8 +3710,13 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(hud.TriggerExchangeSellAllForTests());
                 Assert.IsFalse(hud.IsExchangeSellAllArmed);
-                Assert.AreEqual(2, soldCmds.Count);
+                // Review B-154 / B-150: Lot 0 dispatches immediately; lot 1 waits for server "Queued." -> "Done."
+                Assert.AreEqual(1, soldCmds.Count);
                 CollectionAssert.Contains(soldCmds, "+market/sell 801=all");
+                Assert.AreEqual(BatchObserveOutcome.Queued, hud.BatchQueue.ObserveServerLine("Queued."));
+                Assert.AreEqual(1, soldCmds.Count);
+                Assert.AreEqual(BatchObserveOutcome.Advanced, hud.BatchQueue.ObserveServerLine("Done."));
+                Assert.AreEqual(2, soldCmds.Count);
                 CollectionAssert.Contains(soldCmds, "+market/sell 802=all");
 
                 // 3. Wrecked hull disables Sell All button
@@ -6424,15 +6430,13 @@ namespace TacSim.Tests
                     "  Order 23: metals x2, running, 5 of 10 work units."
                 });
 
-                // 1. Multi-input hold delivery: Order #21 exposes DELIVER ALL HELD (2) dispatching receipt-paced +works/deliver lines (Review B-86)
+                // 1. Multi-input hold delivery: Order #21 exposes DELIVER ALL HELD (2) dispatching single atomic `=all` verb (Review B-153)
                 Assert.AreEqual(3, hud.EconomyPanels.ParsedIndustryOrderCount);
-                Assert.AreEqual(2, hud.EconomyPanels.FirstOrderDeliverAllCountSnapshot);
+                Assert.AreEqual(1, hud.EconomyPanels.FirstOrderDeliverAllCountSnapshot);
                 Assert.AreEqual("DELIVER ALL HELD (2)", hud.EconomyPanels.FirstOrderDeliverLabelSnapshot);
                 Assert.IsTrue(hud.EconomyPanels.TriggerFirstOrderDeliverAllForTests());
                 Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+works/deliver 21=metals 15", emitted[0]);
-                Assert.IsTrue(hud.EconomyPanels.NotifyBatchReceiptForTests());
-                CollectionAssert.Contains(emitted, "+works/deliver 21=volatiles 10");
+                Assert.AreEqual("+works/deliver 21=all", emitted[0]);
                 emitted.Clear();
 
                 // 2. Live bill audit: full bill = 20*200 + 10*100 = 5000cr, hold saves 15*200 + 10*100 = 4000cr,
@@ -6965,6 +6969,35 @@ namespace TacSim.Tests
                 else
                     Assert.AreEqual(c.Str("expected_quick_fix_command", string.Empty), hr.QuickFixCommand, cname);
             }
+
+            // 6. Server proceeds.rs vs import_duty.rs reference price precedence (B-198)
+            var refPrecArr = fx["reference_price_precedence_cases"].AsArray();
+            for (int i = 0; i < refPrecArr.Count; i++)
+            {
+                var c = refPrecArr[i];
+                string cname = c.Str("name", $"ref_{i}");
+                string good = c.Str("good", string.Empty);
+                var rs = new TacSimTradeAndShipState();
+                rs.ApplyPortTradeFeed(JsonNode.Parse($@"{{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""goods"": [
+                        {{ ""id"": ""{good}"", ""label"": ""{good}"", ""category"": ""ore"", ""unit"": ""t"", ""stowage"": ""stow.ore"", ""mass_kg_per_unit"": 1000, ""volume_l_per_unit"": 500, ""reference_price_cr"": {c.Int("goods_json_ref_cr", 0)} }}
+                    ]
+                }}"));
+                long coopRef = rs.ResolveGoodReferencePriceMinor(good);
+                long dutyRef = rs.ResolveImportDutyReferencePriceMinor(good);
+                Assert.AreEqual(c.Long("expected_coop_ref_minor", 0), coopRef, cname);
+                Assert.AreEqual(c.Long("expected_duty_ref_minor", 0), dutyRef, cname);
+                var res = TacSimTradeAndShipState.ComputeSaleNetProceeds(
+                    c.Long("sale_unit_minor", 0),
+                    c.Int("quantity", 0),
+                    referenceMinor: coopRef,
+                    charterLocked: true,
+                    importDutyPermille: c.Int("import_duty_permille", 0),
+                    dutyReferenceMinor: dutyRef);
+                Assert.AreEqual(c.Long("expected_coop_share_minor", 0), res.CoopShareMinor, cname);
+                Assert.AreEqual(c.Long("expected_import_duty_minor", 0), res.ImportDutyMinor, cname);
+            }
         }
 
         [Test]
@@ -7289,11 +7322,166 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsOrbitalCollarPrimaryInteractable, "Active laser on Rock B must disable Extract on Rock A");
                 Assert.AreEqual("LASER BUSY (ROCK B)", overlays.OrbitalCollarPrimaryLabel);
                 StringAssert.Contains("m IC to fill", overlays.OrbitalCollarSnapshot);
+
+                // Review B-207: Selecting an ore family on Rock A must NOT overwrite "LASER BUSY (ROCK B)"
+                overlays.SelectOrbitalMineFamily("strategic_elements");
+                overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.0);
+                Assert.AreEqual("LASER BUSY (ROCK B)", overlays.OrbitalCollarPrimaryLabel);
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
+        }
+
+        [Test]
+        public void ReviewPR2_BatchQueues_CommitProtocol_CoordinatorRouting_AndTradeParity()
+        {
+            // 1. B-150 & B-172: TacSimBatchCommandQueue commit protocol, refusal abort, chained onComplete, watchdog
+            var q = new TacSimBatchCommandQueue { StepTimeoutSeconds = 5f };
+            var sent = new List<string>();
+            int completed = 0;
+            string abortedReason = string.Empty;
+            int abortedDropped = -1;
+
+            q.Enqueue(
+                new[] { "+market/sell 801=all", "+market/sell 802=all" },
+                c => sent.Add(c),
+                onComplete: () => completed++,
+                onAbort: (r, d) => { abortedReason = r; abortedDropped = d; });
+            Assert.AreEqual(1, sent.Count);
+            Assert.AreEqual(BatchObserveOutcome.Ignored, q.ObserveServerLine("> +market/sell 801=all"));
+            Assert.AreEqual(BatchObserveOutcome.Ignored, q.ObserveServerLine("Selling 10 metals into listing #801."));
+            Assert.AreEqual(BatchObserveOutcome.Queued, q.ObserveServerLine("Queued."));
+            Assert.AreEqual(1, sent.Count, "Queued. must NOT advance authoritative batch");
+            q.Enqueue(new[] { "+market/sell 803=all" }, c => sent.Add(c), onComplete: () => completed++);
+            Assert.AreEqual(BatchObserveOutcome.Advanced, q.ObserveServerLine("Done."));
+            Assert.AreEqual(2, sent.Count);
+            Assert.AreEqual(BatchObserveOutcome.Aborted, q.ObserveServerLine("Insufficient credits to complete trade."));
+            Assert.IsFalse(q.IsInFlight);
+            Assert.AreEqual(0, q.PendingCount);
+            Assert.AreEqual(1, abortedDropped);
+            StringAssert.Contains("Insufficient", abortedReason);
+
+            // Watchdog timeout recovers wedged queue
+            sent.Clear();
+            abortedDropped = -1;
+            q.Enqueue(new[] { "+claim/renew commons A go", "+claim/renew commons B go" }, c => sent.Add(c), onAbort: (_, d) => abortedDropped = d);
+            Assert.IsTrue(q.TickWatchdog(UnityEngine.Time.unscaledTime + 6f));
+            Assert.IsFalse(q.IsInFlight);
+            Assert.AreEqual(1, abortedDropped);
+
+            // 2. B-151, B-152, B-155: Live coordinator wiring (no LIFO local-echo burst; live GroundChart receipts; Inventory close/reset clear)
+            var rootGo = new GameObject("PR2CoordTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var dispatched = new List<string>();
+                coord.OnCommandDispatched += cmd => dispatched.Add(cmd);
+
+                // B-151: EconomyPanels batch dispatched through live ExecutePlayerCommand does NOT burst synchronously on local `> ` echo
+                coord.Hud.OpenTradeAndSailingModal("Ceres", openSailingTab: false);
+                coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
+                dispatched.Clear();
+                coord.Hud.EconomyPanels.BatchQueue.Enqueue(
+                    new[] { "+works/collect 11", "+works/collect 12" },
+                    cmd => coord.DispatchCommandForTests(cmd));
+                Assert.AreEqual(1, dispatched.Count, "Local echo must never synchronously trigger cmd 2 in LIFO burst");
+                Assert.AreEqual("+works/collect 11", dispatched[0]);
+                coord.SimulateServerSystemLineForTests("Queued.");
+                Assert.AreEqual(1, dispatched.Count);
+                coord.SimulateServerSystemLineForTests("Done.");
+                Assert.AreEqual(2, dispatched.Count);
+                Assert.AreEqual("+works/collect 12", dispatched[1]);
+
+                // B-152: GroundChart.BatchQueue receives live commit lines from TacSimGameCoordinator
+                dispatched.Clear();
+                coord.Hud.GroundChart.BatchQueue.Enqueue(
+                    new[] { "+claim/renew commons A go", "+claim/renew commons B go" },
+                    cmd => coord.DispatchCommandForTests(cmd));
+                Assert.AreEqual(1, dispatched.Count);
+                coord.SimulateServerSystemLineForTests("Queued.");
+                Assert.AreEqual(1, dispatched.Count);
+                coord.SimulateServerSystemLineForTests("Done.");
+                Assert.AreEqual(2, dispatched.Count);
+                Assert.AreEqual("+claim/renew commons B go", dispatched[1]);
+
+                // B-155: InventoryModal.BatchQueue clears on ResetSessionState & SetOpen(false) and ignores RefreshContents
+                coord.Hud.InventoryModal.SetOpen(true);
+                dispatched.Clear();
+                coord.Hud.InventoryModal.BatchQueue.Enqueue(
+                    new[] { "@inv/move 101/metals:5=202", "@inv/move 101/volatiles:5=202" },
+                    cmd => dispatched.Add(cmd));
+                coord.Hud.InventoryModal.RefreshContents();
+                Assert.AreEqual(1, dispatched.Count, "RefreshContents must not advance Inventory BatchQueue prematurely");
+                coord.Hud.InventoryModal.SetOpen(false);
+                Assert.IsFalse(coord.Hud.InventoryModal.BatchQueue.IsInFlight);
+                Assert.AreEqual(0, coord.Hud.InventoryModal.BatchQueue.PendingCount);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+
+            // 3. B-199 (0 cr CanBuyAll), B-201 (full hold 0t), B-202 (barren 0.0x), B-203 (bid_qty 12 cap)
+            Assert.AreEqual("barren", TacSimClaimsParsers.ClassifySoundingYieldGrade(""));
+            Assert.AreEqual("barren", TacSimClaimsParsers.ClassifySoundingYieldGrade("."));
+            Assert.AreEqual("barren", TacSimClaimsParsers.ClassifySoundingYieldGrade("barren"));
+            var st = new TacSimTradeAndShipState();
+            st.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 0, ""balance_text"": ""0.00cr"",
+                ""listings"": [
+                    { ""id"": 42, ""side"": ""ask"", ""good"": ""propellant"", ""good_label"": ""Propellant"", ""available_qty"": 100, ""unit_price_minor"": 4000, ""funded"": true },
+                    { ""id"": 44, ""side"": ""ask"", ""good"": ""provisions"", ""good_label"": ""Provisions"", ""available_qty"": 100, ""unit_price_minor"": 1000, ""funded"": true }
+                ],
+                ""market_bulletins"": {
+                    ""by_good"": {
+                        ""strategic_ore"": [
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""bid_qty"": 12, ""is_current_port"": false }
+                        ]
+                    }
+                },
+                ""ship"": {
+                    ""hull_id"": ""#100"", ""docked"": true, ""port"": ""ceres"",
+                    ""stowage"": { ""cargo_kg"": 86000, ""cargo_limit_kg"": 86000, ""tank_kg"": 10000, ""tank_limit_kg"": 80000, ""stores_days"": 2, ""stores_limit_days"": 120, ""items"": [] }
+                }
+            }"));
+            // B-199: 0cr known balance clamps quick-buy qty to 0 and never reports CanBuyAll = true.
+            Assert.IsFalse(st.TryComputeRouteSupplyTopUps(50, 5, "Stickney Yards", out var topUpZero),
+                "B-199: 0cr known balance clamps quick-buy qty to 0 so no supply top-ups are affordable");
+            Assert.IsFalse(topUpZero.CanBuyAll, "B-199: 0cr known balance must report CanBuyAll = false");
+            var turnaroundZero = st.ComputeDockedTurnaroundPlan(50, 5);
+            Assert.IsFalse(turnaroundZero.CanBuyAll, "B-199: 0cr known balance turnaround must report CanBuyAll = false");
+            var clustersFull = st.EvaluateOrbitalMiningClusters();
+            Assert.AreEqual(0, clustersFull[0].FreeHoldTonnes, "B-201: Full 86/86t hold must report 0t free, not 100t");
+            Assert.AreEqual(0L, clustersFull[0].EstFullHoldMinor);
+
+            st.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 5000, ""balance_text"": ""50.00cr""
+            }"));
+            Assert.IsTrue(st.TryComputeRouteSupplyTopUps(50, 5, "Stickney Yards", out var topUpPartial),
+                "B-199: 50cr buys 1 fuel (40cr) or 3 stores (30cr) individually");
+            Assert.IsFalse(topUpPartial.CanBuyAll, "B-199: 50cr cannot buy both (70cr total)");
+
+            st.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000,
+                ""market_bulletins"": {
+                    ""by_good"": {
+                        ""strategic_ore"": [
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 70000, ""bid_qty"": 12, ""is_current_port"": false }
+                        ]
+                    }
+                },
+                ""ship"": {
+                    ""hull_id"": ""#100"", ""docked"": true, ""port"": ""ceres"",
+                    ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 86000, ""items"": [] }
+                }
+            }"));
+            var clustersOpen = st.EvaluateOrbitalMiningClusters();
+            var kirkwood = clustersOpen.Find(c => c.ClusterId == "kirkwood_gap_3_1");
+            Assert.AreEqual(86, kirkwood.FreeHoldTonnes);
+            Assert.AreEqual(70000L * 12L, kirkwood.EstFullHoldMinor, "B-203: Strategic ore payout must cap at 12t bid_qty");
         }
     }
 }

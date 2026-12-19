@@ -125,6 +125,7 @@
     formatCorridorPlanCommand,
     formatMassKg,
     formatMinorCredits,
+    formatOneClickAtomicBuyCommand,
     formatOneClickSellCommand,
     formatRealTransitDuration,
     formatShipSimRunReceipt,
@@ -377,9 +378,17 @@
     parsedPersonalMarket.listings.filter((item) => Boolean(personalListingAudits.get(item.listingId)?.isStale)),
   );
   const localBatchDispatcher = new SequentialBatchDispatcher();
-  $effect(() => () => {
-    localBatchDispatcher.clear();
-    app.tacsim.batchDispatcher?.clear();
+  $effect(() => {
+    // Review B-172: Clear pending paced batch commands whenever the modal closes
+    // (component remains mounted inside TacsimSceneDeck while activeModal === null).
+    if (app.tacsim.activeModal === null) {
+      localBatchDispatcher.clear();
+      app.tacsim.batchDispatcher?.clear();
+    }
+    return () => {
+      localBatchDispatcher.clear();
+      app.tacsim.batchDispatcher?.clear();
+    };
   });
   function dispatchPacedBatch(commands: readonly string[], onComplete?: () => void): void {
     const clean = commands.map((c) => c.trim()).filter((c) => c.length > 0);
@@ -936,9 +945,14 @@
       return;
     }
     sellAllHoldArmed = false;
-    for (const offer of holdLiquidation.offers) {
-      onCmd(formatOneClickSellCommand(offer.bid.listingId, offer.sellQty, offer.sellAll));
-    }
+    // Review B-154: Pace multi-lot Sell All commands via the commit-paced batch queue
+    // so back-to-back authoritative `+market/sell` submissions never hit engine.rs:5342.
+    dispatchPacedBatch(
+      holdLiquidation.offers.map((offer) =>
+        formatOneClickSellCommand(offer.bid.listingId, offer.sellQty, offer.sellAll),
+      ),
+      () => app.tacsim.requestPortTrade?.(),
+    );
   }
   const sellableBidIds = $derived(new Set(sellableCargoOffers.map((o) => o.bid.listingId)));
 
@@ -1045,8 +1059,10 @@
       includeConsumableFill: false,
     });
     if (outCmds.length === 0 || backCmds.length === 0) return;
-    for (const c of outCmds) onCmd(c);
-    for (const c of backCmds) onCmd(c);
+    const combined = [...outCmds, ...backCmds];
+    // Review B-171: Do not file a truncated partial round-trip when fewer than needed slots remain.
+    if (parsedSailingPlan.remainingSlots < combined.length) return;
+    for (const c of combined) onCmd(c);
     onCmd("+ship/orders");
     app.tacsim.activeModal = "sailing";
   }
@@ -1405,10 +1421,8 @@
   );
 
   function executeTurnaroundCommands(cmds: string[]): void {
-    for (const c of cmds) {
-      if (c) onCmd(c);
-    }
-    app.tacsim.requestPortTrade?.();
+    // Review B-154: Pace multi-item turnaround buys (fuel + stores) sequentially on server commit.
+    dispatchPacedBatch(cmds, () => app.tacsim.requestPortTrade?.());
   }
 
   function findLocalFundedBidForItem(item: CargoLine): PortListingRow | null {
@@ -1990,9 +2004,8 @@
                     type="button"
                     class="qbtn-gold"
                     onclick={() => {
-                      for (const tu of routeSupplyTopUpPlan.items) {
-                        app.tacsim.buyListingAtomic(tu.ask, tu.qty);
-                      }
+                      // Review B-154: Pace Fuel + Stores Top Up All buys sequentially on server commit.
+                      app.tacsim.buyListingsAtomicBatch(routeSupplyTopUpPlan.items);
                     }}
                   >
                     Top Up All ({routeSupplyTopUpPlan.totalCostText})
@@ -2154,6 +2167,8 @@
                         destPortId: profitableCorridorLoad.destPortId,
                         remoteUnitBidMinor: profitableCorridorLoad.remoteUnitBidMinor,
                       });
+                      // Review B-171: Guard against partial queueing when too few sailing slots remain.
+                      if (cmds.length === 0 || parsedSailingPlan.remainingSlots < cmds.length) return;
                       for (const cmd of cmds) onCmd(cmd);
                       app.tacsim.selectedDestination = profitableCorridorLoad.destPortId;
                       app.tacsim.activeModal = "sailing";
@@ -5560,9 +5575,8 @@
                           type="button"
                           class="buybtn"
                           onclick={() => {
-                            for (const tu of selectedRouteTopUpPlan.items) {
-                              app.tacsim.buyListingAtomic(tu.ask, tu.qty);
-                            }
+                            // Review B-154: Pace Fuel + Stores Top Up All buys sequentially on server commit.
+                            app.tacsim.buyListingsAtomicBatch(selectedRouteTopUpPlan.items);
                           }}
                         >
                           Top Up All ({selectedRouteTopUpPlan.totalCostText})
@@ -5626,17 +5640,21 @@
                   )}
                   {@const needsPreDepart =
                     resolveCanonicalVenuePortId(selectedDestBackhaul.destPortId) !== planTerminalPort}
+                  {@const bhNeedSlots = needsPreDepart ? 4 : 3}
+                  {@const bhInsufficientSlots = parsedSailingPlan.remainingSlots < bhNeedSlots}
                   <button
                     type="button"
                     class="sbh-queue-btn"
                     class:armed={bhArmed}
-                    disabled={sailingPlanBlock !== null}
+                    disabled={sailingPlanBlock !== null || bhInsufficientSlots}
                     title={sailingPlanBlock?.reason ??
-                      (needsPreDepart
-                        ? `Click twice to queue depart to ${selectedDestBackhaul.destPortName} + backhaul buy/depart/sell legs to ${bh.sellPortName}`
-                        : `Click twice to queue backhaul buy/depart/sell legs from ${selectedDestBackhaul.destPortName} to ${bh.sellPortName}`)}
+                      (bhInsufficientSlots
+                        ? `Need ${bhNeedSlots} free sailing plan slots (${parsedSailingPlan.remainingSlots} remaining)`
+                        : needsPreDepart
+                          ? `Click twice to queue depart to ${selectedDestBackhaul.destPortName} + backhaul buy/depart/sell legs to ${bh.sellPortName}`
+                          : `Click twice to queue backhaul buy/depart/sell legs from ${selectedDestBackhaul.destPortName} to ${bh.sellPortName}`)}
                     onclick={() => {
-                      if (sailingPlanBlock) return;
+                      if (sailingPlanBlock || bhInsufficientSlots) return;
                       if (!bhArmed) {
                         armedBackhaulKey = bhKey;
                         return;
@@ -5653,6 +5671,7 @@
                         preDepartPortId: needsPreDepart ? selectedDestBackhaul.destPortId : null,
                         preDepartViaKirkwood: needsPreDepart ? effectiveSailViaKirkwood : false,
                       });
+                      if (cmds.length === 0 || parsedSailingPlan.remainingSlots < cmds.length) return;
                       for (const c of cmds) onCmd(c);
                       if (cmds.length > 0) onCmd("+ship/orders");
                     }}

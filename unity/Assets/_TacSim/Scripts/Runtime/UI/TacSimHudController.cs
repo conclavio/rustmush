@@ -212,6 +212,8 @@ namespace TacSim.UI
         private const string PrefShowCommsTimestamps = "TacSim.ShowCommsTimestamps";
 
         public bool ShowCommsTimestamps { get; private set; }
+        // Review B-154: Commit-paced sequential batch queue for Exchange Sell All & Fuel+Stores Top Up All.
+        public TacSimBatchCommandQueue BatchQueue { get; } = new TacSimBatchCommandQueue();
         public bool IsCommsSearchOpen => _commsSearchRow != null && _commsSearchRow.activeSelf;
         public string CommsSearchQuery => _commsSearchQuery ?? string.Empty;
         public int VisibleFilteredLineCount { get; private set; }
@@ -2368,6 +2370,8 @@ namespace TacSim.UI
             {
                 _tradePanel.SetActive(false);
                 EconomyPanels?.DisarmConfirm();
+                EconomyPanels?.BatchQueue.Clear();
+                BatchQueue.Clear();
             });
             SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-118f, -42f), new Vector2(-16f, -10f));
 
@@ -4315,6 +4319,8 @@ namespace TacSim.UI
             {
                 _tradePanel.SetActive(false);
                 EconomyPanels?.DisarmConfirm();
+                EconomyPanels?.BatchQueue.Clear();
+                BatchQueue.Clear();
                 return true;
             }
             if (Overlays != null && Overlays.IsLobbyModalOpen)
@@ -7789,12 +7795,32 @@ namespace TacSim.UI
         {
             if (!_hasExchangeRouteTopUpPlan || !_exchangeRouteTopUpPlan.CanBuyAll || _boundTradeState == null)
                 return false;
-            bool dispatched = false;
-            if (_exchangeRouteTopUpPlan.HasFuel)
-                dispatched |= TriggerExchangeRouteTopUpFuel();
-            if (_exchangeRouteTopUpPlan.HasStores)
-                dispatched |= TriggerExchangeRouteTopUpStores();
-            return dispatched;
+            var cmds = new List<string>(2);
+            if (_exchangeRouteTopUpPlan.HasFuel && _exchangeRouteTopUpPlan.Fuel.Ask != null && _exchangeRouteTopUpPlan.Fuel.BuyQuantity > 0)
+            {
+                string c = _boundTradeState.FormatOneClickAtomicBuyCommand(
+                    _exchangeRouteTopUpPlan.Fuel.Ask.ListingId,
+                    _exchangeRouteTopUpPlan.Fuel.BuyQuantity,
+                    _exchangeRouteTopUpPlan.Fuel.Ask.UnitPriceMinor);
+                if (!string.IsNullOrEmpty(c)) cmds.Add(c);
+            }
+            if (_exchangeRouteTopUpPlan.HasStores && _exchangeRouteTopUpPlan.Stores.Ask != null && _exchangeRouteTopUpPlan.Stores.BuyQuantity > 0)
+            {
+                string c = _boundTradeState.FormatOneClickAtomicBuyCommand(
+                    _exchangeRouteTopUpPlan.Stores.Ask.ListingId,
+                    _exchangeRouteTopUpPlan.Stores.BuyQuantity,
+                    _exchangeRouteTopUpPlan.Stores.Ask.UnitPriceMinor);
+                if (!string.IsNullOrEmpty(c)) cmds.Add(c);
+            }
+            if (cmds.Count == 0) return false;
+            if (cmds.Count == 1)
+            {
+                OnCommandSubmitted?.Invoke(cmds[0]);
+                return true;
+            }
+            // Review B-154: Pace Fuel + Stores buys sequentially on server commit receipts.
+            BatchQueue.Enqueue(cmds, cmd => OnCommandSubmitted?.Invoke(cmd));
+            return true;
         }
 
         public bool TriggerSailingQuickTopUp()
@@ -7808,20 +7834,16 @@ namespace TacSim.UI
             }
             if (!_hasSailingQuickTopUpPlan || _boundTradeState == null)
                 return false;
-            bool dispatched = false;
             if (_sailingQuickTopUpPlan.CanBuyAll)
             {
+                var cmds = new List<string>(2);
                 if (_sailingQuickTopUpPlan.HasFuel && _sailingQuickTopUpPlan.Fuel.Ask != null && _sailingQuickTopUpPlan.Fuel.BuyQuantity > 0)
                 {
                     string cmd = _boundTradeState.FormatOneClickAtomicBuyCommand(
                         _sailingQuickTopUpPlan.Fuel.Ask.ListingId,
                         _sailingQuickTopUpPlan.Fuel.BuyQuantity,
                         _sailingQuickTopUpPlan.Fuel.Ask.UnitPriceMinor);
-                    if (!string.IsNullOrEmpty(cmd))
-                    {
-                        OnCommandSubmitted?.Invoke(cmd);
-                        dispatched = true;
-                    }
+                    if (!string.IsNullOrEmpty(cmd)) cmds.Add(cmd);
                 }
                 if (_sailingQuickTopUpPlan.HasStores && _sailingQuickTopUpPlan.Stores.Ask != null && _sailingQuickTopUpPlan.Stores.BuyQuantity > 0)
                 {
@@ -7829,13 +7851,17 @@ namespace TacSim.UI
                         _sailingQuickTopUpPlan.Stores.Ask.ListingId,
                         _sailingQuickTopUpPlan.Stores.BuyQuantity,
                         _sailingQuickTopUpPlan.Stores.Ask.UnitPriceMinor);
-                    if (!string.IsNullOrEmpty(cmd))
-                    {
-                        OnCommandSubmitted?.Invoke(cmd);
-                        dispatched = true;
-                    }
+                    if (!string.IsNullOrEmpty(cmd)) cmds.Add(cmd);
                 }
-                return dispatched;
+                if (cmds.Count == 0) return false;
+                if (cmds.Count == 1)
+                {
+                    OnCommandSubmitted?.Invoke(cmds[0]);
+                    return true;
+                }
+                // Review B-154: Pace Fuel + Stores buys sequentially on server commit receipts.
+                BatchQueue.Enqueue(cmds, cmd => OnCommandSubmitted?.Invoke(cmd));
+                return true;
             }
             if (_sailingQuickTopUpPlan.HasFuel && _sailingQuickTopUpPlan.Fuel.Ask != null && _sailingQuickTopUpPlan.Fuel.BuyQuantity > 0)
             {
@@ -7925,12 +7951,28 @@ namespace TacSim.UI
                 return true;
             }
             _exchangeSellAllArmed = false;
+            // Review B-154: Pace multi-lot Sell All authoritative commands sequentially on server commits.
+            var sellCmds = new List<string>(_exchangeLiquidationOffers.Count);
+            var offerByCmd = new Dictionary<string, SellableCargoOffer>(StringComparer.Ordinal);
             for (int i = 0; i < _exchangeLiquidationOffers.Count; i++)
             {
                 var o = _exchangeLiquidationOffers[i];
                 if (o.Bid != null && o.SellQuantity > 0)
-                    OnMarketSellRequested?.Invoke(o.Bid, o.SellQuantity, o.SellAll);
+                {
+                    string key = $"+market/sell {o.Bid.ListingId}={(o.SellAll ? "all" : o.SellQuantity.ToString(CultureInfo.InvariantCulture))}";
+                    if (!offerByCmd.ContainsKey(key))
+                    {
+                        offerByCmd[key] = o;
+                        sellCmds.Add(key);
+                    }
+                }
             }
+            if (sellCmds.Count == 0) return false;
+            BatchQueue.Enqueue(sellCmds, cmd =>
+            {
+                if (offerByCmd.TryGetValue(cmd, out var offer))
+                    OnMarketSellRequested?.Invoke(offer.Bid, offer.SellQuantity, offer.SellAll);
+            });
             return true;
         }
 
@@ -7973,6 +8015,10 @@ namespace TacSim.UI
                 lp.BackSellBidMinor,
                 includeConsumableFill: false);
             if (outCmds.Count == 0 || backCmds.Count == 0)
+                return false;
+            // Review B-171: Refuse to file a truncated partial round-trip when too few sailing slots remain.
+            int totalNeeded = outCmds.Count + backCmds.Count;
+            if (_lastParsedSailingPlan != null && _lastParsedSailingPlan.RemainingSlots < totalNeeded)
                 return false;
 
             for (int i = 0; i < outCmds.Count; i++)
@@ -8149,10 +8195,11 @@ namespace TacSim.UI
                 int freeUnits = ComputeFreeUnitsForGood(good);
                 if (freeUnits > 0) maxUnits = Mathf.Min(maxUnits, freeUnits);
                 long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
-                if (_boundTradeState.CreditsMinor > 0 && unitMinor > 0)
+                // Review B-199: 0 credits with a known balance clamps stepper max to 1 instead of full listing stock.
+                if (_boundTradeState.HasCreditBalance && unitMinor > 0)
                 {
-                    int afford = (int)Math.Min(int.MaxValue, _boundTradeState.CreditsMinor / unitMinor);
-                    if (afford > 0) maxUnits = Mathf.Min(maxUnits, afford);
+                    int afford = (int)Math.Min(int.MaxValue, Math.Max(0L, _boundTradeState.CreditsMinor) / unitMinor);
+                    maxUnits = Mathf.Min(maxUnits, Mathf.Max(1, afford));
                 }
                 return Mathf.Max(1, maxUnits);
             }
@@ -10020,6 +10067,9 @@ namespace TacSim.UI
                 includeConsumableFill: false,
                 viaKirkwood: false);
             if (cmds.Count == 0) return false;
+            // Review B-171 / B-204: Enforce remaining sailing plan slot budget before filing loop legs.
+            if (_lastParsedSailingPlan != null && _lastParsedSailingPlan.RemainingSlots < cmds.Count)
+                return false;
             for (int i = 0; i < cmds.Count; i++)
                 OnCommandSubmitted?.Invoke(cmds[i]);
             OnCommandSubmitted?.Invoke("+ship/orders");
@@ -10086,6 +10136,9 @@ namespace TacSim.UI
                 preDepartPortId: needsPreDepart ? b.DestPortId : null,
                 preDepartViaKirkwood: viaKirkwood);
             if (cmds.Count == 0) return false;
+            // Review B-171 / B-204: Enforce remaining sailing plan slot budget before filing backhaul legs.
+            if (_lastParsedSailingPlan != null && _lastParsedSailingPlan.RemainingSlots < cmds.Count)
+                return false;
             for (int i = 0; i < cmds.Count; i++)
                 OnCommandSubmitted?.Invoke(cmds[i]);
             OnCommandSubmitted?.Invoke("+ship/orders");

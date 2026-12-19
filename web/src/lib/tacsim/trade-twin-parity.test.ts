@@ -6,9 +6,13 @@ import {
   estimateDestinationCargoNetPnl,
   evaluateCargoRefiningOpportunity,
   evaluateHaulPostReadiness,
+  evaluateOrbitalMiningClusters,
   evaluatePersonalListingBookAudit,
   evaluatePersonalPostPricing,
   getOwnedHoldCostBasis,
+  resolveGoodReferencePriceMinor,
+  resolveImportDutyReferencePriceMinor,
+  type GoodItemDef,
   type MarketBulletinSnapshot,
 } from "./trade";
 
@@ -332,5 +336,73 @@ describe("Review T-11: Shared Web/Unity Trade Twin Parity Fixtures", () => {
         expect(r!.quickFixCommand, c.name).toBe(c.expected_quick_fix_command);
       }
     }
+  });
+
+  it("matches server proceeds.rs vs import_duty.rs reference price precedence (B-198) and caps cluster payout by bid_qty (B-203)", () => {
+    for (const c of fixture.reference_price_precedence_cases) {
+      const goodsById = new Map<string, GoodItemDef>([
+        [
+          c.good,
+          {
+            id: c.good,
+            label: c.good,
+            goodClass: "ore",
+            ledgerUnit: "t",
+            stowage: "stow.ore",
+            massKgPerUnit: 1000,
+            volumeLPerUnit: 500,
+            isConsumable: false,
+            referencePriceCr: c.goods_json_ref_cr,
+          },
+        ],
+      ]);
+      const coopRef = resolveGoodReferencePriceMinor(c.good, null, goodsById);
+      const dutyRef = resolveImportDutyReferencePriceMinor(c.good, null, goodsById);
+      expect(coopRef, c.name).toBe(c.expected_coop_ref_minor);
+      expect(dutyRef, c.name).toBe(c.expected_duty_ref_minor);
+      const res = computeSaleNetProceeds({
+        unitPriceMinor: c.sale_unit_minor,
+        quantity: c.quantity,
+        referenceMinor: coopRef,
+        dutyReferenceMinor: dutyRef,
+        charterLocked: true,
+        importDutyPermille: c.import_duty_permille,
+      });
+      expect(res.coopShareMinor, c.name).toBe(c.expected_coop_share_minor);
+      expect(res.importDutyMinor, c.name).toBe(c.expected_import_duty_minor);
+    }
+
+    // Review B-203: Cluster dossier caps strategic_ore payout by Stickney's 12t bid_qty.
+    const clusters = evaluateOrbitalMiningClusters(
+      {
+        marketBulletins: {
+          publishedIcDay: 10,
+          publishedIcSecs: 0,
+          ageIcHours: 1,
+          cadence: "daily",
+          byGood: {
+            strategic_ore: [
+              {
+                venue: "stickney",
+                portId: "stickney",
+                portName: "Stickney Yards",
+                bestBidMinor: 70_000,
+                bestBidText: "700.00cr",
+                bidQty: 12,
+                bestAskMinor: null,
+                bestAskText: null,
+                askQty: 0,
+                isCurrentPort: false,
+              },
+            ],
+          },
+        },
+      },
+      makeStowage([], false),
+    );
+    const kirkwood = clusters.find((cl) => cl.clusterId === "kirkwood_gap_3_1");
+    expect(kirkwood).toBeDefined();
+    expect(kirkwood!.freeHoldTonnes).toBe(100);
+    expect(kirkwood!.estFullHoldMinor).toBe(70_000 * 12);
   });
 });

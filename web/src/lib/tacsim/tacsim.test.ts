@@ -6534,8 +6534,15 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const buyAllBtn = screen.getByRole("button", { name: /Top Up All \(1630\.00cr\)/i });
     await fireEvent.click(buyAllBtn);
     await tick();
-    const afterSent = socket.sent.slice(beforeCount);
+    // Review B-154 / B-150: Fuel dispatches first; Stores waits for server "Queued." -> "Done."
+    let afterSent = socket.sent.slice(beforeCount);
     expect(afterSent.some((raw) => raw.includes("+market/buy #42=40 go max=160000"))).toBe(true);
+    expect(afterSent.some((raw) => raw.includes("+market/buy #44=3 go max=3000"))).toBe(false);
+    app.tacsim.observeSys("Queued.");
+    afterSent = socket.sent.slice(beforeCount);
+    expect(afterSent.some((raw) => raw.includes("+market/buy #44=3 go max=3000"))).toBe(false);
+    app.tacsim.observeSys("Done.");
+    afterSent = socket.sent.slice(beforeCount);
     expect(afterSent.some((raw) => raw.includes("+market/buy #44=3 go max=3000"))).toBe(true);
 
     // 3. Step 5 Refit suppresses [ROUTE TOP-UP] cleanly
@@ -7331,13 +7338,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const warnUndockBtn = screen.getByRole("button", { name: /Low Fuel — Clear & Undock \(\+ship\/undock stickney\)/i });
     expect(warnUndockBtn.classList.contains("warn-undock")).toBe(true);
 
-    // 2. Inline 1-click Top Up All button sits right inside Sailing Plan preflight strip & emits both atomic buys
+    // 2. Inline 1-click Top Up All button sits right inside Sailing Plan preflight strip & paces both atomic buys (B-154)
     const before = socket.sent.length;
     const topUpAllBtn = screen.getByRole("button", { name: /Top Up All \(1630\.00cr\)/i });
     await fireEvent.click(topUpAllBtn);
     await tick();
-    const after = socket.sent.slice(before);
+    let after = socket.sent.slice(before);
     expect(after.some((raw) => raw.includes("+market/buy #42=40 go max=160000"))).toBe(true);
+    expect(after.some((raw) => raw.includes("+market/buy #44=3 go max=3000"))).toBe(false);
+    app.tacsim.observeSys("Queued.");
+    app.tacsim.observeSys("Done.");
+    after = socket.sent.slice(before);
     expect(after.some((raw) => raw.includes("+market/buy #44=3 go max=3000"))).toBe(true);
 
     // 3. Once fueled & stocked, warn-undock clears and label returns to Clear & Undock

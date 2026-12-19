@@ -955,21 +955,26 @@
                 <button
                   type="button"
                   class="cluster-ap-btn bb-btn"
-                  disabled={chartPlanBlocked || isShipDockedAtBerth}
+                  aria-label={`Autopilot Best (${bestOrbitalBelt.label})`}
+                  disabled={chartPlanBlocked || isShipDockedAtBerth || chartUnderWay}
                   title={chartPlanBlocked
                     ? chartDepartBlock?.reason
-                    : isShipDockedAtBerth
-                      ? "Undock first (+ship/undock) before engaging cluster autopilot"
-                      : bestOrbitalBelt.autopilotCommand}
+                    : chartUnderWay
+                      ? "Finish current port voyage before engaging cluster autopilot"
+                      : isShipDockedAtBerth
+                        ? "Undock first (+ship/undock) before engaging cluster autopilot"
+                        : bestOrbitalBelt.autopilotCommand}
                   onclick={() => {
-                    if (!chartPlanBlocked && !isShipDockedAtBerth) {
+                    if (!chartPlanBlocked && !isShipDockedAtBerth && !chartUnderWay) {
                       dispatchMapCommand(bestOrbitalBelt.autopilotCommand);
                     }
                   }}
                 >
-                  {isShipDockedAtBerth && !chartPlanBlocked
-                    ? "Undock First"
-                    : `Autopilot Best (${bestOrbitalBelt.label})`}
+                  {chartUnderWay && !chartPlanBlocked
+                    ? "Under Way"
+                    : isShipDockedAtBerth && !chartPlanBlocked
+                      ? "Undock First"
+                      : `Autopilot Best (${bestOrbitalBelt.label})`}
                 </button>
               </div>
             {/if}
@@ -1030,19 +1035,25 @@
                     type="button"
                     class="cluster-ap-btn"
                     aria-label={`Autopilot to ${cl.label}`}
-                    disabled={chartPlanBlocked || isShipDockedAtBerth}
+                    disabled={chartPlanBlocked || isShipDockedAtBerth || chartUnderWay}
                     title={chartPlanBlocked
                       ? chartDepartBlock?.reason
-                      : isShipDockedAtBerth
-                        ? "Undock first (+ship/undock) before engaging cluster autopilot"
-                        : cl.autopilotCommand}
+                      : chartUnderWay
+                        ? "Finish current port voyage before engaging cluster autopilot"
+                        : isShipDockedAtBerth
+                          ? "Undock first (+ship/undock) before engaging cluster autopilot"
+                          : cl.autopilotCommand}
                     onclick={() => {
-                      if (!chartPlanBlocked && !isShipDockedAtBerth) {
+                      if (!chartPlanBlocked && !isShipDockedAtBerth && !chartUnderWay) {
                         dispatchMapCommand(cl.autopilotCommand);
                       }
                     }}
                   >
-                    {isShipDockedAtBerth && !chartPlanBlocked ? "Undock First" : "Autopilot"}
+                    {chartUnderWay && !chartPlanBlocked
+                      ? "Under Way"
+                      : isShipDockedAtBerth && !chartPlanBlocked
+                        ? "Undock First"
+                        : "Autopilot"}
                   </button>
                 </li>
               {/each}

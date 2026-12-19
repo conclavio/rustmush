@@ -1042,9 +1042,11 @@ export function computeMaxFitQuantity(
   goodsById: ReadonlyMap<string, GoodItemDef>,
   stowage: StowageSnapshot,
   creditsMinor: number,
+  hasKnownBalance = true,
 ): number {
   let cap = Math.max(1, row.quantity);
-  if (row.unitPriceMinor > 0 && creditsMinor > 0) {
+  const knownBal = hasKnownBalance && Number.isFinite(creditsMinor) && creditsMinor >= 0;
+  if (row.unitPriceMinor > 0 && knownBal) {
     cap = Math.min(cap, Math.max(1, Math.floor(creditsMinor / row.unitPriceMinor)));
   }
   const good =
@@ -3176,19 +3178,28 @@ export const PERSONAL_SALE_LEVY_PERMILLE = 10;
 export const PORT_LOCKER_MAX_KG = 20_000;
 export const PORT_LOCKER_MAX_L = 40_000;
 
+// Review B-198: Co-op fixed programme reference prices (`crates/tacsim/content/lane/ceres_phobos.json:2845`)
+// take precedence over `goods.json` `reference_major` per `crates/tacsim/src/port/proceeds.rs:166-179`.
+const COOP_FIXED_REFERENCE_MINOR: Readonly<Record<string, number>> = {
+  metal_ore: 3_500,
+  ice_ore: 1_750,
+};
+
+// Review B-198: Corridor reference vendor asks (`crates/tacsim/content/lane/ceres_phobos.json:2835-2844`)
+// used by `proceeds.rs:199-222` before falling back to `goods.json` `reference_major`.
 const DEFAULT_GOOD_REFERENCE_MINOR: Readonly<Record<string, number>> = {
   metals: 20_000,
   volatiles: 10_000,
-  structural_alloys: 40_000,
-  industrial_parts: 40_000,
+  structural_alloys: 45_000,
+  industrial_parts: 52_000,
   propellant: 4_000,
   provisions: 1_000,
-  instrument_boards: 60_000,
+  instrument_boards: 90_000,
   carbon_feedstock: 25_000,
   metal_ore: 3_500,
   ice_ore: 1_750,
-  carbon_ore: 3_000,
-  strategic_ore: 35_000,
+  carbon_ore: 6_000,
+  strategic_ore: 80_000,
 };
 
 export function resolveGoodReferencePriceMinor(
@@ -3196,6 +3207,43 @@ export function resolveGoodReferencePriceMinor(
   stowage?: StowageSnapshot | null,
   goodsById?: ReadonlyMap<string, GoodItemDef> | null,
   fallbackBidMinor = 0,
+): number {
+  const slug = canonicalCargoGoodSlug(goodSlug);
+  if (!slug) return 0;
+  // 1. Fixed programme reference_minor (`proceeds.rs:166-172`: metal_ore 35cr, ice_ore 17.50cr).
+  const fixed = COOP_FIXED_REFERENCE_MINOR[slug];
+  if (typeof fixed === "number" && fixed > 0) return fixed;
+  // 2. Explicit reference carried on live stowage line.
+  for (const line of stowage?.cargoLines ?? []) {
+    const g = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+    if (g === slug && typeof line.referenceMinor === "number" && line.referenceMinor > 0) {
+      return Math.round(line.referenceMinor);
+    }
+  }
+  // 3. Corridor reference vendor ask (`proceeds.rs:199-222`).
+  const builtIn = DEFAULT_GOOD_REFERENCE_MINOR[slug];
+  if (typeof builtIn === "number" && builtIn > 0) return builtIn;
+  // 4. `goods.json` `reference_major` baseline (`proceeds.rs:224-240`).
+  if (goodsById) {
+    const def = goodsById.get(slug) ?? goodsById.get(`tacsim:${slug}`);
+    if (def && def.referencePriceCr > 0) {
+      return Math.round(def.referencePriceCr * 100);
+    }
+  }
+  if (slug.endsWith("_ore") && fallbackBidMinor > 0) {
+    return Math.floor(fallbackBidMinor / 2);
+  }
+  return 0;
+}
+
+/**
+ * Review B-198: Import duty reference price (`crates/tacsim/src/port/import_duty.rs:74-82`)
+ * ALWAYS uses `goods.json` `reference_major` first rather than Co-op `programme.reference_minor`.
+ */
+export function resolveImportDutyReferencePriceMinor(
+  goodSlug: string | null | undefined,
+  stowage?: StowageSnapshot | null,
+  goodsById?: ReadonlyMap<string, GoodItemDef> | null,
 ): number {
   const slug = canonicalCargoGoodSlug(goodSlug);
   if (!slug) return 0;
@@ -3212,11 +3260,7 @@ export function resolveGoodReferencePriceMinor(
     }
   }
   const builtIn = DEFAULT_GOOD_REFERENCE_MINOR[slug];
-  if (typeof builtIn === "number" && builtIn > 0) return builtIn;
-  if (slug.endsWith("_ore") && fallbackBidMinor > 0) {
-    return Math.floor(fallbackBidMinor / 2);
-  }
-  return 0;
+  return typeof builtIn === "number" && builtIn > 0 ? builtIn : 0;
 }
 
 export interface SaleProceedsBreakdown {
@@ -3233,6 +3277,7 @@ export function computeSaleNetProceeds(params: {
   unitPriceMinor: number;
   quantity: number;
   referenceMinor?: number;
+  dutyReferenceMinor?: number;
   charterLocked?: boolean;
   coopSharePermille?: number;
   isPersonal?: boolean;
@@ -3253,6 +3298,7 @@ export function computeSaleNetProceeds(params: {
     };
   }
   const refMinor = Math.max(0, Math.round(params.referenceMinor ?? 0));
+  const dutyRefMinor = Math.max(0, Math.round(params.dutyReferenceMinor ?? refMinor));
   const permille =
     typeof params.coopSharePermille === "number" && Number.isFinite(params.coopSharePermille) && params.coopSharePermille >= 0
       ? Math.min(900, Math.trunc(params.coopSharePermille))
@@ -3274,8 +3320,8 @@ export function computeSaleNetProceeds(params: {
       ? Math.trunc(params.importDutyPermille)
       : 0;
   const importDutyMinor =
-    dutyPermille > 0 && refMinor > 0
-      ? Math.min(grossMinor, Math.floor((refMinor * qty * dutyPermille) / 1000))
+    dutyPermille > 0 && dutyRefMinor > 0
+      ? Math.min(grossMinor, Math.floor((dutyRefMinor * qty * dutyPermille) / 1000))
       : 0;
   const totalDeductionsMinor = Math.min(
     grossMinor,
@@ -3657,6 +3703,7 @@ export interface WashFamilyOreMarketQuote {
   oreSlug: string;
   oreLabel: string;
   bestBidMinor: number;
+  bestBidQty: number;
   bestPortLabel: string;
   isLiveBulletin: boolean;
   freeHoldTonnes: number;
@@ -3706,11 +3753,13 @@ export function resolveWashFamilyOreMarket(
   }
 
   let bestBidMinor = fallbackBidMinor;
+  let bestBidQty = 0;
   let bestPortLabel = fallbackPort;
   let isLiveBulletin = false;
   const bestQuote = getBestBulletinBid(trade, oreSlug, false);
   if (bestQuote && bestQuote.bestBidMinor !== null && bestQuote.bestBidMinor > 0) {
     bestBidMinor = bestQuote.bestBidMinor;
+    bestBidQty = bestQuote.bidQty !== null && bestQuote.bidQty > 0 ? bestQuote.bidQty : 0;
     bestPortLabel = bestQuote.portName || fallbackPort;
     isLiveBulletin = true;
   }
@@ -3718,12 +3767,14 @@ export function resolveWashFamilyOreMarket(
   const maxT = stowage && stowage.cargoMaxKg > 0 ? Math.round(stowage.cargoMaxKg / 1000) : 0;
   const usedT = stowage ? Math.floor(Math.max(0, stowage.cargoKg) / 1000) : 0;
   const freeHoldTonnes = Math.max(0, maxT - usedT);
-  const estFullHoldMinor = freeHoldTonnes > 0 ? bestBidMinor * freeHoldTonnes : 0;
+  const sellableTonnes = bestBidQty > 0 ? Math.min(freeHoldTonnes, bestBidQty) : freeHoldTonnes;
+  const estFullHoldMinor = sellableTonnes > 0 ? bestBidMinor * sellableTonnes : 0;
 
   return {
     oreSlug,
     oreLabel,
     bestBidMinor,
+    bestBidQty,
     bestPortLabel,
     isLiveBulletin,
     freeHoldTonnes,
@@ -5957,6 +6008,7 @@ export interface SpectralOreFamilyOption {
   oreSlug: string;
   oreLabel: string;
   bestBidMinor: number;
+  bestBidQty: number;
   bestPortLabel: string;
   isLiveBulletin: boolean;
   isPrimaryDefault: boolean;
@@ -6003,6 +6055,7 @@ export function getSpectralOreFamilyOptions(
       oreSlug: q.oreSlug,
       oreLabel: q.oreLabel,
       bestBidMinor: q.bestBidMinor,
+      bestBidQty: q.bestBidQty,
       bestPortLabel: q.bestPortLabel,
       isLiveBulletin: q.isLiveBulletin,
       isPrimaryDefault: d.isPrimaryDefault,
@@ -6108,6 +6161,7 @@ export function evaluateOrbitalMiningClusters(
   const out: OrbitalMiningClusterSummary[] = defs.map((d) => {
     let topOreLabel = "Metal Ore";
     let topBidMinor = 0;
+    let topBidQty = 0;
     let bestPortLabel = "Ceres Freeport";
     let hasMType = false;
     for (const spec of d.spectrals) {
@@ -6115,11 +6169,14 @@ export function evaluateOrbitalMiningClusters(
       for (const opt of getSpectralOreFamilyOptions(spec, trade)) {
         if (opt.bestBidMinor > topBidMinor) {
           topBidMinor = opt.bestBidMinor;
+          topBidQty = opt.bestBidQty;
           topOreLabel = opt.oreLabel;
           bestPortLabel = opt.bestPortLabel;
         }
       }
     }
+    // Review B-203: Cap full-hold payout by live port bid intake (`bid_qty`, e.g. 12t strategic ore).
+    const sellableTonnes = topBidQty > 0 ? Math.min(estTonnes, topBidQty) : estTonnes;
     return {
       clusterId: d.clusterId,
       label: d.label,
@@ -6133,7 +6190,7 @@ export function evaluateOrbitalMiningClusters(
       topBidMinor,
       bestPortLabel,
       freeHoldTonnes: estTonnes,
-      estFullHoldMinor: topBidMinor * estTonnes,
+      estFullHoldMinor: topBidMinor * sellableTonnes,
       autopilotCommand: `+helm/autopilot ${d.clusterId}`,
     };
   });
@@ -7070,11 +7127,13 @@ export function evaluateSailingOrderLegPreview(
     const effQty = qtyMode === "fill" && isConsumable ? maxFit : cleanReq;
     const unitBuyMinor = localAskMinor > 0 ? localAskMinor : limitMinor > 0 ? limitMinor : refMinor;
     const estSpendMinor = effQty > 0 && unitBuyMinor > 0 ? unitBuyMinor * effQty : 0;
-    const affordable = unitBuyMinor > 0 && creditsMinor > 0 ? Math.floor(creditsMinor / unitBuyMinor) : 0;
+    const hasKnownBalance = Number.isFinite(creditsMinor) && creditsMinor >= 0;
+    const affordable = unitBuyMinor > 0 && hasKnownBalance ? Math.floor(creditsMinor / unitBuyMinor) : 0;
     const exceedsCapacity = qtyMode !== "fill" && effQty > maxFit;
-    const shortCredits = creditsMinor > 0 && estSpendMinor > creditsMinor;
+    // Review B-199: 0 credits is broke (cannot afford non-zero spend), NOT unknown.
+    const shortCredits = hasKnownBalance && estSpendMinor > creditsMinor;
     let clampTarget = maxFit;
-    if (creditsMinor > 0 && unitBuyMinor > 0) clampTarget = Math.min(clampTarget, affordable);
+    if (hasKnownBalance && unitBuyMinor > 0) clampTarget = Math.min(clampTarget, affordable);
     const recommendedClampQty =
       (exceedsCapacity || shortCredits) && qtyMode !== "fill" && clampTarget > 0 && clampTarget < effQty
         ? clampTarget

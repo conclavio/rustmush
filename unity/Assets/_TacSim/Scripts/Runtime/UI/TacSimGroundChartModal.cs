@@ -1226,11 +1226,14 @@ namespace TacSim.UI
             if (!_tradeState.TryResolveWashFamilyOreMarket(fam, out var mkt) || mkt.BestBidMinor <= 0)
                 return false;
             string grade = TacSimClaimsParsers.ClassifySoundingYieldGrade(!string.IsNullOrEmpty(site.Best) ? site.Best : site.BestLine);
+            // Review B-202: Score barren sites at 0.0x so they never outrank rich ore sites.
             double mult = string.Equals(grade, "rich", StringComparison.OrdinalIgnoreCase) ? 1.5
                 : string.Equals(grade, "fair", StringComparison.OrdinalIgnoreCase) ? 1.0
                 : string.Equals(grade, "lean", StringComparison.OrdinalIgnoreCase) ? 0.6
+                : string.Equals(grade, "barren", StringComparison.OrdinalIgnoreCase) ? 0.0
                 : 0.5;
-            int estHoldT = mkt.FreeHoldTonnes > 0 ? mkt.FreeHoldTonnes : 100;
+            // Review B-201: Respect actual free hold (0t when full or unhydrated; never invent 100t).
+            int estHoldT = Math.Max(0, mkt.FreeHoldTonnes);
             long estHoldGrossMinor = mkt.BestBidMinor * estHoldT;
             GroundChartFrame.TryParsePassageTelemetry(site.Passage, out int burnT, out _);
             int rtFuelT = burnT > 0 ? burnT * 2 : 0;
@@ -1325,11 +1328,14 @@ namespace TacSim.UI
         {
             if (_overlay == null) return;
             _overlay.SetActive(open);
-            if (open)
+            if (!open)
             {
-                OnRefreshGroundChartRequested?.Invoke(ActiveFamily);
-                RefreshUi();
+                // Review B-152 / B-172: Clear pending claim renewal batch when modal closes.
+                BatchQueue.Clear();
+                return;
             }
+            OnRefreshGroundChartRequested?.Invoke(ActiveFamily);
+            RefreshUi();
         }
 
         public void ToggleOpen() => SetOpen(!IsOpen);

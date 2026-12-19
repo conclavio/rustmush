@@ -874,6 +874,11 @@ describe("ChartScreen quest destination guidance", () => {
     const r3 = render(ChartScreen, { props: { app: makeChartApp({ underway: true }) } });
     const wayBtn = screen.getByRole("button", { name: "Under Way" }) as HTMLButtonElement;
     expect(wayBtn.disabled).toBe(true);
+    // Review B-200: Cluster Autopilot buttons must also disable while on an active port voyage.
+    const bestClusterAp = screen.getByRole("button", { name: /Autopilot Best/i }) as HTMLButtonElement;
+    expect(bestClusterAp.disabled).toBe(true);
+    const kirkwoodAp = screen.getByRole("button", { name: /Autopilot to Kirkwood/i }) as HTMLButtonElement;
+    expect(kirkwoodAp.disabled).toBe(true);
     r3.unmount();
   });
 

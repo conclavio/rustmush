@@ -345,13 +345,20 @@ export class TacsimPortStore {
   activeRosterLines = $state<string[]>([]);
   /** Latest `+haul`, `+escort`, `+survey`, & `+salvage/jobs` lines for Active Contracts Portfolio cards. */
   activeContractLines = $state<string[]>([]);
-  /** Review B-86: Receipt-paced sequential dispatcher for multi-command authoritative batches. */
+  /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
   batchReceiptSeq = $state(0);
 
-  notifyBatchReceipt(): boolean {
+  notifyBatchReceipt(line?: string, isError = false): boolean {
     this.batchReceiptSeq += 1;
-    return this.batchDispatcher.onReceipt();
+    return this.batchDispatcher.onReceipt(line, isError);
+  }
+
+  observeBatchServerLine(line: string, isError = false): void {
+    const outcome = this.batchDispatcher.observeServerLine(line, isError);
+    if (outcome !== "ignored") {
+      this.batchReceiptSeq += 1;
+    }
   }
 
   /** Latest `+market/mine` & `+market/orders` lines for Player Market Desk cards. */
@@ -949,7 +956,7 @@ export class TacsimPortStore {
     };
   }
 
-  observeSys(line: string): ObserveSysResult {
+  observeSys(line: string, isError = false): ObserveSysResult {
     const trimmed = line.trim();
     const now = Date.now();
 
@@ -1009,9 +1016,10 @@ export class TacsimPortStore {
     }
 
     let consumedBySilentQuery = false;
-    // Review B-86: Any non-empty server output line acts as a receipt advancing a paced batch queue.
+    // Review B-86 / B-150: Feed server sys/error lines into the commit-paced batch queue
+    // (ignoring pre-commit handler lines & "Queued.", advancing on "Done.", aborting on refusals).
     if (trimmed.length > 0) {
-      this.notifyBatchReceipt();
+      this.observeBatchServerLine(trimmed, isError);
     }
     const markConsumed = (entry: { silent: boolean } | null): void => {
       if (entry?.silent) consumedBySilentQuery = true;
@@ -2121,6 +2129,40 @@ export class TacsimPortStore {
     tacsimAudio.playMarketFillChime();
     this.#hooks.sendCommand(cmd);
     this.requestPortTrade();
+  }
+
+  /**
+   * Review B-154: Commit-paced batch buy for multi-item Top Up All (fuel + stores),
+   * dispatching item 0 immediately and holding items 1..N-1 until each server `"Done."` receipt.
+   */
+  buyListingsAtomicBatch(items: ReadonlyArray<{ ask: PortListingRow; qty: number }>): void {
+    const clean: Array<{ cmd: string; ask: PortListingRow; qty: number }> = [];
+    for (const item of items) {
+      const cmd = formatOneClickAtomicBuyCommand(item.ask, item.qty);
+      if (cmd) clean.push({ cmd, ask: item.ask, qty: item.qty });
+    }
+    if (clean.length === 0) return;
+    if (clean.length === 1) {
+      this.buyListingAtomic(clean[0]!.ask, clean[0]!.qty);
+      return;
+    }
+    const byCmd = new Map<string, { ask: PortListingRow; qty: number }>();
+    const cmds: string[] = [];
+    for (const entry of clean) {
+      if (!byCmd.has(entry.cmd)) {
+        byCmd.set(entry.cmd, { ask: entry.ask, qty: entry.qty });
+        cmds.push(entry.cmd);
+      }
+    }
+    this.batchDispatcher.enqueue(
+      cmds,
+      (cmd) => {
+        this.#pushModalLine(`> ${cmd}`);
+        tacsimAudio.playMarketFillChime();
+        this.#hooks.sendCommand(cmd);
+      },
+      () => this.requestPortTrade(),
+    );
   }
 
   sellListing(row: PortListingRow, qty: number, sellAll = false): void {
