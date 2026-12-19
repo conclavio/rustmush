@@ -22,6 +22,69 @@ export interface DiffLine {
   text: string;
 }
 
+export type StagedStatusFilter = "all" | "unsigned" | "refused" | "new" | "cascade";
+
+export function filterStagedFiles(
+  files: ReadonlyArray<StagedWorkspaceFile>,
+  query: string,
+  statusFilter: StagedStatusFilter,
+): StagedWorkspaceFile[] {
+  const q = query.trim().toLowerCase();
+  return files.filter((f) => {
+    if (statusFilter === "unsigned" && f.checked && f.refusals.length === 0) return false;
+    if (statusFilter === "refused" && f.refusals.length === 0) return false;
+    if (statusFilter === "new" && f.baselineDoc !== null) return false;
+    if (statusFilter === "cascade" && !f.cascade) return false;
+    if (!q) return true;
+    return f.id.toLowerCase().includes(q) || fullRepoPath(f.repoPath).toLowerCase().includes(q);
+  });
+}
+
+export function filterUnifiedDiffLines(
+  lines: ReadonlyArray<DiffLine>,
+  options: { changesOnly?: boolean; searchQuery?: string } = {},
+): DiffLine[] {
+  const changesOnly = Boolean(options.changesOnly);
+  const needle = (options.searchQuery ?? "").trim().toLowerCase();
+  if (!changesOnly && !needle) return [...lines];
+
+  const fileHeaders: DiffLine[] = [];
+  const result: DiffLine[] = [];
+  let pendingHunkHeader: DiffLine | null = null;
+  let hunkLines: DiffLine[] = [];
+
+  const flushHunk = (): void => {
+    if (hunkLines.length > 0) {
+      if (result.length === 0 && fileHeaders.length > 0) {
+        result.push(...fileHeaders);
+      }
+      if (pendingHunkHeader) result.push(pendingHunkHeader);
+      result.push(...hunkLines);
+    }
+    pendingHunkHeader = null;
+    hunkLines = [];
+  };
+
+  for (const line of lines) {
+    if (line.kind === "meta") {
+      if (line.text.startsWith("--- ") || line.text.startsWith("+++ ") || line.text.startsWith("diff ")) {
+        if (result.length === 0 && pendingHunkHeader === null && hunkLines.length === 0) {
+          fileHeaders.push(line);
+        }
+      } else if (line.text.startsWith("@@")) {
+        flushHunk();
+        pendingHunkHeader = line;
+      }
+      continue;
+    }
+    if (changesOnly && line.kind === "context") continue;
+    if (needle && !line.text.toLowerCase().includes(needle)) continue;
+    hunkLines.push(line);
+  }
+  flushHunk();
+  return result;
+}
+
 export interface UnifiedDiffSummary {
   path: string;
   added: number;

@@ -431,7 +431,7 @@ namespace TacSim.UI
             return TacSimContentStudioModel.HistoricalSnapshotPath(repoPath, version);
         }
 
-        private static string FormatBaselineContent(string repoPath, string baselinePrettyJson)
+        public static string FormatBaselineContent(string repoPath, string baselinePrettyJson)
         {
             if (string.IsNullOrEmpty(baselinePrettyJson)) return string.Empty;
             try
@@ -712,6 +712,87 @@ namespace TacSim.UI
                     return ContentPrPreflightResponse.Parse(parsed);
                 }
             }
+        }
+
+        public static List<StagedContentFile> FilterStagedFiles(
+            IReadOnlyList<StagedContentFile> files,
+            string query,
+            string statusFilter)
+        {
+            var result = new List<StagedContentFile>();
+            if (files == null) return result;
+            string q = string.IsNullOrWhiteSpace(query) ? string.Empty : query.Trim().ToLowerInvariant();
+            string status = string.IsNullOrWhiteSpace(statusFilter) ? "all" : statusFilter.Trim().ToLowerInvariant();
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                if (f == null) continue;
+                if (status == "unsigned" && f.IsChecked && f.Refusals.Count == 0) continue;
+                if (status == "refused" && f.Refusals.Count == 0) continue;
+                if (status == "new" && !string.IsNullOrEmpty(f.BaselinePrettyJson)) continue;
+                if (status == "cascade" && !f.IsCascade) continue;
+                if (!string.IsNullOrEmpty(q))
+                {
+                    bool matchId = !string.IsNullOrEmpty(f.Id) && f.Id.ToLowerInvariant().Contains(q);
+                    bool matchPath = FullRepoPath(f.RepoPath).ToLowerInvariant().Contains(q);
+                    if (!matchId && !matchPath) continue;
+                }
+                result.Add(f);
+            }
+            return result;
+        }
+
+        public static string FilterUnifiedDiffText(string unifiedText, bool changesOnly, string searchQuery = "")
+        {
+            if (string.IsNullOrEmpty(unifiedText)) return string.Empty;
+            string needle = string.IsNullOrWhiteSpace(searchQuery) ? string.Empty : searchQuery.Trim().ToLowerInvariant();
+            if (!changesOnly && string.IsNullOrEmpty(needle)) return unifiedText;
+
+            string[] lines = SplitLines(unifiedText);
+            var fileHeaders = new List<string>();
+            var output = new List<string>();
+            string pendingHunkHeader = null;
+            var hunkLines = new List<string>();
+
+            Action flushHunk = () =>
+            {
+                if (hunkLines.Count > 0)
+                {
+                    if (output.Count == 0 && fileHeaders.Count > 0)
+                        output.AddRange(fileHeaders);
+                    if (pendingHunkHeader != null)
+                        output.Add(pendingHunkHeader);
+                    output.AddRange(hunkLines);
+                }
+                pendingHunkHeader = null;
+                hunkLines.Clear();
+            };
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i];
+                if (line.StartsWith("--- ", StringComparison.Ordinal) ||
+                    line.StartsWith("+++ ", StringComparison.Ordinal) ||
+                    line.StartsWith("diff ", StringComparison.Ordinal))
+                {
+                    if (output.Count == 0 && pendingHunkHeader == null && hunkLines.Count == 0)
+                        fileHeaders.Add(line);
+                    continue;
+                }
+                if (line.StartsWith("@@", StringComparison.Ordinal))
+                {
+                    flushHunk();
+                    pendingHunkHeader = line;
+                    continue;
+                }
+                bool isAdd = line.StartsWith("+", StringComparison.Ordinal);
+                bool isDel = line.StartsWith("-", StringComparison.Ordinal);
+                if (changesOnly && !isAdd && !isDel) continue;
+                if (!string.IsNullOrEmpty(needle) && !line.ToLowerInvariant().Contains(needle)) continue;
+                hunkLines.Add(line);
+            }
+            flushHunk();
+            return output.Count > 0 ? string.Join("\n", output) : string.Empty;
         }
 
         private static string[] SplitLines(string text)

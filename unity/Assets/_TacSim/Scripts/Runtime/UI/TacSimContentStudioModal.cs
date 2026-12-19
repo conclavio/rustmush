@@ -148,6 +148,25 @@ namespace TacSim.UI
         public string ErrorMessage { get; private set; } = string.Empty;
         public IReadOnlyList<string> LastRefusals => _refusals;
         public IReadOnlyList<CascadePackEntry> LastCascade => _cascadePacks;
+        public int CascadePackCount => _cascadePacks.Count;
+        public bool HasUnsignedCascadePacks
+        {
+            get
+            {
+                var files = Workspace.GetAllFiles();
+                for (int i = 0; i < files.Count; i++)
+                {
+                    if (files[i].IsCascade && (!files[i].IsChecked || files[i].Refusals.Count > 0))
+                        return true;
+                }
+                return false;
+            }
+        }
+        public string WorkspaceStatusFilter { get; private set; } = "all";
+        public string WorkspaceFilterQuery { get; private set; } = string.Empty;
+        public bool WorkspaceDiffChangesOnly { get; private set; }
+        public string WorkspaceDiffSearchQuery { get; private set; } = string.Empty;
+        public string FocusedWorkspacePackId { get; private set; } = string.Empty;
         public int PendingRequestCount => _pending.Count;
         public MushWsClient BoundClient => _ws;
         public TacSimHudController BoundHud => _explicitHud;
@@ -507,6 +526,78 @@ namespace TacSim.UI
         public string BuildCombinedWorkspaceDiff()
         {
             return TacSimContentPrCoordinator.BuildCombinedUnifiedDiff(Workspace);
+        }
+
+        public void SetWorkspaceFilters(string statusFilter = "all", string query = "", bool diffChangesOnly = false, string diffSearchQuery = "")
+        {
+            WorkspaceStatusFilter = string.IsNullOrWhiteSpace(statusFilter) ? "all" : statusFilter.Trim().ToLowerInvariant();
+            WorkspaceFilterQuery = query ?? string.Empty;
+            WorkspaceDiffChangesOnly = diffChangesOnly;
+            WorkspaceDiffSearchQuery = diffSearchQuery ?? string.Empty;
+        }
+
+        public List<StagedContentFile> GetFilteredWorkspaceFiles()
+        {
+            return TacSimContentPrCoordinator.FilterStagedFiles(Workspace.GetAllFiles(), WorkspaceFilterQuery, WorkspaceStatusFilter);
+        }
+
+        public string GetFilteredWorkspaceDiff(string packId = null)
+        {
+            string targetId = !string.IsNullOrWhiteSpace(packId)
+                ? packId.Trim()
+                : (!string.IsNullOrWhiteSpace(FocusedWorkspacePackId) ? FocusedWorkspacePackId : SelectedDocumentId);
+            var staged = !string.IsNullOrEmpty(targetId) ? Workspace.Get(targetId) : null;
+            if (staged == null)
+            {
+                var filtered = GetFilteredWorkspaceFiles();
+                if (filtered.Count > 0) staged = filtered[0];
+            }
+            if (staged == null || staged.CurrentDoc == null) return string.Empty;
+            string before = !string.IsNullOrEmpty(staged.BaselinePrettyJson)
+                ? TacSimContentPrCoordinator.FormatBaselineContent(staged.RepoPath, staged.BaselinePrettyJson)
+                : string.Empty;
+            string after = TacSimContentPrCoordinator.FormatStagedFileContent(staged.RepoPath, staged.SignedDoc ?? staged.CurrentDoc);
+            var diff = TacSimContentPrCoordinator.ComputeUnifiedDiff(before, after, staged.RepoPath);
+            return TacSimContentPrCoordinator.FilterUnifiedDiffText(diff.UnifiedText, WorkspaceDiffChangesOnly, WorkspaceDiffSearchQuery);
+        }
+
+        public bool ReviewCascadeInWorkspace()
+        {
+            string firstCascadeId = string.Empty;
+            if (_cascadePacks.Count > 0 && !string.IsNullOrEmpty(_cascadePacks[0].Id))
+            {
+                firstCascadeId = _cascadePacks[0].Id;
+            }
+            else
+            {
+                var staged = Workspace.GetAllFiles();
+                for (int i = 0; i < staged.Count; i++)
+                {
+                    if (staged[i].IsCascade)
+                    {
+                        firstCascadeId = staged[i].Id;
+                        break;
+                    }
+                }
+            }
+            if (string.IsNullOrEmpty(firstCascadeId)) return false;
+            FocusedWorkspacePackId = firstCascadeId;
+            WorkspaceStatusFilter = "cascade";
+            SelectTab(ContentStudioTab.Workspace);
+            StatusMessage = $"Reviewing cascade dependent pack {firstCascadeId} in Workspace.";
+            RefreshBanner();
+            return true;
+        }
+
+        public int TriggerResignCascadeAndUnchecked()
+        {
+            int sent = RequestCheckAllStaged();
+            if (sent > 0)
+            {
+                StatusMessage = $"Re-signing {sent} staged/cascade pack(s) in dependency order...";
+                RefreshBanner();
+            }
+            return sent;
         }
 
         public List<(string id, string repoPath, string snippet)> GetNewPackRegistrationSnippets()
