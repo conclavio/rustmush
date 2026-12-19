@@ -8,6 +8,15 @@ import type {
 } from "./store";
 import type { StagedWorkspaceFile } from "./workspace-pr";
 
+export type AuditPillarFilter =
+  | "all"
+  | "stations"
+  | "cast"
+  | "units"
+  | "economy"
+  | "corridor"
+  | "workspace";
+
 export interface EvaluatedAuditReport {
   checkedPacks: number;
   findings: AuditFindingEntry[];
@@ -42,6 +51,13 @@ export function evaluateProjectAudit(
     }
   } else if (catalog) {
     // Fallback client-side cross-pack verification when server audit isn't attached
+    const lanePackId =
+      catalog.packs.find(
+        (pk) =>
+          pk.repo_path.startsWith("lane/") ||
+          pk.repo_path.includes("/lane/") ||
+          pk.id.startsWith("tacsim.lane."),
+      )?.id ?? "tacsim.lane.ceres_phobos";
     const stationRooms = new Map<string, Set<string>>();
     for (const st of catalog.stations) {
       stationRooms.set(st.pack_id, new Set(st.rooms.map((r) => r.id)));
@@ -53,7 +69,7 @@ export function evaluateProjectAudit(
         findings.push({
           severity: "error",
           category: "station",
-          pack_id: "tacsim.lane.ceres_phobos",
+          pack_id: lanePackId,
           entry_id: port.id,
           message: `Port ${port.id} references unknown neighborhood ${port.area}.`,
           suggestion: "Update port.area or register the station neighborhood pack.",
@@ -67,7 +83,7 @@ export function evaluateProjectAudit(
           findings.push({
             severity: "error",
             category: "station",
-            pack_id: "tacsim.lane.ceres_phobos",
+            pack_id: lanePackId,
             entry_id: port.id,
             message: `Port ${port.id} role ${role} points to missing room ${roomId}.`,
             suggestion: "Add the room in the Station Blueprint editor or update port.rooms.",
@@ -158,4 +174,113 @@ export function evaluateProjectAudit(
     readinessScore,
     releaseReady,
   };
+}
+
+/** Map an audit finding category onto its Content Studio Executive Health pillar. */
+export function findingMatchesPillar(category: string, pillar: AuditPillarFilter): boolean {
+  if (pillar === "all") return true;
+  const c = category.trim().toLowerCase();
+  if (pillar === "stations") return c === "station";
+  if (pillar === "cast") return c === "npc" || c === "quest" || c === "cast";
+  if (pillar === "units") {
+    return (
+      c === "unit" ||
+      c === "look" ||
+      c === "arena" ||
+      c === "encounter" ||
+      c === "doctrine" ||
+      c === "mind"
+    );
+  }
+  if (pillar === "economy") {
+    return c === "industry" || c === "component" || c === "goods" || c === "economy";
+  }
+  if (pillar === "corridor") return c === "corridor" || c === "port" || c === "relay";
+  return c === "workspace";
+}
+
+/** Filter audit findings by severity, executive health pillar, and free-text query. */
+export function filterAuditFindings(
+  report: EvaluatedAuditReport,
+  opts: {
+    severity?: "all" | "error" | "warning" | "drift";
+    pillar?: AuditPillarFilter;
+    query?: string;
+  } = {},
+): AuditFindingEntry[] {
+  const sev = opts.severity ?? "all";
+  if (sev === "drift") return [];
+  const pillar = opts.pillar ?? "all";
+  const q = (opts.query ?? "").trim().toLowerCase();
+  return report.findings.filter((f) => {
+    if (sev !== "all" && f.severity !== sev) return false;
+    if (!findingMatchesPillar(f.category, pillar)) return false;
+    if (!q) return true;
+    return (
+      f.pack_id.toLowerCase().includes(q) ||
+      f.entry_id.toLowerCase().includes(q) ||
+      f.category.toLowerCase().includes(q) ||
+      f.message.toLowerCase().includes(q) ||
+      f.suggestion.toLowerCase().includes(q)
+    );
+  });
+}
+
+/** Filter live-world drift rows by free-text query. */
+export function filterAuditDrift(
+  report: EvaluatedAuditReport,
+  query = "",
+): AuditDriftEntry[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return report.drift;
+  return report.drift.filter(
+    (d) =>
+      d.pack_id.toLowerCase().includes(q) ||
+      d.repo_path.toLowerCase().includes(q) ||
+      d.status.toLowerCase().includes(q) ||
+      d.detail.toLowerCase().includes(q),
+  );
+}
+
+/** Format a GitHub-ready Markdown audit report suitable for PR descriptions or release notes. */
+export function formatAuditMarkdownReport(
+  report: EvaluatedAuditReport,
+  pillars?: ReadonlyArray<{
+    label: string;
+    score: number;
+    grade: string;
+    headlineMetric: string;
+    errorCount: number;
+    warningCount: number;
+  }>,
+): string {
+  const lines: string[] = [
+    `## Content Studio Integrity Audit`,
+    `- **Readiness:** ${report.readinessScore}% (${report.releaseReady ? "Release Ready" : "Action Needed"})`,
+    `- **Coverage:** ${report.checkedPacks} packs · ${report.errorCount} error(s) · ${report.warningCount} warning(s) · ${report.driftCount} live drift`,
+  ];
+  if (pillars && pillars.length > 0) {
+    lines.push("", "### Health Pillars", "| Pillar | Score | Status | Summary |", "|---|---:|---|---|");
+    for (const p of pillars) {
+      lines.push(`| ${p.label} | ${p.score}% | ${p.grade} | ${p.headlineMetric} (${p.errorCount} err / ${p.warningCount} warn) |`);
+    }
+  }
+  if (report.findings.length > 0) {
+    lines.push("", `### Findings (${report.findings.length})`);
+    for (const f of report.findings.slice(0, 50)) {
+      lines.push(
+        `- **[${f.severity.toUpperCase()}]** \`${f.pack_id}\` (${f.category}): ${f.message}${f.suggestion ? ` — _${f.suggestion}_` : ""}`,
+      );
+    }
+  }
+  if (report.drift.length > 0) {
+    lines.push("", `### Live-World Drift (${report.drift.length})`);
+    for (const d of report.drift.slice(0, 50)) {
+      lines.push(`- **${d.status}** \`${d.repo_path || d.pack_id}\`: ${d.detail}`);
+    }
+  }
+  if (report.findings.length === 0 && report.drift.length === 0) {
+    lines.push("", "_All audited cross-pack references, station rooms, units, industry recipes, and source digests are clean._");
+  }
+  return `${lines.join("\n")}\n`;
 }

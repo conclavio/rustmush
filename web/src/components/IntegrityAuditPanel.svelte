@@ -2,7 +2,13 @@
   // Whole-Project Content Integrity Auditor & Live-World vs. Source Drift Inspector.
   import type { CatalogData } from "$lib/content/store";
   import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
-  import { evaluateProjectAudit } from "$lib/content/integrity-audit";
+  import {
+    evaluateProjectAudit,
+    filterAuditDrift,
+    filterAuditFindings,
+    formatAuditMarkdownReport,
+    type AuditPillarFilter,
+  } from "$lib/content/integrity-audit";
   import { buildStudioExecutiveDashboard } from "$lib/content/studio-health-dashboard";
 
   let {
@@ -16,16 +22,43 @@
   } = $props();
 
   let filter = $state<"all" | "error" | "warning" | "drift">("all");
+  let pillarFilter = $state<AuditPillarFilter>("all");
+  let searchQuery = $state<string>("");
+  let copyNotice = $state<string>("");
 
   const report = $derived(evaluateProjectAudit(catalog, stagedFiles));
   const dashboard = $derived(buildStudioExecutiveDashboard(catalog, stagedFiles));
 
   const visibleFindings = $derived(
-    filter === "drift"
-      ? []
-      : report.findings.filter((f) => filter === "all" || f.severity === filter),
+    filterAuditFindings(report, {
+      severity: filter,
+      pillar: pillarFilter,
+      query: searchQuery,
+    }),
+  );
+  const visibleDrift = $derived(
+    filter === "all" || filter === "drift"
+      ? pillarFilter === "all" || pillarFilter === "workspace"
+        ? filterAuditDrift(report, searchQuery)
+        : []
+      : [],
   );
   const showDrift = $derived(filter === "all" || filter === "drift");
+
+  async function copyAuditMarkdown(): Promise<void> {
+    const md = formatAuditMarkdownReport(report, dashboard.pillars);
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(md);
+        copyNotice = "Copied audit Markdown report to clipboard.";
+        return;
+      } catch {
+        copyNotice = "Clipboard write failed.";
+        return;
+      }
+    }
+    copyNotice = "Audit Markdown generated (clipboard unavailable in headless mode).";
+  }
 </script>
 
 <div class="audit-panel" aria-label="Project integrity and live drift auditor">
@@ -54,7 +87,13 @@
         Jump to Top Priority
       </button>
     {/if}
+    <button type="button" class="jump-btn" onclick={() => void copyAuditMarkdown()}>
+      Copy Audit Markdown
+    </button>
   </div>
+  {#if copyNotice}
+    <div class="copy-notice" role="status">{copyNotice}</div>
+  {/if}
 
   <div class="exec-pillar-grid" data-testid="studio-executive-dashboard">
     {#each dashboard.pillars as pillar (pillar.id)}
@@ -62,6 +101,7 @@
         class="pillar-card"
         class:is-critical={pillar.grade === "critical"}
         class:is-watch={pillar.grade === "watch"}
+        class:is-filtered={pillarFilter === pillar.id}
       >
         <div class="pillar-top">
           <strong>{pillar.label}</strong>
@@ -80,22 +120,39 @@
             {pillar.errorCount} error(s) · {pillar.warningCount} warning(s)
           </div>
         {/if}
-        {#if pillar.focusPackId}
+        <div class="pillar-actions">
           <button
             type="button"
             class="jump-btn pillar-jump"
-            onclick={() => {
-              if (pillar.focusPackId) onOpenPack(pillar.focusPackId);
-            }}
+            aria-pressed={pillarFilter === pillar.id}
+            onclick={() => (pillarFilter = pillarFilter === pillar.id ? "all" : pillar.id)}
           >
-            Inspect {pillar.label}
+            {pillarFilter === pillar.id ? "Showing Pillar" : `Filter ${pillar.label}`}
           </button>
-        {/if}
+          {#if pillar.focusPackId}
+            <button
+              type="button"
+              class="jump-btn pillar-jump"
+              onclick={() => {
+                if (pillar.focusPackId) onOpenPack(pillar.focusPackId);
+              }}
+            >
+              Inspect {pillar.label}
+            </button>
+          {/if}
+        </div>
       </div>
     {/each}
   </div>
 
   <div class="audit-filters">
+    <input
+      type="text"
+      class="audit-search"
+      placeholder="Search findings or drift by pack, entry, or message..."
+      aria-label="Search audit findings"
+      bind:value={searchQuery}
+    />
     <button
       type="button"
       class="pill"
@@ -128,11 +185,25 @@
     >
       Live Drift ({report.driftCount})
     </button>
+    {#if pillarFilter !== "all" || searchQuery.trim().length > 0}
+      <button
+        type="button"
+        class="pill"
+        onclick={() => {
+          pillarFilter = "all";
+          searchQuery = "";
+        }}
+      >
+        Reset Filters
+      </button>
+    {/if}
   </div>
 
-  {#if visibleFindings.length === 0 && (!showDrift || report.drift.length === 0)}
+  {#if visibleFindings.length === 0 && (!showDrift || visibleDrift.length === 0)}
     <div class="audit-clean">
-      All audited cross-pack references, station rooms, units, industry recipes, and source digests are clean.
+      {report.findings.length === 0 && report.drift.length === 0
+        ? "All audited cross-pack references, station rooms, units, industry recipes, and source digests are clean."
+        : "No findings or drift entries match the current filter."}
     </div>
   {:else}
     <div class="audit-list">
@@ -162,7 +233,7 @@
       {/each}
 
       {#if showDrift}
-        {#each report.drift as d (d.pack_id + d.status)}
+        {#each visibleDrift as d (d.pack_id + d.status)}
           <div class="audit-row is-drift">
             <div class="row-body">
               <div class="row-meta">
@@ -346,6 +417,29 @@
   }
   .pillar-card.is-critical {
     border-color: rgba(248, 81, 73, 0.65);
+  }
+  .pillar-card.is-filtered {
+    border-color: #58a6ff;
+    background: rgba(56, 139, 253, 0.08);
+  }
+  .pillar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: auto;
+  }
+  .audit-search {
+    background: #0d1117;
+    border: 1px solid #30363d;
+    color: #e6edf3;
+    border-radius: 4px;
+    padding: 3px 7px;
+    font-size: 11px;
+    min-width: 190px;
+  }
+  .copy-notice {
+    font-size: 11px;
+    color: #79c0ff;
   }
   .pillar-top {
     display: flex;

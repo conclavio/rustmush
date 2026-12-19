@@ -43,6 +43,20 @@ namespace TacSim.Tests
             Assert.AreEqual(1, report.UncheckedStagedCount);
             Assert.IsFalse(report.ReleaseReady);
             Assert.That(report.FormatCompactSummary(), Does.Contain("market/workshop_tariff.json"));
+
+            // Filter by pillar & query, and generate Markdown audit report
+            var econOnly = TacSimIntegrityAuditModel.FilterFindings(report, "all", "economy", "fittings");
+            Assert.AreEqual(1, econOnly.Count);
+            Assert.AreEqual("tacsim.industry.recipes", econOnly[0].PackId);
+            var stationOnly = TacSimIntegrityAuditModel.FilterFindings(report, "all", "stations", string.Empty);
+            Assert.AreEqual(0, stationOnly.Count);
+
+            var dash = TacSimStudioHealthDashboardModel.Build(cat, ws);
+            string md = TacSimIntegrityAuditModel.FormatAuditMarkdownReport(report, dash);
+            Assert.That(md, Does.Contain("## Content Studio Integrity Audit"));
+            Assert.That(md, Does.Contain("### Health Pillars"));
+            Assert.That(md, Does.Contain("tacsim.industry.recipes"));
+            Assert.That(md, Does.Contain("market/workshop_tariff.json"));
         }
 
         [Test]
