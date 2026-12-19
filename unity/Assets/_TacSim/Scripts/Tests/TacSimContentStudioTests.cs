@@ -493,5 +493,180 @@ namespace TacSim.Tests
             var roomDef = JsonNode.Parse(@"{ ""name"": ""Dock"", ""details"": { ""hatch"": ""Steel."" } }");
             Assert.AreSame(roomDef, TacSimContentStudioModel.RemoveRoomDetail(roomDef, "missing"));
         }
+
+        [Test]
+        public void CatalogTabInferenceAndMergedPicker_RoutesAllFamiliesAndShowsStagedDrafts()
+        {
+            var cat = ContentStudioCatalog.Parse(JsonNode.Parse(@"{
+                ""packs"": [
+                    { ""id"": ""neighborhood.ceres_freeport"", ""repo_path"": ""atlas/neighborhood.ceres_freeport.json"", ""family"": ""corridor"", ""kind"": ""neighborhood"", ""version"": 4 },
+                    { ""id"": ""tacsim.crew.ceres"", ""repo_path"": ""crew/ceres.json"", ""family"": ""npc"", ""kind"": ""campaign_seed"", ""version"": 1 }
+                ]
+            }"));
+
+            Assert.AreEqual(ContentStudioTab.Stations, cat.InferTabForPack("neighborhood.vesta_outpost", "atlas\\neighborhood.vesta_outpost.json"));
+            Assert.AreEqual(ContentStudioTab.Units, cat.InferTabForPack("tacsim.unit.clipper_mk1", "units/clipper_mk1.json"));
+            Assert.AreEqual(ContentStudioTab.Looks, cat.InferTabForPack("look.vanguard", "crates/mush-pixel/looks/vanguard.json"));
+            Assert.AreEqual(ContentStudioTab.Quests, cat.InferTabForPack("tacsim.quests.arc", "quests/arc.json"));
+            Assert.AreEqual(ContentStudioTab.Npcs, cat.InferTabForPack("tacsim.crew.ceres"));
+            Assert.AreEqual(ContentStudioTab.Corridor, cat.InferTabForPack("tacsim.relay.luna", "relays/luna.json"));
+            Assert.AreEqual(ContentStudioTab.Components, cat.InferTabForPack("tacsim.weapons.rail", "weapons/rail.json"));
+
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit("neighborhood.vesta_outpost", "atlas/neighborhood.vesta_outpost.json", null, JsonNode.NewObject());
+            var stationList = cat.BuildTabPackList(ContentStudioTab.Stations, ws);
+            Assert.AreEqual(2, stationList.Count);
+            Assert.AreEqual("neighborhood.vesta_outpost", stationList[0].Id);
+            Assert.AreEqual(0, stationList[0].Version);
+            Assert.AreEqual("neighborhood.ceres_freeport", stationList[1].Id);
+        }
+
+        [Test]
+        public void ContentStudioModal_PreservesLatchedVersionHistoricalPreflightCheckAllAndTabOpenParity()
+        {
+            var go = new GameObject("TestContentStudioParity");
+            var modal = go.AddComponent<TacSimContentStudioModal>();
+            modal.BuildStudioUi();
+
+            using (var ws = new MushWsClient())
+            {
+                modal.BindClient(ws);
+                modal.SetStudioOpen(true);
+
+                Assert.IsTrue(ws.TryDequeueOutbound(out string catWire));
+                ulong catReqId = JsonNode.Parse(catWire)["d"].ULong("id");
+                ws.InjectSyntheticEnvelope(new MushEnvelope
+                {
+                    Seq = 1,
+                    EventType = "invoke_result",
+                    Data = JsonNode.Parse($@"{{
+                        ""id"": {catReqId},
+                        ""result"": {{
+                            ""service"": ""content_studio"",
+                            ""result"": {{
+                                ""status"": ""catalog"",
+                                ""catalog"": {{
+                                    ""ports"": [],
+                                    ""stations"": [],
+                                    ""npcs"": [],
+                                    ""goods"": [],
+                                    ""packs"": [
+                                        {{ ""id"": ""tacsim.crew.ceres"", ""repo_path"": ""crew/ceres.json"", ""family"": ""npc"", ""kind"": ""campaign_seed"", ""version"": 2, ""latched_version"": 2, ""entry_count"": 1 }}
+                                    ]
+                                }}
+                            }}
+                        }}
+                    }}")
+                });
+                ws.PumpMainThread();
+
+                Assert.IsTrue(ws.TryDequeueOutbound(out string readWire));
+                ulong readReqId = JsonNode.Parse(readWire)["d"].ULong("id");
+                ws.InjectSyntheticEnvelope(new MushEnvelope
+                {
+                    Seq = 2,
+                    EventType = "invoke_result",
+                    Data = JsonNode.Parse($@"{{
+                        ""id"": {readReqId},
+                        ""result"": {{
+                            ""service"": ""content_studio"",
+                            ""result"": {{
+                                ""status"": ""document"",
+                                ""id"": ""tacsim.crew.ceres"",
+                                ""repo_path"": ""crew/ceres.json"",
+                                ""latched_version"": 2,
+                                ""retired"": false,
+                                ""content"": {{
+                                    ""manifest"": {{ ""id"": ""tacsim.crew.ceres"", ""version"": 2, ""kind"": ""campaign_seed"", ""requires"": [] }},
+                                    ""entries"": {{
+                                        ""npc.kessler"": {{ ""kind"": ""npc"", ""def"": {{ ""name"": ""Kessler"", ""room"": ""room.c10"", ""room_pack"": ""neighborhood.ceres_freeport"", ""profile"": {{ ""persona"": ""Steady."" }} }} }}
+                                    }}
+                                }}
+                            }}
+                        }}
+                    }}")
+                });
+                ws.PumpMainThread();
+
+                // Edit latched doc -> workspace retains LatchedVersion=2 & historical snapshot emits in preflight
+                string edited = modal.ActiveDocument.ToPrettyJson().Replace("Kessler", "Kessler-III");
+                Assert.IsTrue(modal.ApplyRawJsonText(edited));
+                var stagedCrew = modal.Workspace.Get("tacsim.crew.ceres");
+                Assert.IsNotNull(stagedCrew);
+                Assert.AreEqual(2, stagedCrew.LatchedVersion);
+
+                modal.SetActivePreserveHistorical(true);
+                var preflight = modal.BuildPreflightPayload("main");
+                var pfFiles = preflight["files"].AsArray();
+                Assert.AreEqual(2, pfFiles.Count);
+                Assert.AreEqual("crates/tacsim/content/crew/ceres.json", pfFiles[0].Str("path"));
+                Assert.AreEqual("crates/tacsim/content/crew/ceres-v2.json", pfFiles[1].Str("path"));
+
+                // Stage a second new unit draft directly, then switch back to crew and run RequestCheckAllStaged
+                modal.Workspace.StageEdit(
+                    "tacsim.unit.clipper_mk1",
+                    "units/clipper_mk1.json",
+                    null,
+                    JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.unit.clipper_mk1"",""version"":1},""entries"":{}}"));
+                Assert.AreEqual("tacsim.crew.ceres", modal.SelectedDocumentId);
+
+                int sent = modal.RequestCheckAllStaged();
+                Assert.AreEqual(2, sent);
+                // Active document must NOT be clobbered by batch check loop
+                Assert.AreEqual("tacsim.crew.ceres", modal.SelectedDocumentId);
+
+                // Dequeue both check requests and answer the unit check -> must NOT overwrite active crew document
+                Assert.IsTrue(ws.TryDequeueOutbound(out string chk1));
+                Assert.IsTrue(ws.TryDequeueOutbound(out string chk2));
+                var chkNode1 = JsonNode.Parse(chk1);
+                var chkNode2 = JsonNode.Parse(chk2);
+                ulong unitReqId = chkNode1["d"]["request"]["request"].Str("id") == "tacsim.unit.clipper_mk1"
+                    ? chkNode1["d"].ULong("id")
+                    : chkNode2["d"].ULong("id");
+
+                ws.InjectSyntheticEnvelope(new MushEnvelope
+                {
+                    Seq = 3,
+                    EventType = "invoke_result",
+                    Data = JsonNode.Parse($@"{{
+                        ""id"": {unitReqId},
+                        ""result"": {{
+                            ""service"": ""content_studio"",
+                            ""result"": {{
+                                ""status"": ""checked"",
+                                ""id"": ""tacsim.unit.clipper_mk1"",
+                                ""repo_path"": ""units/clipper_mk1.json"",
+                                ""refusals"": [],
+                                ""digest"": ""aaaa1111bbbb2222"",
+                                ""pack"": {{ ""manifest"": {{ ""id"": ""tacsim.unit.clipper_mk1"", ""version"": 1 }}, ""entries"": {{}} }},
+                                ""cascade"": []
+                            }}
+                        }}
+                    }}")
+                });
+                ws.PumpMainThread();
+
+                Assert.AreEqual("tacsim.crew.ceres", modal.SelectedDocumentId);
+                Assert.AreEqual("Kessler-III", modal.ActiveDocument["entries"]["npc.kessler"]["def"].Str("name"));
+                Assert.IsTrue(modal.Workspace.Get("tacsim.unit.clipper_mk1").IsChecked);
+
+                // OpenPackInEditor switches tab from Workspace to Units and loads staged unit draft cleanly
+                modal.OpenToWorkspace();
+                Assert.AreEqual(ContentStudioTab.Workspace, modal.ActiveTab);
+                modal.OpenPackInEditor("tacsim.unit.clipper_mk1");
+                Assert.AreEqual(ContentStudioTab.Units, modal.ActiveTab);
+                Assert.AreEqual("tacsim.unit.clipper_mk1", modal.SelectedDocumentId);
+                Assert.IsNull(modal.BaselineDocument);
+
+                // Switching back to staged crew draft restores BaselineDocument and LatchedVersion
+                modal.OpenPackInEditor("tacsim.crew.ceres");
+                Assert.AreEqual(ContentStudioTab.Npcs, modal.ActiveTab);
+                Assert.AreEqual(2, modal.LatchedVersion);
+                Assert.IsNotNull(modal.BaselineDocument);
+                Assert.AreEqual("Kessler", modal.BaselineDocument["entries"]["npc.kessler"]["def"].Str("name"));
+            }
+
+            UnityEngine.Object.DestroyImmediate(go);
+        }
     }
 }

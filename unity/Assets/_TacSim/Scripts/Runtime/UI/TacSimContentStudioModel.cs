@@ -609,6 +609,118 @@ namespace TacSim.UI
             return result;
         }
 
+        /// <summary>
+        /// Infer the owning Content Studio sub-tab for a document (live catalog or newly staged)
+        /// so jumping from Workspace or Project Audit lands on the matching visual editor.
+        /// </summary>
+        public ContentStudioTab InferTabForPack(string packId, string repoPath = "", string family = "")
+        {
+            string id = (packId ?? string.Empty).Trim();
+            string path = (repoPath ?? string.Empty).Trim().Replace('\\', '/').TrimStart('/');
+            string fam = (family ?? string.Empty).Trim().ToLowerInvariant();
+            if ((string.IsNullOrEmpty(path) || string.IsNullOrEmpty(fam)) && !string.IsNullOrEmpty(id))
+            {
+                for (int i = 0; i < Packs.Count; i++)
+                {
+                    if (string.Equals(Packs[i].Id, id, StringComparison.Ordinal))
+                    {
+                        if (string.IsNullOrEmpty(path))
+                            path = (Packs[i].RepoPath ?? string.Empty).Trim().Replace('\\', '/').TrimStart('/');
+                        if (string.IsNullOrEmpty(fam))
+                            fam = (Packs[i].Family ?? string.Empty).Trim().ToLowerInvariant();
+                        break;
+                    }
+                }
+            }
+            string rel = path.StartsWith("crates/tacsim/content/", StringComparison.Ordinal)
+                ? path.Substring("crates/tacsim/content/".Length)
+                : path;
+            string relLower = rel.ToLowerInvariant();
+            string pathLower = path.ToLowerInvariant();
+
+            if (id.StartsWith("neighborhood.", StringComparison.Ordinal) ||
+                relLower.StartsWith("atlas/neighborhood.", StringComparison.Ordinal))
+            {
+                return ContentStudioTab.Stations;
+            }
+            if (fam == "look" ||
+                pathLower.StartsWith("crates/mush-pixel/looks/", StringComparison.Ordinal) ||
+                id.StartsWith("look.", StringComparison.Ordinal))
+            {
+                return ContentStudioTab.Looks;
+            }
+            if (fam == "unit" ||
+                relLower.StartsWith("units/", StringComparison.Ordinal) ||
+                id.StartsWith("tacsim.unit.", StringComparison.Ordinal))
+            {
+                return ContentStudioTab.Units;
+            }
+            if (fam == "quest" ||
+                relLower.StartsWith("quests/", StringComparison.Ordinal) ||
+                id.StartsWith("tacsim.quests.", StringComparison.Ordinal))
+            {
+                return ContentStudioTab.Quests;
+            }
+            if (fam == "npc" ||
+                relLower.StartsWith("cast/", StringComparison.Ordinal) ||
+                relLower.StartsWith("crew/", StringComparison.Ordinal) ||
+                relLower.StartsWith("passengers/", StringComparison.Ordinal) ||
+                relLower.StartsWith("lore/", StringComparison.Ordinal))
+            {
+                return ContentStudioTab.Npcs;
+            }
+            if (fam == "corridor" ||
+                relLower.StartsWith("atlas/", StringComparison.Ordinal) ||
+                relLower.StartsWith("corridor/", StringComparison.Ordinal) ||
+                relLower.StartsWith("ports/", StringComparison.Ordinal) ||
+                relLower.StartsWith("relays/", StringComparison.Ordinal) ||
+                relLower.StartsWith("lane/", StringComparison.Ordinal) ||
+                relLower.StartsWith("lanes/", StringComparison.Ordinal) ||
+                relLower.StartsWith("ephemeris/", StringComparison.Ordinal) ||
+                relLower.StartsWith("outer_bodies/", StringComparison.Ordinal))
+            {
+                return ContentStudioTab.Corridor;
+            }
+            return ContentStudioTab.Components;
+        }
+
+        /// <summary>
+        /// Merge live catalog packs for the active tab with newly staged workspace drafts
+        /// belonging to that tab so wizard-created and cloned files stay selectable.
+        /// </summary>
+        public List<StudioPackSummary> BuildTabPackList(ContentStudioTab tab, ContentWorkspaceChangeSet workspace)
+        {
+            var result = FilterPacksForTab(tab);
+            if (workspace == null || workspace.Count == 0) return result;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < result.Count; i++) seen.Add(result[i].Id);
+
+            var staged = workspace.GetAllFiles();
+            var inserted = new List<StudioPackSummary>();
+            for (int i = 0; i < staged.Count; i++)
+            {
+                var sf = staged[i];
+                if (sf == null || string.IsNullOrEmpty(sf.Id) || seen.Contains(sf.Id)) continue;
+                if (tab == ContentStudioTab.Workspace || InferTabForPack(sf.Id, sf.RepoPath) == tab)
+                {
+                    inserted.Add(new StudioPackSummary
+                    {
+                        Id = sf.Id,
+                        RepoPath = sf.RepoPath,
+                        Version = 0,
+                        LatchedVersion = sf.LatchedVersion,
+                    });
+                    seen.Add(sf.Id);
+                }
+            }
+            if (inserted.Count > 0)
+            {
+                inserted.AddRange(result);
+                return inserted;
+            }
+            return result;
+        }
+
         internal static void ReadStringList(JsonNode node, List<string> target)
         {
             var arr = node != null ? node.AsArray() : null;
@@ -737,7 +849,7 @@ namespace TacSim.UI
             return _files.TryGetValue(id, out StagedContentFile f) ? f : null;
         }
 
-        public void StageEdit(string id, string repoPath, JsonNode baselineDoc, JsonNode editedDoc)
+        public void StageEdit(string id, string repoPath, JsonNode baselineDoc, JsonNode editedDoc, int? latchedVersion = null)
         {
             if (string.IsNullOrWhiteSpace(id) || editedDoc == null) return;
             if (!_files.TryGetValue(id, out StagedContentFile entry))
@@ -747,16 +859,26 @@ namespace TacSim.UI
                     Id = id,
                     RepoPath = repoPath ?? string.Empty,
                     BaselinePrettyJson = baselineDoc != null ? baselineDoc.ToPrettyJson() : string.Empty,
+                    LatchedVersion = latchedVersion,
                 };
                 _files[id] = entry;
             }
             if (!string.IsNullOrEmpty(repoPath))
                 entry.RepoPath = repoPath;
+            if (latchedVersion.HasValue)
+                entry.LatchedVersion = latchedVersion;
             entry.CurrentDoc = editedDoc.Clone();
             entry.SignedDoc = null;
             entry.IsChecked = false;
             entry.IsCascade = false;
             entry.Refusals.Clear();
+        }
+
+        public void SetPreserveHistorical(string id, bool preserve)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            if (_files.TryGetValue(id, out StagedContentFile entry))
+                entry.PreserveHistorical = preserve;
         }
 
         public void MarkChecked(
@@ -807,12 +929,14 @@ namespace TacSim.UI
             }
         }
 
-        public void MarkPublished(string id, JsonNode publishedDoc)
+        public void MarkPublished(string id, JsonNode publishedDoc, int? latchedVersion = null)
         {
             if (string.IsNullOrWhiteSpace(id)) return;
             if (_files.TryGetValue(id, out StagedContentFile entry))
             {
                 entry.IsPublished = true;
+                if (latchedVersion.HasValue)
+                    entry.LatchedVersion = latchedVersion;
                 if (publishedDoc != null)
                 {
                     entry.CurrentDoc = publishedDoc.Clone();

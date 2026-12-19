@@ -265,6 +265,116 @@ export function filterPacksForTab(packs: PackSummary[], tab: StudioSubTab): Pack
   });
 }
 
+/**
+ * Infer the owning Content Studio sub-tab for a document (whether loaded from the
+ * live catalog or newly staged via a wizard/cloner) so jumping from Workspace or
+ * Integrity Audit always lands on the matching visual editor.
+ */
+export function inferStudioTabForPack(
+  packId: string,
+  repoPath = "",
+  family = "",
+  catalogPacks: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "family">> = [],
+): StudioSubTab {
+  const id = packId.trim();
+  let path = repoPath.trim().replace(/\\/g, "/").replace(/^\/+/, "");
+  let fam = family.trim().toLowerCase();
+  if ((!path || !fam) && id) {
+    const match = catalogPacks.find((p) => p.id === id);
+    if (match) {
+      if (!path) path = match.repo_path.trim().replace(/\\/g, "/").replace(/^\/+/, "");
+      if (!fam) fam = String(match.family ?? "").trim().toLowerCase();
+    }
+  }
+  const rel = path.startsWith("crates/tacsim/content/")
+    ? path.slice("crates/tacsim/content/".length)
+    : path;
+  const relLower = rel.toLowerCase();
+  const pathLower = path.toLowerCase();
+
+  if (id.startsWith("neighborhood.") || relLower.startsWith("atlas/neighborhood.")) {
+    return "stations";
+  }
+  if (fam === "look" || pathLower.startsWith("crates/mush-pixel/looks/") || id.startsWith("look.")) {
+    return "looks";
+  }
+  if (fam === "unit" || relLower.startsWith("units/") || id.startsWith("tacsim.unit.")) {
+    return "units";
+  }
+  if (fam === "quest" || relLower.startsWith("quests/") || id.startsWith("tacsim.quests.")) {
+    return "quests";
+  }
+  if (
+    fam === "npc" ||
+    relLower.startsWith("cast/") ||
+    relLower.startsWith("crew/") ||
+    relLower.startsWith("passengers/") ||
+    relLower.startsWith("lore/")
+  ) {
+    return "npcs";
+  }
+  if (
+    fam === "corridor" ||
+    relLower.startsWith("atlas/") ||
+    relLower.startsWith("corridor/") ||
+    relLower.startsWith("ports/") ||
+    relLower.startsWith("relays/") ||
+    relLower.startsWith("lane/") ||
+    relLower.startsWith("lanes/") ||
+    relLower.startsWith("ephemeris/") ||
+    relLower.startsWith("outer_bodies/")
+  ) {
+    return "corridor";
+  }
+  if (fam === "component") {
+    return "components";
+  }
+  return "components";
+}
+
+export interface StudioPickerDocument {
+  id: string;
+  repo_path: string;
+  version: number | null;
+  staged: boolean;
+  isNew: boolean;
+}
+
+/**
+ * Merge live catalog packs for the active tab with newly staged workspace drafts
+ * that belong to the same tab so wizard-created or cloned files stay visible and
+ * selectable in the Document picker.
+ */
+export function buildTabDocumentPickerList(
+  packs: PackSummary[],
+  stagedFiles: ReadonlyArray<{ id: string; repoPath: string }>,
+  tab: StudioSubTab,
+): StudioPickerDocument[] {
+  const stagedIds = new Set(stagedFiles.map((f) => f.id));
+  const out: StudioPickerDocument[] = filterPacksForTab(packs, tab).map((p) => ({
+    id: p.id,
+    repo_path: p.repo_path,
+    version: p.version,
+    staged: stagedIds.has(p.id),
+    isNew: false,
+  }));
+  const seen = new Set(out.map((p) => p.id));
+  for (const sf of stagedFiles) {
+    if (seen.has(sf.id)) continue;
+    if (tab === "workspace" || inferStudioTabForPack(sf.id, sf.repoPath, "", packs) === tab) {
+      out.unshift({
+        id: sf.id,
+        repo_path: sf.repoPath,
+        version: null,
+        staged: true,
+        isNew: true,
+      });
+      seen.add(sf.id);
+    }
+  }
+  return out;
+}
+
 /** Bounded undo/redo stack for studio document edits. */
 export class DocumentHistory<T> {
   #undo: string[] = [];

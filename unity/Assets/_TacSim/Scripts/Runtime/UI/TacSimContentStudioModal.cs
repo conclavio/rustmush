@@ -303,6 +303,20 @@ namespace TacSim.UI
             {
                 SetStudioOpen(false);
             }
+            else if (IsStudioOpen && !HasFocusedInput && !otherInputFocused)
+            {
+                bool mod = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+                if (mod)
+                {
+                    bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                    if (Input.GetKeyDown(KeyCode.S) && ActiveDocument != null)
+                        RequestCheck(true);
+                    else if (Input.GetKeyDown(KeyCode.Z) && !shift && History.CanUndo)
+                        UndoEdit();
+                    else if (((Input.GetKeyDown(KeyCode.Z) && shift) || Input.GetKeyDown(KeyCode.Y)) && History.CanRedo)
+                        RedoEdit();
+                }
+            }
             if (IsStudioOpen && _preview3D.IsEnabled)
             {
                 _preview3D.StepTurntable(Time.unscaledDeltaTime);
@@ -388,6 +402,27 @@ namespace TacSim.UI
         {
             SetStudioOpen(true);
             SelectTab(ContentStudioTab.Workspace);
+        }
+
+        public void OpenPackInEditor(string packId)
+        {
+            if (string.IsNullOrWhiteSpace(packId)) return;
+            var staged = Workspace.Get(packId);
+            ActiveTab = Catalog.InferTabForPack(packId, staged != null ? staged.RepoPath : string.Empty);
+            RequestRead(packId);
+            RefreshAllViews();
+        }
+
+        public void SetActivePreserveHistorical(bool preserve)
+        {
+            if (string.IsNullOrWhiteSpace(SelectedDocumentId)) return;
+            Workspace.SetPreserveHistorical(SelectedDocumentId, preserve);
+            RefreshAllViews();
+        }
+
+        public JsonNode BuildPreflightPayload(string baseBranch = "main")
+        {
+            return TacSimContentPrCoordinator.BuildPreflightRequestPayload(Workspace, baseBranch);
         }
 
         public void ApplyWizardResult(WizardResult result)
@@ -566,15 +601,14 @@ namespace TacSim.UI
             int count = TacSimBatchRebalanceModel.ApplyBatchToWorkspace(Workspace, spec, out preview);
             if (count > 0 && !string.IsNullOrEmpty(SelectedDocumentId))
             {
-                var updated = Workspace.GetAllFiles();
-                for (int i = 0; i < updated.Count; i++)
-                {
-                    if (string.Equals(updated[i].Id, SelectedDocumentId, StringComparison.Ordinal))
-                    {
-                        ActiveDocument = JsonNode.Parse(updated[i].CurrentPrettyJson);
-                        break;
-                    }
-                }
+                var updated = Workspace.Get(SelectedDocumentId);
+                if (updated != null && updated.CurrentDoc != null)
+                    ActiveDocument = updated.CurrentDoc.Clone();
+            }
+            if (count > 0)
+            {
+                StatusMessage = preview != null ? "Batch rebalance staged: " + preview.Summary : $"Batch rebalance staged across {count} file(s).";
+                RefreshAllViews();
             }
             return count;
         }
@@ -586,6 +620,18 @@ namespace TacSim.UI
                 ErrorMessage = err;
                 RefreshBanner();
                 return false;
+            }
+            if (!string.IsNullOrEmpty(SelectedDocumentId))
+            {
+                var restored = Workspace.Get(SelectedDocumentId);
+                if (restored != null && restored.CurrentDoc != null)
+                {
+                    ActiveDocument = restored.CurrentDoc.Clone();
+                    LatchedVersion = restored.LatchedVersion ?? LatchedVersion;
+                    ComputedDigest = restored.Digest ?? string.Empty;
+                    _refusals.Clear();
+                    _refusals.AddRange(restored.Refusals);
+                }
             }
             ErrorMessage = string.Empty;
             StatusMessage = $"Restored {count} staged file(s) from workspace snapshot.";
@@ -656,7 +702,7 @@ namespace TacSim.UI
             SelectedEntryId = string.Empty;
             if (tab != ContentStudioTab.Workspace)
             {
-                var packs = Catalog.FilterPacksForTab(tab);
+                var packs = Catalog.BuildTabPackList(tab, Workspace);
                 bool currentMatches = false;
                 for (int i = 0; i < packs.Count; i++)
                 {
@@ -666,7 +712,8 @@ namespace TacSim.UI
                         break;
                     }
                 }
-                if (!currentMatches && packs.Count > 0 && _ws != null && _ws.CanEnqueueOutbound)
+                if (!currentMatches && packs.Count > 0 &&
+                    (Workspace.Get(packs[0].Id) != null || (_ws != null && _ws.CanEnqueueOutbound)))
                 {
                     RequestRead(packs[0].Id);
                 }
@@ -759,9 +806,24 @@ namespace TacSim.UI
             {
                 SelectedDocumentId = staged.Id;
                 SelectedRepoPath = staged.RepoPath;
-                ActiveDocument = staged.CurrentDoc.Clone();
-                ComputedDigest = staged.Digest;
-                SelectedEntryId = string.Empty;
+                StudioPackSummary catMatch = null;
+                for (int i = 0; i < Catalog.Packs.Count; i++)
+                {
+                    if (string.Equals(Catalog.Packs[i].Id, staged.Id, StringComparison.Ordinal))
+                    {
+                        catMatch = Catalog.Packs[i];
+                        break;
+                    }
+                }
+                LatchedVersion = staged.LatchedVersion ?? (catMatch != null ? catMatch.LatchedVersion : null);
+                IsRetired = catMatch != null && catMatch.Retired;
+                BaselineDocument = TryParseBaselineObject(staged.BaselinePrettyJson);
+                ActiveDocument = (staged.SignedDoc ?? staged.CurrentDoc).Clone();
+                ComputedDigest = staged.Digest ?? string.Empty;
+                _refusals.Clear();
+                _refusals.AddRange(staged.Refusals);
+                SelectedEntryId = _pendingEntryFocusId;
+                _pendingEntryFocusId = string.Empty;
                 History.Clear();
                 StatusMessage = $"Loaded staged workspace draft {staged.RepoPath}.";
                 ErrorMessage = string.Empty;
@@ -801,13 +863,29 @@ namespace TacSim.UI
             {
                 var f = staged[i];
                 if (f.CurrentDoc == null) continue;
-                SelectedDocumentId = f.Id;
-                SelectedRepoPath = f.RepoPath;
-                ActiveDocument = f.CurrentDoc.Clone();
-                if (RequestCheck(liveCheck: true) > 0)
+                if (RequestCheckForDocument(f.Id, f.CurrentDoc, liveCheck: true) > 0)
                     sent++;
             }
+            if (sent > 0)
+            {
+                StatusMessage = $"Checking & signing {sent} staged document(s)...";
+                RefreshBanner();
+            }
             return sent;
+        }
+
+        private static JsonNode TryParseBaselineObject(string baselinePrettyJson)
+        {
+            if (string.IsNullOrWhiteSpace(baselinePrettyJson)) return null;
+            try
+            {
+                var parsed = JsonNode.Parse(baselinePrettyJson);
+                return parsed != null && parsed.IsObject ? parsed : null;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         public string BuildCurrentPrBundleJson(string branchSlug = "content-update", string title = "feat(content): Content Studio update")
@@ -837,6 +915,20 @@ namespace TacSim.UI
         {
             if (string.IsNullOrWhiteSpace(SelectedDocumentId) || ActiveDocument == null)
                 return 0;
+            ulong id = RequestCheckForDocument(SelectedDocumentId, ActiveDocument, liveCheck);
+            if (id > 0)
+            {
+                ErrorMessage = string.Empty;
+                StatusMessage = $"Checking & signing {SelectedDocumentId}...";
+                RefreshBanner();
+            }
+            return id;
+        }
+
+        private ulong RequestCheckForDocument(string documentId, JsonNode doc, bool liveCheck)
+        {
+            if (string.IsNullOrWhiteSpace(documentId) || doc == null)
+                return 0;
             if (_ws == null || !_ws.CanEnqueueOutbound)
             {
                 ErrorMessage = "Not connected to server.";
@@ -845,7 +937,7 @@ namespace TacSim.UI
             }
             PruneExpiredPending(Time.realtimeSinceStartup);
             ulong id = _ws.SendContentStudioInvoke(
-                MushProtocol.BuildContentStudioCheckRequest(SelectedDocumentId, ActiveDocument, liveCheck));
+                MushProtocol.BuildContentStudioCheckRequest(documentId, doc, liveCheck));
             if (id == 0)
             {
                 ErrorMessage = "Document exceeds wire frame limit or client offline.";
@@ -855,12 +947,9 @@ namespace TacSim.UI
             _pending[id] = new PendingStudioRequest
             {
                 Op = PendingOp.Check,
-                TargetId = SelectedDocumentId,
+                TargetId = documentId,
                 SentAtRealtime = Time.realtimeSinceStartup,
             };
-            ErrorMessage = string.Empty;
-            StatusMessage = $"Checking & signing {SelectedDocumentId}...";
-            RefreshBanner();
             return id;
         }
 
@@ -998,9 +1087,9 @@ namespace TacSim.UI
 
                 case "checked":
                 {
-                    _refusals.Clear();
-                    ContentStudioCatalog.ReadStringList(result["refusals"], _refusals);
-                    _cascadePacks.Clear();
+                    var checkedRefusals = new List<string>();
+                    ContentStudioCatalog.ReadStringList(result["refusals"], checkedRefusals);
+                    var checkedCascade = new List<CascadePackEntry>();
                     var casArr = result["cascade"].AsArray();
                     if (casArr != null)
                     {
@@ -1008,7 +1097,7 @@ namespace TacSim.UI
                         {
                             var c = casArr[i];
                             if (!c.IsObject) continue;
-                            _cascadePacks.Add(new CascadePackEntry
+                            checkedCascade.Add(new CascadePackEntry
                             {
                                 Id = c.Str("id", string.Empty),
                                 RepoPath = c.Str("repo_path", string.Empty),
@@ -1018,18 +1107,27 @@ namespace TacSim.UI
                             });
                         }
                     }
-                    string checkedId = result.Str("id", SelectedDocumentId);
+                    string checkedId = result.Str("id", req != null && !string.IsNullOrEmpty(req.TargetId) ? req.TargetId : SelectedDocumentId);
                     string checkedRepo = result.Str("repo_path", SelectedRepoPath);
                     string dig = result.ContainsKey("digest") && !result["digest"].IsNull ? result.Str("digest", string.Empty) : string.Empty;
                     JsonNode signedPack = result["pack"].IsObject ? result["pack"].Clone() : null;
-                    ComputedDigest = dig;
-                    if (signedPack != null)
-                        ActiveDocument = signedPack.Clone();
-                    Workspace.MarkChecked(checkedId, checkedRepo, signedPack, dig, _refusals, _cascadePacks);
+                    Workspace.MarkChecked(checkedId, checkedRepo, signedPack, dig, checkedRefusals, checkedCascade);
 
-                    if (_refusals.Count > 0)
+                    bool isActive = string.Equals(checkedId, SelectedDocumentId, StringComparison.Ordinal);
+                    if (isActive)
                     {
-                        ErrorMessage = $"Validation refused ({_refusals.Count}): {_refusals[0]}";
+                        _refusals.Clear();
+                        _refusals.AddRange(checkedRefusals);
+                        _cascadePacks.Clear();
+                        _cascadePacks.AddRange(checkedCascade);
+                        ComputedDigest = dig;
+                        if (signedPack != null)
+                            ActiveDocument = signedPack.Clone();
+                    }
+
+                    if (checkedRefusals.Count > 0)
+                    {
+                        ErrorMessage = $"Validation refused ({checkedRefusals.Count}): {checkedRefusals[0]}";
                         StatusMessage = string.Empty;
                     }
                     else
@@ -1119,7 +1217,7 @@ namespace TacSim.UI
             ComputedDigest = string.Empty;
             ErrorMessage = string.Empty;
             _refusals.Clear();
-            Workspace.StageEdit(SelectedDocumentId, SelectedRepoPath, BaselineDocument, ActiveDocument);
+            Workspace.StageEdit(SelectedDocumentId, SelectedRepoPath, BaselineDocument, ActiveDocument, LatchedVersion);
             OnDocumentEdited?.Invoke(SelectedDocumentId, ActiveDocument);
             RefreshAllViews();
         }
@@ -1154,7 +1252,8 @@ namespace TacSim.UI
             var prev = History.Undo(ActiveDocument);
             if (prev == null) return;
             ActiveDocument = prev;
-            Workspace.StageEdit(SelectedDocumentId, SelectedRepoPath, BaselineDocument, ActiveDocument);
+            ComputedDigest = string.Empty;
+            Workspace.StageEdit(SelectedDocumentId, SelectedRepoPath, BaselineDocument, ActiveDocument, LatchedVersion);
             StatusMessage = "Undid last edit.";
             RefreshAllViews();
         }
@@ -1165,7 +1264,8 @@ namespace TacSim.UI
             var next = History.Redo(ActiveDocument);
             if (next == null) return;
             ActiveDocument = next;
-            Workspace.StageEdit(SelectedDocumentId, SelectedRepoPath, BaselineDocument, ActiveDocument);
+            ComputedDigest = string.Empty;
+            Workspace.StageEdit(SelectedDocumentId, SelectedRepoPath, BaselineDocument, ActiveDocument, LatchedVersion);
             StatusMessage = "Redid edit.";
             RefreshAllViews();
         }
@@ -1828,7 +1928,7 @@ namespace TacSim.UI
         private void RefreshPackList()
         {
             if (_packListContainer == null) return;
-            var packs = Catalog.FilterPacksForTab(ActiveTab);
+            var packs = Catalog.BuildTabPackList(ActiveTab, Workspace);
             int count = Math.Min(packs.Count, MaxPooledListButtons);
             EnsurePooledButtons(_packListContainer, _packButtons, _packButtonLabels, _packButtonIds, count, OnPackButtonClicked);
 
@@ -1842,7 +1942,8 @@ namespace TacSim.UI
                 _packButtonIds[i] = pk.Id;
                 bool selected = string.Equals(pk.Id, SelectedDocumentId, StringComparison.Ordinal);
                 bool staged = Workspace.Get(pk.Id) != null;
-                _packButtonLabels[i].text = $"{(staged ? "* " : string.Empty)}{pk.RepoPath} (v{pk.Version})";
+                string verTag = pk.Version > 0 ? $" (v{pk.Version})" : " [new]";
+                _packButtonLabels[i].text = $"{(staged ? "* " : string.Empty)}{pk.RepoPath}{verTag}";
                 _packButtons[i].GetComponent<Image>().color = selected
                     ? new Color(0.18f, 0.36f, 0.50f)
                     : new Color(0.09f, 0.13f, 0.20f);
@@ -2000,10 +2101,13 @@ namespace TacSim.UI
             {
                 var auditReport = RunProjectAudit();
                 var execDash = RunExecutiveDashboard();
-                _inspectorTitleText.text = $"Source Tree Workspace & Audit ({Workspace.Count} staged | Readiness {auditReport.ReadinessScore}% | Health {execDash.OverallScore}%)";
+                var prReadiness = EvaluateWorkspacePrReadiness();
+                var suggestedMeta = SuggestWorkspacePrMetadata();
+                _inspectorTitleText.text = $"Source Tree Workspace & Audit ({Workspace.Count} staged | PR {prReadiness.Verdict} {prReadiness.Score}% | Health {execDash.OverallScore}%)";
                 var sb = new StringBuilder();
                 sb.AppendLine(auditReport.FormatCompactSummary());
                 sb.AppendLine(execDash.FormatCompactDashboard());
+                sb.AppendLine($"PR Readiness: {prReadiness.Verdict} ({prReadiness.Score}%, risk={prReadiness.HighestRisk}, {prReadiness.PayloadFileCount} file(s))");
                 sb.AppendLine(Workspace.BuildDigestPinSummary());
                 if (!string.IsNullOrEmpty(LastPrBranch))
                     sb.AppendLine($"Last PR Branch: {LastPrBranch}" + (!string.IsNullOrEmpty(LastPrUrl) ? $"  |  {LastPrUrl}" : string.Empty));
@@ -2017,7 +2121,7 @@ namespace TacSim.UI
                 if (activeStaged != null && activeStaged.CurrentDoc != null)
                 {
                     string rawBefore = activeStaged.BaselinePrettyJson ?? string.Empty;
-                    var baseNode = !string.IsNullOrEmpty(rawBefore) ? JsonNode.Parse(rawBefore) : null;
+                    var baseNode = TryParseBaselineObject(rawBefore);
                     var effectiveDoc = activeStaged.SignedDoc ?? activeStaged.CurrentDoc;
                     string beforeStr = baseNode != null && !baseNode.IsNull
                         ? TacSimContentPrCoordinator.FormatStagedFileContent(activeStaged.RepoPath, baseNode)
@@ -2030,7 +2134,13 @@ namespace TacSim.UI
                 }
                 _inspectorSummaryText.text = sb.ToString().TrimEnd();
                 SetFieldLabels("Branch Slug", "PR Title", "PR Bearer Token (blank=Copy Bundle)", "Unified Diff Preview");
-                SetFieldValues("content-update", "feat(content): Content Studio update", string.Empty, diffText);
+                string defaultSlug = Workspace.Count > 0 && !string.IsNullOrWhiteSpace(suggestedMeta.BranchSlug)
+                    ? suggestedMeta.BranchSlug
+                    : "content-update";
+                string defaultTitle = Workspace.Count > 0 && !string.IsNullOrWhiteSpace(suggestedMeta.Title)
+                    ? suggestedMeta.Title
+                    : "feat(content): Content Studio update";
+                SetFieldValues(defaultSlug, defaultTitle, string.Empty, diffText);
                 return;
             }
 
