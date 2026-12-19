@@ -3917,6 +3917,251 @@ namespace TacSim.World
             return true;
         }
 
+        public struct HaulPostReadiness
+        {
+            public string GoodSlug;
+            public string OriginPortId;
+            public string DestPortId;
+            public string DestPortName;
+            public int Quantity;
+            public int FeeCr;
+            public long FeeMinor;
+            public double FeePerTonneCr;
+            public bool HasLockerTelemetry;
+            public bool LockerOpen;
+            public int LockerQty;
+            public int HoldQty;
+            public int MissingLockerQty;
+            public bool IsReady;
+            public string BlockerKind;
+            public string StatusText;
+            public string QuickFixCommand;
+            public string QuickFixLabel;
+            public long UnitRefPriceMinor;
+            public long EstCargoValueMinor;
+            public long EstHaulerBondMinor;
+            public long DestBidMinor;
+            public long EstDestProceedsMinor;
+            public long EstNetAfterFeeMinor;
+        }
+
+        /// <summary>
+        /// Wave NM: Evaluates `+haul/post` pre-flight readiness against authoritative server rules
+        /// (`crates/tacsim/src/services/haul.rs`): distinct destination port, open origin Port Locker,
+        /// sufficient locker stock (with 1-click `@inv/move` staging when carried in ship hold),
+        /// fee escrow affordability, 25% hauler bond estimate (Q-48-42), and destination port bid value.
+        /// </summary>
+        public bool TryEvaluateHaulPostReadiness(
+            int qty,
+            string goodCode,
+            string destPortId,
+            int feeCr,
+            out HaulPostReadiness readiness)
+        {
+            readiness = default;
+            string slug = CanonicalCargoGoodSlug(goodCode);
+            if (string.IsNullOrEmpty(slug) || qty <= 0 || feeCr <= 0)
+                return false;
+
+            string normDest = (destPortId ?? string.Empty).Trim().ToLowerInvariant();
+            string originRaw = !string.IsNullOrEmpty(ActiveVenue) ? ActiveVenue : ShipDockedPort;
+            string originPort = (originRaw ?? string.Empty).Trim().ToLowerInvariant();
+            string destName = !string.IsNullOrEmpty(normDest) ? FormatArrivalPortDisplayName(normDest) : "destination";
+
+            int lockerQty = 0;
+            long lotRefMinor = 0L;
+            if (PortLockerItems != null)
+            {
+                for (int i = 0; i < PortLockerItems.Count; i++)
+                {
+                    var lot = PortLockerItems[i];
+                    if (lot == null || lot.Quantity <= 0) continue;
+                    string g = CanonicalCargoGoodSlug(!string.IsNullOrEmpty(lot.GoodId) ? lot.GoodId : lot.Label);
+                    if (string.Equals(g, slug, StringComparison.OrdinalIgnoreCase))
+                    {
+                        lockerQty += lot.Quantity;
+                        if (lotRefMinor <= 0L && lot.ReferenceMinor > 0L)
+                            lotRefMinor = lot.ReferenceMinor;
+                    }
+                }
+            }
+
+            int holdQty = 0;
+            string holdMoveGoodId = string.Empty;
+            for (int listIdx = 0; listIdx < 2; listIdx++)
+            {
+                var list = listIdx == 0 ? CargoLots : SupplyLots;
+                if (list == null) continue;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var lot = list[i];
+                    if (lot == null || lot.Quantity <= 0) continue;
+                    string g = CanonicalCargoGoodSlug(!string.IsNullOrEmpty(lot.GoodId) ? lot.GoodId : lot.Label);
+                    if (string.Equals(g, slug, StringComparison.OrdinalIgnoreCase))
+                    {
+                        holdQty += lot.Quantity;
+                        if (string.IsNullOrEmpty(holdMoveGoodId) && !string.IsNullOrEmpty(lot.GoodId))
+                            holdMoveGoodId = lot.GoodId;
+                        if (lotRefMinor <= 0L && lot.ReferenceMinor > 0L)
+                            lotRefMinor = lot.ReferenceMinor;
+                    }
+                }
+            }
+
+            long unitRefMinor = 0L;
+            var goodDef = FindGoodByNameOrCode(slug);
+            if (goodDef != null && goodDef.ReferencePriceCr > 0)
+                unitRefMinor = (long)goodDef.ReferencePriceCr * 100L;
+            if (unitRefMinor <= 0L && lotRefMinor > 0L)
+                unitRefMinor = lotRefMinor;
+
+            long destBidMinor = 0L;
+            long fallbackBulletinMinor = 0L;
+            var quotes = GetBulletinQuotesForGood(slug);
+            if (quotes != null)
+            {
+                for (int i = 0; i < quotes.Count; i++)
+                {
+                    var q = quotes[i];
+                    if (q == null) continue;
+                    string qPort = (!string.IsNullOrEmpty(q.PortId) ? q.PortId : (q.Venue ?? string.Empty)).Trim().ToLowerInvariant();
+                    if (!string.IsNullOrEmpty(normDest) && string.Equals(qPort, normDest, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!string.IsNullOrEmpty(q.PortName)) destName = q.PortName;
+                        if (q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L && q.BidQuantity > 0)
+                            destBidMinor = Math.Max(destBidMinor, q.BestBidMinor.Value);
+                    }
+                    if (fallbackBulletinMinor <= 0L)
+                    {
+                        if (q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L)
+                            fallbackBulletinMinor = q.BestAskMinor.Value;
+                        else if (q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L)
+                            fallbackBulletinMinor = q.BestBidMinor.Value;
+                    }
+                }
+            }
+
+            if (unitRefMinor <= 0L && Listings != null)
+            {
+                for (int i = 0; i < Listings.Count; i++)
+                {
+                    var row = Listings[i];
+                    if (row == null || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                    string g = CanonicalCargoGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
+                    if (!string.Equals(g, slug, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!row.IsWantedBid)
+                    {
+                        if (unitRefMinor <= 0L || row.UnitPriceMinor < unitRefMinor)
+                            unitRefMinor = row.UnitPriceMinor;
+                    }
+                    else if (unitRefMinor <= 0L)
+                    {
+                        unitRefMinor = row.UnitPriceMinor;
+                    }
+                }
+            }
+            if (unitRefMinor <= 0L)
+                unitRefMinor = destBidMinor > 0L ? destBidMinor : fallbackBulletinMinor;
+
+            long feeMinor = (long)feeCr * 100L;
+            double feePerTonne = (double)feeCr / qty;
+            long estCargoValueMinor = unitRefMinor > 0L ? unitRefMinor * qty : 0L;
+            long estHaulerBondMinor = estCargoValueMinor > 0L ? (estCargoValueMinor * 250L) / 1000L : 0L;
+            long estDestProceedsMinor = destBidMinor > 0L ? destBidMinor * qty : 0L;
+            long estNetAfterFeeMinor = estDestProceedsMinor > 0L ? estDestProceedsMinor - feeMinor : 0L;
+            int missingLocker = HasPortLocker ? Math.Max(0, qty - lockerQty) : 0;
+
+            bool isReady = true;
+            string blockerKind = "ready";
+            string statusText;
+            string quickFixCmd = string.Empty;
+            string quickFixLbl = string.Empty;
+
+            if (!string.IsNullOrEmpty(originPort) && !string.IsNullOrEmpty(normDest) &&
+                string.Equals(originPort, normDest, StringComparison.OrdinalIgnoreCase))
+            {
+                isReady = false;
+                blockerKind = "same_port";
+                statusText = "A haul goes to another port — pick a different destination.";
+            }
+            else if (HasPortLocker && !PortLockerOpen)
+            {
+                isReady = false;
+                blockerKind = "no_locker";
+                statusText = "No Port Locker open here (+haul ships from your locker).";
+                quickFixCmd = "+locker/open";
+                quickFixLbl = "OPEN LOCKER";
+            }
+            else if (HasPortLocker && PortLockerOpen && lockerQty < qty)
+            {
+                isReady = false;
+                blockerKind = "short_locker";
+                if (holdQty >= missingLocker && !ShipHoldCharterLocked && ShipHoldVaultId > 0 && PortLockerVaultId > 0)
+                {
+                    quickFixCmd = FormatVaultMoveCommand(
+                        ShipHoldVaultId,
+                        PortLockerVaultId,
+                        !string.IsNullOrEmpty(holdMoveGoodId) ? holdMoveGoodId : slug,
+                        missingLocker);
+                    quickFixLbl = $"STOW {missingLocker}t TO LOCKER";
+                    statusText = $"Locker has {lockerQty}/{qty}t {slug} ({holdQty}t in hold — stow {missingLocker}t first).";
+                }
+                else if (holdQty >= missingLocker && ShipHoldCharterLocked)
+                {
+                    statusText = $"Locker has {lockerQty}/{qty}t {slug} (hold cargo is charter-locked).";
+                }
+                else
+                {
+                    statusText = $"Locker has {lockerQty}/{qty}t {slug} (need {missingLocker}t more in locker).";
+                }
+            }
+            else if (CreditsMinor > 0L && feeMinor > CreditsMinor)
+            {
+                isReady = false;
+                blockerKind = "short_credits";
+                statusText = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Fee {0}cr exceeds balance ({1:0.00}cr available).",
+                    feeCr,
+                    CreditsMinor / 100m);
+            }
+            else
+            {
+                statusText = HasPortLocker
+                    ? $"Locker ready ({lockerQty}/{qty}t {slug} -> {destName})"
+                    : $"Haul draft ({qty}t {slug} -> {destName})";
+            }
+
+            readiness = new HaulPostReadiness
+            {
+                GoodSlug = slug,
+                OriginPortId = originPort,
+                DestPortId = normDest,
+                DestPortName = destName,
+                Quantity = qty,
+                FeeCr = feeCr,
+                FeeMinor = feeMinor,
+                FeePerTonneCr = feePerTonne,
+                HasLockerTelemetry = HasPortLocker,
+                LockerOpen = PortLockerOpen,
+                LockerQty = lockerQty,
+                HoldQty = holdQty,
+                MissingLockerQty = missingLocker,
+                IsReady = isReady,
+                BlockerKind = blockerKind,
+                StatusText = statusText,
+                QuickFixCommand = quickFixCmd,
+                QuickFixLabel = quickFixLbl,
+                UnitRefPriceMinor = unitRefMinor,
+                EstCargoValueMinor = estCargoValueMinor,
+                EstHaulerBondMinor = estHaulerBondMinor,
+                DestBidMinor = destBidMinor,
+                EstDestProceedsMinor = estDestProceedsMinor,
+                EstNetAfterFeeMinor = estNetAfterFeeMinor
+            };
+            return true;
+        }
+
         public struct CoopBuyoutForecast
         {
             public long ShortfallMinor;

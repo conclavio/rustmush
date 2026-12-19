@@ -6326,3 +6326,233 @@ export function evaluatePersonalListingBookAudit(
     suggestedRepriceCr,
   };
 }
+
+// ── Wave NM: Shipper Haulage Contract Pre-Flight Readiness & Bond Economics ──
+
+export interface HaulPostReadiness {
+  goodSlug: string;
+  originPortId: string;
+  destPortId: string;
+  destPortName: string;
+  quantity: number;
+  feeCr: number;
+  feeMinor: number;
+  feePerTonneCr: number;
+  hasLockerTelemetry: boolean;
+  lockerOpen: boolean;
+  lockerQty: number;
+  holdQty: number;
+  missingLockerQty: number;
+  isReady: boolean;
+  blockerKind: "ready" | "same_port" | "no_locker" | "short_locker" | "short_credits";
+  statusText: string;
+  quickFixCommand: string | null;
+  quickFixLabel: string | null;
+  unitRefPriceMinor: number;
+  estCargoValueMinor: number;
+  estHaulerBondMinor: number;
+  destBidMinor: number;
+  estDestProceedsMinor: number;
+  estNetAfterFeeMinor: number;
+}
+
+/**
+ * Wave NM: Evaluates `+haul/post` pre-flight readiness against authoritative server rules
+ * (`crates/tacsim/src/services/haul.rs`): distinct destination port, open origin Port Locker,
+ * sufficient locker stock (with 1-click `@inv/move` staging when carried in ship hold),
+ * fee escrow affordability, 25% hauler bond estimate (Q-48-42), and destination port bid value.
+ */
+export function evaluateHaulPostReadiness(
+  qty: number,
+  goodCode: string | null | undefined,
+  destPortId: string | null | undefined,
+  feeCr: number,
+  trade:
+    | Pick<
+        PortTradeSnapshot,
+        "venueId" | "hullPort" | "creditsMinor" | "asks" | "bids" | "marketBulletins" | "locker"
+      >
+    | null
+    | undefined,
+  stowage: StowageSnapshot | null | undefined,
+  goodsById?: ReadonlyMap<string, GoodItemDef> | null,
+): HaulPostReadiness | null {
+  const slug = canonicalCargoGoodSlug(goodCode ?? "");
+  const cleanQty = Math.trunc(qty);
+  const cleanFee = Math.trunc(feeCr);
+  if (!slug || !Number.isFinite(cleanQty) || cleanQty <= 0 || !Number.isFinite(cleanFee) || cleanFee <= 0) {
+    return null;
+  }
+
+  const normDest = (destPortId ?? "").trim().toLowerCase();
+  const originPort = (trade?.venueId || trade?.hullPort || "").trim().toLowerCase();
+  const destEntry = CORRIDOR_DESTINATIONS.find((d) => d.id.toLowerCase() === normDest);
+  let destName = destEntry?.label ?? (normDest || "destination");
+
+  const locker = trade?.locker ?? null;
+  const hasLockerTelemetry = locker !== null;
+  const lockerOpen = Boolean(locker?.open);
+
+  let lockerQty = 0;
+  let lotRefMinor = 0;
+  for (const lot of locker?.items ?? []) {
+    if (!lot || lot.qty <= 0) continue;
+    const g = canonicalCargoGoodSlug(lot.good || lot.label);
+    if (g === slug) {
+      lockerQty += lot.qty;
+      if (lotRefMinor <= 0 && typeof lot.referenceMinor === "number" && lot.referenceMinor > 0) {
+        lotRefMinor = lot.referenceMinor;
+      }
+    }
+  }
+
+  let holdQty = 0;
+  let holdMoveGoodId = "";
+  const holdLists = [stowage?.cargoLines ?? [], stowage?.supplyLines ?? []];
+  for (const list of holdLists) {
+    for (const lot of list) {
+      if (!lot || lot.qty <= 0) continue;
+      const g = canonicalCargoGoodSlug(lot.good || lot.label);
+      if (g === slug) {
+        holdQty += lot.qty;
+        if (!holdMoveGoodId && lot.good) holdMoveGoodId = lot.good;
+        if (lotRefMinor <= 0 && typeof lot.referenceMinor === "number" && lot.referenceMinor > 0) {
+          lotRefMinor = lot.referenceMinor;
+        }
+      }
+    }
+  }
+
+  let unitRefMinor = 0;
+  if (goodsById) {
+    const def = goodsById.get(slug) ?? goodsById.get(`tacsim:${slug}`);
+    if (def && def.referencePriceCr > 0) {
+      unitRefMinor = Math.round(def.referencePriceCr * 100);
+    }
+  }
+  if (unitRefMinor <= 0 && lotRefMinor > 0) {
+    unitRefMinor = lotRefMinor;
+  }
+
+  let destBidMinor = 0;
+  let fallbackBulletinMinor = 0;
+  const quotes =
+    trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
+  for (const q of quotes ?? []) {
+    if (!q) continue;
+    const qPort = (q.portId || q.venue || "").trim().toLowerCase();
+    if (normDest && qPort === normDest) {
+      if (q.portName) destName = q.portName;
+      if (q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
+        destBidMinor = Math.max(destBidMinor, q.bestBidMinor);
+      }
+    }
+    if (fallbackBulletinMinor <= 0) {
+      if (q.bestAskMinor !== null && q.bestAskMinor > 0) fallbackBulletinMinor = q.bestAskMinor;
+      else if (q.bestBidMinor !== null && q.bestBidMinor > 0) fallbackBulletinMinor = q.bestBidMinor;
+    }
+  }
+
+  if (unitRefMinor <= 0) {
+    for (const row of trade?.asks ?? []) {
+      if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
+      const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
+      if (g === slug && (unitRefMinor <= 0 || row.unitPriceMinor < unitRefMinor)) {
+        unitRefMinor = row.unitPriceMinor;
+      }
+    }
+  }
+  if (unitRefMinor <= 0) {
+    for (const row of trade?.bids ?? []) {
+      if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
+      const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
+      if (g === slug && row.unitPriceMinor > unitRefMinor) {
+        unitRefMinor = row.unitPriceMinor;
+      }
+    }
+  }
+  if (unitRefMinor <= 0) {
+    unitRefMinor = destBidMinor > 0 ? destBidMinor : fallbackBulletinMinor;
+  }
+
+  const feeMinor = cleanFee * 100;
+  const feePerTonneCr = cleanFee / cleanQty;
+  const estCargoValueMinor = unitRefMinor > 0 ? unitRefMinor * cleanQty : 0;
+  const estHaulerBondMinor = estCargoValueMinor > 0 ? Math.floor((estCargoValueMinor * 250) / 1000) : 0;
+  const estDestProceedsMinor = destBidMinor > 0 ? destBidMinor * cleanQty : 0;
+  const estNetAfterFeeMinor = estDestProceedsMinor > 0 ? estDestProceedsMinor - feeMinor : 0;
+  const missingLockerQty = hasLockerTelemetry ? Math.max(0, cleanQty - lockerQty) : 0;
+
+  let isReady = true;
+  let blockerKind: HaulPostReadiness["blockerKind"] = "ready";
+  let statusText = "";
+  let quickFixCommand: string | null = null;
+  let quickFixLabel: string | null = null;
+
+  const creditsMinor = trade?.creditsMinor ?? 0;
+
+  if (originPort && normDest && originPort === normDest) {
+    isReady = false;
+    blockerKind = "same_port";
+    statusText = "A haul goes to another port — pick a different destination.";
+  } else if (hasLockerTelemetry && !lockerOpen) {
+    isReady = false;
+    blockerKind = "no_locker";
+    statusText = "No Port Locker open here (+haul ships from your locker).";
+    quickFixCommand = "+locker/open";
+    quickFixLabel = "Open Locker";
+  } else if (hasLockerTelemetry && lockerOpen && lockerQty < cleanQty) {
+    isReady = false;
+    blockerKind = "short_locker";
+    const holdVault = stowage?.vaultId ?? null;
+    const lockerVault = locker?.vaultId ?? null;
+    const charterLocked = Boolean(stowage?.charterLocked);
+    if (holdQty >= missingLockerQty && !charterLocked && holdVault && lockerVault) {
+      const moveCmd = formatVaultMoveCommand(holdVault, lockerVault, holdMoveGoodId || slug, missingLockerQty);
+      if (moveCmd) {
+        quickFixCommand = moveCmd;
+        quickFixLabel = `Stow ${missingLockerQty}t to Locker`;
+      }
+      statusText = `Locker has ${lockerQty}/${cleanQty}t ${slug} (${holdQty}t in hold — stow ${missingLockerQty}t first).`;
+    } else if (holdQty >= missingLockerQty && charterLocked) {
+      statusText = `Locker has ${lockerQty}/${cleanQty}t ${slug} (hold cargo is charter-locked).`;
+    } else {
+      statusText = `Locker has ${lockerQty}/${cleanQty}t ${slug} (need ${missingLockerQty}t more in locker).`;
+    }
+  } else if (creditsMinor > 0 && feeMinor > creditsMinor) {
+    isReady = false;
+    blockerKind = "short_credits";
+    statusText = `Fee ${cleanFee}cr exceeds balance (${(creditsMinor / 100).toFixed(2)}cr available).`;
+  } else {
+    statusText = hasLockerTelemetry
+      ? `Locker ready (${lockerQty}/${cleanQty}t ${slug} → ${destName})`
+      : `Haul draft (${cleanQty}t ${slug} → ${destName})`;
+  }
+
+  return {
+    goodSlug: slug,
+    originPortId: originPort,
+    destPortId: normDest,
+    destPortName: destName,
+    quantity: cleanQty,
+    feeCr: cleanFee,
+    feeMinor,
+    feePerTonneCr,
+    hasLockerTelemetry,
+    lockerOpen,
+    lockerQty,
+    holdQty,
+    missingLockerQty,
+    isReady,
+    blockerKind,
+    statusText,
+    quickFixCommand,
+    quickFixLabel,
+    unitRefPriceMinor: unitRefMinor,
+    estCargoValueMinor,
+    estHaulerBondMinor,
+    destBidMinor,
+    estDestProceedsMinor,
+    estNetAfterFeeMinor,
+  };
+}

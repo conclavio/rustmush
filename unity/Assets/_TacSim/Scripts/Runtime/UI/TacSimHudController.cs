@@ -6455,6 +6455,8 @@ namespace TacSim.UI
                 EconomyPanels?.IngestTabEchoLines(tab, _tabEchoLines[tab]);
                 if (tab == TradeTerminalTab.History)
                     EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
+                else if (tab == TradeTerminalTab.Jobs)
+                    EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
                 else if (tab == TradeTerminalTab.Industry)
                     EconomyPanels?.RefreshIndustryMarginStrip(_boundTradeState);
             }
@@ -6830,6 +6832,7 @@ namespace TacSim.UI
             }
             RefreshDestinationPortButtons(index);
             RefreshSailingOutputBox();
+            EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
         }
 
         private int ResolveCurrentVenuePortIndex()
@@ -7308,6 +7311,7 @@ namespace TacSim.UI
             RefreshTopBarShipVitals();
             RefreshEconomyPanelsQuestGuidance();
             EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
+            EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
             EconomyPanels?.RefreshIndustryMarginStrip(_boundTradeState);
             if (_quickActionsContainer != null &&
                 _lastQuickActionKey != null &&
