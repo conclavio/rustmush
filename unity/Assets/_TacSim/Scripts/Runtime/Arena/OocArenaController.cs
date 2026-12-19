@@ -4041,7 +4041,7 @@ namespace TacSim.Arena
                 : (State.InternalsPct < 50 || minArmor < 35)
                     ? "crippled"
                     : (State.InternalsPct < 90 || minArmor < 75)
-                        ? "scarred"
+                        ? "damaged"
                         : "intact";
             PlayerRig.SetDamageState(ownHealthWord, State.IsWreck);
             PlayerRig.SetHealthBarFraction((minArmor + State.InternalsPct) / 200f, visible: !State.IsWreck);

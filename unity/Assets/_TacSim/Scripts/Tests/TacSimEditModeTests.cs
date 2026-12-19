@@ -29381,7 +29381,7 @@ namespace TacSim.Tests
                 try
                 {
                     Assert.IsTrue(hud.Overlays.ClickSpacePdcToggleForTests());
-                    Assert.AreEqual("+tac/pdc point", cpPdcCmd);
+                    Assert.AreEqual("+tac/pdc manual", cpPdcCmd);
                 }
                 finally
                 {
@@ -29606,14 +29606,13 @@ namespace TacSim.Tests
                 StringAssert.Contains("OBJ B ", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
                 StringAssert.Contains("O'CLOCK)", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
 
-                // Wave CZ: Space 1-click MATCH TGT velocity matching (+helm/match <id>)
+                // Wave CZ + Review B-09: Server `+helm/match` accepts only asteroid cluster pockets A/B/C (refused for ships)
                 string czMatchCmd = null;
                 System.Action<string> czSpaceHandler = c => czMatchCmd = c;
                 hud.Overlays.OnCommandRequested += czSpaceHandler;
                 try
                 {
-                    Assert.IsTrue(hud.Overlays.ClickSpaceMatchLockForTests());
-                    Assert.AreEqual("+helm/match raider_cx", czMatchCmd);
+                    Assert.IsFalse(hud.Overlays.ClickSpaceMatchLockForTests(), "Ship lock without cluster rock must not emit +helm/match");
                     // Wave DA: Unity Space 1-click DECOUPLE (+helm/decouple)
                     Assert.IsTrue(hud.Overlays.ClickSpaceDecoupleForTests());
                     Assert.AreEqual("+helm/decouple", czMatchCmd);
@@ -29738,8 +29737,7 @@ namespace TacSim.Tests
                     Assert.AreEqual("+helm/decouple", dhCmd);
                     Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.B));
                     Assert.AreEqual("+helm/heading 225,-10", dhCmd);
-                    Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.H));
-                    Assert.AreEqual("+helm/match raider_cx", dhCmd);
+                    Assert.IsFalse(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.H), "H must not dispatch +helm/match for ship locks");
                     // Wave DI: J (Aim/Lead slew), O (Align Prograde), Y (Approach Lock) hotkeys
                     Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.O));
                     Assert.AreEqual("+helm/heading 45,10", dhCmd);
@@ -29801,7 +29799,7 @@ namespace TacSim.Tests
                 // Wave DL: Space reticle offensive cycle countdown + thermal warning + incoming torpedo PDC readiness & Ground Optics target damage/vital cue
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 120,
-                    ""heat_permille"": 910, ""pdc_mode"": ""off"",
+                    ""heat_permille"": 910, ""pdc_mode"": ""MAN"",
                     ""fire"": {
                         ""lock_id"": ""raider_cx"",
                         ""lock"": { ""id"": ""raider_cx"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" },
@@ -29825,7 +29823,7 @@ namespace TacSim.Tests
                     ]
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
-                StringAssert.Contains("INCOMING TORP (T-4s)! · PDC OFF!", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+                StringAssert.Contains("INCOMING TORP (T-4s)! · PDC MAN!", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""heading_deg"": 0,
@@ -30509,8 +30507,8 @@ namespace TacSim.Tests
                 {
                     Assert.IsTrue(hud.Overlays.ClickSpaceEvadeUpForTests());
                     Assert.IsTrue(hud.Overlays.ClickSpaceEvadeDownForTests());
-                    CollectionAssert.Contains(ejCmds, "+helm/burn 0,0,5 10");
-                    CollectionAssert.Contains(ejCmds, "+helm/burn 0,0,-5 10");
+                    CollectionAssert.Contains(ejCmds, "+helm/thrust 500,0,0,1000");
+                    CollectionAssert.Contains(ejCmds, "+helm/thrust 500,0,0,-1000");
                 }
                 finally
                 {
@@ -30637,8 +30635,8 @@ namespace TacSim.Tests
                     Assert.IsTrue(hud.Overlays.ClickSpaceEvadeStbdForTests());
                     CollectionAssert.Contains(enCmds, "+helm/heading 45,20");
                     CollectionAssert.Contains(enCmds, "+helm/heading 45,0");
-                    CollectionAssert.Contains(enCmds, "+helm/burn -5,0,0 10");
-                    CollectionAssert.Contains(enCmds, "+helm/burn 0,-5,0 10");
+                    CollectionAssert.Contains(enCmds, "+helm/thrust 500,-1000,0,0");
+                    CollectionAssert.Contains(enCmds, "+helm/thrust 500,0,-1000,0");
                 }
                 finally
                 {
@@ -31735,7 +31733,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("dV 420", fqCoord.Hud.UnitFrames.PlayerSubtitleText);
                 StringAssert.Contains("[IN PDC]", fqCoord.Hud.UnitFrames.TargetSubtitleText);
                 StringAssert.Contains("+150m/s", fqCoord.Hud.UnitFrames.TargetSubtitleText);
-                Assert.AreEqual("MATCH", fqCoord.Hud.UnitFrames.TargetAction3Label);
+                Assert.AreEqual("HAIL", fqCoord.Hud.UnitFrames.TargetAction3Label);
 
                 fqCoord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
                     ""seated"": true, ""match"": 86, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
@@ -31918,7 +31916,7 @@ namespace TacSim.Tests
                 }"));
                 fqCoord.Hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(fqCoord.Hud.Overlays.IsSpaceApproachInteractable);
-                Assert.IsTrue(fqCoord.Hud.Overlays.IsSpaceMatchInteractable);
+                Assert.IsFalse(fqCoord.Hud.Overlays.IsSpaceMatchInteractable, "B-09: MATCH TGT is cluster-pocket only, disabled for ship locks");
                 Assert.IsTrue(fqCoord.Hud.Overlays.IsSpaceDockInteractable);
 
                 fqCoord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -32327,7 +32325,7 @@ namespace TacSim.Tests
                 coord.OnCommandDispatched += cmds.Add;
                 coord.Hud.Overlays.OnArenaCockpitVerbRequested += arenaVerbs.Add;
 
-                // 1. Space Target Unit Frame disables BEAM when lasers blocked and MATCH when dV == 0
+                // 1. Space Target Unit Frame disables BEAM when lasers blocked, keeping SCAN and HAIL active (no invalid ship +helm/match)
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 900, ""delta_v_mps"": 0, ""emcon"": ""combat"",
                     ""fire"": {
@@ -32339,11 +32337,12 @@ namespace TacSim.Tests
                 coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
                 Assert.IsFalse(coord.Hud.UnitFrames.TargetAction1Interactable, "Space Target Frame BEAM must disable when lasers blocked");
                 Assert.IsTrue(coord.Hud.UnitFrames.TargetAction2Interactable, "Space Target Frame SCAN must remain interactable");
-                Assert.IsFalse(coord.Hud.UnitFrames.TargetAction3Interactable, "Space Target Frame MATCH must disable when dV == 0");
+                Assert.IsTrue(coord.Hud.UnitFrames.TargetAction3Interactable, "Space Target Frame HAIL remains interactable at 0 dV");
                 cmds.Clear();
                 coord.Hud.UnitFrames.TriggerTargetAction(0);
+                Assert.AreEqual(0, cmds.Count, "Disabled Space Target Frame BEAM action must not dispatch");
                 coord.Hud.UnitFrames.TriggerTargetAction(2);
-                Assert.AreEqual(0, cmds.Count, "Disabled Space Target Frame actions must not dispatch");
+                CollectionAssert.AreEqual(new[] { "+tac/hail raider_ga" }, cmds);
 
                 // 2. Arena Target Unit Frame disables FIRE and VOLLEY when all weapons are dry, keeping SCAN active
                 coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -32520,7 +32519,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(readyTitles.Exists(t => t.StartsWith("Fire Lasers at Corsair")));
                 Assert.IsTrue(readyTitles.Exists(t => t.StartsWith("Fire Spinal Railgun at Corsair")));
                 Assert.IsTrue(readyTitles.Exists(t => t.StartsWith("Launch Torpedo Salvo at Corsair")));
-                Assert.IsTrue(readyTitles.Exists(t => t.StartsWith("Match Velocity: Corsair")));
+                Assert.IsFalse(readyTitles.Exists(t => t.StartsWith("Match Velocity:")), "B-09: +helm/match is rock-only, never offered for ships");
                 Assert.IsTrue(readyTitles.Exists(t => t.StartsWith("Approach ROCK")));
 
                 cmds.Clear();
@@ -32632,22 +32631,24 @@ namespace TacSim.Tests
                 Assert.IsFalse(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: false), "Rock APPROACH must disable on 0 dV");
                 Assert.IsFalse(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: true), "Rock MATCH must disable on 0 dV");
                 Assert.IsTrue(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(1, secondary: false), "Ship LOCK must stay active on 0 dV");
-                Assert.IsFalse(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(1, secondary: true), "Ship MATCH must disable on 0 dV");
+                Assert.IsTrue(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(1, secondary: true), "Ship HAIL must stay active on 0 dV");
 
                 cmds.Clear();
                 Assert.IsTrue(coord.Hud.OpsDirectory.TriggerDirectoryRowAction(1, secondary: false));
                 CollectionAssert.AreEqual(new[] { "+tac/lock raider_ge" }, cmds);
 
-                // Positive dV re-enables MATCH and rock APPROACH cleanly
+                // Positive dV re-enables rock APPROACH and rock MATCH cleanly (and live ship secondary sends +tac/hail, never +helm/match)
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 180, ""emcon"": ""combat""
                 }"));
                 coord.Hud.OpsDirectory.SetOpen(true);
                 Assert.IsTrue(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: false));
+                Assert.IsTrue(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: true));
                 Assert.IsTrue(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(1, secondary: true));
                 cmds.Clear();
+                Assert.IsTrue(coord.Hud.OpsDirectory.TriggerDirectoryRowAction(0, secondary: true));
                 Assert.IsTrue(coord.Hud.OpsDirectory.TriggerDirectoryRowAction(1, secondary: true));
-                CollectionAssert.AreEqual(new[] { "+helm/match raider_ge" }, cmds);
+                CollectionAssert.AreEqual(new[] { "+helm/match R4", "+tac/hail raider_ge" }, cmds);
 
                 // 2. Arena Active Ops SCAN SECTOR button disables when own chassis is wrecked
                 coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -38151,7 +38152,7 @@ namespace TacSim.Tests
                 var spaceCmds = new System.Collections.Generic.List<string>();
                 coord.OnCommandDispatched += spaceCmds.Add;
 
-                // 1. Space [P] PDC hotkey toggles cleanly from PdcModeLabel (AUTO -> point, POINT -> auto)
+                // 1. Space [P] PDC hotkey toggles cleanly from PdcModeLabel (AUTO -> manual, MAN -> auto)
                 coord.Player.IsSeatedAtHelm = true;
                 coord.SyncStageDirectorForTests(isAboardShip: true);
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
@@ -38160,11 +38161,11 @@ namespace TacSim.Tests
                 }"));
                 spaceCmds.Clear();
                 coord.TriggerSpaceCombatHotkeyForTests("pdc", shiftHeld: false);
-                CollectionAssert.AreEqual(new[] { "+tac/pdc point" }, spaceCmds);
-                Assert.AreEqual("PDC POINT DEFENSE [P]", coord.Hud.FloatingCallouts.LastShownText);
+                CollectionAssert.AreEqual(new[] { "+tac/pdc manual" }, spaceCmds);
+                Assert.AreEqual("PDC MANUAL [P]", coord.Hud.FloatingCallouts.LastShownText);
 
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
-                    ""seated"": true, ""pdc_mode"": ""POINT"", ""emcon"": ""combat"",
+                    ""seated"": true, ""pdc_mode"": ""MAN"", ""emcon"": ""combat"",
                     ""fire"": { ""mounts"": [] }
                 }"));
                 spaceCmds.Clear();
@@ -38994,7 +38995,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(overlays.IsSpaceLockFoeInteractable, "LOCK FOE re-enables when lock moves off hostile");
                 Assert.IsFalse(overlays.IsSpaceLockHulkInteractable, "LOCK HULK disables when nearest derelict is already locked");
                 Assert.IsTrue(overlays.IsSpaceApproachInteractable);
-                Assert.IsTrue(overlays.IsSpaceMatchInteractable);
+                Assert.IsFalse(overlays.IsSpaceMatchInteractable, "B-09: MATCH TGT is rock-pocket only (A/B/C), disabled for derelicts/ships");
                 Assert.IsTrue(overlays.IsSpaceDockInteractable);
 
                 // Engage 6-DOF docking -> APPROACH/MATCH disable, DOCK TGT flips to ABORT DOCK and emits +helm/dock abort
@@ -44792,18 +44793,17 @@ namespace TacSim.Tests
                 overlays.BindControllers(null, coord.ArenaStage, space);
                 overlays.SetHelmSeatedVisible(true);
 
-                // 1. FormatTorpedoAlertHeadline surfaces PDC OFF! and PDC OFFENSE!
-                StringAssert.Contains("PDC OFF!", TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(2, 5, "OFF", 1, 4.0, 0));
-                StringAssert.Contains("PDC OFFENSE!", TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(2, 5, "OFFENSE", 1, 4.0, 1));
+                // 1. FormatTorpedoAlertHeadline surfaces PDC MANUAL! on real server MAN mode
+                StringAssert.Contains("PDC MANUAL!", TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(2, 5, "MAN", 1, 4.0, 0));
 
-                // 2. Healthy ship with PDC OFF & incoming torpedo in PDC range + Customs Picket hail
+                // 2. Healthy ship with PDC MAN & incoming torpedo in PDC range + Customs Picket hail
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""pdc_range_km"": 15,
                     ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }],
-                    ""torpedoes"": [{ ""id"": ""t_ln"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 5 }]
+                    ""torpedoes"": [{ ""id"": ""t_ln"", ""relation"": ""hostile"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 5 }]
                 }"));
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
-                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400, ""pdc_mode"": ""OFF"",
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400, ""pdc_mode"": ""MAN"",
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_ln"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
                 }"));
                 overlays.AppendSpaceCombatEvent(new SpaceCombatEventItem
@@ -44813,21 +44813,21 @@ namespace TacSim.Tests
                     PicketActive = true,
                 });
                 overlays.RefreshSpaceFireCard();
-                Assert.AreEqual("PDC OFF", overlays.SpacePdcToggleLabelSnapshot);
+                Assert.AreEqual("PDC MAN", overlays.SpacePdcToggleLabelSnapshot);
                 StringAssert.Contains("IN PDC (1)", overlays.SpaceTorpedoAlertSnapshot);
-                StringAssert.Contains("PDC OFF!", overlays.SpaceTorpedoAlertSnapshot);
+                StringAssert.Contains("PDC MANUAL!", overlays.SpaceTorpedoAlertSnapshot);
                 StringAssert.Contains("0 DEF LASERS (1 OFF)", overlays.SpaceTorpedoAlertSnapshot);
                 Assert.IsTrue(overlays.IsSpacePicketSubmitInteractable);
                 Assert.IsTrue(overlays.IsSpaceRowTacSubmitPicketInteractable);
 
-                // 3. PDC OFFENSE updates toggle label & torpedo alert warning
+                // 3. Switching back to PDC AUTO clears PDC MANUAL! warning
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
-                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400, ""pdc_mode"": ""OFFENSE"",
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 400, ""pdc_mode"": ""AUTO"",
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_ln"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.AreEqual("PDC OFFENSE", overlays.SpacePdcToggleLabelSnapshot);
-                StringAssert.Contains("PDC OFFENSE!", overlays.SpaceTorpedoAlertSnapshot);
+                Assert.AreEqual("PDC AUTO", overlays.SpacePdcToggleLabelSnapshot);
+                StringAssert.DoesNotContain("PDC MANUAL!", overlays.SpaceTorpedoAlertSnapshot);
 
                 // 4. Active 6-DOF docking disables Customs Submit buttons (both Picket bar and RowTac)
                 space.StartDockingFromFeed(JsonNode.Parse(@"{
@@ -44839,9 +44839,9 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsSpaceRowTacSubmitPicketInteractable, "Active docking must disable RowTac CUSTOMS SUBMIT");
                 space.StopDockingSession();
 
-                // 5. Wrecked hull disables Customs Submit buttons and strips PDC/laser warnings from torpedo alert bar
+                // 5. Disabled hull (even with hull_pct > 0!) disables Customs Submit buttons and strips PDC/laser warnings from torpedo alert bar
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
-                    ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0, ""pdc_mode"": ""OFF"",
+                    ""seated"": true, ""hull_pct"": 55, ""disabled"": true, ""hull_status"": ""disabled"", ""delta_v_mps"": 120, ""pdc_mode"": ""MAN"",
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_ln"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }] }
                 }"));
                 overlays.RefreshSpaceFireCard();
@@ -45467,6 +45467,104 @@ namespace TacSim.Tests
                 Assert.IsTrue(TacSim.Arena.TacSimGroundCombatTactics.EvaluateWeaponFit(w, 200f, 81, 100, false).WouldOverheat);
                 Assert.IsFalse(TacSim.Arena.TacSimGroundCombatTactics.EvaluateThermalTelemetry(80, 100, false, new[] { w }).VolleyWouldOverheat);
                 Assert.IsTrue(TacSim.Arena.TacSimGroundCombatTactics.EvaluateThermalTelemetry(81, 100, false, new[] { w }).VolleyWouldOverheat);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void ReviewPR4_SpaceDisabledHullNeutralLockTorpedoRelationEmconStdBubbleThrustAndRockOnlyMatch()
+        {
+            var rootGo = new UnityEngine.GameObject("ReviewPR4_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+
+                var cmds = new List<string>();
+                coord.OnCommandDispatched += cmds.Add;
+
+                // B-08 + B-24: `disabled: true` with `hull_pct: 65` marks hull wrecked; `emcon: "STD"` normalizes to `"standard"`
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 65, ""disabled"": true, ""hull_status"": ""disabled"",
+                    ""delta_v_mps"": 300, ""emcon"": ""STD"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_1"",
+                        ""lock"": { ""id"": ""raider_1"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""front"" },
+                        ""mounts"": [{ ""id"": ""l1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }]
+                    }
+                }"));
+                Assert.IsTrue(coord.SpaceStage.IsHullWrecked, "B-08: Explicit disabled=true must disable hull even when hull_pct > 0");
+                Assert.AreEqual("standard", coord.SpaceStage.EmconPosture, "B-24: Server STD must normalize to standard");
+                cmds.Clear();
+                coord.TriggerSpaceQuickFireForTests();
+                coord.TriggerSpaceCombatHotkeyForTests("beam", shiftHeld: false);
+                Assert.AreEqual(0, cmds.Count, "B-08: Disabled hull must block weapon fire");
+
+                // B-07 + B-12: Operational hull with neutral lock blocks weapons; hostile torpedo aimed at wingman (> 1 km from self) counts INBOUND while wingman friendly torpedo counts OUTBOUND
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""customs_1"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""kind"": ""ship"", ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""customs_1"", ""label"": ""Customs Corvette"", ""kind"": ""ship"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""B"", ""label"": ""Pocket B"", ""kind"": ""rock"", ""x_km"": 5, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_foe_wingman"", ""relation"": ""hostile"", ""x_km"": 8, ""y_km"": 2, ""z_km"": 0, ""target_x_km"": 15, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 12 },
+                        { ""id"": ""t_ally_salvo"", ""relation"": ""friend"", ""x_km"": 1, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0.2, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 9 }
+                    ]
+                }"));
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 92, ""disabled"": false, ""hull_status"": ""operational"",
+                    ""delta_v_mps"": 300, ""emcon"": ""STD"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""customs_1"",
+                        ""lock"": { ""id"": ""customs_1"", ""label"": ""Customs Corvette"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": [{ ""id"": ""l1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }]
+                    }
+                }"));
+                Assert.IsFalse(coord.SpaceStage.IsHullWrecked);
+                Assert.IsTrue(coord.SpaceStage.IsLockedContactDerelictOrFriendly(out bool isDerelict));
+                Assert.IsFalse(isDerelict);
+                Assert.IsTrue(coord.SpaceStage.IsLockedContactNeutral());
+                Assert.AreEqual(1, coord.SpaceStage.IncomingTorpedoCount, "B-12: Hostile torpedo aimed at wingman must count as inbound");
+                Assert.AreEqual(1, coord.SpaceStage.OutboundTorpedoCount, "B-12: Wingman friendly torpedo must count as outbound");
+                cmds.Clear();
+                coord.TriggerSpaceQuickFireForTests();
+                coord.TriggerSpaceCombatHotkeyForTests("beam", shiftHeld: false);
+                Assert.AreEqual(0, cmds.Count, "B-07: Neutral contact lock must block offensive fire");
+
+                // B-09: Asteroid cluster pocket B selected via mining telemetry -> MATCH TGT emits `+helm/match B`
+                coord.Hud.Overlays.SetHelmSeatedVisible(true);
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 92, ""disabled"": false, ""hull_status"": ""operational"",
+                    ""delta_v_mps"": 300, ""emcon"": ""STD"", ""pdc_mode"": ""AUTO"",
+                    ""mining"": { ""approaching_rock"": ""B"" },
+                    ""fire"": {
+                        ""lock_id"": ""customs_1"",
+                        ""lock"": { ""id"": ""customs_1"", ""label"": ""Customs Corvette"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": [{ ""id"": ""l1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" }]
+                    }
+                }"));
+                coord.Hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(coord.Hud.Overlays.IsSpaceMatchInteractable, "B-09: Cluster pocket B must enable MATCH TGT");
+                cmds.Clear();
+                Assert.IsTrue(coord.Hud.Overlays.ClickSpaceMatchLockForTests());
+                CollectionAssert.AreEqual(new[] { "+helm/match B" }, cmds);
+
+                // B-06: Inside bubble uses directional `+helm/thrust`, decoupled free flight uses `+helm/burn`
+                cmds.Clear();
+                Assert.IsTrue(coord.Hud.Overlays.ClickSpaceEvadeUpForTests());
+                CollectionAssert.AreEqual(new[] { "+helm/thrust 500,0,0,1000" }, cmds);
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }] }"));
+                coord.Hud.Overlays.ObserveSpaceSysLine("Decoupled from corridor leg; free flight active.");
+                cmds.Clear();
+                Assert.IsTrue(coord.Hud.Overlays.ClickSpaceEvadeUpForTests());
+                CollectionAssert.AreEqual(new[] { "+helm/burn 0,0,5 10" }, cmds);
             }
             finally
             {

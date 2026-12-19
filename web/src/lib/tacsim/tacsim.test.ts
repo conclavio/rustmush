@@ -9840,17 +9840,19 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
 
-    // Wave BM: Disabled derelict salvage opportunity bar
+    // Wave BM + Review B-09/B-30: Disabled derelict salvage opportunity bar (no invalid Match Derelict; Tow requires hard-dock clamp)
     const salvageBar = screen.getByLabelText("salvageable derelict opportunity");
     expect(salvageBar.textContent).toContain("Derelict Adrift: Freighter Hulk");
+    expect(screen.queryByRole("button", { name: "Match Derelict" })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Lock Derelict" }));
     expect(sent).toContain("+tac/lock hulk_7");
     await fireEvent.click(screen.getByRole("button", { name: "Approach Derelict" }));
     expect(sent).toContain("+helm/approach hulk_7");
-    await fireEvent.click(screen.getByRole("button", { name: "Match Derelict" }));
-    expect(sent).toContain("+helm/match hulk_7");
     // Wave DT: Orbital contact pills display 3D bearing readout
     expect(screen.getByLabelText("bearing for raider_1").textContent).toContain("000°");
+    expect((screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement).disabled).toBe(true);
+    app.tacsim.spaceClampedDerelict = "hulk_7";
+    await tick();
     await fireEvent.click(screen.getByRole("button", { name: "Tow Salvage" }));
     expect(sent).toContain("+helm/tow hulk_7");
 
@@ -9900,11 +9902,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(screen.getByLabelText("space fire control and mounts").textContent).toContain("▲8.0k");
 
-    // Wave DY: 3D vertical evasion burn buttons emit Z-axis combat burns
+    // Wave DY + Review B-06: Inside a space bubble, 3D vertical evasion burn buttons emit directional `+helm/thrust`
     await fireEvent.click(screen.getByRole("button", { name: "Evade Up" }));
-    expect(sent).toContain("+helm/burn 0,0,5 10");
+    expect(sent).toContain("+helm/thrust 500,0,0,1000");
     await fireEvent.click(screen.getByRole("button", { name: "Evade Down" }));
-    expect(sent).toContain("+helm/burn 0,0,-5 10");
+    expect(sent).toContain("+helm/thrust 500,0,0,-1000");
 
     // Wave EE: Torpedo salvo controls display live magazine count and disable when dry
     app.tacsim.observeSpaceCockpit({
@@ -10741,10 +10743,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     expect((screen.getByRole("button", { name: "Approach Lock" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByLabelText("match velocity with locked target") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByLabelText("match velocity with locked target")).toBeNull();
     expect((screen.getByRole("button", { name: "Dock Lock" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Approach Derelict" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Match Derelict" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Match Derelict" })).toBeNull();
     expect((screen.getByRole("button", { name: "Dock Derelict" }) as HTMLButtonElement).disabled).toBe(true);
 
     const ctAllBtn = screen.getByRole("button", { name: "All" }) as HTMLButtonElement;
@@ -12219,6 +12221,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     app.tacsim.observeSys("[SALVAGE] Tow line and collar clamp released from derelict #42.");
     await tick();
+    // Releasing both tow line and collar clamp keeps Attach Tow & Tow Salvage disabled until re-clamped
+    expect((screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement).disabled).toBe(true);
+    // Re-clamping collar re-enables both buttons cleanly
+    app.tacsim.observeSys("[DOCKING] Hard dock and magnetic collar seal confirmed on derelict Drifter (#42) on frame 120 (dz=20 mm, vz=10 mm/s, spent 2 kg RCS propellant). Run `+helm/tow` to attach salvage tow line.");
+    await tick();
     expect((screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement).disabled).toBe(false);
 
@@ -12664,7 +12672,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const towBtn1 = screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement;
     expect(towBtn1.disabled).toBe(true);
 
-    // Add a derelict to the bubble while hostile stays locked -> Attach Tow targets derelict, never hostile
+    // Add a derelict to the bubble while hostile stays locked -> Attach Tow stays disabled before hard-dock clamp, then targets derelict once clamped
     app.picture.spaceHolotankData = {
       range_km: 100,
       contacts: [
@@ -12676,6 +12684,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     const towBtn2 = screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement;
+    expect(towBtn2.disabled).toBe(true);
+    app.tacsim.spaceClampedDerelict = "hulk_iq";
+    await tick();
     expect(towBtn2.disabled).toBe(false);
     await fireEvent.click(towBtn2);
     expect(onCmd).toHaveBeenCalledWith("+helm/tow hulk_iq");
@@ -12932,6 +12943,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement).disabled).toBe(true);
     const towBtn = screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement;
+    expect(towBtn.disabled).toBe(true);
+    app.tacsim.spaceClampedDerelict = "hulk_iw";
+    await tick();
     expect(towBtn.disabled).toBe(false);
     await fireEvent.click(towBtn);
     expect(onCmd).toHaveBeenCalledWith("+helm/tow hulk_iw");
@@ -13124,7 +13138,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect((screen.getByRole("button", { name: "Approach Lock" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Approach Derelict" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Match Derelict" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Match Derelict" })).toBeNull();
     const abortBtns = screen.getAllByRole("button", { name: "Abort Dock" }) as HTMLButtonElement[];
     expect(abortBtns.length).toBe(2);
     expect(abortBtns[0]!.disabled).toBe(false);
@@ -13319,7 +13333,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     ) as HTMLButtonElement;
     expect(rockPill.disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Sprint +5" }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(false);
+    // Review B-30: Autopilot is disabled inside an active space bubble
+    expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Evade Burn" }) as HTMLButtonElement).disabled).toBe(false);
 
     // 2. Active 6-DOF docking disables combat burns, evade burn, autopilot, run picket, and rock approach pill
@@ -13757,7 +13772,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       "Evade Burn",
       "Lock Derelict",
       "Approach Derelict",
-      "Match Derelict",
       "Dock Derelict",
       "Tow Salvage",
       "Hail",
@@ -13779,7 +13793,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     for (const pdcBtn of within(tacStrip).getAllByRole("button", { name: "Auto Point Defense" }) as HTMLButtonElement[]) {
       expect(pdcBtn.disabled).toBe(true);
     }
-    expect((within(tacStrip).getByRole("button", { name: "match velocity with locked target" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(tacStrip).queryByRole("button", { name: "match velocity with locked target" })).toBeNull();
     expect((within(tacStrip).getByRole("button", { name: "Switch laser_jr laser mode" }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(tacStrip).getByLabelText("space hail message") as HTMLInputElement).disabled).toBe(true);
     expect((within(tacStrip).getByRole("button", { name: /Raider Two/i }) as HTMLButtonElement).disabled).toBe(true);
@@ -14227,7 +14241,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "Clear Lock" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Decoupled" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByLabelText("free-flight autopilot destination") as HTMLSelectElement).disabled).toBe(false);
+    // Review B-30: Autopilot select is disabled while inside an active space bubble with contacts
+    expect((screen.getByLabelText("free-flight autopilot destination") as HTMLSelectElement).disabled).toBe(true);
 
     // 2. Active 6-DOF docking hides alpha strike and disables offensive weapons, salvo, targeting, decouple, silent running, autopilot select, mining laser, and offensive mount rows
     app.picture.spaceDockingData = {
@@ -15076,16 +15091,16 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       hull_pct: 90,
       delta_v_mps: 400,
       thrust_permille: 500,
-      pdc_mode: "OFF",
+      pdc_mode: "MAN",
       fire: { mounts: [{ id: "laser_lm", family: "laser", mode: "offense", state: "ready" }] },
     });
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
 
-    // 1. Healthy burning ship with dV > 0 shows burn endurance & PDC Off button
+    // 1. Healthy burning ship with dV > 0 shows burn endurance & PDC Manual button
     expect(screen.getByLabelText("ship burn endurance")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "PDC Off" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "PDC Manual" })).toBeTruthy();
 
     // 2. 0 dV suppresses phantom burn endurance & Cut Burn button
     app.tacsim.observeSpaceCockpit({
@@ -15093,20 +15108,22 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       hull_pct: 90,
       delta_v_mps: 0,
       thrust_permille: 500,
-      pdc_mode: "OFF",
+      pdc_mode: "MAN",
       fire: { mounts: [{ id: "laser_lm", family: "laser", mode: "offense", state: "ready" }] },
     });
     await tick();
     expect(screen.queryByLabelText("ship burn endurance")).toBeNull();
     expect(screen.queryByLabelText("cut burn thrust to zero")).toBeNull();
 
-    // 3. Wrecked hull with dV > 0 also suppresses burn endurance & Cut Burn
+    // 3. Disabled hull (even with hull_pct > 0!) also suppresses burn endurance & Cut Burn
     app.tacsim.observeSpaceCockpit({
       seated: true,
-      hull_pct: 0,
+      hull_pct: 55,
+      disabled: true,
+      hull_status: "disabled",
       delta_v_mps: 400,
       thrust_permille: 500,
-      pdc_mode: "OFF",
+      pdc_mode: "MAN",
       fire: { mounts: [{ id: "laser_lm", family: "laser", mode: "offense", state: "ready" }] },
     });
     await tick();
@@ -15151,7 +15168,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       seated: true,
       hull_pct: 90,
       delta_v_mps: 400,
-      pdc_mode: "OFF",
+      pdc_mode: "MAN",
       fire: { mounts: [{ id: "laser_ln", family: "laser", mode: "offense", state: "ready" }] },
     });
     app.tacsim.observeSys("Customs picket orders you to heave to for inspection.");
@@ -15159,24 +15176,24 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
 
-    // 1. Healthy undocked with PDC OFF shows PDC Off!, In PDC Range, and enabled Submit Inspection
-    const alertOff = screen.getByLabelText("incoming torpedo alert");
-    expect(alertOff.textContent).toContain("PDC Off!");
-    expect(alertOff.textContent).toContain("In PDC Range (1)");
-    expect(alertOff.querySelector(".torp-chip")?.classList.contains("in-pdc")).toBe(true);
+    // 1. Healthy undocked with PDC MAN shows PDC Manual!, In PDC Range, and enabled Submit Inspection
+    const alertMan = screen.getByLabelText("incoming torpedo alert");
+    expect(alertMan.textContent).toContain("PDC Manual!");
+    expect(alertMan.textContent).toContain("In PDC Range (1)");
+    expect(alertMan.querySelector(".torp-chip")?.classList.contains("in-pdc")).toBe(true);
     const submitBtn = screen.getByRole("button", { name: "Submit Inspection" }) as HTMLButtonElement;
     expect(submitBtn.disabled).toBe(false);
 
-    // 2. PDC OFFENSE shows PDC Offense!
+    // 2. Switching to PDC AUTO clears PDC Manual!
     app.tacsim.observeSpaceCockpit({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 400,
-      pdc_mode: "OFFENSE",
+      pdc_mode: "AUTO",
       fire: { mounts: [{ id: "laser_ln", family: "laser", mode: "offense", state: "ready" }] },
     });
     await tick();
-    expect(screen.getByLabelText("incoming torpedo alert").textContent).toContain("PDC Offense!");
+    expect(screen.getByLabelText("incoming torpedo alert").textContent).not.toContain("PDC Manual!");
 
     // 3. Active docking suppresses In PDC Range & .in-pdc glow and disables Submit Inspection
     app.picture.observeSpaceDocking({
@@ -16841,5 +16858,176 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(fullPrimary.textContent).toContain("Bay Full (4/4)");
 
     deck.unmount();
+  });
+
+  it("Review PR4 + T-5: Visor + PictureView unified keymap (X stops, P sends pdc manual), focused button Space/Tab guard, bubble thrust vs free-flight burn, neutral/seat/hull-disabled/tow guards", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    const helmSpy = vi.spyOn(app, "helm").mockImplementation(() => {});
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 940,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        tacsim: {
+          mode: "ship",
+          hull_id: "#78",
+          hull_name: "Drift Kestrel",
+          room: "bridge",
+          docked: false,
+        },
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 15,
+      bubble_title: "Ceres Corridor Ambush",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_pr4", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 12, y_km: 0, z_km: 0 },
+        { id: "customs_pr4", label: "Customs Cutter", kind: "ship", relation: "neutral", x_km: 14, y_km: 2, z_km: 0 },
+        { id: "hull.42", label: "Hulk 42", kind: "derelict", relation: "neutral", x_km: 9, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 92,
+      disabled: false,
+      hull_status: "operational",
+      delta_v_mps: 350,
+      emcon: "STD",
+      pdc_mode: "AUTO",
+      fire: {
+        lock_id: "raider_pr4",
+        lock: { id: "raider_pr4", label: "Corsair", range_m: 12_000, facet: "front" },
+        mounts: [
+          { id: "laser_1", family: "laser", mode: "offense", state: "ready" },
+          { id: "pdc_1", family: "point_defence", state: "ready" },
+        ],
+      },
+    });
+    app.tacsim.observeSys("[SALVAGE] Tow line locked to disabled derelict #42.");
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // B-24: Server STD lights up Standard EMCON button
+    const stdBtn = screen.getByRole("button", { name: "Standard" }) as HTMLButtonElement;
+    expect(stdBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // B-31: `#42` tow matches `hull.42` contact pill and displays [Towed]
+    const hulkPill = screen.getByRole("button", { name: /Hulk 42/i });
+    expect(hulkPill.textContent).toContain("[Towed]");
+
+    // B-02 + T-5: Pressing X with PictureView mounted inside deck sends `+helm/thrust 0` and NEVER `+tac/torp`; P sends `+tac/pdc manual`
+    onCmd.mockClear();
+    helmSpy.mockClear();
+    await fireEvent.keyDown(window, { key: "x" });
+    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 0");
+    expect(onCmd).not.toHaveBeenCalledWith("+tac/torp");
+    expect(helmSpy).not.toHaveBeenCalledWith("+tac/torp");
+
+    onCmd.mockClear();
+    await fireEvent.keyDown(window, { key: "p" });
+    expect(onCmd).toHaveBeenCalledWith("+tac/pdc manual");
+
+    // B-03 + T-5: Focusing a visor button and pressing Space or Tab sends NOTHING and does not preventDefault
+    const scanBtn = screen.getByRole("button", { name: "Scan" }) as HTMLButtonElement;
+    scanBtn.focus();
+    onCmd.mockClear();
+    const spaceEv = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    scanBtn.dispatchEvent(spaceEv);
+    const tabEv = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    scanBtn.dispatchEvent(tabEv);
+    expect(onCmd).not.toHaveBeenCalled();
+    expect(spaceEv.defaultPrevented).toBe(false);
+    expect(tabEv.defaultPrevented).toBe(false);
+
+    // B-06: Inside bubble, Combat Burn sends directional `+helm/thrust 500,...` (not `+helm/burn`)
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Evade Port" }));
+    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 500,0,1000,0");
+
+    // B-30: Operational ship locked disables Approach Lock & Dock Lock; Helm seat disables Fire Beam & Silent Running
+    expect((screen.getByRole("button", { name: "Approach Lock" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Dock Lock" }) as HTMLButtonElement).disabled).toBe(true);
+    app.tacsim.spaceBridgeSeat = "helm";
+    await tick();
+    expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement).disabled).toBe(true);
+    app.tacsim.spaceBridgeSeat = "command";
+    await tick();
+
+    // B-07: Locking neutral contact disables Fire Beam, Fire Railgun, Launch Torpedo, and offensive mount chip
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 92,
+      disabled: false,
+      hull_status: "operational",
+      delta_v_mps: 350,
+      emcon: "STD",
+      pdc_mode: "AUTO",
+      fire: {
+        lock_id: "customs_pr4",
+        lock: { id: "customs_pr4", label: "Customs Cutter", range_m: 14_000, facet: "front" },
+        mounts: [{ id: "laser_1", family: "laser", mode: "offense", state: "ready" }],
+      },
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // B-08: Explicit disabled:true with hull_pct:65 disables ship controls
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 65,
+      disabled: true,
+      hull_status: "disabled",
+      delta_v_mps: 350,
+      emcon: "STD",
+      pdc_mode: "AUTO",
+      fire: {
+        lock_id: "raider_pr4",
+        lock: { id: "raider_pr4", label: "Corsair", range_m: 12_000, facet: "front" },
+        mounts: [{ id: "laser_1", family: "laser", mode: "offense", state: "ready" }],
+      },
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Scan" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Evade Port" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // B-06: Decoupled free flight outside a bubble sends `+helm/burn` and enables Autopilot
+    app.picture.spaceHolotankData = null;
+    app.tacsim.spaceDecoupled = true;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 92,
+      disabled: false,
+      hull_status: "operational",
+      delta_v_mps: 350,
+      emcon: "STD",
+      pdc_mode: "AUTO",
+      fire: { mounts: [] },
+    });
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: /Tactical/i }));
+    await tick();
+    expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(false);
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Evade Port" }));
+    expect(onCmd).toHaveBeenCalledWith("+helm/burn 0,5,0 10");
+
+    deck.unmount();
+    helmSpy.mockRestore();
   });
 });

@@ -1737,7 +1737,7 @@ namespace TacSim.Core
         {
             if (ActiveStage != TacSimActiveStage.ShipHelmSeated || SpaceStage == null || SpaceStage.IsDockingActive)
                 return;
-            if (SpaceStage.HasHullVitals && SpaceStage.HullIntegrityPct <= 0)
+            if (SpaceStage.IsHullWrecked)
             {
                 Hud?.FloatingCallouts?.ShowCallout("HULL WRECKED — SYSTEMS OFFLINE", new Color(1f, 0.34f, 0.28f, 1f), 1.4f);
                 return;
@@ -1746,8 +1746,11 @@ namespace TacSim.Core
             {
                 if (SpaceStage.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict))
                 {
+                    string reason = lockedIsDerelict
+                        ? "SALVAGE HULK — FIRE BLOCKED"
+                        : (SpaceStage.IsLockedContactNeutral() ? "NEUTRAL CONTACT — FIRE BLOCKED" : "FRIENDLY TARGET — FIRE BLOCKED");
                     Hud?.FloatingCallouts?.ShowCallout(
-                        lockedIsDerelict ? "SALVAGE HULK — FIRE BLOCKED" : "FRIENDLY TARGET — FIRE BLOCKED",
+                        reason,
                         new Color(0.42f, 0.90f, 0.78f, 1f),
                         1.2f);
                     return;
@@ -1766,7 +1769,7 @@ namespace TacSim.Core
         {
             if (ActiveStage != TacSimActiveStage.ShipHelmSeated || SpaceStage == null || SpaceStage.IsDockingActive)
                 return;
-            if (SpaceStage.HasHullVitals && SpaceStage.HullIntegrityPct <= 0)
+            if (SpaceStage.IsHullWrecked)
             {
                 Hud?.FloatingCallouts?.ShowCallout("HULL WRECKED — SYSTEMS OFFLINE", new Color(1f, 0.34f, 0.28f, 1f), 1.4f);
                 return;
@@ -1774,8 +1777,11 @@ namespace TacSim.Core
             if ((actionKey == "beam" || actionKey == "torp" || actionKey == "railgun") &&
                 SpaceStage.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict))
             {
+                string reason = lockedIsDerelict
+                    ? "SALVAGE HULK — FIRE BLOCKED"
+                    : (SpaceStage.IsLockedContactNeutral() ? "NEUTRAL CONTACT — FIRE BLOCKED" : "FRIENDLY TARGET — FIRE BLOCKED");
                 Hud?.FloatingCallouts?.ShowCallout(
-                    lockedIsDerelict ? "SALVAGE HULK — FIRE BLOCKED" : "FRIENDLY TARGET — FIRE BLOCKED",
+                    reason,
                     new Color(0.42f, 0.90f, 0.78f, 1f),
                     1.2f);
                 return;
@@ -1830,7 +1836,7 @@ namespace TacSim.Core
                         : (actionKey == "pdc"
                             ? (string.Equals(cmd, "+tac/pdc auto", StringComparison.OrdinalIgnoreCase)
                                 ? (shiftHeld ? "PDC AUTO ENGAGED [SHIFT+P]" : "PDC AUTO ENGAGED [P]")
-                                : "PDC POINT DEFENSE [P]")
+                                : "PDC MANUAL [P]")
                             : "TACTICAL SCAN PING [R]")));
             Color col = actionKey == "pdc"
                 ? new Color(0.35f, 0.92f, 1f, 1f)
@@ -2480,11 +2486,13 @@ namespace TacSim.Core
                             act1Cb,
                             "SCAN",
                             () => ExecutePlayerCommand("+tac/scan"),
-                            "MATCH",
-                            () => ExecutePlayerCommand(safeMatchToken ? $"+helm/match {safeMatchId}" : "+helm/match"),
+                            lockedIsDerelict ? "APPROACH" : "HAIL",
+                            lockedIsDerelict
+                                ? (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+helm/approach {safeMatchId}" : "+helm/approach"))
+                                : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/hail {safeMatchId}" : "+tac/hail")),
                             action1Interactable: spaceAct1Ok,
                             action2Interactable: !spaceWrecked,
-                            action3Interactable: !spaceWrecked && !spaceDryDv);
+                            action3Interactable: !spaceWrecked && (!lockedIsDerelict || !spaceDryDv));
                     }
                     else if (!string.IsNullOrEmpty(SpaceStage?.SelectedRockId))
                     {

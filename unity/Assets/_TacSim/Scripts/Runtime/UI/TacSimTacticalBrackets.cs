@@ -707,7 +707,7 @@ namespace TacSim.UI
             bool hasLiveLockId = !string.IsNullOrEmpty(liveLockId);
             int used = 0;
             bool spaceDryDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
-            bool spaceWrecked = _space.HasHullVitals && _space.HullIntegrityPct <= 0;
+            bool spaceWrecked = _space.IsHullWrecked;
             for (int i = 0; i < blips.Count && used < MaxBrackets; i++)
             {
                 var b = blips[i];
@@ -811,7 +811,7 @@ namespace TacSim.UI
             Color pipCol = new Color(0.42f, 0.88f, 1.0f, 0.50f);
             Color txtCol = new Color(0.70f, 0.92f, 1.0f, 0.92f);
             string status;
-            if (_space.HasHullVitals && _space.HullIntegrityPct <= 0)
+            if (_space.IsHullWrecked)
             {
                 pipCol = new Color(1.0f, 0.24f, 0.20f, 0.94f);
                 txtCol = new Color(1.0f, 0.36f, 0.30f, 1.0f);
@@ -825,7 +825,7 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(_space.PdcModeLabel))
                 {
                     string pdcUp = _space.PdcModeLabel.Trim().ToUpperInvariant();
-                    bool pdcGap = pdcUp == "OFF" || pdcUp == "MAN" || pdcUp == "MANUAL" || pdcUp == "OFFENSE";
+                    bool pdcGap = pdcUp == "MAN" || pdcUp == "MANUAL";
                     pdcTag = pdcGap ? $" · PDC {pdcUp}!" : $" · PDC {pdcUp}";
                 }
                 string torpDistTag = _space.NearestIncomingTorpedoKm > 0.05
@@ -1472,7 +1472,10 @@ namespace TacSim.UI
                 string bandPart = !string.IsNullOrEmpty(ct.Band) ? $" {ct.Band.ToUpperInvariant()}" : string.Empty;
                 string dmgPart = string.Equals(ct.HealthWord, "crippled", StringComparison.OrdinalIgnoreCase)
                     ? " · CRIT"
-                    : (string.Equals(ct.HealthWord, "scarred", StringComparison.OrdinalIgnoreCase) ? " · SCAR" : string.Empty);
+                    : (string.Equals(ct.HealthWord, "damaged", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(ct.HealthWord, "scarred", StringComparison.OrdinalIgnoreCase)
+                        ? " · DMG"
+                        : string.Empty);
                 IReadOnlyList<string> scanTable = ct.ConditionTable >= 0 && ct.ConditionTable < st.ScanTables.Count
                     ? st.ScanTables[ct.ConditionTable]
                     : null;
@@ -2702,15 +2705,16 @@ namespace TacSim.UI
                             dmgTag = " · VITAL!";
                         else if (string.Equals(locked.HealthWord, "crippled", StringComparison.OrdinalIgnoreCase))
                             dmgTag = " · CRIT";
-                        else if (string.Equals(locked.HealthWord, "scarred", StringComparison.OrdinalIgnoreCase))
-                            dmgTag = " · SCAR";
+                        else if (string.Equals(locked.HealthWord, "damaged", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(locked.HealthWord, "scarred", StringComparison.OrdinalIgnoreCase))
+                            dmgTag = " · DMG";
                         else if (!string.IsNullOrEmpty(locked.ConditionBands))
                         {
                             string lowBands = locked.ConditionBands.ToLowerInvariant();
                             if (lowBands.IndexOf('r') >= 0 || lowBands.IndexOf('d') >= 0)
                                 dmgTag = " · CRIT";
                             else if (lowBands.IndexOf('y') >= 0)
-                                dmgTag = " · SCAR";
+                                dmgTag = " · DMG";
                         }
                     }
                     string movTag = locked != null && locked.Moving ? " · MOV" : string.Empty;

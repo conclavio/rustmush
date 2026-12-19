@@ -146,7 +146,9 @@ namespace TacSim.Space
         public Transform BowDockingCameraAnchor { get; private set; }
 
         public bool IsDockingActive => ActiveDockingSession != null;
-        public bool IsHullWrecked => HasHullVitals && HullIntegrityPct <= 0;
+        public bool HasExplicitHullDisabled { get; private set; }
+        public bool IsExplicitHullDisabled { get; private set; }
+        public bool IsHullWrecked => HasExplicitHullDisabled ? IsExplicitHullDisabled : (HasHullVitals && HullIntegrityPct <= 0);
         public DockingClientSession ActiveDockingSession { get; private set; }
         public bool GuidanceAssistEnabled { get; set; }
         public bool KeyboardSuspended { get; set; }
@@ -386,8 +388,27 @@ namespace TacSim.Space
                 if (string.Equals(b.Id, lockId, StringComparison.OrdinalIgnoreCase))
                 {
                     isDerelict = b.IsDerelict;
-                    return b.IsDerelict || b.IsFriendly;
+                    // Review B-07: Server `verify_hostile_fire_allowed` refuses Own, Friend, Neutral, Unknown, and Derelicts.
+                    return b.IsDerelict || b.IsFriendly || !b.IsHostile;
                 }
+            }
+            return false;
+        }
+
+        public bool IsLockedContactNeutral()
+        {
+            string lockId = ActiveLock != null && !string.IsNullOrEmpty(ActiveLock.ShipId)
+                ? ActiveLock.ShipId
+                : LockedContactId;
+            if (string.IsNullOrEmpty(lockId))
+                return false;
+            for (int i = 0; i < _radarBlips.Count; i++)
+            {
+                var b = _radarBlips[i];
+                if (b.IsRock || b.IsTorpedo || string.IsNullOrEmpty(b.Id))
+                    continue;
+                if (string.Equals(b.Id, lockId, StringComparison.OrdinalIgnoreCase))
+                    return !b.IsDerelict && !b.IsFriendly && !b.IsHostile;
             }
             return false;
         }
@@ -2454,11 +2475,12 @@ namespace TacSim.Space
             Vector3 torpPos = OrbitalStageOrigin + ComputeRelativeStageOffset(tp, obsXKm, obsYKm, obsZKm, defaultRadius: 65f, index: index);
             Vector3 aimTargetPos = OrbitalStageOrigin;
             bool isOutbound = false;
-            string torpRel = tp.Str("relation", tp.Str("iff", string.Empty));
+            string torpRel = tp.Str("relation", tp.Str("iff", string.Empty)).Trim();
+            bool hasExplicitRelation = tp.ContainsKey("friendly") || !string.IsNullOrEmpty(torpRel);
             if (tp.Bool("friendly", false) ||
                 torpRel.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 torpRel.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                string.Equals(torpRel.Trim(), "own", StringComparison.OrdinalIgnoreCase))
+                string.Equals(torpRel, "own", StringComparison.OrdinalIgnoreCase))
             {
                 isOutbound = true;
             }
@@ -2473,8 +2495,13 @@ namespace TacSim.Space
                 hasTorpTargetKm = true;
                 torpTgtOffXKm = tx - obsXKm;
                 torpTgtOffYKm = ty - obsYKm;
-                double distToObsKm = Math.Sqrt((tx - obsXKm) * (tx - obsXKm) + (ty - obsYKm) * (ty - obsYKm) + (tz - obsZKm) * (tz - obsZKm));
-                isOutbound |= distToObsKm > 1.0;
+                // Review B-12: Trust server party relation directly; only fall back to distance heuristic
+                // for legacy frames that omit `relation`/`iff`/`friendly`.
+                if (!hasExplicitRelation)
+                {
+                    double distToObsKm = Math.Sqrt((tx - obsXKm) * (tx - obsXKm) + (ty - obsYKm) * (ty - obsYKm) + (tz - obsZKm) * (tz - obsZKm));
+                    isOutbound |= distToObsKm > 1.0;
+                }
                 var tgtNode = JsonNode.NewObject();
                 tgtNode["x_km"] = JsonNode.FromDouble(tx);
                 tgtNode["y_km"] = JsonNode.FromDouble(ty);
@@ -3389,8 +3416,33 @@ namespace TacSim.Space
                 _hasLastCockpitSpeed = true;
             }
 
-            EmconPosture = cockpit.Str("emcon", EmconPosture);
+            string rawEmcon = cockpit.Str("emcon", EmconPosture).Trim();
+            if (string.Equals(rawEmcon, "std", StringComparison.OrdinalIgnoreCase))
+                EmconPosture = "standard";
+            else if (!string.IsNullOrEmpty(rawEmcon))
+                EmconPosture = rawEmcon.ToLowerInvariant();
+            if (cockpit.ContainsKey("disabled") && !cockpit["disabled"].IsNull)
+            {
+                HasExplicitHullDisabled = true;
+                IsExplicitHullDisabled = cockpit.Bool("disabled", false);
+            }
+            else if (cockpit.ContainsKey("hull_status") && !cockpit["hull_status"].IsNull)
+            {
+                string hs = cockpit.Str("hull_status", string.Empty).Trim().ToLowerInvariant();
+                if (hs == "disabled" || hs == "operational")
+                {
+                    HasExplicitHullDisabled = true;
+                    IsExplicitHullDisabled = hs == "disabled";
+                }
+            }
+            else if (cockpit.ContainsKey("hull_pct"))
+            {
+                HasExplicitHullDisabled = false;
+                IsExplicitHullDisabled = false;
+            }
             bool hasVitals = cockpit.ContainsKey("hull_pct") ||
+                             cockpit.ContainsKey("disabled") ||
+                             cockpit.ContainsKey("hull_status") ||
                              cockpit.ContainsKey("heat_permille") ||
                              cockpit.ContainsKey("delta_v_mps") ||
                              cockpit.ContainsKey("pdc_mode");
@@ -3404,9 +3456,11 @@ namespace TacSim.Space
                 HasDeltaV = cockpit.ContainsKey("delta_v_mps");
                 DeltaVMps = Math.Max(0, cockpit.Int("delta_v_mps", DeltaVMps));
                 string pdcRaw = cockpit.Str("pdc_mode", string.Empty).Trim().ToUpperInvariant();
-                if (!string.IsNullOrEmpty(pdcRaw))
-                    PdcModeLabel = pdcRaw;
-                bool vitalsCrit = HullIntegrityPct < 30 || HeatPermille >= 950;
+                if (pdcRaw == "AUTO")
+                    PdcModeLabel = "AUTO";
+                else if (pdcRaw == "MAN" || pdcRaw == "MANUAL")
+                    PdcModeLabel = "MAN";
+                bool vitalsCrit = IsHullWrecked || HullIntegrityPct < 30 || HeatPermille >= 950;
                 if (vitalsCrit && !_wasSpaceVitalsCritical)
                     OnSpaceCriticalAlarm?.Invoke("vitals_critical");
                 _wasSpaceVitalsCritical = vitalsCrit;

@@ -79,7 +79,11 @@ import {
   evaluateDockingTelemetry,
   evaluateSpaceAlphaStrike,
   extractOrbitalHolotankSummary,
+  isSpaceDockingActive,
+  isSpaceHullDisabled,
   nextSpaceEmconPosture,
+  normalizeSpaceHullToken,
+  spaceSeatHasChannel,
   summarizeBeamReadiness,
   summarizeSpinalInventory,
   summarizeTorpedoInventory,
@@ -2393,17 +2397,11 @@ export class GameApp {
       }
     }
 
-    const paletteSpaceHullWrecked =
-      typeof this.tacsim.spaceFire?.hullPct === "number" &&
-      Number.isFinite(this.tacsim.spaceFire.hullPct) &&
-      this.tacsim.spaceFire.hullPct <= 0;
-    const paletteDockingActive =
-      this.picture.spaceMode === "docking" ||
-      (this.picture.spaceDockingData !== null &&
-        typeof this.picture.spaceDockingData === "object" &&
-        (this.picture.spaceDockingData as { active?: unknown }).active !== false &&
-        (this.picture.spaceDockingData as { closed?: unknown }).closed !== true &&
-        (this.picture.spaceDockingData as { refused?: unknown }).refused !== true);
+    const paletteSpaceHullWrecked = isSpaceHullDisabled(this.tacsim.spaceFire);
+    const paletteDockingActive = isSpaceDockingActive(
+      this.picture.spaceMode,
+      this.picture.spaceDockingData,
+    );
     const paletteActiveVoyage = Boolean(this.tacsim.trade?.voyage);
     const palettePlanBlocked = paletteSpaceHullWrecked || paletteDockingActive;
     const paletteAshoreBlocked =
@@ -3172,18 +3170,8 @@ export class GameApp {
         detail: "exit",
         keywords: "arena leave exit pod",
       });
-    } else if (
-      this.picture.spaceMode === "docking" ||
-      (this.picture.spaceDockingData !== null &&
-        typeof this.picture.spaceDockingData === "object" &&
-        (this.picture.spaceDockingData as { active?: unknown }).active !== false &&
-        (this.picture.spaceDockingData as { closed?: unknown }).closed !== true &&
-        (this.picture.spaceDockingData as { refused?: unknown }).refused !== true)
-    ) {
-      const spaceHullWrecked =
-        this.tacsim.spaceFire.hullPct !== null &&
-        Number.isFinite(this.tacsim.spaceFire.hullPct) &&
-        this.tacsim.spaceFire.hullPct <= 0;
+    } else if (isSpaceDockingActive(this.picture.spaceMode, this.picture.spaceDockingData)) {
+      const spaceHullWrecked = isSpaceHullDisabled(this.tacsim.spaceFire);
       const dockHud = evaluateDockingTelemetry(this.picture.spaceDockingData);
       if (!spaceHullWrecked) {
         if (dockHud?.closureDanger) {
@@ -3225,9 +3213,11 @@ export class GameApp {
       !this.tacsim.ambient.settledPad
     ) {
       const sf = this.tacsim.spaceFire;
-      const spaceHullWrecked =
-        sf.hullPct !== null && Number.isFinite(sf.hullPct) && sf.hullPct <= 0;
+      const spaceHullWrecked = isSpaceHullDisabled(sf);
       const curBridgeSeat = (this.tacsim.spaceBridgeSeat ?? "").trim().toLowerCase();
+      const canMoveSeat = spaceSeatHasChannel(curBridgeSeat, "movement");
+      const canSensorsSeat = spaceSeatHasChannel(curBridgeSeat, "sensors");
+      const canFireSeat = spaceSeatHasChannel(curBridgeSeat, "fire");
       if (!spaceHullWrecked) {
       const dryDv = sf.deltaVMps !== null && sf.deltaVMps <= 0;
       const beamsBlocked = summarizeBeamReadiness(sf.mounts).isBlocked;
@@ -3280,18 +3270,30 @@ export class GameApp {
               cockpitRel === "friendly" ||
               cockpitRel === "ally" ||
               cockpitRel === "own";
+        const lockIsNeutral =
+          lockedContact !== null
+            ? !lockedContact.isDerelict && !lockedContact.isFriendly && !lockedContact.isHostile && !lockedContact.isRock
+            : lockedCockpitContact !== null &&
+              !lockIsDerelict &&
+              !lockIsFriendly &&
+              cockpitRel !== "hostile" &&
+              cockpitRel !== "foe" &&
+              cockpitRel !== "enemy";
         const lockNonThreat =
           lockIsDerelict ||
           lockIsFriendly ||
+          lockIsNeutral ||
           lockedContact?.isRock === true ||
           lockedCockpitContact?.kind === "rock";
-        combatItems.push({
-          command: "+tac/lock off",
-          label: `Clear Target Lock (${lockLabel})`,
-          detail: "+tac/lock off",
-          keywords: `space combat target lock clear unlock off ${lockLabel} ${lockId}`,
-        });
-        if (!lockNonThreat) {
+        if (canSensorsSeat) {
+          combatItems.push({
+            command: "+tac/lock off",
+            label: `Clear Target Lock (${lockLabel})`,
+            detail: "+tac/lock off",
+            keywords: `space combat target lock clear unlock off ${lockLabel} ${lockId}`,
+          });
+        }
+        if (canFireSeat && !lockNonThreat) {
           const alpha = evaluateSpaceAlphaStrike(sf.mounts, lockId, 1);
           if (alpha.commands.length >= 2) {
             const alphaLabel =
@@ -3307,7 +3309,7 @@ export class GameApp {
             });
           }
         }
-        if (!lockNonThreat && !beamsBlocked) {
+        if (canFireSeat && !lockNonThreat && !beamsBlocked) {
           combatItems.push({
             command: `+tac/beam ${lockId}`,
             label: `Fire Lasers (${lockLabel})`,
@@ -3315,7 +3317,7 @@ export class GameApp {
             keywords: `space weapons beam laser fire ${lockLabel}`,
           });
         }
-        if (!lockNonThreat && !spinalBlocked) {
+        if (canFireSeat && !lockNonThreat && !spinalBlocked) {
           combatItems.push({
             command: `+tac/railgun ${lockId}`,
             label: `Fire Spinal Railgun (${lockLabel})`,
@@ -3323,7 +3325,7 @@ export class GameApp {
             keywords: `space weapons railgun spinal slug ${lockLabel}`,
           });
         }
-        if (!lockNonThreat && !torpsBlocked) {
+        if (canFireSeat && !lockNonThreat && !torpsBlocked) {
           combatItems.push({
             command: `+tac/torp ${lockId}`,
             label: `Launch Torpedo Salvo (${lockLabel})`,
@@ -3331,7 +3333,7 @@ export class GameApp {
             keywords: `space weapons torpedo salvo launch ${lockLabel}`,
           });
         }
-        if (lockIsFriendly) {
+        if (canSensorsSeat && (lockIsFriendly || lockIsNeutral)) {
           combatItems.push({
             command: `+tac/hail ${lockId}`,
             label: `Hail ${lockLabel}`,
@@ -3339,13 +3341,9 @@ export class GameApp {
             keywords: `space comms hail friendly ally radio ${lockLabel}`,
           });
         }
-        if (!dryDv) {
-          combatItems.push({
-            command: `+helm/match ${lockId}`,
-            label: `Match Velocity (${lockLabel})`,
-            detail: `+helm/match ${lockId}`,
-            keywords: `space helm match velocity ${lockLabel}`,
-          });
+        const lockedKnownNotDerelict =
+          (lockedContact !== null || lockedCockpitContact !== null) && !lockIsDerelict;
+        if (canMoveSeat && !dryDv && !lockedKnownNotDerelict) {
           combatItems.push({
             command: `+helm/approach ${lockId}`,
             label: `Approach Lock (${lockLabel})`,
@@ -3359,9 +3357,11 @@ export class GameApp {
             keywords: `space helm dock capture ${lockLabel}`,
           });
         }
-        const lockedKnownNotDerelict =
-          (lockedContact !== null || lockedCockpitContact !== null) && !lockIsDerelict;
-        if (!lockedKnownNotDerelict && !this.tacsim.spaceTowTarget) {
+        const towClamped =
+          Boolean(this.tacsim.spaceClampedDerelict) &&
+          normalizeSpaceHullToken(this.tacsim.spaceClampedDerelict) ===
+            normalizeSpaceHullToken(lockId);
+        if (canMoveSeat && !lockedKnownNotDerelict && !this.tacsim.spaceTowTarget && towClamped) {
           const towCmd = buildSalvageTowCommand(lockId, false);
           combatItems.push({
             command: towCmd,
@@ -3420,18 +3420,26 @@ export class GameApp {
           keywords: "space pdc laser offense attack fire mode",
         });
       }
-      combatItems.push({
-        command: "+tac/pdc auto",
-        label: "Point Defense Auto",
-        detail: "+tac/pdc auto",
-        keywords: "space pdc auto defense",
-      });
-      combatItems.push({
-        command: "+tac/pdc point",
-        label: "Point Defense Screen",
-        detail: "+tac/pdc point",
-        keywords: "space pdc point defense intercept",
-      });
+      if (canFireSeat) {
+        combatItems.push({
+          command: "+tac/pdc auto",
+          label: "Point Defense Auto",
+          detail: "+tac/pdc auto",
+          keywords: "space pdc auto defense",
+        });
+        combatItems.push({
+          command: "+tac/pdc manual",
+          label: "Point Defense Manual",
+          detail: "+tac/pdc manual",
+          keywords: "space pdc manual defense control",
+        });
+        combatItems.push({
+          command: "+tac/pdc point",
+          label: "All Lasers Point Defense",
+          detail: "+tac/pdc point",
+          keywords: "space pdc point defense intercept",
+        });
+      }
       const nextEmcon = nextSpaceEmconPosture(sf.emcon);
       combatItems.push({
         command: `+helm/emcon ${nextEmcon}`,
