@@ -4,6 +4,8 @@
   import type { JsonValue } from "../lib/proto";
   import type { CatalogData } from "../lib/content/store";
   import {
+    ARENA_SCENARIO_PRESETS,
+    type ArenaScenarioPresetId,
     MAX_ARENA_UNITS,
     MAX_HOLD_RADIUS_CELLS,
     MAX_KEY_SPOTS,
@@ -12,6 +14,7 @@
     addArenaTankSpawn,
     addArenaWaypointNode,
     analyzeArenaPack,
+    applyArenaScenarioPreset,
     holdSquareOverlapsEntryZone,
     mirrorRedToBlueSpawns,
     moveArenaKeySpot,
@@ -47,6 +50,7 @@
   let newSpotName = $state("North Ridge");
   let newSpotX = $state(128);
   let newSpotY = $state(140);
+  let selectedPresetId = $state<ArenaScenarioPresetId>("crossroads_basin");
 
   const report = $derived.by(() => analyzeArenaPack(doc));
   const routeAudit = $derived.by(() => auditArenaRoutes(doc));
@@ -94,6 +98,22 @@
       <span class="pill" class:ok={report.mustersConnected} class:warn={!report.mustersConnected}>
         Waypoints: <strong>{arena.waypointNodes.length} nodes · {report.roadNetworkKm} km · {report.connectedComponents} comp</strong>
       </span>
+      <select
+        class="preset-select"
+        aria-label="Arena tactical scenario preset"
+        bind:value={selectedPresetId}
+      >
+        {#each ARENA_SCENARIO_PRESETS as preset (preset.id)}
+          <option value={preset.id}>{preset.label}</option>
+        {/each}
+      </select>
+      <button
+        type="button"
+        class="action-btn"
+        onclick={() => onChange(applyArenaScenarioPreset(doc, selectedPresetId))}
+      >
+        Apply Scenario Preset
+      </button>
       <button
         type="button"
         class="action-btn"
@@ -813,5 +833,13 @@
   }
   .muted {
     color: #94a3b8;
+  }
+  .preset-select {
+    background: rgba(2, 6, 23, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    color: #f8fafc;
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 11px;
   }
 </style>

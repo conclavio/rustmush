@@ -1131,3 +1131,247 @@ export function removeArenaTankSpawn(
   );
   return next;
 }
+
+export type ArenaScenarioPresetId =
+  | "crossroads_basin"
+  | "twin_ridge_corridor"
+  | "citadel_siege"
+  | "recon_skirmish";
+
+export interface ArenaScenarioPresetMeta {
+  id: ArenaScenarioPresetId;
+  label: string;
+}
+
+export const ARENA_SCENARIO_PRESETS: readonly ArenaScenarioPresetMeta[] = [
+  { id: "crossroads_basin", label: "Crossroads Basin (3v3 Classic Hold)" },
+  { id: "twin_ridge_corridor", label: "Twin Ridge Corridor (4v4 Dual-Lane)" },
+  { id: "citadel_siege", label: "Central Citadel (5v5 Heavy Armor)" },
+  { id: "recon_skirmish", label: "Fast Recon Skirmish (2v2 Light)" },
+] as const;
+
+/**
+ * Apply one of 4 mathematically symmetric battlefield scenario presets scaled to
+ * the arena's grid dimensions, guaranteeing 0m Red-vs-Blue arrival delta, 100%
+ * road-graph connectivity, and zero spawn/entry-zone/hold-radius conflicts.
+ */
+export function applyArenaScenarioPreset(
+  doc: JsonValue,
+  presetId: ArenaScenarioPresetId | string,
+): JsonValue {
+  const probe = locateArenaEntry(doc);
+  if (!probe) return doc;
+  const next = cloneJson(doc);
+  const located = locateArenaEntry(next)!;
+  const cols = Math.max(64, Math.min(MAX_ARENA_SIDE, Math.round(asNumber(located.def.cols, 256))));
+  const rows = Math.max(64, Math.min(MAX_ARENA_SIDE, Math.round(asNumber(located.def.rows, 256))));
+
+  const midX = Math.floor(cols / 2);
+  const midY = Math.floor(rows / 2);
+  const zoneHalfW = Math.max(6, Math.min(10, Math.floor(cols * 0.035)));
+  const redX = Math.max(zoneHalfW + 2, Math.floor(cols * 0.08));
+  const blueX = Math.min(cols - 1 - zoneHalfW - 2, 2 * midX - redX);
+  const effectiveRedX = 2 * midX - blueX;
+  const zoneY0 = Math.max(4, Math.floor(rows * 0.25));
+  const zoneY1 = Math.min(rows - 5, Math.floor(rows * 0.75));
+  const flankOffsetY = Math.max(16, Math.floor(rows * 0.25));
+  const gateOffsetX = Math.max(20, Math.floor((midX - effectiveRedX) * 0.5));
+
+  const redZone = {
+    team: "red",
+    x0: Math.max(0, effectiveRedX - zoneHalfW),
+    y0: zoneY0,
+    x1: Math.min(midX - 16, effectiveRedX + zoneHalfW),
+    y1: zoneY1,
+  };
+  const blueZone = {
+    team: "blue",
+    x0: Math.max(midX + 16, blueX - zoneHalfW),
+    y0: zoneY0,
+    x1: Math.min(cols - 1, blueX + zoneHalfW),
+    y1: zoneY1,
+  };
+
+  let nodes: Array<{ id: string; x: number; y: number }>;
+  let edges: Array<[string, string]>;
+  let spots: Array<{ name: string; x: number; y: number }>;
+  let modes: Array<{ mode: string; spot: string; radius_cells: number; hold_ms: number }>;
+  let teamUnits: string[];
+
+  if (presetId === "twin_ridge_corridor") {
+    const northY = Math.min(rows - 12, midY + flankOffsetY);
+    const southY = Math.max(12, midY - flankOffsetY);
+    nodes = [
+      { id: "muster_red", x: effectiveRedX, y: midY },
+      { id: "red_staging", x: effectiveRedX + gateOffsetX, y: midY },
+      { id: "north_pass", x: midX, y: northY },
+      { id: "south_pass", x: midX, y: southY },
+      { id: "blue_staging", x: blueX - gateOffsetX, y: midY },
+      { id: "muster_blue", x: blueX, y: midY },
+    ];
+    edges = [
+      ["muster_red", "red_staging"],
+      ["red_staging", "north_pass"],
+      ["red_staging", "south_pass"],
+      ["north_pass", "south_pass"],
+      ["north_pass", "blue_staging"],
+      ["south_pass", "blue_staging"],
+      ["blue_staging", "muster_blue"],
+    ];
+    spots = [
+      { name: "North Pass", x: midX, y: northY },
+      { name: "South Pass", x: midX, y: southY },
+    ];
+    modes = [
+      { mode: "hold_north", spot: "North Pass", radius_cells: 5, hold_ms: 90_000 },
+      { mode: "hold_south", spot: "South Pass", radius_cells: 5, hold_ms: 90_000 },
+    ];
+    teamUnits = [
+      "tacsim.unit.line_tank",
+      "tacsim.unit.line_tank",
+      "tacsim.unit.walker_med",
+      "tacsim.unit.scout_mk1",
+    ];
+  } else if (presetId === "citadel_siege") {
+    const northY = Math.min(rows - 12, midY + flankOffsetY);
+    const southY = Math.max(12, midY - flankOffsetY);
+    nodes = [
+      { id: "muster_red", x: effectiveRedX, y: midY },
+      { id: "west_gate", x: effectiveRedX + gateOffsetX, y: midY },
+      { id: "north_flank", x: midX, y: northY },
+      { id: "citadel", x: midX, y: midY },
+      { id: "south_flank", x: midX, y: southY },
+      { id: "east_gate", x: blueX - gateOffsetX, y: midY },
+      { id: "muster_blue", x: blueX, y: midY },
+    ];
+    edges = [
+      ["muster_red", "west_gate"],
+      ["west_gate", "citadel"],
+      ["west_gate", "north_flank"],
+      ["west_gate", "south_flank"],
+      ["north_flank", "citadel"],
+      ["south_flank", "citadel"],
+      ["citadel", "east_gate"],
+      ["north_flank", "east_gate"],
+      ["south_flank", "east_gate"],
+      ["east_gate", "muster_blue"],
+    ];
+    spots = [
+      { name: "Citadel Plaza", x: midX, y: midY },
+      { name: "North Flank", x: midX, y: northY },
+      { name: "South Flank", x: midX, y: southY },
+    ];
+    modes = [{ mode: "hold", spot: "Citadel Plaza", radius_cells: 8, hold_ms: 180_000 }];
+    teamUnits = [
+      "tacsim.unit.line_tank",
+      "tacsim.unit.line_tank",
+      "tacsim.unit.line_tank",
+      "tacsim.unit.walker_med",
+      "tacsim.unit.scout_mk1",
+    ];
+  } else if (presetId === "recon_skirmish") {
+    const northY = Math.min(rows - 12, midY + flankOffsetY);
+    const southY = Math.max(12, midY - flankOffsetY);
+    nodes = [
+      { id: "muster_red", x: effectiveRedX, y: midY },
+      { id: "relay_alpha", x: midX, y: northY },
+      { id: "relay_center", x: midX, y: midY },
+      { id: "relay_beta", x: midX, y: southY },
+      { id: "muster_blue", x: blueX, y: midY },
+    ];
+    edges = [
+      ["muster_red", "relay_alpha"],
+      ["muster_red", "relay_center"],
+      ["muster_red", "relay_beta"],
+      ["relay_alpha", "muster_blue"],
+      ["relay_center", "muster_blue"],
+      ["relay_beta", "muster_blue"],
+    ];
+    spots = [
+      { name: "Center Relay", x: midX, y: midY },
+      { name: "Alpha Dish", x: midX, y: northY },
+      { name: "Beta Dish", x: midX, y: southY },
+    ];
+    modes = [{ mode: "hold", spot: "Center Relay", radius_cells: 5, hold_ms: 60_000 }];
+    teamUnits = ["tacsim.unit.scout_mk1", "tacsim.unit.light_tank"];
+  } else {
+    // crossroads_basin
+    const northY = Math.min(rows - 12, midY + flankOffsetY);
+    const southY = Math.max(12, midY - flankOffsetY);
+    nodes = [
+      { id: "muster_red", x: effectiveRedX, y: midY },
+      { id: "north_ridge", x: midX, y: northY },
+      { id: "xroads", x: midX, y: midY },
+      { id: "south_ford", x: midX, y: southY },
+      { id: "muster_blue", x: blueX, y: midY },
+    ];
+    edges = [
+      ["muster_red", "north_ridge"],
+      ["muster_red", "xroads"],
+      ["muster_red", "south_ford"],
+      ["north_ridge", "muster_blue"],
+      ["xroads", "muster_blue"],
+      ["south_ford", "muster_blue"],
+    ];
+    spots = [
+      { name: "Crossroads", x: midX, y: midY },
+      { name: "North Ridge", x: midX, y: northY },
+      { name: "South Ford", x: midX, y: southY },
+    ];
+    modes = [{ mode: "hold", spot: "Crossroads", radius_cells: 6, hold_ms: 120_000 }];
+    teamUnits = [
+      "tacsim.unit.line_tank",
+      "tacsim.unit.line_tank",
+      "tacsim.unit.scout_mk1",
+    ];
+  }
+
+  const tanks: Array<{
+    id: string;
+    name: string;
+    team: string;
+    x: number;
+    y: number;
+    heading_mdeg: number;
+    unit: string;
+  }> = [];
+  const count = teamUnits.length;
+  const spanY = Math.max(4, zoneY1 - zoneY0 - 4);
+  for (let i = 0; i < count; i++) {
+    const sy =
+      count === 1
+        ? midY
+        : Math.round(zoneY0 + 2 + (spanY * i) / (count - 1));
+    tanks.push({
+      id: `red_${i + 1}`,
+      name: `Red Unit ${i + 1}`,
+      team: "red",
+      x: effectiveRedX,
+      y: sy,
+      heading_mdeg: 90_000,
+      unit: teamUnits[i]!,
+    });
+  }
+  for (let i = 0; i < count; i++) {
+    const sy =
+      count === 1
+        ? midY
+        : Math.round(zoneY0 + 2 + (spanY * i) / (count - 1));
+    tanks.push({
+      id: `blue_${i + 1}`,
+      name: `Blue Unit ${i + 1}`,
+      team: "blue",
+      x: blueX,
+      y: sy,
+      heading_mdeg: 270_000,
+      unit: teamUnits[i]!,
+    });
+  }
+
+  located.def.entry_zones = [redZone, blueZone];
+  located.def.key_spots = spots;
+  located.def.waypoints = { nodes, edges };
+  located.def.modes = modes;
+  located.def.tanks = tanks;
+  return next;
+}

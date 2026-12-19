@@ -1259,6 +1259,15 @@ namespace TacSim.UI
                 _onCommitDoc?.Invoke(next, $"Removed arena spawn '{tankId}'.");
         }
 
+        public bool TriggerApplyArenaScenarioPreset(string presetId)
+        {
+            if (_doc == null || string.IsNullOrWhiteSpace(presetId)) return false;
+            var next = TacSimArenaStudioModel.ApplyScenarioPreset(_doc, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied arena tactical scenario preset '{presetId}'.");
+            return true;
+        }
+
         private void RenderMindScript(List<(string label, float pct, string value, Color color)> bars)
         {
             string source = _doc.Str("source", string.Empty);
