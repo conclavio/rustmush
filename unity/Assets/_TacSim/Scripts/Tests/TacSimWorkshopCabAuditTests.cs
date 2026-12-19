@@ -47,7 +47,7 @@ namespace TacSim.Tests
             var doc = JsonNode.Parse(@"{
                 ""version"": 1,
                 ""templates"": {
-                    ""tank_cab"": {
+                    ""armour_cab"": {
                         ""applies"": [""tacsim.unit.line_tank"", ""tacsim.unit.biped_mk1""],
                         ""logistics"": { ""berths"": 2, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 150 },
                         ""interior"": { ""space"": ""cab"", ""store"": ""locker"", ""rooms"": [{ ""id"": ""cab"" }, { ""id"": ""locker"" }] }
@@ -99,8 +99,8 @@ namespace TacSim.Tests
             var badAnchorDoc = JsonNode.Parse(@"{
                 ""version"": 1,
                 ""templates"": {
-                    ""scout_cab"": {
-                        ""applies"": [""tacsim.unit.scout""],
+                    ""armour_cab"": {
+                        ""applies"": [""tacsim.unit.scout_mk1""],
                         ""logistics"": { ""berths"": 1, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 220 },
                         ""interior"": { ""space"": ""ghost_cab"", ""store"": ""ghost_store"", ""rooms"": [{ ""id"": ""cockpit"" }] }
                     }
@@ -110,6 +110,49 @@ namespace TacSim.Tests
             var fixedAnchor = TacSimWorkshopCabAuditModel.RepairCabTemplateConflicts(badAnchorDoc, out int anchorFixes);
             Assert.That(anchorFixes, Is.EqualTo(2));
             Assert.That(TacSimWorkshopCabAuditModel.AuditCabTemplates(fixedAnchor).Findings.Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void WorkshopTariffDivCeilAndUpperBoundsAndCanonicalCabClasses()
+        {
+            var divCeilDoc = JsonNode.Parse(@"{
+                ""version"": 1,
+                ""tariff"": {
+                    ""cost_per_structural_point_repair"": 100,
+                    ""duration_ic_per_structural_point_repair"": 36,
+                    ""base_cost_reconstruct_section"": 2000000000,
+                    ""base_duration_ic_reconstruct_section"": 3000000,
+                    ""cost_repair_component"": 20000,
+                    ""duration_ic_repair_component"": 7200,
+                    ""labor_cost_replace_component"": 99010,
+                    ""duration_ic_replace_component"": 14400,
+                    ""cost_per_ammo_round"": 25,
+                    ""duration_ic_rearm_component"": 1800,
+                    ""min_multiplier_permille"": 500,
+                    ""max_multiplier_permille"": 1010
+                }
+            }");
+            var rep = TacSimWorkshopCabAuditModel.AuditWorkshopTariff(divCeilDoc);
+            Assert.That(rep.ExceedsBayCeiling, Is.True);
+            Assert.That(rep.RefitMaxCr, Is.EqualTo(1000.01));
+            Assert.That(rep.Findings.FindAll(f => f.Code == "RATE_EXCEEDS_LOADER_MAX").Count, Is.EqualTo(2));
+
+            var clamped = TacSimWorkshopCabAuditModel.ClampTariffToBayCeiling(divCeilDoc, out _);
+            Assert.That(TacSimWorkshopCabAuditModel.AuditWorkshopTariff(clamped).ErrorCount, Is.EqualTo(0));
+
+            var badCab = JsonNode.Parse(@"{
+                ""version"": 2,
+                ""templates"": {
+                    ""custom_cab"": {
+                        ""applies"": [""tacsim.unit.line_tank""],
+                        ""logistics"": { ""berths"": 1, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 220 },
+                        ""interior"": { ""space"": ""cab"", ""store"": ""locker"", ""rooms"": [{ ""id"": ""cab"" }, { ""id"": ""locker"" }] }
+                    }
+                }
+            }");
+            var cabRep = TacSimWorkshopCabAuditModel.AuditCabTemplates(badCab);
+            Assert.That(cabRep.Findings.Exists(f => f.Code == "INVALID_TEMPLATE_VERSION"), Is.True);
+            Assert.That(cabRep.Findings.Exists(f => f.Code == "UNKNOWN_TEMPLATE_CLASS"), Is.True);
         }
     }
 }

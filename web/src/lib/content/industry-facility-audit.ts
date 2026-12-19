@@ -5,6 +5,9 @@ import { computeRecipeEconomics } from "./catalog-editor";
 import type { GoodCatalogEntry } from "./store";
 
 export const KNOWN_OUTPUT_LOTS = ["pooled", "each"] as const;
+/** Engine bounds from `crates/tacsim/src/pack.rs` (`MAX_RECIPE_LINES`, `MAX_RECIPE_UNITS`). */
+export const MAX_RECIPE_LINES = 16;
+export const MAX_RECIPE_UNITS = 1_000_000_000;
 
 export interface IndustryFacilitySummary {
   facility: string;
@@ -76,6 +79,29 @@ function findNonPositiveUnitCommodities(lines: unknown): string[] {
   return bad;
 }
 
+function findOverMaxUnitCommodities(lines: unknown): string[] {
+  if (!Array.isArray(lines)) return [];
+  const bad: string[] = [];
+  for (const raw of lines) {
+    const rec = asRecord(raw);
+    const comm = typeof rec.commodity === "string" ? rec.commodity.trim() : "";
+    const units = typeof rec.units === "number" && Number.isFinite(rec.units) ? rec.units : 0;
+    if (comm && units > MAX_RECIPE_UNITS && !bad.includes(comm)) {
+      bad.push(comm);
+    }
+  }
+  return bad;
+}
+
+function compareOrdinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function isKitCommodity(id: string, goodById: Map<string, GoodCatalogEntry>): boolean {
+  if (id.startsWith("tacsim.hull_kit.")) return true;
+  return goodById.get(id)?.class === "kit";
+}
+
 function findSelfCycleCommodities(inputs: unknown, outputs: unknown): string[] {
   if (!Array.isArray(inputs) || !Array.isArray(outputs)) return [];
   const inSet = new Set<string>();
@@ -101,6 +127,8 @@ export function auditIndustryPack(
 ): IndustryPackAuditReport {
   const root = asRecord(doc);
   const entries = asRecord(root.entries);
+  const goodById = new Map<string, GoodCatalogEntry>();
+  for (const g of goodsCatalog) goodById.set(g.id, g);
 
   interface RecipeEval {
     id: string;
@@ -112,7 +140,9 @@ export function auditIndustryPack(
     dupInputs: string[];
     dupOutputs: string[];
     nonPositiveUnitComms: string[];
+    overMaxUnitComms: string[];
     selfCycleComms: string[];
+    outputsKit: boolean;
     grossMarginCr: number;
     marginPct: number;
     crPerHour: number;
@@ -141,6 +171,7 @@ export function auditIndustryPack(
       ? def.work_units
       : 0;
     const outputLots = typeof def.output_lots === "string" ? def.output_lots : null;
+    const outputsKit = econ.outputs.some((o) => isKitCommodity(o.commodity, goodById));
     evals.push({
       id,
       label,
@@ -156,7 +187,14 @@ export function auditIndustryPack(
           ...findNonPositiveUnitCommodities(def.outputs),
         ]),
       ),
+      overMaxUnitComms: Array.from(
+        new Set([
+          ...findOverMaxUnitCommodities(def.inputs),
+          ...findOverMaxUnitCommodities(def.outputs),
+        ]),
+      ),
       selfCycleComms: findSelfCycleCommodities(def.inputs, def.outputs),
+      outputsKit,
       grossMarginCr: econ.grossMarginCr,
       marginPct: econ.marginPct,
       crPerHour: econ.valuePerWorkUnitCr,
@@ -181,7 +219,7 @@ export function auditIndustryPack(
   }
 
   const positiveRates = evals
-    .filter((e) => e.unknownCommodities.length === 0 && e.crPerHour > 0)
+    .filter((e) => !e.outputsKit && e.unknownCommodities.length === 0 && e.crPerHour > 0)
     .map((e) => e.crPerHour);
   const medianCrPerHour = Number(median(positiveRates).toFixed(1));
   const outlierThreshold =
@@ -220,6 +258,15 @@ export function auditIndustryPack(
         message: `${ev.label} must declare both inputs and outputs.`,
       });
     }
+    if (ev.inputCount > MAX_RECIPE_LINES || ev.outputCount > MAX_RECIPE_LINES) {
+      findings.push({
+        severity: "error",
+        code: "TOO_MANY_RECIPE_LINES",
+        recipeId: ev.id,
+        label: ev.label,
+        message: `${ev.label} exceeds loader limit of ${MAX_RECIPE_LINES} lines per side (${ev.inputCount} in / ${ev.outputCount} out).`,
+      });
+    }
     if (ev.rawWorkUnits <= 0) {
       findings.push({
         severity: "error",
@@ -227,6 +274,14 @@ export function auditIndustryPack(
         recipeId: ev.id,
         label: ev.label,
         message: `${ev.label} has non-positive work_units (${ev.rawWorkUnits}).`,
+      });
+    } else if (ev.rawWorkUnits > MAX_RECIPE_UNITS) {
+      findings.push({
+        severity: "error",
+        code: "WORK_UNITS_EXCEEDS_MAX",
+        recipeId: ev.id,
+        label: ev.label,
+        message: `${ev.label} work_units (${ev.rawWorkUnits}) exceeds loader max ${MAX_RECIPE_UNITS}.`,
       });
     }
     if (ev.dupInputs.length > 0 || ev.dupOutputs.length > 0) {
@@ -248,6 +303,15 @@ export function auditIndustryPack(
         message: `${ev.label} has non-positive units on: ${ev.nonPositiveUnitComms.join(", ")}.`,
       });
     }
+    if (ev.overMaxUnitComms.length > 0) {
+      findings.push({
+        severity: "error",
+        code: "IO_UNITS_EXCEEDS_MAX",
+        recipeId: ev.id,
+        label: ev.label,
+        message: `${ev.label} exceeds loader max ${MAX_RECIPE_UNITS} units on: ${ev.overMaxUnitComms.join(", ")}.`,
+      });
+    }
     if (ev.selfCycleComms.length > 0) {
       findings.push({
         severity: "warning",
@@ -259,7 +323,7 @@ export function auditIndustryPack(
     }
     if (ev.outputLots !== null && ev.outputLots !== "pooled" && ev.outputLots !== "each") {
       findings.push({
-        severity: "warning",
+        severity: "error",
         code: "INVALID_OUTPUT_LOTS",
         recipeId: ev.id,
         label: ev.label,
@@ -285,19 +349,21 @@ export function auditIndustryPack(
       });
     }
     if (
+      !ev.outputsKit &&
       goodsCatalog.length > 0 &&
       ev.unknownCommodities.length === 0 &&
       ev.grossMarginCr < 0
     ) {
       underwaterCount += 1;
       findings.push({
-        severity: "error",
+        severity: "warning",
         code: "UNDERWATER_RECIPE",
         recipeId: ev.id,
         label: ev.label,
-        message: `${ev.label} runs underwater (${ev.grossMarginCr} cr / ${ev.marginPct}% margin).`,
+        message: `${ev.label} runs underwater at global reference prices (${ev.grossMarginCr} cr / ${ev.marginPct}% margin).`,
       });
     } else if (
+      !ev.outputsKit &&
       goodsCatalog.length > 0 &&
       ev.unknownCommodities.length === 0 &&
       ev.crPerHour > outlierThreshold
@@ -314,7 +380,7 @@ export function auditIndustryPack(
   }
 
   const facilities: IndustryFacilitySummary[] = Array.from(facMap.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => compareOrdinal(a, b))
     .map(([facility, acc]) => ({
       facility,
       recipeCount: acc.count,
@@ -381,14 +447,14 @@ function mergeRecipeIoLines(lines: unknown): {
     const rec = asRecord(raw);
     const comm = typeof rec.commodity === "string" ? rec.commodity.trim() : "";
     const rawUnits = typeof rec.units === "number" && Number.isFinite(rec.units) ? rec.units : 0;
-    const units = Math.max(1, Math.round(rawUnits));
+    const units = Math.max(1, Math.min(MAX_RECIPE_UNITS, Math.round(rawUnits)));
     if (!comm) {
       changed = true;
       continue;
     }
     if (rec.units !== units) changed = true;
     if (byComm.has(comm)) changed = true;
-    byComm.set(comm, (byComm.get(comm) ?? 0) + units);
+    byComm.set(comm, Math.min(MAX_RECIPE_UNITS, (byComm.get(comm) ?? 0) + units));
   }
   const merged = [...byComm.entries()].map(([commodity, units]) => ({ commodity, units }));
   return { merged, changed };
@@ -455,13 +521,15 @@ export function repairIndustryPack(
     }
 
     const rawWu = typeof def.work_units === "number" && Number.isFinite(def.work_units) ? def.work_units : 0;
-    if (rawWu <= 0 || outlierIds.has(id)) {
+    if (rawWu <= 0 || rawWu > MAX_RECIPE_UNITS || outlierIds.has(id)) {
       const econ = computeRecipeEconomics(def as JsonValue, [...goodsCatalog]);
       const baseValue = econ.grossMarginCr > 0 ? econ.grossMarginCr : econ.outputValueCr;
       const nextWu =
-        baseValue > 0
-          ? Math.max(1, Math.round(baseValue / Math.max(10, targetCrPerHour)))
-          : 1;
+        rawWu > MAX_RECIPE_UNITS && !outlierIds.has(id)
+          ? MAX_RECIPE_UNITS
+          : baseValue > 0
+            ? Math.max(1, Math.min(MAX_RECIPE_UNITS, Math.round(baseValue / Math.max(10, targetCrPerHour))))
+            : 1;
       if (nextWu !== rawWu) {
         def.work_units = nextWu;
         fixedCount++;

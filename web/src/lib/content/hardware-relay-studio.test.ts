@@ -121,7 +121,7 @@ describe("hardware-relay-studio", () => {
         luna_phobos: {
           capacity_units_per_ic_second: 6,
           class_policy: "priority",
-          halves: [{ id: "a", node: "malapert" }, { id: "b", node: "phobos" }],
+          halves: [{ id: "c", node: "malapert" }, { id: "d", node: "phobos" }],
         },
       },
     };
@@ -273,5 +273,45 @@ describe("hardware-relay-studio", () => {
     expect(dupRep.nodes.find((n) => n.id === "a")?.isHub).toBe(false);
     expect(dupRep.totalBandwidth).toBe(12);
     expect(dupRep.warnings.some((w) => w.includes("duplicates existing link"))).toBe(true);
+  });
+
+  it("enforces CorePrices 1..999 permille, HardwareRecipe 1..167 work_units, and RelayNetwork loader bounds", () => {
+    const hw0 = analyzeGovernedHardware(
+      {
+        scale: 2,
+        tank_minor: 10_000_000,
+        fitting_minor: 10_000,
+        ungovern_minor: 10_000,
+        core_minor: [300_000, 800_000, 2_500_000],
+        integration_permille: 0,
+        monthly_dies: [64, 16, 4],
+        die_chain: [[], [], []],
+      },
+      SAMPLE_GOODS,
+    );
+    expect(hw0.warnings.some((w) => w.includes("1..999"))).toBe(true);
+
+    const recOver = analyzeHardwareRecipe({
+      label: "Weekly overflow",
+      process: "integrate",
+      work_units: [24, 48, 200],
+    });
+    expect(recOver.warnings.some((w) => w.includes("167"))).toBe(true);
+
+    const relayOver = analyzeRelayNetwork({
+      operator_name: "Test",
+      nodes: { a: { label: "A", coverage: [] }, b: { label: "B", coverage: [] } },
+      pairs: {
+        p1: {
+          capacity_units_per_ic_second: 2_000_000,
+          halves: [
+            { id: "dup_half", node: "a" },
+            { id: "dup_half", node: "b" },
+          ],
+        },
+      },
+    });
+    expect(relayOver.warnings.some((w) => w.includes("reuses half identity"))).toBe(true);
+    expect(relayOver.warnings.some((w) => w.includes("1000000"))).toBe(true);
   });
 });

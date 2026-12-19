@@ -57,6 +57,16 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
 
+function compareOrdinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function isKitCommodity(id: string, goodById: Map<string, GoodCatalogEntry>): boolean {
+  if (id.startsWith("tacsim.hull_kit.")) return true;
+  const meta = goodById.get(id);
+  return meta?.class === "kit";
+}
+
 /** Build a 3-column layered Commodity Supply-Chain DAG for an industry recipe pack. */
 export function buildSupplyChainGraph(
   doc: JsonValue | null,
@@ -107,9 +117,10 @@ export function buildSupplyChainGraph(
     const def = rawEntry.def;
     const econ = computeRecipeEconomics(def as JsonValue, goodsCatalog);
     for (const u of econ.unknownCommodities) {
-      if (!u.startsWith("tacsim.hull_kit.")) unpricedSet.add(u);
+      if (!isKitCommodity(u, goodById)) unpricedSet.add(u);
     }
-    const pricedBoth = econ.inputCostCr > 0 && econ.outputValueCr > 0;
+    const outputsKit = econ.outputs.some((o) => isKitCommodity(o.commodity, goodById));
+    const pricedBoth = !outputsKit && econ.inputCostCr > 0 && econ.outputValueCr > 0;
     const underwater = pricedBoth && econ.grossMarginCr < 0;
     if (underwater) underwaterRecipeIds.push(id);
 
@@ -158,9 +169,9 @@ export function buildSupplyChainGraph(
     }
   }
 
-  rawNodes.sort((a, b) => a.id.localeCompare(b.id));
-  recipes.sort((a, b) => a.id.localeCompare(b.id));
-  finishedNodes.sort((a, b) => a.id.localeCompare(b.id));
+  rawNodes.sort((a, b) => compareOrdinal(a.id, b.id));
+  recipes.sort((a, b) => compareOrdinal(a.id, b.id));
+  finishedNodes.sort((a, b) => compareOrdinal(a.id, b.id));
 
   const rowGap = 42;
   const topPad = 36;
@@ -230,7 +241,8 @@ export function buildSupplyChainGraph(
   let marginSum = 0;
   let pricedCount = 0;
   for (const rec of recipes) {
-    if (rec.inputCostCr > 0 && rec.outputValueCr > 0) {
+    const outputsKit = rec.outputs.some((o) => isKitCommodity(o.commodity, goodById));
+    if (!outputsKit && rec.inputCostCr > 0 && rec.outputValueCr > 0) {
       marginSum += rec.marginPct;
       pricedCount++;
       if (rec.marginPct > bestMargin) {
@@ -240,7 +252,7 @@ export function buildSupplyChainGraph(
     }
   }
 
-  underwaterRecipeIds.sort((a, b) => a.localeCompare(b));
+  underwaterRecipeIds.sort(compareOrdinal);
 
   return {
     commodities: [...rawNodes, ...finishedNodes],
@@ -249,7 +261,7 @@ export function buildSupplyChainGraph(
     width,
     height,
     underwaterRecipeIds,
-    unpricedCommodities: [...unpricedSet].sort(),
+    unpricedCommodities: [...unpricedSet].sort(compareOrdinal),
     bestMarginRecipeId,
     averageMarginPct: pricedCount > 0 ? Math.round((marginSum / pricedCount) * 10) / 10 : 0,
   };

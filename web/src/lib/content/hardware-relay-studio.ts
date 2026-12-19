@@ -94,6 +94,19 @@ export const MAX_DIE_CHAIN_UNITS = 1000;
 export const FORBIDDEN_DIE_CHAIN_GOOD = "tacsim.electronics";
 export const REQUIRED_TANK_MINOR = 10_000_000;
 export const REQUIRED_FITTING_MINOR = 10_000;
+/** Engine bounds from `CorePrices::validate()` & `HardwareRecipeDef::validate()`. */
+export const MAX_FINISHED_MINOR = 10_000_000_000;
+export const MIN_INTEGRATION_PERMILLE = 1;
+export const MAX_INTEGRATION_PERMILLE = 999;
+export const MAX_HARDWARE_RECIPE_WORK_UNITS = 167;
+export const KNOWN_HARDWARE_PROCESSES = ["integrate", "refit", "ungovern"] as const;
+/** Engine bounds from `crates/tacsim/src/relay_content.rs` & `crates/mush-sim/src/relay.rs`. */
+export const MAX_RELAY_NODES = 32;
+export const MAX_RELAY_PAIRS = 64;
+export const MAX_RELAY_COVERAGE = 64;
+export const MAX_RELAY_CAPACITY = 1_000_000;
+export const MAX_RELAY_OPERATOR_CHARS = 80;
+export const MAX_RELAY_LABEL_CHARS = 128;
 
 function compareOrdinal(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -160,9 +173,24 @@ export function analyzeGovernedHardware(
     const cMinor = coreMinor[i]!;
     const corePriceCr = cMinor / divisor;
     const corePctOfTank = tankPriceCr > 0 ? Math.round((corePriceCr / tankPriceCr) * 1000) / 10 : 0;
-    const integrationFeeCr = Math.round(((corePriceCr * integrationPermille) / 1000) * 100) / 100;
+    // Matches Rust `CorePrices::integration_minor`: integer floor division `(finished_minor * integration_permille) / 1000`.
+    const integrationMinor =
+      cMinor > 0 && integrationPermille > 0
+        ? Math.floor((cMinor * integrationPermille) / 1000)
+        : 0;
+    const dieMinor = cMinor - integrationMinor;
+    const integrationFeeCr = Math.round((integrationMinor / divisor) * 100) / 100;
     const dies = monthlyDies[i]!;
     const monthlyCapValueCr = Math.round(dies * corePriceCr);
+    if (!Number.isFinite(cMinor) || cMinor < 1 || cMinor > MAX_FINISHED_MINOR) {
+      warnings.push(`${CLASS_LABELS[i]} core_minor (${cMinor}) must lie in 1..${MAX_FINISHED_MINOR}.`);
+    } else if (
+      integrationPermille >= MIN_INTEGRATION_PERMILLE &&
+      integrationPermille <= MAX_INTEGRATION_PERMILLE &&
+      (integrationMinor < 1 || dieMinor < 1)
+    ) {
+      warnings.push(`${CLASS_LABELS[i]} core_minor (${cMinor}) splits below 1 minor unit at ${integrationPermille} permille.`);
+    }
 
     const rawLines = Array.isArray(rawChain[i]) ? (rawChain[i] as unknown[]) : [];
     const dieChain: DieChainLine[] = [];
@@ -255,8 +283,10 @@ export function analyzeGovernedHardware(
   if (tiers[1]!.monthlyDies > tiers[0]!.monthlyDies || tiers[2]!.monthlyDies > tiers[1]!.monthlyDies) {
     warnings.push("Monthly die quotas increase on a higher hardware class (expected Class I >= II >= III).");
   }
-  if (integrationPermille < 0 || integrationPermille > 1000) {
-    warnings.push(`Integration markup (${integrationPermille} permille) must lie in 0..1000.`);
+  if (integrationPermille < MIN_INTEGRATION_PERMILLE || integrationPermille > MAX_INTEGRATION_PERMILLE) {
+    warnings.push(
+      `Integration markup (${integrationPermille} permille) must lie in ${MIN_INTEGRATION_PERMILLE}..${MAX_INTEGRATION_PERMILLE}.`,
+    );
   }
 
   return {
@@ -279,8 +309,14 @@ export function analyzeHardwareRecipe(def: Record<string, unknown>): HardwareRec
   const scaleClass2 = Math.round((workUnits[1] / base) * 100) / 100;
   const scaleClass3 = Math.round((workUnits[2] / base) * 100) / 100;
   const warnings: string[] = [];
+  if (!(KNOWN_HARDWARE_PROCESSES as readonly string[]).includes(process)) {
+    warnings.push(`Unknown hardware process "${process}" (expected ${KNOWN_HARDWARE_PROCESSES.join(", ")}).`);
+  }
   if (workUnits.some((u) => u <= 0)) {
     warnings.push("Every hardware class should require at least 1 work unit.");
+  }
+  if (workUnits.some((u) => u > MAX_HARDWARE_RECIPE_WORK_UNITS)) {
+    warnings.push(`Hardware recipe work units exceed loader max ${MAX_HARDWARE_RECIPE_WORK_UNITS} (weekly cycle).`);
   }
   if (workUnits[1] < workUnits[0] || workUnits[2] < workUnits[1]) {
     warnings.push("Work units decrease on a higher hardware class.");
@@ -305,8 +341,10 @@ export function updateHardwareClassTuple(
   const rounded = Math.round(nextValue);
   if (field === "monthly_dies") {
     cur[classIndex] = Math.max(1, Math.min(MAX_MONTHLY_DIES, rounded));
+  } else if (field === "work_units") {
+    cur[classIndex] = Math.max(1, Math.min(MAX_HARDWARE_RECIPE_WORK_UNITS, rounded));
   } else {
-    cur[classIndex] = Math.max(1, rounded);
+    cur[classIndex] = Math.max(1, Math.min(MAX_FINISHED_MINOR, rounded));
   }
   entry.def[field] = cur;
   return clone as JsonValue;
@@ -403,9 +441,9 @@ export function repairGovernedHardware(
   if (kind === "hardware_recipe") {
     const wu = readThreeNumbers(def.work_units, [1, 2, 4]);
     const nextWu: [number, number, number] = [
-      Math.max(1, Math.round(wu[0])),
-      Math.max(1, Math.round(wu[1])),
-      Math.max(1, Math.round(wu[2])),
+      Math.max(1, Math.min(MAX_HARDWARE_RECIPE_WORK_UNITS, Math.round(wu[0]))),
+      Math.max(1, Math.min(MAX_HARDWARE_RECIPE_WORK_UNITS, Math.round(wu[1]))),
+      Math.max(1, Math.min(MAX_HARDWARE_RECIPE_WORK_UNITS, Math.round(wu[2]))),
     ];
     if (nextWu[1] < nextWu[0]) nextWu[1] = nextWu[0];
     if (nextWu[2] < nextWu[1]) nextWu[2] = nextWu[1];
@@ -441,7 +479,7 @@ export function repairGovernedHardware(
   }
   const rawPerm = Number(def.integration_permille ?? 100);
   const clampedPerm = Number.isFinite(rawPerm)
-    ? Math.max(0, Math.min(1000, Math.round(rawPerm)))
+    ? Math.max(MIN_INTEGRATION_PERMILLE, Math.min(MAX_INTEGRATION_PERMILLE, Math.round(rawPerm)))
     : 100;
   if (!Number.isFinite(rawPerm) || clampedPerm !== rawPerm) {
     def.integration_permille = clampedPerm;
@@ -515,16 +553,18 @@ export function repairGovernedHardware(
   // 4. Enforce positive margin (>= 1.2x material cost) & strictly increasing core_minor
   const rawCores = readThreeNumbers(def.core_minor, [300_000, 800_000, 2_500_000]);
   const nextCores: [number, number, number] = [
-    Math.max(100, Math.round(rawCores[0])),
-    Math.max(100, Math.round(rawCores[1])),
-    Math.max(100, Math.round(rawCores[2])),
+    Math.max(100, Math.min(MAX_FINISHED_MINOR, Math.round(rawCores[0]))),
+    Math.max(100, Math.min(MAX_FINISHED_MINOR, Math.round(rawCores[1]))),
+    Math.max(100, Math.min(MAX_FINISHED_MINOR, Math.round(rawCores[2]))),
   ];
   for (let i = 0; i < 3; i++) {
     const minForMargin = Math.ceil(matCostsCr[i]! * 1.2 * divisor);
-    if (nextCores[i]! < minForMargin) nextCores[i] = minForMargin;
+    if (nextCores[i]! < minForMargin) nextCores[i] = Math.min(MAX_FINISHED_MINOR, minForMargin);
+    const minForSplit = Math.ceil(1000 / Math.max(1, clampedPerm));
+    if (nextCores[i]! < minForSplit) nextCores[i] = Math.min(MAX_FINISHED_MINOR, minForSplit);
   }
-  if (nextCores[1] <= nextCores[0]) nextCores[1] = nextCores[0] + Math.max(10_000, Math.round(nextCores[0] * 0.5));
-  if (nextCores[2] <= nextCores[1]) nextCores[2] = nextCores[1] + Math.max(10_000, Math.round(nextCores[1] * 0.5));
+  if (nextCores[1] <= nextCores[0]) nextCores[1] = Math.min(MAX_FINISHED_MINOR, nextCores[0] + Math.max(10_000, Math.round(nextCores[0] * 0.5)));
+  if (nextCores[2] <= nextCores[1]) nextCores[2] = Math.min(MAX_FINISHED_MINOR, nextCores[1] + Math.max(10_000, Math.round(nextCores[1] * 0.5)));
   if (nextCores[0] !== rawCores[0] || nextCores[1] !== rawCores[1] || nextCores[2] !== rawCores[2]) {
     def.core_minor = nextCores;
     fixedCount++;
@@ -564,12 +604,35 @@ export function analyzeRelayNetwork(
   let totalBandwidth = 0;
   const warnings: string[] = [];
 
+  if (!operatorName.trim() || operatorName.length > MAX_RELAY_OPERATOR_CHARS) {
+    warnings.push(`Relay operator_name must be 1..${MAX_RELAY_OPERATOR_CHARS} chars.`);
+  }
+  if (nodeIds.length > MAX_RELAY_NODES) {
+    warnings.push(`Relay network defines ${nodeIds.length} nodes (loader max ${MAX_RELAY_NODES}).`);
+  }
+  const pairEntries = Object.entries(rawPairs);
+  if (pairEntries.length > MAX_RELAY_PAIRS) {
+    warnings.push(`Relay network defines ${pairEntries.length} pairs (loader max ${MAX_RELAY_PAIRS}).`);
+  }
+
   const seenPairKeys = new Set<string>();
-  for (const [pairId, raw] of Object.entries(rawPairs)) {
+  const seenHalfIds = new Set<string>();
+  for (const [pairId, raw] of pairEntries) {
     if (!isRecord(raw)) continue;
     const cap = Math.max(0, Number(raw.capacity_units_per_ic_second ?? 0));
     const policy = String(raw.class_policy ?? "exchange");
     const halves = Array.isArray(raw.halves) ? raw.halves : [];
+    const halfAId = isRecord(halves[0]) ? String(halves[0].id ?? "").trim() : "";
+    const halfBId = isRecord(halves[1]) ? String(halves[1].id ?? "").trim() : "";
+    for (const hid of [halfAId, halfBId]) {
+      if (hid) {
+        if (seenHalfIds.has(hid)) {
+          warnings.push(`Relay pair "${pairId}" reuses half identity "${hid}".`);
+        } else {
+          seenHalfIds.add(hid);
+        }
+      }
+    }
     const nodeA = isRecord(halves[0]) ? String(halves[0].node ?? "") : "";
     const nodeB = isRecord(halves[1]) ? String(halves[1].node ?? "") : "";
     const selfLoop = Boolean(nodeA && nodeA === nodeB);
@@ -594,6 +657,8 @@ export function analyzeRelayNetwork(
     }
     if (cap <= 0) {
       warnings.push(`Relay pair "${pairId}" has zero bandwidth capacity.`);
+    } else if (cap > MAX_RELAY_CAPACITY) {
+      warnings.push(`Relay pair "${pairId}" capacity (${cap}) exceeds loader max ${MAX_RELAY_CAPACITY}.`);
     }
     if (!broken) {
       totalBandwidth += cap;
@@ -643,6 +708,12 @@ export function analyzeRelayNetwork(
     const placePack = String(place.pack ?? "");
     const placeEntry = String(place.entry ?? "");
     const covList = Array.isArray(obj.coverage) ? obj.coverage : [];
+    if (!label.trim() || label.length > MAX_RELAY_LABEL_CHARS) {
+      warnings.push(`Relay node "${id}" label must be 1..${MAX_RELAY_LABEL_CHARS} chars.`);
+    }
+    if (covList.length > MAX_RELAY_COVERAGE) {
+      warnings.push(`Relay node "${id}" lists ${covList.length} covered rooms (loader max ${MAX_RELAY_COVERAGE}).`);
+    }
     const nodeStations = new Set<string>();
     for (const item of covList) {
       if (isRecord(item) && typeof item.pack === "string" && item.pack) {

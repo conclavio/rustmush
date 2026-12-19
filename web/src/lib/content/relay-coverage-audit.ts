@@ -168,7 +168,7 @@ export function auditRelayCoverage(
         });
       } else if (!nodeCovered.has(roomKey(placePack, placeEntry))) {
         findings.push({
-          severity: "warning",
+          severity: "error",
           code: "PLACE_NOT_IN_COVERAGE",
           nodeId,
           packId: placePack,

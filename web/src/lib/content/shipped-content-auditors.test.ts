@@ -14,7 +14,8 @@ import { auditCorridorNetwork } from "./corridor-network-audit";
 import { simulateCorridorVoyages } from "./corridor-voyage-sim";
 import { auditPicketCast, auditProvingScenarios } from "./encounter-studio";
 import { auditGoodsCatalog, repairInvalidGoodMeasures } from "./goods-catalog-audit";
-import { analyzeGovernedHardware, analyzeRelayNetwork } from "./hardware-relay-studio";
+import { analyzeGovernedHardware, analyzeHardwareRecipe, analyzeRelayNetwork } from "./hardware-relay-studio";
+import { auditIndustryPack } from "./industry-facility-audit";
 import { auditLookSilhouette } from "./look-silhouette-audit";
 import { analyzeMindEnvelope, auditDoctrineTriad } from "./mind-envelope-studio";
 import { analyzeMindScript } from "./mind-script-editor";
@@ -23,14 +24,17 @@ import { analyzeOuterBodiesPack, auditOuterBodiesPack, bodyPositionAuAtDay, inde
 import { extractQuestModels } from "./quest-editor";
 import { auditQuestPack } from "./quest-integrity-audit";
 import { auditProvingConduct, auditRelayServiceSla } from "./relay-conduct-studio";
+import { auditRelayCoverage, syncRelayStationCoverage } from "./relay-coverage-audit";
 import { analyzeSensorEwMatrix } from "./sensor-ew-matrix";
 import { analyzeShipInterior } from "./ship-interior-audit";
 import { analyzeSpaceMountBallistics } from "./space-mount-ballistics";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import { auditRegionBiome, lintStationProse } from "./station-prose-linter";
-import type { GoodCatalogEntry } from "./store";
+import type { GoodCatalogEntry, StationCatalogEntry, UnitCatalogEntry } from "./store";
+import { buildSupplyChainGraph } from "./supply-chain-graph";
 import { extractUnitShipModel, validateUnitShipModel } from "./unit-ship-editor";
 import { analyzeUnitVulnerability } from "./unit-vulnerability";
+import { auditCabTemplates, auditWorkshopTariff, clampTariffToBayCeiling } from "./workshop-cab-audit";
 
 const REPO_ROOT = path.resolve(__dirname, "../../../..");
 const CONTENT_DIR = path.join(REPO_ROOT, "crates/tacsim/content");
@@ -217,13 +221,27 @@ describe("T-8: Studio auditors and simulators on real shipped crates/tacsim/cont
 
     const goodsDoc = readJson(path.join(CONTENT_DIR, "market/goods.json")) as Record<string, unknown>;
     const goods = (goodsDoc.goods ?? []) as GoodCatalogEntry[];
-    const hwDoc = readJson(path.join(CONTENT_DIR, "hardware/governed_hardware.json")) as Record<string, unknown>;
-    const hwRep = analyzeGovernedHardware(hwDoc, goods);
+    const hwPack = readJson(path.join(CONTENT_DIR, "hardware/governed_hardware.json")) as Record<string, Record<string, Record<string, Record<string, unknown>>>>;
+    const hwCatDef = hwPack.entries?.["tacsim.hardware.catalogue"]?.def ?? {};
+    const hwRep = analyzeGovernedHardware(hwCatDef, goods);
+    expect(hwRep.tiers).toHaveLength(3);
+    expect(hwRep.tankPriceCr).toBe(100_000);
     expect(hwRep.warnings).toEqual([]);
+    for (const [id, entry] of Object.entries(hwPack.entries ?? {})) {
+      if ((entry as unknown as Record<string, unknown>).kind !== "hardware_recipe") continue;
+      const rRep = analyzeHardwareRecipe(entry.def ?? {});
+      expect(rRep.warnings, `hardware_recipe ${id}`).toEqual([]);
+    }
 
-    const relayNetDoc = readJson(path.join(CONTENT_DIR, "relays/luna_ceres.json")) as Record<string, unknown>;
-    const relayNetRep = analyzeRelayNetwork(relayNetDoc);
-    expect(relayNetRep.warnings).toEqual([]);
+    const relayNetPack = readJson(path.join(CONTENT_DIR, "relays/luna_ceres.json")) as Record<string, Record<string, Record<string, Record<string, unknown>>>>;
+    const relayNetDef = relayNetPack.entries?.network?.def ?? {};
+    const relayNetRep = analyzeRelayNetwork(relayNetDef);
+    expect(relayNetRep.nodes).toHaveLength(5);
+    expect(relayNetRep.links).toHaveLength(4);
+    expect(relayNetRep.totalBandwidth).toBe(32);
+    expect(relayNetRep.singlePointOfFailureNode).toBe("malapert");
+    // Only expected topology advisory is the intentional Luna star hub SPOF
+    expect(relayNetRep.warnings.filter((w) => !w.includes("single point of failure"))).toEqual([]);
 
     const relayServiceDoc = readJson(path.join(CONTENT_DIR, "relays/service-v1.json"));
     const relaySla = auditRelayServiceSla(relayServiceDoc);
@@ -350,5 +368,96 @@ describe("T-8: Studio auditors and simulators on real shipped crates/tacsim/cont
         path.basename(file),
       ).toEqual([]);
     }
+  });
+
+  it("audits shipped industry recipes, hull kits, manufacture, workshop tariff, cab templates, and relay coverage with zero errors", () => {
+    const goodsDoc = readJson(path.join(CONTENT_DIR, "market/goods.json")) as Record<string, unknown>;
+    const goods = (goodsDoc.goods ?? []) as GoodCatalogEntry[];
+
+    // Industry recipes, hulls, and relay manufacture
+    for (const relPath of ["industry/recipes-v2.json", "industry/hulls-v2.json", "relays/manufacture-v1.json"]) {
+      const doc = readJson(path.join(CONTENT_DIR, relPath));
+      const audit = auditIndustryPack(doc, goods);
+      expect(audit.recipeCount, relPath).toBeGreaterThan(0);
+      expect(audit.findings.filter((f) => f.severity === "error"), relPath).toEqual([]);
+      expect(audit.errorCount, relPath).toBe(0);
+
+      const dag = buildSupplyChainGraph(doc, goods);
+      expect(dag.recipes.length, relPath).toBe(audit.recipeCount);
+      if (relPath === "industry/hulls-v2.json") {
+        expect(dag.underwaterRecipeIds).toEqual([]);
+        expect(audit.underwaterCount).toBe(0);
+      }
+    }
+
+    // Workshop tariff
+    const tariffDoc = readJson(path.join(CONTENT_DIR, "market/workshop_tariff.json"));
+    const tariffAudit = auditWorkshopTariff(tariffDoc);
+    expect(tariffAudit.errorCount).toBe(0);
+    expect(tariffAudit.exceedsBayCeiling).toBe(false);
+    expect(tariffAudit.refitMaxCr).toBe(800);
+    expect(clampTariffToBayCeiling(tariffDoc).fixedCount).toBe(0);
+
+    // Cab templates against every real shipped unit in crates/tacsim/content/units
+    const unitFiles = listFiles(path.join(CONTENT_DIR, "units"), ".json");
+    const unitsCatalog: UnitCatalogEntry[] = unitFiles.map((file) => {
+      const doc = readJson(file) as Record<string, Record<string, Record<string, Record<string, unknown>>>>;
+      const [unitId, entry] = Object.entries(doc.entries ?? {})[0]!;
+      const def = (entry?.def ?? {}) as Record<string, unknown>;
+      const logi = (def.logistics ?? null) as Record<string, unknown> | null;
+      return {
+        pack_id: unitId,
+        repo_path: `units/${path.basename(file)}`,
+        unit_id: unitId,
+        label: String(def.label ?? unitId),
+        class: "vehicle",
+        is_ship: Boolean(logi?.drive),
+        total_armor: 0,
+        total_internals: 0,
+        section_count: 0,
+        weapon_count: 0,
+        interior_room_count: 0,
+        dry_mass_t: 0,
+      };
+    });
+    const cabDoc = readJson(path.join(CONTENT_DIR, "industry/cab_templates.json"));
+    const cabAudit = auditCabTemplates(cabDoc, unitsCatalog);
+    expect(cabAudit.templateCount).toBe(2);
+    expect(cabAudit.coveredUnitCount).toBe(9);
+    expect(cabAudit.errorCount).toBe(0);
+    expect(cabAudit.uncoveredGroundUnits).toEqual([]);
+
+    // Relay coverage against all real shipped atlas neighborhoods
+    const atlasDir = path.join(CONTENT_DIR, "atlas");
+    const stationsCatalog: StationCatalogEntry[] = listFiles(atlasDir, ".json")
+      .filter((f) => path.basename(f).startsWith("neighborhood."))
+      .map((file) => {
+        const doc = readJson(file) as Record<string, Record<string, unknown>>;
+        const manifest = (doc.manifest ?? {}) as Record<string, unknown>;
+        const entries = (doc.entries ?? {}) as Record<string, Record<string, unknown>>;
+        const rooms = Object.entries(entries)
+          .filter(([, e]) => e.kind === "room")
+          .map(([id, e]) => ({
+            id,
+            name: String(((e.def ?? {}) as Record<string, unknown>).name ?? id),
+            zone: "",
+            tags: [],
+            details: [],
+          }));
+        return {
+          pack_id: String(manifest.id ?? ""),
+          version: Number(manifest.version ?? 1),
+          latched_version: Number(manifest.version ?? 1),
+          rooms,
+        };
+      });
+    const relayNetPack = readJson(path.join(CONTENT_DIR, "relays/luna_ceres.json")) as Record<string, Record<string, Record<string, Record<string, unknown>>>>;
+    const relayDef = relayNetPack.entries?.network?.def ?? {};
+    const covAudit = auditRelayCoverage(relayDef, stationsCatalog);
+    expect(covAudit.auditedStationCount).toBe(8);
+    expect(covAudit.errorCount).toBe(0);
+    expect(covAudit.warningCount).toBe(0);
+    expect(covAudit.coverageScore).toBe(100);
+    expect(syncRelayStationCoverage(relayDef, stationsCatalog).fixedCount).toBe(0);
   });
 });

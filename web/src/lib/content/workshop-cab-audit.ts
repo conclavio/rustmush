@@ -4,11 +4,19 @@ import type { JsonValue } from "../proto";
 import type { UnitCatalogEntry } from "./store";
 
 export const BAY_MAX_FEE_MINOR = 100_000; // 1,000 cr bay fee ceiling
+/** Engine bounds from `crates/mush-tactics/src/field_ops/workshop.rs`. */
+export const MAX_TARIFF_COST = 1_000_000_000;
+export const MAX_TARIFF_DURATION_IC = 30 * 86_400; // 2,592,000 s (30 IC days)
+export const MAX_TARIFF_MULTIPLIER_PERMILLE = 10_000;
+/** Engine class templates from `crates/tacsim/src/definitions/templates.rs`. */
+export const CAB_TEMPLATES_VERSION = 1;
+export const KNOWN_CAB_TEMPLATE_KEYS = ["armour_cab", "walker_cab"] as const;
 
 export type WorkshopAuditFindingCode =
   | "EXCEEDS_BAY_CEILING"
   | "INVALID_MULTIPLIER_BAND"
-  | "NON_POSITIVE_RATE";
+  | "NON_POSITIVE_RATE"
+  | "RATE_EXCEEDS_LOADER_MAX";
 
 export interface WorkshopAuditFinding {
   code: WorkshopAuditFindingCode;
@@ -44,7 +52,9 @@ export type CabAuditFindingCode =
   | "PAYLOAD_UNDER_OCCUPANT"
   | "MISSING_INTERIOR_ANCHORS"
   | "EMPTY_TEMPLATE_APPLIES"
-  | "UNCOVERED_GROUND_UNIT";
+  | "UNCOVERED_GROUND_UNIT"
+  | "INVALID_TEMPLATE_VERSION"
+  | "UNKNOWN_TEMPLATE_CLASS";
 
 export interface CabAuditFinding {
   code: CabAuditFindingCode;
@@ -124,24 +134,47 @@ export function auditWorkshopTariff(
   const maxMult = Number(t.max_multiplier_permille ?? 2000);
 
   const findings: WorkshopAuditFinding[] = [];
-  const rateFields: Array<[string, number]> = [
+  const costFields: Array<[string, number]> = [
     ["cost_per_structural_point_repair", costPt],
-    ["duration_ic_per_structural_point_repair", durPt],
     ["base_cost_reconstruct_section", costSec],
-    ["base_duration_ic_reconstruct_section", durSec],
     ["cost_repair_component", costRep],
-    ["duration_ic_repair_component", durRep],
     ["labor_cost_replace_component", costRepl],
-    ["duration_ic_replace_component", durRepl],
     ["cost_per_ammo_round", costAmmo],
+  ];
+  const durationFields: Array<[string, number]> = [
+    ["duration_ic_per_structural_point_repair", durPt],
+    ["base_duration_ic_reconstruct_section", durSec],
+    ["duration_ic_repair_component", durRep],
+    ["duration_ic_replace_component", durRepl],
     ["duration_ic_rearm_component", durRearm],
   ];
-  for (const [key, val] of rateFields) {
+  for (const [key, val] of costFields) {
     if (!Number.isFinite(val) || val <= 0) {
       findings.push({
         code: "NON_POSITIVE_RATE",
         severity: "error",
         message: `Tariff field "${key}" must be positive (currently ${val}).`,
+      });
+    } else if (val > MAX_TARIFF_COST) {
+      findings.push({
+        code: "RATE_EXCEEDS_LOADER_MAX",
+        severity: "error",
+        message: `Tariff cost "${key}" (${val}) exceeds loader max ${MAX_TARIFF_COST}.`,
+      });
+    }
+  }
+  for (const [key, val] of durationFields) {
+    if (!Number.isFinite(val) || val <= 0) {
+      findings.push({
+        code: "NON_POSITIVE_RATE",
+        severity: "error",
+        message: `Tariff field "${key}" must be positive (currently ${val}).`,
+      });
+    } else if (val > MAX_TARIFF_DURATION_IC) {
+      findings.push({
+        code: "RATE_EXCEEDS_LOADER_MAX",
+        severity: "error",
+        message: `Tariff duration "${key}" (${val} s) exceeds loader max ${MAX_TARIFF_DURATION_IC} s.`,
       });
     }
   }
@@ -152,16 +185,20 @@ export function auditWorkshopTariff(
     minMult <= 0 ||
     minMult > 1000 ||
     maxMult < 1000 ||
+    maxMult > MAX_TARIFF_MULTIPLIER_PERMILLE ||
     minMult > maxMult
   ) {
     findings.push({
       code: "INVALID_MULTIPLIER_BAND",
       severity: "error",
-      message: `Operator multiplier band (${minMult}..${maxMult} permille) must bracket 1000 permille.`,
+      message: `Operator multiplier band (${minMult}..${maxMult} permille) must bracket 1000 and not exceed ${MAX_TARIFF_MULTIPLIER_PERMILLE}.`,
     });
   }
 
-  const refitMaxMinor = Math.round((costRepl * maxMult) / 1000);
+  // Matches Rust `WorkshopFacilityTariff::with_multiplier_permille`: `cost.saturating_mul(permille).div_ceil(1_000)`.
+  const safeRepl = Number.isFinite(costRepl) ? Math.max(0, Math.round(costRepl)) : 0;
+  const safeMax = Number.isFinite(maxMult) ? Math.max(0, Math.round(maxMult)) : 0;
+  const refitMaxMinor = Math.floor((safeRepl * safeMax + 999) / 1000);
   const exceedsBayCeiling = refitMaxMinor > BAY_MAX_FEE_MINOR;
   if (exceedsBayCeiling) {
     findings.push({
@@ -264,23 +301,26 @@ export function clampTariffToBayCeiling(doc: JsonValue): {
   const tariff = asRecord(clone.tariff);
   let fixedCount = 0;
 
-  const defaultRates: Array<[string, number]> = [
-    ["cost_per_structural_point_repair", 100],
-    ["duration_ic_per_structural_point_repair", 36],
-    ["base_cost_reconstruct_section", 80000],
-    ["base_duration_ic_reconstruct_section", 28800],
-    ["cost_repair_component", 20000],
-    ["duration_ic_repair_component", 7200],
-    ["duration_ic_replace_component", 14400],
-    ["cost_per_ammo_round", 25],
-    ["duration_ic_rearm_component", 1800],
+  const defaultRates: Array<[string, number, number]> = [
+    ["cost_per_structural_point_repair", 100, MAX_TARIFF_COST],
+    ["duration_ic_per_structural_point_repair", 36, MAX_TARIFF_DURATION_IC],
+    ["base_cost_reconstruct_section", 80000, MAX_TARIFF_COST],
+    ["base_duration_ic_reconstruct_section", 28800, MAX_TARIFF_DURATION_IC],
+    ["cost_repair_component", 20000, MAX_TARIFF_COST],
+    ["duration_ic_repair_component", 7200, MAX_TARIFF_DURATION_IC],
+    ["duration_ic_replace_component", 14400, MAX_TARIFF_DURATION_IC],
+    ["cost_per_ammo_round", 25, MAX_TARIFF_COST],
+    ["duration_ic_rearm_component", 1800, MAX_TARIFF_DURATION_IC],
   ];
-  for (const [key, fallback] of defaultRates) {
+  for (const [key, fallback, maxVal] of defaultRates) {
     const raw = tariff[key];
     if (raw !== undefined) {
       const num = Number(raw);
       if (!Number.isFinite(num) || num <= 0) {
         tariff[key] = fallback;
+        fixedCount++;
+      } else if (num > maxVal) {
+        tariff[key] = maxVal;
         fixedCount++;
       }
     }
@@ -305,9 +345,9 @@ export function clampTariffToBayCeiling(doc: JsonValue): {
     tariff.labor_cost_replace_component = replCost;
     fixedCount++;
   }
-  const legalMaxMult = Math.max(
-    1000,
-    Math.floor((BAY_MAX_FEE_MINOR * 1000) / replCost),
+  const legalMaxMult = Math.min(
+    MAX_TARIFF_MULTIPLIER_PERMILLE,
+    Math.max(1000, Math.floor((BAY_MAX_FEE_MINOR * 1000) / replCost)),
   );
   if (!Number.isFinite(maxMult) || maxMult < 1000 || maxMult > legalMaxMult) {
     maxMult = legalMaxMult;
@@ -336,7 +376,24 @@ export function auditCabTemplates(
   const ownerByUnit = new Map<string, string>();
   const duplicateSet = new Set<string>();
 
+  if (root.version !== undefined && Number(root.version) !== CAB_TEMPLATES_VERSION) {
+    findings.push({
+      code: "INVALID_TEMPLATE_VERSION",
+      severity: "error",
+      templateKey: "(table)",
+      message: `Cab templates version (${root.version}) must be ${CAB_TEMPLATES_VERSION}.`,
+    });
+  }
+
   for (const [key, rawTmpl] of Object.entries(templates)) {
+    if (!(KNOWN_CAB_TEMPLATE_KEYS as readonly string[]).includes(key)) {
+      findings.push({
+        code: "UNKNOWN_TEMPLATE_CLASS",
+        severity: "error",
+        templateKey: key,
+        message: `Template "${key}" is not a recognized engine class template (${KNOWN_CAB_TEMPLATE_KEYS.join(", ")}).`,
+      });
+    }
     const tmpl = asRecord(rawTmpl);
     const applies = Array.isArray(tmpl.applies)
       ? tmpl.applies.map((u) => String(u ?? "").trim()).filter(Boolean)

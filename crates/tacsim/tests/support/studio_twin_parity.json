@@ -1,0 +1,416 @@
+{
+  "version": 1,
+  "description": "Shared cross-client twin parity golden fixture consumed by both Web (twin-parity-golden.test.ts) and Unity (TacSimTwinParityGoldenTests.cs).",
+  "hitCurve": {
+    "permilleCases": [
+      { "xPermille": -100, "expected": 10 },
+      { "xPermille": 0, "expected": 10 },
+      { "xPermille": 500, "expected": 150 },
+      { "xPermille": 1000, "expected": 350 },
+      { "xPermille": 3500, "expected": 765 },
+      { "xPermille": 10000, "expected": 950 },
+      { "xPermille": 16000, "expected": 950 }
+    ],
+    "probCases": [
+      { "rangeM": 1000, "dispersionMrad": 3.0, "targetWidthM": 3.5, "expectedPct": 30 },
+      { "rangeM": 2500, "dispersionMrad": 2.5, "targetWidthM": 4.2, "expectedPct": 14 },
+      { "rangeM": 100, "dispersionMrad": 1.0, "targetWidthM": 6.0, "expectedPct": 95 }
+    ]
+  },
+  "beamDamage": [
+    { "armor": 100, "damage": 120, "isBeam": true, "armorSpent": 24, "internalOverflow": 0 },
+    { "armor": 10, "damage": 120, "isBeam": true, "armorSpent": 10, "internalOverflow": 70 },
+    { "armor": 10, "damage": 120, "isBeam": false, "armorSpent": 10, "internalOverflow": 110 },
+    { "armor": 0, "damage": 85, "isBeam": true, "armorSpent": 0, "internalOverflow": 85 },
+    { "armor": 1, "damage": 6, "isBeam": true, "armorSpent": 1, "internalOverflow": 1 }
+  ],
+  "duelSim": {
+    "rangeM": 1000,
+    "facet": "side",
+    "attackerWeaponIds": ["tacsim.weapon.cannon_105", "tacsim.weapon.laser_mk1"],
+    "target": {
+      "unitId": "custom_hull",
+      "label": "Custom Twin Hull",
+      "internals": 300,
+      "frontArmor": 500,
+      "leftArmor": 220,
+      "rightArmor": 260,
+      "leftWidthCm": 800,
+      "leftHeightCm": 300
+    },
+    "expected": {
+      "targetArmor": 240,
+      "targetInternals": 300,
+      "weaponCount": 2,
+      "cannonHitProbPct": 60,
+      "laserHitProbPct": 67
+    }
+  },
+  "sensorEw": {
+    "jammerDef": {
+      "label": "Mk1 Jammer",
+      "jamming": { "radius_cells": 6, "attenuation_cost": 25, "signature_permille": 150 }
+    },
+    "expected": {
+      "burnThroughSinglePodRangeM": 121,
+      "burnThroughTwoPodsRangeM": 52,
+      "jam2LightWoodsPierced": false,
+      "errorCount": 0
+    }
+  },
+  "laserBallistics": {
+    "mountDef": {
+      "label": "Turret Laser",
+      "family": {
+        "laser": {
+          "base_damage": 30,
+          "falloff_half_m": 25000,
+          "max_range_m": 100000,
+          "defence_range_m": 50000,
+          "heat_per_shot_permille": 140,
+          "modes": {
+            "offence": { "cycle_ms": 5000 },
+            "defence": { "cycle_ms": 5000 }
+          }
+        }
+      }
+    },
+    "expectedPoints": [
+      { "rangeKm": 0, "damage": 30 },
+      { "rangeKm": 25, "damage": 15 },
+      { "rangeKm": 50, "damage": 6 },
+      { "rangeKm": 100, "damage": 1 }
+    ]
+  },
+  "corridorEconomy": {
+    "laneDoc": {
+      "entries": {
+        "ceres": { "kind": "body", "def": { "orbit_au": 2.77, "phase_deg_at_epoch": 320 } },
+        "phobos": { "kind": "body", "def": { "orbit_au": 1.54, "phase_deg_at_epoch": 110 } },
+        "ceres_freeport": { "kind": "location", "def": { "label": "Ceres", "body": "ceres" } },
+        "stickney_yards": { "kind": "location", "def": { "label": "Stickney", "body": "phobos" } },
+        "p_c": {
+          "kind": "port",
+          "def": {
+            "location": "ceres_freeport",
+            "venue": "ceres",
+            "orgs": [{ "id": "o", "capital_major": 200000 }],
+            "vendors": [{
+              "org": "o",
+              "asks": [
+                { "good": "propellant", "price_major": 40 },
+                { "good": "provisions", "price_major": 10 },
+                { "good": "metals", "price_major": 100 }
+              ],
+              "bids": []
+            }]
+          }
+        },
+        "p_s": {
+          "kind": "port",
+          "def": {
+            "location": "stickney_yards",
+            "venue": "stickney",
+            "orgs": [{ "id": "o", "capital_major": 200000 }],
+            "vendors": [{
+              "org": "o",
+              "asks": [
+                { "good": "propellant", "price_major": 40 },
+                { "good": "provisions", "price_major": 10 }
+              ],
+              "bids": [{ "good": "metals", "price_major": 200, "intake": 30 }]
+            }]
+          }
+        },
+        "r_fwd": {
+          "kind": "route",
+          "def": {
+            "from": "ceres_freeport",
+            "to": "stickney_yards",
+            "legs": [{ "to": "stickney_yards", "base_s": 100000 }],
+            "propellant": 0
+          }
+        },
+        "r_rev": {
+          "kind": "route",
+          "def": {
+            "from": "stickney_yards",
+            "to": "ceres_freeport",
+            "legs": [{ "to": "ceres_freeport", "base_s": 300000 }],
+            "propellant": 0
+          }
+        }
+      }
+    },
+    "expected": {
+      "asymmetricPairCount": 0,
+      "arbitrageCount": 1,
+      "fullHoldProfitCr": 3000,
+      "bestLegUnitsLoaded": 30,
+      "routeDaysMin": 5.0,
+      "routeDaysMax": 7.0
+    }
+  },
+  "npcDialogue": {
+    "entryId": "npc.twin_factor",
+    "name": "Maren Solis",
+    "tier": "minor",
+    "role": "Dock Factor",
+    "roomPack": "neighborhood.ceres_freeport",
+    "room": "room.c04_concourse",
+    "persona": "Dry, methodical port factor who keeps manifests to the kilogram.",
+    "background": "Twenty years on the Ceres slips.",
+    "speechStyle": "Short clipped sentences with manifest references.",
+    "goals": ["Clear incoming alloy bills on schedule."],
+    "knows": ["Berth fees at Ceres Freeport."],
+    "doesNotKnow": ["Fleet orders outside the belt."],
+    "tags": ["ceres"],
+    "interfaces": ["hire"],
+    "commandRefs": ["+sortie"],
+    "lore": [
+      { "subject": "berth_fee", "fact": "Berths clear at sunrise shift.", "tier": "public" },
+      { "subject": "smuggler", "fact": "Hidden locker under bay 4.", "tier": "secret" },
+      { "subject": "rumor_x", "fact": "Word on the concourse.", "tier": "rumor" }
+    ],
+    "pools": [
+      {
+        "tag": "ceres",
+        "entries": [
+          { "subject": "exchange", "fact": "Ceres Exchange clears ore bids.", "tier": "public" },
+          { "subject": "vault_key", "fact": "Director vault cipher.", "tier": "private" }
+        ]
+      }
+    ],
+    "expected": {
+      "attachedLoreCount": 2,
+      "overBudget": false,
+      "missingCommandCount": 0,
+      "mustContain": "Out of scope (do not invent):",
+      "mustNotContain": ["Hidden locker under bay 4.", "Director vault cipher."]
+    }
+  },
+  "mindScript": {
+    "source": "fn think(v, c) {\n    move_to(1, 2);\n    bogus_call();\n    lock(v.lock);\n    let x = abs(-3);\n    stock::think(v, c, #{});\n}\n",
+    "expected": {
+      "hasThinkFn": true,
+      "apiCalls": ["lock"],
+      "unknownCalls": ["bogus_call", "move_to"]
+    }
+  },
+  "relayServiceSla": {
+    "doc": {
+      "policy": {
+        "version": 1,
+        "bytes_per_unit": 128,
+        "short_message_bytes": 1024,
+        "burst_units": 8,
+        "standard_delay_s": 60,
+        "deferred_min_s": 7200,
+        "window_period_s": 86400,
+        "window_start_s": 0,
+        "window_duration_s": 3600,
+        "aging_s": 300
+      },
+      "retail": {
+        "version": 1,
+        "standard_minor": 500,
+        "priority_minor": 500,
+        "quote_secs": 600,
+        "reservation_secs": 86400
+      },
+      "billing": {
+        "tariff": {
+          "version": 1,
+          "period_secs": 86400,
+          "standard_minor": 2500,
+          "priority_minor": 10000,
+          "sovereign_minor": 50000,
+          "quote_secs": 600
+        },
+        "governments": [
+          { "port": "luna_port", "institution": "orbital_access", "government": "Concord" }
+        ]
+      }
+    },
+    "expected": {
+      "errorCount": 1
+    }
+  },
+  "industryAndSupplyChain": {
+    "goods": [
+      { "id": "metal_ore", "label": "Metal Ore", "class": "trade", "stowage": "stow.ore", "reference_major": 70 },
+      { "id": "metals", "label": "Metals", "class": "trade", "stowage": "stow.bulk", "reference_major": 200 },
+      { "id": "structural_alloys", "label": "Structural Alloys", "class": "trade", "stowage": "stow.bulk", "reference_major": 400 },
+      { "id": "tacsim.hull_kit.dray", "label": "Dray Hull Kit", "class": "kit", "stowage": "stow.kit", "reference_major": 1 }
+    ],
+    "pack": {
+      "manifest": { "id": "tacsim.industry.twin_test", "version": 1, "kind": "rules_definition" },
+      "entries": {
+        "mill_metals": {
+          "kind": "recipe",
+          "def": {
+            "label": "Mill Metals",
+            "requires": ["tacsim.works"],
+            "work_units": 2,
+            "output_lots": "pooled",
+            "inputs": [{ "commodity": "metal_ore", "units": 10 }],
+            "outputs": [{ "commodity": "metals", "units": 4 }]
+          }
+        },
+        "refine_alloys": {
+          "kind": "recipe",
+          "def": {
+            "label": "Refine Alloys",
+            "requires": ["tacsim.works"],
+            "work_units": 9,
+            "output_lots": "pooled",
+            "inputs": [{ "commodity": "metals", "units": 5 }],
+            "outputs": [{ "commodity": "structural_alloys", "units": 4 }]
+          }
+        },
+        "lay_dray_hull": {
+          "kind": "recipe",
+          "def": {
+            "label": "Dray Hull",
+            "requires": ["tacsim.yard"],
+            "work_units": 288,
+            "output_lots": "each",
+            "inputs": [{ "commodity": "structural_alloys", "units": 163 }],
+            "outputs": [{ "commodity": "tacsim.hull_kit.dray", "units": 1 }]
+          }
+        },
+        "bad_work_and_lot": {
+          "kind": "recipe",
+          "def": {
+            "label": "Invalid Bounds",
+            "requires": ["tacsim.works"],
+            "work_units": 2000000000,
+            "output_lots": "bogus",
+            "inputs": [{ "commodity": "metals", "units": 5 }],
+            "outputs": [{ "commodity": "structural_alloys", "units": 4 }]
+          }
+        }
+      }
+    },
+    "expected": {
+      "recipeCount": 4,
+      "underwaterCount": 0,
+      "errorCount": 2,
+      "errorCodes": ["INVALID_OUTPUT_LOTS", "WORK_UNITS_EXCEEDS_MAX"],
+      "dagUnderwaterCount": 0,
+      "dagCommodityCount": 4,
+      "dagBestMarginRecipeId": "bad_work_and_lot"
+    }
+  },
+  "workshopTariff": {
+    "doc": {
+      "version": 1,
+      "tariff": {
+        "cost_per_structural_point_repair": 100,
+        "duration_ic_per_structural_point_repair": 36,
+        "base_cost_reconstruct_section": 80000,
+        "base_duration_ic_reconstruct_section": 28800,
+        "cost_repair_component": 20000,
+        "duration_ic_repair_component": 7200,
+        "labor_cost_replace_component": 99010,
+        "duration_ic_replace_component": 14400,
+        "cost_per_ammo_round": 25,
+        "duration_ic_rearm_component": 1800,
+        "min_multiplier_permille": 500,
+        "max_multiplier_permille": 1010
+      }
+    },
+    "expected": {
+      "exceedsBayCeiling": true,
+      "refitMaxCr": 1000.01,
+      "errorCount": 1,
+      "lineTankBaseBillCr": 1130,
+      "bipedWalkerBaseBillCr": 1495,
+      "drayFreighterBaseBillCr": 1196
+    }
+  },
+  "cabTemplates": {
+    "doc": {
+      "version": 2,
+      "templates": {
+        "armour_cab": {
+          "applies": ["tacsim.unit.line_tank", "tacsim.unit.biped_mk1"],
+          "logistics": { "berths": 1, "occupant_allowance_kg": 100, "payload_ceiling_kg": 220 },
+          "interior": { "space": "cab", "store": "locker", "rooms": [{ "id": "cab" }, { "id": "locker" }] }
+        },
+        "custom_cab": {
+          "applies": ["tacsim.unit.biped_mk1"],
+          "logistics": { "berths": 1, "occupant_allowance_kg": 100, "payload_ceiling_kg": 220 },
+          "interior": { "space": "cab", "store": "locker", "rooms": [{ "id": "cab" }, { "id": "locker" }] }
+        }
+      }
+    },
+    "expected": {
+      "templateCount": 2,
+      "coveredUnitCount": 2,
+      "errorCount": 3,
+      "duplicateUnits": ["tacsim.unit.biped_mk1"],
+      "errorCodes": ["DUPLICATE_UNIT_ASSIGNMENT", "INVALID_TEMPLATE_VERSION", "UNKNOWN_TEMPLATE_CLASS"]
+    }
+  },
+  "governedHardware": {
+    "goods": [
+      { "id": "instrument_boards", "label": "Instrument Boards", "class": "trade", "stowage": "stow.bulk", "reference_major": 900 },
+      { "id": "strategic_ore", "label": "Strategic Ore", "class": "trade", "stowage": "stow.ore", "reference_major": 600 }
+    ],
+    "catalogueDef": {
+      "scale": 2,
+      "tank": "tacsim.unit.line_tank",
+      "tank_minor": 10000000,
+      "fitting_minor": 10000,
+      "ungovern_minor": 10000,
+      "core_minor": [300009, 800000, 2500000],
+      "integration_permille": 100,
+      "monthly_dies": [64, 16, 4],
+      "die_chain": [
+        [{ "good": "instrument_boards", "units": 1 }, { "good": "strategic_ore", "units": 1 }],
+        [{ "good": "instrument_boards", "units": 2 }, { "good": "strategic_ore", "units": 1 }],
+        [{ "good": "instrument_boards", "units": 4 }, { "good": "strategic_ore", "units": 2 }]
+      ]
+    },
+    "expected": {
+      "warningCount": 0,
+      "tier0IntegrationFeeCr": 300.0,
+      "tier0MaterialCostCr": 1500.0,
+      "tier0GrossMarginCr": 1500.09,
+      "tier2MonthlyCapValueCr": 100000.0
+    }
+  },
+  "lookContrast": {
+    "doc": {
+      "units": ["tacsim.unit.twin_test"],
+      "label": "Twin Test",
+      "short": "TWN",
+      "size_cm": [400, 400],
+      "doll": {
+        "view": "top",
+        "legend": { "H": ["hull", "front"] },
+        "rows": ["..HH..", ".HHHH.", "..HH.."]
+      },
+      "sprites": {
+        "size": [4, 4],
+        "anchor": [2, 3],
+        "palette": {
+          "s": "steel",
+          "d": "steel-dark",
+          "t": "team"
+        },
+        "facings": {
+          "front": { "still": [".ss.", "stts", "sdds", ".ss."], "moving": [] },
+          "rear": { "still": [".ss.", "stts", "sdds", ".ss."], "moving": [] },
+          "left": { "still": [".ss.", "stts", "sdds", ".ss."], "moving": [] },
+          "right": { "still": [".ss.", "stts", "sdds", ".ss."], "moving": [] }
+        }
+      }
+    },
+    "expected": {
+      "errorCount": 0,
+      "luminanceSpan": 0.23
+    }
+  }
+}

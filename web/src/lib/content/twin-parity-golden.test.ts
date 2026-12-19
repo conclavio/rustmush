@@ -1,0 +1,329 @@
+// T-11 (Content Studio): Shared Cross-Client Twin Parity Golden Suite (Web half).
+// Reads `crates/tacsim/tests/fixtures/studio_twin_parity.json` — the EXACT same
+// fixture file consumed by Unity's `TacSimTwinParityGoldenTests.cs` — and asserts
+// bit-for-bit identical numeric, rounding, and diagnostic parity across clients.
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
+import { computeEngineHitProbPct, evaluateEngineHitPermille } from "./catalog-editor";
+import { resolveEngineHitDamage, simulateUnitDuel } from "./combat-duel-sim";
+import { computeCorridorArbitrage } from "./corridor-arbitrage";
+import { auditCorridorNetwork } from "./corridor-network-audit";
+import { simulateCorridorVoyages } from "./corridor-voyage-sim";
+import { analyzeGovernedHardware } from "./hardware-relay-studio";
+import { auditIndustryPack } from "./industry-facility-audit";
+import { auditLookSilhouette } from "./look-silhouette-audit";
+import { analyzeMindScript } from "./mind-script-editor";
+import { assembleNpcPromptPreview } from "./npc-dialogue-sim";
+import type { LorePoolEditorModel, NpcEditorModel } from "./npc-editor";
+import { auditRelayServiceSla } from "./relay-conduct-studio";
+import { analyzeSensorEwMatrix } from "./sensor-ew-matrix";
+import { analyzeSpaceMountBallistics } from "./space-mount-ballistics";
+import type { GoodCatalogEntry } from "./store";
+import { buildSupplyChainGraph } from "./supply-chain-graph";
+import type { UnitShipModel } from "./unit-ship-editor";
+import { auditCabTemplates, auditWorkshopTariff } from "./workshop-cab-audit";
+
+const FIXTURE_PATH = path.resolve(
+  __dirname,
+  "../../../../crates/tacsim/tests/support/studio_twin_parity.json",
+);
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const FIXTURE = JSON.parse(readFileSync(FIXTURE_PATH, "utf8")) as any;
+
+function toGoodEntry(g: Record<string, unknown>): GoodCatalogEntry {
+  return {
+    id: String(g.id ?? ""),
+    label: String(g.label ?? ""),
+    family: null,
+    class: String(g.class ?? "trade"),
+    ledger_unit: "t",
+    quote_unit: "t",
+    stowage: String(g.stowage ?? "stow.bulk"),
+    measures: (g.measures as Record<string, number>) ?? {},
+    reference_major: Number(g.reference_major ?? 0),
+  };
+}
+
+describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
+  it("matches exact hit curve permille & circular hit probabilities", () => {
+    for (const c of FIXTURE.hitCurve.permilleCases) {
+      expect(evaluateEngineHitPermille(c.xPermille), `x=${c.xPermille}`).toBe(c.expected);
+    }
+    for (const c of FIXTURE.hitCurve.probCases) {
+      expect(computeEngineHitProbPct(c.rangeM, c.dispersionMrad, c.targetWidthM)).toBe(c.expectedPct);
+    }
+  });
+
+  it("matches exact beam-vs-armor damage & internal overflow arithmetic", () => {
+    for (const c of FIXTURE.beamDamage) {
+      expect(resolveEngineHitDamage(c.armor, c.damage, c.isBeam)).toEqual({
+        armorSpent: c.armorSpent,
+        internalOverflow: c.internalOverflow,
+      });
+    }
+  });
+
+  it("matches exact combat duel simulator output with custom targetUnit", () => {
+    const cfg = FIXTURE.duelSim;
+    const baseUnit = (unitId: string, label: string): UnitShipModel => ({
+      packId: unitId,
+      unitId,
+      label,
+      unitClass: "armour",
+      isShip: false,
+      sensorHeightCm: 200,
+      heatMax: 1000,
+      heatDissipationPerS: 40,
+      note: "",
+      sections: [],
+      components: [],
+      facetBands: [],
+      silhouettes: [],
+      mobilityKind: "tracked",
+      maxSpeedCms: 1000,
+      accelCms2: 200,
+      brakeCms2: 400,
+      turnRateMdegS: 45000,
+      reverseFactorPct: 50,
+      hasLogistics: false,
+      dryMassT: 40,
+      berths: 1,
+      occupantAllowanceKg: 100,
+      payloadCeilingKg: 220,
+      hasDrive: false,
+      driveClass: "",
+      accelMg: 0,
+      exhaustKms: 0,
+      landingAccelMg: 0,
+      stowage: [],
+      hasInterior: false,
+      interiorSpace: "",
+      interiorRooms: [],
+      interiorExits: [],
+      totalArmor: 0,
+      totalInternals: 0,
+      maxSectionArmor: 0,
+    });
+    const attacker: UnitShipModel = {
+      ...baseUnit("attacker", "Twin Attacker"),
+      sections: [
+        {
+          id: "hull",
+          internals: 200,
+          facets: [{ id: "front", armor: 300 }],
+          consequences: [],
+          struckThrough: null,
+          totalArmor: 300,
+        },
+      ],
+      components: cfg.attackerWeaponIds.map((wid: string, i: number) => ({
+        index: i,
+        id: `w_${i}`,
+        section: "hull",
+        roleKind: "weapon",
+        refId: wid,
+        coaxial: false,
+      })),
+    };
+    const target: UnitShipModel = {
+      ...baseUnit(cfg.target.unitId, cfg.target.label),
+      sections: [
+        {
+          id: "hull",
+          internals: cfg.target.internals,
+          facets: [
+            { id: "front", armor: cfg.target.frontArmor },
+            { id: "left", armor: cfg.target.leftArmor },
+            { id: "right", armor: cfg.target.rightArmor },
+          ],
+          consequences: [],
+          struckThrough: null,
+          totalArmor: cfg.target.frontArmor + cfg.target.leftArmor + cfg.target.rightArmor,
+        },
+      ],
+      silhouettes: [{ band: "left", widthCm: cfg.target.leftWidthCm, heightCm: cfg.target.leftHeightCm }],
+    };
+
+    const res = simulateUnitDuel(attacker, {
+      targetPresetId: "line_tank",
+      rangeM: cfg.rangeM,
+      targetFacet: cfg.facet,
+      targetUnit: target,
+    });
+    expect(res.targetArmor).toBe(cfg.expected.targetArmor);
+    expect(res.targetInternals).toBe(cfg.expected.targetInternals);
+    expect(res.weapons).toHaveLength(cfg.expected.weaponCount);
+    expect(res.weapons[0]!.hitProbPct).toBe(cfg.expected.cannonHitProbPct);
+    expect(res.weapons[1]!.hitProbPct).toBe(cfg.expected.laserHitProbPct);
+  });
+
+  it("matches exact EW 2-pod floor & attenuation budget", () => {
+    const rep = analyzeSensorEwMatrix(FIXTURE.sensorEw.jammerDef as JsonValue);
+    expect(rep.burnThroughOnePodRangeM).toBe(FIXTURE.sensorEw.expected.burnThroughSinglePodRangeM);
+    expect(rep.burnThroughTwoPodsRangeM).toBe(FIXTURE.sensorEw.expected.burnThroughTwoPodsRangeM);
+    expect(rep.scenarios.find((s) => s.id === "jam2_filter")?.lightWoodsPierced).toBe(
+      FIXTURE.sensorEw.expected.jam2LightWoodsPierced,
+    );
+    expect(rep.findings.filter((f) => f.severity === "error")).toHaveLength(
+      FIXTURE.sensorEw.expected.errorCount,
+    );
+  });
+
+  it("matches exact Lorentzian laser ballistics in whole km", () => {
+    const rep = analyzeSpaceMountBallistics(FIXTURE.laserBallistics.mountDef as JsonValue);
+    for (const pt of FIXTURE.laserBallistics.expectedPoints) {
+      const actual = rep.envelope.find((e) => e.rangeKm === pt.rangeKm);
+      expect(actual?.numericValue, `rangeKm=${pt.rangeKm}`).toBe(pt.damage);
+    }
+  });
+
+  it("matches exact inter-body corridor arbitrage, voyage intake cap, and network audit", () => {
+    const laneDoc = FIXTURE.corridorEconomy.laneDoc as JsonValue;
+    const net = auditCorridorNetwork(laneDoc);
+    expect(net.asymmetricPairs).toHaveLength(FIXTURE.corridorEconomy.expected.asymmetricPairCount);
+
+    const goods: GoodCatalogEntry[] = [
+      {
+        id: "metals",
+        label: "Metals",
+        family: null,
+        class: "trade",
+        ledger_unit: "t",
+        quote_unit: "t",
+        stowage: "stow.bulk",
+        measures: { "si.mass_kg": 1000, "si.volume_l": 1000 },
+        reference_major: 100,
+      },
+    ];
+    const arb = computeCorridorArbitrage(laneDoc, goods);
+    expect(arb).toHaveLength(FIXTURE.corridorEconomy.expected.arbitrageCount);
+    expect(arb[0]!.fullHoldProfitCr).toBe(FIXTURE.corridorEconomy.expected.fullHoldProfitCr);
+    expect(arb[0]!.routeDays).toBeGreaterThanOrEqual(FIXTURE.corridorEconomy.expected.routeDaysMin);
+    expect(arb[0]!.routeDays).toBeLessThanOrEqual(FIXTURE.corridorEconomy.expected.routeDaysMax);
+
+    const voy = simulateCorridorVoyages(laneDoc, goods, "dray");
+    expect(voy.bestLeg?.unitsLoaded).toBe(FIXTURE.corridorEconomy.expected.bestLegUnitsLoaded);
+  });
+
+  it("matches exact NPC prompt assembly, public-only lore filtering, and out-of-scope heading", () => {
+    const cfg = FIXTURE.npcDialogue;
+    const npc: NpcEditorModel = {
+      slug: "twin_factor",
+      entryId: cfg.entryId,
+      name: cfg.name,
+      tier: cfg.tier,
+      role: "station",
+      roomPack: cfg.roomPack,
+      room: cfg.room,
+      enabled: true,
+      cooldownS: null,
+      dailyTokens: null,
+      persona: cfg.persona,
+      background: cfg.background,
+      speechStyle: cfg.speechStyle,
+      goals: cfg.goals,
+      knows: cfg.knows,
+      doesNotKnow: cfg.doesNotKnow,
+      tags: cfg.tags,
+      interfaces: cfg.interfaces,
+      commandRefs: cfg.commandRefs,
+      lore: cfg.lore,
+      fallback: [],
+      watch: [],
+      crewTerms: null,
+      passengerTerms: null,
+    };
+    const pools: LorePoolEditorModel[] = cfg.pools.map((p: Record<string, unknown>, i: number) => ({
+      entryId: `pool_${i}`,
+      tag: String(p.tag ?? ""),
+      entries: (p.entries as LorePoolEditorModel["entries"]) ?? [],
+    }));
+    const preview = assembleNpcPromptPreview(npc, pools);
+    expect(preview.attachedLoreCount).toBe(cfg.expected.attachedLoreCount);
+    expect(preview.overBudget).toBe(cfg.expected.overBudget);
+    expect(preview.missingCommands).toHaveLength(cfg.expected.missingCommandCount);
+    expect(preview.assembledPrompt).toContain(cfg.expected.mustContain);
+    for (const forbidden of cfg.expected.mustNotContain) {
+      expect(preview.assembledPrompt).not.toContain(forbidden);
+    }
+  });
+
+  it("matches exact Rhai mind API allowlist and unknown call detection", () => {
+    const res = analyzeMindScript(FIXTURE.mindScript.source);
+    expect(res.hasThinkFn).toBe(FIXTURE.mindScript.expected.hasThinkFn);
+    expect(res.apiCalls).toEqual(FIXTURE.mindScript.expected.apiCalls);
+    expect([...res.unknownCalls].sort()).toEqual(FIXTURE.mindScript.expected.unknownCalls);
+  });
+
+  it("matches exact relay service SLA strict tariff & policy checks", () => {
+    const rep = auditRelayServiceSla(FIXTURE.relayServiceSla.doc as JsonValue);
+    expect(rep.findings.filter((f) => f.severity === "error")).toHaveLength(
+      FIXTURE.relayServiceSla.expected.errorCount,
+    );
+  });
+
+  it("matches exact industry facility audit & supply-chain DAG (including hull-kit exemption)", () => {
+    const goods = FIXTURE.industryAndSupplyChain.goods.map(toGoodEntry);
+    const pack = FIXTURE.industryAndSupplyChain.pack as JsonValue;
+    const audit = auditIndustryPack(pack, goods);
+    expect(audit.recipeCount).toBe(FIXTURE.industryAndSupplyChain.expected.recipeCount);
+    expect(audit.underwaterCount).toBe(FIXTURE.industryAndSupplyChain.expected.underwaterCount);
+    expect(audit.errorCount).toBe(FIXTURE.industryAndSupplyChain.expected.errorCount);
+    const errCodes = audit.findings
+      .filter((f) => f.severity === "error")
+      .map((f) => f.code)
+      .sort();
+    expect(errCodes).toEqual(FIXTURE.industryAndSupplyChain.expected.errorCodes);
+
+    const dag = buildSupplyChainGraph(pack, goods);
+    expect(dag.underwaterRecipeIds).toHaveLength(FIXTURE.industryAndSupplyChain.expected.dagUnderwaterCount);
+    expect(dag.commodities).toHaveLength(FIXTURE.industryAndSupplyChain.expected.dagCommodityCount);
+    expect(dag.bestMarginRecipeId).toBe(FIXTURE.industryAndSupplyChain.expected.dagBestMarginRecipeId);
+  });
+
+  it("matches exact workshop tariff div_ceil ceiling & fleet turnaround bills", () => {
+    const rep = auditWorkshopTariff(FIXTURE.workshopTariff.doc as JsonValue);
+    expect(rep.exceedsBayCeiling).toBe(FIXTURE.workshopTariff.expected.exceedsBayCeiling);
+    expect(rep.refitMaxCr).toBe(FIXTURE.workshopTariff.expected.refitMaxCr);
+    expect(rep.errorCount).toBe(FIXTURE.workshopTariff.expected.errorCount);
+    expect(rep.estimates.find((e) => e.archetypeId === "line_tank")?.baseBillCr).toBe(
+      FIXTURE.workshopTariff.expected.lineTankBaseBillCr,
+    );
+    expect(rep.estimates.find((e) => e.archetypeId === "biped_walker")?.baseBillCr).toBe(
+      FIXTURE.workshopTariff.expected.bipedWalkerBaseBillCr,
+    );
+    expect(rep.estimates.find((e) => e.archetypeId === "dray_freighter")?.baseBillCr).toBe(
+      FIXTURE.workshopTariff.expected.drayFreighterBaseBillCr,
+    );
+  });
+
+  it("matches exact cab template version, class key, and duplicate checks", () => {
+    const rep = auditCabTemplates(FIXTURE.cabTemplates.doc as JsonValue);
+    expect(rep.templateCount).toBe(FIXTURE.cabTemplates.expected.templateCount);
+    expect(rep.coveredUnitCount).toBe(FIXTURE.cabTemplates.expected.coveredUnitCount);
+    expect(rep.errorCount).toBe(FIXTURE.cabTemplates.expected.errorCount);
+    expect(rep.duplicateUnits).toEqual(FIXTURE.cabTemplates.expected.duplicateUnits);
+    const errCodes = rep.findings
+      .filter((f) => f.severity === "error")
+      .map((f) => f.code)
+      .sort();
+    expect(errCodes).toEqual(FIXTURE.cabTemplates.expected.errorCodes);
+  });
+
+  it("matches exact governed hardware floor integration fee and look dynamic sRGB luminance span", () => {
+    const hwGoods = FIXTURE.governedHardware.goods.map(toGoodEntry);
+    const hwRep = analyzeGovernedHardware(FIXTURE.governedHardware.catalogueDef, hwGoods);
+    expect(hwRep.warnings).toHaveLength(FIXTURE.governedHardware.expected.warningCount);
+    expect(hwRep.tiers[0]!.integrationFeeCr).toBe(FIXTURE.governedHardware.expected.tier0IntegrationFeeCr);
+    expect(hwRep.tiers[0]!.materialCostCr).toBe(FIXTURE.governedHardware.expected.tier0MaterialCostCr);
+    expect(hwRep.tiers[0]!.grossMarginCr).toBe(FIXTURE.governedHardware.expected.tier0GrossMarginCr);
+    expect(hwRep.tiers[2]!.monthlyCapValueCr).toBe(FIXTURE.governedHardware.expected.tier2MonthlyCapValueCr);
+
+    const lookRep = auditLookSilhouette(FIXTURE.lookContrast.doc as JsonValue);
+    expect(lookRep.errorCount).toBe(FIXTURE.lookContrast.expected.errorCount);
+    expect(lookRep.luminanceSpan).toBe(FIXTURE.lookContrast.expected.luminanceSpan);
+  });
+});
