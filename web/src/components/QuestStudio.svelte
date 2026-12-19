@@ -11,14 +11,19 @@
     applyAssistPatchToQuest,
     applyQuestModelToDoc,
     buildQuestDagEdges,
+    duplicateQuestInDoc,
     extractQuestModels,
+    moveQuestCheckpoint,
+    nextUniqueCheckpointId,
     OBJECTIVE_KINDS,
     type ObjectiveKind,
     QUEST_BOUNDS,
     type QuestCheckpointModel,
     type QuestEditorModel,
+    removeQuestFromDoc,
     utf8ByteLength,
   } from "$lib/content/quest-editor";
+  import { nextUniqueEntryId } from "$lib/content/npc-editor";
   import {
     buildCheckpointFlow,
     buildQuestDagLayout,
@@ -79,9 +84,9 @@
   }
 
   function addNewQuest(): void {
-    const slug = `new_quest_${quests.length + 1}`;
+    const { entryId } = nextUniqueEntryId(documentJson, "quest", "new_quest");
     const model: QuestEditorModel = {
-      entryId: `quest.${slug}`,
+      entryId,
       npc: "npc.oduya",
       npcPack: "neighborhood.ceres_freeport",
       prerequisiteKind: "open",
@@ -121,9 +126,10 @@
 
   function addCheckpoint(quest: QuestEditorModel): void {
     if (quest.checkpoints.length >= QUEST_BOUNDS.maxCheckpoints) return;
+    const stepId = nextUniqueCheckpointId(quest.checkpoints, "step");
     const idx = quest.checkpoints.length + 1;
     const cp: QuestCheckpointModel = {
-      id: `step_${idx}`,
+      id: stepId,
       title: `Step ${idx}`,
       roomPack: "neighborhood.ceres_freeport",
       roomEntry: "room.c05_registry",
@@ -162,6 +168,34 @@
       ...quest,
       checkpoints: quest.checkpoints.filter((_, i) => i !== index),
     });
+  }
+
+  function reorderCheckpoint(quest: QuestEditorModel, index: number, delta: number): void {
+    const next = moveQuestCheckpoint(quest, index, delta);
+    if (next !== quest) {
+      commitQuest(next);
+    }
+  }
+
+  function handleDuplicateActiveQuest(): void {
+    if (!documentJson || !activeQuest) return;
+    const res = duplicateQuestInDoc(documentJson, activeQuest);
+    selectedEntryId = res.entryId;
+    onChange(res.doc);
+    onStatus(`Duplicated ${activeQuest.entryId} as ${res.entryId}.`);
+  }
+
+  function handleRemoveActiveQuest(): void {
+    if (!documentJson || !activeQuest) return;
+    if (latchedVersion !== null) {
+      onError(`Cannot remove quest ${activeQuest.entryId} from latched pack (D-34-9).`);
+      return;
+    }
+    const res = removeQuestFromDoc(documentJson, activeQuest.entryId);
+    if (!res.removed) return;
+    selectedEntryId = "";
+    onChange(res.doc);
+    onStatus(`Removed quest ${activeQuest.entryId}.`);
   }
 
   async function runQuestAssist(scope: string): Promise<void> {
@@ -439,7 +473,25 @@
     <div class="inspector-pane">
       {#if activeQuest}
         <div class="inspector-head">
-          <h4>{activeQuest.title} (<code>{activeQuest.entryId}</code>)</h4>
+          <div class="section-head">
+            <h4>{activeQuest.title} (<code>{activeQuest.entryId}</code>)</h4>
+            <div class="head-actions">
+              <button type="button" class="small-btn" onclick={handleDuplicateActiveQuest}>
+                Duplicate Quest
+              </button>
+              <button
+                type="button"
+                class="small-btn"
+                disabled={latchedVersion !== null}
+                title={latchedVersion !== null
+                  ? "Quests on a latched live-world pack cannot be removed (D-34-9)"
+                  : "Remove quest from pack"}
+                onclick={handleRemoveActiveQuest}
+              >
+                Remove Quest
+              </button>
+            </div>
+          </div>
           {#if giverMeta && !giverMeta.interfaces.includes("quest")}
             <div class="guardrail-alert">
               <strong>Interface Warning (D-34-9):</strong> Giver
@@ -646,15 +698,35 @@
             <div class="cp-card">
               <div class="section-head">
                 <strong>#{idx + 1}: <code>{cp.id}</code> — {cp.title}</strong>
-                {#if activeQuest.checkpoints.length > 1}
+                <div class="head-actions">
                   <button
                     type="button"
                     class="small-btn"
-                    onclick={() => removeCheckpoint(activeQuest, idx)}
+                    disabled={idx === 0}
+                    title="Move checkpoint up"
+                    onclick={() => reorderCheckpoint(activeQuest, idx, -1)}
                   >
-                    Remove
+                    ↑
                   </button>
-                {/if}
+                  <button
+                    type="button"
+                    class="small-btn"
+                    disabled={idx === activeQuest.checkpoints.length - 1}
+                    title="Move checkpoint down"
+                    onclick={() => reorderCheckpoint(activeQuest, idx, 1)}
+                  >
+                    ↓
+                  </button>
+                  {#if activeQuest.checkpoints.length > 1}
+                    <button
+                      type="button"
+                      class="small-btn"
+                      onclick={() => removeCheckpoint(activeQuest, idx)}
+                    >
+                      Remove
+                    </button>
+                  {/if}
+                </div>
               </div>
 
               <div class="field-grid">
@@ -1209,5 +1281,10 @@
   .integrity-row.err {
     border-color: rgba(248, 113, 113, 0.45);
     color: #fca5a5;
+  }
+  .head-actions {
+    display: flex;
+    gap: 0.35rem;
+    align-items: center;
   }
 </style>
