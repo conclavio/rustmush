@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -53,6 +54,71 @@ namespace TacSim.Tests
             Assert.AreEqual(2, rep.TransitCount);
             Assert.AreEqual(2, rep.SeedCount);
             Assert.AreEqual(0, rep.Warnings.Count);
+        }
+
+        [Test]
+        public void AuditAndRepairRelayServiceAndConduct_WithCatalogCrossChecksAndViewIntegration()
+        {
+            var catalog = ContentStudioCatalog.Empty();
+            catalog.Ports.Add(new StudioPortEntry { Id = "ceres_port" });
+            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank" });
+            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.conduct_carrier" });
+            var metals = new StudioGoodEntry { Id = "metals", Stowage = "stow.bulk" };
+            metals.Measures["si.mass_kg"] = 1000.0;
+            metals.Measures["si.volume_l"] = 400.0;
+            catalog.Goods.Add(metals);
+
+            var brokenRelay = JsonNode.Parse(@"{
+              ""policy"": { ""bytes_per_unit"": 128, ""short_message_bytes"": 2048, ""burst_units"": 8, ""standard_delay_s"": 300, ""deferred_min_s"": 120, ""window_period_s"": 86400, ""window_start_s"": 84000, ""window_duration_s"": 3600 },
+              ""retail"": { ""standard_minor"": 500, ""priority_minor"": 100 },
+              ""billing"": {
+                ""tariff"": { ""standard_minor"": 10000, ""priority_minor"": 5000, ""sovereign_minor"": 2000 },
+                ""governments"": [
+                  { ""port"": ""ceres_port"", ""institution"": ""reg"", ""government"": ""Freeport"" },
+                  { ""port"": ""ceres_port"", ""institution"": ""dup"", ""government"": ""Freeport"" }
+                ]
+              }
+            }");
+
+            JsonNode committed = null;
+            var host = new GameObject("HostRelayConductAudit");
+            var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d);
+            view.Refresh(brokenRelay, string.Empty, catalog);
+            Assert.IsNotNull(view.LastRelayServiceAudit);
+            Assert.GreaterOrEqual(view.LastRelayServiceAudit.ErrorCount, 3);
+
+            int relayFixes = view.TriggerRepairRelayServiceSla();
+            Assert.GreaterOrEqual(relayFixes, 5);
+            view.Refresh(committed, string.Empty, catalog);
+            Assert.AreEqual(0, view.LastRelayServiceAudit.ErrorCount);
+            Assert.AreEqual(0, view.LastRelayServiceAudit.WarningCount);
+            Assert.AreEqual(100, view.LastRelayServiceAudit.SlaScore);
+
+            var brokenConduct = JsonNode.Parse(@"{
+              ""format"": 1,
+              ""name"": ""safe_conduct.broken"",
+              ""escort"": ""tacsim.unit.line_tank"",
+              ""carrier"": ""tacsim.unit.conduct_carrier"",
+              ""cargo"": { ""compartment"": ""cargo"", ""accepts"": [""stow.liquid""], ""limits"": { ""si.mass_kg"": 500, ""si.volume_l"": 100 }, ""commodity"": ""metals"", ""quantity"": 2, ""grade"": 50 },
+              ""seeds"": [2350, 2350],
+              ""maximum_ms"": 5000,
+              ""cases"": [""convoy"", ""withdraw""],
+              ""escort_cases"": [""convoy"", ""ghost_case""],
+              ""transit_cases"": []
+            }");
+            committed = null;
+            view.Refresh(brokenConduct, string.Empty, catalog);
+            Assert.IsNotNull(view.LastProvingConductAudit);
+            Assert.GreaterOrEqual(view.LastProvingConductAudit.ErrorCount, 4);
+
+            int conductFixes = view.TriggerRepairProvingConduct();
+            Assert.GreaterOrEqual(conductFixes, 6);
+            view.Refresh(committed, string.Empty, catalog);
+            Assert.AreEqual(0, view.LastProvingConductAudit.ErrorCount);
+            Assert.AreEqual(0, view.LastProvingConductAudit.WarningCount);
+            Assert.AreEqual(100, view.LastProvingConductAudit.ConductScore);
+
+            Object.DestroyImmediate(host);
         }
     }
 }

@@ -36,6 +36,37 @@ namespace TacSim.UI
         public readonly List<string> Warnings = new List<string>();
     }
 
+    public sealed class StudioRelayConductFinding
+    {
+        public bool IsError;
+        public string Code = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioRelayServiceAuditReport
+    {
+        public int BurstBytesCap;
+        public int WindowEndS;
+        public int GovernmentsVerified;
+        public int ErrorCount;
+        public int WarningCount;
+        public int SlaScore = 100;
+        public readonly List<StudioRelayConductFinding> Findings = new List<StudioRelayConductFinding>();
+    }
+
+    public sealed class StudioProvingConductAuditReport
+    {
+        public double CargoLotMassKg;
+        public double CargoLotVolL;
+        public double CargoLimitMassKg;
+        public double CargoLimitVolL;
+        public string CargoStowage = string.Empty;
+        public int ErrorCount;
+        public int WarningCount;
+        public int ConductScore = 100;
+        public readonly List<StudioRelayConductFinding> Findings = new List<StudioRelayConductFinding>();
+    }
+
     public static class TacSimRelayConductModel
     {
         public static StudioRelayServiceReport AnalyzeRelayService(JsonNode doc, int sampleBytes = 1024)
@@ -143,6 +174,360 @@ namespace TacSim.UI
                     rep.Warnings.Add($"Case '{c}' is assigned to neither Escort nor Transit.");
             }
             return rep;
+        }
+
+        public static StudioRelayServiceAuditReport AuditRelayServiceSla(JsonNode doc, ContentStudioCatalog catalog = null)
+        {
+            var rep = new StudioRelayServiceAuditReport();
+            if (doc == null || !doc.IsObject) return rep;
+
+            var policy = doc["policy"];
+            var retail = doc["retail"];
+            var billing = doc["billing"];
+            var tariff = billing.IsObject ? billing["tariff"] : null;
+
+            int bytesPerUnit = policy.IsObject ? policy.Int("bytes_per_unit", 0) : 0;
+            int shortMsgBytes = policy.IsObject ? policy.Int("short_message_bytes", 0) : 0;
+            int burstUnits = policy.IsObject ? policy.Int("burst_units", 0) : 0;
+            int stdDelayS = policy.IsObject ? policy.Int("standard_delay_s", 60) : 60;
+            int defMinS = policy.IsObject ? policy.Int("deferred_min_s", 7200) : 7200;
+            int periodS = policy.IsObject ? policy.Int("window_period_s", 86400) : 86400;
+            int startS = policy.IsObject ? policy.Int("window_start_s", 0) : 0;
+            int durS = policy.IsObject ? policy.Int("window_duration_s", 3600) : 3600;
+
+            if (bytesPerUnit <= 0 || burstUnits <= 0)
+                AddFinding(rep.Findings, true, "INVALID_UNIT_OR_BURST", $"bytes_per_unit ({bytesPerUnit}) and burst_units ({burstUnits}) must both be positive.");
+
+            rep.BurstBytesCap = Math.Max(0, bytesPerUnit) * Math.Max(0, burstUnits);
+            if (rep.BurstBytesCap > 0 && shortMsgBytes > rep.BurstBytesCap)
+                AddFinding(rep.Findings, false, "SHORT_MSG_EXCEEDS_BURST", $"short_message_bytes ({shortMsgBytes} B) exceeds burst capacity ({rep.BurstBytesCap} B).");
+
+            rep.WindowEndS = startS + durS;
+            if (periodS <= 0 || durS <= 0 || startS < 0 || rep.WindowEndS > periodS)
+                AddFinding(rep.Findings, true, "WINDOW_OVERFLOW", $"Transmission window [{startS}s .. {rep.WindowEndS}s] does not fit within period {periodS}s.");
+
+            if (defMinS <= stdDelayS)
+                AddFinding(rep.Findings, false, "INVERTED_DEFERRED_DELAY", $"deferred_min_s ({defMinS}s) must exceed standard_delay_s ({stdDelayS}s).");
+
+            long rStd = retail.IsObject ? retail.Long("standard_minor", 0) : 0;
+            long rPri = retail.IsObject ? retail.Long("priority_minor", 0) : 0;
+            if (rPri < rStd)
+                AddFinding(rep.Findings, true, "INVERTED_RETAIL_TARIFF", $"Retail priority ({rPri}) is below standard ({rStd}).");
+
+            long bStd = tariff != null && tariff.IsObject ? tariff.Long("standard_minor", 0) : 0;
+            long bPri = tariff != null && tariff.IsObject ? tariff.Long("priority_minor", 0) : 0;
+            long bSov = tariff != null && tariff.IsObject ? tariff.Long("sovereign_minor", 0) : 0;
+            if (bPri < bStd || bSov < bPri)
+                AddFinding(rep.Findings, true, "INVERTED_BILLING_LADDER", $"Billing tariff ladder ({bStd}/{bPri}/{bSov}) must satisfy standard <= priority <= sovereign.");
+
+            var knownPorts = new HashSet<string>(StringComparer.Ordinal);
+            if (catalog != null && catalog.Ports != null)
+            {
+                for (int i = 0; i < catalog.Ports.Count; i++) knownPorts.Add(catalog.Ports[i].Id);
+            }
+            var seenPorts = new HashSet<string>(StringComparer.Ordinal);
+            var govs = billing.IsObject ? billing["governments"].AsArray() : null;
+            if (govs != null)
+            {
+                for (int i = 0; i < govs.Count; i++)
+                {
+                    if (!govs[i].IsObject) continue;
+                    string portId = govs[i].Str("port", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(portId)) continue;
+                    if (!seenPorts.Add(portId))
+                        AddFinding(rep.Findings, false, "DUPLICATE_GOV_PORT", $"Government concession port \"{portId}\" appears multiple times.");
+                    if (knownPorts.Count > 0)
+                    {
+                        if (!knownPorts.Contains(portId))
+                            AddFinding(rep.Findings, true, "UNKNOWN_GOV_PORT", $"Government concession port \"{portId}\" is not declared in corridor ports.");
+                        else
+                            rep.GovernmentsVerified++;
+                    }
+                }
+            }
+
+            CountScore(rep.Findings, out rep.ErrorCount, out rep.WarningCount, out rep.SlaScore, 20, 8);
+            return rep;
+        }
+
+        public static JsonNode RepairRelayServiceSla(JsonNode doc, out int fixedCount)
+        {
+            fixedCount = 0;
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            int fixes = 0;
+
+            if (!next["policy"].IsObject) next["policy"] = JsonNode.NewObject();
+            var policy = next["policy"];
+            int bytesPerUnit = policy.Int("bytes_per_unit", 0);
+            if (bytesPerUnit <= 0) { bytesPerUnit = 128; policy["bytes_per_unit"] = JsonNode.FromLong(128); fixes++; }
+            int burstUnits = policy.Int("burst_units", 0);
+            if (burstUnits <= 0) { burstUnits = 8; policy["burst_units"] = JsonNode.FromLong(8); fixes++; }
+            int burstCap = bytesPerUnit * burstUnits;
+            if (policy.Int("short_message_bytes", burstCap) > burstCap) { policy["short_message_bytes"] = JsonNode.FromLong(burstCap); fixes++; }
+            int periodS = policy.Int("window_period_s", 86400);
+            if (periodS <= 0) { periodS = 86400; policy["window_period_s"] = JsonNode.FromLong(86400); fixes++; }
+            int startS = policy.Int("window_start_s", 0);
+            int durS = policy.Int("window_duration_s", 3600);
+            if (startS < 0 || startS >= periodS) { startS = 0; policy["window_start_s"] = JsonNode.FromLong(0); fixes++; }
+            if (durS <= 0 || startS + durS > periodS)
+            {
+                durS = Math.Max(60, Math.Min(3600, periodS - startS));
+                policy["window_duration_s"] = JsonNode.FromLong(durS);
+                fixes++;
+            }
+            int stdDelay = Math.Max(0, policy.Int("standard_delay_s", 60));
+            if (policy.Int("deferred_min_s", 7200) <= stdDelay) { policy["deferred_min_s"] = JsonNode.FromLong(stdDelay + 3600); fixes++; }
+
+            if (!next["retail"].IsObject) next["retail"] = JsonNode.NewObject();
+            var retail = next["retail"];
+            long rStd = Math.Max(1, retail.Long("standard_minor", 100));
+            if (retail.Long("priority_minor", rStd * 5) < rStd) { retail["priority_minor"] = JsonNode.FromLong(rStd * 5); fixes++; }
+
+            if (!next["billing"].IsObject) next["billing"] = JsonNode.NewObject();
+            var billing = next["billing"];
+            if (!billing["tariff"].IsObject) billing["tariff"] = JsonNode.NewObject();
+            var tariff = billing["tariff"];
+            long bStd = Math.Max(1, tariff.Long("standard_minor", 2500));
+            long bPri = tariff.Long("priority_minor", bStd * 4);
+            long bSov = tariff.Long("sovereign_minor", bPri * 5);
+            if (bPri < bStd) { bPri = bStd * 4; tariff["priority_minor"] = JsonNode.FromLong(bPri); fixes++; }
+            if (bSov < bPri) { bSov = bPri * 5; tariff["sovereign_minor"] = JsonNode.FromLong(bSov); fixes++; }
+
+            var govs = billing["governments"].AsArray();
+            if (govs != null)
+            {
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var deduped = JsonNode.NewArray();
+                for (int i = 0; i < govs.Count; i++)
+                {
+                    string pid = govs[i].IsObject ? govs[i].Str("port", string.Empty).Trim() : string.Empty;
+                    if (!string.IsNullOrEmpty(pid) && !seen.Add(pid)) { fixes++; continue; }
+                    deduped.Add(govs[i].Clone());
+                }
+                billing["governments"] = deduped;
+            }
+
+            fixedCount = fixes;
+            return next;
+        }
+
+        public static StudioProvingConductAuditReport AuditProvingConduct(JsonNode doc, ContentStudioCatalog catalog = null)
+        {
+            var rep = new StudioProvingConductAuditReport();
+            if (doc == null || !doc.IsObject) return rep;
+
+            string escort = doc.Str("escort", string.Empty).Trim();
+            string carrier = doc.Str("carrier", string.Empty).Trim();
+            var knownUnits = new HashSet<string>(StringComparer.Ordinal);
+            if (catalog != null && catalog.Units != null)
+            {
+                for (int i = 0; i < catalog.Units.Count; i++) knownUnits.Add(catalog.Units[i].UnitId);
+            }
+            if (knownUnits.Count > 0)
+            {
+                if (!knownUnits.Contains(escort))
+                    AddFinding(rep.Findings, true, "UNKNOWN_ESCORT_UNIT", $"Escort unit \"{escort}\" is not in live unit catalog.");
+                if (!knownUnits.Contains(carrier))
+                    AddFinding(rep.Findings, true, "UNKNOWN_CARRIER_UNIT", $"Carrier unit \"{carrier}\" is not in live unit catalog.");
+            }
+
+            var cargo = doc["cargo"];
+            var limits = cargo.IsObject ? cargo["limits"] : null;
+            string commodity = cargo.IsObject ? cargo.Str("commodity", string.Empty).Trim() : string.Empty;
+            int qty = cargo.IsObject ? Math.Max(0, cargo.Int("quantity", 0)) : 0;
+            rep.CargoLimitMassKg = limits != null && limits.IsObject ? Math.Max(0.0, limits.Double("si.mass_kg", 0.0)) : 0.0;
+            rep.CargoLimitVolL = limits != null && limits.IsObject ? Math.Max(0.0, limits.Double("si.volume_l", 0.0)) : 0.0;
+            var accepts = new List<string>();
+            if (cargo.IsObject) ContentStudioCatalog.ReadStringList(cargo["accepts"], accepts);
+
+            if (catalog != null && catalog.Goods != null && catalog.Goods.Count > 0 && !string.IsNullOrEmpty(commodity))
+            {
+                StudioGoodEntry matched = null;
+                for (int i = 0; i < catalog.Goods.Count; i++)
+                {
+                    if (string.Equals(catalog.Goods[i].Id, commodity, StringComparison.Ordinal)) { matched = catalog.Goods[i]; break; }
+                }
+                if (matched == null)
+                {
+                    AddFinding(rep.Findings, true, "UNKNOWN_CARGO_COMMODITY", $"Cargo commodity \"{commodity}\" is not declared in market/goods.json.");
+                }
+                else
+                {
+                    rep.CargoStowage = matched.Stowage ?? string.Empty;
+                    matched.Measures.TryGetValue("si.mass_kg", out double unitMass);
+                    matched.Measures.TryGetValue("si.volume_l", out double unitVol);
+                    rep.CargoLotMassKg = qty * unitMass;
+                    rep.CargoLotVolL = qty * unitVol;
+                    if (!string.IsNullOrEmpty(rep.CargoStowage) && accepts.Count > 0 && !accepts.Contains(rep.CargoStowage))
+                        AddFinding(rep.Findings, true, "INCOMPATIBLE_CARGO_STOWAGE", $"Commodity \"{commodity}\" requires stowage \"{rep.CargoStowage}\".");
+                    if (rep.CargoLimitMassKg > 0 && rep.CargoLotMassKg > rep.CargoLimitMassKg)
+                        AddFinding(rep.Findings, true, "CARGO_EXCEEDS_MASS_LIMIT", $"Cargo lot mass ({rep.CargoLotMassKg:0.#} kg) exceeds limit ({rep.CargoLimitMassKg:0.#} kg).");
+                    if (rep.CargoLimitVolL > 0 && rep.CargoLotVolL > rep.CargoLimitVolL)
+                        AddFinding(rep.Findings, true, "CARGO_EXCEEDS_VOLUME_LIMIT", $"Cargo lot volume ({rep.CargoLotVolL:0.#} L) exceeds limit ({rep.CargoLimitVolL:0.#} L).");
+                }
+            }
+
+            int maxMs = doc.Int("maximum_ms", 0);
+            if (maxMs < 10000)
+                AddFinding(rep.Findings, true, "INVALID_MAXIMUM_MS", $"maximum_ms ({maxMs} ms) must be at least 10,000 ms.");
+
+            var seeds = doc["seeds"].AsArray();
+            var seedSet = new HashSet<long>();
+            int seedCount = seeds != null ? seeds.Count : 0;
+            bool dupSeed = false;
+            if (seeds != null)
+            {
+                for (int i = 0; i < seeds.Count; i++)
+                    if (!seedSet.Add(seeds[i].AsLong(-1))) dupSeed = true;
+            }
+            if (seedCount == 0 || dupSeed)
+                AddFinding(rep.Findings, false, "EMPTY_OR_DUP_SEEDS", seedCount == 0 ? "At least one seed is required." : "Duplicate seeds found.");
+
+            var caseList = new List<string>();
+            ContentStudioCatalog.ReadStringList(doc["cases"], caseList);
+            var caseSet = new HashSet<string>(caseList, StringComparer.Ordinal);
+            var escortList = new List<string>();
+            ContentStudioCatalog.ReadStringList(doc["escort_cases"], escortList);
+            var transitList = new List<string>();
+            ContentStudioCatalog.ReadStringList(doc["transit_cases"], transitList);
+
+            for (int i = 0; i < escortList.Count; i++)
+                if (!caseSet.Contains(escortList[i]))
+                    AddFinding(rep.Findings, true, "ORPHAN_ROLE_CASE", $"escort_cases references unknown case \"{escortList[i]}\".");
+            for (int i = 0; i < transitList.Count; i++)
+                if (!caseSet.Contains(transitList[i]))
+                    AddFinding(rep.Findings, true, "ORPHAN_ROLE_CASE", $"transit_cases references unknown case \"{transitList[i]}\".");
+
+            var eSet = new HashSet<string>(escortList, StringComparer.Ordinal);
+            var tSet = new HashSet<string>(transitList, StringComparer.Ordinal);
+            for (int i = 0; i < caseList.Count; i++)
+            {
+                if (!eSet.Contains(caseList[i]) && !tSet.Contains(caseList[i]))
+                    AddFinding(rep.Findings, false, "UNCOVERED_CASE", $"Case \"{caseList[i]}\" is assigned to neither Escort nor Transit.");
+            }
+
+            CountScore(rep.Findings, out rep.ErrorCount, out rep.WarningCount, out rep.ConductScore, 18, 8);
+            return rep;
+        }
+
+        public static JsonNode RepairProvingConduct(JsonNode doc, ContentStudioCatalog catalog, out int fixedCount)
+        {
+            fixedCount = 0;
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            int fixes = 0;
+
+            if (next.Int("maximum_ms", 0) < 10000) { next["maximum_ms"] = JsonNode.FromLong(60000); fixes++; }
+
+            var rawSeeds = next["seeds"].AsArray();
+            var uniqueSeeds = new List<long>();
+            var seedSeen = new HashSet<long>();
+            int rawSeedCount = rawSeeds != null ? rawSeeds.Count : 0;
+            if (rawSeeds != null)
+            {
+                for (int i = 0; i < rawSeeds.Count; i++)
+                {
+                    long sv = rawSeeds[i].AsLong(-1);
+                    if (sv >= 0 && seedSeen.Add(sv)) uniqueSeeds.Add(sv);
+                }
+            }
+            if (uniqueSeeds.Count == 0)
+            {
+                var sArr = JsonNode.NewArray(); sArr.Add(JsonNode.FromLong(2350));
+                next["seeds"] = sArr; fixes++;
+            }
+            else if (uniqueSeeds.Count != rawSeedCount)
+            {
+                var sArr = JsonNode.NewArray();
+                for (int i = 0; i < uniqueSeeds.Count; i++) sArr.Add(JsonNode.FromLong(uniqueSeeds[i]));
+                next["seeds"] = sArr; fixes++;
+            }
+
+            var cases = new List<string>();
+            ContentStudioCatalog.ReadStringList(next["cases"], cases);
+            var caseSet = new HashSet<string>(cases, StringComparer.Ordinal);
+            var rawEscort = new List<string>(); ContentStudioCatalog.ReadStringList(next["escort_cases"], rawEscort);
+            var rawTransit = new List<string>(); ContentStudioCatalog.ReadStringList(next["transit_cases"], rawTransit);
+            var cleanEscort = new List<string>(); var eSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < rawEscort.Count; i++)
+                if (caseSet.Contains(rawEscort[i]) && eSet.Add(rawEscort[i])) cleanEscort.Add(rawEscort[i]);
+            var cleanTransit = new List<string>(); var tSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < rawTransit.Count; i++)
+                if (caseSet.Contains(rawTransit[i]) && tSet.Add(rawTransit[i])) cleanTransit.Add(rawTransit[i]);
+            fixes += Math.Abs(rawEscort.Count - cleanEscort.Count) + Math.Abs(rawTransit.Count - cleanTransit.Count);
+
+            for (int i = 0; i < cases.Count; i++)
+            {
+                if (!eSet.Contains(cases[i]) && !tSet.Contains(cases[i]))
+                {
+                    cleanTransit.Add(cases[i]);
+                    tSet.Add(cases[i]);
+                    fixes++;
+                }
+            }
+            var eNode = JsonNode.NewArray();
+            for (int i = 0; i < cleanEscort.Count; i++) eNode.Add(JsonNode.FromString(cleanEscort[i]));
+            next["escort_cases"] = eNode;
+            var tNode = JsonNode.NewArray();
+            for (int i = 0; i < cleanTransit.Count; i++) tNode.Add(JsonNode.FromString(cleanTransit[i]));
+            next["transit_cases"] = tNode;
+
+            var cargo = next["cargo"];
+            if (cargo.IsObject && catalog != null && catalog.Goods != null)
+            {
+                string commodity = cargo.Str("commodity", string.Empty).Trim();
+                StudioGoodEntry matched = null;
+                for (int i = 0; i < catalog.Goods.Count; i++)
+                    if (string.Equals(catalog.Goods[i].Id, commodity, StringComparison.Ordinal)) { matched = catalog.Goods[i]; break; }
+                if (matched != null)
+                {
+                    var accepts = new List<string>();
+                    ContentStudioCatalog.ReadStringList(cargo["accepts"], accepts);
+                    if (!string.IsNullOrEmpty(matched.Stowage) && !accepts.Contains(matched.Stowage))
+                    {
+                        accepts.Add(matched.Stowage);
+                        var accNode = JsonNode.NewArray();
+                        for (int i = 0; i < accepts.Count; i++) accNode.Add(JsonNode.FromString(accepts[i]));
+                        cargo["accepts"] = accNode;
+                        fixes++;
+                    }
+                    int qty = Math.Max(0, cargo.Int("quantity", 0));
+                    matched.Measures.TryGetValue("si.mass_kg", out double unitMass);
+                    matched.Measures.TryGetValue("si.volume_l", out double unitVol);
+                    double reqMass = qty * unitMass;
+                    double reqVol = qty * unitVol;
+                    if (!cargo["limits"].IsObject) cargo["limits"] = JsonNode.NewObject();
+                    var limits = cargo["limits"];
+                    if (reqMass > 0 && limits.Double("si.mass_kg", 0.0) < reqMass)
+                    {
+                        limits["si.mass_kg"] = JsonNode.FromLong((long)Math.Ceiling(reqMass));
+                        fixes++;
+                    }
+                    if (reqVol > 0 && limits.Double("si.volume_l", 0.0) < reqVol)
+                    {
+                        limits["si.volume_l"] = JsonNode.FromLong((long)Math.Ceiling(reqVol));
+                        fixes++;
+                    }
+                }
+            }
+
+            fixedCount = fixes;
+            return next;
+        }
+
+        private static void AddFinding(List<StudioRelayConductFinding> list, bool isError, string code, string message)
+        {
+            list.Add(new StudioRelayConductFinding { IsError = isError, Code = code, Message = message });
+        }
+
+        private static void CountScore(List<StudioRelayConductFinding> list, out int errCount, out int warnCount, out int score, int errPenalty, int warnPenalty)
+        {
+            int errs = 0;
+            for (int i = 0; i < list.Count; i++) if (list[i].IsError) errs++;
+            errCount = errs;
+            warnCount = list.Count - errs;
+            score = Math.Max(0, 100 - errCount * errPenalty - warnCount * warnPenalty);
         }
     }
 }
