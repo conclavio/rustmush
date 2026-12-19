@@ -630,5 +630,14 @@
       "afterUpsertLegCount": 2,
       "afterUpsertProfitableCount": 1
     }
+  },
+  "lookDollStampsAndSymmetry": {
+    "stamps": [
+      { "id": "line_tank", "filledCells": 96, "semanticSymmetryPct": 100 },
+      { "id": "heavy_walker", "filledCells": 62, "semanticSymmetryPct": 100 },
+      { "id": "freighter_hull", "filledCells": 80, "semanticSymmetryPct": 100 },
+      { "id": "gunship_corvette", "filledCells": 68, "semanticSymmetryPct": 100 },
+      { "id": "fixed_turret", "filledCells": 68, "semanticSymmetryPct": 100 }
+    ]
   }
 }

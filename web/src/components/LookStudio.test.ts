@@ -162,4 +162,40 @@ describe("LookStudio", () => {
     expect(sections).toContain("head");
     expect(sections).toContain("torso");
   });
+
+  it("stamps archetype paper-dolls, renders semantic symmetry heatmap, and repairs asymmetry with Mirror L->R", async () => {
+    const catalog = emptyCatalog();
+    const asymmetricLook = {
+      ...TANK_LOOK,
+      doll: {
+        ...TANK_LOOK.doll,
+        rows: ["..FF..", "LHHHH.", "..BB.."],
+      },
+    };
+    const onChange = vi.fn();
+    const { getByTestId, getByLabelText, getByRole } = render(LookStudio, {
+      documentJson: asymmetricLook,
+      catalog,
+      onChange,
+    });
+
+    const heatmap = getByTestId("doll-coverage-heatmap");
+    expect(heatmap.textContent).toContain("Semantic Symmetry:");
+    expect(heatmap.textContent).toContain("asymmetric");
+
+    // Mirror L->R restores semantic R opposite L
+    await fireEvent.click(getByRole("button", { name: "Mirror L→R" }));
+    const mirroredDoc = onChange.mock.calls[0]![0] as { doll: { rows: string[] } };
+    expect(mirroredDoc.doll.rows[1]).toBe("LHHHHR");
+
+    // Stamp freighter_hull archetype
+    const stampSelect = getByLabelText("Paper-doll archetype stamp") as HTMLSelectElement;
+    await fireEvent.change(stampSelect, { target: { value: "freighter_hull" } });
+    await fireEvent.click(getByRole("button", { name: "Stamp Archetype" }));
+    const stampedDoc = onChange.mock.calls[1]![0] as {
+      doll: { rows: string[]; legend: Record<string, { section: string }> };
+    };
+    expect(stampedDoc.doll.rows).toHaveLength(10);
+    expect(stampedDoc.doll.legend.C?.section).toBe("cargo");
+  });
 });

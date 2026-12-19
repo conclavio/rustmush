@@ -937,3 +937,285 @@ export function syncLookToBoundUnits(
     fixedCount,
   };
 }
+
+export type DollArchetypeStampId =
+  | "line_tank"
+  | "heavy_walker"
+  | "freighter_hull"
+  | "gunship_corvette"
+  | "fixed_turret";
+
+export interface DollArchetypeStampMeta {
+  id: DollArchetypeStampId;
+  label: string;
+  view: DollViewKind;
+}
+
+export const DOLL_ARCHETYPE_STAMPS: readonly DollArchetypeStampMeta[] = [
+  { id: "line_tank", label: "Line Tank (Top 14x8)", view: "top" },
+  { id: "heavy_walker", label: "Biped Walker (Upright 12x11)", view: "upright" },
+  { id: "freighter_hull", label: "Freighter Ship (Top 12x10)", view: "top" },
+  { id: "gunship_corvette", label: "Armed Corvette (Top 14x10)", view: "top" },
+  { id: "fixed_turret", label: "Turret Emplacement (Top 10x10)", view: "top" },
+] as const;
+
+/** Build one of the 5 canonical, 100%-symmetric paper-doll archetype templates. */
+export function buildArchetypeDoll(stampId: DollArchetypeStampId | string): DollModel {
+  if (stampId === "heavy_walker") {
+    return buildStarterDoll("upright");
+  }
+  if (stampId === "freighter_hull") {
+    const rows = [
+      "....FFFF....",
+      "...FBBBBF...",
+      "..FLCCCCRF..",
+      ".ALCCCCCCRA.",
+      ".ALCCCCCCRA.",
+      ".ALCCCCCCRA.",
+      ".ALCCCCCCRA.",
+      "..LDDDDDDR..",
+      "..LDDDDDDR..",
+      "...EEEEEE...",
+    ];
+    return {
+      view: "top",
+      width: 12,
+      height: rows.length,
+      rows,
+      legend: [
+        { glyph: "F", section: "hull", facet: "front" },
+        { glyph: "B", section: "bridge", facet: null },
+        { glyph: "L", section: "hull", facet: "left" },
+        { glyph: "R", section: "hull", facet: "right" },
+        { glyph: "C", section: "cargo", facet: null },
+        { glyph: "A", section: "radiator", facet: null },
+        { glyph: "D", section: "drive", facet: null },
+        { glyph: "E", section: "hull", facet: "rear" },
+      ],
+    };
+  }
+  if (stampId === "gunship_corvette") {
+    const rows = [
+      "......FF......",
+      ".....FFFF.....",
+      "....WFFFFW....",
+      "...WLBBBBRW...",
+      "..WWLHHHHRWW..",
+      "..LHHHHHHHHR..",
+      "..LHHDDDDHHR..",
+      "...LDDDDDDR...",
+      "....LEEEER....",
+      ".....EEEE.....",
+    ];
+    return {
+      view: "top",
+      width: 14,
+      height: rows.length,
+      rows,
+      legend: [
+        { glyph: "F", section: "hull", facet: "front" },
+        { glyph: "W", section: "weapons", facet: null },
+        { glyph: "B", section: "bridge", facet: null },
+        { glyph: "L", section: "hull", facet: "left" },
+        { glyph: "R", section: "hull", facet: "right" },
+        { glyph: "H", section: "hull", facet: null },
+        { glyph: "D", section: "drive", facet: null },
+        { glyph: "E", section: "hull", facet: "rear" },
+      ],
+    };
+  }
+  if (stampId === "fixed_turret") {
+    const rows = [
+      "...FFFF...",
+      "..FTTTTF..",
+      ".LTTTTTTR.",
+      ".LTTGGTTR.",
+      ".LTGPPGTR.",
+      ".LTGPPGTR.",
+      ".LTTGGTTR.",
+      ".LTTTTTTR.",
+      "..BTTTTB..",
+      "...BBBB...",
+    ];
+    return {
+      view: "top",
+      width: 10,
+      height: rows.length,
+      rows,
+      legend: [
+        { glyph: "F", section: "hull", facet: "front" },
+        { glyph: "B", section: "hull", facet: "rear" },
+        { glyph: "L", section: "hull", facet: "left" },
+        { glyph: "R", section: "hull", facet: "right" },
+        { glyph: "T", section: "turret", facet: null },
+        { glyph: "G", section: "gun", facet: null },
+        { glyph: "P", section: "power", facet: null },
+      ],
+    };
+  }
+  const rows = [
+    "ll.FFFFFFFF.rr",
+    "ll.LHHHHHHR.rr",
+    "ll.LHTTTTHR.rr",
+    "ll.LHTTTTHR.rr",
+    "ll.LHTTTTHR.rr",
+    "ll.LHEEEEHR.rr",
+    "ll.LHEEEEHR.rr",
+    "ll.BBBBBBBB.rr",
+  ];
+  return {
+    view: "top",
+    width: 14,
+    height: rows.length,
+    rows,
+    legend: [
+      { glyph: "F", section: "hull", facet: "front" },
+      { glyph: "B", section: "hull", facet: "rear" },
+      { glyph: "L", section: "hull", facet: "left" },
+      { glyph: "R", section: "hull", facet: "right" },
+      { glyph: "H", section: "hull", facet: null },
+      { glyph: "T", section: "turret", facet: null },
+      { glyph: "E", section: "engine", facet: null },
+      { glyph: "l", section: "left_track", facet: null },
+      { glyph: "r", section: "right_track", facet: null },
+    ],
+  };
+}
+
+function mirrorSideToken(section: string): string {
+  if (section.startsWith("left_")) return `right_${section.slice(5)}`;
+  if (section.startsWith("right_")) return `left_${section.slice(6)}`;
+  if (section.startsWith("port_")) return `starboard_${section.slice(5)}`;
+  if (section.startsWith("starboard_")) return `port_${section.slice(10)}`;
+  return section;
+}
+
+function mirrorFacetToken(facet: string | null): string {
+  const f = (facet ?? "").trim();
+  if (f === "left") return "right";
+  if (f === "right") return "left";
+  if (f === "port") return "starboard";
+  if (f === "starboard") return "port";
+  return f;
+}
+
+function expectedMirrorGlyph(doll: DollModel, glyph: string): string {
+  if (glyph === "." || glyph === " ") return ".";
+  const entry = doll.legend.find((e) => e.glyph === glyph);
+  if (!entry) return glyph;
+  const mSec = mirrorSideToken(entry.section);
+  const mFac = mirrorFacetToken(entry.facet);
+  const curFac = (entry.facet ?? "").trim();
+  if (mSec !== entry.section || mFac !== curFac) {
+    const pair = doll.legend.find(
+      (e) => e.section === mSec && (e.facet ?? "").trim() === mFac,
+    );
+    if (pair) return pair.glyph;
+  }
+  return glyph;
+}
+
+export interface DollSectionCoverageRow {
+  glyph: string;
+  section: string;
+  facet: string | null;
+  cells: number;
+  sharePct: number;
+}
+
+export interface DollCoverageReport {
+  totalFilledCells: number;
+  totalGridCells: number;
+  fillPct: number;
+  semanticSymmetryPct: number;
+  asymmetricCells: number;
+  sections: DollSectionCoverageRow[];
+}
+
+/**
+ * Analyze section/facet cell share and semantic left-right mirror symmetry
+ * (recognizing left/right track, arm, leg, and facet pairs as symmetric).
+ */
+export function analyzeDollCoverage(doll: DollModel | null): DollCoverageReport {
+  if (!doll || doll.width <= 0 || doll.rows.length === 0) {
+    return {
+      totalFilledCells: 0,
+      totalGridCells: 0,
+      fillPct: 0,
+      semanticSymmetryPct: 100,
+      asymmetricCells: 0,
+      sections: [],
+    };
+  }
+  const w = doll.width;
+  const h = doll.rows.length;
+  const totalGridCells = w * h;
+  const counts = new Map<string, number>();
+  let totalFilledCells = 0;
+  let symmetricFilled = 0;
+
+  for (let y = 0; y < h; y++) {
+    const row = doll.rows[y] ?? "";
+    for (let x = 0; x < w; x++) {
+      const ch = x < row.length ? row[x]! : ".";
+      if (ch === "." || ch === " ") continue;
+      totalFilledCells++;
+      counts.set(ch, (counts.get(ch) ?? 0) + 1);
+      const mx = w - 1 - x;
+      const mCh = mx < row.length ? row[mx]! : ".";
+      if (mCh === expectedMirrorGlyph(doll, ch)) {
+        symmetricFilled++;
+      }
+    }
+  }
+
+  const fillPct =
+    totalGridCells > 0 ? Math.round((totalFilledCells * 100) / totalGridCells) : 0;
+  const semanticSymmetryPct =
+    totalFilledCells > 0
+      ? Math.round((symmetricFilled * 100) / totalFilledCells)
+      : 100;
+  const asymmetricCells = totalFilledCells - symmetricFilled;
+
+  const legendByGlyph = new Map(doll.legend.map((e) => [e.glyph, e]));
+  const sections: DollSectionCoverageRow[] = Array.from(counts.entries())
+    .map(([glyph, cells]) => {
+      const leg = legendByGlyph.get(glyph);
+      return {
+        glyph,
+        section: leg?.section ?? "(unmapped)",
+        facet: leg?.facet ?? null,
+        cells,
+        sharePct:
+          totalFilledCells > 0
+            ? Math.round((cells * 100) / totalFilledCells)
+            : 0,
+      };
+    })
+    .sort((a, b) => b.cells - a.cells || a.glyph.localeCompare(b.glyph));
+
+  return {
+    totalFilledCells,
+    totalGridCells,
+    fillPct,
+    semanticSymmetryPct,
+    asymmetricCells,
+    sections,
+  };
+}
+
+/** Mirror the left half of a paper-doll onto the right half using semantic left/right glyph pairs. */
+export function mirrorLeftToRightDoll(doll: DollModel): DollModel {
+  const w = doll.width;
+  if (w <= 1 || doll.rows.length === 0) return doll;
+  const half = Math.floor(w / 2);
+  const nextRows = doll.rows.map((r) => {
+    const chars = [...r.slice(0, w)];
+    while (chars.length < w) chars.push(".");
+    for (let x = 0; x < half; x++) {
+      chars[w - 1 - x] = expectedMirrorGlyph(doll, chars[x]!);
+    }
+    return chars.join("");
+  });
+  return { ...doll, rows: nextRows };
+}

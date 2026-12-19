@@ -518,6 +518,24 @@ namespace TacSim.Tests
                 cvs.Double("fuelCostMultiplier", 1.0));
             Assert.AreEqual(cvsExp.Int("afterUpsertLegCount", 0), afterRep.Legs.Count);
             Assert.AreEqual(cvsExp.Int("afterUpsertProfitableCount", 0), afterRep.ProfitableLegCount);
+
+            // Look studio archetype stamps, semantic symmetry, and mirror L->R repair parity
+            var stampsArr = fx["lookDollStampsAndSymmetry"]["stamps"].AsArray();
+            for (int i = 0; i < stampsArr.Count; i++)
+            {
+                var stamp = stampsArr[i];
+                string sid = stamp.Str("id", "");
+                var doll = TacSimLookStudioModel.BuildArchetypeDoll(sid);
+                var cov = TacSimLookStudioModel.AnalyzeDollCoverage(doll);
+                Assert.AreEqual(stamp.Int("filledCells", 0), cov.TotalFilledCells, $"stamp={sid}");
+                Assert.AreEqual(stamp.Int("semanticSymmetryPct", 0), cov.SemanticSymmetryPct, $"stamp={sid}");
+            }
+            var brokenTank = TacSimLookStudioModel.BuildArchetypeDoll("line_tank");
+            TacSimLookStudioModel.PaintCell(brokenTank, 13, 0, '.', false);
+            Assert.Less(TacSimLookStudioModel.AnalyzeDollCoverage(brokenTank).SemanticSymmetryPct, 100);
+            Assert.IsTrue(TacSimLookStudioModel.MirrorLeftToRight(brokenTank));
+            Assert.AreEqual(100, TacSimLookStudioModel.AnalyzeDollCoverage(brokenTank).SemanticSymmetryPct);
+            Assert.AreEqual('r', brokenTank.Rows[0][13]);
         }
     }
 }
