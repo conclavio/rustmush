@@ -4130,6 +4130,80 @@ export interface BulletinCommoditySpreadRow {
   bookDepthQty: number;
   holdLoadQty: number;
   estLoadProfitMinor: number;
+  /** Wave NY: Route & refining-adjusted arbitrage metrics */
+  routeDays?: number;
+  estBurnTonnes?: number;
+  estTripCostMinor?: number;
+  estNetLoadProfitMinor?: number;
+  netProfitPerDayMinor?: number;
+  refinedProductSlug?: string | null;
+  refinedProductLabel?: string | null;
+  refinedExtraPerInputMinor?: number;
+}
+
+export interface CorridorTransitEstimate {
+  days: number;
+  burnTonnes: number;
+}
+
+const BASELINE_CORRIDOR_TRANSITS: Readonly<Record<string, CorridorTransitEstimate>> = {
+  "ceres:deimos": { days: 12.0, burnTonnes: 19 },
+  "ceres:isidis": { days: 12.5, burnTonnes: 20 },
+  "ceres:luna": { days: 16.0, burnTonnes: 24 },
+  "ceres:stickney": { days: 11.5, burnTonnes: 18 },
+  "ceres:titan": { days: 28.0, burnTonnes: 42 },
+  "deimos:isidis": { days: 1.5, burnTonnes: 4 },
+  "deimos:luna": { days: 14.5, burnTonnes: 22 },
+  "deimos:stickney": { days: 1.0, burnTonnes: 2 },
+  "deimos:titan": { days: 24.5, burnTonnes: 36 },
+  "isidis:luna": { days: 15.0, burnTonnes: 23 },
+  "isidis:stickney": { days: 1.5, burnTonnes: 4 },
+  "isidis:titan": { days: 25.0, burnTonnes: 37 },
+  "luna:stickney": { days: 14.0, burnTonnes: 22 },
+  "luna:titan": { days: 34.0, burnTonnes: 48 },
+  "stickney:titan": { days: 24.0, burnTonnes: 36 },
+};
+
+const SPREAD_REFINING_UPGRADES: Readonly<
+  Record<string, { productSlug: string; productLabel: string; inputPerBatch: number; outputPerBatch: number }>
+> = {
+  metal_ore: { productSlug: "metals", productLabel: "Refined Metals", inputPerBatch: 10, outputPerBatch: 4 },
+  ice_ore: { productSlug: "volatiles", productLabel: "Volatiles & Ice", inputPerBatch: 20, outputPerBatch: 8 },
+  carbon_ore: { productSlug: "carbon_feedstock", productLabel: "Carbon Feedstock", inputPerBatch: 5, outputPerBatch: 4 },
+  metals: { productSlug: "structural_alloys", productLabel: "Structural Alloys", inputPerBatch: 5, outputPerBatch: 4 },
+};
+
+/**
+ * Wave NY: Estimates inter-port transit time (IC days) and propellant burn (t) from live `sky.chart`
+ * routes when available for the current origin, falling back to canonical corridor baselines.
+ */
+export function estimateCorridorTransitEconomics(
+  buyPortId: string,
+  sellPortId: string,
+  currentOriginPortId?: string | null,
+  skyChartRoutes?: readonly ChartRouteSupplyInput[] | null,
+): CorridorTransitEstimate {
+  const a = (buyPortId ?? "").trim().toLowerCase();
+  const b = (sellPortId ?? "").trim().toLowerCase();
+  if (!a || !b || a === b) return { days: 1, burnTonnes: 0 };
+
+  const curOrigin = (currentOriginPortId ?? "").trim().toLowerCase();
+  if (skyChartRoutes && skyChartRoutes.length > 0 && curOrigin && curOrigin === a) {
+    const match = skyChartRoutes.find((r) => {
+      const target = (r.venue || r.to || r.body || "").trim().toLowerCase();
+      return target === b || target.includes(b);
+    });
+    const passage = match?.loaded ?? match?.empty ?? null;
+    if (passage && passage.crew_days > 0) {
+      return {
+        days: Math.max(0.5, passage.crew_days),
+        burnTonnes: Math.max(0, passage.burn_t),
+      };
+    }
+  }
+
+  const pairKey = a < b ? `${a}:${b}` : `${b}:${a}`;
+  return BASELINE_CORRIDOR_TRANSITS[pairKey] ?? { days: 12.0, burnTonnes: 18 };
 }
 
 function titleCaseGoodSlug(slug: string): string {
@@ -4153,6 +4227,8 @@ export function computeBulletinSpreadMatrix(params: {
   currentVenue?: string | null;
   searchQuery?: string;
   onlyFromCurrentPort?: boolean;
+  skyChartRoutes?: readonly ChartRouteSupplyInput[] | null;
+  sortBy?: "spread" | "net_per_day";
 }): BulletinCommoditySpreadRow[] {
   const {
     marketBulletins,
@@ -4162,6 +4238,8 @@ export function computeBulletinSpreadMatrix(params: {
     currentVenue,
     searchQuery,
     onlyFromCurrentPort,
+    skyChartRoutes,
+    sortBy = "spread",
   } = params;
   if (!marketBulletins?.byGood) return [];
 
@@ -4170,6 +4248,30 @@ export function computeBulletinSpreadMatrix(params: {
   const gMap = goodsById ?? new Map<string, GoodItemDef>();
   const visitedSlugs = new Set<string>();
   const results: BulletinCommoditySpreadRow[] = [];
+
+  const lookupConsumableMinor = (slug: string, fallbackMinor: number, portId: string): number => {
+    const qs = marketBulletins.byGood?.[slug];
+    if (Array.isArray(qs)) {
+      const local = qs.find((x) => (x.portId || x.venue || "").toLowerCase() === portId && x.bestAskMinor && x.bestAskMinor > 0);
+      if (local?.bestAskMinor) return local.bestAskMinor;
+      const any = qs.find((x) => x.bestAskMinor && x.bestAskMinor > 0);
+      if (any?.bestAskMinor) return any.bestAskMinor;
+    }
+    const def = gMap.get(slug);
+    return def && def.referencePriceCr > 0 ? Math.round(def.referencePriceCr * 100) : fallbackMinor;
+  };
+
+  const lookupBestBidAtPortOrAny = (slug: string, portId: string): number => {
+    const qs = marketBulletins.byGood?.[slug];
+    if (!Array.isArray(qs)) return 0;
+    const atPort = qs.find((x) => (x.portId || x.venue || "").toLowerCase() === portId && x.bestBidMinor && x.bestBidMinor > 0);
+    if (atPort?.bestBidMinor) return atPort.bestBidMinor;
+    let best = 0;
+    for (const x of qs) {
+      if (x.bestBidMinor && x.bestBidMinor > best) best = x.bestBidMinor;
+    }
+    return best;
+  };
 
   for (const [rawKey, quotes] of Object.entries(marketBulletins.byGood)) {
     if (!Array.isArray(quotes) || quotes.length < 2) continue;
@@ -4234,6 +4336,31 @@ export function computeBulletinSpreadMatrix(params: {
         const holdLoadQty = holdFit !== null ? Math.min(bookDepthQty, holdFit) : bookDepthQty;
         const estLoadProfitMinor = holdLoadQty > 0 ? unitSpreadMinor * holdLoadQty : 0;
         const roiPct = Math.round((unitSpreadMinor * 100) / askMinor);
+        const transit = estimateCorridorTransitEconomics(buyPortId, sellPortId, curVen, skyChartRoutes);
+        const fuelPriceMinor = lookupConsumableMinor("propellant", 4_000, buyPortId);
+        const storesPriceMinor = lookupConsumableMinor("provisions", 1_000, buyPortId);
+        const estTripCostMinor =
+          Math.ceil(transit.burnTonnes) * fuelPriceMinor + Math.ceil(transit.days) * storesPriceMinor;
+        const estNetLoadProfitMinor = estLoadProfitMinor - estTripCostMinor;
+        const netProfitPerDayMinor = Math.round(estNetLoadProfitMinor / Math.max(0.5, transit.days));
+
+        let refinedProductSlug: string | null = null;
+        let refinedProductLabel: string | null = null;
+        let refinedExtraPerInputMinor = 0;
+        const upg = SPREAD_REFINING_UPGRADES[slug];
+        if (upg) {
+          const prodBid = lookupBestBidAtPortOrAny(upg.productSlug, sellPortId);
+          if (prodBid > 0) {
+            // Works conversion value per input tonne vs direct raw resale (conservative 5% works fee allowance)
+            const refinedGrossPerInput = Math.round((prodBid * upg.outputPerBatch * 0.95) / upg.inputPerBatch);
+            const delta = refinedGrossPerInput - bidMinor;
+            if (delta > 0) {
+              refinedProductSlug = upg.productSlug;
+              refinedProductLabel = upg.productLabel;
+              refinedExtraPerInputMinor = delta;
+            }
+          }
+        }
 
         const better =
           !best ||
@@ -4261,6 +4388,14 @@ export function computeBulletinSpreadMatrix(params: {
             bookDepthQty,
             holdLoadQty,
             estLoadProfitMinor,
+            routeDays: transit.days,
+            estBurnTonnes: transit.burnTonnes,
+            estTripCostMinor,
+            estNetLoadProfitMinor,
+            netProfitPerDayMinor,
+            refinedProductSlug,
+            refinedProductLabel,
+            refinedExtraPerInputMinor,
           };
         }
       }
@@ -4281,6 +4416,14 @@ export function computeBulletinSpreadMatrix(params: {
   }
 
   results.sort((a, b) => {
+    if (sortBy === "net_per_day") {
+      const bNpd = b.netProfitPerDayMinor ?? b.estLoadProfitMinor;
+      const aNpd = a.netProfitPerDayMinor ?? a.estLoadProfitMinor;
+      if (bNpd !== aNpd) return bNpd - aNpd;
+      const bNet = b.estNetLoadProfitMinor ?? b.estLoadProfitMinor;
+      const aNet = a.estNetLoadProfitMinor ?? a.estLoadProfitMinor;
+      if (bNet !== aNet) return bNet - aNet;
+    }
     if (b.estLoadProfitMinor !== a.estLoadProfitMinor) {
       return b.estLoadProfitMinor - a.estLoadProfitMinor;
     }

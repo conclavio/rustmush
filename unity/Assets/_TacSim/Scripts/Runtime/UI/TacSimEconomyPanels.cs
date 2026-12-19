@@ -122,7 +122,19 @@ namespace TacSim.UI
             ("carbon_feedstock", "Carbon"),
             ("instrument_boards", "Boards"),
             ("propellant", "Fuel"),
-            ("provisions", "Stores")
+            ("provisions", "Stores"),
+            // Wave NY: Raw ores & munitions (`crates/tacsim/content/market/goods.json`)
+            ("metal_ore", "Metal Ore"),
+            ("ice_ore", "Ice Ore"),
+            ("carbon_ore", "Carbon Ore"),
+            ("strategic_ore", "Strat Ore"),
+            ("ammo_ap_30", "30mm AP"),
+            ("ammo_he_105", "105mm HE"),
+            ("ammo_ball_762", "7.62mm"),
+            ("ammo_missile", "AT Msl"),
+            ("pd_box", "PD Box"),
+            ("spinal_round", "Spinal"),
+            ("torpedo", "Torpedo")
         };
 
         internal static readonly Regex RxHistoryHeader = new Regex(
@@ -178,7 +190,18 @@ namespace TacSim.UI
         };
 
         private int _selectedDepthVenueIndex;
+        private int _selectedJobsVenueIndex;
+        private string _selectedJobsFilterKind = string.Empty;
+        private Button _jobsVenueBtn;
+        private Text _jobsVenueBtnLbl;
+        private Button _jobsCrewFilterBtn;
+        private Button _historyTrendBtn;
+        private InputField _remoteQuoteListingInput;
+        private InputField _remoteQuoteQtyInput;
+        private Button _remoteQuoteBtn;
         public string SelectedDepthVenue => DepthVenues[_selectedDepthVenueIndex].code;
+        public string SelectedJobsVenue => DepthVenues[_selectedJobsVenueIndex].code;
+        public int HistoryGoodsCountForTests => HistoryAndHaulGoods.Length;
         public ParsedMarketDepthBook LatestMarketDepth { get; private set; } = new ParsedMarketDepthBook();
 
         private Text _historySparkText;
@@ -431,6 +454,69 @@ namespace TacSim.UI
             if (_depthVenueBtnLbl != null)
                 _depthVenueBtnLbl.text = $"Venue: {DepthVenues[_selectedDepthVenueIndex].label}";
             return SelectedDepthVenue;
+        }
+        public void SetDepthVenueForTests(string venueCode)
+        {
+            string want = (venueCode ?? string.Empty).Trim().ToLowerInvariant();
+            for (int i = 0; i < DepthVenues.Length; i++)
+            {
+                if (string.Equals(DepthVenues[i].code, want, StringComparison.OrdinalIgnoreCase))
+                {
+                    _selectedDepthVenueIndex = i;
+                    if (_depthVenueBtnLbl != null)
+                        _depthVenueBtnLbl.text = $"Venue: {DepthVenues[i].label}";
+                    return;
+                }
+            }
+        }
+        public bool TriggerHistoryTrendQueryForTests(string goodCode = null)
+        {
+            if (!string.IsNullOrWhiteSpace(goodCode))
+                SelectedHistoryGood = goodCode.Trim().ToLowerInvariant();
+            if (_historyTrendBtn == null) return false;
+            _historyTrendBtn.onClick.Invoke();
+            return true;
+        }
+        public string CycleJobsVenueForTests()
+        {
+            _selectedJobsVenueIndex = (_selectedJobsVenueIndex + 1) % DepthVenues.Length;
+            if (_jobsVenueBtnLbl != null)
+                _jobsVenueBtnLbl.text = $"Board: {DepthVenues[_selectedJobsVenueIndex].label}";
+            _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketJobsCommand(_selectedJobsFilterKind, SelectedJobsVenue));
+            return SelectedJobsVenue;
+        }
+        public bool SetJobsVenueForTests(string venueCode, string kind = null)
+        {
+            if (kind != null) _selectedJobsFilterKind = kind.Trim().ToLowerInvariant();
+            string want = (venueCode ?? string.Empty).Trim().ToLowerInvariant();
+            for (int i = 0; i < DepthVenues.Length; i++)
+            {
+                if (string.Equals(DepthVenues[i].code, want, StringComparison.OrdinalIgnoreCase))
+                {
+                    _selectedJobsVenueIndex = i;
+                    if (_jobsVenueBtnLbl != null)
+                        _jobsVenueBtnLbl.text = $"Board: {DepthVenues[i].label}";
+                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketJobsCommand(_selectedJobsFilterKind, SelectedJobsVenue));
+                    return true;
+                }
+            }
+            return false;
+        }
+        public bool TriggerJobsCrewFilterForTests()
+        {
+            if (_jobsCrewFilterBtn == null) return false;
+            _jobsCrewFilterBtn.onClick.Invoke();
+            return true;
+        }
+        public bool TriggerRemoteQuoteForTests(ulong listingId, int quantity = 1)
+        {
+            if (_remoteQuoteListingInput != null)
+                _remoteQuoteListingInput.text = listingId.ToString(CultureInfo.InvariantCulture);
+            if (_remoteQuoteQtyInput != null)
+                _remoteQuoteQtyInput.text = quantity > 0 ? quantity.ToString(CultureInfo.InvariantCulture) : string.Empty;
+            if (_remoteQuoteBtn == null) return false;
+            _remoteQuoteBtn.onClick.Invoke();
+            return true;
         }
         public void TriggerPublicDepthQueryForTests()
         {
@@ -2497,22 +2583,32 @@ namespace TacSim.UI
                     HighlightGoodButtons(idx);
                     ClearHistorySeries($"Fetching 24 IC-week house series for <b>{MushProtocol.EscapeUnityRichText(code)}</b>...");
                     RefreshHistoryLiveStrip();
-                    _emitCommand?.Invoke($"+market/history tacsim:{code}");
+                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketHistoryCommand(code, SelectedDepthVenue));
                 });
                 _goodBtnImages.Add(b.GetComponent<Image>());
             }
             HighlightGoodButtons(0);
 
             var actRow = CreateRow(HistoryTabBody.transform, "HistoryActionsRow", -82f, -44f);
-            CreateButton(actRow, "24w Trend", new Color(0.16f, 0.46f, 0.56f), () =>
+            _historyTrendBtn = CreateButton(actRow, "24w Trend", new Color(0.16f, 0.46f, 0.56f), () =>
             {
                 DisarmConfirm();
                 ClearHistorySeries($"Fetching 24 IC-week house series for <b>{MushProtocol.EscapeUnityRichText(SelectedHistoryGood)}</b>...");
-                _emitCommand?.Invoke($"+market/history tacsim:{SelectedHistoryGood}");
+                _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketHistoryCommand(SelectedHistoryGood, SelectedDepthVenue));
             });
             CreateButton(actRow, "Public Depth", new Color(0.16f, 0.36f, 0.48f), TriggerPublicDepthQueryForTests);
             var depthVenBtn = CreateButton(actRow, "Venue: Here", new Color(0.14f, 0.28f, 0.40f), () => CycleDepthVenueForTests());
             _depthVenueBtnLbl = depthVenBtn.GetComponentInChildren<Text>();
+            _remoteQuoteListingInput = CreateMiniInput(actRow, "List #", string.Empty);
+            _remoteQuoteQtyInput = CreateMiniInput(actRow, "Qty", "1");
+            _remoteQuoteBtn = CreateButton(actRow, "Remote Quote", new Color(0.20f, 0.38f, 0.52f), () =>
+            {
+                if (_remoteQuoteListingInput == null || !ulong.TryParse(_remoteQuoteListingInput.text.Trim(), out ulong lid) || lid == 0UL)
+                    return;
+                int qty = _remoteQuoteQtyInput != null && int.TryParse(_remoteQuoteQtyInput.text.Trim(), out int q) && q > 0 ? q : 0;
+                string cmd = TacSimEconomyParsers.FormatMarketQuoteCommand(lid, qty, remote: true);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
             CreateButton(actRow, "My Listings", new Color(0.20f, 0.34f, 0.44f), () => _emitCommand?.Invoke("+market/mine"));
             CreateButton(actRow, "Post Ask", new Color(0.16f, 0.48f, 0.44f), () => SetPersonalPostOpen(!IsPersonalPostOpen));
             CreateButton(actRow, "Post Bid", new Color(0.16f, 0.42f, 0.56f), () => SetPersonalBidOpen(!IsPersonalBidOpen));
@@ -2760,15 +2856,46 @@ namespace TacSim.UI
             JobsTabBody = CreatePanel(parent, "JobsTabBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -154f), Color.clear);
 
             var filterRow = CreateRow(JobsTabBody.transform, "JobsFilterRow", -38f, 0f);
-            CreateButton(filterRow, "All Jobs", new Color(0.16f, 0.44f, 0.56f), () => _emitCommand?.Invoke("+market/jobs"));
-            CreateButton(filterRow, "Haulage", new Color(0.16f, 0.38f, 0.48f), () => _emitCommand?.Invoke("+market/jobs haul"));
+            CreateButton(filterRow, "All Jobs", new Color(0.16f, 0.44f, 0.56f), () =>
+            {
+                _selectedJobsFilterKind = string.Empty;
+                _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketJobsCommand(string.Empty, SelectedJobsVenue));
+            });
+            CreateButton(filterRow, "Haulage", new Color(0.16f, 0.38f, 0.48f), () =>
+            {
+                _selectedJobsFilterKind = "haul";
+                _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketJobsCommand("haul", SelectedJobsVenue));
+            });
             _jobsTakeableFilterBtn = CreateButton(filterRow, "Takeable Only", new Color(0.18f, 0.30f, 0.40f), () => SetJobsTakeableOnlyForTests(!_jobsTakeableOnly));
             _jobsTakeableFilterBtnImg = _jobsTakeableFilterBtn.GetComponent<Image>();
             _jobsTakeableFilterBtnLbl = _jobsTakeableFilterBtn.GetComponentInChildren<Text>();
-            CreateButton(filterRow, "Escort", new Color(0.46f, 0.26f, 0.18f), () => _emitCommand?.Invoke("+market/jobs escort"));
-            CreateButton(filterRow, "Survey", new Color(0.18f, 0.42f, 0.34f), () => _emitCommand?.Invoke("+market/jobs survey"));
-            CreateButton(filterRow, "Retrieval", new Color(0.38f, 0.32f, 0.16f), () => _emitCommand?.Invoke("+market/jobs retrieval"));
-            CreateButton(filterRow, "Passage", new Color(0.28f, 0.28f, 0.48f), () => _emitCommand?.Invoke("+market/jobs passage"));
+            CreateButton(filterRow, "Escort", new Color(0.46f, 0.26f, 0.18f), () =>
+            {
+                _selectedJobsFilterKind = "escort";
+                _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketJobsCommand("escort", SelectedJobsVenue));
+            });
+            CreateButton(filterRow, "Survey", new Color(0.18f, 0.42f, 0.34f), () =>
+            {
+                _selectedJobsFilterKind = "survey";
+                _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketJobsCommand("survey", SelectedJobsVenue));
+            });
+            CreateButton(filterRow, "Retrieval", new Color(0.38f, 0.32f, 0.16f), () =>
+            {
+                _selectedJobsFilterKind = "retrieval";
+                _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketJobsCommand("retrieval", SelectedJobsVenue));
+            });
+            CreateButton(filterRow, "Passage", new Color(0.28f, 0.28f, 0.48f), () =>
+            {
+                _selectedJobsFilterKind = "passage";
+                _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketJobsCommand("passage", SelectedJobsVenue));
+            });
+            _jobsCrewFilterBtn = CreateButton(filterRow, "Crew Jobs", new Color(0.22f, 0.42f, 0.52f), () =>
+            {
+                _selectedJobsFilterKind = "crew";
+                _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketJobsCommand("crew", SelectedJobsVenue));
+            });
+            _jobsVenueBtn = CreateButton(filterRow, "Board: Here", new Color(0.14f, 0.28f, 0.40f), () => CycleJobsVenueForTests());
+            _jobsVenueBtnLbl = _jobsVenueBtn.GetComponentInChildren<Text>();
             CreateButton(filterRow, "Crew Roster", new Color(0.16f, 0.48f, 0.40f), () => _emitCommand?.Invoke("+sortie/crew"));
             CreateButton(filterRow, "Sortie Plans", new Color(0.24f, 0.34f, 0.56f), () => _emitCommand?.Invoke("+sortie/plans"));
             CreateButton(filterRow, "Medical", new Color(0.36f, 0.26f, 0.42f), () => _emitCommand?.Invoke("+sortie/condition"));

@@ -263,6 +263,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "+market/mine" ||
     head === "+market/post" ||
     head === "+market/bid" ||
+    head === "+market/quote" ||
     head === "+market/withdraw" ||
     head === "+market/orders" ||
     head === "+market/accept"

@@ -7965,4 +7965,109 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(sellSpy).toHaveBeenCalledWith(expect.objectContaining({ listingId: 77 }), 8, true, 202);
     rInv.unmount();
   });
+
+  it("Wave NY: multi-venue History/Jobs with raw ores & munitions, Remote Quote, and route+refining-adjusted Spread Matrix with Load Plan", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 60_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    app.tacsim.trade.hullId = "#42";
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.asks = [
+      {
+        listingId: 301,
+        side: "ask",
+        goodId: "metals",
+        itemName: "Refined Metals",
+        vendorName: "Ceres Factor",
+        venue: "ceres",
+        quantity: 20,
+        unit: "t",
+        unitPriceMinor: 20_000,
+        unitPriceText: "200.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 30,
+      publishedIcSecs: 2_592_000,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: null, bestBidText: null, bidQty: 0, bestAskMinor: 20_000, bestAskText: "200.00cr", askQty: 20, isCurrentPort: true },
+          { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 30_000, bestBidText: "300.00cr", bidQty: 20, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+        ],
+        structural_alloys: [
+          { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 52_000, bestBidText: "520.00cr", bidQty: 50, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+        ],
+        industrial_parts: [
+          { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: null, bestBidText: null, bidQty: 0, bestAskMinor: 40_000, bestAskText: "400.00cr", askQty: 15, isCurrentPort: false },
+          { venue: "deimos", portId: "deimos", portName: "Voltaire Anchorage", bestBidMinor: 52_000, bestBidText: "520.00cr", bidQty: 15, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+        ],
+      },
+    };
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+
+    // 1. Remote Quote button on Exchange Ask emits `+market/quote 301=1 remote`
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Remote Quote" }));
+    expect(onCmd).toHaveBeenCalledWith("+market/quote 301=1 remote");
+
+    // 2. Spread Matrix shows route days, fuel cost, Net cr/day, Refining upgrade hint, Net cr/day sort, and 2-click Load Plan
+    await fireEvent.click(screen.getByRole("button", { name: /Spreads \(2\)/i }));
+    const spreadBox = screen.getByLabelText("multi-port bulletin spread matrix");
+    expect(spreadBox.textContent).toContain("cr/d)");
+    expect(spreadBox.textContent).toContain("Refine → Structural Alloys");
+
+    // Switch sort to Net cr/day -> 1-day Stickney->Deimos industrial_parts beats 11.5-day Ceres->Stickney metals on cr/day!
+    await fireEvent.click(within(spreadBox).getByRole("button", { name: "Sort: Net cr/day" }));
+    const rows = spreadBox.querySelectorAll(".spread-matrix-row");
+    expect(rows[0]?.textContent).toContain("Industrial Parts");
+
+    // 2-click Load Plan on Ceres->Stickney metals queues +ship/order buy first
+    onCmd.mockClear();
+    const loadPlanBtn = within(spreadBox).getByRole("button", { name: "Load Plan" });
+    await fireEvent.click(loadPlanBtn);
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(within(spreadBox).getByRole("button", { name: "Confirm Load Plan" }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/order buy metals 20 max=210 short=hold");
+
+    // 3. 24-Week History includes Raw Ores & Munitions and honors Venue selection
+    await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
+    onCmd.mockClear();
+    await fireEvent.change(screen.getByLabelText("public depth venue"), { target: { value: "stickney" } });
+    expect(onCmd).toHaveBeenCalledWith("+market/history tacsim:volatiles market=stickney");
+    expect(onCmd).toHaveBeenCalledWith("+market/depth tacsim:volatiles market=stickney");
+
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Metal Ore" }));
+    expect(onCmd).toHaveBeenCalledWith("+market/history tacsim:metal_ore market=stickney");
+
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Space Torpedoes" }));
+    expect(onCmd).toHaveBeenCalledWith("+market/history tacsim:torpedo market=stickney");
+
+    // 4. Jobs Board supports Crew Hiring filter and multi-venue board scanning
+    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+    onCmd.mockClear();
+    await fireEvent.change(screen.getByLabelText("job board venue"), { target: { value: "luna" } });
+    expect(onCmd).toHaveBeenCalledWith("+market/jobs market=luna");
+
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Crew Hiring" }));
+    expect(onCmd).toHaveBeenCalledWith("+market/jobs crew market=luna");
+
+    r.unmount();
+  });
 });

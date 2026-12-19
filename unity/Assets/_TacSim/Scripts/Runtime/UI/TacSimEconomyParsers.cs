@@ -2205,6 +2205,37 @@ namespace TacSim.UI
                 : $"@inv/crystallize {vaultId}/{cleanGood}={quantity}";
         }
 
+        // Wave NY: Multi-venue History, Multi-venue Jobs (`+market/jobs [kind] [market=<venue>]`), & Remote Quote
+        public static string FormatMarketHistoryCommand(string goodSlug, string venueId = null)
+        {
+            string cleanGood = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
+            if (cleanGood.StartsWith("tacsim:", StringComparison.Ordinal)) cleanGood = cleanGood.Substring("tacsim:".Length);
+            if (string.IsNullOrEmpty(cleanGood)) cleanGood = "volatiles";
+            string ven = Regex.Replace((venueId ?? string.Empty).Trim().ToLowerInvariant(), @"[^a-z0-9_-]", string.Empty);
+            return string.IsNullOrEmpty(ven)
+                ? $"+market/history tacsim:{cleanGood}"
+                : $"+market/history tacsim:{cleanGood} market={ven}";
+        }
+
+        public static string FormatMarketJobsCommand(string kind = null, string venueId = null)
+        {
+            string k = (kind ?? string.Empty).Trim().ToLowerInvariant();
+            bool validKind = k == "haul" || k == "escort" || k == "survey" || k == "retrieval" || k == "passage" || k == "crew";
+            string ven = Regex.Replace((venueId ?? string.Empty).Trim().ToLowerInvariant(), @"[^a-z0-9_-]", string.Empty);
+            var sb = new System.Text.StringBuilder(48);
+            sb.Append("+market/jobs");
+            if (validKind) sb.Append(' ').Append(k);
+            if (!string.IsNullOrEmpty(ven)) sb.Append(" market=").Append(ven);
+            return sb.ToString();
+        }
+
+        public static string FormatMarketQuoteCommand(ulong listingId, int quantity = 0, bool remote = false)
+        {
+            if (listingId == 0UL) return string.Empty;
+            string head = quantity > 0 ? $"+market/quote {listingId}={quantity}" : $"+market/quote {listingId}";
+            return remote ? head + " remote" : head;
+        }
+
         /// <summary>
         /// Wave NX: Parses `@inv/lots` &amp; `@inv/lot` server replies into structured lot cards and lineage details.
         /// </summary>

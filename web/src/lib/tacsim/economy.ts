@@ -58,6 +58,18 @@ export const HISTORY_GOODS: readonly EconomyGoodOption[] = [
   { code: "instrument_boards", label: "Instrument Boards" },
   { code: "propellant", label: "Reaction Mass" },
   { code: "provisions", label: "Crew Provisions" },
+  // Wave NY: Raw ores & munitions from `crates/tacsim/content/market/goods.json`
+  { code: "metal_ore", label: "Metal Ore" },
+  { code: "ice_ore", label: "Ice Ore" },
+  { code: "carbon_ore", label: "Carbon Ore" },
+  { code: "strategic_ore", label: "Strategic Ore" },
+  { code: "ammo_ap_30", label: "30 mm AP" },
+  { code: "ammo_he_105", label: "105 mm HE" },
+  { code: "ammo_ball_762", label: "7.62 mm Ball" },
+  { code: "ammo_missile", label: "AT Missiles" },
+  { code: "pd_box", label: "PD Boxes" },
+  { code: "spinal_round", label: "Spinal Rounds" },
+  { code: "torpedo", label: "Space Torpedoes" },
 ];
 
 export const JOB_BOARD_FILTERS: readonly { id: string; label: string; cmd: string }[] = [
@@ -67,6 +79,7 @@ export const JOB_BOARD_FILTERS: readonly { id: string; label: string; cmd: strin
   { id: "survey", label: "Survey", cmd: "+market/jobs survey" },
   { id: "retrieval", label: "Salvage Retrieval", cmd: "+market/jobs retrieval" },
   { id: "passage", label: "Passenger", cmd: "+market/jobs passage" },
+  { id: "crew", label: "Crew Hiring", cmd: "+market/jobs crew" },
 ];
 
 /**
@@ -629,15 +642,50 @@ export function formatJobCommand(verb: string, jobId: string, go: boolean): stri
   return go ? `${verb} ${id} go` : `${verb} ${id}`;
 }
 
-export function formatMarketHistoryCommand(goodCode: string): string {
+export function formatMarketHistoryCommand(goodCode: string, venueId?: string | null): string {
   const clean = goodCode.trim().replace(/^tacsim:/i, "") || "volatiles";
-  return `+market/history tacsim:${clean}`;
+  const ven = (venueId ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+  return ven ? `+market/history tacsim:${clean} market=${ven}` : `+market/history tacsim:${clean}`;
 }
 
 export function formatMarketDepthCommand(goodCode: string, venueId?: string | null): string {
   const clean = goodCode.trim().replace(/^tacsim:/i, "") || "volatiles";
   const ven = (venueId ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
   return ven ? `+market/depth tacsim:${clean} market=${ven}` : `+market/depth tacsim:${clean}`;
+}
+
+/**
+ * Wave NY: Formats `+market/jobs [kind] [market=<venue>]` matching `crates/mush-market/src/services.rs:119-136`.
+ */
+export function formatMarketJobsCommand(kind?: string | null, venueId?: string | null): string {
+  const k = (kind ?? "").trim().toLowerCase();
+  const validKind =
+    k === "haul" || k === "escort" || k === "survey" || k === "retrieval" || k === "passage" || k === "crew"
+      ? k
+      : "";
+  const ven = (venueId ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+  const parts = ["+market/jobs"];
+  if (validKind) parts.push(validKind);
+  if (ven) parts.push(`market=${ven}`);
+  return parts.join(" ");
+}
+
+/**
+ * Wave NY: Formats `+market/quote <listing>[=<qty>] [remote]` matching `crates/mush-market/src/commands.rs:709-742`.
+ */
+export function formatMarketQuoteCommand(
+  listingId: number,
+  quantity?: number | null,
+  remote = false,
+): string | null {
+  if (!Number.isFinite(listingId) || Math.trunc(listingId) <= 0) return null;
+  const id = Math.trunc(listingId);
+  const qty =
+    typeof quantity === "number" && Number.isFinite(quantity) && Math.trunc(quantity) > 0
+      ? Math.trunc(quantity)
+      : null;
+  const head = qty !== null ? `+market/quote ${id}=${qty}` : `+market/quote ${id}`;
+  return remote ? `${head} remote` : head;
 }
 
 // ── Wave NL: Public Market Depth Order-Book Ladder (`+market/depth`) ────────

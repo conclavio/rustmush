@@ -2237,16 +2237,110 @@ namespace TacSim.World
             public int BookDepthQty;
             public int HoldLoadQty;
             public long EstLoadProfitMinor;
+            // Wave NY: Route & refining-adjusted arbitrage metrics
+            public double RouteDays;
+            public double EstBurnTonnes;
+            public long EstTripCostMinor;
+            public long EstNetLoadProfitMinor;
+            public long NetProfitPerDayMinor;
+            public string RefinedProductSlug;
+            public string RefinedProductLabel;
+            public long RefinedExtraPerInputMinor;
+        }
+
+        private static readonly Dictionary<string, (double days, double burnTonnes)> BaselineCorridorTransits =
+            new Dictionary<string, (double days, double burnTonnes)>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "ceres:deimos", (12.0, 19.0) },
+                { "ceres:isidis", (12.5, 20.0) },
+                { "ceres:luna", (16.0, 24.0) },
+                { "ceres:stickney", (11.5, 18.0) },
+                { "ceres:titan", (28.0, 42.0) },
+                { "deimos:isidis", (1.5, 4.0) },
+                { "deimos:luna", (14.5, 22.0) },
+                { "deimos:stickney", (1.0, 2.0) },
+                { "deimos:titan", (24.5, 36.0) },
+                { "isidis:luna", (15.0, 23.0) },
+                { "isidis:stickney", (1.5, 4.0) },
+                { "isidis:titan", (25.0, 37.0) },
+                { "luna:stickney", (14.0, 22.0) },
+                { "luna:titan", (34.0, 48.0) },
+                { "stickney:titan", (24.0, 36.0) },
+            };
+
+        private static readonly Dictionary<string, (string productSlug, string productLabel, int inPerBatch, int outPerBatch)> SpreadRefiningUpgrades =
+            new Dictionary<string, (string productSlug, string productLabel, int inPerBatch, int outPerBatch)>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "metal_ore", ("metals", "Refined Metals", 10, 4) },
+                { "ice_ore", ("volatiles", "Volatiles & Ice", 20, 8) },
+                { "carbon_ore", ("carbon_feedstock", "Carbon Feedstock", 5, 4) },
+                { "metals", ("structural_alloys", "Structural Alloys", 5, 4) },
+            };
+
+        public static (double days, double burnTonnes) EstimateCorridorTransitEconomics(
+            string buyPortId,
+            string sellPortId,
+            Func<string, string, (double days, double burnTonnes)?> liveChartLookup = null)
+        {
+            string a = (buyPortId ?? string.Empty).Trim().ToLowerInvariant();
+            string b = (sellPortId ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b) || a == b) return (1.0, 0.0);
+            if (liveChartLookup != null)
+            {
+                var live = liveChartLookup(a, b);
+                if (live.HasValue && live.Value.days > 0.0)
+                    return (Math.Max(0.5, live.Value.days), Math.Max(0.0, live.Value.burnTonnes));
+            }
+            string key = string.CompareOrdinal(a, b) < 0 ? $"{a}:{b}" : $"{b}:{a}";
+            return BaselineCorridorTransits.TryGetValue(key, out var est) ? est : (12.0, 18.0);
+        }
+
+        private long LookupBulletinConsumableMinor(string slug, long fallbackMinor, string portId)
+        {
+            if (BulletinByGood != null && BulletinByGood.TryGetValue(slug, out var qs) && qs != null)
+            {
+                for (int i = 0; i < qs.Count; i++)
+                {
+                    var q = qs[i];
+                    if (q != null && q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L &&
+                        string.Equals((q.PortId ?? q.Venue ?? string.Empty).Trim(), portId, StringComparison.OrdinalIgnoreCase))
+                        return q.BestAskMinor.Value;
+                }
+                for (int i = 0; i < qs.Count; i++)
+                {
+                    var q = qs[i];
+                    if (q != null && q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L)
+                        return q.BestAskMinor.Value;
+                }
+            }
+            var def = FindGoodByNameOrCode(slug);
+            return def != null && def.ReferencePriceCr > 0m ? (long)Math.Round(def.ReferencePriceCr * 100m) : fallbackMinor;
+        }
+
+        private long LookupBulletinBestBidMinor(string slug, string portId)
+        {
+            if (BulletinByGood == null || !BulletinByGood.TryGetValue(slug, out var qs) || qs == null) return 0L;
+            long best = 0L;
+            for (int i = 0; i < qs.Count; i++)
+            {
+                var q = qs[i];
+                if (q == null || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= 0L) continue;
+                if (string.Equals((q.PortId ?? q.Venue ?? string.Empty).Trim(), portId, StringComparison.OrdinalIgnoreCase))
+                    return q.BestBidMinor.Value;
+                if (q.BestBidMinor.Value > best) best = q.BestBidMinor.Value;
+            }
+            return best;
         }
 
         /// <summary>
-        /// Wave MA: Scans every commodity across all ports in the Daily Port Bulletin to surface
-        /// the highest-spread cross-port arbitrage corridors (buy lowest ask at port A, sell highest
-        /// bid at port B), scaled to remaining ship hold capacity when a hull is active.
+        /// Wave MA / NY: Scans every commodity across all ports in the Daily Port Bulletin to surface
+        /// cross-port arbitrage corridors with route fuel/provisions burn, net cr/day, and refining value-add.
         /// </summary>
         public List<BulletinCommoditySpreadRow> ComputeBulletinSpreadMatrix(
             string searchQuery = null,
-            bool onlyFromCurrentPort = false)
+            bool onlyFromCurrentPort = false,
+            bool sortByNetPerDay = false,
+            Func<string, string, (double days, double burnTonnes)?> liveChartLookup = null)
         {
             var results = new List<BulletinCommoditySpreadRow>();
             if (BulletinByGood == null || BulletinByGood.Count == 0)
@@ -2309,6 +2403,34 @@ namespace TacSim.World
                         long estProfit = holdLoad > 0 ? spreadMinor * holdLoad : 0;
                         // Review B-88 / B-143: Integer half-up ROI matching Web `Math.round((spread * 100) / ask)` so tie-break order matches.
                         float roi = RoundHalfUpInt(spreadMinor * 100.0 / askMinor);
+                        string normBuy = buyPortId.Trim().ToLowerInvariant();
+                        string normSell = sellPortId.Trim().ToLowerInvariant();
+                        var transit = EstimateCorridorTransitEconomics(normBuy, normSell, liveChartLookup);
+                        long fuelPriceMinor = LookupBulletinConsumableMinor("propellant", 4000L, normBuy);
+                        long storesPriceMinor = LookupBulletinConsumableMinor("provisions", 1000L, normBuy);
+                        long estTripCostMinor = (long)Math.Ceiling(transit.burnTonnes) * fuelPriceMinor
+                            + (long)Math.Ceiling(transit.days) * storesPriceMinor;
+                        long estNetLoadProfitMinor = estProfit - estTripCostMinor;
+                        long netPerDayMinor = RoundHalfUp(estNetLoadProfitMinor / Math.Max(0.5, transit.days));
+
+                        string refinedSlug = string.Empty;
+                        string refinedLabel = string.Empty;
+                        long refinedExtraPerInput = 0L;
+                        if (SpreadRefiningUpgrades.TryGetValue(slug, out var upg))
+                        {
+                            long prodBid = LookupBulletinBestBidMinor(upg.productSlug, normSell);
+                            if (prodBid > 0L)
+                            {
+                                long refinedPerInput = RoundHalfUp((prodBid * upg.outPerBatch * 0.95) / upg.inPerBatch);
+                                long delta = refinedPerInput - bidMinor;
+                                if (delta > 0L)
+                                {
+                                    refinedSlug = upg.productSlug;
+                                    refinedLabel = upg.productLabel;
+                                    refinedExtraPerInput = delta;
+                                }
+                            }
+                        }
 
                         bool better = !foundBest ||
                             spreadMinor > best.UnitSpreadMinor ||
@@ -2321,12 +2443,12 @@ namespace TacSim.World
                             {
                                 GoodSlug = slug,
                                 GoodLabel = goodLabel,
-                                BuyPortId = buyPortId.Trim().ToLowerInvariant(),
+                                BuyPortId = normBuy,
                                 BuyPortName = !string.IsNullOrEmpty(buyQ.PortName) ? buyQ.PortName : FormatArrivalPortDisplayName(buyPortId),
                                 BuyAskMinor = askMinor,
                                 BuyAskQty = buyQ.AskQuantity,
                                 IsBuyAtCurrentPort = isBuyHere,
-                                SellPortId = sellPortId.Trim().ToLowerInvariant(),
+                                SellPortId = normSell,
                                 SellPortName = !string.IsNullOrEmpty(sellQ.PortName) ? sellQ.PortName : FormatArrivalPortDisplayName(sellPortId),
                                 SellBidMinor = bidMinor,
                                 SellBidQty = sellQ.BidQuantity,
@@ -2334,7 +2456,15 @@ namespace TacSim.World
                                 RoiPercent = roi,
                                 BookDepthQty = bookDepth,
                                 HoldLoadQty = holdLoad,
-                                EstLoadProfitMinor = estProfit
+                                EstLoadProfitMinor = estProfit,
+                                RouteDays = transit.days,
+                                EstBurnTonnes = transit.burnTonnes,
+                                EstTripCostMinor = estTripCostMinor,
+                                EstNetLoadProfitMinor = estNetLoadProfitMinor,
+                                NetProfitPerDayMinor = netPerDayMinor,
+                                RefinedProductSlug = refinedSlug,
+                                RefinedProductLabel = refinedLabel,
+                                RefinedExtraPerInputMinor = refinedExtraPerInput
                             };
                         }
                     }
@@ -2357,6 +2487,13 @@ namespace TacSim.World
 
             results.Sort((a, b) =>
             {
+                if (sortByNetPerDay)
+                {
+                    int ndCmp = b.NetProfitPerDayMinor.CompareTo(a.NetProfitPerDayMinor);
+                    if (ndCmp != 0) return ndCmp;
+                    int npCmp = b.EstNetLoadProfitMinor.CompareTo(a.EstNetLoadProfitMinor);
+                    if (npCmp != 0) return npCmp;
+                }
                 int pCmp = b.EstLoadProfitMinor.CompareTo(a.EstLoadProfitMinor);
                 if (pCmp != 0) return pCmp;
                 int sCmp = b.UnitSpreadMinor.CompareTo(a.UnitSpreadMinor);

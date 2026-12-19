@@ -61,6 +61,8 @@
     formatJobCommand,
     formatMarketDepthCommand,
     formatMarketHistoryCommand,
+    formatMarketJobsCommand,
+    formatMarketQuoteCommand,
     formatPersonalBidCommand,
     formatPersonalPostCommand,
     isValidPersonalPostTarget,
@@ -202,6 +204,7 @@
   let tradeSubView = $state<TradeSubView>("book");
   let historyGood = $state<string>("volatiles");
   let historyDepthVenue = $state<string>("");
+  let jobsVenueFilter = $state<string>("");
   let activeJobFilter = $state<string>("all");
   let jobIdDraft = $state<string>("");
   let surveyIdDraft = $state<string>(SURVEY_OFFERS[0]!.id);
@@ -282,6 +285,8 @@
   let exchangeQuickFilter = $state<ExchangeQuickFilter>("all");
   let exchangeShowSpreads = $state(false);
   let exchangeSpreadsFromHere = $state(false);
+  let exchangeSpreadSort = $state<"spread" | "net_per_day">("spread");
+  let armedSpreadPlanKey = $state<string | null>(null);
   let invCategory = $state<InventoryCategory>("all");
   let invSellHereOnly = $state(false);
   let invSearchQuery = $state<string>("");
@@ -1268,6 +1273,8 @@
       stowage: st,
       hasActiveHull: Boolean(trade.hullId),
       currentVenue: currentVenueId || trade.venueId || trade.portName,
+      skyChartRoutes: app.chart?.frame?.chart?.routes ?? null,
+      sortBy: exchangeSpreadSort,
     }),
   );
   const visibleBulletinSpreads = $derived(
@@ -1280,6 +1287,8 @@
           currentVenue: currentVenueId || trade.venueId || trade.portName,
           searchQuery: exchangeSearchQuery,
           onlyFromCurrentPort: exchangeSpreadsFromHere,
+          skyChartRoutes: app.chart?.frame?.chart?.routes ?? null,
+          sortBy: exchangeSpreadSort,
         })
       : allBulletinSpreads,
   );
@@ -3458,6 +3467,24 @@
                   >
                     Buy From Here
                   </button>
+                  <button
+                    type="button"
+                    class="qchip"
+                    class:on={exchangeSpreadSort === "spread"}
+                    aria-pressed={exchangeSpreadSort === "spread"}
+                    onclick={() => (exchangeSpreadSort = "spread")}
+                  >
+                    Sort: Spread
+                  </button>
+                  <button
+                    type="button"
+                    class="qchip"
+                    class:on={exchangeSpreadSort === "net_per_day"}
+                    aria-pressed={exchangeSpreadSort === "net_per_day"}
+                    onclick={() => (exchangeSpreadSort = "net_per_day")}
+                  >
+                    Sort: Net cr/day
+                  </button>
                 </div>
               </div>
               {#if visibleBulletinSpreads.length === 0}
@@ -3492,11 +3519,18 @@
                             {:else}
                               {" "}· Book {sp.bookDepthQty}t
                             {/if}
+                            {#if (sp.routeDays ?? 0) > 0}
+                              {" "}· ~{(sp.routeDays ?? 0).toFixed(1)}d ({Math.ceil(sp.estBurnTonnes ?? 0)}t fuel, -{Math.floor((sp.estTripCostMinor ?? 0) / 100)}cr) → Net <strong>{(sp.estNetLoadProfitMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.estNetLoadProfitMinor ?? 0) / 100)}cr</strong> (<strong>{(sp.netProfitPerDayMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.netProfitPerDayMinor ?? 0) / 100)}cr/d</strong>)
+                            {/if}
+                            {#if sp.refinedProductLabel && (sp.refinedExtraPerInputMinor ?? 0) > 0}
+                              {" "}· <span class="ppa-pill">Refine → {sp.refinedProductLabel} (+{Math.floor((sp.refinedExtraPerInputMinor ?? 0) / 100)}cr/t)</span>
+                            {/if}
                           </div>
                         </div>
                       </div>
                       <div class="act-row">
                         {#if sp.isBuyAtCurrentPort}
+                          {@const spKey = `${sp.goodSlug}:${sp.buyPortId}:${sp.sellPortId}:${sp.holdLoadQty}`}
                           <button
                             type="button"
                             class="buybtn sm"
@@ -3508,6 +3542,36 @@
                           >
                             Filter Buy
                           </button>
+                          {#if sp.holdLoadQty > 0}
+                            <button
+                              type="button"
+                              class="ghost sm"
+                              class:armed={armedSpreadPlanKey === spKey}
+                              disabled={portSailBlocked}
+                              title={portSailBlocked ? "Hull wrecked or docking active" : `Queue buy ${sp.holdLoadQty} ${sp.goodSlug}, depart ${sp.sellPortId}, sell all (click twice to confirm)`}
+                              onclick={() => {
+                                if (portSailBlocked) return;
+                                if (armedSpreadPlanKey !== spKey) {
+                                  armedSpreadPlanKey = spKey;
+                                  return;
+                                }
+                                armedSpreadPlanKey = null;
+                                const cmds = buildArbitrageLoopCommands({
+                                  goodSlug: sp.goodSlug,
+                                  quantity: sp.holdLoadQty,
+                                  askUnitPriceMinor: sp.buyAskMinor,
+                                  destPortId: sp.sellPortId,
+                                  remoteUnitBidMinor: sp.sellBidMinor,
+                                  includeConsumableFill: false,
+                                });
+                                if (cmds.length > 0) {
+                                  dispatchPacedBatch(cmds, () => runQuery("+ship/orders"));
+                                }
+                              }}
+                            >
+                              {armedSpreadPlanKey === spKey ? "Confirm Load Plan" : "Load Plan"}
+                            </button>
+                          {/if}
                         {:else}
                           <button
                             type="button"
@@ -3700,6 +3764,18 @@
                             onclick={() => app.tacsim.buyListingAtomic(row, qty)}
                           >
                             Buy {qty} {row.unit}
+                          </button>
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            disabled={qty <= 0 || row.quantity <= 0}
+                            title={`Lock remote-window quote (+market/quote ${row.listingId}=${qty} remote)`}
+                            onclick={() => {
+                              const qCmd = formatMarketQuoteCommand(row.listingId, qty, true);
+                              if (qCmd) onCmd(qCmd);
+                            }}
+                          >
+                            Remote Quote
                           </button>
                         </div>
                       </div>
@@ -3999,7 +4075,7 @@
                   class:quest-match={isQuestGood}
                   onclick={() => {
                     historyGood = g.code;
-                    runQuery(formatMarketHistoryCommand(g.code));
+                    runQuery(formatMarketHistoryCommand(g.code, historyDepthVenue));
                   }}
                 >
                   {isQuestGood ? `[Q] ${g.label}` : g.label}
@@ -4011,7 +4087,7 @@
               <button
                 type="button"
                 class="buybtn"
-                onclick={() => runQuery(formatMarketHistoryCommand(historyGood))}
+                onclick={() => runQuery(formatMarketHistoryCommand(historyGood, historyDepthVenue))}
               >
                 Load 24-Week Trend
               </button>
@@ -4026,7 +4102,10 @@
                 class="mini-input"
                 aria-label="public depth venue"
                 bind:value={historyDepthVenue}
-                onchange={() => runQuery(formatMarketDepthCommand(historyGood, historyDepthVenue))}
+                onchange={() => {
+                  runQuery(formatMarketHistoryCommand(historyGood, historyDepthVenue));
+                  runQuery(formatMarketDepthCommand(historyGood, historyDepthVenue));
+                }}
               >
                 {#each DEPTH_VENUES as dv (dv.id)}
                   <option value={dv.id}>Venue: {dv.label}</option>
@@ -4461,12 +4540,22 @@
                   class:quest-match={isQuestFilter}
                   onclick={() => {
                     activeJobFilter = jf.id;
-                    runQuery(jf.cmd);
+                    runQuery(formatMarketJobsCommand(jf.id, jobsVenueFilter));
                   }}
                 >
                   {isQuestFilter ? `[Q] ${jf.label}` : jf.label}
                 </button>
               {/each}
+              <select
+                class="mini-input"
+                aria-label="job board venue"
+                bind:value={jobsVenueFilter}
+                onchange={() => runQuery(formatMarketJobsCommand(activeJobFilter, jobsVenueFilter))}
+              >
+                {#each DEPTH_VENUES as dv (`jv-${dv.id}`)}
+                  <option value={dv.id}>Board: {dv.label}</option>
+                {/each}
+              </select>
               <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/crew")}>
                 Crew Terms
               </button>
@@ -7414,9 +7503,6 @@
                       {#each HISTORY_GOODS as g (g.code)}
                         <option value={g.code}>{g.label}</option>
                       {/each}
-                      <option value="carbon_ore">Carbon Ore</option>
-                      <option value="metal_ore">Metal Ore</option>
-                      <option value="ice_ore">Ice Ore</option>
                     </select>
                     <div class="act-row">
                       <button
