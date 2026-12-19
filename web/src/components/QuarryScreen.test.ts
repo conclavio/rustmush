@@ -2080,4 +2080,52 @@ describe("QuarryScreen's side pane", () => {
     expect(workBtn2.disabled).toBe(true);
     r2.unmount();
   });
+
+  it("Wave NQ: Ground Chart adds My Claims site filter chip and per-site My Claim work-floor/renew badges", async () => {
+    const rawGround = fixture("body_ground.json") as unknown as { ground: Record<string, unknown> };
+    rawGround.ground.sites = [
+      { letter: "A", site: "Ahuna Flank", venue: "ahuna", tenure: "claimed", here: false, dark: false, best: "*", best_line: "Rich carbon pocket", passage: "passage 2 h 0 min, burn 4 t" },
+      { letter: "B", site: "Occator Crater", venue: "occator", tenure: "open", here: false, dark: false, best: "+", best_line: "Fair carbon pocket", passage: "passage 3 h 0 min, burn 5 t" },
+      { letter: "C", site: "Kerwan Floor", venue: "kerwan_floor", tenure: "claimed", here: false, dark: false, best: "-", best_line: "Lean carbon pocket", passage: "passage 4 h 0 min, burn 6 t" },
+    ];
+    const quarry = new QuarryStore();
+    quarry.mode = "ground";
+    quarry.applyGround(rawGround);
+    const focusComposer = vi.fn();
+    const app = {
+      quarry,
+      focusComposer,
+      refreshQuarry: vi.fn(),
+      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      picture: { spaceMode: null, spaceDockingData: null },
+      tacsim: {
+        isAboardShip: false,
+        spaceFire: { hullPct: 100 },
+        ambient: { docked: true, settledPad: true },
+        trade: { venueId: "ceres", voyage: null },
+        miningClaimLines: [
+          "Your claims (2 of 2):",
+          "  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.",
+          "  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.",
+        ],
+      },
+    } as unknown as GameApp;
+
+    const r = render(QuarryScreen, { props: { app } });
+    const filters = screen.getByRole("group", { name: "ground site filters" });
+
+    // 1. All filter shows My Claims (2) chip and per-site My Claim badges on Ahuna Flank (Renew Ready) & Kerwan Floor (-25t)
+    const myClaimsBtn = within(filters).getByRole("button", { name: "My Claims (2)" });
+    expect(r.container.textContent).toContain("My Claim: Blk C · Renew Ready");
+    expect(r.container.textContent).toContain("My Claim: Blk A · -25t");
+
+    // 2. Clicking My Claims (2) filters site rows to ONLY Ahuna Flank & Kerwan Floor (excluding Occator Crater)
+    await fireEvent.click(myClaimsBtn);
+    const siteButtons = Array.from(r.container.querySelectorAll("button.row")).map((el) => el.textContent ?? "");
+    expect(siteButtons.length).toBe(2);
+    expect(siteButtons.some((t) => t.includes("Ahuna Flank"))).toBe(true);
+    expect(siteButtons.some((t) => t.includes("Kerwan Floor"))).toBe(true);
+    expect(siteButtons.some((t) => t.includes("Occator Crater"))).toBe(false);
+    r.unmount();
+  });
 });

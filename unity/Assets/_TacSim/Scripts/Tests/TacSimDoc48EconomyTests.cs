@@ -6018,5 +6018,57 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNQ_GroundChartMyClaimsSiteFilterAndPerSiteClaimBadges()
+        {
+            var rootGo = new GameObject("WaveNQGroundChartMyClaimsTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                trade.IngestServerLine("Your claims (2 of 2):", 0f, out _);
+                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
+                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.", 0f, out _);
+
+                hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
+                    ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
+                    ""ground"": {
+                        ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
+                        ""families"": [""carbon""], ""ports"": [],
+                        ""sites"": [
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" },
+                            { ""letter"": ""B"", ""site"": ""Occator Crater"", ""venue"": ""occator"", ""tenure"": ""open"", ""best"": ""+"", ""best_line"": ""Fair carbon pocket"", ""passage"": ""passage 3 h 0 min, burn 5 t"" },
+                            { ""letter"": ""C"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan_floor"", ""tenure"": ""claimed"", ""best"": ""-"", ""best_line"": ""Lean carbon pocket"", ""passage"": ""passage 4 h 0 min, burn 6 t"" }
+                        ],
+                        ""lines"": []
+                    }
+                }"));
+
+                // 1. All filter shows all 3 sites, counts 2 claimed sites on MY CLAIMS (2), and annotates Ahuna Flank with [MY CLAIM: Blk C · RENEW]
+                Assert.AreEqual(3, hud.GroundChart.VisibleSiteRowCountForTests);
+                Assert.AreEqual(2, hud.GroundChart.ClaimedSiteCountSnapshot);
+                Assert.AreEqual("MY CLAIMS (2)", hud.GroundChart.MyClaimsFilterLabelSnapshot);
+                StringAssert.Contains("[MY CLAIM: Blk C · RENEW]", hud.GroundChart.FirstSiteRowLabelSnapshot);
+
+                // 2. Selecting MyClaims filter narrows list to the 2 staked sites (excluding open Occator Crater)
+                hud.GroundChart.SelectSiteFilter(GroundSiteFilter.MyClaims);
+                Assert.AreEqual(GroundSiteFilter.MyClaims, hud.GroundChart.ActiveSiteFilter);
+                Assert.AreEqual(2, hud.GroundChart.VisibleSiteRowCountForTests);
+                StringAssert.Contains("[MY CLAIM: Blk C · RENEW]", hud.GroundChart.FirstSiteRowLabelSnapshot);
+
+                // 3. Open filter shows only the 1 open site
+                hud.GroundChart.SelectSiteFilter(GroundSiteFilter.Open);
+                Assert.AreEqual(1, hud.GroundChart.VisibleSiteRowCountForTests);
+                StringAssert.Contains("Occator Crater", hud.GroundChart.FirstSiteRowLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

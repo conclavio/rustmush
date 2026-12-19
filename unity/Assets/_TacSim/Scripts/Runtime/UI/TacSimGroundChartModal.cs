@@ -255,7 +255,8 @@ namespace TacSim.UI
     {
         All = 0,
         Open = 1,
-        Rich = 2
+        Rich = 2,
+        MyClaims = 3
     }
 
     public struct GroundSiteYieldEvaluation
@@ -339,7 +340,8 @@ namespace TacSim.UI
         private Color32[] _pixelBuffer;
         private readonly List<PooledSiteRow> _sitePool = new List<PooledSiteRow>(MaxSiteRows);
         private readonly List<PooledFamilyBtn> _familyPool = new List<PooledFamilyBtn>(MaxFamilyButtons);
-        private readonly List<Image> _siteFilterImages = new List<Image>(3);
+        private readonly List<Image> _siteFilterImages = new List<Image>(4);
+        private Text _myClaimsFilterLbl;
         private GroundSiteFilter _siteFilter = GroundSiteFilter.All;
         private bool _sortByBestYield;
         private Button _sortBestYieldBtn;
@@ -371,6 +373,9 @@ namespace TacSim.UI
         public GroundSiteFilter ActiveSiteFilter => _siteFilter;
         public bool SortByBestYield => _sortByBestYield;
         public int VisibleSiteRowCountForTests { get; private set; }
+        public int ClaimedSiteCountSnapshot { get; private set; }
+        public string MyClaimsFilterLabelSnapshot => _myClaimsFilterLbl != null ? _myClaimsFilterLbl.text : string.Empty;
+        public string FirstSiteRowLabelSnapshot => _sitePool.Count > 0 && _sitePool[0].Root != null && _sitePool[0].Root.activeSelf && _sitePool[0].Label != null ? _sitePool[0].Label.text : string.Empty;
         public string WashMarketSummaryForTests => _washMarketBannerText != null ? _washMarketBannerText.text : string.Empty;
         public string BestWashFamilySnapshot { get; private set; } = string.Empty;
         public string BestWashSummarySnapshot { get; private set; } = string.Empty;
@@ -632,13 +637,16 @@ namespace TacSim.UI
             var sfHlg = filterBar.AddComponent<HorizontalLayoutGroup>();
             sfHlg.spacing = 4f; sfHlg.childControlWidth = true; sfHlg.childControlHeight = true; sfHlg.childForceExpandWidth = true;
             _siteFilterImages.Clear();
-            string[] sfLabels = { "ALL", "OPEN", "RICH" };
+            _myClaimsFilterLbl = null;
+            string[] sfLabels = { "ALL", "OPEN", "RICH", "MY CLAIMS" };
             for (int fi = 0; fi < sfLabels.Length; fi++)
             {
                 var capturedFilter = (GroundSiteFilter)fi;
                 var fb = CreateButton(filterBar.transform, sfLabels[fi], new Color(0.11f, 0.21f, 0.31f), () => SelectSiteFilter(capturedFilter));
                 var fl = fb.GetComponentInChildren<Text>();
                 if (fl != null) fl.fontSize = 10;
+                if (capturedFilter == GroundSiteFilter.MyClaims)
+                    _myClaimsFilterLbl = fl;
                 _siteFilterImages.Add(fb.GetComponent<Image>());
             }
             _sortBestYieldBtn = CreateButton(filterBar.transform, "BY YIELD", new Color(0.16f, 0.26f, 0.22f), ToggleBestYieldSort);
@@ -1203,7 +1211,41 @@ namespace TacSim.UI
             return string.Compare(a.Site?.Letter ?? string.Empty, b.Site?.Letter ?? string.Empty, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool MatchesSiteFilter(GroundChartSite site, GroundSiteFilter filter)
+        private static string NormalizeGroundSiteKey(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string s = raw.Trim().ToLowerInvariant().Replace('-', '_').Replace(' ', '_');
+            while (s.Contains("__")) s = s.Replace("__", "_");
+            return s;
+        }
+
+        private static ParsedMiningClaim MatchClaimForSite(GroundChartSite site, IReadOnlyList<ParsedMiningClaim> claims)
+        {
+            if (site == null || claims == null || claims.Count == 0) return null;
+            string siteKey = NormalizeGroundSiteKey(site.Site);
+            string venueKey = NormalizeGroundSiteKey(site.Venue);
+            ParsedMiningClaim best = null;
+            for (int i = 0; i < claims.Count; i++)
+            {
+                var cl = claims[i];
+                if (cl == null) continue;
+                string clKey = NormalizeGroundSiteKey(cl.Site);
+                if (string.IsNullOrEmpty(clKey)) continue;
+                bool matched =
+                    (!string.IsNullOrEmpty(siteKey) && (clKey == siteKey || siteKey.StartsWith(clKey + "_", StringComparison.Ordinal) || clKey.StartsWith(siteKey + "_", StringComparison.Ordinal))) ||
+                    (!string.IsNullOrEmpty(venueKey) && (clKey == venueKey || clKey.StartsWith(venueKey + "_", StringComparison.Ordinal) || venueKey.StartsWith(clKey + "_", StringComparison.Ordinal)));
+                if (!matched) continue;
+                if (best == null ||
+                    (cl.CanRenew && !best.CanRenew) ||
+                    (cl.CanRenew == best.CanRenew && (cl.FloorT - cl.WorkedT) > (best.FloorT - best.WorkedT)))
+                {
+                    best = cl;
+                }
+            }
+            return best;
+        }
+
+        private static bool MatchesSiteFilter(GroundChartSite site, GroundSiteFilter filter, IReadOnlyList<ParsedMiningClaim> claims = null)
         {
             if (site == null) return false;
             if (filter == GroundSiteFilter.All) return true;
@@ -1212,6 +1254,12 @@ namespace TacSim.UI
                 if (site.Here) return true;
                 string tenure = (site.Tenure ?? string.Empty).ToLowerInvariant();
                 return tenure.Contains("open") || tenure.Contains("commons") || tenure.Contains("unclaimed");
+            }
+            if (filter == GroundSiteFilter.MyClaims)
+            {
+                if (MatchClaimForSite(site, claims) != null) return true;
+                string tenure = (site.Tenure ?? string.Empty).ToLowerInvariant();
+                return tenure.Contains("your") || tenure.Contains("mine");
             }
             string grade = TacSimClaimsParsers.ClassifySoundingYieldGrade(!string.IsNullOrEmpty(site.Best) ? site.Best : site.BestLine);
             return string.Equals(grade, "rich", StringComparison.OrdinalIgnoreCase);
@@ -1585,6 +1633,24 @@ namespace TacSim.UI
                     orderedSites = CurrentFrame.Sites;
                 }
             }
+            var portfolio = _tradeState != null
+                ? TacSimClaimsParsers.ParseClaimsAndRegistryLines(_tradeState.MiningClaimLines)
+                : new ParsedClaimsPortfolio();
+            LatestClaimsPortfolio = portfolio;
+
+            int claimedSiteCount = 0;
+            if (orderedSites != null)
+            {
+                for (int i = 0; i < orderedSites.Count; i++)
+                {
+                    if (MatchesSiteFilter(orderedSites[i], GroundSiteFilter.MyClaims, portfolio.Claims))
+                        claimedSiteCount++;
+                }
+            }
+            ClaimedSiteCountSnapshot = claimedSiteCount;
+            if (_myClaimsFilterLbl != null)
+                _myClaimsFilterLbl.text = claimedSiteCount > 0 ? $"MY CLAIMS ({claimedSiteCount})" : "MY CLAIMS";
+
             List<GroundChartSite> filteredSites = null;
             if (orderedSites != null)
             {
@@ -1597,7 +1663,7 @@ namespace TacSim.UI
                     filteredSites = new List<GroundChartSite>(orderedSites.Count);
                     for (int i = 0; i < orderedSites.Count; i++)
                     {
-                        if (MatchesSiteFilter(orderedSites[i], _siteFilter))
+                        if (MatchesSiteFilter(orderedSites[i], _siteFilter, portfolio.Claims))
                             filteredSites.Add(orderedSites[i]);
                     }
                 }
@@ -1707,6 +1773,16 @@ namespace TacSim.UI
                                 : new Color(0.06f, 0.12f, 0.18f, 0.90f);
                     string questTag = isQuestSite ? "<color=#FFDD44>[!]</color> " : string.Empty;
                     string bestTag = isBestYieldSite ? "<color=#FFDD66>[BEST]</color> " : string.Empty;
+                    var siteClaim = MatchClaimForSite(s, portfolio.Claims);
+                    string claimTag = string.Empty;
+                    if (siteClaim != null)
+                    {
+                        claimTag = siteClaim.CanRenew
+                            ? $" <color=#55EE99>[MY CLAIM: Blk {MushProtocol.EscapeUnityRichText(siteClaim.Block)} · RENEW]</color>"
+                            : (siteClaim.FloorT > siteClaim.WorkedT
+                                ? $" <color=#FFCC66>[MY CLAIM: Blk {MushProtocol.EscapeUnityRichText(siteClaim.Block)} · -{siteClaim.FloorT - siteClaim.WorkedT}t]</color>"
+                                : $" <color=#55EE99>[MY CLAIM: Blk {MushProtocol.EscapeUnityRichText(siteClaim.Block)}]</color>");
+                    }
                     string hereTag = s.Here ? " <color=#66FFAA>[HERE]</color>" : string.Empty;
                     string darkTag = s.Dark ? " <color=#FFAA55>[DARK]</color>" : string.Empty;
                     string pass = !string.IsNullOrEmpty(s.Passage) ? $" · <color=#99CCEE>{MushProtocol.EscapeUnityRichText(s.Passage)}</color>" : string.Empty;
@@ -1719,7 +1795,7 @@ namespace TacSim.UI
                             : string.Empty;
                         mktSuffix = $" · <color=#66EECC>{rowCrPerT:0}cr/t</color>{rowEff}";
                     }
-                    row.Label.text = $"{questTag}{bestTag}<color=#FFDD66>[{MushProtocol.EscapeUnityRichText(s.Letter)}]</color> {MushProtocol.EscapeUnityRichText(s.Site)}{hereTag}{darkTag}{pass}{mktSuffix}";
+                    row.Label.text = $"{questTag}{bestTag}<color=#FFDD66>[{MushProtocol.EscapeUnityRichText(s.Letter)}]</color> {MushProtocol.EscapeUnityRichText(s.Site)}{claimTag}{hereTag}{darkTag}{pass}{mktSuffix}";
                     row.Root.SetActive(true);
                 }
                 else
@@ -1871,10 +1947,6 @@ namespace TacSim.UI
             if (hasQuestMining && !oreAlreadyStowed)
                 sb.AppendLine($"<color=#FFDD44>[PROSPECTING]</color> <color=#77DDFF>{MushProtocol.EscapeUnityRichText(qMineRow.FormatPrepHintLine())}</color>");
 
-            var portfolio = _tradeState != null
-                ? TacSimClaimsParsers.ParseClaimsAndRegistryLines(_tradeState.MiningClaimLines)
-                : new ParsedClaimsPortfolio();
-            LatestClaimsPortfolio = portfolio;
             ClaimsWorkSummarySnapshot = string.Empty;
             _renewClaimCmd = string.Empty;
             _renewableClaimCmds.Clear();

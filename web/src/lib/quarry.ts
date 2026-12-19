@@ -772,13 +772,61 @@ export function pickBestSurfaceReading(
   };
 }
 
-// ── Wave LY: Ground Chart Site Filtering (`All` / `Open` / `Rich`) ───────────
+// ── Wave LY + NQ: Ground Chart Site Filtering (`All` / `Open` / `Rich` / `My Claims`) ──
 
-export type GroundSiteFilter = "all" | "open" | "rich";
+export type GroundSiteFilter = "all" | "open" | "rich" | "mine";
 
-export function filterGroundSites<T extends Pick<GroundSite, "tenure" | "here" | "best" | "best_line">>(
+export interface GroundClaimSiteLike {
+  site: string;
+  block: string;
+  canRenew: boolean;
+  workedT: number;
+  floorT: number;
+}
+
+export function normalizeGroundSiteKey(raw: string | null | undefined): string {
+  if (!raw) return "";
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[-\s]+/g, "_")
+    .replace(/_+/g, "_");
+}
+
+export function matchGroundSiteClaim<C extends GroundClaimSiteLike>(
+  site: Pick<GroundSite, "site" | "venue">,
+  claims: readonly C[] | null | undefined,
+): C | null {
+  if (!claims || claims.length === 0) return null;
+  const siteKey = normalizeGroundSiteKey(site.site);
+  const venueKey = normalizeGroundSiteKey(site.venue);
+  let best: C | null = null;
+  for (const cl of claims) {
+    const clKey = normalizeGroundSiteKey(cl.site);
+    if (!clKey) continue;
+    const matched =
+      (siteKey.length > 0 &&
+        (clKey === siteKey || siteKey.startsWith(`${clKey}_`) || clKey.startsWith(`${siteKey}_`))) ||
+      (venueKey.length > 0 &&
+        (clKey === venueKey || clKey.startsWith(`${venueKey}_`) || venueKey.startsWith(`${clKey}_`)));
+    if (!matched) continue;
+    if (
+      best === null ||
+      (cl.canRenew && !best.canRenew) ||
+      (cl.canRenew === best.canRenew && cl.floorT - cl.workedT > best.floorT - best.workedT)
+    ) {
+      best = cl;
+    }
+  }
+  return best;
+}
+
+export function filterGroundSites<
+  T extends Pick<GroundSite, "tenure" | "here" | "best" | "best_line"> & Partial<Pick<GroundSite, "site" | "venue">>,
+>(
   sites: readonly T[],
   filter: GroundSiteFilter,
+  claims?: readonly GroundClaimSiteLike[] | null,
 ): T[] {
   if (filter === "all") return [...sites];
   return sites.filter((s) => {
@@ -786,6 +834,13 @@ export function filterGroundSites<T extends Pick<GroundSite, "tenure" | "here" |
       if (s.here) return true;
       const tenure = (s.tenure ?? "").toLowerCase();
       return tenure.includes("open") || tenure.includes("commons") || tenure.includes("unclaimed");
+    }
+    if (filter === "mine") {
+      if (claims && claims.length > 0 && matchGroundSiteClaim({ site: s.site ?? "", venue: s.venue ?? "" }, claims)) {
+        return true;
+      }
+      const tenure = (s.tenure ?? "").toLowerCase();
+      return tenure.includes("your") || tenure.includes("mine");
     }
     const grade = classifySoundingYieldGrade(s.best || s.best_line);
     return grade.grade === "rich";
