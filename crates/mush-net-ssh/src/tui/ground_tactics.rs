@@ -466,7 +466,8 @@ pub fn evaluate_thermal_telemetry(frame: &Value) -> Option<ThermalTelemetry> {
     };
     let proj_total = current.saturating_add(ready_volley_heat);
     let volley_projected_pct = ((proj_total * 100) + max / 2) / max;
-    let volley_would_overheat = ready_volley_heat > 0 && proj_total >= max;
+    // B-40: server `arena/heat.rs:143` triggers overheat strictly on `> max`.
+    let volley_would_overheat = ready_volley_heat > 0 && proj_total > max;
     let tone = if overheated {
         ThermalTone::Overheat
     } else if pct >= 85 {
@@ -564,7 +565,8 @@ pub fn evaluate_ground_volley_plan(frame: &Value) -> Option<GroundVolleyPlan> {
     }
     // Sort by highest hit chance, then lowest heat cost.
     ready.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
-    let safe_budget = t.headroom.saturating_sub(1);
+    // B-40: reaching exactly `max` (using full `headroom`) does NOT overheat.
+    let safe_budget = t.headroom;
     let mut used = 0i64;
     let mut cmds = Vec::new();
     for (id, _, heat) in ready {
@@ -874,14 +876,67 @@ pub fn evaluate_locked_dossier(frame: &Value) -> Option<LockedTargetDossier> {
         .to_string();
     let moving = c.get("moving").and_then(Value::as_bool) == Some(true);
     let age_s = c.get("age_s").and_then(Value::as_f64).unwrap_or(0.0);
-    let fatal_sections: Vec<String> = c
+    let fatal_vocab: Vec<String> = c
         .get("fatal")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .map(ToOwned::to_owned)
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
         .collect();
+    // B-109: collect ONLY fatal sections that actually read `"red"` or `"destroyed"` in the
+    // contact's `condition` scan reading (`scan_tables[condition.table]` + `condition.bands`),
+    // matching `web/src/lib/tacsim/groundCombatTactics.ts:820-829`.
+    let mut fatal_sections: Vec<String> = Vec::new();
+    if !fatal_vocab.is_empty() {
+        if let Some(cond) = c.get("condition").filter(|v| v.is_object())
+            && let Some(table_idx) = cond.get("table").and_then(Value::as_u64)
+            && let Some(bands) = cond.get("bands").and_then(Value::as_str)
+            && let Some(table) = frame
+                .get("scan_tables")
+                .and_then(Value::as_array)
+                .and_then(|ts| ts.get(table_idx as usize))
+                .and_then(Value::as_array)
+        {
+            for (word_val, letter) in table.iter().zip(bands.chars()) {
+                if !matches!(letter, 'r' | 'R' | 'x' | 'X') {
+                    continue;
+                }
+                if let Some(word) = word_val.as_str()
+                    && fatal_vocab
+                        .iter()
+                        .any(|f| f == &word.trim().to_ascii_lowercase())
+                {
+                    fatal_sections.push(word.to_string());
+                }
+            }
+        } else if let Some(secs) = c.get("sections").and_then(Value::as_array) {
+            for s in secs {
+                let band = s
+                    .get("band")
+                    .or_else(|| s.get("condition"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if !matches!(
+                    band.to_ascii_lowercase().as_str(),
+                    "red" | "critical" | "destroyed"
+                ) {
+                    continue;
+                }
+                if let Some(word) = s
+                    .get("word")
+                    .or_else(|| s.get("id"))
+                    .and_then(Value::as_str)
+                    && fatal_vocab
+                        .iter()
+                        .any(|f| f == &word.trim().to_ascii_lowercase())
+                {
+                    fatal_sections.push(word.to_string());
+                }
+            }
+        }
+    }
     let armed_loaded = is_ground_armed(frame) && !is_ground_all_dry(frame);
     let hit_percent = if non_threat || !armed_loaded || is_ground_wrecked(frame) {
         None
@@ -1016,7 +1071,20 @@ pub fn format_ground_wreck_debrief(frame: &Value) -> String {
     )
 }
 
-/// Build stance preset commands (`"ambush"` or `"assault"`), respecting Wave LO/LB guards.
+/// Whether this hull actually carries an ECM pod (`ecm: "on" | "off"`, not `null`, B-145).
+#[must_use]
+pub fn has_ground_ecm_pod(frame: &Value) -> bool {
+    matches!(
+        frame
+            .get("ecm")
+            .and_then(Value::as_str)
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("on" | "off")
+    )
+}
+
+/// Build stance preset commands (`"ambush"` or `"assault"`), respecting Wave LO/LB + B-145 guards.
 #[must_use]
 pub fn build_ground_stance_commands(frame: &Value, stance: &str) -> Vec<String> {
     if is_ground_wrecked(frame) {
@@ -1025,7 +1093,7 @@ pub fn build_ground_stance_commands(frame: &Value, stance: &str) -> Vec<String> 
     match stance {
         "ambush" => {
             let mut cmds = Vec::new();
-            if !is_ground_power_not_online(frame) && frame.get("ecm").is_some() {
+            if !is_ground_power_not_online(frame) && has_ground_ecm_pod(frame) {
                 cmds.push("EMCON off".to_string());
             }
             if is_ground_armed(frame) && is_ground_weapons_free(frame) {
@@ -1041,7 +1109,7 @@ pub fn build_ground_stance_commands(frame: &Value, stance: &str) -> Vec<String> 
                 return Vec::new();
             }
             let mut cmds = Vec::new();
-            if frame.get("ecm").is_some() {
+            if has_ground_ecm_pod(frame) {
                 cmds.push("EMCON on".to_string());
             }
             if is_ground_armed(frame) && !is_ground_all_dry(frame) && !is_ground_weapons_free(frame)
@@ -1347,5 +1415,71 @@ mod tests {
         assert!(banner.contains("PB 840 (Gold)"));
         assert!(banner.contains("#1 Vex 910"));
         assert!(banner.contains("Stickney 64% (~42s lag)"));
+    }
+
+    #[test]
+    fn b40_b109_b145_exact_heat_red_fatal_kill_shot_and_null_ecm() {
+        // B-40: hitting exact `max` (60 + 40 == 100) does NOT overheat; 60 + 41 > 100 DOES
+        let exact = json!({
+            "power": "online",
+            "heat": { "heat": 60, "max": 100, "overheated": false },
+            "weapons": [{ "id": "ac", "ready": true, "heat_per_shot": 40, "percent": 75 }]
+        });
+        let t_exact = evaluate_thermal_telemetry(&exact).expect("thermal");
+        assert!(!t_exact.volley_would_overheat);
+
+        let over = json!({
+            "power": "online",
+            "heat": { "heat": 60, "max": 100, "overheated": false },
+            "weapons": [{ "id": "ac", "ready": true, "heat_per_shot": 41, "percent": 75 }]
+        });
+        let t_over = evaluate_thermal_telemetry(&over).expect("thermal");
+        assert!(t_over.volley_would_overheat);
+
+        // B-109: green fatal section must NOT trigger kill_shot; red fatal section MUST
+        let base_green = json!({
+            "power": "online",
+            "ecm": null,
+            "lock_designator": "FOE-1",
+            "lock_percent": 80,
+            "scan_tables": [["hull", "drive", "turret"]],
+            "weapons": [{ "id": "ac", "ready": true, "percent": 80 }],
+            "contacts": [{
+                "designator": "FOE-1",
+                "relation": "hostile",
+                "range_m": 400.0,
+                "fatal": ["hull"],
+                "condition": { "table": 0, "bands": "ggg" }
+            }]
+        });
+        let d_green = evaluate_locked_dossier(&base_green).expect("dossier");
+        assert!(!d_green.kill_shot);
+        assert!(d_green.fatal_sections.is_empty());
+
+        let base_red = json!({
+            "power": "online",
+            "ecm": null,
+            "lock_designator": "FOE-1",
+            "lock_percent": 80,
+            "scan_tables": [["hull", "drive", "turret"]],
+            "weapons": [{ "id": "ac", "ready": true, "percent": 80 }],
+            "contacts": [{
+                "designator": "FOE-1",
+                "relation": "hostile",
+                "range_m": 400.0,
+                "fatal": ["hull"],
+                "condition": { "table": 0, "bands": "rgg" }
+            }]
+        });
+        let d_red = evaluate_locked_dossier(&base_red).expect("dossier");
+        assert!(d_red.kill_shot);
+        assert_eq!(d_red.fatal_sections, vec!["hull"]);
+
+        // B-145: null ECM means no pod -> stance presets emit NO EMCON command
+        assert!(!has_ground_ecm_pod(&base_green));
+        let ambush = build_ground_stance_commands(&base_green, "ambush");
+        assert!(!ambush.iter().any(|c| c.contains("EMCON")));
+        let assault = build_ground_stance_commands(&base_green, "assault");
+        assert!(!assault.iter().any(|c| c.contains("EMCON")));
     }
 }

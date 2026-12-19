@@ -783,11 +783,12 @@ impl PixelView {
             holotank,
             self.docking_active,
         );
-        self.space_locked_non_threat = self.space_snap.lock_id.as_deref().is_some_and(|lid| {
+        // B-07 / B-30: treat missing lock or any non-hostile contact as non-threat.
+        self.space_locked_non_threat = self.space_snap.lock_id.as_deref().is_none_or(|lid| {
             self.space_contacts
                 .iter()
                 .find(|c| c.id.eq_ignore_ascii_case(lid))
-                .is_some_and(super::space_tactics::OrbitalContact::is_non_threat)
+                .is_none_or(super::space_tactics::OrbitalContact::is_non_threat)
         });
     }
 
@@ -1872,21 +1873,18 @@ impl PixelView {
                 }
                 Key::Tab | Key::BackTab if !wrecked && !docking => {
                     let dir = if key == Key::Tab { 1 } else { -1 };
+                    // B-94: never cycle rocks into `+helm/approach` on Tab; only cycle lockable targets.
                     if let Some(target) = super::space_tactics::pick_next_orbital_target(
                         &self.space_contacts,
                         self.space_snap.lock_id.as_deref(),
                         dir,
-                        zero_dv,
+                        true,
                     ) {
-                        let cmd = if target.is_rock() {
-                            format!("+helm/approach {}", target.id)
-                        } else {
-                            format!("+tac/lock {}", target.id)
-                        };
-                        self.orders.push(cmd);
+                        self.orders.push(format!("+tac/lock {}", target.id));
                     }
                 }
-                Key::Char('z' | ' ') | Key::F(1)
+                // B-104: Space bar no longer fires beams (keep `z` and `F1`).
+                Key::Char('z') | Key::F(1)
                     if !self.space_observed
                         || super::space_tactics::has_ready_offensive_family(
                             &self.space_snap,
@@ -1933,11 +1931,12 @@ impl PixelView {
                     self.orders.extend(alpha);
                 }
                 Key::Char('r' | 'R') if !wrecked => self.orders.push("+tac/scan".to_string()),
+                // B-04: toggling out of Auto sends `+tac/pdc manual`, not `+tac/pdc point`.
                 Key::Char('P') if !wrecked && !docking => {
                     let cmd = if self.space_snap.pdc_mode
                         == Some(super::space_tactics::SpacePdcMode::Auto)
                     {
-                        "+tac/pdc point"
+                        "+tac/pdc manual"
                     } else {
                         "+tac/pdc auto"
                     };
@@ -1959,13 +1958,23 @@ impl PixelView {
                 Key::Char('b' | 'B') if !wrecked && !docking && !zero_dv => {
                     self.orders.push("+helm/guidance retrograde".to_string());
                 }
+                // B-09: `+helm/match` only accepts cluster asteroid pockets (`A|B|C`), never ships.
                 Key::Char('h' | 'H') if !wrecked && !docking && !zero_dv => {
-                    if let Some(lid) = &self.space_snap.lock_id {
+                    if let Some(lid) = &self.space_snap.lock_id
+                        && super::space_tactics::is_cluster_pocket_id(lid)
+                    {
                         self.orders.push(format!("+helm/match {lid}"));
                     }
                 }
+                // B-30: `+helm/approach` only accepts disabled derelicts or cluster pockets (`A|B|C`).
                 Key::Char('y' | 'Y') if !wrecked && !docking && !zero_dv => {
-                    if let Some(lid) = &self.space_snap.lock_id {
+                    if let Some(lid) = &self.space_snap.lock_id
+                        && (super::space_tactics::is_cluster_pocket_id(lid)
+                            || self
+                                .space_contacts
+                                .iter()
+                                .any(|c| c.id.eq_ignore_ascii_case(lid) && c.can_helm_approach()))
+                    {
                         self.orders.push(format!("+helm/approach {lid}"));
                     }
                 }
@@ -1997,21 +2006,18 @@ impl PixelView {
             match key {
                 Key::Tab | Key::BackTab if !wrecked && !docking => {
                     let dir = if key == Key::Tab { 1 } else { -1 };
+                    // B-94: never cycle rocks into `+helm/approach` on Tab; only cycle lockable targets.
                     if let Some(target) = super::space_tactics::pick_next_orbital_target(
                         &self.space_contacts,
                         self.space_snap.lock_id.as_deref(),
                         dir,
-                        zero_dv,
+                        true,
                     ) {
-                        let cmd = if target.is_rock() {
-                            format!("+helm/approach {}", target.id)
-                        } else {
-                            format!("+tac/lock {}", target.id)
-                        };
-                        self.orders.push(cmd);
+                        self.orders.push(format!("+tac/lock {}", target.id));
                     }
                 }
-                Key::Char('z' | ' ') | Key::F(1)
+                // B-104: Space bar no longer fires beams (keep `z` and `F1`).
+                Key::Char('z') | Key::F(1)
                     if !self.space_observed
                         || super::space_tactics::has_ready_offensive_family(
                             &self.space_snap,
@@ -2058,18 +2064,16 @@ impl PixelView {
                     self.orders.extend(alpha);
                 }
                 Key::Char('r' | 'R') if !wrecked => self.orders.push("+tac/scan".to_string()),
+                // B-04 + B-104: toggling out of Auto sends `+tac/pdc manual`; unlabeled `d`/`D` removed.
                 Key::Char('P') if !wrecked && !docking => {
                     let cmd = if self.space_snap.pdc_mode
                         == Some(super::space_tactics::SpacePdcMode::Auto)
                     {
-                        "+tac/pdc point"
+                        "+tac/pdc manual"
                     } else {
                         "+tac/pdc auto"
                     };
                     self.orders.push(cmd.to_string());
-                }
-                Key::Char('d' | 'D') if !wrecked && !docking => {
-                    self.orders.push("+tac/pdc point".to_string());
                 }
                 Key::Char('k' | 'K') if !wrecked && !docking => {
                     let next = super::space_tactics::next_space_emcon(&self.space_snap.emcon);
@@ -2087,13 +2091,23 @@ impl PixelView {
                 Key::Char('b' | 'B') if !wrecked && !docking && !zero_dv => {
                     self.orders.push("+helm/guidance retrograde".to_string());
                 }
+                // B-09: `+helm/match` only accepts cluster asteroid pockets (`A|B|C`), never ships.
                 Key::Char('h' | 'H') if !wrecked && !docking && !zero_dv => {
-                    if let Some(lid) = &self.space_snap.lock_id {
+                    if let Some(lid) = &self.space_snap.lock_id
+                        && super::space_tactics::is_cluster_pocket_id(lid)
+                    {
                         self.orders.push(format!("+helm/match {lid}"));
                     }
                 }
+                // B-30: `+helm/approach` only accepts disabled derelicts or cluster pockets (`A|B|C`).
                 Key::Char('y' | 'Y') if !wrecked && !docking && !zero_dv => {
-                    if let Some(lid) = &self.space_snap.lock_id {
+                    if let Some(lid) = &self.space_snap.lock_id
+                        && (super::space_tactics::is_cluster_pocket_id(lid)
+                            || self
+                                .space_contacts
+                                .iter()
+                                .any(|c| c.id.eq_ignore_ascii_case(lid) && c.can_helm_approach()))
+                    {
                         self.orders.push(format!("+helm/approach {lid}"));
                     }
                 }
@@ -5099,5 +5113,71 @@ mod tests {
             String::from_utf8_lossy(&fallback).contains("i=1"),
             "fallback uses single-frame Kitty image id=1"
         );
+    }
+
+    #[test]
+    fn b94_b04_b09_b30_b104_b145_space_key_safety_guards() {
+        let t0 = Instant::now();
+        let mut v = PixelView::new();
+        v.probe_sent(t0);
+        v.graphics_reply(true);
+        assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
+
+        // Server-shaped cockpit with a rock, a neutral ship, a hostile ship (locked), Auto PDC, no fire block
+        let space_no_fire = serde_json::json!({
+            "hull_pct": 100,
+            "delta_v_mps": 500.0,
+            "pdc_mode": "AUTO",
+            "emcon": "STD",
+            "contacts": [
+                { "id": "rock-1", "kind": "rock", "relation": "neutral" },
+                { "id": "merchant-1", "kind": "ship", "relation": "neutral" },
+                { "id": "corsair-1", "kind": "ship", "relation": "hostile", "locked": true }
+            ]
+        });
+        v.observe_space(Some(&space_no_fire), None);
+
+        // B-145: no fire block -> z/x/c/g must not emit fire commands
+        let _ = v.key(Key::Char('z'), t0);
+        let _ = v.key(Key::Char('x'), t0);
+        let _ = v.key(Key::Char('c'), t0);
+        let _ = v.key(Key::Char('g'), t0);
+        // B-104: Space bar and d/D must emit nothing
+        let _ = v.key(Key::Char(' '), t0);
+        let _ = v.key(Key::Char('d'), t0);
+        let _ = v.key(Key::Char('D'), t0);
+        // B-09 & B-30: h (+helm/match) and y (+helm/approach) blocked on operational hostile ship
+        let _ = v.key(Key::Char('h'), t0);
+        let _ = v.key(Key::Char('y'), t0);
+        assert!(v.take_orders().is_empty());
+
+        // B-04: P in Auto sends `+tac/pdc manual`
+        let _ = v.key(Key::Char('P'), t0);
+        assert_eq!(v.take_orders(), ["+tac/pdc manual"]);
+
+        // B-103: k from STD sends `+helm/emcon combat`
+        let _ = v.key(Key::Char('k'), t0);
+        assert_eq!(v.take_orders(), ["+helm/emcon combat"]);
+
+        // B-94: Tab skips rocks and only sends `+tac/lock`
+        let _ = v.key(Key::Tab, t0);
+        let orders = v.take_orders();
+        assert_eq!(orders.len(), 1);
+        assert!(orders[0].starts_with("+tac/lock "));
+        assert!(!orders[0].contains("rock-1"));
+
+        // B-09 & B-30: cluster pocket A permits match and approach
+        let space_pocket = serde_json::json!({
+            "hull_pct": 100,
+            "delta_v_mps": 500.0,
+            "fire": { "lock_id": "A", "mounts": [] },
+            "contacts": [
+                { "id": "A", "kind": "rock", "relation": "neutral", "locked": true }
+            ]
+        });
+        v.observe_space(Some(&space_pocket), None);
+        let _ = v.key(Key::Char('h'), t0);
+        let _ = v.key(Key::Char('y'), t0);
+        assert_eq!(v.take_orders(), ["+helm/match A", "+helm/approach A"]);
     }
 }

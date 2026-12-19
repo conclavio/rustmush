@@ -584,7 +584,9 @@ pub fn draw_space_panel_full(
         .areas(area);
         column(frame, left, "MOUNTS", space_fire_lines(space), true);
         let mut mid_lines: Vec<Line<'static>> = Vec::new();
-        for c in contacts.iter().take(6) {
+        // B-145: torpedoes are summarized in the dedicated torpedo threat strip and should
+        // not crowd the Orbital Contacts table.
+        for c in contacts.iter().filter(|c| !c.is_torpedo()).take(6) {
             let col = if c.is_derelict() {
                 Color::Green
             } else if c.is_rock() {

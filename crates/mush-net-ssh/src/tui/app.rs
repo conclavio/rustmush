@@ -42,9 +42,11 @@ use serde_json::Value;
 use super::action_bar::{
     self, ActionBarContext, ActionBarInput, ActionSlotCommand, ContextActionBar,
 };
+use super::backend::{DISABLE_MOUSE_REPORTING, ENABLE_MOUSE_REPORTING};
 use super::chat_offers::{
-    ChatOfferAction, consume_chat_offer_key, fold_chat_offers_from_line, is_background_ui_query,
-    osc52_copy_bytes, sanitize_chat_offer_prose, should_always_show_sys_in_scrollback,
+    ChatOfferAction, OfferSource, consume_chat_offer_key, fold_chat_offers_from_source,
+    is_background_ui_query, looks_like_untrusted_sys_block, osc52_copy_bytes,
+    sanitize_chat_offer_prose, should_always_show_sys_in_scrollback,
 };
 use super::cockpit_text;
 use super::keys::{Arrow, Key, KeyParser, MouseButton, MouseEvent, MouseKind};
@@ -69,7 +71,7 @@ use super::render::{
     render_backlog_rows, render_channels_rows, render_chart_table_rows_with_quest_context,
     render_cockpit_notices_rows, render_event, render_event_with_quest_context,
     render_quarry_side_rows_with_quest_context, render_rolls_rows, render_sheet_rows,
-    render_vitals_rows, render_who_rail, status_line, tab_strip, vitals_line, wrap_spans,
+    render_vitals_rows, render_who_rail, status_line, tab_strip_with_hits, vitals_line, wrap_spans,
     wrap_spans_count,
 };
 use super::replay::{Document, Live, Picture, REPLAY_DOCUMENT_SHAPE, REPLAY_GRID_SHAPE};
@@ -447,6 +449,7 @@ enum PaletteQuestAction {
 
 type OfferBarHits = (Rect, Vec<(u16, u16, Option<String>)>);
 type TabBarHits = (Rect, Vec<(u16, u16, ScreenId)>);
+type ActionBarHits = (Rect, Vec<(u16, u16, u8)>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PaletteLocalAction {
@@ -743,9 +746,13 @@ pub struct TuiApp {
     silent_ui_query_until: Option<Instant>,
     /// PR #1347: up to 3 live 1-click chat offer chips extracted from NPC speech / Sys.
     chat_offers: Vec<ChatOfferAction>,
+    /// Key of a paid or decline chat offer armed for 2-step confirm (B-60).
+    armed_offer_key: Option<String>,
     /// Actor `#id -> full name` cache used to label short chat offer chips.
     known_offer_actors: HashMap<String, String>,
-    /// Pending OSC 52 clipboard escape sequences drained on the next paint.
+    /// Opt-in SGR 1006 mouse tracking state toggled by `/mouse` (default false, B-145).
+    mouse_enabled: bool,
+    /// Pending OSC 52 clipboard / opt-in terminal escape sequences drained on the next paint.
     osc52_bytes: Vec<u8>,
     /// Waves AA–LR: 24-entry space combat engagement log ring.
     space_log: super::space_tactics::SpaceEngagementLog,
@@ -756,7 +763,7 @@ pub struct TuiApp {
     /// Waves P, Q, S, U, V: Tabbed Squad & Operations Desk modal.
     squad_desk: super::squad_desk::SquadDeskState,
     /// Click hit-test caches refreshed on each paint for SGR mouse interactions.
-    last_action_bar_rect: Option<Rect>,
+    last_action_bar_hits: Option<ActionBarHits>,
     last_offer_bar_hits: Option<OfferBarHits>,
     last_tab_hits: Option<TabBarHits>,
     /// Instrumentation counter for palette refilter regression tests.
@@ -1148,13 +1155,15 @@ impl TuiApp {
             pixel_suspended_kind: None,
             silent_ui_query_until: None,
             chat_offers: Vec::new(),
+            armed_offer_key: None,
             known_offer_actors: HashMap::new(),
+            mouse_enabled: false,
             osc52_bytes: Vec::new(),
             space_log: super::space_tactics::SpaceEngagementLog::default(),
             avatar_modal: super::avatar_modal::AvatarModalState::default(),
             world_desk: super::world_desk::WorldDeskState::default(),
             squad_desk: super::squad_desk::SquadDeskState::default(),
-            last_action_bar_rect: None,
+            last_action_bar_hits: None,
             last_offer_bar_hits: None,
             last_tab_hits: None,
             #[cfg(test)]
@@ -1181,6 +1190,11 @@ impl TuiApp {
         if self.manifest.character != manifest.character {
             self.workshop.reset();
             self.market.reset();
+            self.avatar_modal.reset();
+            self.port_walk.observe_avatar_tints(None, HashMap::new());
+            self.chat_offers.clear();
+            self.armed_offer_key = None;
+            self.known_offer_actors.clear();
         }
         if self.room.is_none()
             && let Some(view) = manifest.room.as_ref()
@@ -2545,6 +2559,7 @@ impl TuiApp {
             OutputEvent::Reply { event, .. } => event.as_ref(),
             other => other,
         };
+        let mut offer_extracted_for_event = false;
         match event {
             OutputEvent::InvokeResult { id, result } => {
                 // 17g cut C3b (the C3 plan §2.4): a legal-action result is the
@@ -2613,6 +2628,10 @@ impl TuiApp {
                     .as_deref()
                     .is_some_and(|prev| !prev.is_empty() && prev != view.id)
                 {
+                    // B-60: clear stale room-scoped chat offers on room change.
+                    self.chat_offers.clear();
+                    self.armed_offer_key = None;
+                    self.known_offer_actors.clear();
                     let tracked_q = self
                         .quests_snap
                         .ordered_active(self.quests_overlay.tracked_key.as_deref())
@@ -3079,22 +3098,41 @@ impl TuiApp {
                 if !sentence && !answered {
                     let plain = text.to_plain_text();
                     let safe_plain = sanitize(&plain);
-                    fold_chat_offers_from_line(
+                    offer_extracted_for_event = fold_chat_offers_from_source(
                         &mut self.chat_offers,
                         &mut self.known_offer_actors,
                         &safe_plain,
                         None,
+                        OfferSource::System,
                     );
                     self.panels.push_cockpit_reply(&plain);
                     self.port_walk.observe_sys(&safe_plain);
-                    self.space_log.observe_sys(&safe_plain);
+                    // B-145: only feed space engagement log when in space context and not mail/recap.
+                    let in_space = self
+                        .panels
+                        .get(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED)
+                        .is_some()
+                        || matches!(
+                            self.pixel.kind(),
+                            PictureKind::SpaceCockpit
+                                | PictureKind::Holotank
+                                | PictureKind::Docking
+                        );
+                    if in_space && !looks_like_untrusted_sys_block(&safe_plain) {
+                        self.space_log.observe_sys(&safe_plain);
+                    }
                     self.world_desk.observe_sys_line(&safe_plain);
                     self.squad_desk.observe_sys_line(&safe_plain);
-                    // Wave A: suppress non-urgent `Sys` tables from polluting
-                    // scrollback while a background UI hydration query is active.
-                    if self
-                        .silent_ui_query_until
-                        .is_some_and(|until| Instant::now() < until)
+                    // Wave A + B-25: suppress non-urgent `Sys` tables from polluting
+                    // scrollback ONLY while a desk/drawer that consumes them is open
+                    // and a background UI hydration query is active.
+                    let desk_consuming = self.world_desk.open
+                        || self.squad_desk.open
+                        || self.port_walk.drawer_open();
+                    if desk_consuming
+                        && self
+                            .silent_ui_query_until
+                            .is_some_and(|until| Instant::now() < until)
                         && !should_always_show_sys_in_scrollback(&safe_plain)
                     {
                         return queries;
@@ -3244,11 +3282,21 @@ impl TuiApp {
                 // SessionInfo is an attachment boundary even when labels match.
                 self.workshop.reset();
                 self.market.reset();
+                self.avatar_modal.reset();
+                self.port_walk.observe_avatar_tints(None, HashMap::new());
+                self.chat_offers.clear();
+                self.armed_offer_key = None;
+                self.known_offer_actors.clear();
                 self.manifest.character = Some(sanitize(&character.name));
             }
             OutputEvent::Resumed { .. } => {
                 self.workshop.reset();
                 self.market.reset();
+                self.avatar_modal.reset();
+                self.port_walk.observe_avatar_tints(None, HashMap::new());
+                self.chat_offers.clear();
+                self.armed_offer_key = None;
+                self.known_offer_actors.clear();
                 // The mode resets on a resume (D-I-17). A pending request is
                 // gone server-side after a full re-attach (I10 is RAM-only),
                 // and its id may be reminted, so drop the overlay too.
@@ -3264,17 +3312,40 @@ impl TuiApp {
             }
             OutputEvent::Narrative { kind, actor, text } => {
                 let raw_plain = sanitize(&text.to_plain_text());
-                fold_chat_offers_from_line(
-                    &mut self.chat_offers,
-                    &mut self.known_offer_actors,
-                    &raw_plain,
-                    actor.as_ref().map(|a| a.name.as_str()),
-                );
-                let clean_plain = sanitize_chat_offer_prose(&raw_plain);
+                // B-60: Only extract signed HMAC offer tokens from spoken NPC speech (`Say`
+                // by a non-player actor). Player say/pose/page/whisper/emit never create chips.
+                let is_non_player_say = *kind == mush_proto::NarrativeKind::Say
+                    && actor.as_ref().is_some_and(|a| {
+                        let clean_name = sanitize(&a.name);
+                        let is_self = self
+                            .manifest
+                            .character
+                            .as_deref()
+                            .is_some_and(|me| me.eq_ignore_ascii_case(&clean_name));
+                        let is_connected_player = self
+                            .who
+                            .iter()
+                            .any(|w| w.name.eq_ignore_ascii_case(&clean_name));
+                        !is_self && !is_connected_player
+                    });
+                if is_non_player_say {
+                    offer_extracted_for_event = fold_chat_offers_from_source(
+                        &mut self.chat_offers,
+                        &mut self.known_offer_actors,
+                        &raw_plain,
+                        actor.as_ref().map(|a| a.name.as_str()),
+                        OfferSource::NpcSpeech,
+                    );
+                }
+                let bubble_plain = if offer_extracted_for_event {
+                    sanitize_chat_offer_prose(&raw_plain)
+                } else {
+                    raw_plain
+                };
                 self.port_walk.observe_narrative(
                     *kind,
                     actor.as_ref(),
-                    &clean_plain,
+                    &bubble_plain,
                     Instant::now(),
                 );
                 if self.pixel.kind() == PictureKind::StationWalk {
@@ -3290,23 +3361,31 @@ impl TuiApp {
             None
         };
         let step6_rig_recovery_blocked = self.port_walk.quest_mining_ore_stowed() == Some(false);
-        // Wave A: strip raw HMAC tokens from visible scrollback prose after offer extraction.
-        let sanitized_event: Option<OutputEvent> = match event {
-            OutputEvent::Sys(text) => {
-                let raw = text.to_plain_text();
-                let cleaned = sanitize_chat_offer_prose(&raw);
-                (cleaned != raw).then(|| OutputEvent::Sys(RichText::plain(cleaned)))
+        // Wave A + B-145: strip raw HMAC tokens from visible scrollback prose ONLY when an
+        // offer chip was actually extracted from this event AND a chip bar screen is active.
+        let chip_bar_visible =
+            self.active == ScreenId(1) || self.pixel.kind() == PictureKind::StationWalk;
+        let sanitized_event: Option<OutputEvent> = if offer_extracted_for_event && chip_bar_visible
+        {
+            match event {
+                OutputEvent::Sys(text) => {
+                    let raw = text.to_plain_text();
+                    let cleaned = sanitize_chat_offer_prose(&raw);
+                    (cleaned != raw).then(|| OutputEvent::Sys(RichText::plain(cleaned)))
+                }
+                OutputEvent::Narrative { kind, actor, text } => {
+                    let raw = text.to_plain_text();
+                    let cleaned = sanitize_chat_offer_prose(&raw);
+                    (cleaned != raw).then(|| OutputEvent::Narrative {
+                        kind: *kind,
+                        actor: actor.clone(),
+                        text: RichText::plain(cleaned),
+                    })
+                }
+                _ => None,
             }
-            OutputEvent::Narrative { kind, actor, text } => {
-                let raw = text.to_plain_text();
-                let cleaned = sanitize_chat_offer_prose(&raw);
-                (cleaned != raw).then(|| OutputEvent::Narrative {
-                    kind: *kind,
-                    actor: actor.clone(),
-                    text: RichText::plain(cleaned),
-                })
-            }
-            _ => None,
+        } else {
+            None
         };
         let render_ev = sanitized_event.as_ref().unwrap_or(event);
         for entry in render_event_with_quest_context(
@@ -3709,6 +3788,20 @@ impl TuiApp {
         // while one is open it has the first say over every key but the
         // detach (the text cockpit's chat line among them, `Self::pixel_key`),
         // and screen 0's own picture passes the global keys on (G.12b).
+        if !matches!(
+            key,
+            Key::Ctrl('y')
+                | Key::Mouse(_)
+                | Key::GraphicsOk
+                | Key::GraphicsErr
+                | Key::GraphicsImageErr(_)
+                | Key::CellSize(_)
+                | Key::DeviceAttributes(_)
+                | Key::KeyboardFlags(_)
+                | Key::TermVersion(_)
+        ) {
+            self.armed_offer_key = None;
+        }
         match key {
             Key::GraphicsOk | Key::GraphicsErr => {
                 self.pixel.graphics_reply(key == Key::GraphicsOk);
@@ -3745,11 +3838,20 @@ impl TuiApp {
                 self.handle_mouse(ev, r);
                 return;
             }
-            Key::Ctrl('y') if !self.chat_offers.is_empty() && self.mode == Mode::Nav => {
-                self.activate_chat_offer(0, r);
+            Key::Ctrl('y')
+                if !self.chat_offers.is_empty()
+                    && self.mode == Mode::Nav
+                    && !self.has_modal_overlay()
+                    && !self.port_walk.drawer_open() =>
+            {
+                // B-60: Ctrl+Y never binds to a secondary/decline chip (e.g. +quest/decline).
+                if let Some(idx) = self.chat_offers.iter().position(|o| !o.is_secondary) {
+                    self.activate_chat_offer(idx, r);
+                }
                 return;
             }
-            Key::Alt('x') if !self.chat_offers.is_empty() => {
+            Key::Alt('X') if !self.chat_offers.is_empty() => {
+                // B-145: use uppercase Alt+Shift+X so lowercase Alt+x stays bound to screen keys.
                 self.dismiss_chat_offers();
                 return;
             }
@@ -5402,7 +5504,8 @@ impl TuiApp {
                     return;
                 }
                 Key::Tab => {
-                    self.pick_palette(r);
+                    // B-106: Tab in Command Palette fills the input line only — never submits.
+                    self.pick_palette(r, false);
                     budget.palette_dirty = false;
                     return;
                 }
@@ -5411,7 +5514,7 @@ impl TuiApp {
                     // entry, or nothing matched) falls through to submit, so
                     // `/clear` typed in full runs on one Enter.
                     budget.palette_dirty = false;
-                    if self.pick_palette(r) {
+                    if self.pick_palette(r, true) {
                         return;
                     }
                 }
@@ -5631,6 +5734,25 @@ impl TuiApp {
                     self.scroll_off = usize::MAX / 2;
                 }
                 "notui" => r.detach = true,
+                "mouse" | "mouse on" | "mouse off" => {
+                    let next = match local.trim() {
+                        "mouse on" => true,
+                        "mouse off" => false,
+                        _ => !self.mouse_enabled,
+                    };
+                    self.mouse_enabled = next;
+                    self.osc52_bytes.extend_from_slice(if next {
+                        ENABLE_MOUSE_REPORTING
+                    } else {
+                        DISABLE_MOUSE_REPORTING
+                    });
+                    let msg = if next {
+                        "Mouse tracking enabled (use /mouse off to restore plain drag-select)."
+                    } else {
+                        "Mouse tracking disabled (plain terminal drag-select restored)."
+                    };
+                    self.push_local_line(msg);
+                }
                 other => {
                     let mut chars = other.chars();
                     let head: String = chars.by_ref().take(UNKNOWN_LOCAL_CMD_MAX_CHARS).collect();
@@ -5673,6 +5795,7 @@ impl TuiApp {
             StickyMode::Emit => format!("@emit {line}"),
             StickyMode::Ooc => format!("ooc {line}"),
         };
+        self.silent_ui_query_until = None;
         self.port_walk.observe_player_command(&out, Instant::now());
         r.push_submit(out);
     }
@@ -7162,11 +7285,11 @@ impl TuiApp {
             let snap = st::SpaceFireSnapshot::decode(&space_val);
             let holo = self.panels.get(mush_pixel::holotank::SPACE_HOLOTANK_FEED);
             let contacts = st::extract_orbital_contacts(Some(&space_val), holo);
-            let non_threat = snap.lock_id.as_deref().is_some_and(|lid| {
+            let non_threat = snap.lock_id.as_deref().is_none_or(|lid| {
                 contacts
                     .iter()
                     .find(|c| c.id.eq_ignore_ascii_case(lid))
-                    .is_some_and(st::OrbitalContact::is_non_threat)
+                    .is_none_or(st::OrbitalContact::is_non_threat)
             });
             if !snap.is_wrecked() {
                 let alpha = st::evaluate_space_alpha_strike(
@@ -7223,7 +7346,7 @@ impl TuiApp {
                     ])),
                 });
                 let pdc_cmd = if snap.pdc_mode == Some(st::SpacePdcMode::Auto) {
-                    "+tac/pdc point"
+                    "+tac/pdc manual"
                 } else {
                     "+tac/pdc auto"
                 };
@@ -7270,11 +7393,13 @@ impl TuiApp {
                             "+helm/guidance retrograde".to_string(),
                         ])),
                     });
-                    if let Some(lid) = &snap.lock_id {
+                    if let Some(lid) = &snap.lock_id
+                        && matches!(lid.trim().to_ascii_uppercase().as_str(), "A" | "B" | "C")
+                    {
                         let mcmd = format!("+helm/match {lid}");
                         consider(&format!("match velocity lock {lid}"), &|| PaletteEntry {
                             insert: mcmd.clone(),
-                            label: format!("[Space] Match Lock ({lid})"),
+                            label: format!("[Space] Match Pocket ({lid})"),
                             detail: mcmd.clone(),
                             quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
                                 mcmd.clone(),
@@ -7503,8 +7628,13 @@ impl TuiApp {
 
     /// Replace the `/query` with the highlighted entry (a client-local
     /// command keeps its slash) and close the palette. `true` when the line
-    /// changed or a direct tactical/local action was executed.
-    fn pick_palette(&mut self, r: &mut InputResult) -> bool {
+    /// changed or a local action was executed.
+    ///
+    /// B-106: `Tab` (`allow_local_exec == false`) only fills the composer line
+    /// and never submits commands or triggers actions. `SubmitCommands` entries
+    /// always prefill into the composer (D-I-18) so selecting a combat/sim entry
+    /// never fires unconfirmed on one keypress.
+    fn pick_palette(&mut self, r: &mut InputResult, allow_local_exec: bool) -> bool {
         let Some(p) = self.palette.take() else {
             return false;
         };
@@ -7513,6 +7643,25 @@ impl TuiApp {
         };
         if let Some(action) = e.quest_action {
             match action {
+                PaletteQuestAction::SubmitCommands(cmds) => {
+                    let fill = if !e.insert.trim().is_empty() {
+                        e.insert
+                    } else {
+                        cmds.into_iter().next().unwrap_or_default()
+                    };
+                    if !fill.is_empty() {
+                        self.line.set(&fill);
+                        return true;
+                    }
+                    return false;
+                }
+                _ if !allow_local_exec => {
+                    if !e.insert.trim().is_empty() {
+                        self.line.set(&e.insert);
+                        return true;
+                    }
+                    return false;
+                }
                 PaletteQuestAction::OpenDialog(tab, idx) => {
                     self.line.clear();
                     self.leave_input(false);
@@ -7532,14 +7681,6 @@ impl TuiApp {
                     {
                         let title = sanitize(&tq.title);
                         self.push_local_line(&format!("[QUEST] Now tracking: {title}"));
-                    }
-                    return true;
-                }
-                PaletteQuestAction::SubmitCommands(cmds) => {
-                    self.line.clear();
-                    self.leave_input(false);
-                    for cmd in cmds {
-                        self.submit_ui_command(cmd, r);
                     }
                     return true;
                 }
@@ -8707,13 +8848,26 @@ impl TuiApp {
         {
             let [top_body, bar_row] =
                 Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(body_area);
-            let line =
-                action_bar.render_line(usize::from(bar_row.width), self.caps.utf8, self.caps.color);
+            let (line, rel_hits) = action_bar.render_line_with_hits(
+                usize::from(bar_row.width),
+                self.caps.utf8,
+                self.caps.color,
+            );
             frame.render_widget(Paragraph::new(line), bar_row);
-            self.last_action_bar_rect = Some(bar_row);
+            let hits = rel_hits
+                .into_iter()
+                .map(|(s, e, slot)| {
+                    (
+                        bar_row.x.saturating_add(s),
+                        bar_row.x.saturating_add(e),
+                        slot,
+                    )
+                })
+                .collect();
+            self.last_action_bar_hits = Some((bar_row, hits));
             top_body
         } else {
-            self.last_action_bar_rect = None;
+            self.last_action_bar_hits = None;
             body_area
         };
         self.draw_body(frame, body_area);
@@ -9111,13 +9265,26 @@ impl TuiApp {
         {
             let [top_panel, bar_row] =
                 Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(panel_area);
-            let line =
-                action_bar.render_line(usize::from(bar_row.width), self.caps.utf8, self.caps.color);
+            let (line, rel_hits) = action_bar.render_line_with_hits(
+                usize::from(bar_row.width),
+                self.caps.utf8,
+                self.caps.color,
+            );
             frame.render_widget(Paragraph::new(line), bar_row);
-            self.last_action_bar_rect = Some(bar_row);
+            let hits = rel_hits
+                .into_iter()
+                .map(|(s, e, slot)| {
+                    (
+                        bar_row.x.saturating_add(s),
+                        bar_row.x.saturating_add(e),
+                        slot,
+                    )
+                })
+                .collect();
+            self.last_action_bar_hits = Some((bar_row, hits));
             top_panel
         } else {
-            self.last_action_bar_rect = None;
+            self.last_action_bar_hits = None;
             panel_area
         };
         let ctx = self.render_ctx();
@@ -9321,11 +9488,21 @@ impl TuiApp {
         &self.chat_offers
     }
 
-    /// Activate offer chip `idx`, consuming it (and its quest accept/decline sibling).
+    /// Activate offer chip `idx`, arming first if it requires confirmation (B-60),
+    /// otherwise consuming it (and its quest accept/decline sibling) and submitting.
     pub fn activate_chat_offer(&mut self, idx: usize, r: &mut InputResult) {
         let Some(offer) = self.chat_offers.get(idx).cloned() else {
             return;
         };
+        if offer.requires_confirm && self.armed_offer_key.as_deref() != Some(offer.key.as_str()) {
+            self.armed_offer_key = Some(offer.key.clone());
+            self.push_local_line(&format!(
+                "[Confirm] Press Ctrl+Y (or click chip) again to run: {} ({})",
+                offer.label, offer.command
+            ));
+            return;
+        }
+        self.armed_offer_key = None;
         consume_chat_offer_key(&mut self.chat_offers, &offer.key);
         r.push_submit(offer.command);
     }
@@ -9333,6 +9510,7 @@ impl TuiApp {
     /// Dismiss all pending chat offer chips.
     pub fn dismiss_chat_offers(&mut self) {
         self.chat_offers.clear();
+        self.armed_offer_key = None;
     }
 
     /// Render the 1-row PR #1347 Chat Offer Bar and record clickable column ranges.
@@ -9351,8 +9529,12 @@ impl TuiApp {
         ));
         x = x.saturating_add(prefix.len() as u16);
 
+        let primary_idx = self.chat_offers.iter().position(|o| !o.is_secondary);
         for (i, offer) in self.chat_offers.iter().enumerate() {
-            let tag = if i == 0 {
+            let is_armed = self.armed_offer_key.as_deref() == Some(offer.key.as_str());
+            let tag = if is_armed {
+                format!("[Confirm: {}]", offer.label)
+            } else if Some(i) == primary_idx {
                 format!("[Ctrl+Y: {}]", offer.label)
             } else {
                 format!("[{}]", offer.label)
@@ -9361,7 +9543,12 @@ impl TuiApp {
             if x.saturating_add(w).saturating_add(2) >= max_x {
                 break;
             }
-            let style = if offer.is_secondary {
+            let style = if is_armed {
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD)
+            } else if offer.is_secondary {
                 Style::default().fg(Color::Gray)
             } else {
                 Style::default()
@@ -9376,7 +9563,7 @@ impl TuiApp {
             x = x.saturating_add(1);
         }
 
-        let dismiss = "[Alt+X Dismiss]";
+        let dismiss = "[Alt+Shift+X Dismiss]";
         let dw = dismiss.len() as u16;
         if x.saturating_add(dw) <= max_x {
             spans.push(Span::styled(dismiss, Style::default().fg(Color::DarkGray)));
@@ -9493,6 +9680,11 @@ impl TuiApp {
     /// Handle an SGR 1006 mouse click or wheel event across tabs, offer chips,
     /// context action bar slots, scrollback panes, and Kitty pixel viewports.
     fn handle_mouse(&mut self, ev: MouseEvent, r: &mut InputResult) {
+        // B-105: never let clicks or wheel events reach chrome behind an open modal/drawer.
+        if self.has_modal_overlay() || self.port_walk.drawer_open() {
+            r.redraw = false;
+            return;
+        }
         match ev.kind {
             MouseKind::Up(_) => {
                 r.redraw = false;
@@ -9504,18 +9696,8 @@ impl TuiApp {
                     let in_pic =
                         ev.row + 1 >= pic_row && ev.row + 1 < pic_row.saturating_add(pic_rows);
                     if in_pic {
-                        if self.pixel.kind() == PictureKind::StationWalk {
-                            let _ = self.port_walk.handle_key(
-                                Key::Char('+'),
-                                false,
-                                false,
-                                &self.manifest.panels,
-                                Instant::now(),
-                            );
-                            self.pixel.invalidate_last_sent();
-                        } else {
-                            let _ = self.pixel.zoom_delta(250);
-                        }
+                        // B-145: zoom all pixel views cleanly including StationWalk.
+                        let _ = self.pixel.zoom_delta(250);
                         return;
                     }
                 }
@@ -9528,25 +9710,15 @@ impl TuiApp {
                     let in_pic =
                         ev.row + 1 >= pic_row && ev.row + 1 < pic_row.saturating_add(pic_rows);
                     if in_pic {
-                        if self.pixel.kind() == PictureKind::StationWalk {
-                            let _ = self.port_walk.handle_key(
-                                Key::Char('-'),
-                                false,
-                                false,
-                                &self.manifest.panels,
-                                Instant::now(),
-                            );
-                            self.pixel.invalidate_last_sent();
-                        } else {
-                            let _ = self.pixel.zoom_delta(-250);
-                        }
+                        // B-145: zoom all pixel views cleanly including StationWalk.
+                        let _ = self.pixel.zoom_delta(-250);
                         return;
                     }
                 }
                 self.scroll_focused(3, r);
             }
             MouseKind::Down(MouseButton::Left) => {
-                // 1. Top tab strip click
+                // 1. Top tab strip click (exact drawn span hit ranges, B-105)
                 if let Some((rect, ref hits)) = self.last_tab_hits
                     && ev.row == rect.y
                     && ev.col >= rect.x
@@ -9554,6 +9726,7 @@ impl TuiApp {
                     && let Some((_, _, sid)) =
                         hits.iter().find(|(s, e, _)| ev.col >= *s && ev.col < *e)
                 {
+                    self.armed_offer_key = None;
                     let digit = sid.0;
                     self.switch_screen(digit, r);
                     return;
@@ -9576,22 +9749,15 @@ impl TuiApp {
                     }
                     return;
                 }
-                // 3. Context Action Bar slot click (divides bar cleanly across slots 1..=8)
-                if let Some(rect) = self.last_action_bar_rect
+                self.armed_offer_key = None;
+                // 3. Context Action Bar slot click (exact drawn slot hit ranges, B-105)
+                if let Some((rect, ref hits)) = self.last_action_bar_hits
                     && ev.row == rect.y
                     && ev.col >= rect.x
                     && ev.col < rect.x.saturating_add(rect.width)
-                    && rect.width >= 16
-                    && let Some(bar) = self.context_action_bar()
+                    && let Some(&(_, _, slot)) =
+                        hits.iter().find(|(s, e, _)| ev.col >= *s && ev.col < *e)
                 {
-                    let count = bar.slots.len().clamp(1, 8) as u16;
-                    // Skip the leading stance badge (~18 cols) if wide enough.
-                    let badge_offset = rect.width.min(18);
-                    let rel = ev.col.saturating_sub(rect.x.saturating_add(badge_offset));
-                    let usable = rect.width.saturating_sub(badge_offset).max(1);
-                    let slot = (((u32::from(rel) * u32::from(count)) / u32::from(usable))
-                        .min(u32::from(count - 1)) as u8)
-                        + 1;
                     let _ = self.trigger_context_action_slot(slot, r);
                     return;
                 }
@@ -9949,25 +10115,6 @@ impl TuiApp {
                 (s.id.0, s.name, badge)
             })
             .collect();
-        let mut hits: Vec<(u16, u16, ScreenId)> = Vec::with_capacity(tabs.len());
-        let mut col = area.x;
-        for &(id, name, badge) in &tabs {
-            let key_label = if id <= 9 {
-                format!("{id}")
-            } else {
-                format!("{}", id as char)
-            };
-            let badge_len = if badge > 0 {
-                format!("({badge})").len()
-            } else {
-                0
-            };
-            // Matches `tab_strip` format `" <k>:<name>[(badge)] "` + separator.
-            let w = (key_label.len() + 1 + name.len() + badge_len + 3) as u16;
-            hits.push((col, col.saturating_add(w), ScreenId(id)));
-            col = col.saturating_add(w);
-        }
-        self.last_tab_hits = Some((area, hits));
         let dot = if self.caps.utf8 { "\u{25cf}" } else { "*" };
         let mut right = String::new();
         if let Some(name) = &self.manifest.character {
@@ -9979,15 +10126,20 @@ impl TuiApp {
             self.who.len(),
             super::render::hhmm(now)
         ));
-        frame.render_widget(
-            Paragraph::new(tab_strip(
-                &tabs,
-                self.active.0,
-                &right,
-                usize::from(area.width),
-            )),
-            area,
-        );
+        let (line, rel_hits) =
+            tab_strip_with_hits(&tabs, self.active.0, &right, usize::from(area.width));
+        let hits: Vec<(u16, u16, ScreenId)> = rel_hits
+            .into_iter()
+            .map(|(s, e, id)| {
+                (
+                    area.x.saturating_add(s),
+                    area.x.saturating_add(e),
+                    ScreenId(id),
+                )
+            })
+            .collect();
+        self.last_tab_hits = Some((area, hits));
+        frame.render_widget(Paragraph::new(line), area);
     }
 
     fn draw_status(&self, frame: &mut Frame<'_>, area: Rect) {
@@ -21257,13 +21409,19 @@ mod tests {
         );
         assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
 
-        // PR #1347 + Wave A: extract signed chat offer, sanitize prose, accept via Ctrl+Y
+        // PR #1347 + Wave A + B-60: extract signed chat offer, sanitize prose, 2-step Ctrl+Y confirm
         app.apply_event(&OutputEvent::Sys(RichText::plain(
             "Mara Vance (#801): If those exact terms suit you, confirm:\n+passage/accept #801=30000.1730000000.abcdef1234567890",
         )));
         assert_eq!(app.chat_offers().len(), 1);
         assert!(app.chat_offers()[0].has_signed_token);
+        assert!(app.chat_offers()[0].requires_confirm);
         let mut r2 = InputResult::default();
+        app.handle_key(Key::Ctrl('y'), &mut r2);
+        assert!(
+            r2.submit.is_empty(),
+            "1st Ctrl+Y must arm paid passage chip"
+        );
         app.handle_key(Key::Ctrl('y'), &mut r2);
         assert!(
             r2.submit
@@ -21272,8 +21430,10 @@ mod tests {
         );
         assert!(app.chat_offers().is_empty());
 
-        // Wave A: silent background UI query suppresses non-urgent Sys scrollback, lets refusals through
+        // Wave A + B-25: silent background UI query suppresses non-urgent Sys scrollback
+        // ONLY while a desk is open to consume it, and still lets refusals/arrivals through.
         let mut r3 = InputResult::default();
+        app.handle_key(Key::F(12), &mut r3); // open World Affairs Desk
         app.submit_ui_command("+factions".to_string(), &mut r3);
         let before = app.scrollback.len();
         app.apply_event(&OutputEvent::Sys(RichText::plain(
@@ -21282,8 +21442,9 @@ mod tests {
         assert_eq!(
             app.scrollback.len(),
             before,
-            "silent UI table must not flood scrollback"
+            "silent UI table must not flood scrollback while desk is open"
         );
+        app.handle_key(Key::Esc, &mut r3);
         app.apply_event(&OutputEvent::Sys(RichText::plain(
             "Refused: insufficient funds.",
         )));
@@ -21524,5 +21685,185 @@ mod tests {
             .expect("living bridge");
         assert!(transit.contains("Accel Burn 30%"));
         assert!(transit.contains("Est Payout 600cr"));
+    }
+
+    #[test]
+    fn t10_review_regression_suite_b60_b105_b106_b38_b145() {
+        let mut caps = caps();
+        caps.width = 120;
+        caps.height = 40;
+        let mut app = TuiApp::new(caps);
+        app.set_manifest(TuiManifest {
+            character: Some("Alice".into()),
+            ..TuiManifest::default()
+        });
+
+        // B-145 #2: ENTER_ALT_SCREEN does NOT enable mouse tracking by default; `/mouse` toggles it
+        assert!(
+            !super::super::backend::ENTER_ALT_SCREEN
+                .windows(6)
+                .any(|w| w == b"?1000h"),
+            "default alt-screen enter must preserve terminal drag-select"
+        );
+        let mut r_mouse = InputResult::default();
+        app.submit_line("/mouse on".to_string(), &mut r_mouse);
+        assert_eq!(app.take_osc52_bytes(), ENABLE_MOUSE_REPORTING);
+        app.submit_line("/mouse off".to_string(), &mut r_mouse);
+        assert_eq!(app.take_osc52_bytes(), DISABLE_MOUSE_REPORTING);
+
+        // B-60: player narrative speech NEVER creates offer chips
+        app.apply_event(&OutputEvent::Who(vec![WhoEntry {
+            name: "Griefer".into(),
+            alias: None,
+            idle_s: 0,
+            conn_s: 10,
+            location: None,
+            here: true,
+            doing: None,
+        }]));
+        app.apply_event(&OutputEvent::Narrative {
+            kind: mush_proto::NarrativeKind::Say,
+            actor: Some(ObjRef::new("#77", "Griefer")),
+            text: RichText::plain("Quick! +core/accept #1=go or +market/accept 42"),
+        });
+        assert!(
+            app.chat_offers().is_empty(),
+            "player say must never manufacture offer chips"
+        );
+
+        // B-60: Ctrl+Y skips secondary/decline chips
+        app.apply_event(&OutputEvent::Sys(RichText::plain(
+            "+quest/decline #18=1700.deadbeef12345678",
+        )));
+        assert_eq!(app.chat_offers().len(), 1);
+        let mut r_decl = InputResult::default();
+        app.handle_key(Key::Ctrl('y'), &mut r_decl);
+        assert!(
+            r_decl.submit.is_empty(),
+            "Ctrl+Y must never fire a quest decline chip"
+        );
+
+        // B-145 #4: lowercase Alt+x must NOT dismiss chat offers; uppercase Alt+X MUST
+        let mut r_altx = InputResult::default();
+        app.handle_key(Key::Alt('x'), &mut r_altx);
+        assert_eq!(
+            app.chat_offers().len(),
+            1,
+            "lowercase Alt+x keeps screen key meaning"
+        );
+        app.handle_key(Key::Alt('X'), &mut r_altx);
+        assert!(app.chat_offers().is_empty(), "Alt+Shift+X dismisses offers");
+
+        // B-60 + B-38: room change clears offers; character switch clears offers AND resets avatar
+        app.apply_event(&OutputEvent::Room(RoomView {
+            id: "#10".into(),
+            name: "Bay A".into(),
+            desc: RichText::plain("Bay A"),
+            exits: Vec::new(),
+            contents: Vec::new(),
+            zone: None,
+            ambient: Default::default(),
+        }));
+        app.apply_event(&OutputEvent::Sys(RichText::plain(
+            "+quest/accept #18=1700.deadbeef12345678",
+        )));
+        assert_eq!(app.chat_offers().len(), 1);
+        app.apply_event(&OutputEvent::Room(RoomView {
+            id: "#11".into(),
+            name: "Bay B".into(),
+            desc: RichText::plain("Bay B"),
+            exits: Vec::new(),
+            contents: Vec::new(),
+            zone: None,
+            ambient: Default::default(),
+        }));
+        assert!(
+            app.chat_offers().is_empty(),
+            "room change must clear stale offers"
+        );
+
+        app.apply_event(&OutputEvent::Panel {
+            feed: crate::tui::avatar_modal::AVATAR_FEED.into(),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "self_id": "#42",
+                "self_avatar": "v1:a=astra;p=a8323c;x=f0b83c",
+                "avatars": { "#42": "v1:a=astra;p=a8323c;x=f0b83c" }
+            }),
+        });
+        assert_eq!(app.avatar_modal.saved_self.archetype().wire_id, "astra");
+        app.set_manifest(TuiManifest {
+            character: Some("Bob".into()),
+            ..TuiManifest::default()
+        });
+        assert_eq!(
+            app.avatar_modal.saved_self,
+            super::super::avatar_modal::AvatarProfile::default(),
+            "character switch must reset cached avatar profile"
+        );
+
+        // B-105: mouse clicks are blocked while a modal is open
+        let backend = ratatui::backend::TestBackend::new(120, 40);
+        let mut terminal = ratatui::Terminal::new(backend).expect("term");
+        terminal.draw(|f| app.draw(f)).expect("draw");
+        let initial_active = app.active;
+        let tab2_hit = app
+            .last_tab_hits
+            .as_ref()
+            .and_then(|(rect, hits)| {
+                hits.iter()
+                    .find(|(_, _, sid)| *sid != initial_active)
+                    .map(|(s, _, _)| (rect.y, *s))
+            })
+            .expect("drawn tab hit");
+        let mut r_modal = InputResult::default();
+        app.handle_key(Key::F(12), &mut r_modal); // open World Affairs Desk
+        assert!(app.world_desk.open);
+        app.handle_key(
+            Key::Mouse(MouseEvent {
+                kind: MouseKind::Down(MouseButton::Left),
+                col: tab2_hit.1,
+                row: tab2_hit.0,
+                shift: false,
+                alt: false,
+                ctrl: false,
+            }),
+            &mut r_modal,
+        );
+        assert_eq!(
+            app.active, initial_active,
+            "mouse click must not switch tabs behind open modal"
+        );
+        app.handle_key(Key::Esc, &mut r_modal);
+
+        // B-106: Command Palette Tab and Enter on SubmitCommands prefill composer only (no submit)
+        app.palette = Some(Palette {
+            entries: vec![PaletteEntry {
+                insert: "+tac/beam".to_string(),
+                label: "[Space] Fire Beam Lasers".to_string(),
+                detail: "+tac/beam".to_string(),
+                quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
+                    "+tac/beam".to_string(),
+                ])),
+            }],
+            selected: 0,
+        });
+        app.mode = Mode::Input;
+        let mut r_pal = InputResult::default();
+        app.handle_key(Key::Tab, &mut r_pal);
+        assert!(
+            r_pal.submit.is_empty(),
+            "Palette Tab must never submit commands"
+        );
+        assert_eq!(app.line.text(), "+tac/beam");
+
+        // B-145 #11: non-space Sys lines do not pollute space_log when space cockpit is inactive
+        app.apply_event(&OutputEvent::Sys(RichText::plain(
+            "Railgun direct hit on Corsair-2.",
+        )));
+        assert!(
+            app.space_log.entries().is_empty(),
+            "engagement log must stay empty outside space context"
+        );
     }
 }
