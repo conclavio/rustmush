@@ -27,6 +27,7 @@
   import {
     auditQuestPack,
     repairQuestBrokenRooms,
+    repairQuestIntegrity,
   } from "$lib/content/quest-integrity-audit";
 
   let {
@@ -343,6 +344,22 @@
               }}
             >
               Auto-Fix Broken Room
+            </button>
+          {/if}
+          {#if activeQuest && integrityAudit.findings.some((f) => f.questId === activeQuest.entryId)}
+            <button
+              type="button"
+              class="integrity-fix-btn"
+              onclick={() => {
+                if (!activeQuest) return;
+                const { updated, fixedCount } = repairQuestIntegrity(activeQuest, catalog);
+                if (fixedCount > 0) {
+                  commitQuest(updated);
+                  onStatus(`Healed ${fixedCount} integrity issue(s) on ${activeQuest.entryId}.`);
+                }
+              }}
+            >
+              Heal Quest Issues
             </button>
           {/if}
         </div>
@@ -706,7 +723,7 @@
                 </label>
 
                 <label class="field-label">
-                  <span>Objective Kind (8 SourceObjective variants)</span>
+                  <span>Objective Kind (12 SourceObjective variants)</span>
                   <select
                     value={cp.objective.kind}
                     onchange={(e) =>
@@ -745,9 +762,9 @@
                       {/if}
                     </select>
                   </label>
-                {:else if cp.objective.kind === "trade"}
+                {:else if cp.objective.kind === "trade" || cp.objective.kind === "market_purchase" || cp.objective.kind === "market_sale" || cp.objective.kind === "surface_mine"}
                   <label class="field-label">
-                    <span>Commodity (12 Shipped Goods)</span>
+                    <span>Commodity (Shipped Goods)</span>
                     <select
                       value={cp.objective.commodity}
                       onchange={(e) =>
@@ -765,7 +782,7 @@
                     </select>
                   </label>
                   <label class="field-label">
-                    <span>Quantity (t)</span>
+                    <span>Quantity</span>
                     <input
                       type="number"
                       min="1"
@@ -777,6 +794,39 @@
                             ...cp.objective,
                             quantity:
                               Number((e.currentTarget as HTMLInputElement).value) || 1,
+                          },
+                        })}
+                    />
+                  </label>
+                  {#if cp.objective.kind === "market_purchase" || cp.objective.kind === "market_sale"}
+                    <label class="field-label">
+                      <span>Market Port</span>
+                      <input
+                        type="text"
+                        value={cp.objective.market ?? "ceres"}
+                        oninput={(e) =>
+                          updateCheckpoint(activeQuest, idx, {
+                            ...cp,
+                            objective: {
+                              ...cp.objective,
+                              market: (e.currentTarget as HTMLInputElement).value,
+                            },
+                          })}
+                      />
+                    </label>
+                  {/if}
+                {:else if cp.objective.kind === "ship_refit"}
+                  <label class="field-label">
+                    <span>Refit Target Unit</span>
+                    <input
+                      type="text"
+                      value={cp.objective.unit ?? "tacsim.unit.dray_p"}
+                      oninput={(e) =>
+                        updateCheckpoint(activeQuest, idx, {
+                          ...cp,
+                          objective: {
+                            ...cp.objective,
+                            unit: (e.currentTarget as HTMLInputElement).value,
                           },
                         })}
                     />

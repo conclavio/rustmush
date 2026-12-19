@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
 import {
   applyAssistPatchToQuest,
   applyQuestModelToDoc,
@@ -94,5 +95,92 @@ describe("quest-editor (Cut CS.2)", () => {
     });
     expect(patched.introduction).toBe("Updated introduction in Leila's voice.");
     expect(patched.completion).toBe("The captain completed the fittings trade.");
+  });
+
+  it("round-trips guided metadata, turn-in fields, and all 4 shipped market/refit/mine objectives without data loss", () => {
+    const guidedDoc: JsonValue = {
+      manifest: { id: "tacsim.quests.guided_onboarding", version: 3, kind: "campaign_seed", requires: [] },
+      entries: {
+        "quest.guide_full": {
+          kind: "quest",
+          def: {
+            npc: "npc.oduya",
+            npc_pack: "neighborhood.ceres_freeport",
+            turn_in_npc: "npc.achterberg",
+            turn_in_npc_pack: "neighborhood.stickney_yards",
+            turn_in_destination: "stickney",
+            prerequisite: "open",
+            category: "guided",
+            allow_restart: true,
+            reward_summary: "Guided Tour Step +10 trust",
+            title: "Guided Full Loop",
+            destination: "ceres",
+            introduction: "Walk through buying, refitting, mining, and selling.",
+            completion: "Full guided loop complete.",
+            checkpoints: [
+              {
+                id: "buy_fuel",
+                title: "Buy fuel",
+                room_pack: "neighborhood.ceres_freeport",
+                room_entry: "room.c07_exchange",
+                instructions: "Buy 70t propellant.",
+                objective: { kind: "market_purchase", market: "ceres", commodity: "propellant", quantity: 70 },
+              },
+              {
+                id: "refit_hull",
+                title: "Refit to Dray-P",
+                room_pack: "neighborhood.ceres_freeport",
+                room_entry: "room.c14_dockmaster",
+                instructions: "Refit hull to Dray-P.",
+                objective: { kind: "ship_refit", unit: "tacsim.unit.dray_p" },
+              },
+              {
+                id: "mine_carbon",
+                title: "Mine carbon ore",
+                room_pack: "neighborhood.ceres_freeport",
+                room_entry: "room.c01_berth_gallery",
+                instructions: "Mine 10t carbon ore.",
+                objective: { kind: "surface_mine", commodity: "carbon_ore", quantity: 10 },
+              },
+              {
+                id: "sell_ore",
+                title: "Sell carbon ore",
+                room_pack: "neighborhood.stickney_yards",
+                room_entry: "room.p07_receiving",
+                instructions: "Sell 10t carbon ore at Stickney.",
+                objective: { kind: "market_sale", market: "stickney", commodity: "carbon_ore", quantity: 10 },
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    const [extracted] = extractQuestModels(guidedDoc);
+    expect(extracted?.category).toBe("guided");
+    expect(extracted?.allowRestart).toBe(true);
+    expect(extracted?.rewardSummary).toBe("Guided Tour Step +10 trust");
+    expect(extracted?.turnInNpc).toBe("npc.achterberg");
+    expect(extracted?.turnInNpcPack).toBe("neighborhood.stickney_yards");
+    expect(extracted?.turnInDestination).toBe("stickney");
+    expect(extracted?.checkpoints.map((c) => c.objective.kind)).toEqual([
+      "market_purchase",
+      "ship_refit",
+      "surface_mine",
+      "market_sale",
+    ]);
+
+    const saved = applyQuestModelToDoc(guidedDoc, extracted!) as {
+      manifest: { requires: Array<{ id: string; version: number }> };
+    };
+    const [reloaded] = extractQuestModels(saved);
+    expect(reloaded?.category).toBe("guided");
+    expect(reloaded?.allowRestart).toBe(true);
+    expect(reloaded?.turnInNpc).toBe("npc.achterberg");
+    expect(reloaded?.checkpoints[0]?.objective.market).toBe("ceres");
+    expect(reloaded?.checkpoints[1]?.objective.unit).toBe("tacsim.unit.dray_p");
+    expect(reloaded?.checkpoints[2]?.objective.commodity).toBe("carbon_ore");
+    expect(reloaded?.checkpoints[3]?.objective.market).toBe("stickney");
+    expect(saved.manifest.requires.some((r) => r.id === "neighborhood.stickney_yards")).toBe(true);
   });
 });

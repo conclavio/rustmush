@@ -42,6 +42,7 @@ const INTERFACE_COMMAND_MAP: Record<string, string> = {
 };
 
 const TIER_TOKEN_CAPS: Record<string, number> = {
+  extra: 450,
   minor: 600,
   supporting: 1000,
   major: 1600,
@@ -51,10 +52,14 @@ const OBJECTIVE_MINUTES: Record<string, number> = {
   observation: 1.5,
   contact: 2.0,
   coop_enrolment: 2.5,
+  market_purchase: 2.5,
+  market_sale: 2.5,
+  ship_refit: 3.0,
   trade: 3.5,
   passenger: 4.5,
   paid_passage: 5.0,
   survey: 5.5,
+  surface_mine: 6.0,
   survey_commission: 6.5,
 };
 

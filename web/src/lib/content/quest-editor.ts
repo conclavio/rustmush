@@ -8,13 +8,15 @@ export { utf8ByteLength };
 export const QUEST_BOUNDS = {
   maxQuestsPerNpc: 8,
   maxCheckpoints: 8,
-  maxTitleBytes: 80,
-  maxDestinationBytes: 80,
-  maxIntroductionBytes: 600,
-  maxCompletionBytes: 600,
-  maxCheckpointIdBytes: 32,
-  maxCheckpointTitleBytes: 80,
-  maxInstructionsBytes: 500,
+  maxTitleBytes: 128,
+  maxDestinationBytes: 64,
+  maxIntroductionBytes: 2048,
+  maxCompletionBytes: 512,
+  maxCheckpointIdBytes: 64,
+  maxCheckpointTitleBytes: 128,
+  maxDetailBytes: 128,
+  maxInstructionsBytes: 1024,
+  maxRewardSummaryBytes: 512,
 } as const;
 
 export const OBJECTIVE_KINDS = [
@@ -22,6 +24,10 @@ export const OBJECTIVE_KINDS = [
   "coop_enrolment",
   "survey_commission",
   "trade",
+  "market_purchase",
+  "market_sale",
+  "ship_refit",
+  "surface_mine",
   "passenger",
   "contact",
   "paid_passage",
@@ -34,6 +40,8 @@ export interface QuestObjectiveModel {
   kind: ObjectiveKind;
   origin: string;
   destination: string;
+  market?: string;
+  unit?: string;
   commodity: string;
   quantity: number;
   npcPack: string;
@@ -55,10 +63,16 @@ export interface QuestEditorModel {
   entryId: string;
   npc: string;
   npcPack: string;
+  turnInNpc?: string;
+  turnInNpcPack?: string;
+  turnInDestination?: string;
   prerequisiteKind: "open" | "completed";
   prerequisiteQuest: string;
   choiceGroup: string;
   choicePath: string;
+  category?: string;
+  rewardSummary?: string;
+  allowRestart?: boolean;
   title: string;
   destination: string;
   introduction: string;
@@ -91,6 +105,8 @@ function parseObjective(raw: unknown): QuestObjectiveModel {
     kind,
     origin: typeof obj.origin === "string" ? obj.origin : "stickney",
     destination: typeof obj.destination === "string" ? obj.destination : "ceres",
+    market: typeof obj.market === "string" ? obj.market : "ceres",
+    unit: typeof obj.unit === "string" ? obj.unit : "tacsim.unit.dray_p",
     commodity:
       typeof obj.commodity === "string" ? obj.commodity : "industrial_parts",
     quantity: typeof obj.quantity === "number" ? obj.quantity : 1,
@@ -119,6 +135,31 @@ function serializeObjective(
         destination: obj.destination,
         kind: "trade",
         origin: obj.origin,
+        quantity: obj.quantity,
+      };
+    case "market_purchase":
+      return {
+        commodity: obj.commodity,
+        kind: "market_purchase",
+        market: obj.market || "ceres",
+        quantity: obj.quantity,
+      };
+    case "market_sale":
+      return {
+        commodity: obj.commodity,
+        kind: "market_sale",
+        market: obj.market || "ceres",
+        quantity: obj.quantity,
+      };
+    case "ship_refit":
+      return {
+        kind: "ship_refit",
+        unit: obj.unit || "tacsim.unit.dray_p",
+      };
+    case "surface_mine":
+      return {
+        commodity: obj.commodity,
+        kind: "surface_mine",
         quantity: obj.quantity,
       };
     case "passenger":
@@ -198,10 +239,21 @@ export function extractQuestModels(doc: JsonValue | null): QuestEditorModel[] {
         typeof def.npc_pack === "string"
           ? def.npc_pack
           : "neighborhood.ceres_freeport",
+      turnInNpc: typeof def.turn_in_npc === "string" ? def.turn_in_npc : "",
+      turnInNpcPack:
+        typeof def.turn_in_npc_pack === "string" ? def.turn_in_npc_pack : "",
+      turnInDestination:
+        typeof def.turn_in_destination === "string"
+          ? def.turn_in_destination
+          : "",
       prerequisiteKind,
       prerequisiteQuest,
       choiceGroup: typeof choiceObj.group === "string" ? choiceObj.group : "",
       choicePath: typeof choiceObj.path === "string" ? choiceObj.path : "",
+      category: typeof def.category === "string" ? def.category : "",
+      rewardSummary:
+        typeof def.reward_summary === "string" ? def.reward_summary : "",
+      allowRestart: Boolean(def.allow_restart),
       title: typeof def.title === "string" ? def.title : entryId,
       destination:
         typeof def.destination === "string" ? def.destination : "ceres",
@@ -287,6 +339,24 @@ export function applyQuestModelToDoc(
   if (model.npcPack.trim() && model.npcPack.trim() !== selfPackId) {
     questDef.npc_pack = model.npcPack.trim();
   }
+  if (model.turnInNpc?.trim()) {
+    questDef.turn_in_npc = model.turnInNpc.trim();
+  }
+  if (model.turnInNpcPack?.trim() && model.turnInNpcPack.trim() !== selfPackId) {
+    questDef.turn_in_npc_pack = model.turnInNpcPack.trim();
+  }
+  if (model.turnInDestination?.trim()) {
+    questDef.turn_in_destination = model.turnInDestination.trim();
+  }
+  if (model.category?.trim()) {
+    questDef.category = model.category.trim();
+  }
+  if (model.rewardSummary?.trim()) {
+    questDef.reward_summary = model.rewardSummary.trim();
+  }
+  if (model.allowRestart) {
+    questDef.allow_restart = true;
+  }
   if (model.choiceGroup.trim() && model.choicePath.trim()) {
     questDef.choice = {
       group: model.choiceGroup.trim(),
@@ -310,6 +380,13 @@ export function applyQuestModelToDoc(
     if (e.kind !== "quest") continue;
     if (typeof d.npc_pack === "string" && d.npc_pack && d.npc_pack !== selfPackId) {
       reqMap.set(d.npc_pack, inferPackVersion(d.npc_pack));
+    }
+    if (
+      typeof d.turn_in_npc_pack === "string" &&
+      d.turn_in_npc_pack &&
+      d.turn_in_npc_pack !== selfPackId
+    ) {
+      reqMap.set(d.turn_in_npc_pack, inferPackVersion(d.turn_in_npc_pack));
     }
     const pre = asRecord(d.prerequisite);
     const completed = asRecord(pre.completed);

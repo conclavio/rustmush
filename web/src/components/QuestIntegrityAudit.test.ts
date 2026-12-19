@@ -74,5 +74,8 @@ describe("QuestStudio Pack Integrity & Auto-Fix Room", () => {
     expect(onStatus).toHaveBeenCalledWith(
       "Rebound 1 broken checkpoint room(s) on quest.broken_room.",
     );
+
+    await fireEvent.click(getByRole("button", { name: /Heal Quest Issues/i }));
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 });

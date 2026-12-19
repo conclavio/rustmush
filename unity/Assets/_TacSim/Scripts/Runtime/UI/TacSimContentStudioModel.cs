@@ -995,6 +995,8 @@ namespace TacSim.UI
         public string Kind = "observation";
         public string Origin = "stickney";
         public string Destination = "ceres";
+        public string Market = "ceres";
+        public string Unit = "tacsim.unit.dray_p";
         public string Commodity = "industrial_parts";
         public int Quantity = 1;
         public string NpcPack = "neighborhood.ceres_freeport";
@@ -1018,10 +1020,16 @@ namespace TacSim.UI
         public string EntryId = string.Empty;
         public string Npc = "npc.oduya";
         public string NpcPack = "neighborhood.ceres_freeport";
+        public string TurnInNpc = string.Empty;
+        public string TurnInNpcPack = string.Empty;
+        public string TurnInDestination = string.Empty;
         public string PrerequisiteKind = "open"; // "open" | "completed"
         public string PrerequisiteQuest = string.Empty;
         public string ChoiceGroup = string.Empty;
         public string ChoicePath = string.Empty;
+        public string Category = string.Empty;
+        public string RewardSummary = string.Empty;
+        public bool AllowRestart;
         public string Title = string.Empty;
         public string Destination = "ceres";
         public string Introduction = string.Empty;
@@ -1117,9 +1125,12 @@ namespace TacSim.UI
 
         public const int MaxQuestsPerNpc = 8;
         public const int MaxQuestCheckpoints = 8;
-        public const int MaxQuestTitleBytes = 80;
-        public const int MaxQuestIntroBytes = 600;
-        public const int MaxQuestCompletionBytes = 600;
+        public const int MaxQuestTitleBytes = 128;
+        public const int MaxQuestDestinationBytes = 64;
+        public const int MaxQuestIntroBytes = 2048;
+        public const int MaxQuestCompletionBytes = 512;
+        public const int MaxQuestInstructionsBytes = 1024;
+        public const int MaxQuestRewardSummaryBytes = 512;
 
         public const int DrayHoldMassKg = 100000;
         public const int DrayHoldVolumeL = 120000;
@@ -1134,6 +1145,10 @@ namespace TacSim.UI
             "coop_enrolment",
             "survey_commission",
             "trade",
+            "market_purchase",
+            "market_sale",
+            "ship_refit",
+            "surface_mine",
             "passenger",
             "contact",
             "paid_passage",
@@ -1572,10 +1587,16 @@ namespace TacSim.UI
                     EntryId = entryId,
                     Npc = def.Str("npc", "npc.oduya"),
                     NpcPack = def.Str("npc_pack", "neighborhood.ceres_freeport"),
+                    TurnInNpc = def.Str("turn_in_npc", string.Empty),
+                    TurnInNpcPack = def.Str("turn_in_npc_pack", string.Empty),
+                    TurnInDestination = def.Str("turn_in_destination", string.Empty),
                     PrerequisiteKind = prereqKind,
                     PrerequisiteQuest = prereqQuest,
                     ChoiceGroup = choice.IsObject ? choice.Str("group", string.Empty) : string.Empty,
                     ChoicePath = choice.IsObject ? choice.Str("path", string.Empty) : string.Empty,
+                    Category = def.Str("category", string.Empty),
+                    RewardSummary = def.Str("reward_summary", string.Empty),
+                    AllowRestart = def.Bool("allow_restart", false),
                     Title = def.Str("title", entryId),
                     Destination = def.Str("destination", "ceres"),
                     Introduction = def.Str("introduction", string.Empty),
@@ -1595,6 +1616,8 @@ namespace TacSim.UI
                             Kind = objNode.IsObject ? objNode.Str("kind", "observation") : "observation",
                             Origin = objNode.IsObject ? objNode.Str("origin", "stickney") : "stickney",
                             Destination = objNode.IsObject ? objNode.Str("destination", "ceres") : "ceres",
+                            Market = objNode.IsObject ? objNode.Str("market", "ceres") : "ceres",
+                            Unit = objNode.IsObject ? objNode.Str("unit", "tacsim.unit.dray_p") : "tacsim.unit.dray_p",
                             Commodity = objNode.IsObject ? objNode.Str("commodity", "industrial_parts") : "industrial_parts",
                             Quantity = objNode.IsObject ? objNode.Int("quantity", 1) : 1,
                             NpcPack = objNode.IsObject ? objNode.Str("npc_pack", "neighborhood.ceres_freeport") : "neighborhood.ceres_freeport",
@@ -1671,6 +1694,19 @@ namespace TacSim.UI
                 def["prerequisite"] = JsonNode.FromString("open");
             }
 
+            if (!string.IsNullOrWhiteSpace(quest.TurnInNpc))
+                def["turn_in_npc"] = JsonNode.FromString(quest.TurnInNpc.Trim());
+            if (!string.IsNullOrWhiteSpace(quest.TurnInNpcPack))
+                def["turn_in_npc_pack"] = JsonNode.FromString(quest.TurnInNpcPack.Trim());
+            if (!string.IsNullOrWhiteSpace(quest.TurnInDestination))
+                def["turn_in_destination"] = JsonNode.FromString(quest.TurnInDestination.Trim());
+            if (!string.IsNullOrWhiteSpace(quest.Category))
+                def["category"] = JsonNode.FromString(quest.Category.Trim());
+            if (!string.IsNullOrWhiteSpace(quest.RewardSummary))
+                def["reward_summary"] = JsonNode.FromString(quest.RewardSummary.Trim());
+            if (quest.AllowRestart)
+                def["allow_restart"] = JsonNode.FromBool(true);
+
             if (!string.IsNullOrWhiteSpace(quest.ChoiceGroup) && !string.IsNullOrWhiteSpace(quest.ChoicePath))
             {
                 var ch = JsonNode.NewObject();
@@ -1706,6 +1742,8 @@ namespace TacSim.UI
             entry["def"] = def;
             next["entries"][quest.EntryId] = entry;
             EnsureManifestRequires(next, quest.NpcPack);
+            if (!string.IsNullOrWhiteSpace(quest.TurnInNpcPack))
+                EnsureManifestRequires(next, quest.TurnInNpcPack.Trim());
             return next;
         }
 
@@ -1721,6 +1759,19 @@ namespace TacSim.UI
                     node["origin"] = JsonNode.FromString(obj.Origin ?? "stickney");
                     node["destination"] = JsonNode.FromString(obj.Destination ?? "ceres");
                     node["commodity"] = JsonNode.FromString(obj.Commodity ?? "industrial_parts");
+                    node["quantity"] = JsonNode.FromLong(Math.Max(1, obj.Quantity));
+                    break;
+                case "market_purchase":
+                case "market_sale":
+                    node["market"] = JsonNode.FromString(string.IsNullOrEmpty(obj.Market) ? "ceres" : obj.Market);
+                    node["commodity"] = JsonNode.FromString(obj.Commodity ?? "provisions");
+                    node["quantity"] = JsonNode.FromLong(Math.Max(1, obj.Quantity));
+                    break;
+                case "ship_refit":
+                    node["unit"] = JsonNode.FromString(string.IsNullOrEmpty(obj.Unit) ? "tacsim.unit.dray_p" : obj.Unit);
+                    break;
+                case "surface_mine":
+                    node["commodity"] = JsonNode.FromString(obj.Commodity ?? "carbon_ore");
                     node["quantity"] = JsonNode.FromLong(Math.Max(1, obj.Quantity));
                     break;
                 case "passenger":

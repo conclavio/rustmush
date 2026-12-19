@@ -7,6 +7,14 @@ using System.Text;
 
 namespace TacSim.UI
 {
+    public sealed class StudioQuestChoiceGroupAudit
+    {
+        public string Group = string.Empty;
+        public readonly List<string> Paths = new List<string>();
+        public readonly List<string> QuestIds = new List<string>();
+        public bool Balanced;
+    }
+
     public sealed class StudioQuestIntegrityFinding
     {
         public bool IsError;
@@ -14,6 +22,7 @@ namespace TacSim.UI
         public string QuestId = string.Empty;
         public string CheckpointId = string.Empty;
         public string Message = string.Empty;
+        public string SuggestedRoomEntry = string.Empty;
     }
 
     public sealed class StudioQuestIntegrityReport
@@ -22,6 +31,7 @@ namespace TacSim.UI
         public int QuestCount;
         public int ErrorCount;
         public int WarningCount;
+        public readonly List<StudioQuestChoiceGroupAudit> ChoiceGroups = new List<StudioQuestChoiceGroupAudit>();
         public readonly List<StudioQuestIntegrityFinding> Findings = new List<StudioQuestIntegrityFinding>();
     }
 
@@ -38,12 +48,14 @@ namespace TacSim.UI
             var npcByEntry = new Dictionary<string, StudioNpcCatalogEntry>(StringComparer.Ordinal);
             var stationByPack = new Dictionary<string, StudioStationEntry>(StringComparer.Ordinal);
             var goodIds = new HashSet<string>(StringComparer.Ordinal);
+            var unitIds = new HashSet<string>(StringComparer.Ordinal);
 
             if (catalog != null)
             {
                 for (int i = 0; i < catalog.Npcs.Count; i++) npcByEntry[catalog.Npcs[i].EntryId] = catalog.Npcs[i];
                 for (int i = 0; i < catalog.Stations.Count; i++) stationByPack[catalog.Stations[i].PackId] = catalog.Stations[i];
                 for (int i = 0; i < catalog.Goods.Count; i++) goodIds.Add(catalog.Goods[i].Id);
+                for (int i = 0; i < catalog.Units.Count; i++) unitIds.Add(catalog.Units[i].UnitId);
             }
 
             var giverCounts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -62,12 +74,28 @@ namespace TacSim.UI
                     list.Add((q.EntryId, string.IsNullOrWhiteSpace(q.ChoicePath) ? "(unnamed)" : q.ChoicePath.Trim()));
                 }
 
-                if (Encoding.UTF8.GetByteCount(q.Title ?? string.Empty) > 80)
-                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "TITLE_TOO_LONG", QuestId = q.EntryId, Message = "Title exceeds 80 bytes." });
-                if (Encoding.UTF8.GetByteCount(q.Introduction ?? string.Empty) > 600)
-                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "INTRO_TOO_LONG", QuestId = q.EntryId, Message = "Introduction exceeds 600 bytes." });
-                if (Encoding.UTF8.GetByteCount(q.Completion ?? string.Empty) > 600)
-                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "COMPLETION_TOO_LONG", QuestId = q.EntryId, Message = "Completion exceeds 600 bytes." });
+                if (Encoding.UTF8.GetByteCount(q.Title ?? string.Empty) > TacSimContentStudioModel.MaxQuestTitleBytes)
+                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "TITLE_TOO_LONG", QuestId = q.EntryId, Message = $"Title exceeds {TacSimContentStudioModel.MaxQuestTitleBytes} bytes." });
+                if (Encoding.UTF8.GetByteCount(q.Introduction ?? string.Empty) > TacSimContentStudioModel.MaxQuestIntroBytes)
+                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "INTRO_TOO_LONG", QuestId = q.EntryId, Message = $"Introduction exceeds {TacSimContentStudioModel.MaxQuestIntroBytes} bytes." });
+                if (Encoding.UTF8.GetByteCount(q.Completion ?? string.Empty) > TacSimContentStudioModel.MaxQuestCompletionBytes)
+                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "COMPLETION_TOO_LONG", QuestId = q.EntryId, Message = $"Completion exceeds {TacSimContentStudioModel.MaxQuestCompletionBytes} bytes." });
+                if (!string.IsNullOrEmpty(q.RewardSummary) && Encoding.UTF8.GetByteCount(q.RewardSummary) > TacSimContentStudioModel.MaxQuestRewardSummaryBytes)
+                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "REWARD_SUMMARY_TOO_LONG", QuestId = q.EntryId, Message = $"Reward summary exceeds {TacSimContentStudioModel.MaxQuestRewardSummaryBytes} bytes." });
+
+                if (!string.IsNullOrWhiteSpace(q.TurnInDestination) && string.IsNullOrWhiteSpace(q.TurnInNpc))
+                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "ORPHAN_TURN_IN_DEST", QuestId = q.EntryId, Message = $"Quest '{q.Title}' sets turn_in_destination without turn_in_npc." });
+                if (!string.IsNullOrWhiteSpace(q.TurnInNpc) && npcByEntry.Count > 0 && !npcByEntry.ContainsKey(q.TurnInNpc.Trim()))
+                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "MISSING_TURN_IN_NPC", QuestId = q.EntryId, Message = $"Turn-in NPC '{q.TurnInNpc}' not found in catalog." });
+
+                if (string.Equals(q.PrerequisiteKind, "completed", StringComparison.Ordinal))
+                {
+                    string pre = (q.PrerequisiteQuest ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(pre))
+                        rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "EMPTY_PREREQUISITE_QUEST", QuestId = q.EntryId, Message = $"Quest '{q.Title}' requires completed quest with empty target." });
+                    else if (string.Equals(pre, q.EntryId, StringComparison.Ordinal) || pre.EndsWith("/" + q.EntryId, StringComparison.Ordinal))
+                        rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "SELF_PREREQUISITE_CYCLE", QuestId = q.EntryId, Message = $"Quest '{q.EntryId}' cannot require itself." });
+                }
 
                 if (npcByEntry.Count > 0)
                 {
@@ -79,12 +107,23 @@ namespace TacSim.UI
 
                 if (q.Checkpoints.Count == 0)
                     rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "NO_CHECKPOINTS", QuestId = q.EntryId, Message = $"Quest '{q.Title}' has 0 checkpoints." });
+                else if (q.Checkpoints.Count > TacSimContentStudioModel.MaxQuestCheckpoints)
+                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "TOO_MANY_CHECKPOINTS", QuestId = q.EntryId, Message = $"Quest '{q.Title}' has {q.Checkpoints.Count} checkpoints (limit {TacSimContentStudioModel.MaxQuestCheckpoints})." });
 
+                var seenCpIds = new HashSet<string>(StringComparer.Ordinal);
                 for (int ci = 0; ci < q.Checkpoints.Count; ci++)
                 {
                     var cp = q.Checkpoints[ci];
-                    if (Encoding.UTF8.GetByteCount(cp.Instructions ?? string.Empty) > 500)
-                        rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "INSTRUCTIONS_TOO_LONG", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Checkpoint '{cp.Id}' instructions exceed 500 bytes." });
+                    string cpId = (cp.Id ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(cpId) && !seenCpIds.Add(cpId))
+                        rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "DUPLICATE_CHECKPOINT_ID", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Duplicate checkpoint id '{cp.Id}' on '{q.EntryId}'." });
+
+                    if (Encoding.UTF8.GetByteCount(cp.Instructions ?? string.Empty) > TacSimContentStudioModel.MaxQuestInstructionsBytes)
+                        rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "INSTRUCTIONS_TOO_LONG", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Checkpoint '{cp.Id}' instructions exceed {TacSimContentStudioModel.MaxQuestInstructionsBytes} bytes." });
+
+                    string objKind = cp.Objective != null ? cp.Objective.Kind : "observation";
+                    if (objKind == "observation" && string.IsNullOrWhiteSpace(cp.Detail))
+                        rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "EMPTY_OBSERVATION_DETAIL", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Observation checkpoint '{cp.Id}' requires a non-empty room detail." });
 
                     if (stationByPack.Count > 0)
                     {
@@ -98,35 +137,62 @@ namespace TacSim.UI
                             for (int ri = 0; ri < st.Rooms.Count; ri++)
                                 if (string.Equals(st.Rooms[ri].Id, cp.RoomEntry, StringComparison.Ordinal)) { rm = st.Rooms[ri]; break; }
                             if (rm == null)
-                                rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "BROKEN_CHECKPOINT_ROOM", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Checkpoint '{cp.Id}' references missing room '{cp.RoomEntry}'." });
-                            else if (cp.Objective != null && cp.Objective.Kind == "observation" && !string.IsNullOrWhiteSpace(cp.Detail) && rm.Details.Count > 0 && !rm.Details.Contains(cp.Detail.Trim()))
+                                rep.Findings.Add(new StudioQuestIntegrityFinding
+                                {
+                                    IsError = true,
+                                    Code = "BROKEN_CHECKPOINT_ROOM",
+                                    QuestId = q.EntryId,
+                                    CheckpointId = cp.Id,
+                                    Message = $"Checkpoint '{cp.Id}' references missing room '{cp.RoomEntry}'.",
+                                    SuggestedRoomEntry = st.Rooms.Count > 0 ? st.Rooms[0].Id : string.Empty,
+                                });
+                            else if (objKind == "observation" && !string.IsNullOrWhiteSpace(cp.Detail) && rm.Details.Count > 0 && !rm.Details.Contains(cp.Detail.Trim()))
                                 rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = false, Code = "MISSING_OBSERVATION_DETAIL", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Detail '{cp.Detail}' is not on room '{rm.Name}'." });
                         }
                     }
 
                     if (cp.Objective != null)
                     {
-                        if (cp.Objective.Kind == "contact" && npcByEntry.Count > 0 && !npcByEntry.ContainsKey(cp.Objective.Npc))
+                        if (objKind == "contact" && npcByEntry.Count > 0 && !npcByEntry.ContainsKey(cp.Objective.Npc))
                             rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "MISSING_CONTACT_NPC", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Contact objective references missing NPC '{cp.Objective.Npc}'." });
-                        if (cp.Objective.Kind == "trade")
+                        if ((objKind == "passenger" || objKind == "paid_passage") && npcByEntry.Count > 0 && !npcByEntry.ContainsKey(cp.Objective.Npc))
+                            rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "MISSING_PASSENGER_NPC", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Passenger objective references missing NPC '{cp.Objective.Npc}'." });
+                        if ((objKind == "trade" || objKind == "paid_passage") && !string.IsNullOrWhiteSpace(cp.Objective.Origin) &&
+                            string.Equals(cp.Objective.Origin.Trim(), (cp.Objective.Destination ?? string.Empty).Trim(), StringComparison.Ordinal))
+                            rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "SAME_ORIGIN_DEST", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Objective on '{cp.Id}' has identical origin and destination ('{cp.Objective.Origin}')." });
+                        if (objKind == "trade" || objKind == "market_purchase" || objKind == "market_sale" || objKind == "surface_mine")
                         {
                             if (goodIds.Count > 0 && !goodIds.Contains(cp.Objective.Commodity))
-                                rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "UNKNOWN_TRADE_COMMODITY", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Trade objective references unknown commodity '{cp.Objective.Commodity}'." });
+                                rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "UNKNOWN_TRADE_COMMODITY", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Commodity objective references unknown good '{cp.Objective.Commodity}'." });
                             if (cp.Objective.Quantity <= 0)
-                                rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "INVALID_TRADE_QTY", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Trade objective on '{cp.Id}' requires positive quantity." });
+                                rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "INVALID_TRADE_QTY", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Commodity objective on '{cp.Id}' requires positive quantity." });
+                        }
+                        if (objKind == "ship_refit")
+                        {
+                            string refitUnit = (cp.Objective.Unit ?? string.Empty).Trim();
+                            if (string.IsNullOrEmpty(refitUnit) || (unitIds.Count > 0 && !unitIds.Contains(refitUnit)))
+                                rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "UNKNOWN_REFIT_UNIT", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Ship refit objective references unknown unit '{refitUnit}'." });
                         }
                     }
                 }
             }
 
             foreach (var kv in giverCounts)
-                if (kv.Value > 8)
-                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "GIVER_OVER_CAP", Message = $"Giver '{kv.Key}' carries {kv.Value} quests (limit 8)." });
+                if (kv.Value > TacSimContentStudioModel.MaxQuestsPerNpc)
+                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "GIVER_OVER_CAP", Message = $"Giver '{kv.Key}' carries {kv.Value} quests (limit {TacSimContentStudioModel.MaxQuestsPerNpc})." });
 
             foreach (var kv in choiceGroups)
             {
                 var distinct = new HashSet<string>(StringComparer.Ordinal);
-                for (int i = 0; i < kv.Value.Count; i++) distinct.Add(kv.Value[i].path);
+                var cg = new StudioQuestChoiceGroupAudit { Group = kv.Key };
+                for (int i = 0; i < kv.Value.Count; i++)
+                {
+                    distinct.Add(kv.Value[i].path);
+                    cg.Paths.Add(kv.Value[i].path);
+                    cg.QuestIds.Add(kv.Value[i].questId);
+                }
+                cg.Balanced = kv.Value.Count >= 2 && distinct.Count == kv.Value.Count;
+                rep.ChoiceGroups.Add(cg);
                 if (kv.Value.Count < 2)
                     rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = false, Code = "SINGLE_BRANCH_CHOICE_GROUP", QuestId = kv.Value[0].questId, Message = $"Choice group '{kv.Key}' only has 1 branch." });
                 else if (distinct.Count < kv.Value.Count)
@@ -137,6 +203,110 @@ namespace TacSim.UI
                 if (rep.Findings[i].IsError) rep.ErrorCount++; else rep.WarningCount++;
             rep.PackScore = Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 15 - rep.WarningCount * 6));
             return rep;
+        }
+
+        public static int RepairQuestBrokenRooms(StudioQuestModel quest, ContentStudioCatalog catalog)
+        {
+            if (quest == null || catalog == null || catalog.Stations.Count == 0) return 0;
+            var stationByPack = new Dictionary<string, StudioStationEntry>(StringComparer.Ordinal);
+            for (int i = 0; i < catalog.Stations.Count; i++) stationByPack[catalog.Stations[i].PackId] = catalog.Stations[i];
+
+            int fixedCount = 0;
+            for (int i = 0; i < quest.Checkpoints.Count; i++)
+            {
+                var cp = quest.Checkpoints[i];
+                if (!stationByPack.TryGetValue(cp.RoomPack, out var st) || st.Rooms.Count == 0) continue;
+                bool exists = false;
+                for (int r = 0; r < st.Rooms.Count; r++)
+                    if (string.Equals(st.Rooms[r].Id, cp.RoomEntry, StringComparison.Ordinal)) { exists = true; break; }
+                if (!exists)
+                {
+                    cp.RoomEntry = st.Rooms[0].Id;
+                    fixedCount++;
+                }
+            }
+            return fixedCount;
+        }
+
+        public static int RepairQuestIntegrity(StudioQuestModel quest, ContentStudioCatalog catalog)
+        {
+            if (quest == null) return 0;
+            var stationByPack = new Dictionary<string, StudioStationEntry>(StringComparer.Ordinal);
+            if (catalog != null)
+            {
+                for (int i = 0; i < catalog.Stations.Count; i++) stationByPack[catalog.Stations[i].PackId] = catalog.Stations[i];
+            }
+
+            int fixedCount = 0;
+            if (string.Equals(quest.PrerequisiteKind, "completed", StringComparison.Ordinal))
+            {
+                string pre = (quest.PrerequisiteQuest ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(pre) || string.Equals(pre, quest.EntryId, StringComparison.Ordinal) || pre.EndsWith("/" + quest.EntryId, StringComparison.Ordinal))
+                {
+                    quest.PrerequisiteKind = "open";
+                    quest.PrerequisiteQuest = string.Empty;
+                    fixedCount++;
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(quest.TurnInDestination) && string.IsNullOrWhiteSpace(quest.TurnInNpc))
+            {
+                quest.TurnInDestination = string.Empty;
+                fixedCount++;
+            }
+
+            if (quest.Checkpoints.Count > TacSimContentStudioModel.MaxQuestCheckpoints)
+            {
+                int excess = quest.Checkpoints.Count - TacSimContentStudioModel.MaxQuestCheckpoints;
+                quest.Checkpoints.RemoveRange(TacSimContentStudioModel.MaxQuestCheckpoints, excess);
+                fixedCount += excess;
+            }
+
+            var usedIds = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < quest.Checkpoints.Count; i++)
+            {
+                var cp = quest.Checkpoints[i];
+                string baseId = string.IsNullOrWhiteSpace(cp.Id) ? $"step_{i + 1}" : cp.Id.Trim();
+                string unique = baseId;
+                int suffix = 2;
+                while (!usedIds.Add(unique))
+                    unique = $"{baseId}_{suffix++}";
+                if (!string.Equals(unique, cp.Id, StringComparison.Ordinal))
+                {
+                    cp.Id = unique;
+                    fixedCount++;
+                }
+
+                if (stationByPack.TryGetValue(cp.RoomPack, out var st) && st.Rooms.Count > 0)
+                {
+                    StudioRoomEntry rm = null;
+                    for (int r = 0; r < st.Rooms.Count; r++)
+                        if (string.Equals(st.Rooms[r].Id, cp.RoomEntry, StringComparison.Ordinal)) { rm = st.Rooms[r]; break; }
+                    if (rm == null)
+                    {
+                        rm = st.Rooms[0];
+                        cp.RoomEntry = rm.Id;
+                        fixedCount++;
+                    }
+                    string kind = cp.Objective != null ? cp.Objective.Kind : "observation";
+                    if (kind == "observation" && rm.Details.Count > 0 &&
+                        (string.IsNullOrWhiteSpace(cp.Detail) || !rm.Details.Contains(cp.Detail.Trim())))
+                    {
+                        cp.Detail = rm.Details[0];
+                        fixedCount++;
+                    }
+                }
+
+                if (cp.Objective != null)
+                {
+                    string k = cp.Objective.Kind;
+                    if ((k == "trade" || k == "market_purchase" || k == "market_sale" || k == "surface_mine") && cp.Objective.Quantity <= 0)
+                    {
+                        cp.Objective.Quantity = 1;
+                        fixedCount++;
+                    }
+                }
+            }
+            return fixedCount;
         }
     }
 }
