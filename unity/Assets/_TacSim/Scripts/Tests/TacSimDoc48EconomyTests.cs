@@ -5654,5 +5654,114 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNM_HaulPostReadinessLockerGuardQuickFixAndBondEconomics()
+        {
+            var rootGo = new GameObject("WaveNMHaulPostReadinessTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
+
+                // 1. Same-port guard: origin ceres -> destination ceres blocks Post Haul
+                trade.SelectedDestinationPort = "ceres";
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 50000,
+                    ""locker"": { ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202, ""items"": [
+                        { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 20, ""unit"": ""t"", ""reference_minor"": 12000 }
+                    ]}
+                }"));
+                hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
+                Assert.IsTrue(hud.EconomyPanels.IsHaulReadinessStripVisible);
+                Assert.AreEqual("same_port", hud.EconomyPanels.HaulReadinessBlockerKindSnapshot);
+                Assert.IsFalse(hud.EconomyPanels.IsPostHaulButtonInteractable);
+                StringAssert.Contains("[HAUL BLOCKED]", hud.EconomyPanels.HaulReadinessSummarySnapshot);
+
+                // 2. No locker open -> blocks Post Haul and exposes 1-click OPEN LOCKER (+locker/open)
+                trade.SelectedDestinationPort = "luna";
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 50000,
+                    ""locker"": { ""open"": false, ""venue"": ""ceres"", ""vault_id"": 0, ""items"": [] }
+                }"));
+                hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
+                Assert.AreEqual("no_locker", hud.EconomyPanels.HaulReadinessBlockerKindSnapshot);
+                Assert.AreEqual("OPEN LOCKER", hud.EconomyPanels.HaulReadinessQuickFixLabelSnapshot);
+                Assert.AreEqual("+locker/open", hud.EconomyPanels.HaulReadinessQuickFixCommandSnapshot);
+                Assert.IsFalse(hud.EconomyPanels.IsPostHaulButtonInteractable);
+                Assert.IsTrue(hud.EconomyPanels.TriggerHaulReadinessQuickFixForTests());
+                Assert.AreEqual("+locker/open", emitted[emitted.Count - 1]);
+
+                // 3. Short locker with cargo carried in hold -> blocks Post Haul and offers 1-click STOW 6t TO LOCKER (@inv/move 101/volatiles:6=202)
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 50000,
+                    ""ship"": {
+                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""vault_id"": 101, ""charter_locked"": false,
+                            ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 10, ""unit"": ""t"", ""reference_minor"": 12000 } ]
+                        }
+                    },
+                    ""locker"": {
+                        ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
+                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 4, ""unit"": ""t"", ""reference_minor"": 12000 } ]
+                    }
+                }"));
+                hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
+                Assert.AreEqual("short_locker", hud.EconomyPanels.HaulReadinessBlockerKindSnapshot);
+                Assert.AreEqual("STOW 6t TO LOCKER", hud.EconomyPanels.HaulReadinessQuickFixLabelSnapshot);
+                Assert.AreEqual("@inv/move 101/volatiles:6=202", hud.EconomyPanels.HaulReadinessQuickFixCommandSnapshot);
+                Assert.IsFalse(hud.EconomyPanels.IsPostHaulButtonInteractable);
+                Assert.IsTrue(hud.EconomyPanels.TriggerHaulReadinessQuickFixForTests());
+                Assert.AreEqual("@inv/move 101/volatiles:6=202", emitted[emitted.Count - 1]);
+
+                // 4. Fee exceeds available balance -> blocks with short_credits
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 10000,
+                    ""locker"": {
+                        ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
+                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
+                    }
+                }"));
+                hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
+                Assert.AreEqual("short_credits", hud.EconomyPanels.HaulReadinessBlockerKindSnapshot);
+                Assert.IsFalse(hud.EconomyPanels.IsPostHaulButtonInteractable);
+
+                // 5. Ready state -> enables Post Haul, displays 25% Hauler Bond & destination bid proceeds net after fee
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 50000,
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 42, ""published_ic_secs"": 3628800, ""age_ic_hours"": 2, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""volatiles"": [
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Luna Freeport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""bid_qty"": 50, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""locker"": {
+                        ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
+                        ""items"": [ { ""good"": ""volatiles"", ""label"": ""Volatiles"", ""qty"": 12, ""unit"": ""t"", ""reference_minor"": 12000 } ]
+                    }
+                }"));
+                hud.EconomyPanels.RefreshJobsHaulReadiness(trade);
+                Assert.AreEqual("ready", hud.EconomyPanels.HaulReadinessBlockerKindSnapshot);
+                Assert.IsTrue(hud.EconomyPanels.IsPostHaulButtonInteractable);
+                StringAssert.Contains("[HAUL READY]", hud.EconomyPanels.HaulReadinessSummarySnapshot);
+                StringAssert.Contains("Fee 250cr (25.0cr/t)", hud.EconomyPanels.HaulReadinessSummarySnapshot);
+                StringAssert.Contains("25% Bond ~250.00cr (Val ~1000.00cr)", hud.EconomyPanels.HaulReadinessSummarySnapshot);
+                StringAssert.Contains("Luna Freeport Bid ~1800.00cr", hud.EconomyPanels.HaulReadinessSummarySnapshot);
+                StringAssert.Contains("Net +1550.00cr", hud.EconomyPanels.HaulReadinessSummarySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

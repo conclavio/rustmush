@@ -102,6 +102,7 @@
     evaluateCargoRefiningOpportunity,
     evaluateCoopBuyoutForecast,
     evaluateDestinationBackhaulBrief,
+    evaluateHaulPostReadiness,
     evaluateHistoryLiveBookContext,
     evaluatePersonalListingBookAudit,
     evaluatePersonalPostPricing,
@@ -392,6 +393,17 @@
   const modal = $derived(app.tacsim.activeModal);
   const trade = $derived(app.tacsim.trade);
   const st = $derived(trade.stowage);
+  const haulPostReadiness = $derived(
+    evaluateHaulPostReadiness(
+      haulQtyDraft,
+      historyGood,
+      app.tacsim.selectedDestination,
+      haulFeeDraft,
+      trade,
+      st,
+      app.tacsim.goodsById,
+    ),
+  );
   const allQuestTradeNeeds = $derived(
     app.quests.activeTradeNeeds ?? (app.quests.activeTradeNeed ? [app.quests.activeTradeNeed] : []),
   );
@@ -3944,7 +3956,12 @@
                   <button
                     type="button"
                     class="buybtn"
-                    onclick={() =>
+                    disabled={haulPostReadiness !== null && !haulPostReadiness.isReady}
+                    title={haulPostReadiness && !haulPostReadiness.isReady
+                      ? haulPostReadiness.statusText
+                      : "Post a shipper haulage contract from your Port Locker"}
+                    onclick={() => {
+                      if (haulPostReadiness && !haulPostReadiness.isReady) return;
                       onCmd(
                         formatHaulPostCommand(
                           haulQtyDraft,
@@ -3953,7 +3970,8 @@
                           haulFeeDraft,
                           true,
                         ),
-                      )}
+                      );
+                    }}
                   >
                     Post Haul ({historyGood} → {app.tacsim.selectedDestination})
                   </button>
@@ -3971,6 +3989,52 @@
                     Post Escort ({activeCharterHullName || escortHullRef || "no ship"} → {app.tacsim.selectedDestination})
                   </button>
                 </div>
+                {#if haulPostReadiness}
+                  <div
+                    class="haul-readiness-box"
+                    class:ready={haulPostReadiness.isReady}
+                    class:blocked={!haulPostReadiness.isReady}
+                    role="status"
+                    aria-label="shipper haul readiness"
+                  >
+                    <div class="hrb-top">
+                      <span class="hrb-pill" class:ready={haulPostReadiness.isReady}>
+                        {haulPostReadiness.isReady ? "Haul Ready" : "Haul Blocked"}
+                      </span>
+                      <span class="hrb-status">{haulPostReadiness.statusText}</span>
+                      {#if haulPostReadiness.quickFixCommand && haulPostReadiness.quickFixLabel}
+                        {@const fixCmd = haulPostReadiness.quickFixCommand}
+                        <button
+                          type="button"
+                          class="buybtn sm hrb-fix-btn"
+                          onclick={() => {
+                            onCmd(fixCmd);
+                            app.tacsim.requestPortTrade();
+                          }}
+                        >
+                          {haulPostReadiness.quickFixLabel}
+                        </button>
+                      {/if}
+                    </div>
+                    <div class="hrb-econ">
+                      <span>Fee {haulPostReadiness.feeCr}cr ({haulPostReadiness.feePerTonneCr.toFixed(1)}cr/t)</span>
+                      {#if haulPostReadiness.estHaulerBondMinor > 0}
+                        <span>
+                          · 25% Bond ~{formatMinorCredits(haulPostReadiness.estHaulerBondMinor)}
+                          (Val ~{formatMinorCredits(haulPostReadiness.estCargoValueMinor)})
+                        </span>
+                      {/if}
+                      {#if haulPostReadiness.estDestProceedsMinor > 0}
+                        <span>
+                          · {haulPostReadiness.destPortName} Bid ~{formatMinorCredits(haulPostReadiness.estDestProceedsMinor)}
+                          (<strong class:pos={haulPostReadiness.estNetAfterFeeMinor >= 0} class:neg={haulPostReadiness.estNetAfterFeeMinor < 0}>
+                            Net {haulPostReadiness.estNetAfterFeeMinor >= 0 ? "+" : ""}{formatMinorCredits(haulPostReadiness.estNetAfterFeeMinor)}
+                          </strong>)
+                        </span>
+                      {/if}
+                    </div>
+                  </div>
+                {/if}
               </section>
             </div>
           </div>
@@ -11677,6 +11741,71 @@
   }
 
   .irb-delta.neg {
+    color: #fca5a5;
+  }
+
+  .haul-readiness-box {
+    margin-top: 0.45rem;
+    padding: 0.48rem 0.62rem;
+    border-radius: 6px;
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    background: rgba(10, 44, 38, 0.78);
+    color: #d1fae5;
+    font-size: 0.76rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+  }
+
+  .haul-readiness-box.blocked {
+    border-color: rgba(251, 191, 36, 0.52);
+    background: rgba(58, 28, 16, 0.82);
+    color: #fef3c7;
+  }
+
+  .hrb-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.42rem;
+  }
+
+  .hrb-pill {
+    padding: 0.08rem 0.38rem;
+    border-radius: 4px;
+    font-size: 0.67rem;
+    font-weight: 800;
+    background: rgba(180, 83, 9, 0.86);
+    color: #fef3c7;
+  }
+
+  .hrb-pill.ready {
+    background: rgba(16, 102, 74, 0.9);
+    color: #a7f3d0;
+  }
+
+  .hrb-status {
+    flex: 1 1 auto;
+  }
+
+  .hrb-fix-btn {
+    margin-left: auto;
+  }
+
+  .hrb-econ {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.32rem;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: #bae6fd;
+  }
+
+  .hrb-econ strong.pos {
+    color: #6ee7b7;
+  }
+
+  .hrb-econ strong.neg {
     color: #fca5a5;
   }
 </style>

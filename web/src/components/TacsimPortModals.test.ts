@@ -6861,4 +6861,140 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+market/depth tacsim:metals market=stickney");
     r.unmount();
   });
+
+  it("Wave NM: Shipper Haul pre-flight readiness guards locker stock, offers 1-click Open Locker & Stow to Locker fixes, and previews 25% hauler bond & destination bid net", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 10_000,
+      cargoMaxKg: 100_000,
+      cargoL: 12_000,
+      cargoMaxL: 120_000,
+      propellantKg: 40_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 40,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "volatiles", label: "Volatiles", qty: 10, unit: "t", massKg: 10_000 },
+      ],
+    });
+    app.tacsim.trade.stowage.vaultId = 101;
+    app.tacsim.trade.stowage.charterLocked = false;
+    app.tacsim.goodsById = new Map();
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.creditsMinor = 50_000;
+    app.tacsim.selectedDestination = "luna";
+
+    // 1. Unopened Port Locker -> blocks Post Haul and provides 1-click Open Locker (+locker/open)
+    app.tacsim.trade.locker = {
+      open: false,
+      venue: "ceres",
+      vaultId: null,
+      massKg: 0,
+      massLimitKg: 20_000,
+      volumeL: 0,
+      volumeLimitL: 40_000,
+      rateMinor: 500,
+      rateText: "5.00cr",
+      arrearsMinor: 0,
+      arrearsText: "0.00cr",
+      items: [],
+    };
+
+    const r1 = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+    const box1 = screen.getByRole("status", { name: "shipper haul readiness" });
+    expect(box1.textContent).toContain("Haul Blocked");
+    expect(box1.textContent).toContain("No Port Locker open here");
+    const postBtn1 = screen.getByRole("button", { name: /Post Haul \(volatiles → luna\)/i }) as HTMLButtonElement;
+    expect(postBtn1.disabled).toBe(true);
+    await fireEvent.click(within(box1).getByRole("button", { name: "Open Locker" }));
+    expect(onCmd).toHaveBeenCalledWith("+locker/open");
+    r1.unmount();
+
+    // 2. Open locker short on stock (4/10t) while hold carries 10t -> offers 1-click Stow 6t to Locker (@inv/move 101/volatiles:6=202)
+    onCmd.mockClear();
+    app.tacsim.trade.locker = {
+      open: true,
+      venue: "ceres",
+      vaultId: 202,
+      massKg: 4_000,
+      massLimitKg: 20_000,
+      volumeL: 4_000,
+      volumeLimitL: 40_000,
+      rateMinor: 500,
+      rateText: "5.00cr",
+      arrearsMinor: 0,
+      arrearsText: "0.00cr",
+      items: [
+        { good: "volatiles", label: "Volatiles", qty: 4, unit: "t", massKg: 4_000, referenceMinor: 12_000 },
+      ],
+    };
+
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+    const box2 = screen.getByRole("status", { name: "shipper haul readiness" });
+    expect(box2.textContent).toContain("Haul Blocked");
+    expect(box2.textContent).toContain("Locker has 4/10t volatiles");
+    const stowBtn = within(box2).getByRole("button", { name: "Stow 6t to Locker" });
+    await fireEvent.click(stowBtn);
+    expect(onCmd).toHaveBeenCalledWith("@inv/move 101/volatiles:6=202");
+    r2.unmount();
+
+    // 3. Ready locker (12t) + Luna Freeport bulletin bid (180.00cr) -> enables Post Haul and previews 25% Hauler Bond & Net after fee
+    onCmd.mockClear();
+    app.tacsim.trade.locker = {
+      open: true,
+      venue: "ceres",
+      vaultId: 202,
+      massKg: 12_000,
+      massLimitKg: 20_000,
+      volumeL: 12_000,
+      volumeLimitL: 40_000,
+      rateMinor: 500,
+      rateText: "5.00cr",
+      arrearsMinor: 0,
+      arrearsText: "0.00cr",
+      items: [
+        { good: "volatiles", label: "Volatiles", qty: 12, unit: "t", massKg: 12_000, referenceMinor: 12_000 },
+      ],
+    };
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 42,
+      publishedIcSecs: 3_628_800,
+      ageIcHours: 2,
+      cadence: "daily",
+      byGood: {
+        volatiles: [
+          {
+            venue: "luna",
+            portId: "luna",
+            portName: "Luna Freeport",
+            bestBidMinor: 18_000,
+            bestBidText: "180.00cr",
+            bidQty: 50,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+      },
+    };
+
+    const r3 = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+    const box3 = screen.getByRole("status", { name: "shipper haul readiness" });
+    expect(box3.textContent).toContain("Haul Ready");
+    expect(box3.textContent).toContain("Fee 250cr (25.0cr/t)");
+    expect(box3.textContent).toContain("25% Bond ~300.00 Cr");
+    expect(box3.textContent).toContain("Val ~1,200.00 Cr");
+    expect(box3.textContent).toContain("Luna Freeport Bid ~1,800.00 Cr");
+    expect(box3.textContent).toContain("Net +1,550.00 Cr");
+    const postBtn3 = screen.getByRole("button", { name: /Post Haul \(volatiles → luna\)/i }) as HTMLButtonElement;
+    expect(postBtn3.disabled).toBe(false);
+    await fireEvent.click(postBtn3);
+    expect(onCmd).toHaveBeenCalledWith("+haul/post 10 volatiles to=luna fee=250 go");
+    r3.unmount();
+  });
 });

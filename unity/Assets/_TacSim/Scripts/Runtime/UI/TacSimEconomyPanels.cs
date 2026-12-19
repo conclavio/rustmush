@@ -211,6 +211,15 @@ namespace TacSim.UI
 
         private Transform _jobCardsRoot;
         private GameObject _jobCardsPanel;
+        private GameObject _haulReadinessStrip;
+        private Image _haulReadinessStripBg;
+        private Text _haulReadinessLabel;
+        private Button _haulReadinessFixBtn;
+        private Text _haulReadinessFixBtnLbl;
+        private Button _postHaulBtn;
+        private string _haulReadinessQuickFixCmd = string.Empty;
+        private TacSimTradeAndShipState.HaulPostReadiness _latestHaulReadiness;
+        private bool _hasLatestHaulReadiness;
         private Text _jobsOutputText;
         private RectTransform _jobsViewportRect;
         private GameObject _jobsQuestBanner;
@@ -330,6 +339,26 @@ namespace TacSim.UI
         public string FirstOrderDeliverLabelSnapshot => _firstOrderDeliverLabel;
         public int ReadyOrderCollectAllCountSnapshot => _readyOrderCollectCmds.Count;
         public string PersonalListingAuditSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsHaulReadinessStripVisible => _haulReadinessStrip != null && _haulReadinessStrip.activeSelf;
+        public string HaulReadinessSummarySnapshot => _haulReadinessLabel != null ? _haulReadinessLabel.text : string.Empty;
+        public string HaulReadinessBlockerKindSnapshot => _hasLatestHaulReadiness ? _latestHaulReadiness.BlockerKind : string.Empty;
+        public string HaulReadinessQuickFixCommandSnapshot => _haulReadinessQuickFixCmd;
+        public string HaulReadinessQuickFixLabelSnapshot => _haulReadinessFixBtnLbl != null ? _haulReadinessFixBtnLbl.text : string.Empty;
+        public bool IsPostHaulButtonInteractable => _postHaulBtn == null || _postHaulBtn.interactable;
+        public bool TriggerHaulReadinessQuickFixForTests()
+        {
+            if (string.IsNullOrEmpty(_haulReadinessQuickFixCmd)) return false;
+            _emitCommand?.Invoke(_haulReadinessQuickFixCmd);
+            return true;
+        }
+        public void SetHaulDraftInputsForTests(int qty, int feeCr)
+        {
+            if (_haulQtyInput != null && qty > 0)
+                _haulQtyInput.text = qty.ToString(CultureInfo.InvariantCulture);
+            if (_haulFeeInput != null && feeCr > 0)
+                _haulFeeInput.text = feeCr.ToString(CultureInfo.InvariantCulture);
+            RefreshJobsHaulReadiness();
+        }
         public int StalePersonalListingCountSnapshot => _staleListingWithdrawCmds.Count;
         public string FirstRepriceWithdrawCommandSnapshot => _firstRepriceWithdrawCmd;
         public int FirstRepriceSuggestedCrSnapshot => _firstRepriceSuggestedCr;
@@ -796,8 +825,7 @@ namespace TacSim.UI
                         _jobsQuestBannerBg.color = new Color(0.08f, 0.34f, 0.22f, 0.94f);
                 }
             }
-            if (_jobsViewportRect != null)
-                _jobsViewportRect.offsetMax = new Vector2(0f, showJobs ? -176f : -134f);
+            UpdateJobsVerticalLayout();
         }
 
         // Two-click confirmation state for financial / contract commitments (`U-M15`)
@@ -839,6 +867,7 @@ namespace TacSim.UI
             }
             if (_haulGoodBtnLabel != null)
                 _haulGoodBtnLabel.text = $"Good: {SelectedHaulGood}";
+            RefreshJobsHaulReadiness();
         }
 
         public void SetSelectedSurveyId(string surveyId)
@@ -933,6 +962,14 @@ namespace TacSim.UI
             if (_historyDepthText != null) _historyDepthText.text = string.Empty;
             if (_historyLiveStrip != null) _historyLiveStrip.SetActive(false);
             if (_historyLiveLabel != null) _historyLiveLabel.text = string.Empty;
+            _hasLatestHaulReadiness = false;
+            _latestHaulReadiness = default;
+            _haulReadinessQuickFixCmd = string.Empty;
+            if (_haulReadinessStrip != null) _haulReadinessStrip.SetActive(false);
+            if (_haulReadinessLabel != null) _haulReadinessLabel.text = string.Empty;
+            if (_haulReadinessFixBtn != null) _haulReadinessFixBtn.gameObject.SetActive(false);
+            if (_postHaulBtn != null) _postHaulBtn.interactable = true;
+            UpdateJobsVerticalLayout();
             UpdateHistoryVerticalLayout();
             HighlightGoodButtons(0);
         }
@@ -988,6 +1025,123 @@ namespace TacSim.UI
             }
             if (_historyViewportRect != null)
                 _historyViewportRect.offsetMax = new Vector2(0f, y - 2f);
+        }
+
+        private void UpdateJobsVerticalLayout()
+        {
+            float y = -132f;
+            if (_haulReadinessStrip != null && _haulReadinessStrip.activeSelf)
+            {
+                var rt = _haulReadinessStrip.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 36f), new Vector2(0f, y));
+                y -= 40f;
+            }
+            if (_jobsQuestBanner != null && _jobsQuestBanner.activeSelf)
+            {
+                var rt = _jobsQuestBanner.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
+                y -= 42f;
+            }
+            if (_jobCardsPanel != null && _jobCardsPanel.activeSelf)
+            {
+                var rt = _jobCardsPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 152f), new Vector2(0f, y));
+                y -= 156f;
+            }
+            if (_jobsViewportRect != null)
+                _jobsViewportRect.offsetMax = new Vector2(0f, y - 2f);
+        }
+
+        public void RefreshJobsHaulReadiness(TacSimTradeAndShipState tradeState = null)
+        {
+            var trade = tradeState ?? (_resolveTradeState != null ? _resolveTradeState() : null);
+            if (_haulReadinessStrip == null || _haulReadinessLabel == null) return;
+            if (trade == null)
+            {
+                _hasLatestHaulReadiness = false;
+                _latestHaulReadiness = default;
+                _haulReadinessQuickFixCmd = string.Empty;
+                _haulReadinessStrip.SetActive(false);
+                _haulReadinessLabel.text = string.Empty;
+                if (_haulReadinessFixBtn != null) _haulReadinessFixBtn.gameObject.SetActive(false);
+                if (_postHaulBtn != null) _postHaulBtn.interactable = true;
+                UpdateJobsVerticalLayout();
+                return;
+            }
+
+            string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
+            int qty = ResolveHaulQuantity();
+            int fee = ResolveHaulOrEscortFee(250);
+            if (!trade.TryEvaluateHaulPostReadiness(qty, SelectedHaulGood, dest, fee, out var r))
+            {
+                _hasLatestHaulReadiness = false;
+                _latestHaulReadiness = default;
+                _haulReadinessQuickFixCmd = string.Empty;
+                _haulReadinessStrip.SetActive(false);
+                _haulReadinessLabel.text = string.Empty;
+                if (_haulReadinessFixBtn != null) _haulReadinessFixBtn.gameObject.SetActive(false);
+                if (_postHaulBtn != null) _postHaulBtn.interactable = true;
+                UpdateJobsVerticalLayout();
+                return;
+            }
+
+            _hasLatestHaulReadiness = true;
+            _latestHaulReadiness = r;
+            _haulReadinessQuickFixCmd = r.QuickFixCommand ?? string.Empty;
+
+            bool hasFix = !string.IsNullOrEmpty(_haulReadinessQuickFixCmd);
+            string badge = r.IsReady
+                ? "<color=#55EEAA><b>[HAUL READY]</b></color>"
+                : "<color=#FFAA55><b>[HAUL BLOCKED]</b></color>";
+
+            var sb = new StringBuilder(220);
+            sb.Append(badge);
+            sb.Append(' ');
+            sb.Append(MushProtocol.EscapeUnityRichText(r.StatusText));
+            sb.Append(string.Format(
+                CultureInfo.InvariantCulture,
+                "  ·  Fee {0}cr ({1:0.0}cr/t)",
+                r.FeeCr,
+                r.FeePerTonneCr));
+            if (r.EstHaulerBondMinor > 0L)
+            {
+                sb.Append(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "  ·  25% Bond ~{0:0.00}cr (Val ~{1:0.00}cr)",
+                    r.EstHaulerBondMinor / 100m,
+                    r.EstCargoValueMinor / 100m));
+            }
+            if (r.EstDestProceedsMinor > 0L)
+            {
+                string netCol = r.EstNetAfterFeeMinor >= 0L ? "#66EEAA" : "#FF8877";
+                sb.Append(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "  ·  {0} Bid ~{1:0.00}cr (<color={2}>Net {3:+0.00;-0.00;0.00}cr</color>)",
+                    MushProtocol.EscapeUnityRichText(r.DestPortName),
+                    r.EstDestProceedsMinor / 100m,
+                    netCol,
+                    r.EstNetAfterFeeMinor / 100m));
+            }
+
+            _haulReadinessLabel.text = sb.ToString();
+            SetRect(_haulReadinessLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(hasFix ? -184f : -12f, -2f));
+            if (_haulReadinessStripBg != null)
+            {
+                _haulReadinessStripBg.color = r.IsReady
+                    ? new Color(0.05f, 0.16f, 0.20f, 0.96f)
+                    : new Color(0.24f, 0.12f, 0.08f, 0.96f);
+            }
+            if (_haulReadinessFixBtn != null)
+            {
+                _haulReadinessFixBtn.gameObject.SetActive(hasFix);
+                if (hasFix && _haulReadinessFixBtnLbl != null)
+                    _haulReadinessFixBtnLbl.text = r.QuickFixLabel;
+            }
+            if (_postHaulBtn != null)
+                _postHaulBtn.interactable = r.IsReady;
+
+            _haulReadinessStrip.SetActive(true);
+            UpdateJobsVerticalLayout();
         }
 
         public void RefreshHistoryLiveStrip(TacSimTradeAndShipState tradeState = null)
@@ -1799,7 +1953,9 @@ namespace TacSim.UI
             });
             _haulGoodBtnLabel = haulGoodBtn.GetComponentInChildren<Text>();
             _haulQtyInput = CreateMiniInput(paramsRow, "Qty t", "10");
+            _haulQtyInput.onValueChanged.AddListener(_ => RefreshJobsHaulReadiness());
             _haulFeeInput = CreateMiniInput(paramsRow, "Fee cr", "250");
+            _haulFeeInput.onValueChanged.AddListener(_ => RefreshJobsHaulReadiness());
 
             var actRow = CreateRow(JobsTabBody.transform, "JobsActRow", -126f, -88f);
             CreateConfirmButton(
@@ -1826,7 +1982,7 @@ namespace TacSim.UI
                 new Color(0.18f, 0.38f, 0.50f),
                 onFirstClickPreview: () => EmitSurveyAccept(confirm: false),
                 onConfirmed: () => EmitSurveyAccept(confirm: true));
-            CreateConfirmButton(
+            _postHaulBtn = CreateConfirmButton(
                 actRow,
                 "post_haul",
                 "Post Haul",
@@ -1834,6 +1990,13 @@ namespace TacSim.UI
                 new Color(0.22f, 0.42f, 0.48f),
                 onFirstClickPreview: () =>
                 {
+                    if (_hasLatestHaulReadiness && !_latestHaulReadiness.IsReady)
+                    {
+                        DisarmConfirm();
+                        if (_jobsOutputText != null)
+                            _jobsOutputText.text = $"<color=#FFAA55>Cannot post haul: {MushProtocol.EscapeUnityRichText(_latestHaulReadiness.StatusText)}</color>";
+                        return;
+                    }
                     string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
                     int qty = ResolveHaulQuantity();
                     int fee = ResolveHaulOrEscortFee(250);
@@ -1841,6 +2004,12 @@ namespace TacSim.UI
                 },
                 onConfirmed: () =>
                 {
+                    if (_hasLatestHaulReadiness && !_latestHaulReadiness.IsReady)
+                    {
+                        if (_jobsOutputText != null)
+                            _jobsOutputText.text = $"<color=#FFAA55>Cannot post haul: {MushProtocol.EscapeUnityRichText(_latestHaulReadiness.StatusText)}</color>";
+                        return;
+                    }
                     string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
                     int qty = ResolveHaulQuantity();
                     int fee = ResolveHaulOrEscortFee(250);
@@ -1880,6 +2049,22 @@ namespace TacSim.UI
                     _emitCommand?.Invoke($"+escort/post {hull} to={dest} fee={fee} go");
                 });
             CreateButton(actRow, "My Crew", new Color(0.22f, 0.32f, 0.44f), () => _emitCommand?.Invoke("+sortie/contract"));
+
+            _haulReadinessStrip = CreatePanel(JobsTabBody.transform, "HaulPostReadinessStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -168f), new Vector2(0f, -132f), new Color(0.05f, 0.16f, 0.20f, 0.96f));
+            _haulReadinessStripBg = _haulReadinessStrip.GetComponent<Image>();
+            CreatePanel(_haulReadinessStrip.transform, "HaulReadinessAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.32f, 0.88f, 0.72f, 1f));
+            _haulReadinessLabel = CreateText(_haulReadinessStrip.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+            _haulReadinessLabel.supportRichText = true;
+            _haulReadinessLabel.resizeTextForBestFit = true;
+            _haulReadinessLabel.resizeTextMinSize = 9;
+            _haulReadinessLabel.resizeTextMaxSize = 11;
+            SetRect(_haulReadinessLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-184f, -2f));
+            _haulReadinessFixBtn = CreateButton(_haulReadinessStrip.transform, "OPEN LOCKER", new Color(0.16f, 0.52f, 0.36f), () => TriggerHaulReadinessQuickFixForTests());
+            _haulReadinessFixBtnLbl = _haulReadinessFixBtn.GetComponentInChildren<Text>();
+            if (_haulReadinessFixBtnLbl != null) _haulReadinessFixBtnLbl.fontSize = 10;
+            SetRect(_haulReadinessFixBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-176f, 4f), new Vector2(-8f, -4f));
+            _haulReadinessFixBtn.gameObject.SetActive(false);
+            _haulReadinessStrip.SetActive(false);
 
             _jobsQuestBanner = CreatePanel(JobsTabBody.transform, "JobsQuestBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -170f), new Vector2(0f, -132f), new Color(0.32f, 0.24f, 0.08f, 0.94f));
             _jobsQuestBannerBg = _jobsQuestBanner.GetComponent<Image>();
@@ -2338,14 +2523,12 @@ namespace TacSim.UI
             if (_jobCardsRoot == null || _jobCardsPanel == null) return;
             if (totalCards == 0)
             {
-                if (_jobsViewportRect != null)
-                    _jobsViewportRect.offsetMax = new Vector2(0f, IsJobsQuestBannerVisible ? -176f : -134f);
+                UpdateJobsVerticalLayout();
                 return;
             }
 
             _jobCardsPanel.SetActive(true);
-            if (_jobsViewportRect != null)
-                _jobsViewportRect.offsetMax = new Vector2(0f, -292f);
+            UpdateJobsVerticalLayout();
 
             // Wave K: Sortie Roster & Launch Board cards (drafts, preflight lights, slot launch/seat/recover)
             if (sortieBoard.HasData)
