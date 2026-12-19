@@ -25,19 +25,29 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use tokio::process::Command;
 
 use crate::app::AppState;
 
 /// Hard request body cap for `POST /api/content-studio/pr` (4 MiB).
 pub(crate) const CONTENT_PR_BODY_LIMIT_BYTES: usize = 4 * 1024 * 1024;
+
+/// Minimum length for `RUSTMUSH_CONTENT_PR_TOKEN` (B-111).
+const MIN_PR_TOKEN_BYTES: usize = 32;
+
+/// Timeout for local git subprocesses (`rev-parse`, `worktree`, `add`, `diff`, `commit`).
+const LOCAL_GIT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Timeout for network-bound subprocesses (`git fetch`, `git push`, `gh pr create`).
+const REMOTE_CMD_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Maximum files accepted in a single PR submission.
 const MAX_PR_FILES: usize = 32;
@@ -120,6 +130,8 @@ struct PreflightPrFile {
     path: String,
     #[serde(default)]
     baseline_content: Option<String>,
+    #[serde(default)]
+    baseline_sha256: Option<String>,
     content: String,
 }
 
@@ -210,6 +222,12 @@ fn authorize_request(
             "Content Studio PR token is not configured on this server.",
         ));
     };
+    if expected_token.len() < MIN_PR_TOKEN_BYTES {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Content Studio PR token must be at least 32 bytes.",
+        ));
+    }
     let Some(presented) = bearer_token(headers) else {
         return Err((
             StatusCode::UNAUTHORIZED,
@@ -235,39 +253,25 @@ fn validate_staged_file_content(norm_path: &str, content: &str) -> Result<(), St
                 "File `{norm_path}` must contain a JSON object root."
             ));
         }
-        if let Some(manifest) = parsed.get("manifest") {
-            let valid_id = manifest
-                .get("id")
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|s| !s.trim().is_empty());
-            if !manifest.is_object() || !valid_id {
-                return Err(format!(
-                    "File `{norm_path}` manifest must be an object with a non-empty string `id`."
-                ));
-            }
-            if let Some(ver) = manifest.get("version")
-                && !ver.as_u64().is_some_and(|v| v >= 1)
-            {
-                return Err(format!(
-                    "File `{norm_path}` manifest `version` must be a positive integer."
-                ));
-            }
+        if parsed.get("manifest").is_some() {
+            // B-115 (Decision 4): enforce canonical schema and cryptographic digest via
+            // the engine's own pack loader so unsigned or tampered packs cannot enter a PR.
+            mush_content::load_pack(content).map_err(|err| {
+                format!(
+                    "File `{norm_path}` failed pack verification (sign with Check first): {err}"
+                )
+            })?;
         }
     } else if norm_path.ends_with(".rhai") {
         if content.trim().is_empty() {
             return Err(format!("File `{norm_path}` Rhai source cannot be empty."));
         }
-        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(content)
-            && let Some(obj) = parsed.as_object()
-        {
-            let is_mind_wrapper = obj.get("kind").and_then(serde_json::Value::as_str)
-                == Some("mind_script")
-                || (obj.contains_key("source") && obj.contains_key("repo_path"));
-            if is_mind_wrapper {
-                return Err(format!(
-                    "File `{norm_path}` contains a JSON mind_script wrapper instead of raw Rhai source."
-                ));
-            }
+        // B-67: refuse any `.rhai` payload that parses as a JSON object (e.g. an unwrapped
+        // mind_script transport envelope).
+        if serde_json::from_str::<serde_json::Value>(content).is_ok_and(|v| v.is_object()) {
+            return Err(format!(
+                "File `{norm_path}` parses as a JSON object instead of raw Rhai source."
+            ));
         }
     }
     Ok(())
@@ -391,13 +395,57 @@ fn validate_ref_name(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_owned())
 }
 
-async fn run_git(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
-        .args(args)
+fn random_hex_suffix(byte_len: usize) -> String {
+    let mut buf = vec![0_u8; byte_len];
+    if getrandom::fill(&mut buf).is_err() {
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        for (idx, slot) in buf.iter_mut().enumerate() {
+            *slot = ((ts >> ((idx % 16) * 8)) & 0xff) as u8;
+        }
+    }
+    let mut out = String::with_capacity(byte_len * 2);
+    for b in buf {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+fn shell_single_quote(raw: &str) -> String {
+    format!("'{}'", raw.replace('\'', "'\\''"))
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest: [u8; 32] = Sha256::digest(bytes).into();
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+async fn run_git_with_timeout(
+    repo_dir: &Path,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<String, String> {
+    let mut cmd = Command::new("git");
+    cmd.args(args)
         .current_dir(repo_dir)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .output()
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(timeout, cmd.output())
         .await
+        .map_err(|_| {
+            format!(
+                "git {} timed out after {}s",
+                args.join(" "),
+                timeout.as_secs()
+            )
+        })?
         .map_err(|e| format!("failed to execute git: {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
@@ -408,23 +456,53 @@ async fn run_git(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-async fn gh_is_available(repo_dir: &Path) -> bool {
-    Command::new("gh")
-        .arg("--version")
-        .current_dir(repo_dir)
-        .output()
+async fn run_git(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
+    run_git_with_timeout(repo_dir, args, LOCAL_GIT_TIMEOUT).await
+}
+
+/// Resolve `base_branch` to a commit SHA, performing a best-effort remote fetch
+/// when an `origin` remote is configured and preferring `refs/remotes/origin/<base>`
+/// over a stale local branch (B-112). Never silently falls back to `HEAD`.
+async fn resolve_base_branch_sha(repo_dir: &Path, base_branch: &str) -> Result<String, String> {
+    if run_git(repo_dir, &["remote", "get-url", "origin"])
         .await
-        .is_ok_and(|o| o.status.success())
+        .is_ok()
+    {
+        let _ = run_git_with_timeout(
+            repo_dir,
+            &["fetch", "--no-tags", "origin", base_branch],
+            REMOTE_CMD_TIMEOUT,
+        )
+        .await;
+        let remote_spec = format!("refs/remotes/origin/{base_branch}^{{commit}}");
+        if let Ok(sha) = run_git(repo_dir, &["rev-parse", "--verify", &remote_spec]).await {
+            return Ok(sha);
+        }
+    }
+    let local_spec = format!("{base_branch}^{{commit}}");
+    run_git(repo_dir, &["rev-parse", "--verify", &local_spec]).await
+}
+
+async fn gh_is_available(repo_dir: &Path) -> bool {
+    let mut cmd = Command::new("gh");
+    cmd.arg("--version")
+        .current_dir(repo_dir)
+        .kill_on_drop(true);
+    tokio::time::timeout(LOCAL_GIT_TIMEOUT, cmd.output())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .is_some_and(|o| o.status.success())
 }
 
 async fn cleanup_worktree(repo_dir: &Path, worktree_dir: &Path) {
     let wt_str = worktree_dir.to_string_lossy().to_string();
-    let _ = Command::new("git")
-        .args(["worktree", "remove", "--force", &wt_str])
+    let mut cmd = Command::new("git");
+    cmd.args(["worktree", "remove", "--force", &wt_str])
         .current_dir(repo_dir)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .output()
-        .await;
+        .kill_on_drop(true);
+    let _ = tokio::time::timeout(LOCAL_GIT_TIMEOUT, cmd.output()).await;
     let _ = tokio::fs::remove_dir_all(worktree_dir).await;
 }
 
@@ -561,7 +639,7 @@ pub(crate) async fn submit_content_pr(
         validated_files.push((norm_path, normalized_content));
     }
 
-    let base_sha = match run_git(&repo_dir, &["rev-parse", &base_branch]).await {
+    let base_sha = match resolve_base_branch_sha(&repo_dir, &base_branch).await {
         Ok(sha) => sha,
         Err(err) => {
             return err_json(
@@ -571,8 +649,9 @@ pub(crate) async fn submit_content_pr(
         }
     };
 
-    // Provision a unique sequence number for both isolated worktree dir and branch collision suffix.
+    // Provision a unique sequence + cryptographic random suffix for isolated worktree & branch collision safety (B-146).
     let seq = NEXT_WORKTREE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let rand_tag = random_hex_suffix(8);
     let slug = sanitize_branch_slug(if req.branch_slug.trim().is_empty() {
         &req.title
     } else {
@@ -595,21 +674,8 @@ pub(crate) async fn submit_content_pr(
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        branch = format!("content-studio/{slug}-{ts}");
-        if run_git(
-            &repo_dir,
-            &[
-                "show-ref",
-                "--verify",
-                "--quiet",
-                &format!("refs/heads/{branch}"),
-            ],
-        )
-        .await
-        .is_ok()
-        {
-            branch = format!("content-studio/{slug}-{ts}-{seq}");
-        }
+        let short_rand = rand_tag.get(..6).unwrap_or(&rand_tag);
+        branch = format!("content-studio/{slug}-{ts}-{seq}-{short_rand}");
     }
 
     let cleaned_title: String = req
@@ -633,42 +699,66 @@ pub(crate) async fn submit_content_pr(
         req.body.trim().chars().take(8_192).collect()
     };
 
-    // Provision an isolated temporary worktree so the host checkout is never dirtied.
+    // Provision an unpredictable isolated temporary worktree so the host checkout is never dirtied (B-146).
     let pid = std::process::id();
-    let worktree_dir = std::env::temp_dir().join(format!("rustmush-cs-pr-{pid}-{seq}"));
-    let wt_str = worktree_dir.to_string_lossy().to_string();
+    let worktree_dir = std::env::temp_dir().join(format!("rustmush-cs-pr-{pid}-{seq}-{rand_tag}"));
+    let push_enabled = state.config.content_studio_pr_push;
+    let dry_run = req.dry_run;
 
-    if let Err(err) = run_git(
-        &repo_dir,
-        &["worktree", "add", "--detach", &wt_str, &base_sha],
-    )
-    .await
-    {
-        return err_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("Failed to create isolated git worktree: {err}"),
-        );
-    }
+    // B-110: run the entire worktree lifecycle inside a spawned task so a client
+    // disconnect never cancels cleanup_worktree or strands git/gh subprocesses.
+    let task_result = tokio::spawn(async move {
+        let wt_str = worktree_dir.to_string_lossy().to_string();
+        if let Err(err) = run_git(
+            &repo_dir,
+            &["worktree", "add", "--detach", &wt_str, &base_sha],
+        )
+        .await
+        {
+            cleanup_worktree(&repo_dir, &worktree_dir).await;
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to create isolated git worktree: {err}"),
+            ));
+        }
 
-    let result = apply_in_worktree(
-        &repo_dir,
-        &worktree_dir,
-        &branch,
-        &base_branch,
-        &base_sha,
-        &title,
-        &body,
-        req.dry_run,
-        state.config.content_studio_pr_push,
-        &validated_files,
-    )
+        let result = apply_in_worktree(
+            &repo_dir,
+            &worktree_dir,
+            &slug,
+            &branch,
+            &base_branch,
+            &base_sha,
+            &title,
+            &body,
+            dry_run,
+            push_enabled,
+            &validated_files,
+        )
+        .await;
+
+        cleanup_worktree(&repo_dir, &worktree_dir).await;
+
+        // B-146: once pushed to origin, prune the temporary local branch so branches
+        // do not pile up indefinitely in the server checkout.
+        if let Ok(ref resp) = result
+            && resp.pushed
+            && !resp.dry_run
+        {
+            let _ = run_git(&repo_dir, &["branch", "-D", &resp.branch]).await;
+        }
+
+        result
+    })
     .await;
 
-    cleanup_worktree(&repo_dir, &worktree_dir).await;
-
-    match result {
-        Ok(resp) => (StatusCode::OK, Json(resp)).into_response(),
-        Err((status, msg)) => err_json(status, &msg),
+    match task_result {
+        Ok(Ok(resp)) => (StatusCode::OK, Json(resp)).into_response(),
+        Ok(Err((status, msg))) => err_json(status, &msg),
+        Err(join_err) => err_json(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Content Studio PR task terminated unexpectedly: {join_err}"),
+        ),
     }
 }
 
@@ -676,7 +766,8 @@ pub(crate) async fn submit_content_pr(
 async fn apply_in_worktree(
     repo_dir: &Path,
     worktree_dir: &Path,
-    branch: &str,
+    slug: &str,
+    initial_branch: &str,
     base_branch: &str,
     base_sha: &str,
     title: &str,
@@ -763,22 +854,21 @@ async fn apply_in_worktree(
         (raw_diff, false)
     };
 
-    let safe_title: String = title
-        .chars()
-        .map(|c| match c {
-            '"' | '`' | '$' | '\\' | '\n' | '\r' => '\'',
-            _ => c,
-        })
-        .collect();
-    let next_command = format!(
-        "git push -u origin {branch} && gh pr create --base {base_branch} --head {branch} --title \"{safe_title}\""
-    );
+    let format_next_cmd = |branch_name: &str| {
+        format!(
+            "git push -u origin {} && gh pr create --base {} --head {} --title {}",
+            shell_single_quote(branch_name),
+            shell_single_quote(base_branch),
+            shell_single_quote(branch_name),
+            shell_single_quote(title),
+        )
+    };
 
     if dry_run {
         return Ok(SubmitContentPrResp {
             ok: true,
             dry_run: true,
-            branch: branch.to_owned(),
+            branch: initial_branch.to_owned(),
             base_branch: base_branch.to_owned(),
             base_sha: base_sha.to_owned(),
             commit_sha: None,
@@ -787,7 +877,7 @@ async fn apply_in_worktree(
             diff_truncated,
             pushed: false,
             pr_url: None,
-            next_command,
+            next_command: format_next_cmd(initial_branch),
         });
     }
 
@@ -798,9 +888,23 @@ async fn apply_in_worktree(
         ));
     }
 
-    run_git(worktree_dir, &["checkout", "-b", branch])
+    let mut branch = initial_branch.to_owned();
+    if run_git(worktree_dir, &["checkout", "-b", &branch])
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        .is_err()
+    {
+        // B-146: concurrent submission claimed the initial branch name; pick a fresh unique branch and retry.
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let retry_seq = NEXT_WORKTREE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let rand_short = random_hex_suffix(4);
+        branch = format!("content-studio/{slug}-{ts}-{retry_seq}-{rand_short}");
+        run_git(worktree_dir, &["checkout", "-b", &branch])
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    }
+    let next_command = format_next_cmd(&branch);
     run_git(
         worktree_dir,
         &[
@@ -825,28 +929,43 @@ async fn apply_in_worktree(
     let mut pushed = false;
     let mut pr_url = None;
     if push_enabled {
-        run_git(worktree_dir, &["push", "-u", "origin", branch])
-            .await
-            .map_err(|e| (StatusCode::BAD_GATEWAY, format!("git push failed: {e}")))?;
+        run_git_with_timeout(
+            worktree_dir,
+            &["push", "-u", "origin", &branch],
+            REMOTE_CMD_TIMEOUT,
+        )
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("git push failed: {e}")))?;
         pushed = true;
 
         if gh_is_available(repo_dir).await {
-            let gh_out = Command::new("gh")
+            let mut gh_cmd = Command::new("gh");
+            gh_cmd
                 .args([
                     "pr",
                     "create",
                     "--base",
                     base_branch,
                     "--head",
-                    branch,
+                    &branch,
                     "--title",
                     title,
                     "--body",
                     body,
                 ])
                 .current_dir(worktree_dir)
-                .output()
+                .kill_on_drop(true);
+            let gh_out = tokio::time::timeout(REMOTE_CMD_TIMEOUT, gh_cmd.output())
                 .await
+                .map_err(|_| {
+                    (
+                        StatusCode::GATEWAY_TIMEOUT,
+                        format!(
+                            "gh pr create timed out after {}s",
+                            REMOTE_CMD_TIMEOUT.as_secs()
+                        ),
+                    )
+                })?
                 .map_err(|e| (StatusCode::BAD_GATEWAY, format!("failed to run gh: {e}")))?;
             if gh_out.status.success() {
                 let url = String::from_utf8_lossy(&gh_out.stdout).trim().to_owned();
@@ -863,7 +982,7 @@ async fn apply_in_worktree(
     Ok(SubmitContentPrResp {
         ok: true,
         dry_run: false,
-        branch: branch.to_owned(),
+        branch,
         base_branch: base_branch.to_owned(),
         base_sha: base_sha.to_owned(),
         commit_sha: Some(commit_sha),
@@ -883,12 +1002,14 @@ fn normalize_text_for_compare(raw: &str) -> String {
 
 async fn read_git_blob_at(repo_dir: &Path, rev: &str, rel_path: &str) -> Option<String> {
     let spec = format!("{rev}:{rel_path}");
-    let output = Command::new("git")
-        .args(["show", &spec])
+    let mut cmd = Command::new("git");
+    cmd.args(["show", &spec])
         .current_dir(repo_dir)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .output()
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(LOCAL_GIT_TIMEOUT, cmd.output())
         .await
+        .ok()?
         .ok()?;
     if !output.status.success() {
         return None;
@@ -994,24 +1115,88 @@ async fn evaluate_preflight_file(
 
     let norm_upstream = normalize_text_for_compare(&upstream_text);
     let norm_content = normalize_text_for_compare(&file.content);
-    if norm_upstream == norm_content {
+    let upstream_json = norm_path
+        .ends_with(".json")
+        .then(|| serde_json::from_str::<serde_json::Value>(&upstream_text).ok())
+        .flatten();
+    let content_json = norm_path
+        .ends_with(".json")
+        .then(|| serde_json::from_str::<serde_json::Value>(&file.content).ok())
+        .flatten();
+
+    // B-114: compare parsed JSON values when available so formatting differences alone
+    // do not register as edits or false upstream drift.
+    let same_as_upstream = norm_upstream == norm_content
+        || upstream_json
+            .as_ref()
+            .zip(content_json.as_ref())
+            .is_some_and(|(a, b)| a == b);
+    if same_as_upstream {
         return (
             PreflightFileReport {
                 path: norm_path,
                 status: "unchanged".to_owned(),
                 upstream_exists: true,
-                detail: "Matches base branch verbatim.".to_owned(),
+                detail: "Matches base branch.".to_owned(),
             },
             false,
             false,
         );
     }
 
-    if let Some(ref baseline) = file.baseline_content
+    if let Some(ref baseline_hash) = file.baseline_sha256 {
+        let clean_hash = baseline_hash.trim().to_ascii_lowercase();
+        if !clean_hash.is_empty() {
+            if clean_hash.len() != 64
+                || !clean_hash
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            {
+                return (
+                    PreflightFileReport {
+                        path: norm_path,
+                        status: "invalid".to_owned(),
+                        upstream_exists: true,
+                        detail: "baseline_sha256 must be 64 lowercase hex characters.".to_owned(),
+                    },
+                    false,
+                    true,
+                );
+            }
+            let raw_lf = format!("{norm_upstream}\n");
+            let matches_raw = sha256_hex(norm_upstream.as_bytes()) == clean_hash
+                || sha256_hex(raw_lf.as_bytes()) == clean_hash;
+            let matches_canonical = upstream_json
+                .as_ref()
+                .and_then(|v| serde_json::to_string(v).ok())
+                .is_some_and(|canon| sha256_hex(canon.as_bytes()) == clean_hash);
+            if !matches_raw && !matches_canonical {
+                return (
+                    PreflightFileReport {
+                        path: norm_path,
+                        status: "upstream_drift".to_owned(),
+                        upstream_exists: true,
+                        detail: "Base branch file changed since baseline hash was captured; reload or merge before submitting PR.".to_owned(),
+                    },
+                    true,
+                    false,
+                );
+            }
+        }
+    } else if let Some(ref baseline) = file.baseline_content
         && !baseline.trim().is_empty()
     {
         let norm_baseline = normalize_text_for_compare(baseline);
-        if norm_baseline != norm_upstream {
+        let baseline_matches_upstream = norm_baseline == norm_upstream
+            || upstream_json
+                .as_ref()
+                .zip(
+                    serde_json::from_str::<serde_json::Value>(baseline)
+                        .ok()
+                        .as_ref(),
+                )
+                .is_some_and(|(a, b)| a == b);
+        if !baseline_matches_upstream {
             return (
                 PreflightFileReport {
                     path: norm_path,
@@ -1057,10 +1242,6 @@ pub(crate) async fn preflight_content_pr(
         );
     }
 
-    let explicit_base = req
-        .base_branch
-        .as_deref()
-        .is_some_and(|s| !s.trim().is_empty());
     let base_branch_raw = req
         .base_branch
         .as_deref()
@@ -1071,27 +1252,16 @@ pub(crate) async fn preflight_content_pr(
         Err(msg) => return err_json(StatusCode::BAD_REQUEST, &msg),
     };
 
-    let base_sha = match run_git(
-        &repo_dir,
-        &[
-            "rev-parse",
-            "--verify",
-            &format!("{base_branch}^{{commit}}"),
-        ],
-    )
-    .await
-    {
+    // B-112: resolve base branch via remote/local ref and always return 400 if
+    // missing instead of silently comparing against HEAD.
+    let base_sha = match resolve_base_branch_sha(&repo_dir, &base_branch).await {
         Ok(sha) => sha,
-        Err(err) if explicit_base => {
+        Err(err) => {
             return err_json(
                 StatusCode::BAD_REQUEST,
                 &format!("Cannot resolve base branch `{base_branch}`: {err}"),
             );
         }
-        Err(_) => match run_git(&repo_dir, &["rev-parse", "HEAD"]).await {
-            Ok(sha) => sha,
-            Err(err) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, &err),
-        },
     };
 
     let mut reports = Vec::with_capacity(req.files.len());

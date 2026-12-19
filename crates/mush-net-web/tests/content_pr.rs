@@ -11,6 +11,32 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use common::{MockWebHooks, spawn_server, test_config};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+
+const TEST_TOKEN_1: &str = "studio-secret-token-42-padding-for-32-bytes";
+const TEST_TOKEN_2: &str = "preflight-secret-99-padding-for-32-bytes-ok";
+const TEST_TOKEN_3: &str = "size-budget-token-51-padding-for-32-bytes!";
+const TEST_TOKEN_4: &str = "rhai-guard-token-69-padding-for-32-bytes!!";
+const TEST_TOKEN_5: &str = "hardening-token-102-padding-for-32-bytes!!";
+const TEST_TOKEN_6: &str = "security-t12-token-padding-at-least-32-chr";
+
+fn make_signed_pack_json(id: &str, version: u32) -> String {
+    let mut doc = json!({
+        "manifest": {
+            "id": id,
+            "version": version,
+            "kind": "rules_definition",
+            "digest": "0".repeat(64),
+            "requires": []
+        },
+        "entries": {}
+    });
+    let raw = serde_json::to_string_pretty(&doc).expect("serialize unsigned");
+    let pack = mush_content::parse_pack(&raw).expect("parse pack");
+    let digest = pack.computed_digest().expect("digest").to_hex();
+    doc["manifest"]["digest"] = json!(digest);
+    format!("{}\n", serde_json::to_string_pretty(&doc).expect("pretty"))
+}
 
 static TEMP_REPO_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -102,7 +128,7 @@ async fn content_pr_coordinator_enforces_auth_allowlist_dry_run_and_isolated_com
     let mut cfg = test_config();
     cfg.auth_burst = 0;
     cfg.content_studio_repo_dir = Some(repo.dir.clone());
-    cfg.content_studio_pr_token = Some("studio-secret-token-42".to_owned());
+    cfg.content_studio_pr_token = Some(TEST_TOKEN_1.to_owned());
     cfg.content_studio_pr_base_branch = "main".to_owned();
     cfg.content_studio_pr_push = false;
     let addr = spawn_server(hooks, cfg).await;
@@ -131,7 +157,7 @@ async fn content_pr_coordinator_enforces_auth_allowlist_dry_run_and_isolated_com
     // 2. Authorized repo-status returns enabled metadata
     let ok_status = client
         .get(format!("http://{addr}/api/content-studio/repo-status"))
-        .bearer_auth("studio-secret-token-42")
+        .bearer_auth(TEST_TOKEN_1)
         .send()
         .await
         .expect("ok repo-status");
@@ -154,7 +180,7 @@ async fn content_pr_coordinator_enforces_auth_allowlist_dry_run_and_isolated_com
     ] {
         let resp = client
             .post(format!("http://{addr}/api/content-studio/pr"))
-            .bearer_auth("studio-secret-token-42")
+            .bearer_auth(TEST_TOKEN_1)
             .json(&bad_req)
             .send()
             .await
@@ -170,7 +196,7 @@ async fn content_pr_coordinator_enforces_auth_allowlist_dry_run_and_isolated_com
     let updated_dray = "{\n  \"label\": \"Dray Mk2\"\n}\n";
     let dry_resp = client
         .post(format!("http://{addr}/api/content-studio/pr"))
-        .bearer_auth("studio-secret-token-42")
+        .bearer_auth(TEST_TOKEN_1)
         .json(&json!({
             "branch_slug": "dray-mk2",
             "title": "feat(content): upgrade Dray label",
@@ -204,7 +230,7 @@ async fn content_pr_coordinator_enforces_auth_allowlist_dry_run_and_isolated_com
     // 5. Real commit creates isolated content-studio/dray-mk2 branch and keeps main clean
     let commit_resp = client
         .post(format!("http://{addr}/api/content-studio/pr"))
-        .bearer_auth("studio-secret-token-42")
+        .bearer_auth(TEST_TOKEN_1)
         .json(&json!({
             "branch_slug": "dray-mk2",
             "title": "feat(content): upgrade Dray label",
@@ -261,7 +287,7 @@ async fn content_pr_preflight_detects_clean_new_unchanged_upstream_drift_and_stu
     let mut cfg = test_config();
     cfg.auth_burst = 0;
     cfg.content_studio_repo_dir = Some(repo.dir.clone());
-    cfg.content_studio_pr_token = Some("preflight-secret-99".to_owned());
+    cfg.content_studio_pr_token = Some(TEST_TOKEN_2.to_owned());
     cfg.content_studio_pr_base_branch = "main".to_owned();
     cfg.content_studio_pr_push = false;
     let addr = spawn_server(hooks, cfg).await;
@@ -270,7 +296,7 @@ async fn content_pr_preflight_detects_clean_new_unchanged_upstream_drift_and_stu
     // First create one content-studio branch so the branch monitor sees it
     let commit_resp = client
         .post(format!("http://{addr}/api/content-studio/pr"))
-        .bearer_auth("preflight-secret-99")
+        .bearer_auth(TEST_TOKEN_2)
         .json(&json!({
             "branch_slug": "station-pass",
             "title": "feat(content): station pass",
@@ -288,7 +314,7 @@ async fn content_pr_preflight_detects_clean_new_unchanged_upstream_drift_and_stu
     // Run preflight with clean edit, new file, unchanged file, and drifted baseline
     let pf_resp = client
         .post(format!("http://{addr}/api/content-studio/preflight"))
-        .bearer_auth("preflight-secret-99")
+        .bearer_auth(TEST_TOKEN_2)
         .json(&json!({
             "base_branch": "main",
             "files": [
@@ -322,7 +348,7 @@ async fn content_pr_preflight_detects_clean_new_unchanged_upstream_drift_and_stu
     // When baseline matches upstream main verbatim, status is clean and ok=true
     let clean_resp = client
         .post(format!("http://{addr}/api/content-studio/preflight"))
-        .bearer_auth("preflight-secret-99")
+        .bearer_auth(TEST_TOKEN_2)
         .json(&json!({
             "base_branch": "main",
             "files": [
@@ -350,7 +376,7 @@ async fn content_pr_coordinator_accepts_large_corridor_pack_over_256kib_and_reje
     let mut cfg = test_config();
     cfg.auth_burst = 0;
     cfg.content_studio_repo_dir = Some(repo.dir.clone());
-    cfg.content_studio_pr_token = Some("size-budget-token-51".to_owned());
+    cfg.content_studio_pr_token = Some(TEST_TOKEN_3.to_owned());
     cfg.content_studio_pr_base_branch = "main".to_owned();
     let addr = spawn_server(hooks, cfg).await;
     let client = reqwest::Client::new();
@@ -358,7 +384,7 @@ async fn content_pr_coordinator_accepts_large_corridor_pack_over_256kib_and_reje
     // repo-status publishes the 1 MiB per-file budget and 32-file cap
     let status_resp = client
         .get(format!("http://{addr}/api/content-studio/repo-status"))
-        .bearer_auth("size-budget-token-51")
+        .bearer_auth(TEST_TOKEN_3)
         .send()
         .await
         .expect("repo-status");
@@ -372,7 +398,7 @@ async fn content_pr_coordinator_accepts_large_corridor_pack_over_256kib_and_reje
     let large_corridor_json = format!("{{\"note\":\"{padding_300k}\"}}\n");
     let pf_ok = client
         .post(format!("http://{addr}/api/content-studio/preflight"))
-        .bearer_auth("size-budget-token-51")
+        .bearer_auth(TEST_TOKEN_3)
         .json(&json!({
             "base_branch": "main",
             "files": [{ "path": "lane/ceres_phobos.json", "content": large_corridor_json }]
@@ -387,7 +413,7 @@ async fn content_pr_coordinator_accepts_large_corridor_pack_over_256kib_and_reje
 
     let dry_ok = client
         .post(format!("http://{addr}/api/content-studio/pr"))
-        .bearer_auth("size-budget-token-51")
+        .bearer_auth(TEST_TOKEN_3)
         .json(&json!({
             "branch_slug": "corridor-edit",
             "title": "feat(content): update corridor pack",
@@ -404,7 +430,7 @@ async fn content_pr_coordinator_accepts_large_corridor_pack_over_256kib_and_reje
     let too_large_json = format!("{{\"note\":\"{padding_over_1m}\"}}\n");
     let pr_reject = client
         .post(format!("http://{addr}/api/content-studio/pr"))
-        .bearer_auth("size-budget-token-51")
+        .bearer_auth(TEST_TOKEN_3)
         .json(&json!({
             "branch_slug": "oversized",
             "dry_run": true,
@@ -417,7 +443,7 @@ async fn content_pr_coordinator_accepts_large_corridor_pack_over_256kib_and_reje
 
     let pf_reject = client
         .post(format!("http://{addr}/api/content-studio/preflight"))
-        .bearer_auth("size-budget-token-51")
+        .bearer_auth(TEST_TOKEN_3)
         .json(&json!({
             "base_branch": "main",
             "files": [{ "path": "lane/ceres_phobos.json", "content": too_large_json }]
@@ -440,7 +466,7 @@ async fn content_pr_coordinator_accepts_raw_rhai_and_rejects_json_mind_wrapper_o
     let mut cfg = test_config();
     cfg.auth_burst = 0;
     cfg.content_studio_repo_dir = Some(repo.dir.clone());
-    cfg.content_studio_pr_token = Some("rhai-guard-token-69".to_owned());
+    cfg.content_studio_pr_token = Some(TEST_TOKEN_4.to_owned());
     cfg.content_studio_pr_base_branch = "main".to_owned();
     let addr = spawn_server(hooks, cfg).await;
     let client = reqwest::Client::new();
@@ -449,7 +475,7 @@ async fn content_pr_coordinator_accepts_raw_rhai_and_rejects_json_mind_wrapper_o
     let raw_rhai = "fn think(s) {\n  // patrol escort mind\n  trace(\"ok\");\n}\n";
     let pf_rhai = client
         .post(format!("http://{addr}/api/content-studio/preflight"))
-        .bearer_auth("rhai-guard-token-69")
+        .bearer_auth(TEST_TOKEN_4)
         .json(&json!({
             "base_branch": "main",
             "files": [{ "path": "minds/patrol_escort.rhai", "content": raw_rhai }]
@@ -464,7 +490,7 @@ async fn content_pr_coordinator_accepts_raw_rhai_and_rejects_json_mind_wrapper_o
 
     let pr_rhai = client
         .post(format!("http://{addr}/api/content-studio/pr"))
-        .bearer_auth("rhai-guard-token-69")
+        .bearer_auth(TEST_TOKEN_4)
         .json(&json!({
             "branch_slug": "patrol-mind",
             "title": "feat(content): add patrol mind",
@@ -484,41 +510,45 @@ async fn content_pr_coordinator_accepts_raw_rhai_and_rejects_json_mind_wrapper_o
     );
     assert!(committed_rhai.starts_with("fn think(s)"));
 
-    // 2. Accidental JSON mind_script wrapper sent to a .rhai file is rejected by both /pr and /preflight
-    let wrapped = "{\"kind\":\"mind_script\",\"repo_path\":\"minds/patrol_escort.rhai\",\"source\":\"fn think(s) {}\"}\n";
-    let pr_bad_rhai = client
-        .post(format!("http://{addr}/api/content-studio/pr"))
-        .bearer_auth("rhai-guard-token-69")
-        .json(&json!({
-            "branch_slug": "bad-rhai",
-            "dry_run": true,
-            "files": [{ "path": "minds/patrol_escort.rhai", "content": wrapped }]
-        }))
-        .send()
-        .await
-        .expect("bad rhai pr");
-    assert_eq!(pr_bad_rhai.status(), StatusCode::BAD_REQUEST);
+    // 2. Any JSON object sent to a .rhai file (wrapper or arbitrary JSON) is rejected (B-67)
+    for wrapped in [
+        "{\"kind\":\"mind_script\",\"repo_path\":\"minds/patrol_escort.rhai\",\"source\":\"fn think(s) {}\"}\n",
+        "{\"arbitrary\":123}\n",
+    ] {
+        let pr_bad_rhai = client
+            .post(format!("http://{addr}/api/content-studio/pr"))
+            .bearer_auth(TEST_TOKEN_4)
+            .json(&json!({
+                "branch_slug": "bad-rhai",
+                "dry_run": true,
+                "files": [{ "path": "minds/patrol_escort.rhai", "content": wrapped }]
+            }))
+            .send()
+            .await
+            .expect("bad rhai pr");
+        assert_eq!(pr_bad_rhai.status(), StatusCode::BAD_REQUEST);
 
-    let pf_bad_rhai = client
-        .post(format!("http://{addr}/api/content-studio/preflight"))
-        .bearer_auth("rhai-guard-token-69")
-        .json(&json!({
-            "base_branch": "main",
-            "files": [{ "path": "minds/patrol_escort.rhai", "content": wrapped }]
-        }))
-        .send()
-        .await
-        .expect("bad rhai preflight");
-    let pf_bad_json: Value = pf_bad_rhai.json().await.expect("pf bad json");
-    assert_eq!(pf_bad_json["ok"], json!(false));
-    assert_eq!(pf_bad_json["has_errors"], json!(true));
-    assert_eq!(pf_bad_json["files"][0]["status"], json!("invalid"));
+        let pf_bad_rhai = client
+            .post(format!("http://{addr}/api/content-studio/preflight"))
+            .bearer_auth(TEST_TOKEN_4)
+            .json(&json!({
+                "base_branch": "main",
+                "files": [{ "path": "minds/patrol_escort.rhai", "content": wrapped }]
+            }))
+            .send()
+            .await
+            .expect("bad rhai preflight");
+        let pf_bad_json: Value = pf_bad_rhai.json().await.expect("pf bad json");
+        assert_eq!(pf_bad_json["ok"], json!(false));
+        assert_eq!(pf_bad_json["has_errors"], json!(true));
+        assert_eq!(pf_bad_json["files"][0]["status"], json!("invalid"));
+    }
 
-    // 3. JSON pack with empty manifest.id is rejected
+    // 3. JSON pack with empty manifest.id or unsigned/tampered digest is rejected (B-115)
     let bad_manifest = "{\"manifest\":{\"id\":\"\"},\"entries\":{}}\n";
     let pr_bad_manifest = client
         .post(format!("http://{addr}/api/content-studio/pr"))
-        .bearer_auth("rhai-guard-token-69")
+        .bearer_auth(TEST_TOKEN_4)
         .json(&json!({
             "branch_slug": "bad-manifest",
             "dry_run": true,
@@ -529,11 +559,25 @@ async fn content_pr_coordinator_accepts_raw_rhai_and_rejects_json_mind_wrapper_o
         .expect("bad manifest");
     assert_eq!(pr_bad_manifest.status(), StatusCode::BAD_REQUEST);
 
+    let unsigned_pack = "{\"manifest\":{\"id\":\"tacsim.pack.unsigned\",\"version\":1,\"kind\":\"rules_definition\",\"digest\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"requires\":[]},\"entries\":{}}\n";
+    let pr_unsigned = client
+        .post(format!("http://{addr}/api/content-studio/pr"))
+        .bearer_auth(TEST_TOKEN_4)
+        .json(&json!({
+            "branch_slug": "unsigned-pack",
+            "dry_run": true,
+            "files": [{ "path": "units/unsigned.json", "content": unsigned_pack }]
+        }))
+        .send()
+        .await
+        .expect("unsigned pack");
+    assert_eq!(pr_unsigned.status(), StatusCode::BAD_REQUEST);
+
     // 4. Duplicate paths are flagged as invalid in /preflight (matching /pr rejection)
-    let valid_json = "{\"manifest\":{\"id\":\"tacsim.pack.dup\",\"version\":1},\"entries\":{}}\n";
+    let valid_json = make_signed_pack_json("tacsim.pack.dup", 1);
     let pf_dup = client
         .post(format!("http://{addr}/api/content-studio/preflight"))
-        .bearer_auth("rhai-guard-token-69")
+        .bearer_auth(TEST_TOKEN_4)
         .json(&json!({
             "base_branch": "main",
             "files": [
@@ -550,11 +594,11 @@ async fn content_pr_coordinator_accepts_raw_rhai_and_rejects_json_mind_wrapper_o
     assert_eq!(pf_dup_json["has_errors"], json!(true));
     assert_eq!(pf_dup_json["files"][1]["status"], json!("invalid"));
 
-    // 5. Non-positive manifest.version and .lock base branch are rejected; next_command escapes quotes
+    // 5. Non-positive manifest.version and .lock base branch are rejected; next_command uses POSIX single-quoting (B-146)
     let zero_ver = "{\"manifest\":{\"id\":\"tacsim.pack.zero\",\"version\":0},\"entries\":{}}\n";
     let pr_zero_ver = client
         .post(format!("http://{addr}/api/content-studio/pr"))
-        .bearer_auth("rhai-guard-token-69")
+        .bearer_auth(TEST_TOKEN_4)
         .json(&json!({
             "branch_slug": "zero-ver",
             "dry_run": true,
@@ -567,7 +611,7 @@ async fn content_pr_coordinator_accepts_raw_rhai_and_rejects_json_mind_wrapper_o
 
     let bad_branch = client
         .post(format!("http://{addr}/api/content-studio/preflight"))
-        .bearer_auth("rhai-guard-token-69")
+        .bearer_auth(TEST_TOKEN_4)
         .json(&json!({
             "base_branch": "main.lock",
             "files": [{ "path": "units/dup.json", "content": valid_json }]
@@ -579,10 +623,10 @@ async fn content_pr_coordinator_accepts_raw_rhai_and_rejects_json_mind_wrapper_o
 
     let quoted_title_pr = client
         .post(format!("http://{addr}/api/content-studio/pr"))
-        .bearer_auth("rhai-guard-token-69")
+        .bearer_auth(TEST_TOKEN_4)
         .json(&json!({
             "branch_slug": "quoted-title",
-            "title": "feat(station): update \"Ceres\" $100",
+            "title": "feat(station): update 'Ceres' $100",
             "dry_run": true,
             "files": [{ "path": "units/dup.json", "content": valid_json }]
         }))
@@ -592,8 +636,10 @@ async fn content_pr_coordinator_accepts_raw_rhai_and_rejects_json_mind_wrapper_o
     assert_eq!(quoted_title_pr.status(), StatusCode::OK);
     let q_json: Value = quoted_title_pr.json().await.expect("quoted title json");
     let cmd = q_json["next_command"].as_str().unwrap_or("");
-    assert!(!cmd.contains("\"Ceres\""));
-    assert!(!cmd.contains("$100"));
+    assert!(
+        cmd.contains("--title 'feat(station): update '\\''Ceres'\\'' $100'"),
+        "expected POSIX single-quoted title, got: {cmd}"
+    );
 }
 
 #[tokio::test]
@@ -604,7 +650,7 @@ async fn content_pr_normalizes_crlf_guards_empty_baseline_missing_base_branch_an
     let mut cfg = test_config();
     cfg.auth_burst = 0;
     cfg.content_studio_repo_dir = Some(repo.dir.clone());
-    cfg.content_studio_pr_token = Some("hardening-token-102".to_owned());
+    cfg.content_studio_pr_token = Some(TEST_TOKEN_5.to_owned());
     cfg.content_studio_pr_base_branch = "main".to_owned();
     let addr = spawn_server(hooks, cfg).await;
     let client = reqwest::Client::new();
@@ -612,7 +658,7 @@ async fn content_pr_normalizes_crlf_guards_empty_baseline_missing_base_branch_an
     // 1. Explicit nonexistent base_branch in /preflight returns 400 (instead of silently falling back to HEAD)
     let bad_base = client
         .post(format!("http://{addr}/api/content-studio/preflight"))
-        .bearer_auth("hardening-token-102")
+        .bearer_auth(TEST_TOKEN_5)
         .json(&json!({
             "base_branch": "nonexistent-base-branch",
             "files": [{ "path": "units/dray.json", "content": "{\n  \"label\": \"Dray\"\n}\n" }]
@@ -626,7 +672,7 @@ async fn content_pr_normalizes_crlf_guards_empty_baseline_missing_base_branch_an
     for bad_ref in ["feat/.hidden", "feat.lock/sub"] {
         let resp = client
             .post(format!("http://{addr}/api/content-studio/preflight"))
-            .bearer_auth("hardening-token-102")
+            .bearer_auth(TEST_TOKEN_5)
             .json(&json!({
                 "base_branch": bad_ref,
                 "files": [{ "path": "units/dray.json", "content": "{\n  \"label\": \"Dray\"\n}\n" }]
@@ -640,7 +686,7 @@ async fn content_pr_normalizes_crlf_guards_empty_baseline_missing_base_branch_an
     // 2. Empty baseline_content does not trigger false upstream_drift
     let empty_base_pf = client
         .post(format!("http://{addr}/api/content-studio/preflight"))
-        .bearer_auth("hardening-token-102")
+        .bearer_auth(TEST_TOKEN_5)
         .json(&json!({
             "base_branch": "main",
             "files": [{
@@ -664,7 +710,7 @@ async fn content_pr_normalizes_crlf_guards_empty_baseline_missing_base_branch_an
     for i in 0..3 {
         let resp = client
             .post(format!("http://{addr}/api/content-studio/pr"))
-            .bearer_auth("hardening-token-102")
+            .bearer_auth(TEST_TOKEN_5)
             .json(&json!({
                 "branch_slug": "rapid-slug",
                 "title": format!("feat(content): rapid {i}\nsecond line"),
@@ -704,4 +750,177 @@ async fn content_pr_normalizes_crlf_guards_empty_baseline_missing_base_branch_an
         &["log", "-1", "--format=%s", &created_branches[0]],
     );
     assert_eq!(subject, "feat(content): rapid 0 second line");
+}
+
+#[tokio::test]
+async fn content_pr_t12_rate_limits_short_token_semantic_preflight_concurrency_and_body_cap() {
+    let repo = TempGitRepo::create();
+
+    // 1. Short token (< 32 bytes) is refused with 503 SERVICE_UNAVAILABLE (B-111)
+    {
+        let hooks = Arc::new(MockWebHooks::new());
+        let mut cfg = test_config();
+        cfg.auth_burst = 0;
+        cfg.content_studio_repo_dir = Some(repo.dir.clone());
+        cfg.content_studio_pr_token = Some("too-short-token".to_owned());
+        cfg.content_studio_pr_base_branch = "main".to_owned();
+        let addr = spawn_server(hooks, cfg).await;
+        let client = reqwest::Client::new();
+        let resp = client
+            .get(format!("http://{addr}/api/content-studio/repo-status"))
+            .bearer_auth("too-short-token")
+            .send()
+            .await
+            .expect("short token status");
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    // 2. Rate limiting applies across ALL THREE routes including /repo-status (B-111, T-12)
+    {
+        let hooks = Arc::new(MockWebHooks::new());
+        let mut cfg = test_config();
+        cfg.auth_burst = 2;
+        cfg.auth_replenish_secs = 60;
+        cfg.content_studio_repo_dir = Some(repo.dir.clone());
+        cfg.content_studio_pr_token = Some(TEST_TOKEN_6.to_owned());
+        cfg.content_studio_pr_base_branch = "main".to_owned();
+        let addr = spawn_server(hooks, cfg).await;
+        let client = reqwest::Client::new();
+        let mut saw_429 = false;
+        for _ in 0..8 {
+            let r = client
+                .get(format!("http://{addr}/api/content-studio/repo-status"))
+                .bearer_auth("wrong-guess")
+                .send()
+                .await
+                .expect("rate limit probe");
+            if r.status() == StatusCode::TOO_MANY_REQUESTS {
+                saw_429 = true;
+                break;
+            }
+        }
+        assert!(
+            saw_429,
+            "expected /api/content-studio/repo-status to enforce rate limiting"
+        );
+    }
+
+    // 3. Default missing base branch returns 400 (B-112), semantic JSON & baseline_sha256 preflight (B-113/B-114),
+    //    concurrent same-slug PRs succeed cleanly with zero leaked worktrees (B-110/B-146), and > 4 MiB body -> 413 (T-12)
+    {
+        let hooks = Arc::new(MockWebHooks::new());
+        let mut cfg = test_config();
+        cfg.auth_burst = 0;
+        cfg.content_studio_repo_dir = Some(repo.dir.clone());
+        cfg.content_studio_pr_token = Some(TEST_TOKEN_6.to_owned());
+        cfg.content_studio_pr_base_branch = "does-not-exist-default".to_owned();
+        let addr = spawn_server(hooks, cfg).await;
+        let client = reqwest::Client::new();
+
+        // Missing default base branch returns 400 rather than falling back to HEAD
+        let missing_default_pf = client
+            .post(format!("http://{addr}/api/content-studio/preflight"))
+            .bearer_auth(TEST_TOKEN_6)
+            .json(&json!({
+                "files": [{ "path": "units/dray.json", "content": "{\"label\":\"Dray\"}\n" }]
+            }))
+            .send()
+            .await
+            .expect("missing default base");
+        assert_eq!(missing_default_pf.status(), StatusCode::BAD_REQUEST);
+
+        // Compact JSON matching pretty-printed upstream reports `unchanged` (B-114),
+        // and compact baseline + canonical baseline_sha256 report `clean` (B-113/B-114)
+        let canon_hash: String = Sha256::digest(b"{\"label\":\"Dray\"}")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let sem_pf = client
+            .post(format!("http://{addr}/api/content-studio/preflight"))
+            .bearer_auth(TEST_TOKEN_6)
+            .json(&json!({
+                "base_branch": "main",
+                "files": [
+                    {
+                        "path": "units/dray.json",
+                        "content": "{\"label\":\"Dray\"}\n"
+                    }
+                ]
+            }))
+            .send()
+            .await
+            .expect("semantic unchanged pf");
+        let sem_json: Value = sem_pf.json().await.expect("sem json");
+        assert_eq!(sem_json["files"][0]["status"], json!("unchanged"));
+
+        let hash_pf = client
+            .post(format!("http://{addr}/api/content-studio/preflight"))
+            .bearer_auth(TEST_TOKEN_6)
+            .json(&json!({
+                "base_branch": "main",
+                "files": [
+                    {
+                        "path": "units/dray.json",
+                        "baseline_sha256": canon_hash,
+                        "content": "{\"label\":\"Dray Hash Edit\"}\n"
+                    }
+                ]
+            }))
+            .send()
+            .await
+            .expect("hash pf");
+        let hash_json: Value = hash_pf.json().await.expect("hash json");
+        assert_eq!(hash_json["ok"], json!(true));
+        assert_eq!(hash_json["files"][0]["status"], json!("clean"));
+
+        // Two concurrent submissions with the exact same slug produce two distinct branches
+        // and leave zero extra git worktrees behind
+        let req_body = |label: &str| {
+            json!({
+                "branch_slug": "concurrent-edit",
+                "base_branch": "main",
+                "title": format!("feat(content): {label}"),
+                "dry_run": false,
+                "files": [{ "path": "units/dray.json", "content": format!("{{\n  \"label\": \"{label}\"\n}}\n") }]
+            })
+        };
+        let f1 = client
+            .post(format!("http://{addr}/api/content-studio/pr"))
+            .bearer_auth(TEST_TOKEN_6)
+            .json(&req_body("Concurrent A"))
+            .send();
+        let f2 = client
+            .post(format!("http://{addr}/api/content-studio/pr"))
+            .bearer_auth(TEST_TOKEN_6)
+            .json(&req_body("Concurrent B"))
+            .send();
+        let (r1, r2) = tokio::join!(f1, f2);
+        let r1 = r1.expect("r1");
+        let r2 = r2.expect("r2");
+        assert_eq!(r1.status(), StatusCode::OK);
+        assert_eq!(r2.status(), StatusCode::OK);
+        let j1: Value = r1.json().await.expect("j1");
+        let j2: Value = r2.json().await.expect("j2");
+        assert_ne!(j1["branch"], j2["branch"]);
+
+        // Only the primary repo worktree remains registered
+        let wt_list = run_git(&repo.dir, &["worktree", "list", "--porcelain"]);
+        let wt_count = wt_list
+            .lines()
+            .filter(|l| l.starts_with("worktree "))
+            .count();
+        assert_eq!(wt_count, 1, "expected zero leaked worktrees:\n{wt_list}");
+
+        // Request body exceeding 4 MiB is rejected with 413 PAYLOAD_TOO_LARGE
+        let oversized_body = "a".repeat(4 * 1024 * 1024 + 256);
+        let cap_resp = client
+            .post(format!("http://{addr}/api/content-studio/pr"))
+            .bearer_auth(TEST_TOKEN_6)
+            .header("content-type", "application/json")
+            .body(oversized_body)
+            .send()
+            .await
+            .expect("oversized body");
+        assert_eq!(cap_resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
 }

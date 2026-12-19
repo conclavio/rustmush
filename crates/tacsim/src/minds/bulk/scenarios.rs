@@ -227,6 +227,61 @@ struct Layout {
     red: Vec<[u16; 2]>,
     blue: Vec<[u16; 2]>,
 }
+
+/// Validate a candidate `proving/scenarios.json` document against the exact
+/// runtime [`Content`] schema and six-per-side deployment rules (B-77, B-127).
+pub(crate) fn validate_scenarios_json(raw: &str) -> Result<(), String> {
+    let content: Content =
+        serde_json::from_str(raw).map_err(|e| format!("proving/scenarios.json: {e}"))?;
+    if content.format != 1 {
+        return Err("proving/scenarios.json: `format` must be 1".to_owned());
+    }
+    if content.ground.trim().is_empty() {
+        return Err("proving/scenarios.json: `ground` must be a non-empty arena id".to_owned());
+    }
+    for tier in ["I", "II", "III"] {
+        if content
+            .chassis
+            .get(tier)
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            return Err(format!(
+                "proving/scenarios.json: `chassis.{tier}` must name a unit id"
+            ));
+        }
+    }
+    if content.scenarios.len() != 3 {
+        return Err(format!(
+            "proving/scenarios.json: runtime requires exactly 3 scenarios (duel, muster, hold), found {}",
+            content.scenarios.len()
+        ));
+    }
+    for required in ["duel", "muster", "hold"] {
+        if !content.scenarios.iter().any(|s| s.name == required) {
+            return Err(format!(
+                "proving/scenarios.json: missing required scenario `{required}`"
+            ));
+        }
+    }
+    for sc in &content.scenarios {
+        if sc.mode != "skirmish" && sc.mode != "hold" {
+            return Err(format!(
+                "proving/scenarios.json: scenario `{}` mode must be `skirmish` or `hold`",
+                sc.name
+            ));
+        }
+        if (!sc.red.is_empty() && sc.red.len() != 6) || (!sc.blue.is_empty() && sc.blue.len() != 6)
+        {
+            return Err(format!(
+                "proving/scenarios.json: scenario `{}` non-empty red/blue deployments must have exactly 6 cells (found red={}, blue={})",
+                sc.name,
+                sc.red.len(),
+                sc.blue.len()
+            ));
+        }
+    }
+    Ok(())
+}
 pub(crate) struct ScenarioFactory {
     catalog: Arc<Catalog>,
     records: Arc<mush_atlas::record::Records>,

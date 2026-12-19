@@ -2225,6 +2225,12 @@ fn audit_unit_looks(looks: &[Value], units: &[Value], findings: &mut Vec<Value>)
         if u.get("is_ship").and_then(Value::as_bool).unwrap_or(false) {
             continue;
         }
+        let unit_class = u.get("class").and_then(Value::as_str).unwrap_or_default();
+        let weapon_count = u.get("weapon_count").and_then(Value::as_u64).unwrap_or(0);
+        // B-135: fixed stations and unarmed utility/proving rigs do not require a combat pixel look.
+        if unit_class == "station" || weapon_count == 0 {
+            continue;
+        }
         let Some(unit_id) = u.get("unit_id").and_then(Value::as_str) else {
             continue;
         };
@@ -2630,6 +2636,15 @@ fn validate_arena_entry(
 }
 
 fn validate_mind_envelope(id: &str, content: &Value) -> Result<(), String> {
+    // B-77: enforce the runtime `mush_roll::Envelope` schema (including
+    // `deny_unknown_fields`, required `rules`/`declared_class`/`mind_abi`, and
+    // allocation bounds) before checking widget-specific ranges.
+    let runtime_env: mush_roll::Envelope = serde_json::from_value(content.clone())
+        .map_err(|e| format!("{id}: failed runtime Envelope decode: {e}"))?;
+    runtime_env
+        .validate()
+        .map_err(|e| format!("{id}: failed runtime Envelope::validate: {e}"))?;
+
     let Some(obj) = content.as_object() else {
         return Err(format!("{id}: envelope must be a JSON object"));
     };
@@ -2803,7 +2818,34 @@ fn validate_mind_envelope(id: &str, content: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_doctrine_manifest(id: &str, content: &Value) -> Result<(), String> {
+fn resolve_sibling_bytes(
+    tacsim_store: Option<&TacsimStore>,
+    sibling_path: &str,
+    is_rhai: bool,
+) -> Option<String> {
+    if let Some(store) = tacsim_store
+        && let Some(val) = store.studio_tables.get(sibling_path)
+    {
+        if is_rhai {
+            if let Some(src) = val.get("source").and_then(Value::as_str) {
+                return Some(src.to_owned());
+            }
+        } else if let Ok(pretty) = serde_json::to_string_pretty(val) {
+            return Some(pretty);
+        }
+    }
+    shipped_docs()
+        .into_iter()
+        .find(|d| d.repo_path == sibling_path)
+        .map(|d| d.bytes.to_owned())
+}
+
+fn validate_doctrine_manifest(
+    ctx: &Ctx<'_>,
+    id: &str,
+    repo_path: &str,
+    content: &Value,
+) -> Result<(), String> {
     let Some(obj) = content.as_object() else {
         return Err(format!("{id}: doctrine manifest must be a JSON object"));
     };
@@ -2852,154 +2894,64 @@ fn validate_doctrine_manifest(id: &str, content: &Value) -> Result<(), String> {
     {
         return Err(format!("{id}: `functions` must be a non-empty array"));
     }
-    Ok(())
-}
 
-fn validate_proving_conduct(content: &Value) -> Result<(), String> {
-    let Some(obj) = content.as_object() else {
-        return Err("proving/conduct.json must be a JSON object".to_owned());
-    };
-    if obj.get("format").and_then(Value::as_u64) != Some(1) {
-        return Err("proving/conduct.json: `format` must be 1".to_owned());
-    }
-    for key in ["name", "escort", "carrier", "core", "ground"] {
-        if obj
-            .get(key)
-            .and_then(Value::as_str)
-            .is_none_or(|s| s.trim().is_empty())
-        {
-            return Err(format!(
-                "proving/conduct.json: `{key}` must be a non-empty string"
-            ));
-        }
-    }
-    if obj.get("maximum_ms").and_then(Value::as_u64).unwrap_or(0) == 0 {
-        return Err("proving/conduct.json: `maximum_ms` must be > 0".to_owned());
-    }
-    let Some(seeds) = obj.get("seeds").and_then(Value::as_array) else {
-        return Err("proving/conduct.json: `seeds` must be an array".to_owned());
-    };
-    if seeds.is_empty() || !seeds.iter().all(Value::is_u64) {
-        return Err(
-            "proving/conduct.json: `seeds` must be a non-empty array of integers".to_owned(),
-        );
-    }
-    let Some(cases) = obj.get("cases").and_then(Value::as_array) else {
-        return Err("proving/conduct.json: `cases` must be an array".to_owned());
-    };
-    let mut case_set: BTreeSet<&str> = BTreeSet::new();
-    for (idx, item) in cases.iter().enumerate() {
-        let Some(name) = item.as_str().filter(|s| !s.trim().is_empty()) else {
-            return Err(format!(
-                "proving/conduct.json: `cases[{idx}]` must be a non-empty string"
-            ));
-        };
-        case_set.insert(name);
-    }
-    if case_set.is_empty() {
-        return Err("proving/conduct.json: `cases` must not be empty".to_owned());
-    }
-    for role_key in ["escort_cases", "transit_cases"] {
-        let Some(rc) = obj.get(role_key).and_then(Value::as_array) else {
-            return Err(format!(
-                "proving/conduct.json: `{role_key}` must be an array"
-            ));
-        };
-        for item in rc {
-            let name = item.as_str().unwrap_or("");
-            if !case_set.contains(name) {
+    // B-77: cross-check pinned sibling digests and byte counts against the actual
+    // sibling `.rhai` and `.envelope.json` documents (matching `launch::content`).
+    let store = ctx.w.module_state::<TacsimStore>();
+    if let Some(stem) = repo_path.strip_suffix(".manifest.json") {
+        let rhai_path = format!("{stem}.rhai");
+        if let Some(rhai_bytes) = resolve_sibling_bytes(store, &rhai_path, true) {
+            let actual_sha = mush_roll::source_digest(&rhai_bytes).to_hex();
+            if sha != actual_sha {
                 return Err(format!(
-                    "proving/conduct.json: `{role_key}` references unknown case `{name}`"
+                    "{id}: `source_sha256` ({sha}) does not match sibling `{rhai_path}` ({actual_sha})"
+                ));
+            }
+            if let Some(expected_len) = obj.get("source_bytes").and_then(Value::as_u64)
+                && expected_len != u64::try_from(rhai_bytes.len()).unwrap_or(u64::MAX)
+            {
+                return Err(format!(
+                    "{id}: `source_bytes` ({expected_len}) does not match sibling `{rhai_path}` ({} bytes)",
+                    rhai_bytes.len()
                 ));
             }
         }
-    }
-    Ok(())
-}
-
-fn validate_proving_scenarios(content: &Value) -> Result<(), String> {
-    let Some(obj) = content.as_object() else {
-        return Err("proving/scenarios.json must be a JSON object".to_owned());
-    };
-    if obj.get("format").and_then(Value::as_u64) != Some(1) {
-        return Err("proving/scenarios.json: `format` must be 1".to_owned());
-    }
-    if obj
-        .get("ground")
-        .and_then(Value::as_str)
-        .is_none_or(|s| s.trim().is_empty())
-    {
-        return Err("proving/scenarios.json: `ground` must be a non-empty arena id".to_owned());
-    }
-    let Some(chassis) = obj.get("chassis").and_then(Value::as_object) else {
-        return Err("proving/scenarios.json: `chassis` must be an object".to_owned());
-    };
-    for tier in ["I", "II", "III"] {
-        if chassis
-            .get(tier)
-            .and_then(Value::as_str)
-            .is_none_or(|s| s.trim().is_empty())
-        {
+        let is_house_recipe = repo_path.starts_with("minds/house/");
+        if is_house_recipe && obj.get("content_version").and_then(Value::as_u64) != Some(3) {
             return Err(format!(
-                "proving/scenarios.json: `chassis.{tier}` must name a unit id"
+                "{id}: house launch recipe manifest requires `content_version: 3`"
             ));
         }
-    }
-    let Some(scenarios) = obj.get("scenarios").and_then(Value::as_array) else {
-        return Err("proving/scenarios.json: `scenarios` must be an array".to_owned());
-    };
-    if scenarios.is_empty() {
-        return Err("proving/scenarios.json: must author at least one scenario".to_owned());
-    }
-    let mut seen = BTreeSet::new();
-    for (idx, sc) in scenarios.iter().enumerate() {
-        let Some(sc_obj) = sc.as_object() else {
-            return Err(format!(
-                "proving/scenarios.json: scenario #{idx} must be an object"
-            ));
-        };
-        let Some(name) = sc_obj
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-        else {
-            return Err(format!(
-                "proving/scenarios.json: scenario #{idx} needs a non-empty `name`"
-            ));
-        };
-        if !seen.insert(name.to_owned()) {
-            return Err(format!(
-                "proving/scenarios.json: duplicate scenario `{name}`"
-            ));
-        }
-        let mode = sc_obj.get("mode").and_then(Value::as_str).unwrap_or("");
-        if mode != "skirmish" && mode != "hold" {
-            return Err(format!(
-                "proving/scenarios.json: scenario `{name}` mode must be `skirmish` or `hold`"
-            ));
-        }
-        for side in ["red", "blue"] {
-            let Some(cells) = sc_obj.get(side).and_then(Value::as_array) else {
+        if let Some(env_sha) = obj.get("envelope_sha256").and_then(Value::as_str) {
+            if env_sha.len() != 64
+                || !env_sha
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            {
                 return Err(format!(
-                    "proving/scenarios.json: scenario `{name}.{side}` must be an array of [x, y] cells"
+                    "{id}: `envelope_sha256` must be 64 lowercase hex characters"
                 ));
-            };
-            for pt in cells {
-                let valid = pt
-                    .as_array()
-                    .is_some_and(|a| a.len() == 2 && a[0].is_i64() && a[1].is_i64());
-                if !valid {
+            }
+            let env_path = format!("{stem}.envelope.json");
+            if let Some(env_bytes) = resolve_sibling_bytes(store, &env_path, false) {
+                let actual_env_sha = mush_roll::source_digest(&env_bytes).to_hex();
+                if env_sha != actual_env_sha {
                     return Err(format!(
-                        "proving/scenarios.json: scenario `{name}.{side}` contains invalid [x, y] cell"
+                        "{id}: `envelope_sha256` ({env_sha}) does not match sibling `{env_path}` ({actual_env_sha})"
                     ));
                 }
             }
+        } else if is_house_recipe {
+            return Err(format!(
+                "{id}: house launch recipe manifest requires `envelope_sha256`"
+            ));
         }
     }
     Ok(())
 }
 
 fn try_validate_encounter_table(
+    ctx: &Ctx<'_>,
     id: &str,
     repo_path: &str,
     content: &Value,
@@ -3027,21 +2979,50 @@ fn try_validate_encounter_table(
             Ok(b) => b,
             Err(e) => return Some(Err(vec![format!("{id}: {e}")])),
         };
+        let store = ctx.w.module_state::<TacsimStore>();
+        let check_doctrine = |actor: &str,
+                              doctrine: &str,
+                              sha: &str,
+                              ok_hex: bool|
+         -> Result<(), String> {
+            if !ok_hex {
+                return Err(format!(
+                    "{id}: `{actor}.doctrine_sha256` must be 64 lowercase hex characters"
+                ));
+            }
+            let rhai_path = format!("minds/{doctrine}.rhai");
+            if let Some(src) = resolve_sibling_bytes(store, &rhai_path, true) {
+                let bytes: [u8; 32] = Sha256::digest(src.as_bytes()).into();
+                let actual: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+                if sha != actual {
+                    return Err(format!(
+                        "{id}: `{actor}.doctrine_sha256` ({sha}) does not match `{rhai_path}` ({actual})"
+                    ));
+                }
+            }
+            Ok(())
+        };
         for (actor, entry) in [
             ("corvette", &book.corvette),
             ("raider", &book.raider),
             ("interdictor", &book.interdictor),
         ] {
-            if entry.doctrine_digest().is_none() {
-                return Some(Err(vec![format!(
-                    "{id}: `{actor}.doctrine_sha256` must be 64 lowercase hex characters"
-                )]));
+            if let Err(err) = check_doctrine(
+                actor,
+                &entry.doctrine,
+                &entry.doctrine_sha256,
+                entry.doctrine_digest().is_some(),
+            ) {
+                return Some(Err(vec![err]));
             }
         }
-        if book.drone.doctrine_digest().is_none() {
-            return Some(Err(vec![format!(
-                "{id}: `drone.doctrine_sha256` must be 64 lowercase hex characters"
-            )]));
+        if let Err(err) = check_doctrine(
+            "drone",
+            &book.drone.doctrine,
+            &book.drone.doctrine_sha256,
+            book.drone.doctrine_digest().is_some(),
+        ) {
+            return Some(Err(vec![err]));
         }
         return Some(Ok(CheckedDocument {
             pack: None,
@@ -3052,7 +3033,7 @@ fn try_validate_encounter_table(
     }
     if id == "proving/scenarios.json" || repo_path == "proving/scenarios.json" {
         return Some(
-            validate_proving_scenarios(content)
+            crate::minds::bulk::scenarios::validate_scenarios_json(encoded)
                 .map_err(|e| vec![e])
                 .map(|()| CheckedDocument {
                     pack: None,
@@ -3064,7 +3045,7 @@ fn try_validate_encounter_table(
     }
     if id == "proving/conduct.json" || repo_path == "proving/conduct.json" {
         return Some(
-            validate_proving_conduct(content)
+            crate::minds::registry::conduct::manifest::validate_conduct_json(encoded)
                 .map_err(|e| vec![e])
                 .map(|()| CheckedDocument {
                     pack: None,
@@ -3212,7 +3193,7 @@ fn validate_and_sign(
                 });
             }
             if repo_path.ends_with(".manifest.json") {
-                validate_doctrine_manifest(id, &content).map_err(|e| vec![e])?;
+                validate_doctrine_manifest(ctx, id, &repo_path, &content).map_err(|e| vec![e])?;
                 let digest_bytes: [u8; 32] = Sha256::digest(encoded.as_bytes()).into();
                 let sha256: String = digest_bytes.iter().map(|b| format!("{b:02x}")).collect();
                 return Ok(CheckedDocument {
@@ -3235,7 +3216,7 @@ fn validate_and_sign(
                 });
             }
         }
-        if let Some(res) = try_validate_encounter_table(id, &repo_path, &content, &encoded) {
+        if let Some(res) = try_validate_encounter_table(ctx, id, &repo_path, &content, &encoded) {
             return res;
         }
         if id.starts_with("crates/mush-pixel/looks/")
@@ -6286,7 +6267,7 @@ mod tests {
             Some(false)
         );
 
-        // 5. validate_proving_conduct rejects blank or non-string entries in `cases`
+        // 5. runtime conduct validator rejects blank or non-string entries in `cases`
         let bad_conduct = json!({
             "format": 1,
             "name": "test",
@@ -6300,8 +6281,170 @@ mod tests {
             "escort_cases": ["valid"],
             "transit_cases": ["valid"]
         });
-        check!(validate_proving_conduct(&bad_conduct).is_err());
+        check!(
+            crate::minds::registry::conduct::manifest::validate_conduct_json(
+                &bad_conduct.to_string()
+            )
+            .is_err()
+        );
 
         Ok(())
+    }
+
+    #[test]
+    fn studio_validators_match_runtime_bounds_and_audit_has_zero_false_unit_look_warnings()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            // B-77: relays/service-v1.json rejects priority == standard, bytes_per_unit != 128, burst_units < 8
+            let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                content: relay_doc,
+                ..
+            }) = read_document(ctx, "relays/service-v1.json")
+            else {
+                return Err("expected relays/service-v1.json".into());
+            };
+            let mut eq_priority = relay_doc.clone();
+            if let Some(retail) = eq_priority.get_mut("retail").and_then(Value::as_object_mut) {
+                let std_minor = retail
+                    .get("standard_minor")
+                    .cloned()
+                    .unwrap_or_else(|| json!(100));
+                retail.insert("priority_minor".into(), std_minor);
+            }
+            if let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                refusals, ..
+            }) = check_document(ctx, "relays/service-v1.json", eq_priority, false)
+            {
+                check!(
+                    !refusals.is_empty(),
+                    "priority_minor == standard_minor must be refused"
+                );
+            }
+            let mut bad_unit_bytes = relay_doc.clone();
+            if let Some(policy) = bad_unit_bytes
+                .get_mut("policy")
+                .and_then(Value::as_object_mut)
+            {
+                policy.insert("bytes_per_unit".into(), json!(256));
+            }
+            if let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                refusals, ..
+            }) = check_document(ctx, "relays/service-v1.json", bad_unit_bytes, false)
+            {
+                check!(
+                    !refusals.is_empty(),
+                    "bytes_per_unit != 128 must be refused"
+                );
+            }
+            let mut bad_burst = relay_doc;
+            if let Some(policy) = bad_burst.get_mut("policy").and_then(Value::as_object_mut) {
+                policy.insert("burst_units".into(), json!(4));
+            }
+            if let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                refusals, ..
+            }) = check_document(ctx, "relays/service-v1.json", bad_burst, false)
+            {
+                check!(!refusals.is_empty(), "burst_units < 8 must be refused");
+            }
+
+            // B-77: mind envelope rejects unknown keys denied by mush_roll::Envelope
+            let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                content: env_doc,
+                ..
+            }) = read_document(ctx, "minds/house/meridiani_field.envelope.json")
+            else {
+                return Err("expected meridiani_field.envelope.json".into());
+            };
+            let mut bad_env = env_doc;
+            if let Some(obj) = bad_env.as_object_mut() {
+                obj.insert("unexpected_extra_field".into(), json!(true));
+            }
+            if let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                refusals, ..
+            }) = check_document(
+                ctx,
+                "minds/house/meridiani_field.envelope.json",
+                bad_env,
+                false,
+            ) {
+                check!(
+                    !refusals.is_empty(),
+                    "unknown key on mind envelope must be refused"
+                );
+            }
+
+            // B-77: doctrine manifest rejects stale source_sha256 that disagrees with sibling .rhai
+            let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                content: man_doc,
+                ..
+            }) = read_document(ctx, "minds/house/meridiani_field.manifest.json")
+            else {
+                return Err("expected meridiani_field.manifest.json".into());
+            };
+            let mut stale_man = man_doc;
+            if let Some(obj) = stale_man.as_object_mut() {
+                obj.insert("source_sha256".into(), json!("0".repeat(64)));
+            }
+            if let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                refusals, ..
+            }) = check_document(
+                ctx,
+                "minds/house/meridiani_field.manifest.json",
+                stale_man,
+                false,
+            ) {
+                check!(
+                    !refusals.is_empty(),
+                    "manifest with mismatched sibling source_sha256 must be refused"
+                );
+            }
+
+            // B-77 / B-127: proving/scenarios.json refuses deployments with != 6 cells
+            let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                content: scen_doc,
+                ..
+            }) = read_document(ctx, "proving/scenarios.json")
+            else {
+                return Err("expected proving/scenarios.json".into());
+            };
+            let mut bad_scen = scen_doc;
+            if let Some(arr) = bad_scen
+                .pointer_mut("/scenarios/0/red")
+                .and_then(Value::as_array_mut)
+            {
+                arr.push(json!([1, 1]));
+            }
+            if let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                refusals, ..
+            }) = check_document(ctx, "proving/scenarios.json", bad_scen, false)
+            {
+                check!(
+                    !refusals.is_empty(),
+                    "proving scenario with 7 red spawns must be refused"
+                );
+            }
+
+            // B-135: shipped catalog audit produces zero false ground-unit look warnings
+            let InvokeResult::ContentStudio(ContentStudioResponse::Catalog { catalog }) =
+                build_catalog(ctx)
+            else {
+                return Err("expected Catalog".into());
+            };
+            let look_warnings: Vec<&Value> = catalog
+                .get("audit_findings")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter(|f| f.get("category").and_then(Value::as_str) == Some("look"))
+                        .collect()
+                })
+                .unwrap_or_default();
+            check!(
+                look_warnings.is_empty(),
+                "shipped catalog should produce zero false look warnings: {look_warnings:?}"
+            );
+
+            Ok(())
+        })
     }
 }
