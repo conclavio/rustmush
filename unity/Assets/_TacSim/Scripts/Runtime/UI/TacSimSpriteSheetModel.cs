@@ -58,6 +58,22 @@ namespace TacSim.UI
         public bool Mirrored;
     }
 
+    public sealed class StudioSpriteMuzzleFinding
+    {
+        public string Code = string.Empty;
+        public string Facing = string.Empty;
+        public string WeaponId = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioSpriteMuzzleAuditReport
+    {
+        public readonly List<string> BoundWeaponSlots = new List<string>();
+        public readonly List<string> PinnedWeapons = new List<string>();
+        public readonly List<StudioSpriteMuzzleFinding> Findings = new List<StudioSpriteMuzzleFinding>();
+        public int Score = 100;
+    }
+
     /// <summary>
     /// Pure C# parity model for Unit Look Sprite Sheet Pixel Editor &amp; Live Animation Player
     /// (mirrors `web/src/lib/content/sprite-sheet-editor.ts` and `crates/mush-pixel/src/look.rs`).
@@ -283,6 +299,335 @@ namespace TacSim.UI
                 Math.Max(0, Math.Min(sheet.Height - 1, y)));
         }
 
+        public static bool RemoveMuzzle(StudioSpriteSheetModel sheet, string facing, string weaponId)
+        {
+            if (sheet == null || string.IsNullOrWhiteSpace(weaponId)) return false;
+            if (!sheet.Facings.TryGetValue(facing, out var f)) return false;
+            return f.Muzzles.Remove(weaponId.Trim());
+        }
+
+        public static void FloodFill(
+            StudioSpriteSheetModel sheet,
+            string facing,
+            string pose,
+            int frameIndex,
+            int x,
+            int y,
+            char glyph,
+            bool mirrorX)
+        {
+            if (sheet == null || x < 0 || x >= sheet.Width || y < 0 || y >= sheet.Height) return;
+            List<string> target = ResolveEditableRows(sheet, facing, pose, frameIndex);
+            if (target == null) return;
+            ResizeRowsInPlace(target, sheet.Width, sheet.Height);
+
+            char[][] grid = new char[sheet.Height][];
+            for (int r = 0; r < sheet.Height; r++) grid[r] = target[r].ToCharArray();
+
+            char srcGlyph = grid[y][x];
+            if (srcGlyph == glyph) return;
+
+            FloodFillFrom(grid, sheet.Width, sheet.Height, x, y, srcGlyph, glyph);
+            if (mirrorX)
+                FloodFillFrom(grid, sheet.Width, sheet.Height, sheet.Width - 1 - x, y, srcGlyph, glyph);
+
+            for (int r = 0; r < sheet.Height; r++) target[r] = new string(grid[r]);
+        }
+
+        public static void ShiftFrame(
+            StudioSpriteSheetModel sheet,
+            string facing,
+            string pose,
+            int frameIndex,
+            int dx,
+            int dy)
+        {
+            if (sheet == null || (dx == 0 && dy == 0)) return;
+            List<string> target = ResolveEditableRows(sheet, facing, pose, frameIndex);
+            if (target == null) return;
+            ResizeRowsInPlace(target, sheet.Width, sheet.Height);
+
+            var next = new List<string>(sheet.Height);
+            for (int y = 0; y < sheet.Height; y++)
+            {
+                int sy = y - dy;
+                char[] row = new char[sheet.Width];
+                for (int x = 0; x < sheet.Width; x++)
+                {
+                    int sx = x - dx;
+                    row[x] = (sy >= 0 && sy < sheet.Height && sx >= 0 && sx < sheet.Width)
+                        ? target[sy][sx]
+                        : '.';
+                }
+                next.Add(new string(row));
+            }
+            target.Clear();
+            target.AddRange(next);
+        }
+
+        public static void FlipFrameHorizontal(
+            StudioSpriteSheetModel sheet,
+            string facing,
+            string pose,
+            int frameIndex)
+        {
+            if (sheet == null) return;
+            List<string> target = ResolveEditableRows(sheet, facing, pose, frameIndex);
+            if (target == null) return;
+            ResizeRowsInPlace(target, sheet.Width, sheet.Height);
+            for (int y = 0; y < target.Count; y++)
+                target[y] = ReverseString(target[y]);
+        }
+
+        public static bool CopyStillToMovingFrame(StudioSpriteSheetModel sheet, string facing, int index)
+        {
+            if (sheet == null || !sheet.Facings.TryGetValue(facing, out var f)) return false;
+            if (index < 0 || index >= f.Moving.Count) return false;
+            f.Moving[index] = new List<string>(f.Still);
+            return true;
+        }
+
+        public static int RepairSheet(StudioSpriteSheetModel sheet)
+        {
+            if (sheet == null) return 0;
+            int fixedCount = 0;
+
+            int w = Math.Max(1, Math.Min(SpriteMax, sheet.Width <= 0 ? 16 : sheet.Width));
+            int h = Math.Max(1, Math.Min(SpriteMax, sheet.Height <= 0 ? 14 : sheet.Height));
+            if (w != sheet.Width || h != sheet.Height)
+            {
+                sheet.Width = w;
+                sheet.Height = h;
+                fixedCount++;
+            }
+
+            int ax = Math.Max(0, Math.Min(w - 1, sheet.Anchor.X));
+            int ay = Math.Max(0, Math.Min(h - 1, sheet.Anchor.Y));
+            if (ax != sheet.Anchor.X || ay != sheet.Anchor.Y)
+            {
+                sheet.Anchor = new StudioPixelCoord(ax, ay);
+                fixedCount++;
+            }
+
+            var seenPalette = new HashSet<char>();
+            var cleanPalette = new List<StudioSpritePaletteEntry>();
+            for (int i = 0; i < sheet.Palette.Count; i++)
+            {
+                var p = sheet.Palette[i];
+                if (p.Glyph != '.' && ValidMaterials.Contains(p.Material) && seenPalette.Add(p.Glyph))
+                    cleanPalette.Add(p);
+                else
+                    fixedCount++;
+            }
+            if (cleanPalette.Count == 0)
+            {
+                AddDefaultPalette(cleanPalette);
+                for (int i = 0; i < cleanPalette.Count; i++) seenPalette.Add(cleanPalette[i].Glyph);
+                fixedCount++;
+            }
+            sheet.Palette.Clear();
+            sheet.Palette.AddRange(cleanPalette);
+
+            foreach (var kv in sheet.Facings)
+            {
+                var f = kv.Value;
+                fixedCount += SanitizeFrameInPlace(f.Still, w, h, seenPalette);
+                for (int m = 0; m < f.Moving.Count; m++)
+                    fixedCount += SanitizeFrameInPlace(f.Moving[m], w, h, seenPalette);
+                while (f.Moving.Count < MovingMinFrames)
+                {
+                    f.Moving.Add(new List<string>(f.Still));
+                    fixedCount++;
+                }
+                while (f.Moving.Count > MovingMaxFrames)
+                {
+                    f.Moving.RemoveAt(f.Moving.Count - 1);
+                    fixedCount++;
+                }
+                if (f.Wreck != null)
+                    fixedCount += SanitizeFrameInPlace(f.Wreck, w, h, seenPalette);
+                var mKeys = new List<string>(f.Muzzles.Keys);
+                for (int i = 0; i < mKeys.Count; i++)
+                {
+                    var mc = f.Muzzles[mKeys[i]];
+                    int cx = Math.Max(0, Math.Min(w - 1, mc.X));
+                    int cy = Math.Max(0, Math.Min(h - 1, mc.Y));
+                    if (cx != mc.X || cy != mc.Y)
+                    {
+                        f.Muzzles[mKeys[i]] = new StudioPixelCoord(cx, cy);
+                        fixedCount++;
+                    }
+                }
+            }
+
+            List<string> fallbackStill = null;
+            if (sheet.Facings.TryGetValue("front", out var ff)) fallbackStill = ff.Still;
+            else if (sheet.Facings.TryGetValue("right", out var fr)) fallbackStill = fr.Still;
+            else if (sheet.Facings.TryGetValue("rear", out var fb)) fallbackStill = fb.Still;
+            if (fallbackStill == null)
+            {
+                fallbackStill = new List<string>(h);
+                string blank = new string('.', w);
+                for (int r = 0; r < h; r++) fallbackStill.Add(blank);
+            }
+
+            for (int i = 0; i < RequiredFacings.Length; i++)
+            {
+                string req = RequiredFacings[i];
+                if (!sheet.Facings.ContainsKey(req))
+                {
+                    var nf = new StudioSpriteFacingModel();
+                    nf.Still.AddRange(fallbackStill);
+                    nf.Moving.Add(new List<string>(fallbackStill));
+                    nf.Moving.Add(new List<string>(fallbackStill));
+                    sheet.Facings[req] = nf;
+                    fixedCount++;
+                }
+            }
+
+            for (int i = 0; i < sheet.Wreck.Count; i++)
+                fixedCount += SanitizeFrameInPlace(sheet.Wreck[i], w, h, seenPalette);
+
+            bool hasDiagonal = false;
+            for (int i = 0; i < DiagonalFacings.Length; i++)
+                if (sheet.Facings.ContainsKey(DiagonalFacings[i])) hasDiagonal = true;
+            if (hasDiagonal && sheet.Facings.Count < AllFacings.Length)
+            {
+                int beforeCount = sheet.Facings.Count;
+                UpgradeToEightFacings(sheet);
+                fixedCount += Math.Max(0, sheet.Facings.Count - beforeCount);
+            }
+
+            int facingWrecks = 0;
+            foreach (var f in sheet.Facings.Values)
+                if (f.Wreck != null && f.Wreck.Count > 0) facingWrecks++;
+            if (facingWrecks < sheet.Facings.Count && sheet.Wreck.Count == 0)
+            {
+                sheet.Wreck.Add(new List<string>(sheet.Facings["front"].Still));
+                fixedCount++;
+            }
+
+            return fixedCount;
+        }
+
+        public static StudioSpriteMuzzleAuditReport AuditMuzzlesAgainstUnits(
+            StudioSpriteSheetModel sheet,
+            IList<string> boundWeaponSlots)
+        {
+            var report = new StudioSpriteMuzzleAuditReport();
+            if (sheet == null) return report;
+
+            var slotSet = new HashSet<string>(StringComparer.Ordinal);
+            if (boundWeaponSlots != null)
+            {
+                for (int i = 0; i < boundWeaponSlots.Count; i++)
+                {
+                    string s = boundWeaponSlots[i] != null ? boundWeaponSlots[i].Trim() : string.Empty;
+                    if (!string.IsNullOrEmpty(s) && slotSet.Add(s))
+                        report.BoundWeaponSlots.Add(s);
+                }
+            }
+
+            var pinnedSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int fIdx = 0; fIdx < AllFacings.Length; fIdx++)
+            {
+                string fName = AllFacings[fIdx];
+                if (!sheet.Facings.TryGetValue(fName, out var f)) continue;
+                foreach (var kv in f.Muzzles)
+                {
+                    if (pinnedSet.Add(kv.Key)) report.PinnedWeapons.Add(kv.Key);
+                    if (slotSet.Count > 0 && !slotSet.Contains(kv.Key))
+                    {
+                        report.Findings.Add(new StudioSpriteMuzzleFinding
+                        {
+                            Code = "UNKNOWN_MUZZLE_WEAPON",
+                            Facing = fName,
+                            WeaponId = kv.Key,
+                            Message = $"Facing '{fName}' pins muzzle '{kv.Key}' which is not a weapon slot on bound unit(s).",
+                        });
+                    }
+                }
+            }
+
+            string[] primaryFacings = { "front", "right" };
+            for (int sIdx = 0; sIdx < report.BoundWeaponSlots.Count; sIdx++)
+            {
+                string slot = report.BoundWeaponSlots[sIdx];
+                for (int pIdx = 0; pIdx < primaryFacings.Length; pIdx++)
+                {
+                    string fName = primaryFacings[pIdx];
+                    if (!sheet.Facings.TryGetValue(fName, out var f)) continue;
+                    if (!f.Muzzles.ContainsKey(slot))
+                    {
+                        report.Findings.Add(new StudioSpriteMuzzleFinding
+                        {
+                            Code = "MISSING_PRIMARY_MUZZLE",
+                            Facing = fName,
+                            WeaponId = slot,
+                            Message = $"Bound unit weapon slot '{slot}' has no muzzle pin on facing '{fName}'.",
+                        });
+                    }
+                }
+            }
+
+            report.Score = Math.Max(0, 100 - report.Findings.Count * 15);
+            return report;
+        }
+
+        public static int SyncMuzzlesToUnits(StudioSpriteSheetModel sheet, IList<string> boundWeaponSlots)
+        {
+            if (sheet == null || boundWeaponSlots == null || boundWeaponSlots.Count == 0) return 0;
+            var uniqueSlots = new List<string>();
+            var slotSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < boundWeaponSlots.Count; i++)
+            {
+                string s = boundWeaponSlots[i] != null ? boundWeaponSlots[i].Trim() : string.Empty;
+                if (!string.IsNullOrEmpty(s) && slotSet.Add(s)) uniqueSlots.Add(s);
+            }
+            if (uniqueSlots.Count == 0) return 0;
+
+            int fixedCount = 0;
+            for (int fIdx = 0; fIdx < AllFacings.Length; fIdx++)
+            {
+                string fName = AllFacings[fIdx];
+                if (!sheet.Facings.TryGetValue(fName, out var f)) continue;
+                var kept = new Dictionary<string, StudioPixelCoord>(StringComparer.Ordinal);
+                var unknownCoords = new List<StudioPixelCoord>();
+                foreach (var kv in f.Muzzles)
+                {
+                    if (slotSet.Contains(kv.Key)) kept[kv.Key] = kv.Value;
+                    else
+                    {
+                        unknownCoords.Add(kv.Value);
+                        fixedCount++;
+                    }
+                }
+
+                bool isPrimary = fName == "front" || fName == "right";
+                int reusedIdx = 0;
+                for (int i = 0; i < uniqueSlots.Count; i++)
+                {
+                    string slot = uniqueSlots[i];
+                    if (kept.ContainsKey(slot)) continue;
+                    if (reusedIdx < unknownCoords.Count)
+                    {
+                        kept[slot] = unknownCoords[reusedIdx++];
+                    }
+                    else if (isPrimary)
+                    {
+                        kept[slot] = fName == "right"
+                            ? new StudioPixelCoord(Math.Max(0, sheet.Width - 2), Math.Max(0, (int)Math.Floor(sheet.Height * 0.3)))
+                            : new StudioPixelCoord(Math.Max(0, sheet.Width / 2), Math.Max(0, (int)Math.Floor(sheet.Height * 0.25)));
+                        fixedCount++;
+                    }
+                }
+
+                f.Muzzles.Clear();
+                foreach (var kv in kept) f.Muzzles[kv.Key] = kv.Value;
+            }
+            return fixedCount;
+        }
+
         public static bool AddMovingFrame(StudioSpriteSheetModel sheet, string facing)
         {
             if (sheet == null || !sheet.Facings.TryGetValue(facing, out var f)) return false;
@@ -411,6 +756,12 @@ namespace TacSim.UI
                 teamMid = new Color(0.06f, 0.73f, 0.51f);
                 teamLight = new Color(0.43f, 0.91f, 0.72f);
             }
+            else if (teamPreset == "ghost")
+            {
+                teamDark = new Color(0.28f, 0.33f, 0.41f);
+                teamMid = new Color(0.58f, 0.64f, 0.72f);
+                teamLight = new Color(0.89f, 0.91f, 0.94f);
+            }
 
             switch (material)
             {
@@ -446,8 +797,8 @@ namespace TacSim.UI
                 var p = sheet.Palette[i];
                 if (p.Glyph == '.' || !ValidMaterials.Contains(p.Material))
                     issues.Add(new StudioSpriteValidationIssue { IsError = true, Message = $"Invalid palette entry '{p.Glyph}' -> '{p.Material}'." });
-                else
-                    palKeys.Add(p.Glyph);
+                else if (!palKeys.Add(p.Glyph))
+                    issues.Add(new StudioSpriteValidationIssue { IsError = true, Message = $"Duplicate palette key '{p.Glyph}'." });
             }
 
             for (int i = 0; i < RequiredFacings.Length; i++)
@@ -503,20 +854,62 @@ namespace TacSim.UI
 
         public static StudioSpriteSheetModel BuildStarterSheet(string kind = "vehicle", string weaponId = "cannon")
         {
+            string wKey = string.IsNullOrWhiteSpace(weaponId) ? "cannon" : weaponId.Trim();
             var sheet = new StudioSpriteSheetModel { Width = 16, Height = 14, Anchor = new StudioPixelCoord(8, 11) };
-            sheet.Palette.Add(new StudioSpritePaletteEntry { Glyph = 'd', Material = "team-dark" });
-            sheet.Palette.Add(new StudioSpritePaletteEntry { Glyph = 't', Material = "team" });
-            sheet.Palette.Add(new StudioSpritePaletteEntry { Glyph = 'l', Material = "team-light" });
-            sheet.Palette.Add(new StudioSpritePaletteEntry { Glyph = 'k', Material = "black" });
-            sheet.Palette.Add(new StudioSpritePaletteEntry { Glyph = 's', Material = "steel-dark" });
-            sheet.Palette.Add(new StudioSpritePaletteEntry { Glyph = 'm', Material = "steel" });
-            sheet.Palette.Add(new StudioSpritePaletteEntry { Glyph = 'h', Material = "steel-light" });
-            sheet.Palette.Add(new StudioSpritePaletteEntry { Glyph = 'p', Material = "pale" });
-            sheet.Palette.Add(new StudioSpritePaletteEntry { Glyph = 'r', Material = "rubber" });
-            sheet.Palette.Add(new StudioSpritePaletteEntry { Glyph = 'u', Material = "rubber-light" });
-            sheet.Palette.Add(new StudioSpritePaletteEntry { Glyph = 'g', Material = "lamp" });
+            AddDefaultPalette(sheet.Palette);
 
-            string[] frontStill = kind == "walker"
+            if (string.Equals(kind, "drone", StringComparison.OrdinalIgnoreCase))
+            {
+                sheet.Anchor = new StudioPixelCoord(8, 12);
+                string[] droneStill =
+                {
+                    "................", "..kkk......kkk..", ".kmmmk....kmmmk.", "...kskkkkkksk...",
+                    "....kkllllkk....", "...kdtggggtdk...", "...kdttttttdk...", "....kkddddkk....",
+                    ".....ksmmsk.....", "......kssk......", "................", "................",
+                    "................", "................",
+                };
+                string[] droneMove =
+                {
+                    "................", ".kmmmk....kmmmk.", "..kkk......kkk..", "...kskkkkkksk...",
+                    "....kkllllkk....", "...kdtggggtdk...", "...kdttttttdk...", "....kkddddkk....",
+                    ".....ksmmsk.....", "......kggk......", "................", "................",
+                    "................", "................",
+                };
+                string[] droneWreck =
+                {
+                    "................", "................", "................", "................",
+                    "................", "................", "................", "................",
+                    "....kkkkkkkk....", "...ksddssddsk...", "..kksmmkkddskk..", "..kkkkkkkkkkkk..",
+                    "................", "................",
+                };
+                var df = new StudioSpriteFacingModel();
+                df.Still.AddRange(droneStill);
+                df.Moving.Add(new List<string>(droneMove));
+                df.Moving.Add(new List<string>(droneStill));
+                df.Muzzles[wKey] = new StudioPixelCoord(8, 8);
+
+                var dr = new StudioSpriteFacingModel();
+                dr.Still.AddRange(droneStill);
+                dr.Moving.Add(new List<string>(droneMove));
+                dr.Moving.Add(new List<string>(droneStill));
+
+                var dSide = new StudioSpriteFacingModel();
+                dSide.Still.AddRange(droneStill);
+                dSide.Moving.Add(new List<string>(droneMove));
+                dSide.Moving.Add(new List<string>(droneStill));
+                dSide.Muzzles[wKey] = new StudioPixelCoord(12, 6);
+
+                sheet.Facings["front"] = df;
+                sheet.Facings["rear"] = dr;
+                sheet.Facings["right"] = dSide;
+                sheet.Wreck.Add(new List<string>(droneWreck));
+                return sheet;
+            }
+
+            bool isWalker = string.Equals(kind, "walker", StringComparison.OrdinalIgnoreCase);
+            if (isWalker) sheet.Anchor = new StudioPixelCoord(8, 13);
+
+            string[] frontStill = isWalker
                 ? new[]
                 {
                     "......kkkk......", ".....kllllk.....", ".....ktggtk.....", "....kkttttkk....",
@@ -531,7 +924,7 @@ namespace TacSim.UI
                     ".krkddddddddkrk.", ".kukkkkkkkkkkuk.", ".krk........krk.", ".kuk........kuk.",
                     ".kkk........kkk.", "................",
                 };
-            string[] frontMove = kind == "walker"
+            string[] frontMove = isWalker
                 ? new[]
                 {
                     "......kkkk......", ".....kllllk.....", ".....ktggtk.....", "....kkttttkk....",
@@ -546,27 +939,42 @@ namespace TacSim.UI
                     ".kukddddddddkuk.", ".krkkkkkkkkkkrk.", ".kuk........kuk.", ".krk........krk.",
                     ".kkk........kkk.", "................",
                 };
-            string[] sideStill =
-            {
-                "................", "................", ".....kkkkk......", "....klllltkhhhhk",
-                "....ktttttkkkkk.", "..kkdttttttdkk..", ".kddttttttttggk.", ".kddddddddddddk.",
-                ".kkkkkkkkkkkkkk.", ".krurururururuk.", ".krurururururuk.", "..kkkkkkkkkkkk..",
-                "................", "................",
-            };
-            string[] wreck =
-            {
-                "................", "................", "................", "................",
-                "................", "....kk....kk....", "...kssk..kdkk...", "..kddsskkddssk..",
-                ".kddssddddssddk.", ".krrkksssskkrrk.", ".krrururururrrk.", "..kkkkkkkkkkkk..",
-                "................", "................",
-            };
+            string[] sideStill = isWalker
+                ? new[]
+                {
+                    "......kkkk......", ".....kllllk.....", ".....ktttggk....", "....kkttttkk....",
+                    "....kdttttmhhk..", "....kdttttmkk...", "....kkddddkk....", "......kddk......",
+                    "......kssk......", ".....ksmsk......", ".....kdkdk......", ".....krkrk......",
+                    "....krrkrrk.....", "....kkkkkkk.....",
+                }
+                : new[]
+                {
+                    "................", "................", ".....kkkkk......", "....klllltkhhhhk",
+                    "....ktttttkkkkk.", "..kkdttttttdkk..", ".kddttttttttggk.", ".kddddddddddddk.",
+                    ".kkkkkkkkkkkkkk.", ".krurururururuk.", ".krurururururuk.", "..kkkkkkkkkkkk..",
+                    "................", "................",
+                };
+            string[] wreck = isWalker
+                ? new[]
+                {
+                    "................", "................", "................", "................",
+                    "................", "................", "................", "....kk....kk....",
+                    "...kssk..kdkk...", "..kddsskkddsk...", ".kkrrddssddrrk..", ".krrkddkkddkrrk.",
+                    ".kkkkkkkkkkkkkk.", "................",
+                }
+                : new[]
+                {
+                    "................", "................", "................", "................",
+                    "................", "....kk....kk....", "...kssk..kdkk...", "..kddsskkddssk..",
+                    ".kddssddddssddk.", ".krrkksssskkrrk.", ".krrururururrrk.", "..kkkkkkkkkkkk..",
+                    "................", "................",
+                };
 
-            string wKey = string.IsNullOrWhiteSpace(weaponId) ? "cannon" : weaponId.Trim();
             var fFront = new StudioSpriteFacingModel();
             fFront.Still.AddRange(frontStill);
             fFront.Moving.Add(new List<string>(frontMove));
             fFront.Moving.Add(new List<string>(frontStill));
-            fFront.Muzzles[wKey] = new StudioPixelCoord(8, 3);
+            fFront.Muzzles[wKey] = isWalker ? new StudioPixelCoord(12, 5) : new StudioPixelCoord(8, 3);
 
             var fRear = new StudioSpriteFacingModel();
             fRear.Still.AddRange(frontStill);
@@ -577,13 +985,79 @@ namespace TacSim.UI
             fRight.Still.AddRange(sideStill);
             fRight.Moving.Add(new List<string>(sideStill));
             fRight.Moving.Add(new List<string>(sideStill));
-            fRight.Muzzles[wKey] = new StudioPixelCoord(15, 3);
+            fRight.Muzzles[wKey] = isWalker ? new StudioPixelCoord(13, 4) : new StudioPixelCoord(15, 3);
 
             sheet.Facings["front"] = fFront;
             sheet.Facings["rear"] = fRear;
             sheet.Facings["right"] = fRight;
             sheet.Wreck.Add(new List<string>(wreck));
             return sheet;
+        }
+
+        private static void AddDefaultPalette(List<StudioSpritePaletteEntry> palette)
+        {
+            palette.Add(new StudioSpritePaletteEntry { Glyph = 'd', Material = "team-dark" });
+            palette.Add(new StudioSpritePaletteEntry { Glyph = 't', Material = "team" });
+            palette.Add(new StudioSpritePaletteEntry { Glyph = 'l', Material = "team-light" });
+            palette.Add(new StudioSpritePaletteEntry { Glyph = 'k', Material = "black" });
+            palette.Add(new StudioSpritePaletteEntry { Glyph = 's', Material = "steel-dark" });
+            palette.Add(new StudioSpritePaletteEntry { Glyph = 'm', Material = "steel" });
+            palette.Add(new StudioSpritePaletteEntry { Glyph = 'h', Material = "steel-light" });
+            palette.Add(new StudioSpritePaletteEntry { Glyph = 'p', Material = "pale" });
+            palette.Add(new StudioSpritePaletteEntry { Glyph = 'r', Material = "rubber" });
+            palette.Add(new StudioSpritePaletteEntry { Glyph = 'u', Material = "rubber-light" });
+            palette.Add(new StudioSpritePaletteEntry { Glyph = 'g', Material = "lamp" });
+        }
+
+        private static void FloodFillFrom(char[][] grid, int w, int h, int sx, int sy, char targetGlyph, char brush)
+        {
+            if (sx < 0 || sx >= w || sy < 0 || sy >= h || grid[sy][sx] != targetGlyph) return;
+            var queue = new Queue<StudioPixelCoord>();
+            queue.Enqueue(new StudioPixelCoord(sx, sy));
+            grid[sy][sx] = brush;
+            while (queue.Count > 0)
+            {
+                var cur = queue.Dequeue();
+                int[] dxs = { -1, 1, 0, 0 };
+                int[] dys = { 0, 0, -1, 1 };
+                for (int i = 0; i < 4; i++)
+                {
+                    int nx = cur.X + dxs[i];
+                    int ny = cur.Y + dys[i];
+                    if (nx >= 0 && nx < w && ny >= 0 && ny < h && grid[ny][nx] == targetGlyph)
+                    {
+                        grid[ny][nx] = brush;
+                        queue.Enqueue(new StudioPixelCoord(nx, ny));
+                    }
+                }
+            }
+        }
+
+        private static int SanitizeFrameInPlace(List<string> rows, int w, int h, HashSet<char> palKeys)
+        {
+            int fixes = rows.Count != h ? 1 : 0;
+            var next = new List<string>(h);
+            for (int y = 0; y < h; y++)
+            {
+                string src = y < rows.Count ? rows[y] : string.Empty;
+                bool dirty = y >= rows.Count || src.Length != w;
+                char[] chars = new char[w];
+                for (int x = 0; x < w; x++)
+                {
+                    char c = x < src.Length ? src[x] : '.';
+                    if (c != '.' && !palKeys.Contains(c))
+                    {
+                        c = '.';
+                        dirty = true;
+                    }
+                    chars[x] = c;
+                }
+                if (dirty) fixes++;
+                next.Add(new string(chars));
+            }
+            rows.Clear();
+            rows.AddRange(next);
+            return fixes;
         }
 
         private static List<string> ResolveEditableRows(StudioSpriteSheetModel sheet, string facing, string pose, int index)

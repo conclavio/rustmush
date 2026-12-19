@@ -94,6 +94,20 @@ export interface SpriteValidationIssue {
   message: string;
 }
 
+export interface SpriteMuzzleAuditFinding {
+  code: "UNKNOWN_MUZZLE_WEAPON" | "MISSING_PRIMARY_MUZZLE";
+  facing: SpriteFacing;
+  weaponId: string;
+  message: string;
+}
+
+export interface SpriteMuzzleAuditReport {
+  boundWeaponSlots: string[];
+  pinnedWeapons: string[];
+  findings: SpriteMuzzleAuditFinding[];
+  score: number;
+}
+
 const DEFAULT_STARTER_PALETTE: SpritePaletteEntry[] = [
   { glyph: "d", material: "team-dark" },
   { glyph: "t", material: "team" },
@@ -919,4 +933,368 @@ export function buildStarterSpriteSheet(
     },
     wreck: [wreck],
   };
+}
+
+function replaceSpriteFrameRows(
+  sheet: SpriteSheetModel,
+  target: SpriteFrameTarget,
+  rows: string[],
+): SpriteSheetModel {
+  if (target.kind === "sheet_wreck") {
+    const nextWreck = [...sheet.wreck];
+    nextWreck[target.index] = rows;
+    return { ...sheet, wreck: nextWreck };
+  }
+  const existing = sheet.facings[target.facing];
+  if (!existing) return sheet;
+  const nextFacing: SpriteFacingModel = {
+    still: target.kind === "still" ? rows : existing.still,
+    moving:
+      target.kind === "moving"
+        ? existing.moving.map((f, idx) => (idx === target.index ? rows : f))
+        : existing.moving,
+    wreck: target.kind === "facing_wreck" ? rows : existing.wreck,
+    muzzles: existing.muzzles,
+  };
+  return {
+    ...sheet,
+    facings: { ...sheet.facings, [target.facing]: nextFacing },
+  };
+}
+
+/** 4-connected contiguous flood fill (paint bucket) on a sprite frame, with optional X-mirror seed. */
+export function floodFillSpriteFrame(
+  sheet: SpriteSheetModel,
+  target: SpriteFrameTarget,
+  x: number,
+  y: number,
+  glyph: string,
+  mirrorX = false,
+): SpriteSheetModel {
+  if (x < 0 || x >= sheet.width || y < 0 || y >= sheet.height) return sheet;
+  const srcRows = getSpriteFrameRows(sheet, target);
+  if (!srcRows) return sheet;
+  const brush = glyph.length === 1 ? glyph : ".";
+  const grid = padOrCropRows(srcRows, sheet.width, sheet.height).map((r) => [...r]);
+  const targetGlyph = grid[y]?.[x];
+  if (targetGlyph === undefined || targetGlyph === brush) return sheet;
+
+  const fillFrom = (sx: number, sy: number) => {
+    if (sx < 0 || sx >= sheet.width || sy < 0 || sy >= sheet.height) return;
+    if (grid[sy]![sx] !== targetGlyph) return;
+    const queue: Array<[number, number]> = [[sx, sy]];
+    grid[sy]![sx] = brush;
+    let head = 0;
+    while (head < queue.length) {
+      const [cx, cy] = queue[head++]!;
+      const neighbors: Array<[number, number]> = [
+        [cx - 1, cy],
+        [cx + 1, cy],
+        [cx, cy - 1],
+        [cx, cy + 1],
+      ];
+      for (const [nx, ny] of neighbors) {
+        if (nx >= 0 && nx < sheet.width && ny >= 0 && ny < sheet.height && grid[ny]![nx] === targetGlyph) {
+          grid[ny]![nx] = brush;
+          queue.push([nx, ny]);
+        }
+      }
+    }
+  };
+
+  fillFrom(x, y);
+  if (mirrorX) {
+    fillFrom(sheet.width - 1 - x, y);
+  }
+  return replaceSpriteFrameRows(
+    sheet,
+    target,
+    grid.map((row) => row.join("")),
+  );
+}
+
+/** Shift all pixels in a targeted sprite frame by `(dx, dy)` (filling vacated edges with `.`). */
+export function shiftSpriteFrame(
+  sheet: SpriteSheetModel,
+  target: SpriteFrameTarget,
+  dx: number,
+  dy: number,
+): SpriteSheetModel {
+  if (dx === 0 && dy === 0) return sheet;
+  const srcRows = getSpriteFrameRows(sheet, target);
+  if (!srcRows) return sheet;
+  const norm = padOrCropRows(srcRows, sheet.width, sheet.height).map((r) => [...r]);
+  const out: string[] = [];
+  for (let y = 0; y < sheet.height; y++) {
+    const sy = y - dy;
+    const rowChars: string[] = [];
+    for (let x = 0; x < sheet.width; x++) {
+      const sx = x - dx;
+      if (sy >= 0 && sy < sheet.height && sx >= 0 && sx < sheet.width) {
+        rowChars.push(norm[sy]![sx]!);
+      } else {
+        rowChars.push(".");
+      }
+    }
+    out.push(rowChars.join(""));
+  }
+  return replaceSpriteFrameRows(sheet, target, out);
+}
+
+/** Horizontally flip the targeted sprite frame. */
+export function flipSpriteFrameHorizontal(
+  sheet: SpriteSheetModel,
+  target: SpriteFrameTarget,
+): SpriteSheetModel {
+  const srcRows = getSpriteFrameRows(sheet, target);
+  if (!srcRows) return sheet;
+  const norm = padOrCropRows(srcRows, sheet.width, sheet.height);
+  return replaceSpriteFrameRows(sheet, target, mirrorRowsHorizontally(norm));
+}
+
+/** Copy the facing's `still` frame into `moving[index]` as a clean animation base. */
+export function copyStillToMovingFrame(
+  sheet: SpriteSheetModel,
+  facing: SpriteFacing,
+  index: number,
+): SpriteSheetModel {
+  const f = sheet.facings[facing];
+  if (!f || index < 0 || index >= f.moving.length) return sheet;
+  return replaceSpriteFrameRows(sheet, { kind: "moving", facing, index }, [...f.still]);
+}
+
+/**
+ * One-click auto-repair for malformed sprite sheets (`mush-pixel` D-22-7 / D-22-9):
+ * clamps dimensions & anchor, deduplicates/sanitizes palette, normalizes all frame rows &
+ * unknown glyphs, completes missing required or partial-diagonal facings, enforces 2..=4
+ * moving frames, clamps muzzles, and guarantees a wreck frame.
+ */
+export function repairSpriteSheet(sheet: SpriteSheetModel): {
+  sheet: SpriteSheetModel;
+  fixedCount: number;
+} {
+  let fixedCount = 0;
+  const width = Math.max(1, Math.min(SPRITE_MAX, Math.floor(sheet.width || 16)));
+  const height = Math.max(1, Math.min(SPRITE_MAX, Math.floor(sheet.height || 14)));
+  if (width !== sheet.width || height !== sheet.height) fixedCount++;
+
+  const anchorX = Math.max(0, Math.min(width - 1, Math.floor(sheet.anchor[0])));
+  const anchorY = Math.max(0, Math.min(height - 1, Math.floor(sheet.anchor[1])));
+  if (anchorX !== sheet.anchor[0] || anchorY !== sheet.anchor[1]) fixedCount++;
+
+  const seenPalette = new Set<string>();
+  const palette: SpritePaletteEntry[] = [];
+  for (const entry of sheet.palette) {
+    if (
+      entry.glyph.length === 1 &&
+      entry.glyph !== "." &&
+      isSpriteMaterial(entry.material) &&
+      !seenPalette.has(entry.glyph)
+    ) {
+      seenPalette.add(entry.glyph);
+      palette.push({ ...entry });
+    } else {
+      fixedCount++;
+    }
+  }
+  if (palette.length === 0) {
+    for (const def of DEFAULT_STARTER_PALETTE) {
+      palette.push({ ...def });
+      seenPalette.add(def.glyph);
+    }
+    fixedCount++;
+  }
+
+  const sanitizeFrame = (rows: string[]): string[] => {
+    const sized = padOrCropRows(rows, width, height);
+    const out: string[] = [];
+    for (let y = 0; y < sized.length; y++) {
+      const origRow = rows[y];
+      const chars = [...sized[y]!];
+      let rowDirty = origRow === undefined || [...origRow].length !== width;
+      for (let x = 0; x < chars.length; x++) {
+        const ch = chars[x]!;
+        if (ch !== "." && !seenPalette.has(ch)) {
+          chars[x] = ".";
+          rowDirty = true;
+        }
+      }
+      if (rowDirty) fixedCount++;
+      out.push(chars.join(""));
+    }
+    if (rows.length !== height) fixedCount++;
+    return out;
+  };
+
+  const blankFrame = () => Array.from({ length: height }, () => ".".repeat(width));
+  const facings: Partial<Record<SpriteFacing, SpriteFacingModel>> = {};
+  for (const fName of ALL_FACINGS) {
+    const f = sheet.facings[fName];
+    if (!f) continue;
+    const still = sanitizeFrame(f.still);
+    let moving = f.moving.map((m) => sanitizeFrame(m));
+    while (moving.length < MOVING_MIN_FRAMES) {
+      moving.push([...still]);
+      fixedCount++;
+    }
+    if (moving.length > MOVING_MAX_FRAMES) {
+      moving = moving.slice(0, MOVING_MAX_FRAMES);
+      fixedCount++;
+    }
+    const wreck = f.wreck ? sanitizeFrame(f.wreck) : null;
+    const muzzles: Record<string, [number, number]> = {};
+    for (const [wKey, [mx, my]] of Object.entries(f.muzzles)) {
+      const cx = Math.max(0, Math.min(width - 1, Math.floor(mx)));
+      const cy = Math.max(0, Math.min(height - 1, Math.floor(my)));
+      if (cx !== mx || cy !== my) fixedCount++;
+      muzzles[wKey] = [cx, cy];
+    }
+    facings[fName] = { still, moving, wreck, muzzles };
+  }
+
+  // Ensure required facings (`front`, `rear`, `right`) exist
+  const fallbackStill =
+    facings.front?.still ?? facings.right?.still ?? facings.rear?.still ?? blankFrame();
+  for (const req of REQUIRED_FACINGS) {
+    if (!facings[req]) {
+      facings[req] = {
+        still: [...fallbackStill],
+        moving: [[...fallbackStill], [...fallbackStill]],
+        wreck: null,
+        muzzles: {},
+      };
+      fixedCount++;
+    }
+  }
+
+  let repaired: SpriteSheetModel = {
+    width,
+    height,
+    anchor: [anchorX, anchorY],
+    palette,
+    facings,
+    wreck: sheet.wreck.map((w) => sanitizeFrame(w)),
+  };
+
+  // Complete partial diagonal sheets to full 8-way D-22-9 facings
+  const hasDiagonal = DIAGONAL_FACINGS.some((f) => Boolean(repaired.facings[f]));
+  const presentCount = ALL_FACINGS.filter((f) => Boolean(repaired.facings[f])).length;
+  if (hasDiagonal && presentCount < ALL_FACINGS.length) {
+    repaired = upgradeToEightFacings(repaired);
+    fixedCount += ALL_FACINGS.length - presentCount;
+  }
+
+  // Guarantee wreck coverage
+  const finalFacings = ALL_FACINGS.filter((f) => Boolean(repaired.facings[f]));
+  const allHaveFacingWreck =
+    finalFacings.length > 0 && finalFacings.every((f) => Boolean(repaired.facings[f]?.wreck));
+  if (!allHaveFacingWreck && repaired.wreck.length === 0) {
+    repaired = { ...repaired, wreck: [[...repaired.facings.front!.still]] };
+    fixedCount++;
+  }
+
+  return { sheet: repaired, fixedCount };
+}
+
+/**
+ * Cross-check sprite facing muzzle weapon IDs against bound catalog units' `weapon_slots`.
+ */
+export function auditSpriteMuzzlesAgainstUnits(
+  sheet: SpriteSheetModel,
+  boundWeaponSlots: readonly string[],
+): SpriteMuzzleAuditReport {
+  const uniqueSlots = Array.from(new Set(boundWeaponSlots.map((s) => s.trim()).filter(Boolean)));
+  const slotSet = new Set(uniqueSlots);
+  const pinnedSet = new Set<string>();
+  const findings: SpriteMuzzleAuditFinding[] = [];
+
+  for (const fName of ALL_FACINGS) {
+    const f = sheet.facings[fName];
+    if (!f) continue;
+    for (const wKey of Object.keys(f.muzzles)) {
+      pinnedSet.add(wKey);
+      if (slotSet.size > 0 && !slotSet.has(wKey)) {
+        findings.push({
+          code: "UNKNOWN_MUZZLE_WEAPON",
+          facing: fName,
+          weaponId: wKey,
+          message: `Facing '${fName}' pins muzzle '${wKey}' which is not a weapon slot on bound unit(s) (${uniqueSlots.join(", ")}).`,
+        });
+      }
+    }
+  }
+
+  const primaryFacings: SpriteFacing[] = ["front", "right"];
+  for (const slot of uniqueSlots) {
+    for (const fName of primaryFacings) {
+      const f = sheet.facings[fName];
+      if (!f) continue;
+      if (!(slot in f.muzzles)) {
+        findings.push({
+          code: "MISSING_PRIMARY_MUZZLE",
+          facing: fName,
+          weaponId: slot,
+          message: `Bound unit weapon slot '${slot}' has no muzzle pin on facing '${fName}'.`,
+        });
+      }
+    }
+  }
+
+  const score = Math.max(0, 100 - findings.length * 15);
+  return {
+    boundWeaponSlots: uniqueSlots,
+    pinnedWeapons: Array.from(pinnedSet),
+    findings,
+    score,
+  };
+}
+
+/**
+ * Sync sprite facing muzzles to bound unit weapon slots: remaps mismatched keys to missing
+ * slots (preserving authored pixel coords) and seeds defaults for remaining slots on front/right.
+ */
+export function syncSpriteMuzzlesToUnits(
+  sheet: SpriteSheetModel,
+  boundWeaponSlots: readonly string[],
+): { sheet: SpriteSheetModel; fixedCount: number } {
+  const uniqueSlots = Array.from(new Set(boundWeaponSlots.map((s) => s.trim()).filter(Boolean)));
+  if (uniqueSlots.length === 0) return { sheet, fixedCount: 0 };
+  const slotSet = new Set(uniqueSlots);
+  let fixedCount = 0;
+
+  const nextFacings: Partial<Record<SpriteFacing, SpriteFacingModel>> = {};
+  for (const fName of ALL_FACINGS) {
+    const f = sheet.facings[fName];
+    if (!f) continue;
+    const nextMuzzles: Record<string, [number, number]> = {};
+    const unknownCoords: Array<[number, number]> = [];
+    for (const [k, coords] of Object.entries(f.muzzles)) {
+      if (slotSet.has(k)) {
+        nextMuzzles[k] = coords;
+      } else {
+        unknownCoords.push(coords);
+        fixedCount++;
+      }
+    }
+
+    const isPrimary = fName === "front" || fName === "right";
+    let reusedIdx = 0;
+    for (const slot of uniqueSlots) {
+      if (slot in nextMuzzles) continue;
+      if (reusedIdx < unknownCoords.length) {
+        nextMuzzles[slot] = unknownCoords[reusedIdx++]!;
+      } else if (isPrimary) {
+        const defaultPos: [number, number] =
+          fName === "right"
+            ? [Math.max(0, sheet.width - 2), Math.max(0, Math.floor(sheet.height * 0.3))]
+            : [Math.max(0, Math.floor(sheet.width / 2)), Math.max(0, Math.floor(sheet.height * 0.25))];
+        nextMuzzles[slot] = defaultPos;
+        fixedCount++;
+      }
+    }
+
+    nextFacings[fName] = { ...f, muzzles: nextMuzzles };
+  }
+
+  return { sheet: { ...sheet, facings: nextFacings }, fixedCount };
 }

@@ -14,17 +14,24 @@
     type TeamSwatchId,
     addMovingFrame,
     applySpriteSheetToDoc,
+    auditSpriteMuzzlesAgainstUnits,
     buildStarterSpriteSheet,
+    copyStillToMovingFrame,
+    flipSpriteFrameHorizontal,
+    floodFillSpriteFrame,
     getSpriteFrameRows,
     paintSpritePixel,
     parseSpriteSheet,
     removeMovingFrame,
     removeSpriteMuzzle,
+    repairSpriteSheet,
     resizeSpriteSheet,
     resolveMaterialColor,
     resolvePlaybackFrame,
     setSpriteAnchor,
     setSpriteMuzzle,
+    shiftSpriteFrame,
+    syncSpriteMuzzlesToUnits,
     upgradeToEightFacings,
     validateSpriteSheet,
   } from "$lib/content/sprite-sheet-editor";
@@ -32,11 +39,13 @@
   let {
     documentJson,
     defaultWeaponId = "cannon",
+    boundWeaponSlots = [],
     onChange,
     onStatus,
   }: {
     documentJson: JsonValue | null;
     defaultWeaponId?: string;
+    boundWeaponSlots?: string[];
     onChange: (nextDoc: JsonValue) => void;
     onStatus?: (msg: string) => void;
   } = $props();
@@ -44,7 +53,7 @@
   let selectedFacing = $state<SpriteFacing>("front");
   let frameMode = $state<"still" | "moving" | "wreck">("still");
   let movingIndex = $state<number>(0);
-  let toolMode = $state<"paint" | "anchor" | "muzzle">("paint");
+  let toolMode = $state<"paint" | "fill" | "anchor" | "muzzle">("paint");
   let activeGlyph = $state<string>("t");
   let mirrorX = $state<boolean>(false);
   let isPainting = $state<boolean>(false);
@@ -59,6 +68,11 @@
   const sheet = $derived<SpriteSheetModel | null>(parseSpriteSheet(documentJson));
   const issues = $derived(sheet ? validateSpriteSheet(sheet) : []);
   const errorCount = $derived(issues.filter((i) => i.severity === "error").length);
+  const muzzleAudit = $derived(
+    sheet && boundWeaponSlots.length > 0
+      ? auditSpriteMuzzlesAgainstUnits(sheet, boundWeaponSlots)
+      : null,
+  );
 
   const definedFacings = $derived<SpriteFacing[]>(
     sheet ? ALL_FACINGS.filter((f) => Boolean(sheet.facings[f])) : [],
@@ -149,6 +163,13 @@
       );
       return;
     }
+    if (toolMode === "fill") {
+      commit(
+        floodFillSpriteFrame(sheet, activeTarget, x, y, activeGlyph, mirrorX),
+        `Flood-filled region at (${x}, ${y}) with '${activeGlyph}'.`,
+      );
+      return;
+    }
     commit(paintSpritePixel(sheet, activeTarget, x, y, activeGlyph, mirrorX));
   }
 
@@ -190,6 +211,18 @@
   {:else}
     {#if issues.length > 0}
       <div class="issue-box" role="status">
+        <div class="toolbar-row">
+          <strong>{errorCount} Sheet Validation Issue(s)</strong>
+          <button
+            type="button"
+            onclick={() => {
+              const { sheet: fixed, fixedCount } = repairSpriteSheet(sheet);
+              if (fixedCount > 0) commit(fixed, `Repaired ${fixedCount} sprite sheet issue(s).`);
+            }}
+          >
+            Repair Sheet
+          </button>
+        </div>
         {#each issues as iss, idx (idx)}
           <div class="issue-line">
             <strong>{iss.severity === "error" ? "Error:" : "Note:"}</strong>
@@ -306,6 +339,14 @@
             <button
               type="button"
               class="pill"
+              class:active={toolMode === "fill"}
+              onclick={() => (toolMode = "fill")}
+            >
+              Fill
+            </button>
+            <button
+              type="button"
+              class="pill"
               class:active={toolMode === "anchor"}
               onclick={() => (toolMode = "anchor")}
             >
@@ -367,6 +408,56 @@
                 )}
             />
           </label>
+        </div>
+
+        <div class="toolbar-row" aria-label="Frame transform tools">
+          <span class="hint">Frame:</span>
+          <button
+            type="button"
+            title="Shift frame left 1px"
+            onclick={() => commit(shiftSpriteFrame(sheet, activeTarget, -1, 0), "Shifted frame left 1px.")}
+          >
+            ←
+          </button>
+          <button
+            type="button"
+            title="Shift frame right 1px"
+            onclick={() => commit(shiftSpriteFrame(sheet, activeTarget, 1, 0), "Shifted frame right 1px.")}
+          >
+            →
+          </button>
+          <button
+            type="button"
+            title="Shift frame up 1px"
+            onclick={() => commit(shiftSpriteFrame(sheet, activeTarget, 0, -1), "Shifted frame up 1px.")}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            title="Shift frame down 1px"
+            onclick={() => commit(shiftSpriteFrame(sheet, activeTarget, 0, 1), "Shifted frame down 1px.")}
+          >
+            ↓
+          </button>
+          <button
+            type="button"
+            onclick={() => commit(flipSpriteFrameHorizontal(sheet, activeTarget), "Flipped frame horizontally.")}
+          >
+            Flip H
+          </button>
+          {#if frameMode === "moving"}
+            <button
+              type="button"
+              onclick={() =>
+                commit(
+                  copyStillToMovingFrame(sheet, selectedFacing, movingIndex),
+                  `Copied still frame into Move #${movingIndex + 1}.`,
+                )}
+            >
+              Copy Still
+            </button>
+          {/if}
         </div>
 
         <div class="palette-strip" aria-label="Material brush palette">
@@ -535,6 +626,22 @@
         {#if activeFacingModel}
           <div class="muzzle-list">
             <h6>Facing Muzzles ({selectedFacing})</h6>
+            {#if muzzleAudit && muzzleAudit.findings.length > 0}
+              <div class="issue-box" data-testid="sprite-muzzle-audit">
+                <div class="toolbar-row">
+                  <span>Muzzle Sync: {muzzleAudit.score}% ({muzzleAudit.findings.length} mismatch)</span>
+                  <button
+                    type="button"
+                    onclick={() => {
+                      const { sheet: synced, fixedCount } = syncSpriteMuzzlesToUnits(sheet, boundWeaponSlots);
+                      if (fixedCount > 0) commit(synced, `Synced ${fixedCount} sprite muzzle pin(s) to bound unit weapons.`);
+                    }}
+                  >
+                    Sync Muzzles
+                  </button>
+                </div>
+              </div>
+            {/if}
             {#if Object.keys(activeFacingModel.muzzles).length === 0}
               <p class="hint">No muzzle pins on this facing.</p>
             {:else}

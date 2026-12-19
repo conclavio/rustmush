@@ -55,5 +55,96 @@ describe("LookStudio Sprite Sheet & Animation tab", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Upgrade to 8 Facings" }));
     const sprites = (latestDoc as Record<string, Record<string, unknown>>).sprites!;
     expect(Object.keys(sprites.facings as Record<string, unknown>).length).toBe(8);
+
+    // Fill tool & frame transform controls
+    await fireEvent.click(screen.getByRole("button", { name: "Fill" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Flip H" }));
+  });
+
+  it("repairs invalid sprite sheets and syncs muzzles to bound catalog unit weapon slots", async () => {
+    const catalog = emptyCatalog();
+    catalog.units.push({
+      pack_id: "tacsim.unit.line_tank",
+      repo_path: "units/line_tank.json",
+      unit_id: "tacsim.unit.line_tank",
+      label: "Line Tank",
+      class: "line",
+      is_ship: false,
+      total_armor: 1200,
+      total_internals: 450,
+      section_count: 2,
+      sections: ["hull", "turret"],
+      section_facets: {},
+      weapon_count: 2,
+      weapon_slots: ["cannon_105", "coax_mg"],
+      interior_room_count: 0,
+      dry_mass_t: 48,
+    });
+
+    let latestDoc: JsonValue = {
+      units: ["tacsim.unit.line_tank"],
+      label: "Line Tank",
+      short: "TNK",
+      size_cm: [620, 260],
+      weapons: { cannon_105: "105" },
+      sprites: {
+        size: [4, 4],
+        anchor: [99, 99],
+        palette: { t: "team" },
+        facings: {
+          front: {
+            still: ["..t.", ".tt.", ".tt.", "...."],
+            moving: [["..t.", ".tt.", ".tt.", "...."]],
+            muzzles: { wrong_gun: [2, 1] },
+          },
+          rear: {
+            still: ["..t.", ".tt.", ".tt.", "...."],
+            moving: [
+              ["..t.", ".tt.", ".tt.", "...."],
+              ["..t.", ".tt.", ".tt.", "...."],
+            ],
+          },
+          right: {
+            still: ["..t.", ".tt.", ".tt.", "...."],
+            moving: [
+              ["..t.", ".tt.", ".tt.", "...."],
+              ["..t.", ".tt.", ".tt.", "...."],
+            ],
+          },
+        },
+      },
+    };
+
+    const view = render(LookStudio, {
+      props: {
+        documentJson: latestDoc,
+        catalog,
+        onChange: (next: JsonValue) => {
+          latestDoc = next;
+          view.rerender({
+            documentJson: latestDoc,
+            catalog,
+            onChange: (n: JsonValue) => {
+              latestDoc = n;
+            },
+          });
+        },
+      },
+    });
+
+    await fireEvent.click(screen.getByRole("tab", { name: "Sprite Sheet & Animation" }));
+    expect(screen.getByRole("button", { name: "Repair Sheet" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Repair Sheet" }));
+    expect(screen.getByText("Sheet Valid")).toBeTruthy();
+
+    expect(screen.getByTestId("sprite-muzzle-audit")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Sync Muzzles" }));
+    const frontMuzzles = (
+      (latestDoc as Record<string, unknown>).sprites as {
+        facings: { front: { muzzles: Record<string, number[]> } };
+      }
+    ).facings.front.muzzles;
+    expect(frontMuzzles.cannon_105).toEqual([2, 1]);
+    expect(frontMuzzles.coax_mg).toBeDefined();
   });
 });

@@ -70,5 +70,90 @@ namespace TacSim.Tests
 
             Object.DestroyImmediate(host);
         }
+
+        [Test]
+        public void SpriteSheet_DroneGhostFloodFillTransformAutoRepairAndMuzzleSyncWork()
+        {
+            var drone = TacSimSpriteSheetModel.BuildStarterSheet("drone", "pulse");
+            Assert.AreEqual(0, TacSimSpriteSheetModel.Validate(drone).Count);
+            Assert.AreEqual(new StudioPixelCoord(8, 12), drone.Anchor);
+
+            // Ghost swatch parity (must differ from default cobalt)
+            Color cobalt = TacSimSpriteSheetModel.ResolveMaterialColor("team", "cobalt");
+            Color ghost = TacSimSpriteSheetModel.ResolveMaterialColor("team", "ghost");
+            Assert.AreNotEqual(cobalt, ghost);
+
+            // RemoveMuzzle parity
+            Assert.IsTrue(TacSimSpriteSheetModel.RemoveMuzzle(drone, "front", "pulse"));
+            Assert.IsFalse(drone.Facings["front"].Muzzles.ContainsKey("pulse"));
+
+            // Flood fill + mirrorX + shift + flip + copy still
+            var tank = TacSimSpriteSheetModel.BuildStarterSheet("vehicle", "cannon");
+            TacSimSpriteSheetModel.FloodFill(tank, "front", "still", 0, 0, 0, 'g', true);
+            Assert.AreEqual('g', tank.Facings["front"].Still[0][0]);
+            Assert.AreEqual('g', tank.Facings["front"].Still[0][15]);
+
+            TacSimSpriteSheetModel.ShiftFrame(tank, "front", "still", 0, 1, 0);
+            Assert.AreEqual('.', tank.Facings["front"].Still[0][0]);
+            Assert.AreEqual('g', tank.Facings["front"].Still[0][1]);
+
+            var asym = TacSimSpriteSheetModel.BuildStarterSheet("vehicle", "cannon");
+            TacSimSpriteSheetModel.PaintPixel(asym, "front", "still", 0, 1, 0, 'g', false);
+            TacSimSpriteSheetModel.FlipFrameHorizontal(asym, "front", "still", 0);
+            Assert.AreEqual('g', asym.Facings["front"].Still[0][14]);
+            Assert.IsTrue(TacSimSpriteSheetModel.CopyStillToMovingFrame(asym, "front", 0));
+            Assert.AreEqual(asym.Facings["front"].Still[0], asym.Facings["front"].Moving[0][0]);
+
+            // Auto-repair malformed sheet (duplicate palette, bad anchor, partial diagonal, ragged row, 1 moving frame, no wreck)
+            var broken = TacSimSpriteSheetModel.BuildStarterSheet("vehicle", "cannon");
+            broken.Anchor = new StudioPixelCoord(99, 99);
+            broken.Palette.Add(new StudioSpritePaletteEntry { Glyph = 't', Material = "team" });
+            broken.Facings["front_right"] = broken.Facings["right"];
+            broken.Facings["front"].Still[0] = "Z..";
+            broken.Facings["front"].Moving.RemoveAt(1);
+            broken.Wreck.Clear();
+            var preIssues = TacSimSpriteSheetModel.Validate(broken);
+            Assert.IsTrue(preIssues.Exists(i => i.Message.Contains("Duplicate palette key")));
+            Assert.GreaterOrEqual(preIssues.Count, 5);
+
+            int repairFixes = TacSimSpriteSheetModel.RepairSheet(broken);
+            Assert.GreaterOrEqual(repairFixes, 5);
+            Assert.AreEqual(0, TacSimSpriteSheetModel.Validate(broken).Count);
+            Assert.AreEqual(8, broken.Facings.Count);
+
+            // Unit weapon muzzle audit & 1-click sync in LookStudioView
+            var catalog = new ContentStudioCatalog();
+            var unitEntry = new StudioUnitCatalogEntry
+            {
+                PackId = "tacsim.unit.line_tank",
+                UnitId = "tacsim.unit.line_tank",
+                Label = "Line Tank",
+            };
+            unitEntry.WeaponSlots.Add("cannon_105");
+            unitEntry.WeaponSlots.Add("coax_mg");
+            catalog.Units.Add(unitEntry);
+
+            var host = new GameObject("HostMuzzleSync");
+            try
+            {
+                var view = new TacSimLookStudioView(host.transform, null, null);
+                var lookDoc = TacSimSpriteSheetModel.ApplyToDoc(
+                    JsonNode.Parse("{\"units\":[\"tacsim.unit.line_tank\"],\"label\":\"Line Tank\",\"short\":\"TNK\",\"size_cm\":[620,260]}"),
+                    broken);
+                view.Refresh(lookDoc, catalog);
+                Assert.IsNotNull(view.LastSpriteMuzzleAudit);
+                Assert.Less(view.LastSpriteMuzzleAudit.Score, 100);
+
+                int muzzleFixes = view.TriggerSyncSpriteMuzzles();
+                Assert.GreaterOrEqual(muzzleFixes, 3);
+                Assert.AreEqual(100, view.LastSpriteMuzzleAudit.Score);
+                Assert.IsTrue(view.CurrentSheet.Facings["front"].Muzzles.ContainsKey("cannon_105"));
+                Assert.IsTrue(view.CurrentSheet.Facings["front"].Muzzles.ContainsKey("coax_mg"));
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

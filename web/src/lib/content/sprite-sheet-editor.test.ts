@@ -2,15 +2,22 @@ import { describe, expect, it } from "vitest";
 import {
   addMovingFrame,
   applySpriteSheetToDoc,
+  auditSpriteMuzzlesAgainstUnits,
   buildStarterSpriteSheet,
+  copyStillToMovingFrame,
+  flipSpriteFrameHorizontal,
+  floodFillSpriteFrame,
   paintSpritePixel,
   parseSpriteSheet,
   removeMovingFrame,
+  repairSpriteSheet,
   resizeSpriteSheet,
   resolveMaterialColor,
   resolvePlaybackFrame,
   setSpriteAnchor,
   setSpriteMuzzle,
+  shiftSpriteFrame,
+  syncSpriteMuzzlesToUnits,
   upgradeToEightFacings,
   validateSpriteSheet,
 } from "./sprite-sheet-editor";
@@ -80,5 +87,60 @@ describe("sprite-sheet-editor", () => {
     expect(issues.some((i) => i.message.includes("Ground anchor"))).toBe(true);
     expect(issues.some((i) => i.message.includes("Eight-facing sheet is missing"))).toBe(true);
     expect(issues.some((i) => i.message.includes("not in palette"))).toBe(true);
+  });
+
+  it("supports flood fill, frame shift/flip, copy-still, one-click auto-repair, and unit weapon muzzle sync", () => {
+    let sheet = buildStarterSpriteSheet("vehicle", "cannon");
+    const target = { kind: "still" as const, facing: "front" as const };
+
+    // Flood fill top-left empty corner with lamp 'g' and verify mirrorX fills top-right too
+    sheet = floodFillSpriteFrame(sheet, target, 0, 0, "g", true);
+    expect(sheet.facings.front!.still[0]![0]).toBe("g");
+    expect(sheet.facings.front!.still[0]![15]).toBe("g");
+
+    // Shift right by 1px vacates column 0 with '.'
+    const shifted = shiftSpriteFrame(sheet, target, 1, 0);
+    expect(shifted.facings.front!.still[0]![0]).toBe(".");
+    expect(shifted.facings.front!.still[0]![1]).toBe("g");
+
+    // Flip horizontally reverses asymmetric pixel
+    const asym = paintSpritePixel(buildStarterSpriteSheet("vehicle"), target, 1, 0, "g", false);
+    const flipped = flipSpriteFrameHorizontal(asym, target);
+    expect(flipped.facings.front!.still[0]![14]).toBe("g");
+
+    // Copy still into moving[0]
+    const syncedMove = copyStillToMovingFrame(asym, "front", 0);
+    expect(syncedMove.facings.front!.moving[0]).toEqual(asym.facings.front!.still);
+
+    // Corrupt a sheet across anchor, palette duplicates, ragged rows, unknown glyphs, partial diagonals, moving count, and wreck
+    const broken = buildStarterSpriteSheet("vehicle", "cannon");
+    broken.anchor = [99, 99];
+    broken.palette.push({ glyph: "t", material: "team" });
+    broken.facings.front_right = broken.facings.right;
+    broken.facings.front!.still[0] = "Z" + broken.facings.front!.still[0]!.slice(1, 10);
+    broken.facings.front!.moving = [broken.facings.front!.still];
+    broken.wreck = [];
+    expect(validateSpriteSheet(broken).length).toBeGreaterThanOrEqual(5);
+
+    const { sheet: repaired, fixedCount } = repairSpriteSheet(broken);
+    expect(fixedCount).toBeGreaterThanOrEqual(5);
+    expect(validateSpriteSheet(repaired)).toEqual([]);
+    expect(Object.keys(repaired.facings).length).toBe(8);
+
+    // Audit & sync muzzles against bound unit weapon slots
+    const muzzleBefore = auditSpriteMuzzlesAgainstUnits(repaired, ["cannon_105", "coax_mg"]);
+    expect(muzzleBefore.score).toBeLessThan(100);
+    expect(muzzleBefore.findings.some((f) => f.code === "UNKNOWN_MUZZLE_WEAPON")).toBe(true);
+    expect(muzzleBefore.findings.some((f) => f.code === "MISSING_PRIMARY_MUZZLE")).toBe(true);
+
+    const { sheet: syncedMuzzles, fixedCount: muzzleFixes } = syncSpriteMuzzlesToUnits(repaired, [
+      "cannon_105",
+      "coax_mg",
+    ]);
+    expect(muzzleFixes).toBeGreaterThanOrEqual(3);
+    const muzzleAfter = auditSpriteMuzzlesAgainstUnits(syncedMuzzles, ["cannon_105", "coax_mg"]);
+    expect(muzzleAfter.score).toBe(100);
+    expect(muzzleAfter.findings).toEqual([]);
+    expect(syncedMuzzles.facings.front!.muzzles.cannon_105).toEqual([8, 3]);
   });
 });
