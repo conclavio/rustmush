@@ -41,6 +41,8 @@ namespace TacSim.UI
         public int ComponentCount;
         public int DanglingEdgeCount;
         public int OutOfZoneSpawnCount;
+        public int DuplicateSpawnCellCount;
+        public int InvalidModeCount;
         public int OffRoadKeySpotCount;
         public int ErrorCount;
         public int WarningCount;
@@ -206,6 +208,8 @@ namespace TacSim.UI
         {
             if (!TryLocateArena(doc, out _, out var def)) return null;
             var rep = new StudioArenaRouteAuditReport();
+            int cols = Math.Max(1, def.Int("cols", 256));
+            int rows = Math.Max(1, def.Int("rows", 256));
             int cellCm = Math.Max(1, def.Int("cell_cm", 1000));
 
             var nodes = new List<NodePt>();
@@ -238,6 +242,12 @@ namespace TacSim.UI
                     if (e == null || e.Count < 2) continue;
                     string a = e[0].AsString(string.Empty);
                     string b = e[1].AsString(string.Empty);
+                    if (string.Equals(a, b, StringComparison.Ordinal))
+                    {
+                        rep.DanglingEdgeCount++;
+                        AddFinding(rep, "error", "SELF_LOOP_WAYPOINT_EDGE", $"Waypoint \"{a}\" has a self-loop edge.");
+                        continue;
+                    }
                     if (!nodeById.TryGetValue(a, out var na) || !nodeById.TryGetValue(b, out var nb))
                     {
                         rep.DanglingEdgeCount++;
@@ -255,6 +265,7 @@ namespace TacSim.UI
             if (comps.Count > 1)
                 AddFinding(rep, "error", "DISCONNECTED_WAYPOINT_COMPONENT", $"Waypoint road graph is split into {comps.Count} disconnected components.");
 
+            var zonesList = new List<(string team, int x0, int y0, int x1, int y1)>();
             var zoneByTeam = new Dictionary<string, (int x0, int y0, int x1, int y1)>(StringComparer.Ordinal);
             var rawZones = def["entry_zones"].AsArray();
             if (rawZones != null)
@@ -264,30 +275,54 @@ namespace TacSim.UI
                     var z = rawZones[i];
                     if (!z.IsObject) continue;
                     string team = z.Str("team", string.Empty);
-                    zoneByTeam[team] = (z.Int("x0", 0), z.Int("y0", 0), z.Int("x1", 0), z.Int("y1", 0));
+                    var zTuple = (z.Int("x0", 0), z.Int("y0", 0), z.Int("x1", 0), z.Int("y1", 0));
+                    zoneByTeam[team] = zTuple;
+                    zonesList.Add((team, zTuple.Item1, zTuple.Item2, zTuple.Item3, zTuple.Item4));
                 }
             }
 
             var rawTanks = def["tanks"].AsArray();
+            var occupiedCells = new Dictionary<string, string>(StringComparer.Ordinal);
             if (rawTanks != null)
             {
                 for (int i = 0; i < rawTanks.Count; i++)
                 {
                     var t = rawTanks[i];
                     if (!t.IsObject) continue;
+                    string id = t.Str("id", string.Empty);
                     string team = t.Str("team", string.Empty);
+                    int tx = t.Int("x", 0);
+                    int ty = t.Int("y", 0);
+                    int hdg = t.Int("heading_mdeg", 0);
+
+                    string cellKey = tx + "," + ty;
+                    if (occupiedCells.TryGetValue(cellKey, out string priorId))
+                    {
+                        rep.DuplicateSpawnCellCount++;
+                        AddFinding(rep, "error", "DUPLICATE_TANK_CELL",
+                            $"Spawn \"{id}\" shares cell ({tx},{ty}) with \"{priorId}\".");
+                    }
+                    else
+                    {
+                        occupiedCells[cellKey] = id;
+                    }
+
+                    if (hdg < 0 || hdg >= 360000)
+                    {
+                        AddFinding(rep, "error", "INVALID_TANK_HEADING",
+                            $"Spawn \"{id}\" heading_mdeg ({hdg}) is outside 0..359999.");
+                    }
+
                     if (!zoneByTeam.TryGetValue(team, out var z)) continue;
                     int minX = Math.Min(z.x0, z.x1);
                     int maxX = Math.Max(z.x0, z.x1);
                     int minY = Math.Min(z.y0, z.y1);
                     int maxY = Math.Max(z.y0, z.y1);
-                    int tx = t.Int("x", 0);
-                    int ty = t.Int("y", 0);
                     if (tx < minX || tx > maxX || ty < minY || ty > maxY)
                     {
                         rep.OutOfZoneSpawnCount++;
                         AddFinding(rep, "warning", "SPAWN_OUTSIDE_ENTRY_ZONE",
-                            $"Spawn \"{t.Str("id", string.Empty)}\" ({tx},{ty}) is outside {team} entry zone.");
+                            $"Spawn \"{id}\" ({tx},{ty}) is outside {team} entry zone.");
                     }
                 }
             }
@@ -332,9 +367,33 @@ namespace TacSim.UI
             {
                 for (int i = 0; i < rawModes.Count; i++)
                 {
-                    string spName = rawModes[i].Str("spot", string.Empty);
+                    var m = rawModes[i];
+                    if (!m.IsObject) continue;
+                    string modeWord = m.Str("mode", "hold");
+                    string spName = m.Str("spot", string.Empty);
+                    int radiusCells = m.Int("radius_cells", 0);
+                    int holdMs = m.Int("hold_ms", 0);
+
+                    if (radiusCells < 1 || radiusCells > TacSimArenaStudioModel.MaxHoldRadiusCells ||
+                        holdMs < TacSimArenaStudioModel.MinHoldMs || holdMs > TacSimArenaStudioModel.MaxHoldMs ||
+                        holdMs % 1000 != 0)
+                    {
+                        rep.InvalidModeCount++;
+                        AddFinding(rep, "error", "HOLD_MODE_INVALID_BOUNDS",
+                            $"Mode \"{modeWord}\" on \"{spName}\" violates canonical radius or hold_ms bounds.");
+                    }
+
                     if (spotByName.TryGetValue(spName, out var found))
+                    {
+                        string hitTeam = TacSimArenaStudioModel.HoldSquareOverlapsEntryZone(found.x, found.y, radiusCells, cols, rows, zonesList);
+                        if (!string.IsNullOrEmpty(hitTeam))
+                        {
+                            rep.InvalidModeCount++;
+                            AddFinding(rep, "error", "HOLD_OVERLAPS_ENTRY_ZONE",
+                                $"Hold square for \"{spName}\" (r={radiusCells}) overlaps {hitTeam} entry zone.");
+                        }
                         objectiveSpots.Add(found);
+                    }
                 }
             }
             if (objectiveSpots.Count == 0 && spots.Count > 0)
@@ -390,6 +449,8 @@ namespace TacSim.UI
             var defObj = def.AsObject();
             if (defObj == null) return doc;
 
+            int cols = Math.Max(1, def.Int("cols", 256));
+            int rows = Math.Max(1, def.Int("rows", 256));
             int cellCm = Math.Max(1, def.Int("cell_cm", 1000));
             int changes = 0;
 
@@ -501,24 +562,60 @@ namespace TacSim.UI
             var rawTanks = def["tanks"].AsArray();
             if (rawTanks != null)
             {
+                var occupied = new HashSet<string>(StringComparer.Ordinal);
                 for (int i = 0; i < rawTanks.Count; i++)
                 {
                     var t = rawTanks[i];
                     if (!t.IsObject) continue;
                     string team = t.Str("team", string.Empty);
-                    if (!zoneByTeam.TryGetValue(team, out var z)) continue;
-                    int minX = Math.Min(z.x0, z.x1);
-                    int maxX = Math.Max(z.x0, z.x1);
-                    int minY = Math.Min(z.y0, z.y1);
-                    int maxY = Math.Max(z.y0, z.y1);
+                    int minX = 0, maxX = cols - 1, minY = 0, maxY = rows - 1;
+                    if (zoneByTeam.TryGetValue(team, out var z))
+                    {
+                        minX = Math.Max(0, Math.Min(z.x0, z.x1));
+                        maxX = Math.Min(cols - 1, Math.Max(z.x0, z.x1));
+                        minY = Math.Max(0, Math.Min(z.y0, z.y1));
+                        maxY = Math.Min(rows - 1, Math.Max(z.y0, z.y1));
+                    }
                     int tx = t.Int("x", 0);
                     int ty = t.Int("y", 0);
-                    int cx = Math.Min(maxX, Math.Max(minX, tx));
-                    int cy = Math.Min(maxY, Math.Max(minY, ty));
-                    if (cx != tx || cy != ty)
+                    var cell = TacSimArenaStudioModel.PickFreeCellInBounds(tx, ty, minX, maxX, minY, maxY, occupied);
+                    occupied.Add(cell.x + "," + cell.y);
+                    if (cell.x != tx || cell.y != ty)
                     {
-                        t.AsObject()["x"] = JsonNode.FromLong(cx);
-                        t.AsObject()["y"] = JsonNode.FromLong(cy);
+                        t.AsObject()["x"] = JsonNode.FromLong(cell.x);
+                        t.AsObject()["y"] = JsonNode.FromLong(cell.y);
+                        changes++;
+                    }
+                    int hdg = t.Int("heading_mdeg", 0);
+                    if (hdg < 0 || hdg >= 360000)
+                    {
+                        t.AsObject()["heading_mdeg"] = JsonNode.FromLong(((hdg % 360000) + 360000) % 360000);
+                        changes++;
+                    }
+                }
+            }
+
+            var rawModes = def["modes"].AsArray();
+            if (rawModes != null)
+            {
+                for (int i = 0; i < rawModes.Count; i++)
+                {
+                    var m = rawModes[i];
+                    if (!m.IsObject) continue;
+                    int r = m.Int("radius_cells", 0);
+                    int clampedR = Math.Max(1, Math.Min(TacSimArenaStudioModel.MaxHoldRadiusCells, r));
+                    if (clampedR != r)
+                    {
+                        m.AsObject()["radius_cells"] = JsonNode.FromLong(clampedR);
+                        changes++;
+                    }
+                    int h = m.Int("hold_ms", 0);
+                    int snappedH = Math.Max(
+                        TacSimArenaStudioModel.MinHoldMs,
+                        Math.Min(TacSimArenaStudioModel.MaxHoldMs, (int)(Math.Round(h / 1000.0) * 1000.0)));
+                    if (snappedH != h)
+                    {
+                        m.AsObject()["hold_ms"] = JsonNode.FromLong(snappedH);
                         changes++;
                     }
                 }

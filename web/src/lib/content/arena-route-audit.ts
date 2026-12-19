@@ -1,6 +1,16 @@
-// Tactical Arena Dijkstra Road-Network Arrival Timing, Route Overlay & Graph Healer (PR 60).
+// Tactical Arena Dijkstra Road-Network Arrival Timing, Route Overlay, Canonical
+// Hold/Spawn Collision Audit & Collision-Free Graph/Spawn Healer.
 import type { JsonValue } from "../proto";
-import { parseArenaPack, type ArenaModel, type ArenaWaypointNode } from "./arena-studio";
+import {
+  MAX_HOLD_MS,
+  MAX_HOLD_RADIUS_CELLS,
+  MIN_HOLD_MS,
+  holdSquareOverlapsEntryZone,
+  parseArenaPack,
+  pickFreeCellInBounds,
+  type ArenaModel,
+  type ArenaWaypointNode,
+} from "./arena-studio";
 
 export const TRACKED_TANK_SPEED_MPS = 15;
 export const WHEELED_SCOUT_SPEED_MPS = 22;
@@ -10,8 +20,13 @@ export const MAX_KEY_SPOT_ROAD_GAP_M = 250;
 
 export type ArenaRouteFindingCode =
   | "DANGLING_WAYPOINT_EDGE"
+  | "SELF_LOOP_WAYPOINT_EDGE"
   | "DISCONNECTED_WAYPOINT_COMPONENT"
   | "SPAWN_OUTSIDE_ENTRY_ZONE"
+  | "DUPLICATE_TANK_CELL"
+  | "INVALID_TANK_HEADING"
+  | "HOLD_OVERLAPS_ENTRY_ZONE"
+  | "HOLD_MODE_INVALID_BOUNDS"
   | "ROAD_ARRIVAL_IMBALANCE"
   | "OFF_ROAD_KEY_SPOT";
 
@@ -47,6 +62,8 @@ export interface ArenaRouteAuditReport {
   componentCount: number;
   danglingEdgeCount: number;
   outOfZoneSpawnCount: number;
+  duplicateSpawnCellCount: number;
+  invalidModeCount: number;
   offRoadKeySpotCount: number;
   objectives: ArenaObjectiveRoadTiming[];
   errorCount: number;
@@ -181,6 +198,15 @@ export function auditArenaRoutes(doc: JsonValue | null): ArenaRouteAuditReport |
   let danglingEdgeCount = 0;
 
   for (const [a, b] of arena.waypointEdges) {
+    if (a === b) {
+      danglingEdgeCount++;
+      findings.push({
+        severity: "error",
+        code: "SELF_LOOP_WAYPOINT_EDGE",
+        message: `Waypoint "${a}" has a self-loop edge.`,
+      });
+      continue;
+    }
     const na = nodeById.get(a);
     const nb = nodeById.get(b);
     if (!na || !nb) {
@@ -210,8 +236,31 @@ export function auditArenaRoutes(doc: JsonValue | null): ArenaRouteAuditReport |
   }
 
   let outOfZoneSpawnCount = 0;
+  let duplicateSpawnCellCount = 0;
   const zoneByTeam = new Map(arena.entryZones.map((z) => [z.team, z]));
+  const occupiedCells = new Map<string, string>();
   for (const tank of arena.tanks) {
+    const cellKey = `${tank.x},${tank.y}`;
+    const prior = occupiedCells.get(cellKey);
+    if (prior) {
+      duplicateSpawnCellCount++;
+      findings.push({
+        severity: "error",
+        code: "DUPLICATE_TANK_CELL",
+        message: `Spawn "${tank.id}" shares cell (${tank.x},${tank.y}) with "${prior}".`,
+      });
+    } else {
+      occupiedCells.set(cellKey, tank.id);
+    }
+
+    if (tank.headingMdeg < 0 || tank.headingMdeg >= 360_000) {
+      findings.push({
+        severity: "error",
+        code: "INVALID_TANK_HEADING",
+        message: `Spawn "${tank.id}" heading_mdeg (${tank.headingMdeg}) is outside 0..359999.`,
+      });
+    }
+
     const zone = zoneByTeam.get(tank.team);
     if (!zone) continue;
     const minX = Math.min(zone.x0, zone.x1);
@@ -225,6 +274,43 @@ export function auditArenaRoutes(doc: JsonValue | null): ArenaRouteAuditReport |
         code: "SPAWN_OUTSIDE_ENTRY_ZONE",
         message: `Spawn "${tank.id}" (${tank.x},${tank.y}) is outside ${tank.team} entry zone [${minX}..${maxX}, ${minY}..${maxY}].`,
       });
+    }
+  }
+
+  let invalidModeCount = 0;
+  for (const m of arena.modes) {
+    if (
+      m.radiusCells < 1 ||
+      m.radiusCells > MAX_HOLD_RADIUS_CELLS ||
+      m.holdMs < MIN_HOLD_MS ||
+      m.holdMs > MAX_HOLD_MS ||
+      m.holdMs % 1000 !== 0
+    ) {
+      invalidModeCount++;
+      findings.push({
+        severity: "error",
+        code: "HOLD_MODE_INVALID_BOUNDS",
+        message: `Mode "${m.mode}" on "${m.spot}" violates canonical radius (1..${MAX_HOLD_RADIUS_CELLS}) or hold_ms (${MIN_HOLD_MS}..${MAX_HOLD_MS} whole s).`,
+      });
+    }
+    const spot = arena.keySpots.find((k) => k.name === m.spot);
+    if (spot) {
+      const hitZone = holdSquareOverlapsEntryZone(
+        spot.x,
+        spot.y,
+        m.radiusCells,
+        arena.cols,
+        arena.rows,
+        arena.entryZones,
+      );
+      if (hitZone) {
+        invalidModeCount++;
+        findings.push({
+          severity: "error",
+          code: "HOLD_OVERLAPS_ENTRY_ZONE",
+          message: `Hold square for "${m.spot}" (r=${m.radiusCells}) overlaps ${hitZone.team} entry zone.`,
+        });
+      }
     }
   }
 
@@ -301,6 +387,8 @@ export function auditArenaRoutes(doc: JsonValue | null): ArenaRouteAuditReport |
     componentCount: comps.length,
     danglingEdgeCount,
     outOfZoneSpawnCount,
+    duplicateSpawnCellCount,
+    invalidModeCount,
     offRoadKeySpotCount,
     objectives,
     errorCount,
@@ -323,7 +411,7 @@ export function healArenaGraphAndSpawns(
 
   let fixedCount = 0;
 
-  // 1. Prune dangling & duplicate waypoint edges
+  // 1. Prune dangling, self-loop & duplicate waypoint edges
   const nodeById = new Map(arena.waypointNodes.map((n) => [n.id, n]));
   const waypoints = (def.waypoints ?? {}) as Record<string, unknown>;
   const rawEdges = Array.isArray(waypoints.edges) ? waypoints.edges : [];
@@ -395,24 +483,49 @@ export function healArenaGraphAndSpawns(
     def.waypoints = waypoints;
   }
 
-  // 3. Snap out-of-zone spawns into their team's entry_zone
+  // 3. Collision-free snap of out-of-zone / colliding spawns + heading normalization
   const zoneByTeam = new Map(arena.entryZones.map((z) => [z.team, z]));
   const rawTanks = Array.isArray(def.tanks) ? (def.tanks as Array<Record<string, unknown>>) : [];
+  const occupied = new Set<string>();
   for (const tank of rawTanks) {
     const team = String(tank.team ?? "");
     const zone = zoneByTeam.get(team);
-    if (!zone) continue;
-    const minX = Math.min(zone.x0, zone.x1);
-    const maxX = Math.max(zone.x0, zone.x1);
-    const minY = Math.min(zone.y0, zone.y1);
-    const maxY = Math.max(zone.y0, zone.y1);
+    const minX = zone ? Math.max(0, Math.min(zone.x0, zone.x1)) : 0;
+    const maxX = zone ? Math.min(arena.cols - 1, Math.max(zone.x0, zone.x1)) : arena.cols - 1;
+    const minY = zone ? Math.max(0, Math.min(zone.y0, zone.y1)) : 0;
+    const maxY = zone ? Math.min(arena.rows - 1, Math.max(zone.y0, zone.y1)) : arena.rows - 1;
     const cx = Math.round(Number(tank.x ?? 0));
     const cy = Math.round(Number(tank.y ?? 0));
-    const clampedX = Math.min(maxX, Math.max(minX, cx));
-    const clampedY = Math.min(maxY, Math.max(minY, cy));
-    if (clampedX !== cx || clampedY !== cy) {
-      tank.x = clampedX;
-      tank.y = clampedY;
+    const cell = pickFreeCellInBounds(cx, cy, minX, maxX, minY, maxY, occupied);
+    occupied.add(`${cell.x},${cell.y}`);
+    if (cell.x !== cx || cell.y !== cy) {
+      tank.x = cell.x;
+      tank.y = cell.y;
+      fixedCount++;
+    }
+    const rawHdg = Math.round(Number(tank.heading_mdeg ?? 0));
+    if (rawHdg < 0 || rawHdg >= 360_000) {
+      tank.heading_mdeg = ((rawHdg % 360_000) + 360_000) % 360_000;
+      fixedCount++;
+    }
+  }
+
+  // 4. Normalize Hold mode canonical radius_cells & hold_ms bounds
+  const rawModes = Array.isArray(def.modes) ? (def.modes as Array<Record<string, unknown>>) : [];
+  for (const m of rawModes) {
+    const r = Math.round(Number(m.radius_cells ?? 0));
+    const clampedR = Math.max(1, Math.min(MAX_HOLD_RADIUS_CELLS, r));
+    if (clampedR !== r) {
+      m.radius_cells = clampedR;
+      fixedCount++;
+    }
+    const h = Math.round(Number(m.hold_ms ?? 0));
+    const snappedH = Math.max(
+      MIN_HOLD_MS,
+      Math.min(MAX_HOLD_MS, Math.round(h / 1000) * 1000),
+    );
+    if (snappedH !== h) {
+      m.hold_ms = snappedH;
       fixedCount++;
     }
   }

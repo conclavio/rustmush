@@ -65,6 +65,60 @@ namespace TacSim.Tests
             Assert.AreEqual(2, balanced.RedCount);
             Assert.AreEqual(2, balanced.BlueCount);
             Assert.AreEqual(0, balanced.Diagnostics.Count);
+
+            var moved = TacSimArenaStudioModel.MoveKeySpot(mirrored, "The Crossroads", 140, 100);
+            var withWp = TacSimArenaStudioModel.AddWaypointNode(moved, "spur_north", 140, 150, "xroads");
+            var tunedHold = TacSimArenaStudioModel.UpdateHoldMode(withWp, 0, "The Crossroads", 8, 90000);
+            var tunedTank = TacSimArenaStudioModel.UpdateTankSpawn(tunedHold, "red_1", 8, null, 45000);
+            var finalRep = TacSimArenaStudioModel.Analyze(tunedTank);
+
+            Assert.AreEqual(4, finalRep.WaypointNodeCount);
+            Assert.AreEqual(1, finalRep.ConnectedComponents);
+            Assert.AreEqual(80, finalRep.Objectives[0].RadiusM);
+            Assert.AreEqual(90, finalRep.Objectives[0].HoldSeconds);
+        }
+
+        [Test]
+        public void Analyze_FlagsCanonicalHoldEntryOverlapAndDuplicateTankCell()
+        {
+            const string badArenaJson = @"{
+              ""manifest"": { ""id"": ""tacsim.pack.bad"", ""version"": 1 },
+              ""entries"": {
+                ""tacsim.arena.bad"": {
+                  ""kind"": ""arena"",
+                  ""def"": {
+                    ""label"": ""Bad Arena"",
+                    ""cols"": 256,
+                    ""rows"": 256,
+                    ""cell_cm"": 1000,
+                    ""entry_zones"": [
+                      { ""team"": ""red"", ""x0"": 0, ""y0"": 0, ""x1"": 15, ""y1"": 255 },
+                      { ""team"": ""blue"", ""x0"": 240, ""y0"": 0, ""x1"": 255, ""y1"": 255 }
+                    ],
+                    ""key_spots"": [{ ""name"": ""Edge Spot"", ""x"": 18, ""y"": 100 }],
+                    ""waypoints"": {
+                      ""nodes"": [{ ""id"": ""muster_red"", ""x"": 6, ""y"": 100 }, { ""id"": ""muster_blue"", ""x"": 249, ""y"": 100 }],
+                      ""edges"": [[""muster_red"", ""muster_blue""], [""muster_red"", ""muster_red""]]
+                    },
+                    ""modes"": [{ ""mode"": ""hold"", ""spot"": ""Edge Spot"", ""radius_cells"": 6, ""hold_ms"": 90500 }],
+                    ""tanks"": [
+                      { ""id"": ""red_1"", ""name"": ""Red 1"", ""team"": ""red"", ""x"": 6, ""y"": 100, ""heading_mdeg"": 90000, ""unit"": ""tacsim.unit.line_tank"" },
+                      { ""id"": ""red_2"", ""name"": ""Red 2"", ""team"": ""red"", ""x"": 6, ""y"": 100, ""heading_mdeg"": 400000, ""unit"": ""tacsim.unit.line_tank"" },
+                      { ""id"": ""blue_1"", ""name"": ""Blue 1"", ""team"": ""blue"", ""x"": 249, ""y"": 100, ""heading_mdeg"": 270000, ""unit"": ""tacsim.unit.line_tank"" },
+                      { ""id"": ""blue_2"", ""name"": ""Blue 2"", ""team"": ""blue"", ""x"": 249, ""y"": 98, ""heading_mdeg"": 270000, ""unit"": ""tacsim.unit.line_tank"" }
+                    ]
+                  }
+                }
+              }
+            }";
+
+            var rep = TacSimArenaStudioModel.Analyze(JsonNode.Parse(badArenaJson));
+            Assert.IsTrue(rep.Diagnostics.Exists(d => d.Contains("DUPLICATE_TANK_CELL")));
+            Assert.IsTrue(rep.Diagnostics.Exists(d => d.Contains("INVALID_TANK_HEADING")));
+            Assert.IsTrue(rep.Diagnostics.Exists(d => d.Contains("SELF_LOOP_WAYPOINT_EDGE")));
+            Assert.IsTrue(rep.Diagnostics.Exists(d => d.Contains("HOLD_DURATION_INVALID")));
+            Assert.IsTrue(rep.Diagnostics.Exists(d => d.Contains("HOLD_OVERLAPS_ENTRY_ZONE")));
+            Assert.IsTrue(rep.Objectives[0].OverlapsEntryZone);
         }
     }
 }
