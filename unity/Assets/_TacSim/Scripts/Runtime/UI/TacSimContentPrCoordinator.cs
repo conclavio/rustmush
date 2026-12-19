@@ -471,6 +471,13 @@ namespace TacSim.UI
                     }
                     item["content"] = JsonNode.FromString(FormatStagedFileContent(f.RepoPath, effectiveDoc));
                     filesArr.Add(item);
+                    if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
+                    {
+                        var snap = JsonNode.NewObject();
+                        snap["path"] = JsonNode.FromString(FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.LatchedVersion.Value)));
+                        snap["content"] = JsonNode.FromString(FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson));
+                        filesArr.Add(snap);
+                    }
                 }
             }
             req["files"] = filesArr;

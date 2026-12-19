@@ -12,6 +12,7 @@
   } from "$lib/content/workspace-pr";
   import {
     buildOfflinePrBundle,
+    buildPreflightPrFiles,
     buildStagedPrFiles,
     computeUnifiedDiff,
     fetchContentRepoStatus,
@@ -118,6 +119,7 @@
   let busy = $state<boolean>(false);
   let localNotice = $state<string>("");
   let localError = $state<string>("");
+  let snapshotFileInput = $state<HTMLInputElement | null>(null);
 
   $effect(() => {
     if (stagedFiles.length === 0) {
@@ -188,13 +190,7 @@
     busy = true;
     localError = "";
     localNotice = "";
-    const files = stagedFiles.map((f) => ({
-      path: fullRepoPath(f.repoPath),
-      baseline_content: f.baselineDoc
-        ? formatStagedFileContent(f.repoPath, f.baselineDoc)
-        : undefined,
-      content: formatStagedFileContent(f.repoPath, f.currentDoc),
-    }));
+    const files = buildPreflightPrFiles(stagedFiles);
     const res = await preflightFn(prToken, {
       base_branch: baseBranch,
       files,
@@ -296,9 +292,38 @@
       body: prBody,
       baseBranch,
     });
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      await navigator.clipboard.writeText(applyScript);
-      localNotice = "Copied git branch + gh pr create commands to clipboard.";
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(applyScript);
+        localError = "";
+        localNotice = "Copied git branch + gh pr create commands to clipboard.";
+      } catch (err) {
+        localError =
+          err instanceof Error
+            ? `Clipboard write failed: ${err.message}`
+            : "Clipboard write failed; use Download PR Bundle instead.";
+      }
+    } else {
+      localError = "Clipboard API unavailable in this browser; use Download PR Bundle instead.";
+    }
+  }
+
+  async function handleSnapshotFileSelected(e: Event): Promise<void> {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file || !onImportSnapshot) return;
+    try {
+      const text = await file.text();
+      onImportSnapshot(text);
+      localError = "";
+      localNotice = `Loaded workspace snapshot file ${file.name}.`;
+    } catch (err) {
+      localError =
+        err instanceof Error
+          ? `Failed to read snapshot file: ${err.message}`
+          : "Failed to read snapshot file.";
+    } finally {
+      input.value = "";
     }
   }
 </script>
@@ -359,6 +384,17 @@
         <button type="button" onclick={() => onImportSnapshot()}>
           Restore Snapshot
         </button>
+        <button type="button" onclick={() => snapshotFileInput?.click()}>
+          Import Snapshot File
+        </button>
+        <input
+          bind:this={snapshotFileInput}
+          type="file"
+          accept=".json,application/json"
+          aria-label="Import workspace snapshot file"
+          class="sr-file-input"
+          onchange={(e) => void handleSnapshotFileSelected(e)}
+        />
       {/if}
     </div>
   </div>
@@ -691,6 +727,9 @@
     background: #0284c7;
     border-color: #38bdf8;
     color: #f8fafc;
+  }
+  .sr-file-input {
+    display: none;
   }
   .file-row-btns button.danger-btn {
     background: rgba(225, 29, 72, 0.22);
