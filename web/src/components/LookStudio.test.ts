@@ -85,4 +85,40 @@ describe("LookStudio", () => {
     expect(modelDoc.model).toBe("mc.st.tank_laser");
     expect(modelDoc.size_cm).toEqual([720, 260]);
   });
+
+  it("supports paper-doll Eyedropper, mirror-aware Flood Fill, Shift, and Flip H", async () => {
+    const catalog = emptyCatalog();
+    const onChange = vi.fn();
+    const onStatus = vi.fn();
+    const { getByLabelText, getByRole, getByTitle } = render(LookStudio, {
+      documentJson: TANK_LOOK,
+      catalog,
+      onChange,
+      onStatus,
+    });
+
+    const cells = getByLabelText("Damage paper-doll cell grid").querySelectorAll("button.doll-cell");
+    // Eyedropper picks 'H' from row 1 col 2 (index 8 in 6x3 grid)
+    await fireEvent.click(getByRole("button", { name: "Eyedropper" }));
+    await fireEvent.mouseDown(cells[8]!);
+    expect(onStatus).toHaveBeenCalledWith("Sampled paper-doll glyph 'H' at (2, 1).");
+    expect(onChange).toHaveBeenCalledTimes(0);
+
+    // Flood fill top-left '.' (index 0) with sampled 'H' (Mirror X enabled by default fills both top corners)
+    await fireEvent.click(getByRole("button", { name: "Fill" }));
+    await fireEvent.mouseDown(cells[0]!);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const filledDoc = onChange.mock.calls[0]![0] as { doll: { rows: string[] } };
+    expect(filledDoc.doll.rows[0]).toBe("HHFFHH");
+    expect(filledDoc.doll.rows[1]).toBe("HLHHHR");
+
+    // Shift right 1 cell and Flip H
+    await fireEvent.click(getByTitle("Shift doll right 1 cell"));
+    const shiftedDoc = onChange.mock.calls[1]![0] as { doll: { rows: string[] } };
+    expect(shiftedDoc.doll.rows[0]).toBe("...FF.");
+
+    await fireEvent.click(getByRole("button", { name: "Flip H" }));
+    const flippedDoc = onChange.mock.calls[2]![0] as { doll: { rows: string[] } };
+    expect(flippedDoc.doll.rows[1]).toBe("RHHHL.");
+  });
 });

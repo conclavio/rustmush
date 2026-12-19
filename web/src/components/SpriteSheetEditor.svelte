@@ -53,7 +53,7 @@
   let selectedFacing = $state<SpriteFacing>("front");
   let frameMode = $state<"still" | "moving" | "wreck">("still");
   let movingIndex = $state<number>(0);
-  let toolMode = $state<"paint" | "fill" | "anchor" | "muzzle">("paint");
+  let toolMode = $state<"paint" | "fill" | "eyedropper" | "anchor" | "muzzle">("paint");
   let activeGlyph = $state<string>("t");
   let mirrorX = $state<boolean>(false);
   let isPainting = $state<boolean>(false);
@@ -150,8 +150,16 @@
     commit(starter, `Created ${kind} starter sprite sheet (16x14).`);
   }
 
-  function handleCellAction(x: number, y: number): void {
+  function handleCellAction(x: number, y: number, altKey = false): void {
     if (!sheet) return;
+    if (toolMode === "eyedropper" || altKey) {
+      const row = activeRows?.[y] ?? "";
+      const picked = x >= 0 && x < row.length ? row[x]! : ".";
+      activeGlyph = picked;
+      toolMode = "paint";
+      onStatus?.(`Sampled sprite glyph '${picked}' at (${x}, ${y}).`);
+      return;
+    }
     if (toolMode === "anchor") {
       commit(setSpriteAnchor(sheet, x, y), `Moved ground anchor to (${x}, ${y}).`);
       return;
@@ -347,6 +355,15 @@
             <button
               type="button"
               class="pill"
+              class:active={toolMode === "eyedropper"}
+              onclick={() => (toolMode = "eyedropper")}
+              title="Sample material glyph from canvas (or Alt+Click)"
+            >
+              Eyedropper
+            </button>
+            <button
+              type="button"
+              class="pill"
               class:active={toolMode === "anchor"}
               onclick={() => (toolMode = "anchor")}
             >
@@ -513,9 +530,9 @@
                   class:muzzle-cell={Boolean(muzzleKey)}
                   title={`(${x}, ${y}) ${ch === "." ? "empty" : ch}${isAnchor ? " [anchor]" : ""}${muzzleKey ? ` [muzzle:${muzzleKey}]` : ""}`}
                   style:background={fill}
-                  onmousedown={() => {
-                    isPainting = toolMode === "paint";
-                    handleCellAction(x, y);
+                  onmousedown={(e) => {
+                    isPainting = toolMode === "paint" && !e.altKey;
+                    handleCellAction(x, y, e.altKey);
                   }}
                   onmouseenter={() => {
                     if (isPainting && toolMode === "paint") handleCellAction(x, y);

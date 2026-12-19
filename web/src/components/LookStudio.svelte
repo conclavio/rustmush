@@ -15,10 +15,14 @@
     dollCellColor,
     type DollLegendEntry,
     type DollViewKind,
+    flipDollHorizontal,
+    floodFillDoll,
     paintDollCell,
     parseUnitLook,
     pruneUnusedLegend,
     resizeDollGrid,
+    sampleDollGlyph,
+    shiftDollGrid,
     syncLookToBoundUnits,
     type UnitLookModel,
     validateUnitLook,
@@ -42,6 +46,7 @@
   } = $props();
 
   let activeSubMode = $state<"doll" | "sprites">("doll");
+  let dollTool = $state<"paint" | "fill" | "eyedropper">("paint");
   let activeGlyph = $state<string>("F");
   let mirrorSymmetry = $state<boolean>(true);
   let damagePreviewPct = $state<number>(0);
@@ -98,6 +103,36 @@
     if (!look?.doll) return;
     const nextDoll = paintDollCell(look.doll, x, y, activeGlyph, mirrorSymmetry);
     commit({ ...look, doll: nextDoll });
+  }
+
+  function handleDollCellDown(x: number, y: number, event: MouseEvent): void {
+    if (!look?.doll) return;
+    if (dollTool === "eyedropper" || event.altKey) {
+      const picked = sampleDollGlyph(look.doll, x, y);
+      activeGlyph = picked;
+      dollTool = "paint";
+      onStatus?.(`Sampled paper-doll glyph '${picked}' at (${x}, ${y}).`);
+      return;
+    }
+    if (dollTool === "fill") {
+      const nextDoll = floodFillDoll(look.doll, x, y, activeGlyph, mirrorSymmetry);
+      if (nextDoll !== look.doll) {
+        commit({ ...look, doll: nextDoll }, `Flood-filled paper-doll at (${x}, ${y}) with '${activeGlyph}'.`);
+      }
+      return;
+    }
+    isPainting = true;
+    handlePaintCell(x, y);
+  }
+
+  function handleShiftDoll(dx: number, dy: number): void {
+    if (!look?.doll) return;
+    commit({ ...look, doll: shiftDollGrid(look.doll, dx, dy) }, `Shifted paper-doll by (${dx}, ${dy}).`);
+  }
+
+  function handleFlipDollHorizontal(): void {
+    if (!look?.doll) return;
+    commit({ ...look, doll: flipDollHorizontal(look.doll) }, "Flipped paper-doll horizontally.");
   }
 
   function handleResize(nextW: number, nextH: number): void {
@@ -471,6 +506,35 @@
               <input type="checkbox" bind:checked={mirrorSymmetry} />
               <span>Mirror X</span>
             </label>
+            <div class="tool-pills" aria-label="Paper-doll painter tools">
+              <button
+                type="button"
+                class:active-tool={dollTool === "paint"}
+                onclick={() => (dollTool = "paint")}
+              >
+                Paint
+              </button>
+              <button
+                type="button"
+                class:active-tool={dollTool === "fill"}
+                onclick={() => (dollTool = "fill")}
+              >
+                Fill
+              </button>
+              <button
+                type="button"
+                class:active-tool={dollTool === "eyedropper"}
+                onclick={() => (dollTool = "eyedropper")}
+                title="Sample glyph from grid (or Alt+Click)"
+              >
+                Eyedropper
+              </button>
+              <button type="button" title="Shift doll left 1 cell" onclick={() => handleShiftDoll(-1, 0)}>←</button>
+              <button type="button" title="Shift doll right 1 cell" onclick={() => handleShiftDoll(1, 0)}>→</button>
+              <button type="button" title="Shift doll up 1 cell" onclick={() => handleShiftDoll(0, -1)}>↑</button>
+              <button type="button" title="Shift doll down 1 cell" onclick={() => handleShiftDoll(0, 1)}>↓</button>
+              <button type="button" onclick={handleFlipDollHorizontal}>Flip H</button>
+            </div>
             <label class="dmg-slider">
               <span>Damage Preview: {damagePreviewPct}%</span>
               <input type="range" min="0" max="100" step="10" bind:value={damagePreviewPct} />
@@ -525,12 +589,9 @@
                   class="doll-cell"
                   title={`(${x}, ${y}) ${legendTitleFor(ch)}`}
                   style:background={bg}
-                  onmousedown={() => {
-                    isPainting = true;
-                    handlePaintCell(x, y);
-                  }}
+                  onmousedown={(e) => handleDollCellDown(x, y, e)}
                   onmouseenter={() => {
-                    if (isPainting) handlePaintCell(x, y);
+                    if (isPainting && dollTool === "paint") handlePaintCell(x, y);
                   }}
                 >
                   {ch === "." ? "" : ch}
@@ -1136,6 +1197,19 @@
 
   .mode-tab.active {
     background: rgba(88, 166, 255, 0.2);
+    border-color: #58a6ff;
+    color: #ffffff;
+  }
+
+  .tool-pills {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-wrap: wrap;
+  }
+
+  .tool-pills button.active-tool {
+    background: rgba(88, 166, 255, 0.22);
     border-color: #58a6ff;
     color: #ffffff;
   }
