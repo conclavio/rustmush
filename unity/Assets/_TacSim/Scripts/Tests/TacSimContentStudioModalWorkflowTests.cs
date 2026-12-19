@@ -379,5 +379,76 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void UnitDesignerView_SideBySideComparisonWorkbench_MatchesWebVerdictAndMarkdown()
+        {
+            var host = new GameObject("UnitCompareHost");
+            try
+            {
+                var view = new TacSimUnitDesignerView(host.transform, null, (_, __) => { });
+                var lineTankDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.unit.line_tank"", ""kind"": ""rules"", ""version"": 1, ""requires"": [], ""digest"": ""0000000000000000000000000000000000000000000000000000000000000000"" },
+                    ""entries"": {
+                        ""unit.line_tank"": { ""kind"": ""unit"", ""def"": {
+                            ""id"": ""tacsim.unit.line_tank"", ""label"": ""Line Tank"", ""class"": ""armour"", ""sensor_height_cm"": 220, ""heat_max"": 120, ""heat_dissipation_per_s"": 18,
+                            ""sections"": [{ ""id"": ""hull"", ""internals"": 200, ""facets"": [{ ""id"": ""front"", ""armor"": 420 }, { ""id"": ""left"", ""armor"": 220 }, { ""id"": ""right"", ""armor"": 220 }, { ""id"": ""rear"", ""armor"": 120 }] }],
+                            ""components"": [{ ""id"": ""main_gun"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.cannon_105"" } }],
+                            ""silhouettes"": [{ ""band"": ""front"", ""width_cm"": 350, ""height_cm"": 240 }]
+                        } }
+                    }
+                }");
+                var heavyDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.unit.heavy_mk1"", ""kind"": ""rules"", ""version"": 1, ""requires"": [], ""digest"": ""0000000000000000000000000000000000000000000000000000000000000000"" },
+                    ""entries"": {
+                        ""unit.heavy_mk1"": { ""kind"": ""unit"", ""def"": {
+                            ""id"": ""tacsim.unit.heavy_mk1"", ""label"": ""Heavy Tank Mk1"", ""class"": ""armour"", ""sensor_height_cm"": 250, ""heat_max"": 160, ""heat_dissipation_per_s"": 22,
+                            ""sections"": [{ ""id"": ""hull"", ""internals"": 340, ""facets"": [{ ""id"": ""front"", ""armor"": 700 }, { ""id"": ""left"", ""armor"": 350 }, { ""id"": ""right"", ""armor"": 350 }, { ""id"": ""rear"", ""armor"": 180 }] }],
+                            ""components"": [
+                                { ""id"": ""main_gun"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.cannon_105"" } },
+                                { ""id"": ""coax"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.autocannon_30"" } }
+                            ],
+                            ""silhouettes"": [{ ""band"": ""front"", ""width_cm"": 400, ""height_cm"": 280 }]
+                        } }
+                    }
+                }");
+                var heavyModel = TacSimUnitDesignerModel.Parse(heavyDoc);
+                var catalogUnits = new System.Collections.Generic.List<StudioUnitCatalogEntry>
+                {
+                    new StudioUnitCatalogEntry
+                    {
+                        PackId = "tacsim.unit.heavy_mk1",
+                        UnitId = "tacsim.unit.heavy_mk1",
+                        Label = "Heavy Tank Mk1",
+                        UnitClass = "armour",
+                        IsShip = false,
+                        TotalArmor = 1580,
+                        TotalInternals = 340,
+                        SectionCount = 1,
+                    }
+                };
+
+                view.Refresh(lineTankDoc, catalogUnits);
+                view.SetCompareTarget("catalog:tacsim.unit.heavy_mk1", 1000.0, "front", heavyModel);
+
+                Assert.IsNotNull(view.LastComparisonReport);
+                Assert.IsTrue(view.LastComparisonReport.RightIsExact);
+                Assert.AreEqual("right_advantage", view.LastComparisonReport.Verdict);
+                StringAssert.Contains("Heavy Tank Mk1 wins duel", view.LastComparisonReport.VerdictSummary);
+
+                string md = view.ExportComparisonMarkdown();
+                StringAssert.Contains("### Unit Comparison: Line Tank vs Heavy Tank Mk1 (1000 m, front)", md);
+                StringAssert.Contains("| Total Armor |", md);
+                StringAssert.Contains("| Head-to-Head TTK |", md);
+
+                string nextId = view.CycleCompareTarget();
+                Assert.IsFalse(string.IsNullOrEmpty(nextId));
+                Assert.IsNotNull(view.LastComparisonReport);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

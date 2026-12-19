@@ -32,6 +32,7 @@ namespace TacSim.UI
         private UnitShipModel _model;
         private IReadOnlyList<StudioUnitCatalogEntry> _fleetUnits;
         private UnitShipModel _loadedDuelTarget;
+        private UnitShipModel _loadedCompareTarget;
 
         public GameObject Root => _root;
         public UnitShipModel CurrentModel => _model;
@@ -39,6 +40,10 @@ namespace TacSim.UI
         public string DuelTargetId { get; private set; } = string.Empty;
         public double DuelRangeM { get; private set; } = 1000.0;
         public string DuelFacet { get; private set; } = "front";
+        public string CompareTargetId { get; private set; } = string.Empty;
+        public double CompareRangeM { get; private set; } = 1000.0;
+        public string CompareFacet { get; private set; } = "front";
+        public StudioUnitComparisonReport LastComparisonReport { get; private set; }
         public StudioFleetBalanceReport LastFleetBalanceReport { get; private set; }
         public UnitVulnerabilityReport LastVulnerabilityReport { get; private set; }
         public StudioShipInteriorAuditReport LastInteriorAudit { get; private set; }
@@ -101,6 +106,47 @@ namespace TacSim.UI
             DuelFacet = DuelFacet == "front" ? "side" : (DuelFacet == "side" ? "rear" : "front");
             if (_model != null) RenderTelemetry();
             return DuelFacet;
+        }
+
+        public void SetCompareTarget(
+            string targetId,
+            double rangeM = 1000.0,
+            string facet = "front",
+            UnitShipModel loadedTarget = null)
+        {
+            CompareTargetId = targetId ?? string.Empty;
+            CompareRangeM = Math.Max(50.0, Math.Min(4000.0, rangeM));
+            CompareFacet = facet == "side" || facet == "rear" ? facet : "front";
+            _loadedCompareTarget = loadedTarget;
+            if (_model != null) RenderTelemetry();
+        }
+
+        public string CycleCompareTarget()
+        {
+            var options = new List<string> { "line_tank", "heavy_mk1", "scout_mk1", "biped_mk1", "dray", "corvette" };
+            if (_fleetUnits != null)
+            {
+                for (int i = 0; i < _fleetUnits.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(_fleetUnits[i].UnitId))
+                        options.Add(TacSimCombatDuelModel.CatalogTargetPrefix + _fleetUnits[i].UnitId);
+                }
+            }
+            string cur = string.IsNullOrEmpty(CompareTargetId)
+                ? (_model != null && _model.IsShip ? "corvette" : "line_tank")
+                : CompareTargetId;
+            int idx = options.IndexOf(cur);
+            CompareTargetId = options[(idx + 1) % options.Count];
+            _loadedCompareTarget = null;
+            if (_model != null) RenderTelemetry();
+            return CompareTargetId;
+        }
+
+        public string ExportComparisonMarkdown()
+        {
+            return LastComparisonReport != null
+                ? TacSimUnitCompareModel.FormatMarkdown(LastComparisonReport)
+                : string.Empty;
         }
 
         public void Refresh(JsonNode doc, IReadOnlyList<StudioUnitCatalogEntry> fleetUnits = null)
@@ -494,6 +540,17 @@ namespace TacSim.UI
             if (LastLogisticsRailAudit.HasLogistics)
             {
                 sb.AppendLine($"Payload Rail: {LastLogisticsRailAudit.RailHealthScore}%  |  Floor {LastLogisticsRailAudit.PayloadFloorKg} kg / Ceiling {LastLogisticsRailAudit.PayloadCeilingKg} kg ({LastLogisticsRailAudit.PayloadHeadroomKg:+#;-#;0} kg)  |  Landing: {LastLogisticsRailAudit.ClearedBodyCount}/{LastLogisticsRailAudit.LandingMatrix.Count} bodies @ {LastLogisticsRailAudit.EffectiveLandingMg} mg");
+            }
+            if (!string.IsNullOrEmpty(CompareTargetId))
+            {
+                var opponent = TacSimUnitCompareModel.ResolveOpponent(CompareTargetId, _fleetUnits, _loadedCompareTarget, out bool isExact);
+                LastComparisonReport = TacSimUnitCompareModel.Compare(_model, opponent, CompareRangeM, CompareFacet, isExact);
+                if (LastComparisonReport != null)
+                    sb.AppendLine($"Compare vs {LastComparisonReport.RightLabel}: {LastComparisonReport.VerdictSummary}");
+            }
+            else
+            {
+                LastComparisonReport = null;
             }
             if (_telemetryText != null) _telemetryText.text = sb.ToString().TrimEnd();
 
