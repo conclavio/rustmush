@@ -245,4 +245,33 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
     await fireEvent.click(getByRole("button", { name: "Flanker Template" }));
     expect((mindDoc as { source: string }).source).toContain("flanker_engage");
   });
+
+  it("applies Class I / II / III core-tier doctrine manifest presets", async () => {
+    const onChange = vi.fn();
+    const manifestDoc: JsonValue = {
+      name: "Picket Doctrine",
+      mind_abi: "v1",
+      declared_class: "I",
+      ops_ceiling: 1500,
+    };
+    const { getByRole } = render(CatalogStudio, {
+      props: {
+        documentJson: manifestDoc,
+        catalog: null,
+        onChange,
+      },
+    });
+    await fireEvent.click(getByRole("button", { name: "Class III (4500 ops)" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]![0] as {
+      declared_class: string;
+      ops_ceiling: number;
+      functions: string[];
+      profiles: unknown[];
+    };
+    expect(updated.declared_class).toBe("III");
+    expect(updated.ops_ceiling).toBe(4500);
+    expect(updated.functions).toHaveLength(6);
+    expect(updated.profiles).toHaveLength(4);
+  });
 });

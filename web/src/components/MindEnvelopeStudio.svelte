@@ -3,9 +3,11 @@
   // + House/Acceptance Doctrine Manifest Inspector (Content Studio PR 38).
   import type { JsonValue } from "../lib/proto";
   import {
+    DOCTRINE_MANIFEST_CLASS_PRESETS,
     addEnvelopePreset,
     analyzeDoctrineManifest,
     analyzeMindEnvelope,
+    applyDoctrineManifestClassPreset,
     clampAndSyncEnvelopePresets,
     duplicateEnvelopePreset,
     formatEnvelopeValue,
@@ -392,6 +394,19 @@
           Normalize Doctrine
         </button>
       {/if}
+    </div>
+
+    <div class="preset-bar" data-testid="doctrine-manifest-class-presets">
+      <span class="bar-label">Core Class Presets:</span>
+      {#each DOCTRINE_MANIFEST_CLASS_PRESETS as preset (preset.id)}
+        <button
+          type="button"
+          class="mini-btn"
+          onclick={() => onChange(applyDoctrineManifestClassPreset(documentJson, preset.id))}
+        >
+          {preset.shortLabel} ({preset.opsCeiling} ops)
+        </button>
+      {/each}
     </div>
 
     {#if manifest.warnings.length > 0}

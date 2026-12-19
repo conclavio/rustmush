@@ -1249,5 +1249,67 @@
       { "id": "heavy_escort", "escortCount": 7, "transitCount": 6, "seedCount": 5, "maximumS": 180, "conductScore": 100 },
       { "id": "contested_corridor", "escortCount": 8, "transitCount": 8, "seedCount": 7, "maximumS": 240, "conductScore": 100 }
     ]
+  },
+  "picketEngagementAndManifestClassPresets": {
+    "picketPresets": [
+      {
+        "id": "close_patrol",
+        "initialRangeKm": 126.0,
+        "closingSpeedMs": 33.8,
+        "closestApproachKm": 0.4,
+        "timeToClosestApproachS": 3728,
+        "timeToTorpedoS": 0.0,
+        "timeToLaserS": 0.0,
+        "timeToPdS": 3610.1,
+        "verdict": "point_blank_merge"
+      },
+      {
+        "id": "long_intercept",
+        "initialRangeKm": 300.2,
+        "closingSpeedMs": 40.0,
+        "closestApproachKm": 12.0,
+        "timeToClosestApproachS": 7500,
+        "timeToTorpedoS": 1257.2,
+        "timeToLaserS": 3762.0,
+        "timeToPdS": -1.0,
+        "verdict": "laser_brawl"
+      },
+      {
+        "id": "escort_screen",
+        "initialRangeKm": 201.4,
+        "closingSpeedMs": 39.7,
+        "closestApproachKm": 24.0,
+        "timeToClosestApproachS": 5000,
+        "timeToTorpedoS": 0.0,
+        "timeToLaserS": 1298.3,
+        "timeToPdS": -1.0,
+        "verdict": "laser_brawl"
+      }
+    ],
+    "torpedoDuelCheck": {
+      "initialRangeKm": 360.6,
+      "closingSpeedMs": 41.6,
+      "closestApproachKm": 200.0,
+      "timeToClosestApproachS": 6000,
+      "timeToTorpedoS": 3000.0,
+      "timeToLaserS": -1.0,
+      "timeToPdS": -1.0,
+      "verdict": "torpedo_duel"
+    },
+    "noInterceptCheck": {
+      "initialRangeKm": 300.0,
+      "closingSpeedMs": -20.0,
+      "closestApproachKm": 300.0,
+      "timeToClosestApproachS": 0,
+      "timeToTorpedoS": -1.0,
+      "timeToLaserS": -1.0,
+      "timeToPdS": -1.0,
+      "verdict": "no_intercept"
+    },
+    "manifestClassPresets": [
+      { "id": "class_1_doctrine", "declaredClass": "I", "opsCeiling": 1500, "functionCount": 2, "memoryKeyCount": 2, "profileCount": 2 },
+      { "id": "class_2_line", "declaredClass": "II", "opsCeiling": 3000, "functionCount": 4, "memoryKeyCount": 4, "profileCount": 3 },
+      { "id": "class_3_command", "declaredClass": "III", "opsCeiling": 4500, "functionCount": 6, "memoryKeyCount": 6, "profileCount": 4 }
+    ]
   }
 }

@@ -36,9 +36,12 @@ import {
   addRaiderWaveFromPreset,
   analyzeProvingScenarios,
   analyzeRaidersDoc,
+  applyPicketEngagementPreset,
+  auditPicketCast,
   auditProvingScenarios,
   auditRaidersEncounter,
   evaluateRaiderPartyBudget,
+  simulatePicketEngagement,
   type ProvingFormationPresetId,
   type RaiderWavePresetId,
 } from "./encounter-studio";
@@ -77,7 +80,9 @@ import {
 } from "./look-editor";
 import { auditLookSilhouette } from "./look-silhouette-audit";
 import {
+  analyzeDoctrineManifest,
   analyzeMindEnvelope,
+  applyDoctrineManifestClassPreset,
   generateEnvelopePosturePreset,
   type EnvelopePostureKind,
 } from "./mind-envelope-studio";
@@ -1906,6 +1911,88 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rep.transitCount).toBe(cp.transitCount);
       expect(rep.seeds).toHaveLength(cp.seedCount);
       expect(rep.maximumS).toBe(cp.maximumS);
+    }
+
+    // Space Picket Engagement Presets, Weapon-Range Intercept Simulator & Doctrine Manifest Class Presets (engine #42)
+    const pmSec = FIXTURE.picketEngagementAndManifestClassPresets;
+    const hex64 = "a".repeat(64);
+    const picketSeed: JsonValue = {
+      corvette: { commander: "Picket", unit: "tacsim.unit.corvette", doctrine: "p", doctrine_sha256: hex64, pos_m: [0, 0, 0], vel_mmps: [0, 0, 0] },
+      raider: { commander: "Raider", unit: "tacsim.unit.raider_heavy", doctrine: "r", doctrine_sha256: hex64, pos_m: [100000, 0, 0], vel_mmps: [0, 0, 0] },
+      interdictor: { commander: "Interdictor", unit: "tacsim.unit.corvette", doctrine: "i", doctrine_sha256: hex64, pos_m: [50000, 0, 0], vel_mmps: [0, 0, 0] },
+      drone: { doctrine: "d", doctrine_sha256: hex64 },
+    };
+    for (const pp of pmSec.picketPresets as Array<{
+      id: string;
+      initialRangeKm: number;
+      closingSpeedMs: number;
+      closestApproachKm: number;
+      timeToClosestApproachS: number;
+      timeToTorpedoS: number;
+      timeToLaserS: number;
+      timeToPdS: number;
+      verdict: string;
+    }>) {
+      const applied = applyPicketEngagementPreset(picketSeed, pp.id);
+      const aud = auditPicketCast(applied);
+      expect(aud.findings, `picket=${pp.id} findings`).toHaveLength(0);
+      const sim = simulatePicketEngagement(applied, "raider");
+      expect(sim.initialRangeKm).toBe(pp.initialRangeKm);
+      expect(sim.closingSpeedMs).toBe(pp.closingSpeedMs);
+      expect(sim.closestApproachKm).toBe(pp.closestApproachKm);
+      expect(sim.timeToClosestApproachS).toBe(pp.timeToClosestApproachS);
+      expect(sim.timeToTorpedoS).toBe(pp.timeToTorpedoS);
+      expect(sim.timeToLaserS).toBe(pp.timeToLaserS);
+      expect(sim.timeToPdS).toBe(pp.timeToPdS);
+      expect(sim.verdict).toBe(pp.verdict);
+    }
+
+    const torpSim = simulatePicketEngagement(
+      {
+        corvette: { pos_m: [0, 0, 0], vel_mmps: [0, 0, 0] },
+        raider: { pos_m: [300000, 200000, 0], vel_mmps: [-50000, 0, 0] },
+      },
+      "raider",
+    );
+    expect(torpSim.initialRangeKm).toBe(pmSec.torpedoDuelCheck.initialRangeKm);
+    expect(torpSim.closingSpeedMs).toBe(pmSec.torpedoDuelCheck.closingSpeedMs);
+    expect(torpSim.closestApproachKm).toBe(pmSec.torpedoDuelCheck.closestApproachKm);
+    expect(torpSim.timeToClosestApproachS).toBe(pmSec.torpedoDuelCheck.timeToClosestApproachS);
+    expect(torpSim.timeToTorpedoS).toBe(pmSec.torpedoDuelCheck.timeToTorpedoS);
+    expect(torpSim.timeToLaserS).toBe(pmSec.torpedoDuelCheck.timeToLaserS);
+    expect(torpSim.timeToPdS).toBe(pmSec.torpedoDuelCheck.timeToPdS);
+    expect(torpSim.verdict).toBe(pmSec.torpedoDuelCheck.verdict);
+
+    const noIntSim = simulatePicketEngagement(
+      {
+        corvette: { pos_m: [0, 0, 0], vel_mmps: [0, 0, 0] },
+        raider: { pos_m: [300000, 0, 0], vel_mmps: [20000, 0, 0] },
+      },
+      "raider",
+    );
+    expect(noIntSim.initialRangeKm).toBe(pmSec.noInterceptCheck.initialRangeKm);
+    expect(noIntSim.closingSpeedMs).toBe(pmSec.noInterceptCheck.closingSpeedMs);
+    expect(noIntSim.closestApproachKm).toBe(pmSec.noInterceptCheck.closestApproachKm);
+    expect(noIntSim.timeToClosestApproachS).toBe(pmSec.noInterceptCheck.timeToClosestApproachS);
+    expect(noIntSim.verdict).toBe(pmSec.noInterceptCheck.verdict);
+
+    const manifestSeed: JsonValue = { name: "picket.doctrine", mind_abi: "v1" };
+    for (const mp of pmSec.manifestClassPresets as Array<{
+      id: string;
+      declaredClass: string;
+      opsCeiling: number;
+      functionCount: number;
+      memoryKeyCount: number;
+      profileCount: number;
+    }>) {
+      const applied = applyDoctrineManifestClassPreset(manifestSeed, mp.id);
+      const rep = analyzeDoctrineManifest(applied);
+      expect(rep.warnings, `manifest=${mp.id} warnings`).toHaveLength(0);
+      expect(rep.declaredClass).toBe(mp.declaredClass);
+      expect(rep.opsCeiling).toBe(mp.opsCeiling);
+      expect(rep.functions).toHaveLength(mp.functionCount);
+      expect(rep.memoryKeys).toHaveLength(mp.memoryKeyCount);
+      expect(rep.profiles).toHaveLength(mp.profileCount);
     }
   });
 });

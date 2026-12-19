@@ -5,6 +5,7 @@
   import type { CatalogData } from "$lib/content/store";
   import type { ComponentDocShape } from "$lib/content/catalog-editor";
   import {
+    PICKET_ENGAGEMENT_PRESETS,
     PROVING_FORMATION_PRESETS,
     RAIDER_WAVE_PRESETS,
     RAMP_REACH_CELLS,
@@ -16,6 +17,7 @@
     analyzePicketCast,
     analyzeProvingScenarios,
     analyzeRaidersDoc,
+    applyPicketEngagementPreset,
     auditPicketCast,
     auditProvingScenarios,
     auditRaidersEncounter,
@@ -28,6 +30,7 @@
     removeRaiderParty,
     repairProvingScenarios,
     repairRaidersEncounter,
+    simulatePicketEngagement,
     updatePicketActor,
     updateProvingScenarioMeta,
     updateRaiderParty,
@@ -50,6 +53,7 @@
   let selectedScenarioIdx = $state<number>(0);
   let selectedWavePreset = $state<RaiderWavePresetId>("armored_picket");
   let selectedFormationPreset = $state<ProvingFormationPresetId>("echelon_flank");
+  let picketSimTarget = $state<"raider" | "interdictor">("raider");
   let newUnitId = $state<string>("tacsim.unit.line_tank");
   let newUnitName = $state<string>("Raider Three");
 
@@ -77,6 +81,9 @@
   );
   const picketAudit = $derived(
     shape === "picket_cast" ? auditPicketCast(documentJson, catalog) : null,
+  );
+  const picketSim = $derived(
+    shape === "picket_cast" ? simulatePicketEngagement(documentJson, picketSimTarget) : null,
   );
 
   function handleRepairRaiders(): void {
@@ -766,6 +773,42 @@
         </span>
       {/if}
     </div>
+
+    <div class="enc-head" data-testid="picket-engagement-presets">
+      <span class="meta-line">Engagement Vector Presets:</span>
+      {#each PICKET_ENGAGEMENT_PRESETS as preset (preset.id)}
+        <button
+          type="button"
+          class="fix-btn"
+          title={preset.summary}
+          onclick={() => onChange(applyPicketEngagementPreset(documentJson, preset.id))}
+        >
+          {preset.shortLabel}
+        </button>
+      {/each}
+    </div>
+
+    {#if picketSim}
+      <div class="enc-audit" data-testid="picket-engagement-sim">
+        <div class="card-head">
+          <span>
+            Weapon-Range Intercept Envelope ({picketSim.targetKey}):
+            <strong>{picketSim.verdict.replace(/_/g, " ")}</strong> ·
+            Torpedo (250 km): {picketSim.entersTorpedoRange ? `${picketSim.timeToTorpedoS}s` : "none"} ·
+            Laser (150 km): {picketSim.entersLaserRange ? `${picketSim.timeToLaserS}s` : "none"} ·
+            PD (4 km): {picketSim.entersPdRange ? `${picketSim.timeToPdS}s` : "none"}
+          </span>
+          <div class="pair-row">
+            <button type="button" class="fix-btn" onclick={() => (picketSimTarget = "raider")}>
+              Target Raider
+            </button>
+            <button type="button" class="fix-btn" onclick={() => (picketSimTarget = "interdictor")}>
+              Target Interdictor
+            </button>
+          </div>
+        </div>
+      </div>
+    {/if}
 
     {#if picketAudit}
       <div class="enc-audit" class:warn={picketAudit.findings.length > 0} data-testid="picket-audit">

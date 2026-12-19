@@ -89,6 +89,8 @@ namespace TacSim.UI
         public StudioRaiderBudgetReport LastRaiderBudget { get; private set; }
         public StudioProvingScenariosReport LastScenariosReport { get; private set; }
         public StudioPicketCastReport LastPicketReport { get; private set; }
+        public TacSimEncounterStudioModel.StudioPicketEngagementSimReport LastPicketEngagementSim { get; private set; }
+        public string PicketSimTargetKey { get; private set; } = "raider";
         public StudioEncounterAuditReport LastEncounterAudit { get; private set; }
         public StudioResolutionAnalysis LastResolutionAnalysis { get; private set; }
         public StudioAmmunitionAnalysis LastAmmunitionAnalysis { get; private set; }
@@ -234,10 +236,12 @@ namespace TacSim.UI
                 if (slot == 3) { TriggerAddProvingFormationPreset("echelon_flank"); return; }
                 if (slot == 4) { TriggerAddProvingFormationPreset("ridge_hold"); return; }
             }
-            if (_shape == ComponentDocShape.PicketCast && slot == 1)
+            if (_shape == ComponentDocShape.PicketCast)
             {
-                TriggerAlignPicketIntercept();
-                return;
+                if (slot == 1) { TriggerAlignPicketIntercept(); return; }
+                if (slot == 2) { TriggerApplyPicketEngagementPreset("close_patrol"); return; }
+                if (slot == 3) { TriggerApplyPicketEngagementPreset("long_intercept"); return; }
+                if (slot == 4) { TriggerApplyPicketEngagementPreset("escort_screen"); return; }
             }
             if (_shape == ComponentDocShape.RelayService)
             {
@@ -330,14 +334,12 @@ namespace TacSim.UI
                     else if (slot == 4) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustSpaceFitDecoys(_doc, _entryId, -1), $"Reduced decoys on {_entryId}.");
                     return;
                 }
-                if (kind == "arena" && slot == 1)
+                if (kind == "arena")
                 {
-                    _onCommitDoc?.Invoke(TacSimArenaStudioModel.MirrorRedToBlueSpawns(_doc), $"Mirrored Red team spawns onto Blue team in {_entryId}.");
-                    return;
-                }
-                if (kind == "arena" && slot == 2)
-                {
-                    TriggerHealArenaGraphAndSpawns();
+                    if (slot == 1) _onCommitDoc?.Invoke(TacSimArenaStudioModel.MirrorRedToBlueSpawns(_doc), $"Mirrored Red team spawns onto Blue team in {_entryId}.");
+                    else if (slot == 2) TriggerHealArenaGraphAndSpawns();
+                    else if (slot == 3) TriggerApplyArenaScenarioPreset("symmetric_crossroads");
+                    else if (slot == 4) TriggerApplyArenaScenarioPreset("twin_ridge_corridor");
                     return;
                 }
                 if (kind == "hardware_catalogue")
@@ -392,6 +394,8 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(preset)) TriggerApplySpaceMountPreset(preset);
                     return;
                 }
+                if (slot == 1) TriggerDuplicateActiveEntry();
+                else if (slot == 2) TriggerRemoveActiveEntry();
             }
             else if (_shape == ComponentDocShape.GoodsTable && !string.IsNullOrEmpty(_entryId))
             {
@@ -435,9 +439,12 @@ namespace TacSim.UI
             {
                 TriggerClampAndSyncEnvelope();
             }
-            else if (_shape == ComponentDocShape.MindManifest && slot == 1)
+            else if (_shape == ComponentDocShape.MindManifest)
             {
-                TriggerRepairDoctrineManifest();
+                if (slot == 1) TriggerRepairDoctrineManifest();
+                else if (slot == 2) TriggerApplyDoctrineManifestClassPreset("class_1_doctrine");
+                else if (slot == 3) TriggerApplyDoctrineManifestClassPreset("class_2_line");
+                else if (slot == 4) TriggerApplyDoctrineManifestClassPreset("class_3_command");
             }
         }
 
@@ -725,14 +732,14 @@ namespace TacSim.UI
                         ? $"[{routeAudit.Findings[0].Code}] {routeAudit.Findings[0].Message}"
                         : (ar.Diagnostics.Count > 0 ? string.Join("\n", ar.Diagnostics) : "All arena bounds, waypoints, and team spawns passed validation.");
                 }
-                SetActionLabels("Mirror R->B", "Heal Graph", "Inspect", "Inspect");
+                SetActionLabels("Mirror R->B", "Heal Graph", "Crossroads", "Twin Ridge");
             }
             else
             {
                 _telemetryText.text = $"Entry kind: {kind}  |  Label: {label}";
                 _chartTitleText.text = "COMPONENT ENTRY OVERVIEW";
                 _detailText.text = def.Str("note", string.Empty);
-                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+                SetActionLabels("Duplicate", "Remove", "Raw JSON", "Validate");
             }
         }
 
@@ -787,11 +794,17 @@ namespace TacSim.UI
         {
             var rep = TacSimEncounterStudioModel.AnalyzePicketCast(_doc);
             var audit = TacSimEncounterStudioModel.AuditPicketCast(_doc, _catalog);
+            var sim = TacSimEncounterStudioModel.SimulatePicketEngagement(_doc, PicketSimTargetKey);
             LastPicketReport = rep;
+            LastPicketEngagementSim = sim;
             LastEncounterAudit = audit;
             _headerText.text = $"Space Picket & Raider Cast ({rep.Actors.Count} hulls · Health {audit.EncounterScore}%)";
+            string torpStr = sim.EntersTorpedoRange ? $"{sim.TimeToTorpedoS:0.#}s" : "none";
+            string laserStr = sim.EntersLaserRange ? $"{sim.TimeToLaserS:0.#}s" : "none";
+            string pdStr = sim.EntersPdRange ? $"{sim.TimeToPdS:0.#}s" : "none";
             _telemetryText.text =
-                $"Initial Range: {rep.InitialRangeKm:0.#} km  |  Closing: {rep.ClosingSpeedMs:0.#} m/s  |  Closest Approach: {rep.ClosestApproachKm:0.##} km in {rep.TimeToClosestApproachS:0}s";
+                $"Initial Range: {rep.InitialRangeKm:0.#} km  |  Closing: {rep.ClosingSpeedMs:0.#} m/s  |  Closest: {rep.ClosestApproachKm:0.##} km in {rep.TimeToClosestApproachS:0}s\n" +
+                $"Envelope ({sim.TargetKey}): {sim.Verdict}  |  Torp 250km: {torpStr}  |  Laser 150km: {laserStr}  |  PD 4km: {pdStr}";
             _chartTitleText.text = "ORBITAL ACTOR SPEEDS & DOCTRINE DIGESTS";
             for (int i = 0; i < rep.Actors.Count && bars.Count < MaxBars; i++)
             {
@@ -801,7 +814,23 @@ namespace TacSim.UI
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All actor/drone doctrine digests, units, and intercept vectors passed.";
-            SetActionLabels("Align Intercept", "Inspect", "Inspect", "Inspect");
+            SetActionLabels("Align Intercept", "Close Patrol", "Long Intercept", "Escort Screen");
+        }
+
+        public void SetPicketSimTarget(string targetKey)
+        {
+            PicketSimTargetKey = string.Equals(targetKey, "interdictor", StringComparison.Ordinal) ? "interdictor" : "raider";
+            if (_doc != null && _shape == ComponentDocShape.PicketCast)
+                Refresh(_doc, _entryId, _catalog);
+        }
+
+        public bool TriggerApplyPicketEngagementPreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.PicketCast || string.IsNullOrWhiteSpace(presetId)) return false;
+            var next = TacSimEncounterStudioModel.ApplyPicketEngagementPreset(_doc, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied space picket engagement preset '{presetId}'.");
+            return true;
         }
 
         public int TriggerRepairRaiders()
@@ -1174,7 +1203,16 @@ namespace TacSim.UI
             bars.Add(("Functions", (float)Math.Min(1.0, rep.FunctionCount / 20.0), $"{rep.FunctionCount} fn", new Color(0.28f, 0.62f, 0.94f)));
             bars.Add(("Memory Keys", (float)Math.Min(1.0, rep.MemoryKeyCount / 64.0), $"{rep.MemoryKeyCount} / 64 keys", new Color(0.56f, 0.44f, 0.92f)));
             _detailText.text = rep.Warnings.Count > 0 ? string.Join("\n", rep.Warnings) : $"ABI: {rep.MindAbi}  |  Source: {rep.SourceBytes} B";
-            SetActionLabels("Normalize Doc", "Inspect", "Inspect", "Inspect");
+            SetActionLabels("Normalize Doc", "Class I", "Class II", "Class III");
+        }
+
+        public bool TriggerApplyDoctrineManifestClassPreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.MindManifest || string.IsNullOrWhiteSpace(presetId)) return false;
+            var next = TacSimMindEnvelopeModel.ApplyDoctrineManifestClassPreset(_doc, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied doctrine manifest class preset '{presetId}'.");
+            return true;
         }
 
         public int TriggerClampAndSyncEnvelope()
@@ -1722,7 +1760,7 @@ namespace TacSim.UI
             _detailText.text = analysis.Warnings.Count > 0
                 ? "Warnings: " + string.Join(" | ", analysis.Warnings)
                 : "Valid `fn think(v, c)` hook; ready for server sandbox Check & Sign.";
-            SetActionLabels("Picket Tmpl", "Escort Tmpl", "Miner Tmpl", "Inspect");
+            SetActionLabels("Picket Tmpl", "Escort Tmpl", "Miner Tmpl", "Flanker Tmpl");
         }
 
         public string TriggerDuplicateActiveEntry()
