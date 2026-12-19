@@ -105,4 +105,13 @@ describe("unit-hardpoint-audit", () => {
     expect(reqs).toContain("tacsim.pack.custom_unmanaged");
     expect(reqs).not.toContain("tacsim.pack.missile_lr");
   });
+
+  it("preserves doc reference on already-tuned or non-unit autoTuneUnitThermalSink", () => {
+    const { updated: tuned } = autoTuneUnitThermalSink(LASER_TANK_WITHOUT_SINK);
+    const second = autoTuneUnitThermalSink(tuned);
+    expect(second.updated).toBe(tuned);
+
+    const nonUnit: JsonValue = { manifest: { id: "tacsim.pack.empty", version: 1 }, entries: {} };
+    expect(autoTuneUnitThermalSink(nonUnit).updated).toBe(nonUnit);
+  });
 });

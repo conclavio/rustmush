@@ -241,4 +241,36 @@ describe("auditHullLayupPack & repairHullLayupPack", () => {
     expect(after.errorCount).toBe(0);
     expect(after.warningCount).toBe(0);
   });
+
+  it("flags and repairs non-numeric work_units without NaN corruption", () => {
+    const corrupt: JsonValue = {
+      manifest: { id: "tacsim.industry.hulls", version: 3 },
+      entries: {
+        custom_rig: {
+          kind: "recipe",
+          def: {
+            label: "Custom rig hull",
+            output_lots: "each",
+            inputs: [
+              { commodity: "structural_alloys", units: 30 },
+              { commodity: "industrial_parts", units: 10 },
+            ],
+            outputs: [{ commodity: "tacsim.hull_kit.custom_rig", units: 1 }],
+            requires: ["tacsim.yard", "tacsim.yard.heavy"],
+            work_units: "corrupt",
+          },
+        },
+      },
+    };
+    const before = auditHullLayupPack(corrupt, [], sampleGoods);
+    expect(before.rows[0]?.workUnits).toBe(0);
+    expect(Number.isFinite(before.totalSlipwayHours)).toBe(true);
+    expect(before.findings.some((f) => f.code === "NON_POSITIVE_WORK_UNITS")).toBe(true);
+
+    const { doc: repaired, fixedCount } = repairHullLayupPack(corrupt, []);
+    expect(fixedCount).toBe(1);
+    const after = auditHullLayupPack(repaired, [], sampleGoods);
+    expect(after.errorCount).toBe(0);
+    expect(after.rows[0]?.workUnits).toBe(48);
+  });
 });

@@ -147,4 +147,41 @@ describe("auditGroundWeaponDef & normalizeGroundWeaponBounds", () => {
     expect(ranges[0]! < ranges[1]! && ranges[1]! < ranges[2]!).toBe(true);
     expect(ranges[2]!).toBeLessThanOrEqual(10_000_000);
   });
+
+  it("repairs corrupt non-numeric band range, dispersion, and heat fields without writing NaN", () => {
+    const corruptDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.corrupt_gun", version: 1 },
+      entries: {
+        "tacsim.weapon.corrupt_gun": {
+          kind: "weapon",
+          def: {
+            label: "Corrupt Beam",
+            delivery: "beam",
+            bands: [{ max_range_cm: "bad", dispersion_mrad: "bad" }],
+            cycle_ms: 5000,
+            ammunition: "tacsim.ammunition.laser_charge",
+            burst_rounds: 1,
+            muzzle_speed_cms: "bad",
+            heat_per_shot: "bad",
+          },
+        },
+      },
+    };
+    const beforeDef = (corruptDoc as Record<string, Record<string, Record<string, JsonValue>>>).entries![
+      "tacsim.weapon.corrupt_gun"
+    ]!.def!;
+    const before = auditGroundWeaponDef(beforeDef);
+    expect(Number.isFinite(before.muzzleSpeedMps)).toBe(true);
+    expect(before.findings.some((f) => f.code === "BEAM_NONZERO_MUZZLE")).toBe(true);
+    expect(before.findings.some((f) => f.code === "EXCESSIVE_HEAT_PER_SHOT")).toBe(true);
+
+    const { doc: fixed, fixedCount } = normalizeGroundWeaponBounds(corruptDoc, "tacsim.weapon.corrupt_gun");
+    expect(fixedCount).toBe(3);
+    const fixedDef = (fixed as Record<string, Record<string, Record<string, JsonValue>>>).entries![
+      "tacsim.weapon.corrupt_gun"
+    ]!.def!;
+    const after = auditGroundWeaponDef(fixedDef);
+    expect(after.errorCount).toBe(0);
+    expect(after.maxRangeM).toBe(1000);
+  });
 });

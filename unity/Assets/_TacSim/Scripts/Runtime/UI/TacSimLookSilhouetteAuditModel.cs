@@ -94,7 +94,7 @@ namespace TacSim.UI
                 {
                     rep.HasDoll = true;
                     var g = AnalyzeGrid(rows, w, h);
-                    rep.DollFillPct = (int)Math.Round(g.Opaque * 100.0 / Math.Max(1, g.Total));
+                    rep.DollFillPct = (int)Math.Round(g.Opaque * 100.0 / Math.Max(1, g.Total), MidpointRounding.AwayFromZero);
                     rep.DollSymmetryPct = g.SymmetryPct;
                     rep.DollOffsetX = g.OffsetX;
                     rep.DollOffsetY = g.OffsetY;
@@ -246,12 +246,12 @@ namespace TacSim.UI
                             if (lum < minLum) minLum = lum;
                             if (lum > maxLum) maxLum = lum;
                         }
-                        rep.LuminanceSpan = Math.Round(maxLum - minLum, 2);
+                        rep.LuminanceSpan = Math.Round(maxLum - minLum, 2, MidpointRounding.AwayFromZero);
                         if (usedMats.Count >= 2 && rep.LuminanceSpan < 0.18)
                             AddFinding(rep, "warn", "LOW_PALETTE_CONTRAST", $"Used sprite materials have low contrast span ({rep.LuminanceSpan:0.##}).");
                     }
 
-                    rep.TeamPixelSharePct = totalOpaque > 0 ? (int)Math.Round(totalTeam * 100.0 / totalOpaque) : 0;
+                    rep.TeamPixelSharePct = totalOpaque > 0 ? (int)Math.Round(totalTeam * 100.0 / totalOpaque, MidpointRounding.AwayFromZero) : 0;
                     if (totalOpaque > 0 && rep.TeamPixelSharePct < 8)
                         AddFinding(rep, "warn", "LOW_TEAM_LIVERY_SHARE", $"Team-tinted pixels cover only {rep.TeamPixelSharePct}% of sprite.");
 
@@ -343,7 +343,7 @@ namespace TacSim.UI
                 }
             }
 
-            return next;
+            return fixedCount > 0 ? next : doc;
         }
 
         public static JsonNode SyncLookSizeToModel(JsonNode doc, IReadOnlyList<StudioModelCatalogEntry> models, out bool changed)
@@ -438,9 +438,9 @@ namespace TacSim.UI
                 MaxX = maxX,
                 MinY = minY,
                 MaxY = maxY,
-                OffsetX = (int)Math.Round(cx - (w - 1) / 2.0),
-                OffsetY = (int)Math.Round(cy - (h - 1) / 2.0),
-                SymmetryPct = (int)Math.Round(symAgree * 100.0 / Math.Max(1, symPairs))
+                OffsetX = (int)Math.Floor(cx - (w - 1) / 2.0 + 0.5),
+                OffsetY = (int)Math.Floor(cy - (h - 1) / 2.0 + 0.5),
+                SymmetryPct = (int)Math.Round(symAgree * 100.0 / Math.Max(1, symPairs), MidpointRounding.AwayFromZero)
             };
         }
 

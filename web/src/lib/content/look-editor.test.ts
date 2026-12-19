@@ -222,4 +222,41 @@ describe("look-editor", () => {
     expect(issues.some((i) => i.message.includes('Legend glyph "H" is declared more than once'))).toBe(true);
     expect(issues.some((i) => i.message.includes("neither a baked model nor hand-drawn sprites"))).toBe(true);
   });
+
+  it("trims padded unit ids and weapon keys in syncLookToBoundUnits and preserves reference on no-op", () => {
+    const units = [
+      {
+        pack_id: "tacsim.pack.line_tank",
+        repo_path: "units/line_tank.json",
+        unit_id: "tacsim.unit.line_tank",
+        label: "Line Tank",
+        class: "armour",
+        is_ship: false,
+        total_armor: 400,
+        total_internals: 200,
+        section_count: 1,
+        sections: ["hull"],
+        weapon_count: 1,
+        weapon_slots: ["cannon"],
+        interior_room_count: 0,
+        dry_mass_t: 45,
+      },
+    ];
+    const padded = parseUnitLook({
+      units: ["  tacsim.unit.line_tank  "],
+      label: "Tank",
+      short: "TK",
+      size_cm: [700, 250],
+      weapons: { " cannon ": "105" },
+      doll: { view: "top", rows: ["HH"], legend: { H: { section: "hull" } } },
+    })!;
+    const { look: synced, fixedCount } = syncLookToBoundUnits(padded, units);
+    expect(fixedCount).toBe(2);
+    expect(synced.units).toEqual(["tacsim.unit.line_tank"]);
+    expect(synced.weapons).toEqual({ cannon: "105" });
+
+    const noop = syncLookToBoundUnits(synced, units);
+    expect(noop.fixedCount).toBe(0);
+    expect(noop.look).toBe(synced);
+  });
 });
