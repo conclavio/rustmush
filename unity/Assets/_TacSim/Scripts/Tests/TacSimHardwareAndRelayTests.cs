@@ -173,6 +173,35 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "b", "c" }, chainRep.ArticulationNodes);
             Assert.IsTrue(chainRep.Warnings.Exists(w => w.Contains("loops node")));
             Assert.AreEqual(1, chainRep.Nodes.Find(n => n.Id == "a").Degree);
+            Assert.AreEqual(12.0, chainRep.TotalBandwidth, 0.01);
+
+            var badFeesHw = JsonNode.Parse(@"{
+                ""entries"": {
+                    ""tacsim.hardware.catalogue"": {
+                        ""kind"": ""hardware_catalogue"",
+                        ""def"": {
+                            ""scale"": 2,
+                            ""tank_minor"": 0,
+                            ""fitting_minor"": -500,
+                            ""ungovern_minor"": -100,
+                            ""core_minor"": [300000, 800000, 2500000],
+                            ""integration_permille"": 100,
+                            ""monthly_dies"": [64, 16, 4],
+                            ""die_chain"": [[{ ""good"": ""instrument_boards"", ""units"": 0 }, { ""good"": """", ""units"": 2 }]]
+                        }
+                    }
+                }
+            }");
+            var feeBadRep = TacSimHardwareRelayModel.AnalyzeGovernedHardware(badFeesHw["entries"]["tacsim.hardware.catalogue"]["def"], goods);
+            Assert.IsTrue(feeBadRep.Warnings.Exists(w => w.Contains("tank_minor")));
+            Assert.IsTrue(feeBadRep.Warnings.Exists(w => w.Contains("negative")));
+            Assert.IsTrue(feeBadRep.Warnings.Exists(w => w.Contains("non-positive units")));
+
+            var feeFixed = TacSimHardwareRelayModel.RepairGovernedHardware(badFeesHw, "tacsim.hardware.catalogue", goods, out int feeFixes);
+            Assert.GreaterOrEqual(feeFixes, 4);
+            var feePostRep = TacSimHardwareRelayModel.AnalyzeGovernedHardware(feeFixed["entries"]["tacsim.hardware.catalogue"]["def"], goods);
+            Assert.AreEqual(0, feePostRep.Warnings.Count);
+            Assert.AreEqual(100000.0, feePostRep.TankPriceCr, 0.01);
         }
     }
 }

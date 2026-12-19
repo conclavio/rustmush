@@ -178,6 +178,7 @@ namespace TacSim.UI
 
                 int alloysT = 0;
                 int fittingsT = 0;
+                bool hasBadInputLine = false;
                 var seenInputComms = new HashSet<string>(StringComparer.Ordinal);
                 var dupInputComms = new List<string>();
                 var inputs = def["inputs"].AsArray();
@@ -186,9 +187,16 @@ namespace TacSim.UI
                     for (int i = 0; i < inputs.Count; i++)
                     {
                         var line = inputs[i];
-                        if (!line.IsObject) continue;
-                        string comm = line.Str("commodity", string.Empty);
-                        int qty = Math.Max(0, line.Int("units", 0));
+                        if (!line.IsObject)
+                        {
+                            hasBadInputLine = true;
+                            continue;
+                        }
+                        string comm = line.Str("commodity", string.Empty).Trim();
+                        int rawQty = line.Int("units", 0);
+                        if (string.IsNullOrEmpty(comm) || rawQty <= 0)
+                            hasBadInputLine = true;
+                        int qty = Math.Max(0, rawQty);
                         if (!string.IsNullOrEmpty(comm) && !seenInputComms.Add(comm) && !dupInputComms.Contains(comm))
                             dupInputComms.Add(comm);
                         if (comm == "structural_alloys") alloysT += qty;
@@ -206,7 +214,7 @@ namespace TacSim.UI
                     : (!string.IsNullOrEmpty(rawClass) ? rawClass : (entryId.StartsWith("biped_", StringComparison.Ordinal) ? "walker" : "vehicle"));
                 double dryMassT = unit != null ? unit.DryMassT : 0.0;
                 int expectedShare = ExpectedStructureSharePct(unitClass);
-                int alloySharePct = totalBulkT > 0 ? (int)Math.Round(alloysT * 100.0 / totalBulkT) : 0;
+                int alloySharePct = totalBulkT > 0 ? (int)Math.Round(alloysT * 100.0 / totalBulkT, MidpointRounding.AwayFromZero) : 0;
 
                 int workUnits = Math.Max(0, def.Int("work_units", 0));
                 double buildDays = Math.Round(workUnits / (double)WorkUnitsPerDay, 1);
@@ -229,10 +237,10 @@ namespace TacSim.UI
                 string expectedTier = ExpectedYardTier(entryId);
                 string outputLots = def.Str("output_lots", "pooled");
 
-                long materialsCr = (long)Math.Round(alloysT * alloysPrice + fittingsT * fittingsPrice);
-                long laborAndMarginCr = (long)Math.Round(workUnits * YardWorkUnitCr * (1.0 + YardMarginRate));
+                long materialsCr = (long)Math.Round(alloysT * alloysPrice + fittingsT * fittingsPrice, MidpointRounding.AwayFromZero);
+                long laborAndMarginCr = (long)Math.Round(workUnits * YardWorkUnitCr * (1.0 + YardMarginRate), MidpointRounding.AwayFromZero);
                 long totalHullBillCr = materialsCr + laborAndMarginCr;
-                long costPerTonne = dryMassT > 0.0 ? (long)Math.Round(totalHullBillCr / dryMassT) : 0L;
+                long costPerTonne = dryMassT > 0.0 ? (long)Math.Round(totalHullBillCr / dryMassT, MidpointRounding.AwayFromZero) : 0L;
                 if (costPerTonne > 0)
                 {
                     costPerTonneSum += costPerTonne;
@@ -281,7 +289,8 @@ namespace TacSim.UI
                         Message = $"{entryId}: unit design \"{unitId}\" was not found in the active catalog.",
                     });
                 }
-                if (kitCommodity != expectedKit || outUnits != 1)
+                int outputCount = outputs != null ? outputs.Count : 0;
+                if (outputCount != 1 || kitCommodity != expectedKit || outUnits != 1)
                 {
                     report.Findings.Add(new StudioHullLayupFinding
                     {
@@ -341,6 +350,16 @@ namespace TacSim.UI
                         Message = $"{entryId}: alloy share is {alloySharePct}% vs {expectedShare}% expected for {unitClass}.",
                     });
                 }
+                if (hasBadInputLine)
+                {
+                    report.Findings.Add(new StudioHullLayupFinding
+                    {
+                        Severity = "error",
+                        Code = "NON_POSITIVE_INPUT_UNITS",
+                        EntryId = entryId,
+                        Message = $"{entryId}: hull recipe contains an input line with missing commodity or non-positive units.",
+                    });
+                }
                 if (dupInputComms.Count > 0)
                 {
                     report.Findings.Add(new StudioHullLayupFinding
@@ -385,7 +404,9 @@ namespace TacSim.UI
 
             report.HullCount = report.Rows.Count;
             report.IsHullPack = report.HullCount > 0;
-            report.AvgCostPerTonneCr = pricedCount > 0 ? costPerTonneSum / pricedCount : 0L;
+            report.AvgCostPerTonneCr = pricedCount > 0
+                ? (long)Math.Round((double)costPerTonneSum / pricedCount, MidpointRounding.AwayFromZero)
+                : 0L;
             for (int i = 0; i < report.Findings.Count; i++)
             {
                 if (report.Findings[i].Severity == "error") report.ErrorCount++;
@@ -444,7 +465,7 @@ namespace TacSim.UI
 
                 string expectedKit = HullKitPrefix + entryId;
                 var outputs = def["outputs"].AsArray();
-                bool kitOk = outputs != null && outputs.Count > 0 && outputs[0].IsObject
+                bool kitOk = outputs != null && outputs.Count == 1 && outputs[0].IsObject
                     && outputs[0].Str("commodity", string.Empty) == expectedKit
                     && outputs[0].Int("units", 0) == 1;
                 if (!kitOk)
@@ -506,15 +527,23 @@ namespace TacSim.UI
                 var otherOrder = new List<string>();
                 var otherByComm = new Dictionary<string, int>(StringComparer.Ordinal);
                 bool hadDupOther = false;
+                bool hadBadInput = false;
                 var inputs = def["inputs"].AsArray();
                 if (inputs != null)
                 {
                     for (int i = 0; i < inputs.Count; i++)
                     {
                         var line = inputs[i];
-                        if (!line.IsObject) continue;
-                        string comm = line.Str("commodity", string.Empty);
-                        int qty = Math.Max(0, line.Int("units", 0));
+                        if (!line.IsObject)
+                        {
+                            hadBadInput = true;
+                            continue;
+                        }
+                        string comm = line.Str("commodity", string.Empty).Trim();
+                        int rawQty = line.Int("units", 0);
+                        if (string.IsNullOrEmpty(comm) || rawQty <= 0)
+                            hadBadInput = true;
+                        int qty = Math.Max(0, rawQty);
                         if (comm == "structural_alloys") { alloysT += qty; alloyLines++; }
                         else if (comm == "industrial_parts") { fittingsT += qty; fittingLines++; }
                         else if (!string.IsNullOrEmpty(comm))
@@ -525,17 +554,17 @@ namespace TacSim.UI
                     }
                 }
                 int totalBulkT = alloysT + fittingsT;
-                int currentShare = totalBulkT > 0 ? (int)Math.Round(alloysT * 100.0 / totalBulkT) : 0;
+                int currentShare = totalBulkT > 0 ? (int)Math.Round(alloysT * 100.0 / totalBulkT, MidpointRounding.AwayFromZero) : 0;
                 bool overMass = dryMassT > 0.0 && totalBulkT > (int)Math.Ceiling(dryMassT * 1.05) + 2;
                 bool hasDupBulk = alloyLines > 1 || fittingLines > 1 || hadDupOther;
                 bool needsRebalance = alloysT <= 0 || fittingsT <= 0 || Math.Abs(currentShare - expectedShare) > 8 || overMass;
 
-                if (needsRebalance || hasDupBulk)
+                if (needsRebalance || hasDupBulk || hadBadInput)
                 {
                     int targetTotal = overMass
-                        ? Math.Max(4, (int)Math.Round(dryMassT * 0.92))
-                        : (totalBulkT > 0 ? totalBulkT : (dryMassT > 0.0 ? Math.Max(4, (int)Math.Round(dryMassT * 0.92)) : 4));
-                    int nextAlloys = needsRebalance ? Math.Max(1, (int)Math.Round(targetTotal * expectedShare / 100.0)) : alloysT;
+                        ? Math.Max(4, (int)Math.Round(dryMassT * 0.92, MidpointRounding.AwayFromZero))
+                        : (totalBulkT > 0 ? totalBulkT : (dryMassT > 0.0 ? Math.Max(4, (int)Math.Round(dryMassT * 0.92, MidpointRounding.AwayFromZero)) : 4));
+                    int nextAlloys = needsRebalance ? Math.Max(1, (int)Math.Round(targetTotal * expectedShare / 100.0, MidpointRounding.AwayFromZero)) : alloysT;
                     int nextFittings = needsRebalance ? Math.Max(1, targetTotal - nextAlloys) : fittingsT;
 
                     var nextInputs = JsonNode.NewArray();

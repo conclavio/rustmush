@@ -56,4 +56,53 @@ describe("unit-hardpoint-audit", () => {
     expect(clean.sustainableDutyPct).toBe(75);
     expect(clean.readinessScore).toBe(100);
   });
+
+  it("flags duplicate component ids, empty refs, and prunes unused managed requires in one click", () => {
+    const doc: JsonValue = {
+      manifest: {
+        id: "tacsim.pack.dup_rig",
+        version: 1,
+        kind: "rules_definition",
+        requires: [
+          { id: "tacsim.pack.cannon_105", version: 1 },
+          { id: "tacsim.pack.missile_lr", version: 1 },
+          { id: "tacsim.pack.custom_unmanaged", version: 1 },
+        ],
+      },
+      entries: {
+        "tacsim.unit.dup_rig": {
+          kind: "unit",
+          def: {
+            label: "Dup Rig",
+            class: "armour",
+            sections: [{ id: "hull", internals: 200, facets: [] }],
+            components: [
+              { id: "slot_a", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.cannon_105" } },
+              { id: "slot_a", section: "hull", role: { kind: "sensor", sensor: "" } },
+              { id: "ecm", section: "hull", role: { kind: "sensor", sensor: "tacsim.sensor.ecm_mk1" } },
+              { id: "core", section: "hull", role: { kind: "core", core: "tacsim.core.line" } },
+            ],
+          },
+        },
+      },
+    };
+
+    const rep = analyzeUnitHardpoints(doc);
+    expect(rep.hasEcm).toBe(true);
+    expect(rep.hasCore).toBe(true);
+    expect(rep.blindFireMarginM).toBe(3000);
+    expect(rep.findings.some((f) => f.code === "DUPLICATE_COMPONENT_ID")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "EMPTY_COMPONENT_REF")).toBe(true);
+    expect(rep.unusedRequires).toEqual(["tacsim.pack.missile_lr"]);
+
+    const { updated, addedCount, removedCount } = syncUnitManifestRequires(doc);
+    expect(addedCount).toBe(2);
+    expect(removedCount).toBe(1);
+    const post = analyzeUnitHardpoints(updated);
+    expect(post.missingRequires).toEqual([]);
+    expect(post.unusedRequires).toEqual([]);
+    const reqs = ((updated as { manifest: { requires: Array<{ id: string }> } }).manifest.requires).map((r) => r.id);
+    expect(reqs).toContain("tacsim.pack.custom_unmanaged");
+    expect(reqs).not.toContain("tacsim.pack.missile_lr");
+  });
 });

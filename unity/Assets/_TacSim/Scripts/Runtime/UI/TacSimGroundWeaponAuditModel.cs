@@ -67,7 +67,9 @@ namespace TacSim.UI
             var rep = new StudioGroundWeaponAuditReport();
             if (def == null || !def.IsObject) return rep;
 
-            string delivery = def.Str("delivery", "direct") == "beam" ? "beam" : "direct";
+            bool hasExplicitDelivery = def.ContainsKey("delivery");
+            string rawDelivery = def["delivery"].Kind == JsonKind.String ? def["delivery"].AsString().Trim() : string.Empty;
+            string delivery = rawDelivery == "beam" ? "beam" : "direct";
             long cycleMs = def.Long("cycle_ms", 0L);
             int burstRounds = def.Int("burst_rounds", 0);
             long muzzleCms = def.Long("muzzle_speed_cms", 0L);
@@ -78,6 +80,9 @@ namespace TacSim.UI
 
             rep.Delivery = delivery;
             rep.CycleMs = cycleMs;
+
+            if (hasExplicitDelivery && rawDelivery != "direct" && rawDelivery != "beam")
+                AddFinding(rep, "error", "INVALID_DELIVERY_KIND", $"delivery ({def.Str("delivery", string.Empty)}) must be \"direct\" or \"beam\".");
 
             if (cycleMs < CycleFloorMs || cycleMs > MaxCycleMs)
                 AddFinding(rep, "error", "CYCLE_BELOW_CC2_FLOOR", $"cycle_ms ({cycleMs} ms) must be within {CycleFloorMs}..{MaxCycleMs} ms.");
@@ -129,8 +134,8 @@ namespace TacSim.UI
             rep.PullsPerMinute = Math.Round(60_000.0 / safeCycle, 1);
             rep.RoundsPerMinute = Math.Round(rep.PullsPerMinute * safeBurst, 1);
             rep.MuzzleSpeedMps = Math.Round(Math.Max(0L, muzzleCms) / 100.0, 1);
-            rep.MaxRangeM = (int)Math.Round(maxRangeCm / 100.0);
-            rep.ArenaDiagonalPct = Math.Min(999, (int)Math.Round(rep.MaxRangeM * 100.0 / ProvingGroundDiagonalM));
+            rep.MaxRangeM = (int)Math.Round(maxRangeCm / 100.0, MidpointRounding.AwayFromZero);
+            rep.ArenaDiagonalPct = Math.Min(999, (int)Math.Round(rep.MaxRangeM * 100.0 / ProvingGroundDiagonalM, MidpointRounding.AwayFromZero));
             rep.FlightTime600mS = delivery == "beam"
                 ? (double?)0.0
                 : (muzzleCms > 0L ? (double?)Math.Round(60_000.0 / muzzleCms, 2) : null);
@@ -140,7 +145,7 @@ namespace TacSim.UI
 
             rep.HeatPerShot = safeHeat;
             rep.HeatPerPull = safeHeat * safeBurst;
-            rep.HeatPerMinute = (int)Math.Round(rep.HeatPerPull * (60_000.0 / safeCycle));
+            rep.HeatPerMinute = (int)Math.Round(rep.HeatPerPull * (60_000.0 / safeCycle), MidpointRounding.AwayFromZero);
             rep.ShotsToLockout = rep.HeatPerPull > 0 ? (int?)(StandardHeatCeiling / rep.HeatPerPull) : null;
             rep.ThermalSustainable = rep.HeatPerMinute <= StandardDissipationPerMin;
 
@@ -168,7 +173,22 @@ namespace TacSim.UI
             var defObj = def.AsObject();
             if (defObj == null) return doc;
 
-            string delivery = def.Str("delivery", "direct") == "beam" ? "beam" : "direct";
+            bool hasExplicitDelivery = def.ContainsKey("delivery");
+            string rawDelivery = def["delivery"].Kind == JsonKind.String ? def["delivery"].AsString().Trim() : string.Empty;
+            if (hasExplicitDelivery && rawDelivery != "direct" && rawDelivery != "beam")
+            {
+                defObj["delivery"] = JsonNode.FromString("direct");
+                fixedCount++;
+            }
+            string delivery = rawDelivery == "beam" ? "beam" : "direct";
+
+            if (string.IsNullOrWhiteSpace(def.Str("ammunition", string.Empty)))
+            {
+                defObj["ammunition"] = JsonNode.FromString(
+                    delivery == "beam" ? "tacsim.ammunition.laser_charge" : "tacsim.ammunition.he_105");
+                fixedCount++;
+            }
+
             long cycleMs = def.Long("cycle_ms", 0L);
             if (cycleMs < CycleFloorMs || cycleMs > MaxCycleMs)
             {
@@ -238,9 +258,26 @@ namespace TacSim.UI
                 {
                     var item = parsed[i];
                     if (item.rangeCm <= prev)
-                        item.rangeCm = Math.Min(MaxRangeCm, prev + 10_000L);
+                        item.rangeCm = prev + 10_000L;
                     prev = item.rangeCm;
                     parsed[i] = item;
+                }
+                if (parsed.Count > 0 && parsed[parsed.Count - 1].rangeCm > MaxRangeCm)
+                {
+                    var last = parsed[parsed.Count - 1];
+                    last.rangeCm = MaxRangeCm;
+                    parsed[parsed.Count - 1] = last;
+                    for (int i = parsed.Count - 2; i >= 0; i--)
+                    {
+                        long nextRange = parsed[i + 1].rangeCm;
+                        var item = parsed[i];
+                        if (item.rangeCm >= nextRange)
+                        {
+                            long stepped = Math.Max(100L + i, nextRange - 10_000L);
+                            item.rangeCm = stepped < nextRange ? stepped : Math.Max(1L, nextRange - 1L);
+                            parsed[i] = item;
+                        }
+                    }
                 }
                 bool changed = rawBands.Count > MaxBands;
                 if (!changed)

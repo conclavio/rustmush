@@ -162,5 +162,44 @@ namespace TacSim.Tests
             Assert.AreEqual(0, after.WarningCount);
             Assert.AreEqual(48, after.Rows[0].WorkUnits);
         }
+
+        [Test]
+        public void ExtraOutputsAndNonPositiveExtraInputsAreFlaggedAndRepaired()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3 },
+                ""entries"": {
+                    ""dray"": {
+                        ""kind"": ""recipe"",
+                        ""def"": {
+                            ""label"": ""Dray hull"",
+                            ""output_lots"": ""each"",
+                            ""inputs"": [
+                                { ""commodity"": ""structural_alloys"", ""units"": 163 },
+                                { ""commodity"": ""industrial_parts"", ""units"": 55 },
+                                { ""commodity"": ""wiring_harness"", ""units"": 0 },
+                                { ""commodity"": """", ""units"": 5 }
+                            ],
+                            ""outputs"": [
+                                { ""commodity"": ""tacsim.hull_kit.dray"", ""units"": 1 },
+                                { ""commodity"": ""scrap_metal"", ""units"": 2 }
+                            ],
+                            ""requires"": [""tacsim.yard""],
+                            ""work_units"": 288
+                        }
+                    }
+                }
+            }");
+
+            var before = TacSimHullLayupAuditModel.Audit(doc, SampleUnits(), SampleGoods());
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "KIT_OUTPUT_ID_MISMATCH"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_INPUT_UNITS"));
+
+            var repaired = TacSimHullLayupAuditModel.Repair(doc, SampleUnits(), out int fixedCount);
+            Assert.AreEqual(2, fixedCount);
+            var after = TacSimHullLayupAuditModel.Audit(repaired, SampleUnits(), SampleGoods());
+            Assert.AreEqual(0, after.ErrorCount);
+            Assert.AreEqual(0, after.WarningCount);
+        }
     }
 }

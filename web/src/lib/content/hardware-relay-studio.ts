@@ -130,6 +130,13 @@ export function analyzeGovernedHardware(
   const prices = priceLookup(goods);
   const warnings: string[] = [];
 
+  if (!Number.isFinite(tankMinor) || tankMinor <= 0) {
+    warnings.push("Tank reference price (tank_minor) must be positive.");
+  }
+  if (fittingFeeCr < 0 || ungovernFeeCr < 0) {
+    warnings.push("Hardware fitting and ungovern fees cannot be negative.");
+  }
+
   const tiers: HardwareClassTierSummary[] = [];
   for (let i = 0; i < 3; i++) {
     const cMinor = coreMinor[i]!;
@@ -143,10 +150,18 @@ export function analyzeGovernedHardware(
     const dieChain: DieChainLine[] = [];
     const seenGoods = new Set<string>();
     let materialCostCr = 0;
+    let hasInvalidLine = false;
     for (const item of rawLines) {
-      if (!isRecord(item)) continue;
-      const good = String(item.good ?? "");
-      const units = Math.max(0, Number(item.units ?? 0));
+      if (!isRecord(item)) {
+        hasInvalidLine = true;
+        continue;
+      }
+      const good = String(item.good ?? "").trim();
+      const rawUnits = Number(item.units ?? 0);
+      if (!good || !Number.isFinite(rawUnits) || rawUnits <= 0) {
+        hasInvalidLine = true;
+      }
+      const units = Math.max(0, Number.isFinite(rawUnits) ? rawUnits : 0);
       const known = prices.has(good);
       const unitPriceCr = prices.get(good) ?? 0;
       const lineTotalCr = unitPriceCr * units;
@@ -162,6 +177,9 @@ export function analyzeGovernedHardware(
       if (goods.length > 0 && !known && good) {
         warnings.push(`${CLASS_LABELS[i]} die chain references unknown commodity "${good}".`);
       }
+    }
+    if (hasInvalidLine) {
+      warnings.push(`${CLASS_LABELS[i]} die chain contains a line with missing commodity or non-positive units.`);
     }
 
     const grossMarginCr = Math.round((corePriceCr - materialCostCr) * 100) / 100;
@@ -343,7 +361,22 @@ export function repairGovernedHardware(
   const divisor = Math.pow(10, scale);
   const prices = priceLookup(goods);
 
-  // 1. Clamp integration_permille
+  // 1. Clamp integration_permille and non-negative fees / positive tank reference
+  const rawTankMinor = Number(def.tank_minor ?? 10_000_000);
+  if (!Number.isFinite(rawTankMinor) || rawTankMinor <= 0) {
+    def.tank_minor = 10_000_000;
+    fixedCount++;
+  }
+  const rawFitting = Number(def.fitting_minor ?? 10_000);
+  if (!Number.isFinite(rawFitting) || rawFitting < 0) {
+    def.fitting_minor = 0;
+    fixedCount++;
+  }
+  const rawUngovern = Number(def.ungovern_minor ?? 10_000);
+  if (!Number.isFinite(rawUngovern) || rawUngovern < 0) {
+    def.ungovern_minor = 0;
+    fixedCount++;
+  }
   const rawPerm = Number(def.integration_permille ?? 100);
   const clampedPerm = Math.max(0, Math.min(1000, Math.round(rawPerm)));
   if (clampedPerm !== rawPerm) {
@@ -355,7 +388,7 @@ export function repairGovernedHardware(
   const rawChain = Array.isArray(def.die_chain) ? def.die_chain : [];
   const nextChain: Array<Array<{ good: string; units: number }>> = [[], [], []];
   const matCostsCr = [0, 0, 0];
-  let chainChanged = false;
+  let chainChanged = !Array.isArray(def.die_chain) || rawChain.length !== 3;
   for (let i = 0; i < 3; i++) {
     const rawLines = Array.isArray(rawChain[i]) ? (rawChain[i] as unknown[]) : [];
     const byGood = new Map<string, number>();
@@ -484,7 +517,9 @@ export function analyzeRelayNetwork(
     if (cap <= 0) {
       warnings.push(`Relay pair "${pairId}" has zero bandwidth capacity.`);
     }
-    totalBandwidth += cap;
+    if (!broken) {
+      totalBandwidth += cap;
+    }
     parsedPairs.push({ id: pairId, nodeA, nodeB, capacity: cap, policy, broken });
   }
 

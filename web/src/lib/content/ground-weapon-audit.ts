@@ -24,6 +24,7 @@ const STANDARD_AMMO_LOADS: Record<string, number> = {
 };
 
 export type GroundWeaponFindingCode =
+  | "INVALID_DELIVERY_KIND"
   | "CYCLE_BELOW_CC2_FLOOR"
   | "AUTOMATIC_DEFENCE_REFUSED"
   | "BEAM_NONZERO_MUZZLE"
@@ -75,7 +76,9 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 export function auditGroundWeaponDef(def: JsonValue | null): GroundWeaponAuditReport {
   const obj = asRecord(def) ?? {};
-  const delivery: "direct" | "beam" = String(obj.delivery ?? "direct") === "beam" ? "beam" : "direct";
+  const hasExplicitDelivery = obj.delivery !== undefined;
+  const rawDelivery = typeof obj.delivery === "string" ? obj.delivery.trim() : "";
+  const delivery: "direct" | "beam" = rawDelivery === "beam" ? "beam" : "direct";
   const cycleMs = Number(obj.cycle_ms ?? 0);
   const burstRounds = Number(obj.burst_rounds ?? 0);
   const muzzleSpeedCms = Number(obj.muzzle_speed_cms ?? 0);
@@ -85,6 +88,14 @@ export function auditGroundWeaponDef(def: JsonValue | null): GroundWeaponAuditRe
   const rawBands = Array.isArray(obj.bands) ? obj.bands : [];
 
   const findings: GroundWeaponFinding[] = [];
+
+  if (hasExplicitDelivery && rawDelivery !== "direct" && rawDelivery !== "beam") {
+    findings.push({
+      severity: "error",
+      code: "INVALID_DELIVERY_KIND",
+      message: `delivery (${String(obj.delivery)}) must be "direct" or "beam".`,
+    });
+  }
 
   if (!Number.isFinite(cycleMs) || cycleMs < WEAPON_CYCLE_FLOOR_MS || cycleMs > WEAPON_MAX_CYCLE_MS) {
     findings.push({
@@ -270,7 +281,19 @@ export function normalizeGroundWeaponBounds(
 
   let fixedCount = 0;
 
-  const delivery = String(def.delivery ?? "direct") === "beam" ? "beam" : "direct";
+  const rawDelivery = typeof def.delivery === "string" ? def.delivery.trim() : "";
+  if (def.delivery !== undefined && rawDelivery !== "direct" && rawDelivery !== "beam") {
+    def.delivery = "direct";
+    fixedCount++;
+  }
+  const delivery = rawDelivery === "beam" ? "beam" : "direct";
+
+  if (!String(def.ammunition ?? "").trim()) {
+    def.ammunition =
+      delivery === "beam" ? "tacsim.ammunition.laser_charge" : "tacsim.ammunition.he_105";
+    fixedCount++;
+  }
+
   const cycleMs = Number(def.cycle_ms ?? 0);
   if (!Number.isFinite(cycleMs) || cycleMs < WEAPON_CYCLE_FLOOR_MS || cycleMs > WEAPON_MAX_CYCLE_MS) {
     def.cycle_ms = Math.min(
@@ -337,9 +360,19 @@ export function normalizeGroundWeaponBounds(
     let prev = 0;
     for (const band of sorted) {
       if (band.max_range_cm <= prev) {
-        band.max_range_cm = Math.min(WEAPON_MAX_RANGE_CM, prev + 10_000);
+        band.max_range_cm = prev + 10_000;
       }
       prev = band.max_range_cm;
+    }
+    if (sorted.length > 0 && sorted[sorted.length - 1]!.max_range_cm > WEAPON_MAX_RANGE_CM) {
+      sorted[sorted.length - 1]!.max_range_cm = WEAPON_MAX_RANGE_CM;
+      for (let i = sorted.length - 2; i >= 0; i--) {
+        const nextRange = sorted[i + 1]!.max_range_cm;
+        if (sorted[i]!.max_range_cm >= nextRange) {
+          const stepped = Math.max(100 + i, nextRange - 10_000);
+          sorted[i]!.max_range_cm = stepped < nextRange ? stepped : Math.max(1, nextRange - 1);
+        }
+      }
     }
     const changed =
       rawBands.length > WEAPON_MAX_BANDS ||

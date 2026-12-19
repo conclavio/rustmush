@@ -203,4 +203,42 @@ describe("auditHullLayupPack & repairHullLayupPack", () => {
     expect(after.rows[0]?.workUnits).toBe(48);
     expect(after.rows[0]?.alloysT).toBe(34);
   });
+
+  it("flags extra hull output lines and non-positive extra input lines, then repairs both", () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.industry.hulls", version: 3 },
+      entries: {
+        dray: {
+          kind: "recipe",
+          def: {
+            label: "Dray hull",
+            output_lots: "each",
+            inputs: [
+              { commodity: "structural_alloys", units: 163 },
+              { commodity: "industrial_parts", units: 55 },
+              { commodity: "wiring_harness", units: 0 },
+              { commodity: "", units: 5 },
+            ],
+            outputs: [
+              { commodity: "tacsim.hull_kit.dray", units: 1 },
+              { commodity: "scrap_metal", units: 2 },
+            ],
+            requires: ["tacsim.yard"],
+            work_units: 288,
+          },
+        },
+      },
+    };
+
+    const before = auditHullLayupPack(doc, sampleUnits, sampleGoods);
+    const codes = new Set(before.findings.map((f) => f.code));
+    expect(codes.has("KIT_OUTPUT_ID_MISMATCH")).toBe(true);
+    expect(codes.has("NON_POSITIVE_INPUT_UNITS")).toBe(true);
+
+    const { doc: repaired, fixedCount } = repairHullLayupPack(doc, sampleUnits);
+    expect(fixedCount).toBe(2);
+    const after = auditHullLayupPack(repaired, sampleUnits, sampleGoods);
+    expect(after.errorCount).toBe(0);
+    expect(after.warningCount).toBe(0);
+  });
 });
