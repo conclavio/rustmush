@@ -714,6 +714,7 @@ namespace TacSim.UI
                 else if (low.Contains("cannon")) wBadge = "105";
                 else if (low.Contains("laser")) wBadge = "LSR";
                 else if (low.Contains("missile")) wBadge = "MSL";
+                else if (low.Contains("machine_gun") || low.Contains("mg")) wBadge = "MG";
                 else
                 {
                     var wb = new StringBuilder();
@@ -906,8 +907,6 @@ namespace TacSim.UI
             npcDef["tier"] = JsonNode.FromString(tier);
             npcDef["room_pack"] = JsonNode.FromString(roomPack);
             npcDef["room"] = JsonNode.FromString(room);
-            npcDef["interfaces"] = MakeStringArray(interfaces);
-            npcDef["command_refs"] = MakeStringArray(commandRefs);
             npcDef["tags"] = MakeStringArray(tags);
 
             var prof = JsonNode.NewObject();
@@ -918,6 +917,8 @@ namespace TacSim.UI
             prof["knows"] = MakeStringArray(new[] { knows });
             prof["does_not_know"] = MakeStringArray(new[] { doesNotKnow });
             prof["fallback"] = MakeStringArray(new[] { fallback });
+            prof["interfaces"] = MakeStringArray(interfaces);
+            prof["command_refs"] = MakeStringArray(commandRefs);
             npcDef["profile"] = prof;
             return WrapEntry("npc", npcDef);
         }

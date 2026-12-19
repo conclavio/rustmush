@@ -319,9 +319,14 @@ export class DocumentHistory<T> {
  * for boot-replay tests).
  */
 export function historicalSnapshotPath(repoPath: string, oldVersion: number): string {
-  const base = repoPath.endsWith(".json") ? repoPath.slice(0, -5) : repoPath;
-  const separator = repoPath.startsWith("passengers/") ? "_v" : "-v";
-  return `${base}${separator}${oldVersion}.json`;
+  const clean = repoPath.trim().replace(/\\/g, "/").replace(/^\/+/, "");
+  const rel = clean.startsWith("crates/tacsim/content/")
+    ? clean.slice("crates/tacsim/content/".length)
+    : clean;
+  const base = clean.toLowerCase().endsWith(".json") ? clean.slice(0, -5) : clean;
+  const separator = rel.toLowerCase().startsWith("passengers/") ? "_v" : "-v";
+  const safeVer = Math.max(1, Math.trunc(Number.isFinite(oldVersion) ? oldVersion : 1));
+  return `${base}${separator}${safeVer}.json`;
 }
 
 /**

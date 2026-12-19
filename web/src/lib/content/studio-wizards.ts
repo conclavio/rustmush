@@ -370,8 +370,6 @@ export function buildNewStationDraft(opts: {
             tier: "major",
             room_pack: packId,
             room: firstRoomPerDeck[0] ?? storefrontRoom,
-            interfaces: ["quest", "help"],
-            command_refs: ["+ship", "+quest"],
             tags: ["corridor_trade", `port_${slug}`],
             profile: {
               persona: `Calm, exacting berthing officer keeping traffic orderly at ${stationName}.`,
@@ -381,6 +379,8 @@ export function buildNewStationDraft(opts: {
               knows: [`${stationName} berth traffic, deck layout, and corridor routes.`],
               does_not_know: ["Sealed military fleet movement orders."],
               fallback: ["Berth log is open on my slate; give me a moment."],
+              interfaces: ["quest", "help"],
+              command_refs: ["+ship", "+quest"],
             },
           },
         },
@@ -391,8 +391,6 @@ export function buildNewStationDraft(opts: {
             tier: "minor",
             room_pack: packId,
             room: storefrontRoom,
-            interfaces: ["help"],
-            command_refs: ["+market"],
             tags: ["corridor_trade", `port_${slug}`],
             profile: {
               persona: `Straight-dealing commodity broker managing the storefront terminal at ${stationName}.`,
@@ -402,6 +400,8 @@ export function buildNewStationDraft(opts: {
               knows: [`${stationName} storefront bids, asks, and local stock.`],
               does_not_know: ["Private syndicate ledgers."],
               fallback: ["Check the board for live quotes; I settle in credits only."],
+              interfaces: ["help"],
+              command_refs: ["+market"],
             },
           },
         },
@@ -1146,24 +1146,25 @@ export function buildNewLookDraft(opts: {
     slug.replace(/[^a-z0-9]/g, "").slice(0, 3).toUpperCase() ||
     "UNT";
 
+  const cleanedSections = (opts.sections ?? [])
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
   const sectionIds =
-    opts.sections && opts.sections.length > 0
-      ? [...opts.sections]
+    cleanedSections.length > 0
+      ? cleanedSections
       : spriteKind === "walker"
         ? ["head", "torso", "left_arm", "right_arm", "left_leg", "right_leg"]
         : spriteKind === "drone"
           ? ["body"]
           : ["hull", "turret"];
 
-  const weaponSlots =
-    opts.weaponSlots && opts.weaponSlots.length > 0
-      ? [...opts.weaponSlots]
-      : ["primary_weapon"];
+  const cleanedSlots = (opts.weaponSlots ?? [])
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  const weaponSlots = cleanedSlots.length > 0 ? cleanedSlots : ["primary_weapon"];
 
   const weapons: Record<string, string> = {};
-  for (const slot of weaponSlots) {
-    const clean = slot.trim();
-    if (!clean) continue;
+  for (const clean of weaponSlots) {
     const low = clean.toLowerCase();
     weapons[clean] = low.includes("autocannon")
       ? "30MM"
@@ -1173,7 +1174,9 @@ export function buildNewLookDraft(opts: {
           ? "LSR"
           : low.includes("missile")
             ? "MSL"
-            : clean.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 4) || "WPN";
+            : low.includes("machine_gun") || low.includes("mg")
+              ? "MG"
+              : clean.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 4) || "WPN";
   }
 
   const sizeWidthCm = spriteKind === "walker" ? 520 : spriteKind === "drone" ? 150 : 350;

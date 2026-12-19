@@ -170,6 +170,7 @@ function cloneDoc(doc: JsonValue): Record<string, unknown> {
 }
 
 export function snapToGrid(value: number, gridSize: number): number {
+  if (!Number.isFinite(value)) return 0;
   if (!Number.isFinite(gridSize) || gridSize <= 0) return Math.round(value * 10) / 10;
   return Math.round(value / gridSize) * gridSize;
 }
@@ -297,7 +298,7 @@ export function extractStationBlueprint(doc: JsonValue | null): StationBlueprint
         names: asStrArray(def.names),
         lock: asStr(def.lock),
         portalMode: asStr(portal?.mode, "door"),
-        dzM: typeof portal?.dz_m === "number" ? portal.dz_m : null,
+        dzM: typeof portal?.dz_m === "number" && Number.isFinite(portal.dz_m) ? portal.dz_m : null,
         visibility: asStr(portal?.visibility),
       });
     } else if (kind === "feature") {
@@ -922,7 +923,10 @@ export function addStationDeck(
     const zTop = asNum(fl.z_offset_m, 0) + asNum(fl.height_m, 4.5);
     if (zTop > topZ) topZ = zTop;
   }
-  const heightM = params.heightM && params.heightM > 0 ? params.heightM : 4.5;
+  const heightM =
+    typeof params.heightM === "number" && Number.isFinite(params.heightM) && params.heightM > 0
+      ? params.heightM
+      : 4.5;
   floors.push({
     index: maxIndex + 1,
     name: params.name.trim() || `Deck ${maxIndex + 1}`,
@@ -968,8 +972,8 @@ export function addStationRoom(
   const [x0, y0, x1, y1] = params.rect;
   const rx0 = Math.min(x0, x1);
   const ry0 = Math.min(y0, y1);
-  const rx1 = Math.max(x0, x1);
-  const ry1 = Math.max(y0, y1);
+  const rx1 = Math.max(rx0 + 2, Math.max(x0, x1));
+  const ry1 = Math.max(ry0 + 2, Math.max(y0, y1));
 
   const def: Record<string, unknown> = {
     name: params.name.trim() || "New Compartment",

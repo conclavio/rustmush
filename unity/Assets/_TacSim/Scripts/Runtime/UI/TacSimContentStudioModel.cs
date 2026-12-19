@@ -1162,11 +1162,14 @@ namespace TacSim.UI
 
         public static string HistoricalSnapshotPath(string repoPath, int oldVersion)
         {
-            string safePath = repoPath ?? string.Empty;
+            string safePath = (repoPath ?? string.Empty).Trim().Replace('\\', '/').TrimStart('/');
+            string relPath = safePath.StartsWith("crates/tacsim/content/", StringComparison.Ordinal)
+                ? safePath.Substring("crates/tacsim/content/".Length)
+                : safePath;
             string basePath = safePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
                 ? safePath.Substring(0, safePath.Length - 5)
                 : safePath;
-            string sep = safePath.StartsWith("passengers/", StringComparison.OrdinalIgnoreCase) ? "_v" : "-v";
+            string sep = relPath.StartsWith("passengers/", StringComparison.OrdinalIgnoreCase) ? "_v" : "-v";
             return $"{basePath}{sep}{Math.Max(1, oldVersion)}.json";
         }
 

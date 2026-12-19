@@ -55,5 +55,10 @@ describe("semantic-diff", () => {
     expect(md).toContain("crates/tacsim/content/units/line_tank.json");
     expect(md).toContain("(+40)");
     expect(md).not.toContain("manifest.digest");
+
+    // Non-finite numbers do not emit NaN numericDelta
+    const nonFinite = computeSemanticDiff({ mass: 10 }, { mass: Number.NaN });
+    expect(nonFinite.changes[0]?.numericDelta).toBeNull();
+    expect(nonFinite.changes[0]?.summary).not.toContain("(+NaN)");
   });
 });

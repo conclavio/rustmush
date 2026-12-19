@@ -107,8 +107,16 @@ namespace TacSim.UI
         }
         public static float SnapToGrid(float value, float gridSize)
         {
-            if (gridSize <= 0f) return (float)Math.Round(value, 1);
-            return (float)(Math.Round(value / gridSize) * gridSize);
+            if (float.IsNaN(value) || float.IsInfinity(value)) return 0f;
+            if (float.IsNaN(gridSize) || float.IsInfinity(gridSize) || gridSize <= 0f)
+                return (float)Math.Round(value, 1, MidpointRounding.AwayFromZero);
+            return (float)(Math.Round(value / gridSize, MidpointRounding.AwayFromZero) * gridSize);
+        }
+
+        private static string StripLeadingRoomPrefix(string raw)
+        {
+            string s = (raw ?? string.Empty).Trim();
+            return s.StartsWith("room.", StringComparison.Ordinal) ? s.Substring(5) : s;
         }
 
         public static string SlugifyToken(string raw, string fallback = "entry")
@@ -265,7 +273,9 @@ namespace TacSim.UI
                         To = def.Str("to", string.Empty),
                         Lock = def.Str("lock", string.Empty),
                         PortalMode = portal.IsObject ? portal.Str("mode", "door") : "door",
-                        DzM = portal.IsObject && portal.ContainsKey("dz_m") && !portal["dz_m"].IsNull
+                        DzM = portal.IsObject &&
+                              portal.ContainsKey("dz_m") &&
+                              (portal["dz_m"].Kind == JsonKind.Int || portal["dz_m"].Kind == JsonKind.Float)
                             ? (float?)portal.Float("dz_m", 0f)
                             : null,
                         Visibility = portal.IsObject ? portal.Str("visibility", string.Empty) : string.Empty,
@@ -359,6 +369,17 @@ namespace TacSim.UI
                 minY = Math.Min(minY, Math.Min(r.Y0, r.Y1));
                 maxX = Math.Max(maxX, Math.Max(r.X0, r.X1));
                 maxY = Math.Max(maxY, Math.Max(r.Y0, r.Y1));
+            }
+            for (int i = 0; i < bp.Features.Count; i++)
+            {
+                var pts = bp.Features[i].Polyline;
+                for (int p = 0; p < pts.Count; p++)
+                {
+                    minX = Math.Min(minX, pts[p].x);
+                    minY = Math.Min(minY, pts[p].y);
+                    maxX = Math.Max(maxX, pts[p].x);
+                    maxY = Math.Max(maxY, pts[p].y);
+                }
             }
             if (float.IsInfinity(minX))
             {
@@ -685,8 +706,9 @@ namespace TacSim.UI
             var flNew = JsonNode.NewObject();
             flNew["index"] = JsonNode.FromLong(maxIdx + 1);
             flNew["name"] = JsonNode.FromString(string.IsNullOrWhiteSpace(name) ? "Deck " + (maxIdx + 1) : name.Trim());
-            flNew["height_m"] = JsonNode.FromDouble(heightM > 0f ? heightM : 4.5f);
-            flNew["z_offset_m"] = JsonNode.FromDouble(Math.Round(topZ, 1));
+            float safeHeight = !float.IsNaN(heightM) && !float.IsInfinity(heightM) && heightM > 0f ? heightM : 4.5f;
+            flNew["height_m"] = JsonNode.FromDouble(safeHeight);
+            flNew["z_offset_m"] = JsonNode.FromDouble(Math.Round(topZ, 1, MidpointRounding.AwayFromZero));
             floors.Add(flNew);
             return next;
         }
@@ -738,7 +760,11 @@ namespace TacSim.UI
                 surface["floor"] = fl;
                 def["surface"] = surface;
             }
-            def["footprint"] = BuildRectNode(x0, y0, x1, y1);
+            float rx0 = Math.Min(x0, x1);
+            float ry0 = Math.Min(y0, y1);
+            float rx1 = Math.Max(rx0 + 2f, Math.Max(x0, x1));
+            float ry1 = Math.Max(ry0 + 2f, Math.Max(y0, y1));
+            def["footprint"] = BuildRectNode(rx0, ry0, rx1, ry1);
             def["details"] = JsonNode.NewObject();
 
             var entry = JsonNode.NewObject();
@@ -802,7 +828,7 @@ namespace TacSim.UI
 
             var list = new List<string>();
             ContentStudioCatalog.ReadStringList(def["markers"], list);
-            if (list.Contains(marker)) list.Remove(marker);
+            if (list.Contains(marker)) list.RemoveAll(m => string.Equals(m, marker, StringComparison.Ordinal));
             else list.Add(marker);
 
             if (list.Count == 0)
@@ -861,8 +887,8 @@ namespace TacSim.UI
                 }
             }
 
-            string fSlug = SlugifyToken(fromRoom.Replace("room.", string.Empty), "a");
-            string tSlug = SlugifyToken(toRoom.Replace("room.", string.Empty), "b");
+            string fSlug = SlugifyToken(StripLeadingRoomPrefix(fromRoom), "a");
+            string tSlug = SlugifyToken(StripLeadingRoomPrefix(toRoom), "b");
             string baseId = "exit." + fSlug + "_" + tSlug;
             string exitId = baseId;
             int suffix = 2;
@@ -882,7 +908,7 @@ namespace TacSim.UI
                     if (bp.Decks[i].Index == rFrom.FloorIndex) zFrom = bp.Decks[i].ZOffsetM;
                     if (bp.Decks[i].Index == rTo.FloorIndex) zTo = bp.Decks[i].ZOffsetM;
                 }
-                dzM = (float)Math.Round(zTo - zFrom, 1);
+                dzM = (float)Math.Round(zTo - zFrom, 1, MidpointRounding.AwayFromZero);
             }
 
             string resolvedMode = !string.IsNullOrWhiteSpace(mode)
@@ -928,7 +954,7 @@ namespace TacSim.UI
             var bp = ParseBlueprint(doc);
 
             string kSlug = SlugifyToken(featureKind, "feature");
-            string rSlug = !string.IsNullOrEmpty(roomId) ? SlugifyToken(roomId.Replace("room.", string.Empty), "r") : "deck";
+            string rSlug = !string.IsNullOrEmpty(roomId) ? SlugifyToken(StripLeadingRoomPrefix(roomId), "r") : "deck";
             string baseId = "feature." + kSlug + "_" + rSlug;
             string featId = baseId;
             int suffix = 2;
@@ -1011,8 +1037,8 @@ namespace TacSim.UI
         {
             var fp = JsonNode.NewObject();
             var rect = JsonNode.NewArray();
-            var p0 = JsonNode.NewArray(); p0.Add(JsonNode.FromDouble(Math.Round(x0, 1))); p0.Add(JsonNode.FromDouble(Math.Round(y0, 1)));
-            var p1 = JsonNode.NewArray(); p1.Add(JsonNode.FromDouble(Math.Round(x1, 1))); p1.Add(JsonNode.FromDouble(Math.Round(y1, 1)));
+            var p0 = JsonNode.NewArray(); p0.Add(JsonNode.FromDouble(Math.Round(x0, 1, MidpointRounding.AwayFromZero))); p0.Add(JsonNode.FromDouble(Math.Round(y0, 1, MidpointRounding.AwayFromZero)));
+            var p1 = JsonNode.NewArray(); p1.Add(JsonNode.FromDouble(Math.Round(x1, 1, MidpointRounding.AwayFromZero))); p1.Add(JsonNode.FromDouble(Math.Round(y1, 1, MidpointRounding.AwayFromZero)));
             rect.Add(p0);
             rect.Add(p1);
             fp["rect"] = rect;

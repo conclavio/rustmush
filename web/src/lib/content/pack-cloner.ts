@@ -67,6 +67,7 @@ function normalizeContentRepoPath(raw: string): string {
 
 function deriveNewRepoPath(originalRepoPath: string, slug: string): string {
   const clean = normalizeContentRepoPath(originalRepoPath);
+  const low = clean.toLowerCase();
   if (clean.startsWith("atlas/neighborhood.")) {
     return `atlas/neighborhood.${slug}.json`;
   }
@@ -76,15 +77,15 @@ function deriveNewRepoPath(originalRepoPath: string, slug: string): string {
   if (clean.startsWith("crates/mush-pixel/looks/")) {
     return `crates/mush-pixel/looks/${slug}.json`;
   }
-  if (clean.endsWith(".rhai")) {
+  if (low.endsWith(".rhai")) {
     const dir = clean.includes("/") ? clean.slice(0, clean.lastIndexOf("/") + 1) : "minds/";
     return `${dir}${slug}.rhai`;
   }
-  if (clean.endsWith(".envelope.json")) {
+  if (low.endsWith(".envelope.json")) {
     const dir = clean.includes("/") ? clean.slice(0, clean.lastIndexOf("/") + 1) : "minds/";
     return `${dir}${slug}.envelope.json`;
   }
-  if (clean.endsWith(".manifest.json")) {
+  if (low.endsWith(".manifest.json")) {
     const dir = clean.includes("/") ? clean.slice(0, clean.lastIndexOf("/") + 1) : "minds/";
     return `${dir}${slug}.manifest.json`;
   }
@@ -97,16 +98,17 @@ function deriveNewRepoPath(originalRepoPath: string, slug: string): string {
 
 function deriveNewPackId(originalId: string, originalRepoPath: string, slug: string): string {
   const cleanRepo = normalizeContentRepoPath(originalRepoPath);
+  const lowRepo = cleanRepo.toLowerCase();
   if (cleanRepo.startsWith("crates/mush-pixel/looks/")) {
     return `crates/mush-pixel/looks/${slug}.json`;
   }
-  if (cleanRepo.endsWith(".rhai")) {
+  if (lowRepo.endsWith(".rhai")) {
     return `minds/${slug}.rhai`;
   }
-  if (cleanRepo.endsWith(".envelope.json")) {
+  if (lowRepo.endsWith(".envelope.json")) {
     return `minds/${slug}.envelope.json`;
   }
-  if (cleanRepo.endsWith(".manifest.json")) {
+  if (lowRepo.endsWith(".manifest.json")) {
     return `minds/${slug}.manifest.json`;
   }
   if (cleanRepo.startsWith("minds/")) {
@@ -305,7 +307,12 @@ export function cloneDocumentWithNewSlug(
       const oldKey = keys[0]!;
       const entry = cloned.entries[oldKey];
       if (isRecord(entry) && entry.kind === "recipe" && oldKey !== slug) {
-        cloned = replaceStringPrefixDeep(cloned, oldKey, slug);
+        const nextEntry = replaceStringPrefixDeep(
+          entry,
+          `tacsim.hull_kit.${oldKey}`,
+          `tacsim.hull_kit.${slug}`,
+        );
+        cloned.entries = { [slug]: nextEntry };
         remappedNotes.push(`${oldKey} -> ${slug}`);
         remappedSingleFamily = true;
       }
@@ -344,7 +351,7 @@ export function cloneDocumentWithNewSlug(
   }
 
   // 5. Mind script wrapper, mind envelope/manifest JSON, or flat tool JSON
-  if (cleanRepo.endsWith(".rhai") && isRecord(cloned)) {
+  if (cleanRepo.toLowerCase().endsWith(".rhai") && isRecord(cloned)) {
     cloned.repo_path = newRepoPath;
     cloned.sha256 = ZERO_DIGEST;
   } else if (cleanRepo.startsWith("minds/") && isRecord(cloned)) {

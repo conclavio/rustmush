@@ -50,6 +50,17 @@ namespace TacSim.Tests
             };
             string signedMd = TacSimSemanticDiffModel.BuildPrMarkdownSummary(new[] { signedStage });
             Assert.IsTrue(signedMd.Contains("(+50)"));
+
+            // Raw non-JSON baseline (e.g., Rhai source) must not throw in BuildPrMarkdownSummary
+            var rawStage = new StagedContentFile
+            {
+                Id = "minds/picket.rhai",
+                RepoPath = "minds/picket.rhai",
+                BaselinePrettyJson = "fn think(v) { hold(); }",
+                CurrentDoc = JsonNode.FromString("fn think(v) { fire(); }"),
+            };
+            string rawMd = TacSimSemanticDiffModel.BuildPrMarkdownSummary(new[] { rawStage });
+            Assert.IsTrue(rawMd.Contains("crates/tacsim/content/minds/picket.rhai"));
         }
 
         [Test]
@@ -144,6 +155,35 @@ namespace TacSim.Tests
             Assert.AreEqual("minds/heavy_escort.envelope.json", clonedEnv.Primary.RepoPath);
             Assert.AreEqual("heavy_escort", clonedEnv.Primary.Doc.Str("id", string.Empty));
             Assert.AreEqual("Heavy Escort Doctrine", clonedEnv.Primary.Doc.Str("name", string.Empty));
+
+            // Industry recipe clone renames only the recipe key + hull_kit.<oldKey> without mangling commodity IDs
+            var recDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.iron"", ""version"": 3, ""kind"": ""rules_definition"", ""digest"": ""abc"" },
+                ""entries"": {
+                    ""iron"": {
+                        ""kind"": ""recipe"",
+                        ""def"": {
+                            ""label"": ""Iron smelting"",
+                            ""inputs"": [{ ""commodity"": ""iron_ore"", ""units"": 4 }],
+                            ""outputs"": [
+                                { ""commodity"": ""refined_iron"", ""units"": 2 },
+                                { ""commodity"": ""tacsim.hull_kit.iron"", ""units"": 1 }
+                            ]
+                        }
+                    }
+                }
+            }");
+            var clonedRec = TacSimPackClonerModel.CloneDocumentWithNewSlug(
+                recDoc, "tacsim.pack.iron", "industry/iron.json", "alloy_plates", "Alloy Plates");
+            Assert.IsTrue(clonedRec.Primary.Doc["entries"].ContainsKey("alloy_plates"));
+            Assert.IsFalse(clonedRec.Primary.Doc["entries"].ContainsKey("iron"));
+            Assert.AreEqual("iron_ore", clonedRec.Primary.Doc["entries"]["alloy_plates"]["def"]["inputs"][0].Str("commodity", string.Empty));
+            Assert.AreEqual("refined_iron", clonedRec.Primary.Doc["entries"]["alloy_plates"]["def"]["outputs"][0].Str("commodity", string.Empty));
+            Assert.AreEqual("tacsim.hull_kit.alloy_plates", clonedRec.Primary.Doc["entries"]["alloy_plates"]["def"]["outputs"][1].Str("commodity", string.Empty));
+
+            var upperRhai = TacSimPackClonerModel.PreviewCloneTarget("minds/SCOUT.RHAI", "minds/SCOUT.RHAI", "escort_v2");
+            Assert.AreEqual("minds/escort_v2.rhai", upperRhai.NewRepoPath);
+            Assert.AreEqual("minds/escort_v2.rhai", upperRhai.NewId);
         }
 
         [Test]
