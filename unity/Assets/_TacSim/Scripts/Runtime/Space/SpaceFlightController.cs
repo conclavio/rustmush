@@ -668,13 +668,34 @@ namespace TacSim.Space
             return ResolveContactKey(designator, out string key) && !_knownRockIds.Contains(key);
         }
 
+        public readonly struct OrbitalDroneWingSlot
+        {
+            public readonly int Slot;
+            public readonly string RockId;
+            public readonly string FamilyLabel;
+
+            public OrbitalDroneWingSlot(int slot, string rockId, string familyLabel)
+            {
+                Slot = slot;
+                RockId = rockId ?? string.Empty;
+                FamilyLabel = familyLabel ?? string.Empty;
+            }
+        }
+
+        private readonly List<OrbitalDroneWingSlot> _authoritativeDroneWing = new List<OrbitalDroneWingSlot>(4);
+
         public bool IsDroneSortieActive => _droneSortieActive;
         public string OwnShipHolotankId { get; private set; } = string.Empty;
         public bool HasClusterMiningTelemetry { get; private set; }
         public string AuthoritativeMatchedRockId { get; private set; } = string.Empty;
         public string AuthoritativeApproachingRockId { get; private set; } = string.Empty;
         public string AuthoritativeMiningLaserRockId { get; private set; } = string.Empty;
+        public string AuthoritativeLaserFamily { get; private set; } = string.Empty;
+        public int AuthoritativeLaserYieldTonnes { get; private set; }
+        public long AuthoritativeLaserStartedIc { get; private set; }
+        public long AuthoritativeLaserDueIc { get; private set; }
         public int AuthoritativeActiveDroneCount { get; private set; }
+        public IReadOnlyList<OrbitalDroneWingSlot> AuthoritativeDroneWing => _authoritativeDroneWing;
         public bool IsAuthoritativeMiningLaserActive { get; private set; }
 
         public bool IsVelocityMatchedToRock(string rockId) =>
@@ -3586,6 +3607,40 @@ namespace TacSim.Space
             AuthoritativeApproachingRockId = approachingRock;
             AuthoritativeMiningLaserRockId = hasMining ? activeLaserRock : string.Empty;
             AuthoritativeActiveDroneCount = hasMining && activeDrones > 0 ? activeDrones : 0;
+            AuthoritativeLaserFamily = string.Empty;
+            AuthoritativeLaserYieldTonnes = 0;
+            AuthoritativeLaserStartedIc = 0;
+            AuthoritativeLaserDueIc = 0;
+            _authoritativeDroneWing.Clear();
+            if (hasMining)
+            {
+                var miningObj = cockpit["mining"];
+                if (miningObj.IsObject)
+                {
+                    var laserObj = miningObj["laser"];
+                    if (laserObj.IsObject)
+                    {
+                        AuthoritativeLaserFamily = laserObj.Str("family", string.Empty).Trim();
+                        AuthoritativeLaserYieldTonnes = Math.Max(0, laserObj.Int("yield_t", 0));
+                        AuthoritativeLaserStartedIc = Math.Max(0L, laserObj.Long("started_ic", 0L));
+                        AuthoritativeLaserDueIc = Math.Max(0L, laserObj.Long("due_ic", 0L));
+                    }
+                    var dronesArr = miningObj["drones"].AsArray();
+                    if (dronesArr != null)
+                    {
+                        for (int di = 0; di < dronesArr.Count; di++)
+                        {
+                            var dn = dronesArr[di];
+                            if (!dn.IsObject) continue;
+                            int slot = dn.Int("slot", di + 1);
+                            string rk = dn.Str("rock", string.Empty).Trim().ToUpperInvariant();
+                            string fam = dn.Str("family", string.Empty).Trim();
+                            if (slot > 0 && !string.IsNullOrEmpty(rk))
+                                _authoritativeDroneWing.Add(new OrbitalDroneWingSlot(slot, rk, fam));
+                        }
+                    }
+                }
+            }
 
             if (!hasMining)
             {
