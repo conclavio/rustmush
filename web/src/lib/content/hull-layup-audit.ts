@@ -28,6 +28,8 @@ export type HullLayupFindingCode =
   | "MISSING_YARD_CAPABILITY"
   | "HEAVY_YARD_TIER_MISMATCH"
   | "WORK_UNITS_DRY_MASS_DRIFT"
+  | "NON_POSITIVE_WORK_UNITS"
+  | "DUPLICATE_INPUT_COMMODITY"
   | "ALLOY_FITTING_RATIO_DRIFT"
   | "BULK_EXCEEDS_DRY_MASS"
   | "MISSING_BULK_LINE";
@@ -170,11 +172,17 @@ export function auditHullLayupPack(
     const inputs = Array.isArray(def.inputs) ? def.inputs : [];
     let alloysT = 0;
     let fittingsT = 0;
+    const seenInputComms = new Set<string>();
+    const dupInputComms = new Set<string>();
     for (const rawLine of inputs) {
       const line = asRecord(rawLine);
       if (!line) continue;
       const comm = String(line.commodity ?? "");
       const qty = Math.max(0, Number(line.units ?? 0));
+      if (comm) {
+        if (seenInputComms.has(comm)) dupInputComms.add(comm);
+        else seenInputComms.add(comm);
+      }
       if (comm === "structural_alloys") alloysT += qty;
       else if (comm === "industrial_parts") fittingsT += qty;
     }
@@ -182,7 +190,11 @@ export function auditHullLayupPack(
     const totalBulkT = alloysT + fittingsT;
     const unitId = `tacsim.unit.${entryId}`;
     const unit = unitById.get(unitId) ?? null;
-    const unitClass = unit?.class ?? (entryId.startsWith("biped_") ? "walker" : "vehicle");
+    const rawUnitClass = unit?.class?.trim() ?? "";
+    const unitClass =
+      entryId.startsWith("biped_") && (!rawUnitClass || rawUnitClass === "armour" || rawUnitClass === "armor")
+        ? "walker"
+        : rawUnitClass || (entryId.startsWith("biped_") ? "walker" : "vehicle");
     const dryMassT = unit?.dry_mass_t ?? 0;
     const expectedSharePct = expectedStructureSharePct(unitClass);
     const alloySharePct = totalBulkT > 0 ? Math.round((alloysT / totalBulkT) * 100) : 0;
@@ -290,7 +302,22 @@ export function auditHullLayupPack(
         message: `${entryId}: alloy share is ${alloySharePct}% vs ${expectedSharePct}% expected for ${unitClass} hulls.`,
       });
     }
-    if (expectedWorkUnits !== null && workUnits !== expectedWorkUnits) {
+    if (dupInputComms.size > 0) {
+      findings.push({
+        severity: "warning",
+        code: "DUPLICATE_INPUT_COMMODITY",
+        entryId,
+        message: `${entryId}: duplicate input commodity line(s): ${[...dupInputComms].join(", ")}.`,
+      });
+    }
+    if (workUnits <= 0) {
+      findings.push({
+        severity: "error",
+        code: "NON_POSITIVE_WORK_UNITS",
+        entryId,
+        message: `${entryId}: work_units (${workUnits}h) must be positive.`,
+      });
+    } else if (expectedWorkUnits !== null && workUnits !== expectedWorkUnits) {
       findings.push({
         severity: "error",
         code: "WORK_UNITS_DRY_MASS_DRIFT",
@@ -362,7 +389,11 @@ export function repairHullLayupPack(
 
     const unit = unitById.get(`tacsim.unit.${entryId}`) ?? null;
     const dryMassT = unit?.dry_mass_t ?? 0;
-    const unitClass = unit?.class ?? (entryId.startsWith("biped_") ? "walker" : "vehicle");
+    const rawUnitClass = unit?.class?.trim() ?? "";
+    const unitClass =
+      entryId.startsWith("biped_") && (!rawUnitClass || rawUnitClass === "armour" || rawUnitClass === "armor")
+        ? "walker"
+        : rawUnitClass || (entryId.startsWith("biped_") ? "walker" : "vehicle");
     const expectedShare = expectedStructureSharePct(unitClass);
 
     // 1. Output lots must be "each"
@@ -395,35 +426,50 @@ export function repairHullLayupPack(
       fixedCount++;
     }
 
-    // 4. Work units vs dry_mass_t (24h * max(2, ceil(dry_mass_t / 20)))
+    // 4. Work units vs dry_mass_t (24h * max(2, ceil(dry_mass_t / 20))) or positive floor
     if (dryMassT > 0) {
       const expectedWu = expectedHullBuildDays(dryMassT) * WORK_UNITS_PER_DAY;
       if (Number(def.work_units ?? 0) !== expectedWu) {
         def.work_units = expectedWu;
         fixedCount++;
       }
+    } else if (Number(def.work_units ?? 0) <= 0) {
+      def.work_units = 2 * WORK_UNITS_PER_DAY;
+      fixedCount++;
     }
 
-    // 5. Structural alloys & industrial parts bulk balance
+    // 5. Structural alloys & industrial parts bulk balance + deduplicate input lines
     const inputs = Array.isArray(def.inputs) ? def.inputs : [];
     let alloysT = 0;
     let fittingsT = 0;
-    const otherLines: Array<Record<string, unknown>> = [];
+    let alloyLines = 0;
+    let fittingLines = 0;
+    const otherByComm = new Map<string, number>();
+    let hadDupOther = false;
     for (const rawLine of inputs) {
       const line = asRecord(rawLine);
       if (!line) continue;
       const comm = String(line.commodity ?? "");
       const qty = Math.max(0, Number(line.units ?? 0));
-      if (comm === "structural_alloys") alloysT += qty;
-      else if (comm === "industrial_parts") fittingsT += qty;
-      else otherLines.push(line);
+      if (comm === "structural_alloys") {
+        alloysT += qty;
+        alloyLines++;
+      } else if (comm === "industrial_parts") {
+        fittingsT += qty;
+        fittingLines++;
+      } else if (comm) {
+        if (otherByComm.has(comm)) hadDupOther = true;
+        otherByComm.set(comm, (otherByComm.get(comm) ?? 0) + qty);
+      }
     }
 
     const totalBulkT = alloysT + fittingsT;
     const currentShare = totalBulkT > 0 ? Math.round((alloysT / totalBulkT) * 100) : 0;
     const overMass = dryMassT > 0 && totalBulkT > Math.ceil(dryMassT * 1.05) + 2;
+    const hasDupBulk = alloyLines > 1 || fittingLines > 1 || hadDupOther;
 
-    if (alloysT <= 0 || fittingsT <= 0 || Math.abs(currentShare - expectedShare) > 8 || overMass) {
+    if (alloysT <= 0 || fittingsT <= 0 || Math.abs(currentShare - expectedShare) > 8 || overMass || hasDupBulk) {
+      const needsRebalance = alloysT <= 0 || fittingsT <= 0 || Math.abs(currentShare - expectedShare) > 8 || overMass;
       const targetTotal = overMass
         ? Math.max(4, Math.round(dryMassT * 0.92))
         : totalBulkT > 0
@@ -431,12 +477,18 @@ export function repairHullLayupPack(
           : dryMassT > 0
             ? Math.max(4, Math.round(dryMassT * 0.92))
             : 4;
-      const nextAlloys = Math.max(1, Math.round((targetTotal * expectedShare) / 100));
-      const nextFittings = Math.max(1, targetTotal - nextAlloys);
+      const nextAlloys = needsRebalance
+        ? Math.max(1, Math.round((targetTotal * expectedShare) / 100))
+        : alloysT;
+      const nextFittings = needsRebalance ? Math.max(1, targetTotal - nextAlloys) : fittingsT;
+      const mergedOthers = [...otherByComm.entries()].map(([commodity, units]) => ({
+        commodity,
+        units: Math.max(1, units),
+      }));
       def.inputs = [
         { commodity: "structural_alloys", units: nextAlloys },
         { commodity: "industrial_parts", units: nextFittings },
-        ...otherLines,
+        ...mergedOthers,
       ];
       fixedCount++;
     }

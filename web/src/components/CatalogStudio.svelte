@@ -34,6 +34,7 @@
   import {
     auditIndustryPack,
     rebalanceRecipeWorkUnits,
+    repairIndustryPack,
   } from "$lib/content/industry-facility-audit";
   import {
     auditHullLayupPack,
@@ -80,6 +81,7 @@
     analyzeGovernedHardware,
     analyzeHardwareRecipe,
     mutateDieChainLine,
+    repairGovernedHardware,
     updateHardwareClassTuple,
   } from "$lib/content/hardware-relay-studio";
   import EncounterStudio from "./EncounterStudio.svelte";
@@ -1755,6 +1757,23 @@
                       Rebalance Work Units (120 cr/hr)
                     </button>
                   {/if}
+                  {#if indAudit.findings.some((f) => f.code === "NON_POSITIVE_WORK_UNITS" || f.code === "DUPLICATE_RECIPE_IO" || f.code === "INVALID_OUTPUT_LOTS" || f.code === "MISSING_FACILITY_REQ" || f.code === "CR_PER_HOUR_OUTLIER")}
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      onclick={() => {
+                        if (!documentJson) return;
+                        const { doc: healed, fixedCount } = repairIndustryPack(
+                          documentJson,
+                          goodsCatalog,
+                          120,
+                        );
+                        if (fixedCount > 0) onChange(healed);
+                      }}
+                    >
+                      Heal Industry Pack
+                    </button>
+                  {/if}
                 </div>
                 <div class="mind-chip-row">
                   {#each indAudit.facilities as fac (fac.facility)}
@@ -1858,6 +1877,21 @@
                   {#each hw.warnings as w, idx (idx)}
                     <span class="hw-warn">Warning: {w}</span>
                   {/each}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const { doc: repaired, fixedCount } = repairGovernedHardware(
+                        documentJson,
+                        activeRuleEntry.id,
+                        goodsCatalog,
+                      );
+                      if (fixedCount > 0) onChange(repaired);
+                    }}
+                  >
+                    Normalize Hardware
+                  </button>
                 </div>
               {/if}
               <div class="hw-tier-grid">
@@ -2052,6 +2086,21 @@
                   {#each hr.warnings as w, idx (idx)}
                     <span class="hw-warn">Warning: {w}</span>
                   {/each}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const { doc: repaired, fixedCount } = repairGovernedHardware(
+                        documentJson,
+                        activeRuleEntry.id,
+                        goodsCatalog,
+                      );
+                      if (fixedCount > 0) onChange(repaired);
+                    }}
+                  >
+                    Normalize Hardware
+                  </button>
                 </div>
               {/if}
             </div>
