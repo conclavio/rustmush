@@ -63,8 +63,12 @@
     simulateSalvoInterception,
   } from "$lib/content/space-fit-audit";
   import {
+    GOOD_ARCHETYPE_PRESETS,
     auditGoodsCatalog,
+    planMixedHoldCargo,
     repairInvalidGoodMeasures,
+    stampGoodPreset,
+    type CargoPlannerHullId,
   } from "$lib/content/goods-catalog-audit";
   import {
     WORKSHOP_TARIFF_PRESETS,
@@ -155,6 +159,7 @@
   let shiftHours = $state<number>(8);
   let shiftDistanceKm = $state<number>(2);
   let shiftRichness = $state<MiningRichness>("fair");
+  let cargoPlannerHull = $state<CargoPlannerHullId>("dray");
 
   function commitBoundedInt(
     raw: string,
@@ -2932,6 +2937,65 @@
 
           {#if documentJson}
             {@const goodsAudit = auditGoodsCatalog(documentJson)}
+            {@const holdPlan = planMixedHoldCargo(documentJson, cargoPlannerHull)}
+            <div class="calc-box" data-testid="goods-hold-planner">
+              <div class="calc-head">
+                <strong>
+                  Mixed-Hold Cube-Out vs Weigh-Out Cargo Planner ({holdPlan.hullLabel})
+                </strong>
+                <div class="mind-chip-row">
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => (cargoPlannerHull = "dray")}
+                  >
+                    Dray 100t
+                  </button>
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => (cargoPlannerHull = "dray_p")}
+                  >
+                    Dray-P 86t
+                  </button>
+                </div>
+              </div>
+              <div class="band-list" data-testid="goods-hold-plan-summary">
+                <span class="band-pill">
+                  Eligible: <strong>{holdPlan.eligibleCount}</strong> ({holdPlan.weighOutCount} weigh-out / {holdPlan.cubeOutCount} cube-out)
+                </span>
+                {#if holdPlan.bestSingle}
+                  <span class="band-pill">
+                    Best Single: <strong>{holdPlan.bestSingle.units}× {holdPlan.bestSingle.goodId}</strong> = {holdPlan.bestSingle.holdValueCr.toLocaleString()} cr ({holdPlan.bestSingle.massFillPct}% mass / {holdPlan.bestSingle.volumeFillPct}% vol)
+                  </span>
+                {/if}
+                {#if holdPlan.bestCoLoad}
+                  <span class="band-pill">
+                    Optimal Co-Load: <strong>{holdPlan.bestCoLoad.denseUnits}× {holdPlan.bestCoLoad.denseGoodId} + {holdPlan.bestCoLoad.bulkyUnits}× {holdPlan.bestCoLoad.bulkyGoodId}</strong> = {holdPlan.bestCoLoad.totalValueCr.toLocaleString()} cr ({holdPlan.bestCoLoad.valueLiftPct >= 0 ? "+" : ""}{holdPlan.bestCoLoad.valueLiftPct}% lift · {holdPlan.bestCoLoad.massFillPct}% mass / {holdPlan.bestCoLoad.volumeFillPct}% vol)
+                  </span>
+                {/if}
+              </div>
+              <div class="mind-chip-row" data-testid="good-archetype-presets" aria-label="Good archetype presets">
+                <span class="card-sub">Stamp Archetype:</span>
+                {#each GOOD_ARCHETYPE_PRESETS as gp (gp.id)}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    title={gp.note}
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const res = stampGoodPreset(documentJson, gp.id);
+                      if (res.createdId) {
+                        selectedId = res.createdId;
+                        onChange(res.doc);
+                      }
+                    }}
+                  >
+                    {gp.buttonLabel}
+                  </button>
+                {/each}
+              </div>
+            </div>
             <div class="calc-box" aria-label="Goods catalog density and economy audit">
               <div class="calc-head">
                 <strong>

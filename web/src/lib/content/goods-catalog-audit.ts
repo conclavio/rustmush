@@ -273,3 +273,343 @@ export function repairInvalidGoodMeasures(doc: JsonValue): {
     fixedCount,
   };
 }
+
+export type GoodArchetypePresetId =
+  | "dense_bulk_trade"
+  | "bulky_crated_trade"
+  | "raw_hopper_ore"
+  | "munitions_crate";
+
+export interface GoodArchetypePreset {
+  id: GoodArchetypePresetId;
+  buttonLabel: string;
+  baseId: string;
+  label: string;
+  family: string;
+  goodClass: string;
+  ledgerUnit: string;
+  quoteUnit: string;
+  massKg: number;
+  volumeL: number;
+  stowage: string;
+  referenceMajor: number;
+  note: string;
+}
+
+export const GOOD_ARCHETYPE_PRESETS: readonly GoodArchetypePreset[] = [
+  {
+    id: "dense_bulk_trade",
+    buttonLabel: "+ Dense Bulk",
+    baseId: "alloy_ingot",
+    label: "refined alloy bars",
+    family: "structural_alloys",
+    goodClass: "trade",
+    ledgerUnit: "t",
+    quoteUnit: "t",
+    massKg: 1000,
+    volumeL: 350,
+    stowage: "stow.bulk",
+    referenceMajor: 350,
+    note: "Dense trade cargo (350 L/t) that weighs out a Dray hold before cubing out.",
+  },
+  {
+    id: "bulky_crated_trade",
+    buttonLabel: "+ Bulky Crated",
+    baseId: "crated_machinery",
+    label: "crated yard assemblies",
+    family: "industrial_parts",
+    goodClass: "trade",
+    ledgerUnit: "t",
+    quoteUnit: "t",
+    massKg: 1000,
+    volumeL: 2400,
+    stowage: "stow.bulk",
+    referenceMajor: 480,
+    note: "Low-density crated fittings (2,400 L/t) that cube out a Dray hold before weighing out.",
+  },
+  {
+    id: "raw_hopper_ore",
+    buttonLabel: "+ Raw Ore",
+    baseId: "cobalt_ore",
+    label: "run-of-mine ore",
+    family: "metals",
+    goodClass: "trade",
+    ledgerUnit: "t",
+    quoteUnit: "t",
+    massKg: 1000,
+    volumeL: 600,
+    stowage: "stow.ore",
+    referenceMajor: 80,
+    note: "Run-of-mine ore requiring a Dray-P ore-rated hopper (stow.ore, 600 L/t).",
+  },
+  {
+    id: "munitions_crate",
+    buttonLabel: "+ Munitions",
+    baseId: "ammo_crate",
+    label: "canistered cannon rounds",
+    family: "munitions",
+    goodClass: "trade",
+    ledgerUnit: "round",
+    quoteUnit: "round",
+    massKg: 25,
+    volumeL: 35,
+    stowage: "stow.bulk",
+    referenceMajor: 60,
+    note: "Canistered munitions lot (25 kg / 35 L per round, within Dray value bounds).",
+  },
+];
+
+/** Stamp a canonical zero-warning commodity archetype into `market/goods.json` with a collision-free ID. */
+export function stampGoodPreset(
+  doc: JsonValue,
+  presetId: GoodArchetypePresetId | string,
+): { doc: JsonValue; createdId: string } {
+  const preset = GOOD_ARCHETYPE_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return { doc, createdId: "" };
+  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const goods = Array.isArray(next.goods) ? [...next.goods] : [];
+  const usedIds = new Set<string>();
+  for (const item of goods) {
+    const id = String(asRecord(item).id ?? "").trim();
+    if (id) usedIds.add(id);
+  }
+  let createdId = preset.baseId;
+  let suffix = 2;
+  while (usedIds.has(createdId)) {
+    createdId = `${preset.baseId}_${suffix++}`;
+  }
+  goods.push({
+    id: createdId,
+    label: preset.label,
+    family: preset.family,
+    class: preset.goodClass,
+    ledger_unit: preset.ledgerUnit,
+    quote_unit: preset.quoteUnit,
+    measures: {
+      "si.mass_kg": preset.massKg,
+      "si.volume_l": preset.volumeL,
+    },
+    stowage: preset.stowage,
+    consumable: null,
+    reference_major: preset.referenceMajor,
+    note: preset.note,
+  });
+  next.goods = goods;
+  return { doc: next as JsonValue, createdId };
+}
+
+export type CargoPlannerHullId = "dray" | "dray_p";
+
+export interface SingleGoodHoldLoad {
+  goodId: string;
+  label: string;
+  units: number;
+  holdValueCr: number;
+  massFillPct: number;
+  volumeFillPct: number;
+  limitingFactor: "weigh_out" | "cube_out" | "balanced";
+}
+
+export interface MixedCoLoadPlan {
+  denseGoodId: string;
+  denseLabel: string;
+  denseUnits: number;
+  bulkyGoodId: string;
+  bulkyLabel: string;
+  bulkyUnits: number;
+  totalValueCr: number;
+  massFillPct: number;
+  volumeFillPct: number;
+  valueLiftCr: number;
+  valueLiftPct: number;
+}
+
+export interface HoldCargoPlanReport {
+  hullId: CargoPlannerHullId;
+  hullLabel: string;
+  maxMassKg: number;
+  maxVolumeL: number;
+  eligibleCount: number;
+  weighOutCount: number;
+  cubeOutCount: number;
+  balancedCount: number;
+  bestSingle: SingleGoodHoldLoad | null;
+  bestCoLoad: MixedCoLoadPlan | null;
+}
+
+function roundAwayFromZero(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+function compareOrdinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Analyze cube-out vs weigh-out cargo distribution across `market/goods.json` and
+ * solve the exact 2-commodity dense+bulky co-loading manifest that maximizes
+ * Dray (`100 t / 120 m³`) or Dray-P (`86 t / 103.2 m³`) hold value.
+ */
+export function planMixedHoldCargo(
+  doc: JsonValue | null,
+  hullId: CargoPlannerHullId | string = "dray",
+): HoldCargoPlanReport {
+  const isDrayP = hullId === "dray_p";
+  const resolvedHullId: CargoPlannerHullId = isDrayP ? "dray_p" : "dray";
+  const hullLabel = isDrayP ? "Dray-P (86 t / 103.2 m³)" : "Dray (100 t / 120 m³)";
+  const maxMassKg = isDrayP ? 86_000 : 100_000;
+  const maxVolumeL = isDrayP ? 103_200 : 120_000;
+  const acceptedStowage = isDrayP
+    ? new Set(["stow.bulk", "stow.ore"])
+    : new Set(["stow.bulk"]);
+
+  const root = asRecord(doc);
+  const rawGoods = Array.isArray(root.goods) ? root.goods : [];
+
+  interface EligibleGood {
+    id: string;
+    label: string;
+    massKg: number;
+    volumeL: number;
+    priceCr: number;
+    density: number;
+  }
+
+  const eligible: EligibleGood[] = [];
+  for (const raw of rawGoods) {
+    const g = asRecord(raw);
+    const id = typeof g.id === "string" ? g.id.trim() : "";
+    const label = typeof g.label === "string" && g.label.trim() ? g.label.trim() : id;
+    const stowage = typeof g.stowage === "string" && g.stowage.trim() ? g.stowage.trim() : "stow.bulk";
+    const goodClass = typeof g.class === "string" ? g.class : "trade";
+    if (!id || goodClass === "kit" || stowage === "stow.kit" || !acceptedStowage.has(stowage)) {
+      continue;
+    }
+    const measures = asRecord(g.measures);
+    const massKg = typeof measures["si.mass_kg"] === "number" ? measures["si.mass_kg"] : 0;
+    const volumeL = typeof measures["si.volume_l"] === "number" ? measures["si.volume_l"] : 0;
+    const priceCr = typeof g.reference_major === "number" ? g.reference_major : 0;
+    if (!Number.isFinite(massKg) || !Number.isFinite(volumeL) || !Number.isFinite(priceCr) || massKg <= 0 || volumeL <= 0 || priceCr <= 0) {
+      continue;
+    }
+    eligible.push({ id, label, massKg, volumeL, priceCr, density: massKg / volumeL });
+  }
+
+  eligible.sort((a, b) => compareOrdinal(a.id, b.id));
+
+  let weighOutCount = 0;
+  let cubeOutCount = 0;
+  let balancedCount = 0;
+  let bestSingle: SingleGoodHoldLoad | null = null;
+
+  for (const g of eligible) {
+    const byMass = Math.floor(maxMassKg / g.massKg);
+    const byVol = Math.floor(maxVolumeL / g.volumeL);
+    const units = Math.min(byMass, byVol);
+    const limitingFactor: "weigh_out" | "cube_out" | "balanced" =
+      byMass < byVol ? "weigh_out" : byVol < byMass ? "cube_out" : "balanced";
+    if (limitingFactor === "weigh_out") weighOutCount++;
+    else if (limitingFactor === "cube_out") cubeOutCount++;
+    else balancedCount++;
+
+    const holdValueCr = roundAwayFromZero(units * g.priceCr);
+    const massFillPct = roundAwayFromZero(((units * g.massKg) / maxMassKg) * 1000) / 10;
+    const volumeFillPct = roundAwayFromZero(((units * g.volumeL) / maxVolumeL) * 1000) / 10;
+    if (
+      bestSingle === null ||
+      holdValueCr > bestSingle.holdValueCr ||
+      (holdValueCr === bestSingle.holdValueCr && compareOrdinal(g.id, bestSingle.goodId) < 0)
+    ) {
+      bestSingle = {
+        goodId: g.id,
+        label: g.label,
+        units,
+        holdValueCr,
+        massFillPct,
+        volumeFillPct,
+        limitingFactor,
+      };
+    }
+  }
+
+  const hullDensity = maxMassKg / maxVolumeL;
+  const denseGoods = eligible.filter((g) => g.density > hullDensity);
+  const bulkyGoods = eligible.filter((g) => g.density < hullDensity);
+
+  let bestCoLoad: MixedCoLoadPlan | null = null;
+  for (const d of denseGoods) {
+    for (const b of bulkyGoods) {
+      const det = d.massKg * b.volumeL - d.volumeL * b.massKg;
+      if (det <= 0) continue;
+      let qD = Math.max(0, Math.floor((maxMassKg * b.volumeL - maxVolumeL * b.massKg) / det));
+      let qB = Math.max(0, Math.floor((d.massKg * maxVolumeL - d.volumeL * maxMassKg) / det));
+
+      // Top off residual mass/volume greedily with the higher-unit-price good first
+      const topOff = (isDenseFirst: boolean): void => {
+        const remM = maxMassKg - (qD * d.massKg + qB * b.massKg);
+        const remV = maxVolumeL - (qD * d.volumeL + qB * b.volumeL);
+        if (isDenseFirst) {
+          const addD = Math.max(0, Math.min(Math.floor(remM / d.massKg), Math.floor(remV / d.volumeL)));
+          qD += addD;
+        } else {
+          const addB = Math.max(0, Math.min(Math.floor(remM / b.massKg), Math.floor(remV / b.volumeL)));
+          qB += addB;
+        }
+      };
+      if (b.priceCr >= d.priceCr) {
+        topOff(false);
+        topOff(true);
+      } else {
+        topOff(true);
+        topOff(false);
+      }
+
+      if (qD <= 0 || qB <= 0) continue;
+      const usedMass = qD * d.massKg + qB * b.massKg;
+      const usedVol = qD * d.volumeL + qB * b.volumeL;
+      const totalValueCr = roundAwayFromZero(qD * d.priceCr + qB * b.priceCr);
+      const massFillPct = roundAwayFromZero((usedMass / maxMassKg) * 1000) / 10;
+      const volumeFillPct = roundAwayFromZero((usedVol / maxVolumeL) * 1000) / 10;
+      const valueLiftCr = bestSingle ? totalValueCr - bestSingle.holdValueCr : totalValueCr;
+      const valueLiftPct =
+        bestSingle && bestSingle.holdValueCr > 0
+          ? roundAwayFromZero((valueLiftCr / bestSingle.holdValueCr) * 1000) / 10
+          : 0;
+
+      const better =
+        bestCoLoad === null ||
+        totalValueCr > bestCoLoad.totalValueCr ||
+        (totalValueCr === bestCoLoad.totalValueCr &&
+          massFillPct + volumeFillPct > bestCoLoad.massFillPct + bestCoLoad.volumeFillPct);
+
+      if (better) {
+        bestCoLoad = {
+          denseGoodId: d.id,
+          denseLabel: d.label,
+          denseUnits: qD,
+          bulkyGoodId: b.id,
+          bulkyLabel: b.label,
+          bulkyUnits: qB,
+          totalValueCr,
+          massFillPct,
+          volumeFillPct,
+          valueLiftCr,
+          valueLiftPct,
+        };
+      }
+    }
+  }
+
+  return {
+    hullId: resolvedHullId,
+    hullLabel,
+    maxMassKg,
+    maxVolumeL,
+    eligibleCount: eligible.length,
+    weighOutCount,
+    cubeOutCount,
+    balancedCount,
+    bestSingle,
+    bestCoLoad,
+  };
+}
