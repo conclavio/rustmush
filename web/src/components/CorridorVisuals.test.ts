@@ -78,4 +78,117 @@ describe("CorridorStudio.svelte visuals", () => {
     await fireEvent.click(screen.getByRole("button", { name: /commons/i }));
     expect(screen.getByLabelText("Mining site claim blocks heatmap")).toBeTruthy();
   });
+
+  it("shows live filter counts, filters entries by search, duplicates orgs/vendors with unique IDs, and deletes asks/bids/mills", async () => {
+    const onChange = vi.fn();
+    const laneDoc = {
+      manifest: { id: "tacsim.lane.ceres_phobos", version: 55 },
+      entries: {
+        ceres_port: {
+          kind: "port",
+          def: {
+            location: "ceres_freeport",
+            venue: "Ceres Freeport",
+            area: "neighborhood.ceres_freeport",
+            orgs: [
+              { id: "org_1", name: "Freeport Exchange", capital_major: 90000, faction: "freeport" },
+              { id: "org_3", name: "Belt Guild", capital_major: 45000, faction: "freeport" },
+            ],
+            vendors: [
+              {
+                org: "org_1",
+                storefront: "neighborhood.ceres_freeport.item.exchange_manifold",
+                agent: "ceres_port.clerk",
+                signatory: "",
+                stock: [{ good: "metals", qty: 500, grade: 50, issue: 1 }],
+                asks: [{ good: "metals", price_major: 100, boards: ["exchange"] }],
+                bids: [{ good: "metal_ore", price_major: 50, intake: 100, boards: ["exchange"] }],
+                mill: [
+                  {
+                    ore: "metal_ore",
+                    into: "metals",
+                    ratio: { ore: 5, product: 2 },
+                    batch_t: 20,
+                    per_ic_day_t: 40,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        ceres_stickney: {
+          kind: "route",
+          def: {
+            from: "ceres_freeport",
+            to: "stickney_yards",
+            legs: [{ to: "stickney_yards", base_s: 864000 }],
+          },
+        },
+      },
+    };
+
+    const { container } = render(CorridorStudio, {
+      documentJson: laneDoc,
+      catalog: emptyCatalog(),
+      onChange,
+    });
+
+    // Live filter pill counts reflect loaded document (not hardcoded 11/20)
+    expect(screen.getByRole("button", { name: "Ports (1)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Routes (1)" })).toBeTruthy();
+
+    // Add Org uses collision-free ID "org_2" (skipping existing org_1 & org_3)
+    await fireEvent.click(screen.getByRole("button", { name: "+ Add Org" }));
+    const afterAddOrg = onChange.mock.calls[0]![0] as {
+      entries: { ceres_port: { def: { orgs: Array<{ id: string }> } } };
+    };
+    expect(afterAddOrg.entries.ceres_port.def.orgs.map((o) => o.id)).toEqual([
+      "org_1",
+      "org_3",
+      "org_2",
+    ]);
+
+    // Duplicate Org & Duplicate Vendor
+    await fireEvent.click(screen.getAllByRole("button", { name: "Duplicate Org" })[0]!);
+    const afterDupOrg = onChange.mock.calls[1]![0] as {
+      entries: { ceres_port: { def: { orgs: Array<{ id: string; name: string }> } } };
+    };
+    expect(afterDupOrg.entries.ceres_port.def.orgs[1]!.id).toBe("org_1_copy");
+    expect(afterDupOrg.entries.ceres_port.def.orgs[1]!.name).toBe("Freeport Exchange (Copy)");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Duplicate Vendor" }));
+    const afterDupVendor = onChange.mock.calls[2]![0] as {
+      entries: { ceres_port: { def: { vendors: Array<{ org: string }> } } };
+    };
+    expect(afterDupVendor.entries.ceres_port.def.vendors.map((v) => v.org)).toEqual([
+      "org_1",
+      "org_1_copy",
+    ]);
+
+    // Delete Ask, Bid, and Mill recipe rows
+    await fireEvent.click(screen.getByRole("button", { name: "Remove ask metals" }));
+    const afterRemAsk = onChange.mock.calls[3]![0] as {
+      entries: { ceres_port: { def: { vendors: Array<{ asks: unknown[] }> } } };
+    };
+    expect(afterRemAsk.entries.ceres_port.def.vendors[0]!.asks).toHaveLength(0);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Remove bid metal_ore" }));
+    const afterRemBid = onChange.mock.calls[4]![0] as {
+      entries: { ceres_port: { def: { vendors: Array<{ bids: unknown[] }> } } };
+    };
+    expect(afterRemBid.entries.ceres_port.def.vendors[0]!.bids).toHaveLength(0);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Remove mill metal_ore" }));
+    const afterRemMill = onChange.mock.calls[5]![0] as {
+      entries: { ceres_port: { def: { vendors: Array<{ mill: unknown[] }> } } };
+    };
+    expect(afterRemMill.entries.ceres_port.def.vendors[0]!.mill).toHaveLength(0);
+
+    // Search filters corridor entry list cleanly
+    const searchInput = screen.getByLabelText("Filter corridor entries") as HTMLInputElement;
+    await fireEvent.input(searchInput, { target: { value: "stickney" } });
+    const visibleCards = Array.from(container.querySelectorAll(".entry-card"));
+    expect(visibleCards).toHaveLength(1);
+    expect(visibleCards[0]!.textContent).toContain("ceres_stickney");
+  });
 });

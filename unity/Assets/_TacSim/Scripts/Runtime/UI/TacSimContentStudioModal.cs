@@ -2094,6 +2094,19 @@ namespace TacSim.UI
             }
         }
 
+        public void SelectEntry(string entryId)
+        {
+            if (string.IsNullOrEmpty(entryId)) return;
+            SelectedEntryId = entryId;
+            if (ActiveTab == ContentStudioTab.Workspace)
+                RequestRead(SelectedEntryId);
+            else
+            {
+                RefreshEntryList();
+                RefreshInspector();
+            }
+        }
+
         private void OnEntryButtonClicked(int idx)
         {
             if (idx < 0 || idx >= _entryButtonIds.Count) return;
