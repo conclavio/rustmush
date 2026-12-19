@@ -937,5 +937,56 @@
       { "fitId": "corvette_escort", "incoming": 4, "useDecoy": true, "leakers": 1, "leakerDamage": 180, "interceptPct": 75, "verdict": "partial_leak" },
       { "fitId": "halcyon_cruiser", "incoming": 2, "useDecoy": false, "leakers": 0, "leakerDamage": 0, "interceptPct": 100, "verdict": "clean_stop" }
     ]
+  },
+  "relayFailoverAndServicePresets": {
+    "starBefore": {
+      "worstCaseNodeId": "malapert",
+      "worstPairRetentionPct": 0.0,
+      "worstBandwidthRetentionPct": 0.0,
+      "resilienceScore": 0,
+      "grade": "FRAGILE",
+      "malapertIsolatedSurvivors": 4,
+      "ceresPairRetentionPct": 100.0,
+      "ceresBandwidthRetentionPct": 75.0
+    },
+    "starHardened": {
+      "addedPairs": 4,
+      "totalBandwidth": 64,
+      "worstCaseNodeId": "malapert",
+      "worstPairRetentionPct": 100.0,
+      "worstBandwidthRetentionPct": 50.0,
+      "resilienceScore": 85,
+      "grade": "RESILIENT",
+      "ceresBandwidthRetentionPct": 62.5
+    },
+    "servicePresets": [
+      {
+        "id": "exchange_standard",
+        "burstBytesCap": 1024,
+        "windowCapacityUnits": 480,
+        "utilizationPct": 166.7,
+        "backlogUnits": 320,
+        "congested": true,
+        "dailyRetailRevenueCr": 1600.0
+      },
+      {
+        "id": "priority_express",
+        "burstBytesCap": 3072,
+        "windowCapacityUnits": 17280,
+        "utilizationPct": 4.6,
+        "backlogUnits": 0,
+        "congested": false,
+        "dailyRetailRevenueCr": 2500.0
+      },
+      {
+        "id": "high_traffic_clearing",
+        "burstBytesCap": 8192,
+        "windowCapacityUnits": 122880,
+        "utilizationPct": 0.7,
+        "backlogUnits": 0,
+        "congested": false,
+        "dailyRetailRevenueCr": 3600.0
+      }
+    ]
   }
 }

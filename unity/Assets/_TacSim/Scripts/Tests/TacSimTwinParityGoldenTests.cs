@@ -1314,6 +1314,70 @@ namespace TacSim.Tests
                 Assert.AreEqual(sc.Int("interceptPct", -1), sim.InterceptPct);
                 Assert.AreEqual(sc.Str("verdict", ""), sim.Verdict);
             }
+
+            // Relay Failover Resilience Simulator, Redundancy Ring Hardener & Service SLA Presets (engine #37)
+            var relSec = fx["relayFailoverAndServicePresets"];
+            var starDef = JsonNode.Parse(@"{
+                ""operator_name"": ""Malapert Exchange"",
+                ""nodes"": {
+                    ""ceres"": { ""label"": ""Ceres"", ""place"": { ""pack"": ""p"", ""entry"": ""r"" }, ""coverage"": [{ ""pack"": ""p"", ""entry"": ""r"" }] },
+                    ""kirkwood"": { ""label"": ""Kirkwood"", ""place"": { ""pack"": ""p"", ""entry"": ""r"" }, ""coverage"": [{ ""pack"": ""p"", ""entry"": ""r"" }] },
+                    ""malapert"": { ""label"": ""Malapert"", ""place"": { ""pack"": ""p"", ""entry"": ""r"" }, ""coverage"": [{ ""pack"": ""p"", ""entry"": ""r"" }] },
+                    ""mercury"": { ""label"": ""Mercury"", ""place"": { ""pack"": ""p"", ""entry"": ""r"" }, ""coverage"": [{ ""pack"": ""p"", ""entry"": ""r"" }] },
+                    ""phobos"": { ""label"": ""Phobos"", ""place"": { ""pack"": ""p"", ""entry"": ""r"" }, ""coverage"": [{ ""pack"": ""p"", ""entry"": ""r"" }] }
+                },
+                ""pairs"": {
+                    ""luna_ceres"": { ""capacity_units_per_ic_second"": 8, ""class_policy"": ""exchange"", ""halves"": [{ ""id"": ""lc.a"", ""node"": ""malapert"" }, { ""id"": ""lc.b"", ""node"": ""ceres"" }] },
+                    ""luna_kirkwood"": { ""capacity_units_per_ic_second"": 8, ""class_policy"": ""exchange"", ""halves"": [{ ""id"": ""lk.a"", ""node"": ""malapert"" }, { ""id"": ""lk.b"", ""node"": ""kirkwood"" }] },
+                    ""luna_mercury"": { ""capacity_units_per_ic_second"": 8, ""class_policy"": ""exchange"", ""halves"": [{ ""id"": ""lm.a"", ""node"": ""malapert"" }, { ""id"": ""lm.b"", ""node"": ""mercury"" }] },
+                    ""luna_phobos"": { ""capacity_units_per_ic_second"": 8, ""class_policy"": ""exchange"", ""halves"": [{ ""id"": ""lp.a"", ""node"": ""malapert"" }, { ""id"": ""lp.b"", ""node"": ""phobos"" }] }
+                }
+            }");
+            var expBefore = relSec["starBefore"];
+            var beforeFail = TacSimHardwareRelayModel.SimulateRelayFailover(starDef, "ceres");
+            Assert.AreEqual(expBefore.Str("worstCaseNodeId", ""), beforeFail.WorstCaseNodeId);
+            Assert.AreEqual(expBefore.Double("worstPairRetentionPct", -1), beforeFail.WorstPairRetentionPct, 0.01);
+            Assert.AreEqual(expBefore.Double("worstBandwidthRetentionPct", -1), beforeFail.WorstBandwidthRetentionPct, 0.01);
+            Assert.AreEqual(expBefore.Int("resilienceScore", -1), beforeFail.ResilienceScore);
+            Assert.AreEqual(expBefore.Str("grade", ""), beforeFail.Grade);
+            Assert.AreEqual(expBefore.Int("malapertIsolatedSurvivors", -1), beforeFail.Scenarios.Find(s => s.FailedNodeId == "malapert").IsolatedSurvivors);
+            Assert.AreEqual(expBefore.Double("ceresPairRetentionPct", -1), beforeFail.SelectedScenario.PairRetentionPct, 0.01);
+            Assert.AreEqual(expBefore.Double("ceresBandwidthRetentionPct", -1), beforeFail.SelectedScenario.BandwidthRetentionPct, 0.01);
+
+            var expAfter = relSec["starHardened"];
+            var hardenedDef = TacSimHardwareRelayModel.HardenRelayRedundancy(starDef, out int addedPairs, out _);
+            Assert.AreEqual(expAfter.Int("addedPairs", -1), addedPairs);
+            var hardenedNet = TacSimHardwareRelayModel.AnalyzeRelayNetwork(hardenedDef);
+            Assert.AreEqual(0, hardenedNet.Warnings.Count);
+            Assert.AreEqual(expAfter.Double("totalBandwidth", -1), hardenedNet.TotalBandwidth, 0.01);
+            var afterFail = TacSimHardwareRelayModel.SimulateRelayFailover(hardenedDef, "ceres");
+            Assert.AreEqual(expAfter.Str("worstCaseNodeId", ""), afterFail.WorstCaseNodeId);
+            Assert.AreEqual(expAfter.Double("worstPairRetentionPct", -1), afterFail.WorstPairRetentionPct, 0.01);
+            Assert.AreEqual(expAfter.Double("worstBandwidthRetentionPct", -1), afterFail.WorstBandwidthRetentionPct, 0.01);
+            Assert.AreEqual(expAfter.Int("resilienceScore", -1), afterFail.ResilienceScore);
+            Assert.AreEqual(expAfter.Str("grade", ""), afterFail.Grade);
+            Assert.AreEqual(expAfter.Double("ceresBandwidthRetentionPct", -1), afterFail.SelectedScenario.BandwidthRetentionPct, 0.01);
+            TacSimHardwareRelayModel.HardenRelayRedundancy(hardenedDef, out int secondAdded, out _);
+            Assert.AreEqual(0, secondAdded);
+
+            var svcSeed = JsonNode.Parse(@"{ ""policy"": {}, ""retail"": {}, ""billing"": { ""tariff"": {}, ""governments"": [] } }");
+            var spArr = relSec["servicePresets"].AsArray();
+            for (int i = 0; i < spArr.Count; i++)
+            {
+                var sp = spArr[i];
+                string spid = sp.Str("id", "");
+                var applied = TacSimRelayConductModel.ApplyRelayServicePreset(svcSeed, spid);
+                var sla = TacSimRelayConductModel.AuditRelayServiceSla(applied);
+                Assert.AreEqual(0, sla.Findings.Count, $"svc={spid} findings");
+                Assert.AreEqual(100, sla.SlaScore);
+                Assert.AreEqual(sp.Int("burstBytesCap", -1), sla.BurstBytesCap);
+                var thr = TacSimRelayConductModel.EstimateRelayDailyThroughput(applied, 100, 1024, 25);
+                Assert.AreEqual(sp.Int("windowCapacityUnits", -1), thr.WindowCapacityUnits);
+                Assert.AreEqual(sp.Double("utilizationPct", -1), thr.UtilizationPct, 0.01);
+                Assert.AreEqual(sp.Int("backlogUnits", -1), thr.BacklogUnits);
+                Assert.AreEqual(sp.Bool("congested", false), thr.Congested);
+                Assert.AreEqual(sp.Double("dailyRetailRevenueCr", -1), thr.DailyRetailRevenueCr, 0.01);
+            }
         }
     }
 }

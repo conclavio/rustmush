@@ -967,3 +967,184 @@ export function removeProvingConductCase(doc: JsonValue, caseName: string): Json
   root.transit_cases = asArray(root.transit_cases).filter((v) => asString(v).trim() !== clean);
   return next;
 }
+
+export interface RelayServicePreset {
+  id: string;
+  label: string;
+  summary: string;
+  burstUnits: number;
+  standardDelayS: number;
+  deferredMinS: number;
+  windowPeriodS: number;
+  windowStartS: number;
+  windowDurationS: number;
+  agingS: number;
+  retailStandardMinor: number;
+  retailPriorityMinor: number;
+  billingStandardMinor: number;
+  billingPriorityMinor: number;
+  billingSovereignMinor: number;
+}
+
+export const RELAY_SERVICE_PRESETS: readonly RelayServicePreset[] = [
+  {
+    id: "exchange_standard",
+    label: "Exchange Std (1h)",
+    summary: "Baseline Malapert Exchange tariff & 1h transmission window (8u burst).",
+    burstUnits: 8,
+    standardDelayS: 60,
+    deferredMinS: 7200,
+    windowPeriodS: 86400,
+    windowStartS: 0,
+    windowDurationS: 3600,
+    agingS: 300,
+    retailStandardMinor: 100,
+    retailPriorityMinor: 500,
+    billingStandardMinor: 2500,
+    billingPriorityMinor: 10000,
+    billingSovereignMinor: 50000,
+  },
+  {
+    id: "priority_express",
+    label: "Priority Express (4h)",
+    summary: "Low-latency corridor dispatch with 4h daily window & 24u burst cap.",
+    burstUnits: 24,
+    standardDelayS: 20,
+    deferredMinS: 3600,
+    windowPeriodS: 86400,
+    windowStartS: 0,
+    windowDurationS: 14400,
+    agingS: 180,
+    retailStandardMinor: 150,
+    retailPriorityMinor: 800,
+    billingStandardMinor: 4000,
+    billingPriorityMinor: 18000,
+    billingSovereignMinor: 75000,
+  },
+  {
+    id: "high_traffic_clearing",
+    label: "High-Traffic (8h)",
+    summary: "High-capacity clearinghouse schedule with 8h window & 64u burst cap.",
+    burstUnits: 64,
+    standardDelayS: 15,
+    deferredMinS: 1800,
+    windowPeriodS: 86400,
+    windowStartS: 0,
+    windowDurationS: 28800,
+    agingS: 120,
+    retailStandardMinor: 200,
+    retailPriorityMinor: 1200,
+    billingStandardMinor: 6000,
+    billingPriorityMinor: 25000,
+    billingSovereignMinor: 100000,
+  },
+];
+
+/** Apply a canonical zero-warning Relay Service SLA & tariff schedule preset while preserving governments & metadata. */
+export function applyRelayServicePreset(doc: JsonValue, presetId: string): JsonValue {
+  const preset = RELAY_SERVICE_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return doc;
+  const next = cloneJson(doc);
+  const root = asObject(next);
+  if (!root) return doc;
+
+  const policy = asObject(root.policy) ?? {};
+  policy.bytes_per_unit = 128;
+  policy.short_message_bytes = 1024;
+  policy.burst_units = preset.burstUnits;
+  policy.standard_delay_s = preset.standardDelayS;
+  policy.deferred_min_s = preset.deferredMinS;
+  policy.window_period_s = preset.windowPeriodS;
+  policy.window_start_s = preset.windowStartS;
+  policy.window_duration_s = preset.windowDurationS;
+  policy.aging_s = preset.agingS;
+  root.policy = policy;
+
+  const retail = asObject(root.retail) ?? {};
+  retail.standard_minor = preset.retailStandardMinor;
+  retail.priority_minor = preset.retailPriorityMinor;
+  root.retail = retail;
+
+  const billing = asObject(root.billing) ?? {};
+  const tariff = asObject(billing.tariff) ?? {};
+  tariff.standard_minor = preset.billingStandardMinor;
+  tariff.priority_minor = preset.billingPriorityMinor;
+  tariff.sovereign_minor = preset.billingSovereignMinor;
+  billing.tariff = tariff;
+  root.billing = billing;
+
+  return next;
+}
+
+export interface RelayDailyThroughputReport {
+  dailyMessages: number;
+  avgMessageBytes: number;
+  prioritySharePct: number;
+  unitsPerMessage: number;
+  totalDailyUnits: number;
+  burstWindowsPerDay: number;
+  windowCapacityUnits: number;
+  utilizationPct: number;
+  backlogUnits: number;
+  congested: boolean;
+  dailyRetailRevenueCr: number;
+}
+
+function roundAwayFromZero(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+/**
+ * Estimate daily relay queue congestion, backlog units, and retail billing revenue
+ * under a configurable message volume, average payload size, and priority share.
+ */
+export function estimateRelayDailyThroughput(
+  doc: JsonValue,
+  dailyMessages = 100,
+  avgMessageBytes = 1024,
+  prioritySharePct = 25,
+): RelayDailyThroughputReport {
+  const root = asObject(doc) ?? {};
+  const policy = asObject(root.policy) ?? {};
+  const retail = asObject(root.retail) ?? {};
+
+  const msgs = Math.max(1, Math.min(100_000, Math.round(dailyMessages)));
+  const avgBytes = Math.max(1, Math.min(65_536, Math.round(avgMessageBytes)));
+  const priPct = Math.max(0, Math.min(100, Math.round(prioritySharePct)));
+
+  const bytesPerUnit = Math.max(1, Math.round(asNumber(policy.bytes_per_unit, 128)));
+  const burstUnits = Math.max(1, Math.round(asNumber(policy.burst_units, 8)));
+  const stdDelayS = Math.max(1, Math.round(asNumber(policy.standard_delay_s, 60)));
+  const winDurS = Math.max(0, Math.round(asNumber(policy.window_duration_s, 3600)));
+  const rStdMinor = Math.max(0, Math.round(asNumber(retail.standard_minor, 100)));
+  const rPriMinor = Math.max(0, Math.round(asNumber(retail.priority_minor, 500)));
+
+  const unitsPerMessage = Math.max(1, Math.ceil(avgBytes / bytesPerUnit));
+  const totalDailyUnits = msgs * unitsPerMessage;
+  const burstWindowsPerDay = Math.floor(winDurS / stdDelayS);
+  const windowCapacityUnits = burstWindowsPerDay * burstUnits;
+  const backlogUnits = Math.max(0, totalDailyUnits - windowCapacityUnits);
+  const utilizationPct =
+    windowCapacityUnits > 0
+      ? roundAwayFromZero((totalDailyUnits / windowCapacityUnits) * 1000) / 10
+      : 100;
+  const priorityMsgs = roundAwayFromZero((msgs * priPct) / 100);
+  const standardMsgs = Math.max(0, msgs - priorityMsgs);
+  const revenueMinor =
+    standardMsgs * unitsPerMessage * rStdMinor + priorityMsgs * unitsPerMessage * rPriMinor;
+  const dailyRetailRevenueCr = roundAwayFromZero(revenueMinor) / 100;
+
+  return {
+    dailyMessages: msgs,
+    avgMessageBytes: avgBytes,
+    prioritySharePct: priPct,
+    unitsPerMessage,
+    totalDailyUnits,
+    burstWindowsPerDay,
+    windowCapacityUnits,
+    utilizationPct,
+    backlogUnits,
+    congested: backlogUnits > 0,
+    dailyRetailRevenueCr,
+  };
+}

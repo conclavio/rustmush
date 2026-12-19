@@ -5,12 +5,15 @@
   import type { JsonValue } from "../lib/proto";
   import type { CatalogData } from "../lib/content/store";
   import {
+    RELAY_SERVICE_PRESETS,
     addProvingConductCase,
     addRelayGovernment,
     analyzeProvingConduct,
     analyzeRelayService,
+    applyRelayServicePreset,
     auditProvingConduct,
     auditRelayServiceSla,
+    estimateRelayDailyThroughput,
     removeProvingConductCase,
     removeRelayGovernment,
     repairProvingConduct,
@@ -32,6 +35,8 @@
   } = $props();
 
   let sampleBytes = $state(1024);
+  let simDailyMessages = $state(100);
+  let simPriorityPct = $state(25);
   let newGovPort = $state("");
   let newGovName = $state("Freeport Authority");
   let newGovInstitution = $state("relay_desk");
@@ -42,6 +47,11 @@
   );
   const relayAudit = $derived(
     shape === "relay_service" ? auditRelayServiceSla(documentJson, catalog) : null,
+  );
+  const relayThroughput = $derived(
+    shape === "relay_service"
+      ? estimateRelayDailyThroughput(documentJson, simDailyMessages, sampleBytes, simPriorityPct)
+      : null,
   );
   const conductReport = $derived(
     shape === "proving_conduct" ? analyzeProvingConduct(documentJson) : null,
@@ -76,6 +86,20 @@
       <span class="pill">
         Governments: <strong>{relayReport.governments.length}</strong>
       </span>
+    </div>
+
+    <div class="rc-summary" data-testid="relay-sla-presets">
+      <span class="muted">SLA Schedule Presets:</span>
+      {#each RELAY_SERVICE_PRESETS as preset (preset.id)}
+        <button
+          type="button"
+          class="fix-btn"
+          title={preset.summary}
+          onclick={() => onChange(applyRelayServicePreset(documentJson, preset.id))}
+        >
+          {preset.label}
+        </button>
+      {/each}
     </div>
 
     {#if relayAudit}
@@ -139,6 +163,38 @@
           <text x="132" y="38" class="axis-lbl">12:00</text>
           <text x="252" y="38" class="axis-lbl">24:00</text>
         </svg>
+
+        {#if relayThroughput}
+          <div class="sim-strip" data-testid="relay-congestion-sim">
+            <span class="muted">Daily Load:</span>
+            {#each [100, 500, 2000] as load (load)}
+              <button
+                type="button"
+                class="fix-btn"
+                onclick={() => (simDailyMessages = load)}
+              >
+                {load} msgs/d
+              </button>
+            {/each}
+            <span class="muted">Priority:</span>
+            {#each [10, 25, 50] as pct (pct)}
+              <button
+                type="button"
+                class="fix-btn"
+                onclick={() => (simPriorityPct = pct)}
+              >
+                {pct}%
+              </button>
+            {/each}
+          </div>
+          <div class="sim-strip" data-testid="relay-congestion-result">
+            <span class="pill" class:ok={!relayThroughput.congested} class:err={relayThroughput.congested}>
+              {relayThroughput.congested ? `Congested (+${relayThroughput.backlogUnits}u backlog)` : "Clear Queue"}
+            </span>
+            <span>Util: <strong>{relayThroughput.utilizationPct}%</strong> ({relayThroughput.totalDailyUnits}/{relayThroughput.windowCapacityUnits} u/d)</span>
+            <span>Daily Retail Rev: <strong>{relayThroughput.dailyRetailRevenueCr} cr</strong></span>
+          </div>
+        {/if}
       </div>
 
       <div class="rc-card">

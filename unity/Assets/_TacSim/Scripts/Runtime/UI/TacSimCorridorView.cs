@@ -52,6 +52,8 @@ namespace TacSim.UI
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public StudioRelayNetworkReport LastRelayReport { get; private set; }
         public StudioRelayCoverageAuditReport LastRelayCoverageAudit { get; private set; }
+        public TacSimHardwareRelayModel.StudioRelayFailoverReport LastRelayFailover { get; private set; }
+        public string SelectedFailoverNodeId { get; private set; } = string.Empty;
         public StudioOuterBodiesReport LastOuterBodiesReport { get; private set; }
         public StudioOuterBodiesAuditReport LastOuterBodiesAudit { get; private set; }
         public StudioOptimalTransitWindow LastOuterBodiesWindow { get; private set; }
@@ -335,6 +337,7 @@ namespace TacSim.UI
                 return;
             }
             LastRelayReport = null;
+            LastRelayFailover = null;
             if (TryFindRegionDef(out var regionId, out var regionDef))
             {
                 LastOuterBodiesReport = null;
@@ -439,10 +442,16 @@ namespace TacSim.UI
             LastRelayReport = report;
             var covAudit = TacSimRelayCoverageAuditModel.Audit(relayDef, _catalog?.Stations);
             LastRelayCoverageAudit = covAudit;
-            _headerText.text = $"Entanglement Relay Network — {report.OperatorName} ({report.Nodes.Count} nodes, {report.Links.Count} pairs)";
+            var failover = TacSimHardwareRelayModel.SimulateRelayFailover(relayDef, SelectedFailoverNodeId);
+            LastRelayFailover = failover;
+            _headerText.text = $"Entanglement Relay Network — {report.OperatorName} ({report.Nodes.Count} nodes, {report.Links.Count} pairs · Resilience {failover.ResilienceScore}% {failover.Grade})";
+            string failoverSuffix = failover.SelectedScenario != null
+                ? $"\nFailover ({failover.SelectedScenario.FailedNodeId}): {failover.SelectedScenario.SurvivingReachablePairs}/{failover.SelectedScenario.MaxRemainingPairs} pairs ({failover.SelectedScenario.PairRetentionPct:0.#}%) | BW {failover.SelectedScenario.BandwidthRetentionPct:0.#}% | Isolated {failover.SelectedScenario.IsolatedSurvivors}"
+                : string.Empty;
             _telemetryText.text =
                 $"Total Capacity: {report.TotalBandwidth:0.#} u/s  |  Covered Rooms: {report.TotalCoveredRooms} across {report.DistinctStations} stations  |  Coverage Parity: {covAudit.CoverageScore}% ({covAudit.UncoveredRoomCount} dead-zones, {covAudit.OrphanRefCount} orphans)" +
-                (!string.IsNullOrEmpty(report.SinglePointOfFailureNode) ? $"  |  Hub SPOF: {report.SinglePointOfFailureNode}" : string.Empty);
+                (!string.IsNullOrEmpty(report.SinglePointOfFailureNode) ? $"  |  Hub SPOF: {report.SinglePointOfFailureNode}" : string.Empty) +
+                failoverSuffix;
 
             int count = Math.Min(report.Nodes.Count, MaxTiles);
             EnsureTiles(count);
@@ -481,6 +490,21 @@ namespace TacSim.UI
             var next = TacSimRelayCoverageAuditModel.SyncCoverage(_doc, _catalog?.Stations, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Synced {fixedCount} relay station coverage ref(s).");
             return fixedCount;
+        }
+
+        public void SetFailoverNode(string nodeId)
+        {
+            SelectedFailoverNodeId = nodeId != null ? nodeId.Trim() : string.Empty;
+            if (ActiveMode == CorridorVisualMode.Map) RenderCurrentMode();
+        }
+
+        public int TriggerHardenRelayRedundancy(int defaultCapacity = 8)
+        {
+            if (_doc == null) return 0;
+            var next = TacSimHardwareRelayModel.HardenRelayRedundancyPack(_doc, out int addedPairs, defaultCapacity);
+            if (addedPairs > 0)
+                _onCommitDoc?.Invoke(next, $"Added {addedPairs} redundant entanglement ring pair(s) to harden relay failover resilience.");
+            return addedPairs;
         }
 
         private bool TryFindRegionDef(out string regionId, out JsonNode regionDef)

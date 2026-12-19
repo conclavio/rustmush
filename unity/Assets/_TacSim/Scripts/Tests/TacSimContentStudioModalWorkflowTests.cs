@@ -1224,5 +1224,75 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void RelayViews_FailoverHardeningAndServiceSlaPresets_EliminateSpofAndQueueBacklog()
+        {
+            var host = new GameObject("RelayFailoverHost");
+            try
+            {
+                JsonNode committedCorridor = null;
+                var corrView = new TacSimCorridorView(host.transform, null, (d, _) => committedCorridor = d, _ => { }, () => { });
+                var relayPack = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.relay.luna_ceres"", ""version"": 46, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""network"": {
+                            ""kind"": ""relay_network"",
+                            ""def"": {
+                                ""operator_name"": ""Malapert Exchange"",
+                                ""nodes"": {
+                                    ""ceres"": { ""label"": ""Ceres"", ""place"": { ""pack"": ""p"", ""entry"": ""r"" }, ""coverage"": [{ ""pack"": ""p"", ""entry"": ""r"" }] },
+                                    ""kirkwood"": { ""label"": ""Kirkwood"", ""place"": { ""pack"": ""p"", ""entry"": ""r"" }, ""coverage"": [{ ""pack"": ""p"", ""entry"": ""r"" }] },
+                                    ""malapert"": { ""label"": ""Malapert"", ""place"": { ""pack"": ""p"", ""entry"": ""r"" }, ""coverage"": [{ ""pack"": ""p"", ""entry"": ""r"" }] },
+                                    ""mercury"": { ""label"": ""Mercury"", ""place"": { ""pack"": ""p"", ""entry"": ""r"" }, ""coverage"": [{ ""pack"": ""p"", ""entry"": ""r"" }] },
+                                    ""phobos"": { ""label"": ""Phobos"", ""place"": { ""pack"": ""p"", ""entry"": ""r"" }, ""coverage"": [{ ""pack"": ""p"", ""entry"": ""r"" }] }
+                                },
+                                ""pairs"": {
+                                    ""luna_ceres"": { ""capacity_units_per_ic_second"": 8, ""class_policy"": ""exchange"", ""halves"": [{ ""id"": ""lc.a"", ""node"": ""malapert"" }, { ""id"": ""lc.b"", ""node"": ""ceres"" }] },
+                                    ""luna_kirkwood"": { ""capacity_units_per_ic_second"": 8, ""class_policy"": ""exchange"", ""halves"": [{ ""id"": ""lk.a"", ""node"": ""malapert"" }, { ""id"": ""lk.b"", ""node"": ""kirkwood"" }] },
+                                    ""luna_mercury"": { ""capacity_units_per_ic_second"": 8, ""class_policy"": ""exchange"", ""halves"": [{ ""id"": ""lm.a"", ""node"": ""malapert"" }, { ""id"": ""lm.b"", ""node"": ""mercury"" }] },
+                                    ""luna_phobos"": { ""capacity_units_per_ic_second"": 8, ""class_policy"": ""exchange"", ""halves"": [{ ""id"": ""lp.a"", ""node"": ""malapert"" }, { ""id"": ""lp.b"", ""node"": ""phobos"" }] }
+                                }
+                            }
+                        }
+                    }
+                }");
+                corrView.Refresh(relayPack, "network", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(corrView.LastRelayFailover);
+                Assert.AreEqual(0, corrView.LastRelayFailover.ResilienceScore);
+                Assert.AreEqual("FRAGILE", corrView.LastRelayFailover.Grade);
+
+                int added = corrView.TriggerHardenRelayRedundancy();
+                Assert.AreEqual(4, added);
+                Assert.IsNotNull(committedCorridor);
+                corrView.Refresh(committedCorridor, "network", ContentStudioCatalog.Empty());
+                Assert.AreEqual(85, corrView.LastRelayFailover.ResilienceScore);
+                Assert.AreEqual("RESILIENT", corrView.LastRelayFailover.Grade);
+                Assert.AreEqual(0, corrView.LastRelayReport.Warnings.Count);
+
+                JsonNode committedComp = null;
+                var compView = new TacSimComponentStudioView(host.transform, null, (d, _) => committedComp = d, _ => { });
+                var svcDoc = JsonNode.Parse(@"{
+                    ""policy"": { ""version"": 1, ""bytes_per_unit"": 128, ""short_message_bytes"": 1024, ""burst_units"": 8, ""standard_delay_s"": 60, ""deferred_min_s"": 7200, ""window_period_s"": 86400, ""window_start_s"": 0, ""window_duration_s"": 3600, ""aging_s"": 300 },
+                    ""retail"": { ""version"": 1, ""standard_minor"": 100, ""priority_minor"": 500 },
+                    ""billing"": { ""tariff"": { ""version"": 1, ""standard_minor"": 2500, ""priority_minor"": 10000, ""sovereign_minor"": 50000 }, ""governments"": [] }
+                }");
+                compView.Refresh(svcDoc, string.Empty, ContentStudioCatalog.Empty());
+                Assert.IsNotNull(compView.LastRelayThroughput);
+                Assert.IsTrue(compView.LastRelayThroughput.Congested);
+                Assert.AreEqual(320, compView.LastRelayThroughput.BacklogUnits);
+
+                compView.TriggerAction(3); // priority_express
+                Assert.IsNotNull(committedComp);
+                compView.Refresh(committedComp, string.Empty, ContentStudioCatalog.Empty());
+                Assert.IsFalse(compView.LastRelayThroughput.Congested);
+                Assert.AreEqual(0, compView.LastRelayThroughput.BacklogUnits);
+                Assert.AreEqual(2500.0, compView.LastRelayThroughput.DailyRetailRevenueCr, 0.01);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }
