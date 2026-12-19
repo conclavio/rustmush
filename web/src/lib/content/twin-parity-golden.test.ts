@@ -40,7 +40,13 @@ import {
   type RaiderWavePresetId,
 } from "./encounter-studio";
 import { analyzeGovernedHardware } from "./hardware-relay-studio";
-import { auditIndustryPack } from "./industry-facility-audit";
+import {
+  analyzeSupplyChainBottlenecks,
+  auditIndustryPack,
+  autoBalanceAllRecipeWorkUnits,
+  stampIndustryRecipePreset,
+  type IndustryRecipePresetId,
+} from "./industry-facility-audit";
 import {
   analyzeDollCoverage,
   buildArchetypeDoll,
@@ -1228,5 +1234,88 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(c.governed).toBe(cp.governed);
       expect(c.spec.opsPerThink).toBe(cp.opsPerThink);
     }
+
+    // Industry Recipe Archetype Presets & Supply-Chain Bottleneck Balancer (engine #33)
+    const indSec = FIXTURE.industryPresetsAndSupplyBalancer;
+    const indGoods: GoodCatalogEntry[] = [
+      { id: "metal_ore", label: "Metal ore", family: "metals", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.ore", measures: {}, reference_major: 70 },
+      { id: "metals", label: "Metals", family: "metals", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 200 },
+      { id: "structural_alloys", label: "Structural alloys", family: "structural_alloys", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 400 },
+      { id: "industrial_parts", label: "Industrial parts", family: "industrial_parts", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 400 },
+      { id: "carbon_ore", label: "Carbon ore", family: "carbon_feedstock", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.ore", measures: {}, reference_major: 50 },
+      { id: "volatiles", label: "Volatiles", family: "volatiles", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 100 },
+      { id: "ammo_he_105", label: "105mm HE", family: "munitions", class: "trade", ledger_unit: "round", quote_unit: "round", stowage: "stow.bulk", measures: {}, reference_major: 150 },
+      { id: "tacsim.part.weapon.cannon_105", label: "105mm Cannon", family: "parts", class: "part", ledger_unit: "each", quote_unit: "each", stowage: "stow.bulk", measures: {}, reference_major: 28000 },
+    ];
+    let indPack: JsonValue = {
+      manifest: { id: "tacsim.pack.recipes", version: 1, kind: "rules_definition" },
+      entries: {},
+    };
+    for (const pid of indSec.presets as IndustryRecipePresetId[]) {
+      indPack = stampIndustryRecipePreset(indPack, pid).doc;
+    }
+    const indAud = auditIndustryPack(indPack, indGoods);
+    expect(indAud.recipeCount).toBe(indSec.expectedAllFour.recipeCount);
+    expect(indAud.errorCount).toBe(0);
+    expect(indAud.warningCount).toBe(0);
+    expect(indAud.balanceScore).toBe(indSec.expectedAllFour.balanceScore);
+    expect(indAud.medianCrPerHour).toBe(indSec.expectedAllFour.medianCrPerHour);
+    expect(stampIndustryRecipePreset(indPack, "ore_milling").createdRecipeId).toBe(
+      indSec.expectedAllFour.duplicateRecipeId,
+    );
+
+    const indFlow = analyzeSupplyChainBottlenecks(indPack);
+    expect(indFlow.bottleneckCount).toBe(indSec.expectedAllFour.bottleneckCount);
+    expect(indFlow.balancedChainScore).toBe(indSec.expectedAllFour.balancedChainScore);
+    expect(indFlow.intermediates.find((r) => r.commodity === "metals")?.coveragePct).toBe(
+      indSec.expectedAllFour.metalsCoveragePct,
+    );
+    expect(indFlow.intermediates.find((r) => r.commodity === "structural_alloys")?.coveragePct).toBe(
+      indSec.expectedAllFour.alloysCoveragePct,
+    );
+
+    const bnPack: JsonValue = {
+      manifest: { id: "tacsim.pack.bn", version: 1, kind: "rules_definition" },
+      entries: {
+        ore_milling: {
+          kind: "recipe",
+          def: {
+            label: "Slow Milling",
+            requires: ["tacsim.works"],
+            work_units: 10,
+            output_lots: "pooled",
+            inputs: [{ commodity: "metal_ore", units: 10 }],
+            outputs: [{ commodity: "metals", units: 4 }],
+          },
+        },
+        alloy_smelting: {
+          kind: "recipe",
+          def: {
+            label: "Fast Smelting",
+            requires: ["tacsim.works"],
+            work_units: 1,
+            output_lots: "pooled",
+            inputs: [
+              { commodity: "metals", units: 5 },
+              { commodity: "carbon_ore", units: 2 },
+            ],
+            outputs: [{ commodity: "structural_alloys", units: 4 }],
+          },
+        },
+      },
+    };
+    const bnBefore = analyzeSupplyChainBottlenecks(bnPack);
+    expect(bnBefore.bottleneckCount).toBe(indSec.expectedBottleneckHeal.beforeBottleneckCount);
+    expect(bnBefore.worstBottleneckCommodity).toBe(indSec.expectedBottleneckHeal.beforeWorstCommodity);
+    expect(bnBefore.balancedChainScore).toBe(indSec.expectedBottleneckHeal.beforeChainScore);
+    expect(bnBefore.intermediates[0]?.coveragePct).toBe(indSec.expectedBottleneckHeal.beforeMetalsCoveragePct);
+
+    const balRes = autoBalanceAllRecipeWorkUnits(bnPack, indGoods, 120);
+    expect(balRes.adjustedCount).toBe(indSec.expectedBottleneckHeal.adjustedCount);
+    expect(balRes.nextMedianCrPerHour).toBe(indSec.expectedBottleneckHeal.nextMedianCrPerHour);
+    const bnAfter = analyzeSupplyChainBottlenecks(balRes.doc);
+    expect(bnAfter.bottleneckCount).toBe(indSec.expectedBottleneckHeal.afterBottleneckCount);
+    expect(bnAfter.balancedChainScore).toBe(indSec.expectedBottleneckHeal.afterChainScore);
+    expect(bnAfter.intermediates[0]?.coveragePct).toBe(indSec.expectedBottleneckHeal.afterMetalsCoveragePct);
   });
 });

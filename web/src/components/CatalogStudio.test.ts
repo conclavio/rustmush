@@ -283,4 +283,60 @@ describe("CatalogStudio.svelte", () => {
     });
     expect(screen.getByTestId("weapon-compare-metrics").textContent).toContain("2400m");
   });
+
+  it("stamps industry recipe presets, detects supply-chain bottlenecks, and balances pack work units", async () => {
+    const onChange = vi.fn();
+    const catalog = emptyCatalog();
+    catalog.goods = [
+      { id: "metal_ore", label: "Metal ore", family: "metals", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.ore", measures: {}, reference_major: 70 },
+      { id: "metals", label: "Metals", family: "metals", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 200 },
+      { id: "carbon_ore", label: "Carbon ore", family: "carbon_feedstock", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.ore", measures: {}, reference_major: 50 },
+      { id: "structural_alloys", label: "Structural alloys", family: "structural_alloys", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 400 },
+    ];
+    const bnDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.recipes", version: 1, kind: "rules_definition" },
+      entries: {
+        ore_milling: {
+          kind: "recipe",
+          def: {
+            label: "Slow Milling",
+            requires: ["tacsim.works"],
+            work_units: 10,
+            output_lots: "pooled",
+            inputs: [{ commodity: "metal_ore", units: 10 }],
+            outputs: [{ commodity: "metals", units: 4 }],
+          },
+        },
+        alloy_smelting: {
+          kind: "recipe",
+          def: {
+            label: "Fast Smelting",
+            requires: ["tacsim.works"],
+            work_units: 1,
+            output_lots: "pooled",
+            inputs: [
+              { commodity: "metals", units: 5 },
+              { commodity: "carbon_ore", units: 2 },
+            ],
+            outputs: [{ commodity: "structural_alloys", units: 4 }],
+          },
+        },
+      },
+    };
+    render(CatalogStudio, { documentJson: bnDoc, catalog, onChange });
+    expect(screen.getByLabelText("Supply-chain intermediate bottlenecks")).toBeTruthy();
+    expect(screen.getByText(/Chain Flow 80%/i)).toBeTruthy();
+    expect(screen.getByText(/8% bottleneck/i)).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Balance All (120 cr/hr)" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const balanced = onChange.mock.calls[0]?.[0] as {
+      entries: { ore_milling: { def: { work_units: number } }; alloy_smelting: { def: { work_units: number } } };
+    };
+    expect(balanced.entries.ore_milling.def.work_units).toBe(1);
+    expect(balanced.entries.alloy_smelting.def.work_units).toBe(4);
+
+    await fireEvent.click(screen.getByRole("button", { name: "+ Cannon Assembly" }));
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
 });

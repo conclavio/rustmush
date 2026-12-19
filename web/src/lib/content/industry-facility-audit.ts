@@ -539,3 +539,320 @@ export function repairIndustryPack(
 
   return { doc: fixedCount > 0 ? (next as JsonValue) : doc, fixedCount };
 }
+
+// =========================================================================
+// Industry Recipe Archetype Presets & Supply-Chain Bottleneck Balancer (PR 151)
+// =========================================================================
+
+export type IndustryRecipePresetId =
+  | "ore_milling"
+  | "alloy_smelting"
+  | "munitions_run"
+  | "cannon_assembly";
+
+export interface IndustryRecipePresetMeta {
+  id: IndustryRecipePresetId;
+  shortLabel: string;
+  label: string;
+  facility: string;
+  outputLots: "pooled" | "each";
+  workUnits: number;
+  inputs: ReadonlyArray<{ commodity: string; units: number }>;
+  outputs: ReadonlyArray<{ commodity: string; units: number }>;
+}
+
+export const INDUSTRY_RECIPE_PRESETS: ReadonlyArray<IndustryRecipePresetMeta> = [
+  {
+    id: "ore_milling",
+    shortLabel: "+ Ore Milling",
+    label: "Metal Ore Milling",
+    facility: "tacsim.works",
+    outputLots: "pooled",
+    workUnits: 2,
+    inputs: [{ commodity: "metal_ore", units: 10 }],
+    outputs: [{ commodity: "metals", units: 4 }],
+  },
+  {
+    id: "alloy_smelting",
+    shortLabel: "+ Alloy Smelting",
+    label: "Structural Alloy Smelting",
+    facility: "tacsim.works",
+    outputLots: "pooled",
+    workUnits: 4,
+    inputs: [
+      { commodity: "metals", units: 5 },
+      { commodity: "carbon_ore", units: 2 },
+    ],
+    outputs: [{ commodity: "structural_alloys", units: 4 }],
+  },
+  {
+    id: "munitions_run",
+    shortLabel: "+ 105mm Ammo",
+    label: "105 mm HE Munitions Run",
+    facility: "tacsim.works",
+    outputLots: "pooled",
+    workUnits: 45,
+    inputs: [
+      { commodity: "structural_alloys", units: 1 },
+      { commodity: "carbon_ore", units: 1 },
+      { commodity: "volatiles", units: 1 },
+    ],
+    outputs: [{ commodity: "ammo_he_105", units: 40 }],
+  },
+  {
+    id: "cannon_assembly",
+    shortLabel: "+ Cannon Assembly",
+    label: "105 mm Cannon Mount Assembly",
+    facility: "tacsim.yard",
+    outputLots: "each",
+    workUnits: 120,
+    inputs: [
+      { commodity: "structural_alloys", units: 20 },
+      { commodity: "industrial_parts", units: 15 },
+    ],
+    outputs: [{ commodity: "tacsim.part.weapon.cannon_105", units: 1 }],
+  },
+];
+
+function roundAwayFromZero(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+function round2(val: number): number {
+  return roundAwayFromZero(val * 100) / 100;
+}
+
+/**
+ * Stamps a canonical zero-warning industry facility recipe preset into a rules
+ * pack with a collision-free entry ID (`<id>`, `<id>_2`, ...).
+ */
+export function stampIndustryRecipePreset(
+  doc: JsonValue,
+  presetId: IndustryRecipePresetId,
+): { doc: JsonValue; createdRecipeId: string } {
+  const meta =
+    INDUSTRY_RECIPE_PRESETS.find((p) => p.id === presetId) ??
+    INDUSTRY_RECIPE_PRESETS[0]!;
+  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(next.entries);
+
+  let createdRecipeId: string = meta.id;
+  if (Object.prototype.hasOwnProperty.call(entries, createdRecipeId)) {
+    let suffix = 2;
+    while (Object.prototype.hasOwnProperty.call(entries, `${meta.id}_${suffix}`)) {
+      suffix += 1;
+    }
+    createdRecipeId = `${meta.id}_${suffix}`;
+  }
+
+  entries[createdRecipeId] = {
+    kind: "recipe",
+    def: {
+      label: meta.label,
+      requires: [meta.facility],
+      work_units: meta.workUnits,
+      output_lots: meta.outputLots,
+      inputs: meta.inputs.map((l) => ({ commodity: l.commodity, units: l.units })),
+      outputs: meta.outputs.map((l) => ({ commodity: l.commodity, units: l.units })),
+    },
+  };
+  next.entries = entries;
+  return { doc: next as JsonValue, createdRecipeId };
+}
+
+export interface SupplyBottleneckRow {
+  commodity: string;
+  producedPerHour: number;
+  consumedPerHour: number;
+  netPerHour: number;
+  coveragePct: number;
+  bottlenecked: boolean;
+  producerCount: number;
+  consumerCount: number;
+}
+
+export interface SupplyChainBottleneckReport {
+  intermediates: SupplyBottleneckRow[];
+  bottleneckCount: number;
+  worstBottleneckCommodity: string | null;
+  balancedChainScore: number;
+}
+
+/**
+ * Computes hourly production vs consumption across every intermediate commodity
+ * (both produced and consumed by recipes in the pack) to spot throughput bottlenecks.
+ */
+export function analyzeSupplyChainBottlenecks(
+  doc: JsonValue | null,
+): SupplyChainBottleneckReport {
+  const root = asRecord(doc);
+  const entries = asRecord(root.entries);
+
+  const flow = new Map<
+    string,
+    { prod: number; cons: number; prodCount: number; consCount: number }
+  >();
+  const ensure = (comm: string) => {
+    let cur = flow.get(comm);
+    if (!cur) {
+      cur = { prod: 0, cons: 0, prodCount: 0, consCount: 0 };
+      flow.set(comm, cur);
+    }
+    return cur;
+  };
+
+  for (const raw of Object.values(entries)) {
+    const entry = asRecord(raw);
+    if (entry.kind !== "recipe") continue;
+    const def = asRecord(entry.def);
+    const wu = Math.max(
+      1,
+      typeof def.work_units === "number" && Number.isFinite(def.work_units)
+        ? def.work_units
+        : 1,
+    );
+
+    if (Array.isArray(def.inputs)) {
+      const seenIn = new Set<string>();
+      for (const rawIn of def.inputs) {
+        const rec = asRecord(rawIn);
+        const comm = typeof rec.commodity === "string" ? rec.commodity.trim() : "";
+        const units =
+          typeof rec.units === "number" && Number.isFinite(rec.units)
+            ? Math.max(0, rec.units)
+            : 0;
+        if (!comm || units <= 0) continue;
+        const f = ensure(comm);
+        f.cons += units / wu;
+        if (!seenIn.has(comm)) {
+          seenIn.add(comm);
+          f.consCount += 1;
+        }
+      }
+    }
+
+    if (Array.isArray(def.outputs)) {
+      const seenOut = new Set<string>();
+      for (const rawOut of def.outputs) {
+        const rec = asRecord(rawOut);
+        const comm = typeof rec.commodity === "string" ? rec.commodity.trim() : "";
+        const units =
+          typeof rec.units === "number" && Number.isFinite(rec.units)
+            ? Math.max(0, rec.units)
+            : 0;
+        if (!comm || units <= 0) continue;
+        const f = ensure(comm);
+        f.prod += units / wu;
+        if (!seenOut.has(comm)) {
+          seenOut.add(comm);
+          f.prodCount += 1;
+        }
+      }
+    }
+  }
+
+  const intermediates: SupplyBottleneckRow[] = [];
+  for (const [commodity, f] of [...flow.entries()].sort(([a], [b]) =>
+    compareOrdinal(a, b),
+  )) {
+    if (f.prodCount <= 0 || f.consCount <= 0) continue;
+    const producedPerHour = round2(f.prod);
+    const consumedPerHour = round2(f.cons);
+    const netPerHour = round2(f.prod - f.cons);
+    const coveragePct =
+      f.cons > 0 ? Math.min(999, roundAwayFromZero((f.prod / f.cons) * 100)) : 100;
+    const bottlenecked = f.prod + 1e-9 < f.cons;
+    intermediates.push({
+      commodity,
+      producedPerHour,
+      consumedPerHour,
+      netPerHour,
+      coveragePct,
+      bottlenecked,
+      producerCount: f.prodCount,
+      consumerCount: f.consCount,
+    });
+  }
+
+  let bottleneckCount = 0;
+  let worstBottleneckCommodity: string | null = null;
+  let worstPct = Infinity;
+  for (const row of intermediates) {
+    if (row.bottlenecked) {
+      bottleneckCount += 1;
+      if (row.coveragePct < worstPct) {
+        worstPct = row.coveragePct;
+        worstBottleneckCommodity = row.commodity;
+      }
+    }
+  }
+
+  const balancedChainScore =
+    intermediates.length === 0
+      ? 100
+      : Math.max(0, 100 - bottleneckCount * 20);
+
+  return {
+    intermediates,
+    bottleneckCount,
+    worstBottleneckCommodity,
+    balancedChainScore,
+  };
+}
+
+export interface AutoBalancePackResult {
+  doc: JsonValue;
+  adjustedCount: number;
+  previousMedianCrPerHour: number;
+  nextMedianCrPerHour: number;
+}
+
+/**
+ * Rebalances `work_units` across every priced, positive-margin, non-kit recipe
+ * in an industry pack to target a steady `targetCrPerHour` economy band.
+ */
+export function autoBalanceAllRecipeWorkUnits(
+  doc: JsonValue,
+  goodsCatalog: ReadonlyArray<GoodCatalogEntry>,
+  targetCrPerHour = 120,
+): AutoBalancePackResult {
+  const before = auditIndustryPack(doc, goodsCatalog);
+  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(next.entries);
+  const goodById = new Map<string, GoodCatalogEntry>();
+  for (const g of goodsCatalog) goodById.set(g.id, g);
+  const safeTarget = Math.max(10, targetCrPerHour);
+  let adjustedCount = 0;
+
+  for (const [, raw] of Object.entries(entries)) {
+    const entry = asRecord(raw);
+    if (entry.kind !== "recipe") continue;
+    const def = asRecord(entry.def);
+    const econ = computeRecipeEconomics(def as JsonValue, [...goodsCatalog]);
+    const outputsKit = econ.outputs.some((o) => isKitCommodity(o.commodity, goodById));
+    if (outputsKit || econ.unknownCommodities.length > 0 || econ.grossMarginCr <= 0) {
+      continue;
+    }
+    const nextWu = Math.max(
+      1,
+      Math.min(MAX_RECIPE_UNITS, roundAwayFromZero(econ.grossMarginCr / safeTarget)),
+    );
+    const curWu =
+      typeof def.work_units === "number" && Number.isFinite(def.work_units)
+        ? def.work_units
+        : 0;
+    if (nextWu !== curWu) {
+      def.work_units = nextWu;
+      adjustedCount += 1;
+    }
+  }
+
+  const outDoc = adjustedCount > 0 ? (next as JsonValue) : doc;
+  const after = auditIndustryPack(outDoc, goodsCatalog);
+  return {
+    doc: outDoc,
+    adjustedCount,
+    previousMedianCrPerHour: before.medianCrPerHour,
+    nextMedianCrPerHour: after.medianCrPerHour,
+  };
+}

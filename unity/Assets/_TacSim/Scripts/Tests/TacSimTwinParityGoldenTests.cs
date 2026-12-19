@@ -1044,6 +1044,76 @@ namespace TacSim.Tests
                 Assert.AreEqual(cp.Bool("governed", true), cr.Governed);
                 Assert.AreEqual(cp.Int("opsPerThink", -1), cr.OpsPerThink);
             }
+
+            // Industry Recipe Archetype Presets & Supply-Chain Bottleneck Balancer (engine #33)
+            var indSec = fx["industryPresetsAndSupplyBalancer"];
+            var indGoods = new List<StudioGoodEntry>
+            {
+                new StudioGoodEntry { Id = "metal_ore", Label = "Metal ore", ReferenceMajor = 70.0 },
+                new StudioGoodEntry { Id = "metals", Label = "Metals", ReferenceMajor = 200.0 },
+                new StudioGoodEntry { Id = "structural_alloys", Label = "Structural alloys", ReferenceMajor = 400.0 },
+                new StudioGoodEntry { Id = "industrial_parts", Label = "Industrial parts", ReferenceMajor = 400.0 },
+                new StudioGoodEntry { Id = "carbon_ore", Label = "Carbon ore", ReferenceMajor = 50.0 },
+                new StudioGoodEntry { Id = "volatiles", Label = "Volatiles", ReferenceMajor = 100.0 },
+                new StudioGoodEntry { Id = "ammo_he_105", Label = "105mm HE", ReferenceMajor = 150.0 },
+                new StudioGoodEntry { Id = "tacsim.part.weapon.cannon_105", Label = "105mm Cannon", GoodClass = "part", ReferenceMajor = 28000.0 },
+            };
+            var indPack = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.recipes"", ""version"": 1, ""kind"": ""rules_definition"" }, ""entries"": {} }");
+            var indPresetsArr = indSec["presets"].AsArray();
+            for (int i = 0; i < indPresetsArr.Count; i++)
+                indPack = TacSimIndustryAuditModel.StampIndustryRecipePreset(indPack, indPresetsArr[i].AsString(""), out _);
+
+            var expIndAll = indSec["expectedAllFour"];
+            var indAud = TacSimIndustryAuditModel.Audit(indPack, indGoods);
+            Assert.AreEqual(expIndAll.Int("recipeCount", -1), indAud.RecipeCount);
+            Assert.AreEqual(0, indAud.ErrorCount);
+            Assert.AreEqual(0, indAud.WarningCount);
+            Assert.AreEqual(expIndAll.Int("balanceScore", -1), indAud.BalanceScore);
+            Assert.AreEqual(expIndAll.Double("medianCrPerHour", -1), indAud.MedianCrPerHour, 0.1);
+            TacSimIndustryAuditModel.StampIndustryRecipePreset(indPack, "ore_milling", out string dupRecId);
+            Assert.AreEqual(expIndAll.Str("duplicateRecipeId", ""), dupRecId);
+
+            var indFlow = TacSimIndustryAuditModel.AnalyzeSupplyChainBottlenecks(indPack);
+            Assert.AreEqual(expIndAll.Int("bottleneckCount", -1), indFlow.BottleneckCount);
+            Assert.AreEqual(expIndAll.Int("balancedChainScore", -1), indFlow.BalancedChainScore);
+            Assert.AreEqual(expIndAll.Int("metalsCoveragePct", -1), indFlow.Intermediates.Find(r => r.Commodity == "metals").CoveragePct);
+            Assert.AreEqual(expIndAll.Int("alloysCoveragePct", -1), indFlow.Intermediates.Find(r => r.Commodity == "structural_alloys").CoveragePct);
+
+            var bnPack = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.bn"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {
+                    ""ore_milling"": {
+                        ""kind"": ""recipe"",
+                        ""def"": {
+                            ""label"": ""Slow Milling"", ""requires"": [""tacsim.works""], ""work_units"": 10, ""output_lots"": ""pooled"",
+                            ""inputs"": [{ ""commodity"": ""metal_ore"", ""units"": 10 }],
+                            ""outputs"": [{ ""commodity"": ""metals"", ""units"": 4 }]
+                        }
+                    },
+                    ""alloy_smelting"": {
+                        ""kind"": ""recipe"",
+                        ""def"": {
+                            ""label"": ""Fast Smelting"", ""requires"": [""tacsim.works""], ""work_units"": 1, ""output_lots"": ""pooled"",
+                            ""inputs"": [{ ""commodity"": ""metals"", ""units"": 5 }, { ""commodity"": ""carbon_ore"", ""units"": 2 }],
+                            ""outputs"": [{ ""commodity"": ""structural_alloys"", ""units"": 4 }]
+                        }
+                    }
+                }
+            }");
+            var expBn = indSec["expectedBottleneckHeal"];
+            var bnBefore = TacSimIndustryAuditModel.AnalyzeSupplyChainBottlenecks(bnPack);
+            Assert.AreEqual(expBn.Int("beforeBottleneckCount", -1), bnBefore.BottleneckCount);
+            Assert.AreEqual(expBn.Str("beforeWorstCommodity", ""), bnBefore.WorstBottleneckCommodity);
+            Assert.AreEqual(expBn.Int("beforeChainScore", -1), bnBefore.BalancedChainScore);
+            Assert.AreEqual(expBn.Int("beforeMetalsCoveragePct", -1), bnBefore.Intermediates[0].CoveragePct);
+
+            var balDoc = TacSimIndustryAuditModel.AutoBalanceAllRecipeWorkUnits(bnPack, indGoods, out var balRep, 120.0);
+            Assert.AreEqual(expBn.Int("adjustedCount", -1), balRep.AdjustedCount);
+            Assert.AreEqual(expBn.Double("nextMedianCrPerHour", -1), balRep.NextMedianCrPerHour, 0.1);
+            var bnAfter = TacSimIndustryAuditModel.AnalyzeSupplyChainBottlenecks(balDoc);
+            Assert.AreEqual(expBn.Int("afterBottleneckCount", -1), bnAfter.BottleneckCount);
+            Assert.AreEqual(expBn.Int("afterChainScore", -1), bnAfter.BalancedChainScore);
+            Assert.AreEqual(expBn.Int("afterMetalsCoveragePct", -1), bnAfter.Intermediates[0].CoveragePct);
         }
     }
 }

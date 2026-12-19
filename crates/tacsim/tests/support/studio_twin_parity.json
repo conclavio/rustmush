@@ -856,5 +856,29 @@
       { "id": "command", "coreClass": "III", "governed": true, "opsPerThink": 4500 },
       { "id": "command_ungoverned", "coreClass": "III", "governed": false, "opsPerThink": 4500 }
     ]
+  },
+  "industryPresetsAndSupplyBalancer": {
+    "presets": ["ore_milling", "alloy_smelting", "munitions_run", "cannon_assembly"],
+    "expectedAllFour": {
+      "recipeCount": 4,
+      "balanceScore": 100,
+      "medianCrPerHour": 118.9,
+      "duplicateRecipeId": "ore_milling_2",
+      "bottleneckCount": 0,
+      "balancedChainScore": 100,
+      "metalsCoveragePct": 160,
+      "alloysCoveragePct": 529
+    },
+    "expectedBottleneckHeal": {
+      "beforeBottleneckCount": 1,
+      "beforeWorstCommodity": "metals",
+      "beforeChainScore": 80,
+      "beforeMetalsCoveragePct": 8,
+      "adjustedCount": 2,
+      "nextMedianCrPerHour": 112.5,
+      "afterBottleneckCount": 0,
+      "afterChainScore": 100,
+      "afterMetalsCoveragePct": 320
+    }
   }
 }

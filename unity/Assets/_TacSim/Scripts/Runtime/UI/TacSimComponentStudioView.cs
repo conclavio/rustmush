@@ -53,6 +53,7 @@ namespace TacSim.UI
         public int ActiveBarCount { get; private set; }
         public StudioSupplyChainGraph LastSupplyChainGraph { get; private set; }
         public StudioIndustryAuditReport LastIndustryAudit { get; private set; }
+        public TacSimIndustryAuditModel.StudioSupplyBottleneckReport LastSupplyBottlenecks { get; private set; }
         public StudioHullLayupAuditReport LastHullLayupAudit { get; private set; }
         public StudioSpaceFitAuditReport LastSpaceFitAudit { get; private set; }
         public StudioSpaceMountBallisticsReport LastSpaceMountBallistics { get; private set; }
@@ -508,9 +509,11 @@ namespace TacSim.UI
                 LastSupplyChainGraph = supply;
                 var indAudit = TacSimIndustryAuditModel.Audit(_doc, _catalog.Goods);
                 LastIndustryAudit = indAudit;
+                var bottlenecks = TacSimIndustryAuditModel.AnalyzeSupplyChainBottlenecks(_doc);
+                LastSupplyBottlenecks = bottlenecks;
                 var hullAudit = TacSimHullLayupAuditModel.Audit(_doc, _catalog.Units, _catalog.Goods);
                 LastHullLayupAudit = hullAudit;
-                string supplyLine = $"Supply-Chain DAG: {supply.Recipes.Count} recipes, {supply.Commodities.Count} commodities, {supply.EdgeCount} edges, Avg Margin {supply.AverageMarginPct:0.#}%, Underwater: {supply.UnderwaterRecipeIds.Count}\nFacility Audit: Balance {indAudit.BalanceScore}% ({indAudit.Facilities.Count} facilities, Median {indAudit.MedianCrPerHour:0.#} cr/hr, Outliers: {indAudit.OutlierCount})";
+                string supplyLine = $"Supply-Chain DAG: {supply.Recipes.Count} recipes, {supply.Commodities.Count} commodities, {supply.EdgeCount} edges, Avg Margin {supply.AverageMarginPct:0.#}%, Underwater: {supply.UnderwaterRecipeIds.Count}\nFacility Audit: Balance {indAudit.BalanceScore}% ({indAudit.Facilities.Count} facilities, Median {indAudit.MedianCrPerHour:0.#} cr/hr, Outliers: {indAudit.OutlierCount})  |  Chain Flow: {bottlenecks.BalancedChainScore}% ({bottlenecks.BottleneckCount} bottleneck(s))";
                 if (hullAudit.IsHullPack)
                     supplyLine += $"\nShipyard Hull Layup Parity: {hullAudit.HealthScore}% ({hullAudit.HullCount} hulls: {hullAudit.LightHullCount} light / {hullAudit.HeavyHullCount} heavy, {hullAudit.TotalSlipwayHours}h slipway, {hullAudit.ErrorCount} err / {hullAudit.WarningCount} warn)";
                 _detailText.text = econ.UnknownCommodities.Count > 0
@@ -1241,6 +1244,25 @@ namespace TacSim.UI
             var next = TacSimIndustryAuditModel.RepairIndustryPack(_doc, _catalog?.Goods, out int fixedCount, targetCrPerHour);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Healed {fixedCount} industry recipe issue(s).");
             return fixedCount;
+        }
+
+        public string TriggerStampIndustryRecipePreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack) return string.Empty;
+            var next = TacSimIndustryAuditModel.StampIndustryRecipePreset(_doc, presetId, out string createdId);
+            if (string.IsNullOrEmpty(createdId)) return string.Empty;
+            _onCommitDoc?.Invoke(next, $"Stamped industry recipe preset '{presetId}' as '{createdId}'.");
+            _onSelectEntry?.Invoke(createdId);
+            return createdId;
+        }
+
+        public TacSimIndustryAuditModel.StudioAutoBalanceReport TriggerAutoBalanceIndustryWorkUnits(double targetCrPerHour = 120.0)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack) return new TacSimIndustryAuditModel.StudioAutoBalanceReport();
+            var next = TacSimIndustryAuditModel.AutoBalanceAllRecipeWorkUnits(_doc, _catalog?.Goods, out var rep, targetCrPerHour);
+            if (rep.AdjustedCount > 0)
+                _onCommitDoc?.Invoke(next, $"Balanced work_units on {rep.AdjustedCount} industry recipe(s) to {targetCrPerHour:0} cr/hr band (median {rep.PreviousMedianCrPerHour:0.#} -> {rep.NextMedianCrPerHour:0.#} cr/hr).");
+            return rep;
         }
 
         public int TriggerRepairGovernedHardware()
