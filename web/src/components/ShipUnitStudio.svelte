@@ -44,6 +44,11 @@
     repairShipReturnHatch,
     syncShipBerthSlotCapacity,
   } from "$lib/content/ship-interior-audit";
+  import {
+    analyzeUnitHardpoints,
+    autoTuneUnitThermalSink,
+    syncUnitManifestRequires,
+  } from "$lib/content/unit-hardpoint-audit";
   import UnitVulnerabilityPanel from "./UnitVulnerabilityPanel.svelte";
 
   type EditorSection =
@@ -100,6 +105,9 @@
   );
   const interiorAudit = $derived(
     documentJson ? analyzeShipInterior(documentJson) : null,
+  );
+  const hardpointAudit = $derived(
+    documentJson ? analyzeUnitHardpoints(documentJson) : null,
   );
   const duelSim = $derived(
     model
@@ -578,6 +586,64 @@
                 />
               </label>
             </div>
+
+            {#if hardpointAudit}
+              <div class="hp-audit-box" aria-label="Hardpoint thermal and manifest audit">
+                <div class="hp-audit-head">
+                  <strong>
+                    Hardpoint Readiness: {hardpointAudit.readinessScore}% · Heat {hardpointAudit.totalHeatPerS}/s vs {hardpointAudit.heatDissipationPerS}/s cooling ({hardpointAudit.sustainableDutyPct}% duty)
+                  </strong>
+                  <div class="hp-audit-btns">
+                    {#if hardpointAudit.findings.some((f) => f.code === "MISSING_THERMAL_SINK" || f.code === "THERMAL_LOCKOUT_RISK") && documentJson}
+                      <button
+                        type="button"
+                        class="hp-fix-btn"
+                        onclick={() => {
+                          if (!documentJson) return;
+                          const res = autoTuneUnitThermalSink(documentJson);
+                          onChange(res.updated);
+                          onStatus?.(
+                            `Tuned thermal sink to heat_max=${res.heatMax}, dissipation=${res.dissipationPerS}/s.`,
+                          );
+                        }}
+                      >
+                        Auto-Tune Thermal Sink
+                      </button>
+                    {/if}
+                    {#if hardpointAudit.missingRequires.length > 0 && documentJson}
+                      <button
+                        type="button"
+                        class="hp-fix-btn"
+                        onclick={() => {
+                          if (!documentJson) return;
+                          const res = syncUnitManifestRequires(documentJson);
+                          if (res.addedCount > 0) {
+                            onChange(res.updated);
+                            onStatus?.(
+                              `Added ${res.addedCount} missing component pack(s) to manifest.requires.`,
+                            );
+                          }
+                        }}
+                      >
+                        Sync Manifest Requires ({hardpointAudit.missingRequires.length})
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="hp-meta">
+                  Max Weapon Reach: {hardpointAudit.maxWeaponRangeM} m · Primary Sight: {hardpointAudit.maxSightRangeM} m · Overheat: {hardpointAudit.secondsToOverheat === null ? "Sustainable" : `${hardpointAudit.secondsToOverheat}s`}
+                </div>
+                {#if hardpointAudit.findings.length > 0}
+                  <div class="hp-findings">
+                    {#each hardpointAudit.findings as f, idx (idx)}
+                      <div class="hp-finding-row" class:err={f.severity === "error"}>
+                        [{f.code}] {f.message}
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            {/if}
           </div>
         {:else if activeSectionTab === "logistics"}
           <div class="sub-card">
@@ -1398,5 +1464,53 @@
   }
   .anom-cell {
     color: #fda4af;
+  }
+  .hp-audit-box {
+    margin-top: 8px;
+    padding: 8px;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid #334155;
+    border-radius: 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 11px;
+  }
+  .hp-audit-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .hp-audit-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .hp-fix-btn {
+    background: #15803d;
+    color: #ffffff;
+    border: 1px solid #22c55e;
+    border-radius: 4px;
+    padding: 2px 7px;
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+  .hp-meta {
+    color: #94a3b8;
+    font-size: 10.5px;
+  }
+  .hp-findings {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .hp-finding-row {
+    color: #fde68a;
+    font-size: 10.5px;
+  }
+  .hp-finding-row.err {
+    color: #fca5a5;
   }
 </style>

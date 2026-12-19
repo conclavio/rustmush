@@ -36,6 +36,7 @@ namespace TacSim.UI
         public StudioFleetBalanceReport LastFleetBalanceReport { get; private set; }
         public UnitVulnerabilityReport LastVulnerabilityReport { get; private set; }
         public StudioShipInteriorAuditReport LastInteriorAudit { get; private set; }
+        public StudioUnitHardpointAuditReport LastHardpointAudit { get; private set; }
         public string SelectedSectionId { get; private set; } = string.Empty;
 
         public TacSimUnitDesignerView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
@@ -241,6 +242,8 @@ namespace TacSim.UI
                 string endur = LastInteriorAudit.CrewEnduranceDays.HasValue ? $"{LastInteriorAudit.CrewEnduranceDays.Value:0.#}d" : "n/a";
                 sb.AppendLine($"Interior Audit: Readiness {LastInteriorAudit.ReadinessScore}% ({LastInteriorAudit.ReachableWalkableCount}/{LastInteriorAudit.WalkableRoomCount} reachable)  |  Endurance {endur}  |  Berths Sync: {(LastInteriorAudit.BerthsInSync ? "OK" : "DRIFT")}");
             }
+            LastHardpointAudit = TacSimUnitHardpointAuditModel.Analyze(_doc);
+            sb.AppendLine($"Hardpoints: Readiness {LastHardpointAudit.ReadinessScore}%  |  Heat {LastHardpointAudit.TotalHeatPerS:0.#}/{LastHardpointAudit.HeatDissipationPerS:0.#}/s ({LastHardpointAudit.SustainableDutyPct}% duty)  |  Missing Requires: {LastHardpointAudit.MissingRequires.Count}");
             if (_telemetryText != null) _telemetryText.text = sb.ToString().TrimEnd();
 
             UnitSectionInfo sel = null;
