@@ -44,11 +44,14 @@ namespace TacSim.UI
     {
         private static readonly Dictionary<string, string> InterfaceCommandMap = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            { "hire", "+crew" },
+            { "hire", "+sortie" },
             { "passenger", "+passage" },
             { "quest", "+quest" },
             { "coop", "+coop" },
         };
+
+        private static bool IsPublicLore(string tier) =>
+            string.IsNullOrEmpty(tier) || string.Equals(tier, "public", StringComparison.Ordinal);
 
         public static List<string> CollectAttachedLoreLines(
             StudioNpcModel npc,
@@ -58,7 +61,7 @@ namespace TacSim.UI
             if (npc == null) return lines;
             for (int i = 0; i < npc.Lore.Count; i++)
             {
-                if (!string.IsNullOrWhiteSpace(npc.Lore[i].Fact))
+                if (IsPublicLore(npc.Lore[i].Tier) && !string.IsNullOrWhiteSpace(npc.Lore[i].Fact))
                     lines.Add($"{npc.Lore[i].Subject}: {npc.Lore[i].Fact}");
             }
             if (lorePools != null && npc.Tags.Count > 0)
@@ -76,7 +79,7 @@ namespace TacSim.UI
                     if (string.IsNullOrEmpty(poolTag) || !tagSet.Contains(poolTag)) continue;
                     for (int e = 0; e < pool.Entries.Count; e++)
                     {
-                        if (!string.IsNullOrWhiteSpace(pool.Entries[e].Fact))
+                        if (IsPublicLore(pool.Entries[e].Tier) && !string.IsNullOrWhiteSpace(pool.Entries[e].Fact))
                             lines.Add($"[#{poolTag}] {pool.Entries[e].Subject}: {pool.Entries[e].Fact}");
                     }
                 }
@@ -102,7 +105,7 @@ namespace TacSim.UI
             };
             if (npc.Goals.Count > 0) parts.Add("Goals:\n- " + string.Join("\n- ", npc.Goals));
             if (npc.Knows.Count > 0) parts.Add("Knows:\n- " + string.Join("\n- ", npc.Knows));
-            if (npc.DoesNotKnow.Count > 0) parts.Add("Out of scope:\n- " + string.Join("\n- ", npc.DoesNotKnow));
+            if (npc.DoesNotKnow.Count > 0) parts.Add("Out of scope (do not invent):\n- " + string.Join("\n- ", npc.DoesNotKnow));
             res.AttachedLoreCount = attachedLore.Count;
             if (attachedLore.Count > 0)
             {

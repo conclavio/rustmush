@@ -160,6 +160,52 @@ namespace TacSim.UI
             var asksByGood = new Dictionary<string, List<Quote>>(StringComparer.Ordinal);
             var bidsByGood = new Dictionary<string, List<Quote>>(StringComparer.Ordinal);
 
+            var bodyByLoc = new Dictionary<string, string>(StringComparer.Ordinal);
+            var bodyOrbits = new Dictionary<string, (double orbitAu, double phaseDeg, string parent)>(StringComparer.Ordinal);
+            foreach (var kv in doc["entries"].AsObject())
+            {
+                var entry = kv.Value;
+                if (!entry.IsObject || !entry["def"].IsObject) continue;
+                string kind = entry.Str("kind", string.Empty);
+                var def = entry["def"];
+                if (kind == "place" || kind == "location")
+                {
+                    string b = def.Str("body", string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(b)) bodyByLoc[kv.Key] = b;
+                }
+                else if (kind == "body")
+                {
+                    double uau = def.Double("orbit_uau", 0.0);
+                    double au = uau > 0.0 ? uau / 1_000_000.0 : def.Double("orbit_au", 0.0);
+                    double phaseDeg = def.ContainsKey("phase_mdeg") ? def.Double("phase_mdeg", 0.0) / 1000.0 : def.Double("phase_deg_at_epoch", 0.0);
+                    string parent = def.Str("parent", string.Empty).Trim();
+                    if (au > 0.0) bodyOrbits[kv.Key] = (au, phaseDeg, parent);
+                }
+            }
+            bool TrySkyFlipDays(string b1, string b2, out double skyDays)
+            {
+                skyDays = 0.0;
+                if (!bodyOrbits.TryGetValue(b1, out var o1) || !bodyOrbits.TryGetValue(b2, out var o2)) return false;
+                double r1 = o1.phaseDeg * Math.PI / 180.0;
+                double x1 = o1.orbitAu * Math.Cos(r1), y1 = o1.orbitAu * Math.Sin(r1);
+                if (!string.IsNullOrEmpty(o1.parent) && bodyOrbits.TryGetValue(o1.parent, out var p1))
+                {
+                    double pr = p1.phaseDeg * Math.PI / 180.0;
+                    x1 += p1.orbitAu * Math.Cos(pr); y1 += p1.orbitAu * Math.Sin(pr);
+                }
+                double r2 = o2.phaseDeg * Math.PI / 180.0;
+                double x2 = o2.orbitAu * Math.Cos(r2), y2 = o2.orbitAu * Math.Sin(r2);
+                if (!string.IsNullOrEmpty(o2.parent) && bodyOrbits.TryGetValue(o2.parent, out var p2))
+                {
+                    double pr = p2.phaseDeg * Math.PI / 180.0;
+                    x2 += p2.orbitAu * Math.Cos(pr); y2 += p2.orbitAu * Math.Sin(pr);
+                }
+                double dx = x2 - x1, dy = y2 - y1;
+                double distM = Math.Max(1e6, Math.Sqrt(dx * dx + dy * dy) * 149_597_870_700.0);
+                skyDays = (2.0 * Math.Sqrt(distM / 9.80665)) / 86400.0;
+                return true;
+            }
+
             foreach (var kv in doc["entries"].AsObject())
             {
                 var entry = kv.Value;
@@ -171,19 +217,38 @@ namespace TacSim.UI
                 {
                     string from = def.Str("from", def.Str("origin", string.Empty));
                     string to = def.Str("to", def.Str("destination", string.Empty));
-                    double durS = def.Double("duration_seconds", 0.0);
+                    double totalDays = 0.0;
                     var legs = def["legs"].AsArray();
-                    if (durS <= 0.0 && legs != null)
+                    if (legs != null && legs.Count > 0)
                     {
+                        string curLoc = from;
                         for (int i = 0; i < legs.Count; i++)
-                            durS += legs[i].Double("base_s", 0.0);
+                        {
+                            string nextLoc = legs[i].Str("to", string.Empty);
+                            bodyByLoc.TryGetValue(curLoc, out string b1);
+                            bodyByLoc.TryGetValue(nextLoc, out string b2);
+                            if (!string.IsNullOrEmpty(b1) && !string.IsNullOrEmpty(b2) && b1 != b2 && TrySkyFlipDays(b1, b2, out double sd))
+                                totalDays += sd;
+                            else
+                                totalDays += legs[i].Double("base_s", 0.0) / 86400.0;
+                            if (!string.IsNullOrEmpty(nextLoc)) curLoc = nextLoc;
+                        }
                     }
-                    if (!string.IsNullOrEmpty(from) && !string.IsNullOrEmpty(to) && durS > 0.0)
+                    else
+                    {
+                        double durS = def.Double("duration_seconds", 0.0);
+                        bodyByLoc.TryGetValue(from, out string b1);
+                        bodyByLoc.TryGetValue(to, out string b2);
+                        if (!string.IsNullOrEmpty(b1) && !string.IsNullOrEmpty(b2) && b1 != b2 && TrySkyFlipDays(b1, b2, out double sd))
+                            totalDays = sd;
+                        else
+                            totalDays = durS / 86400.0;
+                    }
+                    if (!string.IsNullOrEmpty(from) && !string.IsNullOrEmpty(to) && totalDays > 0.0)
                     {
                         string key = from + "->" + to;
-                        double days = durS / 86400.0;
-                        if (!routeDaysByPair.TryGetValue(key, out double existing) || days < existing)
-                            routeDaysByPair[key] = days;
+                        if (!routeDaysByPair.TryGetValue(key, out double existing) || totalDays < existing)
+                            routeDaysByPair[key] = totalDays;
                     }
                 }
                 else if (kind == "port")
@@ -261,7 +326,9 @@ namespace TacSim.UI
                 var hold = TacSimContentStudioModel.ComputeHoldStowage(massKg, volL, stow);
                 bool useDrayP = hold.DrayMaxUnits == 0 && hold.DrayPMaxUnits > 0;
                 int cap = useDrayP ? hold.DrayPMaxUnits : Math.Max(1, hold.DrayMaxUnits);
-                int fullProfit = (int)Math.Round(unitMargin * cap, MidpointRounding.AwayFromZero);
+                // B-133: cap saleable load by destination bid intake when intake is declared.
+                int tradeableUnits = bestSell.Intake > 0 ? Math.Min(cap, bestSell.Intake) : cap;
+                int fullProfit = (int)Math.Round(unitMargin * tradeableUnits, MidpointRounding.AwayFromZero);
 
                 locByPort.TryGetValue(bestBuy.PortId, out string buyLoc);
                 locByPort.TryGetValue(bestSell.PortId, out string sellLoc);

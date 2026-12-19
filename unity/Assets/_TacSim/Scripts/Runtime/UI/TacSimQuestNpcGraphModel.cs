@@ -285,7 +285,7 @@ namespace TacSim.UI
 
             list.Add(Make("Persona", npc.Persona, TacSimContentStudioModel.MaxNpcPersonaBytes));
             list.Add(Make("Background", npc.Background, TacSimContentStudioModel.MaxNpcBackgroundBytes));
-            list.Add(Make("Speech Style", npc.SpeechStyle, 512));
+            list.Add(Make("Speech Style", npc.SpeechStyle, TacSimContentStudioModel.MaxNpcSpeechBytes));
             return list;
         }
 

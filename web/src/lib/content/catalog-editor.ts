@@ -242,18 +242,77 @@ export function detectComponentDocShape(doc: JsonValue | null): ComponentDocShap
   return "unknown";
 }
 
+/** Canonical direct-fire hit curve from `crates/tacsim/content/resolution.json`. */
+export const ENGINE_HIT_CURVE: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [250, 50],
+  [500, 150],
+  [1000, 350],
+  [2000, 600],
+  [4000, 820],
+  [8000, 940],
+  [16000, 980],
+];
+export const ENGINE_HIT_P_MIN_PERMILLE = 10;
+export const ENGINE_HIT_P_MAX_PERMILLE = 950;
+
 /**
- * 2D Rayleigh circular hit probability against a nominal vehicle target radius (default 2.5 m).
- * `P(r <= R) = 1 - exp(-R^2 / (2 * sigma^2))`.
+ * Interpolate `crates/tacsim/content/resolution.json` `hit_curve` at
+ * `x_permille = floor(angular_urad * 1000 / error_urad)`, clamped to `[10, 950]` permille.
+ */
+export function evaluateEngineHitPermille(xPermille: number): number {
+  if (!Number.isFinite(xPermille) || xPermille <= 0) return ENGINE_HIT_P_MIN_PERMILLE;
+  const x = Math.floor(xPermille);
+  for (let i = 1; i < ENGINE_HIT_CURVE.length; i++) {
+    const [x0, y0] = ENGINE_HIT_CURVE[i - 1]!;
+    const [x1, y1] = ENGINE_HIT_CURVE[i]!;
+    if (x <= x1) {
+      const span = Math.max(1, x1 - x0);
+      const raw = y0 + Math.floor(((y1 - y0) * (x - x0)) / span);
+      return Math.max(ENGINE_HIT_P_MIN_PERMILLE, Math.min(ENGINE_HIT_P_MAX_PERMILLE, raw));
+    }
+  }
+  return ENGINE_HIT_P_MAX_PERMILLE;
+}
+
+/**
+ * Exact direct-fire hit probability (%) matching `crates/tacsim/src/arena/resolution.rs`:
+ * `angular_urad = floor(target_width_cm * 1_000_000 / range_cm)`,
+ * `error_urad = dispersion_mrad * 1000 + gunnery_mrad * 1000`,
+ * `x_permille = floor(angular_urad * 1000 / error_urad)`.
+ */
+export function computeEngineHitProbPct(
+  rangeM: number,
+  dispersionMrad: number,
+  targetWidthM = 3.5,
+  gunneryMrad = 1,
+): number {
+  if (!Number.isFinite(rangeM) || rangeM <= 0) return Math.round(ENGINE_HIT_P_MAX_PERMILLE / 10);
+  const safeWidthCm = Math.max(1, Math.round((Number.isFinite(targetWidthM) && targetWidthM > 0 ? targetWidthM : 3.5) * 100));
+  const safeRangeCm = Math.max(1, Math.round(rangeM * 100));
+  const angularUrad = Math.floor((safeWidthCm * 1_000_000) / safeRangeCm);
+  const safeDisp = Number.isFinite(dispersionMrad) && dispersionMrad > 0 ? dispersionMrad : 0;
+  const safeGun = Number.isFinite(gunneryMrad) && gunneryMrad > 0 ? gunneryMrad : 0;
+  const errorUrad = Math.max(1, Math.round((safeDisp + safeGun) * 1000));
+  const xPermille = Math.floor((angularUrad * 1000) / errorUrad);
+  return Math.round(evaluateEngineHitPermille(xPermille) / 10);
+}
+
+/**
+ * Direct-fire hit probability (%) from dispersion radius vs target radius,
+ * backed by the canonical `resolution.json` `hit_curve` (`x = angular / error`).
  */
 export function computeCircularHitProbPct(
   dispersionRadiusM: number,
   targetRadiusM = 2.5,
 ): number {
-  if (!Number.isFinite(dispersionRadiusM) || dispersionRadiusM <= 0.01) return 100;
-  const safeTarget = Number.isFinite(targetRadiusM) && targetRadiusM > 0 ? targetRadiusM : 2.5;
-  const prob = 1 - Math.exp(-(safeTarget * safeTarget) / (2 * dispersionRadiusM * dispersionRadiusM));
-  return Math.max(1, Math.min(100, Math.round(prob * 100)));
+  if (!Number.isFinite(dispersionRadiusM) || dispersionRadiusM <= 0.01) {
+    return Math.round(ENGINE_HIT_P_MAX_PERMILLE / 10);
+  }
+  const safeTargetWidthM =
+    (Number.isFinite(targetRadiusM) && targetRadiusM > 0 ? targetRadiusM : 2.5) * 2;
+  const xPermille = Math.floor((safeTargetWidthM * 1000) / dispersionRadiusM);
+  return Math.round(evaluateEngineHitPermille(xPermille) / 10);
 }
 
 /** Compute weapon range bands, 1σ dispersion radius, flight time, RPM, and heat/min. */

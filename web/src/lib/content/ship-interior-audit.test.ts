@@ -60,8 +60,8 @@ describe("ship-interior-audit", () => {
     expect(rep.unreachableRoomIds).toEqual(["engineering"]);
     expect(rep.asymmetricHatches).toEqual([{ fromRoomId: "airlock", toRoomId: "bridge" }]);
     expect(rep.berthsInSync).toBe(false);
-    // 480 kg / (4 berths * 2 kg/day) = 60 days
-    expect(rep.crewEnduranceDays).toBe(60);
+    // 480 kg / (4 berths * 4 kg/day) = 30 days
+    expect(rep.crewEnduranceDays).toBe(30);
     expect(rep.payloadMarginKg).toBe(120);
 
     const fixed1 = repairShipReturnHatch(doc, "airlock", "bridge");
@@ -131,7 +131,8 @@ describe("ship-interior-audit", () => {
     expect(rep.unreachableRoomIds).toEqual([]);
     expect(rep.bayRoomCount).toBe(1);
     expect(rep.provisionsMassKg).toBe(480);
-    expect(rep.crewEnduranceDays).toBe(120);
+    // 480 kg / (2 berths * 4 kg/day) = 60 days
+    expect(rep.crewEnduranceDays).toBe(60);
     expect(rep.errorCount).toBe(0);
     expect(rep.warningCount).toBe(0);
     expect(rep.readinessScore).toBe(100);

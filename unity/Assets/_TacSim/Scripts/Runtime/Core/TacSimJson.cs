@@ -84,6 +84,7 @@ namespace TacSim.Core
         public bool IsNull => Kind == JsonKind.Null;
         public bool IsObject => Kind == JsonKind.Object;
         public bool IsArray => Kind == JsonKind.Array;
+        public bool IsNumber => Kind == JsonKind.Int || Kind == JsonKind.Float;
 
         public bool AsBool(bool fallback = false)
         {
@@ -141,6 +142,34 @@ namespace TacSim.Core
                 IsFiniteDouble(p))
                 return p;
             return fallback;
+        }
+
+        /// <summary>Strict JSON number read that never coerces numeric strings (matching JS typeof === "number").</summary>
+        public double AsStrictDouble(double fallback = 0.0)
+        {
+            if (Kind == JsonKind.Float)
+                return IsFiniteDouble(_floatVal) ? _floatVal : fallback;
+            if (Kind == JsonKind.Int)
+                return _hasUlongVal ? (double)_ulongVal : _intVal;
+            return fallback;
+        }
+
+        /// <summary>Strict JSON integer read that never coerces numeric strings.</summary>
+        public long AsStrictLong(long fallback = 0)
+        {
+            if (Kind == JsonKind.Int) return _hasUlongVal ? long.MaxValue : _intVal;
+            if (Kind == JsonKind.Float)
+                return TryDoubleToLong(_floatVal, out long lv) ? lv : fallback;
+            return fallback;
+        }
+
+        /// <summary>Strict JSON 32-bit integer read that never coerces numeric strings.</summary>
+        public int AsStrictInt(int fallback = 0)
+        {
+            long v = AsStrictLong(fallback);
+            if (v < int.MinValue || v > int.MaxValue)
+                return fallback;
+            return (int)v;
         }
 
         public float AsFloat(float fallback = 0f) => (float)AsDouble(fallback);
@@ -209,6 +238,9 @@ namespace TacSim.Core
         public ulong ULong(string key, ulong fallback = 0) => this[key].AsULong(fallback);
         public int Int(string key, int fallback = 0) => this[key].AsInt(fallback);
         public double Double(string key, double fallback = 0.0) => this[key].AsDouble(fallback);
+        public double StrictDouble(string key, double fallback = 0.0) => this[key].AsStrictDouble(fallback);
+        public long StrictLong(string key, long fallback = 0) => this[key].AsStrictLong(fallback);
+        public int StrictInt(string key, int fallback = 0) => this[key].AsStrictInt(fallback);
         public float Float(string key, float fallback = 0f) => this[key].AsFloat(fallback);
         public bool Bool(string key, bool fallback = false) => this[key].AsBool(fallback);
 

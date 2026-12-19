@@ -3,6 +3,7 @@
 // (parity with web relay-conduct-studio.ts, Content Studio PR 32).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -103,10 +104,13 @@ namespace TacSim.UI
             var govs = billing.IsObject ? billing["governments"].AsArray() : null;
             rep.GovernmentCount = govs != null ? govs.Count : 0;
 
-            if (rep.BytesPerUnit <= 0) rep.Warnings.Add("bytes_per_unit must be positive.");
+            int shortMsgBytes = policy.IsObject ? Math.Max(0, policy.Int("short_message_bytes", 1024)) : 1024;
+            if (rep.BytesPerUnit != 128) rep.Warnings.Add("bytes_per_unit must be 128 (fixed runtime constant).");
+            if (shortMsgBytes != 1024) rep.Warnings.Add("short_message_bytes must be 1024 (fixed runtime constant).");
+            if (rep.BurstUnits < 8 || rep.BurstUnits > 1_000_000) rep.Warnings.Add("burst_units must be within 8..=1,000,000.");
             if (durS > periodS) rep.Warnings.Add("window_duration_s exceeds window_period_s.");
-            if (rPri < rStd) rep.Warnings.Add("Retail priority tariff is below standard tariff.");
-            if (bPri < bStd || bSov < bPri) rep.Warnings.Add("Billing tariff ladder must satisfy standard <= priority <= sovereign.");
+            if (rPri <= rStd) rep.Warnings.Add("Retail priority tariff must strictly exceed standard tariff.");
+            if (bPri <= bStd || bSov <= bPri) rep.Warnings.Add("Billing tariff ladder must satisfy standard < priority < sovereign.");
             return rep;
         }
 
@@ -186,17 +190,17 @@ namespace TacSim.UI
             var billing = doc["billing"];
             var tariff = billing.IsObject ? billing["tariff"] : null;
 
-            int bytesPerUnit = policy.IsObject ? policy.Int("bytes_per_unit", 0) : 0;
-            int shortMsgBytes = policy.IsObject ? policy.Int("short_message_bytes", 0) : 0;
-            int burstUnits = policy.IsObject ? policy.Int("burst_units", 0) : 0;
-            int stdDelayS = policy.IsObject ? policy.Int("standard_delay_s", 60) : 60;
-            int defMinS = policy.IsObject ? policy.Int("deferred_min_s", 7200) : 7200;
-            int periodS = policy.IsObject ? policy.Int("window_period_s", 86400) : 86400;
-            int startS = policy.IsObject ? policy.Int("window_start_s", 0) : 0;
-            int durS = policy.IsObject ? policy.Int("window_duration_s", 3600) : 3600;
+            int bytesPerUnit = policy.IsObject ? policy.StrictInt("bytes_per_unit", 0) : 0;
+            int shortMsgBytes = policy.IsObject ? policy.StrictInt("short_message_bytes", 0) : 0;
+            int burstUnits = policy.IsObject ? policy.StrictInt("burst_units", 0) : 0;
+            int stdDelayS = policy.IsObject ? policy.StrictInt("standard_delay_s", 60) : 60;
+            int defMinS = policy.IsObject ? policy.StrictInt("deferred_min_s", 7200) : 7200;
+            int periodS = policy.IsObject ? policy.StrictInt("window_period_s", 86400) : 86400;
+            int startS = policy.IsObject ? policy.StrictInt("window_start_s", 0) : 0;
+            int durS = policy.IsObject ? policy.StrictInt("window_duration_s", 3600) : 3600;
 
-            if (bytesPerUnit <= 0 || burstUnits <= 0)
-                AddFinding(rep.Findings, true, "INVALID_UNIT_OR_BURST", $"bytes_per_unit ({bytesPerUnit}) and burst_units ({burstUnits}) must both be positive.");
+            if (bytesPerUnit != 128 || shortMsgBytes != 1024 || burstUnits < 8 || burstUnits > 1_000_000)
+                AddFinding(rep.Findings, true, "INVALID_UNIT_OR_BURST", $"Relay policy requires bytes_per_unit=128 (got {bytesPerUnit}), short_message_bytes=1024 (got {shortMsgBytes}), and burst_units in 8..=1,000,000 (got {burstUnits}).");
 
             rep.BurstBytesCap = Math.Max(0, bytesPerUnit) * Math.Max(0, burstUnits);
             if (rep.BurstBytesCap > 0 && shortMsgBytes > rep.BurstBytesCap)
@@ -209,20 +213,20 @@ namespace TacSim.UI
             if (stdDelayS < 0 || defMinS <= stdDelayS)
                 AddFinding(rep.Findings, false, "INVERTED_DEFERRED_DELAY", $"standard_delay_s ({stdDelayS}s) must be non-negative and below deferred_min_s ({defMinS}s).");
 
-            long rStd = retail.IsObject ? retail.Long("standard_minor", 0) : 0;
-            long rPri = retail.IsObject ? retail.Long("priority_minor", 0) : 0;
+            long rStd = retail.IsObject ? retail.StrictLong("standard_minor", 0) : 0;
+            long rPri = retail.IsObject ? retail.StrictLong("priority_minor", 0) : 0;
             if (rStd <= 0 || rPri <= 0)
                 AddFinding(rep.Findings, true, "NON_POSITIVE_TARIFF", $"Retail tariffs (standard={rStd}, priority={rPri}) must both be positive.");
-            if (rPri < rStd)
-                AddFinding(rep.Findings, true, "INVERTED_RETAIL_TARIFF", $"Retail priority ({rPri}) is below standard ({rStd}).");
+            if (rPri <= rStd)
+                AddFinding(rep.Findings, true, "INVERTED_RETAIL_TARIFF", $"Retail priority ({rPri}) must strictly exceed standard ({rStd}).");
 
-            long bStd = tariff != null && tariff.IsObject ? tariff.Long("standard_minor", 0) : 0;
-            long bPri = tariff != null && tariff.IsObject ? tariff.Long("priority_minor", 0) : 0;
-            long bSov = tariff != null && tariff.IsObject ? tariff.Long("sovereign_minor", 0) : 0;
+            long bStd = tariff != null && tariff.IsObject ? tariff.StrictLong("standard_minor", 0) : 0;
+            long bPri = tariff != null && tariff.IsObject ? tariff.StrictLong("priority_minor", 0) : 0;
+            long bSov = tariff != null && tariff.IsObject ? tariff.StrictLong("sovereign_minor", 0) : 0;
             if (bStd <= 0 || bPri <= 0 || bSov <= 0)
                 AddFinding(rep.Findings, true, "NON_POSITIVE_TARIFF", $"Billing tariff tiers ({bStd}/{bPri}/{bSov}) must all be positive.");
-            if (bPri < bStd || bSov < bPri)
-                AddFinding(rep.Findings, true, "INVERTED_BILLING_LADDER", $"Billing tariff ladder ({bStd}/{bPri}/{bSov}) must satisfy standard <= priority <= sovereign.");
+            if (bPri <= bStd || bSov <= bPri)
+                AddFinding(rep.Findings, true, "INVERTED_BILLING_LADDER", $"Billing tariff ladder ({bStd}/{bPri}/{bSov}) must satisfy standard < priority < sovereign.");
 
             var knownPorts = new HashSet<string>(StringComparer.Ordinal);
             if (catalog != null && catalog.Ports != null)
@@ -264,11 +268,10 @@ namespace TacSim.UI
             if (!next["policy"].IsObject) next["policy"] = JsonNode.NewObject();
             var policy = next["policy"];
             int bytesPerUnit = policy.Int("bytes_per_unit", 0);
-            if (bytesPerUnit <= 0) { bytesPerUnit = 128; policy["bytes_per_unit"] = JsonNode.FromLong(128); fixes++; }
+            if (bytesPerUnit != 128) { bytesPerUnit = 128; policy["bytes_per_unit"] = JsonNode.FromLong(128); fixes++; }
             int burstUnits = policy.Int("burst_units", 0);
-            if (burstUnits <= 0) { burstUnits = 8; policy["burst_units"] = JsonNode.FromLong(8); fixes++; }
-            int burstCap = bytesPerUnit * burstUnits;
-            if (policy.Int("short_message_bytes", burstCap) > burstCap) { policy["short_message_bytes"] = JsonNode.FromLong(burstCap); fixes++; }
+            if (burstUnits < 8 || burstUnits > 1_000_000) { burstUnits = burstUnits < 8 ? 8 : 1_000_000; policy["burst_units"] = JsonNode.FromLong(burstUnits); fixes++; }
+            if (policy.Int("short_message_bytes", 0) != 1024) { policy["short_message_bytes"] = JsonNode.FromLong(1024); fixes++; }
             int periodS = policy.Int("window_period_s", 86400);
             if (periodS <= 0) { periodS = 86400; policy["window_period_s"] = JsonNode.FromLong(86400); fixes++; }
             int startS = policy.Int("window_start_s", 0);
@@ -289,7 +292,7 @@ namespace TacSim.UI
             long rStd = retail.Long("standard_minor", 0);
             if (rStd <= 0) { rStd = 100; retail["standard_minor"] = JsonNode.FromLong(rStd); fixes++; }
             long rPri = retail.Long("priority_minor", rStd * 5);
-            if (rPri <= 0 || rPri < rStd) { retail["priority_minor"] = JsonNode.FromLong(rStd * 5); fixes++; }
+            if (rPri <= 0 || rPri <= rStd) { retail["priority_minor"] = JsonNode.FromLong(Math.Max(rStd + 1, rStd * 5)); fixes++; }
 
             if (!next["billing"].IsObject) next["billing"] = JsonNode.NewObject();
             var billing = next["billing"];
@@ -299,8 +302,8 @@ namespace TacSim.UI
             if (bStd <= 0) { bStd = 2500; tariff["standard_minor"] = JsonNode.FromLong(bStd); fixes++; }
             long bPri = tariff.Long("priority_minor", bStd * 4);
             long bSov = tariff.Long("sovereign_minor", bPri * 5);
-            if (bPri <= 0 || bPri < bStd) { bPri = bStd * 4; tariff["priority_minor"] = JsonNode.FromLong(bPri); fixes++; }
-            if (bSov <= 0 || bSov < bPri) { bSov = bPri * 5; tariff["sovereign_minor"] = JsonNode.FromLong(bSov); fixes++; }
+            if (bPri <= 0 || bPri <= bStd) { bPri = Math.Max(bStd + 1, bStd * 4); tariff["priority_minor"] = JsonNode.FromLong(bPri); fixes++; }
+            if (bSov <= 0 || bSov <= bPri) { bSov = Math.Max(bPri + 1, bPri * 5); tariff["sovereign_minor"] = JsonNode.FromLong(bSov); fixes++; }
 
             var govs = billing["governments"].AsArray();
             if (govs != null)
@@ -379,9 +382,9 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(rep.CargoStowage) && accepts.Count > 0 && !accepts.Contains(rep.CargoStowage))
                         AddFinding(rep.Findings, true, "INCOMPATIBLE_CARGO_STOWAGE", $"Commodity \"{commodity}\" requires stowage \"{rep.CargoStowage}\".");
                     if (rep.CargoLimitMassKg > 0 && rep.CargoLotMassKg > rep.CargoLimitMassKg)
-                        AddFinding(rep.Findings, true, "CARGO_EXCEEDS_MASS_LIMIT", $"Cargo lot mass ({rep.CargoLotMassKg:0.#} kg) exceeds limit ({rep.CargoLimitMassKg:0.#} kg).");
+                        AddFinding(rep.Findings, true, "CARGO_EXCEEDS_MASS_LIMIT", string.Format(CultureInfo.InvariantCulture, "Cargo lot mass ({0:0.#} kg) exceeds limit ({1:0.#} kg).", rep.CargoLotMassKg, rep.CargoLimitMassKg));
                     if (rep.CargoLimitVolL > 0 && rep.CargoLotVolL > rep.CargoLimitVolL)
-                        AddFinding(rep.Findings, true, "CARGO_EXCEEDS_VOLUME_LIMIT", $"Cargo lot volume ({rep.CargoLotVolL:0.#} L) exceeds limit ({rep.CargoLimitVolL:0.#} L).");
+                        AddFinding(rep.Findings, true, "CARGO_EXCEEDS_VOLUME_LIMIT", string.Format(CultureInfo.InvariantCulture, "Cargo lot volume ({0:0.#} L) exceeds limit ({1:0.#} L).", rep.CargoLotVolL, rep.CargoLimitVolL));
                 }
             }
 

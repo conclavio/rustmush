@@ -16,8 +16,6 @@ export const DEFAULT_THEME_BANNED_TERMS: readonly string[] = [
   "android",
   "gravity plating",
   "you see",
-  "you feel",
-  "you hear",
 ];
 
 export interface ProseLintFinding {
@@ -128,7 +126,7 @@ export function lintStationProse(
         matchedTerm: "",
         message: `Room "${rm.name}" description is very short (${desc.length} chars).`,
       });
-    } else if (desc.length > 700) {
+    } else if (desc.length > 1200) {
       findings.push({
         severity: "warning",
         roomId: rm.id,

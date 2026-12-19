@@ -78,6 +78,7 @@ export function auditGoodsCatalog(doc: JsonValue | null): GoodsCatalogAuditRepor
     const rawStowage = typeof g.stowage === "string" ? g.stowage.trim() : "";
     const stowage = rawStowage || "stow.bulk";
     const goodClass = typeof g.class === "string" ? g.class : "trade";
+    const isHullKit = goodClass === "kit" || stowage === "stow.kit";
     const measures = asRecord(g.measures);
     const massKg = typeof measures["si.mass_kg"] === "number" ? measures["si.mass_kg"] : 0;
     const volumeL = typeof measures["si.volume_l"] === "number" ? measures["si.volume_l"] : 0;
@@ -119,7 +120,7 @@ export function auditGoodsCatalog(doc: JsonValue | null): GoodsCatalogAuditRepor
         message: `${label} has non-positive reference_major (${referenceMajor}).`,
       });
     }
-    if (massKg <= 0 || volumeL <= 0) {
+    if (!isHullKit && (massKg <= 0 || volumeL <= 0)) {
       findings.push({
         severity: "error",
         code: "INVALID_MEASURES",
@@ -130,11 +131,13 @@ export function auditGoodsCatalog(doc: JsonValue | null): GoodsCatalogAuditRepor
 
     const safeMass = Math.max(0.01, massKg);
     const safeVol = Math.max(0.01, volumeL);
-    const rawDensity = safeMass / safeVol;
-    const bulkDensityKgPerL = Number(rawDensity.toFixed(2));
-    const crPerTonne = Number(((Math.max(0, referenceMajor) / safeMass) * 1000).toFixed(1));
+    const rawDensity = isHullKit ? 0 : safeMass / safeVol;
+    const bulkDensityKgPerL = isHullKit ? 0 : Number(rawDensity.toFixed(2));
+    const crPerTonne = isHullKit
+      ? 0
+      : Number(((Math.max(0, referenceMajor) / safeMass) * 1000).toFixed(1));
 
-    if (massKg > 0 && volumeL > 0 && (rawDensity > 25 || rawDensity < 0.01)) {
+    if (!isHullKit && massKg > 0 && volumeL > 0 && (rawDensity > 25 || rawDensity < 0.01)) {
       findings.push({
         severity: "warning",
         code: "EXTREME_BULK_DENSITY",
@@ -143,9 +146,14 @@ export function auditGoodsCatalog(doc: JsonValue | null): GoodsCatalogAuditRepor
       });
     }
 
-    const stow = computeHoldStowage(safeMass, safeVol, stowage);
-    const drayHoldValueCr = Math.round(stow.drayMaxUnits * Math.max(0, referenceMajor));
+    const stow = isHullKit
+      ? { drayMaxUnits: 0, drayLimitingFactor: "kit" }
+      : computeHoldStowage(safeMass, safeVol, stowage);
+    const drayHoldValueCr = isHullKit
+      ? 0
+      : Math.round(stow.drayMaxUnits * Math.max(0, referenceMajor));
     if (
+      !isHullKit &&
       (stowage === "stow.bulk" || stowage === "stow.ore") &&
       goodClass === "trade" &&
       drayHoldValueCr > 250_000
@@ -241,16 +249,21 @@ export function repairInvalidGoodMeasures(doc: JsonValue): {
       g.reference_major = 10;
       fixedCount += 1;
     }
-    const measures = { ...asRecord(g.measures) };
-    if (typeof measures["si.mass_kg"] !== "number" || !Number.isFinite(measures["si.mass_kg"]) || measures["si.mass_kg"] <= 0) {
-      measures["si.mass_kg"] = 1000;
-      fixedCount += 1;
+    const isHullKit =
+      g.class === "kit" ||
+      (typeof g.stowage === "string" && g.stowage.trim() === "stow.kit");
+    if (!isHullKit) {
+      const measures = { ...asRecord(g.measures) };
+      if (typeof measures["si.mass_kg"] !== "number" || !Number.isFinite(measures["si.mass_kg"]) || measures["si.mass_kg"] <= 0) {
+        measures["si.mass_kg"] = 1000;
+        fixedCount += 1;
+      }
+      if (typeof measures["si.volume_l"] !== "number" || !Number.isFinite(measures["si.volume_l"]) || measures["si.volume_l"] <= 0) {
+        measures["si.volume_l"] = 1000;
+        fixedCount += 1;
+      }
+      g.measures = measures;
     }
-    if (typeof measures["si.volume_l"] !== "number" || !Number.isFinite(measures["si.volume_l"]) || measures["si.volume_l"] <= 0) {
-      measures["si.volume_l"] = 1000;
-      fixedCount += 1;
-    }
-    g.measures = measures;
     rawGoods[i] = g;
   }
 

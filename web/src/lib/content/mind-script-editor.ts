@@ -23,6 +23,7 @@ export interface MindScriptAnalysis {
   cardParams: string[];
   forbiddenSymbols: string[];
   apiCalls: string[];
+  unknownCalls: string[];
   traceTags: string[];
   estimatedOps: number;
   coreFits: CoreClassFit[];
@@ -34,7 +35,8 @@ export const MIND_SANDBOX_MAX_FUNCTIONS = 32;
 export const MIND_SANDBOX_MAX_MEMORY_KEY_CHARS = 24;
 export const MIND_SANDBOX_MAX_MEMORY_KEYS_CLASS_III = 128;
 
-const KNOWN_MIND_APIS = [
+/** Exact free-function host API registered in `crates/tacsim/src/minds/mod.rs:1309-1377`. */
+export const KNOWN_MIND_APIS = [
   "space",
   "space_contact",
   "space_mount",
@@ -97,15 +99,39 @@ const KNOWN_MIND_APIS = [
   "clamp",
   "isqrt",
   "trace",
-  "move_to",
-  "stop",
-  "scan",
-  "mine",
-  "dock",
-  "undock",
-  "say",
-  "hail",
-];
+] as const;
+
+const KNOWN_MIND_API_SET = new Set<string>(KNOWN_MIND_APIS);
+
+const RHAI_BUILTIN_AND_KEYWORDS = new Set<string>([
+  "abs",
+  "min",
+  "max",
+  "to_int",
+  "to_float",
+  "to_string",
+  "type_of",
+  "len",
+  "print",
+  "debug",
+  "is_def_fn",
+  "is_def_var",
+  "exit",
+  "take",
+  "if",
+  "while",
+  "for",
+  "switch",
+  "return",
+  "throw",
+  "in",
+  "let",
+  "const",
+  "fn",
+  "private",
+  "try",
+  "catch",
+]);
 
 const FORBIDDEN_SANDBOX_CALLS = [
   "eval",
@@ -297,6 +323,39 @@ export function analyzeMindScript(source: string): MindScriptAnalysis {
     if (re.test(codeNoStrings)) apiCalls.push(api);
   }
 
+  const localFnSet = new Set(functions);
+  const forbiddenSet = new Set(FORBIDDEN_SANDBOX_CALLS);
+  const unknownCalls: string[] = [];
+  const callRe = /\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
+  m = callRe.exec(codeNoStrings);
+  while (m !== null) {
+    const name = m[1] ?? "";
+    const matchIdx = m.index;
+    // Inspect preceding non-whitespace character/token to skip method calls (`.foo(`), module calls (`stock::foo(`), and `fn foo(`.
+    let p = matchIdx - 1;
+    while (p >= 0 && /\s/.test(codeNoStrings[p]!)) p--;
+    const prevChar = p >= 0 ? codeNoStrings[p]! : "";
+    const isMethodOrModule = prevChar === "." || prevChar === ":";
+    const isFnDecl =
+      !isMethodOrModule &&
+      p >= 1 &&
+      codeNoStrings.slice(Math.max(0, p - 1), p + 1) === "fn" &&
+      (p - 2 < 0 || !/[A-Za-z0-9_]/.test(codeNoStrings[p - 2]!));
+    if (
+      name &&
+      !isMethodOrModule &&
+      !isFnDecl &&
+      !localFnSet.has(name) &&
+      !KNOWN_MIND_API_SET.has(name) &&
+      !RHAI_BUILTIN_AND_KEYWORDS.has(name) &&
+      !forbiddenSet.has(name) &&
+      !unknownCalls.includes(name)
+    ) {
+      unknownCalls.push(name);
+    }
+    m = callRe.exec(codeNoStrings);
+  }
+
   const traceTags: string[] = [];
   const traceRe = /\btrace\s*\(\s*"([^"]+)"\s*\)/g;
   m = traceRe.exec(codeOnly);
@@ -342,6 +401,11 @@ export function analyzeMindScript(source: string): MindScriptAnalysis {
       `Sandbox-disabled symbol(s) detected (${forbiddenSymbols.join(", ")}); script will fail seal or fault at runtime.`,
     );
   }
+  if (unknownCalls.length > 0) {
+    warnings.push(
+      `Unknown host function call(s) not registered in runtime (${unknownCalls.join(", ")}).`,
+    );
+  }
   if (functions.length > MIND_SANDBOX_MAX_FUNCTIONS) {
     warnings.push(
       `Script defines ${functions.length} functions, exceeding the D-UM-25 sandbox limit (${MIND_SANDBOX_MAX_FUNCTIONS}).`,
@@ -376,6 +440,7 @@ export function analyzeMindScript(source: string): MindScriptAnalysis {
     cardParams,
     forbiddenSymbols,
     apiCalls,
+    unknownCalls,
     traceTags,
     estimatedOps,
     coreFits,

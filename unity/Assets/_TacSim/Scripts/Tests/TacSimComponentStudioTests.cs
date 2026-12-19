@@ -13,11 +13,14 @@ namespace TacSim.Tests
         [Test]
         public void ComponentModel_ComputesBallisticsSensorSpaceMountRecipeTariffAndTools()
         {
-            // Weapon hit probability & band append
-            Assert.AreEqual(100, TacSimComponentStudioModel.ComputeCircularHitProbPct(0.0));
+            // Weapon hit probability & band append (resolution.json p_max = 950 permille -> 95%)
+            Assert.AreEqual(95, TacSimComponentStudioModel.ComputeCircularHitProbPct(0.0));
             int nearHit = TacSimComponentStudioModel.ComputeCircularHitProbPct(2.0);
             int farHit = TacSimComponentStudioModel.ComputeCircularHitProbPct(18.0);
             Assert.Greater(nearHit, farHit);
+            // Exact resolution.json curve check: 3.5m width at 1000m, 3 mrad dispersion (+1 mrad gunnery = 4 mrad)
+            // angular_urad = 3500, error_urad = 4000, x_permille = 875 -> lerp((500,150),(1000,350)) = 300 permille -> 30%
+            Assert.AreEqual(30, TacSimComponentStudioModel.ComputeEngineHitProbPct(1000.0, 3.0, 3.5));
 
             var weaponPack = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.cannon_105"" },
@@ -100,8 +103,8 @@ namespace TacSim.Tests
             Assert.AreEqual("battery", battery.RoleKind);
             Assert.That(battery.Highlights[0], Does.Contain("95000 cu"));
 
-            // Non-finite hit probability guard & no-op reference preservation on missing entry/template keys
-            Assert.AreEqual(100, TacSimComponentStudioModel.ComputeCircularHitProbPct(double.NaN));
+            // Non-finite hit probability guard (resolution.json p_max = 95%) & no-op reference preservation on missing entry/template keys
+            Assert.AreEqual(95, TacSimComponentStudioModel.ComputeCircularHitProbPct(double.NaN));
             Assert.AreSame(weaponPack, TacSimComponentStudioModel.AddWeaponBand(weaponPack, "tacsim.weapon.missing"));
             Assert.AreSame(weaponPack, TacSimComponentStudioModel.AdjustWeaponCycleMs(weaponPack, "tacsim.weapon.missing", 1000L));
             Assert.AreSame(weaponPack, TacSimComponentStudioModel.AddSpaceFitMount(weaponPack, "tacsim.space_fit.missing", "m1", "ref", 1));

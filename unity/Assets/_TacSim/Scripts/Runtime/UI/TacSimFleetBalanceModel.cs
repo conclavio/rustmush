@@ -144,7 +144,7 @@ namespace TacSim.UI
                 var r = report.Rows[i];
                 double med = classMedians.TryGetValue(r.UnitClass, out double m) ? m : 0.0;
                 if (med > 0.0 && r.TotalArmor > med * 2.2)
-                    r.Anomalies.Add($"Armor {(r.TotalArmor / med):0.0}x class median");
+                    r.Anomalies.Add(string.Format(CultureInfo.InvariantCulture, "Armor {0:0.0}x class median", r.TotalArmor / med));
                 if (!r.IsShip && r.WeaponCount == 0 && !IsNonCombatGroundId(r.UnitId))
                     r.Anomalies.Add("Combat unit has 0 mounted weapons");
                 if (r.IsShip && r.InteriorRoomCount == 0 && !r.UnitId.ToLowerInvariant().Contains("relay"))

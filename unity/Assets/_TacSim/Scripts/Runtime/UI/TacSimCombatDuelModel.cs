@@ -82,7 +82,32 @@ namespace TacSim.UI
 
     public static class TacSimCombatDuelModel
     {
-        public const double BeamArmorMultiplier = 0.2;
+        public const int BeamArmorPermille = 200; // crates/tacsim/src/arena/damage.rs:145
+        public const double BeamArmorMultiplier = BeamArmorPermille / 1000.0;
+
+        /// <summary>Exact per-hit armor spend and internal overflow matching crates/tacsim/src/arena/damage.rs:1026-1047.</summary>
+        public static void ResolveEngineHitDamage(int armorRemaining, int damage, bool isBeam, out int armorSpent, out int internalOverflow)
+        {
+            int room = Math.Max(0, armorRemaining);
+            int dmg = Math.Max(0, damage);
+            if (isBeam)
+            {
+                int against = (dmg * BeamArmorPermille) / 1000;
+                if (against < room)
+                {
+                    armorSpent = against;
+                    internalOverflow = 0;
+                    return;
+                }
+                int used = (room * 1000 + BeamArmorPermille - 1) / BeamArmorPermille;
+                armorSpent = room;
+                internalOverflow = Math.Max(0, dmg - used);
+                return;
+            }
+            int spent = Math.Min(dmg, room);
+            armorSpent = spent;
+            internalOverflow = Math.Max(0, dmg - spent);
+        }
 
         private static DuelWeaponSpec LookupWeapon(string refId, Dictionary<string, DuelWeaponSpec> overrides)
         {
@@ -150,12 +175,34 @@ namespace TacSim.UI
             return unit.Sections.Count > 0 && unit.Sections[0].Facets.Count > 0 ? unit.Sections[0].Facets[0].Armor : 80;
         }
 
+        private static double SilhouetteWidthForUnit(UnitShipModel unit, string facet)
+        {
+            if (unit != null && unit.Silhouettes != null)
+            {
+                string[] bands = string.Equals(facet, "side", StringComparison.Ordinal)
+                    ? new[] { "left", "right", "side" }
+                    : new[] { facet ?? "front" };
+                for (int b = 0; b < bands.Length; b++)
+                {
+                    for (int i = 0; i < unit.Silhouettes.Count; i++)
+                    {
+                        var sil = unit.Silhouettes[i];
+                        if (string.Equals(sil.Band, bands[b], StringComparison.Ordinal) && sil.WidthCm > 0)
+                            return sil.WidthCm / 100.0;
+                    }
+                }
+            }
+            if (unit != null && unit.IsShip) return 18.0;
+            return string.Equals(facet, "side", StringComparison.Ordinal) ? 7.0 : 3.5;
+        }
+
         public static DuelSimulationResult SimulateUnitDuel(
             UnitShipModel attacker,
             string targetPresetId = "line_tank",
             double rangeM = 1000.0,
             string targetFacet = "front",
-            Dictionary<string, DuelWeaponSpec> weaponOverrides = null)
+            Dictionary<string, DuelWeaponSpec> weaponOverrides = null,
+            UnitShipModel targetUnit = null)
         {
             var res = new DuelSimulationResult
             {
@@ -166,34 +213,51 @@ namespace TacSim.UI
 
             string targetLabel;
             int aFront, aSide, aRear, internals;
-            double radius;
-            switch (targetPresetId)
+            double frontWidthM, sideWidthM, rearWidthM;
+            if (targetUnit != null)
             {
-                case "heavy_mk1":
-                    targetLabel = "Heavy Tank Mk1"; aFront = 700; aSide = 450; aRear = 250; internals = 320; radius = 3.0; break;
-                case "scout_mk1":
-                    targetLabel = "Scout Recon Mk1"; aFront = 200; aSide = 140; aRear = 100; internals = 120; radius = 2.0; break;
-                case "biped_mk1":
-                    targetLabel = "Biped Walker Mk1"; aFront = 450; aSide = 300; aRear = 220; internals = 260; radius = 2.6; break;
-                case "dray":
-                    targetLabel = "Dray Bulk Hauler"; aFront = 120; aSide = 80; aRear = 60; internals = 600; radius = 6.0; break;
-                case "corvette":
-                    targetLabel = "Customs Corvette"; aFront = 120; aSide = 80; aRear = 60; internals = 600; radius = 8.0; break;
-                case "mirror":
-                    targetLabel = (string.IsNullOrEmpty(attacker.Label) ? attacker.UnitId : attacker.Label) + " (Mirror)";
-                    aFront = FacetArmorForUnit(attacker, "front");
-                    aSide = FacetArmorForUnit(attacker, "side");
-                    aRear = FacetArmorForUnit(attacker, "rear");
-                    internals = attacker.Sections.Count > 0 ? Math.Max(40, attacker.Sections[0].Internals) : 160;
-                    radius = attacker.IsShip ? 6.5 : 2.5;
-                    break;
-                default:
-                    targetLabel = "Line Tank"; aFront = 400; aSide = 250; aRear = 150; internals = 200; radius = 2.5; break;
+                targetLabel = string.IsNullOrEmpty(targetUnit.Label) ? targetUnit.UnitId : targetUnit.Label;
+                aFront = FacetArmorForUnit(targetUnit, "front");
+                aSide = FacetArmorForUnit(targetUnit, "side");
+                aRear = FacetArmorForUnit(targetUnit, "rear");
+                internals = targetUnit.Sections.Count > 0 ? Math.Max(40, targetUnit.Sections[0].Internals) : 160;
+                frontWidthM = SilhouetteWidthForUnit(targetUnit, "front");
+                sideWidthM = SilhouetteWidthForUnit(targetUnit, "side");
+                rearWidthM = SilhouetteWidthForUnit(targetUnit, "rear");
+            }
+            else
+            {
+                switch (targetPresetId)
+                {
+                    case "heavy_mk1":
+                        targetLabel = "Heavy Tank Mk1"; aFront = 700; aSide = 450; aRear = 250; internals = 320; frontWidthM = 4.0; sideWidthM = 7.5; rearWidthM = 4.0; break;
+                    case "scout_mk1":
+                        targetLabel = "Scout Recon Mk1"; aFront = 200; aSide = 140; aRear = 100; internals = 120; frontWidthM = 2.4; sideWidthM = 4.8; rearWidthM = 2.4; break;
+                    case "biped_mk1":
+                        targetLabel = "Biped Walker Mk1"; aFront = 450; aSide = 300; aRear = 220; internals = 260; frontWidthM = 5.2; sideWidthM = 5.2; rearWidthM = 5.2; break;
+                    case "dray":
+                        targetLabel = "Dray Bulk Hauler"; aFront = 120; aSide = 80; aRear = 60; internals = 600; frontWidthM = 18.0; sideWidthM = 60.0; rearWidthM = 18.0; break;
+                    case "corvette":
+                        targetLabel = "Customs Corvette"; aFront = 120; aSide = 80; aRear = 60; internals = 600; frontWidthM = 18.0; sideWidthM = 60.0; rearWidthM = 18.0; break;
+                    case "mirror":
+                        targetLabel = (string.IsNullOrEmpty(attacker.Label) ? attacker.UnitId : attacker.Label) + " (Mirror)";
+                        aFront = FacetArmorForUnit(attacker, "front");
+                        aSide = FacetArmorForUnit(attacker, "side");
+                        aRear = FacetArmorForUnit(attacker, "rear");
+                        internals = attacker.Sections.Count > 0 ? Math.Max(40, attacker.Sections[0].Internals) : 160;
+                        frontWidthM = SilhouetteWidthForUnit(attacker, "front");
+                        sideWidthM = SilhouetteWidthForUnit(attacker, "side");
+                        rearWidthM = SilhouetteWidthForUnit(attacker, "rear");
+                        break;
+                    default:
+                        targetLabel = "Line Tank"; aFront = 400; aSide = 250; aRear = 150; internals = 200; frontWidthM = 3.5; sideWidthM = 7.0; rearWidthM = 3.5; break;
+                }
             }
 
             res.TargetLabel = targetLabel;
             res.TargetArmor = targetFacet == "side" ? aSide : (targetFacet == "rear" ? aRear : aFront);
             res.TargetInternals = internals;
+            double targetWidthM = targetFacet == "side" ? sideWidthM : (targetFacet == "rear" ? rearWidthM : frontWidthM);
 
             double totalEffDps = 0.0;
             double totalArmorEffDps = 0.0;
@@ -207,8 +271,7 @@ namespace TacSim.UI
                 var wp = LookupWeapon(comp.RefId, weaponOverrides);
                 bool inRange = res.RangeM <= wp.MaxRangeM;
                 double mrad = res.RangeM <= wp.InnerRangeM ? wp.InnerMrad : wp.OuterMrad;
-                double sigmaM = (res.RangeM * mrad) / 1000.0;
-                int hitPct = inRange ? TacSimComponentStudioModel.ComputeCircularHitProbPct(sigmaM, radius) : 0;
+                int hitPct = inRange ? TacSimComponentStudioModel.ComputeEngineHitProbPct(res.RangeM, mrad, targetWidthM) : 0;
                 double cycleS = Math.Max(1.0, wp.CycleMs / 1000.0);
                 int burst = Math.Max(1, wp.Burst);
                 double dmg = Math.Max(0.0, wp.Damage);
@@ -286,14 +349,14 @@ namespace TacSim.UI
 
             int ownFront = FacetArmorForUnit(attacker, "front");
             int ownSide = FacetArmorForUnit(attacker, "side");
-            double ownRadius = attacker.IsShip ? 6.5 : 2.5;
+            double ownFrontWidthM = SilhouetteWidthForUnit(attacker, "front");
             string[] benchIds = { "tacsim.weapon.cannon_105", "tacsim.weapon.autocannon_30", "tacsim.weapon.laser_mk1" };
             for (int b = 0; b < benchIds.Length; b++)
             {
                 var wp = LookupWeapon(benchIds[b], weaponOverrides);
                 bool inRange = res.RangeM <= wp.MaxRangeM;
                 double mrad = res.RangeM <= wp.InnerRangeM ? wp.InnerMrad : wp.OuterMrad;
-                int hitPct = inRange ? TacSimComponentStudioModel.ComputeCircularHitProbPct((res.RangeM * mrad) / 1000.0, ownRadius) : 0;
+                int hitPct = inRange ? TacSimComponentStudioModel.ComputeEngineHitProbPct(res.RangeM, mrad, ownFrontWidthM) : 0;
                 double rawDps = (Math.Max(0.0, wp.Damage) * Math.Max(1, wp.Burst)) / Math.Max(1.0, wp.CycleMs / 1000.0);
                 double effDps = Math.Round(rawDps * (hitPct / 100.0), 2, MidpointRounding.AwayFromZero);
                 double armorMult = wp.Delivery == "beam" ? BeamArmorMultiplier : 1.0;

@@ -85,6 +85,7 @@ namespace TacSim.UI
 
             var entries = doc["entries"].AsObject();
             var locationIds = new HashSet<string>(StringComparer.Ordinal);
+            var bodyByLoc = new Dictionary<string, string>(StringComparer.Ordinal);
             var routeIds = new HashSet<string>(StringComparer.Ordinal);
             var rawPorts = new List<KeyValuePair<string, JsonNode>>();
             var rawRoutes = new List<RawRoute>();
@@ -96,9 +97,11 @@ namespace TacSim.UI
                 var def = kv.Value["def"];
                 if (!def.IsObject) continue;
 
-                if (kind == "location")
+                if (kind == "location" || kind == "place")
                 {
                     locationIds.Add(kv.Key);
+                    string body = def.Str("body", string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(body)) bodyByLoc[kv.Key] = body;
                 }
                 else if (kind == "port")
                 {
@@ -200,8 +203,12 @@ namespace TacSim.UI
                 double diff = Math.Abs(bestFwd.DurationSeconds - bestRev.DurationSeconds);
                 int deltaPct = maxDur > 0.0 ? (int)Math.Round(diff / maxDur * 100.0, MidpointRounding.AwayFromZero) : 0;
                 bool propMismatch = Math.Abs(bestFwd.Propellant - bestRev.Propellant) > 0.001;
+                bodyByLoc.TryGetValue(r.From, out string fromBody);
+                bodyByLoc.TryGetValue(r.To, out string toBody);
+                bool isInterBody = !string.IsNullOrEmpty(fromBody) && !string.IsNullOrEmpty(toBody) &&
+                    !string.Equals(fromBody, toBody, StringComparison.Ordinal);
 
-                if ((deltaPct > 15 && diff >= 60.0) || propMismatch)
+                if ((!isInterBody && deltaPct > 15 && diff >= 60.0) || propMismatch)
                 {
                     rep.AsymmetricPairs.Add(new StudioAsymmetricRoutePair
                     {
@@ -368,65 +375,83 @@ namespace TacSim.UI
             var next = doc.Clone();
             var entries = next["entries"];
             if (!entries.IsObject) return next;
+            var bodyByLoc = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var kv in entries.AsObject())
+            {
+                if (!kv.Value.IsObject) continue;
+                string kind = kv.Value.Str("kind", string.Empty);
+                if ((kind == "location" || kind == "place") && kv.Value["def"].IsObject)
+                {
+                    string body = kv.Value["def"].Str("body", string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(body)) bodyByLoc[kv.Key] = body;
+                }
+            }
 
             for (int i = 0; i < rep.AsymmetricPairs.Count; i++)
             {
                 var p = rep.AsymmetricPairs[i];
+                bodyByLoc.TryGetValue(p.FromLocation, out string fromBody);
+                bodyByLoc.TryGetValue(p.ToLocation, out string toBody);
+                bool isInterBody = !string.IsNullOrEmpty(fromBody) && !string.IsNullOrEmpty(toBody) &&
+                    !string.Equals(fromBody, toBody, StringComparison.Ordinal);
                 long avgSec = Math.Max(1L, (long)Math.Round((p.ForwardSeconds + p.ReverseSeconds) / 2.0, MidpointRounding.AwayFromZero));
                 long avgProp = Math.Max(0L, (long)Math.Round((p.ForwardPropellant + p.ReversePropellant) / 2.0, MidpointRounding.AwayFromZero));
 
-                ApplyRouteSymmetry(entries[p.ForwardRouteId], avgSec, avgProp);
-                ApplyRouteSymmetry(entries[p.ReverseRouteId], avgSec, avgProp);
+                ApplyRouteSymmetry(entries[p.ForwardRouteId], avgSec, avgProp, isInterBody);
+                ApplyRouteSymmetry(entries[p.ReverseRouteId], avgSec, avgProp, isInterBody);
                 fixedCount++;
             }
 
             return next;
         }
 
-        private static void ApplyRouteSymmetry(JsonNode entry, long avgSec, long avgProp)
+        private static void ApplyRouteSymmetry(JsonNode entry, long avgSec, long avgProp, bool isInterBody)
         {
             if (entry == null || !entry.IsObject || entry.Str("kind", string.Empty) != "route") return;
             var def = entry["def"];
             if (!def.IsObject) return;
-            var legs = def["legs"].AsArray();
-            long targetTotal = (legs != null && legs.Count > 0) ? Math.Max(legs.Count, avgSec) : avgSec;
-            if (legs != null && legs.Count > 0)
+            if (!isInterBody)
             {
-                long prefix = 0L;
-                for (int i = 0; i < legs.Count - 1; i++)
+                var legs = def["legs"].AsArray();
+                long targetTotal = (legs != null && legs.Count > 0) ? Math.Max(legs.Count, avgSec) : avgSec;
+                if (legs != null && legs.Count > 0)
                 {
-                    if (legs[i].IsObject) prefix += Math.Max(0L, (long)Math.Round(legs[i].Double("base_s", 0.0), MidpointRounding.AwayFromZero));
-                }
-                if (targetTotal - prefix >= 1L)
-                {
-                    var last = legs[legs.Count - 1];
-                    if (last.IsObject) last["base_s"] = JsonNode.FromLong(targetTotal - prefix);
-                }
-                else
-                {
-                    double[] weights = new double[legs.Count];
-                    double weightSum = 0.0;
-                    for (int i = 0; i < legs.Count; i++)
-                    {
-                        double s = legs[i].IsObject ? legs[i].Double("base_s", 0.0) : 0.0;
-                        weights[i] = s > 0.0 ? s : 1.0;
-                        weightSum += weights[i];
-                    }
-                    long allocated = 0L;
+                    long prefix = 0L;
                     for (int i = 0; i < legs.Count - 1; i++)
                     {
-                        long remaining = legs.Count - 1 - i;
-                        long maxAllowed = targetTotal - allocated - remaining;
-                        long share = Math.Max(1L, Math.Min(maxAllowed, (long)Math.Round((weights[i] / weightSum) * targetTotal, MidpointRounding.AwayFromZero)));
-                        if (legs[i].IsObject) legs[i]["base_s"] = JsonNode.FromLong(share);
-                        allocated += share;
+                        if (legs[i].IsObject) prefix += Math.Max(0L, (long)Math.Round(legs[i].Double("base_s", 0.0), MidpointRounding.AwayFromZero));
                     }
-                    var last = legs[legs.Count - 1];
-                    if (last.IsObject) last["base_s"] = JsonNode.FromLong(Math.Max(1L, targetTotal - allocated));
+                    if (targetTotal - prefix >= 1L)
+                    {
+                        var last = legs[legs.Count - 1];
+                        if (last.IsObject) last["base_s"] = JsonNode.FromLong(targetTotal - prefix);
+                    }
+                    else
+                    {
+                        double[] weights = new double[legs.Count];
+                        double weightSum = 0.0;
+                        for (int i = 0; i < legs.Count; i++)
+                        {
+                            double s = legs[i].IsObject ? legs[i].Double("base_s", 0.0) : 0.0;
+                            weights[i] = s > 0.0 ? s : 1.0;
+                            weightSum += weights[i];
+                        }
+                        long allocated = 0L;
+                        for (int i = 0; i < legs.Count - 1; i++)
+                        {
+                            long remaining = legs.Count - 1 - i;
+                            long maxAllowed = targetTotal - allocated - remaining;
+                            long share = Math.Max(1L, Math.Min(maxAllowed, (long)Math.Round((weights[i] / weightSum) * targetTotal, MidpointRounding.AwayFromZero)));
+                            if (legs[i].IsObject) legs[i]["base_s"] = JsonNode.FromLong(share);
+                            allocated += share;
+                        }
+                        var last = legs[legs.Count - 1];
+                        if (last.IsObject) last["base_s"] = JsonNode.FromLong(Math.Max(1L, targetTotal - allocated));
+                    }
                 }
+                if (def["duration_seconds"] != null && !def["duration_seconds"].IsNull)
+                    def["duration_seconds"] = JsonNode.FromLong(targetTotal);
             }
-            if (def["duration_seconds"] != null && !def["duration_seconds"].IsNull)
-                def["duration_seconds"] = JsonNode.FromLong(targetTotal);
             if ((def["propellant"] != null && !def["propellant"].IsNull) || avgProp > 0L)
                 def["propellant"] = JsonNode.FromLong(avgProp);
         }

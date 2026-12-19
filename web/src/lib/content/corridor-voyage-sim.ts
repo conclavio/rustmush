@@ -357,7 +357,7 @@ export function simulateCorridorVoyages(
       volL: 1000,
       stowage: "",
     };
-    const unitsLoaded = Math.max(
+    const holdCapacityUnits = Math.max(
       1,
       Math.min(
         Math.floor(hull.holdMassKg / meta.massKg),
@@ -410,6 +410,12 @@ export function simulateCorridorVoyages(
     const cumulativeInterdiction = Number((path?.interdiction ?? 0).toFixed(1));
     const hopCount = path?.hops ?? (isSamePortLoop ? 0 : 1);
 
+    const buyStockQty = Math.round(bestBuy.port.stock.get(goodId) ?? 0);
+    const sellBidIntake = bestSell.intake;
+    const thinMarket = sellBidIntake > 0 && sellBidIntake < holdCapacityUnits;
+    // B-132: cap saleable load by destination bid intake when intake is declared.
+    const unitsLoaded =
+      sellBidIntake > 0 ? Math.min(holdCapacityUnits, sellBidIntake) : holdCapacityUnits;
     const grossProfitCr = Math.round(unitsLoaded * unitMargin);
     const operatingCostCr = Math.round(effectiveDays * hull.dailyOperatingCostCr);
     const netProfitCr = grossProfitCr - operatingCostCr;
@@ -418,9 +424,6 @@ export function simulateCorridorVoyages(
       netProfitPerDayCr /
         (1 + cumulativeHazard * 0.15 + cumulativeInterdiction * 0.1),
     );
-    const buyStockQty = Math.round(bestBuy.port.stock.get(goodId) ?? 0);
-    const sellBidIntake = bestSell.intake;
-    const thinMarket = sellBidIntake > 0 && sellBidIntake < unitsLoaded;
 
     legs.push({
       goodId,

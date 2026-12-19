@@ -295,6 +295,48 @@ export function computeCorridorArbitrage(
   const goodsById = new Map<string, GoodCatalogEntry>();
   for (const g of goodsCatalog) goodsById.set(g.id, g);
 
+  // Build place->body & body ephemeris lookup so inter-body routes compute real sky flip-burn days
+  // (matching `crates/tacsim/src/port/passage.rs:824-835`: `base_s` is used only for same-body hops).
+  const bodyByLoc = new Map<string, string>();
+  const bodyOrbits = new Map<string, { orbitAu: number; phaseDeg: number; parent: string }>();
+  for (const [id, raw] of Object.entries(entries)) {
+    const e = asRecord(raw);
+    const def = asRecord(e.def);
+    if (e.kind === "place" || e.kind === "location") {
+      const b = String(def.body ?? "").trim();
+      if (b) bodyByLoc.set(id, b);
+    } else if (e.kind === "body") {
+      const orbitUau = Number(def.orbit_uau ?? 0);
+      const orbitAu = orbitUau > 0 ? orbitUau / 1_000_000 : Number(def.orbit_au ?? 0);
+      const phaseMdeg = Number(def.phase_mdeg ?? Number.NaN);
+      const phaseDeg = Number.isFinite(phaseMdeg) ? phaseMdeg / 1000 : Number(def.phase_deg_at_epoch ?? 0);
+      const parent = String(def.parent ?? "").trim();
+      if (orbitAu > 0) bodyOrbits.set(id, { orbitAu, phaseDeg, parent });
+    }
+  }
+  const bodyPosAu = (bodyId: string): [number, number] | null => {
+    const b = bodyOrbits.get(bodyId);
+    if (!b) return null;
+    const rad = (b.phaseDeg * Math.PI) / 180;
+    let x = b.orbitAu * Math.cos(rad);
+    let y = b.orbitAu * Math.sin(rad);
+    if (b.parent && bodyOrbits.has(b.parent)) {
+      const p = bodyOrbits.get(b.parent)!;
+      const pRad = (p.phaseDeg * Math.PI) / 180;
+      x += p.orbitAu * Math.cos(pRad);
+      y += p.orbitAu * Math.sin(pRad);
+    }
+    return [x, y];
+  };
+  const skyFlipDays = (fromBody: string, toBody: string): number | null => {
+    const p1 = bodyPosAu(fromBody);
+    const p2 = bodyPosAu(toBody);
+    if (!p1 || !p2) return null;
+    const distM = Math.max(1e6, Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) * 149_597_870_700);
+    // Dray flip-burn at 1000 mg (1.0 g = 9.80665 m/s^2): t = 2 * sqrt(d / a)
+    return (2 * Math.sqrt(distM / 9.80665)) / 86400;
+  };
+
   // Build route travel-day lookup by location pair
   const routeDaysByLocPair = new Map<string, number>();
   const locByPortId = new Map<string, string>();
@@ -308,15 +350,37 @@ export function computeCorridorArbitrage(
       const from = String(def.from ?? def.origin ?? "");
       const to = String(def.to ?? def.destination ?? "");
       const legs = Array.isArray(def.legs) ? def.legs : [];
-      let durS = Number(def.duration_seconds ?? 0);
-      if (durS <= 0 && legs.length > 0) {
-        durS = legs.reduce((s, l) => s + Number(asRecord(l).base_s ?? 0), 0);
+      let totalDays = 0;
+      if (legs.length > 0) {
+        let curLoc = from;
+        for (const rawLeg of legs) {
+          const leg = asRecord(rawLeg);
+          const nextLoc = String(leg.to ?? "");
+          const b1 = bodyByLoc.get(curLoc) ?? "";
+          const b2 = bodyByLoc.get(nextLoc) ?? "";
+          if (b1 && b2 && b1 !== b2) {
+            const skyD = skyFlipDays(b1, b2);
+            totalDays += skyD !== null ? skyD : Number(leg.base_s ?? 0) / 86400;
+          } else {
+            totalDays += Number(leg.base_s ?? 0) / 86400;
+          }
+          if (nextLoc) curLoc = nextLoc;
+        }
+      } else {
+        const durS = Number(def.duration_seconds ?? 0);
+        const b1 = bodyByLoc.get(from) ?? "";
+        const b2 = bodyByLoc.get(to) ?? "";
+        if (b1 && b2 && b1 !== b2) {
+          const skyD = skyFlipDays(b1, b2);
+          totalDays = skyD !== null ? skyD : durS / 86400;
+        } else {
+          totalDays = durS / 86400;
+        }
       }
-      if (from && to && durS > 0) {
+      if (from && to && totalDays > 0) {
         const key = `${from}->${to}`;
-        const days = durS / 86400;
         const prev = routeDaysByLocPair.get(key);
-        if (prev === undefined || days < prev) routeDaysByLocPair.set(key, days);
+        if (prev === undefined || totalDays < prev) routeDaysByLocPair.set(key, totalDays);
       }
     }
   }
@@ -384,7 +448,9 @@ export function computeCorridorArbitrage(
     const hold = computeHoldStowage(massKg, volL, stow);
     const useDrayP = hold.drayMaxUnits === 0 && hold.drayPMaxUnits > 0;
     const capUnits = useDrayP ? hold.drayPMaxUnits : Math.max(1, hold.drayMaxUnits);
-    const fullHoldProfitCr = Math.round(unitMarginCr * capUnits);
+    // B-133: cap saleable load by destination bid intake when intake is declared.
+    const tradeableUnits = bestSell.intake > 0 ? Math.min(capUnits, bestSell.intake) : capUnits;
+    const fullHoldProfitCr = Math.round(unitMarginCr * tradeableUnits);
 
     const buyLoc = locByPortId.get(bestBuy.portId) ?? bestBuy.portId;
     const sellLoc = locByPortId.get(bestSell.portId) ?? bestSell.portId;

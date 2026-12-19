@@ -35,7 +35,7 @@ export interface QuestPacingReport {
 }
 
 const INTERFACE_COMMAND_MAP: Record<string, string> = {
-  hire: "+crew",
+  hire: "+sortie",
   passenger: "+passage",
   quest: "+quest",
   coop: "+coop",
@@ -81,21 +81,25 @@ function overlapScore(queryTokens: string[], text: string): number {
   return hits;
 }
 
-/** Collect lore pool lines attached to an actor via matching tags. */
+/** Collect public lore lines attached to an actor via matching tags (`crates/mush-npc/src/prompt.rs:143-155` excludes `guarded`/`secret`). */
 export function collectAttachedLoreLines(
   npc: NpcEditorModel,
   lorePools: LorePoolEditorModel[],
 ): string[] {
   const lines: string[] = [];
   for (const l of npc.lore) {
-    if (l.fact.trim()) lines.push(`${l.subject}: ${l.fact}`);
+    if ((!l.tier || l.tier === "public") && l.fact.trim()) {
+      lines.push(`${l.subject}: ${l.fact}`);
+    }
   }
   const tagSet = new Set(npc.tags.map((t) => t.trim()).filter((t) => t.length > 0));
   for (const pool of lorePools) {
     const tag = pool.tag.trim();
     if (tag && tagSet.has(tag)) {
       for (const e of pool.entries) {
-        if (e.fact.trim()) lines.push(`[#${tag}] ${e.subject}: ${e.fact}`);
+        if ((!e.tier || e.tier === "public") && e.fact.trim()) {
+          lines.push(`[#${tag}] ${e.subject}: ${e.fact}`);
+        }
       }
     }
   }

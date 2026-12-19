@@ -58,7 +58,8 @@ describe("ShipUnitStudio Interior Audit & Hatch Repair", () => {
     });
 
     await fireEvent.click(getByRole("button", { name: /Ship Interior/i }));
-    expect(getByText(/60d/i)).toBeTruthy();
+    // 480 kg / (4 berths * 4 kg/day) = 30d
+    expect(getByText(/30d/i)).toBeTruthy();
 
     await fireEvent.click(getByRole("button", { name: /Fix 1-Way Hatch/i }));
     expect(onChange).toHaveBeenCalledTimes(1);

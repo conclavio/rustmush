@@ -145,27 +145,21 @@
         <strong>Retail &amp; Sovereign Tariff Schedule</strong>
         <div class="field-grid">
           <label>
-            <span>Bytes / Unit</span>
+            <span>Bytes / Unit (Fixed)</span>
             <input
               type="number"
-              min="16"
               value={relayReport.bytesPerUnit}
-              onchange={(e) =>
-                onChange(
-                  updateRelayServiceField(
-                    documentJson,
-                    "policy",
-                    "bytes_per_unit",
-                    Number((e.currentTarget as HTMLInputElement).value) || 128,
-                  ),
-                )}
+              readonly
+              aria-readonly="true"
+              title="Fixed at 128 bytes per relay billing unit by runtime policy."
             />
           </label>
           <label>
-            <span>Burst Units</span>
+            <span>Burst Units (8–1,000,000)</span>
             <input
               type="number"
-              min="1"
+              min="8"
+              max="1000000"
               value={relayReport.burstUnits}
               onchange={(e) =>
                 onChange(
@@ -173,7 +167,7 @@
                     documentJson,
                     "policy",
                     "burst_units",
-                    Number((e.currentTarget as HTMLInputElement).value) || 1,
+                    Number((e.currentTarget as HTMLInputElement).value) || 8,
                   ),
                 )}
             />

@@ -97,15 +97,17 @@ describe("corridor-arbitrage", () => {
     expect(map.rings).toHaveLength(4);
   });
 
-  it("computes cross-port trade arbitrage spreads, Dray hold profit, and same-port loop warnings", () => {
+  it("computes cross-port trade arbitrage spreads, Dray hold profit capped by intake, sky flip-burn days, and same-port loop warnings", () => {
     const rows = computeCorridorArbitrage(SAMPLE_LANE, SAMPLE_GOODS);
     expect(rows).toHaveLength(2);
-    // industrial_parts: 520 - 380 = +140 cr/t * 66 t (cubes out at 1800 L) = 9,240 cr
-    // metals: 175 - 100 = +75 cr/t * 100 t (weighs out) = 7,500 cr
+    // industrial_parts: 520 - 380 = +140 cr/t * min(66 t hold, 60 t bid intake) = 8,400 cr
+    // metals: 175 - 100 = +75 cr/t * min(100 t hold, 120 t bid intake) = 7,500 cr
+    // Inter-body ceres <-> phobos uses dynamic sky flip-burn (~5.8 days) rather than leg.base_s
     expect(rows[0]?.goodId).toBe("industrial_parts");
-    expect(rows[0]?.fullHoldProfitCr).toBe(9240);
-    expect(rows[0]?.routeDays).toBe(10);
-    expect(rows[0]?.profitPerDayCr).toBe(924);
+    expect(rows[0]?.fullHoldProfitCr).toBe(8400);
+    expect(rows[0]?.routeDays).toBeGreaterThan(5);
+    expect(rows[0]?.routeDays).toBeLessThan(6.5);
+    expect(rows[0]?.profitPerDayCr).toBe(Math.round(8400 / rows[0]!.routeDays!));
     expect(rows[0]?.isSamePortLoop).toBe(false);
 
     const metalsRow = rows.find((r) => r.goodId === "metals");

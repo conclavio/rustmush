@@ -90,14 +90,60 @@ namespace TacSim.UI
     public static class TacSimComponentStudioModel
     {
         /// <summary>
-        /// 2D Rayleigh circular hit probability against a nominal vehicle target radius (default 2.5 m).
+        public const int EngineHitPMinPermille = 10;
+        public const int EngineHitPMaxPermille = 950;
+        private static readonly int[,] EngineHitCurve =
+        {
+            { 0, 0 }, { 250, 50 }, { 500, 150 }, { 1000, 350 },
+            { 2000, 600 }, { 4000, 820 }, { 8000, 940 }, { 16000, 980 }
+        };
+
+        public static int EvaluateEngineHitPermille(long xPermille)
+        {
+            if (xPermille <= 0) return EngineHitPMinPermille;
+            int rows = EngineHitCurve.GetLength(0);
+            for (int i = 1; i < rows; i++)
+            {
+                long x0 = EngineHitCurve[i - 1, 0];
+                long y0 = EngineHitCurve[i - 1, 1];
+                long x1 = EngineHitCurve[i, 0];
+                long y1 = EngineHitCurve[i, 1];
+                if (xPermille <= x1)
+                {
+                    long span = Math.Max(1L, x1 - x0);
+                    long raw = y0 + ((y1 - y0) * (xPermille - x0)) / span;
+                    return (int)Math.Max(EngineHitPMinPermille, Math.Min(EngineHitPMaxPermille, raw));
+                }
+            }
+            return EngineHitPMaxPermille;
+        }
+
+        public static int ComputeEngineHitProbPct(double rangeM, double dispersionMrad, double targetWidthM = 3.5, double gunneryMrad = 1.0)
+        {
+            if (double.IsNaN(rangeM) || double.IsInfinity(rangeM) || rangeM <= 0.0)
+                return (int)Math.Round(EngineHitPMaxPermille / 10.0, MidpointRounding.AwayFromZero);
+            double wM = !double.IsNaN(targetWidthM) && !double.IsInfinity(targetWidthM) && targetWidthM > 0.0 ? targetWidthM : 3.5;
+            long widthCm = Math.Max(1L, (long)Math.Round(wM * 100.0, MidpointRounding.AwayFromZero));
+            long rangeCm = Math.Max(1L, (long)Math.Round(rangeM * 100.0, MidpointRounding.AwayFromZero));
+            long angularUrad = (widthCm * 1_000_000L) / rangeCm;
+            double safeDisp = !double.IsNaN(dispersionMrad) && !double.IsInfinity(dispersionMrad) && dispersionMrad > 0.0 ? dispersionMrad : 0.0;
+            double safeGun = !double.IsNaN(gunneryMrad) && !double.IsInfinity(gunneryMrad) && gunneryMrad > 0.0 ? gunneryMrad : 0.0;
+            long errorUrad = Math.Max(1L, (long)Math.Round((safeDisp + safeGun) * 1000.0, MidpointRounding.AwayFromZero));
+            long xPermille = (angularUrad * 1000L) / errorUrad;
+            return (int)Math.Round(EvaluateEngineHitPermille(xPermille) / 10.0, MidpointRounding.AwayFromZero);
+        }
+
+        /// <summary>
+        /// Direct-fire hit probability (%) from dispersion radius vs target radius,
+        /// backed by the canonical `resolution.json` `hit_curve`.
         /// </summary>
         public static int ComputeCircularHitProbPct(double dispersionRadiusM, double targetRadiusM = 2.5)
         {
-            if (double.IsNaN(dispersionRadiusM) || double.IsInfinity(dispersionRadiusM) || dispersionRadiusM <= 0.01) return 100;
-            double safeTarget = !double.IsNaN(targetRadiusM) && !double.IsInfinity(targetRadiusM) && targetRadiusM > 0.0 ? targetRadiusM : 2.5;
-            double prob = 1.0 - Math.Exp(-(safeTarget * safeTarget) / (2.0 * dispersionRadiusM * dispersionRadiusM));
-            return Math.Max(1, Math.Min(100, (int)Math.Round(prob * 100.0, MidpointRounding.AwayFromZero)));
+            if (double.IsNaN(dispersionRadiusM) || double.IsInfinity(dispersionRadiusM) || dispersionRadiusM <= 0.01)
+                return (int)Math.Round(EngineHitPMaxPermille / 10.0, MidpointRounding.AwayFromZero);
+            double safeTargetWidthM = (!double.IsNaN(targetRadiusM) && !double.IsInfinity(targetRadiusM) && targetRadiusM > 0.0 ? targetRadiusM : 2.5) * 2.0;
+            long xPermille = (long)Math.Floor((safeTargetWidthM * 1000.0) / dispersionRadiusM);
+            return (int)Math.Round(EvaluateEngineHitPermille(xPermille) / 10.0, MidpointRounding.AwayFromZero);
         }
 
         public static double ComputeWeaponHeatPerMinute(JsonNode weaponDef)

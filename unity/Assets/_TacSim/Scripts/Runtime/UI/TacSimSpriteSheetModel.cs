@@ -833,32 +833,32 @@ namespace TacSim.UI
 
         public static Color ResolveMaterialColor(string material, string teamPreset = "cobalt")
         {
-            Color teamDark = new Color(0.11f, 0.31f, 0.54f);
-            Color teamMid = new Color(0.23f, 0.51f, 0.96f);
-            Color teamLight = new Color(0.58f, 0.77f, 0.99f);
+            Color teamDark = new Color(0x1d / 255f, 0x4f / 255f, 0x8a / 255f);
+            Color teamMid = new Color(0x3b / 255f, 0x82 / 255f, 0xf6 / 255f);
+            Color teamLight = new Color(0x93 / 255f, 0xc5 / 255f, 0xfd / 255f);
             if (teamPreset == "crimson")
             {
-                teamDark = new Color(0.53f, 0.11f, 0.17f);
-                teamMid = new Color(0.88f, 0.11f, 0.28f);
-                teamLight = new Color(0.99f, 0.64f, 0.69f);
+                teamDark = new Color(0x88 / 255f, 0x1b / 255f, 0x2c / 255f);
+                teamMid = new Color(0xe1 / 255f, 0x1d / 255f, 0x48 / 255f);
+                teamLight = new Color(0xfd / 255f, 0xa4 / 255f, 0xaf / 255f);
             }
             else if (teamPreset == "amber")
             {
-                teamDark = new Color(0.57f, 0.25f, 0.05f);
-                teamMid = new Color(0.96f, 0.62f, 0.04f);
-                teamLight = new Color(0.99f, 0.90f, 0.54f);
+                teamDark = new Color(0x92 / 255f, 0x40 / 255f, 0x0e / 255f);
+                teamMid = new Color(0xf5 / 255f, 0x9e / 255f, 0x0b / 255f);
+                teamLight = new Color(0xfd / 255f, 0xe6 / 255f, 0x8a / 255f);
             }
             else if (teamPreset == "emerald")
             {
-                teamDark = new Color(0.02f, 0.37f, 0.27f);
-                teamMid = new Color(0.06f, 0.73f, 0.51f);
-                teamLight = new Color(0.43f, 0.91f, 0.72f);
+                teamDark = new Color(0x06 / 255f, 0x5f / 255f, 0x46 / 255f);
+                teamMid = new Color(0x10 / 255f, 0xb9 / 255f, 0x81 / 255f);
+                teamLight = new Color(0x6e / 255f, 0xe7 / 255f, 0xb7 / 255f);
             }
             else if (teamPreset == "ghost")
             {
-                teamDark = new Color(0.28f, 0.33f, 0.41f);
-                teamMid = new Color(0.58f, 0.64f, 0.72f);
-                teamLight = new Color(0.89f, 0.91f, 0.94f);
+                teamDark = new Color(0x47 / 255f, 0x55 / 255f, 0x69 / 255f);
+                teamMid = new Color(0x94 / 255f, 0xa3 / 255f, 0xb8 / 255f);
+                teamLight = new Color(0xe2 / 255f, 0xe8 / 255f, 0xf0 / 255f);
             }
 
             switch (material)
@@ -866,14 +866,14 @@ namespace TacSim.UI
                 case "team-dark": return teamDark;
                 case "team": return teamMid;
                 case "team-light": return teamLight;
-                case "black": return new Color(0.07f, 0.09f, 0.12f);
-                case "steel-dark": return new Color(0.27f, 0.32f, 0.38f);
-                case "steel": return new Color(0.49f, 0.55f, 0.62f);
-                case "steel-light": return new Color(0.74f, 0.78f, 0.83f);
-                case "pale": return new Color(0.93f, 0.96f, 0.98f);
-                case "rubber": return new Color(0.17f, 0.19f, 0.23f);
-                case "rubber-light": return new Color(0.29f, 0.32f, 0.37f);
-                case "lamp": return new Color(1.00f, 0.84f, 0.35f);
+                case "black": return new Color(0x11 / 255f, 0x16 / 255f, 0x1f / 255f);
+                case "steel-dark": return new Color(0x46 / 255f, 0x51 / 255f, 0x60 / 255f);
+                case "steel": return new Color(0x7d / 255f, 0x8b / 255f, 0x9e / 255f);
+                case "steel-light": return new Color(0xbc / 255f, 0xc6 / 255f, 0xd4 / 255f);
+                case "pale": return new Color(0xee / 255f, 0xf4 / 255f, 0xfb / 255f);
+                case "rubber": return new Color(0x2c / 255f, 0x31 / 255f, 0x3a / 255f);
+                case "rubber-light": return new Color(0x49 / 255f, 0x51 / 255f, 0x5e / 255f);
+                case "lamp": return new Color(0xff / 255f, 0xd6 / 255f, 0x59 / 255f);
                 default: return new Color(0.75f, 0.15f, 0.20f);
             }
         }

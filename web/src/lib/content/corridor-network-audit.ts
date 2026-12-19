@@ -123,6 +123,7 @@ export function auditCorridorNetwork(
   const entries = asRecord(root.entries);
 
   const locationIds = new Set<string>();
+  const bodyByLoc = new Map<string, string>();
   const routeEntryIds = new Set<string>();
   const rawPorts: Array<{ portId: string; def: Record<string, unknown> }> = [];
   const rawRoutes: Array<{
@@ -138,8 +139,10 @@ export function auditCorridorNetwork(
     const entry = asRecord(raw);
     const kind = String(entry.kind ?? "");
     const def = asRecord(entry.def);
-    if (kind === "location") {
+    if (kind === "location" || kind === "place") {
       locationIds.add(id);
+      const body = String(def.body ?? "").trim();
+      if (body) bodyByLoc.set(id, body);
     } else if (kind === "port") {
       rawPorts.push({ portId: id, def });
       const loc = String(def.location ?? "").trim();
@@ -277,8 +280,14 @@ export function auditCorridorNetwork(
     const durDiff = Math.abs(bestFwd.durationSeconds - bestRev.durationSeconds);
     const deltaPct = maxDur > 0 ? Math.round((durDiff / maxDur) * 100) : 0;
     const propMismatch = bestFwd.propellant !== bestRev.propellant;
+    // Engine computes inter-body passages dynamically from sky positions (`passage.rs:824-835`)
+    // and ignores `leg.base_s` across different bodies, so only flag duration asymmetry on
+    // same-body routes (or unattached test routes without body tags).
+    const fromBody = bodyByLoc.get(r.from) ?? "";
+    const toBody = bodyByLoc.get(r.to) ?? "";
+    const isInterBody = Boolean(fromBody && toBody && fromBody !== toBody);
 
-    if ((deltaPct > 15 && durDiff >= 60) || propMismatch) {
+    if ((!isInterBody && deltaPct > 15 && durDiff >= 60) || propMismatch) {
       asymmetricPairs.push({
         forwardRouteId: bestFwd.routeId,
         reverseRouteId: bestRev.routeId,
@@ -502,9 +511,21 @@ export function symmetrizeAsymmetricRoutes(doc: JsonValue): {
 
   const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const entries = asRecord(clone.entries);
+  const bodyByLoc = new Map<string, string>();
+  for (const [id, raw] of Object.entries(entries)) {
+    const entry = asRecord(raw);
+    const kind = String(entry.kind ?? "");
+    if (kind === "location" || kind === "place") {
+      const body = String(asRecord(entry.def).body ?? "").trim();
+      if (body) bodyByLoc.set(id, body);
+    }
+  }
   let fixedCount = 0;
 
   for (const pair of report.asymmetricPairs) {
+    const fromBody = bodyByLoc.get(pair.fromLocation) ?? "";
+    const toBody = bodyByLoc.get(pair.toLocation) ?? "";
+    const isInterBody = Boolean(fromBody && toBody && fromBody !== toBody);
     const avgSec = Math.max(
       1,
       Math.round((pair.forwardSeconds + pair.reverseSeconds) / 2),
@@ -518,40 +539,42 @@ export function symmetrizeAsymmetricRoutes(doc: JsonValue): {
       const entry = asRecord(entries[rid]);
       if (entry.kind !== "route") continue;
       const def = asRecord(entry.def);
-      const legs = Array.isArray(def.legs) ? def.legs : [];
-      const targetTotal = legs.length > 0 ? Math.max(legs.length, avgSec) : avgSec;
-      if (legs.length > 0) {
-        let prefixSum = 0;
-        for (let i = 0; i < legs.length - 1; i++) {
-          const s = Number(asRecord(legs[i]).base_s ?? 0);
-          if (Number.isFinite(s) && s > 0) prefixSum += s;
-        }
-        if (targetTotal - prefixSum >= 1) {
-          const lastLeg = asRecord(legs[legs.length - 1]);
-          lastLeg.base_s = targetTotal - prefixSum;
-        } else {
-          // Proportionally scale all legs so their exact integer sum equals targetTotal
-          const weights = legs.map((l) => {
-            const s = Number(asRecord(l).base_s ?? 0);
-            return Number.isFinite(s) && s > 0 ? s : 1;
-          });
-          const weightSum = weights.reduce((acc, w) => acc + w, 0);
-          let allocated = 0;
+      if (!isInterBody) {
+        const legs = Array.isArray(def.legs) ? def.legs : [];
+        const targetTotal = legs.length > 0 ? Math.max(legs.length, avgSec) : avgSec;
+        if (legs.length > 0) {
+          let prefixSum = 0;
           for (let i = 0; i < legs.length - 1; i++) {
-            const remainingLegs = legs.length - 1 - i;
-            const maxAllowed = targetTotal - allocated - remainingLegs;
-            const share = Math.max(
-              1,
-              Math.min(maxAllowed, Math.round((weights[i]! / weightSum) * targetTotal)),
-            );
-            asRecord(legs[i]).base_s = share;
-            allocated += share;
+            const s = Number(asRecord(legs[i]).base_s ?? 0);
+            if (Number.isFinite(s) && s > 0) prefixSum += s;
           }
-          asRecord(legs[legs.length - 1]).base_s = Math.max(1, targetTotal - allocated);
+          if (targetTotal - prefixSum >= 1) {
+            const lastLeg = asRecord(legs[legs.length - 1]);
+            lastLeg.base_s = targetTotal - prefixSum;
+          } else {
+            // Proportionally scale all legs so their exact integer sum equals targetTotal
+            const weights = legs.map((l) => {
+              const s = Number(asRecord(l).base_s ?? 0);
+              return Number.isFinite(s) && s > 0 ? s : 1;
+            });
+            const weightSum = weights.reduce((acc, w) => acc + w, 0);
+            let allocated = 0;
+            for (let i = 0; i < legs.length - 1; i++) {
+              const remainingLegs = legs.length - 1 - i;
+              const maxAllowed = targetTotal - allocated - remainingLegs;
+              const share = Math.max(
+                1,
+                Math.min(maxAllowed, Math.round((weights[i]! / weightSum) * targetTotal)),
+              );
+              asRecord(legs[i]).base_s = share;
+              allocated += share;
+            }
+            asRecord(legs[legs.length - 1]).base_s = Math.max(1, targetTotal - allocated);
+          }
         }
-      }
-      if (def.duration_seconds !== undefined) {
-        def.duration_seconds = targetTotal;
+        if (def.duration_seconds !== undefined) {
+          def.duration_seconds = targetTotal;
+        }
       }
       if (def.propellant !== undefined || avgProp > 0) {
         def.propellant = avgProp;

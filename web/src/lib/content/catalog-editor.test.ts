@@ -138,7 +138,8 @@ describe("catalog-editor (Cut CS.3 + Component & Industry Studio)", () => {
     expect(cone.ticks).toHaveLength(2);
     expect(cone.maxDispersionM).toBe(18);
     expect(cone.ticks[0]!.hitProbPct).toBeGreaterThan(cone.ticks[1]!.hitProbPct);
-    expect(computeCircularHitProbPct(0)).toBe(100);
+    // resolution.json caps p_max at 950 permille (95%)
+    expect(computeCircularHitProbPct(0)).toBe(95);
     expect(cone.conePolygon.split(" ").length).toBe(6);
   });
 
@@ -403,7 +404,7 @@ describe("catalog-editor (Cut CS.3 + Component & Industry Studio)", () => {
   });
 
   it("guards non-finite numbers and preserves doc reference on missing entries or out-of-range indices", () => {
-    expect(computeCircularHitProbPct(Number.NaN)).toBe(100);
+    expect(computeCircularHitProbPct(Number.NaN)).toBe(95);
     expect(computeHoldStowage(Number.NaN, Number.POSITIVE_INFINITY, "stow.bulk").drayMaxUnits).toBeGreaterThan(0);
 
     const badRecipe = computeRecipeEconomics(
