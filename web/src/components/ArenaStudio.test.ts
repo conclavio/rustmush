@@ -69,5 +69,9 @@ describe("CatalogStudio ArenaStudio view", () => {
 
     await fireEvent.click(getByRole("button", { name: /Add Node/i }));
     expect(onChange).toHaveBeenCalledTimes(2);
+
+    const radiusInput = getByRole("spinbutton", { name: /Hold mode 1 radius cells/i });
+    await fireEvent.change(radiusInput, { target: { value: "8" } });
+    expect(onChange).toHaveBeenCalledTimes(3);
   });
 });

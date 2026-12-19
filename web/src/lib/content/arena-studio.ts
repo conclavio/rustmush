@@ -1,6 +1,17 @@
-// Pure DOM-free Tactical Arena Map, Waypoint Road Graph, Objective Fairness
-// Analyzer, and Immutable Arena Mutators for Content Studio (PR 29).
+// Pure DOM-free Tactical Arena Map, Waypoint Road Graph, Canonical ArenaDef::check
+// Validation, Objective Fairness Analyzer, and Immutable Arena Mutators for Content Studio.
 import type { JsonValue } from "../proto";
+
+// Canonical bounds from crates/tacsim/src/definitions/arena.rs
+export const MAX_ARENA_SIDE = 512;
+export const MAX_KEY_SPOTS = 22;
+export const MAX_SPOT_NAME_BYTES = 40;
+export const MAX_WAYPOINT_NODES = 256;
+export const MAX_WAYPOINT_EDGES = 1024;
+export const MAX_ARENA_UNITS = 24;
+export const MAX_HOLD_RADIUS_CELLS = 32;
+export const MIN_HOLD_MS = 10_000;
+export const MAX_HOLD_MS = 3_600_000;
 
 export interface ArenaEntryZone {
   team: string;
@@ -66,6 +77,7 @@ export interface ArenaObjectiveFairness {
   blueDistM: number;
   deltaM: number;
   balanced: boolean;
+  overlapsEntryZone: boolean;
 }
 
 export interface ArenaDiagnostic {
@@ -128,6 +140,62 @@ function locateArenaEntry(
   return null;
 }
 
+export function holdSquareOverlapsEntryZone(
+  spotX: number,
+  spotY: number,
+  radiusCells: number,
+  cols: number,
+  rows: number,
+  zones: readonly ArenaEntryZone[],
+): ArenaEntryZone | null {
+  const r = Math.max(0, Math.round(radiusCells));
+  const x0 = Math.max(0, spotX - r);
+  const x1 = Math.min(Math.max(0, cols - 1), spotX + r);
+  const y0 = Math.max(0, spotY - r);
+  const y1 = Math.min(Math.max(0, rows - 1), spotY + r);
+  for (const z of zones) {
+    const zx0 = Math.min(z.x0, z.x1);
+    const zx1 = Math.max(z.x0, z.x1);
+    const zy0 = Math.min(z.y0, z.y1);
+    const zy1 = Math.max(z.y0, z.y1);
+    if (x0 <= zx1 && zx0 <= x1 && y0 <= zy1 && zy0 <= y1) {
+      return z;
+    }
+  }
+  return null;
+}
+
+export function pickFreeCellInBounds(
+  prefX: number,
+  prefY: number,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+  occupied: ReadonlySet<string>,
+): { x: number; y: number } {
+  const startX = Math.max(minX, Math.min(maxX, Math.round(prefX)));
+  const startY = Math.max(minY, Math.min(maxY, Math.round(prefY)));
+  if (!occupied.has(`${startX},${startY}`)) {
+    return { x: startX, y: startY };
+  }
+  const maxSpan = Math.max(maxX - minX, maxY - minY, 1);
+  for (let r = 1; r <= maxSpan; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const cx = startX + dx;
+        const cy = startY + dy;
+        if (cx < minX || cx > maxX || cy < minY || cy > maxY) continue;
+        if (!occupied.has(`${cx},${cy}`)) {
+          return { x: cx, y: cy };
+        }
+      }
+    }
+  }
+  return { x: startX, y: startY };
+}
+
 export function parseArenaPack(doc: JsonValue): ArenaModel | null {
   const located = locateArenaEntry(doc);
   if (!located) return null;
@@ -186,8 +254,8 @@ export function parseArenaPack(doc: JsonValue): ArenaModel | null {
     .map((o) => ({
       mode: asString(o.mode, "hold"),
       spot: asString(o.spot),
-      radiusCells: Math.max(0, Math.round(asNumber(o.radius_cells, 0))),
-      holdMs: Math.max(0, Math.round(asNumber(o.hold_ms, 0))),
+      radiusCells: Math.round(asNumber(o.radius_cells, 0)),
+      holdMs: Math.round(asNumber(o.hold_ms, 0)),
     }));
 
   const tanks: ArenaTankSpawn[] = asArray(def.tanks)
@@ -234,6 +302,14 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
   const diagnostics: ArenaDiagnostic[] = [];
   const cellM = arena.cellCm / 100;
 
+  if (arena.cols > MAX_ARENA_SIDE || arena.rows > MAX_ARENA_SIDE) {
+    diagnostics.push({
+      severity: "error",
+      code: "ARENA_WINDOW_TOO_LARGE",
+      message: `Arena window ${arena.cols}x${arena.rows} exceeds engine max ${MAX_ARENA_SIDE}x${MAX_ARENA_SIDE}.`,
+    });
+  }
+
   for (const ez of arena.entryZones) {
     if (
       ez.x0 > ez.x1 ||
@@ -249,8 +325,30 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
     }
   }
 
+  if (arena.keySpots.length > MAX_KEY_SPOTS) {
+    diagnostics.push({
+      severity: "error",
+      code: "TOO_MANY_KEY_SPOTS",
+      message: `Arena declares ${arena.keySpots.length} key spots (engine max ${MAX_KEY_SPOTS}).`,
+    });
+  }
+
   const spotByName = new Map<string, ArenaKeySpot>();
   for (const sp of arena.keySpots) {
+    if (sp.name.trim().length < 2 || sp.name.length > MAX_SPOT_NAME_BYTES) {
+      diagnostics.push({
+        severity: "error",
+        code: "SPOT_NAME_INVALID",
+        message: `Key spot '${sp.name}' must be 2..${MAX_SPOT_NAME_BYTES} printable characters.`,
+      });
+    }
+    if (spotByName.has(sp.name)) {
+      diagnostics.push({
+        severity: "error",
+        code: "DUPLICATE_SPOT_NAME",
+        message: `Key spot '${sp.name}' is declared twice.`,
+      });
+    }
     spotByName.set(sp.name, sp);
     if (!inBounds(sp.x, sp.y, arena.cols, arena.rows)) {
       diagnostics.push({
@@ -261,11 +359,26 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
     }
   }
 
+  if (arena.waypointNodes.length > MAX_WAYPOINT_NODES || arena.waypointEdges.length > MAX_WAYPOINT_EDGES) {
+    diagnostics.push({
+      severity: "error",
+      code: "TOO_MANY_WAYPOINTS",
+      message: `Waypoint graph (${arena.waypointNodes.length} nodes, ${arena.waypointEdges.length} edges) exceeds engine cap (${MAX_WAYPOINT_NODES}/${MAX_WAYPOINT_EDGES}).`,
+    });
+  }
+
   const nodeById = new Map<string, ArenaWaypointNode>();
   const adj = new Map<string, string[]>();
   for (const node of arena.waypointNodes) {
+    if (nodeById.has(node.id)) {
+      diagnostics.push({
+        severity: "error",
+        code: "DUPLICATE_WAYPOINT_ID",
+        message: `Waypoint '${node.id}' is declared twice.`,
+      });
+    }
     nodeById.set(node.id, node);
-    adj.set(node.id, []);
+    if (!adj.has(node.id)) adj.set(node.id, []);
     if (!inBounds(node.x, node.y, arena.cols, arena.rows)) {
       diagnostics.push({
         severity: "error",
@@ -278,6 +391,14 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
   const danglingEdges: Array<[string, string]> = [];
   let roadMeters = 0;
   for (const [a, b] of arena.waypointEdges) {
+    if (a === b) {
+      diagnostics.push({
+        severity: "error",
+        code: "SELF_LOOP_WAYPOINT_EDGE",
+        message: `Waypoint '${a}' has a self-loop edge.`,
+      });
+      continue;
+    }
     const na = nodeById.get(a);
     const nb = nodeById.get(b);
     if (!na || !nb) {
@@ -337,7 +458,15 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
     blueMusterComp !== undefined &&
     redMusterComp === blueMusterComp;
 
-  // Team spawn balance & centroids
+  // Team spawn balance, collisions, canonical unit caps & centroids
+  if (arena.tanks.length > MAX_ARENA_UNITS) {
+    diagnostics.push({
+      severity: "error",
+      code: "TOO_MANY_TANKS",
+      message: `Arena places ${arena.tanks.length} units (engine max ${MAX_ARENA_UNITS}).`,
+    });
+  }
+
   const redTanks = arena.tanks.filter((t) => t.team === "red");
   const blueTanks = arena.tanks.filter((t) => t.team === "blue");
   if (redTanks.length !== blueTanks.length) {
@@ -348,7 +477,38 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
     });
   }
 
+  const seenTankIds = new Set<string>();
+  const seenTankCells = new Map<string, string>();
   for (const tank of arena.tanks) {
+    if (seenTankIds.has(tank.id)) {
+      diagnostics.push({
+        severity: "error",
+        code: "DUPLICATE_TANK_ID",
+        message: `Tank slot '${tank.id}' is declared twice.`,
+      });
+    }
+    seenTankIds.add(tank.id);
+
+    const cellKey = `${tank.x},${tank.y}`;
+    const existingTankId = seenTankCells.get(cellKey);
+    if (existingTankId) {
+      diagnostics.push({
+        severity: "error",
+        code: "DUPLICATE_TANK_CELL",
+        message: `Tank '${tank.id}' shares spawn cell (${tank.x}, ${tank.y}) with '${existingTankId}'.`,
+      });
+    } else {
+      seenTankCells.set(cellKey, tank.id);
+    }
+
+    if (tank.headingMdeg < 0 || tank.headingMdeg >= 360_000) {
+      diagnostics.push({
+        severity: "error",
+        code: "INVALID_TANK_HEADING",
+        message: `Tank '${tank.id}' heading_mdeg (${tank.headingMdeg}) must be 0..359999.`,
+      });
+    }
+
     if (!inBounds(tank.x, tank.y, arena.cols, arena.rows)) {
       diagnostics.push({
         severity: "error",
@@ -359,10 +519,10 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
     const zone = arena.entryZones.find((z) => z.team === tank.team);
     if (
       zone &&
-      (tank.x < zone.x0 ||
-        tank.x > zone.x1 ||
-        tank.y < zone.y0 ||
-        tank.y > zone.y1)
+      (tank.x < Math.min(zone.x0, zone.x1) ||
+        tank.x > Math.max(zone.x0, zone.x1) ||
+        tank.y < Math.min(zone.y0, zone.y1) ||
+        tank.y > Math.max(zone.y0, zone.y1))
     ) {
       diagnostics.push({
         severity: "warning",
@@ -381,7 +541,32 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
   const redCenter = centroid(redTanks);
   const blueCenter = centroid(blueTanks);
 
+  const seenModeWords = new Set<string>();
   const objectiveFairness: ArenaObjectiveFairness[] = arena.modes.map((m) => {
+    if (seenModeWords.has(m.mode)) {
+      diagnostics.push({
+        severity: "error",
+        code: "DUPLICATE_MODE_WORD",
+        message: `Mode '${m.mode}' is declared twice.`,
+      });
+    }
+    seenModeWords.add(m.mode);
+
+    if (m.radiusCells < 1 || m.radiusCells > MAX_HOLD_RADIUS_CELLS) {
+      diagnostics.push({
+        severity: "error",
+        code: "HOLD_RADIUS_OUT_OF_BOUNDS",
+        message: `Mode '${m.mode}' radius_cells (${m.radiusCells}) must be 1..${MAX_HOLD_RADIUS_CELLS}.`,
+      });
+    }
+    if (m.holdMs < MIN_HOLD_MS || m.holdMs > MAX_HOLD_MS || m.holdMs % 1000 !== 0) {
+      diagnostics.push({
+        severity: "error",
+        code: "HOLD_DURATION_INVALID",
+        message: `Mode '${m.mode}' hold_ms (${m.holdMs}) must be whole seconds in ${MIN_HOLD_MS}..${MAX_HOLD_MS}.`,
+      });
+    }
+
     const sp = spotByName.get(m.spot);
     if (!sp) {
       diagnostics.push({
@@ -392,14 +577,32 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
       return {
         spot: m.spot,
         mode: m.mode,
-        radiusM: Math.round(m.radiusCells * cellM),
-        holdSeconds: Math.round(m.holdMs / 1000),
+        radiusM: Math.round(Math.max(0, m.radiusCells) * cellM),
+        holdSeconds: Math.round(Math.max(0, m.holdMs) / 1000),
         redDistM: 0,
         blueDistM: 0,
         deltaM: 0,
         balanced: false,
+        overlapsEntryZone: false,
       };
     }
+
+    const hitZone = holdSquareOverlapsEntryZone(
+      sp.x,
+      sp.y,
+      m.radiusCells,
+      arena.cols,
+      arena.rows,
+      arena.entryZones,
+    );
+    if (hitZone) {
+      diagnostics.push({
+        severity: "error",
+        code: "HOLD_OVERLAPS_ENTRY_ZONE",
+        message: `Mode '${m.mode}' at '${m.spot}' (r=${m.radiusCells}) reaches the ${hitZone.team} entry zone.`,
+      });
+    }
+
     const redDistM = Math.round(
       Math.hypot(sp.x - redCenter.x, sp.y - redCenter.y) * cellM,
     );
@@ -410,12 +613,13 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
     return {
       spot: m.spot,
       mode: m.mode,
-      radiusM: Math.round(m.radiusCells * cellM),
-      holdSeconds: Math.round(m.holdMs / 1000),
+      radiusM: Math.round(Math.max(0, m.radiusCells) * cellM),
+      holdSeconds: Math.round(Math.max(0, m.holdMs) / 1000),
       redDistM,
       blueDistM,
       deltaM,
       balanced: deltaM <= 150,
+      overlapsEntryZone: hitZone !== null,
     };
   });
 
@@ -458,6 +662,34 @@ export function moveArenaKeySpot(
   return next;
 }
 
+export function updateArenaHoldMode(
+  doc: JsonValue,
+  modeIndex: number,
+  patch: { spot?: string; radiusCells?: number; holdMs?: number },
+): JsonValue {
+  const next = cloneJson(doc);
+  const located = locateArenaEntry(next);
+  if (!located) return next;
+  const modes = asArray(located.def.modes);
+  const target = asObject(modes[modeIndex]);
+  if (!target) return next;
+
+  if (patch.spot !== undefined && patch.spot.trim()) {
+    target.spot = patch.spot.trim();
+  }
+  if (patch.radiusCells !== undefined && Number.isFinite(patch.radiusCells)) {
+    target.radius_cells = Math.max(
+      1,
+      Math.min(MAX_HOLD_RADIUS_CELLS, Math.round(patch.radiusCells)),
+    );
+  }
+  if (patch.holdMs !== undefined && Number.isFinite(patch.holdMs)) {
+    const snapped = Math.round(patch.holdMs / 1000) * 1000;
+    target.hold_ms = Math.max(MIN_HOLD_MS, Math.min(MAX_HOLD_MS, snapped));
+  }
+  return next;
+}
+
 export function addArenaWaypointNode(
   doc: JsonValue,
   id: string,
@@ -485,7 +717,7 @@ export function addArenaWaypointNode(
   }
   wp.nodes = nodes;
 
-  if (connectToId && connectToId.trim()) {
+  if (connectToId && connectToId.trim() && connectToId.trim() !== cleanId) {
     const edges = asArray(wp.edges);
     edges.push([connectToId.trim(), cleanId]);
     wp.edges = edges;
@@ -498,28 +730,61 @@ export function mirrorRedToBlueSpawns(doc: JsonValue): JsonValue {
   const located = locateArenaEntry(next);
   if (!located) return next;
   const cols = Math.max(1, Math.round(asNumber(located.def.cols, 256)));
+  const rows = Math.max(1, Math.round(asNumber(located.def.rows, 256)));
   const rawTanks = asArray(located.def.tanks)
     .map((t) => asObject(t))
     .filter((t): t is JsonObject => t !== null);
 
+  const blueZoneObj = asArray(located.def.entry_zones)
+    .map((z) => asObject(z))
+    .find((z) => z !== null && asString(z.team) === "blue");
+  const blueMinX = blueZoneObj
+    ? Math.max(0, Math.min(Math.round(asNumber(blueZoneObj.x0, 0)), Math.round(asNumber(blueZoneObj.x1, cols - 1))))
+    : 0;
+  const blueMaxX = blueZoneObj
+    ? Math.min(cols - 1, Math.max(Math.round(asNumber(blueZoneObj.x0, 0)), Math.round(asNumber(blueZoneObj.x1, cols - 1))))
+    : cols - 1;
+  const blueMinY = blueZoneObj
+    ? Math.max(0, Math.min(Math.round(asNumber(blueZoneObj.y0, 0)), Math.round(asNumber(blueZoneObj.y1, rows - 1))))
+    : 0;
+  const blueMaxY = blueZoneObj
+    ? Math.min(rows - 1, Math.max(Math.round(asNumber(blueZoneObj.y0, 0)), Math.round(asNumber(blueZoneObj.y1, rows - 1))))
+    : rows - 1;
+
   const reds = rawTanks.filter((t) => asString(t.team) === "red");
+  const occupied = new Set<string>();
+  for (const r of reds) {
+    occupied.add(`${Math.round(asNumber(r.x, 6))},${Math.round(asNumber(r.y, 97))}`);
+  }
+
   const mirroredBlues: JsonObject[] = reds.map((r, idx) => {
     const rx = Math.round(asNumber(r.x, 6));
     const ry = Math.round(asNumber(r.y, 97));
     const hdg = Math.round(asNumber(r.heading_mdeg, 90000));
-    const flippedHdg = (hdg + 180000) % 360000;
+    const flippedHdg = (((hdg + 180000) % 360000) + 360000) % 360000;
     const redId = asString(r.id, `red_${idx + 1}`);
     const blueId = redId.startsWith("red_")
       ? `blue_${redId.slice(4)}`
       : `blue_${idx + 1}`;
     const redName = asString(r.name, `Red Tank ${idx + 1}`);
     const blueName = redName.replace(/^Red\b/i, "Blue");
+    const prefX = Math.max(0, Math.min(cols - 1, cols - 1 - rx));
+    const cell = pickFreeCellInBounds(
+      prefX,
+      ry,
+      blueMinX,
+      blueMaxX,
+      blueMinY,
+      blueMaxY,
+      occupied,
+    );
+    occupied.add(`${cell.x},${cell.y}`);
     return {
       id: blueId,
       name: blueName,
       team: "blue",
-      x: Math.max(0, Math.min(cols - 1, cols - 1 - rx)),
-      y: ry,
+      x: cell.x,
+      y: cell.y,
       heading_mdeg: flippedHdg,
       unit: asString(r.unit, "tacsim.unit.line_tank"),
     };

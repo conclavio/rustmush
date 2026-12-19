@@ -986,8 +986,29 @@ namespace TacSim.UI
         {
             if (_doc == null) return 0;
             var next = TacSimArenaRouteAuditModel.HealGraphAndSpawns(_doc, out int fixedCount);
-            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Healed {fixedCount} arena waypoint / spawn issue(s).");
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Healed {fixedCount} arena waypoint / spawn / mode issue(s).");
             return fixedCount;
+        }
+
+        public void TriggerMoveArenaKeySpot(string spotName, int x, int y)
+        {
+            if (_doc == null || string.IsNullOrEmpty(spotName)) return;
+            var next = TacSimArenaStudioModel.MoveKeySpot(_doc, spotName, x, y);
+            _onCommitDoc?.Invoke(next, $"Moved arena key spot '{spotName}' to ({x}, {y}).");
+        }
+
+        public void TriggerAddArenaWaypoint(string nodeId, int x, int y, string connectToId = null)
+        {
+            if (_doc == null || string.IsNullOrWhiteSpace(nodeId)) return;
+            var next = TacSimArenaStudioModel.AddWaypointNode(_doc, nodeId, x, y, connectToId);
+            _onCommitDoc?.Invoke(next, $"Added arena waypoint '{nodeId.Trim()}' at ({x}, {y}).");
+        }
+
+        public void TriggerUpdateArenaHoldMode(int modeIndex, string spot = null, int? radiusCells = null, int? holdMs = null)
+        {
+            if (_doc == null || modeIndex < 0) return;
+            var next = TacSimArenaStudioModel.UpdateHoldMode(_doc, modeIndex, spot, radiusCells, holdMs);
+            _onCommitDoc?.Invoke(next, $"Updated arena hold objective #{modeIndex + 1}.");
         }
 
         private void RenderMindScript(List<(string label, float pct, string value, Color color)> bars)
