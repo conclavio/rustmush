@@ -32,6 +32,10 @@
   } from "$lib/content/catalog-editor";
   import { buildSupplyChainGraph } from "$lib/content/supply-chain-graph";
   import {
+    auditIndustryPack,
+    rebalanceRecipeWorkUnits,
+  } from "$lib/content/industry-facility-audit";
+  import {
     analyzeMindScript,
     buildMindStarterTemplate,
   } from "$lib/content/mind-script-editor";
@@ -1439,6 +1443,56 @@
                 </div>
               </div>
             </div>
+
+            {#if documentJson}
+              {@const indAudit = auditIndustryPack(documentJson, goodsCatalog)}
+              <div class="calc-box" aria-label="Industry facility and margin balance audit">
+                <div class="calc-head">
+                  <strong>
+                    Industry Balance: {indAudit.balanceScore}% · Median {indAudit.medianCrPerHour} cr/hr · {indAudit.underwaterCount} underwater · {indAudit.outlierCount} outlier(s)
+                  </strong>
+                  {#if indAudit.findings.some((f) => f.recipeId === activeRuleEntry.id && f.code === "CR_PER_HOUR_OUTLIER")}
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      onclick={() => {
+                        if (!documentJson) return;
+                        const { updated } = rebalanceRecipeWorkUnits(
+                          documentJson,
+                          activeRuleEntry.id,
+                          goodsCatalog,
+                          120,
+                        );
+                        onChange(updated);
+                      }}
+                    >
+                      Rebalance Work Units (120 cr/hr)
+                    </button>
+                  {/if}
+                </div>
+                <div class="mind-chip-row">
+                  {#each indAudit.facilities as fac (fac.facility)}
+                    <span class="band-pill">
+                      {fac.facility}: {fac.recipeCount} recipe(s) · {fac.totalWorkUnits}h · avg {fac.avgCrPerHour} cr/hr
+                    </span>
+                  {/each}
+                </div>
+                {#if indAudit.findings.length > 0}
+                  <div class="ind-findings">
+                    {#each indAudit.findings.slice(0, 8) as finding, idx (idx)}
+                      <button
+                        type="button"
+                        class="ind-find-btn"
+                        class:err={finding.severity === "error"}
+                        onclick={() => (selectedId = finding.recipeId)}
+                      >
+                        [{finding.code}] {finding.message}
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            {/if}
           {:else if activeRuleEntry.kind === "hardware_catalogue"}
             {@const hw = analyzeGovernedHardware(def, goodsCatalog)}
             <div class="field-grid">
@@ -2757,5 +2811,25 @@
     gap: 4px;
     border-top: 1px solid #21262d;
     padding-top: 5px;
+  }
+  .ind-findings {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 5px;
+  }
+  .ind-find-btn {
+    text-align: left;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 3px 6px;
+    color: #f0b72f;
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+  .ind-find-btn.err {
+    color: #ff7b72;
+    border-color: #6e2d2d;
   }
 </style>
