@@ -22,8 +22,13 @@ import { analyzeSensorEwMatrix } from "./sensor-ew-matrix";
 import { analyzeSpaceMountBallistics } from "./space-mount-ballistics";
 import type { GoodCatalogEntry } from "./store";
 import { buildSupplyChainGraph } from "./supply-chain-graph";
+import { extractStationBlueprint } from "./station-layout-editor";
+import { extractMultiDeckStack, findShortestRoomPath } from "./station-walkability";
+import { buildBenchmarkComparisonUnit, compareUnits } from "./unit-compare";
 import type { UnitShipModel } from "./unit-ship-editor";
+import { compareWeaponDefs } from "./weapon-compare";
 import { auditCabTemplates, auditWorkshopTariff } from "./workshop-cab-audit";
+import { filterUnifiedDiffLines, type DiffLine } from "./workspace-pr";
 
 const FIXTURE_PATH = path.resolve(
   __dirname,
@@ -325,5 +330,65 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     const lookRep = auditLookSilhouette(FIXTURE.lookContrast.doc as JsonValue);
     expect(lookRep.errorCount).toBe(FIXTURE.lookContrast.expected.errorCount);
     expect(lookRep.luminanceSpan).toBe(FIXTURE.lookContrast.expected.luminanceSpan);
+  });
+
+  it("matches exact unit compare, weapon compare, station walk route time, and diff filter parity", () => {
+    const uc = FIXTURE.unitCompare;
+    const uRep = compareUnits(
+      buildBenchmarkComparisonUnit(uc.leftPresetId),
+      buildBenchmarkComparisonUnit(uc.rightPresetId),
+      { rangeM: uc.rangeM, facet: uc.facet },
+    );
+    expect(uRep.verdict).toBe(uc.expected.verdict);
+    expect(uRep.metrics.find((m) => m.key === "total_armor")?.delta).toBe(uc.expected.totalArmorDelta);
+    expect(uRep.metrics.find((m) => m.key === "front_armor")?.delta).toBe(uc.expected.frontArmorDelta);
+    expect(uRep.metrics.find((m) => m.key === "top_speed_kmh")?.delta).toBe(uc.expected.topSpeedDelta);
+    expect(uRep.metrics.find((m) => m.key === "ttk_s")?.winner).toBe(uc.expected.ttkWinner);
+
+    const wc = FIXTURE.weaponCompare;
+    const wRep = compareWeaponDefs(
+      wc.leftDef as JsonValue,
+      wc.leftLabel,
+      wc.compareTargetId,
+      null,
+      wc.targetWidthM,
+    );
+    expect(wRep.leftMaxRangeM).toBe(wc.expected.leftMaxRangeM);
+    expect(wRep.rightMaxRangeM).toBe(wc.expected.rightMaxRangeM);
+    expect(wRep.leftRpm).toBe(wc.expected.leftRpm);
+    expect(wRep.rightRpm).toBe(wc.expected.rightRpm);
+    expect(wRep.leftHeatPerMin).toBe(wc.expected.leftHeatPerMin);
+    expect(wRep.rightHeatPerMin).toBe(wc.expected.rightHeatPerMin);
+    expect(wRep.samples).toHaveLength(wc.expected.sampleCount);
+
+    const sw = FIXTURE.stationWalkRoute;
+    const bp = extractStationBlueprint(sw.doc as JsonValue)!;
+    const route = findShortestRoomPath(bp, sw.fromRoomId, sw.toRoomId);
+    expect(route.found).toBe(true);
+    expect(route.steps).toHaveLength(sw.expected.steps);
+    expect(route.deckTransitions).toBe(sw.expected.deckTransitions);
+    expect(route.totalDistanceM).toBe(sw.expected.totalDistanceM);
+    expect(route.estimatedWalkSeconds).toBe(sw.expected.estimatedWalkSeconds);
+    const stack = extractMultiDeckStack(bp);
+    expect(stack.layers).toHaveLength(sw.expected.layerCount);
+    expect(stack.shafts).toHaveLength(sw.expected.shaftCount);
+
+    const df = FIXTURE.workspaceDiffFilter;
+    const parsedLines: DiffLine[] = (df.unifiedText as string).split("\n").map((text) => ({
+      kind:
+        text.startsWith("--- ") || text.startsWith("+++ ") || text.startsWith("@@")
+          ? "meta"
+          : text.startsWith("+")
+            ? "add"
+            : text.startsWith("-")
+              ? "del"
+              : "context",
+      text,
+    }));
+    const filtered = filterUnifiedDiffLines(parsedLines, {
+      changesOnly: df.changesOnly,
+      searchQuery: df.searchQuery,
+    });
+    expect(filtered).toHaveLength(df.expectedLineCount);
   });
 });

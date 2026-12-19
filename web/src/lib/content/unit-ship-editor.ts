@@ -1274,3 +1274,118 @@ export function mirrorSymmetricArmor(doc: JsonValue): JsonValue {
 
   return changed ? (next as JsonValue) : doc;
 }
+
+export interface UnitLoadoutPresetComponent {
+  id: string;
+  sectionPreference: "turret" | "hull";
+  roleKind: UnitComponentRoleKind;
+  refId: string;
+  coaxial?: boolean;
+}
+
+export interface UnitLoadoutPreset {
+  id: string;
+  label: string;
+  summary: string;
+  components: UnitLoadoutPresetComponent[];
+}
+
+export const UNIT_LOADOUT_PRESETS: ReadonlyArray<UnitLoadoutPreset> = [
+  {
+    id: "line_brawler",
+    label: "Line Brawler (105mm + Coax)",
+    summary: "Balanced main cannon, coaxial MG, dual optics, line core & vehicle plant.",
+    components: [
+      { id: "main_gun", sectionPreference: "turret", roleKind: "weapon", refId: "tacsim.weapon.cannon_105" },
+      { id: "coax_mg", sectionPreference: "turret", roleKind: "weapon", refId: "tacsim.weapon.mg_coax", coaxial: true },
+      { id: "optics_vis", sectionPreference: "turret", roleKind: "sensor", refId: "tacsim.sensor.visual_mk1" },
+      { id: "optics_ir", sectionPreference: "turret", roleKind: "sensor", refId: "tacsim.sensor.thermal_mk1" },
+      { id: "core_main", sectionPreference: "hull", roleKind: "core", refId: "tacsim.core.line" },
+      { id: "plant_main", sectionPreference: "hull", roleKind: "power", refId: "tacsim.plant.vehicle_mk1" },
+    ],
+  },
+  {
+    id: "aa_escort",
+    label: "Autocannon Escort (Twin 30mm + ECCM)",
+    summary: "High-cadence twin 30mm autocannons with ECCM filter & thermal sights.",
+    components: [
+      { id: "ac_port", sectionPreference: "turret", roleKind: "weapon", refId: "tacsim.weapon.autocannon_30" },
+      { id: "ac_stbd", sectionPreference: "turret", roleKind: "weapon", refId: "tacsim.weapon.autocannon_30" },
+      { id: "optics_ir", sectionPreference: "turret", roleKind: "sensor", refId: "tacsim.sensor.thermal_mk1" },
+      { id: "eccm_pod", sectionPreference: "hull", roleKind: "eccm", refId: "tacsim.sensor.eccm_mk1" },
+      { id: "core_main", sectionPreference: "hull", roleKind: "core", refId: "tacsim.core.line" },
+      { id: "plant_main", sectionPreference: "hull", roleKind: "power", refId: "tacsim.plant.vehicle_mk1" },
+    ],
+  },
+  {
+    id: "ew_recon",
+    label: "EW Recon Scout (ECM + ECCM + 30mm)",
+    summary: "Electronic warfare jammer/filter suite with light autocannon and command core.",
+    components: [
+      { id: "ac_main", sectionPreference: "turret", roleKind: "weapon", refId: "tacsim.weapon.autocannon_30" },
+      { id: "optics_vis", sectionPreference: "turret", roleKind: "sensor", refId: "tacsim.sensor.visual_mk1" },
+      { id: "optics_ir", sectionPreference: "turret", roleKind: "sensor", refId: "tacsim.sensor.thermal_mk1" },
+      { id: "ecm_jammer", sectionPreference: "hull", roleKind: "ecm", refId: "tacsim.sensor.ecm_mk1" },
+      { id: "eccm_filter", sectionPreference: "hull", roleKind: "eccm", refId: "tacsim.sensor.eccm_mk1" },
+      { id: "core_cmd", sectionPreference: "hull", roleKind: "core", refId: "tacsim.core.command" },
+      { id: "plant_lt", sectionPreference: "hull", roleKind: "power", refId: "tacsim.plant.light_mk1" },
+    ],
+  },
+  {
+    id: "beam_skirmisher",
+    label: "Pulse Laser Skirmisher (Twin Laser)",
+    summary: "Ammo-free twin pulse lasers with thermal optics and walker power plant.",
+    components: [
+      { id: "laser_l", sectionPreference: "turret", roleKind: "weapon", refId: "tacsim.weapon.laser_mk1" },
+      { id: "laser_r", sectionPreference: "turret", roleKind: "weapon", refId: "tacsim.weapon.laser_mk1" },
+      { id: "optics_ir", sectionPreference: "turret", roleKind: "sensor", refId: "tacsim.sensor.thermal_mk1" },
+      { id: "core_main", sectionPreference: "hull", roleKind: "core", refId: "tacsim.core.line" },
+      { id: "plant_wlk", sectionPreference: "hull", roleKind: "power", refId: "tacsim.plant.walker_mk1" },
+    ],
+  },
+  {
+    id: "missile_support",
+    label: "Long-Range Missile Support (LRM + Coax)",
+    summary: "Stand-off 3km missile launcher backed by coax MG, thermal sight & ECCM.",
+    components: [
+      { id: "lrm_rack", sectionPreference: "turret", roleKind: "weapon", refId: "tacsim.weapon.missile_lr" },
+      { id: "coax_mg", sectionPreference: "turret", roleKind: "weapon", refId: "tacsim.weapon.mg_coax", coaxial: true },
+      { id: "optics_ir", sectionPreference: "turret", roleKind: "sensor", refId: "tacsim.sensor.thermal_mk1" },
+      { id: "eccm_pod", sectionPreference: "hull", roleKind: "eccm", refId: "tacsim.sensor.eccm_mk1" },
+      { id: "core_main", sectionPreference: "hull", roleKind: "core", refId: "tacsim.core.line" },
+      { id: "plant_main", sectionPreference: "hull", roleKind: "power", refId: "tacsim.plant.vehicle_mk1" },
+    ],
+  },
+];
+
+/** Replace a unit's hardpoint rack with a canonical tactical loadout preset mapped onto its existing sections. */
+export function applyUnitLoadoutPreset(doc: JsonValue, presetId: string): JsonValue {
+  const preset = UNIT_LOADOUT_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return doc;
+  const model = extractUnitShipModel(doc);
+  if (!model || model.sections.length === 0) return doc;
+
+  const hullSec =
+    model.sections.find((s) => s.id === "hull" || s.id === "torso" || s.id === "chassis")?.id ??
+    model.sections[0]!.id;
+  const turretSec =
+    model.sections.find((s) => s.id === "turret" || s.id === "head" || s.id === "upper")?.id ??
+    hullSec;
+
+  const cleared = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(cleared);
+  if (!found) return doc;
+  found.def.components = [];
+
+  let cur: JsonValue = cleared as JsonValue;
+  for (const spec of preset.components) {
+    cur = addUnitComponent(cur, {
+      id: spec.id,
+      section: spec.sectionPreference === "turret" ? turretSec : hullSec,
+      roleKind: spec.roleKind,
+      refId: spec.refId,
+      coaxial: spec.coaxial === true,
+    });
+  }
+  return cur;
+}

@@ -160,7 +160,7 @@ namespace TacSim.UI
                         if (ws.MaxRangeM > rep.MaxWeaponRangeM) rep.MaxWeaponRangeM = ws.MaxRangeM;
                     }
                 }
-                else if (kind == "sensor")
+                else if (kind == "sensor" || kind == "ecm" || kind == "eccm")
                 {
                     rep.SensorCount++;
                     string sRef = role.Str("sensor", string.Empty).Trim();
@@ -169,14 +169,14 @@ namespace TacSim.UI
                     if (Sensors.TryGetValue(sRef, out SensorSpec ss))
                     {
                         expected.Add(ss.PackId);
-                        if (ss.PrimarySight)
+                        if (kind == "sensor" && ss.PrimarySight)
                         {
                             rep.HasPrimarySight = true;
                             if (ss.SightRangeM > rep.MaxSightRangeM) rep.MaxSightRangeM = ss.SightRangeM;
                         }
                     }
-                    if (sRef == "tacsim.sensor.ecm_mk1") rep.HasEcm = true;
-                    if (sRef == "tacsim.sensor.eccm_mk1") rep.HasEccm = true;
+                    if (kind == "ecm" || sRef == "tacsim.sensor.ecm_mk1") rep.HasEcm = true;
+                    if (kind == "eccm" || sRef == "tacsim.sensor.eccm_mk1") rep.HasEccm = true;
                 }
                 else if (kind == "power")
                 {

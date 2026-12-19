@@ -444,6 +444,18 @@ namespace TacSim.Tests
                 string nextId = view.CycleCompareTarget();
                 Assert.IsFalse(string.IsNullOrEmpty(nextId));
                 Assert.IsNotNull(view.LastComparisonReport);
+
+                // Tactical loadout preset replaces hardpoint rack, tunes thermal sink, and syncs requires
+                JsonNode presetDoc = null;
+                var presetView = new TacSimUnitDesignerView(host.transform, null, (d, _) => presetDoc = d);
+                presetView.Refresh(lineTankDoc, catalogUnits);
+                Assert.IsTrue(presetView.TriggerApplyLoadoutPreset("ew_recon"));
+                Assert.IsNotNull(presetDoc);
+                var parsedPreset = TacSimUnitDesignerModel.Parse(presetDoc);
+                Assert.AreEqual(7, parsedPreset.Components.Count);
+                Assert.IsTrue(parsedPreset.Components.Exists(c => c.RoleKind == "ecm"));
+                Assert.IsTrue(parsedPreset.Components.Exists(c => c.RoleKind == "eccm"));
+                Assert.AreEqual(0, TacSimUnitHardpointAuditModel.Analyze(presetDoc).MissingRequires.Count);
             }
             finally
             {

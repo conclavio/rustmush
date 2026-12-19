@@ -323,13 +323,14 @@ describe("ShipUnitStudio component", () => {
       }),
     };
     const onStatus = vi.fn();
+    const onChangeSpy = vi.fn();
 
     const { getByRole, getByLabelText, getByTestId } = render(ShipUnitStudio, {
       props: {
         documentJson: lineTankDoc,
         catalog: catalog as never,
         rpc: rpc as never,
-        onChange: vi.fn(),
+        onChange: onChangeSpy,
         onStatus,
       },
     });
@@ -350,5 +351,24 @@ describe("ShipUnitStudio component", () => {
 
     await fireEvent.click(getByRole("button", { name: "Copy Comparison Markdown" }));
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Copied side-by-side comparison Markdown"));
+
+    // Switch to Hardpoints & Mobility and apply EW Recon Scout tactical loadout preset
+    await fireEvent.click(getByRole("button", { name: /Hardpoints & Mobility/i }));
+    await fireEvent.change(getByLabelText("Tactical loadout preset"), {
+      target: { value: "ew_recon" },
+    });
+    await fireEvent.click(getByRole("button", { name: "Apply Loadout Preset" }));
+    expect(onChangeSpy).toHaveBeenCalledTimes(1);
+    const presetDoc = onChangeSpy.mock.calls[0]![0] as {
+      manifest: { requires: Array<{ id: string }> };
+      entries: { "unit.line_tank": { def: { components: Array<{ role: { kind: string } }> } } };
+    };
+    const roles = presetDoc.entries["unit.line_tank"].def.components.map((c) => c.role.kind);
+    expect(roles).toContain("ecm");
+    expect(roles).toContain("eccm");
+    expect(roles).toContain("core");
+    expect(roles).toContain("power");
+    expect(presetDoc.manifest.requires.some((r) => r.id === "tacsim.pack.ecm_mk1")).toBe(true);
+    expect(presetDoc.manifest.requires.some((r) => r.id === "tacsim.pack.eccm_mk1")).toBe(true);
   });
 });

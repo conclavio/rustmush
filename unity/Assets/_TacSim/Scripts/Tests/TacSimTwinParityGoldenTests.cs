@@ -330,5 +330,65 @@ namespace TacSim.Tests
             Assert.AreEqual(lookCfg["expected"].Int("errorCount", 0), lookRep.ErrorCount);
             Assert.AreEqual(lookCfg["expected"].Double("luminanceSpan", 0.0), lookRep.LuminanceSpan, 0.001);
         }
+
+        [Test]
+        public void UnitWeaponCompareStationWalkRouteAndDiffFilter_MatchSharedGoldenFixture()
+        {
+            var fx = LoadFixture();
+
+            // Unit compare
+            var uc = fx["unitCompare"];
+            var uExp = uc["expected"];
+            var uRep = TacSimUnitCompareModel.Compare(
+                TacSimUnitCompareModel.BuildBenchmarkUnit(uc.Str("leftPresetId", "heavy_mk1")),
+                TacSimUnitCompareModel.BuildBenchmarkUnit(uc.Str("rightPresetId", "scout_mk1")),
+                uc.Double("rangeM", 1000.0),
+                uc.Str("facet", "front"));
+            Assert.AreEqual(uExp.Str("verdict", ""), uRep.Verdict);
+            Assert.AreEqual(uExp.Double("totalArmorDelta", 0.0), uRep.Metrics.Find(m => m.Key == "total_armor").Delta.Value, 0.01);
+            Assert.AreEqual(uExp.Double("frontArmorDelta", 0.0), uRep.Metrics.Find(m => m.Key == "front_armor").Delta.Value, 0.01);
+            Assert.AreEqual(uExp.Double("topSpeedDelta", 0.0), uRep.Metrics.Find(m => m.Key == "top_speed_kmh").Delta.Value, 0.01);
+            Assert.AreEqual(uExp.Str("ttkWinner", ""), uRep.Metrics.Find(m => m.Key == "ttk_s").Winner);
+
+            // Weapon compare
+            var wc = fx["weaponCompare"];
+            var wExp = wc["expected"];
+            var wRep = TacSimWeaponCompareModel.CompareWeaponDefs(
+                wc["leftDef"],
+                wc.Str("leftLabel", "Railgun Mk2"),
+                wc.Str("compareTargetId", "tacsim.weapon.cannon_105"),
+                null,
+                wc.Double("targetWidthM", 3.5));
+            Assert.AreEqual(wExp.Int("leftMaxRangeM", 0), wRep.LeftMaxRangeM);
+            Assert.AreEqual(wExp.Int("rightMaxRangeM", 0), wRep.RightMaxRangeM);
+            Assert.AreEqual(wExp.Double("leftRpm", 0.0), wRep.LeftRpm, 0.01);
+            Assert.AreEqual(wExp.Double("rightRpm", 0.0), wRep.RightRpm, 0.01);
+            Assert.AreEqual(wExp.Double("leftHeatPerMin", 0.0), wRep.LeftHeatPerMin, 0.01);
+            Assert.AreEqual(wExp.Double("rightHeatPerMin", 0.0), wRep.RightHeatPerMin, 0.01);
+            Assert.AreEqual(wExp.Int("sampleCount", 0), wRep.Samples.Count);
+
+            // Station walk route distance & time + multi-deck stack
+            var sw = fx["stationWalkRoute"];
+            var swExp = sw["expected"];
+            var bp = TacSimStationLayoutModel.ParseBlueprint(sw["doc"]);
+            var route = TacSimStationWalkabilityModel.FindShortestPath(bp, sw.Str("fromRoomId", ""), sw.Str("toRoomId", ""));
+            Assert.IsTrue(route.Found);
+            Assert.AreEqual(swExp.Int("steps", 0), route.Steps.Count);
+            Assert.AreEqual(swExp.Int("deckTransitions", 0), route.DeckTransitions);
+            Assert.AreEqual(swExp.Double("totalDistanceM", 0.0), route.TotalDistanceM, 0.01);
+            Assert.AreEqual(swExp.Double("estimatedWalkSeconds", 0.0), route.EstimatedWalkSeconds, 0.01);
+            var stack = TacSimStationWalkabilityModel.ExtractMultiDeckStack(bp);
+            Assert.AreEqual(swExp.Int("layerCount", 0), stack.Layers.Count);
+            Assert.AreEqual(swExp.Int("shaftCount", 0), stack.Shafts.Count);
+
+            // Workspace unified diff filter
+            var df = fx["workspaceDiffFilter"];
+            string filtered = TacSimContentPrCoordinator.FilterUnifiedDiffText(
+                df.Str("unifiedText", ""),
+                df.Bool("changesOnly", true),
+                df.Str("searchQuery", ""));
+            string[] lines = filtered.Split('\n');
+            Assert.AreEqual(df.Int("expectedLineCount", 0), lines.Length);
+        }
     }
 }
