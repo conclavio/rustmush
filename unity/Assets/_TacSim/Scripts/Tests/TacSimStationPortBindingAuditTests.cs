@@ -84,6 +84,39 @@ namespace TacSim.Tests
 
             TacSimStationPortBindingAuditModel.Repair(fixedDoc, afterBp, cat, out int noopCount);
             Assert.AreEqual(0, noopCount);
+
+            // Qualified exit endpoints traverse cleanly + NO_DOCK_MARKER_IN_PORT repair parity
+            var catNoGallery = new ContentStudioCatalog();
+            var portNoGal = new StudioPortEntry
+            {
+                Id = "vesta_port",
+                Venue = "Vesta Outpost",
+                Location = "vesta_outpost",
+                Area = "neighborhood.vesta_outpost",
+                Gallery = string.Empty,
+            };
+            portNoGal.Rooms["arrivals"] = "neighborhood.vesta_outpost.room.a";
+            portNoGal.Rooms["exchange"] = "neighborhood.vesta_outpost.room.b";
+            catNoGallery.Ports.Add(portNoGal);
+
+            var noDockDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.vesta_outpost"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 1, ""name"": ""Main"", ""z_offset_m"": 0, ""height_m"": 4 }] } },
+                    ""room.a"": { ""kind"": ""room"", ""def"": { ""name"": ""Arrivals"", ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[0,0],[20,20]] } } },
+                    ""room.b"": { ""kind"": ""room"", ""def"": { ""name"": ""Exchange"", ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[20,0],[40,20]] } } },
+                    ""exit.ab"": { ""kind"": ""exit"", ""def"": { ""from"": ""neighborhood.vesta_outpost.room.a"", ""to"": ""neighborhood.vesta_outpost.room.b"", ""names"": [""East;e"", ""West;w""] } }
+                }
+            }");
+            var ndBp = TacSimStationLayoutModel.ParseBlueprint(noDockDoc);
+            var ndBefore = TacSimStationPortBindingAuditModel.Audit(ndBp, catNoGallery);
+            Assert.AreEqual(0, ndBefore.UnreachableRoles);
+            Assert.IsTrue(ndBefore.Findings.Exists(f => f.Code == "NO_DOCK_MARKER_IN_PORT"));
+
+            var ndFixed = TacSimStationPortBindingAuditModel.Repair(noDockDoc, ndBp, catNoGallery, out int ndFixes);
+            Assert.AreEqual(1, ndFixes);
+            var ndAfter = TacSimStationPortBindingAuditModel.Audit(TacSimStationLayoutModel.ParseBlueprint(ndFixed), catNoGallery);
+            Assert.AreEqual(100, ndAfter.BindingScore);
         }
     }
 }

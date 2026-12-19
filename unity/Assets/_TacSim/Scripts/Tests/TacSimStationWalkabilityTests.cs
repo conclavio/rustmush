@@ -107,5 +107,33 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WalkabilityModel_TreatsCanonicalTwoNameExitsAsBidirectionalWithReversePaths()
+        {
+            var atlasDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 1, ""name"": ""Public"", ""z_offset_m"": 6, ""height_m"": 4 }] } },
+                    ""room.c01_berth"": { ""kind"": ""room"", ""def"": { ""name"": ""Berth Gallery"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[0, 0], [20, 20]] } } },
+                    ""room.c02_arrivals"": { ""kind"": ""room"", ""def"": { ""name"": ""Arrivals"", ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[20, 0], [40, 20]] } } },
+                    ""room.c03_exchange"": { ""kind"": ""room"", ""def"": { ""name"": ""Exchange Hall"", ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[40, 0], [60, 20]] } } },
+                    ""exit.c01_c02"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.c01_berth"", ""to"": ""room.c02_arrivals"", ""names"": [""Arrivals <E>;e;east"", ""Berth <W>;w;west""] } },
+                    ""exit.c02_c03"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.c02_arrivals"", ""to"": ""room.c03_exchange"", ""names"": [""Exchange <E>;e;east"", ""Arrivals <W>;w;west""] } }
+                }
+            }");
+
+            var bp = TacSimStationLayoutModel.ParseBlueprint(atlasDoc);
+            var report = TacSimStationWalkabilityModel.Analyze(bp);
+            Assert.AreEqual(100, report.WalkabilityScore);
+            Assert.AreEqual(0, report.AsymmetricExits.Count);
+            Assert.AreEqual(0, report.OneWayTrapRoomIds.Count);
+            Assert.AreEqual(0, report.UnreachableRoomIds.Count);
+
+            var backPath = TacSimStationWalkabilityModel.FindShortestPath(bp, "room.c03_exchange", "room.c01_berth");
+            Assert.IsTrue(backPath.Found);
+            CollectionAssert.AreEqual(new[] { "room.c03_exchange", "room.c02_arrivals", "room.c01_berth" }, backPath.RoomIds);
+            Assert.IsTrue(backPath.Steps[0].ExitName.Contains("Arrivals"));
+        }
     }
 }

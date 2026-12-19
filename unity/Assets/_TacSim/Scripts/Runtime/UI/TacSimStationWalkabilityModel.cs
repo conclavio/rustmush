@@ -105,9 +105,17 @@ namespace TacSim.UI
                 string f = NormalizeRoomRef(ex.From, roomSet, blueprint.PackId);
                 string t = NormalizeRoomRef(ex.To, roomSet, blueprint.PackId);
                 if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || f == t) continue;
+                bool bidirectional = ex.Names.Count >= 2;
                 forward[f].Add((t, ex.Id, ex.Names));
                 reverse[t].Add(f);
                 edgePairs.Add(f + "->" + t);
+                if (bidirectional)
+                {
+                    // Canonical mush-atlas 2-name exit defines both directions on one entry.
+                    forward[t].Add((f, ex.Id, new List<string> { ex.Names[1] }));
+                    reverse[f].Add(t);
+                    edgePairs.Add(t + "->" + f);
+                }
                 normExits.Add((ex.Id, f, t, ex.Names));
             }
 
@@ -247,6 +255,11 @@ namespace TacSim.UI
                 if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || f == t) continue;
                 string eName = ex.Names.Count > 0 ? ex.Names[0] : ex.Id;
                 adj[f].Add((t, ex.Id, eName));
+                if (ex.Names.Count >= 2)
+                {
+                    string revName = !string.IsNullOrEmpty(ex.Names[1]) ? ex.Names[1] : ex.Id;
+                    adj[t].Add((f, ex.Id, revName));
+                }
             }
 
             var parent = new Dictionary<string, (string prev, string exitId, string exitName)>(StringComparer.Ordinal);
@@ -348,10 +361,15 @@ namespace TacSim.UI
                     if (string.IsNullOrEmpty(targetId) || string.Equals(targetId, orphanId, StringComparison.Ordinal))
                         continue;
                     bool crossDeck = anchor == null;
-                    curDoc = TacSimStationLayoutModel.AddExit(curDoc, targetId, orphanId, out _, forwardName: crossDeck ? "up" : "passage");
-                    curDoc = TacSimStationLayoutModel.AddExit(curDoc, orphanId, targetId, out _, forwardName: crossDeck ? "down" : "back");
+                    curDoc = TacSimStationLayoutModel.AddExit(
+                        curDoc,
+                        targetId,
+                        orphanId,
+                        out _,
+                        forwardName: crossDeck ? "up" : "passage",
+                        reverseName: crossDeck ? "down" : "back");
                     reachable.Add(orphanId);
-                    fixedCount += 2;
+                    fixedCount += 1;
                 }
             }
 

@@ -1,7 +1,11 @@
 // Station Theme Prose Linter (TacSim 2350 banned clichés, second-person POV,
 // stub/length checks) + Region Biome, Surface Relief & Theme Rules Studio
 // (Content Studio PR 26).
-import type { StationBlueprint } from "./station-layout-editor";
+import {
+  MAX_ATLAS_SHORT_DESC_BYTES,
+  MAX_ATLAS_TEXT_BYTES,
+  type StationBlueprint,
+} from "./station-layout-editor";
 
 export const DEFAULT_THEME_BANNED_TERMS: readonly string[] = [
   "warp",
@@ -92,6 +96,8 @@ export function lintStationProse(
     const desc = (rm.desc ?? "").trim();
     const shortDesc = (rm.shortDesc ?? "").trim();
 
+    const descBytes = new TextEncoder().encode(desc).length;
+    const shortBytes = new TextEncoder().encode(shortDesc).length;
     if (desc.length === 0) {
       findings.push({
         severity: "error",
@@ -101,6 +107,16 @@ export function lintStationProse(
         field: "desc",
         matchedTerm: "",
         message: `Room "${rm.name}" has an empty prose description.`,
+      });
+    } else if (descBytes > MAX_ATLAS_TEXT_BYTES) {
+      findings.push({
+        severity: "error",
+        roomId: rm.id,
+        roomName: rm.name,
+        deckIndex: rm.floorIndex,
+        field: "desc",
+        matchedTerm: "",
+        message: `Room "${rm.name}" description exceeds mush-atlas limit (${descBytes}/${MAX_ATLAS_TEXT_BYTES} bytes).`,
       });
     } else if (desc.length < 24) {
       findings.push({
@@ -121,6 +137,17 @@ export function lintStationProse(
         field: "desc",
         matchedTerm: "",
         message: `Room "${rm.name}" description is long (${desc.length} chars; keep concise).`,
+      });
+    }
+    if (shortBytes > MAX_ATLAS_SHORT_DESC_BYTES) {
+      findings.push({
+        severity: "error",
+        roomId: rm.id,
+        roomName: rm.name,
+        deckIndex: rm.floorIndex,
+        field: "short_desc",
+        matchedTerm: "",
+        message: `Room "${rm.name}" short_desc exceeds mush-atlas limit (${shortBytes}/${MAX_ATLAS_SHORT_DESC_BYTES} bytes).`,
       });
     }
 
@@ -233,12 +260,24 @@ export function patchRegionTheme(
   return { ...def, theme };
 }
 
+// Canonical mush-atlas `TerrainClass` background surfaces (`crates/mush-atlas/src/terrain.rs`)
 export const VALID_REGION_SURFACES = [
   "regolith",
-  "basalt",
-  "ice",
-  "dust",
   "rock",
+  "ice",
+  "sand",
+  "ground",
+  "rubble",
+  "paved",
+  "grass",
+  "road",
+  "floor",
+  "platform",
+  "water",
+  "water_deep",
+  "woods_light",
+  "woods_heavy",
+  "void",
 ] as const;
 
 export type RegionBiomeAuditFindingCode =
