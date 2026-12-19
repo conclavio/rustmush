@@ -70,6 +70,17 @@ namespace TacSim.UI
         public readonly List<string> Warnings = new List<string>();
     }
 
+    public sealed class StudioReferenceEngagementRow
+    {
+        public string Label = string.Empty;
+        public double TargetWidthCm;
+        public double RangeM;
+        public double ErrorConeMrad;
+        public double AngularSizeMrad;
+        public int XRatio;
+        public double HitChancePct;
+    }
+
     /// <summary>
     /// Pure C# parity analyzer for Direct-Fire Resolution (`resolution.json`), Ammunition
     /// (`ammunition/*.json`), Compute Cores (`cores/cores.json`), and Power Plants
@@ -247,6 +258,192 @@ namespace TacSim.UI
                 : res.MassKg <= 40000 ? "Orbital Hauler"
                 : "Capital Ship";
             return res;
+        }
+
+        private static readonly (string label, double widthCm, double rangeM, double errMrad)[] ReferenceEngagements =
+        {
+            ("Line Tank Front @ 500m", 350.0, 500.0, 3.0),
+            ("Line Tank Front @ 1.0km", 350.0, 1000.0, 3.0),
+            ("Line Tank Front @ 2.0km", 350.0, 2000.0, 6.0),
+            ("Scout Buggy @ 1.0km", 220.0, 1000.0, 3.0),
+            ("Heavy Walker @ 1.5km", 420.0, 1500.0, 4.0),
+            ("Recon Drone @ 500m", 100.0, 500.0, 3.0),
+        };
+
+        public static List<StudioReferenceEngagementRow> EvaluateReferenceEngagements(StudioResolutionAnalysis analysis)
+        {
+            var rows = new List<StudioReferenceEngagementRow>(ReferenceEngagements.Length);
+            for (int i = 0; i < ReferenceEngagements.Length; i++)
+            {
+                var r = ReferenceEngagements[i];
+                var shot = EvaluateShot(analysis, r.widthCm, r.rangeM, r.errMrad);
+                rows.Add(new StudioReferenceEngagementRow
+                {
+                    Label = r.label,
+                    TargetWidthCm = r.widthCm,
+                    RangeM = r.rangeM,
+                    ErrorConeMrad = r.errMrad,
+                    AngularSizeMrad = shot.AngularSizeMrad,
+                    XRatio = shot.XRatio,
+                    HitChancePct = shot.HitChancePct,
+                });
+            }
+            return rows;
+        }
+
+        public static JsonNode NormalizeResolutionCurve(JsonNode doc, string entryId, out int fixedCount)
+        {
+            fixedCount = 0;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            var next = doc.Clone();
+            var entry = next["entries"][entryId];
+            if (!entry.IsObject || !entry["def"].IsObject) return doc;
+            var def = entry["def"];
+            int fixes = 0;
+
+            int origMin = def.Int("p_min", 10);
+            int origMax = def.Int("p_max", 950);
+            int pMin = Math.Max(0, Math.Min(990, origMin));
+            int pMax = Math.Max(0, Math.Min(1000, origMax));
+            if (pMax <= pMin)
+            {
+                pMax = Math.Min(1000, Math.Max(pMin + 10, 950));
+                if (pMax <= pMin) pMin = Math.Max(0, pMax - 10);
+            }
+            if (pMin != origMin) { def["p_min"] = JsonNode.FromLong(pMin); fixes++; }
+            if (pMax != origMax) { def["p_max"] = JsonNode.FromLong(pMax); fixes++; }
+
+            var rawCurve = def["hit_curve"].AsArray();
+            var parsed = new List<(long x, long p)>();
+            if (rawCurve != null)
+            {
+                for (int i = 0; i < rawCurve.Count; i++)
+                {
+                    var pt = rawCurve[i].AsArray();
+                    if (pt != null && pt.Count >= 2)
+                    {
+                        long x = Math.Max(0L, pt[0].AsLong(0L));
+                        long p = Math.Max(0L, Math.Min(1000L, pt[1].AsLong(0L)));
+                        parsed.Add((x, p));
+                    }
+                }
+            }
+
+            var normalized = new List<(long x, long p)>();
+            if (parsed.Count < 2)
+            {
+                normalized.Add((0L, 0L));
+                normalized.Add((1000L, 350L));
+                normalized.Add((16000L, 980L));
+                fixes++;
+            }
+            else
+            {
+                parsed.Sort((a, b) => a.x.CompareTo(b.x));
+                for (int i = 0; i < parsed.Count; i++)
+                {
+                    long x = parsed[i].x;
+                    long p = parsed[i].p;
+                    if (i > 0)
+                    {
+                        var prev = normalized[i - 1];
+                        if (x <= prev.x) x = prev.x + 1;
+                        if (p < prev.p) p = prev.p;
+                    }
+                    normalized.Add((x, p));
+                }
+                bool changed = rawCurve == null || normalized.Count != rawCurve.Count;
+                if (!changed)
+                {
+                    for (int i = 0; i < normalized.Count; i++)
+                    {
+                        var origPt = rawCurve[i].AsArray();
+                        if (origPt == null || origPt.Count < 2 || origPt[0].AsLong(-1) != normalized[i].x || origPt[1].AsLong(-1) != normalized[i].p)
+                        {
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+                if (changed) fixes++;
+            }
+
+            var curveNode = JsonNode.NewArray();
+            for (int i = 0; i < normalized.Count; i++)
+            {
+                var ptNode = JsonNode.NewArray();
+                ptNode.Add(JsonNode.FromLong(normalized[i].x));
+                ptNode.Add(JsonNode.FromLong(normalized[i].p));
+                curveNode.Add(ptNode);
+            }
+            def["hit_curve"] = curveNode;
+
+            if (!def["error_terms"].IsObject) def["error_terms"] = JsonNode.NewObject();
+            var et = def["error_terms"];
+            (string key, long fallback)[] defaults =
+            {
+                ("shooter_speed", 1000L),
+                ("target_lateral_speed", 800L),
+                ("gunnery", 1000L),
+                ("sensor_condition", 500L),
+            };
+            for (int i = 0; i < defaults.Length; i++)
+            {
+                long raw = et.ContainsKey(defaults[i].key) ? et.Long(defaults[i].key, defaults[i].fallback) : defaults[i].fallback;
+                long clamped = Math.Max(0L, Math.Min(5000L, raw));
+                if (!et.ContainsKey(defaults[i].key) || raw != clamped)
+                {
+                    et[defaults[i].key] = JsonNode.FromLong(clamped);
+                    fixes++;
+                }
+            }
+
+            fixedCount = fixes;
+            return next;
+        }
+
+        public static JsonNode NormalizePowerPlant(JsonNode doc, string entryId, out int fixedCount)
+        {
+            fixedCount = 0;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            var next = doc.Clone();
+            var entry = next["entries"][entryId];
+            if (!entry.IsObject || !entry["def"].IsObject) return doc;
+            var def = entry["def"];
+            int fixes = 0;
+
+            long origMass = def.Long("mass_kg", 0L);
+            if (origMass < 50L)
+            {
+                def["mass_kg"] = JsonNode.FromLong(300L);
+                fixes++;
+            }
+
+            var rawStates = new List<string>();
+            ContentStudioCatalog.ReadStringList(def["states"], rawStates);
+            var uniqueStates = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < rawStates.Count; i++)
+            {
+                string s = rawStates[i].Trim();
+                if (!string.IsNullOrEmpty(s) && seen.Add(s)) uniqueStates.Add(s);
+            }
+            if (uniqueStates.Count != rawStates.Count) fixes++;
+            string[] req = { "off", "starting", "online" };
+            for (int i = 0; i < req.Length; i++)
+            {
+                if (seen.Add(req[i]))
+                {
+                    uniqueStates.Add(req[i]);
+                    fixes++;
+                }
+            }
+            var statesNode = JsonNode.NewArray();
+            for (int i = 0; i < uniqueStates.Count; i++) statesNode.Add(JsonNode.FromString(uniqueStates[i]));
+            def["states"] = statesNode;
+
+            fixedCount = fixes;
+            return next;
         }
     }
 }

@@ -238,6 +238,16 @@ namespace TacSim.UI
                     TriggerHealArenaGraphAndSpawns();
                     return;
                 }
+                if (kind == "resolution" && slot == 1)
+                {
+                    TriggerNormalizeResolutionCurve();
+                    return;
+                }
+                if (kind == "plant" && slot == 1)
+                {
+                    TriggerNormalizePowerPlant();
+                    return;
+                }
             }
             else if (_shape == ComponentDocShape.GoodsTable && !string.IsNullOrEmpty(_entryId))
             {
@@ -460,8 +470,10 @@ namespace TacSim.UI
             {
                 var res = TacSimBallisticsPowerModel.AnalyzeResolution(def);
                 LastResolutionAnalysis = res;
-                var probe = TacSimBallisticsPowerModel.EvaluateShot(res, 350.0, 1000.0, 3.0);
-                _telemetryText.text = $"Clamp: {res.PMin / 10.0:0.#}%..{res.PMax / 10.0:0.#}%  |  Knots: {res.Knots.Count}  |  1 km Tank Shot: {probe.HitChancePct:0.#}% (x={probe.XRatio})";
+                var refs = TacSimBallisticsPowerModel.EvaluateReferenceEngagements(res);
+                var probe = refs[1];
+                var longShot = refs[2];
+                _telemetryText.text = $"Clamp: {res.PMin / 10.0:0.#}%..{res.PMax / 10.0:0.#}%  |  Knots: {res.Knots.Count}  |  1 km Tank: {probe.HitChancePct:0.#}%  |  2 km Tank: {longShot.HitChancePct:0.#}%";
                 _chartTitleText.text = "DIRECT-FIRE HIT-PROBABILITY CURVE KNOTS";
                 for (int i = 0; i < res.Knots.Count && bars.Count < MaxBars; i++)
                 {
@@ -469,7 +481,7 @@ namespace TacSim.UI
                     bars.Add(($"x={k.X:0}", (float)Math.Min(1.0, k.PPermille / 1000.0), $"{k.PPermille / 10.0:0.#}%", new Color(0.28f, 0.62f, 0.94f)));
                 }
                 _detailText.text = res.Warnings.Count > 0 ? string.Join("\n", res.Warnings) : "Monotonic direct-fire resolution curve.";
-                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+                SetActionLabels("Normalize Curve", "Inspect", "Inspect", "Inspect");
             }
             else if (kind == "ammunition")
             {
@@ -505,7 +517,7 @@ namespace TacSim.UI
                 _chartTitleText.text = "POWER PLANT MASS & LIFECYCLE";
                 bars.Add(("Dry Mass", (float)Math.Min(1.0, pl.MassKg / 60000.0), $"{pl.MassTons:0.##} t ({pl.SizeTier})", new Color(0.32f, 0.68f, 0.88f)));
                 _detailText.text = pl.Warnings.Count > 0 ? string.Join("\n", pl.Warnings) : def.Str("note", string.Empty);
-                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+                SetActionLabels("Fix Lifecycle", "Inspect", "Inspect", "Inspect");
             }
             else if (kind == "arena")
             {
@@ -644,6 +656,22 @@ namespace TacSim.UI
             if (_doc == null || _shape != ComponentDocShape.ProvingConduct) return 0;
             var next = TacSimRelayConductModel.RepairProvingConduct(_doc, _catalog, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Repaired {fixedCount} safe-conduct matrix / cargo field(s).");
+            return fixedCount;
+        }
+
+        public int TriggerNormalizeResolutionCurve()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return 0;
+            var next = TacSimBallisticsPowerModel.NormalizeResolutionCurve(_doc, _entryId, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} resolution hit-curve field(s) on {_entryId}.");
+            return fixedCount;
+        }
+
+        public int TriggerNormalizePowerPlant()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return 0;
+            var next = TacSimBallisticsPowerModel.NormalizePowerPlant(_doc, _entryId, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} power plant lifecycle field(s) on {_entryId}.");
             return fixedCount;
         }
 
