@@ -5074,5 +5074,92 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNE_PortLockerBulkStagingAndWeeklyRentBurn()
+        {
+            var rootGo = new GameObject("WaveNELockerBulkTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var transfers = new List<string>();
+                hud.InventoryModal.OnTransferCommandRequested += cmd => transfers.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000, ""credits_text"": ""5,000.00cr"",
+                    ""ship"": {
+                        ""hull_id"": ""#999"", ""hull_name"": ""Free Trader"", ""docked"": true,
+                        ""stowage"": {
+                            ""vault_id"": 401, ""charter_locked"": false,
+                            ""cargo_kg"": 16000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000, ""volume_l"": 2500 },
+                                { ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 6, ""unit"": ""t"", ""mass_kg"": 6000, ""volume_l"": 1500 }
+                            ]
+                        }
+                    },
+                    ""locker"": {
+                        ""open"": true, ""venue"": ""ceres"", ""vault_id"": 502,
+                        ""mass_kg"": 8000, ""mass_limit_kg"": 20000,
+                        ""volume_l"": 4000, ""volume_limit_l"": 40000,
+                        ""rate_minor"": 800, ""rate_text"": ""8.00cr"",
+                        ""arrears_minor"": 0, ""arrears_text"": ""0.00cr"",
+                        ""items"": [
+                            { ""good"": ""tacsim:metals"", ""label"": ""Metal Concentrate"", ""qty"": 5, ""unit"": ""t"", ""mass_kg"": 5000, ""volume_l"": 1500 },
+                            { ""good"": ""tacsim:volatiles"", ""label"": ""Volatiles"", ""qty"": 3, ""unit"": ""t"", ""mass_kg"": 3000, ""volume_l"": 2500 }
+                        ]
+                    }
+                }"));
+                hud.InventoryModal.SetOpen(true);
+                hud.InventoryModal.SetLockerViewOpen(true);
+
+                // 1. 8t locker @ 8.00cr/d -> 7d Rent ~56.00cr
+                Assert.AreEqual("7d Rent: ~56.00cr", hud.InventoryModal.LockerWeeklyRentSummarySnapshot);
+                StringAssert.Contains("7d Rent ~56.00cr", hud.InventoryModal.LockerSummarySnapshot);
+
+                // 2. Locker has 12t remaining -> fits 10t Metal Ore + 2t Carbon Ore (2 lots, 12t)
+                Assert.IsTrue(hud.InventoryModal.IsLockerStowAllVisible);
+                Assert.IsTrue(hud.InventoryModal.IsLockerStowAllInteractable);
+                Assert.AreEqual("STOW ALL (2 · 12t) ->", hud.InventoryModal.LockerStowAllLabelSnapshot);
+                Assert.IsTrue(hud.InventoryModal.TriggerLockerStowAllForTests());
+                CollectionAssert.Contains(transfers, "@inv/move 401/metal_ore:10=502");
+                CollectionAssert.Contains(transfers, "@inv/move 401/carbon_ore:2=502");
+
+                // 3. Load All fits both locker lots (5t Metals + 3t Volatiles = 8t) into hold's 84t remaining mass
+                transfers.Clear();
+                Assert.IsTrue(hud.InventoryModal.IsLockerLoadAllVisible);
+                Assert.IsTrue(hud.InventoryModal.IsLockerLoadAllInteractable);
+                Assert.AreEqual("<- LOAD ALL (2 · 8t)", hud.InventoryModal.LockerLoadAllLabelSnapshot);
+                Assert.IsTrue(hud.InventoryModal.TriggerLockerLoadAllForTests());
+                CollectionAssert.Contains(transfers, "@inv/move 502/metals:5=401");
+                CollectionAssert.Contains(transfers, "@inv/move 502/volatiles:3=401");
+
+                // 4. Charter-locked hold disables Stow All with CHARTER LOCKED label
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000, ""credits_text"": ""5,000.00cr"",
+                    ""ship"": {
+                        ""hull_id"": ""#999"", ""hull_name"": ""Charter Trader"", ""docked"": true,
+                        ""stowage"": {
+                            ""vault_id"": 401, ""charter_locked"": true,
+                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
+                            ""items"": [{ ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 10, ""unit"": ""t"", ""mass_kg"": 10000 }]
+                        }
+                    },
+                    ""locker"": { ""open"": true, ""venue"": ""ceres"", ""vault_id"": 502, ""mass_kg"": 0, ""mass_limit_kg"": 20000, ""volume_l"": 0, ""volume_limit_l"": 40000, ""rate_minor"": 0, ""rate_text"": ""0.00cr"", ""items"": [] }
+                }"));
+                Assert.IsFalse(hud.InventoryModal.IsLockerStowAllInteractable);
+                Assert.AreEqual("CHARTER LOCKED", hud.InventoryModal.LockerStowAllLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

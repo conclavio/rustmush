@@ -6467,4 +6467,73 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+works/order metals 5");
     r.unmount();
   });
+
+  it("Wave NE: Port Locker displays 7-day rent burn and capacity-aware bulk Stow All / Load All controls guarded on charter lock", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "inventory", {
+      cargoKg: 16_000,
+      cargoMaxKg: 100_000,
+      cargoL: 4_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metal_ore", label: "Metal Ore", qty: 10, unit: "t", massKg: 10_000 },
+        { good: "carbon_ore", label: "Carbon Ore", qty: 6, unit: "t", massKg: 6_000 },
+      ],
+    });
+    app.tacsim.trade.stowage.vaultId = 401;
+    app.tacsim.trade.stowage.charterLocked = false;
+    app.tacsim.trade.locker = {
+      open: true,
+      venue: "ceres",
+      vaultId: 502,
+      massKg: 8_000,
+      massLimitKg: 20_000,
+      volumeL: 4_000,
+      volumeLimitL: 40_000,
+      rateMinor: 800,
+      rateText: "8.00cr",
+      arrearsMinor: 0,
+      arrearsText: "0.00cr",
+      items: [
+        { good: "metals", label: "Metal Concentrate", qty: 5, unit: "t", massKg: 5_000, volumeL: 1_500 },
+        { good: "volatiles", label: "Volatiles", qty: 3, unit: "t", massKg: 3_000, volumeL: 2_500 },
+      ],
+    };
+
+    const r1 = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: /Port Locker/i }));
+
+    // 1. 7-day rent burn pill (8.00cr/d * 7 = 56.00 Cr)
+    const valBar = screen.getByRole("status", { name: "port locker valuation and arrears" });
+    expect(valBar.textContent).toContain("7d Rent: ~56.00 Cr");
+
+    // 2. Stow All fits 10t Metal Ore + 2t Carbon Ore into 12t remaining locker mass
+    const stowAllBtn = screen.getByRole("button", { name: "Stow All (2 · 12t) →" }) as HTMLButtonElement;
+    expect(stowAllBtn.disabled).toBe(false);
+    await fireEvent.click(stowAllBtn);
+    expect(onCmd).toHaveBeenCalledWith("@inv/move 401/metal_ore:10=502");
+    expect(onCmd).toHaveBeenCalledWith("@inv/move 401/carbon_ore:2=502");
+
+    // 3. Load All fits both locker lots (5t Metals + 3t Volatiles = 8t) into hold
+    onCmd.mockClear();
+    const loadAllBtn = screen.getByRole("button", { name: "← Load All (2 · 8t)" }) as HTMLButtonElement;
+    expect(loadAllBtn.disabled).toBe(false);
+    await fireEvent.click(loadAllBtn);
+    expect(onCmd).toHaveBeenCalledWith("@inv/move 502/metals:5=401");
+    expect(onCmd).toHaveBeenCalledWith("@inv/move 502/volatiles:3=401");
+    r1.unmount();
+
+    // 4. Charter-locked hold disables Stow All with Charter Locked label
+    app.tacsim.trade.stowage.charterLocked = true;
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: /Port Locker/i }));
+    const lockedBtn = screen.getByRole("button", { name: "Charter Locked" }) as HTMLButtonElement;
+    expect(lockedBtn.disabled).toBe(true);
+    r2.unmount();
+  });
 });
