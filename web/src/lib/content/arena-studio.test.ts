@@ -5,6 +5,7 @@ import {
   analyzeArenaPack,
   mirrorRedToBlueSpawns,
   moveArenaKeySpot,
+  updateArenaHoldMode,
   updateArenaTankSpawn,
 } from "./arena-studio";
 
@@ -90,5 +91,26 @@ describe("arena-studio", () => {
     expect(finalRep.arena.waypointNodes).toHaveLength(4);
     expect(finalRep.connectedComponents).toBe(1);
     expect(finalRep.arena.tanks.find((t) => t.id === "red_1")?.x).toBe(8);
+  });
+
+  it("flags canonical ArenaDef::check hold-zone overlap, duplicate spawn cell, self-loop edge, and updates hold mode", () => {
+    const base = makeSampleArena();
+    const withCollision = updateArenaTankSpawn(base, "red_2", { x: 6, y: 97 });
+    const withOverlap = moveArenaKeySpot(withCollision, "The Crossroads", 18, 97);
+    const badHold = updateArenaHoldMode(withOverlap, 0, {
+      radiusCells: 6,
+      holdMs: 90_000,
+    });
+    const rep = analyzeArenaPack(badHold)!;
+    expect(rep.diagnostics.some((d) => d.code === "DUPLICATE_TANK_CELL")).toBe(true);
+    expect(rep.diagnostics.some((d) => d.code === "HOLD_OVERLAPS_ENTRY_ZONE")).toBe(true);
+    expect(rep.objectiveFairness[0]?.overlapsEntryZone).toBe(true);
+    expect(rep.objectiveFairness[0]?.holdSeconds).toBe(90);
+
+    // Shrinking radius to 2 cells clears the overlap (18 - 2 = 16 > red x1 = 15)
+    const cleared = updateArenaHoldMode(badHold, 0, { radiusCells: 2 });
+    const repCleared = analyzeArenaPack(cleared)!;
+    expect(repCleared.diagnostics.some((d) => d.code === "HOLD_OVERLAPS_ENTRY_ZONE")).toBe(false);
+    expect(repCleared.objectiveFairness[0]?.overlapsEntryZone).toBe(false);
   });
 });

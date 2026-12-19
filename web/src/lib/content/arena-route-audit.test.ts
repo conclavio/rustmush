@@ -105,4 +105,59 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(after?.objectives[0]?.redReachable).toBe(true);
     expect(after?.objectives[0]?.blueReachable).toBe(true);
   });
+
+  it("heals colliding out-of-zone spawns without cell stacking and normalizes headings, self-loops, and hold_ms", () => {
+    const colliding: JsonValue = {
+      manifest: { id: "tacsim.pack.colliding", version: 1 },
+      entries: {
+        "tacsim.arena.colliding": {
+          kind: "arena",
+          def: {
+            label: "Collision Test",
+            cols: 256,
+            rows: 256,
+            cell_cm: 1000,
+            entry_zones: [
+              { team: "red", x0: 0, y0: 0, x1: 15, y1: 255 },
+              { team: "blue", x0: 240, y0: 0, x1: 255, y1: 255 },
+            ],
+            key_spots: [{ name: "The Crossroads", x: 128, y: 100 }],
+            waypoints: {
+              nodes: [
+                { id: "muster_red", x: 8, y: 100 },
+                { id: "xroads", x: 128, y: 100 },
+                { id: "muster_blue", x: 248, y: 100 },
+              ],
+              edges: [
+                ["muster_red", "xroads"],
+                ["xroads", "muster_blue"],
+                ["xroads", "xroads"],
+              ],
+            },
+            modes: [{ mode: "hold", spot: "The Crossroads", radius_cells: 40, hold_ms: 12500 }],
+            tanks: [
+              { id: "red_1", name: "Red 1", team: "red", x: 50, y: 100, heading_mdeg: 450000, unit: "tacsim.unit.line_tank" },
+              { id: "red_2", name: "Red 2", team: "red", x: 60, y: 100, heading_mdeg: 90000, unit: "tacsim.unit.line_tank" },
+              { id: "blue_1", name: "Blue 1", team: "blue", x: 248, y: 100, heading_mdeg: 270000, unit: "tacsim.unit.line_tank" },
+            ],
+          },
+        },
+      },
+    };
+
+    const before = auditArenaRoutes(colliding)!;
+    const beforeCodes = new Set(before.findings.map((f) => f.code));
+    expect(beforeCodes.has("SELF_LOOP_WAYPOINT_EDGE")).toBe(true);
+    expect(beforeCodes.has("INVALID_TANK_HEADING")).toBe(true);
+    expect(beforeCodes.has("HOLD_MODE_INVALID_BOUNDS")).toBe(true);
+
+    const { doc: healed, fixedCount } = healArenaGraphAndSpawns(colliding);
+    expect(fixedCount).toBeGreaterThanOrEqual(6);
+
+    const after = auditArenaRoutes(healed)!;
+    expect(after.errorCount).toBe(0);
+    expect(after.duplicateSpawnCellCount).toBe(0);
+    expect(after.outOfZoneSpawnCount).toBe(0);
+    expect(after.invalidModeCount).toBe(0);
+  });
 });

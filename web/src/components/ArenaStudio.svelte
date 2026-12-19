@@ -3,10 +3,13 @@
   // Team Spawn Mirror, and Hold-Objective Fairness Analyzer (Content Studio PR 29).
   import type { JsonValue } from "../lib/proto";
   import {
+    MAX_HOLD_RADIUS_CELLS,
     addArenaWaypointNode,
     analyzeArenaPack,
+    holdSquareOverlapsEntryZone,
     mirrorRedToBlueSpawns,
     moveArenaKeySpot,
+    updateArenaHoldMode,
     updateArenaTankSpawn,
   } from "../lib/content/arena-studio";
   import {
@@ -70,7 +73,7 @@
       >
         Mirror Red to Blue Spawns
       </button>
-      {#if routeAudit && (routeAudit.danglingEdgeCount > 0 || routeAudit.componentCount > 1 || routeAudit.outOfZoneSpawnCount > 0)}
+      {#if routeAudit && (routeAudit.danglingEdgeCount > 0 || routeAudit.componentCount > 1 || routeAudit.outOfZoneSpawnCount > 0 || routeAudit.duplicateSpawnCellCount > 0 || routeAudit.invalidModeCount > 0 || routeAudit.errorCount > 0)}
         <button
           type="button"
           class="action-btn"
@@ -201,18 +204,27 @@
             </circle>
           {/each}
 
-          <!-- Hold mode capture circles -->
+          <!-- Hold mode Chebyshev capture squares ([x-r..x+r] x [y-r..y+r]) -->
           {#each arena.modes as mode, idx (idx)}
             {@const sp = arena.keySpots.find((s) => s.name === mode.spot)}
             {#if sp}
-              <circle
-                cx={sp.x}
-                cy={arena.rows - 1 - sp.y}
-                r={Math.max(4, mode.radiusCells)}
-                fill="rgba(250,204,21,0.16)"
-                stroke="#facc15"
+              {@const r = Math.max(1, mode.radiusCells)}
+              {@const x0 = Math.max(0, sp.x - r)}
+              {@const x1 = Math.min(arena.cols - 1, sp.x + r)}
+              {@const y0 = Math.max(0, sp.y - r)}
+              {@const y1 = Math.min(arena.rows - 1, sp.y + r)}
+              {@const overlaps = holdSquareOverlapsEntryZone(sp.x, sp.y, mode.radiusCells, arena.cols, arena.rows, arena.entryZones) !== null}
+              <rect
+                x={x0}
+                y={arena.rows - 1 - y1}
+                width={Math.max(1, x1 - x0 + 1)}
+                height={Math.max(1, y1 - y0 + 1)}
+                fill={overlaps ? "rgba(239,68,68,0.22)" : "rgba(250,204,21,0.16)"}
+                stroke={overlaps ? "#f87171" : "#facc15"}
                 stroke-width="1.4"
-              />
+              >
+                <title>Hold zone ({mode.spot}): r={mode.radiusCells} cells, {Math.round(mode.holdMs / 1000)}s{overlaps ? " — overlaps entry zone!" : ""}</title>
+              </rect>
             {/if}
           {/each}
 
@@ -257,13 +269,61 @@
         {#if report.objectiveFairness.length > 0}
           <div class="sub-card">
             <strong>Objective Distance Symmetry</strong>
-            {#each report.objectiveFairness as obj (obj.spot)}
+            {#each report.objectiveFairness as obj, mIdx (`${obj.spot}-${mIdx}`)}
+              {@const rawMode = arena.modes[mIdx]}
               <div class="obj-row">
                 <span><strong>{obj.spot}</strong> ({obj.mode}, {obj.radiusM}m, {obj.holdSeconds}s)</span>
-                <span class:ok-txt={obj.balanced} class:warn-txt={!obj.balanced}>
-                  Red {obj.redDistM}m vs Blue {obj.blueDistM}m (Δ {obj.deltaM}m)
+                <span class:ok-txt={obj.balanced && !obj.overlapsEntryZone} class:warn-txt={!obj.balanced || obj.overlapsEntryZone}>
+                  Red {obj.redDistM}m vs Blue {obj.blueDistM}m (Δ {obj.deltaM}m){obj.overlapsEntryZone ? " · overlaps zone" : ""}
                 </span>
               </div>
+              {#if rawMode}
+                <div class="coord-row">
+                  <select
+                    aria-label="Hold mode {mIdx + 1} spot"
+                    value={rawMode.spot}
+                    onchange={(e) =>
+                      onChange(
+                        updateArenaHoldMode(doc, mIdx, {
+                          spot: (e.currentTarget as HTMLSelectElement).value,
+                        }),
+                      )}
+                  >
+                    {#each arena.keySpots as sp (sp.name)}
+                      <option value={sp.name}>{sp.name}</option>
+                    {/each}
+                  </select>
+                  <input
+                    type="number"
+                    min="1"
+                    max={MAX_HOLD_RADIUS_CELLS}
+                    aria-label="Hold mode {mIdx + 1} radius cells"
+                    value={rawMode.radiusCells}
+                    onchange={(e) =>
+                      onChange(
+                        updateArenaHoldMode(doc, mIdx, {
+                          radiusCells: Number((e.currentTarget as HTMLInputElement).value) || 1,
+                        }),
+                      )}
+                  />
+                  <span class="muted">cells</span>
+                  <input
+                    type="number"
+                    min="10"
+                    max="3600"
+                    step="5"
+                    aria-label="Hold mode {mIdx + 1} hold seconds"
+                    value={Math.round(rawMode.holdMs / 1000)}
+                    onchange={(e) =>
+                      onChange(
+                        updateArenaHoldMode(doc, mIdx, {
+                          holdMs: (Number((e.currentTarget as HTMLInputElement).value) || 10) * 1000,
+                        }),
+                      )}
+                  />
+                  <span class="muted">s hold</span>
+                </div>
+              {/if}
             {/each}
           </div>
         {/if}
@@ -484,6 +544,7 @@
     font-weight: 600;
   }
   .coord-row input,
+  .coord-row select,
   .wp-add-row input,
   .wp-add-row select {
     width: 58px;
@@ -493,6 +554,9 @@
     border-radius: 3px;
     padding: 2px 4px;
     font-size: 11px;
+  }
+  .coord-row select {
+    width: 112px;
   }
   .wp-add-row input[type="text"] {
     width: 80px;
