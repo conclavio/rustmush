@@ -43,6 +43,7 @@
   } from "$lib/content/hardware-relay-studio";
   import EncounterStudio from "./EncounterStudio.svelte";
   import ResolutionAmmoCorePlantStudio from "./ResolutionAmmoCorePlantStudio.svelte";
+  import ArenaStudio from "./ArenaStudio.svelte";
 
   let {
     documentJson,
@@ -1717,6 +1718,11 @@
               kind="resolution"
               {def}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
+            />
+          {:else if activeRuleEntry.kind === "arena" && documentJson}
+            <ArenaStudio
+              doc={documentJson}
+              onChange={(nextDoc) => onChange(nextDoc)}
             />
           {/if}
 

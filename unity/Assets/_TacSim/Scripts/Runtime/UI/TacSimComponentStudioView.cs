@@ -58,6 +58,7 @@ namespace TacSim.UI
         public StudioResolutionAnalysis LastResolutionAnalysis { get; private set; }
         public StudioAmmunitionAnalysis LastAmmunitionAnalysis { get; private set; }
         public StudioComputeCoreAnalysis LastComputeCoreAnalysis { get; private set; }
+        public StudioArenaReport LastArenaReport { get; private set; }
         public StudioPowerPlantAnalysis LastPowerPlantAnalysis { get; private set; }
 
         public TacSimComponentStudioView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
@@ -184,6 +185,11 @@ namespace TacSim.UI
                     else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AddSpaceFitMount(_doc, _entryId, $"laser_{curMounts + 1}", "tacsim.space_mount.turret_laser", 0), $"Mounted turret laser on {_entryId}.");
                     else if (slot == 3) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustSpaceFitDecoys(_doc, _entryId, 2), $"Increased decoys on {_entryId}.");
                     else if (slot == 4) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustSpaceFitDecoys(_doc, _entryId, -1), $"Reduced decoys on {_entryId}.");
+                    return;
+                }
+                if (kind == "arena" && slot == 1)
+                {
+                    _onCommitDoc?.Invoke(TacSimArenaStudioModel.MirrorRedToBlueSpawns(_doc), $"Mirrored Red team spawns onto Blue team in {_entryId}.");
                     return;
                 }
             }
@@ -423,6 +429,24 @@ namespace TacSim.UI
                 bars.Add(("Dry Mass", (float)Math.Min(1.0, pl.MassKg / 60000.0), $"{pl.MassTons:0.##} t ({pl.SizeTier})", new Color(0.32f, 0.68f, 0.88f)));
                 _detailText.text = pl.Warnings.Count > 0 ? string.Join("\n", pl.Warnings) : def.Str("note", string.Empty);
                 SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+            }
+            else if (kind == "arena")
+            {
+                var ar = TacSimArenaStudioModel.Analyze(_doc);
+                LastArenaReport = ar;
+                if (ar != null)
+                {
+                    _telemetryText.text = $"Grid: {ar.Cols}x{ar.Rows} ({ar.WidthM}m x {ar.HeightM}m)  |  Spawns: Red {ar.RedCount} vs Blue {ar.BlueCount}  |  Waypoints: {ar.WaypointNodeCount} ({ar.RoadNetworkKm:0.##} km, {ar.ConnectedComponents} comp)";
+                    _chartTitleText.text = "TACTICAL ARENA OBJECTIVE SYMMETRY & WAYPOINTS";
+                    for (int i = 0; i < ar.Objectives.Count && bars.Count < MaxBars; i++)
+                    {
+                        var o = ar.Objectives[i];
+                        bars.Add((o.Spot, (float)Math.Min(1.0, o.DeltaM / 500.0 + 0.15), $"R {o.RedDistM}m vs B {o.BlueDistM}m (delta {o.DeltaM}m)", o.Balanced ? new Color(0.24f, 0.74f, 0.42f) : new Color(0.84f, 0.56f, 0.20f)));
+                    }
+                    bars.Add(("Road Graph", ar.MustersConnected ? 1f : 0.4f, $"{ar.WaypointNodeCount} nodes / {ar.WaypointEdgeCount} edges ({(ar.MustersConnected ? "Connected" : "Split")})", ar.MustersConnected ? new Color(0.28f, 0.62f, 0.94f) : new Color(0.84f, 0.25f, 0.25f)));
+                    _detailText.text = ar.Diagnostics.Count > 0 ? string.Join("\n", ar.Diagnostics) : "All arena bounds, waypoints, and team spawns passed validation.";
+                }
+                SetActionLabels("Mirror R->B", "Inspect", "Inspect", "Inspect");
             }
             else
             {

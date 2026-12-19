@@ -657,6 +657,25 @@ fn shipped_docs() -> Vec<DocSpec> {
             family: "component",
             bytes: include_str!("../content/space/picket_cast.json"),
         },
+        // Tactical Combat Arena Maps & Waypoint Graphs (PR 29)
+        DocSpec {
+            id: "tacsim.pack.proving_ground",
+            repo_path: "arenas/proving_ground.json",
+            family: "component",
+            bytes: include_str!("../content/arenas/proving_ground.json"),
+        },
+        DocSpec {
+            id: "tacsim.pack.mars_canyon",
+            repo_path: "arenas/mars_canyon.json",
+            family: "component",
+            bytes: include_str!("../content/arenas/mars_canyon.json"),
+        },
+        DocSpec {
+            id: "tacsim.pack.winter_valley",
+            repo_path: "arenas/winter_valley.json",
+            family: "component",
+            bytes: include_str!("../content/arenas/winter_valley.json"),
+        },
     ];
     // Station cast packs (52 station NPCs and 20 lore pools split from `atlas/neighborhood.*.json`, D-34-3).
     for (pack_id, bytes) in CAST_SOURCES {
@@ -2057,6 +2076,162 @@ struct CheckedDocument {
     cascade: Vec<Value>,
 }
 
+fn validate_arena_entry(
+    entry_id: &str,
+    def: &serde_json::Map<String, Value>,
+) -> Result<(), String> {
+    let cols = def.get("cols").and_then(Value::as_i64).unwrap_or(0);
+    let rows = def.get("rows").and_then(Value::as_i64).unwrap_or(0);
+    let cell_cm = def.get("cell_cm").and_then(Value::as_i64).unwrap_or(0);
+    if cols <= 0 || rows <= 0 || cell_cm <= 0 {
+        return Err(format!(
+            "{entry_id}: arena requires positive `cols`, `rows`, and `cell_cm`"
+        ));
+    }
+    let in_bounds = |x: i64, y: i64| x >= 0 && x < cols && y >= 0 && y < rows;
+
+    if let Some(zones) = def.get("entry_zones").and_then(Value::as_array) {
+        for (idx, z) in zones.iter().enumerate() {
+            let Some(zo) = z.as_object() else {
+                return Err(format!("{entry_id}: entry_zones[{idx}] must be an object"));
+            };
+            let team = zo.get("team").and_then(Value::as_str).unwrap_or("");
+            if team != "red" && team != "blue" {
+                return Err(format!(
+                    "{entry_id}: entry_zones[{idx}].team must be `red` or `blue`"
+                ));
+            }
+            let x0 = zo.get("x0").and_then(Value::as_i64).unwrap_or(-1);
+            let y0 = zo.get("y0").and_then(Value::as_i64).unwrap_or(-1);
+            let x1 = zo.get("x1").and_then(Value::as_i64).unwrap_or(-1);
+            let y1 = zo.get("y1").and_then(Value::as_i64).unwrap_or(-1);
+            if x0 > x1 || y0 > y1 || !in_bounds(x0, y0) || !in_bounds(x1, y1) {
+                return Err(format!(
+                    "{entry_id}: entry_zones[{idx}] rect lies outside {cols}x{rows} grid"
+                ));
+            }
+        }
+    }
+
+    let mut spot_names = BTreeSet::new();
+    if let Some(spots) = def.get("key_spots").and_then(Value::as_array) {
+        for (idx, sp) in spots.iter().enumerate() {
+            let Some(so) = sp.as_object() else {
+                return Err(format!("{entry_id}: key_spots[{idx}] must be an object"));
+            };
+            let Some(name) = so
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            else {
+                return Err(format!(
+                    "{entry_id}: key_spots[{idx}] needs a non-empty `name`"
+                ));
+            };
+            let x = so.get("x").and_then(Value::as_i64).unwrap_or(-1);
+            let y = so.get("y").and_then(Value::as_i64).unwrap_or(-1);
+            if !in_bounds(x, y) {
+                return Err(format!(
+                    "{entry_id}: key spot `{name}` ({x}, {y}) lies outside {cols}x{rows} grid"
+                ));
+            }
+            spot_names.insert(name.to_owned());
+        }
+    }
+
+    if let Some(modes) = def.get("modes").and_then(Value::as_array) {
+        for (idx, m) in modes.iter().enumerate() {
+            if let Some(spot) = m.get("spot").and_then(Value::as_str)
+                && !spot_names.contains(spot)
+            {
+                return Err(format!(
+                    "{entry_id}: modes[{idx}] references unknown key spot `{spot}`"
+                ));
+            }
+        }
+    }
+
+    if let Some(wp) = def.get("waypoints").and_then(Value::as_object) {
+        let mut node_ids = BTreeSet::new();
+        if let Some(nodes) = wp.get("nodes").and_then(Value::as_array) {
+            for (idx, n) in nodes.iter().enumerate() {
+                let Some(no) = n.as_object() else {
+                    return Err(format!(
+                        "{entry_id}: waypoints.nodes[{idx}] must be an object"
+                    ));
+                };
+                let Some(id) = no
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                else {
+                    return Err(format!(
+                        "{entry_id}: waypoints.nodes[{idx}] needs a non-empty `id`"
+                    ));
+                };
+                let x = no.get("x").and_then(Value::as_i64).unwrap_or(-1);
+                let y = no.get("y").and_then(Value::as_i64).unwrap_or(-1);
+                if !in_bounds(x, y) {
+                    return Err(format!(
+                        "{entry_id}: waypoint `{id}` ({x}, {y}) lies outside {cols}x{rows} grid"
+                    ));
+                }
+                if !node_ids.insert(id.to_owned()) {
+                    return Err(format!("{entry_id}: duplicate waypoint id `{id}`"));
+                }
+            }
+        }
+        if let Some(edges) = wp.get("edges").and_then(Value::as_array) {
+            for (idx, e) in edges.iter().enumerate() {
+                let Some(pair) = e.as_array().filter(|a| a.len() == 2) else {
+                    return Err(format!(
+                        "{entry_id}: waypoints.edges[{idx}] must be a [from, to] pair"
+                    ));
+                };
+                let a = pair[0].as_str().unwrap_or("");
+                let b = pair[1].as_str().unwrap_or("");
+                if !node_ids.contains(a) || !node_ids.contains(b) {
+                    return Err(format!(
+                        "{entry_id}: waypoints.edges[{idx}] references unknown node (`{a}`, `{b}`)"
+                    ));
+                }
+            }
+        }
+    }
+
+    if let Some(tanks) = def.get("tanks").and_then(Value::as_array) {
+        for (idx, t) in tanks.iter().enumerate() {
+            let Some(to) = t.as_object() else {
+                return Err(format!("{entry_id}: tanks[{idx}] must be an object"));
+            };
+            let team = to.get("team").and_then(Value::as_str).unwrap_or("");
+            if team != "red" && team != "blue" {
+                return Err(format!(
+                    "{entry_id}: tanks[{idx}].team must be `red` or `blue`"
+                ));
+            }
+            if to
+                .get("unit")
+                .and_then(Value::as_str)
+                .is_none_or(|s| s.trim().is_empty())
+            {
+                return Err(format!(
+                    "{entry_id}: tanks[{idx}] needs a non-empty `unit` id"
+                ));
+            }
+            let x = to.get("x").and_then(Value::as_i64).unwrap_or(-1);
+            let y = to.get("y").and_then(Value::as_i64).unwrap_or(-1);
+            if !in_bounds(x, y) {
+                return Err(format!(
+                    "{entry_id}: tanks[{idx}] ({x}, {y}) lies outside {cols}x{rows} grid"
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
 fn validate_proving_scenarios(content: &Value) -> Result<(), String> {
     let Some(obj) = content.as_object() else {
         return Err("proving/scenarios.json must be a JSON object".to_owned());
@@ -2385,6 +2560,11 @@ fn validate_and_sign(
         match entry.kind().as_str() {
             "npc" | "lore" => {
                 if let Err(err) = mush_npc::content::validate_entry(entry_id, entry) {
+                    refusals.push(err);
+                }
+            }
+            "arena" => {
+                if let Err(err) = validate_arena_entry(entry_id.as_str(), entry.def()) {
                     refusals.push(err);
                 }
             }
@@ -4859,6 +5039,58 @@ mod tests {
                 return Err("expected Checked refusal for bad picket digest".into());
             };
             check!(!refusals.is_empty());
+
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn tactical_arena_packs_load_and_validate() -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            for (pack_id, expected_path) in [
+                ("tacsim.pack.proving_ground", "arenas/proving_ground.json"),
+                ("tacsim.pack.mars_canyon", "arenas/mars_canyon.json"),
+                ("tacsim.pack.winter_valley", "arenas/winter_valley.json"),
+            ] {
+                let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                    repo_path,
+                    content,
+                    ..
+                }) = read_document(ctx, pack_id)
+                else {
+                    return Err(format!("expected Document for {pack_id}").into());
+                };
+                check_eq!(repo_path, expected_path);
+                let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                    refusals,
+                    digest,
+                    ..
+                }) = check_document(ctx, pack_id, content.clone(), false)
+                else {
+                    return Err(format!("expected Checked for {pack_id}").into());
+                };
+                check!(refusals.is_empty(), "{pack_id} refusals: {refusals:?}");
+                check!(digest.is_some());
+
+                // Injecting a dangling waypoint edge must be refused
+                if pack_id == "tacsim.pack.proving_ground" {
+                    let mut broken = content;
+                    if let Some(edges) = broken
+                        .pointer_mut("/entries/tacsim.arena.proving_ground/def/waypoints/edges")
+                        .and_then(Value::as_array_mut)
+                    {
+                        edges.push(json!(["xroads", "ghost_node"]));
+                    }
+                    let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                        refusals: bad_refusals,
+                        ..
+                    }) = check_document(ctx, pack_id, broken, false)
+                    else {
+                        return Err("expected Checked refusal for dangling waypoint edge".into());
+                    };
+                    check!(!bad_refusals.is_empty());
+                }
+            }
 
             Ok(())
         })

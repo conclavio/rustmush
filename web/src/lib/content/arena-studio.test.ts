@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
+import {
+  addArenaWaypointNode,
+  analyzeArenaPack,
+  mirrorRedToBlueSpawns,
+  moveArenaKeySpot,
+  updateArenaTankSpawn,
+} from "./arena-studio";
+
+function makeSampleArena(): JsonValue {
+  return {
+    manifest: { id: "tacsim.pack.proving_ground", version: 5, kind: "campaign_seed" },
+    entries: {
+      "tacsim.arena.proving_ground": {
+        kind: "arena",
+        def: {
+          label: "The Proving Ground",
+          pack: "tacsim.proving_ground",
+          region: "region.proving_ground",
+          cols: 256,
+          rows: 256,
+          cell_cm: 1000,
+          entry_zones: [
+            { team: "red", x0: 0, y0: 0, x1: 15, y1: 255 },
+            { team: "blue", x0: 240, y0: 0, x1: 255, y1: 255 },
+          ],
+          key_spots: [
+            { name: "The Crossroads", x: 128, y: 97 },
+            { name: "The Ford", x: 64, y: 97 },
+          ],
+          waypoints: {
+            nodes: [
+              { id: "muster_red", x: 6, y: 97 },
+              { id: "xroads", x: 128, y: 97 },
+              { id: "muster_blue", x: 249, y: 97 },
+            ],
+            edges: [
+              ["muster_red", "xroads"],
+              ["xroads", "muster_blue"],
+            ],
+          },
+          modes: [
+            { mode: "hold", spot: "The Crossroads", radius_cells: 6, hold_ms: 120000 },
+          ],
+          tanks: [
+            { id: "red_1", name: "Red Tank 1", team: "red", x: 6, y: 97, heading_mdeg: 90000, unit: "tacsim.unit.line_tank" },
+            { id: "red_2", name: "Red Tank 2", team: "red", x: 6, y: 95, heading_mdeg: 90000, unit: "tacsim.unit.line_tank" },
+            { id: "blue_1", name: "Blue Tank 1", team: "blue", x: 249, y: 97, heading_mdeg: 270000, unit: "tacsim.unit.line_tank" },
+          ],
+        },
+      },
+    },
+  };
+}
+
+describe("arena-studio", () => {
+  it("analyzes waypoint connectivity, objective fairness, and unbalanced spawns", () => {
+    const report = analyzeArenaPack(makeSampleArena());
+    expect(report).not.toBeNull();
+    expect(report!.arena.widthM).toBe(2560);
+    expect(report!.connectedComponents).toBe(1);
+    expect(report!.mustersConnected).toBe(true);
+    expect(report!.roadNetworkKm).toBeCloseTo(2.43, 1);
+    expect(report!.redCount).toBe(2);
+    expect(report!.blueCount).toBe(1);
+    expect(
+      report!.diagnostics.some((d) => d.code === "UNBALANCED_TEAM_SPAWNS"),
+    ).toBe(true);
+    expect(report!.objectiveFairness[0]?.balanced).toBe(true);
+  });
+
+  it("mirrors Red team spawns symmetrically onto Blue team and moves spots/waypoints", () => {
+    const mirrored = mirrorRedToBlueSpawns(makeSampleArena());
+    const rep = analyzeArenaPack(mirrored)!;
+    expect(rep.redCount).toBe(2);
+    expect(rep.blueCount).toBe(2);
+    expect(
+      rep.diagnostics.some((d) => d.code === "UNBALANCED_TEAM_SPAWNS"),
+    ).toBe(false);
+
+    const movedSpot = moveArenaKeySpot(mirrored, "The Crossroads", 140, 100);
+    const withWp = addArenaWaypointNode(movedSpot, "spur_north", 140, 150, "xroads");
+    const tunedTank = updateArenaTankSpawn(withWp, "red_1", { x: 8, headingMdeg: 45000 });
+    const finalRep = analyzeArenaPack(tunedTank)!;
+
+    expect(
+      finalRep.arena.keySpots.find((s) => s.name === "The Crossroads"),
+    ).toEqual({ name: "The Crossroads", x: 140, y: 100 });
+    expect(finalRep.arena.waypointNodes).toHaveLength(4);
+    expect(finalRep.connectedComponents).toBe(1);
+    expect(finalRep.arena.tanks.find((t) => t.id === "red_1")?.x).toBe(8);
+  });
+});
