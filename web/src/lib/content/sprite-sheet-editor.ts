@@ -1894,3 +1894,358 @@ export function enhanceSpriteContrast(sheet: SpriteSheetModel): {
     modifiedPixels,
   };
 }
+
+export type SpriteLiverySchemeId =
+  | "standard_hull"
+  | "faction_parade"
+  | "gunmetal_stealth"
+  | "high_vis_industrial";
+
+export interface SpriteLiveryScheme {
+  id: SpriteLiverySchemeId;
+  shortLabel: string;
+  summary: string;
+}
+
+export const SPRITE_LIVERY_SCHEMES: readonly SpriteLiveryScheme[] = [
+  {
+    id: "standard_hull",
+    shortLabel: "Standard Hull",
+    summary: "Balanced team armor + steel plates, black outline, and lamp visors.",
+  },
+  {
+    id: "faction_parade",
+    shortLabel: "Faction Parade",
+    summary: "Promotes steel hull plates to full team colors for maximum faction readability.",
+  },
+  {
+    id: "gunmetal_stealth",
+    shortLabel: "Gunmetal Stealth",
+    summary: "Low-visibility dark steel finish with subtle team-dark insignia and crisp black edges.",
+  },
+  {
+    id: "high_vis_industrial",
+    shortLabel: "Industrial Hi-Vis",
+    summary: "High-visibility Ceres/mining hull finish with bright light-steel and pale trim.",
+  },
+];
+
+/** Remap a sprite sheet's semantic material palette into a canonical faction livery scheme. */
+export function applySpriteMaterialLivery(
+  sheet: SpriteSheetModel,
+  schemeId: SpriteLiverySchemeId | string,
+): { sheet: SpriteSheetModel; changedEntries: number } {
+  const defaultByGlyph: Record<string, SpriteMaterial> = {
+    d: "team-dark",
+    t: "team",
+    l: "team-light",
+    k: "black",
+    s: "steel-dark",
+    m: "steel",
+    h: "steel-light",
+    p: "pale",
+    r: "rubber",
+    u: "rubber-light",
+    g: "lamp",
+  };
+  const remapMaterial = (glyph: string, mat: SpriteMaterial): SpriteMaterial => {
+    switch (schemeId) {
+      case "standard_hull":
+        return defaultByGlyph[glyph] ?? mat;
+      case "faction_parade":
+        if (mat === "steel-dark") return "team-dark";
+        if (mat === "steel") return "team";
+        if (mat === "steel-light") return "team-light";
+        if (mat === "rubber-light") return "pale";
+        return mat;
+      case "gunmetal_stealth":
+        if (mat === "team-light") return "steel";
+        if (mat === "team") return "steel-dark";
+        if (mat === "steel-light") return "steel";
+        if (mat === "pale") return "steel";
+        if (mat === "rubber-light") return "rubber";
+        return mat;
+      case "high_vis_industrial":
+        if (mat === "team-dark") return "team";
+        if (mat === "team") return "team-light";
+        if (mat === "steel-dark") return "steel";
+        if (mat === "steel") return "steel-light";
+        if (mat === "steel-light") return "pale";
+        if (mat === "rubber") return "rubber-light";
+        return mat;
+      default:
+        return mat;
+    }
+  };
+
+  let changedEntries = 0;
+  const nextPalette = sheet.palette.map((entry) => {
+    const nextMat = remapMaterial(entry.glyph, entry.material);
+    if (nextMat !== entry.material) changedEntries++;
+    return { glyph: entry.glyph, material: nextMat };
+  });
+  return {
+    sheet: changedEntries > 0 ? { ...sheet, palette: nextPalette } : sheet,
+    changedEntries,
+  };
+}
+
+export interface SpriteFacingConsistencyRow {
+  facing: SpriteFacing;
+  filledPixels: number;
+  movingFrameCount: number;
+  animatedPixelDelta: number;
+  muzzleCount: number;
+}
+
+export type SpriteConsistencyFindingCode =
+  | "INCOMPLETE_8_FACINGS"
+  | "MISSING_WRECK_FRAME"
+  | "STATIC_MOVING_ANIMATION"
+  | "SILHOUETTE_SCALE_DRIFT"
+  | "MISSING_MUZZLE_ANCHORS";
+
+export interface SpriteConsistencyFinding {
+  code: SpriteConsistencyFindingCode;
+  facing: SpriteFacing | null;
+  message: string;
+}
+
+export interface SpriteFacingConsistencyReport {
+  authoredFacingCount: number;
+  hasAllEightFacings: boolean;
+  hasWreckFrames: boolean;
+  frontFilledPixels: number;
+  minFacingPixels: number;
+  maxFacingPixels: number;
+  scaleDriftPct: number;
+  totalMuzzleCount: number;
+  staticAnimationFacings: SpriteFacing[];
+  consistencyScore: number;
+  facings: SpriteFacingConsistencyRow[];
+  findings: SpriteConsistencyFinding[];
+}
+
+function countNonEmptyPixels(rows: string[]): number {
+  let n = 0;
+  for (const row of rows) {
+    for (const ch of row) {
+      if (ch !== ".") n++;
+    }
+  }
+  return n;
+}
+
+function diffFramePixels(a: string[], b: string[], width: number, height: number): number {
+  let diff = 0;
+  for (let y = 0; y < height; y++) {
+    const ra = a[y] ?? "";
+    const rb = b[y] ?? "";
+    for (let x = 0; x < width; x++) {
+      if ((ra[x] ?? ".") !== (rb[x] ?? ".")) diff++;
+    }
+  }
+  return diff;
+}
+
+function roundAwayFromZeroSprite(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+/** Audit 8-facing directional coverage, moving-frame animation delta, scale drift, wreck coverage, and muzzle anchors. */
+export function auditSpriteFacingConsistency(
+  sheet: SpriteSheetModel,
+): SpriteFacingConsistencyReport {
+  const rows: SpriteFacingConsistencyRow[] = [];
+  const staticAnimationFacings: SpriteFacing[] = [];
+  let hasFacingWreck = false;
+  let totalMuzzleCount = 0;
+  let minPixels = Number.POSITIVE_INFINITY;
+  let maxPixels = 0;
+  let frontFilledPixels = 0;
+
+  for (const fName of ALL_FACINGS) {
+    const f = sheet.facings[fName];
+    if (!f) continue;
+    const filled = countNonEmptyPixels(f.still);
+    if (fName === "front" || frontFilledPixels === 0) {
+      if (fName === "front" || !sheet.facings.front) frontFilledPixels = filled;
+    }
+    if (filled < minPixels) minPixels = filled;
+    if (filled > maxPixels) maxPixels = filled;
+    if (f.wreck && f.wreck.length > 0) hasFacingWreck = true;
+
+    let maxDelta = 0;
+    for (const mf of f.moving) {
+      const d = diffFramePixels(f.still, mf, sheet.width, sheet.height);
+      if (d > maxDelta) maxDelta = d;
+    }
+    if (f.moving.length > 0 && maxDelta === 0) {
+      staticAnimationFacings.push(fName);
+    }
+    const muzzleCount = Object.keys(f.muzzles).length;
+    totalMuzzleCount += muzzleCount;
+    rows.push({
+      facing: fName,
+      filledPixels: filled,
+      movingFrameCount: f.moving.length,
+      animatedPixelDelta: maxDelta,
+      muzzleCount,
+    });
+  }
+
+  const authoredFacingCount = rows.length;
+  const hasAllEightFacings = authoredFacingCount === ALL_FACINGS.length;
+  const hasWreckFrames = sheet.wreck.length > 0 || hasFacingWreck;
+  const safeMin = authoredFacingCount > 0 ? minPixels : 0;
+  const scaleDriftPct =
+    frontFilledPixels > 0
+      ? roundAwayFromZeroSprite(((maxPixels - safeMin) / frontFilledPixels) * 100)
+      : 0;
+
+  const findings: SpriteConsistencyFinding[] = [];
+  let score = 100;
+  if (!hasAllEightFacings) {
+    score -= 15;
+    findings.push({
+      code: "INCOMPLETE_8_FACINGS",
+      facing: null,
+      message: `Only ${authoredFacingCount}/8 directional facings authored; upgrade to 8-way facings for smooth rotation.`,
+    });
+  }
+  if (!hasWreckFrames) {
+    score -= 15;
+    findings.push({
+      code: "MISSING_WRECK_FRAME",
+      facing: null,
+      message: "No wreck sprite frame authored for destroyed-hull rendering.",
+    });
+  }
+  let staticPenalty = 0;
+  for (const sf of staticAnimationFacings) {
+    staticPenalty = Math.min(30, staticPenalty + 10);
+    findings.push({
+      code: "STATIC_MOVING_ANIMATION",
+      facing: sf,
+      message: `Facing '${sf}' moving frames are identical to still (0 animated pixels).`,
+    });
+  }
+  score -= staticPenalty;
+  if (scaleDriftPct > 60) {
+    score -= 15;
+    findings.push({
+      code: "SILHOUETTE_SCALE_DRIFT",
+      facing: null,
+      message: `Facing silhouette area varies by ${scaleDriftPct}% (${safeMin}..${maxPixels} px vs ${frontFilledPixels} px front).`,
+    });
+  }
+  if (totalMuzzleCount === 0) {
+    score -= 10;
+    findings.push({
+      code: "MISSING_MUZZLE_ANCHORS",
+      facing: null,
+      message: "No weapon muzzle anchors pinned on any facing.",
+    });
+  }
+
+  return {
+    authoredFacingCount,
+    hasAllEightFacings,
+    hasWreckFrames,
+    frontFilledPixels,
+    minFacingPixels: safeMin,
+    maxFacingPixels: maxPixels,
+    scaleDriftPct,
+    totalMuzzleCount,
+    staticAnimationFacings,
+    consistencyScore: Math.max(0, score),
+    facings: rows,
+    findings,
+  };
+}
+
+/**
+ * 1-click deterministic animator for static `moving` frames: alternates tread/rubber
+ * and lamp/pale pixels on `moving[0]` (or shifts the lowest painted row by 1 pixel).
+ */
+export function autoAnimateStaticFacings(sheet: SpriteSheetModel): {
+  sheet: SpriteSheetModel;
+  animatedFacingsCount: number;
+  modifiedPixels: number;
+} {
+  const rubberGlyph = sheet.palette.find((e) => e.material === "rubber")?.glyph ?? null;
+  const rubberLightGlyph = sheet.palette.find((e) => e.material === "rubber-light")?.glyph ?? null;
+  const lampGlyph = sheet.palette.find((e) => e.material === "lamp")?.glyph ?? null;
+  const paleGlyph = sheet.palette.find((e) => e.material === "pale")?.glyph ?? null;
+
+  let animatedFacingsCount = 0;
+  let modifiedPixels = 0;
+  const nextFacings: Partial<Record<SpriteFacing, SpriteFacingModel>> = {};
+
+  for (const fName of ALL_FACINGS) {
+    const f = sheet.facings[fName];
+    if (!f) continue;
+    let maxDelta = 0;
+    for (const mf of f.moving) {
+      const d = diffFramePixels(f.still, mf, sheet.width, sheet.height);
+      if (d > maxDelta) maxDelta = d;
+    }
+    if (f.moving.length === 0 || maxDelta > 0) {
+      nextFacings[fName] = f;
+      continue;
+    }
+
+    const baseRows = padOrCropRows(f.still, sheet.width, sheet.height);
+    const grid = baseRows.map((r) => [...r]);
+    let changed = 0;
+    for (let y = 0; y < sheet.height; y++) {
+      for (let x = 0; x < sheet.width; x++) {
+        const ch = grid[y]![x]!;
+        if (rubberGlyph && rubberLightGlyph && ch === rubberGlyph) {
+          grid[y]![x] = rubberLightGlyph;
+          changed++;
+        } else if (rubberGlyph && rubberLightGlyph && ch === rubberLightGlyph) {
+          grid[y]![x] = rubberGlyph;
+          changed++;
+        } else if (lampGlyph && paleGlyph && ch === lampGlyph) {
+          grid[y]![x] = paleGlyph;
+          changed++;
+        } else if (lampGlyph && paleGlyph && ch === paleGlyph) {
+          grid[y]![x] = lampGlyph;
+          changed++;
+        }
+      }
+    }
+
+    if (changed === 0 && sheet.width > 1) {
+      // Fallback: rotate the lowest painted row right by 1 cell
+      for (let y = sheet.height - 1; y >= 0; y--) {
+        const row = grid[y]!;
+        if (row.some((c) => c !== ".")) {
+          const last = row[sheet.width - 1]!;
+          for (let x = sheet.width - 1; x > 0; x--) {
+            row[x] = row[x - 1]!;
+          }
+          row[0] = last;
+          changed = diffFramePixels(baseRows, grid.map((r) => r.join("")), sheet.width, sheet.height);
+          break;
+        }
+      }
+    }
+
+    if (changed > 0) {
+      animatedFacingsCount++;
+      modifiedPixels += changed;
+      const nextMoving = f.moving.map((m, idx) => (idx === 0 ? grid.map((r) => r.join("")) : m));
+      nextFacings[fName] = { ...f, moving: nextMoving };
+    } else {
+      nextFacings[fName] = f;
+    }
+  }
+
+  return {
+    sheet: animatedFacingsCount > 0 ? { ...sheet, facings: nextFacings } : sheet,
+    animatedFacingsCount,
+    modifiedPixels,
+  };
+}

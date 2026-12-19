@@ -6,6 +6,7 @@
     ALL_FACINGS,
     MOVING_MAX_FRAMES,
     MOVING_MIN_FRAMES,
+    SPRITE_LIVERY_SCHEMES,
     SPRITE_MAX,
     TEAM_SWATCHES,
     type SpriteFacing,
@@ -15,8 +16,11 @@
     type TeamSwatchId,
     addMovingFrame,
     analyzeSpriteContrast,
+    applySpriteMaterialLivery,
     applySpriteSheetToDoc,
+    auditSpriteFacingConsistency,
     auditSpriteMuzzlesAgainstUnits,
+    autoAnimateStaticFacings,
     buildStarterSpriteSheet,
     copyStillToMovingFrame,
     enhanceSpriteContrast,
@@ -79,6 +83,7 @@
       : null,
   );
   const contrastReport = $derived(sheet ? analyzeSpriteContrast(sheet) : null);
+  const consistencyAudit = $derived(sheet ? auditSpriteFacingConsistency(sheet) : null);
 
   const definedFacings = $derived<SpriteFacing[]>(
     sheet ? ALL_FACINGS.filter((f) => Boolean(sheet.facings[f])) : [],
@@ -298,6 +303,54 @@
               </button>
             {/if}
           {/if}
+          {#if consistencyAudit}
+            <span
+              class="status-badge"
+              class:err={consistencyAudit.consistencyScore < 85}
+              data-testid="sprite-consistency-bar"
+            >
+              8-Facing {consistencyAudit.consistencyScore}% · {consistencyAudit.authoredFacingCount}/8 · Drift {consistencyAudit.scaleDriftPct}%
+            </span>
+            {#if consistencyAudit.staticAnimationFacings.length > 0}
+              <button
+                type="button"
+                onclick={() => {
+                  const res = autoAnimateStaticFacings(sheet);
+                  if (res.animatedFacingsCount > 0) {
+                    commit(
+                      res.sheet,
+                      `Auto-animated ${res.animatedFacingsCount} static facing(s) (${res.modifiedPixels} pixels updated).`,
+                    );
+                  }
+                }}
+              >
+                Animate Static Frames
+              </button>
+            {/if}
+          {/if}
+        </div>
+
+        <div class="toolbar-row" data-testid="sprite-livery-presets" aria-label="Material livery schemes">
+          <span class="hint">Livery:</span>
+          {#each SPRITE_LIVERY_SCHEMES as scheme (scheme.id)}
+            <button
+              type="button"
+              title={scheme.summary}
+              onclick={() => {
+                const res = applySpriteMaterialLivery(sheet, scheme.id);
+                if (res.changedEntries > 0) {
+                  commit(
+                    res.sheet,
+                    `Applied ${scheme.shortLabel} livery (${res.changedEntries} palette binding(s) updated).`,
+                  );
+                } else {
+                  onStatus?.(`${scheme.shortLabel} livery already active.`);
+                }
+              }}
+            >
+              {scheme.shortLabel}
+            </button>
+          {/each}
         </div>
 
         <div class="toolbar-row">

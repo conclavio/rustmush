@@ -1381,5 +1381,47 @@
       "safetyScore": 100,
       "safetyGrade": "A"
     }
+  },
+  "spriteLiveryAndFacingConsistency": {
+    "liverySchemes": [
+      { "id": "faction_parade", "changedEntries": 4, "teamPixelPct": 41, "contrastScore": 100 },
+      { "id": "gunmetal_stealth", "changedEntries": 5, "teamPixelPct": 14, "contrastScore": 100 },
+      { "id": "high_vis_industrial", "changedEntries": 6, "teamPixelPct": 34, "contrastScore": 100 }
+    ],
+    "restoreStandardChangedEntries": 4,
+    "restoreStandardTeamPixelPct": 34,
+    "starterThreeFacing": {
+      "authoredFacingCount": 3,
+      "hasAllEightFacings": false,
+      "hasWreckFrames": true,
+      "frontFilledPixels": 118,
+      "minFacingPixels": 118,
+      "maxFacingPixels": 122,
+      "scaleDriftPct": 3,
+      "totalMuzzleCount": 2,
+      "staticCount": 0,
+      "consistencyScore": 85,
+      "findingCodes": ["INCOMPLETE_8_FACINGS"]
+    },
+    "upgradedEightFacing": {
+      "authoredFacingCount": 8,
+      "hasAllEightFacings": true,
+      "scaleDriftPct": 3,
+      "totalMuzzleCount": 7,
+      "staticCount": 0,
+      "consistencyScore": 100
+    },
+    "withStaticFront": {
+      "staticCount": 1,
+      "consistencyScore": 90,
+      "findingCodes": ["STATIC_MOVING_ANIMATION"]
+    },
+    "afterAutoAnimate": {
+      "animatedFacingsCount": 1,
+      "modifiedPixels": 14,
+      "staticCount": 0,
+      "consistencyScore": 100,
+      "frontAnimatedPixelDelta": 14
+    }
   }
 }

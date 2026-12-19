@@ -143,8 +143,12 @@ import {
 } from "./space-fit-audit";
 import {
   analyzeSpriteContrast,
+  applySpriteMaterialLivery,
+  auditSpriteFacingConsistency,
+  autoAnimateStaticFacings,
   buildStarterSpriteSheet,
   enhanceSpriteContrast,
+  upgradeToEightFacings,
   validateSpriteSheet,
   type SpriteSheetModel,
   type SpriteStarterKind,
@@ -2182,5 +2186,72 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(evAfter.bottleneckSharePct).toBe(evSec.afterEscape.bottleneckSharePct);
     expect(evAfter.safetyScore).toBe(evSec.afterEscape.safetyScore);
     expect(evAfter.safetyGrade).toBe(evSec.afterEscape.safetyGrade);
+
+    // Sprite Material Livery Presets & 8-Facing Consistency Auditor + Auto-Animator (engine #45)
+    const slSec = FIXTURE.spriteLiveryAndFacingConsistency;
+    const vehStarter = buildStarterSpriteSheet("vehicle", "cannon_105");
+    for (const ls of slSec.liverySchemes as Array<{
+      id: string;
+      changedEntries: number;
+      teamPixelPct: number;
+      contrastScore: number;
+    }>) {
+      const liv = applySpriteMaterialLivery(vehStarter, ls.id);
+      expect(liv.changedEntries, `livery=${ls.id} changed`).toBe(ls.changedEntries);
+      const cr = analyzeSpriteContrast(liv.sheet);
+      expect(cr.teamPixelPct, `livery=${ls.id} teamPct`).toBe(ls.teamPixelPct);
+      expect(cr.contrastScore, `livery=${ls.id} contrast`).toBe(ls.contrastScore);
+    }
+    const paradeSheet = applySpriteMaterialLivery(vehStarter, "faction_parade").sheet;
+    const restoredStd = applySpriteMaterialLivery(paradeSheet, "standard_hull");
+    expect(restoredStd.changedEntries).toBe(slSec.restoreStandardChangedEntries);
+    expect(analyzeSpriteContrast(restoredStd.sheet).teamPixelPct).toBe(slSec.restoreStandardTeamPixelPct);
+
+    const aud3 = auditSpriteFacingConsistency(vehStarter);
+    expect(aud3.authoredFacingCount).toBe(slSec.starterThreeFacing.authoredFacingCount);
+    expect(aud3.hasAllEightFacings).toBe(slSec.starterThreeFacing.hasAllEightFacings);
+    expect(aud3.hasWreckFrames).toBe(slSec.starterThreeFacing.hasWreckFrames);
+    expect(aud3.frontFilledPixels).toBe(slSec.starterThreeFacing.frontFilledPixels);
+    expect(aud3.minFacingPixels).toBe(slSec.starterThreeFacing.minFacingPixels);
+    expect(aud3.maxFacingPixels).toBe(slSec.starterThreeFacing.maxFacingPixels);
+    expect(aud3.scaleDriftPct).toBe(slSec.starterThreeFacing.scaleDriftPct);
+    expect(aud3.totalMuzzleCount).toBe(slSec.starterThreeFacing.totalMuzzleCount);
+    expect(aud3.staticAnimationFacings).toHaveLength(slSec.starterThreeFacing.staticCount);
+    expect(aud3.consistencyScore).toBe(slSec.starterThreeFacing.consistencyScore);
+    expect(aud3.findings.map((f) => f.code)).toEqual(slSec.starterThreeFacing.findingCodes);
+
+    const veh8 = upgradeToEightFacings(vehStarter);
+    const aud8 = auditSpriteFacingConsistency(veh8);
+    expect(aud8.authoredFacingCount).toBe(slSec.upgradedEightFacing.authoredFacingCount);
+    expect(aud8.hasAllEightFacings).toBe(slSec.upgradedEightFacing.hasAllEightFacings);
+    expect(aud8.scaleDriftPct).toBe(slSec.upgradedEightFacing.scaleDriftPct);
+    expect(aud8.totalMuzzleCount).toBe(slSec.upgradedEightFacing.totalMuzzleCount);
+    expect(aud8.staticAnimationFacings).toHaveLength(slSec.upgradedEightFacing.staticCount);
+    expect(aud8.consistencyScore).toBe(slSec.upgradedEightFacing.consistencyScore);
+
+    const staticFrontSheet: SpriteSheetModel = {
+      ...veh8,
+      facings: {
+        ...veh8.facings,
+        front: {
+          ...veh8.facings.front!,
+          moving: [[...veh8.facings.front!.still], [...veh8.facings.front!.still]],
+        },
+      },
+    };
+    const audStatic = auditSpriteFacingConsistency(staticFrontSheet);
+    expect(audStatic.staticAnimationFacings).toHaveLength(slSec.withStaticFront.staticCount);
+    expect(audStatic.consistencyScore).toBe(slSec.withStaticFront.consistencyScore);
+    expect(audStatic.findings.map((f) => f.code)).toEqual(slSec.withStaticFront.findingCodes);
+
+    const animRes = autoAnimateStaticFacings(staticFrontSheet);
+    expect(animRes.animatedFacingsCount).toBe(slSec.afterAutoAnimate.animatedFacingsCount);
+    expect(animRes.modifiedPixels).toBe(slSec.afterAutoAnimate.modifiedPixels);
+    const audFixed = auditSpriteFacingConsistency(animRes.sheet);
+    expect(audFixed.staticAnimationFacings).toHaveLength(slSec.afterAutoAnimate.staticCount);
+    expect(audFixed.consistencyScore).toBe(slSec.afterAutoAnimate.consistencyScore);
+    expect(audFixed.facings.find((r) => r.facing === "front")?.animatedPixelDelta).toBe(
+      slSec.afterAutoAnimate.frontAnimatedPixelDelta,
+    );
   });
 });
