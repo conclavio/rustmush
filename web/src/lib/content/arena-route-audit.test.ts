@@ -215,4 +215,33 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(after.findings.some((f) => f.code === "HOLD_OVERLAPS_ENTRY_ZONE")).toBe(false);
     expect(healArenaGraphAndSpawns(healed).fixedCount).toBe(0);
   });
+
+  it("heals non-numeric tank coordinates, headings, and hold mode bounds without NaN corruption", () => {
+    const malformed: JsonValue = {
+      manifest: { id: "tacsim.pack.nan", version: 1 },
+      entries: {
+        "tacsim.arena.nan": {
+          kind: "arena",
+          def: {
+            label: "NaN Arena",
+            cols: 256,
+            rows: 256,
+            cell_cm: 1000,
+            entry_zones: [{ team: "red", x0: 0, y0: 0, x1: 15, y1: 255 }],
+            key_spots: [{ name: "Center", x: 128, y: 128 }],
+            waypoints: { nodes: [{ id: "muster_red", x: 8, y: 128 }], edges: [] },
+            modes: [{ mode: "hold", spot: "Center", radius_cells: "bad", hold_ms: "bad" }],
+            tanks: [{ id: "red_1", team: "red", x: "bad", y: "bad", heading_mdeg: "bad" }],
+          },
+        },
+      },
+    };
+    const { doc: healed, fixedCount } = healArenaGraphAndSpawns(malformed);
+    expect(fixedCount).toBeGreaterThanOrEqual(4);
+    const def = (healed as { entries: Record<string, { def: { modes: Array<{ radius_cells: number; hold_ms: number }>; tanks: Array<{ x: number; y: number; heading_mdeg: number }> } }> }).entries["tacsim.arena.nan"]!.def;
+    expect(def.tanks[0]!.x).toBe(0);
+    expect(def.tanks[0]!.heading_mdeg).toBe(0);
+    expect(def.modes[0]!.radius_cells).toBe(1);
+    expect(def.modes[0]!.hold_ms).toBe(10000);
+  });
 });

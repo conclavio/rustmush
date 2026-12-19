@@ -132,4 +132,18 @@ describe("arena-studio", () => {
     expect(dupRep.diagnostics.some((d) => d.code === "DUPLICATE_WAYPOINT_EDGE")).toBe(true);
     expect(dupRep.roadNetworkKm).toBe(baseKm);
   });
+
+  it("enforces MAX_SPOT_NAME_BYTES using UTF-8 byte length rather than UTF-16 code units", () => {
+    const raw = JSON.parse(JSON.stringify(makeSampleArena())) as {
+      entries: Record<string, { def: { key_spots: Array<{ name: string; x: number; y: number }> } }>;
+    };
+    // 22 UTF-16 chars * 2 UTF-8 bytes each = 44 UTF-8 bytes > 40 bytes limit
+    raw.entries["tacsim.arena.proving_ground"]!.def.key_spots.push({
+      name: "\u00e9".repeat(22),
+      x: 100,
+      y: 100,
+    });
+    const rep = analyzeArenaPack(raw as unknown as JsonValue)!;
+    expect(rep.diagnostics.some((d) => d.code === "SPOT_NAME_INVALID")).toBe(true);
+  });
 });

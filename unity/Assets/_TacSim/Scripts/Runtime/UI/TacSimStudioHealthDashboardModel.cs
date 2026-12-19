@@ -95,7 +95,7 @@ namespace TacSim.UI
 
             // 1. Stations & Decks
             int totalRooms = 0;
-            string worstStPack = stF.Count > 0 ? stF[0].PackId : string.Empty;
+            string worstEmptyStPack = string.Empty;
             int worstStEmpty = 0;
             if (stations != null)
             {
@@ -117,11 +117,15 @@ namespace TacSim.UI
                     if (stEmpty > worstStEmpty)
                     {
                         worstStEmpty = stEmpty;
-                        if (string.IsNullOrEmpty(worstStPack)) worstStPack = st.PackId;
+                        worstEmptyStPack = st.PackId;
                     }
                 }
-                if (string.IsNullOrEmpty(worstStPack) && stations.Count > 0) worstStPack = stations[0].PackId;
             }
+            string worstStPack = stF.Count > 0
+                ? stF[0].PackId
+                : (!string.IsNullOrEmpty(worstEmptyStPack)
+                    ? worstEmptyStPack
+                    : (stations != null && stations.Count > 0 ? stations[0].PackId : string.Empty));
             int stErr = CountErrors(stF);
             int stWarn = (stF.Count - stErr) + (rep.EmptyDetailRoomCount > 0 ? 1 : 0);
             int stScore = ClampScore(100 - stErr * 18 - stWarn * 6);

@@ -225,5 +225,30 @@ namespace TacSim.Tests
             TacSimArenaRouteAuditModel.HealGraphAndSpawns(healed, out int secondPass);
             Assert.AreEqual(0, secondPass);
         }
+
+        [Test]
+        public void DoesNotSynthesizeUnrelatedObjectiveWhenModesReferenceUnknownSpots()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.unk_mode"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.arena.unk_mode"": {
+                        ""kind"": ""arena"",
+                        ""def"": {
+                            ""label"": ""Unknown Mode Spot"",
+                            ""cols"": 256,
+                            ""rows"": 256,
+                            ""cell_cm"": 1000,
+                            ""key_spots"": [{ ""name"": ""Fallback Spot"", ""x"": 128, ""y"": 100 }],
+                            ""waypoints"": { ""nodes"": [{ ""id"": ""muster_red"", ""x"": 8, ""y"": 100 }], ""edges"": [] },
+                            ""modes"": [{ ""mode"": ""hold"", ""spot"": ""Nonexistent Spot"", ""radius_cells"": 6, ""hold_ms"": 120000 }],
+                            ""tanks"": []
+                        }
+                    }
+                }
+            }");
+            var rep = TacSimArenaRouteAuditModel.Analyze(doc);
+            Assert.AreEqual(0, rep.Objectives.Count);
+        }
     }
 }

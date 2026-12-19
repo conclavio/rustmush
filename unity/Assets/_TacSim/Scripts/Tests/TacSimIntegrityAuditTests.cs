@@ -58,6 +58,17 @@ namespace TacSim.Tests
             Assert.AreEqual(1, report.ErrorCount);
             Assert.AreEqual(1, report.DriftCount);
             Assert.IsFalse(report.ReleaseReady);
+
+            // Pack-prefixed NPC room reference passes fallback cross-pack audit
+            cat.Npcs.Add(new StudioNpcCatalogEntry
+            {
+                PackId = "tacsim.cast.ceres_freeport",
+                EntryId = "npc.prefixed",
+                RoomPack = "neighborhood.ceres_freeport",
+                Room = "neighborhood.ceres_freeport.room.c04_concourse",
+            });
+            var withNpc = TacSimIntegrityAuditModel.EvaluateProjectAudit(cat, null);
+            Assert.IsFalse(withNpc.Findings.Exists(f => f.EntryId == "npc.prefixed"));
         }
 
         [Test]

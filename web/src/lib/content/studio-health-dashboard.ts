@@ -108,7 +108,7 @@ export function buildStudioExecutiveDashboard(
   let stationHubCount = 0;
   let relayCompoundCount = 0;
   let surfaceSiteCount = 0;
-  let worstStationPack: string | null = stationFindings[0]?.pack_id ?? null;
+  let worstEmptyStationPack: string | null = null;
   let worstStationEmpty = 0;
   for (const st of stations) {
     if (st.category === "relay_compound") relayCompoundCount++;
@@ -124,9 +124,11 @@ export function buildStudioExecutiveDashboard(
     }
     if (stEmpty > worstStationEmpty) {
       worstStationEmpty = stEmpty;
-      if (!worstStationPack) worstStationPack = st.pack_id;
+      worstEmptyStationPack = st.pack_id;
     }
   }
+  const worstStationPack: string | null =
+    stationFindings[0]?.pack_id ?? worstEmptyStationPack;
   const stErrors = stationFindings.filter((f) => f.severity === "error").length;
   const stWarns =
     stationFindings.filter((f) => f.severity !== "error").length +

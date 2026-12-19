@@ -55,6 +55,10 @@ namespace TacSim.Tests
             var after = TacSimGoodsAuditModel.Audit(fixedDoc);
             Assert.AreEqual(0, after.ErrorCount);
             Assert.AreEqual(0, after.WarningCount);
+            Assert.AreEqual(1, after.StowageBuckets.Count);
+            Assert.AreEqual("stow.bulk", after.StowageBuckets[0].Stowage);
+            Assert.AreSame(fixedDoc, TacSimGoodsAuditModel.RepairInvalidMeasures(fixedDoc, out int noopFixes));
+            Assert.AreEqual(0, noopFixes);
         }
     }
 }

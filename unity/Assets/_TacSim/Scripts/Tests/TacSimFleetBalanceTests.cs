@@ -70,6 +70,15 @@ namespace TacSim.Tests
             {
                 Object.DestroyImmediate(rootGo);
             }
+
+            // Deterministic UnitId tie-break when EHP and label match
+            var tied = TacSimFleetBalanceModel.BuildReport(new List<StudioUnitCatalogEntry>
+            {
+                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.z_twin", Label = "Twin", UnitClass = "armour", TotalArmor = 100, TotalInternals = 100 },
+                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.a_twin", Label = "Twin", UnitClass = "armour", TotalArmor = 100, TotalInternals = 100 },
+            }, null);
+            Assert.AreEqual("tacsim.unit.a_twin", tied.Rows[0].UnitId);
+            Assert.AreEqual("tacsim.unit.z_twin", tied.Rows[1].UnitId);
         }
     }
 }
