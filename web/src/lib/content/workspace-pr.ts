@@ -2,7 +2,7 @@
 // same-origin `/api/content-studio/*` PR client, and offline PR bundle export
 // (Content Studio PR 4).
 import type { JsonValue } from "../proto";
-import { historicalSnapshotPath } from "./store";
+import { historicalSnapshotPath, newPackRegistrationSnippet } from "./store";
 
 export interface StagedWorkspaceFile {
   id: string;
@@ -529,6 +529,45 @@ export function buildOfflinePrBundle(
     bundleJson: `${JSON.stringify(bundle, null, 2)}\n`,
     applyScript,
   };
+}
+
+export interface NewPackRegistrationEntry {
+  id: string;
+  repoPath: string;
+  snippet: string;
+}
+
+/** Collect Rust source registration snippets for brand-new content packs (`baselineDoc === null`). */
+export function buildNewPackRegistrationSummary(
+  files: readonly StagedWorkspaceFile[],
+): NewPackRegistrationEntry[] {
+  const out: NewPackRegistrationEntry[] = [];
+  for (const f of files) {
+    if (f.baselineDoc !== null) continue;
+    const norm = fullRepoPath(f.repoPath);
+    if (!norm.startsWith("crates/tacsim/content/") || !norm.endsWith(".json")) continue;
+    const rel = norm.slice("crates/tacsim/content/".length);
+    out.push({
+      id: f.id,
+      repoPath: rel,
+      snippet: newPackRegistrationSnippet(f.id, rel),
+    });
+  }
+  return out;
+}
+
+/** Combine unified diffs across all staged files into one copyable patch text. */
+export function buildCombinedUnifiedDiff(files: readonly StagedWorkspaceFile[]): string {
+  const sections: string[] = [];
+  for (const f of files) {
+    const before = f.baselineDoc ? formatStagedFileContent(f.repoPath, f.baselineDoc) : "";
+    const after = formatStagedFileContent(f.repoPath, f.currentDoc);
+    const diff = computeUnifiedDiff(before, after, f.repoPath);
+    if (diff.lines.length > 0) {
+      sections.push(diff.lines.map((l) => l.text).join("\n"));
+    }
+  }
+  return sections.length > 0 ? `${sections.join("\n\n")}\n` : "";
 }
 
 export async function fetchContentRepoStatus(

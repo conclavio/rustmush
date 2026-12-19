@@ -414,6 +414,47 @@ namespace TacSim.UI
             return payload.ToPrettyJson() + "\n";
         }
 
+        public static List<(string id, string repoPath, string snippet)> BuildNewPackRegistrationSummary(
+            IReadOnlyList<StagedContentFile> files)
+        {
+            var outList = new List<(string id, string repoPath, string snippet)>();
+            if (files == null) return outList;
+            const string prefix = "crates/tacsim/content/";
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                if (f == null || !string.IsNullOrEmpty(f.BaselinePrettyJson)) continue;
+                string norm = FullRepoPath(f.RepoPath);
+                if (!norm.StartsWith(prefix, StringComparison.Ordinal) ||
+                    !norm.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string rel = norm.Substring(prefix.Length);
+                outList.Add((f.Id, rel, TacSimContentStudioModel.NewPackRegistrationSnippet(f.Id, rel)));
+            }
+            return outList;
+        }
+
+        public static string BuildCombinedUnifiedDiff(ContentWorkspaceChangeSet workspace)
+        {
+            if (workspace == null) return string.Empty;
+            var files = workspace.GetAllFiles();
+            var sections = new List<string>();
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
+                if (effectiveDoc == null) continue;
+                string before = !string.IsNullOrEmpty(f.BaselinePrettyJson)
+                    ? FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson)
+                    : string.Empty;
+                string after = FormatStagedFileContent(f.RepoPath, effectiveDoc);
+                var diff = ComputeUnifiedDiff(before, after, f.RepoPath);
+                if (!string.IsNullOrEmpty(diff.UnifiedText))
+                    sections.Add(diff.UnifiedText.TrimEnd('\n'));
+            }
+            return sections.Count > 0 ? string.Join("\n\n", sections) + "\n" : string.Empty;
+        }
+
         public static async Task<ContentRepoStatus> FetchRepoStatusAsync(string httpBaseUrl, string bearerToken)
         {
             string url = httpBaseUrl.TrimEnd('/') + "/api/content-studio/repo-status";
