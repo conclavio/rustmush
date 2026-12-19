@@ -22,6 +22,10 @@ namespace TacSim.UI
         public bool HasThinkFn;
         public int LoopCount;
         public int BranchCount;
+        public readonly List<string> Functions = new List<string>();
+        public readonly List<string> MemoryKeys = new List<string>();
+        public readonly List<string> CardParams = new List<string>();
+        public readonly List<string> ForbiddenSymbols = new List<string>();
         public readonly List<string> ApiCalls = new List<string>();
         public readonly List<string> TraceTags = new List<string>();
         public int EstimatedOps;
@@ -31,46 +35,142 @@ namespace TacSim.UI
     }
 
     /// <summary>
-    /// Pure C# parity static analyzer and Class I / II / III core op-budget estimator for
-    /// Rhai tactical mind scripts (`minds/*.rhai`, mirrors `web/src/lib/content/mind-script-editor.ts`).
+    /// Pure C# parity static analyzer, D-UM-25/30 sandbox guardrail checker, and Class I / II / III
+    /// core op-budget estimator for Rhai tactical mind scripts (`minds/*.rhai`, mirrors
+    /// `web/src/lib/content/mind-script-editor.ts`).
     /// </summary>
     public static class TacSimMindScriptModel
     {
+        public const int MaxSandboxFunctions = 32;
+        public const int MaxSandboxMemoryKeyChars = 24;
+        public const int MaxSandboxMemoryKeysClassIII = 128;
+
         private static readonly string[] KnownApis =
         {
-            "space_contact", "space_mount", "lock", "fire", "emcon", "hold",
-            "trace", "move_to", "stop", "scan", "mine", "dock", "undock", "say", "hail"
+            "space", "space_contact", "space_mount", "arm", "disarm", "startup",
+            "lock", "fire", "emcon", "hold", "goto", "helm", "speed", "slots",
+            "t_ms", "lands_ms", "ranges", "health_permille", "is_dry", "contact",
+            "best_hostile", "line_to", "entry_cell", "entry_interior_cell",
+            "stand_off_cell", "would_overheat", "arc", "fall_back_to_waypoint",
+            "hold_advance_arrived", "trace", "move_to", "stop", "scan", "mine",
+            "dock", "undock", "say", "hail"
         };
+
+        private static readonly string[] ForbiddenCalls =
+        {
+            "eval", "sleep", "parse_json", "Fn", "call", "curry"
+        };
+
+        private static readonly HashSet<string> CardMapMethods = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "get", "len", "keys", "values", "contains", "is_empty", "clear"
+        };
+
+        private static string StripLineComments(string normalizedSource)
+        {
+            string[] lines = normalizedSource.Split('\n');
+            var sb = new StringBuilder(normalizedSource.Length);
+            for (int l = 0; l < lines.Length; l++)
+            {
+                if (l > 0) sb.Append('\n');
+                string line = lines[l];
+                bool inString = false;
+                bool escaped = false;
+                int cut = line.Length;
+                for (int i = 0; i < line.Length; i++)
+                {
+                    char ch = line[i];
+                    if (inString)
+                    {
+                        if (escaped) escaped = false;
+                        else if (ch == '\\') escaped = true;
+                        else if (ch == '"') inString = false;
+                    }
+                    else if (ch == '"')
+                    {
+                        inString = true;
+                    }
+                    else if (ch == '/' && i + 1 < line.Length && line[i + 1] == '/')
+                    {
+                        cut = i;
+                        break;
+                    }
+                }
+                sb.Append(line, 0, cut);
+            }
+            return sb.ToString();
+        }
 
         public static StudioMindScriptAnalysis Analyze(string source)
         {
             string text = source ?? string.Empty;
             string normalized = text.Replace("\r\n", "\n");
             string[] lines = normalized.Split('\n');
+            string codeOnly = StripLineComments(normalized);
+            string[] strippedLines = codeOnly.Split('\n');
             int codeLines = 0;
-            for (int i = 0; i < lines.Length; i++)
+            for (int i = 0; i < strippedLines.Length; i++)
             {
-                string t = lines[i].Trim();
-                if (t.Length > 0 && !t.StartsWith("//", StringComparison.Ordinal))
-                    codeLines++;
+                if (strippedLines[i].Trim().Length > 0) codeLines++;
             }
 
             var analysis = new StudioMindScriptAnalysis
             {
                 LineCount = lines.Length,
                 ByteCount = Encoding.UTF8.GetByteCount(text),
-                HasThinkFn = Regex.IsMatch(text, @"\bfn\s+think\s*\("),
-                LoopCount = Regex.Matches(text, @"\b(for|while|loop)\b").Count,
-                BranchCount = Regex.Matches(text, @"\b(if|else\s+if|switch)\b").Count,
+                LoopCount = Regex.Matches(codeOnly, @"\b(for|while|loop)\b").Count,
+                BranchCount = Regex.Matches(codeOnly, @"\b(if|else\s+if|switch)\b").Count,
             };
+
+            var fnMatches = Regex.Matches(codeOnly, @"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(");
+            for (int i = 0; i < fnMatches.Count; i++)
+            {
+                string fn = fnMatches[i].Groups[1].Value;
+                if (!string.IsNullOrEmpty(fn) && !analysis.Functions.Contains(fn))
+                    analysis.Functions.Add(fn);
+            }
+            analysis.HasThinkFn = analysis.Functions.Contains("think");
+
+            var memMatches = Regex.Matches(codeOnly, @"\bthis\.([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|\+=|-=|\*=|/=)");
+            for (int i = 0; i < memMatches.Count; i++)
+            {
+                string key = memMatches[i].Groups[1].Value;
+                if (!string.IsNullOrEmpty(key) && !analysis.MemoryKeys.Contains(key))
+                    analysis.MemoryKeys.Add(key);
+            }
+
+            var cardGetMatches = Regex.Matches(codeOnly, @"\b(?:card|c)\.get\s*\(\s*""([^""]+)""\s*\)");
+            for (int i = 0; i < cardGetMatches.Count; i++)
+            {
+                string key = cardGetMatches[i].Groups[1].Value;
+                if (!string.IsNullOrEmpty(key) && !analysis.CardParams.Contains(key))
+                    analysis.CardParams.Add(key);
+            }
+            var cardDotMatches = Regex.Matches(codeOnly, @"\bcard\.([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*\()");
+            for (int i = 0; i < cardDotMatches.Count; i++)
+            {
+                string key = cardDotMatches[i].Groups[1].Value;
+                if (!string.IsNullOrEmpty(key) && !CardMapMethods.Contains(key) && !analysis.CardParams.Contains(key))
+                    analysis.CardParams.Add(key);
+            }
+
+            for (int i = 0; i < ForbiddenCalls.Length; i++)
+            {
+                if (Regex.IsMatch(codeOnly, @"\b" + ForbiddenCalls[i] + @"\s*\("))
+                    analysis.ForbiddenSymbols.Add(ForbiddenCalls[i]);
+            }
+            if (Regex.IsMatch(codeOnly, @"^\s*import\b", RegexOptions.Multiline) && !analysis.ForbiddenSymbols.Contains("import"))
+                analysis.ForbiddenSymbols.Add("import");
+            if (Regex.IsMatch(codeOnly, @"^\s*export\b", RegexOptions.Multiline) && !analysis.ForbiddenSymbols.Contains("export"))
+                analysis.ForbiddenSymbols.Add("export");
 
             for (int i = 0; i < KnownApis.Length; i++)
             {
-                if (Regex.IsMatch(text, @"\b" + KnownApis[i] + @"\s*\("))
+                if (Regex.IsMatch(codeOnly, @"\b" + KnownApis[i] + @"\s*\("))
                     analysis.ApiCalls.Add(KnownApis[i]);
             }
 
-            var traceMatches = Regex.Matches(text, @"\btrace\s*\(\s*""([^""]+)""\s*\)");
+            var traceMatches = Regex.Matches(codeOnly, @"\btrace\s*\(\s*""([^""]+)""\s*\)");
             for (int i = 0; i < traceMatches.Count; i++)
             {
                 string tag = traceMatches[i].Groups[1].Value;
@@ -109,10 +209,26 @@ namespace TacSim.UI
 
             if (!analysis.HasThinkFn)
                 analysis.Warnings.Add("Missing required `fn think(v, c)` entry point.");
-            if (Regex.IsMatch(text, @"\bloop\s*\{"))
-                analysis.Warnings.Add("Unbounded `loop {}` detected; prefer bounded `for` loops.");
+            if (Regex.IsMatch(codeOnly, @"\bloop\s*\{"))
+                analysis.Warnings.Add("Unbounded `loop {}` detected; prefer bounded `for` iteration over contacts/weapons.");
+            if (analysis.ForbiddenSymbols.Count > 0)
+                analysis.Warnings.Add($"Sandbox-disabled symbol(s) detected ({string.Join(", ", analysis.ForbiddenSymbols)}); script will fail seal or fault at runtime.");
+            if (analysis.Functions.Count > MaxSandboxFunctions)
+                analysis.Warnings.Add($"Script defines {analysis.Functions.Count} functions, exceeding the D-UM-25 sandbox limit ({MaxSandboxFunctions}).");
+            var longKeys = new List<string>();
+            for (int i = 0; i < analysis.MemoryKeys.Count; i++)
+            {
+                if (analysis.MemoryKeys[i].Length > MaxSandboxMemoryKeyChars)
+                    longKeys.Add(analysis.MemoryKeys[i]);
+            }
+            if (longKeys.Count > 0)
+                analysis.Warnings.Add($"Memory key(s) exceed {MaxSandboxMemoryKeyChars} chars (D-UM-30): {string.Join(", ", longKeys)}.");
+            if (analysis.MemoryKeys.Count > MaxSandboxMemoryKeysClassIII)
+                analysis.Warnings.Add($"Script writes {analysis.MemoryKeys.Count} memory keys, exceeding Class III cap ({MaxSandboxMemoryKeysClassIII}).");
             if (analysis.EstimatedOps > 4500)
                 analysis.Warnings.Add($"Estimated {analysis.EstimatedOps} ops/think exceeds Class III ceiling (4,500 ops).");
+            if (analysis.ApiCalls.Count == 0 && codeLines > 0)
+                analysis.Warnings.Add("No tactical host calls (`lock`, `fire`, `hold`, `trace`, etc.) detected.");
 
             return analysis;
         }
@@ -121,13 +237,13 @@ namespace TacSim.UI
         {
             if (string.Equals(kind, "miner", StringComparison.OrdinalIgnoreCase))
             {
-                return "// Automated mining doctrine (Class I)\nfn think(v, c) {\n    for row in v.contacts {\n        if row.relation == \"hostile\" && row.range_m < 2500 {\n            hold();\n            trace(\"miner_threat_evade\");\n            return;\n        }\n    }\n    trace(\"miner_cycle_clear\");\n}";
+                return "// Automated surface/belt mining doctrine (Class I)\nfn think(v, c) {\n    for row in v.contacts {\n        if row.relation == \"hostile\" && row.range_m < 2500 {\n            hold();\n            trace(\"miner_threat_evade\");\n            return;\n        }\n    }\n    trace(\"miner_cycle_clear\");\n}";
             }
             if (string.Equals(kind, "escort", StringComparison.OrdinalIgnoreCase))
             {
-                return "// Convoy escort doctrine (Class I)\nfn think(v, c) {\n    for row in v.contacts {\n        if row.relation == \"hostile\" && row.reads_dead != true {\n            lock(row.id);\n            fire(\"laser\", 1);\n            trace(\"escort_engage\");\n            return;\n        }\n    }\n}";
+                return "// Convoy escort point-defense doctrine (Class I)\nfn think(v, c) {\n    let foe = ();\n    for row in v.contacts {\n        if row.relation == \"hostile\" && row.reads_dead != true {\n            foe = row.id;\n            break;\n        }\n    }\n    if foe != () {\n        lock(foe);\n        for w in v.weapons {\n            let m = space_mount(v, w.id);\n            if m != () && m.state == \"ready\" && m.mode == \"offence\" {\n                fire(w.id, 1);\n            }\n        }\n        trace(\"escort_engage\");\n    }\n}";
             }
-            return "// Patrol picket doctrine (Class I)\nfn think(v, c) {\n    for row in v.contacts {\n        if row.relation == \"hostile\" && row.reads_dead != true {\n            emcon(true);\n            lock(row.id);\n            trace(\"picket_lock_hostile\");\n            return;\n        }\n    }\n    hold();\n}";
+            return "// Patrol picket interception doctrine (Class I)\nfn think(v, c) {\n    for row in v.contacts {\n        if row.relation == \"hostile\" && row.reads_dead != true {\n            emcon(true);\n            lock(row.id);\n            trace(\"picket_lock_hostile\");\n            return;\n        }\n    }\n    hold();\n}";
         }
     }
 }

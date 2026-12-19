@@ -71,4 +71,31 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
     >;
     expect(patched.profiles?.Escort?.leash_m).toBe(400);
   });
+
+  it("renders house doctrine manifest warnings and normalizes in one click", async () => {
+    const onChange = vi.fn();
+    const manifestDoc: JsonValue = {
+      name: "Overbudget Drill",
+      content_id: "territorial_force.overbudget",
+      declared_class: "I",
+      ops_ceiling: 4500,
+      source_sha256: "A".repeat(64),
+      functions: ["march"],
+    };
+    const { getByRole, getByText } = render(CatalogStudio, {
+      props: {
+        documentJson: manifestDoc,
+        catalog: null,
+        onChange,
+      },
+    });
+
+    expect(getByText(/missing entrypoint 'think'/i)).toBeTruthy();
+    await fireEvent.click(getByRole("button", { name: /Normalize Doctrine/i }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const patched = onChange.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(patched.ops_ceiling).toBe(1500);
+    expect(patched.functions).toEqual(["march", "think"]);
+    expect(patched.source_sha256).toBe("a".repeat(64));
+  });
 });

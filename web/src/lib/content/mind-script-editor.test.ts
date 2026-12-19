@@ -21,4 +21,61 @@ describe("mind-script-editor", () => {
     expect(analysis.warnings.some((w) => w.includes("think"))).toBe(true);
     expect(analysis.warnings.some((w) => w.includes("loop"))).toBe(true);
   });
+
+  it("extracts functions, memory keys, card params, and expanded ground/space APIs while ignoring comments", () => {
+    const houseScript = [
+      "// Mentions sleep(10) and eval(\"x\") only in comments",
+      "fn march(view, goal) {",
+      "    this.goal = goal;",
+      "    this.blocked = false;",
+      "    goto(goal);",
+      "}",
+      "fn think(view, card) {",
+      "    if view.power != \"online\" { startup(); return; }",
+      "    let r = ranges(view, card.get(\"band_permille\"), true);",
+      "    let min_hp = card.withdraw_permille;",
+      "    if health_permille(view) < min_hp { this.march(view, entry_cell(view)); return; }",
+      "    arm(1, 2, card.get(\"fire_min_permille\"), 15, 0, 0, 400);",
+      "}",
+    ].join("\n");
+
+    const analysis = analyzeMindScript(houseScript);
+    expect(analysis.functions).toEqual(["march", "think"]);
+    expect(analysis.memoryKeys).toEqual(["goal", "blocked"]);
+    expect(analysis.cardParams).toEqual([
+      "band_permille",
+      "fire_min_permille",
+      "withdraw_permille",
+    ]);
+    expect(analysis.apiCalls).toContain("goto");
+    expect(analysis.apiCalls).toContain("startup");
+    expect(analysis.apiCalls).toContain("ranges");
+    expect(analysis.apiCalls).toContain("health_permille");
+    expect(analysis.apiCalls).toContain("arm");
+    expect(analysis.forbiddenSymbols).toEqual([]);
+    expect(analysis.warnings).toEqual([]);
+  });
+
+  it("enforces D-UM-25/30 sandbox guardrails (forbidden symbols, >32 functions, >24-char memory keys)", () => {
+    const fns = Array.from({ length: 33 }, (_, i) => `fn helper_${i}() { hold(); }`).join("\n");
+    const badSandbox = [
+      "import \"evil\" as e;",
+      fns,
+      "fn think(v, c) {",
+      "    this.super_excessively_long_memory_key_name = 1;",
+      "    sleep(100);",
+      "    eval(\"1 + 1\");",
+      "    hold();",
+      "}",
+    ].join("\n");
+
+    const analysis = analyzeMindScript(badSandbox);
+    expect(analysis.forbiddenSymbols).toContain("sleep");
+    expect(analysis.forbiddenSymbols).toContain("eval");
+    expect(analysis.forbiddenSymbols).toContain("import");
+    expect(analysis.functions.length).toBe(34);
+    expect(analysis.warnings.some((w) => w.includes("Sandbox-disabled"))).toBe(true);
+    expect(analysis.warnings.some((w) => w.includes("32"))).toBe(true);
+    expect(analysis.warnings.some((w) => w.includes("24 chars"))).toBe(true);
+  });
 });
