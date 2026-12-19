@@ -3280,3 +3280,89 @@ fn kc4_new_enrollments_sign_at_the_holders_share_and_standing_ones_keep_theirs()
         "a standing enrollment keeps its terms"
     );
 }
+
+/// Review B-57 / T-6: the open-locker branch of `port.trade` (`locker_stowage_json`) projects
+/// the opened locker vault id, stored item mass/volume, itemized lots, and daily rent using
+/// the shared `locker::daily_rent_minor` helper.
+#[test]
+fn review_b57_port_trade_open_locker_branch_projects_vault_items_and_daily_rent() {
+    let mut rig = crate::driving_rig::stocked();
+    let (owner, row) =
+        crate::hull_resale_ex2::owner_of_her(&mut rig, "LockerOwner", 77, "Iron Wren");
+    let hold_vault = crate::driving_rig::hold_vault_of(&rig.tw, &row);
+    crate::driving_rig::seed_hold(&mut rig, &row, "metals", 5, 4_899);
+    crate::hull_resale_ex2::exchange(&mut rig, owner);
+
+    let query_trade = |tw: &mut mush_testkit::TestWorld, actor: ObjId| -> serde_json::Value {
+        let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+        tw.engine_mut().step(
+            mush_core::Inbound::Query {
+                conn: 1,
+                actor,
+                id: 1,
+                name: smol_str::SmolStr::new_static(tacsim::client_sync::PORT_TRADE_FEED),
+                args: serde_json::json!({}),
+            },
+            &mut out,
+            &mut fx,
+        );
+        out.events()
+            .iter()
+            .find_map(|(_, event)| match event {
+                mush_proto::OutputEvent::Reply { event, .. } => match event.as_ref() {
+                    mush_proto::OutputEvent::Panel { data, .. } => Some(data.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("port.trade reply panel")
+    };
+
+    let closed_frame = query_trade(&mut rig.tw, owner);
+    assert_eq!(closed_frame["locker"]["open"], serde_json::json!(false));
+
+    let open_out = run(&mut rig.tw, owner, "+locker/open");
+    assert!(
+        open_out.contains("locker") || open_out.contains("open"),
+        "locker open reply: {open_out}"
+    );
+    let opened_empty = query_trade(&mut rig.tw, owner);
+    assert_eq!(opened_empty["locker"]["open"], serde_json::json!(true));
+    let locker_vault = opened_empty["locker"]["vault_id"]
+        .as_u64()
+        .expect("opened locker exposes numeric vault_id");
+
+    let move_out = run(
+        &mut rig.tw,
+        owner,
+        &format!("@inv/move {}/metals:3={locker_vault}", hold_vault.0),
+    );
+    let queued = crate::driving_rig::drain(&mut rig.tw);
+    assert!(
+        !queued.is_empty(),
+        "expected locker move to queue: {move_out}"
+    );
+    crate::driving_rig::land_quietly(&mut rig, &queued);
+
+    let open_stocked = query_trade(&mut rig.tw, owner);
+    assert_eq!(open_stocked["locker"]["open"], serde_json::json!(true));
+    assert_eq!(
+        open_stocked["locker"]["vault_id"].as_u64(),
+        Some(locker_vault)
+    );
+    assert_eq!(open_stocked["locker"]["mass_kg"].as_u64(), Some(3_000));
+    assert_eq!(open_stocked["locker"]["volume_l"].as_u64(), Some(1_200));
+    assert_eq!(
+        open_stocked["locker"]["rate_minor"].as_i64(),
+        Some(tacsim::port::locker::daily_rent_minor(3_000))
+    );
+    let locker_items = open_stocked["locker"]["items"]
+        .as_array()
+        .expect("locker items array");
+    assert!(
+        locker_items
+            .iter()
+            .any(|it| it["good"].as_str() == Some("metals") && it["qty"].as_u64() == Some(3)),
+        "open locker branch projects stored metals lot: {open_stocked}"
+    );
+}

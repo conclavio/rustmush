@@ -219,6 +219,23 @@ pub enum HullStatus {
     },
 }
 
+impl HullStatus {
+    /// Whether this hull is disabled/derelict (review B-08).
+    #[must_use]
+    pub const fn is_disabled(self) -> bool {
+        !matches!(self, Self::Operational)
+    }
+
+    /// Canonical wire status word emitted in `space.cockpit` (`"operational"` or `"disabled"`).
+    #[must_use]
+    pub const fn feed_word(self) -> &'static str {
+        match self {
+            Self::Operational => "operational",
+            Self::DisabledDerelict { .. } => "disabled",
+        }
+    }
+}
+
 /// Authored section destruction consequence from `UnitSpec::sections` (`D-35-1`, `SF.R15`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SpaceSectionConsequence {
@@ -3215,6 +3232,34 @@ impl LocalSpaceBubble {
         h
     }
 
+    /// Resolve a torpedo's friend-or-foe feed word (`"friend"`, `"hostile"`, `"neutral"`) from
+    /// `observer_ship_id`'s party relation to the shooter (review B-12). Falls back to inverting
+    /// the target's relation if the shooter is no longer in the bubble.
+    #[must_use]
+    pub fn torpedo_relation_word(
+        &self,
+        observer_ship_id: &str,
+        torp: &InFlightTorpedo,
+    ) -> &'static str {
+        if torp.shooter_id == observer_ship_id {
+            return "friend";
+        }
+        let Some(obs) = self.ships.get(observer_ship_id) else {
+            return "neutral";
+        };
+        if let Some(shooter) = self.ships.get(&torp.shooter_id) {
+            return relation_feed_word(self.party_relation(obs.party, shooter.party));
+        }
+        if let Some(target) = self.ships.get(&torp.target_id) {
+            return match self.party_relation(obs.party, target.party) {
+                Relation::Own | Relation::Friend => "hostile",
+                Relation::Hostile => "friend",
+                Relation::Neutral | Relation::Unknown => "neutral",
+            };
+        }
+        "hostile"
+    }
+
     /// Build a `space.holotank` feed JSON keyframe from `observer_ship_id`'s perspective,
     /// ready for `mush_pixel::holotank::HolotankPicture`.
     #[must_use]
@@ -3280,6 +3325,7 @@ impl LocalSpaceBubble {
                 .unwrap_or(torp.pos_m);
             torpedoes.push(json!({
                 "id": torp.id,
+                "relation": self.torpedo_relation_word(observer_ship_id, torp),
                 "x_km": (torp.pos_m[0] as f64) / 1_000.0,
                 "y_km": (torp.pos_m[1] as f64) / 1_000.0,
                 "z_km": (torp.pos_m[2] as f64) / 1_000.0,
@@ -3357,11 +3403,7 @@ impl LocalSpaceBubble {
                 "label": format!("TORP-{}", torp.id),
                 "kind": "torpedo",
                 "pixel_model": "torpedo",
-                "relation": if torp.shooter_id == observer_ship_id {
-                    "friend"
-                } else {
-                    "hostile"
-                },
+                "relation": self.torpedo_relation_word(observer_ship_id, torp),
                 "locked": false,
                 "burning": torp.remaining_dv_mmps > 0,
                 "bearing_deg": bearing_deg,
@@ -3393,6 +3435,8 @@ impl LocalSpaceBubble {
             "delta_v_mps": obs.delta_v_mps,
             "heat_permille": obs.heat_permille,
             "hull_pct": obs.hull_integrity_pct(),
+            "disabled": obs.status.is_disabled(),
+            "hull_status": obs.status.feed_word(),
             "pdc_mode": if obs.pdc_auto { "AUTO" } else { "MAN" },
             "emcon": obs.emcon.code_str(),
             "bodies": bodies_json,
@@ -3970,6 +4014,133 @@ mod cc6_tests {
         let _ = bubble.step_wall_ms_at(2_000, 3_048);
         assert_eq!(bubble.ships["ship.held"].vel_mmps, [0, 0, 0]);
         assert_eq!(bubble.ships["ship.drone"].vel_mmps, [0, 0, 0]);
+    }
+
+    #[test]
+    fn review_b08_cockpit_feed_exposes_disabled_status_with_positive_hull_pct() {
+        let mut bubble = LocalSpaceBubble::new(
+            "bubble.b08",
+            "site.test",
+            "B-08 Disabled Hull Status",
+            4_000,
+        );
+        let mut ship = SpaceShipState::new_corvette(
+            "ship.blue",
+            "Blue",
+            admitted_party(0),
+            [0, 0, 0],
+            [0, 0, 0],
+        );
+        let op_feed = {
+            bubble.insert_ship(ship.clone());
+            bubble.cockpit_feed("ship.blue")
+        };
+        assert_eq!(op_feed["disabled"].as_bool(), Some(false));
+        assert_eq!(op_feed["hull_status"].as_str(), Some("operational"));
+
+        // Disable via carrier loss while retaining non-zero overall internals ratio.
+        ship.status = HullStatus::DisabledDerelict {
+            epoch_open: true,
+            life_support_remaining_s: DERELICT_LIFE_SUPPORT_S,
+        };
+        bubble.insert_ship(ship);
+        let dis_feed = bubble.cockpit_feed("ship.blue");
+        assert!(
+            dis_feed["hull_pct"].as_u64().unwrap_or(0) > 0,
+            "disabled hull still has positive hull_pct"
+        );
+        assert_eq!(dis_feed["disabled"].as_bool(), Some(true));
+        assert_eq!(dis_feed["hull_status"].as_str(), Some("disabled"));
+    }
+
+    #[test]
+    fn review_b12_torpedo_relation_uses_shooter_party_in_both_feeds() {
+        let mut bubble =
+            LocalSpaceBubble::new("bubble.b12", "site.test", "B-12 Torpedo Relation", 5_000);
+        let obs = SpaceShipState::new_corvette(
+            "ship.obs",
+            "Observer",
+            admitted_party(0),
+            [0, 0, 0],
+            [0, 0, 0],
+        );
+        let wingman = SpaceShipState::new_corvette(
+            "ship.wing",
+            "Wingman",
+            admitted_party(0),
+            [5_000, 0, 0],
+            [0, 0, 0],
+        );
+        let raider = SpaceShipState::new_corvette(
+            "ship.raider",
+            "Raider",
+            admitted_party(1),
+            [12_000, 0, 0],
+            [0, 0, 0],
+        );
+        bubble.insert_ship(obs);
+        bubble.insert_ship(wingman);
+        bubble.insert_ship(raider);
+        bubble.set_party_relation(admitted_party(0), admitted_party(1), Some(Mark::Hostile));
+
+        bubble.torpedoes.push(InFlightTorpedo {
+            id: 101,
+            shooter_id: "ship.wing".to_owned(),
+            target_id: "ship.raider".to_owned(),
+            pos_m: [6_000, 0, 0],
+            pos_rem_um: [0, 0, 0],
+            vel_mmps: [1_000_000, 0, 0],
+            accel_mps2: 40,
+            remaining_dv_mmps: 4_000_000,
+            warhead_damage: 120,
+            integrity: 100,
+            tti_s: 12,
+            flight_elapsed_ms: 0,
+            max_flight_ms: 90_000,
+            dv_exhausted_emitted: false,
+        });
+        bubble.torpedoes.push(InFlightTorpedo {
+            id: 102,
+            shooter_id: "ship.raider".to_owned(),
+            target_id: "ship.wing".to_owned(),
+            pos_m: [11_000, 0, 0],
+            pos_rem_um: [0, 0, 0],
+            vel_mmps: [-1_000_000, 0, 0],
+            accel_mps2: 40,
+            remaining_dv_mmps: 4_000_000,
+            warhead_damage: 120,
+            integrity: 100,
+            tti_s: 10,
+            flight_elapsed_ms: 0,
+            max_flight_ms: 90_000,
+            dv_exhausted_emitted: false,
+        });
+
+        let holo = bubble.holotank_feed("ship.obs");
+        let holo_torps = holo["torpedoes"].as_array().expect("holotank torpedoes");
+        let t101_h = holo_torps
+            .iter()
+            .find(|t| t["id"].as_u64() == Some(101))
+            .expect("t101");
+        let t102_h = holo_torps
+            .iter()
+            .find(|t| t["id"].as_u64() == Some(102))
+            .expect("t102");
+        assert_eq!(t101_h["relation"].as_str(), Some("friend"));
+        assert_eq!(t102_h["relation"].as_str(), Some("hostile"));
+
+        let cock = bubble.cockpit_feed("ship.obs");
+        let cock_contacts = cock["contacts"].as_array().expect("cockpit contacts");
+        let t101_c = cock_contacts
+            .iter()
+            .find(|c| c["id"].as_str() == Some("torp.101"))
+            .expect("torp.101");
+        let t102_c = cock_contacts
+            .iter()
+            .find(|c| c["id"].as_str() == Some("torp.102"))
+            .expect("torp.102");
+        assert_eq!(t101_c["relation"].as_str(), Some("friend"));
+        assert_eq!(t102_c["relation"].as_str(), Some("hostile"));
     }
 }
 
