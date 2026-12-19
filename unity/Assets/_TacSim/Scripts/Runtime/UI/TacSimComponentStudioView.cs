@@ -70,6 +70,7 @@ namespace TacSim.UI
         public StudioAmmunitionAnalysis LastAmmunitionAnalysis { get; private set; }
         public StudioComputeCoreAnalysis LastComputeCoreAnalysis { get; private set; }
         public StudioArenaReport LastArenaReport { get; private set; }
+        public StudioArenaRouteAuditReport LastArenaRouteAudit { get; private set; }
         public StudioRelayServiceReport LastRelayServiceReport { get; private set; }
         public StudioProvingConductReport LastProvingConductReport { get; private set; }
         public StudioMindEnvelopeReport LastMindEnvelopeReport { get; private set; }
@@ -217,6 +218,11 @@ namespace TacSim.UI
                 if (kind == "arena" && slot == 1)
                 {
                     _onCommitDoc?.Invoke(TacSimArenaStudioModel.MirrorRedToBlueSpawns(_doc), $"Mirrored Red team spawns onto Blue team in {_entryId}.");
+                    return;
+                }
+                if (kind == "arena" && slot == 2)
+                {
+                    TriggerHealArenaGraphAndSpawns();
                     return;
                 }
             }
@@ -492,9 +498,14 @@ namespace TacSim.UI
             {
                 var ar = TacSimArenaStudioModel.Analyze(_doc);
                 LastArenaReport = ar;
+                var routeAudit = TacSimArenaRouteAuditModel.Analyze(_doc);
+                LastArenaRouteAudit = routeAudit;
                 if (ar != null)
                 {
-                    _telemetryText.text = $"Grid: {ar.Cols}x{ar.Rows} ({ar.WidthM}m x {ar.HeightM}m)  |  Spawns: Red {ar.RedCount} vs Blue {ar.BlueCount}  |  Waypoints: {ar.WaypointNodeCount} ({ar.RoadNetworkKm:0.##} km, {ar.ConnectedComponents} comp)";
+                    string roadPart = routeAudit != null && routeAudit.Objectives.Count > 0
+                        ? $"\nRoad Timing ({routeAudit.RouteHealthScore}%): {routeAudit.Objectives[0].SpotName} — Red {routeAudit.Objectives[0].RedRoadM}m ({routeAudit.Objectives[0].RedTankS}s tank) vs Blue {routeAudit.Objectives[0].BlueRoadM}m ({routeAudit.Objectives[0].BlueTankS}s tank)"
+                        : string.Empty;
+                    _telemetryText.text = $"Grid: {ar.Cols}x{ar.Rows} ({ar.WidthM}m x {ar.HeightM}m)  |  Spawns: Red {ar.RedCount} vs Blue {ar.BlueCount}  |  Waypoints: {ar.WaypointNodeCount} ({ar.RoadNetworkKm:0.##} km, {ar.ConnectedComponents} comp){roadPart}";
                     _chartTitleText.text = "TACTICAL ARENA OBJECTIVE SYMMETRY & WAYPOINTS";
                     for (int i = 0; i < ar.Objectives.Count && bars.Count < MaxBars; i++)
                     {
@@ -502,9 +513,11 @@ namespace TacSim.UI
                         bars.Add((o.Spot, (float)Math.Min(1.0, o.DeltaM / 500.0 + 0.15), $"R {o.RedDistM}m vs B {o.BlueDistM}m (delta {o.DeltaM}m)", o.Balanced ? new Color(0.24f, 0.74f, 0.42f) : new Color(0.84f, 0.56f, 0.20f)));
                     }
                     bars.Add(("Road Graph", ar.MustersConnected ? 1f : 0.4f, $"{ar.WaypointNodeCount} nodes / {ar.WaypointEdgeCount} edges ({(ar.MustersConnected ? "Connected" : "Split")})", ar.MustersConnected ? new Color(0.28f, 0.62f, 0.94f) : new Color(0.84f, 0.25f, 0.25f)));
-                    _detailText.text = ar.Diagnostics.Count > 0 ? string.Join("\n", ar.Diagnostics) : "All arena bounds, waypoints, and team spawns passed validation.";
+                    _detailText.text = routeAudit != null && routeAudit.Findings.Count > 0
+                        ? $"[{routeAudit.Findings[0].Code}] {routeAudit.Findings[0].Message}"
+                        : (ar.Diagnostics.Count > 0 ? string.Join("\n", ar.Diagnostics) : "All arena bounds, waypoints, and team spawns passed validation.");
                 }
-                SetActionLabels("Mirror R->B", "Inspect", "Inspect", "Inspect");
+                SetActionLabels("Mirror R->B", "Heal Graph", "Inspect", "Inspect");
             }
             else
             {
@@ -832,6 +845,14 @@ namespace TacSim.UI
             if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
             var next = TacSimGroundWeaponAuditModel.NormalizeBounds(_doc, _entryId, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} ground weapon bound(s) on {_entryId}.");
+        }
+
+        public int TriggerHealArenaGraphAndSpawns()
+        {
+            if (_doc == null) return 0;
+            var next = TacSimArenaRouteAuditModel.HealGraphAndSpawns(_doc, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Healed {fixedCount} arena waypoint / spawn issue(s).");
+            return fixedCount;
         }
 
         private void RenderMindScript(List<(string label, float pct, string value, Color color)> bars)

@@ -9,6 +9,10 @@
     moveArenaKeySpot,
     updateArenaTankSpawn,
   } from "../lib/content/arena-studio";
+  import {
+    auditArenaRoutes,
+    healArenaGraphAndSpawns,
+  } from "../lib/content/arena-route-audit";
 
   let {
     doc,
@@ -24,6 +28,18 @@
   let connectFrom = $state("xroads");
 
   const report = $derived.by(() => analyzeArenaPack(doc));
+  const routeAudit = $derived.by(() => auditArenaRoutes(doc));
+
+  function polylinePoints(nodeIds: string[]): string {
+    if (!report) return "";
+    const map = new Map(report.arena.waypointNodes.map((n) => [n.id, n]));
+    const rows = report.arena.rows;
+    return nodeIds
+      .map((id) => map.get(id))
+      .filter((n): n is NonNullable<typeof n> => n !== undefined)
+      .map((n) => `${n.x},${rows - 1 - n.y}`)
+      .join(" ");
+  }
 
   function headingArrow(x: number, y: number, mdeg: number): { x2: number; y2: number } {
     const rad = ((mdeg / 1000 - 90) * Math.PI) / 180;
@@ -54,7 +70,37 @@
       >
         Mirror Red to Blue Spawns
       </button>
+      {#if routeAudit && (routeAudit.danglingEdgeCount > 0 || routeAudit.componentCount > 1 || routeAudit.outOfZoneSpawnCount > 0)}
+        <button
+          type="button"
+          class="action-btn"
+          onclick={() => {
+            const { doc: healed, fixedCount } = healArenaGraphAndSpawns(doc);
+            if (fixedCount > 0) onChange(healed);
+          }}
+        >
+          Heal Waypoint Graph &amp; Spawns
+        </button>
+      {/if}
     </div>
+
+    {#if routeAudit}
+      <div class="arena-diag" data-testid="arena-route-audit">
+        <strong>
+          Road-Network Arrival Timing ({routeAudit.routeHealthScore}%):
+        </strong>
+        {#each routeAudit.objectives as obj (obj.spotName)}
+          <span class="diag-tag">
+            {obj.spotName}: Red {obj.redRoadM}m ({obj.redTankS}s tank / {obj.redScoutS}s scout / {obj.redWalkerS}s walker) vs Blue {obj.blueRoadM}m ({obj.blueTankS}s tank) · Δ {obj.roadDeltaM}m
+          </span>
+        {/each}
+        {#each routeAudit.findings as rf, rIdx (`${rf.code}-${rIdx}`)}
+          <span class="diag-tag" class:err={rf.severity === "error"}>
+            [{rf.code}] {rf.message}
+          </span>
+        {/each}
+      </div>
+    {/if}
 
     {#if report.diagnostics.length > 0}
       <div class="arena-diag" role="status">
@@ -119,6 +165,29 @@
               />
             {/if}
           {/each}
+
+          <!-- Dijkstra shortest-path routes from Red & Blue musters to primary objective -->
+          {#if routeAudit && routeAudit.objectives[0]}
+            {@const prim = routeAudit.objectives[0]}
+            {#if prim.redPathNodeIds.length >= 2}
+              <polyline
+                points={polylinePoints(prim.redPathNodeIds)}
+                fill="none"
+                stroke="#f87171"
+                stroke-width="2.6"
+                opacity="0.88"
+              />
+            {/if}
+            {#if prim.bluePathNodeIds.length >= 2}
+              <polyline
+                points={polylinePoints(prim.bluePathNodeIds)}
+                fill="none"
+                stroke="#60a5fa"
+                stroke-width="2.6"
+                opacity="0.88"
+              />
+            {/if}
+          {/if}
 
           <!-- Waypoint nodes -->
           {#each arena.waypointNodes as node (node.id)}
