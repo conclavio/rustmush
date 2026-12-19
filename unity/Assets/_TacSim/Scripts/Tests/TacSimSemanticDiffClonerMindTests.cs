@@ -51,13 +51,64 @@ namespace TacSim.Tests
             Assert.AreEqual("Escort Corvette", cloned.Primary.Doc["entries"]["tacsim.unit.corvette_escort"]["def"].Str("label", string.Empty));
 
             var stDoc = JsonNode.Parse(@"{
-                ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 9, ""kind"": ""campaign_seed"", ""digest"": ""abc"" },
-                ""entries"": { ""room.c01"": { ""kind"": ""room"", ""def"": { ""link"": ""neighborhood.ceres_freeport.room.c02"" } } }
+                ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 9, ""kind"": ""neighborhood"", ""digest"": ""abc"" },
+                ""entries"": {
+                    ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Ceres Freeport"" } },
+                    ""site.main"": { ""kind"": ""site"", ""def"": { ""name"": ""Ceres Freeport"" } },
+                    ""room.c01"": { ""kind"": ""room"", ""def"": { ""link"": ""neighborhood.ceres_freeport.room.c02"" } }
+                }
             }");
             var clonedSt = TacSimPackClonerModel.CloneDocumentWithNewSlug(
-                stDoc, "neighborhood.ceres_freeport", "atlas/neighborhood.ceres_freeport.json", "pallas_hub");
+                stDoc, "neighborhood.ceres_freeport", "atlas/neighborhood.ceres_freeport.json", "pallas_hub", "Pallas Hub");
             Assert.AreEqual("neighborhood.pallas_hub", clonedSt.Primary.Id);
             Assert.AreEqual("neighborhood.pallas_hub.room.c02", clonedSt.Primary.Doc["entries"]["room.c01"]["def"].Str("link", string.Empty));
+            Assert.AreEqual("Pallas Hub", clonedSt.Primary.Doc["entries"]["neighborhood"]["def"].Str("name", string.Empty));
+            Assert.AreEqual("Pallas Hub", clonedSt.Primary.Doc["entries"]["site.main"]["def"].Str("name", string.Empty));
+            Assert.IsFalse(string.IsNullOrEmpty(clonedSt.Primary.RegistrationSnippet));
+
+            // Region biome clone + preview parity
+            var regPreview = TacSimPackClonerModel.PreviewCloneTarget("region.ceres_freeport", "atlas/region.ceres_freeport.json", "vesta_port");
+            Assert.AreEqual("region.vesta_port", regPreview.NewId);
+            Assert.AreEqual("atlas/region.vesta_port.json", regPreview.NewRepoPath);
+            Assert.AreEqual(ContentStudioTab.Corridor, regPreview.Tab);
+
+            var regDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""region.ceres_freeport"", ""version"": 2, ""kind"": ""region"", ""digest"": ""abc"" },
+                ""entries"": {
+                    ""region.ceres_freeport"": { ""kind"": ""region"", ""def"": { ""name"": ""Ceres"" } },
+                    ""locality.ceres_freeport"": { ""kind"": ""locality"", ""def"": { ""region"": ""region.ceres_freeport"", ""name"": ""Ceres Freeport"" } }
+                }
+            }");
+            var clonedReg = TacSimPackClonerModel.CloneDocumentWithNewSlug(
+                regDoc, "region.ceres_freeport", "atlas/region.ceres_freeport.json", "vesta_port", "Vesta Port");
+            Assert.AreEqual("region.vesta_port", clonedReg.Primary.Id);
+            Assert.AreEqual(ContentStudioTab.Corridor, clonedReg.Primary.Tab);
+            Assert.AreEqual("Vesta Port", clonedReg.Primary.Doc["entries"]["region.vesta_port"]["def"].Str("name", string.Empty));
+            Assert.AreEqual("region.vesta_port", clonedReg.Primary.Doc["entries"]["locality.vesta_port"]["def"].Str("region", string.Empty));
+
+            // Weapon, Arena, and Cast collision-free entry remap
+            var wpnDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.cannon_105"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": { ""tacsim.weapon.cannon_105"": { ""kind"": ""weapon"", ""def"": { ""label"": ""105 mm cannon"" } } }
+            }");
+            var clonedWpn = TacSimPackClonerModel.CloneDocumentWithNewSlug(
+                wpnDoc, "tacsim.pack.cannon_105", "weapons/cannon_105.json", "rail_120", "120 mm railgun");
+            Assert.IsTrue(clonedWpn.Primary.Doc["entries"].ContainsKey("tacsim.weapon.rail_120"));
+            Assert.IsFalse(clonedWpn.Primary.Doc["entries"].ContainsKey("tacsim.weapon.cannon_105"));
+            Assert.AreEqual("120 mm railgun", clonedWpn.Primary.Doc["entries"]["tacsim.weapon.rail_120"]["def"].Str("label", string.Empty));
+
+            var castDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.cast.vesta_outpost"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                ""entries"": {
+                    ""npc.vesta_outpost_dockmaster"": { ""kind"": ""npc"", ""def"": { ""name"": ""Dockmaster"" } },
+                    ""npc.vesta_outpost_factor"": { ""kind"": ""npc"", ""def"": { ""name"": ""Factor"" } }
+                }
+            }");
+            var clonedCast = TacSimPackClonerModel.CloneDocumentWithNewSlug(
+                castDoc, "tacsim.cast.vesta_outpost", "cast/vesta_outpost.json", "pallas_hub");
+            Assert.IsTrue(clonedCast.Primary.Doc["entries"].ContainsKey("npc.pallas_hub_dockmaster"));
+            Assert.IsTrue(clonedCast.Primary.Doc["entries"].ContainsKey("npc.pallas_hub_factor"));
+            Assert.IsFalse(clonedCast.Primary.Doc["entries"].ContainsKey("npc.vesta_outpost_dockmaster"));
         }
 
         [Test]
