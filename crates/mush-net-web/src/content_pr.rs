@@ -222,6 +222,50 @@ fn authorize_request(
     Ok(repo_dir)
 }
 
+/// Validate staged `.json` or `.rhai` content before preflight or git commit.
+fn validate_staged_file_content(norm_path: &str, content: &str) -> Result<(), String> {
+    if content.contains('\0') {
+        return Err(format!("File `{norm_path}` contains a NUL byte."));
+    }
+    if norm_path.ends_with(".json") {
+        let parsed = serde_json::from_str::<serde_json::Value>(content)
+            .map_err(|err| format!("File `{norm_path}` is not valid JSON: {err}"))?;
+        if !parsed.is_object() {
+            return Err(format!(
+                "File `{norm_path}` must contain a JSON object root."
+            ));
+        }
+        if let Some(manifest) = parsed.get("manifest") {
+            let valid_id = manifest
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty());
+            if !manifest.is_object() || !valid_id {
+                return Err(format!(
+                    "File `{norm_path}` manifest must be an object with a non-empty string `id`."
+                ));
+            }
+        }
+    } else if norm_path.ends_with(".rhai") {
+        if content.trim().is_empty() {
+            return Err(format!("File `{norm_path}` Rhai source cannot be empty."));
+        }
+        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(content)
+            && let Some(obj) = parsed.as_object()
+        {
+            let is_mind_wrapper = obj.get("kind").and_then(serde_json::Value::as_str)
+                == Some("mind_script")
+                || (obj.contains_key("source") && obj.contains_key("repo_path"));
+            if is_mind_wrapper {
+                return Err(format!(
+                    "File `{norm_path}` contains a JSON mind_script wrapper instead of raw Rhai source."
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Normalize and strictly validate a repository-relative content file path.
 fn normalize_allowlisted_path(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
@@ -495,13 +539,8 @@ pub(crate) async fn submit_content_pr(
                 &format!("File `{norm_path}` exceeds 1 MiB limit."),
             );
         }
-        if norm_path.ends_with(".json")
-            && let Err(err) = serde_json::from_str::<serde_json::Value>(&file.content)
-        {
-            return err_json(
-                StatusCode::BAD_REQUEST,
-                &format!("File `{norm_path}` is not valid JSON: {err}"),
-            );
+        if let Err(msg) = validate_staged_file_content(&norm_path, &file.content) {
+            return err_json(StatusCode::BAD_REQUEST, &msg);
         }
         let mut normalized_content = file.content.clone();
         if !normalized_content.ends_with('\n') {
@@ -885,15 +924,13 @@ async fn evaluate_preflight_file(
             true,
         );
     }
-    if norm_path.ends_with(".json")
-        && let Err(err) = serde_json::from_str::<serde_json::Value>(&file.content)
-    {
+    if let Err(msg) = validate_staged_file_content(&norm_path, &file.content) {
         return (
             PreflightFileReport {
                 path: norm_path,
                 status: "invalid".to_owned(),
                 upstream_exists: false,
-                detail: format!("Invalid JSON syntax: {err}"),
+                detail: msg,
             },
             false,
             true,

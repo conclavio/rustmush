@@ -123,6 +123,49 @@ export function formatCanonicalJson(doc: JsonValue): string {
 }
 
 /**
+ * Serialize a staged Content Studio document to its exact source-tree file content:
+ * extracts raw Rhai text (`doc.source`) for `.rhai` mind-script wrappers and canonical
+ * indented JSON for all `.json` packs/looks.
+ */
+export function formatStagedFileContent(repoPath: string, doc: JsonValue): string {
+  if (repoPath.trim().toLowerCase().endsWith(".rhai")) {
+    let src = "";
+    if (typeof doc === "string") {
+      src = doc;
+    } else if (doc && typeof doc === "object" && !Array.isArray(doc)) {
+      const raw = (doc as Record<string, unknown>).source;
+      if (typeof raw === "string") src = raw;
+    }
+    if (src.length > 0) {
+      const normalized = src.replace(/\r\n/g, "\n");
+      return normalized.endsWith("\n") ? normalized : `${normalized}\n`;
+    }
+  }
+  return formatCanonicalJson(doc);
+}
+
+/** Build the exact repo file payloads (including optional historical snapshots) for `/api/content-studio/pr` or offline export. */
+export function buildStagedPrFiles(
+  files: ReadonlyArray<StagedWorkspaceFile>,
+): Array<{ path: string; content: string }> {
+  const out: Array<{ path: string; content: string }> = [];
+  for (const f of files) {
+    out.push({
+      path: fullRepoPath(f.repoPath),
+      content: formatStagedFileContent(f.repoPath, f.currentDoc),
+    });
+    if (f.preserveHistorical && f.baselineDoc && f.latchedVersion !== null) {
+      const snapPath = historicalSnapshotPath(f.repoPath, f.latchedVersion);
+      out.push({
+        path: fullRepoPath(snapPath),
+        content: formatStagedFileContent(snapPath, f.baselineDoc),
+      });
+    }
+  }
+  return out;
+}
+
+/**
  * Compute a concise unified line diff between two texts using bounded LCS
  * with automatic fallback for very large files.
  */
@@ -331,21 +374,7 @@ export class ContentWorkspace {
 
   /** Build the exact repo file payloads for `/api/content-studio/pr` or offline export. */
   buildPrFiles(): Array<{ path: string; content: string }> {
-    const out: Array<{ path: string; content: string }> = [];
-    for (const f of this.list()) {
-      out.push({
-        path: fullRepoPath(f.repoPath),
-        content: formatCanonicalJson(f.currentDoc),
-      });
-      if (f.preserveHistorical && f.baselineDoc && f.latchedVersion !== null) {
-        const snapPath = historicalSnapshotPath(f.repoPath, f.latchedVersion);
-        out.push({
-          path: fullRepoPath(snapPath),
-          content: formatCanonicalJson(f.baselineDoc),
-        });
-      }
-    }
-    return out;
+    return buildStagedPrFiles(this.list());
   }
 
   buildDigestPinSummary(): string {

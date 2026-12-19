@@ -73,5 +73,44 @@ namespace TacSim.Tests
             Assert.IsTrue(status.Enabled);
             Assert.AreEqual(1, status.OpenStudioBranches.Count);
         }
+
+        [Test]
+        public void BuildPrAndPreflightPayloads_ExtractRawRhaiSourceAndPreferSignedDoc()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            var rhaiBefore = JsonNode.Parse(@"{""kind"":""mind_script"",""repo_path"":""minds/kirkwood_picket.rhai"",""source"":""fn think(s) { trace(\""v1\""); }""}");
+            var rhaiAfter = JsonNode.Parse(@"{""kind"":""mind_script"",""repo_path"":""minds/kirkwood_picket.rhai"",""source"":""fn think(s) { trace(\""v2\""); }""}");
+            ws.StageEdit("minds/kirkwood_picket.rhai", "minds/kirkwood_picket.rhai", rhaiBefore, rhaiAfter);
+
+            var unitBefore = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.dray"",""digest"":""0000""},""entries"":{}}");
+            var unitDraft = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.dray"",""digest"":""unsigned""},""entries"":{}}");
+            var unitSigned = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.dray"",""digest"":""signed_sha256""},""entries"":{}}");
+            ws.StageEdit("tacsim.pack.dray", "units/dray.json", unitBefore, unitDraft);
+            ws.Get("tacsim.pack.dray").SignedDoc = unitSigned;
+
+            var prPayload = TacSimContentPrCoordinator.BuildPrRequestPayload(ws, "rhai-and-signed", "Test", "Body", "main", dryRun: true);
+            Assert.AreEqual(2, prPayload["files"].Count);
+
+            string rhaiContent = string.Empty;
+            string unitContent = string.Empty;
+            for (int i = 0; i < prPayload["files"].Count; i++)
+            {
+                string p = prPayload["files"][i].Str("path", string.Empty);
+                if (p.EndsWith(".rhai")) rhaiContent = prPayload["files"][i].Str("content", string.Empty);
+                if (p.EndsWith("dray.json")) unitContent = prPayload["files"][i].Str("content", string.Empty);
+            }
+            Assert.AreEqual("fn think(s) { trace(\"v2\"); }\n", rhaiContent);
+            Assert.IsFalse(rhaiContent.Contains("mind_script"));
+            Assert.IsTrue(unitContent.Contains("signed_sha256"));
+
+            var pfPayload = TacSimContentPrCoordinator.BuildPreflightRequestPayload(ws, "main");
+            string rhaiBase = string.Empty;
+            for (int i = 0; i < pfPayload["files"].Count; i++)
+            {
+                if (pfPayload["files"][i].Str("path", string.Empty).EndsWith(".rhai"))
+                    rhaiBase = pfPayload["files"][i].Str("baseline_content", string.Empty);
+            }
+            Assert.AreEqual("fn think(s) { trace(\"v1\"); }\n", rhaiBase);
+        }
     }
 }

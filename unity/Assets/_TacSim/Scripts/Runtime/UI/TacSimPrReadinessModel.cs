@@ -69,12 +69,20 @@ namespace TacSim.UI
         public static StudioPrReadinessReport Evaluate(
             IReadOnlyList<StagedContentFile> files,
             IReadOnlyList<StudioPackSummary> catalogPacks = null,
-            IReadOnlyList<string> codeBoundIds = null)
+            IReadOnlyList<string> codeBoundIds = null,
+            ContentPrPreflightResponse preflight = null)
         {
             var report = new StudioPrReadinessReport();
             int count = files != null ? files.Count : 0;
             var dag = TacSimPackDependencyDagModel.BuildDag(files, catalogPacks);
             report.PublishOrder.AddRange(dag.PublishOrder);
+
+            var preflightByPath = new Dictionary<string, ContentPrPreflightFileReport>(StringComparer.Ordinal);
+            if (preflight != null)
+            {
+                for (int p = 0; p < preflight.Files.Count; p++)
+                    preflightByPath[preflight.Files[p].Path] = preflight.Files[p];
+            }
 
             var cbSet = new HashSet<string>(StringComparer.Ordinal);
             if (codeBoundIds != null)
@@ -100,7 +108,9 @@ namespace TacSim.UI
                     ? JsonNode.Parse(f.BaselinePrettyJson)
                     : null;
                 JsonNode afterDoc = f.SignedDoc ?? f.CurrentDoc;
-                int fileBytes = afterDoc != null ? afterDoc.ToJson().Length : 0;
+                int fileBytes = afterDoc != null
+                    ? TacSimContentPrCoordinator.FormatStagedFileContent(f.RepoPath, afterDoc).Length
+                    : 0;
                 totalBytes += fileBytes;
                 if (fileBytes > MaxPrFileBytes) oversizedFiles++;
                 else if (fileBytes > MaxPrFileBytes * 3 / 4) nearLimitFiles++;
@@ -124,6 +134,12 @@ namespace TacSim.UI
 
                 if (f.Refusals.Count > 0)
                     Elevate("high", $"{f.Refusals.Count} server check refusal(s)");
+
+                if (preflightByPath.TryGetValue(TacSimContentPrCoordinator.FullRepoPath(f.RepoPath), out var pf) &&
+                    (pf.Status == "upstream_drift" || pf.Status == "invalid"))
+                {
+                    Elevate("high", $"Preflight {pf.Status}");
+                }
 
                 if (f.RepoPath.EndsWith(".rhai", StringComparison.Ordinal)
                     || f.RepoPath == "resolution.json"
@@ -194,6 +210,14 @@ namespace TacSim.UI
                 AddGate(report, "dag", "Dependencies", "warn", $"{dag.DriftCount} drifted pin(s), {dag.MissingCount} missing dependency ref(s).");
             else
                 AddGate(report, "dag", "Dependencies", "pass", $"Acyclic publish order ({dag.PublishOrder.Count} staged pack(s)).");
+
+            if (preflight != null)
+            {
+                if (preflight.HasConflicts || preflight.HasErrors)
+                    AddGate(report, "preflight", "Source Drift", "block", $"Upstream drift or error detected against {preflight.BaseBranch} @ {preflight.BaseSha}.");
+                else
+                    AddGate(report, "preflight", "Source Drift", "pass", $"Clean against {preflight.BaseBranch} @ {preflight.BaseSha}.");
+            }
 
             if (allCodeBound.Count > 0)
                 AddGate(report, "code_bound", "Code-Bound", "warn", $"Modifies {allCodeBound.Count} code-bound actor(s).");
