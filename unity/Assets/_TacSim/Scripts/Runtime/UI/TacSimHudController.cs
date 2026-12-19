@@ -593,6 +593,29 @@ namespace TacSim.UI
             public Image SellPlotButtonBg;
             public Text SellPlotButtonLabel;
             public Action OnSellPlotClick;
+            // Wave NY: 2-click armed Load Plan into Sailing Plan (`+ship/order buy/depart/sell`)
+            public Button LoadPlanButton;
+            public Image LoadPlanButtonBg;
+            public Text LoadPlanButtonLabel;
+            public Action OnLoadPlanClick;
+        }
+
+        private bool _exchangeSpreadSortByNetPerDay;
+        private string _armedSpreadPlanKey = string.Empty;
+        public bool ExchangeSpreadSortByNetPerDay => _exchangeSpreadSortByNetPerDay;
+        public void SetExchangeSpreadSortByNetPerDayForTests(bool sortByNetPerDay)
+        {
+            _exchangeSpreadSortByNetPerDay = sortByNetPerDay;
+            RebuildListingCards();
+        }
+        public bool TriggerBulletinSpreadLoadPlanForTests(int index)
+        {
+            if (index < 0 || index >= _spreadCardPool.Count) return false;
+            var slot = _spreadCardPool[index];
+            if (slot == null || slot.Root == null || !slot.Root.activeSelf || slot.LoadPlanButton == null || !slot.LoadPlanButton.gameObject.activeSelf || !slot.LoadPlanButton.interactable)
+                return false;
+            slot.LoadPlanButton.onClick.Invoke();
+            return true;
         }
 
         private readonly List<PooledSpreadCard> _spreadCardPool = new List<PooledSpreadCard>();
@@ -7063,11 +7086,18 @@ namespace TacSim.UI
 
                 slot.TitleText = CreateText(card.transform, string.Empty, 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.92f, 0.97f, 1f));
                 slot.TitleText.supportRichText = true;
-                SetRect(slot.TitleText.rectTransform, new Vector2(0f, 0.5f), new Vector2(1f, 1f), new Vector2(54f, 2f), new Vector2(-232f, -2f));
+                SetRect(slot.TitleText.rectTransform, new Vector2(0f, 0.5f), new Vector2(1f, 1f), new Vector2(54f, 2f), new Vector2(-334f, -2f));
 
                 slot.SubText = CreateText(card.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.70f, 0.86f, 0.94f));
                 slot.SubText.supportRichText = true;
-                SetRect(slot.SubText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.5f), new Vector2(54f, 4f), new Vector2(-232f, -1f));
+                SetRect(slot.SubText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.5f), new Vector2(54f, 4f), new Vector2(-334f, -1f));
+
+                slot.LoadPlanButton = CreateButton(card.transform, "LOAD PLAN", new Color(0.18f, 0.48f, 0.42f), () => slot.OnLoadPlanClick?.Invoke());
+                SetRect(slot.LoadPlanButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-328f, 10f), new Vector2(-230f, -10f));
+                ConfigureTopStripButtonLabel(slot.LoadPlanButton);
+                slot.LoadPlanButtonBg = slot.LoadPlanButton.GetComponent<Image>();
+                slot.LoadPlanButtonLabel = slot.LoadPlanButton.GetComponentInChildren<Text>();
+                slot.LoadPlanButton.gameObject.SetActive(false);
 
                 slot.PrimaryButton = CreateButton(card.transform, "PLOT BUY", new Color(0.14f, 0.50f, 0.36f), () => slot.OnPrimaryClick?.Invoke());
                 SetRect(slot.PrimaryButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-224f, 10f), new Vector2(-118f, -10f));
@@ -9238,7 +9268,22 @@ namespace TacSim.UI
                 if (_boundTradeState.Listings[i].IsWantedBid) bidListingCount++;
                 else askListingCount++;
             }
-            var allBulletinSpreads = _boundTradeState.ComputeBulletinSpreadMatrix();
+            Func<string, string, (double days, double burnTonnes)?> liveChartLookup = (originPort, destPort) =>
+            {
+                string curOrigin = (_boundTradeState.ActiveVenue ?? string.Empty).Trim().ToLowerInvariant();
+                if (string.IsNullOrEmpty(curOrigin) || !string.Equals(curOrigin, originPort, StringComparison.OrdinalIgnoreCase))
+                    return null;
+                var route = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destPort);
+                var passage = route != null ? (route.Loaded ?? route.Empty) : null;
+                return passage != null && passage.CrewDays > 0.0
+                    ? ((double days, double burnTonnes)?)(passage.CrewDays, passage.BurnTonnes)
+                    : null;
+            };
+            var allBulletinSpreads = _boundTradeState.ComputeBulletinSpreadMatrix(
+                searchQuery: null,
+                onlyFromCurrentPort: false,
+                sortByNetPerDay: _exchangeSpreadSortByNetPerDay,
+                liveChartLookup: liveChartLookup);
             UpdateExchangeFilterCounts(totalListingCount, askListingCount, bidListingCount, allBulletinSpreads.Count);
 
             var contentRt = _listingsContentRoot.GetComponent<RectTransform>();
@@ -9249,7 +9294,7 @@ namespace TacSim.UI
                 _loadMoreListingsRow.SetActive(false);
 
                 var visibleSpreads = (!string.IsNullOrEmpty(_exchangeSearchQuery) || _exchangeSpreadsFromHereOnly)
-                    ? _boundTradeState.ComputeBulletinSpreadMatrix(_exchangeSearchQuery, _exchangeSpreadsFromHereOnly)
+                    ? _boundTradeState.ComputeBulletinSpreadMatrix(_exchangeSearchQuery, _exchangeSpreadsFromHereOnly, _exchangeSpreadSortByNetPerDay, liveChartLookup)
                     : allBulletinSpreads;
                 VisibleBulletinSpreadCardCount = visibleSpreads.Count;
 
@@ -9347,13 +9392,56 @@ namespace TacSim.UI
                     string holdPart = sp.HoldLoadQty > 0
                         ? $"  |  <color=#FFEE88>Hold {sp.HoldLoadQty}t → Est. +{sp.EstLoadProfitMinor / 100.0:0}cr</color>"
                         : $"  |  <color=#99B8CC>Book {sp.BookDepthQty}t</color>";
-                    string subLine = $"Buy {MushProtocol.EscapeUnityRichText(sp.BuyPortName)} @ {sp.BuyAskMinor / 100.0:0}cr → Sell {MushProtocol.EscapeUnityRichText(sp.SellPortName)} @ {sp.SellBidMinor / 100.0:0}cr{holdPart}";
+                    string netPart = sp.RouteDays > 0.0
+                        ? $"  |  ~{sp.RouteDays:0.0}d (-{sp.EstTripCostMinor / 100.0:0}cr fuel/stores) → Net {(sp.EstNetLoadProfitMinor >= 0 ? "+" : string.Empty)}{sp.EstNetLoadProfitMinor / 100.0:0}cr ({(sp.NetProfitPerDayMinor >= 0 ? "+" : string.Empty)}{sp.NetProfitPerDayMinor / 100.0:0}cr/d)"
+                        : string.Empty;
+                    string refinePart = !string.IsNullOrEmpty(sp.RefinedProductLabel) && sp.RefinedExtraPerInputMinor > 0L
+                        ? $"  |  Refine → {MushProtocol.EscapeUnityRichText(sp.RefinedProductLabel)} (+{sp.RefinedExtraPerInputMinor / 100.0:0}cr/t)"
+                        : string.Empty;
+                    string subLine = $"Buy {MushProtocol.EscapeUnityRichText(sp.BuyPortName)} @ {sp.BuyAskMinor / 100.0:0}cr → Sell {MushProtocol.EscapeUnityRichText(sp.SellPortName)} @ {sp.SellBidMinor / 100.0:0}cr{holdPart}{netPart}{refinePart}";
                     slot.TitleText.text = titleLine;
                     slot.SubText.text = subLine;
                     if (i == 0)
-                        FirstBulletinSpreadSummarySnapshot = $"{sp.GoodLabel} | Buy {sp.BuyPortName} @ {sp.BuyAskMinor / 100}cr -> Sell {sp.SellPortName} @ {sp.SellBidMinor / 100}cr | +{sp.UnitSpreadMinor / 100}cr/t (+{sp.RoiPercent:0}%) | Hold {sp.HoldLoadQty}t -> +{sp.EstLoadProfitMinor / 100}cr";
+                        FirstBulletinSpreadSummarySnapshot = $"{sp.GoodLabel} | Buy {sp.BuyPortName} @ {sp.BuyAskMinor / 100}cr -> Sell {sp.SellPortName} @ {sp.SellBidMinor / 100}cr | +{sp.UnitSpreadMinor / 100}cr/t (+{sp.RoiPercent:0}%) | Hold {sp.HoldLoadQty}t -> +{sp.EstLoadProfitMinor / 100}cr | Net {(sp.NetProfitPerDayMinor >= 0 ? "+" : string.Empty)}{sp.NetProfitPerDayMinor / 100}cr/d";
 
                     var capturedSp = sp;
+                    bool showLoadPlan = sp.IsBuyAtCurrentPort && sp.HoldLoadQty > 0;
+                    if (slot.LoadPlanButton != null)
+                    {
+                        slot.LoadPlanButton.gameObject.SetActive(showLoadPlan);
+                        if (showLoadPlan)
+                        {
+                            string spKey = $"{sp.GoodSlug}:{sp.BuyPortId}:{sp.SellPortId}:{sp.HoldLoadQty}";
+                            bool isArmed = string.Equals(_armedSpreadPlanKey, spKey, StringComparison.Ordinal);
+                            slot.LoadPlanButton.interactable = !planBlocked;
+                            slot.LoadPlanButtonLabel.text = planBlocked ? planBlockedLabel : (isArmed ? "CONFIRM PLAN" : "LOAD PLAN");
+                            ApplyButtonNormalColor(slot.LoadPlanButton, planBlocked ? new Color(0.24f, 0.24f, 0.28f) : (isArmed ? new Color(0.72f, 0.28f, 0.14f) : new Color(0.18f, 0.48f, 0.42f)));
+                            slot.OnLoadPlanClick = planBlocked ? null : (Action)(() =>
+                            {
+                                if (!string.Equals(_armedSpreadPlanKey, spKey, StringComparison.Ordinal))
+                                {
+                                    _armedSpreadPlanKey = spKey;
+                                    RebuildListingCards();
+                                    return;
+                                }
+                                _armedSpreadPlanKey = string.Empty;
+                                var cmds = TacSimEconomyParsers.BuildArbitrageLoopCommands(
+                                    capturedSp.GoodSlug,
+                                    capturedSp.HoldLoadQty,
+                                    capturedSp.BuyAskMinor,
+                                    capturedSp.SellPortId,
+                                    capturedSp.SellBidMinor,
+                                    includeConsumableFill: false);
+                                if (cmds != null && cmds.Count > 0)
+                                    BatchQueue.Enqueue(cmds, cmd => OnCommandSubmitted?.Invoke(cmd));
+                                RebuildListingCards();
+                            });
+                        }
+                        else
+                        {
+                            slot.OnLoadPlanClick = null;
+                        }
+                    }
                     if (sp.IsBuyAtCurrentPort)
                     {
                         slot.PrimaryButtonLabel.text = "FILTER BUY";

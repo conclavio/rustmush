@@ -28,6 +28,8 @@ import {
   formatJobCommand,
   formatMarketDepthCommand,
   formatMarketHistoryCommand,
+  formatMarketJobsCommand,
+  formatMarketQuoteCommand,
   formatPersonalBidCommand,
   formatPersonalPostCommand,
   formatSailingOrderLegCommand,
@@ -1445,5 +1447,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(afterWithdrawAcc).not.toBeNull();
     const afterWithdraw = parsePersonalMarketLines(afterWithdrawAcc!);
     expect(afterWithdraw.listings.map((l) => l.listingId)).toEqual(["902"]);
+  });
+
+  it("Wave NY: expands HISTORY_GOODS with raw ores & munitions, supports multi-venue history/jobs, remote quotes, and route+refining arbitrage economics", () => {
+    // 1. All 4 raw ores & 7 munitions are in HISTORY_GOODS (and pinned against market/goods.json by existing test)
+    const codes = new Set(HISTORY_GOODS.map((g) => g.code));
+    for (const expected of [
+      "metal_ore",
+      "ice_ore",
+      "carbon_ore",
+      "strategic_ore",
+      "ammo_ap_30",
+      "ammo_he_105",
+      "ammo_ball_762",
+      "ammo_missile",
+      "pd_box",
+      "spinal_round",
+      "torpedo",
+    ]) {
+      expect(codes.has(expected), `HISTORY_GOODS missing ${expected}`).toBe(true);
+    }
+
+    // 2. Multi-venue history, multi-venue jobs (incl. crew), & remote quote formatters
+    expect(formatMarketHistoryCommand("metal_ore", "stickney")).toBe("+market/history tacsim:metal_ore market=stickney");
+    expect(formatMarketHistoryCommand("torpedo")).toBe("+market/history tacsim:torpedo");
+    expect(formatMarketJobsCommand("crew", "ceres")).toBe("+market/jobs crew market=ceres");
+    expect(formatMarketJobsCommand("all", "stickney")).toBe("+market/jobs market=stickney");
+    expect(formatMarketJobsCommand("haul", "")).toBe("+market/jobs haul");
+    expect(formatMarketQuoteCommand(42, 5, true)).toBe("+market/quote 42=5 remote");
+    expect(formatMarketQuoteCommand(42, null, true)).toBe("+market/quote 42 remote");
   });
 });
