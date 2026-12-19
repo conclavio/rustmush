@@ -980,6 +980,26 @@ namespace TacSim.UI
             return TacSimPrReadinessModel.SuggestPrMetadata(Workspace.GetAllFiles());
         }
 
+        public int PruneUnchangedStagedFiles()
+        {
+            var report = EvaluateWorkspacePrReadiness();
+            if (report == null || report.UnchangedFileIds.Count == 0) return 0;
+            int pruned = 0;
+            for (int i = 0; i < report.UnchangedFileIds.Count; i++)
+            {
+                if (Workspace.Remove(report.UnchangedFileIds[i]))
+                    pruned++;
+            }
+            if (pruned > 0)
+            {
+                LastPreflightResult = null;
+                _prConfirmArmed = false;
+                StatusMessage = $"Pruned {pruned} unchanged file(s) from Workspace.";
+                RefreshAllViews();
+            }
+            return pruned;
+        }
+
         public int SyncWorkspaceDependencyPins(out int syncedPins)
         {
             int count = TacSimPackDependencyDagModel.SyncStagedRequiresVersions(Workspace, Catalog?.Packs, out syncedPins);

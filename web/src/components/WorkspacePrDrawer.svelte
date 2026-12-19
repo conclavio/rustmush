@@ -245,6 +245,15 @@
     localNotice = `Suggested branch content-studio/${suggested.branchSlug} and title.`;
   }
 
+  function pruneUnchangedFiles(): void {
+    const ids = [...readinessReport.unchangedFileIds];
+    if (ids.length === 0) return;
+    for (const id of ids) {
+      onRevertFile(id);
+    }
+    localNotice = `Pruned ${ids.length} unchanged file(s) from Workspace.`;
+  }
+
   const unsignedCount = $derived(stagedFiles.filter((f) => !f.checked || f.refusals.length > 0).length);
   const refusedCount = $derived(stagedFiles.filter((f) => f.refusals.length > 0).length);
   const newFileCount = $derived(stagedFiles.filter((f) => f.baselineDoc === null).length);
@@ -852,6 +861,15 @@
         >
           Compose Readiness Notes
         </button>
+        {#if readinessReport.unchangedFileIds.length > 0}
+          <button
+            type="button"
+            class="mini-auto-btn"
+            onclick={pruneUnchangedFiles}
+          >
+            Prune Unchanged ({readinessReport.unchangedFileIds.length})
+          </button>
+        {/if}
       </div>
       <div class="gate-pills">
         {#each readinessReport.gates as gate (gate.id)}

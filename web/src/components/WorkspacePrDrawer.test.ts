@@ -345,4 +345,72 @@ describe("WorkspacePrDrawer component", () => {
     expect(filteredText).toContain("price_major");
     expect(filteredText).not.toContain("neighborhood.ceres_freeport");
   });
+
+  it("prunes unchanged staged files from the readiness bar and runs passenger fare batch macros", async () => {
+    const onRevertFile = vi.fn();
+    const onApplyBatchEdits = vi.fn();
+    const { getByRole, getByLabelText } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles: [
+          {
+            id: "tacsim.pack.noop",
+            repoPath: "units/noop.json",
+            baselineDoc: { manifest: { id: "tacsim.pack.noop", version: 1 }, entries: {} },
+            currentDoc: { manifest: { id: "tacsim.pack.noop", version: 1 }, entries: {} },
+            checked: true,
+            digest: "111111111111",
+            refusals: [],
+            cascade: false,
+            latchedVersion: null,
+            preserveHistorical: false,
+          },
+          {
+            id: "tacsim.passengers.ceres",
+            repoPath: "passengers/ceres.json",
+            baselineDoc: {
+              entries: {
+                "passenger.nadia": {
+                  kind: "passenger",
+                  def: { npc: "npc.nadia", origin: "ceres", destination: "stickney", opening_fare_minor: 30000, max_fare_minor: 50000, funding_minor: 50000 },
+                },
+              },
+            },
+            currentDoc: {
+              entries: {
+                "passenger.nadia": {
+                  kind: "passenger",
+                  def: { npc: "npc.nadia", origin: "ceres", destination: "stickney", opening_fare_minor: 32000, max_fare_minor: 50000, funding_minor: 50000 },
+                },
+              },
+            },
+            checked: true,
+            digest: "222222222222",
+            refusals: [],
+            cascade: false,
+            latchedVersion: null,
+            preserveHistorical: false,
+          },
+        ],
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile,
+        onToggleHistorical: vi.fn(),
+        onApplyBatchEdits,
+      },
+    });
+
+    // Readiness bar surfaces Prune Unchanged (1) and reverts only the no-op file
+    await fireEvent.click(getByRole("button", { name: "Prune Unchanged (1)" }));
+    expect(onRevertFile).toHaveBeenCalledTimes(1);
+    expect(onRevertFile).toHaveBeenCalledWith("tacsim.pack.noop");
+
+    // Batch Macros drawer supports scale_passenger_fares and applies updated doc
+    await fireEvent.click(getByRole("button", { name: "Batch Macros" }));
+    const macroSelect = getByLabelText("Macro") as HTMLSelectElement;
+    await fireEvent.change(macroSelect, { target: { value: "scale_passenger_fares" } });
+    await fireEvent.click(getByRole("button", { name: "Apply Batch to Workspace" }));
+    expect(onApplyBatchEdits).toHaveBeenCalledTimes(1);
+    const updates = onApplyBatchEdits.mock.calls[0]![0] as Array<{ id: string }>;
+    expect(updates.map((u) => u.id)).toEqual(["tacsim.passengers.ceres"]);
+  });
 });

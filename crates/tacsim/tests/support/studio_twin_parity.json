@@ -659,5 +659,44 @@
       { "id": "citadel_siege", "nodes": 7, "edges": 10, "redCount": 5, "blueCount": 5, "modes": 1 },
       { "id": "recon_skirmish", "nodes": 5, "edges": 6, "redCount": 2, "blueCount": 2, "modes": 1 }
     ]
+  },
+  "prReadiness": {
+    "codeBoundIds": ["npc.qureshi"],
+    "expectedNoPreflight": {
+      "verdict": "needs_review",
+      "highestRisk": "high",
+      "score": 70,
+      "blockCount": 0,
+      "warnCount": 3,
+      "payloadFileCount": 4,
+      "historicalSnapshotCount": 1,
+      "unchangedFileIds": ["tacsim.pack.noop"],
+      "suggestedTitle": "feat(content): update line_tank and 2 other files",
+      "suggestedBranchSlug": "line-tank-unit-cast"
+    },
+    "expectedCleanPreflight": {
+      "verdict": "needs_review",
+      "score": 80,
+      "blockCount": 0,
+      "warnCount": 2
+    },
+    "expectedPrunedCleanProse": {
+      "verdict": "ready",
+      "highestRisk": "low",
+      "score": 100,
+      "blockCount": 0,
+      "warnCount": 0
+    }
+  },
+  "batchRebalance": {
+    "passengerDeltaPct": 25,
+    "passengerFilter": "stickney",
+    "expectedNadia": { "opening": 37500, "max": 62500, "funding": 62500, "fieldsChanged": 3 },
+    "edgeDeltaPct": 10,
+    "edgeFilter": "vesta",
+    "expectedEdge": { "opening": 55, "max": 55, "funding": 55, "fieldsChanged": 3 },
+    "orgDeltaPct": -20,
+    "orgFilter": "freeport",
+    "expectedOrg": { "coopCapital": 2480000, "tychoCapital": 50000, "fieldsChanged": 1 }
   }
 }

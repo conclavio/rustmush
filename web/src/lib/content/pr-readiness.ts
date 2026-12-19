@@ -51,6 +51,7 @@ export interface PrReadinessReport {
   historicalSnapshotCount: number;
   duplicatePaths: string[];
   invalidContentPaths: string[];
+  unchangedFileIds: string[];
   publishOrder: string[];
   fileRisks: FileRiskSummary[];
   gates: PrReadinessGate[];
@@ -216,6 +217,7 @@ export function evaluatePrReadiness(
   const historicalSnapshotCount = Math.max(0, payloadFileCount - stagedFiles.length);
 
   const fileRisks: FileRiskSummary[] = [];
+  const unchangedFileIds: string[] = [];
   const allCodeBoundTouched = new Set<string>();
   let emptyDiffCount = 0;
 
@@ -331,6 +333,7 @@ export function evaluatePrReadiness(
     );
     if (meaningfulChanges.length === 0) {
       emptyDiffCount += 1;
+      unchangedFileIds.push(file.id);
       if (reasons.length === 0) reasons.push("No semantic delta from baseline");
     } else if (reasons.length === 0) {
       reasons.push("Prose, label, or documentation update");
@@ -538,6 +541,7 @@ export function evaluatePrReadiness(
     historicalSnapshotCount,
     duplicatePaths,
     invalidContentPaths,
+    unchangedFileIds,
     publishOrder: dag.publishOrder,
     fileRisks,
     gates,

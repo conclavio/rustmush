@@ -13,7 +13,9 @@ export type BatchMacroKind =
   | "scale_ammo_damage_load"
   | "scale_sensor_range"
   | "scale_space_mount_damage_range"
-  | "scale_port_mill_throughput";
+  | "scale_port_mill_throughput"
+  | "scale_passenger_fares"
+  | "scale_port_org_capital";
 
 export const BATCH_DELTA_PRESETS: readonly number[] = [-25, -10, 10, 25, 50];
 
@@ -111,6 +113,20 @@ export const BATCH_MACRO_OPTIONS: readonly BatchMacroOption[] = [
     filterPlaceholder: "ore/product/org/port filter (optional, e.g. ice_ore or metals)",
     description:
       "Scales vendor mill per_ic_day_t and batch_t across lane/*.json ports while keeping batch_t <= per_ic_day_t.",
+  },
+  {
+    kind: "scale_passenger_fares",
+    label: "Scale Passenger Fares & Budgets",
+    filterPlaceholder: "passenger/origin/destination filter (optional, e.g. ceres or stickney)",
+    description:
+      "Scales opening_fare_minor, max_fare_minor, and funding_minor across passengers/*.json while preserving opening <= max <= funding.",
+  },
+  {
+    kind: "scale_port_org_capital",
+    label: "Scale Port Organization Capital",
+    filterPlaceholder: "org/faction/venue filter (optional, e.g. freeport or republic)",
+    description:
+      "Scales orgs[].capital_major across lane/*.json ports while preserving positive operating capital.",
   },
 ];
 
@@ -582,6 +598,79 @@ function applyMacroToSingleDoc(
               pushSample(`${entryId} ${ore}->${into} batch_t: ${before} -> ${after}`);
             }
           }
+        }
+      }
+    }
+  } else if (spec.kind === "scale_passenger_fares" && isRecord(clone.entries)) {
+    for (const [entryId, rawEntry] of Object.entries(clone.entries)) {
+      if (!isRecord(rawEntry) || rawEntry.kind !== "passenger" || !isRecord(rawEntry.def)) continue;
+      const def = rawEntry.def;
+      if (
+        !matchesFilter(
+          filterLower,
+          entryId,
+          String(def.npc ?? ""),
+          String(def.origin ?? ""),
+          String(def.destination ?? ""),
+        )
+      ) {
+        continue;
+      }
+      let minMax = 1;
+      if (isFiniteNumber(def.opening_fare_minor)) {
+        const before = def.opening_fare_minor;
+        const after = scaleInt(before, spec.deltaPct, 1);
+        minMax = after;
+        if (after !== before) {
+          def.opening_fare_minor = after;
+          pushSample(`${entryId}.opening_fare_minor: ${before} -> ${after}`);
+        }
+      }
+      let minFunding = minMax;
+      if (isFiniteNumber(def.max_fare_minor)) {
+        const before = def.max_fare_minor;
+        const after = scaleInt(before, spec.deltaPct, minMax);
+        minFunding = after;
+        if (after !== before) {
+          def.max_fare_minor = after;
+          pushSample(`${entryId}.max_fare_minor: ${before} -> ${after}`);
+        }
+      }
+      if (isFiniteNumber(def.funding_minor)) {
+        const before = def.funding_minor;
+        const after = scaleInt(before, spec.deltaPct, minFunding);
+        if (after !== before) {
+          def.funding_minor = after;
+          pushSample(`${entryId}.funding_minor: ${before} -> ${after}`);
+        }
+      }
+      if (isFiniteNumber(def.fare_minor)) {
+        const before = def.fare_minor;
+        const after = scaleInt(before, spec.deltaPct, 1);
+        if (after !== before) {
+          def.fare_minor = after;
+          pushSample(`${entryId}.fare_minor: ${before} -> ${after}`);
+        }
+      }
+    }
+  } else if (spec.kind === "scale_port_org_capital" && isRecord(clone.entries)) {
+    for (const [entryId, rawEntry] of Object.entries(clone.entries)) {
+      if (!isRecord(rawEntry) || rawEntry.kind !== "port" || !isRecord(rawEntry.def)) continue;
+      const venue = String(rawEntry.def.venue ?? "");
+      const orgs = Array.isArray(rawEntry.def.orgs) ? rawEntry.def.orgs : [];
+      for (const org of orgs) {
+        if (!isRecord(org) || !isFiniteNumber(org.capital_major)) continue;
+        const orgId = String(org.id ?? "");
+        const orgName = String(org.name ?? "");
+        const faction = String(org.faction ?? "");
+        if (!matchesFilter(filterLower, entryId, venue, orgId, orgName, faction)) {
+          continue;
+        }
+        const before = org.capital_major;
+        const after = scaleInt(before, spec.deltaPct, 1);
+        if (after !== before) {
+          org.capital_major = after;
+          pushSample(`${entryId} ${orgId}.capital_major: ${before} -> ${after} cr`);
         }
       }
     }

@@ -430,4 +430,93 @@ describe("batch-rebalance macro engine", () => {
     expect(millPrev.totalFieldsChanged).toBe(2);
     expect(millPrev.affectedFiles[0]!.sampleChanges[0]).toContain("40 -> 60");
   });
+
+  it("scales passenger fares monotonically and scales port organization capital with faction filtering", () => {
+    const staged: Array<{ id: string; repoPath: string; currentDoc: JsonValue }> = [
+      {
+        id: "passengers.ceres",
+        repoPath: "passengers/ceres.json",
+        currentDoc: {
+          entries: {
+            "passenger.nadia": {
+              kind: "passenger",
+              def: {
+                npc: "npc.nadia",
+                origin: "ceres",
+                destination: "stickney",
+                opening_fare_minor: 30000,
+                max_fare_minor: 50000,
+                funding_minor: 50000,
+              },
+            },
+            "passenger.shortfall": {
+              kind: "passenger",
+              def: {
+                npc: "npc.shortfall",
+                origin: "vesta",
+                destination: "ceres",
+                opening_fare_minor: 50,
+                max_fare_minor: 50,
+                funding_minor: 45,
+              },
+            },
+          },
+        },
+      },
+      {
+        id: "lane.ceres",
+        repoPath: "lane/ceres_phobos.json",
+        currentDoc: {
+          entries: {
+            ceres_port: {
+              kind: "port",
+              def: {
+                venue: "ceres",
+                location: "ceres_freeport",
+                orgs: [
+                  { id: "coop", name: "Belt Carriers", capital_major: 3100000, faction: "freeport" },
+                  { id: "tycho_mutual", name: "Tycho Mutual", capital_major: 50000, faction: "concord" },
+                ],
+              },
+            },
+          },
+        },
+      },
+    ];
+
+    const fareUp = previewBatchMacro(staged, {
+      kind: "scale_passenger_fares",
+      deltaPct: 25,
+      filterText: "stickney",
+    });
+    expect(fareUp.totalFieldsChanged).toBe(3);
+    const nadia = (fareUp.affectedFiles[0]!.nextDoc as { entries: Record<string, { def: Record<string, number> }> })
+      .entries["passenger.nadia"]!.def;
+    expect(nadia.opening_fare_minor).toBe(37500);
+    expect(nadia.max_fare_minor).toBe(62500);
+    expect(nadia.funding_minor).toBe(62500);
+
+    const fareHeal = previewBatchMacro(staged, {
+      kind: "scale_passenger_fares",
+      deltaPct: 10,
+      filterText: "vesta",
+    });
+    expect(fareHeal.totalFieldsChanged).toBe(3);
+    const healed = (fareHeal.affectedFiles[0]!.nextDoc as { entries: Record<string, { def: Record<string, number> }> })
+      .entries["passenger.shortfall"]!.def;
+    expect(healed.opening_fare_minor).toBe(55);
+    expect(healed.max_fare_minor).toBe(55);
+    expect(healed.funding_minor).toBe(55);
+
+    const orgDown = previewBatchMacro(staged, {
+      kind: "scale_port_org_capital",
+      deltaPct: -20,
+      filterText: "freeport",
+    });
+    expect(orgDown.totalFieldsChanged).toBe(1);
+    const orgs = (orgDown.affectedFiles[0]!.nextDoc as { entries: { ceres_port: { def: { orgs: Array<{ capital_major: number }> } } } })
+      .entries.ceres_port.def.orgs;
+    expect(orgs[0]!.capital_major).toBe(2480000);
+    expect(orgs[1]!.capital_major).toBe(50000);
+  });
 });
