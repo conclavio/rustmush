@@ -16,6 +16,8 @@
     type StationRoomDraft,
     addPortOrg,
     addPortVendor,
+    duplicatePortOrg,
+    duplicatePortVendor,
     extractCorridorEntries,
     extractPortOrgs,
     extractPortSite,
@@ -70,12 +72,29 @@
   } = $props();
 
   let filter = $state<CorridorFilter>("all");
+  let searchQuery = $state("");
   let selectedId = $state<string | null>(null);
   let visualTab = $state<"map" | "arbitrage" | "network" | "hidden">("map");
 
   const entries = $derived<CorridorEntrySummary[]>(
     extractCorridorEntries(documentJson),
   );
+  const kindCounts = $derived.by(() => {
+    const counts: Record<string, number> = {
+      port: 0,
+      route: 0,
+      location: 0,
+      room: 0,
+      feature: 0,
+      body: 0,
+      relay: 0,
+      region: 0,
+    };
+    for (const e of entries) {
+      counts[e.kind] = (counts[e.kind] ?? 0) + 1;
+    }
+    return counts;
+  });
   const hasCorridorNetwork = $derived(
     entries.some((e) => e.kind === "port" || e.kind === "route"),
   );
@@ -93,8 +112,15 @@
 
   const filteredEntries = $derived<CorridorEntrySummary[]>(
     entries.filter((e) => {
-      if (filter === "all") return true;
-      return e.kind === filter;
+      if (filter !== "all" && e.kind !== filter) return false;
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        e.id.toLowerCase().includes(q) ||
+        e.label.toLowerCase().includes(q) ||
+        e.subtitle.toLowerCase().includes(q) ||
+        e.kind.toLowerCase().includes(q)
+      );
     }),
   );
 
@@ -210,14 +236,15 @@
 <div class="corridor-studio">
   <div class="corridor-filter-bar">
     {#each [
-      ["all", "All"],
-      ["port", "Ports (11)"],
-      ["route", "Routes (20)"],
-      ["location", "Locations (12)"],
-      ["room", "Station Rooms & Details"],
-      ["feature", "Station Features"],
-      ["body", "Ephemeris Bodies (16, read-only)"],
-      ["relay", "Relays & Manufacture"],
+      ["all", `All (${entries.length})`],
+      ["port", `Ports (${kindCounts.port})`],
+      ["route", `Routes (${kindCounts.route})`],
+      ["location", `Locations (${kindCounts.location})`],
+      ["room", `Station Rooms (${kindCounts.room})`],
+      ["feature", `Station Features (${kindCounts.feature ?? 0})`],
+      ...((kindCounts.region ?? 0) > 0 ? [["region", `Regions (${kindCounts.region ?? 0})`]] : []),
+      ["body", `Ephemeris Bodies (${kindCounts.body ?? 0}, read-only)`],
+      ["relay", `Relays & Manufacture (${kindCounts.relay})`],
     ] as [id, label] (id)}
       <button
         type="button"
@@ -559,6 +586,13 @@
 
   <div class="corridor-columns">
     <div class="entry-list">
+      <input
+        type="text"
+        class="corridor-search"
+        aria-label="Filter corridor entries"
+        placeholder="Filter entries by id, label, or kind..."
+        bind:value={searchQuery}
+      />
       {#each filteredEntries as entry (entry.id)}
         <button
           type="button"
@@ -691,13 +725,22 @@
                     />
                   </label>
                 </div>
-                <button
-                  type="button"
-                  class="mini-btn danger"
-                  onclick={() => commitDef(removePortOrg(activeEntry.def, idx))}
-                >
-                  Remove Org
-                </button>
+                <div class="card-action-row">
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => commitDef(duplicatePortOrg(activeEntry.def, idx))}
+                  >
+                    Duplicate Org
+                  </button>
+                  <button
+                    type="button"
+                    class="mini-btn danger"
+                    onclick={() => commitDef(removePortOrg(activeEntry.def, idx))}
+                  >
+                    Remove Org
+                  </button>
+                </div>
               </div>
             {/each}
           </div>
@@ -951,6 +994,22 @@
                           );
                         }}
                       />
+                      <button
+                        type="button"
+                        class="mini-btn danger"
+                        aria-label={`Remove ask ${ask.good}`}
+                        onclick={() => {
+                          const nextAsks = vendor.asks.filter((_, i) => i !== aIdx);
+                          commitDef(
+                            updatePortVendor(activeEntry.def, vIdx, {
+                              ...vendor,
+                              asks: nextAsks,
+                            }),
+                          );
+                        }}
+                      >
+                        ×
+                      </button>
                     </div>
                   {/each}
                   {#each vendor.bids as bid, bIdx (bIdx)}
@@ -1012,50 +1071,154 @@
                           );
                         }}
                       />
+                      <button
+                        type="button"
+                        class="mini-btn danger"
+                        aria-label={`Remove bid ${bid.good}`}
+                        onclick={() => {
+                          const nextBids = vendor.bids.filter((_, i) => i !== bIdx);
+                          commitDef(
+                            updatePortVendor(activeEntry.def, vIdx, {
+                              ...vendor,
+                              bids: nextBids,
+                            }),
+                          );
+                        }}
+                      >
+                        ×
+                      </button>
                     </div>
                   {/each}
                 </div>
 
                 <!-- Vendor Mill Recipes -->
-                {#if vendor.mill.length > 0}
-                  <div class="table-block">
-                    <div class="section-head">
-                      <span>Mill Conversion Recipes ({vendor.mill.length})</span>
-                    </div>
-                    {#each vendor.mill as ml, mIdx (mIdx)}
-                      <div class="inline-row">
-                        <code>{ml.ore} → {ml.into}</code>
-                        <span>Ratio {ml.ratio_ore}:{ml.ratio_product}</span>
-                        <input
-                          type="number"
-                          title="Daily Cap (t)"
-                          value={ml.per_ic_day_t}
-                          oninput={(e) => {
-                            const nextMill = [...vendor.mill];
-                            nextMill[mIdx] = {
-                              ...ml,
-                              per_ic_day_t: Number((e.currentTarget as HTMLInputElement).value),
-                            };
-                            commitDef(
-                              updatePortVendor(activeEntry.def, vIdx, {
-                                ...vendor,
-                                mill: nextMill,
-                              }),
-                            );
-                          }}
-                        />
-                      </div>
-                    {/each}
+                <div class="table-block">
+                  <div class="section-head">
+                    <span>Mill Conversion Recipes ({vendor.mill.length})</span>
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      onclick={() =>
+                        commitDef(
+                          updatePortVendor(activeEntry.def, vIdx, {
+                            ...vendor,
+                            mill: [
+                              ...vendor.mill,
+                              {
+                                ore: "metal_ore",
+                                into: "metals",
+                                ratio_ore: 5,
+                                ratio_product: 2,
+                                batch_t: 20,
+                                per_ic_day_t: 40,
+                              },
+                            ],
+                          }),
+                        )}
+                    >
+                      + Mill
+                    </button>
                   </div>
-                {/if}
+                  {#each vendor.mill as ml, mIdx (mIdx)}
+                    <div class="inline-row">
+                      <select
+                        aria-label="Mill input ore"
+                        value={ml.ore}
+                        onchange={(e) => {
+                          const nextMill = [...vendor.mill];
+                          nextMill[mIdx] = {
+                            ...ml,
+                            ore: (e.currentTarget as HTMLSelectElement).value,
+                          };
+                          commitDef(
+                            updatePortVendor(activeEntry.def, vIdx, {
+                              ...vendor,
+                              mill: nextMill,
+                            }),
+                          );
+                        }}
+                      >
+                        {#each catalogGoods as g (g)}
+                          <option value={g}>{g}</option>
+                        {/each}
+                      </select>
+                      <span>→</span>
+                      <select
+                        aria-label="Mill output product"
+                        value={ml.into}
+                        onchange={(e) => {
+                          const nextMill = [...vendor.mill];
+                          nextMill[mIdx] = {
+                            ...ml,
+                            into: (e.currentTarget as HTMLSelectElement).value,
+                          };
+                          commitDef(
+                            updatePortVendor(activeEntry.def, vIdx, {
+                              ...vendor,
+                              mill: nextMill,
+                            }),
+                          );
+                        }}
+                      >
+                        {#each catalogGoods as g (g)}
+                          <option value={g}>{g}</option>
+                        {/each}
+                      </select>
+                      <span>{ml.ratio_ore}:{ml.ratio_product}</span>
+                      <input
+                        type="number"
+                        title="Daily Cap (t)"
+                        value={ml.per_ic_day_t}
+                        oninput={(e) => {
+                          const nextMill = [...vendor.mill];
+                          nextMill[mIdx] = {
+                            ...ml,
+                            per_ic_day_t: Number((e.currentTarget as HTMLInputElement).value),
+                          };
+                          commitDef(
+                            updatePortVendor(activeEntry.def, vIdx, {
+                              ...vendor,
+                              mill: nextMill,
+                            }),
+                          );
+                        }}
+                      />
+                      <button
+                        type="button"
+                        class="mini-btn danger"
+                        aria-label={`Remove mill ${ml.ore}`}
+                        onclick={() => {
+                          const nextMill = vendor.mill.filter((_, i) => i !== mIdx);
+                          commitDef(
+                            updatePortVendor(activeEntry.def, vIdx, {
+                              ...vendor,
+                              mill: nextMill,
+                            }),
+                          );
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  {/each}
+                </div>
 
-                <button
-                  type="button"
-                  class="mini-btn danger"
-                  onclick={() => commitDef(removePortVendor(activeEntry.def, vIdx))}
-                >
-                  Remove Vendor
-                </button>
+                <div class="card-action-row">
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => commitDef(duplicatePortVendor(activeEntry.def, vIdx))}
+                  >
+                    Duplicate Vendor
+                  </button>
+                  <button
+                    type="button"
+                    class="mini-btn danger"
+                    onclick={() => commitDef(removePortVendor(activeEntry.def, vIdx))}
+                  >
+                    Remove Vendor
+                  </button>
+                </div>
               </div>
             {/each}
           </div>
@@ -1991,6 +2154,19 @@
     background: rgba(191, 97, 106, 0.14);
     border-color: #bf616a;
     color: #bf616a;
+  }
+
+  .card-action-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .corridor-search {
+    width: 100%;
+    box-sizing: border-box;
+    margin-bottom: 4px;
   }
 
   .raw-drawer {

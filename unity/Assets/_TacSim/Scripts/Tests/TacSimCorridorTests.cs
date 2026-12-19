@@ -180,9 +180,63 @@ namespace TacSim.Tests
                 modal.CorridorView.CycleClaimBlock("A");
                 Assert.AreEqual("held", modal.ActiveDocument["entries"]["commons_port"]["def"]["site"]["blocks"]["A"].Str("tenure"));
                 Assert.AreEqual(1, modal.Workspace.Count);
+
+                // Select ceres_port and exercise collision-free org/vendor/ask/bid/mill CRUD via CorridorView
+                modal.SelectEntry("ceres_port");
+                modal.CorridorView.TriggerAddPortOrg();
+                Assert.AreEqual("org_1", modal.ActiveDocument["entries"]["ceres_port"]["def"]["orgs"][0].Str("id"));
+                modal.CorridorView.TriggerDuplicatePortOrg(0);
+                Assert.AreEqual("org_1_copy", modal.ActiveDocument["entries"]["ceres_port"]["def"]["orgs"][1].Str("id"));
+                modal.CorridorView.TriggerRemovePortOrg(0);
+                Assert.AreEqual(1, modal.ActiveDocument["entries"]["ceres_port"]["def"]["orgs"].Count);
+
+                modal.CorridorView.TriggerDuplicatePortVendor(0);
+                Assert.AreEqual("org.ex_copy", modal.ActiveDocument["entries"]["ceres_port"]["def"]["vendors"][1].Str("org"));
+                modal.CorridorView.TriggerAddVendorBid(0, "metal_ore", 55.0, 120);
+                Assert.AreEqual(1, modal.ActiveDocument["entries"]["ceres_port"]["def"]["vendors"][0]["bids"].Count);
+                modal.CorridorView.TriggerRemoveVendorBid(0, 0);
+                Assert.AreEqual(0, modal.ActiveDocument["entries"]["ceres_port"]["def"]["vendors"][0]["bids"].Count);
+                modal.CorridorView.TriggerAddVendorMill(0, "metal_ore", "metals");
+                Assert.AreEqual(1, modal.ActiveDocument["entries"]["ceres_port"]["def"]["vendors"][0]["mill"].Count);
+                modal.CorridorView.TriggerRemoveVendorMill(0, 0);
+                Assert.AreEqual(0, modal.ActiveDocument["entries"]["ceres_port"]["def"]["vendors"][0]["mill"].Count);
+                modal.CorridorView.TriggerRemoveVendorAsk(0, 0);
+                Assert.AreEqual(0, modal.ActiveDocument["entries"]["ceres_port"]["def"]["vendors"][0]["asks"].Count);
+                modal.CorridorView.TriggerRemovePortVendor(1);
+                Assert.AreEqual(1, modal.ActiveDocument["entries"]["ceres_port"]["def"]["vendors"].Count);
             }
 
             UnityEngine.Object.DestroyImmediate(go);
+        }
+
+        [Test]
+        public void CorridorModel_PortOrgAndVendorIdsSkipCollisionsMatchWebParity()
+        {
+            var portDef = JsonNode.Parse(@"{
+                ""area"": ""neighborhood.ceres_freeport"",
+                ""orgs"": [
+                    { ""id"": ""org_1"", ""name"": ""Exchange"" },
+                    { ""id"": ""org_3"", ""name"": ""Guild"" }
+                ],
+                ""vendors"": [
+                    { ""org"": ""new_vendor"" },
+                    { ""org"": ""new_vendor_2"" }
+                ]
+            }");
+
+            var withOrg = TacSimContentStudioModel.AddPortOrg(portDef);
+            Assert.AreEqual("org_2", withOrg["orgs"][2].Str("id"));
+
+            var withVendor = TacSimContentStudioModel.AddPortVendor(portDef, "ceres_port");
+            Assert.AreEqual("new_vendor_3", withVendor["vendors"][2].Str("org"));
+            Assert.AreEqual("ceres_port.clerk", withVendor["vendors"][2].Str("agent"));
+
+            // Out-of-range removals preserve original node reference
+            Assert.AreSame(portDef, TacSimContentStudioModel.RemovePortOrg(portDef, 99));
+            Assert.AreSame(portDef, TacSimContentStudioModel.RemovePortVendor(portDef, -1));
+            Assert.AreSame(portDef, TacSimContentStudioModel.RemoveVendorAsk(portDef, 0, 0));
+            Assert.AreSame(portDef, TacSimContentStudioModel.RemoveVendorBid(portDef, 0, 0));
+            Assert.AreSame(portDef, TacSimContentStudioModel.RemoveVendorMill(portDef, 0, 0));
         }
     }
 }

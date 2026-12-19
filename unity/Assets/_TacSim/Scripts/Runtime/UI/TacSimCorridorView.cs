@@ -131,6 +131,113 @@ namespace TacSim.UI
                 _onCommitDoc?.Invoke(next, $"Symmetrized {fixedCount} asymmetric corridor route pair(s).");
         }
 
+        private bool TryResolveSelectedPortDef(out string portId, out JsonNode portDef)
+        {
+            portId = string.Empty;
+            portDef = null;
+            if (_doc == null || !_doc["entries"].IsObject || string.IsNullOrEmpty(_selectedEntryId)) return false;
+            var entry = _doc["entries"][_selectedEntryId];
+            if (!entry.IsObject || !string.Equals(entry.Str("kind", string.Empty), "port", StringComparison.Ordinal) || !entry["def"].IsObject)
+                return false;
+            portId = _selectedEntryId;
+            portDef = entry["def"];
+            return true;
+        }
+
+        public void TriggerAddPortOrg(PortOrgDraft org = null)
+        {
+            if (!TryResolveSelectedPortDef(out string portId, out var portDef)) return;
+            var nextDef = TacSimContentStudioModel.AddPortOrg(portDef, org);
+            _onCommitDoc?.Invoke(TacSimContentStudioModel.UpdateRulesPackEntryDef(_doc, portId, nextDef), $"Added organization to port {portId}.");
+        }
+
+        public void TriggerDuplicatePortOrg(int index)
+        {
+            if (!TryResolveSelectedPortDef(out string portId, out var portDef)) return;
+            var nextDef = TacSimContentStudioModel.DuplicatePortOrg(portDef, index);
+            if (!ReferenceEquals(nextDef, portDef))
+                _onCommitDoc?.Invoke(TacSimContentStudioModel.UpdateRulesPackEntryDef(_doc, portId, nextDef), $"Duplicated organization #{index + 1} on port {portId}.");
+        }
+
+        public void TriggerRemovePortOrg(int index)
+        {
+            if (!TryResolveSelectedPortDef(out string portId, out var portDef)) return;
+            var nextDef = TacSimContentStudioModel.RemovePortOrg(portDef, index);
+            if (!ReferenceEquals(nextDef, portDef))
+                _onCommitDoc?.Invoke(TacSimContentStudioModel.UpdateRulesPackEntryDef(_doc, portId, nextDef), $"Removed organization #{index + 1} from port {portId}.");
+        }
+
+        public void TriggerAddPortVendor()
+        {
+            if (!TryResolveSelectedPortDef(out string portId, out var portDef)) return;
+            var nextDef = TacSimContentStudioModel.AddPortVendor(portDef, portId);
+            _onCommitDoc?.Invoke(TacSimContentStudioModel.UpdateRulesPackEntryDef(_doc, portId, nextDef), $"Added vendor storefront to port {portId}.");
+        }
+
+        public void TriggerDuplicatePortVendor(int index)
+        {
+            if (!TryResolveSelectedPortDef(out string portId, out var portDef)) return;
+            var nextDef = TacSimContentStudioModel.DuplicatePortVendor(portDef, index);
+            if (!ReferenceEquals(nextDef, portDef))
+                _onCommitDoc?.Invoke(TacSimContentStudioModel.UpdateRulesPackEntryDef(_doc, portId, nextDef), $"Duplicated vendor #{index + 1} on port {portId}.");
+        }
+
+        public void TriggerRemovePortVendor(int index)
+        {
+            if (!TryResolveSelectedPortDef(out string portId, out var portDef)) return;
+            var nextDef = TacSimContentStudioModel.RemovePortVendor(portDef, index);
+            if (!ReferenceEquals(nextDef, portDef))
+                _onCommitDoc?.Invoke(TacSimContentStudioModel.UpdateRulesPackEntryDef(_doc, portId, nextDef), $"Removed vendor #{index + 1} from port {portId}.");
+        }
+
+        public void TriggerAddVendorAsk(int vendorIndex, string good, double priceMajor)
+        {
+            if (!TryResolveSelectedPortDef(out string portId, out var portDef)) return;
+            var nextDef = TacSimContentStudioModel.AddVendorAsk(portDef, vendorIndex, good, priceMajor);
+            if (!ReferenceEquals(nextDef, portDef))
+                _onCommitDoc?.Invoke(TacSimContentStudioModel.UpdateRulesPackEntryDef(_doc, portId, nextDef), $"Added vendor ask ({good}) on port {portId}.");
+        }
+
+        public void TriggerRemoveVendorAsk(int vendorIndex, int askIndex)
+        {
+            if (!TryResolveSelectedPortDef(out string portId, out var portDef)) return;
+            var nextDef = TacSimContentStudioModel.RemoveVendorAsk(portDef, vendorIndex, askIndex);
+            if (!ReferenceEquals(nextDef, portDef))
+                _onCommitDoc?.Invoke(TacSimContentStudioModel.UpdateRulesPackEntryDef(_doc, portId, nextDef), $"Removed vendor ask #{askIndex + 1} on port {portId}.");
+        }
+
+        public void TriggerAddVendorBid(int vendorIndex, string good, double priceMajor, int intake)
+        {
+            if (!TryResolveSelectedPortDef(out string portId, out var portDef)) return;
+            var nextDef = TacSimContentStudioModel.AddVendorBid(portDef, vendorIndex, good, priceMajor, intake);
+            if (!ReferenceEquals(nextDef, portDef))
+                _onCommitDoc?.Invoke(TacSimContentStudioModel.UpdateRulesPackEntryDef(_doc, portId, nextDef), $"Added vendor bid ({good}) on port {portId}.");
+        }
+
+        public void TriggerRemoveVendorBid(int vendorIndex, int bidIndex)
+        {
+            if (!TryResolveSelectedPortDef(out string portId, out var portDef)) return;
+            var nextDef = TacSimContentStudioModel.RemoveVendorBid(portDef, vendorIndex, bidIndex);
+            if (!ReferenceEquals(nextDef, portDef))
+                _onCommitDoc?.Invoke(TacSimContentStudioModel.UpdateRulesPackEntryDef(_doc, portId, nextDef), $"Removed vendor bid #{bidIndex + 1} on port {portId}.");
+        }
+
+        public void TriggerAddVendorMill(int vendorIndex, string ore, string into, int ratioOre = 5, int ratioProduct = 2, int batchT = 20, int perIcDayT = 40)
+        {
+            if (!TryResolveSelectedPortDef(out string portId, out var portDef)) return;
+            var nextDef = TacSimContentStudioModel.AddVendorMill(portDef, vendorIndex, ore, into, ratioOre, ratioProduct, batchT, perIcDayT);
+            if (!ReferenceEquals(nextDef, portDef))
+                _onCommitDoc?.Invoke(TacSimContentStudioModel.UpdateRulesPackEntryDef(_doc, portId, nextDef), $"Added vendor mill ({ore} -> {into}) on port {portId}.");
+        }
+
+        public void TriggerRemoveVendorMill(int vendorIndex, int millIndex)
+        {
+            if (!TryResolveSelectedPortDef(out string portId, out var portDef)) return;
+            var nextDef = TacSimContentStudioModel.RemoveVendorMill(portDef, vendorIndex, millIndex);
+            if (!ReferenceEquals(nextDef, portDef))
+                _onCommitDoc?.Invoke(TacSimContentStudioModel.UpdateRulesPackEntryDef(_doc, portId, nextDef), $"Removed vendor mill #{millIndex + 1} on port {portId}.");
+        }
+
         private string ResolveMiningSitePortId()
         {
             if (_doc == null || !_doc["entries"].IsObject) return string.Empty;
