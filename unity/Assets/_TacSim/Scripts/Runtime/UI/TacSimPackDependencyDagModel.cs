@@ -56,6 +56,19 @@ namespace TacSim.UI
             public readonly List<(string id, int version)> Requires = new List<(string id, int version)>();
         }
 
+        private static JsonNode ResolveEffectiveDoc(StagedContentFile file)
+        {
+            if (file == null) return null;
+            if (file.SignedDoc != null && file.SignedDoc.IsObject) return file.SignedDoc;
+            if (file.CurrentDoc != null && file.CurrentDoc.IsObject) return file.CurrentDoc;
+            if (!string.IsNullOrEmpty(file.CurrentPrettyJson))
+            {
+                var parsed = JsonNode.Parse(file.CurrentPrettyJson);
+                if (parsed != null && parsed.IsObject) return parsed;
+            }
+            return null;
+        }
+
         private static StagedMeta ExtractMeta(StagedContentFile file)
         {
             var meta = new StagedMeta
@@ -64,9 +77,8 @@ namespace TacSim.UI
                 PackId = file.Id,
                 RepoPath = file.RepoPath,
             };
-            if (string.IsNullOrEmpty(file.CurrentPrettyJson)) return meta;
-            var root = JsonNode.Parse(file.CurrentPrettyJson);
-            if (!root.IsObject) return meta;
+            var root = ResolveEffectiveDoc(file);
+            if (root == null || !root.IsObject) return meta;
             var manifest = root["manifest"];
             if (!manifest.IsObject) return meta;
 
@@ -283,9 +295,9 @@ namespace TacSim.UI
             for (int i = 0; i < all.Count; i++)
             {
                 var file = all[i];
-                if (string.IsNullOrEmpty(file.CurrentPrettyJson)) continue;
-                var root = JsonNode.Parse(file.CurrentPrettyJson);
-                if (!root.IsObject) continue;
+                var effective = ResolveEffectiveDoc(file);
+                if (effective == null || !effective.IsObject) continue;
+                var root = effective.Clone();
                 var reqs = root["manifest"]["requires"].AsArray();
                 if (reqs == null) continue;
 

@@ -330,6 +330,36 @@ namespace TacSim.UI
             };
         }
 
+        public static string HistoricalSnapshotPath(string repoPath, int version)
+        {
+            string clean = (repoPath ?? string.Empty).Trim();
+            if (clean.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                return clean.Substring(0, clean.Length - 5) + ".v" + version + ".json";
+            return clean + ".v" + version;
+        }
+
+        public static List<(string path, string content)> BuildStagedPrFiles(IReadOnlyList<StagedContentFile> files)
+        {
+            var outList = new List<(string path, string content)>();
+            if (files == null) return outList;
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
+                if (effectiveDoc == null) continue;
+                outList.Add((FullRepoPath(f.RepoPath), FormatStagedFileContent(f.RepoPath, effectiveDoc)));
+                if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
+                {
+                    var baseNode = JsonNode.Parse(f.BaselinePrettyJson);
+                    string baseContent = baseNode != null && !baseNode.IsNull
+                        ? FormatStagedFileContent(f.RepoPath, baseNode)
+                        : f.BaselinePrettyJson + "\n";
+                    outList.Add((FullRepoPath(HistoricalSnapshotPath(f.RepoPath, f.LatchedVersion.Value)), baseContent));
+                }
+            }
+            return outList;
+        }
+
         public static JsonNode BuildPrRequestPayload(
             ContentWorkspaceChangeSet workspace,
             string branchSlug,
@@ -348,15 +378,12 @@ namespace TacSim.UI
             var filesArr = JsonNode.NewArray();
             if (workspace != null)
             {
-                var staged = workspace.GetAllFiles();
-                for (int i = 0; i < staged.Count; i++)
+                var built = BuildStagedPrFiles(workspace.GetAllFiles());
+                for (int i = 0; i < built.Count; i++)
                 {
-                    var f = staged[i];
-                    var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
-                    if (effectiveDoc == null) continue;
                     var item = JsonNode.NewObject();
-                    item["path"] = JsonNode.FromString(FullRepoPath(f.RepoPath));
-                    item["content"] = JsonNode.FromString(FormatStagedFileContent(f.RepoPath, effectiveDoc));
+                    item["path"] = JsonNode.FromString(built[i].path);
+                    item["content"] = JsonNode.FromString(built[i].content);
                     filesArr.Add(item);
                 }
             }
