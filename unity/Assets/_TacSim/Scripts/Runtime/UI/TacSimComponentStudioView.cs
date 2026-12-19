@@ -52,6 +52,8 @@ namespace TacSim.UI
         public StudioIndustryAuditReport LastIndustryAudit { get; private set; }
         public StudioSpaceFitAuditReport LastSpaceFitAudit { get; private set; }
         public StudioGoodsAuditReport LastGoodsAudit { get; private set; }
+        public StudioWorkshopTariffAuditReport LastWorkshopAudit { get; private set; }
+        public StudioCabTemplatesAuditReport LastCabTemplatesAudit { get; private set; }
         public StudioMindScriptAnalysis LastMindAnalysis { get; private set; }
         public StudioGovernedHardwareReport LastHardwareReport { get; private set; }
         public StudioHardwareRecipeReport LastHardwareRecipeReport { get; private set; }
@@ -650,23 +652,30 @@ namespace TacSim.UI
         private void RenderWorkshopTariff(List<(string label, float pct, string value, Color color)> bars)
         {
             var prev = TacSimComponentStudioModel.ComputeWorkshopTariffPreview(_doc);
+            var audit = TacSimWorkshopCabAuditModel.AuditWorkshopTariff(_doc);
+            LastWorkshopAudit = audit;
             _headerText.text = prev.ExceedsBayCeiling
                 ? "Workshop Tariff Schedule  [EXCEEDS 1,000 cr BAY CEILING]"
                 : "Workshop Tariff Schedule  [Within 1,000 cr Bay Ceiling]";
+            string tankLine = audit.Estimates.Count > 0
+                ? $"  |  Tank Turnaround: {audit.Estimates[0].BaseBillCr} cr ({audit.Estimates[0].MinBillCr}..{audit.Estimates[0].MaxBillCr} cr)"
+                : string.Empty;
             _telemetryText.text =
-                $"Refit Labor: {prev.ReplaceComponentCr:0.##} cr ({prev.ReplaceComponentHours:0.#} IC hr)  |  Operator Band: {prev.RefitMinCr:0.#} cr to {prev.RefitMaxCr:0.#} cr\n" +
+                $"Refit Labor: {prev.ReplaceComponentCr:0.##} cr ({prev.ReplaceComponentHours:0.#} IC hr)  |  Operator Band: {prev.RefitMinCr:0.#} cr to {prev.RefitMaxCr:0.#} cr{tankLine}\n" +
                 $"Structural: {prev.RepairPointCr:0.##} cr/pt ({prev.RepairPointSec}s)  |  Rebuild: {prev.ReconstructSectionCr:0.#} cr  |  Ammo: {prev.AmmoRoundCr:0.##} cr/rd";
             _chartTitleText.text = "WORKSHOP TARIFF SCHEDULE VS 1,000 CR CEILING";
             bars.Add(("Component Rep", (float)Math.Min(1.0, prev.RepairComponentCr / 1000.0), $"{prev.RepairComponentCr:0.#} cr ({prev.RepairComponentHours:0.#}h)", new Color(0.28f, 0.62f, 0.94f)));
             bars.Add(("Refit Base", (float)Math.Min(1.0, prev.ReplaceComponentCr / 1000.0), $"{prev.ReplaceComponentCr:0.#} cr ({prev.ReplaceComponentHours:0.#}h)", new Color(0.24f, 0.74f, 0.42f)));
             bars.Add(("Refit Max", (float)Math.Min(1.0, prev.RefitMaxCr / 1000.0), $"{prev.RefitMaxCr:0.#} cr ({prev.MaxMult:0.#}x)", prev.ExceedsBayCeiling ? new Color(0.88f, 0.28f, 0.28f) : new Color(0.84f, 0.56f, 0.20f)));
             bars.Add(("Rebuild Sec", (float)Math.Min(1.0, prev.ReconstructSectionCr / 1000.0), $"{prev.ReconstructSectionCr:0.#} cr ({prev.ReconstructSectionHours:0.#}h)", new Color(0.56f, 0.44f, 0.92f)));
-            _detailText.text = _doc.Str("note", string.Empty);
+            _detailText.text = audit.Findings.Count > 0 ? audit.Findings[0].Message : _doc.Str("note", string.Empty);
             SetActionLabels("Refit +50cr", "Refit -50cr", "Repair +0.25", "Max Mult +0.1x");
         }
 
         private void RenderCabTemplates(List<(string label, float pct, string value, Color color)> bars)
         {
+            var cabAudit = TacSimWorkshopCabAuditModel.AuditCabTemplates(_doc, _catalog != null ? _catalog.Units : null);
+            LastCabTemplatesAudit = cabAudit;
             var templates = _doc["templates"].AsObject();
             if (templates == null || templates.Count == 0) return;
             JsonNode tmpl = null;
@@ -684,9 +693,9 @@ namespace TacSim.UI
             if (tmpl == null) return;
             var logi = tmpl["logistics"];
             int appliesCount = tmpl["applies"].IsArray ? tmpl["applies"].Count : 0;
-            _headerText.text = $"Cab Template: {_entryId}  ({appliesCount} units)";
+            _headerText.text = $"Cab Template: {_entryId}  ({appliesCount} units · {cabAudit.CoveredUnitCount} total covered)";
             _telemetryText.text =
-                $"Berths: {logi.Int("berths", 1)}  |  Occupant Allowance: {logi.Int("occupant_allowance_kg", 100)} kg  |  Payload Ceiling: {logi.Int("payload_ceiling_kg", 220)} kg";
+                $"Berths: {logi.Int("berths", 1)}  |  Occupant Allowance: {logi.Int("occupant_allowance_kg", 100)} kg  |  Payload Ceiling: {logi.Int("payload_ceiling_kg", 220)} kg  |  Audit: {cabAudit.ErrorCount} err, {cabAudit.WarningCount} warn";
             _chartTitleText.text = "CAB TEMPLATE COVERAGE & LOGISTICS";
             bars.Add(("Applied Units", (float)Math.Min(1.0, appliesCount / 12.0), $"{appliesCount} designs", new Color(0.28f, 0.62f, 0.94f)));
             bars.Add(("Payload Cap", (float)Math.Min(1.0, logi.Double("payload_ceiling_kg", 220.0) / 500.0), $"{logi.Int("payload_ceiling_kg", 220)} kg", new Color(0.24f, 0.74f, 0.42f)));
@@ -699,8 +708,24 @@ namespace TacSim.UI
                     sb.Append(tmpl["applies"][i].AsString());
                 }
             }
+            if (cabAudit.Findings.Count > 0)
+                sb.Append($" | {cabAudit.Findings[0].Code}: {cabAudit.Findings[0].Message}");
             _detailText.text = sb.ToString();
             SetActionLabels("Berths +1", "Berths -1", "Payload +50kg", "Payload -50kg");
+        }
+
+        public void TriggerClampWorkshopBayCeiling()
+        {
+            if (_doc == null || _shape != ComponentDocShape.WorkshopTariff) return;
+            var next = TacSimWorkshopCabAuditModel.ClampTariffToBayCeiling(_doc, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Clamped workshop tariff to 1,000 cr bay ceiling ({fixedCount} field(s)).");
+        }
+
+        public void TriggerRepairCabTemplates()
+        {
+            if (_doc == null || _shape != ComponentDocShape.CabTemplates) return;
+            var next = TacSimWorkshopCabAuditModel.RepairCabTemplateConflicts(_doc, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Repaired {fixedCount} cab template conflict(s).");
         }
 
         private void RenderToolDef(List<(string label, float pct, string value, Color color)> bars)

@@ -45,6 +45,12 @@
     repairInvalidGoodMeasures,
   } from "$lib/content/goods-catalog-audit";
   import {
+    auditCabTemplates,
+    auditWorkshopTariff,
+    clampTariffToBayCeiling,
+    repairCabTemplateConflicts,
+  } from "$lib/content/workshop-cab-audit";
+  import {
     analyzeMindScript,
     buildMindStarterTemplate,
   } from "$lib/content/mind-script-editor";
@@ -2195,8 +2201,72 @@
           />
         </label>
       </div>
+      {#if documentJson}
+        {@const tariffAudit = auditWorkshopTariff(documentJson)}
+        <div class="calc-box" data-testid="workshop-tariff-audit">
+          <div class="calc-head">
+            <strong>
+              Fleet Battle-Damage Turnaround Simulator ({tariffAudit.errorCount} errors · Bay ceiling {tariffAudit.bayCeilingCr} cr)
+            </strong>
+            {#if tariffAudit.errorCount > 0}
+              <button
+                type="button"
+                class="mini-btn"
+                onclick={() => {
+                  if (!documentJson) return;
+                  const { doc: clamped, fixedCount } = clampTariffToBayCeiling(documentJson);
+                  if (fixedCount > 0) onChange(clamped);
+                }}
+              >
+                Clamp to Bay Ceiling
+              </button>
+            {/if}
+          </div>
+          <div class="band-list">
+            {#each tariffAudit.estimates as est (est.archetypeId)}
+              <div class="band-pill">
+                <strong>{est.label}:</strong> {est.baseBillCr.toLocaleString()} cr ({est.minBillCr.toLocaleString()}–{est.maxBillCr.toLocaleString()} cr) · {est.baseDurationHours} hr · {est.damageSummary}
+              </div>
+            {/each}
+          </div>
+          {#each tariffAudit.findings as f, idx (`${f.code}-${idx}`)}
+            <div class="warn-line">[{f.code}] {f.message}</div>
+          {/each}
+        </div>
+      {/if}
     </div>
   {:else if shape === "cab_templates" && documentJson}
+    {@const cabAudit = auditCabTemplates(documentJson, unitsCatalog)}
+    <div class="calc-box" data-testid="cab-templates-audit">
+      <div class="calc-head">
+        <strong>
+          Cab Template Fleet Coverage Audit ({cabAudit.templateCount} templates · {cabAudit.coveredUnitCount} units covered · {cabAudit.errorCount} errors, {cabAudit.warnCount} warnings)
+        </strong>
+        {#if cabAudit.errorCount > 0}
+          <button
+            type="button"
+            class="mini-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              const { doc: fixed, fixedCount } = repairCabTemplateConflicts(documentJson);
+              if (fixedCount > 0) onChange(fixed);
+            }}
+          >
+            Repair Conflicts &amp; Payload
+          </button>
+        {/if}
+      </div>
+      <div class="band-list">
+        {#each cabAudit.rows as row (row.templateKey)}
+          <span class="band-pill">
+            {row.templateKey}: {row.unitCount} units · {row.berths} berth · cargo margin {row.cargoMarginKg} kg
+          </span>
+        {/each}
+      </div>
+      {#each cabAudit.findings as f, idx (`${f.code}-${f.templateKey}-${idx}`)}
+        <div class="warn-line">[{f.code}] {f.message}</div>
+      {/each}
+    </div>
     <div class="catalog-workspace">
       <div class="card-grid">
         {#each cabTemplateEntries as item (item.key)}
