@@ -134,4 +134,64 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
     await rerender({ documentJson: singlePresetDoc, catalog: null, onChange });
     expect((getByRole("button", { name: "Remove Preset" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("adds presets, edits slider/choice preset values, edits schema widget bounds, and edits doctrine manifest fields", async () => {
+    const onChange = vi.fn();
+    const { getByRole, getByLabelText, getByPlaceholderText, rerender } = render(CatalogStudio, {
+      props: {
+        documentJson: ENVELOPE_DOC,
+        catalog: null,
+        onChange,
+      },
+    });
+
+    // Switch active preset pill to Transit
+    await fireEvent.click(getByRole("button", { name: "Transit" }));
+    // Change choice dropdown inside Transit preset
+    await fireEvent.change(getByLabelText("Role choice"), { target: { value: "escort" } });
+    const afterChoice = onChange.mock.calls.at(-1)?.[0] as { profiles: Record<string, { role: string }> };
+    expect(afterChoice.profiles.Transit?.role).toBe("escort");
+
+    // Change slider inside Transit preset
+    await fireEvent.input(getByLabelText("Charge leash slider"), { target: { value: "250" } });
+    const afterSlider = onChange.mock.calls.at(-1)?.[0] as { profiles: Record<string, { leash_m: number }> };
+    expect(afterSlider.profiles.Transit?.leash_m).toBe(250);
+
+    // Add a new preset via "+ Add Preset"
+    await fireEvent.input(getByPlaceholderText("New preset name..."), { target: { value: "Picket" } });
+    await fireEvent.click(getByRole("button", { name: "+ Add Preset" }));
+    const afterAdd = onChange.mock.calls.at(-1)?.[0] as { profiles: Record<string, unknown> };
+    expect(afterAdd.profiles.Picket).toBeTruthy();
+
+    // Toggle "Edit Widget Bounds" and edit Max bound
+    await fireEvent.click(getByRole("button", { name: "Edit Widget Bounds" }));
+    const maxInput = getByLabelText("Max") as HTMLInputElement;
+    await fireEvent.input(maxInput, { target: { value: "500" } });
+    const afterBound = onChange.mock.calls.at(-1)?.[0] as {
+      schema: { sections: Array<{ fields: Array<{ widget: { max: number } }> }> };
+    };
+    expect(afterBound.schema.sections[0]?.fields[1]?.widget.max).toBe(500);
+
+    // Rerender as a Doctrine Manifest and edit Name, Declared Core Class, and Ops Ceiling
+    const manifestDoc: JsonValue = {
+      name: "Escort Doctrine",
+      role: "escort",
+      content_id: "territorial_force.escort",
+      declared_class: "I",
+      ops_ceiling: 1500,
+      source_sha256: "a".repeat(64),
+      functions: ["think"],
+    };
+    await rerender({ documentJson: manifestDoc, catalog: null, onChange });
+    await fireEvent.input(getByLabelText("Doctrine Name"), { target: { value: "Heavy Escort Doctrine" } });
+    expect((onChange.mock.calls.at(-1)?.[0] as Record<string, unknown>).name).toBe("Heavy Escort Doctrine");
+
+    await fireEvent.change(getByLabelText("Declared Core Class"), { target: { value: "II" } });
+    const afterClass = onChange.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(afterClass.declared_class).toBe("II");
+    expect(afterClass.ops_ceiling).toBe(3000);
+
+    await fireEvent.input(getByLabelText("Ops Ceiling"), { target: { value: "2250" } });
+    expect((onChange.mock.calls.at(-1)?.[0] as Record<string, unknown>).ops_ceiling).toBe(2250);
+  });
 });

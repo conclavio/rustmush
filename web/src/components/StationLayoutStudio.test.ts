@@ -213,4 +213,115 @@ describe("StationLayoutStudio component", () => {
     ).entries["structure.freeport_hub"]!.def;
     expect(prunedStruct.floors.some((f) => f.index === 0)).toBe(false);
   });
+
+  it("adds/removes room look details, storefront manifolds, companion NPCs, and port vendor quotes over RPC", async () => {
+    let currentDoc = makeStationDoc();
+    const onChange = vi.fn((next: JsonValue) => {
+      currentDoc = next;
+    });
+    const onCompanionChange = vi.fn();
+    const onStatus = vi.fn();
+
+    const castDoc: JsonValue = {
+      manifest: { id: "tacsim.cast.ceres_freeport", kind: "campaign_seed", version: 1, requires: [] },
+      entries: {
+        "npc.kessler": {
+          kind: "npc",
+          def: {
+            name: "Kessler",
+            tier: "minor",
+            room_pack: "neighborhood.ceres_freeport",
+            room: "room.c01_berth",
+            profile: { persona: "Harbor veteran." },
+          },
+        },
+      },
+    };
+    const laneDoc: JsonValue = {
+      manifest: { id: "tacsim.lane.ceres_phobos", kind: "campaign_seed", version: 55, requires: [] },
+      entries: {
+        ceres_port: {
+          kind: "port",
+          def: {
+            location: "ceres_freeport",
+            area: "neighborhood.ceres_freeport",
+            venue: "neighborhood.ceres_freeport",
+            orgs: [{ id: "freeport_exchange", capital_major: 100000 }],
+            vendors: [
+              {
+                org: "freeport_exchange",
+                storefront: "neighborhood.ceres_freeport.room.c01_berth",
+                signatory: "neighborhood.ceres_freeport.npc.kessler",
+                stock: [{ good: "metals", qty: 50, grade: 50, issue: 1 }],
+                asks: [{ good: "metals", price_major: 210, boards: ["exchange"] }],
+                bids: [],
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    const rpc = {
+      request: vi.fn(async (req: { op: string; id?: string; content?: JsonValue }) => {
+        if (req.op === "read" && req.id === "tacsim.cast.ceres_freeport") {
+          return { status: "document", id: req.id, repo_path: "cast/ceres_freeport.json", latched_version: 1, retired: false, content: castDoc };
+        }
+        if (req.op === "read" && req.id === "tacsim.lane.ceres_phobos") {
+          return { status: "document", id: req.id, repo_path: "lane/ceres_phobos.json", latched_version: 55, retired: false, content: laneDoc };
+        }
+        if (req.op === "check") {
+          return { status: "checked", id: req.id ?? "", repo_path: "", refusals: [], digest: "a".repeat(64), pack: req.content, cascade: [] };
+        }
+        if (req.op === "publish") {
+          return { status: "published", id: req.id ?? "", version: 2, summary: `Published ${req.id}.`, refusals: [], pack: req.content };
+        }
+        return { status: "error", code: "not_found", message: "missing" };
+      }),
+    };
+
+    const { getByRole, getByPlaceholderText, getAllByText, rerender } = render(StationLayoutStudio, {
+      props: {
+        documentJson: currentDoc,
+        catalog: null,
+        rpc: rpc as never,
+        onChange,
+        onCompanionChange,
+        onStatus,
+      },
+    });
+
+    // Add a look detail and then remove it
+    await fireEvent.input(getByPlaceholderText("Detail keyword"), { target: { value: "viewport" } });
+    await fireEvent.input(getByPlaceholderText("Examine prose"), { target: { value: "Armored portside glass." } });
+    await fireEvent.click(getByRole("button", { name: "Add Detail" }));
+    const withDetail = (currentDoc as { entries: Record<string, { def: { details: Record<string, string> } }> }).entries["room.c01_berth"]!.def.details;
+    expect(withDetail.viewport).toBe("Armored portside glass.");
+
+    await rerender({ documentJson: currentDoc, catalog: null, rpc: rpc as never, onChange, onCompanionChange, onStatus });
+    // Add a storefront manifold item
+    await fireEvent.input(getByPlaceholderText("Manifold name"), { target: { value: "Ore Counter" } });
+    await fireEvent.input(getByPlaceholderText("Description"), { target: { value: "Weighing manifold." } });
+    await fireEvent.click(getByRole("button", { name: "Add Manifold" }));
+    expect(Object.keys((currentDoc as { entries: Record<string, unknown> }).entries).some((k) => k.startsWith("item."))).toBe(true);
+
+    // Switch to NPCs tab, add a new NPC to selected room, and publish Cast pack
+    await fireEvent.click(getByRole("button", { name: /NPCs \(/i }));
+    await fireEvent.input(getByPlaceholderText("e.g. Mira Chen"), { target: { value: "Mira Chen" } });
+    await fireEvent.input(getByPlaceholderText("Role & temperament..."), { target: { value: "Sharp customs clerk." } });
+    await fireEvent.click(getByRole("button", { name: "Add NPC to Room" }));
+    expect(onCompanionChange).toHaveBeenCalled();
+
+    const publishCastBtn = getByRole("button", { name: "Publish Cast Pack" });
+    await fireEvent.click(publishCastBtn);
+    expect(rpc.request).toHaveBeenCalledWith(expect.objectContaining({ op: "publish", id: "tacsim.cast.ceres_freeport" }));
+
+    // Switch to Storefronts tab, add a storefront vendor to selected room, and publish Lane pack
+    await fireEvent.click(getByRole("button", { name: /Storefronts \(/i }));
+    await fireEvent.click(getByRole("button", { name: "Add Storefront to Selected Room" }));
+    expect(getAllByText(/freeport_exchange/i).length).toBeGreaterThanOrEqual(2);
+    const publishLaneBtn = getByRole("button", { name: "Publish Lane Pack" });
+    await fireEvent.click(publishLaneBtn);
+    expect(rpc.request).toHaveBeenCalledWith(expect.objectContaining({ op: "publish", id: "tacsim.lane.ceres_phobos" }));
+  });
 });

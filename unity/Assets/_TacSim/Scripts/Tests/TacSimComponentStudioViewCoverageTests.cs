@@ -1,0 +1,389 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.UI;
+using UnityEngine;
+
+namespace TacSim.Tests
+{
+    [TestFixture]
+    public sealed class TacSimComponentStudioViewCoverageTests
+    {
+        private static ContentStudioCatalog MakeCatalog()
+        {
+            var cat = ContentStudioCatalog.Empty();
+            cat.Goods.Add(new StudioGoodEntry { Id = "carbon_ore", Label = "Carbon Ore", GoodClass = "trade", ReferenceMajor = 50 });
+            cat.Goods.Add(new StudioGoodEntry { Id = "structural_alloys", Label = "Structural Alloys", GoodClass = "trade", ReferenceMajor = 400 });
+            cat.Goods.Add(new StudioGoodEntry { Id = "industrial_parts", Label = "Industrial Parts", GoodClass = "trade", ReferenceMajor = 900 });
+            cat.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank", Label = "Line Tank", IsShip = false });
+            cat.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.scout_mk1", Label = "Scout Mk1", IsShip = false });
+            return cat;
+        }
+
+        [Test]
+        public void ComponentView_RendersAndMutatesRulesPackWeaponsSensorsMountsFitsAmmoResolutionPowerAndCore()
+        {
+            var host = new GameObject("CompViewRulesHost");
+            try
+            {
+                JsonNode lastCommitted = null;
+                string lastReason = string.Empty;
+                string lastSelected = string.Empty;
+                var view = new TacSimComponentStudioView(
+                    host.transform,
+                    null,
+                    (doc, reason) => { lastCommitted = doc; lastReason = reason; },
+                    id => lastSelected = id);
+                var catalog = MakeCatalog();
+
+                // 1. Weapon + normalize + remove band
+                var weaponDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.weapons"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.weapon.cannon_105"": {
+                            ""kind"": ""weapon"",
+                            ""def"": {
+                                ""label"": ""105 mm cannon"",
+                                ""cycle_ms"": 15000,
+                                ""heat_per_shot"": 10,
+                                ""bands"": [
+                                    { ""max_range_cm"": 150000, ""dispersion_mrad"": 3 },
+                                    { ""max_range_cm"": 250000, ""dispersion_mrad"": 6 }
+                                ]
+                            }
+                        }
+                    }
+                }");
+                view.Refresh(weaponDoc, "tacsim.weapon.cannon_105", catalog);
+                Assert.IsNotNull(view.LastGroundWeaponAudit);
+                Assert.Greater(view.ActiveBarCount, 0);
+                view.TriggerAction(1);
+                Assert.IsNotNull(lastCommitted);
+                view.TriggerNormalizeGroundWeaponBounds();
+                view.TriggerRemoveWeaponBand(1);
+                Assert.AreEqual(1, lastCommitted["entries"]["tacsim.weapon.cannon_105"]["def"]["bands"].Count);
+
+                // 2. Sensor + EW matrix + normalize
+                var sensorDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.sensors"", ""version"": 1 },
+                    ""entries"": {
+                        ""tacsim.sensor.ecm_mk1"": {
+                            ""kind"": ""sensor"",
+                            ""def"": {
+                                ""label"": ""Mk1 Jammer"",
+                                ""jamming"": { ""radius_cells"": 6, ""attenuation_cost"": 25, ""signature_permille"": 150 }
+                            }
+                        }
+                    }
+                }");
+                view.Refresh(sensorDoc, "tacsim.sensor.ecm_mk1", catalog);
+                Assert.IsNotNull(view.LastSensorEwReport);
+                Assert.AreEqual(52, view.LastSensorEwReport.BurnThroughTwoPodsRangeM);
+                view.TriggerNormalizeSensorBounds();
+
+                // 3. Space Mount + Ballistics + normalize
+                var mountDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.mounts"", ""version"": 1 },
+                    ""entries"": {
+                        ""tacsim.space_mount.turret_laser"": {
+                            ""kind"": ""space_mount"",
+                            ""def"": {
+                                ""label"": ""Turret Laser"",
+                                ""family"": {
+                                    ""laser"": {
+                                        ""base_damage"": 30, ""falloff_half_m"": 25000, ""max_range_m"": 100000, ""defence_range_m"": 50000,
+                                        ""heat_per_shot_permille"": 140,
+                                        ""modes"": { ""offence"": { ""cycle_ms"": 5000 }, ""defence"": { ""cycle_ms"": 5000 } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }");
+                view.Refresh(mountDoc, "tacsim.space_mount.turret_laser", catalog);
+                Assert.IsNotNull(view.LastSpaceMountBallistics);
+                view.TriggerNormalizeSpaceMountBounds();
+
+                // 4. Space Fit + repair + remove mount
+                var fitDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.fits"", ""version"": 1 },
+                    ""entries"": {
+                        ""tacsim.space_fit.corvette"": {
+                            ""kind"": ""space_fit"",
+                            ""def"": {
+                                ""label"": ""Corvette Fit"",
+                                ""decoys"": 4,
+                                ""mounts"": [
+                                    { ""id"": ""pdc_1"", ""mount"": ""tacsim.space_mount.rotary_pd"", ""magazine"": 2000 },
+                                    { ""id"": ""pdc_2"", ""mount"": ""tacsim.space_mount.rotary_pd"", ""magazine"": 2000 }
+                                ]
+                            }
+                        }
+                    }
+                }");
+                view.Refresh(fitDoc, "tacsim.space_fit.corvette", catalog);
+                Assert.IsNotNull(view.LastSpaceFitAudit);
+                view.TriggerAction(1);
+                view.TriggerRepairSpaceFit();
+                view.TriggerRemoveSpaceFitMount(1);
+                Assert.AreEqual(1, lastCommitted["entries"]["tacsim.space_fit.corvette"]["def"]["mounts"].Count);
+
+                // 5. Ammunition, Resolution, ComputeCore, PowerPlant
+                var miscPack = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.misc"", ""version"": 1 },
+                    ""entries"": {
+                        ""ammo_he"": { ""kind"": ""ammunition"", ""def"": { ""label"": ""105 HE"", ""damage"": 120, ""blast_radius_cells"": 1 } },
+                        ""res_stock"": { ""kind"": ""resolution"", ""def"": { ""label"": ""Stock"", ""p_min"": 10, ""p_max"": 950, ""hit_curve"": [[0,0],[1000,350],[16000,980]] } },
+                        ""core_mk1"": { ""kind"": ""core"", ""def"": { ""label"": ""Doctrine Core"", ""class"": ""I"", ""ops_per_tick"": 1500, ""heat_per_tick"": 1 } },
+                        ""plant_v1"": { ""kind"": ""plant"", ""def"": { ""label"": ""Vehicle Plant"", ""mass_kg"": 1800, ""states"": [""off"", ""idle"", ""active""] } }
+                    }
+                }");
+                view.Refresh(miscPack, "ammo_he", catalog);
+                Assert.IsNotNull(view.LastAmmunitionAnalysis);
+                view.Refresh(miscPack, "res_stock", catalog);
+                Assert.IsNotNull(view.LastResolutionAnalysis);
+                view.TriggerNormalizeResolutionCurve();
+                view.Refresh(miscPack, "core_mk1", catalog);
+                Assert.IsNotNull(view.LastComputeCoreAnalysis);
+                view.Refresh(miscPack, "plant_v1", catalog);
+                Assert.IsNotNull(view.LastPowerPlantAnalysis);
+                view.TriggerNormalizePowerPlant();
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+
+        [Test]
+        public void ComponentView_RendersAndRepairsGoodsWorkshopCabToolsResourcesEncountersRelayConductMindAndArena()
+        {
+            var host = new GameObject("CompViewShapesHost");
+            try
+            {
+                JsonNode lastDoc = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => lastDoc = doc);
+                var catalog = MakeCatalog();
+
+                // 1. Goods catalog
+                var goodsDoc = JsonNode.Parse(@"{
+                    ""version"": 10,
+                    ""measures"": [{ ""id"": ""si.mass_kg"", ""unit"": ""kg"", ""word"": ""mass"" }],
+                    ""goods"": [
+                        { ""id"": ""metals"", ""label"": ""Metals"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 }, ""reference_major"": 200 }
+                    ]
+                }");
+                view.Refresh(goodsDoc, string.Empty, catalog);
+                Assert.IsNotNull(view.LastGoodsAudit);
+                Assert.AreEqual(0, view.LastGoodsAudit.ErrorCount);
+
+                // 2. Workshop Tariff + clamp
+                var tariffDoc = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""tariff"": {
+                        ""cost_per_structural_point_repair"": 100, ""duration_ic_per_structural_point_repair"": 36,
+                        ""base_cost_reconstruct_section"": 80000, ""base_duration_ic_reconstruct_section"": 28800,
+                        ""cost_repair_component"": 20000, ""duration_ic_repair_component"": 7200,
+                        ""labor_cost_replace_component"": 60000, ""duration_ic_replace_component"": 14400,
+                        ""cost_per_ammo_round"": 25, ""duration_ic_rearm_component"": 1800,
+                        ""min_multiplier_permille"": 500, ""max_multiplier_permille"": 2500
+                    }
+                }");
+                view.Refresh(tariffDoc, string.Empty, catalog);
+                Assert.IsNotNull(view.LastWorkshopAudit);
+                Assert.IsTrue(view.LastWorkshopAudit.ExceedsBayCeiling);
+                view.TriggerClampWorkshopBayCeiling();
+                Assert.IsFalse(TacSimWorkshopCabAuditModel.AuditWorkshopTariff(lastDoc).ExceedsBayCeiling);
+
+                // 3. Cab Templates + repair
+                var cabDoc = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""templates"": {
+                        ""armour_cab"": {
+                            ""applies"": [""tacsim.unit.line_tank""],
+                            ""logistics"": { ""berths"": 2, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 150 },
+                            ""interior"": { ""space"": ""cab"", ""store"": ""locker"", ""rooms"": [{ ""id"": ""cab"" }, { ""id"": ""locker"" }] }
+                        }
+                    }
+                }");
+                view.Refresh(cabDoc, string.Empty, catalog);
+                Assert.IsNotNull(view.LastCabTemplatesAudit);
+                view.TriggerRepairCabTemplates();
+                Assert.GreaterOrEqual(lastDoc["templates"]["armour_cab"]["logistics"].Int("payload_ceiling_kg", 0), 200);
+
+                // 4. Mining tool + normalize
+                var toolDoc = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""id"": ""tacsim.tool.battery_mk1"",
+                    ""role"": { ""battery"": { ""capacity_cu"": 100000, ""bay_recharge_cu_per_ic_hour"": 50000, ""drive_cu_per_nominal_cell"": 15, ""reserve_permille"": 50 } }
+                }");
+                view.Refresh(toolDoc, string.Empty, catalog);
+                Assert.IsNotNull(view.LastToolSortieAudit);
+                view.TriggerNormalizeToolParams();
+
+                // 5. Resources table + normalize
+                var resDoc = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""resources"": [{ ""id"": ""metal_ore"", ""code"": ""m"", ""label"": ""Metal Ore"", ""base_yield_kg"": 1000 }]
+                }");
+                view.Refresh(resDoc, string.Empty, catalog);
+                Assert.IsNotNull(view.LastResourceAudit);
+                view.TriggerNormalizeResourceCodes();
+
+                // 6. Raiders table + duplicate/mutate/remove/repair
+                var raidersDoc = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""raiders"": [
+                        { ""id"": ""belt_skiff"", ""label"": ""Belt Skiff"", ""units"": [{ ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Skiff-1"" }] }
+                    ]
+                }");
+                view.Refresh(raidersDoc, string.Empty, catalog);
+                Assert.IsNotNull(view.LastRaidersReport);
+                string dupParty = view.TriggerDuplicateRaiderParty(0);
+                Assert.IsFalse(string.IsNullOrEmpty(dupParty));
+                view.Refresh(lastDoc, string.Empty, catalog);
+                view.TriggerMutateRaiderUnits(0, true, "tacsim.unit.scout_mk1", "Skiff-2");
+                view.Refresh(lastDoc, string.Empty, catalog);
+                Assert.IsTrue(view.TriggerRemoveRaiderParty(1));
+                view.TriggerRepairRaiders();
+
+                // 7. Proving Scenarios + duplicate/mutate/remove/repair
+                var scenDoc = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""chassis"": { ""tank"": ""tacsim.unit.line_tank"" },
+                    ""scenarios"": [
+                        {
+                            ""id"": ""duel_1"", ""label"": ""Tank Duel"", ""arena"": ""tacsim.arena.proving"",
+                            ""red"": [{ ""unit"": ""tacsim.unit.line_tank"", ""x"": 10, ""y"": 10 }],
+                            ""blue"": [{ ""unit"": ""tacsim.unit.line_tank"", ""x"": 50, ""y"": 50 }]
+                        }
+                    ]
+                }");
+                view.Refresh(scenDoc, string.Empty, catalog);
+                Assert.IsNotNull(view.LastScenariosReport);
+                string dupScen = view.TriggerDuplicateProvingScenario(0);
+                Assert.IsFalse(string.IsNullOrEmpty(dupScen));
+                view.Refresh(lastDoc, string.Empty, catalog);
+                view.TriggerMutateScenarioSpawn(0, "red", true, 12, 14);
+                view.Refresh(lastDoc, string.Empty, catalog);
+                Assert.IsTrue(view.TriggerRemoveProvingScenario(1));
+                view.TriggerRepairProvingScenarios();
+
+                // 8. Picket cast + align
+                var picketDoc = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""corvette"": { ""name"": ""Cutlass"", ""unit"": ""tacsim.unit.corvette"", ""x_km"": 0, ""y_km"": 0 },
+                    ""raider"": { ""name"": ""Skiff"", ""unit"": ""tacsim.unit.raider_heavy"", ""x_km"": 80, ""y_km"": 0 }
+                }");
+                view.Refresh(picketDoc, string.Empty, catalog);
+                Assert.IsNotNull(view.LastPicketReport);
+                view.TriggerAlignPicketIntercept();
+
+                // 9. Relay service + governments + repair
+                var relaySvc = JsonNode.Parse(@"{
+                    ""policy"": { ""version"": 1, ""bytes_per_unit"": 128, ""short_message_bytes"": 1024, ""burst_units"": 8, ""standard_delay_s"": 60, ""deferred_min_s"": 7200, ""window_period_s"": 86400, ""window_start_s"": 0, ""window_duration_s"": 3600, ""aging_s"": 300 },
+                    ""retail"": { ""version"": 1, ""standard_minor"": 500, ""priority_minor"": 500, ""quote_secs"": 600, ""reservation_secs"": 86400 },
+                    ""billing"": { ""tariff"": { ""version"": 1, ""period_secs"": 86400, ""standard_minor"": 2500, ""priority_minor"": 10000, ""sovereign_minor"": 50000, ""quote_secs"": 600 }, ""governments"": [{ ""port"": ""luna_port"", ""institution"": ""orbital_access"", ""government"": ""Concord"" }] }
+                }");
+                view.Refresh(relaySvc, string.Empty, catalog);
+                Assert.IsNotNull(view.LastRelayServiceReport);
+                Assert.IsNotNull(view.LastRelayServiceAudit);
+                view.TriggerAddRelayGovernment("ceres_port", "Freeport", "registry");
+                view.Refresh(lastDoc, string.Empty, catalog);
+                view.TriggerRemoveRelayGovernment(1);
+                view.Refresh(lastDoc, string.Empty, catalog);
+                Assert.Greater(view.TriggerRepairRelayServiceSla(), 0);
+
+                // 10. Proving conduct + cases + repair
+                var conductDoc = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""cases"": [""live_fire""],
+                    ""escort_cases"": [""live_fire""],
+                    ""transit_cases"": [""live_fire""]
+                }");
+                view.Refresh(conductDoc, string.Empty, catalog);
+                Assert.IsNotNull(view.LastProvingConductReport);
+                view.TriggerAddConductCase("evasion");
+                view.Refresh(lastDoc, string.Empty, catalog);
+                view.TriggerToggleConductRoleCase("escort_cases", "evasion");
+                view.Refresh(lastDoc, string.Empty, catalog);
+                view.TriggerRemoveConductCase("evasion");
+                view.TriggerRepairProvingConduct();
+
+                // 11. Mind Envelope + presets + clamp, and Doctrine Manifest + repair
+                var envDoc = JsonNode.Parse(@"{
+                    ""schema"": { ""sections"": [{ ""id"": ""c"", ""label"": ""Conduct"", ""station"": ""helm"", ""fields"": [{ ""id"": ""leash"", ""label"": ""Leash"", ""widget"": { ""kind"": ""slider"", ""min"": 50, ""max"": 400, ""step"": 50, ""default"": 150, ""scale"": 1, ""unit"": ""m"" } }] }] },
+                    ""profiles"": { ""Escort"": { ""leash"": 999 }, ""Transit"": { ""leash"": 150 } },
+                    ""declared_class"": ""II""
+                }");
+                view.Refresh(envDoc, string.Empty, catalog);
+                Assert.IsNotNull(view.LastMindEnvelopeReport);
+                Assert.Greater(view.TriggerClampAndSyncEnvelope(), 0);
+                view.Refresh(lastDoc, string.Empty, catalog);
+                view.TriggerAddEnvelopePreset("Picket");
+                view.Refresh(lastDoc, string.Empty, catalog);
+                string dupPre = view.TriggerDuplicateEnvelopePreset("Escort");
+                Assert.IsFalse(string.IsNullOrEmpty(dupPre));
+                view.Refresh(lastDoc, string.Empty, catalog);
+                Assert.IsTrue(view.TriggerRemoveEnvelopePreset(dupPre));
+
+                var manDoc = JsonNode.Parse(@"{
+                    ""name"": ""Bad Doctrine"",
+                    ""content_id"": ""house.bad"",
+                    ""declared_class"": ""I"",
+                    ""ops_ceiling"": 4500,
+                    ""source_sha256"": ""AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"",
+                    ""functions"": [""patrol""]
+                }");
+                view.Refresh(manDoc, string.Empty, catalog);
+                Assert.IsNotNull(view.LastDoctrineManifestReport);
+                Assert.Greater(view.TriggerRepairDoctrineManifest(), 0);
+
+                // 12. Arena pack + key spots + waypoints + hold modes + spawns + heal
+                var arenaDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.arena.test"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.arena.test"": {
+                            ""kind"": ""arena"",
+                            ""def"": {
+                                ""label"": ""Test Arena"",
+                                ""cols"": 64, ""rows"": 64,
+                                ""key_spots"": { ""alpha"": { ""x"": 32, ""y"": 32 } },
+                                ""waypoints"": [{ ""id"": ""wp_1"", ""x"": 16, ""y"": 16, ""neighbors"": [] }],
+                                ""hold_modes"": [{ ""spot"": ""alpha"", ""radius_cells"": 4, ""hold_ms"": 60000 }],
+                                ""spawns"": { ""red"": [{ ""id"": ""r1"", ""unit"": ""tacsim.unit.line_tank"", ""x"": 8, ""y"": 8 }], ""blue"": [{ ""id"": ""b1"", ""unit"": ""tacsim.unit.line_tank"", ""x"": 56, ""y"": 56 }] }
+                            }
+                        }
+                    }
+                }");
+                view.Refresh(arenaDoc, "tacsim.arena.test", catalog);
+                Assert.IsNotNull(view.LastArenaReport);
+                view.TriggerAddArenaKeySpot("bravo", 20, 40);
+                view.Refresh(lastDoc, "tacsim.arena.test", catalog);
+                view.TriggerMoveArenaKeySpot("bravo", 24, 42);
+                view.Refresh(lastDoc, "tacsim.arena.test", catalog);
+                view.TriggerAddArenaWaypoint("wp_2", 48, 48, "wp_1");
+                view.Refresh(lastDoc, "tacsim.arena.test", catalog);
+                view.TriggerToggleArenaWaypointEdge("wp_1", "wp_2");
+                view.Refresh(lastDoc, "tacsim.arena.test", catalog);
+                view.TriggerAddArenaHoldMode("bravo", 5, 90000);
+                view.Refresh(lastDoc, "tacsim.arena.test", catalog);
+                view.TriggerUpdateArenaHoldMode(0, "alpha", 6, 120000);
+                view.Refresh(lastDoc, "tacsim.arena.test", catalog);
+                view.TriggerAddArenaTankSpawn("red", "tacsim.unit.scout_mk1");
+                view.Refresh(lastDoc, "tacsim.arena.test", catalog);
+                view.TriggerRemoveArenaHoldMode(1);
+                view.Refresh(lastDoc, "tacsim.arena.test", catalog);
+                view.TriggerRemoveArenaWaypoint("wp_2");
+                view.Refresh(lastDoc, "tacsim.arena.test", catalog);
+                view.TriggerRemoveArenaKeySpot("bravo");
+                view.Refresh(lastDoc, "tacsim.arena.test", catalog);
+                view.TriggerHealArenaGraphAndSpawns();
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+    }
+}
