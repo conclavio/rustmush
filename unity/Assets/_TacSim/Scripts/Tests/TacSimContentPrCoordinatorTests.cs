@@ -143,6 +143,36 @@ namespace TacSim.Tests
             ws.Get("minds/picket.rhai").BaselinePrettyJson = "fn think(v) { hold(); }";
             var preflight = TacSimContentPrCoordinator.BuildPreflightRequestPayload(ws, "main");
             Assert.AreEqual("fn think(v) { hold(); }\n", preflight["files"][0].Str("baseline_content", string.Empty));
+
+            // New pack registration snippets, combined diff, and ClearWorkspace modal parity
+            var ws2 = new ContentWorkspaceChangeSet();
+            ws2.StageEdit("neighborhood.vesta", "atlas/neighborhood.vesta.json", null, JsonNode.Parse(@"{""manifest"":{""id"":""neighborhood.vesta""}}"));
+            ws2.StageEdit("crates/mush-pixel/looks/vanguard.json", "crates/mush-pixel/looks/vanguard.json", null, JsonNode.Parse(@"{""label"":""Vanguard""}"));
+            ws2.StageEdit("tacsim.pack.dray", "units/dray.json", JsonNode.Parse(@"{""label"":""Dray""}"), JsonNode.Parse(@"{""label"":""Dray Mk2""}"));
+
+            var regSnippets = TacSimContentPrCoordinator.BuildNewPackRegistrationSummary(ws2.GetAllFiles());
+            Assert.AreEqual(1, regSnippets.Count);
+            Assert.AreEqual("neighborhood.vesta", regSnippets[0].id);
+            Assert.That(regSnippets[0].snippet, Does.Contain("atlas/neighborhood.vesta.json"));
+
+            string combined = TacSimContentPrCoordinator.BuildCombinedUnifiedDiff(ws2);
+            Assert.That(combined, Does.Contain("atlas/neighborhood.vesta.json"));
+            Assert.That(combined, Does.Contain("units/dray.json"));
+
+            var modalGo = new UnityEngine.GameObject("TestModalClearWorkspace");
+            try
+            {
+                var modal = modalGo.AddComponent<TacSimContentStudioModal>();
+                modal.Workspace.StageEdit("neighborhood.vesta", "atlas/neighborhood.vesta.json", null, JsonNode.Parse(@"{""manifest"":{""id"":""neighborhood.vesta""}}"));
+                Assert.AreEqual(1, modal.GetNewPackRegistrationSnippets().Count);
+                Assert.IsFalse(string.IsNullOrEmpty(modal.BuildCombinedWorkspaceDiff()));
+                modal.ClearWorkspace();
+                Assert.AreEqual(0, modal.Workspace.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(modalGo);
+            }
         }
     }
 }

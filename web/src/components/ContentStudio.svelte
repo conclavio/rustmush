@@ -629,6 +629,19 @@
     }
   }
 
+  function revertAllStagedFiles(): void {
+    const active = selectedPackId ? workspace.get(selectedPackId) : null;
+    workspace.clear();
+    syncWorkspaceSnapshot();
+    if (active?.baselineDoc) {
+      documentJson = JSON.parse(JSON.stringify(active.baselineDoc)) as JsonValue;
+      rawEditorText = JSON.stringify(documentJson, null, 2);
+    }
+    computedDigest = null;
+    refusals = [];
+    statusMessage = "Cleared all staged workspace files.";
+  }
+
   async function publishToWorld(): Promise<void> {
     if (!rpc || !documentJson) return;
     publishing = true;
@@ -1016,6 +1029,7 @@
           onCheckAll={checkAllStaged}
           onSelectFile={openPackInEditor}
           onRevertFile={revertStagedFile}
+          onRevertAll={revertAllStagedFiles}
           onToggleHistorical={(id, preserve) => {
             workspace.setPreserveHistorical(id, preserve);
             if (id === selectedPackId) {
