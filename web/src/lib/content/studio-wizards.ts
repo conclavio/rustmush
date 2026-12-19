@@ -427,7 +427,7 @@ export function buildNewStationDraft(opts: {
             ],
             datum_m: 0,
             background: {
-              surface: isSurface ? "regolith" : "basalt",
+              surface: isSurface ? "regolith" : "rock",
               mix: [],
               relief_cm: isSurface ? 120 : 0,
               relief_period_cm: 1000,

@@ -282,7 +282,7 @@ namespace TacSim.UI
                 regDef["extent"] = ext;
                 regDef["datum_m"] = JsonNode.FromLong(0);
                 var bg = JsonNode.NewObject();
-                bg["surface"] = JsonNode.FromString(isSurface ? "regolith" : "basalt");
+                bg["surface"] = JsonNode.FromString(isSurface ? "regolith" : "rock");
                 bg["mix"] = JsonNode.NewArray();
                 bg["relief_cm"] = JsonNode.FromLong(isSurface ? 120 : 0);
                 bg["relief_period_cm"] = JsonNode.FromLong(1000);

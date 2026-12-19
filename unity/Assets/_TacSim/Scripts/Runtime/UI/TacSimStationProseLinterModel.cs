@@ -102,6 +102,8 @@ namespace TacSim.UI
                 string desc = (rm.Desc ?? string.Empty).Trim();
                 string shortDesc = (rm.ShortDesc ?? string.Empty).Trim();
 
+                int descBytes = System.Text.Encoding.UTF8.GetByteCount(desc);
+                int shortBytes = System.Text.Encoding.UTF8.GetByteCount(shortDesc);
                 if (desc.Length == 0)
                 {
                     report.Findings.Add(new StudioProseLintFinding
@@ -112,6 +114,18 @@ namespace TacSim.UI
                         DeckIndex = rm.FloorIndex,
                         Field = "desc",
                         Message = $"Room \"{rm.Name}\" has an empty prose description.",
+                    });
+                }
+                else if (descBytes > TacSimStationLayoutModel.MaxAtlasTextBytes)
+                {
+                    report.Findings.Add(new StudioProseLintFinding
+                    {
+                        IsError = true,
+                        RoomId = rm.Id,
+                        RoomName = rm.Name,
+                        DeckIndex = rm.FloorIndex,
+                        Field = "desc",
+                        Message = $"Room \"{rm.Name}\" description exceeds mush-atlas limit ({descBytes}/{TacSimStationLayoutModel.MaxAtlasTextBytes} bytes).",
                     });
                 }
                 else if (desc.Length < 24)
@@ -136,6 +150,18 @@ namespace TacSim.UI
                         DeckIndex = rm.FloorIndex,
                         Field = "desc",
                         Message = $"Room \"{rm.Name}\" description is long ({desc.Length} chars).",
+                    });
+                }
+                if (shortBytes > TacSimStationLayoutModel.MaxAtlasShortDescBytes)
+                {
+                    report.Findings.Add(new StudioProseLintFinding
+                    {
+                        IsError = true,
+                        RoomId = rm.Id,
+                        RoomName = rm.Name,
+                        DeckIndex = rm.FloorIndex,
+                        Field = "short_desc",
+                        Message = $"Room \"{rm.Name}\" short_desc exceeds mush-atlas limit ({shortBytes}/{TacSimStationLayoutModel.MaxAtlasShortDescBytes} bytes).",
                     });
                 }
 
@@ -239,9 +265,12 @@ namespace TacSim.UI
             return res;
         }
 
+        // Canonical mush-atlas TerrainClass background surfaces (`crates/mush-atlas/src/terrain.rs`)
         public static readonly string[] ValidRegionSurfaces =
         {
-            "regolith", "basalt", "ice", "dust", "rock",
+            "regolith", "rock", "ice", "sand", "ground", "rubble",
+            "paved", "grass", "road", "floor", "platform", "water",
+            "water_deep", "woods_light", "woods_heavy", "void",
         };
 
         private static bool IsValidSurface(string surface)

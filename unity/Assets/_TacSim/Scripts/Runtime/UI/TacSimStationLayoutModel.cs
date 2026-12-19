@@ -385,6 +385,13 @@ namespace TacSim.UI
             return bp;
         }
 
+        public const int MaxAtlasNameBytes = 128;
+        public const int MaxAtlasShortDescBytes = 256;
+        public const int MaxAtlasTextBytes = 8192;
+
+        private static int Utf8ByteCount(string s) =>
+            string.IsNullOrEmpty(s) ? 0 : System.Text.Encoding.UTF8.GetByteCount(s);
+
         public static List<StationValidationIssue> Validate(StationBlueprint bp)
         {
             var issues = new List<StationValidationIssue>();
@@ -404,6 +411,61 @@ namespace TacSim.UI
                         Message = $"Room {r.Id} has non-positive footprint dimensions.",
                         FocusId = r.Id,
                     });
+                }
+                if (Utf8ByteCount(r.Name) > MaxAtlasNameBytes)
+                {
+                    issues.Add(new StationValidationIssue
+                    {
+                        IsError = true,
+                        Code = "room_name_too_long",
+                        Message = $"Room {r.Id} name exceeds mush-atlas limit ({MaxAtlasNameBytes} bytes).",
+                        FocusId = r.Id,
+                    });
+                }
+                if (Utf8ByteCount(r.ShortDesc) > MaxAtlasShortDescBytes)
+                {
+                    issues.Add(new StationValidationIssue
+                    {
+                        IsError = true,
+                        Code = "short_desc_too_long",
+                        Message = $"Room {r.Id} short_desc exceeds mush-atlas limit ({MaxAtlasShortDescBytes} bytes).",
+                        FocusId = r.Id,
+                    });
+                }
+                if (Utf8ByteCount(r.Desc) > MaxAtlasTextBytes)
+                {
+                    issues.Add(new StationValidationIssue
+                    {
+                        IsError = true,
+                        Code = "desc_too_long",
+                        Message = $"Room {r.Id} desc exceeds mush-atlas limit ({MaxAtlasTextBytes} bytes).",
+                        FocusId = r.Id,
+                    });
+                }
+                var seenMarkers = new HashSet<string>(StringComparer.Ordinal);
+                for (int m = 0; m < r.Markers.Count; m++)
+                {
+                    string marker = r.Markers[m];
+                    if (!string.Equals(marker, "port.dock", StringComparison.Ordinal))
+                    {
+                        issues.Add(new StationValidationIssue
+                        {
+                            IsError = true,
+                            Code = "invalid_room_marker",
+                            Message = $"Room {r.Id} declares unknown marker \"{marker}\" (allowed: port.dock).",
+                            FocusId = r.Id,
+                        });
+                    }
+                    else if (!seenMarkers.Add(marker))
+                    {
+                        issues.Add(new StationValidationIssue
+                        {
+                            IsError = true,
+                            Code = "duplicate_room_marker",
+                            Message = $"Room {r.Id} lists marker \"{marker}\" more than once.",
+                            FocusId = r.Id,
+                        });
+                    }
                 }
             }
 
@@ -440,6 +502,21 @@ namespace TacSim.UI
             for (int i = 0; i < bp.Exits.Count; i++)
             {
                 var ex = bp.Exits[i];
+                bool hasName = false;
+                for (int ni = 0; ni < ex.Names.Count; ni++)
+                {
+                    if (!string.IsNullOrWhiteSpace(ex.Names[ni])) { hasName = true; break; }
+                }
+                if (!hasName)
+                {
+                    issues.Add(new StationValidationIssue
+                    {
+                        IsError = true,
+                        Code = "empty_exit_names",
+                        Message = $"Exit {ex.Id} has no exit names.",
+                        FocusId = ex.Id,
+                    });
+                }
                 if (string.Equals(ex.From, "limbo", StringComparison.Ordinal))
                 {
                     if (!roomById.ContainsKey(ex.To))
@@ -456,6 +533,17 @@ namespace TacSim.UI
                     {
                         limboTarget = ex.To;
                     }
+                    continue;
+                }
+                if (string.Equals(ex.From, ex.To, StringComparison.Ordinal))
+                {
+                    issues.Add(new StationValidationIssue
+                    {
+                        IsError = true,
+                        Code = "self_loop_exit",
+                        Message = $"Exit {ex.Id} loops room {ex.From} back to itself.",
+                        FocusId = ex.Id,
+                    });
                     continue;
                 }
                 bool hasFrom = roomById.ContainsKey(ex.From);

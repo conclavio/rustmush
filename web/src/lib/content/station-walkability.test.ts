@@ -104,4 +104,69 @@ describe("station-walkability", () => {
     expect(healedReport.asymmetricExits).toEqual([]);
     expect(healedReport.overlappingPairs).toEqual([]);
   });
+
+  it("treats canonical mush-atlas 2-name exits as bidirectional with reverse shortest paths and 100% score", () => {
+    const atlasStation = {
+      manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": {
+          kind: "structure",
+          def: { floors: [{ index: 1, name: "Public Deck", z_offset_m: 6, height_m: 4 }] },
+        },
+        "room.c01_berth": {
+          kind: "room",
+          def: {
+            name: "Berth Gallery",
+            markers: ["port.dock"],
+            surface: { floor: ["structure.hub", 1] },
+            footprint: { rect: [[0, 0], [20, 20]] },
+          },
+        },
+        "room.c02_arrivals": {
+          kind: "room",
+          def: {
+            name: "Arrivals",
+            surface: { floor: ["structure.hub", 1] },
+            footprint: { rect: [[20, 0], [40, 20]] },
+          },
+        },
+        "room.c03_exchange": {
+          kind: "room",
+          def: {
+            name: "Exchange Hall",
+            surface: { floor: ["structure.hub", 1] },
+            footprint: { rect: [[40, 0], [60, 20]] },
+          },
+        },
+        "exit.c01_c02": {
+          kind: "exit",
+          def: {
+            from: "room.c01_berth",
+            to: "room.c02_arrivals",
+            names: ["Arrivals <E>;e;east", "Berth <W>;w;west"],
+          },
+        },
+        "exit.c02_c03": {
+          kind: "exit",
+          def: {
+            from: "room.c02_arrivals",
+            to: "room.c03_exchange",
+            names: ["Exchange <E>;e;east", "Arrivals <W>;w;west"],
+          },
+        },
+      },
+    };
+
+    const bp = extractStationBlueprint(atlasStation)!;
+    const report = analyzeStationWalkability(bp);
+    expect(report.walkabilityScore).toBe(100);
+    expect(report.asymmetricExits).toEqual([]);
+    expect(report.oneWayTrapRoomIds).toEqual([]);
+    expect(report.unreachableRoomIds).toEqual([]);
+
+    const backPath = findShortestRoomPath(bp, "room.c03_exchange", "room.c01_berth");
+    expect(backPath.found).toBe(true);
+    expect(backPath.roomIds).toEqual(["room.c03_exchange", "room.c02_arrivals", "room.c01_berth"]);
+    expect(backPath.steps[0]?.exitName).toContain("Arrivals");
+  });
 });

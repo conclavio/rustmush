@@ -88,10 +88,12 @@ function computeReachableRooms(blueprint: StationBlueprint, startRoomId: string)
   const adj = new Map<string, string[]>();
   for (const rm of blueprint.rooms) adj.set(rm.id, []);
   for (const ex of blueprint.exits) {
-    adj.get(ex.from)?.push(ex.to);
+    const from = stripPackPrefix(ex.from, blueprint.packId);
+    const to = stripPackPrefix(ex.to, blueprint.packId);
+    adj.get(from)?.push(to);
     // Two-way exits in atlas packs declare both names on one entry (`names.length >= 2`)
     if (ex.names.length >= 2) {
-      adj.get(ex.to)?.push(ex.from);
+      adj.get(to)?.push(from);
     }
   }
   const visited = new Set<string>();

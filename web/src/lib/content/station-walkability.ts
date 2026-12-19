@@ -126,15 +126,22 @@ export function analyzeStationWalkability(
     reverse.set(r.id, []);
   }
 
-  const normalizedExits: Array<{ id: string; from: string; to: string; names: string[] }> = [];
+  const normalizedExits: Array<{ id: string; from: string; to: string; names: string[]; bidirectional: boolean }> = [];
   for (const ex of blueprint.exits) {
     const from = normalizeRoomRef(ex.from, roomSet, blueprint.packId);
     const to = normalizeRoomRef(ex.to, roomSet, blueprint.packId);
     if (!from || !to || from === to) continue;
+    const bidirectional = ex.names.length >= 2;
     forward.get(from)!.push({ to, exitId: ex.id, names: ex.names });
     reverse.get(to)!.push(from);
     edgePairs.add(`${from}->${to}`);
-    normalizedExits.push({ id: ex.id, from, to, names: ex.names });
+    if (bidirectional) {
+      // Canonical mush-atlas 2-name exit (`names.length >= 2`) defines both directions on one entry.
+      forward.get(to)!.push({ to: from, exitId: ex.id, names: [ex.names[1]!] });
+      reverse.get(from)!.push(to);
+      edgePairs.add(`${to}->${from}`);
+    }
+    normalizedExits.push({ id: ex.id, from, to, names: ex.names, bidirectional });
   }
 
   // Forward BFS from start room
@@ -272,6 +279,9 @@ export function findShortestRoomPath(
     const t = normalizeRoomRef(ex.to, roomSet, blueprint.packId);
     if (!f || !t || f === t) continue;
     adj.get(f)!.push({ to: t, exitId: ex.id, exitName: ex.names[0] ?? ex.id });
+    if (ex.names.length >= 2) {
+      adj.get(t)!.push({ to: f, exitId: ex.id, exitName: ex.names[1] || ex.id });
+    }
   }
 
   const parent = new Map<string, { prev: string; exitId: string; exitName: string }>();
@@ -388,10 +398,15 @@ export function repairAllWalkabilityIssues(
       const crossDeck = anchor ? false : true;
       const fwd = crossDeck ? "up" : "passage";
       const rev = crossDeck ? "down" : "back";
-      curDoc = addStationExit(curDoc, { from: targetId, to: orphanId, forwardName: fwd }).doc;
-      curDoc = addStationExit(curDoc, { from: orphanId, to: targetId, forwardName: rev }).doc;
+      // Emit one canonical 2-name bidirectional mush-atlas exit instead of duplicate opposing entries
+      curDoc = addStationExit(curDoc, {
+        from: targetId,
+        to: orphanId,
+        forwardName: fwd,
+        reverseName: rev,
+      }).doc;
       reachableIds.add(orphanId);
-      fixedCount += 2;
+      fixedCount += 1;
     }
   }
 

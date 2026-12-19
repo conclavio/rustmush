@@ -35,14 +35,18 @@ namespace TacSim.UI
             var rep = new StudioStationDetailAuditReport();
             if (blueprint == null || blueprint.Rooms.Count == 0) return rep;
 
+            string prefix = !string.IsNullOrEmpty(blueprint.PackId) ? blueprint.PackId + "." : string.Empty;
             var shopsByRoom = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             for (int i = 0; i < blueprint.Items.Count; i++)
             {
                 var it = blueprint.Items[i];
-                if (!shopsByRoom.TryGetValue(it.Room, out List<string> list))
+                string rmKey = !string.IsNullOrEmpty(prefix) && it.Room.StartsWith(prefix, StringComparison.Ordinal)
+                    ? it.Room.Substring(prefix.Length)
+                    : it.Room;
+                if (!shopsByRoom.TryGetValue(rmKey, out List<string> list))
                 {
                     list = new List<string>();
-                    shopsByRoom[it.Room] = list;
+                    shopsByRoom[rmKey] = list;
                 }
                 list.Add(it.Name);
             }
@@ -102,8 +106,35 @@ namespace TacSim.UI
                     var seen = new Dictionary<string, string>(StringComparer.Ordinal);
                     foreach (var kv in rm.Details)
                     {
+                        if (string.IsNullOrWhiteSpace(kv.Key))
+                        {
+                            errors++;
+                            rep.Findings.Add(new StudioStationDetailFinding
+                            {
+                                Severity = "error",
+                                Code = "EMPTY_DETAIL_KEYWORD",
+                                RoomId = rm.Id,
+                                RoomName = rm.Name,
+                                DeckIndex = rm.FloorIndex,
+                                Message = $"{rm.Name} contains a blank examine detail keyword.",
+                            });
+                        }
                         string trimmed = (kv.Value ?? string.Empty).Trim();
-                        if (trimmed.Length < 20)
+                        int byteLen = System.Text.Encoding.UTF8.GetByteCount(trimmed);
+                        if (byteLen > TacSimStationLayoutModel.MaxAtlasTextBytes)
+                        {
+                            errors++;
+                            rep.Findings.Add(new StudioStationDetailFinding
+                            {
+                                Severity = "error",
+                                Code = "DETAIL_TOO_LONG",
+                                RoomId = rm.Id,
+                                RoomName = rm.Name,
+                                DeckIndex = rm.FloorIndex,
+                                Message = $"{rm.Name} detail '{kv.Key}' exceeds mush-atlas limit ({byteLen}/{TacSimStationLayoutModel.MaxAtlasTextBytes} bytes).",
+                            });
+                        }
+                        else if (trimmed.Length < 20)
                         {
                             warnings++;
                             rep.Findings.Add(new StudioStationDetailFinding
@@ -158,14 +189,18 @@ namespace TacSim.UI
             var entries = next["entries"];
             if (!entries.IsObject) return next;
 
+            string prefix = !string.IsNullOrEmpty(blueprint.PackId) ? blueprint.PackId + "." : string.Empty;
             var shopsByRoom = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             for (int i = 0; i < blueprint.Items.Count; i++)
             {
                 var it = blueprint.Items[i];
-                if (!shopsByRoom.TryGetValue(it.Room, out List<string> list))
+                string rmKey = !string.IsNullOrEmpty(prefix) && it.Room.StartsWith(prefix, StringComparison.Ordinal)
+                    ? it.Room.Substring(prefix.Length)
+                    : it.Room;
+                if (!shopsByRoom.TryGetValue(rmKey, out List<string> list))
                 {
                     list = new List<string>();
-                    shopsByRoom[it.Room] = list;
+                    shopsByRoom[rmKey] = list;
                 }
                 list.Add(it.Name);
             }
@@ -182,15 +217,25 @@ namespace TacSim.UI
                 string hay = ((rm.Kind ?? string.Empty) + " " + (rm.Name ?? string.Empty)).ToLowerInvariant();
                 string kw;
                 string prose;
-                if (hay.Contains("dock") || hay.Contains("berth") || hay.Contains("airlock") || hay.Contains("bay"))
+                if (hay.Contains("dock") || hay.Contains("berth") || hay.Contains("airlock"))
                 {
                     kw = "berth manifest";
                     prose = $"Stamped cargo chits and arrival timestamps pinned beside the {rm.Name} pressure seal.";
+                }
+                else if (hay.Contains("yard") || hay.Contains("workshop") || hay.Contains("repair") || hay.Contains("engineering"))
+                {
+                    kw = "work bench";
+                    prose = $"Heavy torque drivers, weld spools, and hull inspection tags racked along the {rm.Name} bulkhead.";
                 }
                 else if (hay.Contains("market") || hay.Contains("exchange") || hay.Contains("trade") || hay.Contains("concourse"))
                 {
                     kw = "trade board";
                     prose = $"Chalked commodity bids and freight schedules mounted across the {rm.Name} gallery wall.";
+                }
+                else if (hay.Contains("bay"))
+                {
+                    kw = "berth manifest";
+                    prose = $"Stamped cargo chits and arrival timestamps pinned beside the {rm.Name} pressure seal.";
                 }
                 else
                 {
