@@ -4,6 +4,7 @@ import {
   analyzeHardwareRecipe,
   analyzeRelayNetwork,
   mutateDieChainLine,
+  repairGovernedHardware,
   updateHardwareClassTuple,
 } from "./hardware-relay-studio";
 import type { GoodCatalogEntry } from "./store";
@@ -116,5 +117,67 @@ describe("hardware-relay-studio", () => {
     expect(report.singlePointOfFailureNode).toBe("malapert");
     expect(report.nodes.find((n) => n.id === "malapert")?.isHub).toBe(true);
     expect(report.warnings.some((w) => w.includes("single point of failure"))).toBe(true);
+  });
+
+  it("repairs inverted governed hardware quotas/margins/duplicates and detects relay self-loops and multi-node articulation SPOFs", () => {
+    const brokenHw = {
+      entries: {
+        "tacsim.hardware.catalogue": {
+          kind: "hardware_catalogue",
+          def: {
+            scale: 2,
+            tank_minor: 10_000_000,
+            core_minor: [50_000, 40_000, 30_000],
+            integration_permille: 1500,
+            monthly_dies: [0, 8, 16],
+            die_chain: [
+              [{ good: "instrument_boards", units: 1 }, { good: "instrument_boards", units: 1 }],
+              [{ good: "instrument_boards", units: 2 }],
+              [{ good: "instrument_boards", units: 4 }],
+            ],
+          },
+        },
+        core_refit: {
+          kind: "hardware_recipe",
+          def: { label: "Refit", process: "refit", work_units: [4, 2, 0] },
+        },
+      },
+    };
+    const badCat = analyzeGovernedHardware(brokenHw.entries["tacsim.hardware.catalogue"].def, SAMPLE_GOODS);
+    expect(badCat.warnings.length).toBeGreaterThanOrEqual(4);
+
+    const { doc: fixedCat, fixedCount: c1 } = repairGovernedHardware(brokenHw, "tacsim.hardware.catalogue", SAMPLE_GOODS);
+    expect(c1).toBeGreaterThanOrEqual(4);
+    const postCat = analyzeGovernedHardware(
+      (fixedCat as typeof brokenHw).entries["tacsim.hardware.catalogue"].def,
+      SAMPLE_GOODS,
+    );
+    expect(postCat.warnings).toEqual([]);
+
+    const { doc: fixedRec, fixedCount: c2 } = repairGovernedHardware(fixedCat, "core_refit", SAMPLE_GOODS);
+    expect(c2).toBe(1);
+    const postRec = analyzeHardwareRecipe((fixedRec as typeof brokenHw).entries.core_refit.def);
+    expect(postRec.warnings).toEqual([]);
+
+    // Chain A - B - C - D has TWO articulation points (B and C), plus a self-loop pair
+    const chainRelay = {
+      operator_name: "Chain Net",
+      nodes: {
+        a: { label: "A", coverage: [] },
+        b: { label: "B", coverage: [] },
+        c: { label: "C", coverage: [] },
+        d: { label: "D", coverage: [] },
+      },
+      pairs: {
+        ab: { capacity_units_per_ic_second: 4, halves: [{ node: "a" }, { node: "b" }] },
+        bc: { capacity_units_per_ic_second: 4, halves: [{ node: "b" }, { node: "c" }] },
+        cd: { capacity_units_per_ic_second: 4, halves: [{ node: "c" }, { node: "d" }] },
+        self_a: { capacity_units_per_ic_second: 4, halves: [{ node: "a" }, { node: "a" }] },
+      },
+    };
+    const chainRep = analyzeRelayNetwork(chainRelay);
+    expect(chainRep.articulationNodes).toEqual(["b", "c"]);
+    expect(chainRep.warnings.some((w) => w.includes("loops node"))).toBe(true);
+    expect(chainRep.nodes.find((n) => n.id === "a")?.degree).toBe(1);
   });
 });

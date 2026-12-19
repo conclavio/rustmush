@@ -178,6 +178,8 @@ namespace TacSim.UI
 
                 int alloysT = 0;
                 int fittingsT = 0;
+                var seenInputComms = new HashSet<string>(StringComparer.Ordinal);
+                var dupInputComms = new List<string>();
                 var inputs = def["inputs"].AsArray();
                 if (inputs != null)
                 {
@@ -187,6 +189,8 @@ namespace TacSim.UI
                         if (!line.IsObject) continue;
                         string comm = line.Str("commodity", string.Empty);
                         int qty = Math.Max(0, line.Int("units", 0));
+                        if (!string.IsNullOrEmpty(comm) && !seenInputComms.Add(comm) && !dupInputComms.Contains(comm))
+                            dupInputComms.Add(comm);
                         if (comm == "structural_alloys") alloysT += qty;
                         else if (comm == "industrial_parts") fittingsT += qty;
                     }
@@ -195,9 +199,11 @@ namespace TacSim.UI
                 int totalBulkT = alloysT + fittingsT;
                 string unitId = "tacsim.unit." + entryId;
                 unitById.TryGetValue(unitId, out var unit);
-                string unitClass = unit != null && !string.IsNullOrEmpty(unit.UnitClass)
-                    ? unit.UnitClass
-                    : (entryId.StartsWith("biped_", StringComparison.Ordinal) ? "walker" : "vehicle");
+                string rawClass = unit != null && !string.IsNullOrEmpty(unit.UnitClass) ? unit.UnitClass.Trim() : string.Empty;
+                string unitClass = entryId.StartsWith("biped_", StringComparison.Ordinal) &&
+                    (string.IsNullOrEmpty(rawClass) || rawClass == "armour" || rawClass == "armor")
+                    ? "walker"
+                    : (!string.IsNullOrEmpty(rawClass) ? rawClass : (entryId.StartsWith("biped_", StringComparison.Ordinal) ? "walker" : "vehicle"));
                 double dryMassT = unit != null ? unit.DryMassT : 0.0;
                 int expectedShare = ExpectedStructureSharePct(unitClass);
                 int alloySharePct = totalBulkT > 0 ? (int)Math.Round(alloysT * 100.0 / totalBulkT) : 0;
@@ -335,7 +341,27 @@ namespace TacSim.UI
                         Message = $"{entryId}: alloy share is {alloySharePct}% vs {expectedShare}% expected for {unitClass}.",
                     });
                 }
-                if (expectedWu.HasValue && workUnits != expectedWu.Value)
+                if (dupInputComms.Count > 0)
+                {
+                    report.Findings.Add(new StudioHullLayupFinding
+                    {
+                        Severity = "warning",
+                        Code = "DUPLICATE_INPUT_COMMODITY",
+                        EntryId = entryId,
+                        Message = $"{entryId}: duplicate input commodity line(s): {string.Join(", ", dupInputComms)}.",
+                    });
+                }
+                if (workUnits <= 0)
+                {
+                    report.Findings.Add(new StudioHullLayupFinding
+                    {
+                        Severity = "error",
+                        Code = "NON_POSITIVE_WORK_UNITS",
+                        EntryId = entryId,
+                        Message = $"{entryId}: work_units ({workUnits}h) must be positive.",
+                    });
+                }
+                else if (expectedWu.HasValue && workUnits != expectedWu.Value)
                 {
                     report.Findings.Add(new StudioHullLayupFinding
                     {
@@ -403,9 +429,11 @@ namespace TacSim.UI
 
                 unitById.TryGetValue("tacsim.unit." + entryId, out var unit);
                 double dryMassT = unit != null ? unit.DryMassT : 0.0;
-                string unitClass = unit != null && !string.IsNullOrEmpty(unit.UnitClass)
-                    ? unit.UnitClass
-                    : (entryId.StartsWith("biped_", StringComparison.Ordinal) ? "walker" : "vehicle");
+                string rawClass = unit != null && !string.IsNullOrEmpty(unit.UnitClass) ? unit.UnitClass.Trim() : string.Empty;
+                string unitClass = entryId.StartsWith("biped_", StringComparison.Ordinal) &&
+                    (string.IsNullOrEmpty(rawClass) || rawClass == "armour" || rawClass == "armor")
+                    ? "walker"
+                    : (!string.IsNullOrEmpty(rawClass) ? rawClass : (entryId.StartsWith("biped_", StringComparison.Ordinal) ? "walker" : "vehicle"));
                 int expectedShare = ExpectedStructureSharePct(unitClass);
 
                 if (def.Str("output_lots", "pooled") != "each")
@@ -465,10 +493,19 @@ namespace TacSim.UI
                         fixedCount++;
                     }
                 }
+                else if (def.Int("work_units", 0) <= 0)
+                {
+                    defObj["work_units"] = JsonNode.FromLong(2L * WorkUnitsPerDay);
+                    fixedCount++;
+                }
 
                 int alloysT = 0;
                 int fittingsT = 0;
-                var otherLines = new List<JsonNode>();
+                int alloyLines = 0;
+                int fittingLines = 0;
+                var otherOrder = new List<string>();
+                var otherByComm = new Dictionary<string, int>(StringComparer.Ordinal);
+                bool hadDupOther = false;
                 var inputs = def["inputs"].AsArray();
                 if (inputs != null)
                 {
@@ -478,22 +515,28 @@ namespace TacSim.UI
                         if (!line.IsObject) continue;
                         string comm = line.Str("commodity", string.Empty);
                         int qty = Math.Max(0, line.Int("units", 0));
-                        if (comm == "structural_alloys") alloysT += qty;
-                        else if (comm == "industrial_parts") fittingsT += qty;
-                        else otherLines.Add(line);
+                        if (comm == "structural_alloys") { alloysT += qty; alloyLines++; }
+                        else if (comm == "industrial_parts") { fittingsT += qty; fittingLines++; }
+                        else if (!string.IsNullOrEmpty(comm))
+                        {
+                            if (otherByComm.ContainsKey(comm)) { hadDupOther = true; otherByComm[comm] += qty; }
+                            else { otherOrder.Add(comm); otherByComm[comm] = qty; }
+                        }
                     }
                 }
                 int totalBulkT = alloysT + fittingsT;
                 int currentShare = totalBulkT > 0 ? (int)Math.Round(alloysT * 100.0 / totalBulkT) : 0;
                 bool overMass = dryMassT > 0.0 && totalBulkT > (int)Math.Ceiling(dryMassT * 1.05) + 2;
+                bool hasDupBulk = alloyLines > 1 || fittingLines > 1 || hadDupOther;
+                bool needsRebalance = alloysT <= 0 || fittingsT <= 0 || Math.Abs(currentShare - expectedShare) > 8 || overMass;
 
-                if (alloysT <= 0 || fittingsT <= 0 || Math.Abs(currentShare - expectedShare) > 8 || overMass)
+                if (needsRebalance || hasDupBulk)
                 {
                     int targetTotal = overMass
                         ? Math.Max(4, (int)Math.Round(dryMassT * 0.92))
                         : (totalBulkT > 0 ? totalBulkT : (dryMassT > 0.0 ? Math.Max(4, (int)Math.Round(dryMassT * 0.92)) : 4));
-                    int nextAlloys = Math.Max(1, (int)Math.Round(targetTotal * expectedShare / 100.0));
-                    int nextFittings = Math.Max(1, targetTotal - nextAlloys);
+                    int nextAlloys = needsRebalance ? Math.Max(1, (int)Math.Round(targetTotal * expectedShare / 100.0)) : alloysT;
+                    int nextFittings = needsRebalance ? Math.Max(1, targetTotal - nextAlloys) : fittingsT;
 
                     var nextInputs = JsonNode.NewArray();
                     var alloyLine = JsonNode.NewObject();
@@ -506,8 +549,13 @@ namespace TacSim.UI
                     partLine.AsObject()["units"] = JsonNode.FromLong(nextFittings);
                     nextInputs.AsArray().Add(partLine);
 
-                    for (int i = 0; i < otherLines.Count; i++)
-                        nextInputs.AsArray().Add(otherLines[i]);
+                    for (int i = 0; i < otherOrder.Count; i++)
+                    {
+                        var oLine = JsonNode.NewObject();
+                        oLine.AsObject()["commodity"] = JsonNode.FromString(otherOrder[i]);
+                        oLine.AsObject()["units"] = JsonNode.FromLong(Math.Max(1, otherByComm[otherOrder[i]]));
+                        nextInputs.AsArray().Add(oLine);
+                    }
 
                     defObj["inputs"] = nextInputs;
                     fixedCount++;

@@ -975,6 +975,22 @@ namespace TacSim.UI
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Synced {fixedCount} shipyard hull layup invariant(s).");
         }
 
+        public int TriggerRepairIndustryPack(double targetCrPerHour = 120.0)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack) return 0;
+            var next = TacSimIndustryAuditModel.RepairIndustryPack(_doc, _catalog?.Goods, out int fixedCount, targetCrPerHour);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Healed {fixedCount} industry recipe issue(s).");
+            return fixedCount;
+        }
+
+        public int TriggerRepairGovernedHardware()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return 0;
+            var next = TacSimHardwareRelayModel.RepairGovernedHardware(_doc, _entryId, _catalog?.Goods, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} governed hardware field(s) on {_entryId}.");
+            return fixedCount;
+        }
+
         public void TriggerNormalizeGroundWeaponBounds()
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;

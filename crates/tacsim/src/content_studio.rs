@@ -2061,7 +2061,15 @@ fn extract_room_rect(def: &Value) -> Option<Value> {
 /// Build a compact catalog summary row for one unit or spacecraft entry.
 fn summarize_unit_entry(pack_id: &str, repo_path: &str, unit_id: &str, def: &Value) -> Value {
     let label = def.get("label").and_then(Value::as_str).unwrap_or(unit_id);
-    let unit_class = def.get("class").and_then(Value::as_str).unwrap_or("armour");
+    let has_legged_mobility = def.get("mobility").and_then(|m| m.get("legged")).is_some();
+    let unit_class = def
+        .get("class")
+        .and_then(Value::as_str)
+        .unwrap_or(if has_legged_mobility {
+            "walker"
+        } else {
+            "armour"
+        });
     let mut total_armor = 0_u64;
     let mut total_internals = 0_u64;
     let mut section_count = 0_usize;
@@ -5228,6 +5236,12 @@ mod tests {
                 Some(7)
             );
             check_eq!(dray.get("dry_mass_t").and_then(Value::as_f64), Some(240.0));
+
+            let biped = units
+                .iter()
+                .find(|u| u.get("unit_id").and_then(Value::as_str) == Some("tacsim.unit.biped_mk1"))
+                .ok_or("missing biped_mk1 in catalog.units")?;
+            check_eq!(biped.get("class").and_then(Value::as_str), Some("walker"));
 
             // Enriched station geometry, floors, relay compounds, and storefront items
             let stations = catalog

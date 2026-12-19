@@ -1,8 +1,10 @@
-// Industry Recipe Facility Load, Margin & Credit-Per-Hour Balance Auditor
-// for `industry/recipes-v2.json` and `industry/hulls-v2.json` (Content Studio PR 43).
+// Industry Recipe Facility Load, Margin, Canonical Schema & Credit-Per-Hour Balance Auditor
+// + 1-Click Pack-Wide Industry Healer for `industry/recipes-v2.json` and `relays/manufacture-v1.json`.
 import type { JsonValue } from "../proto";
 import { computeRecipeEconomics } from "./catalog-editor";
 import type { GoodCatalogEntry } from "./store";
+
+export const KNOWN_OUTPUT_LOTS = ["pooled", "each"] as const;
 
 export interface IndustryFacilitySummary {
   facility: string;
@@ -24,6 +26,8 @@ export interface IndustryPackAuditReport {
   recipeCount: number;
   underwaterCount: number;
   outlierCount: number;
+  errorCount: number;
+  warningCount: number;
   medianCrPerHour: number;
   facilities: IndustryFacilitySummary[];
   findings: IndustryAuditFinding[];
@@ -44,9 +48,23 @@ function median(values: number[]): number {
   return ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 }
 
+function findDuplicateCommodities(lines: unknown): string[] {
+  if (!Array.isArray(lines)) return [];
+  const seen = new Set<string>();
+  const dups = new Set<string>();
+  for (const raw of lines) {
+    const rec = asRecord(raw);
+    const comm = typeof rec.commodity === "string" ? rec.commodity.trim() : "";
+    if (!comm) continue;
+    if (seen.has(comm)) dups.add(comm);
+    else seen.add(comm);
+  }
+  return [...dups];
+}
+
 /**
  * Audit every `recipe` entry in an industry pack across facility capabilities,
- * gross margins, commodity references, and credit-per-work-unit outliers.
+ * canonical schema invariants, gross margins, commodity references, and credit-per-work-unit outliers.
  */
 export function auditIndustryPack(
   doc: JsonValue | null,
@@ -59,7 +77,11 @@ export function auditIndustryPack(
     id: string;
     label: string;
     requires: string[];
+    rawWorkUnits: number;
     workUnits: number;
+    outputLots: string | null;
+    dupInputs: string[];
+    dupOutputs: string[];
     grossMarginCr: number;
     marginPct: number;
     crPerHour: number;
@@ -78,11 +100,19 @@ export function auditIndustryPack(
     const reqs = Array.isArray(def.requires)
       ? def.requires.filter((r): r is string => typeof r === "string" && r.trim().length > 0)
       : [];
+    const rawWorkUnits = typeof def.work_units === "number" && Number.isFinite(def.work_units)
+      ? def.work_units
+      : 0;
+    const outputLots = typeof def.output_lots === "string" ? def.output_lots : null;
     evals.push({
       id,
       label,
       requires: reqs,
+      rawWorkUnits,
       workUnits: econ.workUnits,
+      outputLots,
+      dupInputs: findDuplicateCommodities(def.inputs),
+      dupOutputs: findDuplicateCommodities(def.outputs),
       grossMarginCr: econ.grossMarginCr,
       marginPct: econ.marginPct,
       crPerHour: econ.valuePerWorkUnitCr,
@@ -97,6 +127,8 @@ export function auditIndustryPack(
       recipeCount: 0,
       underwaterCount: 0,
       outlierCount: 0,
+      errorCount: 0,
+      warningCount: 0,
       medianCrPerHour: 0,
       facilities: [],
       findings: [],
@@ -142,6 +174,34 @@ export function auditIndustryPack(
         recipeId: ev.id,
         label: ev.label,
         message: `${ev.label} must declare both inputs and outputs.`,
+      });
+    }
+    if (ev.rawWorkUnits <= 0) {
+      findings.push({
+        severity: "error",
+        code: "NON_POSITIVE_WORK_UNITS",
+        recipeId: ev.id,
+        label: ev.label,
+        message: `${ev.label} has non-positive work_units (${ev.rawWorkUnits}).`,
+      });
+    }
+    if (ev.dupInputs.length > 0 || ev.dupOutputs.length > 0) {
+      const merged = [...ev.dupInputs, ...ev.dupOutputs];
+      findings.push({
+        severity: "warning",
+        code: "DUPLICATE_RECIPE_IO",
+        recipeId: ev.id,
+        label: ev.label,
+        message: `${ev.label} repeats commodity line(s): ${merged.join(", ")}.`,
+      });
+    }
+    if (ev.outputLots !== null && ev.outputLots !== "pooled" && ev.outputLots !== "each") {
+      findings.push({
+        severity: "warning",
+        code: "INVALID_OUTPUT_LOTS",
+        recipeId: ev.id,
+        label: ev.label,
+        message: `${ev.label} has invalid output_lots "${ev.outputLots}" (expected pooled or each).`,
       });
     }
     if (ev.requires.length === 0) {
@@ -209,6 +269,8 @@ export function auditIndustryPack(
     recipeCount: evals.length,
     underwaterCount,
     outlierCount,
+    errorCount: errCount,
+    warningCount: warnCount,
     medianCrPerHour,
     facilities,
     findings,
@@ -244,4 +306,99 @@ export function rebalanceRecipeWorkUnits(
     updated: next as JsonValue,
     nextWorkUnits,
   };
+}
+
+function mergeRecipeIoLines(lines: unknown): {
+  merged: Array<{ commodity: string; units: number }>;
+  changed: boolean;
+} {
+  if (!Array.isArray(lines)) return { merged: [], changed: false };
+  const byComm = new Map<string, number>();
+  let changed = false;
+  for (const raw of lines) {
+    const rec = asRecord(raw);
+    const comm = typeof rec.commodity === "string" ? rec.commodity.trim() : "";
+    const units = Math.max(1, Math.round(Number(rec.units ?? 0)));
+    if (!comm) {
+      changed = true;
+      continue;
+    }
+    if (Number(rec.units ?? 0) !== units) changed = true;
+    if (byComm.has(comm)) changed = true;
+    byComm.set(comm, (byComm.get(comm) ?? 0) + units);
+  }
+  const merged = [...byComm.entries()].map(([commodity, units]) => ({ commodity, units }));
+  return { merged, changed };
+}
+
+/**
+ * 1-click pack-wide industry recipe healer: merges duplicate I/O lines, fixes
+ * non-positive work_units, normalizes output_lots, seeds `tacsim.works` on
+ * unassigned recipes, and rebalances cr/hr outliers.
+ */
+export function repairIndustryPack(
+  doc: JsonValue,
+  goodsCatalog: ReadonlyArray<GoodCatalogEntry>,
+  targetCrPerHour = 120,
+): { doc: JsonValue; fixedCount: number } {
+  const beforeAudit = auditIndustryPack(doc, goodsCatalog);
+  const outlierIds = new Set(
+    beforeAudit.findings
+      .filter((f) => f.code === "CR_PER_HOUR_OUTLIER")
+      .map((f) => f.recipeId),
+  );
+
+  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(next.entries);
+  let fixedCount = 0;
+
+  for (const [id, raw] of Object.entries(entries)) {
+    const entry = asRecord(raw);
+    if (entry.kind !== "recipe") continue;
+    const def = asRecord(entry.def);
+
+    const inRes = mergeRecipeIoLines(def.inputs);
+    if (inRes.changed && inRes.merged.length > 0) {
+      def.inputs = inRes.merged;
+      fixedCount++;
+    }
+    const outRes = mergeRecipeIoLines(def.outputs);
+    if (outRes.changed && outRes.merged.length > 0) {
+      def.outputs = outRes.merged;
+      fixedCount++;
+    }
+
+    if (typeof def.output_lots === "string" && def.output_lots !== "pooled" && def.output_lots !== "each") {
+      const hasSerialOut = outRes.merged.some(
+        (l) => l.commodity.startsWith("tacsim.part.") || l.commodity.startsWith("tacsim.hull_kit."),
+      );
+      def.output_lots = hasSerialOut ? "each" : "pooled";
+      fixedCount++;
+    }
+
+    const reqs = Array.isArray(def.requires)
+      ? def.requires.filter((r): r is string => typeof r === "string" && r.trim().length > 0)
+      : [];
+    if (reqs.length === 0) {
+      const isHull = outRes.merged.some((l) => l.commodity.startsWith("tacsim.hull_kit."));
+      def.requires = [isHull ? "tacsim.yard" : "tacsim.works"];
+      fixedCount++;
+    }
+
+    const rawWu = typeof def.work_units === "number" && Number.isFinite(def.work_units) ? def.work_units : 0;
+    if (rawWu <= 0 || outlierIds.has(id)) {
+      const econ = computeRecipeEconomics(def as JsonValue, [...goodsCatalog]);
+      const baseValue = econ.grossMarginCr > 0 ? econ.grossMarginCr : econ.outputValueCr;
+      const nextWu =
+        baseValue > 0
+          ? Math.max(1, Math.round(baseValue / Math.max(10, targetCrPerHour)))
+          : 1;
+      if (nextWu !== rawWu) {
+        def.work_units = nextWu;
+        fixedCount++;
+      }
+    }
+  }
+
+  return { doc: fixedCount > 0 ? (next as JsonValue) : doc, fixedCount };
 }

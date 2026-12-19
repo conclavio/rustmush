@@ -83,6 +83,7 @@ namespace TacSim.UI
         public int TotalCoveredRooms;
         public int DistinctStations;
         public string SinglePointOfFailureNode = string.Empty;
+        public readonly List<string> ArticulationNodes = new List<string>();
         public readonly List<string> Warnings = new List<string>();
     }
 
@@ -138,6 +139,7 @@ namespace TacSim.UI
                 tier.MonthlyCapValueCr = Math.Round(tier.MonthlyDies * tier.CorePriceCr, 0);
 
                 double matCost = 0.0;
+                var seenGoods = new HashSet<string>(StringComparer.Ordinal);
                 if (rawChain != null && i < rawChain.Count)
                 {
                     var lines = rawChain[i].AsArray();
@@ -160,6 +162,8 @@ namespace TacSim.UI
                                 LineTotalCr = lineTotal,
                                 Known = known,
                             });
+                            if (!string.IsNullOrEmpty(good) && !seenGoods.Add(good))
+                                report.Warnings.Add($"{ClassLabels[i]} die chain repeats commodity \"{good}\".");
                             if (prices.Count > 0 && !known && !string.IsNullOrEmpty(good))
                                 report.Warnings.Add($"{ClassLabels[i]} die chain references unknown commodity \"{good}\".");
                         }
@@ -184,6 +188,15 @@ namespace TacSim.UI
                 report.Tiers[2].CoreMinor <= report.Tiers[1].CoreMinor)
             {
                 report.Warnings.Add("Core tier prices are not strictly increasing across Classes I -> II -> III.");
+            }
+            if (report.Tiers[1].MonthlyDies > report.Tiers[0].MonthlyDies ||
+                report.Tiers[2].MonthlyDies > report.Tiers[1].MonthlyDies)
+            {
+                report.Warnings.Add("Monthly die quotas increase on a higher hardware class.");
+            }
+            if (report.IntegrationPermille < 0 || report.IntegrationPermille > 1000)
+            {
+                report.Warnings.Add($"Integration markup ({report.IntegrationPermille} permille) must lie in 0..1000.");
             }
 
             return report;
@@ -227,6 +240,202 @@ namespace TacSim.UI
             return clone;
         }
 
+        public static JsonNode MutateDieChainLine(
+            JsonNode doc,
+            string entryId,
+            int classIndex,
+            string actionType,
+            int lineIndex = -1,
+            string good = null,
+            int? units = null)
+        {
+            if (doc == null || !doc.IsObject || classIndex < 0 || classIndex > 2) return doc;
+            var clone = doc.Clone();
+            var entry = clone["entries"][entryId];
+            if (!entry.IsObject || !entry["def"].IsObject) return doc;
+            var def = entry["def"];
+
+            var buckets = new List<(string good, int units)>[3];
+            var rawChain = def["die_chain"].AsArray();
+            for (int i = 0; i < 3; i++)
+            {
+                buckets[i] = new List<(string, int)>();
+                if (rawChain != null && i < rawChain.Count)
+                {
+                    var arr = rawChain[i].AsArray();
+                    if (arr != null)
+                    {
+                        for (int j = 0; j < arr.Count; j++)
+                        {
+                            if (!arr[j].IsObject) continue;
+                            buckets[i].Add((arr[j].Str("good", string.Empty), Math.Max(1, arr[j].Int("units", 1))));
+                        }
+                    }
+                }
+            }
+
+            var bucket = buckets[classIndex];
+            if (actionType == "add")
+            {
+                string g = !string.IsNullOrWhiteSpace(good) ? good.Trim() : "strategic_ore";
+                bucket.Add((g, Math.Max(1, units ?? 1)));
+            }
+            else if (actionType == "update" && lineIndex >= 0 && lineIndex < bucket.Count)
+            {
+                var cur = bucket[lineIndex];
+                bucket[lineIndex] = (
+                    good != null ? good : cur.good,
+                    units.HasValue ? Math.Max(1, units.Value) : cur.units);
+            }
+            else if (actionType == "remove" && lineIndex >= 0 && lineIndex < bucket.Count)
+            {
+                bucket.RemoveAt(lineIndex);
+            }
+
+            var nextChain = JsonNode.NewArray();
+            for (int i = 0; i < 3; i++)
+            {
+                var tierArr = JsonNode.NewArray();
+                for (int j = 0; j < buckets[i].Count; j++)
+                {
+                    var obj = JsonNode.NewObject();
+                    obj.AsObject()["good"] = JsonNode.FromString(buckets[i][j].good);
+                    obj.AsObject()["units"] = JsonNode.FromLong(buckets[i][j].units);
+                    tierArr.AsArray().Add(obj);
+                }
+                nextChain.AsArray().Add(tierArr);
+            }
+            def.AsObject()["die_chain"] = nextChain;
+            return clone;
+        }
+
+        public static JsonNode RepairGovernedHardware(
+            JsonNode doc,
+            string entryId,
+            IReadOnlyList<StudioGoodEntry> goodsCatalog,
+            out int fixedCount)
+        {
+            fixedCount = 0;
+            if (doc == null || !doc["entries"].IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            var clone = doc.Clone();
+            var entry = clone["entries"][entryId];
+            if (!entry.IsObject || !entry["def"].IsObject) return doc;
+            string kind = entry.Str("kind", string.Empty);
+            var def = entry["def"];
+            var defObj = def.AsObject();
+
+            if (kind == "hardware_recipe")
+            {
+                long[] rawWu = ReadThreeLongs(def["work_units"], 1L, 2L, 4L);
+                long[] nextWu = { Math.Max(1L, rawWu[0]), Math.Max(1L, rawWu[1]), Math.Max(1L, rawWu[2]) };
+                if (nextWu[1] < nextWu[0]) nextWu[1] = nextWu[0];
+                if (nextWu[2] < nextWu[1]) nextWu[2] = nextWu[1];
+                if (nextWu[0] != rawWu[0] || nextWu[1] != rawWu[1] || nextWu[2] != rawWu[2])
+                {
+                    var arr = JsonNode.NewArray();
+                    for (int i = 0; i < 3; i++) arr.AsArray().Add(JsonNode.FromLong(nextWu[i]));
+                    defObj["work_units"] = arr;
+                    fixedCount++;
+                }
+                return fixedCount > 0 ? clone : doc;
+            }
+
+            if (kind != "hardware_catalogue") return doc;
+
+            int scale = Math.Max(0, def.Int("scale", 2));
+            double divisor = Math.Pow(10.0, scale);
+            var prices = new Dictionary<string, double>(StringComparer.Ordinal);
+            if (goodsCatalog != null)
+            {
+                for (int i = 0; i < goodsCatalog.Count; i++)
+                    prices[goodsCatalog[i].Id] = goodsCatalog[i].ReferenceMajor;
+            }
+
+            int rawPerm = def.Int("integration_permille", 100);
+            int clampedPerm = Math.Max(0, Math.Min(1000, rawPerm));
+            if (clampedPerm != rawPerm)
+            {
+                defObj["integration_permille"] = JsonNode.FromLong(clampedPerm);
+                fixedCount++;
+            }
+
+            var rawChain = def["die_chain"].AsArray();
+            var nextChain = JsonNode.NewArray();
+            double[] matCostsCr = new double[3];
+            bool chainChanged = false;
+            for (int i = 0; i < 3; i++)
+            {
+                var order = new List<string>();
+                var sums = new Dictionary<string, int>(StringComparer.Ordinal);
+                var lines = (rawChain != null && i < rawChain.Count) ? rawChain[i].AsArray() : null;
+                if (lines != null)
+                {
+                    for (int j = 0; j < lines.Count; j++)
+                    {
+                        if (!lines[j].IsObject) { chainChanged = true; continue; }
+                        string g = lines[j].Str("good", string.Empty).Trim();
+                        int rawU = lines[j].Int("units", 1);
+                        int u = Math.Max(1, rawU);
+                        if (string.IsNullOrEmpty(g)) { chainChanged = true; continue; }
+                        if (u != rawU) chainChanged = true;
+                        if (sums.ContainsKey(g)) { chainChanged = true; sums[g] += u; }
+                        else { order.Add(g); sums[g] = u; }
+                    }
+                }
+                var tierArr = JsonNode.NewArray();
+                double cost = 0.0;
+                for (int j = 0; j < order.Count; j++)
+                {
+                    string g = order[j];
+                    int u = sums[g];
+                    if (prices.TryGetValue(g, out double p)) cost += p * u;
+                    var obj = JsonNode.NewObject();
+                    obj.AsObject()["good"] = JsonNode.FromString(g);
+                    obj.AsObject()["units"] = JsonNode.FromLong(u);
+                    tierArr.AsArray().Add(obj);
+                }
+                matCostsCr[i] = cost;
+                nextChain.AsArray().Add(tierArr);
+            }
+            if (chainChanged)
+            {
+                defObj["die_chain"] = nextChain;
+                fixedCount++;
+            }
+
+            long[] rawDies = ReadThreeLongs(def["monthly_dies"], 64L, 16L, 4L);
+            long[] nextDies = { Math.Max(1L, rawDies[0]), Math.Max(1L, rawDies[1]), Math.Max(1L, rawDies[2]) };
+            if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];
+            if (nextDies[2] > nextDies[1]) nextDies[1] = nextDies[2];
+            if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];
+            if (nextDies[0] != rawDies[0] || nextDies[1] != rawDies[1] || nextDies[2] != rawDies[2])
+            {
+                var arr = JsonNode.NewArray();
+                for (int i = 0; i < 3; i++) arr.AsArray().Add(JsonNode.FromLong(nextDies[i]));
+                defObj["monthly_dies"] = arr;
+                fixedCount++;
+            }
+
+            long[] rawCores = ReadThreeLongs(def["core_minor"], 300000L, 800000L, 2500000L);
+            long[] nextCores = { Math.Max(100L, rawCores[0]), Math.Max(100L, rawCores[1]), Math.Max(100L, rawCores[2]) };
+            for (int i = 0; i < 3; i++)
+            {
+                long minForMargin = (long)Math.Ceiling(matCostsCr[i] * 1.2 * divisor);
+                if (nextCores[i] < minForMargin) nextCores[i] = minForMargin;
+            }
+            if (nextCores[1] <= nextCores[0]) nextCores[1] = nextCores[0] + Math.Max(10000L, (long)Math.Round(nextCores[0] * 0.5));
+            if (nextCores[2] <= nextCores[1]) nextCores[2] = nextCores[1] + Math.Max(10000L, (long)Math.Round(nextCores[1] * 0.5));
+            if (nextCores[0] != rawCores[0] || nextCores[1] != rawCores[1] || nextCores[2] != rawCores[2])
+            {
+                var arr = JsonNode.NewArray();
+                for (int i = 0; i < 3; i++) arr.AsArray().Add(JsonNode.FromLong(nextCores[i]));
+                defObj["core_minor"] = arr;
+                fixedCount++;
+            }
+
+            return fixedCount > 0 ? clone : doc;
+        }
+
         public static StudioRelayNetworkReport AnalyzeRelayNetwork(JsonNode def)
         {
             var report = new StudioRelayNetworkReport();
@@ -252,6 +461,7 @@ namespace TacSim.UI
                 adj[nodeIds[i]] = new HashSet<string>(StringComparer.Ordinal);
             }
 
+            var seenPairKeys = new HashSet<string>(StringComparer.Ordinal);
             if (pairsObj != null)
             {
                 foreach (var kv in pairsObj)
@@ -263,14 +473,22 @@ namespace TacSim.UI
                     var halves = p["halves"].AsArray();
                     string nodeA = halves != null && halves.Count > 0 ? halves[0].Str("node", string.Empty) : string.Empty;
                     string nodeB = halves != null && halves.Count > 1 ? halves[1].Str("node", string.Empty) : string.Empty;
+                    bool selfLoop = !string.IsNullOrEmpty(nodeA) && string.Equals(nodeA, nodeB, StringComparison.Ordinal);
                     bool broken = string.IsNullOrEmpty(nodeA) || string.IsNullOrEmpty(nodeB) ||
-                                  nodesObj == null || !nodesObj.ContainsKey(nodeA) || !nodesObj.ContainsKey(nodeB);
-                    if (broken)
+                                  nodesObj == null || !nodesObj.ContainsKey(nodeA) || !nodesObj.ContainsKey(nodeB) || selfLoop;
+                    if (selfLoop)
+                    {
+                        report.Warnings.Add($"Relay pair \"{kv.Key}\" loops node \"{nodeA}\" to itself.");
+                    }
+                    else if (broken)
                     {
                         report.Warnings.Add($"Relay pair \"{kv.Key}\" references missing endpoint.");
                     }
                     else
                     {
+                        string pairKey = string.CompareOrdinal(nodeA, nodeB) < 0 ? (nodeA + "::" + nodeB) : (nodeB + "::" + nodeA);
+                        if (!seenPairKeys.Add(pairKey))
+                            report.Warnings.Add($"Relay pair \"{kv.Key}\" duplicates existing link between \"{nodeA}\" and \"{nodeB}\".");
                         degree[nodeA]++;
                         degree[nodeB]++;
                         bw[nodeA] += cap;
@@ -349,26 +567,50 @@ namespace TacSim.UI
             }
             report.DistinctStations = allStations.Count;
 
-            if (!string.IsNullOrEmpty(hubId) && nodeIds.Count >= 3)
+            int CountComponents(string excluded)
             {
-                var remaining = new List<string>();
+                var vis = new HashSet<string>(StringComparer.Ordinal);
+                int c = 0;
                 for (int i = 0; i < nodeIds.Count; i++)
-                    if (nodeIds[i] != hubId) remaining.Add(nodeIds[i]);
-                var visited = new HashSet<string>(StringComparer.Ordinal);
-                var q = new Queue<string>();
-                if (remaining.Count > 0) q.Enqueue(remaining[0]);
-                while (q.Count > 0)
                 {
-                    string cur = q.Dequeue();
-                    if (!visited.Add(cur)) continue;
-                    foreach (var next in adj[cur])
-                        if (next != hubId && !visited.Contains(next)) q.Enqueue(next);
+                    string start = nodeIds[i];
+                    if (start == excluded || degree[start] == 0 || !vis.Add(start)) continue;
+                    c++;
+                    var q = new Queue<string>();
+                    q.Enqueue(start);
+                    while (q.Count > 0)
+                    {
+                        string cur = q.Dequeue();
+                        foreach (var nxt in adj[cur])
+                            if (nxt != excluded && vis.Add(nxt)) q.Enqueue(nxt);
+                    }
                 }
-                if (visited.Count < remaining.Count)
+                return c;
+            }
+
+            if (nodeIds.Count >= 3)
+            {
+                int baseComps = CountComponents(null);
+                for (int i = 0; i < nodeIds.Count; i++)
                 {
-                    report.SinglePointOfFailureNode = hubId;
-                    report.Warnings.Add($"Hub \"{hubId}\" is a single point of failure.");
+                    string cand = nodeIds[i];
+                    if (degree[cand] < 2) continue;
+                    if (CountComponents(cand) > baseComps)
+                        report.ArticulationNodes.Add(cand);
                 }
+            }
+
+            if (!string.IsNullOrEmpty(hubId) && report.ArticulationNodes.Contains(hubId))
+                report.SinglePointOfFailureNode = hubId;
+            else if (report.ArticulationNodes.Count > 0)
+                report.SinglePointOfFailureNode = report.ArticulationNodes[0];
+
+            if (!string.IsNullOrEmpty(report.SinglePointOfFailureNode))
+                report.Warnings.Add($"Hub \"{report.SinglePointOfFailureNode}\" is a single point of failure.");
+            for (int i = 0; i < report.ArticulationNodes.Count; i++)
+            {
+                if (report.ArticulationNodes[i] != report.SinglePointOfFailureNode)
+                    report.Warnings.Add($"Relay node \"{report.ArticulationNodes[i]}\" is an additional bridge single point of failure.");
             }
 
             return report;

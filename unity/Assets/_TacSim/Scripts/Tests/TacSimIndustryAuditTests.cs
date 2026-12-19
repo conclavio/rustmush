@@ -53,5 +53,46 @@ namespace TacSim.Tests
             var after = TacSimIndustryAuditModel.Audit(fixedDoc, goods);
             Assert.AreEqual(0, after.OutlierCount);
         }
+
+        [Test]
+        public void RepairIndustryPack_MergesDuplicateIoFixesWorkUnitsAndNormalizesOutputLots()
+        {
+            var goods = new List<StudioGoodEntry>
+            {
+                new StudioGoodEntry { Id = "carbon_ore", Label = "Carbon Ore", ReferenceMajor = 50.0 },
+                new StudioGoodEntry { Id = "structural_alloys", Label = "Structural Alloys", ReferenceMajor = 300.0 },
+            };
+            var broken = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.industry.recipes"", ""version"": 5, ""kind"": ""rules_definition"" },
+                ""entries"": {
+                    ""sloppy_smelt"": {
+                        ""kind"": ""recipe"",
+                        ""def"": {
+                            ""label"": ""Sloppy Smelt"",
+                            ""output_lots"": ""invalid_mode"",
+                            ""requires"": [],
+                            ""work_units"": 0,
+                            ""inputs"": [
+                                { ""commodity"": ""carbon_ore"", ""units"": 2 },
+                                { ""commodity"": ""carbon_ore"", ""units"": 2 }
+                            ],
+                            ""outputs"": [{ ""commodity"": ""structural_alloys"", ""units"": 2 }]
+                        }
+                    }
+                }
+            }");
+
+            var before = TacSimIndustryAuditModel.Audit(broken, goods);
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_WORK_UNITS"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "DUPLICATE_RECIPE_IO"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "INVALID_OUTPUT_LOTS"));
+
+            var healed = TacSimIndustryAuditModel.RepairIndustryPack(broken, goods, out int fixedCount, 120.0);
+            Assert.GreaterOrEqual(fixedCount, 4);
+            var after = TacSimIndustryAuditModel.Audit(healed, goods);
+            Assert.AreEqual(0, after.ErrorCount);
+            Assert.AreEqual(0, after.WarningCount);
+            Assert.AreEqual(100, after.BalanceScore);
+        }
     }
 }
