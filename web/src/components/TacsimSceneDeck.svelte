@@ -1835,7 +1835,24 @@
       .slice(-4)
       .reverse(),
   );
-  const spaceCombatTally = $derived(summarizeSpaceCombatEvents(app.tacsim.spaceCombatEvents));
+  const spaceCombatTally = $derived(
+    app.tacsim.spaceCombatTally ?? summarizeSpaceCombatEvents(app.tacsim.spaceCombatEvents),
+  );
+  // Review B-28: Consistent 2-click confirm guard for irreversible visor actions (Run Picket, Contest Claim, Release Tow).
+  let armedVisorAction = $state<string>("");
+  function confirmVisorAction(key: string, exec: () => void): void {
+    if (armedVisorAction !== key) {
+      armedVisorAction = key;
+      return;
+    }
+    armedVisorAction = "";
+    exec();
+  }
+  $effect(() => {
+    if (spaceHullWrecked || dockingActive) {
+      armedVisorAction = "";
+    }
+  });
   let copiedSpaceLog = $state(false);
   let copiedSpaceLogTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -3043,11 +3060,14 @@
                     : collarContestBlockReason ?? "Contest Registry claim on this rock"}
                 onclick={() => {
                   if (!spaceHullWrecked && !dockingActive && collarContestBlockReason === null) {
-                    sendTacCmd(buildMineContestCommand(orbitalCollar.rockId));
+                    const rk = orbitalCollar.rockId;
+                    confirmVisorAction(`contest:${rk}`, () =>
+                      sendTacCmd(buildMineContestCommand(rk)),
+                    );
                   }
                 }}
               >
-                Contest Claim
+                {armedVisorAction === `contest:${orbitalCollar.rockId}` ? "Confirm Contest" : "Contest Claim"}
               </button>
             </div>
           </div>
@@ -3256,8 +3276,9 @@
                           : spaceBurnDry
                             ? "Out of propellant (0 m/s dV)"
                             : "+helm/run"}
-                    onclick={() => onCmd("+helm/run")}
-                    >Run Picket</button
+                    onclick={() =>
+                      confirmVisorAction("run_picket", () => onCmd("+helm/run"))}
+                    >{armedVisorAction === "run_picket" ? "Confirm Run Picket" : "Run Picket"}</button
                   >
                 </div>
               </div>
@@ -4264,7 +4285,9 @@
                         : spaceBurnDry
                           ? "Out of propellant (0 m/s dV)"
                           : "+helm/run"}
-                  onclick={() => onCmd("+helm/run")}>Run Picket</button
+                  onclick={() =>
+                    confirmVisorAction("run_picket", () => onCmd("+helm/run"))}
+                  >{armedVisorAction === "run_picket" ? "Confirm Run Picket" : "Run Picket"}</button
                 >
                 <button
                   type="button"
@@ -4742,7 +4765,11 @@
                       : app.tacsim.spaceTowTarget
                         ? "+helm/tow release"
                         : "No active salvage tow line"}
-                  onclick={() => onCmd(buildSalvageTowCommand(null, true))}>Release Tow</button
+                  onclick={() =>
+                    confirmVisorAction("release_tow", () =>
+                      onCmd(buildSalvageTowCommand(null, true)),
+                    )}
+                  >{armedVisorAction === "release_tow" ? "Confirm Release Tow" : "Release Tow"}</button
                 >
               </div>
             </div>

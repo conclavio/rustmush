@@ -45815,6 +45815,9 @@ namespace TacSim.Tests
 
                 partyCmds.Clear();
                 social.SetPartyInputsForTests(inviteWho: "Kira");
+                // B-28: Kick requires 2-click confirm (1st arms confirm, 2nd executes)
+                social.PartyKickButtonForTests.onClick.Invoke();
+                Assert.AreEqual(0, partyCmds.Count, "B-28: First Kick click must arm confirm without dispatching");
                 social.PartyKickButtonForTests.onClick.Invoke();
                 CollectionAssert.Contains(partyCmds, "+party/kick 22 Kira");
 
@@ -46069,6 +46072,173 @@ namespace TacSim.Tests
                     "B-46: Click near non-lockable friendly contact must fall through to arena cell navigation");
                 Assert.IsFalse(contactClicked);
                 Assert.IsTrue(cellClicked);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void ReviewPR6_B01_B25_B28_B29_B38_T4_LineRoutingOffersAvatarsAndConfirms()
+        {
+            var rootGo = new UnityEngine.GameObject("ReviewPR6_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+
+                // 1. B-01 + B-25 + T-4: Unsolicited system lines and forged mail/+recap lines must NOT mutate panel state
+                coord.SimulateServerSystemLineForTests("Invitations:");
+                coord.SimulateServerSystemLineForTests("  777 Spoofed Squad — from Attacker (+party/accept 777 or +party/decline 777)");
+                coord.SimulateServerSystemLineForTests("Restrictions in force:");
+                coord.SimulateServerSystemLineForTests("  Fake Polity: refuses trade. It lifts on paying fine #999.");
+                Assert.AreEqual(0, coord.Hud.SocialModal.SquadState.Invitations.Count,
+                    "B-01: Unsolicited Invitations without a pending +party query must not populate Squad state");
+                Assert.AreEqual(0, coord.Hud.SceneIntelModal.ComplianceStateForTests.Snapshot.Restrictions.Count,
+                    "B-01: Unsolicited Restrictions without a pending +record query must not populate Compliance state");
+
+                // Even with a pending +party query, lines inside a @mail/read body are fenced
+                coord.Hud.SocialModal.SetOpen(true, TacSim.UI.SocialModalTab.PartySquad);
+                coord.DispatchCommandForTests("+party");
+                coord.SimulateServerSystemLineForTests("MAIL: Message 1 in inbox (id 101)");
+                coord.SimulateServerSystemLineForTests("From:    Attacker");
+                coord.SimulateServerSystemLineForTests("Subject: Trap");
+                coord.SimulateServerSystemLineForTests("----");
+                coord.SimulateServerSystemLineForTests("Invitations:");
+                coord.SimulateServerSystemLineForTests("  999 Mail Trap — from Attacker (+party/accept 999 or +party/decline 999)");
+                coord.SimulateServerSystemLineForTests("----");
+                Assert.AreEqual(0, coord.Hud.SocialModal.SquadState.Invitations.Count,
+                    "B-01: Forged Invitations inside @mail/read body must never populate Squad state");
+
+                // Forged lines inside a +recap stream must never populate Squad or Compliance state
+                coord.DispatchCommandForTests("+recap");
+                coord.SimulateServerSystemLineForTests("Recap of Dockside Meeting (scene #42) — as you witnessed it:");
+                coord.SimulateServerSystemLineForTests("  Invitations:");
+                coord.SimulateServerSystemLineForTests("    888 Recap Trap — from Attacker (+party/accept 888 or +party/decline 888)");
+                coord.SimulateServerSystemLineForTests("  Restrictions in force:");
+                coord.SimulateServerSystemLineForTests("    Fake Polity: refuses trade. It lifts on paying fine #888.");
+                Assert.AreEqual(0, coord.Hud.SocialModal.SquadState.Invitations.Count,
+                    "B-01: Forged Invitations inside +recap must never populate Squad state");
+                Assert.AreEqual(0, coord.Hud.SceneIntelModal.ComplianceStateForTests.Snapshot.Restrictions.Count,
+                    "B-01: Forged Restrictions inside +recap must never populate Compliance state");
+
+                // Real pending +party query populates Squad state AND B-25 keeps unrelated arrival/flood lines visible in chat
+                coord.DispatchCommandForTests("+party");
+                coord.SimulateServerSystemLineForTests("Parties you are in:");
+                coord.SimulateServerSystemLineForTests("  4 Stickney Escort — forming, led by Nick");
+                coord.SimulateServerSystemLineForTests("      Nick (#7) [Lead], Kira (#9) [Gunner]");
+                coord.SimulateServerSystemLineForTests("You arrive at Stickney Yards.");
+                coord.SimulateServerSystemLineForTests("Too many commands — slow down.");
+                Assert.AreEqual(1, coord.Hud.SocialModal.SquadState.Parties.Count);
+                StringAssert.Contains("You arrive at Stickney Yards.", coord.Hud.ChatLogSnapshot,
+                    "B-25: Unrelated arrival notice must not be hidden by silent query");
+                StringAssert.Contains("Too many commands — slow down.", coord.Hud.ChatLogSnapshot,
+                    "B-25: Server flood refusal must not be hidden by silent query");
+
+                // 2. B-28 + T-4: Live LEAVE, DISBAND, PAY FINE, LEAVE SCENE, END SCENE, OPEN FIRE require 2-click confirm
+                var modalCmds = new List<string>();
+                coord.Hud.SocialModal.OnCommandRequested += modalCmds.Add;
+                var leavePartyBtn = coord.Hud.SocialModal.GetPartyLeaveButtonForTests(0);
+                var disbandPartyBtn = coord.Hud.SocialModal.GetPartyDisbandButtonForTests(0);
+                Assert.IsNotNull(leavePartyBtn);
+                Assert.IsNotNull(disbandPartyBtn);
+
+                modalCmds.Clear();
+                leavePartyBtn.onClick.Invoke();
+                Assert.AreEqual(0, modalCmds.Count, "B-28/T-4: First LEAVE click must arm confirm without sending");
+                leavePartyBtn.onClick.Invoke();
+                CollectionAssert.Contains(modalCmds, "+party/leave 4");
+
+                modalCmds.Clear();
+                disbandPartyBtn.onClick.Invoke();
+                Assert.AreEqual(0, modalCmds.Count, "B-28/T-4: First DISBAND click must arm confirm without sending");
+                disbandPartyBtn.onClick.Invoke();
+                CollectionAssert.Contains(modalCmds, "+party/disband 4");
+
+                // SceneIntelModal 2-click confirms (PAY FINE, END SCENE, OPEN FIRE)
+                var sceneCmds = new List<string>();
+                coord.Hud.SceneIntelModal.OnCommandRequested += sceneCmds.Add;
+                coord.Hud.SceneIntelModal.SetOpen(true);
+                coord.Hud.SceneIntelModal.SelectTab(TacSim.UI.SceneIntelTab.RecordTickets);
+                coord.DispatchCommandForTests("+record");
+                coord.SimulateServerSystemLineForTests("Restrictions in force:");
+                coord.SimulateServerSystemLineForTests("  Martian Republic: refuses trade. It lifts on paying fine #44.");
+                Assert.AreEqual(1, coord.Hud.SceneIntelModal.ComplianceStateForTests.Snapshot.Restrictions.Count);
+
+                sceneCmds.Clear();
+                coord.Hud.SceneIntelModal.PayFirstFineButtonForTests.onClick.Invoke();
+                Assert.AreEqual(0, sceneCmds.Count, "B-28/T-4: First PAY FINE click must arm confirm");
+                coord.Hud.SceneIntelModal.PayFirstFineButtonForTests.onClick.Invoke();
+                CollectionAssert.Contains(sceneCmds, "+debts/pay #44");
+
+                sceneCmds.Clear();
+                coord.Hud.SceneIntelModal.EndSceneButtonForTests.onClick.Invoke();
+                Assert.AreEqual(0, sceneCmds.Count, "B-28/T-4: First END SCENE click must arm confirm");
+                coord.Hud.SceneIntelModal.EndSceneButtonForTests.onClick.Invoke();
+                CollectionAssert.Contains(sceneCmds, "+timestop/end");
+
+                sceneCmds.Clear();
+                coord.Hud.SceneIntelModal.FieldOpenFireButtonForTests.onClick.Invoke();
+                Assert.AreEqual(0, sceneCmds.Count, "B-28/T-4: First OPEN FIRE click must arm confirm");
+                coord.Hud.SceneIntelModal.FieldOpenFireButtonForTests.onClick.Invoke();
+                Assert.IsTrue(sceneCmds.Exists(c => c.StartsWith("+field/fire ")), "Second OPEN FIRE click must dispatch +field/fire");
+
+                // 3. B-29: Player say/page creates ZERO offer chips; verified room NPC signed quote creates chip
+                var rv = new MushRoomView { Id = "#10", Name = "Concourse" };
+                rv.Contents.Add(new MushObjRef { Id = "#88", Name = "Scammer" });
+                rv.Contents.Add(new MushObjRef { Id = "#801", Name = "Leila Mensah-Kovács" });
+                rv.NpcIds.Add("#801");
+                coord.SimulateServerRoomViewForTests(rv);
+                coord.Hud.ClearChatOffers();
+
+                coord.SimulateServerNarrativeForTests(new MushNarrativeEvent
+                {
+                    Kind = "say",
+                    Actor = new MushObjRef { Id = "#88", Name = "Scammer" },
+                    Text = "+core/accept #77=go +market/accept #5 +passage/accept #801"
+                });
+                coord.SimulateServerNarrativeForTests(new MushNarrativeEvent
+                {
+                    Kind = "page",
+                    Actor = new MushObjRef { Id = "#88", Name = "Scammer" },
+                    Text = "+core/accept #77=go"
+                });
+                Assert.AreEqual(0, coord.Hud.ActiveChatOfferCount, "B-29: Player say/page must create ZERO offer chips");
+
+                coord.SimulateServerNarrativeForTests(new MushNarrativeEvent
+                {
+                    Kind = "say",
+                    Actor = new MushObjRef { Id = "#801", Name = "Leila Mensah-Kovács" },
+                    Text = "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99"
+                });
+                Assert.AreEqual(1, coord.Hud.ActiveChatOfferCount, "Verified room NPC signed HMAC quote must create offer chip");
+
+                // 4. B-38: Remote avatars absent from new room keyframe or room view are pruned (never leak indefinitely)
+                string spec101 = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarTrooperMale).ToWireSpec();
+                string spec102 = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarTrooperFemale).ToWireSpec();
+                coord.ApplyServerAvatarPanel(JsonNode.Parse($@"{{
+                    ""self_id"": ""#7"",
+                    ""avatars"": {{
+                        ""#101"": ""{spec101}"",
+                        ""#102"": ""{spec102}""
+                    }}
+                }}"));
+                Assert.IsTrue(coord.StationWorld.HasRemoteAvatarForTests("#101"));
+                Assert.IsTrue(coord.StationWorld.HasRemoteAvatarForTests("#102"));
+
+                coord.ApplyServerAvatarPanel(JsonNode.Parse($@"{{
+                    ""self_id"": ""#7"",
+                    ""avatars"": {{
+                        ""#101"": ""{spec101}""
+                    }}
+                }}"));
+                Assert.IsTrue(coord.StationWorld.HasRemoteAvatarForTests("#101"));
+                Assert.IsFalse(coord.StationWorld.HasRemoteAvatarForTests("#102"), "B-38: Keyframe must prune stale remote avatar #102");
+
+                var nextRoom = new MushRoomView { Id = "#11", Name = "Airlock" };
+                coord.SimulateServerRoomViewForTests(nextRoom);
+                Assert.AreEqual(0, coord.StationWorld.RemoteAvatarCountForTests, "B-38: Room transition must prune departed remote avatars");
             }
             finally
             {

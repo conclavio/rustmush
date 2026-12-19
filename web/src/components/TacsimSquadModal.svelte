@@ -112,6 +112,7 @@
   let musterOpDraft = $state("");
   let armedLockMusterOp = $state("");
   let armedLeaveTenancyId = $state("");
+  let armedPartyAction = $state("");
   let actionHint = $state("");
 
   const squad = $derived(app.tacsim.squadAndLog);
@@ -125,15 +126,15 @@
   const hullId = $derived(app.tacsim.trade.hullId ?? "");
   const hullName = $derived(app.tacsim.trade.hullName ?? app.tacsim.ambient.hullName ?? "Active Hull");
 
-  function refreshCurrentTab(tab: SquadTab): void {
+  function refreshCurrentTab(tab: SquadTab, force = false): void {
     if (tab === "quarters" || tab === "billets" || tab === "relay") {
-      app.tacsim.refreshQuartersAndRelay(tab);
+      app.tacsim.refreshQuartersAndRelay(tab, force);
     } else if (tab === "travel" || tab === "command") {
-      app.tacsim.refreshTravelSeatsOrders(tab);
+      app.tacsim.refreshTravelSeatsOrders(tab, force);
     } else if (tab === "field") {
-      app.tacsim.refreshFieldAndRigs();
+      app.tacsim.refreshFieldAndRigs(force);
     } else {
-      app.tacsim.refreshSquadAndLog(tab);
+      app.tacsim.refreshSquadAndLog(tab, force);
     }
   }
 
@@ -185,7 +186,30 @@
     activeTab = tab;
     actionHint = "";
     armedLeaveTenancyId = "";
-    refreshCurrentTab(tab);
+    armedPartyAction = "";
+    refreshCurrentTab(tab, false);
+  }
+
+  function handleLeaveParty(partyId: string): void {
+    const key = `leave:${partyId}`;
+    if (armedPartyAction !== key) {
+      armedPartyAction = key;
+      actionHint = `Leaving party #${partyId}. Click Confirm Leave to proceed.`;
+      return;
+    }
+    armedPartyAction = "";
+    runAndRefresh(buildPartyLeaveCommand(partyId), "party", "Could not leave party.");
+  }
+
+  function handleDisbandParty(partyId: string): void {
+    const key = `disband:${partyId}`;
+    if (armedPartyAction !== key) {
+      armedPartyAction = key;
+      actionHint = `Disbanding party #${partyId} is permanent. Click Confirm Disband to proceed.`;
+      return;
+    }
+    armedPartyAction = "";
+    runAndRefresh(buildPartyDisbandCommand(partyId), "party", "Could not disband party.");
   }
 
   function runAndRefresh(cmd: string | null, scope: SquadTab, errMsg: string): void {
@@ -195,7 +219,7 @@
     }
     actionHint = "";
     onCmd(cmd);
-    setTimeout(() => refreshCurrentTab(scope), 350);
+    setTimeout(() => refreshCurrentTab(scope, true), 350);
   }
 
   function handleAddGuest(tenancyId: string): void {
@@ -279,7 +303,11 @@
       <button
         type="button"
         class="sq-btn"
-        onclick={() => refreshCurrentTab(activeTab)}
+        onclick={() => {
+          armedPartyAction = "";
+          armedLeaveTenancyId = "";
+          refreshCurrentTab(activeTab, true);
+        }}
       >
         Refresh
       </button>
@@ -489,18 +517,17 @@
                       <button
                         type="button"
                         class="sq-btn"
-                        onclick={() =>
-                          runAndRefresh(buildPartyLeaveCommand(party.id), "party", "Could not leave party.")}
+                        class:danger={armedPartyAction === `leave:${party.id}`}
+                        onclick={() => handleLeaveParty(party.id)}
                       >
-                        Leave
+                        {armedPartyAction === `leave:${party.id}` ? "Confirm Leave" : "Leave"}
                       </button>
                       <button
                         type="button"
                         class="sq-btn danger"
-                        onclick={() =>
-                          runAndRefresh(buildPartyDisbandCommand(party.id), "party", "Could not disband party.")}
+                        onclick={() => handleDisbandParty(party.id)}
                       >
-                        Disband
+                        {armedPartyAction === `disband:${party.id}` ? "Confirm Disband" : "Disband"}
                       </button>
                     </div>
                   {/if}

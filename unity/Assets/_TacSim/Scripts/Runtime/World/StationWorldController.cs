@@ -2692,6 +2692,45 @@ namespace TacSim.World
             SetActorTransientBubble(actorId, actorName, composing, "...", 8.5f);
         }
 
+        public int RemoteAvatarCountForTests => _remotePlayerAvatars.Count;
+        public bool HasRemoteAvatarForTests(string actorId) =>
+            !string.IsNullOrEmpty(actorId) && _remotePlayerAvatars.ContainsKey(actorId);
+
+        public void ClearRemoteAvatars()
+        {
+            if (_remotePlayerAvatars.Count == 0) return;
+            var ids = new List<string>(_remotePlayerAvatars.Keys);
+            _remotePlayerAvatars.Clear();
+            for (int i = 0; i < ids.Count; i++)
+                ResetSpawnedRemoteAvatarVisual(ids[i]);
+        }
+
+        public void ReconcileRemoteAvatars(HashSet<string> keepActorIds)
+        {
+            if (_remotePlayerAvatars.Count == 0) return;
+            var stale = new List<string>();
+            foreach (var kv in _remotePlayerAvatars)
+            {
+                if (keepActorIds == null || !keepActorIds.Contains(kv.Key))
+                    stale.Add(kv.Key);
+            }
+            for (int i = 0; i < stale.Count; i++)
+            {
+                _remotePlayerAvatars.Remove(stale[i]);
+                ResetSpawnedRemoteAvatarVisual(stale[i]);
+            }
+        }
+
+        private void ResetSpawnedRemoteAvatarVisual(string actorId)
+        {
+            if (_actorSpawners.TryGetValue(actorId, out var spawner) && spawner != null)
+            {
+                string displayName = _actorDisplayNames.TryGetValue(actorId, out var dn) ? dn : actorId;
+                bool isMale = TacSimContentLoader.InferIsMale(displayName, null);
+                spawner.BuildNpcVisual(Catalog, displayName, isRemotePlayer: true, isMale: isMale);
+            }
+        }
+
         public void ApplyRemoteAvatar(string actorId, TacSimAvatarProfile profile)
         {
             if (string.IsNullOrWhiteSpace(actorId)) return;
@@ -2703,15 +2742,9 @@ namespace TacSim.World
             if (_actorSpawners.TryGetValue(actorId, out var spawner) && spawner != null)
             {
                 if (profile != null)
-                {
                     spawner.BuildAvatarVisual(Catalog, profile);
-                }
                 else
-                {
-                    string displayName = _actorDisplayNames.TryGetValue(actorId, out var dn) ? dn : actorId;
-                    bool isMale = TacSimContentLoader.InferIsMale(displayName, null);
-                    spawner.BuildNpcVisual(Catalog, displayName, isRemotePlayer: true, isMale: isMale);
-                }
+                    ResetSpawnedRemoteAvatarVisual(actorId);
             }
         }
 

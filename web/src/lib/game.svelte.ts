@@ -406,8 +406,8 @@ export class GameApp {
     sendCommand: (line) => this.submit(line),
     sendSilentQuery: (line) => this.submitUiQuery(line),
     selfCharacterId: () => this.session.character?.id ?? null,
+    selfCharacterName: () => this.session.character?.name ?? null,
   });
-  #silentUiQueryUntilMs = 0;
   /** WoW-style NPC quest markers, dialog, tracker, and completion log (`tacsim.quests`). */
   quests = new QuestsStore();
 
@@ -699,6 +699,7 @@ export class GameApp {
     c.on("hello", (env) => {
       this.#clearMinds();
       this.session.applyHello(env.d);
+      this.tacsim.syncCharacterAvatarScope();
       this.requests.clear();
       // A hello is a new run of the world as far as this client can tell —
       // the gauges it holds were numbered by the previous one (I1-C4).
@@ -752,11 +753,11 @@ export class GameApp {
     });
     c.on("sys", (env) => {
       const plain = plainText(env.d);
-      this.tacsim.observeSys(plain);
+      const obs = this.tacsim.observeSys(plain);
+      // Review B-25: Hide ONLY lines actively consumed by a pending silent UI query (never
+      // suppressing unrelated arrival notices or flood refusals via a blind time window).
       const suppressScrollback =
-        this.tacsim.activeModal !== null &&
-        Date.now() < this.#silentUiQueryUntilMs &&
-        !shouldAlwaysShowSysInScrollback(plain);
+        obs.consumedBySilentQuery && !shouldAlwaysShowSysInScrollback(plain);
       if (!suppressScrollback) {
         const cleanPlain = sanitizeChatOfferProse(plain);
         if (cleanPlain !== plain) {
@@ -822,10 +823,12 @@ export class GameApp {
       this.#routeReply(env.d.event, pending ?? null, env.ts);
     });
     c.on("session_info", (env) => {
-      if (this.session.character?.id !== env.d.character.id) this.#clearMinds();
+      const charChanged = this.session.character?.id !== env.d.character.id;
+      if (charChanged) this.#clearMinds();
       this.session.character = env.d.character;
       this.session.account = env.d.account;
       this.session.connections = env.d.connections;
+      if (charChanged) this.tacsim.syncCharacterAvatarScope();
     });
     c.on("request", (env) => {
       // A server-initiated interaction (I10): hold it; RequestModal shows the
@@ -3733,7 +3736,7 @@ export class GameApp {
       this.submit(trimmed);
       return;
     }
-    this.#silentUiQueryUntilMs = Date.now() + 2_000;
+    this.tacsim.recordOutboundCommand(trimmed, true);
     if (!this.client.sendLine(trimmed)) {
       this.#localNotice("Not connected — command dropped.");
     }
@@ -3745,11 +3748,11 @@ export class GameApp {
     if (trimmed.length === 0) {
       return;
     }
-    this.#silentUiQueryUntilMs = 0;
     if (trimmed.startsWith("/")) {
       this.#localCommand(trimmed);
       return;
     }
+    this.tacsim.recordOutboundCommand(trimmed, false);
     if (!this.session.masked) {
       this.scrollback.pushText("ev-echo", `> ${line}`);
     }

@@ -571,6 +571,43 @@ namespace TacSim.UI
             _modalRoot.SetActive(false);
         }
 
+        private Button _fieldOpenFireBtn;
+        private string _armedConfirmKey = string.Empty;
+        private Text _armedConfirmLabel;
+        private string _armedConfirmOriginalText = string.Empty;
+
+        public Button PayFirstFineButtonForTests => _payFirstFineBtn;
+        public Button LeaveSceneButtonForTests => _leaveBtn;
+        public Button EndSceneButtonForTests => _endBtn;
+        public Button FieldOpenFireButtonForTests => _fieldOpenFireBtn;
+        public TacSimComplianceAndTicketsState ComplianceStateForTests => _compliance;
+        public TacSimFieldAndRigsState FieldRigsStateForTests => _fieldRigs;
+
+        private void DisarmConfirmButtons()
+        {
+            if (_armedConfirmLabel != null && !string.IsNullOrEmpty(_armedConfirmOriginalText))
+                _armedConfirmLabel.text = _armedConfirmOriginalText;
+            _armedConfirmKey = string.Empty;
+            _armedConfirmLabel = null;
+            _armedConfirmOriginalText = string.Empty;
+        }
+
+        private bool ConsumeOrArmConfirm(string key, Button btn, string baseLabel, string armedLabel)
+        {
+            if (string.Equals(_armedConfirmKey, key, StringComparison.Ordinal))
+            {
+                DisarmConfirmButtons();
+                return true;
+            }
+            DisarmConfirmButtons();
+            _armedConfirmKey = key;
+            _armedConfirmOriginalText = baseLabel;
+            _armedConfirmLabel = btn != null ? btn.GetComponentInChildren<Text>() : null;
+            if (_armedConfirmLabel != null)
+                _armedConfirmLabel.text = armedLabel;
+            return false;
+        }
+
         private void BuildRpSceneTab(Transform body)
         {
             var infoCard = CreatePanel(body, "SceneSummaryCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), Vector2.zero, new Color(0.05f, 0.10f, 0.16f, 0.94f));
@@ -615,8 +652,18 @@ namespace TacSim.UI
             });
             CreateButton(row2.transform, "TIMELINE", new Color(0.16f, 0.34f, 0.46f), () => OnCommandRequested?.Invoke("+timestop/log"));
             CreateButton(row2.transform, "RECAP", new Color(0.18f, 0.36f, 0.42f), () => OnCommandRequested?.Invoke("+recap"));
-            _leaveBtn = CreateButton(row2.transform, "LEAVE SCENE", new Color(0.44f, 0.26f, 0.18f), () => OnCommandRequested?.Invoke("+timestop/leave"));
-            _endBtn = CreateButton(row2.transform, "END SCENE", new Color(0.52f, 0.18f, 0.20f), () => OnCommandRequested?.Invoke("+timestop/end"));
+            _leaveBtn = CreateButton(row2.transform, "LEAVE SCENE", new Color(0.44f, 0.26f, 0.18f), () =>
+            {
+                if (!ConsumeOrArmConfirm("scene_leave", _leaveBtn, "LEAVE SCENE", "CONFIRM LEAVE"))
+                    return;
+                OnCommandRequested?.Invoke("+timestop/leave");
+            });
+            _endBtn = CreateButton(row2.transform, "END SCENE", new Color(0.52f, 0.18f, 0.20f), () =>
+            {
+                if (!ConsumeOrArmConfirm("scene_end", _endBtn, "END SCENE", "CONFIRM END"))
+                    return;
+                OnCommandRequested?.Invoke("+timestop/end");
+            });
         }
 
         private void BuildSignalContactsTab(Transform body)
@@ -928,12 +975,14 @@ namespace TacSim.UI
 
             _payFirstFineBtn = CreateButton(recPane.transform, "PAY UNPAID FINE", new Color(0.16f, 0.48f, 0.36f), () =>
             {
-                string cmd = TacSimComplianceAndTicketsState.BuildPayFineCommand(_firstUnpaidFineId);
-                if (!string.IsNullOrEmpty(cmd))
-                {
-                    OnCommandRequested?.Invoke(cmd);
-                    RequestComplianceAndTicketsRefresh();
-                }
+                string fid = _firstUnpaidFineId;
+                string cmd = TacSimComplianceAndTicketsState.BuildPayFineCommand(fid);
+                if (string.IsNullOrEmpty(cmd)) return;
+                string baseLbl = $"PAY UNPAID FINE #{fid}";
+                if (!ConsumeOrArmConfirm($"pay_fine:{fid}", _payFirstFineBtn, baseLbl, $"CONFIRM PAY #{fid}"))
+                    return;
+                OnCommandRequested?.Invoke(cmd);
+                RequestComplianceAndTicketsRefresh();
             });
             _payFirstFineBtnLabel = _payFirstFineBtn.GetComponentInChildren<Text>();
             SetRect(_payFirstFineBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 6f), new Vector2(-10f, 34f));
@@ -1125,7 +1174,16 @@ namespace TacSim.UI
             var ehlg = engRow.AddComponent<HorizontalLayoutGroup>();
             ehlg.spacing = 4f; ehlg.childControlWidth = true; ehlg.childControlHeight = true; ehlg.childForceExpandWidth = true;
             CreateButton(engRow.transform, "MARK HOSTILE", new Color(0.56f, 0.38f, 0.14f), () => { OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildFieldMarkContactCommand(_selectedBearing)); RequestFieldAndRigsRefresh(); });
-            CreateButton(engRow.transform, "OPEN FIRE", new Color(0.56f, 0.18f, 0.22f), () => { OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildFieldFireContactCommand(_selectedBearing)); RequestFieldAndRigsRefresh(); });
+            _fieldOpenFireBtn = CreateButton(engRow.transform, "OPEN FIRE", new Color(0.56f, 0.18f, 0.22f), () =>
+            {
+                string brg = _selectedBearing;
+                string cmd = TacSimFieldAndRigsState.BuildFieldFireContactCommand(brg);
+                if (string.IsNullOrEmpty(cmd)) return;
+                if (!ConsumeOrArmConfirm($"field_fire:{brg}", _fieldOpenFireBtn, "OPEN FIRE", "CONFIRM FIRE"))
+                    return;
+                OnCommandRequested?.Invoke(cmd);
+                RequestFieldAndRigsRefresh();
+            });
 
             var ptyRow = CreatePanel(fPane.transform, "PartyRoeRow", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 6f), new Vector2(-8f, 36f), Color.clear);
             var phlg = ptyRow.AddComponent<HorizontalLayoutGroup>();
@@ -1441,6 +1499,7 @@ namespace TacSim.UI
 
         public void SelectTab(SceneIntelTab tab)
         {
+            DisarmConfirmButtons();
             ActiveTab = tab;
             for (int i = 0; i < TabCount; i++)
             {
@@ -1471,6 +1530,7 @@ namespace TacSim.UI
         public void SetOpen(bool open)
         {
             if (_modalRoot == null) return;
+            if (!open) DisarmConfirmButtons();
             _modalRoot.SetActive(open);
             if (open)
             {
@@ -1522,6 +1582,7 @@ namespace TacSim.UI
             _lastTurnAlertKey = -1;
             _activeHullId = string.Empty;
             _firstUnpaidFineId = string.Empty;
+            DisarmConfirmButtons();
             _worldAffairs.Reset();
             _compliance.Reset();
             _sceneNpcIntel.Reset();
@@ -1669,26 +1730,60 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke($"+contact {safeId}");
         }
 
-        public void IngestServerOutput(string plainLine, string richMarkup)
+        public bool IngestRecapLineOnly(string plainLine)
         {
-            if (string.IsNullOrWhiteSpace(plainLine)) return;
-
-            if (_worldAffairs.IngestOutput(plainLine))
-                RefreshWorldAffairsUi();
-            if (_compliance.IngestOutput(plainLine))
-                RefreshComplianceUi();
+            if (string.IsNullOrWhiteSpace(plainLine)) return false;
             if (_sceneNpcIntel.IngestOutput(plainLine))
+            {
                 RefreshNpcIntelUi();
-            if (_fieldRigs.IngestOutput(plainLine))
-                RefreshFieldRigsUi();
-            if (_siteBuilder.IngestOutput(plainLine))
-                RefreshSiteBuilderUi();
+                return true;
+            }
+            return false;
+        }
 
-            if (!_capturingContactInspect) return;
+        public bool IngestServerOutputScoped(
+            string plainLine,
+            string richMarkup,
+            bool allowWorldAffairs,
+            bool allowCompliance,
+            bool allowSceneNpcIntel,
+            bool allowFieldRigs,
+            bool allowSiteBuilder)
+        {
+            if (string.IsNullOrWhiteSpace(plainLine)) return false;
+
+            bool consumed = false;
+            if (allowWorldAffairs && _worldAffairs.IngestOutput(plainLine))
+            {
+                RefreshWorldAffairsUi();
+                consumed = true;
+            }
+            if (allowCompliance && _compliance.IngestOutput(plainLine))
+            {
+                RefreshComplianceUi();
+                consumed = true;
+            }
+            if (allowSceneNpcIntel && _sceneNpcIntel.IngestOutput(plainLine))
+            {
+                RefreshNpcIntelUi();
+                consumed = true;
+            }
+            if (allowFieldRigs && _fieldRigs.IngestOutput(plainLine))
+            {
+                RefreshFieldRigsUi();
+                consumed = true;
+            }
+            if (allowSiteBuilder && _siteBuilder.IngestOutput(plainLine))
+            {
+                RefreshSiteBuilderUi();
+                consumed = true;
+            }
+
+            if (!_capturingContactInspect) return consumed;
             if (Application.isPlaying && Time.unscaledTime > _contactInspectExpiresAt)
             {
                 _capturingContactInspect = false;
-                return;
+                return consumed;
             }
             string formatted = !string.IsNullOrEmpty(richMarkup) ? richMarkup : MushProtocol.EscapeUnityRichText(plainLine);
             _contactInspectLines.Add(formatted);
@@ -1696,6 +1791,12 @@ namespace TacSim.UI
                 _contactInspectLines.RemoveAt(0);
             if (_contactDetailText != null)
                 _contactDetailText.text = string.Join("\n", _contactInspectLines);
+            return true;
+        }
+
+        public void IngestServerOutput(string plainLine, string richMarkup)
+        {
+            IngestServerOutputScoped(plainLine, richMarkup, true, true, true, true, true);
         }
 
         private void RefreshSiteBuilderUi()

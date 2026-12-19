@@ -538,21 +538,31 @@ export function randomizeAvatarProfile(current: AvatarProfile, rand = Math.rando
   });
 }
 
-export function loadLocalAvatar(): AvatarProfile {
+export function avatarStorageKeyForCharacter(characterId?: string | null): string {
+  const clean = (characterId ?? "").trim();
+  return clean.length > 0 ? `${AVATAR_STORAGE_KEY}:${clean}` : AVATAR_STORAGE_KEY;
+}
+
+export function loadLocalAvatar(characterId?: string | null): AvatarProfile {
   try {
-    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(AVATAR_STORAGE_KEY) : null;
-    const parsed = parseAvatarSpec(raw);
-    if (parsed) return parsed;
+    if (typeof localStorage !== "undefined") {
+      // Review B-38: Key avatar persistence by character id so switching characters never
+      // leaks the prior character's look onto the next character.
+      const key = avatarStorageKeyForCharacter(characterId);
+      const raw = localStorage.getItem(key);
+      const parsed = parseAvatarSpec(raw);
+      if (parsed) return parsed;
+    }
   } catch {
     // Ignore storage quota or SSR errors.
   }
   return createDefaultAvatar("trooper_f");
 }
 
-export function saveLocalAvatar(profile: AvatarProfile): void {
+export function saveLocalAvatar(profile: AvatarProfile, characterId?: string | null): void {
   try {
     if (typeof localStorage !== "undefined") {
-      localStorage.setItem(AVATAR_STORAGE_KEY, encodeAvatarSpec(profile));
+      localStorage.setItem(avatarStorageKeyForCharacter(characterId), encodeAvatarSpec(profile));
     }
   } catch {
     // Ignore storage errors.

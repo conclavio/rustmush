@@ -969,22 +969,24 @@ namespace TacSim.UI
                 SetRect(card.SelectBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-234f, 14f), new Vector2(-164f, -14f));
                 card.LeaveBtn = CreateButton(go.transform, "LEAVE", new Color(0.36f, 0.28f, 0.14f), () =>
                 {
-                    string cmd = TacSimSquadAndLogState.BuildPartyLeaveCommand(card.BoundPartyId);
-                    if (!string.IsNullOrEmpty(cmd))
-                    {
-                        OnCommandRequested?.Invoke(cmd);
-                        OnCommandRequested?.Invoke("+party");
-                    }
+                    string pid = card.BoundPartyId;
+                    string cmd = TacSimSquadAndLogState.BuildPartyLeaveCommand(pid);
+                    if (string.IsNullOrEmpty(cmd)) return;
+                    if (!ConsumeOrArmConfirm($"party_leave:{pid}", card.LeaveBtn, "LEAVE", "CONFIRM LEAVE"))
+                        return;
+                    OnCommandRequested?.Invoke(cmd);
+                    OnCommandRequested?.Invoke("+party");
                 });
                 SetRect(card.LeaveBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-160f, 14f), new Vector2(-86f, -14f));
                 card.DisbandBtn = CreateButton(go.transform, "DISBAND", new Color(0.50f, 0.18f, 0.20f), () =>
                 {
-                    string cmd = TacSimSquadAndLogState.BuildPartyDisbandCommand(card.BoundPartyId);
-                    if (!string.IsNullOrEmpty(cmd))
-                    {
-                        OnCommandRequested?.Invoke(cmd);
-                        OnCommandRequested?.Invoke("+party");
-                    }
+                    string pid = card.BoundPartyId;
+                    string cmd = TacSimSquadAndLogState.BuildPartyDisbandCommand(pid);
+                    if (string.IsNullOrEmpty(cmd)) return;
+                    if (!ConsumeOrArmConfirm($"party_disband:{pid}", card.DisbandBtn, "DISBAND", "CONFIRM DISBAND"))
+                        return;
+                    OnCommandRequested?.Invoke(cmd);
+                    OnCommandRequested?.Invoke("+party");
                 });
                 SetRect(card.DisbandBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-82f, 14f), new Vector2(-6f, -14f));
                 card.Root = go;
@@ -1102,12 +1104,13 @@ namespace TacSim.UI
                 SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-78f, -2f));
                 row.DeleteBtn = CreateButton(go.transform, "DELETE", new Color(0.48f, 0.18f, 0.20f), () =>
                 {
-                    string cmd = TacSimSquadAndLogState.BuildNoteDeleteCommand("me", row.BoundCategory);
-                    if (!string.IsNullOrEmpty(cmd))
-                    {
-                        OnCommandRequested?.Invoke(cmd);
-                        OnCommandRequested?.Invoke("+notes");
-                    }
+                    string cat = row.BoundCategory;
+                    string cmd = TacSimSquadAndLogState.BuildNoteDeleteCommand("me", cat);
+                    if (string.IsNullOrEmpty(cmd)) return;
+                    if (!ConsumeOrArmConfirm($"note_del:{cat}", row.DeleteBtn, "DELETE", "CONFIRM DEL"))
+                        return;
+                    OnCommandRequested?.Invoke(cmd);
+                    OnCommandRequested?.Invoke("+notes");
                 });
                 SetRect(row.DeleteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-72f, 3f), new Vector2(-4f, -3f));
                 row.Root = go;
@@ -1605,9 +1608,48 @@ namespace TacSim.UI
         public Button PartyKickButtonForTests => _partyKickBtn;
         public Button PartyRoleButtonForTests => _partyRoleBtn;
 
+        private string _armedConfirmKey = string.Empty;
+        private Text _armedConfirmLabel;
+        private string _armedConfirmOriginalText = string.Empty;
+
+        private void DisarmConfirmButtons()
+        {
+            if (_armedConfirmLabel != null && !string.IsNullOrEmpty(_armedConfirmOriginalText))
+                _armedConfirmLabel.text = _armedConfirmOriginalText;
+            _armedConfirmKey = string.Empty;
+            _armedConfirmLabel = null;
+            _armedConfirmOriginalText = string.Empty;
+        }
+
+        private bool ConsumeOrArmConfirm(string key, Button btn, string baseLabel, string armedLabel)
+        {
+            if (string.Equals(_armedConfirmKey, key, StringComparison.Ordinal))
+            {
+                DisarmConfirmButtons();
+                return true;
+            }
+            DisarmConfirmButtons();
+            _armedConfirmKey = key;
+            _armedConfirmOriginalText = baseLabel;
+            _armedConfirmLabel = btn != null ? btn.GetComponentInChildren<Text>() : null;
+            if (_armedConfirmLabel != null)
+                _armedConfirmLabel.text = armedLabel;
+            return false;
+        }
+
         public Button GetPartySelectButtonForTests(int index)
         {
             return index >= 0 && index < _partyPool.Count ? _partyPool[index].SelectBtn : null;
+        }
+
+        public Button GetPartyLeaveButtonForTests(int index)
+        {
+            return index >= 0 && index < _partyPool.Count ? _partyPool[index].LeaveBtn : null;
+        }
+
+        public Button GetPartyDisbandButtonForTests(int index)
+        {
+            return index >= 0 && index < _partyPool.Count ? _partyPool[index].DisbandBtn : null;
         }
 
         public void SelectPartyForTests(string partyId)
@@ -1671,6 +1713,8 @@ namespace TacSim.UI
             string pid = ResolveTargetPartyId();
             string cmd = TacSimSquadAndLogState.BuildPartyKickCommand(_partyInviteInput.text, pid);
             if (string.IsNullOrEmpty(cmd)) return;
+            if (!ConsumeOrArmConfirm($"party_kick:{pid}:{_partyInviteInput.text.Trim()}", _partyKickBtn, "KICK", "CONFIRM KICK"))
+                return;
             _partyInviteInput.text = string.Empty;
             OnCommandRequested?.Invoke(cmd);
             OnCommandRequested?.Invoke("+party");
@@ -1739,6 +1783,7 @@ namespace TacSim.UI
             _mailQuotaLabel = string.Empty;
             _activeHullId = string.Empty;
             _armedHomeLeave = false;
+            DisarmConfirmButtons();
             _squadState.Reset();
             _quartersRelay.Reset();
             _travelSeatsOrders.Reset();
@@ -1750,6 +1795,7 @@ namespace TacSim.UI
 
         public void SelectTab(SocialModalTab tab, bool autoRefresh = false)
         {
+            DisarmConfirmButtons();
             ActiveTab = tab;
             int idx = (int)tab;
             for (int i = 0; i < _tabBodies.Length; i++)
@@ -1874,20 +1920,9 @@ namespace TacSim.UI
             RefreshMailUi();
         }
 
-        public void IngestMailReadOutput(string plain, string rich)
+        public void AppendMailReaderLineOnly(string plain, string rich)
         {
             if (string.IsNullOrWhiteSpace(plain)) return;
-            if (_squadState.IngestOutput(plain))
-                RefreshSquadAndLogUi();
-            if (_quartersRelay.IngestOutput(plain))
-                RefreshQuartersAndRelayUi();
-            if (_travelSeatsOrders.IngestOutput(plain))
-                RefreshTravelSeatsOrdersUi();
-            if (_relayFoundryMuster.IngestOutput(plain))
-            {
-                RefreshQuartersAndRelayUi();
-                RefreshTravelSeatsOrdersUi();
-            }
             if (!IsOpen || ActiveTab != SocialModalTab.Mail) return;
             if (Time.unscaledTime > _mailCaptureUntilUnscaled) return;
 
@@ -1897,6 +1932,46 @@ namespace TacSim.UI
                 _mailReaderLines.RemoveAt(0);
             if (_mailReaderText != null)
                 _mailReaderText.text = string.Join("\n", _mailReaderLines);
+        }
+
+        public bool IngestSystemLineScoped(
+            string plain,
+            string rich,
+            bool allowSquadAndLog,
+            bool allowQuartersAndRelay,
+            bool allowTravelSeatsOrders,
+            bool allowRelayFoundryMuster)
+        {
+            if (string.IsNullOrWhiteSpace(plain)) return false;
+            bool consumed = false;
+            if (allowSquadAndLog && _squadState.IngestOutput(plain))
+            {
+                RefreshSquadAndLogUi();
+                consumed = true;
+            }
+            if (allowQuartersAndRelay && _quartersRelay.IngestOutput(plain))
+            {
+                RefreshQuartersAndRelayUi();
+                consumed = true;
+            }
+            if (allowTravelSeatsOrders && _travelSeatsOrders.IngestOutput(plain))
+            {
+                RefreshTravelSeatsOrdersUi();
+                consumed = true;
+            }
+            if (allowRelayFoundryMuster && _relayFoundryMuster.IngestOutput(plain))
+            {
+                RefreshQuartersAndRelayUi();
+                RefreshTravelSeatsOrdersUi();
+                consumed = true;
+            }
+            AppendMailReaderLineOnly(plain, rich);
+            return consumed;
+        }
+
+        public void IngestMailReadOutput(string plain, string rich)
+        {
+            IngestSystemLineScoped(plain, rich, true, true, true, true);
         }
 
         public void ApplyComsysPanel(JsonNode data)
