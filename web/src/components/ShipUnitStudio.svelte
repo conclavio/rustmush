@@ -38,6 +38,12 @@
     buildFleetBalanceReport,
     exportFleetBalanceMarkdown,
   } from "$lib/content/fleet-balance";
+  import {
+    analyzeShipInterior,
+    connectShipCompartments,
+    repairShipReturnHatch,
+    syncShipBerthSlotCapacity,
+  } from "$lib/content/ship-interior-audit";
   import UnitVulnerabilityPanel from "./UnitVulnerabilityPanel.svelte";
 
   type EditorSection =
@@ -74,6 +80,8 @@
   // Add ship interior room form state
   let newRoomName = $state<string>("");
   let newRoomConnectFrom = $state<string>("");
+  let hatchFromId = $state<string>("");
+  let hatchToId = $state<string>("");
 
   // Combat Duel & TTK simulator controls
   let duelTargetId = $state<string>("line_tank");
@@ -89,6 +97,9 @@
   const issues = $derived<UnitShipValidationIssue[]>(model ? validateUnitShipModel(model) : []);
   const fleetBalance = $derived(
     buildFleetBalanceReport(catalog?.units ?? [], model, balanceAxis),
+  );
+  const interiorAudit = $derived(
+    documentJson ? analyzeShipInterior(documentJson) : null,
   );
   const duelSim = $derived(
     model
@@ -812,16 +823,83 @@
         {:else if activeSectionTab === "interior"}
           <div class="sub-card">
             <h4>Ship Interior Compartment Graph</h4>
+            {#if interiorAudit}
+              <div class="metric-chips">
+                <span class="chip" class:accent={interiorAudit.readinessScore === 100}>
+                  Readiness: <strong>{interiorAudit.readinessScore}%</strong> ({interiorAudit.reachableWalkableCount}/{interiorAudit.walkableRoomCount} reachable)
+                </span>
+                {#if interiorAudit.crewEnduranceDays !== null}
+                  <span class="chip">
+                    Crew Endurance: <strong>{interiorAudit.crewEnduranceDays}d</strong> ({interiorAudit.berths} berths)
+                  </span>
+                {/if}
+                {#if interiorAudit.payloadCeilingKg > 0}
+                  <span class="chip">
+                    Payload Margin: <strong>{interiorAudit.payloadMarginKg >= 0 ? "+" : ""}{Math.round(interiorAudit.payloadMarginKg)} kg</strong>
+                  </span>
+                {/if}
+                {#if interiorAudit.asymmetricHatches.length > 0 && documentJson}
+                  {@const asym = interiorAudit.asymmetricHatches[0]!}
+                  <button
+                    type="button"
+                    class="primary-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      onChange(repairShipReturnHatch(documentJson, asym.fromRoomId, asym.toRoomId));
+                      onStatus?.(`Added return hatch ${asym.toRoomId} -> ${asym.fromRoomId}.`);
+                    }}
+                  >
+                    Fix 1-Way Hatch ({asym.toRoomId} -&gt; {asym.fromRoomId})
+                  </button>
+                {/if}
+                {#if !interiorAudit.berthsInSync && documentJson}
+                  <button
+                    type="button"
+                    class="primary-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      onChange(syncShipBerthSlotCapacity(documentJson));
+                      onStatus?.(`Synchronized interior berths_slot to ${interiorAudit.berths} berths.`);
+                    }}
+                  >
+                    Sync Berths Slot ({interiorAudit.berths})
+                  </button>
+                {/if}
+              </div>
+              {#if interiorAudit.findings.length > 0}
+                <div class="diag-bar" role="status">
+                  {#each interiorAudit.findings as f, fIdx (fIdx)}
+                    <span class="diag-tag" class:err={f.severity === "error"}>
+                      [{f.code}] {f.message}
+                    </span>
+                  {/each}
+                </div>
+              {/if}
+            {/if}
             {#if interiorGraphNodes.length > 0}
               <svg class="interior-svg" viewBox="0 0 340 210" role="img" aria-label="Ship interior graph">
                 {#each model.interiorExits as ex (ex.index)}
                   {@const a = interiorNodeById.get(ex.from)}
                   {@const b = interiorNodeById.get(ex.to)}
+                  {@const isOneWay =
+                    interiorAudit?.asymmetricHatches.some(
+                      (h) => h.fromRoomId === ex.from && h.toRoomId === ex.to,
+                    ) ?? false}
                   {#if a && b}
-                    <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#38bdf8" stroke-width="1.4" />
+                    <line
+                      x1={a.x}
+                      y1={a.y}
+                      x2={b.x}
+                      y2={b.y}
+                      stroke={isOneWay ? "#fbbf24" : "#38bdf8"}
+                      stroke-width={isOneWay ? "1.8" : "1.4"}
+                      stroke-dasharray={isOneWay ? "4 2" : undefined}
+                    />
                   {/if}
                 {/each}
                 {#each interiorGraphNodes as node (node.room.id)}
+                  {@const unreachable =
+                    interiorAudit?.unreachableRoomIds.includes(node.room.id) ?? false}
                   <g>
                     <rect
                       x={node.x - 42}
@@ -829,8 +907,16 @@
                       width="84"
                       height="36"
                       rx="5"
-                      fill={node.room.kind === "store" ? "rgba(245,158,11,0.22)" : "rgba(14,165,233,0.24)"}
-                      stroke={node.room.id === model.interiorSpace ? "#2dd4bf" : "#94a3b8"}
+                      fill={unreachable
+                        ? "rgba(244,63,94,0.32)"
+                        : node.room.kind === "store"
+                          ? "rgba(245,158,11,0.22)"
+                          : "rgba(14,165,233,0.24)"}
+                      stroke={unreachable
+                        ? "#fb7185"
+                        : node.room.id === model.interiorSpace
+                          ? "#2dd4bf"
+                          : "#94a3b8"}
                       stroke-width="1.2"
                     />
                     <text x={node.x} y={node.y - 2} text-anchor="middle" class="svg-room-name">{node.room.name}</text>
@@ -840,6 +926,41 @@
               </svg>
             {:else}
               <p class="muted">No ship interior compartments authored on this chassis yet.</p>
+            {/if}
+
+            {#if model.interiorRooms.length >= 2}
+              <div class="field-row">
+                <label class="field">
+                  <span>Hatch From</span>
+                  <select bind:value={hatchFromId}>
+                    <option value="">Select…</option>
+                    {#each model.interiorRooms as rm (rm.id)}
+                      <option value={rm.id}>{rm.name}</option>
+                    {/each}
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Hatch To</span>
+                  <select bind:value={hatchToId}>
+                    <option value="">Select…</option>
+                    {#each model.interiorRooms as rm (rm.id)}
+                      <option value={rm.id}>{rm.name}</option>
+                    {/each}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  class="primary-btn align-end"
+                  disabled={!hatchFromId || !hatchToId || hatchFromId === hatchToId}
+                  onclick={() => {
+                    if (!documentJson || !hatchFromId || !hatchToId) return;
+                    onChange(connectShipCompartments(documentJson, hatchFromId, hatchToId));
+                    onStatus?.(`Connected bidirectional hatch ${hatchFromId} <-> ${hatchToId}.`);
+                  }}
+                >
+                  Connect Hatch
+                </button>
+              </div>
             {/if}
 
             <div class="field-row">
