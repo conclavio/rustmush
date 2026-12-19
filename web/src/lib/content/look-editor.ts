@@ -198,6 +198,96 @@ export function paintDollCell(
   return { ...doll, rows };
 }
 
+/** Sample the glyph at `(x, y)` in the paper-doll grid (`'.'` if out of bounds). */
+export function sampleDollGlyph(doll: DollModel, x: number, y: number): string {
+  if (y < 0 || y >= doll.rows.length || x < 0 || x >= doll.width) return ".";
+  const row = doll.rows[y] ?? "";
+  return x < row.length ? row[x]! : ".";
+}
+
+/** 4-connected BFS flood fill on a paper-doll grid, optionally filling the horizontally mirrored seed. */
+export function floodFillDoll(
+  doll: DollModel,
+  x: number,
+  y: number,
+  glyph: string,
+  mirrorHorizontal = false,
+): DollModel {
+  const w = doll.width;
+  const h = doll.rows.length;
+  if (w <= 0 || h <= 0 || x < 0 || x >= w || y < 0 || y >= h) return doll;
+  const brush = glyph.length === 1 ? glyph : ".";
+  const grid = doll.rows.map((r) => {
+    const chars = [...r.slice(0, w)];
+    while (chars.length < w) chars.push(".");
+    return chars;
+  });
+  const targetGlyph = grid[y]![x]!;
+  if (targetGlyph === brush) return doll;
+
+  const fillFrom = (sx: number, sy: number) => {
+    if (sx < 0 || sx >= w || sy < 0 || sy >= h) return;
+    if (grid[sy]![sx] !== targetGlyph) return;
+    const queue: Array<[number, number]> = [[sx, sy]];
+    grid[sy]![sx] = brush;
+    let head = 0;
+    while (head < queue.length) {
+      const [cx, cy] = queue[head++]!;
+      const neighbors: Array<[number, number]> = [
+        [cx - 1, cy],
+        [cx + 1, cy],
+        [cx, cy - 1],
+        [cx, cy + 1],
+      ];
+      for (const [nx, ny] of neighbors) {
+        if (nx >= 0 && nx < w && ny >= 0 && ny < h && grid[ny]![nx] === targetGlyph) {
+          grid[ny]![nx] = brush;
+          queue.push([nx, ny]);
+        }
+      }
+    }
+  };
+
+  fillFrom(x, y);
+  if (mirrorHorizontal) {
+    fillFrom(w - 1 - x, y);
+  }
+  return { ...doll, rows: grid.map((r) => r.join("")) };
+}
+
+/** Shift all drawn cells in a paper-doll grid by `(dx, dy)`, filling vacated cells with `.`. */
+export function shiftDollGrid(doll: DollModel, dx: number, dy: number): DollModel {
+  const w = doll.width;
+  const h = doll.rows.length;
+  if (w <= 0 || h <= 0) return doll;
+  const sdx = Number.isFinite(dx) ? Math.trunc(dx) : 0;
+  const sdy = Number.isFinite(dy) ? Math.trunc(dy) : 0;
+  if (sdx === 0 && sdy === 0) return doll;
+  const nextRows: string[] = [];
+  for (let y = 0; y < h; y++) {
+    const sy = y - sdy;
+    const srcRow = sy >= 0 && sy < h ? (doll.rows[sy] ?? "") : "";
+    let out = "";
+    for (let x = 0; x < w; x++) {
+      const sx = x - sdx;
+      out += sx >= 0 && sx < w && sx < srcRow.length ? srcRow[sx]! : ".";
+    }
+    nextRows.push(out);
+  }
+  return { ...doll, rows: nextRows };
+}
+
+/** Flip all rows in a paper-doll grid horizontally. */
+export function flipDollHorizontal(doll: DollModel): DollModel {
+  const w = doll.width;
+  if (w <= 0 || doll.rows.length === 0) return doll;
+  const nextRows = doll.rows.map((r) => {
+    const padded = r.length >= w ? r.slice(0, w) : r + ".".repeat(w - r.length);
+    return [...padded].reverse().join("");
+  });
+  return { ...doll, rows: nextRows };
+}
+
 /** Resize the paper-doll grid cleanly within `1..=24` x `1..=16`, padding with `.` or cropping. */
 export function resizeDollGrid(doll: DollModel, nextW: number, nextH: number): DollModel {
   const safeW = Number.isFinite(nextW) ? Math.round(nextW) : Math.max(1, doll.width);

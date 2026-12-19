@@ -227,6 +227,105 @@ namespace TacSim.UI
             doll.Rows[y] = new string(chars);
         }
 
+        public static char SampleGlyph(StudioDollModel doll, int x, int y)
+        {
+            if (doll == null || y < 0 || y >= doll.Rows.Count || x < 0 || x >= doll.Width) return '.';
+            string row = doll.Rows[y] ?? string.Empty;
+            return x < row.Length ? row[x] : '.';
+        }
+
+        public static bool FloodFill(StudioDollModel doll, int x, int y, char glyph, bool mirrorHorizontal)
+        {
+            if (doll == null) return false;
+            int w = doll.Width;
+            int h = doll.Rows.Count;
+            if (w <= 0 || h <= 0 || x < 0 || x >= w || y < 0 || y >= h) return false;
+            char[][] grid = new char[h][];
+            for (int ry = 0; ry < h; ry++)
+            {
+                string r = doll.Rows[ry] ?? string.Empty;
+                if (r.Length >= w) grid[ry] = r.Substring(0, w).ToCharArray();
+                else grid[ry] = (r + new string('.', w - r.Length)).ToCharArray();
+            }
+            char target = grid[y][x];
+            if (target == glyph) return false;
+
+            bool changed = false;
+            void FillFrom(int sx, int sy)
+            {
+                if (sx < 0 || sx >= w || sy < 0 || sy >= h) return;
+                if (grid[sy][sx] != target) return;
+                var q = new Queue<(int cx, int cy)>();
+                grid[sy][sx] = glyph;
+                changed = true;
+                q.Enqueue((sx, sy));
+                while (q.Count > 0)
+                {
+                    var (cx, cy) = q.Dequeue();
+                    int[] dx = { -1, 1, 0, 0 };
+                    int[] dy = { 0, 0, -1, 1 };
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int nx = cx + dx[k];
+                        int ny = cy + dy[k];
+                        if (nx >= 0 && nx < w && ny >= 0 && ny < h && grid[ny][nx] == target)
+                        {
+                            grid[ny][nx] = glyph;
+                            q.Enqueue((nx, ny));
+                        }
+                    }
+                }
+            }
+
+            FillFrom(x, y);
+            if (mirrorHorizontal)
+                FillFrom(w - 1 - x, y);
+
+            if (!changed) return false;
+            for (int ry = 0; ry < h; ry++)
+                doll.Rows[ry] = new string(grid[ry]);
+            return true;
+        }
+
+        public static bool ShiftGrid(StudioDollModel doll, int dx, int dy)
+        {
+            if (doll == null || (dx == 0 && dy == 0)) return false;
+            int w = doll.Width;
+            int h = doll.Rows.Count;
+            if (w <= 0 || h <= 0) return false;
+            var next = new List<string>(h);
+            for (int y = 0; y < h; y++)
+            {
+                int sy = y - dy;
+                string src = sy >= 0 && sy < h ? (doll.Rows[sy] ?? string.Empty) : string.Empty;
+                char[] row = new char[w];
+                for (int x = 0; x < w; x++)
+                {
+                    int sx = x - dx;
+                    row[x] = (sx >= 0 && sx < w && sx < src.Length) ? src[sx] : '.';
+                }
+                next.Add(new string(row));
+            }
+            doll.Rows.Clear();
+            doll.Rows.AddRange(next);
+            return true;
+        }
+
+        public static bool FlipHorizontal(StudioDollModel doll)
+        {
+            if (doll == null || doll.Width <= 0 || doll.Rows.Count == 0) return false;
+            int w = doll.Width;
+            for (int y = 0; y < doll.Rows.Count; y++)
+            {
+                string r = doll.Rows[y] ?? string.Empty;
+                string padded = r.Length >= w ? r.Substring(0, w) : r + new string('.', w - r.Length);
+                char[] chars = padded.ToCharArray();
+                Array.Reverse(chars);
+                doll.Rows[y] = new string(chars);
+            }
+            return true;
+        }
+
         public static void ResizeGrid(StudioDollModel doll, int nextW, int nextH)
         {
             if (doll == null) return;

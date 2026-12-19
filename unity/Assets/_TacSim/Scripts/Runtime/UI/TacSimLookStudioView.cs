@@ -39,6 +39,7 @@ namespace TacSim.UI
         private int _spriteAnimStep;
 
         public char ActiveBrushGlyph { get; private set; } = 'F';
+        public string ActiveTool { get; private set; } = "paint";
         public bool MirrorHorizontal { get; private set; } = true;
         public StudioUnitLookModel CurrentLook => _look;
         public StudioSpriteSheetModel CurrentSheet => _sheet;
@@ -141,6 +142,15 @@ namespace TacSim.UI
             ActiveBrushGlyph = glyph;
         }
 
+        public void SetActiveTool(string tool)
+        {
+            if (tool == "fill" || tool == "eyedropper" || tool == "paint")
+            {
+                ActiveTool = tool;
+                RenderSummary();
+            }
+        }
+
         public void ToggleMirrorHorizontal()
         {
             MirrorHorizontal = !MirrorHorizontal;
@@ -175,6 +185,57 @@ namespace TacSim.UI
             if (_look == null || _look.Doll == null) return;
             TacSimLookStudioModel.PaintCell(_look.Doll, x, y, ActiveBrushGlyph, MirrorHorizontal);
             Commit($"Painted paper-doll ({x}, {y}) with '{ActiveBrushGlyph}'.");
+        }
+
+        public void FloodFillDollAt(int x, int y)
+        {
+            if (_look == null || _look.Doll == null) return;
+            if (!TacSimLookStudioModel.FloodFill(_look.Doll, x, y, ActiveBrushGlyph, MirrorHorizontal)) return;
+            Commit($"Flood-filled paper-doll at ({x}, {y}) with '{ActiveBrushGlyph}'.");
+        }
+
+        public void ShiftDollGrid(int dx, int dy)
+        {
+            if (_look == null || _look.Doll == null) return;
+            if (!TacSimLookStudioModel.ShiftGrid(_look.Doll, dx, dy)) return;
+            Commit($"Shifted paper-doll by ({dx}, {dy}).");
+        }
+
+        public void FlipDollHorizontal()
+        {
+            if (_look == null || _look.Doll == null) return;
+            if (!TacSimLookStudioModel.FlipHorizontal(_look.Doll)) return;
+            Commit("Flipped paper-doll horizontally.");
+        }
+
+        public char SampleDollGlyphAt(int x, int y)
+        {
+            if (_look == null || _look.Doll == null) return '.';
+            char picked = TacSimLookStudioModel.SampleGlyph(_look.Doll, x, y);
+            ActiveBrushGlyph = picked;
+            ActiveTool = "paint";
+            RenderSummary();
+            return picked;
+        }
+
+        public char SampleSpriteGlyphAt(string facing, string pose, int frameIndex, int x, int y)
+        {
+            if (_sheet == null) return '.';
+            char picked = TacSimSpriteSheetModel.SamplePixel(_sheet, facing, pose, frameIndex, x, y);
+            ActiveBrushGlyph = picked;
+            ActiveTool = "paint";
+            RenderSummary();
+            return picked;
+        }
+
+        private void OnDollCellClicked(int x, int y)
+        {
+            if (ActiveTool == "eyedropper")
+                SampleDollGlyphAt(x, y);
+            else if (ActiveTool == "fill")
+                FloodFillDollAt(x, y);
+            else
+                PaintCellAt(x, y);
         }
 
         public void ApplyStarterTemplate(string view)
@@ -429,7 +490,7 @@ namespace TacSim.UI
                     var btn = cellGo.AddComponent<Button>();
                     int cx = x;
                     int cy = y;
-                    btn.onClick.AddListener(() => PaintCellAt(cx, cy));
+                    btn.onClick.AddListener(() => OnDollCellClicked(cx, cy));
 
                     if (c != '.' && c != ' ')
                     {
@@ -470,7 +531,7 @@ namespace TacSim.UI
             _headerText.text = $"{_look.Label} [{_look.Short}]  |  Model: {(string.IsNullOrEmpty(_look.Model) ? "(none)" : _look.Model)}  |  {(_look.SizeWidthCm / 100.0):0.00}m x {(_look.SizeHeightCm / 100.0):0.00}m";
 
             var sb = new StringBuilder();
-            sb.AppendLine($"Validation: {(errCount == 0 ? "PASS" : errCount + " error(s)")}  |  Brush: '{ActiveBrushGlyph}'  |  Mirror X: {(MirrorHorizontal ? "ON" : "OFF")}");
+            sb.AppendLine($"Validation: {(errCount == 0 ? "PASS" : errCount + " error(s)")}  |  Tool: {ActiveTool}  |  Brush: '{ActiveBrushGlyph}'  |  Mirror X: {(MirrorHorizontal ? "ON" : "OFF")}");
             LastSilhouetteAudit = TacSimLookSilhouetteAuditModel.Audit(_activeDoc, _catalog != null ? _catalog.Models : null);
             LastUnitBindingAudit = TacSimLookStudioModel.AuditUnitBinding(_look, _catalog != null ? _catalog.Units : null);
             sb.AppendLine($"Readability: {LastSilhouetteAudit.ReadabilityScore}%  |  Unit Binding: {LastUnitBindingAudit.BindingScore}% ({LastUnitBindingAudit.CoveredSections.Count}/{LastUnitBindingAudit.CoveredSections.Count + LastUnitBindingAudit.MissingSections.Count} sections)  |  Doll Fill: {LastSilhouetteAudit.DollFillPct}% (Sym {LastSilhouetteAudit.DollSymmetryPct}%)");
