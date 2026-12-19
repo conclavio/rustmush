@@ -88,6 +88,21 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "pack.base", "pack.self" }, clean.PublishOrder);
             Assert.AreEqual(0, clean.Nodes.Find(n => n.Id == "pack.base").Layer);
             Assert.AreEqual(1, clean.Nodes.Find(n => n.Id == "pack.self").Layer);
+
+            // Downstream pack blocked by an upstream cycle is excluded from publishOrder without false inCycle blame
+            var wsCycle = new ContentWorkspaceChangeSet();
+            var pa = JsonNode.Parse(@"{""manifest"":{""id"":""pack.a"",""version"":1,""requires"":[{""id"":""pack.b"",""version"":1}]},""entries"":{}}");
+            var pb = JsonNode.Parse(@"{""manifest"":{""id"":""pack.b"",""version"":1,""requires"":[{""id"":""pack.a"",""version"":1}]},""entries"":{}}");
+            var pc = JsonNode.Parse(@"{""manifest"":{""id"":""pack.c"",""version"":1,""requires"":[{""id"":""pack.a"",""version"":1}]},""entries"":{}}");
+            var pSelf = JsonNode.Parse(@"{""manifest"":{""id"":""pack.solo_self"",""version"":1,""requires"":[{""id"":""pack.solo_self"",""version"":1}]},""entries"":{}}");
+            wsCycle.StageEdit("pack.a", "a.json", pa, pa);
+            wsCycle.StageEdit("pack.b", "b.json", pb, pb);
+            wsCycle.StageEdit("pack.c", "c.json", pc, pc);
+            wsCycle.StageEdit("pack.solo_self", "s.json", pSelf, pSelf);
+            var cycDag = TacSimPackDependencyDagModel.BuildDag(wsCycle.GetAllFiles());
+            CollectionAssert.AreEqual(new[] { "pack.a", "pack.b", "pack.solo_self" }, cycDag.CyclePackIds);
+            Assert.IsFalse(cycDag.Nodes.Find(n => n.Id == "pack.c").InCycle);
+            Assert.AreEqual(0, cycDag.Nodes.Find(n => n.Id == "pack.solo_self").Layer);
         }
     }
 }

@@ -94,12 +94,12 @@ namespace TacSim.UI
             double durRepl = t.Double("duration_ic_replace_component", 14400.0);
             double costAmmo = t.Double("cost_per_ammo_round", 25.0);
             double durRearm = t.Double("duration_ic_rearm_component", 1800.0);
-            long minMult = (long)Math.Round(t.Double("min_multiplier_permille", 500.0));
-            long maxMult = (long)Math.Round(t.Double("max_multiplier_permille", 2000.0));
+            long minMult = (long)Math.Round(t.Double("min_multiplier_permille", 500.0), MidpointRounding.AwayFromZero);
+            long maxMult = (long)Math.Round(t.Double("max_multiplier_permille", 2000.0), MidpointRounding.AwayFromZero);
 
             rep.MinMultPermille = minMult;
             rep.MaxMultPermille = maxMult;
-            rep.RefitBaseCr = Math.Round(costRepl / 100.0, 2);
+            rep.RefitBaseCr = Math.Round(costRepl / 100.0, 2, MidpointRounding.AwayFromZero);
 
             double[] rates = { costPt, durPt, costSec, durSec, costRep, durRep, costRepl, durRepl, costAmmo, durRearm };
             string[] names =
@@ -122,8 +122,8 @@ namespace TacSim.UI
                     $"Operator multiplier band ({minMult}..{maxMult}) must bracket 1000 permille.");
             }
 
-            long refitMaxMinor = (long)Math.Round(costRepl * maxMult / 1000.0);
-            rep.RefitMaxCr = Math.Round(refitMaxMinor / 100.0, 2);
+            long refitMaxMinor = (long)Math.Round(costRepl * maxMult / 1000.0, MidpointRounding.AwayFromZero);
+            rep.RefitMaxCr = Math.Round(refitMaxMinor / 100.0, 2, MidpointRounding.AwayFromZero);
             rep.ExceedsBayCeiling = refitMaxMinor > BayMaxFeeMinor;
             if (rep.ExceedsBayCeiling)
             {
@@ -148,9 +148,31 @@ namespace TacSim.UI
             var next = doc.Clone();
             var t = next["tariff"];
 
-            long minMult = (long)Math.Round(t.Double("min_multiplier_permille", 500.0));
-            long maxMult = (long)Math.Round(t.Double("max_multiplier_permille", 2000.0));
-            long replCost = (long)Math.Round(t.Double("labor_cost_replace_component", 40000.0));
+            (string key, long fallback)[] defaultRates =
+            {
+                ("cost_per_structural_point_repair", 100L),
+                ("duration_ic_per_structural_point_repair", 36L),
+                ("base_cost_reconstruct_section", 80000L),
+                ("base_duration_ic_reconstruct_section", 28800L),
+                ("cost_repair_component", 20000L),
+                ("duration_ic_repair_component", 7200L),
+                ("duration_ic_replace_component", 14400L),
+                ("cost_per_ammo_round", 25L),
+                ("duration_ic_rearm_component", 1800L),
+            };
+            for (int i = 0; i < defaultRates.Length; i++)
+            {
+                string key = defaultRates[i].key;
+                if (t.ContainsKey(key) && t.Double(key, 0.0) <= 0.0)
+                {
+                    t[key] = JsonNode.FromLong(defaultRates[i].fallback);
+                    fixedCount++;
+                }
+            }
+
+            long minMult = (long)Math.Round(t.Double("min_multiplier_permille", 500.0), MidpointRounding.AwayFromZero);
+            long maxMult = (long)Math.Round(t.Double("max_multiplier_permille", 2000.0), MidpointRounding.AwayFromZero);
+            long replCost = (long)Math.Round(t.Double("labor_cost_replace_component", 40000.0), MidpointRounding.AwayFromZero);
 
             if (minMult <= 0L || minMult > 1000L)
             {
@@ -176,7 +198,7 @@ namespace TacSim.UI
                 t["max_multiplier_permille"] = JsonNode.FromLong(legalMax);
                 fixedCount++;
             }
-            return next;
+            return fixedCount > 0 ? next : doc;
         }
 
         public static StudioCabTemplatesAuditReport AuditCabTemplates(JsonNode doc, IReadOnlyList<StudioUnitCatalogEntry> units = null)
@@ -320,9 +342,43 @@ namespace TacSim.UI
                         fixedCount++;
                     }
                 }
+
+                if (tmpl["interior"].IsObject)
+                {
+                    var interior = tmpl["interior"];
+                    var rooms = interior["rooms"].AsArray();
+                    var roomIdList = new List<string>();
+                    var roomIds = new HashSet<string>(StringComparer.Ordinal);
+                    if (rooms != null)
+                    {
+                        for (int r = 0; r < rooms.Count; r++)
+                        {
+                            if (!rooms[r].IsObject) continue;
+                            string rid = rooms[r].Str("id", string.Empty).Trim();
+                            if (!string.IsNullOrEmpty(rid) && roomIds.Add(rid))
+                                roomIdList.Add(rid);
+                        }
+                    }
+                    if (roomIdList.Count > 0)
+                    {
+                        string firstRoomId = roomIdList[0];
+                        string spaceId = interior.Str("space", string.Empty).Trim();
+                        string storeId = interior.Str("store", string.Empty).Trim();
+                        if (!string.IsNullOrEmpty(spaceId) && !roomIds.Contains(spaceId))
+                        {
+                            interior["space"] = JsonNode.FromString(firstRoomId);
+                            fixedCount++;
+                        }
+                        if (!string.IsNullOrEmpty(storeId) && !roomIds.Contains(storeId))
+                        {
+                            interior["store"] = JsonNode.FromString(firstRoomId);
+                            fixedCount++;
+                        }
+                    }
+                }
             }
 
-            return next;
+            return fixedCount > 0 ? next : doc;
         }
 
         private static bool IsGroundCabEligible(string unitId)
@@ -359,10 +415,10 @@ namespace TacSim.UI
             {
                 ArchetypeId = id,
                 Label = label,
-                BaseBillCr = (long)Math.Round(baseMinor / 100.0),
-                MinBillCr = (long)Math.Round(baseMinor * Math.Max(0L, minMult) / 100000.0),
-                MaxBillCr = (long)Math.Round(baseMinor * Math.Max(0L, maxMult) / 100000.0),
-                BaseDurationHours = Math.Round(totalSec / 3600.0, 1)
+                BaseBillCr = (long)Math.Round(baseMinor / 100.0, MidpointRounding.AwayFromZero),
+                MinBillCr = (long)Math.Round(baseMinor * Math.Max(0L, minMult) / 100000.0, MidpointRounding.AwayFromZero),
+                MaxBillCr = (long)Math.Round(baseMinor * Math.Max(0L, maxMult) / 100000.0, MidpointRounding.AwayFromZero),
+                BaseDurationHours = Math.Round(totalSec / 3600.0, 1, MidpointRounding.AwayFromZero)
             });
         }
 

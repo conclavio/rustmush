@@ -739,6 +739,18 @@ export function repairOuterBodiesMetadata(doc: JsonValue): OuterBodiesRepairResu
   const knownOres = new Set<string>(KNOWN_ORE_FAMILIES);
   const knownSpectrals = new Set<string>(KNOWN_SPECTRAL_CLASSES);
 
+  const docParentAu: Record<string, number> = {};
+  for (const [id, raw] of Object.entries(entries)) {
+    const entry = asObject(raw);
+    if (!entry || asString(entry.kind) !== "body") continue;
+    const def = asObject(entry.def);
+    if (!def) continue;
+    if (!asString(def.parent)) {
+      const oa = Math.max(0, asNumber(def.orbit_au, 0));
+      if (oa > 0) docParentAu[id] = oa;
+    }
+  }
+
   for (const [, raw] of Object.entries(entries)) {
     const entry = asObject(raw);
     if (!entry || asString(entry.kind) !== "body") continue;
@@ -851,7 +863,7 @@ export function repairOuterBodiesMetadata(doc: JsonValue): OuterBodiesRepairResu
     }
 
     if (outerKind === "asteroid_cluster") {
-      const parentAu = parent ? (PARENT_ORBIT_AU[parent] ?? 0) : 0;
+      const parentAu = parent ? (docParentAu[parent] ?? PARENT_ORBIT_AU[parent] ?? 0) : 0;
       const helioAu = parent ? parentAu + Math.max(0, orbitAu) : Math.max(0, orbitAu);
       const zone = asString(def.zone);
       if (!knownZones.has(zone)) {

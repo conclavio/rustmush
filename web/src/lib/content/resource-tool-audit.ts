@@ -225,7 +225,9 @@ export function normalizeResourceCodes(doc: JsonValue): {
     let candidate = clean;
     let suffix = 2;
     while (used.has(candidate)) {
-      candidate = `${clean.slice(0, 3)}${suffix++}`;
+      const sfx = String(suffix++);
+      const prefixLen = Math.max(1, 4 - sfx.length);
+      candidate = `${clean.slice(0, prefixLen)}${sfx}`;
     }
     used.add(candidate);
     if (candidate !== orig) {
@@ -434,13 +436,14 @@ export function normalizeToolSortieParams(doc: JsonValue): {
       fixedCount++;
     }
     const y = asRecord(d.yield_t);
-    const vals = [
-      Math.max(1, Number(y.lean ?? 1)),
-      Math.max(1, Number(y.fair ?? 2)),
-      Math.max(1, Number(y.rich ?? 3)),
+    const rawVals = [
+      Number(y.lean ?? 1),
+      Number(y.fair ?? 2),
+      Number(y.rich ?? 3),
     ];
-    const sorted = [...vals].sort((a, b) => a - b);
-    if (vals[0] !== sorted[0] || vals[1] !== sorted[1] || vals[2] !== sorted[2]) {
+    const clamped = rawVals.map((v) => Math.max(1, Number.isFinite(v) ? v : 1));
+    const sorted = [...clamped].sort((a, b) => a - b);
+    if (rawVals[0] !== sorted[0] || rawVals[1] !== sorted[1] || rawVals[2] !== sorted[2]) {
       y.lean = sorted[0];
       y.fair = sorted[1];
       y.rich = sorted[2];
@@ -450,6 +453,17 @@ export function normalizeToolSortieParams(doc: JsonValue): {
     role.drill = d;
   } else if (role.battery && typeof role.battery === "object") {
     const b = asRecord(role.battery);
+    const rawCap = Number(b.capacity_cu ?? 0);
+    const cap = rawCap > 0 ? rawCap : 100000;
+    if (rawCap <= 0) {
+      b.capacity_cu = cap;
+      fixedCount++;
+    }
+    const rawRecharge = Number(b.bay_recharge_cu_per_ic_hour ?? 0);
+    if (rawRecharge <= 0 || cap / rawRecharge > 8) {
+      b.bay_recharge_cu_per_ic_hour = Math.ceil(cap / 8);
+      fixedCount++;
+    }
     const pm = Number(b.reserve_permille ?? 50);
     if (pm < 50 || pm > 250) {
       b.reserve_permille = Math.max(50, Math.min(250, Math.round(pm || 50)));
@@ -458,16 +472,27 @@ export function normalizeToolSortieParams(doc: JsonValue): {
     role.battery = b;
   } else if (role.scanner && typeof role.scanner === "object") {
     const s = asRecord(role.scanner);
-    const scanR = Math.max(4, Number(s.scan_radius_cells ?? 48));
-    let soundR = Math.max(2, Number(s.sound_radius_cells ?? 16));
-    let quietR = Math.max(1, Number(s.quiet_radius_cells ?? 8));
+    const rawScanR = Number(s.scan_radius_cells ?? 48);
+    const rawSoundR = Number(s.sound_radius_cells ?? 16);
+    const rawQuietR = Number(s.quiet_radius_cells ?? 8);
+    const scanR = Math.max(4, rawScanR);
+    if (scanR !== rawScanR) {
+      s.scan_radius_cells = scanR;
+      fixedCount++;
+    }
+    let soundR = Math.max(2, rawSoundR);
     if (soundR > scanR) {
       soundR = scanR;
+    }
+    if (soundR !== rawSoundR) {
       s.sound_radius_cells = soundR;
       fixedCount++;
     }
+    let quietR = Math.max(1, rawQuietR);
     if (quietR > soundR) {
       quietR = Math.max(1, Math.floor(soundR / 2));
+    }
+    if (quietR !== rawQuietR) {
       s.quiet_radius_cells = quietR;
       fixedCount++;
     }

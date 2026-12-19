@@ -111,6 +111,20 @@ namespace TacSim.Tests
             var loreImpact = TacSimGlobalSearchModel.FindEntityReferences("lore.ceres", cat);
             Assert.IsFalse(loreImpact.SafeToRename);
             Assert.AreEqual("Lore Pool", loreImpact.References[0].SourceKind);
+
+            // Unity search indexes room details, NPC interfaces, port vendors, and trade good families + full pack.room reverse refs
+            cat.Stations[0].Rooms[0].Details.Add("cryo_gantry");
+            cat.Npcs[0].Interfaces.Add("customs_clearance");
+            cat.Goods.Add(new StudioGoodEntry { Id = "water", Label = "Potable Water", Family = "ice_ore", GoodClass = "consumable", Stowage = "stow.tank", ReferenceMajor = 40.0 });
+            cat.Ports[0].Rooms["dock"] = "room.c02_dock";
+
+            Assert.AreEqual("room.c01_berth_gallery", TacSimGlobalSearchModel.SearchCatalog(cat, "cryo_gantry", "room")[0].EntityId);
+            Assert.AreEqual("npc.oduya", TacSimGlobalSearchModel.SearchCatalog(cat, "customs_clearance", "npc")[0].EntityId);
+            Assert.AreEqual("ceres_port", TacSimGlobalSearchModel.SearchCatalog(cat, "occator", "port")[0].EntityId);
+            Assert.AreEqual("water", TacSimGlobalSearchModel.SearchCatalog(cat, "ice_ore", "good")[0].EntityId);
+            var fqImpact = TacSimGlobalSearchModel.FindEntityReferences("neighborhood.ceres_freeport.room.c02_dock", cat);
+            Assert.IsFalse(fqImpact.SafeToRename);
+            Assert.IsTrue(fqImpact.References.Exists(r => r.SourceKind == "Port Room Binding"));
         }
 
         [Test]

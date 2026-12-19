@@ -111,4 +111,24 @@ describe("mind-script-editor", () => {
     expect(classII.coreFits[1]?.fits).toBe(true);
     expect(classII.recommendedClass).toBe("II");
   });
+
+  it("ignores equality checks on this.* and ignores keywords/forbidden symbols inside string literals", () => {
+    const src = [
+      "fn think(v, c) {",
+      "    if this.mode == \"patrol\" && this[\"stance\"] == \"hold\" {",
+      "        trace(\"fn fake() eval() sleep() for if loop { lock() }\");",
+      "        hold();",
+      "    }",
+      "}",
+    ].join("\n");
+    const analysis = analyzeMindScript(src);
+    expect(analysis.functions).toEqual(["think"]);
+    expect(analysis.memoryKeys).toEqual([]);
+    expect(analysis.forbiddenSymbols).toEqual([]);
+    expect(analysis.loopCount).toBe(0);
+    expect(analysis.branchCount).toBe(1);
+    expect(analysis.apiCalls).toEqual(["hold", "trace"]);
+    expect(analysis.traceTags).toEqual(["fn fake() eval() sleep() for if loop { lock() }"]);
+    expect(analysis.warnings).toEqual([]);
+  });
 });

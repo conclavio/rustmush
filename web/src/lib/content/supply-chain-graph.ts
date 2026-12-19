@@ -207,10 +207,12 @@ export function buildSupplyChainGraph(
     for (const out of rec.outputs) {
       const dst = commodityMap.get(out.commodity);
       if (!dst) continue;
-      const x1 = rec.x + 86;
-      const y1 = rec.y;
-      const x2 = dst.x - 74;
-      const y2 = dst.y;
+      // Intermediate commodities sit in the left column (dst.x < rec.x); connect facing edges cleanly
+      const goesLeft = dst.x < rec.x;
+      const x1 = goesLeft ? rec.x - 86 : rec.x + 86;
+      const y1 = goesLeft ? rec.y + 6 : rec.y;
+      const x2 = goesLeft ? dst.x + 74 : dst.x - 74;
+      const y2 = goesLeft ? dst.y + 6 : dst.y;
       const cx = Math.round((x1 + x2) / 2);
       edges.push({
         fromId: rec.id,
@@ -237,6 +239,8 @@ export function buildSupplyChainGraph(
       }
     }
   }
+
+  underwaterRecipeIds.sort((a, b) => a.localeCompare(b));
 
   return {
     commodities: [...rawNodes, ...finishedNodes],

@@ -27,14 +27,25 @@ namespace TacSim.UI
         public readonly double XAu;
         public readonly double YAu;
         public readonly double AngleDeg;
+        public readonly double? ParentXAu;
+        public readonly double? ParentYAu;
         public readonly double? ParentAngleDeg;
         public readonly double? LocalAngleDeg;
 
-        public StudioBodyPositionAu(double xAu, double yAu, double angleDeg, double? parentAngleDeg, double? localAngleDeg)
+        public StudioBodyPositionAu(
+            double xAu,
+            double yAu,
+            double angleDeg,
+            double? parentAngleDeg,
+            double? localAngleDeg,
+            double? parentXAu = null,
+            double? parentYAu = null)
         {
             XAu = xAu;
             YAu = yAu;
             AngleDeg = angleDeg;
+            ParentXAu = parentXAu;
+            ParentYAu = parentYAu;
             ParentAngleDeg = parentAngleDeg;
             LocalAngleDeg = localAngleDeg;
         }
@@ -272,7 +283,7 @@ namespace TacSim.UI
                     if (docParentAu.TryGetValue(parent, out double dAu)) parentAu = dAu;
                     else if (ParentOrbitSpecs.TryGetValue(parent, out var pSpec)) parentAu = pSpec.Au;
                 }
-                double helioAu = Math.Round(!string.IsNullOrEmpty(parent) ? parentAu + orbitAu : orbitAu, 4);
+                double helioAu = Math.Round(!string.IsNullOrEmpty(parent) ? parentAu + orbitAu : orbitAu, 4, MidpointRounding.AwayFromZero);
 
                 var body = new StudioEphemerisBody
                 {
@@ -323,8 +334,8 @@ namespace TacSim.UI
                             maxInc = Math.Max(maxInc, row[3].AsDouble(0.0));
                         }
                     }
-                    body.MaxEccentricity = Math.Round(maxEcc, 4);
-                    body.MaxInclinationDeg = Math.Round(maxInc, 2);
+                    body.MaxEccentricity = Math.Round(maxEcc, 4, MidpointRounding.AwayFromZero);
+                    body.MaxInclinationDeg = Math.Round(maxInc, 2, MidpointRounding.AwayFromZero);
                 }
                 body.IsStaticElement = body.ElementCount <= 1;
 
@@ -380,9 +391,11 @@ namespace TacSim.UI
                 return new StudioBodyPositionAu(
                     xAu,
                     yAu,
-                    Math.Round(helioAng, 1),
-                    Math.Round(parentAng, 1),
-                    Math.Round(localAng, 1));
+                    Math.Round(helioAng, 1, MidpointRounding.AwayFromZero),
+                    Math.Round(parentAng, 1, MidpointRounding.AwayFromZero),
+                    Math.Round(localAng, 1, MidpointRounding.AwayFromZero),
+                    px,
+                    py);
             }
 
             double ang = NormalizeAngleDeg(body.PhaseDegAtEpoch + (body.PeriodDays > 0.0 ? 360.0 / body.PeriodDays * dayOffset : 0.0));
@@ -391,7 +404,7 @@ namespace TacSim.UI
             return new StudioBodyPositionAu(
                 radiusAu * Math.Cos(rad),
                 radiusAu * Math.Sin(rad),
-                Math.Round(ang, 1),
+                Math.Round(ang, 1, MidpointRounding.AwayFromZero),
                 null,
                 null);
         }
@@ -436,7 +449,7 @@ namespace TacSim.UI
             {
                 if (from.PeriodDays > 0.0 && to.PeriodDays > 0.0 && Math.Abs(from.PeriodDays - to.PeriodDays) > 0.01)
                 {
-                    synodic = Math.Round(Math.Abs(1.0 / (1.0 / from.PeriodDays - 1.0 / to.PeriodDays)), 1);
+                    synodic = Math.Round(Math.Abs(1.0 / (1.0 / from.PeriodDays - 1.0 / to.PeriodDays)), 1, MidpointRounding.AwayFromZero);
                 }
             }
             else
@@ -449,7 +462,7 @@ namespace TacSim.UI
                     : (TryResolveParentOrbitSpec(to.Parent, bodiesById, out var s2) ? s2.PeriodDays : 0.0);
                 if (t1 > 0.0 && t2 > 0.0 && Math.Abs(t1 - t2) > 0.01)
                 {
-                    synodic = Math.Round(Math.Abs(1.0 / (1.0 / t1 - 1.0 / t2)), 1);
+                    synodic = Math.Round(Math.Abs(1.0 / (1.0 / t1 - 1.0 / t2)), 1, MidpointRounding.AwayFromZero);
                 }
             }
 
@@ -457,16 +470,16 @@ namespace TacSim.UI
             {
                 FromId = from.Id,
                 ToId = to.Id,
-                DistanceAu = Math.Round(distAu, 3),
-                DistanceMkm = Math.Round(distM / 1e9, 1),
+                DistanceAu = Math.Round(distAu, 3, MidpointRounding.AwayFromZero),
+                DistanceMkm = Math.Round(distM / 1e9, 1, MidpointRounding.AwayFromZero),
                 AccelMg = safeAccelMg,
-                DurationDays = Math.Round(durS / 86400.0, 2),
-                PeakVelocityKms = Math.Round(vPeakKms, 1),
-                TotalDeltaVKms = Math.Round(totalDvKms, 1),
+                DurationDays = Math.Round(durS / 86400.0, 2, MidpointRounding.AwayFromZero),
+                PeakVelocityKms = Math.Round(vPeakKms, 1, MidpointRounding.AwayFromZero),
+                TotalDeltaVKms = Math.Round(totalDvKms, 1, MidpointRounding.AwayFromZero),
                 SynodicPeriodDays = synodic,
                 ExhaustKms = exhaustKms,
-                PropellantMassFractionPct = Math.Round(propFracPct, 1),
-                DrayPropellantNeedT = Math.Round(drayPropNeedT, 1),
+                PropellantMassFractionPct = Math.Round(propFracPct, 1, MidpointRounding.AwayFromZero),
+                DrayPropellantNeedT = Math.Round(drayPropNeedT, 1, MidpointRounding.AwayFromZero),
                 ExceedsDrayTankage = drayPropNeedT > DrayTankageT,
                 SameParentSystem = sameParentSystem,
             };
@@ -526,13 +539,13 @@ namespace TacSim.UI
             {
                 FromId = from.Id,
                 ToId = to.Id,
-                BestDayOffset = Math.Round(bestDay, 1),
+                BestDayOffset = Math.Round(bestDay, 1, MidpointRounding.AwayFromZero),
                 MinDistanceAu = bestEst.DistanceAu,
                 MinDurationDays = bestEst.DurationDays,
                 WorstDistanceAu = worstEst.DistanceAu,
                 WorstDurationDays = worstEst.DurationDays,
-                SavingsDays = Math.Max(0.0, Math.Round(baseEst.DurationDays - bestEst.DurationDays, 2)),
-                SearchedHorizonDays = Math.Round(effectiveHorizon, 1),
+                SavingsDays = Math.Max(0.0, Math.Round(baseEst.DurationDays - bestEst.DurationDays, 2, MidpointRounding.AwayFromZero)),
+                SearchedHorizonDays = Math.Round(effectiveHorizon, 1, MidpointRounding.AwayFromZero),
             };
         }
 
@@ -701,7 +714,21 @@ namespace TacSim.UI
             if (doc == null || !doc.IsObject) return doc;
             var next = JsonNode.Parse(doc.ToJson());
             var entries = next["entries"].AsObject();
-            if (entries == null) return next;
+            if (entries == null) return doc;
+
+            var docParentAu = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var kv in entries)
+            {
+                if (!kv.Value.IsObject || !string.Equals(kv.Value.Str("kind", string.Empty), "body", StringComparison.Ordinal))
+                    continue;
+                var pDef = kv.Value["def"];
+                if (!pDef.IsObject) continue;
+                if (string.IsNullOrEmpty(pDef.Str("parent", string.Empty)))
+                {
+                    double oa = Math.Max(0.0, pDef.Double("orbit_au", 0.0));
+                    if (oa > 0.0) docParentAu[kv.Key] = oa;
+                }
+            }
 
             foreach (var kv in entries)
             {
@@ -724,7 +751,7 @@ namespace TacSim.UI
                 double periodDays = def.Double("period_days", 0.0);
                 if (string.IsNullOrEmpty(parent) && orbitAu > 0.0 && (periodDays <= 0.0 || periodDays > 1000000000.0))
                 {
-                    defObj["period_days"] = JsonNode.FromDouble(Math.Round(365.256 * Math.Pow(orbitAu, 1.5), 3));
+                    defObj["period_days"] = JsonNode.FromDouble(Math.Round(365.256 * Math.Pow(orbitAu, 1.5), 3, MidpointRounding.AwayFromZero));
                     report.RepairedPeriods++;
                     report.FixedCount++;
                 }
@@ -844,7 +871,12 @@ namespace TacSim.UI
 
                 if (string.Equals(outerKind, "asteroid_cluster", StringComparison.Ordinal))
                 {
-                    double parentAu = !string.IsNullOrEmpty(parent) && ParentOrbitSpecs.TryGetValue(parent, out var pSpec) ? pSpec.Au : 0.0;
+                    double parentAu = 0.0;
+                    if (!string.IsNullOrEmpty(parent))
+                    {
+                        if (docParentAu.TryGetValue(parent, out double dAu)) parentAu = dAu;
+                        else if (ParentOrbitSpecs.TryGetValue(parent, out var pSpec)) parentAu = pSpec.Au;
+                    }
                     double helioAu = !string.IsNullOrEmpty(parent) ? parentAu + Math.Max(0.0, orbitAu) : Math.Max(0.0, orbitAu);
                     string zone = def.Str("zone", string.Empty);
                     if (!KnownClusterZones.Contains(zone))
@@ -878,7 +910,7 @@ namespace TacSim.UI
                 }
             }
 
-            return next;
+            return report.FixedCount > 0 ? next : doc;
         }
 
         public static JsonNode UpdateOuterBodyMetadata(

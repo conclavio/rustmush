@@ -176,6 +176,28 @@ namespace TacSim.Tests
             Assert.AreEqual("core", patchedCluster.Zone);
             Assert.AreEqual(1, patchedCluster.SpectralClasses.Count);
             Assert.AreEqual("m_type", patchedCluster.SpectralClasses[0]);
+
+            // Resolves in-document custom parent orbit_au during zone repair & exposes ParentXAu/ParentYAu
+            var customDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.sky.outer_bodies"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {
+                    ""planet_nine"": {
+                        ""kind"": ""body"",
+                        ""def"": { ""outer_kind"": ""planet"", ""orbit_au"": 6.5, ""period_days"": 6050, ""phase_deg_at_epoch"": 0, ""epoch_ic"": 73794240000, ""radius_km"": 18000, ""surface_mg"": 900, ""elements"": [[73794240000, 6.5, 0.02, 1.0, 0, 0, 0, 0.05]] }
+                    },
+                    ""nine_ring"": {
+                        ""kind"": ""body"",
+                        ""def"": { ""outer_kind"": ""asteroid_cluster"", ""parent"": ""planet_nine"", ""orbit_au"": 0.02, ""period_days"": 5.0, ""phase_deg_at_epoch"": 0, ""epoch_ic"": 73794240000, ""radius_km"": 400, ""surface_mg"": 1, ""elements"": [[73794240000, 0.02, 0.01, 0.5, 0, 0, 0, 72.0]] }
+                    }
+                }
+            }");
+            var customRepaired = TacSimOuterBodiesModel.RepairMetadata(customDoc, out _);
+            var customReport = TacSimOuterBodiesModel.Analyze(customRepaired);
+            var customById = TacSimOuterBodiesModel.IndexBodiesById(customReport.Bodies);
+            Assert.AreEqual("frontier", customById["nine_ring"].Zone);
+            var ringPos = TacSimOuterBodiesModel.BodyPositionAuAtDay(customById["nine_ring"], 0.0, customById);
+            Assert.IsTrue(ringPos.ParentXAu.HasValue && ringPos.ParentYAu.HasValue);
+            Assert.AreEqual(6.5, ringPos.ParentXAu.Value, 0.01);
         }
     }
 }

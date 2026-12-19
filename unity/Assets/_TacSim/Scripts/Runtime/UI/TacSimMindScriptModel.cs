@@ -76,9 +76,10 @@ namespace TacSim.UI
             "get", "len", "keys", "values", "contains", "is_empty", "clear"
         };
 
-        private static string StripComments(string normalizedSource, out bool hasUnclosedBlockComment)
+        private static string StripComments(string normalizedSource, out string codeNoStrings, out bool hasUnclosedBlockComment)
         {
             var sb = new StringBuilder(normalizedSource.Length);
+            var sbNoStr = new StringBuilder(normalizedSource.Length);
             bool inString = false;
             bool escaped = false;
             bool inLineComment = false;
@@ -96,6 +97,7 @@ namespace TacSim.UI
                     {
                         inLineComment = false;
                         sb.Append('\n');
+                        sbNoStr.Append('\n');
                     }
                     continue;
                 }
@@ -106,11 +108,13 @@ namespace TacSim.UI
                     {
                         inBlockComment = false;
                         sb.Append(' ');
+                        sbNoStr.Append(' ');
                         i++;
                     }
                     else if (ch == '\n')
                     {
                         sb.Append('\n');
+                        sbNoStr.Append('\n');
                     }
                     continue;
                 }
@@ -118,9 +122,25 @@ namespace TacSim.UI
                 if (inString)
                 {
                     sb.Append(ch);
-                    if (escaped) escaped = false;
-                    else if (ch == '\\') escaped = true;
-                    else if (ch == '"') inString = false;
+                    if (escaped)
+                    {
+                        escaped = false;
+                        sbNoStr.Append(ch == '\n' ? '\n' : ' ');
+                    }
+                    else if (ch == '\\')
+                    {
+                        escaped = true;
+                        sbNoStr.Append(' ');
+                    }
+                    else if (ch == '"')
+                    {
+                        inString = false;
+                        sbNoStr.Append('"');
+                    }
+                    else
+                    {
+                        sbNoStr.Append(ch == '\n' ? '\n' : ' ');
+                    }
                     continue;
                 }
 
@@ -128,6 +148,7 @@ namespace TacSim.UI
                 {
                     inString = true;
                     sb.Append(ch);
+                    sbNoStr.Append(ch);
                 }
                 else if (ch == '/' && next == '/')
                 {
@@ -138,15 +159,18 @@ namespace TacSim.UI
                 {
                     inBlockComment = true;
                     sb.Append(' ');
+                    sbNoStr.Append(' ');
                     i++;
                 }
                 else
                 {
                     sb.Append(ch);
+                    sbNoStr.Append(ch);
                 }
             }
 
             hasUnclosedBlockComment = inBlockComment;
+            codeNoStrings = sbNoStr.ToString();
             return sb.ToString();
         }
 
@@ -155,7 +179,7 @@ namespace TacSim.UI
             string text = source ?? string.Empty;
             string normalized = text.Replace("\r\n", "\n");
             string[] lines = normalized.Split('\n');
-            string codeOnly = StripComments(normalized, out bool hasUnclosedBlockComment);
+            string codeOnly = StripComments(normalized, out string codeNoStrings, out bool hasUnclosedBlockComment);
             string[] strippedLines = codeOnly.Split('\n');
             int codeLines = 0;
             for (int i = 0; i < strippedLines.Length; i++)
@@ -167,11 +191,11 @@ namespace TacSim.UI
             {
                 LineCount = lines.Length,
                 ByteCount = Encoding.UTF8.GetByteCount(text),
-                LoopCount = Regex.Matches(codeOnly, @"\b(for|while|loop)\b").Count,
-                BranchCount = Regex.Matches(codeOnly, @"\b(if|else\s+if|switch)\b").Count,
+                LoopCount = Regex.Matches(codeNoStrings, @"\b(for|while|loop)\b").Count,
+                BranchCount = Regex.Matches(codeNoStrings, @"\b(if|else\s+if|switch)\b").Count,
             };
 
-            var fnMatches = Regex.Matches(codeOnly, @"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(");
+            var fnMatches = Regex.Matches(codeNoStrings, @"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(");
             for (int i = 0; i < fnMatches.Count; i++)
             {
                 string fn = fnMatches[i].Groups[1].Value;
@@ -180,14 +204,14 @@ namespace TacSim.UI
             }
             analysis.HasThinkFn = analysis.Functions.Contains("think");
 
-            var memMatches = Regex.Matches(codeOnly, @"\bthis\.([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|\+=|-=|\*=|/=)");
+            var memMatches = Regex.Matches(codeNoStrings, @"\bthis\.([A-Za-z_][A-Za-z0-9_]*)\s*(?:=(?!=)|\+=|-=|\*=|/=)");
             for (int i = 0; i < memMatches.Count; i++)
             {
                 string key = memMatches[i].Groups[1].Value;
                 if (!string.IsNullOrEmpty(key) && !analysis.MemoryKeys.Contains(key))
                     analysis.MemoryKeys.Add(key);
             }
-            var memBracketMatches = Regex.Matches(codeOnly, @"\bthis\s*\[\s*""([^""]+)""\s*\]\s*(?:=|\+=|-=|\*=|/=)");
+            var memBracketMatches = Regex.Matches(codeOnly, @"\bthis\s*\[\s*""([^""]+)""\s*\]\s*(?:=(?!=)|\+=|-=|\*=|/=)");
             for (int i = 0; i < memBracketMatches.Count; i++)
             {
                 string key = memBracketMatches[i].Groups[1].Value;
@@ -209,7 +233,7 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(key) && !analysis.CardParams.Contains(key))
                     analysis.CardParams.Add(key);
             }
-            var cardDotMatches = Regex.Matches(codeOnly, @"\bcard\.([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*\()");
+            var cardDotMatches = Regex.Matches(codeNoStrings, @"\bcard\.([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*\()");
             for (int i = 0; i < cardDotMatches.Count; i++)
             {
                 string key = cardDotMatches[i].Groups[1].Value;
@@ -219,17 +243,17 @@ namespace TacSim.UI
 
             for (int i = 0; i < ForbiddenCalls.Length; i++)
             {
-                if (Regex.IsMatch(codeOnly, @"\b" + ForbiddenCalls[i] + @"\s*\("))
+                if (Regex.IsMatch(codeNoStrings, @"\b" + ForbiddenCalls[i] + @"\s*\("))
                     analysis.ForbiddenSymbols.Add(ForbiddenCalls[i]);
             }
-            if (Regex.IsMatch(codeOnly, @"^\s*import\b", RegexOptions.Multiline) && !analysis.ForbiddenSymbols.Contains("import"))
+            if (Regex.IsMatch(codeNoStrings, @"^\s*import\b", RegexOptions.Multiline) && !analysis.ForbiddenSymbols.Contains("import"))
                 analysis.ForbiddenSymbols.Add("import");
-            if (Regex.IsMatch(codeOnly, @"^\s*export\b", RegexOptions.Multiline) && !analysis.ForbiddenSymbols.Contains("export"))
+            if (Regex.IsMatch(codeNoStrings, @"^\s*export\b", RegexOptions.Multiline) && !analysis.ForbiddenSymbols.Contains("export"))
                 analysis.ForbiddenSymbols.Add("export");
 
             for (int i = 0; i < KnownApis.Length; i++)
             {
-                if (Regex.IsMatch(codeOnly, @"\b" + KnownApis[i] + @"\s*\("))
+                if (Regex.IsMatch(codeNoStrings, @"\b" + KnownApis[i] + @"\s*\("))
                     analysis.ApiCalls.Add(KnownApis[i]);
             }
 
@@ -243,7 +267,7 @@ namespace TacSim.UI
 
             double baseOps = codeLines * 8.0 + analysis.BranchCount * 12.0 + analysis.ApiCalls.Count * 25.0;
             double loopWeight = analysis.LoopCount == 0 ? 1.0 : 1.0 + analysis.LoopCount * 0.85;
-            analysis.EstimatedOps = (int)Math.Round(baseOps * loopWeight);
+            analysis.EstimatedOps = (int)Math.Round(baseOps * loopWeight, MidpointRounding.AwayFromZero);
 
             (string cls, string lbl, int cap, double tick, int memCap, int lineCap)[] tiers =
             {
@@ -255,7 +279,7 @@ namespace TacSim.UI
             for (int i = 0; i < tiers.Length; i++)
             {
                 var t = tiers[i];
-                double util = Math.Round((analysis.EstimatedOps / (double)t.cap) * 100.0, 1);
+                double util = Math.Round((analysis.EstimatedOps / (double)t.cap) * 100.0, 1, MidpointRounding.AwayFromZero);
                 bool fits = analysis.EstimatedOps <= t.cap && analysis.MemoryKeys.Count <= t.memCap;
                 analysis.CoreFits.Add(new StudioCoreClassFit
                 {
@@ -276,7 +300,7 @@ namespace TacSim.UI
                 analysis.Warnings.Add("Unclosed /* block comment detected; script will fail compilation.");
             if (!analysis.HasThinkFn)
                 analysis.Warnings.Add("Missing required `fn think(v, c)` entry point.");
-            if (Regex.IsMatch(codeOnly, @"\bloop\s*\{"))
+            if (Regex.IsMatch(codeNoStrings, @"\bloop\s*\{"))
                 analysis.Warnings.Add("Unbounded `loop {}` detected; prefer bounded `for` iteration over contacts/weapons.");
             if (analysis.ForbiddenSymbols.Count > 0)
                 analysis.Warnings.Add($"Sandbox-disabled symbol(s) detected ({string.Join(", ", analysis.ForbiddenSymbols)}); script will fail seal or fault at runtime.");

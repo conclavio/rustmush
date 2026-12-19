@@ -206,6 +206,38 @@ namespace TacSim.Tests
             var triadAfter = TacSimMindEnvelopeModel.AuditDoctrineTriad(cleanScript, fixedEnv, syncedMan);
             Assert.AreEqual(100, triadAfter.Score);
             Assert.AreEqual(0, triadAfter.Findings.Count);
+
+            // Off-step slider max/default snap, omitted choice default fallback, ComparisonRows, and dup functions with missing think
+            var offStepEnv = JsonNode.Parse(@"{
+                ""schema"": {
+                    ""sections"": [{
+                        ""id"": ""s1"", ""label"": ""S1"", ""station"": ""helm"",
+                        ""fields"": [
+                            { ""id"": ""range_m"", ""label"": ""Range"", ""widget"": { ""kind"": ""slider"", ""min"": 0, ""max"": 105, ""step"": 10, ""default"": 25 } },
+                            { ""id"": ""posture"", ""label"": ""Posture"", ""widget"": { ""kind"": ""choice"", ""choices"": [""hold"", ""orbit""] } }
+                        ]
+                    }]
+                },
+                ""presets"": { ""A"": { ""range_m"": 105, ""posture"": ""hold"" }, ""B"": { ""range_m"": 50, ""posture"": ""orbit"" } },
+                ""declared_class"": ""I""
+            }");
+            var offRep = TacSimMindEnvelopeModel.AnalyzeEnvelope(offStepEnv);
+            Assert.IsFalse(offRep.Findings.Exists(f => f.Code == "CHOICE_DEFAULT_INVALID"));
+            Assert.AreEqual(2, offRep.ComparisonRows.Count);
+            Assert.IsTrue(offRep.ComparisonRows[0].DiffersAcrossPresets);
+            var snapped = TacSimMindEnvelopeModel.ClampAndSyncPresets(offStepEnv, out int snapFixes);
+            Assert.GreaterOrEqual(snapFixes, 3);
+            var snappedRep = TacSimMindEnvelopeModel.AnalyzeEnvelope(snapped);
+            Assert.AreEqual(100, snappedRep.Score);
+            Assert.AreEqual(100.0, snappedRep.Fields[0].Max, 0.001);
+
+            var dupMan = JsonNode.Parse(@"{ ""name"": ""Dup"", ""content_id"": ""house.dup"", ""declared_class"": ""I"", ""ops_ceiling"": 1500, ""functions"": [""helper"", ""helper""], ""memory_keys"": [""goal"", """", ""goal""] }");
+            var fixedDupMan = TacSimMindEnvelopeModel.RepairDoctrineManifest(dupMan, out int dupManFixes);
+            Assert.GreaterOrEqual(dupManFixes, 3);
+            var dupManRep = TacSimMindEnvelopeModel.AnalyzeDoctrineManifest(fixedDupMan);
+            CollectionAssert.AreEqual(new[] { "helper", "think" }, dupManRep.Functions);
+            CollectionAssert.AreEqual(new[] { "goal" }, dupManRep.MemoryKeys);
+            Assert.AreEqual(0, dupManRep.Warnings.Count);
         }
     }
 }

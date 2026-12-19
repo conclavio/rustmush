@@ -87,4 +87,46 @@ describe("auditCabTemplates & repairCabTemplateConflicts", () => {
     expect(after.errorCount).toBe(0);
     expect(after.duplicateUnits).toHaveLength(0);
   });
+
+  it("repairs non-positive workshop tariff rates and broken cab interior room anchors", () => {
+    const zeroRateTariff: JsonValue = {
+      version: 1,
+      tariff: {
+        cost_per_structural_point_repair: 0,
+        duration_ic_per_structural_point_repair: 36,
+        base_cost_reconstruct_section: 80000,
+        base_duration_ic_reconstruct_section: 28800,
+        cost_repair_component: -5,
+        duration_ic_repair_component: 7200,
+        labor_cost_replace_component: 40000,
+        duration_ic_replace_component: 14400,
+        cost_per_ammo_round: 0,
+        duration_ic_rearm_component: 1800,
+        min_multiplier_permille: 500,
+        max_multiplier_permille: 2000,
+      },
+    };
+    const { doc: fixedTariff, fixedCount: tFixes } = clampTariffToBayCeiling(zeroRateTariff);
+    expect(tFixes).toBe(3);
+    expect(auditWorkshopTariff(fixedTariff).errorCount).toBe(0);
+
+    const badAnchorCab: JsonValue = {
+      version: 1,
+      templates: {
+        scout_cab: {
+          applies: ["tacsim.unit.scout"],
+          logistics: { berths: 1, occupant_allowance_kg: 100, payload_ceiling_kg: 220 },
+          interior: {
+            space: "missing_cab",
+            store: "missing_locker",
+            rooms: [{ id: "cockpit" }],
+          },
+        },
+      },
+    };
+    expect(auditCabTemplates(badAnchorCab).findings.some((f) => f.code === "MISSING_INTERIOR_ANCHORS")).toBe(true);
+    const { doc: fixedCab, fixedCount: cFixes } = repairCabTemplateConflicts(badAnchorCab);
+    expect(cFixes).toBe(2);
+    expect(auditCabTemplates(fixedCab).findings).toHaveLength(0);
+  });
 });

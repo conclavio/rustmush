@@ -131,4 +131,18 @@ describe("pack-dependency-dag", () => {
     expect(clean.cyclePackIds).toEqual([]);
     expect(clean.publishOrder).toEqual(["pack.base", "pack.self"]);
   });
+
+  it("excludes non-cycle downstream dependents from cyclePackIds and keeps self-cyclic roots at layer 0", () => {
+    const graph: Array<{ id: string; repoPath: string; currentDoc: JsonValue }> = [
+      { id: "pack.a", repoPath: "a.json", currentDoc: makePack("pack.a", 1, [{ id: "pack.b", version: 1 }]) },
+      { id: "pack.b", repoPath: "b.json", currentDoc: makePack("pack.b", 1, [{ id: "pack.a", version: 1 }]) },
+      { id: "pack.c", repoPath: "c.json", currentDoc: makePack("pack.c", 1, [{ id: "pack.a", version: 1 }]) },
+      { id: "pack.solo_self", repoPath: "s.json", currentDoc: makePack("pack.solo_self", 1, [{ id: "pack.solo_self", version: 1 }]) },
+    ];
+    const dag = buildPackDependencyDag(graph);
+    expect(dag.cyclePackIds).toEqual(["pack.a", "pack.b", "pack.solo_self"]);
+    expect(dag.nodes.find((n) => n.id === "pack.c")?.inCycle).toBe(false);
+    expect(dag.publishOrder).toEqual([]);
+    expect(dag.nodes.find((n) => n.id === "pack.solo_self")?.layer).toBe(0);
+  });
 });
