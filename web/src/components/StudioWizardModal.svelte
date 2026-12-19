@@ -1,8 +1,11 @@
 <script lang="ts">
   // One-Click Content Creation Wizard modal for generating new Stations,
-  // Ships / Combat Units, and Components / Recipes directly into the Workspace.
+  // Ships / Combat Units, Unit Looks, Components / Recipes, and Storefronts
+  // directly into the Workspace.
+  import { onMount } from "svelte";
   import {
     buildNewComponentDraft,
+    buildNewLookDraft,
     buildNewStationDraft,
     buildNewUnitDraft,
     type ComponentArchetype,
@@ -15,15 +18,19 @@
     validateStorefrontBundle,
   } from "$lib/content/storefront-bundle";
 
+  export type WizardDomain = "station" | "unit" | "look" | "component" | "storefront";
+
   let {
     onGenerate,
     onClose,
+    initialDomain = "station",
   }: {
     onGenerate: (result: WizardResult) => void;
     onClose: () => void;
+    initialDomain?: WizardDomain;
   } = $props();
 
-  let domain = $state<"station" | "unit" | "component" | "storefront">("station");
+  let domain = $state<WizardDomain>("station");
   let slug = $state<string>("vesta_outpost");
   let title = $state<string>("Vesta Outpost");
   let stationArchetype = $state<StationArchetype>("orbital_hub");
@@ -32,6 +39,14 @@
   let includeRegionPack = $state<boolean>(false);
   let unitArchetype = $state<UnitArchetype>("corvette");
   let componentArchetype = $state<ComponentArchetype>("weapon");
+
+  // Unit Look fields
+  let lookUnitId = $state<string>("tacsim.unit.vanguard_tank");
+  let lookShortCode = $state<string>("VGD");
+  let lookSpriteKind = $state<"vehicle" | "walker" | "drone">("vehicle");
+  let lookSectionsText = $state<string>("hull, turret");
+  let lookWeaponsText = $state<string>("cannon_105, coax_mg");
+  let lookIncludeSprites = $state<boolean>(true);
 
   // Storefront 3-file bundle fields
   let sfStationSlug = $state<string>("ceres_freeport");
@@ -67,7 +82,7 @@
       : null,
   );
 
-  function switchDomain(next: "station" | "unit" | "component" | "storefront"): void {
+  function switchDomain(next: WizardDomain): void {
     domain = next;
     if (next === "station") {
       slug = "vesta_outpost";
@@ -75,6 +90,15 @@
     } else if (next === "unit") {
       slug = "clipper_mk1";
       title = "Clipper Fast Hauler";
+    } else if (next === "look") {
+      slug = "vanguard_tank";
+      title = "Vanguard Tank";
+      lookUnitId = "tacsim.unit.vanguard_tank";
+      lookShortCode = "VGD";
+      lookSpriteKind = "vehicle";
+      lookSectionsText = "hull, turret";
+      lookWeaponsText = "cannon_105, coax_mg";
+      lookIncludeSprites = true;
     } else if (next === "storefront") {
       slug = "belt_alloys_factor";
       title = "Belt Alloys Factor";
@@ -82,6 +106,19 @@
       slug = "rail_75";
       title = "75 mm railgun";
     }
+  }
+
+  onMount(() => {
+    if (initialDomain !== "station") {
+      switchDomain(initialDomain);
+    }
+  });
+
+  function parseCsvList(raw: string): string[] {
+    return raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
   }
 
   function submitWizard(): void {
@@ -102,6 +139,21 @@
           slug,
           label: title,
           archetype: unitArchetype,
+        }),
+      );
+    } else if (domain === "look") {
+      const sections = parseCsvList(lookSectionsText);
+      const weaponSlots = parseCsvList(lookWeaponsText);
+      onGenerate(
+        buildNewLookDraft({
+          slug,
+          label: title,
+          unitId: lookUnitId.trim() || undefined,
+          shortCode: lookShortCode.trim() || undefined,
+          sections: sections.length > 0 ? sections : undefined,
+          weaponSlots: weaponSlots.length > 0 ? weaponSlots : undefined,
+          spriteKind: lookSpriteKind,
+          includeStarterSprites: lookIncludeSprites,
         }),
       );
     } else if (domain === "storefront") {
@@ -164,6 +216,14 @@
     <button
       type="button"
       class="pill"
+      class:active={domain === "look"}
+      onclick={() => switchDomain("look")}
+    >
+      New Unit Look
+    </button>
+    <button
+      type="button"
+      class="pill"
       class:active={domain === "component"}
       onclick={() => switchDomain("component")}
     >
@@ -222,6 +282,35 @@
           <option value="assault_biped">Assault Biped Walker</option>
           <option value="drone">Automated Drone</option>
         </select>
+      </label>
+    {:else if domain === "look"}
+      <label class="field-label">
+        <span>Bound Unit ID</span>
+        <input type="text" bind:value={lookUnitId} />
+      </label>
+      <label class="field-label">
+        <span>Short Map Badge (1–4 chars)</span>
+        <input type="text" maxlength="4" bind:value={lookShortCode} />
+      </label>
+      <label class="field-label">
+        <span>Silhouette &amp; Sprite Archetype</span>
+        <select bind:value={lookSpriteKind}>
+          <option value="vehicle">Tracked / Wheeled Vehicle (top view)</option>
+          <option value="walker">Biped Walker (upright view)</option>
+          <option value="drone">Automated Drone (top view)</option>
+        </select>
+      </label>
+      <label class="field-label">
+        <span>Paper-Doll Sections (comma-separated)</span>
+        <input type="text" bind:value={lookSectionsText} />
+      </label>
+      <label class="field-label">
+        <span>Weapon Muzzle Slots (comma-separated)</span>
+        <input type="text" bind:value={lookWeaponsText} />
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" bind:checked={lookIncludeSprites} />
+        <span>Also generate starter 4-facing sprite sheet synced to weapon muzzles</span>
       </label>
     {:else if domain === "storefront"}
       <label class="field-label">

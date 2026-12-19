@@ -168,5 +168,62 @@ namespace TacSim.Tests
             Assert.AreEqual(0, after.OutOfZoneSpawnCount);
             Assert.AreEqual(0, after.InvalidModeCount);
         }
+
+        [Test]
+        public void FlagsDuplicateWaypointEdgeAndShrinksHoldRadiusToClearEntryZoneOverlap()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.overlap"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.arena.overlap"": {
+                        ""kind"": ""arena"",
+                        ""def"": {
+                            ""label"": ""Overlap Arena"",
+                            ""cols"": 256,
+                            ""rows"": 256,
+                            ""cell_cm"": 1000,
+                            ""entry_zones"": [
+                                { ""team"": ""red"", ""x0"": 0, ""y0"": 0, ""x1"": 15, ""y1"": 255 },
+                                { ""team"": ""blue"", ""x0"": 240, ""y0"": 0, ""x1"": 255, ""y1"": 255 }
+                            ],
+                            ""key_spots"": [{ ""name"": ""West Ridge"", ""x"": 18, ""y"": 100 }],
+                            ""waypoints"": {
+                                ""nodes"": [
+                                    { ""id"": ""muster_red"", ""x"": 8, ""y"": 100 },
+                                    { ""id"": ""ridge"", ""x"": 18, ""y"": 100 },
+                                    { ""id"": ""muster_blue"", ""x"": 248, ""y"": 100 }
+                                ],
+                                ""edges"": [
+                                    [""muster_red"", ""ridge""],
+                                    [""ridge"", ""muster_red""],
+                                    [""ridge"", ""muster_blue""]
+                                ]
+                            },
+                            ""modes"": [{ ""mode"": ""hold"", ""spot"": ""West Ridge"", ""radius_cells"": 6, ""hold_ms"": 120000 }],
+                            ""tanks"": [
+                                { ""id"": ""red_1"", ""name"": ""Red 1"", ""team"": ""red"", ""x"": 8, ""y"": 100, ""heading_mdeg"": 90000, ""unit"": ""tacsim.unit.line_tank"" },
+                                { ""id"": ""blue_1"", ""name"": ""Blue 1"", ""team"": ""blue"", ""x"": 248, ""y"": 100, ""heading_mdeg"": 270000, ""unit"": ""tacsim.unit.line_tank"" }
+                            ]
+                        }
+                    }
+                }
+            }");
+
+            var before = TacSimArenaRouteAuditModel.Analyze(doc);
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "DUPLICATE_WAYPOINT_EDGE"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "HOLD_OVERLAPS_ENTRY_ZONE"));
+
+            var healed = TacSimArenaRouteAuditModel.HealGraphAndSpawns(doc, out int fixedCount);
+            Assert.AreEqual(2, fixedCount);
+            Assert.AreEqual(2, healed["entries"]["tacsim.arena.overlap"]["def"]["modes"][0].Int("radius_cells", 0));
+
+            var after = TacSimArenaRouteAuditModel.Analyze(healed);
+            Assert.AreEqual(0, after.ErrorCount);
+            Assert.IsFalse(after.Findings.Exists(f => f.Code == "DUPLICATE_WAYPOINT_EDGE"));
+            Assert.IsFalse(after.Findings.Exists(f => f.Code == "HOLD_OVERLAPS_ENTRY_ZONE"));
+
+            TacSimArenaRouteAuditModel.HealGraphAndSpawns(healed, out int secondPass);
+            Assert.AreEqual(0, secondPass);
+        }
     }
 }

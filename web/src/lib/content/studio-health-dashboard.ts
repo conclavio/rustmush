@@ -223,6 +223,9 @@ export function buildStudioExecutiveDashboard(
   };
 
   // 4. Components & Economy
+  const isComponentPack = (family: string): boolean =>
+    family === "component" || family === "components";
+  const componentPacks = packs.filter((p) => isComponentPack(p.family));
   const invalidPriceGoods = goods.filter((g) => (g.reference_major ?? 0) <= 0);
   const econErrors =
     econFindings.filter((f) => f.severity === "error").length +
@@ -234,13 +237,13 @@ export function buildStudioExecutiveDashboard(
     label: "Components & Economy",
     score: econScore,
     grade: gradeForScore(econScore),
-    headlineMetric: `${goods.length} goods · ${packs.filter((p) => p.family === "components").length} packs`,
+    headlineMetric: `${goods.length} goods · ${componentPacks.length} packs`,
     errorCount: econErrors,
     warningCount: econWarns,
     focusPackId:
       econFindings[0]?.pack_id ??
       (invalidPriceGoods.length > 0 ? "market/goods.json" : null) ??
-      packs.find((p) => p.family === "components")?.id ??
+      componentPacks[0]?.id ??
       null,
     topIssue:
       econFindings[0]?.message ??

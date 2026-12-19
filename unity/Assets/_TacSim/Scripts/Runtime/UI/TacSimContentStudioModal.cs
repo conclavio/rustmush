@@ -429,6 +429,27 @@ namespace TacSim.UI
             ApplyWizardResult(TacSimContentWizardModel.BuildNewComponentDraft(slug, label, archetype));
         }
 
+        public void CreateNewLookFromWizard(
+            string slug = "vanguard_tank",
+            string label = "Vanguard Tank",
+            string unitId = null,
+            string shortCode = null,
+            IReadOnlyList<string> sections = null,
+            IReadOnlyList<string> weaponSlots = null,
+            string spriteKind = "vehicle",
+            bool includeStarterSprites = true)
+        {
+            ApplyWizardResult(TacSimContentWizardModel.BuildNewLookDraft(
+                slug,
+                label,
+                unitId,
+                shortCode,
+                sections,
+                weaponSlots,
+                spriteKind,
+                includeStarterSprites));
+        }
+
         public void CreateStorefrontBundleFromWizard(
             string stationSlug = "ceres_freeport",
             string portId = "ceres_port",
@@ -577,6 +598,8 @@ namespace TacSim.UI
             int n = Workspace.Count + 1;
             if (ActiveTab == ContentStudioTab.Units)
                 CreateNewUnitFromWizard("custom_ship_" + n, "Custom Ship " + n, "corvette");
+            else if (ActiveTab == ContentStudioTab.Looks)
+                CreateNewLookFromWizard("custom_look_" + n, "Custom Look " + n);
             else if (ActiveTab == ContentStudioTab.Components)
                 CreateNewComponentFromWizard("custom_weapon_" + n, "Custom Weapon " + n, "weapon");
             else
