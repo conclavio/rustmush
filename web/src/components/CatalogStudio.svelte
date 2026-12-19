@@ -84,8 +84,11 @@
     normalizeSpaceMountBounds,
   } from "$lib/content/space-mount-ballistics";
   import {
+    SENSOR_EW_PRESETS,
     analyzeSensorEwMatrix,
+    applySensorEwPreset,
     normalizeSensorCounterBounds,
+    simulateSensorDetectionEnvelope,
   } from "$lib/content/sensor-ew-matrix";
   import {
     auditGroundWeaponDef,
@@ -134,6 +137,8 @@
   let refitOperatorMult = $state<number>(1200);
   let refitStructuralPts = $state<number>(150);
   let refitReplacedParts = $state<number>(1);
+  let sensorEnvJamPods = $state<number>(1);
+  let sensorEnvHasFilter = $state<boolean>(false);
 
   function commitBoundedInt(
     raw: string,
@@ -1090,6 +1095,11 @@
                 {/if}
               {/if}
             </div>
+            {@const sensorEnv = simulateSensorDetectionEnvelope(
+              def as JsonValue,
+              sensorEnvJamPods,
+              sensorEnvHasFilter,
+            )}
             <div class="calc-box" data-testid="sensor-ew-matrix">
               <div class="calc-head">
                 <strong>
@@ -1112,10 +1122,53 @@
                   </button>
                 {/if}
               </div>
+              <div class="mind-chip-row" aria-label="Sensor and counter-detection presets">
+                {#each SENSOR_EW_PRESETS as preset (preset.id)}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      onChange(applySensorEwPreset(documentJson, activeRuleEntry.id, preset.id));
+                    }}
+                  >
+                    {preset.shortLabel}
+                  </button>
+                {/each}
+              </div>
               <div class="band-list">
                 {#each ewReport.scenarios as sc (sc.id)}
                   <span class="band-pill">
                     <strong>{sc.label}:</strong> {sc.rangeM} m ({sc.lightWoodsPierced ? "pierces light woods" : "blocked by woods"})
+                  </span>
+                {/each}
+              </div>
+              <div class="mind-chip-row" aria-label="Terrain jamming envelope controls">
+                <span>Jam Pods:</span>
+                {#each [0, 1, 2] as podCount (podCount)}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => (sensorEnvJamPods = podCount)}
+                  >
+                    {podCount}x Jam{sensorEnvJamPods === podCount ? " ✓" : ""}
+                  </button>
+                {/each}
+                <button
+                  type="button"
+                  class="mini-btn"
+                  onclick={() => (sensorEnvHasFilter = !sensorEnvHasFilter)}
+                >
+                  Filter: {sensorEnvHasFilter ? "On" : "Off"}
+                </button>
+                <span class="band-pill" data-testid="sensor-envelope-summary">
+                  Budget {sensorEnv.attenuationBudget} · Sig {sensorEnv.effectiveSigPermille}‰ · {sensorEnv.piercedCoverCount}/6 cover
+                </span>
+              </div>
+              <div class="band-list" aria-label="Terrain detection envelope">
+                {#each sensorEnv.rows as row (row.terrain)}
+                  <span class="band-pill">
+                    {row.terrain}: {row.movingRangeM}m / {row.stoppedRangeM}m ({row.piercesCover ? "pierce" : "blocked"})
                   </span>
                 {/each}
               </div>

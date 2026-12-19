@@ -59,6 +59,9 @@ namespace TacSim.UI
         public StudioSpaceMountBallisticsReport LastSpaceMountBallistics { get; private set; }
         public StudioGroundWeaponAuditReport LastGroundWeaponAudit { get; private set; }
         public StudioSensorEwReport LastSensorEwReport { get; private set; }
+        public TacSimSensorEwMatrixModel.StudioSensorEnvelopeReport LastSensorEnvelope { get; private set; }
+        public int SensorEnvelopeJamPods { get; private set; } = 1;
+        public bool SensorEnvelopeHasFilter { get; private set; }
         public StudioGoodsAuditReport LastGoodsAudit { get; private set; }
         public StudioWorkshopTariffAuditReport LastWorkshopAudit { get; private set; }
         public TacSimWorkshopCabAuditModel.StudioFleetRefitBill LastFleetRefitEstimate { get; private set; }
@@ -320,6 +323,12 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(preset)) TriggerApplyPowerPlantPreset(preset);
                     return;
                 }
+                if (kind == "sensor")
+                {
+                    string preset = slot == 1 ? "visual_mk1" : slot == 2 ? "thermal_mk1" : slot == 3 ? "ecm_mk1" : slot == 4 ? "eccm_mk1" : string.Empty;
+                    if (!string.IsNullOrEmpty(preset)) TriggerApplySensorEwPreset(preset);
+                    return;
+                }
             }
             else if (_shape == ComponentDocShape.GoodsTable && !string.IsNullOrEmpty(_entryId))
             {
@@ -430,9 +439,12 @@ namespace TacSim.UI
                 var prof = TacSimComponentStudioModel.ComputeSensorProfile(def);
                 var ew = TacSimSensorEwMatrixModel.Analyze(def);
                 LastSensorEwReport = ew;
+                var env = TacSimSensorEwMatrixModel.SimulateDetectionEnvelope(def, SensorEnvelopeJamPods, SensorEnvelopeHasFilter);
+                LastSensorEnvelope = env;
+                string envTag = $"  |  Envelope ({env.JamPodCount}x{(env.HasFilter ? "+Filter" : "")}): budget {env.AttenuationBudget}, {env.PiercedCoverCount}/6 cover";
                 if (prof.IsJammer)
                 {
-                    _telemetryText.text = $"Jamming Bubble: {prof.JammingRadiusM} m radius  |  Attenuation +{prof.JammingAttenuation}  |  Signature {prof.JammingSignaturePct}%\nVs Mk1 Sight: {ew.ClearRangeM}m -> {ew.JammedOnePodRangeM}m jammed ({ew.BurnThroughOnePodRangeM}m filtered)";
+                    _telemetryText.text = $"Jamming Bubble: {prof.JammingRadiusM} m radius  |  Attenuation +{prof.JammingAttenuation}  |  Signature {prof.JammingSignaturePct}%\nVs Mk1 Sight: {ew.ClearRangeM}m -> {ew.JammedOnePodRangeM}m jammed ({ew.BurnThroughOnePodRangeM}m filtered){envTag}";
                     _chartTitleText.text = "JAMMING ATTENUATION & SIGNATURE REDUCTION";
                     bars.Add(("Bubble Radius", Math.Min(1f, prof.JammingRadiusM / 120f), $"{prof.JammingRadiusM} m", new Color(0.84f, 0.44f, 0.24f)));
                     bars.Add(("Attenuation", Math.Min(1f, prof.JammingAttenuation / 60f), $"+{prof.JammingAttenuation}", new Color(0.86f, 0.64f, 0.22f)));
@@ -440,7 +452,7 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    _telemetryText.text = $"Sight Max Range: {prof.MaxRangeM} m  |  Share: {prof.ShareRangeM} m  |  Max Attenuation: {prof.MaxAttenuation}  |  Classify: {prof.ClassifyAfterS:0.#} s\nCounter-Detection: {ew.ClearRangeM}m clear -> {ew.JammedOnePodRangeM}m jammed -> {ew.BurnThroughOnePodRangeM}m filtered";
+                    _telemetryText.text = $"Sight Max Range: {prof.MaxRangeM} m  |  Share: {prof.ShareRangeM} m  |  Max Attenuation: {prof.MaxAttenuation}  |  Classify: {prof.ClassifyAfterS:0.#} s\nCounter-Detection: {ew.ClearRangeM}m clear -> {ew.JammedOnePodRangeM}m jammed -> {ew.BurnThroughOnePodRangeM}m filtered{envTag}";
                     _chartTitleText.text = "TERRAIN DETECTION RANGE PROFILE (MOVING / STOPPED)";
                     for (int i = 0; i < prof.TerrainPoints.Count && i < MaxBars; i++)
                     {
@@ -450,7 +462,7 @@ namespace TacSim.UI
                     }
                 }
                 _detailText.text = ew.Findings.Count > 0 ? $"{ew.Findings[0].Code}: {ew.Findings[0].Message}" : def.Str("note", string.Empty);
-                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+                SetActionLabels("Visual Mk1", "Thermal Mk1", "Jammer Mk1", "Filter Mk1");
             }
             else if (kind == "space_mount")
             {
@@ -947,6 +959,22 @@ namespace TacSim.UI
             var next = TacSimBallisticsPowerModel.ApplyPowerPlantPreset(_doc, _entryId, presetId);
             if (ReferenceEquals(next, _doc)) return false;
             _onCommitDoc?.Invoke(next, $"Applied power plant archetype preset '{presetId}' to {_entryId}.");
+            return true;
+        }
+
+        public void SetSensorEnvelopeParams(int jamPods, bool hasFilter)
+        {
+            SensorEnvelopeJamPods = Math.Max(0, Math.Min(3, jamPods));
+            SensorEnvelopeHasFilter = hasFilter;
+            if (_doc != null) Refresh(_doc, _entryId, _catalog);
+        }
+
+        public bool TriggerApplySensorEwPreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return false;
+            var next = TacSimSensorEwMatrixModel.ApplySensorEwPreset(_doc, _entryId, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied sensor/EW preset '{presetId}' to {_entryId}.");
             return true;
         }
 

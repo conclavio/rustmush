@@ -297,5 +297,237 @@ namespace TacSim.UI
             rep.Findings.Add(new StudioSensorEwFinding { Severity = sev, Code = code, Message = msg });
             if (sev == "error") rep.ErrorCount++; else rep.WarningCount++;
         }
+
+        // =========================================================================
+        // Sensor / EW Archetype Presets & Terrain Jamming Envelope Simulator (PR 153)
+        // =========================================================================
+
+        public sealed class StudioSensorTerrainEnvelopeRow
+        {
+            public string Terrain = string.Empty;
+            public int MovingRangeM;
+            public int StoppedRangeM;
+            public int TerrainOpacity;
+            public bool PiercesCover;
+        }
+
+        public sealed class StudioSensorEnvelopeReport
+        {
+            public string Role = "sight";
+            public int JamPodCount;
+            public bool HasFilter;
+            public int EffectiveSigPermille = 1000;
+            public int AttenuationBudget;
+            public int PiercedCoverCount;
+            public readonly List<StudioSensorTerrainEnvelopeRow> Rows = new List<StudioSensorTerrainEnvelopeRow>();
+        }
+
+        private static readonly (string terrain, int mov, int stp)[] VisualSigRows =
+        {
+            ("road", 1000, 1000),
+            ("ground", 1000, 900),
+            ("grass", 1000, 800),
+            ("rubble", 950, 700),
+            ("woods_light", 900, 650),
+            ("woods_heavy", 800, 500),
+        };
+
+        private static readonly (string terrain, int mov, int stp)[] ThermalSigRows =
+        {
+            ("road", 1000, 1000),
+            ("ground", 1000, 980),
+            ("grass", 1000, 960),
+            ("rubble", 1000, 950),
+            ("woods_light", 960, 920),
+            ("woods_heavy", 920, 880),
+        };
+
+        private static readonly (string terrain, int opacity)[] CanonicalTerrainOpacity =
+        {
+            ("road", 0),
+            ("ground", 0),
+            ("grass", 0),
+            ("rubble", 10),
+            ("woods_light", 25),
+            ("woods_heavy", 60),
+        };
+
+        private static JsonNode BuildSigArray((string terrain, int mov, int stp)[] rows)
+        {
+            var arr = JsonNode.NewArray();
+            for (int i = 0; i < rows.Length; i++)
+            {
+                var o = JsonNode.NewObject();
+                o["class"] = JsonNode.FromString(rows[i].terrain);
+                o["moving_permille"] = JsonNode.FromLong(rows[i].mov);
+                o["stopped_permille"] = JsonNode.FromLong(rows[i].stp);
+                arr.AsArray().Add(o);
+            }
+            return arr;
+        }
+
+        public static JsonNode ApplySensorEwPreset(JsonNode doc, string entryId, string presetId)
+        {
+            if (doc == null || !doc.IsObject || !doc["entries"].IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            var entry = doc["entries"][entryId];
+            if (!entry.IsObject || entry.Str("kind", string.Empty) != "sensor") return doc;
+
+            var next = doc.Clone();
+            var oldDef = next["entries"][entryId]["def"];
+            string note = oldDef.IsObject ? oldDef.Str("note", string.Empty) : string.Empty;
+            var def = JsonNode.NewObject();
+
+            if (string.Equals(presetId, "thermal_mk1", StringComparison.Ordinal))
+            {
+                def["label"] = JsonNode.FromString("Mk1 thermal sight");
+                def["max_range_cells"] = JsonNode.FromLong(45L);
+                def["max_attenuation"] = JsonNode.FromLong(30L);
+                def["classify_after_ms"] = JsonNode.FromLong(5000L);
+                def["sees_wrecks"] = JsonNode.FromBool(false);
+                def["share_range_cells"] = JsonNode.FromLong(30L);
+                def["signature"] = BuildSigArray(ThermalSigRows);
+                def["emission"] = JsonNode.Null;
+                def["jamming"] = JsonNode.Null;
+            }
+            else if (string.Equals(presetId, "ecm_mk1", StringComparison.Ordinal))
+            {
+                def["label"] = JsonNode.FromString("Mk1 jamming pod");
+                def["max_range_cells"] = JsonNode.FromLong(1L);
+                def["max_attenuation"] = JsonNode.FromLong(0L);
+                def["classify_after_ms"] = JsonNode.FromLong(0L);
+                def["sees_wrecks"] = JsonNode.FromBool(false);
+                def["share_range_cells"] = JsonNode.FromLong(0L);
+                def["signature"] = JsonNode.NewArray();
+                def["emission"] = JsonNode.Null;
+                var jam = JsonNode.NewObject();
+                jam["radius_cells"] = JsonNode.FromLong(6L);
+                jam["attenuation_cost"] = JsonNode.FromLong(25L);
+                jam["signature_permille"] = JsonNode.FromLong(150L);
+                def["jamming"] = jam;
+            }
+            else if (string.Equals(presetId, "eccm_mk1", StringComparison.Ordinal))
+            {
+                def["label"] = JsonNode.FromString("Mk1 counter-filter");
+                def["max_range_cells"] = JsonNode.FromLong(1L);
+                def["max_attenuation"] = JsonNode.FromLong(0L);
+                def["classify_after_ms"] = JsonNode.FromLong(0L);
+                def["sees_wrecks"] = JsonNode.FromBool(false);
+                def["share_range_cells"] = JsonNode.FromLong(0L);
+                def["signature"] = JsonNode.NewArray();
+                var em = JsonNode.NewObject();
+                em["attenuation_recovery"] = JsonNode.FromLong(25L);
+                em["signature_recovery_permille"] = JsonNode.FromLong(75L);
+                def["emission"] = em;
+                def["jamming"] = JsonNode.Null;
+            }
+            else
+            {
+                def["label"] = JsonNode.FromString("Mk1 visual sight");
+                def["max_range_cells"] = JsonNode.FromLong(60L);
+                def["max_attenuation"] = JsonNode.FromLong(40L);
+                def["classify_after_ms"] = JsonNode.FromLong(3000L);
+                def["sees_wrecks"] = JsonNode.FromBool(false);
+                def["share_range_cells"] = JsonNode.FromLong(30L);
+                def["signature"] = BuildSigArray(VisualSigRows);
+                def["emission"] = JsonNode.Null;
+                def["jamming"] = JsonNode.Null;
+            }
+
+            if (!string.IsNullOrEmpty(note)) def["note"] = JsonNode.FromString(note);
+            next["entries"][entryId]["def"] = def;
+            return next;
+        }
+
+        public static StudioSensorEnvelopeReport SimulateDetectionEnvelope(
+            JsonNode def,
+            int jamPodCount = 1,
+            bool hasFilter = false)
+        {
+            var rep = new StudioSensorEnvelopeReport
+            {
+                JamPodCount = Math.Max(0, Math.Min(3, jamPodCount)),
+                HasFilter = hasFilter,
+            };
+            bool hasJam = def != null && def.IsObject && def["jamming"].IsObject;
+            bool hasEm = def != null && def.IsObject && def["emission"].IsObject;
+            rep.Role = hasJam ? "jammer" : hasEm ? "filter" : "sight";
+
+            int maxRangeM = 600;
+            int sightAtten = RefSightAttenuation;
+            int podAttenCost = RefJamAttenuation;
+            int podSigPm = RefJamSigPermille;
+            int filterAttenRec = RefFilterAttenuation;
+            int filterSigRecPm = RefFilterSigPermille;
+
+            var sigByTerrain = new Dictionary<string, (int mov, int stp)>(StringComparer.Ordinal);
+            if (rep.Role == "sight")
+            {
+                maxRangeM = Math.Max(1, def != null && def.IsObject ? def.Int("max_range_cells", 60) : 60) * 10;
+                sightAtten = Math.Max(0, Math.Min(MaxSensorAttenuation, def != null && def.IsObject ? def.Int("max_attenuation", 0) : 0));
+                var sigArr = def != null && def.IsObject ? def["signature"].AsArray() : null;
+                if (sigArr != null)
+                {
+                    for (int i = 0; i < sigArr.Count; i++)
+                    {
+                        if (!sigArr[i].IsObject) continue;
+                        string cls = sigArr[i].Str("class", string.Empty);
+                        if (string.IsNullOrEmpty(cls)) continue;
+                        int mov = Math.Max(0, Math.Min(MaxSensorSignaturePermille, sigArr[i].Int("moving_permille", 1000)));
+                        int stp = Math.Max(0, Math.Min(MaxSensorSignaturePermille, sigArr[i].Int("stopped_permille", 1000)));
+                        sigByTerrain[cls] = (mov, stp);
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < VisualSigRows.Length; i++)
+                    sigByTerrain[VisualSigRows[i].terrain] = (VisualSigRows[i].mov, VisualSigRows[i].stp);
+                if (rep.Role == "jammer")
+                {
+                    var jam = def["jamming"];
+                    podAttenCost = Math.Max(0, Math.Min(MaxSensorAttenuation, jam.Int("attenuation_cost", 25)));
+                    podSigPm = Math.Max(0, Math.Min(MaxSensorSignaturePermille, jam.Int("signature_permille", 150)));
+                }
+                else
+                {
+                    var em = def["emission"];
+                    filterAttenRec = Math.Max(0, Math.Min(MaxSensorAttenuation, em.Int("attenuation_recovery", 0)));
+                    filterSigRecPm = Math.Max(0, Math.Min(MaxSensorSignaturePermille, em.Int("signature_recovery_permille", 0)));
+                }
+            }
+
+            int jamPm = 1000;
+            for (int i = 0; i < rep.JamPodCount; i++)
+                jamPm = (jamPm * podSigPm) / 1000;
+            rep.EffectiveSigPermille = rep.JamPodCount > 0 && hasFilter
+                ? Math.Min(1000, jamPm + filterSigRecPm)
+                : jamPm;
+            rep.AttenuationBudget = JammedAttenuationBudget(
+                sightAtten,
+                rep.JamPodCount * podAttenCost,
+                rep.JamPodCount > 0 && hasFilter ? filterAttenRec : 0);
+
+            for (int i = 0; i < CanonicalTerrainOpacity.Length; i++)
+            {
+                var t = CanonicalTerrainOpacity[i];
+                var sig = sigByTerrain.TryGetValue(t.terrain, out var found) ? found : (1000, 1000);
+                int clearMov = (maxRangeM * sig.Item1) / 1000;
+                int clearStp = (maxRangeM * sig.Item2) / 1000;
+                int movM = (clearMov * rep.EffectiveSigPermille) / 1000;
+                int stpM = (clearStp * rep.EffectiveSigPermille) / 1000;
+                bool pierces = rep.AttenuationBudget >= t.opacity;
+                if (pierces) rep.PiercedCoverCount++;
+                rep.Rows.Add(new StudioSensorTerrainEnvelopeRow
+                {
+                    Terrain = t.terrain,
+                    MovingRangeM = movM,
+                    StoppedRangeM = stpM,
+                    TerrainOpacity = t.opacity,
+                    PiercesCover = pierces,
+                });
+            }
+
+            return rep;
+        }
     }
 }

@@ -82,7 +82,12 @@ import { evaluatePrReadiness, suggestPrMetadata } from "./pr-readiness";
 import { emptyCatalog, type GoodCatalogEntry } from "./store";
 import type { LorePoolEditorModel, NpcEditorModel } from "./npc-editor";
 import { auditRelayServiceSla } from "./relay-conduct-studio";
-import { analyzeSensorEwMatrix } from "./sensor-ew-matrix";
+import {
+  analyzeSensorEwMatrix,
+  applySensorEwPreset,
+  simulateSensorDetectionEnvelope,
+  type SensorEwPresetId,
+} from "./sensor-ew-matrix";
 import { analyzeSpaceMountBallistics } from "./space-mount-ballistics";
 import {
   analyzeSpriteContrast,
@@ -1404,5 +1409,67 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(cabAfter.warnCount).toBe(0);
     expect(cabAfter.rows.find((r) => r.templateKey === "armour_cab")?.unitCount).toBe(wkSec.cabAutoAssign.armourUnitCount);
     expect(cabAfter.rows.find((r) => r.templateKey === "walker_cab")?.unitCount).toBe(wkSec.cabAutoAssign.walkerUnitCount);
+
+    // Sensor / EW Archetype Presets & Terrain Jamming Envelope Simulator (engine #35)
+    const ewSec = FIXTURE.sensorEwPresetsAndEnvelope;
+    const sensorSeed: JsonValue = {
+      manifest: { id: "tacsim.pack.sensor", version: 1, kind: "rules_definition" },
+      entries: { s: { kind: "sensor", def: {} } },
+    };
+    const presetDefs: Record<string, JsonValue> = {};
+    for (const pid of ewSec.presets as SensorEwPresetId[]) {
+      const applied = applySensorEwPreset(sensorSeed, "s", pid) as {
+        entries: { s: { def: JsonValue } };
+      };
+      presetDefs[pid] = applied.entries.s.def;
+      const rep = analyzeSensorEwMatrix(applied.entries.s.def);
+      expect(rep.errorCount, `sensor=${pid} errs`).toBe(0);
+      expect(rep.warnCount, `sensor=${pid} warns`).toBe(0);
+    }
+
+    const vClear = simulateSensorDetectionEnvelope(presetDefs.visual_mk1!, 0, false);
+    expect(vClear.effectiveSigPermille).toBe(ewSec.visualClear.effectiveSigPermille);
+    expect(vClear.attenuationBudget).toBe(ewSec.visualClear.attenuationBudget);
+    expect(vClear.piercedCoverCount).toBe(ewSec.visualClear.piercedCoverCount);
+    expect(vClear.rows.find((r) => r.terrain === "ground")?.stoppedRangeM).toBe(ewSec.visualClear.groundStoppedM);
+    expect(vClear.rows.find((r) => r.terrain === "woods_heavy")?.stoppedRangeM).toBe(ewSec.visualClear.heavyWoodsStoppedM);
+
+    const vJam1 = simulateSensorDetectionEnvelope(presetDefs.visual_mk1!, 1, false);
+    expect(vJam1.effectiveSigPermille).toBe(ewSec.visualJam1.effectiveSigPermille);
+    expect(vJam1.attenuationBudget).toBe(ewSec.visualJam1.attenuationBudget);
+    expect(vJam1.piercedCoverCount).toBe(ewSec.visualJam1.piercedCoverCount);
+    expect(vJam1.rows.find((r) => r.terrain === "ground")?.stoppedRangeM).toBe(ewSec.visualJam1.groundStoppedM);
+    expect(vJam1.rows.find((r) => r.terrain === "woods_light")?.piercesCover).toBe(ewSec.visualJam1.lightWoodsPierced);
+
+    const vJam1F = simulateSensorDetectionEnvelope(presetDefs.visual_mk1!, 1, true);
+    expect(vJam1F.effectiveSigPermille).toBe(ewSec.visualJam1Filter.effectiveSigPermille);
+    expect(vJam1F.attenuationBudget).toBe(ewSec.visualJam1Filter.attenuationBudget);
+    expect(vJam1F.piercedCoverCount).toBe(ewSec.visualJam1Filter.piercedCoverCount);
+    expect(vJam1F.rows.find((r) => r.terrain === "ground")?.stoppedRangeM).toBe(ewSec.visualJam1Filter.groundStoppedM);
+    expect(vJam1F.rows.find((r) => r.terrain === "woods_light")?.piercesCover).toBe(ewSec.visualJam1Filter.lightWoodsPierced);
+
+    const tClear = simulateSensorDetectionEnvelope(presetDefs.thermal_mk1!, 0, false);
+    expect(tClear.attenuationBudget).toBe(ewSec.thermalClear.attenuationBudget);
+    expect(tClear.piercedCoverCount).toBe(ewSec.thermalClear.piercedCoverCount);
+    expect(tClear.rows.find((r) => r.terrain === "ground")?.stoppedRangeM).toBe(ewSec.thermalClear.groundStoppedM);
+    expect(tClear.rows.find((r) => r.terrain === "woods_heavy")?.stoppedRangeM).toBe(ewSec.thermalClear.heavyWoodsStoppedM);
+
+    const tJam1 = simulateSensorDetectionEnvelope(presetDefs.thermal_mk1!, 1, false);
+    expect(tJam1.attenuationBudget).toBe(ewSec.thermalJam1.attenuationBudget);
+    expect(tJam1.piercedCoverCount).toBe(ewSec.thermalJam1.piercedCoverCount);
+    expect(tJam1.rows.find((r) => r.terrain === "ground")?.stoppedRangeM).toBe(ewSec.thermalJam1.groundStoppedM);
+    expect(tJam1.rows.find((r) => r.terrain === "rubble")?.piercesCover).toBe(ewSec.thermalJam1.rubblePierced);
+
+    const ecm2F = simulateSensorDetectionEnvelope(presetDefs.ecm_mk1!, 2, true);
+    expect(ecm2F.effectiveSigPermille).toBe(ewSec.ecmJam2Filter.effectiveSigPermille);
+    expect(ecm2F.attenuationBudget).toBe(ewSec.ecmJam2Filter.attenuationBudget);
+    expect(ecm2F.piercedCoverCount).toBe(ewSec.ecmJam2Filter.piercedCoverCount);
+    expect(ecm2F.rows.find((r) => r.terrain === "ground")?.stoppedRangeM).toBe(ewSec.ecmJam2Filter.groundStoppedM);
+
+    const eccm1F = simulateSensorDetectionEnvelope(presetDefs.eccm_mk1!, 1, true);
+    expect(eccm1F.effectiveSigPermille).toBe(ewSec.eccmJam1Filter.effectiveSigPermille);
+    expect(eccm1F.attenuationBudget).toBe(ewSec.eccmJam1Filter.attenuationBudget);
+    expect(eccm1F.piercedCoverCount).toBe(ewSec.eccmJam1Filter.piercedCoverCount);
+    expect(eccm1F.rows.find((r) => r.terrain === "ground")?.stoppedRangeM).toBe(ewSec.eccmJam1Filter.groundStoppedM);
   });
 });

@@ -536,3 +536,246 @@ export function normalizeSensorCounterBounds(
   clone.entries = entries;
   return { doc: clone as unknown as JsonValue, fixedCount };
 }
+
+// =========================================================================
+// Sensor / EW Archetype Presets & Terrain Jamming Envelope Simulator (PR 153)
+// =========================================================================
+
+export type SensorEwPresetId =
+  | "visual_mk1"
+  | "thermal_mk1"
+  | "ecm_mk1"
+  | "eccm_mk1";
+
+export interface SensorEwPresetMeta {
+  id: SensorEwPresetId;
+  shortLabel: string;
+  label: string;
+  role: SensorEwRole;
+}
+
+export const SENSOR_EW_PRESETS: ReadonlyArray<SensorEwPresetMeta> = [
+  { id: "visual_mk1", shortLabel: "Mk1 Visual", label: "Mk1 visual sight", role: "sight" },
+  { id: "thermal_mk1", shortLabel: "Mk1 Thermal", label: "Mk1 thermal sight", role: "sight" },
+  { id: "ecm_mk1", shortLabel: "Mk1 Jammer", label: "Mk1 jamming pod", role: "jammer" },
+  { id: "eccm_mk1", shortLabel: "Mk1 Filter", label: "Mk1 counter-filter", role: "filter" },
+];
+
+const VISUAL_SIGNATURE_ROWS = [
+  { class: "road", moving_permille: 1000, stopped_permille: 1000 },
+  { class: "ground", moving_permille: 1000, stopped_permille: 900 },
+  { class: "grass", moving_permille: 1000, stopped_permille: 800 },
+  { class: "rubble", moving_permille: 950, stopped_permille: 700 },
+  { class: "woods_light", moving_permille: 900, stopped_permille: 650 },
+  { class: "woods_heavy", moving_permille: 800, stopped_permille: 500 },
+];
+
+const THERMAL_SIGNATURE_ROWS = [
+  { class: "road", moving_permille: 1000, stopped_permille: 1000 },
+  { class: "ground", moving_permille: 1000, stopped_permille: 980 },
+  { class: "grass", moving_permille: 1000, stopped_permille: 960 },
+  { class: "rubble", moving_permille: 1000, stopped_permille: 950 },
+  { class: "woods_light", moving_permille: 960, stopped_permille: 920 },
+  { class: "woods_heavy", moving_permille: 920, stopped_permille: 880 },
+];
+
+const CANONICAL_TERRAIN_OPACITY: ReadonlyArray<{ terrain: string; opacity: number }> = [
+  { terrain: "road", opacity: 0 },
+  { terrain: "ground", opacity: 0 },
+  { terrain: "grass", opacity: 0 },
+  { terrain: "rubble", opacity: 10 },
+  { terrain: "woods_light", opacity: 25 },
+  { terrain: "woods_heavy", opacity: 60 },
+];
+
+export function buildSensorEwPresetDef(presetId: SensorEwPresetId): Record<string, unknown> {
+  if (presetId === "thermal_mk1") {
+    return {
+      label: "Mk1 thermal sight",
+      max_range_cells: 45,
+      max_attenuation: 30,
+      classify_after_ms: 5000,
+      sees_wrecks: false,
+      share_range_cells: 30,
+      signature: THERMAL_SIGNATURE_ROWS.map((r) => ({ ...r })),
+      emission: null,
+      jamming: null,
+    };
+  }
+  if (presetId === "ecm_mk1") {
+    return {
+      label: "Mk1 jamming pod",
+      max_range_cells: 1,
+      max_attenuation: 0,
+      classify_after_ms: 0,
+      sees_wrecks: false,
+      share_range_cells: 0,
+      signature: [],
+      emission: null,
+      jamming: {
+        radius_cells: 6,
+        attenuation_cost: 25,
+        signature_permille: 150,
+      },
+    };
+  }
+  if (presetId === "eccm_mk1") {
+    return {
+      label: "Mk1 counter-filter",
+      max_range_cells: 1,
+      max_attenuation: 0,
+      classify_after_ms: 0,
+      sees_wrecks: false,
+      share_range_cells: 0,
+      signature: [],
+      emission: {
+        attenuation_recovery: 25,
+        signature_recovery_permille: 75,
+      },
+      jamming: null,
+    };
+  }
+  return {
+    label: "Mk1 visual sight",
+    max_range_cells: 60,
+    max_attenuation: 40,
+    classify_after_ms: 3000,
+    sees_wrecks: false,
+    share_range_cells: 30,
+    signature: VISUAL_SIGNATURE_ROWS.map((r) => ({ ...r })),
+    emission: null,
+    jamming: null,
+  };
+}
+
+/** Immutably applies a canonical zero-warning Doc 16 sensor / EW preset to a rules pack entry. */
+export function applySensorEwPreset(
+  doc: JsonValue,
+  entryId: string,
+  presetId: SensorEwPresetId,
+): JsonValue {
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(clone.entries);
+  const entry = asRecord(entries[entryId]);
+  if (entry.kind !== "sensor") return doc;
+  const oldDef = asRecord(entry.def);
+  const nextDef = buildSensorEwPresetDef(presetId);
+  if (typeof oldDef.note === "string" && oldDef.note.length > 0) {
+    nextDef.note = oldDef.note;
+  }
+  entry.def = nextDef;
+  entries[entryId] = entry;
+  clone.entries = entries;
+  return clone as unknown as JsonValue;
+}
+
+export interface SensorTerrainEnvelopeRow {
+  terrain: string;
+  movingRangeM: number;
+  stoppedRangeM: number;
+  terrainOpacity: number;
+  piercesCover: boolean;
+}
+
+export interface SensorDetectionEnvelopeReport {
+  role: SensorEwRole;
+  jamPodCount: number;
+  hasFilter: boolean;
+  effectiveSigPermille: number;
+  attenuationBudget: number;
+  piercedCoverCount: number;
+  rows: SensorTerrainEnvelopeRow[];
+}
+
+/**
+ * Simulates full 6-terrain moving/stopped detection reach and cover-piercing
+ * attenuation budget under 0..3 stacked jamming pods with optional counter-filter.
+ */
+export function simulateSensorDetectionEnvelope(
+  def: JsonValue | null,
+  jamPodCount = 1,
+  hasFilter = false,
+): SensorDetectionEnvelopeReport {
+  const d = asRecord(def);
+  const hasJamming = Boolean(d.jamming && typeof d.jamming === "object");
+  const hasEmission = Boolean(d.emission && typeof d.emission === "object");
+  const role: SensorEwRole = hasJamming ? "jammer" : hasEmission ? "filter" : "sight";
+  const pods = Math.max(0, Math.min(3, Math.round(jamPodCount)));
+
+  let maxRangeM = 600;
+  let sightAtten = REF_SIGHT_ATTENUATION;
+  let podAttenCost = REF_JAM_ATTENUATION;
+  let podSigPm = REF_JAM_SIG_PERMILLE;
+  let filterAttenRec = REF_FILTER_ATTENUATION;
+  let filterSigRecPm = REF_FILTER_SIG_PERMILLE;
+
+  const sigByTerrain = new Map<string, { mov: number; stp: number }>();
+  if (role === "sight") {
+    maxRangeM = Math.max(1, Number(d.max_range_cells ?? 60)) * 10;
+    sightAtten = Math.max(0, Math.min(MAX_SENSOR_ATTENUATION, Number(d.max_attenuation ?? 0)));
+    if (Array.isArray(d.signature)) {
+      for (const rawRow of d.signature) {
+        const r = asRecord(rawRow);
+        const cls = String(r.class ?? "");
+        if (!cls) continue;
+        sigByTerrain.set(cls, {
+          mov: Math.max(0, Math.min(MAX_SENSOR_SIGNATURE_PERMILLE, Number(r.moving_permille ?? 1000))),
+          stp: Math.max(0, Math.min(MAX_SENSOR_SIGNATURE_PERMILLE, Number(r.stopped_permille ?? 1000))),
+        });
+      }
+    }
+  } else {
+    for (const r of VISUAL_SIGNATURE_ROWS) {
+      sigByTerrain.set(r.class, { mov: r.moving_permille, stp: r.stopped_permille });
+    }
+    if (role === "jammer") {
+      const jam = asRecord(d.jamming);
+      podAttenCost = Math.max(0, Math.min(MAX_SENSOR_ATTENUATION, Number(jam.attenuation_cost ?? 25)));
+      podSigPm = Math.max(0, Math.min(MAX_SENSOR_SIGNATURE_PERMILLE, Number(jam.signature_permille ?? 150)));
+    } else {
+      const em = asRecord(d.emission);
+      filterAttenRec = Math.max(0, Math.min(MAX_SENSOR_ATTENUATION, Number(em.attenuation_recovery ?? 0)));
+      filterSigRecPm = Math.max(0, Math.min(MAX_SENSOR_SIGNATURE_PERMILLE, Number(em.signature_recovery_permille ?? 0)));
+    }
+  }
+
+  let jamPm = 1000;
+  for (let i = 0; i < pods; i++) {
+    jamPm = Math.floor((jamPm * podSigPm) / 1000);
+  }
+  const effectiveSigPermille =
+    pods > 0 && hasFilter ? Math.min(1000, jamPm + filterSigRecPm) : jamPm;
+  const attenuationBudget = jammedAttenuationBudget(
+    sightAtten,
+    pods * podAttenCost,
+    pods > 0 && hasFilter ? filterAttenRec : 0,
+  );
+
+  let piercedCoverCount = 0;
+  const rows: SensorTerrainEnvelopeRow[] = CANONICAL_TERRAIN_OPACITY.map((t) => {
+    const sig = sigByTerrain.get(t.terrain) ?? { mov: 1000, stp: 1000 };
+    const clearMov = Math.floor((maxRangeM * sig.mov) / 1000);
+    const clearStp = Math.floor((maxRangeM * sig.stp) / 1000);
+    const movingRangeM = Math.floor((clearMov * effectiveSigPermille) / 1000);
+    const stoppedRangeM = Math.floor((clearStp * effectiveSigPermille) / 1000);
+    const piercesCover = attenuationBudget >= t.opacity;
+    if (piercesCover) piercedCoverCount += 1;
+    return {
+      terrain: t.terrain,
+      movingRangeM,
+      stoppedRangeM,
+      terrainOpacity: t.opacity,
+      piercesCover,
+    };
+  });
+
+  return {
+    role,
+    jamPodCount: pods,
+    hasFilter,
+    effectiveSigPermille,
+    attenuationBudget,
+    piercedCoverCount,
+    rows,
+  };
+}
