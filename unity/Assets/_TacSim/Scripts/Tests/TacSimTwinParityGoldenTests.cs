@@ -1926,6 +1926,111 @@ namespace TacSim.Tests
                 Assert.AreEqual(expFx.Int("consistencyScore", -1), audFixed.ConsistencyScore);
                 Assert.AreEqual(expFx.Int("frontAnimatedPixelDelta", -1), audFixed.Facings[0].AnimatedPixelDelta);
             }
+
+            // Workspace PR Domain Impact Matrix, Cross-Pack Companion Checks & Auto-Remediation Plan (engine #46)
+            {
+                var prImpSec = fx["prReleaseImpactAndRemediation"];
+                var stFile = new StagedContentFile
+                {
+                    Id = "neighborhood.ceres_freeport",
+                    RepoPath = "atlas/neighborhood.ceres_freeport.json",
+                    BaselinePrettyJson = @"{ ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 4, ""requires"": [] }, ""entries"": { ""room.a"": { ""def"": { ""name"": ""Old"" } } } }",
+                    CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 5, ""requires"": [] }, ""entries"": { ""room.a"": { ""def"": { ""name"": ""New"" } } } }"),
+                    IsChecked = true,
+                    Digest = "aaa111",
+                    LatchedVersion = 4,
+                    PreserveHistorical = false,
+                };
+                var unitFile = new StagedContentFile
+                {
+                    Id = "tacsim.pack.scout_new",
+                    RepoPath = "units/scout_new.json",
+                    CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.scout_new"", ""version"": 1, ""requires"": [{ ""id"": ""neighborhood.ceres_freeport"", ""version"": 4 }] }, ""entries"": { ""tacsim.unit.scout_new"": { ""def"": { ""label"": ""Scout"" } } } }"),
+                    IsChecked = false,
+                };
+                var noopFile = new StagedContentFile
+                {
+                    Id = "tacsim.quest.noop",
+                    RepoPath = "quests/noop.json",
+                    BaselinePrettyJson = @"{ ""manifest"": { ""id"": ""tacsim.quest.noop"", ""version"": 1 }, ""entries"": {} }",
+                    CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.quest.noop"", ""version"": 1 }, ""entries"": {} }"),
+                    IsChecked = true,
+                    Digest = "bbb222",
+                };
+                var mindFile = new StagedContentFile
+                {
+                    Id = "minds/patrol.rhai",
+                    RepoPath = "minds/patrol.rhai",
+                    CurrentDoc = JsonNode.Parse(@"{ ""kind"": ""mind_script"", ""source"": ""fn think() { }\n"" }"),
+                    IsChecked = true,
+                    Digest = "ccc333",
+                };
+
+                var impBefore = TacSimPrReadinessModel.AnalyzeReleaseImpact(
+                    new List<StagedContentFile> { stFile, unitFile, noopFile, mindFile });
+                var expBef = prImpSec["beforeAutoFix"];
+                var expDoms = expBef["domains"].AsArray();
+                Assert.AreEqual(expDoms.Count, impBefore.Domains.Count);
+                for (int i = 0; i < expDoms.Count; i++)
+                {
+                    Assert.AreEqual(expDoms[i].Str("domain", ""), impBefore.Domains[i].Domain);
+                    Assert.AreEqual(expDoms[i].Int("fileCount", -1), impBefore.Domains[i].FileCount);
+                    Assert.AreEqual(expDoms[i].Int("newFileCount", -1), impBefore.Domains[i].NewFileCount);
+                    Assert.AreEqual(expDoms[i].Int("highRiskCount", -1), impBefore.Domains[i].HighRiskCount);
+                }
+                var expComp = expBef["companionWarningCodes"].AsArray();
+                Assert.AreEqual(expComp.Count, impBefore.CompanionWarnings.Count);
+                for (int i = 0; i < expComp.Count; i++)
+                    Assert.AreEqual(expComp[i].AsString(""), impBefore.CompanionWarnings[i].Code);
+
+                var expCmds = expBef["recommendedCommands"].AsArray();
+                Assert.AreEqual(expCmds.Count, impBefore.RecommendedCommands.Count);
+                for (int i = 0; i < expCmds.Count; i++)
+                    Assert.AreEqual(expCmds[i].AsString(""), impBefore.RecommendedCommands[i]);
+
+                var expSteps = expBef["remediationActionIds"].AsArray();
+                Assert.AreEqual(expSteps.Count, impBefore.RemediationSteps.Count);
+                for (int i = 0; i < expSteps.Count; i++)
+                    Assert.AreEqual(expSteps[i].AsString(""), impBefore.RemediationSteps[i].ActionId);
+
+                Assert.AreEqual(expBef.Int("blockerStepCount", -1), impBefore.BlockerStepCount);
+                Assert.AreEqual(expBef.Int("autoFixableStepCount", -1), impBefore.AutoFixableStepCount);
+                Assert.AreEqual(expBef["latchedMissingSnapshotIds"].AsArray()[0].AsString(""), impBefore.LatchedMissingSnapshotIds[0]);
+                Assert.IsTrue(TacSimPrReadinessModel.ComposeVerificationMarkdown(impBefore).Contains("cargo test -p tacsim --test unit_catalog"));
+
+                stFile.PreserveHistorical = true;
+                unitFile.CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.scout_new"", ""version"": 1, ""requires"": [{ ""id"": ""neighborhood.ceres_freeport"", ""version"": 5 }] }, ""entries"": { ""tacsim.unit.scout_new"": { ""def"": { ""label"": ""Scout"" } } } }");
+                unitFile.IsChecked = true;
+                unitFile.Digest = "ddd444";
+                var cleanImpPf = new ContentPrPreflightResponse
+                {
+                    Ok = true,
+                    BaseBranch = "main",
+                    BaseSha = "abc1234",
+                    HasConflicts = false,
+                    HasErrors = false,
+                };
+                var impAfter = TacSimPrReadinessModel.AnalyzeReleaseImpact(
+                    new List<StagedContentFile> { stFile, unitFile, mindFile }, null, null, cleanImpPf);
+                var expAft = prImpSec["afterRemediation"];
+                var expDomNames = expAft["domainNames"].AsArray();
+                Assert.AreEqual(expDomNames.Count, impAfter.Domains.Count);
+                for (int i = 0; i < expDomNames.Count; i++)
+                    Assert.AreEqual(expDomNames[i].AsString(""), impAfter.Domains[i].Domain);
+                var expAftComp = expAft["companionWarningCodes"].AsArray();
+                Assert.AreEqual(expAftComp.Count, impAfter.CompanionWarnings.Count);
+                for (int i = 0; i < expAftComp.Count; i++)
+                    Assert.AreEqual(expAftComp[i].AsString(""), impAfter.CompanionWarnings[i].Code);
+                var expAftSteps = expAft["remediationActionIds"].AsArray();
+                Assert.AreEqual(expAftSteps.Count, impAfter.RemediationSteps.Count);
+                for (int i = 0; i < expAftSteps.Count; i++)
+                    Assert.AreEqual(expAftSteps[i].AsString(""), impAfter.RemediationSteps[i].ActionId);
+                Assert.AreEqual(expAft.Int("blockerStepCount", -1), impAfter.BlockerStepCount);
+                Assert.AreEqual(expAft.Int("autoFixableStepCount", -1), impAfter.AutoFixableStepCount);
+                Assert.AreEqual(expAft.Str("readinessVerdict", ""), impAfter.Readiness.Verdict);
+                Assert.AreEqual(expAft.Int("readinessScore", -1), impAfter.Readiness.Score);
+                Assert.AreEqual(expAft.Int("historicalSnapshotCount", -1), impAfter.Readiness.HistoricalSnapshotCount);
+            }
         }
     }
 }

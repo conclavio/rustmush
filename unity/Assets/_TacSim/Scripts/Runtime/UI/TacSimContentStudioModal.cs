@@ -958,6 +958,18 @@ namespace TacSim.UI
 
         public StudioPrReadinessReport EvaluateWorkspacePrReadiness()
         {
+            var cb = CollectCodeBoundNpcIds();
+            return TacSimPrReadinessModel.Evaluate(Workspace.GetAllFiles(), Catalog?.Packs, cb, LastPreflightResult);
+        }
+
+        public StudioPrReleaseImpactReport AnalyzeWorkspacePrImpact()
+        {
+            var cb = CollectCodeBoundNpcIds();
+            return TacSimPrReadinessModel.AnalyzeReleaseImpact(Workspace.GetAllFiles(), Catalog?.Packs, cb, LastPreflightResult);
+        }
+
+        private List<string> CollectCodeBoundNpcIds()
+        {
             var cb = new List<string>();
             if (Catalog != null && Catalog.Npcs != null)
             {
@@ -966,13 +978,50 @@ namespace TacSim.UI
                     if (Catalog.Npcs[i].CodeBound) cb.Add(Catalog.Npcs[i].EntryId);
                 }
             }
-            return TacSimPrReadinessModel.Evaluate(Workspace.GetAllFiles(), Catalog?.Packs, cb, LastPreflightResult);
+            return cb;
         }
 
         public string ComposeWorkspacePrReleaseNotes()
         {
-            var rep = EvaluateWorkspacePrReadiness();
-            return TacSimPrReadinessModel.ComposeStructuredPrBody(Workspace.GetAllFiles(), rep);
+            var impact = AnalyzeWorkspacePrImpact();
+            return TacSimPrReadinessModel.ComposeStructuredPrBody(Workspace.GetAllFiles(), impact.Readiness, impact);
+        }
+
+        public string ComposeWorkspaceVerificationCommands()
+        {
+            var impact = AnalyzeWorkspacePrImpact();
+            return string.Join("\n", impact.RecommendedCommands);
+        }
+
+        public int AutoRemediateWorkspacePrIssues(out int enabledSnapshots, out int prunedFiles, out int syncedPins)
+        {
+            enabledSnapshots = 0;
+            prunedFiles = 0;
+            syncedPins = 0;
+            var impact = AnalyzeWorkspacePrImpact();
+            if (impact == null) return 0;
+
+            for (int i = 0; i < impact.LatchedMissingSnapshotIds.Count; i++)
+            {
+                Workspace.SetPreserveHistorical(impact.LatchedMissingSnapshotIds[i], true);
+                enabledSnapshots++;
+            }
+            for (int i = 0; i < impact.Readiness.UnchangedFileIds.Count; i++)
+            {
+                if (Workspace.Remove(impact.Readiness.UnchangedFileIds[i]))
+                    prunedFiles++;
+            }
+            TacSimPackDependencyDagModel.SyncStagedRequiresVersions(Workspace, Catalog?.Packs, out syncedPins);
+
+            int total = enabledSnapshots + prunedFiles + syncedPins;
+            if (total > 0)
+            {
+                LastPreflightResult = null;
+                _prConfirmArmed = false;
+                StatusMessage = $"Auto-remediated workspace ({enabledSnapshots} snapshot(s), {prunedFiles} pruned, {syncedPins} pin(s) synced).";
+                RefreshAllViews();
+            }
+            return total;
         }
 
         public StudioSuggestedPrMetadata SuggestWorkspacePrMetadata()

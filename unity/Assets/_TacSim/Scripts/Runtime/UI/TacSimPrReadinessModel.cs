@@ -55,6 +55,49 @@ namespace TacSim.UI
         public readonly List<StudioPrReadinessGate> Gates = new List<StudioPrReadinessGate>();
     }
 
+    public sealed class StudioPrDomainImpactRow
+    {
+        public string Domain = string.Empty;
+        public int FileCount;
+        public int NewFileCount;
+        public int HighRiskCount;
+        public int AddedCount;
+        public int ChangedCount;
+        public int RemovedCount;
+        public int TotalBytes;
+        public readonly List<string> FileIds = new List<string>();
+    }
+
+    public sealed class StudioPrCompanionWarning
+    {
+        public string Code = string.Empty;
+        public string Severity = "warn";
+        public string Message = string.Empty;
+        public readonly List<string> FileIds = new List<string>();
+    }
+
+    public sealed class StudioPrRemediationStep
+    {
+        public string ActionId = string.Empty;
+        public string Priority = "recommended"; // "blocker" | "recommended" | "advisory"
+        public bool AutoFixable;
+        public string Label = string.Empty;
+        public string Detail = string.Empty;
+        public readonly List<string> TargetFileIds = new List<string>();
+    }
+
+    public sealed class StudioPrReleaseImpactReport
+    {
+        public StudioPrReadinessReport Readiness = new StudioPrReadinessReport();
+        public readonly List<StudioPrDomainImpactRow> Domains = new List<StudioPrDomainImpactRow>();
+        public readonly List<StudioPrCompanionWarning> CompanionWarnings = new List<StudioPrCompanionWarning>();
+        public readonly List<string> RecommendedCommands = new List<string>();
+        public readonly List<StudioPrRemediationStep> RemediationSteps = new List<StudioPrRemediationStep>();
+        public int BlockerStepCount;
+        public int AutoFixableStepCount;
+        public readonly List<string> LatchedMissingSnapshotIds = new List<string>();
+    }
+
     public static class TacSimPrReadinessModel
     {
         public const int MaxPrFileBytes = 1024 * 1024;
@@ -344,7 +387,10 @@ namespace TacSim.UI
             return result;
         }
 
-        public static string ComposeStructuredPrBody(IReadOnlyList<StagedContentFile> files, StudioPrReadinessReport report)
+        public static string ComposeStructuredPrBody(
+            IReadOnlyList<StagedContentFile> files,
+            StudioPrReadinessReport report,
+            StudioPrReleaseImpactReport impact = null)
         {
             var sb = new StringBuilder();
             string verdictLabel = report.Verdict == "ready" ? "Ready" : report.Verdict == "blocked" ? "Blocked" : "Needs Review";
@@ -382,6 +428,378 @@ namespace TacSim.UI
             {
                 var g = report.Gates[i];
                 sb.AppendLine($"- [{(g.Status == "pass" ? "x" : " ")}] **{g.Label}** ({g.Status}): {g.Detail}");
+            }
+            if (impact != null)
+            {
+                string verifyMd = ComposeVerificationMarkdown(impact);
+                if (!string.IsNullOrEmpty(verifyMd))
+                {
+                    sb.AppendLine();
+                    sb.AppendLine(verifyMd);
+                }
+            }
+            return sb.ToString().TrimEnd();
+        }
+
+        private static int? ReadManifestVersionInt(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject || !doc.ContainsKey("manifest")) return null;
+            var m = doc["manifest"];
+            if (m == null || !m.IsObject || !m.ContainsKey("version")) return null;
+            var v = m["version"];
+            if (v == null || v.Kind != JsonKind.Int) return null;
+            long val = v.AsLong(0);
+            return val >= 1 ? (int)val : (int?)null;
+        }
+
+        public static StudioPrReleaseImpactReport AnalyzeReleaseImpact(
+            IReadOnlyList<StagedContentFile> files,
+            IReadOnlyList<StudioPackSummary> catalogPacks = null,
+            IReadOnlyList<string> codeBoundIds = null,
+            ContentPrPreflightResponse preflight = null)
+        {
+            var readiness = Evaluate(files, catalogPacks, codeBoundIds, preflight);
+            var dag = TacSimPackDependencyDagModel.BuildDag(files, catalogPacks);
+            var report = new StudioPrReleaseImpactReport { Readiness = readiness };
+
+            var riskById = new Dictionary<string, StudioFileRiskSummary>(StringComparer.Ordinal);
+            for (int i = 0; i < readiness.FileRisks.Count; i++)
+                riskById[readiness.FileRisks[i].Id] = readiness.FileRisks[i];
+
+            var domainMap = new Dictionary<string, StudioPrDomainImpactRow>(StringComparer.Ordinal);
+            var newUnitIds = new List<string>();
+            var newStationIds = new List<string>();
+            var newRhaiIds = new List<string>();
+            bool hasLook = false;
+            bool hasCast = false;
+            bool hasManifestJson = false;
+
+            int count = files != null ? files.Count : 0;
+            for (int i = 0; i < count; i++)
+            {
+                var file = files[i];
+                string domain = ClassifyRepoFamily(file.RepoPath);
+                riskById.TryGetValue(file.Id, out var fr);
+                bool isNew = string.IsNullOrEmpty(file.BaselinePrettyJson);
+                string lowerPath = (file.RepoPath ?? string.Empty).ToLowerInvariant();
+
+                if (!domainMap.TryGetValue(domain, out var row))
+                {
+                    row = new StudioPrDomainImpactRow { Domain = domain };
+                    domainMap[domain] = row;
+                }
+                row.FileCount++;
+                if (isNew) row.NewFileCount++;
+                if (fr != null && fr.Risk == "high") row.HighRiskCount++;
+                if (fr != null)
+                {
+                    row.AddedCount += fr.AddedCount;
+                    row.ChangedCount += fr.ChangedCount;
+                    row.RemovedCount += fr.RemovedCount;
+                    row.TotalBytes += fr.Bytes;
+                }
+                row.FileIds.Add(file.Id);
+
+                if (domain == "look") hasLook = true;
+                if (domain == "cast") hasCast = true;
+                if (lowerPath.EndsWith(".manifest.json", StringComparison.Ordinal)) hasManifestJson = true;
+
+                if (isNew && domain == "unit") newUnitIds.Add(file.Id);
+                if (isNew && domain == "station") newStationIds.Add(file.Id);
+                if (isNew && lowerPath.EndsWith(".rhai", StringComparison.Ordinal)) newRhaiIds.Add(file.Id);
+
+                if (file.LatchedVersion.HasValue && !file.PreserveHistorical)
+                {
+                    int? curVer = ReadManifestVersionInt(file.SignedDoc ?? file.CurrentDoc);
+                    if (curVer.HasValue && curVer.Value > file.LatchedVersion.Value)
+                        report.LatchedMissingSnapshotIds.Add(file.Id);
+                }
+            }
+
+            var domainList = new List<StudioPrDomainImpactRow>(domainMap.Values);
+            domainList.Sort((a, b) => string.CompareOrdinal(a.Domain, b.Domain));
+            report.Domains.AddRange(domainList);
+
+            var domainSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < report.Domains.Count; i++) domainSet.Add(report.Domains[i].Domain);
+
+            if (report.LatchedMissingSnapshotIds.Count > 0)
+            {
+                var w = new StudioPrCompanionWarning
+                {
+                    Code = "LATCHED_VERSION_NO_SNAPSHOT",
+                    Message = $"{report.LatchedMissingSnapshotIds.Count} latched pack(s) bumped manifest.version without Preserve Historical (-vN) enabled.",
+                };
+                w.FileIds.AddRange(report.LatchedMissingSnapshotIds);
+                report.CompanionWarnings.Add(w);
+            }
+            if (newUnitIds.Count > 0 && !hasLook)
+            {
+                var w = new StudioPrCompanionWarning
+                {
+                    Code = "MISSING_COMPANION_LOOK",
+                    Message = "New unit pack(s) staged without a companion look/sprite file in crates/mush-pixel/looks/.",
+                };
+                w.FileIds.AddRange(newUnitIds);
+                report.CompanionWarnings.Add(w);
+            }
+            if (newStationIds.Count > 0 && !hasCast)
+            {
+                var w = new StudioPrCompanionWarning
+                {
+                    Code = "MISSING_COMPANION_CAST",
+                    Message = "New station neighborhood staged without a companion cast/storefront pack.",
+                };
+                w.FileIds.AddRange(newStationIds);
+                report.CompanionWarnings.Add(w);
+            }
+            if (newRhaiIds.Count > 0 && !hasManifestJson)
+            {
+                var w = new StudioPrCompanionWarning
+                {
+                    Code = "MISSING_COMPANION_MANIFEST",
+                    Message = "New Rhai mind script staged without a companion .manifest.json doctrine manifest.",
+                };
+                w.FileIds.AddRange(newRhaiIds);
+                report.CompanionWarnings.Add(w);
+            }
+
+            bool hasContentPackDomain =
+                domainSet.Contains("station") ||
+                domainSet.Contains("cast") ||
+                domainSet.Contains("quest") ||
+                domainSet.Contains("corridor") ||
+                domainSet.Contains("economy") ||
+                domainSet.Contains("encounter");
+            if (hasContentPackDomain)
+                report.RecommendedCommands.Add("cargo test -p tacsim --test content_packs");
+            if (domainSet.Contains("unit") || domainSet.Contains("component"))
+                report.RecommendedCommands.Add("cargo test -p tacsim --test unit_catalog");
+            if (domainSet.Contains("look"))
+                report.RecommendedCommands.Add("cargo test -p mush-pixel");
+            if (domainSet.Contains("mind"))
+                report.RecommendedCommands.Add("cargo test -p tacsim --test minds");
+            if (hasContentPackDomain || domainSet.Contains("unit") || domainSet.Contains("look"))
+                report.RecommendedCommands.Add("cargo test -p mush-contract-tests --test engine_contracts us_spelling");
+
+            var refusedIds = new List<string>();
+            var unsignedIds = new List<string>();
+            for (int i = 0; i < count; i++)
+            {
+                if (files[i].Refusals.Count > 0) refusedIds.Add(files[i].Id);
+                else if (!files[i].IsChecked) unsignedIds.Add(files[i].Id);
+            }
+
+            if (refusedIds.Count > 0)
+            {
+                var step = new StudioPrRemediationStep
+                {
+                    ActionId = "resolve_refusals",
+                    Priority = "blocker",
+                    AutoFixable = false,
+                    Label = "Resolve Server Refusals",
+                    Detail = $"{refusedIds.Count} file(s) failed server schema validation and must be fixed before opening a PR.",
+                };
+                step.TargetFileIds.AddRange(refusedIds);
+                report.RemediationSteps.Add(step);
+            }
+
+            if (preflight != null && (preflight.HasConflicts || preflight.HasErrors))
+            {
+                var driftedPaths = new HashSet<string>(StringComparer.Ordinal);
+                for (int i = 0; i < preflight.Files.Count; i++)
+                {
+                    if (preflight.Files[i].Status == "upstream_drift" || preflight.Files[i].Status == "invalid")
+                        driftedPaths.Add(preflight.Files[i].Path);
+                }
+                var driftedIds = new List<string>();
+                for (int i = 0; i < count; i++)
+                {
+                    if (driftedPaths.Contains(TacSimContentPrCoordinator.FullRepoPath(files[i].RepoPath)))
+                        driftedIds.Add(files[i].Id);
+                }
+                var step = new StudioPrRemediationStep
+                {
+                    ActionId = "resolve_upstream_drift",
+                    Priority = "blocker",
+                    AutoFixable = false,
+                    Label = "Reconcile Upstream Drift",
+                    Detail = $"Preflight detected conflicts or errors against {preflight.BaseBranch} @ {preflight.BaseSha}.",
+                };
+                step.TargetFileIds.AddRange(driftedIds);
+                report.RemediationSteps.Add(step);
+            }
+
+            StudioPrReadinessGate payloadGate = null;
+            for (int i = 0; i < readiness.Gates.Count; i++)
+                if (readiness.Gates[i].Id == "payload") { payloadGate = readiness.Gates[i]; break; }
+            if (payloadGate != null && payloadGate.Status == "block")
+            {
+                report.RemediationSteps.Add(new StudioPrRemediationStep
+                {
+                    ActionId = "resolve_payload_errors",
+                    Priority = "blocker",
+                    AutoFixable = false,
+                    Label = "Fix Payload Budget / Format",
+                    Detail = payloadGate.Detail,
+                });
+            }
+
+            if (dag.CyclePackIds.Count > 0)
+            {
+                var step = new StudioPrRemediationStep
+                {
+                    ActionId = "resolve_dependency_cycles",
+                    Priority = "blocker",
+                    AutoFixable = false,
+                    Label = "Break Dependency Cycle",
+                    Detail = $"Circular manifest.requires cycle detected ({string.Join(", ", dag.CyclePackIds)}).",
+                };
+                step.TargetFileIds.AddRange(dag.CyclePackIds);
+                report.RemediationSteps.Add(step);
+            }
+
+            if (dag.DriftCount > 0)
+            {
+                var driftedFromIds = new List<string>();
+                for (int i = 0; i < dag.Edges.Count; i++)
+                {
+                    if (dag.Edges[i].Status == DependencyEdgeStatus.VersionDrift && !driftedFromIds.Contains(dag.Edges[i].FromPackId))
+                        driftedFromIds.Add(dag.Edges[i].FromPackId);
+                }
+                var step = new StudioPrRemediationStep
+                {
+                    ActionId = "sync_requires_pins",
+                    Priority = "recommended",
+                    AutoFixable = true,
+                    Label = "Sync Requires Pins",
+                    Detail = $"Synchronize {dag.DriftCount} drifted manifest.requires version pin(s).",
+                };
+                step.TargetFileIds.AddRange(driftedFromIds);
+                report.RemediationSteps.Add(step);
+            }
+
+            if (report.LatchedMissingSnapshotIds.Count > 0)
+            {
+                var step = new StudioPrRemediationStep
+                {
+                    ActionId = "enable_historical_snapshots",
+                    Priority = "recommended",
+                    AutoFixable = true,
+                    Label = "Preserve Historical Snapshots",
+                    Detail = $"Enable Keep -vN snapshots on {report.LatchedMissingSnapshotIds.Count} version-bumped latched pack(s).",
+                };
+                step.TargetFileIds.AddRange(report.LatchedMissingSnapshotIds);
+                report.RemediationSteps.Add(step);
+            }
+
+            if (readiness.UnchangedFileIds.Count > 0)
+            {
+                var step = new StudioPrRemediationStep
+                {
+                    ActionId = "prune_unchanged",
+                    Priority = "recommended",
+                    AutoFixable = true,
+                    Label = "Prune Unchanged Files",
+                    Detail = $"Remove {readiness.UnchangedFileIds.Count} staged file(s) carrying zero semantic changes.",
+                };
+                step.TargetFileIds.AddRange(readiness.UnchangedFileIds);
+                report.RemediationSteps.Add(step);
+            }
+
+            if (unsignedIds.Count > 0)
+            {
+                var step = new StudioPrRemediationStep
+                {
+                    ActionId = "check_and_sign_all",
+                    Priority = "recommended",
+                    AutoFixable = false,
+                    Label = "Check & Sign All",
+                    Detail = $"Run server schema check and digest signing on {unsignedIds.Count} modified file(s).",
+                };
+                step.TargetFileIds.AddRange(unsignedIds);
+                report.RemediationSteps.Add(step);
+            }
+
+            if (preflight == null && count > 0)
+            {
+                report.RemediationSteps.Add(new StudioPrRemediationStep
+                {
+                    ActionId = "run_preflight",
+                    Priority = "recommended",
+                    AutoFixable = false,
+                    Label = "Run Preflight Drift Check",
+                    Detail = "Verify staged files cleanly against the target base branch before opening the PR.",
+                });
+            }
+
+            var nonSnapDetails = new List<string>();
+            var nonSnapTargets = new List<string>();
+            for (int i = 0; i < report.CompanionWarnings.Count; i++)
+            {
+                var w = report.CompanionWarnings[i];
+                if (w.Code == "LATCHED_VERSION_NO_SNAPSHOT") continue;
+                nonSnapDetails.Add(w.Message);
+                for (int j = 0; j < w.FileIds.Count; j++)
+                    if (!nonSnapTargets.Contains(w.FileIds[j])) nonSnapTargets.Add(w.FileIds[j]);
+            }
+            if (nonSnapDetails.Count > 0)
+            {
+                var step = new StudioPrRemediationStep
+                {
+                    ActionId = "review_companions",
+                    Priority = "advisory",
+                    AutoFixable = false,
+                    Label = "Review Companion Packs",
+                    Detail = string.Join(" ", nonSnapDetails),
+                };
+                step.TargetFileIds.AddRange(nonSnapTargets);
+                report.RemediationSteps.Add(step);
+            }
+
+            for (int i = 0; i < report.RemediationSteps.Count; i++)
+            {
+                if (report.RemediationSteps[i].Priority == "blocker") report.BlockerStepCount++;
+                if (report.RemediationSteps[i].AutoFixable) report.AutoFixableStepCount++;
+            }
+
+            return report;
+        }
+
+        public static string ComposeVerificationMarkdown(StudioPrReleaseImpactReport impact)
+        {
+            if (impact == null || (impact.Domains.Count == 0 && impact.RecommendedCommands.Count == 0))
+                return string.Empty;
+            var sb = new StringBuilder();
+            sb.AppendLine("### Domain Impact & Verification Plan");
+            sb.AppendLine();
+            sb.AppendLine("| Domain | Files | New | High-Risk | Deltas (+/~/-) |");
+            sb.AppendLine("| :--- | :---: | :---: | :---: | :---: |");
+            for (int i = 0; i < impact.Domains.Count; i++)
+            {
+                var d = impact.Domains[i];
+                sb.AppendLine($"| `{d.Domain}` | {d.FileCount} | {d.NewFileCount} | {d.HighRiskCount} | +{d.AddedCount} / ~{d.ChangedCount} / -{d.RemovedCount} |");
+            }
+            if (impact.CompanionWarnings.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("#### Cross-Pack Advisories");
+                sb.AppendLine();
+                for (int i = 0; i < impact.CompanionWarnings.Count; i++)
+                {
+                    var w = impact.CompanionWarnings[i];
+                    sb.AppendLine($"- **{w.Code}**: {w.Message}");
+                }
+            }
+            if (impact.RecommendedCommands.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("#### Recommended Verification Commands");
+                sb.AppendLine();
+                sb.AppendLine("```bash");
+                for (int i = 0; i < impact.RecommendedCommands.Count; i++)
+                    sb.AppendLine(impact.RecommendedCommands[i]);
+                sb.AppendLine("```");
             }
             return sb.ToString().TrimEnd();
         }

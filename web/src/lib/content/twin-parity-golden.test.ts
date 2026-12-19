@@ -105,7 +105,12 @@ import {
   stampOuterBodyPreset,
   type OuterBodyPresetId,
 } from "./outer-bodies-studio";
-import { evaluatePrReadiness, suggestPrMetadata } from "./pr-readiness";
+import {
+  analyzePrReleaseImpact,
+  composePrVerificationMarkdown,
+  evaluatePrReadiness,
+  suggestPrMetadata,
+} from "./pr-readiness";
 import { emptyCatalog, type GoodCatalogEntry } from "./store";
 import type { LorePoolEditorModel, NpcEditorModel } from "./npc-editor";
 import {
@@ -2253,5 +2258,102 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(audFixed.facings.find((r) => r.facing === "front")?.animatedPixelDelta).toBe(
       slSec.afterAutoAnimate.frontAnimatedPixelDelta,
     );
+
+    // Workspace PR Domain Impact Matrix, Cross-Pack Companion Checks & Auto-Remediation Plan (engine #46)
+    const prImpSec = FIXTURE.prReleaseImpactAndRemediation;
+    const prStageStation = {
+      id: "neighborhood.ceres_freeport",
+      repoPath: "atlas/neighborhood.ceres_freeport.json",
+      baselineDoc: { manifest: { id: "neighborhood.ceres_freeport", version: 4, requires: [] }, entries: { "room.a": { def: { name: "Old" } } } },
+      currentDoc: { manifest: { id: "neighborhood.ceres_freeport", version: 5, requires: [] }, entries: { "room.a": { def: { name: "New" } } } },
+      checked: true,
+      digest: "aaa111",
+      refusals: [],
+      cascade: false,
+      latchedVersion: 4,
+      preserveHistorical: false,
+    };
+    const prStageUnit = {
+      id: "tacsim.pack.scout_new",
+      repoPath: "units/scout_new.json",
+      baselineDoc: null,
+      currentDoc: {
+        manifest: { id: "tacsim.pack.scout_new", version: 1, requires: [{ id: "neighborhood.ceres_freeport", version: 4 }] },
+        entries: { "tacsim.unit.scout_new": { def: { label: "Scout" } } },
+      },
+      checked: false,
+      digest: null,
+      refusals: [],
+      cascade: false,
+      latchedVersion: null,
+      preserveHistorical: false,
+    };
+    const prStageNoop = {
+      id: "tacsim.quest.noop",
+      repoPath: "quests/noop.json",
+      baselineDoc: { manifest: { id: "tacsim.quest.noop", version: 1 }, entries: {} },
+      currentDoc: { manifest: { id: "tacsim.quest.noop", version: 1 }, entries: {} },
+      checked: true,
+      digest: "bbb222",
+      refusals: [],
+      cascade: false,
+      latchedVersion: null,
+      preserveHistorical: false,
+    };
+    const prStageMind = {
+      id: "minds/patrol.rhai",
+      repoPath: "minds/patrol.rhai",
+      baselineDoc: null,
+      currentDoc: { kind: "mind_script", source: "fn think() { }\n" },
+      checked: true,
+      digest: "ccc333",
+      refusals: [],
+      cascade: false,
+      latchedVersion: null,
+      preserveHistorical: false,
+    };
+    const impBefore = analyzePrReleaseImpact([prStageStation, prStageUnit, prStageNoop, prStageMind]);
+    expect(
+      impBefore.domains.map((d) => ({
+        domain: d.domain,
+        fileCount: d.fileCount,
+        newFileCount: d.newFileCount,
+        highRiskCount: d.highRiskCount,
+      })),
+    ).toEqual(prImpSec.beforeAutoFix.domains);
+    expect(impBefore.companionWarnings.map((w) => w.code)).toEqual(prImpSec.beforeAutoFix.companionWarningCodes);
+    expect(impBefore.recommendedCommands).toEqual(prImpSec.beforeAutoFix.recommendedCommands);
+    expect(impBefore.remediationSteps.map((s) => s.actionId)).toEqual(prImpSec.beforeAutoFix.remediationActionIds);
+    expect(impBefore.blockerStepCount).toBe(prImpSec.beforeAutoFix.blockerStepCount);
+    expect(impBefore.autoFixableStepCount).toBe(prImpSec.beforeAutoFix.autoFixableStepCount);
+    expect(impBefore.latchedMissingSnapshotIds).toEqual(prImpSec.beforeAutoFix.latchedMissingSnapshotIds);
+    expect(composePrVerificationMarkdown(impBefore)).toContain("cargo test -p tacsim --test unit_catalog");
+
+    const impAfter = analyzePrReleaseImpact(
+      [
+        { ...prStageStation, preserveHistorical: true },
+        {
+          ...prStageUnit,
+          currentDoc: {
+            manifest: { id: "tacsim.pack.scout_new", version: 1, requires: [{ id: "neighborhood.ceres_freeport", version: 5 }] },
+            entries: { "tacsim.unit.scout_new": { def: { label: "Scout" } } },
+          },
+          checked: true,
+          digest: "ddd444",
+        },
+        prStageMind,
+      ],
+      [],
+      [],
+      { ok: true, base_branch: "main", base_sha: "abc1234", has_conflicts: false, has_errors: false, files: [], studio_branches: [] },
+    );
+    expect(impAfter.domains.map((d) => d.domain)).toEqual(prImpSec.afterRemediation.domainNames);
+    expect(impAfter.companionWarnings.map((w) => w.code)).toEqual(prImpSec.afterRemediation.companionWarningCodes);
+    expect(impAfter.remediationSteps.map((s) => s.actionId)).toEqual(prImpSec.afterRemediation.remediationActionIds);
+    expect(impAfter.blockerStepCount).toBe(prImpSec.afterRemediation.blockerStepCount);
+    expect(impAfter.autoFixableStepCount).toBe(prImpSec.afterRemediation.autoFixableStepCount);
+    expect(impAfter.readiness.verdict).toBe(prImpSec.afterRemediation.readinessVerdict);
+    expect(impAfter.readiness.score).toBe(prImpSec.afterRemediation.readinessScore);
+    expect(impAfter.readiness.historicalSnapshotCount).toBe(prImpSec.afterRemediation.historicalSnapshotCount);
   });
 });
