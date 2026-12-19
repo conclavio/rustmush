@@ -5763,5 +5763,98 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNN_GroundClaimsBatchRenewAllReleaseGuardAndWorkFloorNav()
+        {
+            var rootGo = new GameObject("WaveNNGroundClaimsTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                var emitted = new List<string>();
+                hud.GroundChart.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                // 1. 3 claims: 2 renew-ready (Ahuna Flank C, Occator Rim B) + 1 unworked (Kerwan Floor A, 15/40t)
+                trade.IngestServerLine("Your claims (3 of 3):", 0f, out _);
+                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.", 0f, out _);
+                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
+                trade.IngestServerLine("  Occator Rim block B: term to Day 198; worked 45 of 40 t.", 0f, out _);
+
+                hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
+                    ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
+                    ""ground"": {
+                        ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
+                        ""families"": [""carbon""], ""ports"": [],
+                        ""sites"": [
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                        ],
+                        ""lines"": []
+                    }
+                }"));
+
+                // Batch RENEW ALL (2) emits both renew commands
+                Assert.IsTrue(hud.GroundChart.IsRenewClaimButtonVisible);
+                Assert.AreEqual(2, hud.GroundChart.RenewableClaimCountSnapshot);
+                Assert.AreEqual("RENEW ALL (2)", hud.GroundChart.RenewClaimButtonLabelSnapshot);
+                Assert.IsTrue(hud.GroundChart.TriggerRenewClaimForTests());
+                CollectionAssert.Contains(emitted, "+claim/renew ahuna_flank C go");
+                CollectionAssert.Contains(emitted, "+claim/renew occator_rim B go");
+
+                // 1-click Work Floor navigator targets Kerwan Floor block A (-25t)
+                emitted.Clear();
+                Assert.IsTrue(hud.GroundChart.IsWorkUnworkedClaimButtonVisible);
+                Assert.IsTrue(hud.GroundChart.IsWorkUnworkedClaimButtonInteractable);
+                Assert.AreEqual("WORK BLK A (-25t)", hud.GroundChart.WorkUnworkedClaimLabelSnapshot);
+                Assert.IsTrue(hud.GroundChart.TriggerWorkUnworkedClaimForTests());
+                CollectionAssert.Contains(emitted, "+ship/plan kerwan_floor");
+
+                // 2-click Release Safety Guard: click 1 arms CONFIRM REL A without emitting; click 2 emits +claim/release
+                emitted.Clear();
+                Assert.IsTrue(hud.GroundChart.IsReleaseClaimButtonVisible);
+                Assert.AreEqual("RELEASE BLK A", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
+                Assert.IsFalse(hud.GroundChart.IsReleaseClaimArmed);
+                Assert.IsFalse(hud.GroundChart.TriggerReleaseClaimForTests());
+                Assert.AreEqual(0, emitted.Count);
+                Assert.IsTrue(hud.GroundChart.IsReleaseClaimArmed);
+                Assert.AreEqual("CONFIRM REL A", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
+                Assert.IsTrue(hud.GroundChart.TriggerReleaseClaimForTests());
+                Assert.AreEqual(1, emitted.Count);
+                Assert.AreEqual("+claim/release kerwan_floor A", emitted[0]);
+                Assert.IsFalse(hud.GroundChart.IsReleaseClaimArmed);
+                Assert.AreEqual("RELEASE BLK A", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
+
+                // 2. Under way voyage disables WORK BLK A navigator cleanly
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": false,
+                        ""voyage"": { ""status"": ""under_way"", ""destination"": ""stickney"", ""leg"": 1, ""legs"": 1, ""eta_ic_days"": ""1.5"" }
+                    }
+                }"));
+                hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
+                    ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
+                    ""ground"": {
+                        ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
+                        ""families"": [""carbon""], ""ports"": [],
+                        ""sites"": [
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                        ],
+                        ""lines"": []
+                    }
+                }"));
+                emitted.Clear();
+                Assert.IsFalse(hud.GroundChart.IsWorkUnworkedClaimButtonInteractable);
+                Assert.IsFalse(hud.GroundChart.TriggerWorkUnworkedClaimForTests());
+                Assert.AreEqual(0, emitted.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
