@@ -160,4 +160,100 @@ describe("Relay Service SLA & Safe-Conduct Cross-Pack Auditors (PR 63)", () => {
     expect(healed.warningCount).toBe(0);
     expect(healed.conductScore).toBe(100);
   });
+
+  it("adds and removes relay concession governments and proving conduct cases with cleanup", async () => {
+    const relayDoc: JsonValue = {
+      policy: {
+        bytes_per_unit: 128,
+        short_message_bytes: 512,
+        burst_units: 8,
+        standard_delay_s: 60,
+        deferred_min_s: 3600,
+        window_period_s: 86400,
+        window_start_s: 0,
+        window_duration_s: 3600,
+      },
+      retail: { standard_minor: 100, priority_minor: 500 },
+      billing: {
+        tariff: { standard_minor: 2500, priority_minor: 10000, sovereign_minor: 50000 },
+        governments: [{ port: "ceres_port", institution: "reg", government: "Freeport" }],
+      },
+    };
+    let latestRelay: JsonValue = relayDoc;
+    const { getByLabelText, getByRole, rerender } = render(RelayServiceAndConductStudio, {
+      props: {
+        documentJson: latestRelay,
+        shape: "relay_service",
+        catalog: makeCatalog(),
+        onChange: (next) => {
+          latestRelay = next;
+        },
+      },
+    });
+    await fireEvent.input(getByLabelText("New concession port"), { target: { value: "titan_port" } });
+    await fireEvent.click(getByRole("button", { name: "+ Add Concession" }));
+    expect((latestRelay as { billing: { governments: Array<{ port: string }> } }).billing.governments.map((g) => g.port)).toEqual([
+      "ceres_port",
+      "titan_port",
+    ]);
+
+    await rerender({
+      documentJson: latestRelay,
+      shape: "relay_service",
+      catalog: makeCatalog(),
+      onChange: (next) => {
+        latestRelay = next;
+      },
+    });
+    await fireEvent.click(getByRole("button", { name: "Remove concession titan_port" }));
+    expect((latestRelay as { billing: { governments: Array<{ port: string }> } }).billing.governments.map((g) => g.port)).toEqual([
+      "ceres_port",
+    ]);
+
+    // Proving conduct add/remove case + single-case guard
+    let conductDoc: JsonValue = {
+      format: 1,
+      name: "safe_conduct.test",
+      escort: "tacsim.unit.line_tank",
+      carrier: "tacsim.unit.conduct_carrier",
+      cargo: {
+        compartment: "cargo",
+        accepts: ["stow.bulk"],
+        limits: { "si.mass_kg": 2000, "si.volume_l": 4000 },
+        commodity: "metals",
+        quantity: 1,
+        grade: 50,
+      },
+      seeds: [2350],
+      maximum_ms: 60000,
+      cases: ["convoy"],
+      escort_cases: ["convoy"],
+      transit_cases: ["convoy"],
+    };
+    await rerender({
+      documentJson: conductDoc,
+      shape: "proving_conduct",
+      catalog: makeCatalog(),
+      onChange: (next) => {
+        conductDoc = next;
+      },
+    });
+    expect((getByRole("button", { name: "Remove conduct case convoy" }) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.input(getByLabelText("New proving conduct case"), { target: { value: "ambush_ridge" } });
+    await fireEvent.click(getByRole("button", { name: "+ Add Case" }));
+    expect((conductDoc as { cases: string[]; transit_cases: string[] }).cases).toEqual(["convoy", "ambush_ridge"]);
+    expect((conductDoc as { transit_cases: string[] }).transit_cases).toContain("ambush_ridge");
+
+    await rerender({
+      documentJson: conductDoc,
+      shape: "proving_conduct",
+      catalog: makeCatalog(),
+      onChange: (next) => {
+        conductDoc = next;
+      },
+    });
+    await fireEvent.click(getByRole("button", { name: "Remove conduct case ambush_ridge" }));
+    expect((conductDoc as { cases: string[]; transit_cases: string[] }).cases).toEqual(["convoy"]);
+    expect((conductDoc as { transit_cases: string[] }).transit_cases).not.toContain("ambush_ridge");
+  });
 });

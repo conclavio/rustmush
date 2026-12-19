@@ -876,3 +876,86 @@ export function repairProvingConduct(
 
   return { doc: fixedCount > 0 ? next : doc, fixedCount };
 }
+
+/** Append a new government concession row to `billing.governments[]` (guards empty/duplicate port). */
+export function addRelayGovernment(
+  doc: JsonValue,
+  port: string,
+  government: string,
+  institution: string,
+): JsonValue {
+  const cleanPort = port.trim();
+  if (!cleanPort) return doc;
+  const probe = asObject(doc);
+  const probeBilling = asObject(probe?.billing);
+  const probeGovs = asArray(probeBilling?.governments);
+  if (probeGovs.some((g) => asString(asObject(g)?.port).trim() === cleanPort)) {
+    return doc;
+  }
+  const next = cloneJson(doc);
+  const root = asObject(next);
+  if (!root) return doc;
+  const billing = asObject(root.billing) ?? {};
+  root.billing = billing;
+  const govs = asArray(billing.governments);
+  govs.push({
+    port: cleanPort,
+    government: government.trim() || "Port Authority",
+    institution: institution.trim() || "relay_concession",
+  });
+  billing.governments = govs;
+  return next;
+}
+
+/** Remove a government concession row from `billing.governments[]`. */
+export function removeRelayGovernment(doc: JsonValue, index: number): JsonValue {
+  const probe = asObject(doc);
+  const probeBilling = asObject(probe?.billing);
+  const probeGovs = asArray(probeBilling?.governments);
+  if (index < 0 || index >= probeGovs.length) return doc;
+  const next = cloneJson(doc);
+  const root = asObject(next)!;
+  const billing = asObject(root.billing)!;
+  const govs = asArray(billing.governments);
+  govs.splice(index, 1);
+  billing.governments = govs;
+  return next;
+}
+
+/** Add a unique proving conduct case to `cases[]` and assign it to `transit_cases[]`. */
+export function addProvingConductCase(doc: JsonValue, caseName: string): JsonValue {
+  const clean = caseName.trim();
+  if (!clean) return doc;
+  const probe = asObject(doc);
+  if (!probe) return doc;
+  const existing = asArray(probe.cases).map((v) => asString(v).trim());
+  if (existing.includes(clean)) return doc;
+
+  const next = cloneJson(doc);
+  const root = asObject(next)!;
+  const cases = asArray(root.cases);
+  cases.push(clean);
+  root.cases = cases;
+  const transit = asArray(root.transit_cases);
+  if (!transit.some((v) => asString(v).trim() === clean)) {
+    transit.push(clean);
+  }
+  root.transit_cases = transit;
+  return next;
+}
+
+/** Remove a proving conduct case from `cases[]`, `escort_cases[]`, and `transit_cases[]` (keeps >= 1 case). */
+export function removeProvingConductCase(doc: JsonValue, caseName: string): JsonValue {
+  const clean = caseName.trim();
+  const probe = asObject(doc);
+  if (!probe || !clean) return doc;
+  const rawCases = asArray(probe.cases).map((v) => asString(v).trim());
+  if (rawCases.length <= 1 || !rawCases.includes(clean)) return doc;
+
+  const next = cloneJson(doc);
+  const root = asObject(next)!;
+  root.cases = asArray(root.cases).filter((v) => asString(v).trim() !== clean);
+  root.escort_cases = asArray(root.escort_cases).filter((v) => asString(v).trim() !== clean);
+  root.transit_cases = asArray(root.transit_cases).filter((v) => asString(v).trim() !== clean);
+  return next;
+}
