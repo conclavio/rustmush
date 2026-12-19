@@ -10,13 +10,17 @@
     applyNpcModelToDoc,
     CREW_DUTIES,
     type CrewDuty,
+    duplicateNpcInDoc,
     extractLorePools,
     extractNpcModels,
     type LorePoolEditorModel,
+    nextUniqueEntryId,
     NPC_BOUNDS,
     type NpcEditorModel,
     type NpcRoleFilter,
     relocateNpcToPort,
+    removeLorePoolFromDoc,
+    removeNpcFromDoc,
     utf8ByteLength,
   } from "$lib/content/npc-editor";
   import {
@@ -124,8 +128,7 @@
   }
 
   function addNewNpc(role: "station" | "crew" | "passenger" = "crew"): void {
-    const slug = `new_npc_${npcs.length + 1}`;
-    const entryId = `npc.${slug}`;
+    const { slug, entryId } = nextUniqueEntryId(documentJson, "npc", "new_npc");
     const model: NpcEditorModel = {
       slug,
       entryId,
@@ -190,9 +193,9 @@
   }
 
   function addNewLorePool(): void {
-    const tag = `pool_${lorePools.length + 1}`;
+    const { slug: tag, entryId } = nextUniqueEntryId(documentJson, "lore", "pool");
     const pool: LorePoolEditorModel = {
-      entryId: `lore.${tag}`,
+      entryId,
       tag,
       entries: [
         {
@@ -205,6 +208,40 @@
     };
     roleFilter = "lore";
     commitLorePool(pool);
+  }
+
+  function handleDuplicateActiveNpc(): void {
+    if (!documentJson || !activeNpc) return;
+    const res = duplicateNpcInDoc(documentJson, activeNpc);
+    selectedEntryId = res.entryId;
+    onChange(res.doc);
+    onStatus(`Duplicated ${activeNpc.entryId} as ${res.entryId}.`);
+  }
+
+  function handleRemoveActiveNpc(): void {
+    if (!documentJson || !activeNpc) return;
+    if (activeCatalogMeta?.latched) {
+      onError(`Cannot remove latched NPC ${activeNpc.entryId} (D-34-9).`);
+      return;
+    }
+    const codeBoundIds = catalog.npcs.filter((n) => n.code_bound).map((n) => n.entry_id);
+    const res = removeNpcFromDoc(documentJson, activeNpc.entryId, codeBoundIds);
+    if (!res.removed) {
+      onError(res.reason ?? `Could not remove ${activeNpc.entryId}.`);
+      return;
+    }
+    selectedEntryId = "";
+    onChange(res.doc);
+    onStatus(`Removed NPC ${activeNpc.entryId}.`);
+  }
+
+  function handleRemoveActiveLorePool(): void {
+    if (!documentJson || !activeLorePool) return;
+    const res = removeLorePoolFromDoc(documentJson, activeLorePool.entryId);
+    if (!res.removed) return;
+    selectedEntryId = "";
+    onChange(res.doc);
+    onStatus(`Removed lore pool ${activeLorePool.entryId}.`);
   }
 
   function switchNpcRole(
@@ -683,7 +720,12 @@
     <!-- Right Inspector -->
     <div class="inspector-pane">
       {#if roleFilter === "lore" && activeLorePool}
-        <h4>Shared Lore Pool: <code>{activeLorePool.entryId}</code></h4>
+        <div class="section-head">
+          <h4>Shared Lore Pool: <code>{activeLorePool.entryId}</code></h4>
+          <button type="button" class="small-btn" onclick={handleRemoveActiveLorePool}>
+            Remove Lore Pool
+          </button>
+        </div>
         <label class="field-label">
           <span>Pool Tag</span>
           <input
@@ -764,7 +806,27 @@
         </div>
       {:else if activeNpc}
         <div class="inspector-head">
-          <h4>{activeNpc.name} (<code>{activeNpc.entryId}</code>)</h4>
+          <div class="section-head">
+            <h4>{activeNpc.name} (<code>{activeNpc.entryId}</code>)</h4>
+            <div class="head-actions">
+              <button type="button" class="small-btn" onclick={handleDuplicateActiveNpc}>
+                Duplicate NPC
+              </button>
+              <button
+                type="button"
+                class="small-btn"
+                disabled={Boolean(activeCatalogMeta?.code_bound || activeCatalogMeta?.latched)}
+                title={activeCatalogMeta?.code_bound
+                  ? "Code-bound NPC cannot be removed (D-34-9)"
+                  : activeCatalogMeta?.latched
+                    ? "Latched live-world NPC cannot be removed (D-34-9)"
+                    : "Remove NPC and companion contract entry"}
+                onclick={handleRemoveActiveNpc}
+              >
+                Remove NPC
+              </button>
+            </div>
+          </div>
           {#if activeCatalogMeta?.code_bound}
             <div class="guardrail-alert">
               <strong>Code-Bound Entry (D-34-9):</strong> Referenced by
@@ -1663,5 +1725,10 @@
   .cast-finding-row.err {
     color: #ff7b72;
     border-color: #6e2d2d;
+  }
+  .head-actions {
+    display: flex;
+    gap: 0.35rem;
+    align-items: center;
   }
 </style>

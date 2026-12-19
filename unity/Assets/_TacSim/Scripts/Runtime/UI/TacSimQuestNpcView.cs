@@ -112,6 +112,84 @@ namespace TacSim.UI
                 RenderNpcNetwork();
         }
 
+        public bool TriggerDuplicateSelected()
+        {
+            if (_doc == null || !_doc.IsObject) return false;
+            if (_mode == ContentStudioTab.Quests)
+            {
+                var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
+                var active = FindQuest(quests, _selectedEntryId);
+                if (active == null) return false;
+                var next = TacSimContentStudioModel.DuplicateQuestInDoc(_doc, active, out string copyId);
+                if (string.IsNullOrEmpty(copyId)) return false;
+                _selectedEntryId = copyId;
+                _onCommitDoc?.Invoke(next, $"Duplicated {active.EntryId} as {copyId}.");
+                return true;
+            }
+            var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
+            var activeNpc = FindNpc(npcs, _selectedEntryId);
+            if (activeNpc == null) return false;
+            var nextDoc = TacSimContentStudioModel.DuplicateNpcInDoc(_doc, activeNpc, out string npcCopyId);
+            if (string.IsNullOrEmpty(npcCopyId)) return false;
+            _selectedEntryId = npcCopyId;
+            _onCommitDoc?.Invoke(nextDoc, $"Duplicated {activeNpc.EntryId} as {npcCopyId}.");
+            return true;
+        }
+
+        public bool TriggerRemoveSelected()
+        {
+            if (_doc == null || !_doc.IsObject || string.IsNullOrEmpty(_selectedEntryId)) return false;
+            if (_mode == ContentStudioTab.Quests)
+            {
+                if (_catalog != null)
+                {
+                    for (int i = 0; i < _catalog.Packs.Count; i++)
+                    {
+                        if (string.Equals(_catalog.Packs[i].Id, _packId, StringComparison.Ordinal) &&
+                            _catalog.Packs[i].LatchedVersion.HasValue)
+                        {
+                            return false;
+                        }
+                    }
+                }
+                string removedId = _selectedEntryId;
+                var next = TacSimContentStudioModel.RemoveQuestFromDoc(_doc, removedId, out bool removed);
+                if (!removed) return false;
+                _selectedEntryId = string.Empty;
+                _onCommitDoc?.Invoke(next, $"Removed quest {removedId}.");
+                return true;
+            }
+            var codeBoundIds = new List<string>();
+            if (_catalog != null)
+            {
+                for (int i = 0; i < _catalog.Npcs.Count; i++)
+                {
+                    var cn = _catalog.Npcs[i];
+                    if (cn.CodeBound || (cn.Latched && string.Equals(cn.EntryId, _selectedEntryId, StringComparison.Ordinal)))
+                        codeBoundIds.Add(cn.EntryId);
+                }
+            }
+            string removedNpcId = _selectedEntryId;
+            var nextNpcDoc = TacSimContentStudioModel.RemoveNpcFromDoc(_doc, removedNpcId, codeBoundIds, out bool removedNpc);
+            if (!removedNpc) return false;
+            _selectedEntryId = string.Empty;
+            _onCommitDoc?.Invoke(nextNpcDoc, $"Removed NPC {removedNpcId}.");
+            return true;
+        }
+
+        public bool TriggerMoveCheckpoint(int index, int delta)
+        {
+            if (_mode != ContentStudioTab.Quests || _doc == null || !_doc.IsObject) return false;
+            var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
+            var active = FindQuest(quests, _selectedEntryId);
+            if (active == null) return false;
+            if (!TacSimContentStudioModel.MoveQuestCheckpoint(active, index, delta)) return false;
+            _onCommitDoc?.Invoke(
+                TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active),
+                $"Reordered checkpoint #{index + 1} on {active.EntryId}.");
+            return true;
+        }
+
         public void TriggerQuickAction(int slot)
         {
             if (_doc == null || !_doc.IsObject) return;
@@ -121,10 +199,10 @@ namespace TacSim.UI
                 StudioQuestModel active = FindQuest(quests, _selectedEntryId);
                 if (slot == 1)
                 {
-                    string slug = "quest_" + (quests.Count + 1);
+                    string entryId = TacSimContentStudioModel.NextUniqueEntryId(_doc, "quest", "quest");
                     var q = new StudioQuestModel
                     {
-                        EntryId = "quest." + slug,
+                        EntryId = entryId,
                         Title = "New Corridor Invitation",
                         Npc = "npc.oduya",
                         NpcPack = "neighborhood.ceres_freeport",
@@ -150,9 +228,10 @@ namespace TacSim.UI
                 else if (slot == 2 && active != null && active.Checkpoints.Count < TacSimContentStudioModel.MaxQuestCheckpoints)
                 {
                     int idx = active.Checkpoints.Count + 1;
+                    string cpId = TacSimContentStudioModel.NextUniqueCheckpointId(active.Checkpoints, "step");
                     active.Checkpoints.Add(new StudioQuestCheckpoint
                     {
-                        Id = "step_" + idx,
+                        Id = cpId,
                         Title = "Checkpoint " + idx,
                         RoomPack = "neighborhood.ceres_freeport",
                         RoomEntry = "room.c05_registry",
@@ -172,11 +251,12 @@ namespace TacSim.UI
                 StudioNpcModel active = FindNpc(npcs, _selectedEntryId);
                 if (slot == 1)
                 {
-                    string slug = "specialist_" + (npcs.Count + 1);
+                    string entryId = TacSimContentStudioModel.NextUniqueEntryId(_doc, "npc", "specialist");
+                    string slug = entryId.StartsWith("npc.", StringComparison.Ordinal) ? entryId.Substring(4) : entryId;
                     var npc = new StudioNpcModel
                     {
                         Slug = slug,
-                        EntryId = "npc." + slug,
+                        EntryId = entryId,
                         Name = "New Corridor Specialist",
                         Tier = "minor",
                         RoomPack = "neighborhood.ceres_freeport",
