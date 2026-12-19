@@ -464,7 +464,10 @@ export class GameApp {
         // The picture is drawn here from the feeds (doc 21 cut G.8), so a
         // reconnect asks the gateway for nothing; the space feeds the old
         // connection carried go with it.
-        if (s !== "connected") this.picture.clear();
+        if (s !== "connected") {
+          this.picture.clear();
+          this.tacsim.batchDispatcher.clear();
+        }
         if (s === "closed") {
           // A clean close never reconnects on its own: nothing will answer
           // the heal's asks, so it stops with the socket (16b cut B.2).
@@ -523,6 +526,7 @@ export class GameApp {
         // may be reminted for something else — drop it so a stale answer is
         // never sent.
         this.requests.clear();
+        this.tacsim.batchDispatcher.clear();
         // Channel tabs have the same seam: their cached backlog may now be
         // missing the same messages, but `backlogFetched` would otherwise
         // block ever re-requesting it. Clear it (applyBacklog dedups by seq,
@@ -753,7 +757,8 @@ export class GameApp {
     });
     c.on("sys", (env) => {
       const plain = plainText(env.d);
-      const obs = this.tacsim.observeSys(plain);
+      const isErrorSys = env.d.some((span) => span.tag?.toLowerCase() === "error");
+      const obs = this.tacsim.observeSys(plain, isErrorSys);
       // Review B-25: Hide ONLY lines actively consumed by a pending silent UI query (never
       // suppressing unrelated arrival notices or flood refusals via a blind time window).
       const suppressScrollback =

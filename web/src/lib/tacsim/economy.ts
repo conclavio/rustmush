@@ -1579,6 +1579,13 @@ export function auditIndustryOrder(
         if (deliverQty > 0) holdSavingsMinor += unitAsk * deliverQty;
       }
     }
+    // Review B-153: Multi-item works/yard delivery uses the atomic `=all` server verb
+    // (`crates/tacsim/src/port/works.rs`) so all held shortfalls land in one WorksAct
+    // without hitting the 5-second `c.owed` settling lock between inputs.
+    if (deliveries.length >= 2) {
+      deliverAllCommands.length = 0;
+      deliverAllCommands.push(`${prefix}/deliver ${order.orderId}=all`);
+    }
   }
 
   const deliverAllLabel =
@@ -3042,13 +3049,15 @@ export function buildArbitrageLoopCommands(opts: {
     });
     if (preCmd) out.push(preCmd);
   }
+  // Review B-171: Use `short=hold` on buy legs so a 0-fill buy safely pauses the plan
+  // instead of skipping straight to `depart` and deadheading empty (`executor.rs:2368-2388`).
   const buyCmd = formatSailingOrderLegCommand({
     action: "buy",
     goodSlug: good,
     quantity: qty,
     qtyMode: "count",
     priceLimitMajor: maxMajor,
-    shortPolicy: "partial",
+    shortPolicy: "hold",
   });
   if (buyCmd) out.push(buyCmd);
   if (opts.includeConsumableFill) {
@@ -4792,17 +4801,49 @@ export function parseMiningClaimsLines(lines: readonly string[]): ParsedClaimsPo
   return out;
 }
 
+const AUTHORITATIVE_BATCH_CMD_RE =
+  /^(?:\+market\/(?:buy|sell|accept|withdraw)|\+(?:works|yard)\/(?:deliver|collect)|\+claim\/renew|@inv\/move)\b/i;
+const BATCH_QUEUED_RE = /^queued\.?$/i;
+const BATCH_DONE_RE = /^done\.?$/i;
+const BATCH_REFUSAL_RE =
+  /(?:your earlier action is still committing|too many commands|doing that too fast|too many actions are committing|still settling|insufficient|not enough|no room|cannot\b|refused|usage:|no such\b|that order\b|that hold\b|you have no\b|is already\b|not docked|expired\b|closed\b|not found\b|not allowed\b|permission denied|error:|could not\b|failed\b)/i;
+const BATCH_NOISE_RE = /^(?:>\s|\S+\s+(?:says|whispers|pages),|\S+\s+(?:arrives|leaves)\b)/i;
+
+export type BatchObserveOutcome = "ignored" | "queued" | "advanced" | "completed" | "aborted";
+
+export function isAuthoritativeBatchCommand(cmd: string): boolean {
+  return AUTHORITATIVE_BATCH_CMD_RE.test((cmd ?? "").trim());
+}
+
+export function isBatchServerRefusalLine(line: string): boolean {
+  return BATCH_REFUSAL_RE.test((line ?? "").trim());
+}
+
 /**
- * Review B-86: Receipt-paced sequential command queue for multi-command batch buttons.
- * Because the server holds at most one pending authoritative submission per actor
- * (`crates/mush-core/src/engine.rs:770-783`), batch actions must send command 0 and wait
- * for a server receipt before dispatching each subsequent mutation.
+ * Review B-86 / B-150 / B-172: Commit-paced sequential command queue for multi-command
+ * authoritative batch buttons.
+ *
+ * Server lifecycle (`crates/mush-core/src/engine.rs:5342-5375`, `world_task.rs:2835-2837, 4969`):
+ * - Synchronous handler output and `"Queued."` arrive BEFORE `authoritative_submits` clears.
+ * - `"Done."` (or a post-`"Queued."` provider summary) confirms commit and releases the slot.
+ * - Refusals abort the remaining queue instead of firing dependent/paid commands blindly.
+ * - A per-step watchdog timeout guarantees `#inFlight` can never wedge permanently.
  */
 export class SequentialBatchDispatcher {
   #queue: string[] = [];
   #inFlight = false;
+  #currentCmd = "";
+  #currentIsAuthoritative = false;
+  #seenQueued = false;
   #sendFn: ((cmd: string) => void) | null = null;
-  #onCompleteFn: (() => void) | null = null;
+  #onCompleteQueue: Array<() => void> = [];
+  #onAbortFn: ((reason: string, droppedCount: number) => void) | null = null;
+  #watchdog: ReturnType<typeof setTimeout> | null = null;
+  #stepTimeoutMs: number;
+
+  constructor(stepTimeoutMs = 8_000) {
+    this.#stepTimeoutMs = Math.max(0, Math.trunc(stepTimeoutMs));
+  }
 
   get pendingCount(): number {
     return this.#queue.length;
@@ -4812,15 +4853,25 @@ export class SequentialBatchDispatcher {
     return this.#inFlight;
   }
 
+  get currentCommand(): string {
+    return this.#currentCmd;
+  }
+
+  get seenQueued(): boolean {
+    return this.#seenQueued;
+  }
+
   enqueue(
     commands: readonly string[],
     send: (cmd: string) => void,
     onComplete?: () => void,
+    onAbort?: (reason: string, droppedCount: number) => void,
   ): number {
     const clean = commands.map((c) => c.trim()).filter((c) => c.length > 0);
     if (clean.length === 0) return 0;
     this.#sendFn = send;
-    if (onComplete) this.#onCompleteFn = onComplete;
+    if (onComplete) this.#onCompleteQueue.push(onComplete);
+    if (onAbort) this.#onAbortFn = onAbort;
     this.#queue.push(...clean);
     if (!this.#inFlight) {
       this.#dispatchNext();
@@ -4828,27 +4879,113 @@ export class SequentialBatchDispatcher {
     return clean.length;
   }
 
-  onReceipt(): boolean {
+  observeServerLine(line: string, isError = false): BatchObserveOutcome {
+    if (!this.#inFlight) return "ignored";
+    const trimmed = (line ?? "").trim();
+    if (!trimmed) return "ignored";
+    if (!isError && BATCH_NOISE_RE.test(trimmed)) return "ignored";
+
+    if (isError || isBatchServerRefusalLine(trimmed)) {
+      return this.#abort(trimmed);
+    }
+
+    if (BATCH_QUEUED_RE.test(trimmed)) {
+      this.#seenQueued = true;
+      return "queued";
+    }
+
+    if (this.#currentIsAuthoritative) {
+      if (BATCH_DONE_RE.test(trimmed) || this.#seenQueued) {
+        return this.#finishCurrentAndAdvance();
+      }
+      // Pre-Queued synchronous handler info line: keep waiting for `"Queued."` -> `"Done."`.
+      return "ignored";
+    }
+
+    return this.#finishCurrentAndAdvance();
+  }
+
+  onReceipt(line?: string, isError = false): boolean {
     if (!this.#inFlight) return false;
-    this.#inFlight = false;
-    return this.#dispatchNext();
+    if (typeof line === "string") {
+      const outcome = this.observeServerLine(line, isError);
+      return outcome === "advanced";
+    }
+    return this.#finishCurrentAndAdvance() === "advanced";
   }
 
   clear(): void {
+    this.#clearWatchdog();
     this.#queue.length = 0;
     this.#inFlight = false;
-    this.#onCompleteFn = null;
+    this.#currentCmd = "";
+    this.#currentIsAuthoritative = false;
+    this.#seenQueued = false;
+    this.#onCompleteQueue.length = 0;
+    this.#onAbortFn = null;
+  }
+
+  #finishCurrentAndAdvance(): "advanced" | "completed" {
+    this.#clearWatchdog();
+    this.#inFlight = false;
+    this.#currentCmd = "";
+    this.#currentIsAuthoritative = false;
+    this.#seenQueued = false;
+    return this.#dispatchNext() ? "advanced" : "completed";
+  }
+
+  #abort(reason: string): "aborted" {
+    this.#clearWatchdog();
+    const dropped = this.#queue.length;
+    const onAbort = this.#onAbortFn;
+    this.#queue.length = 0;
+    this.#inFlight = false;
+    this.#currentCmd = "";
+    this.#currentIsAuthoritative = false;
+    this.#seenQueued = false;
+    this.#onCompleteQueue.length = 0;
+    this.#onAbortFn = null;
+    onAbort?.(reason, dropped);
+    return "aborted";
+  }
+
+  #clearWatchdog(): void {
+    if (this.#watchdog !== null) {
+      clearTimeout(this.#watchdog);
+      this.#watchdog = null;
+    }
+  }
+
+  #armWatchdog(): void {
+    this.#clearWatchdog();
+    if (this.#stepTimeoutMs <= 0) return;
+    const timer = setTimeout(() => {
+      this.#watchdog = null;
+      if (this.#inFlight) {
+        this.#abort("Batch command timed out waiting for server confirmation.");
+      }
+    }, this.#stepTimeoutMs);
+    if (typeof timer === "object" && timer !== null && "unref" in timer) {
+      (timer as { unref?: () => void }).unref?.();
+    }
+    this.#watchdog = timer;
   }
 
   #dispatchNext(): boolean {
     if (this.#queue.length === 0) {
-      const done = this.#onCompleteFn;
-      this.#onCompleteFn = null;
-      done?.();
+      const callbacks = this.#onCompleteQueue.splice(0, this.#onCompleteQueue.length);
+      this.#onAbortFn = null;
+      for (const done of callbacks) {
+        done();
+      }
       return false;
     }
     const next = this.#queue.shift()!;
     this.#inFlight = true;
+    this.#currentCmd = next;
+    this.#currentIsAuthoritative = isAuthoritativeBatchCommand(next);
+    this.#seenQueued = false;
+    this.#armWatchdog();
     this.#sendFn?.(next);
     return true;
   }

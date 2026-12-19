@@ -670,13 +670,9 @@ namespace TacSim.Core
                     OpenVisualTradeTerminal("PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false);
                 Hud.SolarMap.OnTurnaroundCommandsRequested += cmds =>
                 {
-                    if (cmds == null) return;
-                    for (int i = 0; i < cmds.Count; i++)
-                    {
-                        if (!string.IsNullOrWhiteSpace(cmds[i]))
-                            ExecutePlayerCommand(cmds[i]);
-                    }
-                    RequestPortTradeRefresh();
+                    if (cmds == null || cmds.Count == 0) return;
+                    // Review B-154: Pace Fuel + Stores turnaround buys sequentially on server commits.
+                    _coordinatorBatchQueue.Enqueue(cmds, ExecutePlayerCommand, RequestPortTradeRefresh);
                 };
             }
 
@@ -788,20 +784,19 @@ namespace TacSim.Core
                 };
                 Hud.InventoryModal.OnTurnaroundCommandsRequested += cmds =>
                 {
-                    if (cmds == null) return;
-                    for (int i = 0; i < cmds.Count; i++)
-                    {
-                        if (!string.IsNullOrWhiteSpace(cmds[i]))
-                            ExecutePlayerCommand(cmds[i]);
-                    }
-                    RequestPortTradeRefresh();
+                    if (cmds == null || cmds.Count == 0) return;
+                    // Review B-154: Pace Fuel + Stores turnaround buys sequentially on server commits.
+                    _coordinatorBatchQueue.Enqueue(cmds, ExecutePlayerCommand, RequestPortTradeRefresh);
                 };
                 Hud.InventoryModal.OnTransferCommandRequested += cmd =>
                 {
                     if (!string.IsNullOrWhiteSpace(cmd))
                     {
                         ExecutePlayerCommand(cmd);
-                        RequestPortTradeRefresh();
+                        // Review B-155: Only fire an immediate trade refresh for single transfers;
+                        // multi-step locker batches refresh once via BatchQueue onComplete.
+                        if (Hud.InventoryModal.BatchQueue.PendingCount == 0 && !Hud.InventoryModal.BatchQueue.IsInFlight)
+                            RequestPortTradeRefresh();
                     }
                 };
                 Hud.InventoryModal.OnOpenShipSystemRequested += section =>
@@ -1158,6 +1153,8 @@ namespace TacSim.Core
             _ws.OnFatalSessionEnded += HandleFatalSessionEnded;
             _ws.OnCommandRejected += reason =>
             {
+                // Review B-150: Transport/command rejection aborts any in-flight batch queue.
+                NotifyBatchQueues(reason ?? "Command rejected.", isError: true);
                 if (Hud != null && !string.IsNullOrEmpty(reason))
                     Hud.AppendLogLine($"<color=#FF8866>[INPUT]</color> {MushProtocol.EscapeUnityRichText(reason)}");
             };
@@ -1172,6 +1169,9 @@ namespace TacSim.Core
         }
 
         private const float PendingSysQueryWindowSeconds = 6.0f;
+        // Review B-150 / B-154: Coordinator-level commit-paced batch queue for turnaround buys.
+        private readonly TacSimBatchCommandQueue _coordinatorBatchQueue = new TacSimBatchCommandQueue();
+        public TacSimBatchCommandQueue CoordinatorBatchQueueForTests => _coordinatorBatchQueue;
         private bool _awaitingAppendedTradePage;
         private float _silentUiQueryUntilUnscaled;
         private float _lastVisibleCommandUnscaled = -100f;
@@ -1251,8 +1251,11 @@ namespace TacSim.Core
                 {
                     _lastBadgeState = _ws.State;
                     Hud.SetConnectionBadge(_ws.State);
+                    if (!_ws.IsConnected)
+                        ClearAllBatchQueues();
                 }
             }
+            TickBatchQueueWatchdogs(Time.unscaledTime);
 
             bool textFocused = Hud != null && Hud.IsTextInputFocused;
             _stageDirector?.SyncFrame(_isAboardShip, textFocused);
@@ -3153,6 +3156,7 @@ namespace TacSim.Core
             _currentHullBadge = "NO CHARTER";
             _awaitingAppendedTradePage = false;
             _lastAutoTradeRefreshAt = -10f;
+            ClearAllBatchQueues();
 
             TacSimContentLoader.ClearDynamicPacks();
             TradeState?.ResetSessionState();
@@ -6262,6 +6266,34 @@ namespace TacSim.Core
                 StationWorld?.SetActorComposing(comp.Actor.Id, comp.Actor.Name, comp.Active);
         }
 
+        private void ClearAllBatchQueues()
+        {
+            _coordinatorBatchQueue.Clear();
+            Hud?.BatchQueue.Clear();
+            Hud?.EconomyPanels?.BatchQueue.Clear();
+            Hud?.GroundChart?.BatchQueue.Clear();
+            Hud?.InventoryModal?.BatchQueue.Clear();
+        }
+
+        private void TickBatchQueueWatchdogs(float unscaledNow)
+        {
+            _coordinatorBatchQueue.TickWatchdog(unscaledNow);
+            Hud?.BatchQueue.TickWatchdog(unscaledNow);
+            Hud?.EconomyPanels?.BatchQueue.TickWatchdog(unscaledNow);
+            Hud?.GroundChart?.BatchQueue.TickWatchdog(unscaledNow);
+            Hud?.InventoryModal?.BatchQueue.TickWatchdog(unscaledNow);
+        }
+
+        private void NotifyBatchQueues(string plainLine, bool isError)
+        {
+            if (string.IsNullOrWhiteSpace(plainLine)) return;
+            _coordinatorBatchQueue.ObserveServerLine(plainLine, isError);
+            Hud?.BatchQueue.ObserveServerLine(plainLine, isError);
+            Hud?.EconomyPanels?.BatchQueue.ObserveServerLine(plainLine, isError);
+            Hud?.GroundChart?.BatchQueue.ObserveServerLine(plainLine, isError);
+            Hud?.InventoryModal?.BatchQueue.ObserveServerLine(plainLine, isError);
+        }
+
         private void HandleServerSystemLine(string plainLine, string richMarkup)
         {
             string trimmedLine = (plainLine ?? string.Empty).Trim();
@@ -6343,7 +6375,16 @@ namespace TacSim.Core
             }
 
             if (!string.IsNullOrEmpty(plainLine))
+            {
                 Hud.ObserveChatOfferLine(plainLine, null, signedOnly: false);
+                // Review B-150 / B-151 / B-152 / B-155: Drive all commit-paced batch queues centrally
+                // from authoritative server sys/error lines (never from local echoes or UI refreshes).
+                bool isErrorMarkup = !string.IsNullOrEmpty(richMarkup) &&
+                    (richMarkup.IndexOf("#FF55", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     richMarkup.IndexOf("#FF66", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     richMarkup.IndexOf("#E055", StringComparison.OrdinalIgnoreCase) >= 0);
+                NotifyBatchQueues(trimmedLine, isErrorMarkup);
+            }
 
             bool wasSanitized = TacSimUiCommandSanitizer.TrySanitizeChatProse(plainLine, out string cleanPlain);
             string display = wasSanitized

@@ -261,15 +261,23 @@ namespace TacSim.UI
         public bool TriggerLockerStowAllForTests()
         {
             if (!IsLockerStowAllInteractable || _lockerBulkStowCmds.Count == 0) return false;
-            // Review B-86: Send command 0 now and hold 1..N-1 until each server receipt/refresh arrives.
-            BatchQueue.Enqueue(_lockerBulkStowCmds, cmd => OnTransferCommandRequested?.Invoke(cmd));
+            // Review B-86 / B-155: Send command 0 now and hold 1..N-1 until each server commit arrives;
+            // refresh port.trade once the entire locker transfer batch completes.
+            BatchQueue.Enqueue(
+                _lockerBulkStowCmds,
+                cmd => OnTransferCommandRequested?.Invoke(cmd),
+                onComplete: () => OnRefreshRequested?.Invoke());
             return true;
         }
         public bool TriggerLockerLoadAllForTests()
         {
             if (!IsLockerLoadAllInteractable || _lockerBulkLoadCmds.Count == 0) return false;
-            // Review B-86: Send command 0 now and hold 1..N-1 until each server receipt/refresh arrives.
-            BatchQueue.Enqueue(_lockerBulkLoadCmds, cmd => OnTransferCommandRequested?.Invoke(cmd));
+            // Review B-86 / B-155: Send command 0 now and hold 1..N-1 until each server commit arrives;
+            // refresh port.trade once the entire locker transfer batch completes.
+            BatchQueue.Enqueue(
+                _lockerBulkLoadCmds,
+                cmd => OnTransferCommandRequested?.Invoke(cmd),
+                onComplete: () => OnRefreshRequested?.Invoke());
             return true;
         }
 
@@ -723,12 +731,15 @@ namespace TacSim.UI
         {
             if (_modalRoot == null) return;
             _modalRoot.SetActive(open);
-            if (open)
+            if (!open)
             {
-                _modalRoot.transform.SetAsLastSibling();
-                RefreshContents();
-                OnRefreshRequested?.Invoke();
+                // Review B-155: Never leave a locker transfer batch wedged after modal close.
+                BatchQueue.Clear();
+                return;
             }
+            _modalRoot.transform.SetAsLastSibling();
+            RefreshContents();
+            OnRefreshRequested?.Invoke();
         }
 
         public void ToggleOpen() => SetOpen(!IsOpen);
@@ -742,6 +753,8 @@ namespace TacSim.UI
 
         public void ResetSessionState()
         {
+            // Review B-155: Clear queued `@inv/move` transfers across disconnect/character switch.
+            BatchQueue.Clear();
             _selectedGoodId = string.Empty;
             _activeFilter = InventoryCategoryFilter.All;
             _sortMode = InventorySortMode.Default;
@@ -844,7 +857,8 @@ namespace TacSim.UI
             RefreshPortfolioSummaryBar();
             if (_lockerViewOpen)
             {
-                BatchQueue.NotifyReceipt();
+                // Review B-155: BatchQueue advancement is driven by authoritative server commit
+                // lines via TacSimGameCoordinator.NotifyBatchQueues(), never by local UI refreshes.
                 RefreshLockerTransferView();
             }
 

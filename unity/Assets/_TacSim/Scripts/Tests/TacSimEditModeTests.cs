@@ -24373,6 +24373,11 @@ namespace TacSim.Tests
                     "[SELL CARGO] must sit cleanly above [CORRIDOR CARGO] without overlap");
 
                 Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpAll());
+                // Review B-154 / B-150: Fuel dispatches first; Stores waits for "Queued." -> "Done."
+                CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
+                coord.SimulateServerSystemLineForTests("Queued.");
+                Assert.AreEqual(1, emitted.Count);
+                coord.SimulateServerSystemLineForTests("Done.");
                 CollectionAssert.AreEqual(
                     new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" },
                     emitted);
@@ -24920,6 +24925,10 @@ namespace TacSim.Tests
                 StringAssert.Contains("1-click top-up ready:", coord.Hud.SailingOutputSnapshot);
 
                 Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
+                // Review B-154 / B-150: Fuel dispatches first; Stores waits for "Queued." -> "Done."
+                CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
+                coord.SimulateServerSystemLineForTests("Queued.");
+                coord.SimulateServerSystemLineForTests("Done.");
                 CollectionAssert.AreEqual(
                     new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" },
                     emitted);

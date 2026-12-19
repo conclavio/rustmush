@@ -147,5 +147,43 @@
       "expected_quick_fix_empty": false,
       "expected_quick_fix_command": "@inv/move 101/metals:10=202"
     }
+  ],
+  "reference_price_precedence_cases": [
+    {
+      "name": "metal_ore_fixed_programme_beats_goods_json",
+      "good": "metal_ore",
+      "goods_json_ref_cr": 70,
+      "sale_unit_minor": 7000,
+      "quantity": 10,
+      "import_duty_permille": 50,
+      "expected_coop_ref_minor": 3500,
+      "expected_duty_ref_minor": 7000,
+      "expected_coop_share_minor": 8750,
+      "expected_import_duty_minor": 3500
+    },
+    {
+      "name": "ice_ore_fixed_programme_beats_goods_json",
+      "good": "ice_ore",
+      "goods_json_ref_cr": 35,
+      "sale_unit_minor": 3500,
+      "quantity": 10,
+      "import_duty_permille": 0,
+      "expected_coop_ref_minor": 1750,
+      "expected_duty_ref_minor": 3500,
+      "expected_coop_share_minor": 4375,
+      "expected_import_duty_minor": 0
+    },
+    {
+      "name": "strategic_ore_corridor_ref_800cr_zero_share_at_700cr",
+      "good": "strategic_ore",
+      "goods_json_ref_cr": 600,
+      "sale_unit_minor": 70000,
+      "quantity": 12,
+      "import_duty_permille": 0,
+      "expected_coop_ref_minor": 80000,
+      "expected_duty_ref_minor": 60000,
+      "expected_coop_share_minor": 0,
+      "expected_import_duty_minor": 0
+    }
   ]
 }

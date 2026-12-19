@@ -1807,9 +1807,9 @@ namespace TacSim.UI
         public void IngestTabEchoLines(TradeTerminalTab tab, IReadOnlyList<string> echoLines)
         {
             if (echoLines == null) return;
-            // Review B-86: Any non-empty server echo line acts as a receipt advancing the batch queue.
-            if (echoLines.Count > 0)
-                BatchQueue.NotifyReceipt();
+            // Review B-151: Do NOT advance BatchQueue here! Local `> cmd` echoes and tab-switch
+            // replays pass through IngestTabEchoLines; authoritative batch pacing is driven
+            // exclusively by server lines in TacSimGameCoordinator.NotifyBatchQueues().
             string joined = echoLines.Count > 0 ? string.Join("\n", echoLines) : "Ready.";
 
             if (tab == TradeTerminalTab.History)

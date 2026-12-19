@@ -3442,7 +3442,8 @@ namespace TacSim.UI
                 if (!isLaserActive)
                 {
                     _orbitalCollarPrimaryCmd = $"space:mine_laser:{selectedFamOpt.FamilyToken}";
-                    if (!hullWrecked && !dockingActive && !holdFull && !collarRockDepleted)
+                    // Review B-207: Preserve `"LASER BUSY (ROCK X)"` label while the single mining laser is cycling on another rock.
+                    if (!hullWrecked && !dockingActive && !holdFull && !collarRockDepleted && !collarBlockedByLaserCycling)
                         btnLabel = $"EXTRACT {selectedFamOpt.OreLabel.ToUpperInvariant()}";
                 }
                 else if (!string.IsNullOrEmpty(_orbitalCollarPrimaryCmd))

@@ -3911,12 +3911,14 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const detailPane = screen.getByLabelText("selected item details and port offers");
     expect(detailPane.textContent).toContain("Carbon Ore");
 
-    // 2. 1-Click Docked Turnaround Bar fires atomic Fuel + Stores buys via Turnaround All
+    // 2. 1-Click Docked Turnaround Bar fires commit-paced Fuel + Stores buys via Turnaround All (B-154)
     const turnBar = screen.getByLabelText("docked turnaround bar");
     expect(turnBar.textContent).toContain("Top Up Fuel (+60t");
     expect(turnBar.textContent).toContain("Top Up Stores (+28d");
     await fireEvent.click(screen.getByRole("button", { name: /Turnaround All/i }));
+    expect(onCmd).toHaveBeenCalledTimes(1);
     expect(onCmd).toHaveBeenCalledWith("+market/buy #501=60 go max=72000");
+    app.tacsim.notifyBatchReceipt();
     expect(onCmd).toHaveBeenCalledWith("+market/buy #502=28 go max=42000");
 
     // 3. Ship Systems quick jump opens Works & Shipyard and silently queries +works
@@ -4324,7 +4326,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // 1. Click Queue Full Run on Daily Bulletin Arbitrage banner -> queues buy, depart, sell all & switches to Sailing Plan
     const r1 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Queue Full Run" }));
-    expect(onCmd).toHaveBeenCalledWith("+ship/order buy volatiles 20 max=95 short=partial");
+    expect(onCmd).toHaveBeenCalledWith("+ship/order buy volatiles 20 max=95 short=hold");
     expect(onCmd).toHaveBeenCalledWith("+ship/order depart luna");
     expect(onCmd).toHaveBeenCalledWith("+ship/order sell volatiles all min=162 short=partial");
     expect(app.tacsim.activeModal).toBe("sailing");
@@ -6224,7 +6226,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(sellAllBtn.textContent).toContain("Confirm Sell All (2)");
 
     await fireEvent.click(sellAllBtn);
+    expect(onCmd).toHaveBeenCalledTimes(1);
     expect(onCmd).toHaveBeenCalledWith("+market/sell 801=all");
+    app.tacsim.notifyBatchReceipt();
     expect(onCmd).toHaveBeenCalledWith("+market/sell 802=all");
     r1.unmount();
 
@@ -7378,10 +7382,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     onCmd.mockClear();
     const deliverAllBtn = within(card21).getByRole("button", { name: "Deliver All Held (2)" });
     await fireEvent.click(deliverAllBtn);
+    // Review B-153: Multi-item works/yard delivery emits one atomic `=all` server verb.
     expect(onCmd).toHaveBeenCalledTimes(1);
-    expect(onCmd).toHaveBeenCalledWith("+works/deliver 21=metals 15");
-    app.tacsim.notifyBatchReceipt();
-    expect(onCmd).toHaveBeenCalledWith("+works/deliver 21=volatiles 10");
+    expect(onCmd).toHaveBeenCalledWith("+works/deliver 21=all");
     onCmd.mockClear();
 
     // 2. Order #22 (6/10 -> 12 > 10): Cancel is locked as Past Half; Order #23 (5/10 -> 10 <= 10) remains cancelable
