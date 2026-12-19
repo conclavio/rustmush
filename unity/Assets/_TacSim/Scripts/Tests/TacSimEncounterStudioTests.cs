@@ -227,6 +227,25 @@ namespace TacSim.Tests
             var aligned = TacSimEncounterStudioModel.AlignPicketInterceptVector(interdictorOnly, out int pFixes);
             Assert.AreEqual(1, pFixes);
             Assert.AreEqual(100, TacSimEncounterStudioModel.AuditPicketCast(aligned).EncounterScore);
+
+            // Missing carrier cell/ramp defaults match Web ([20,0] / [22,0]) and resolve_permille out-of-range warns in AnalyzeRaiders
+            var defaultCellRaider = JsonNode.Parse(@"{
+                ""schema"": 5,
+                ""raiders"": [{
+                    ""id"": ""default_cells"",
+                    ""label"": ""Default"",
+                    ""resolve_permille"": 1200,
+                    ""carrier"": { ""unit"": ""tacsim.unit.dray"" },
+                    ""units"": [{ ""unit"": ""tacsim.unit.line_tank"", ""name"": ""U1"" }],
+                    ""director"": { ""presence_flights"": 1, ""ore_kg"": 100, ""cooldown_ic_s"": 3600, ""threat"": 1 }
+                }]
+            }");
+            var rRep = TacSimEncounterStudioModel.AnalyzeRaiders(defaultCellRaider);
+            Assert.AreEqual(2, rRep.Parties[0].RampChebyshevDist);
+            Assert.IsTrue(rRep.Parties[0].RampValid);
+            Assert.IsTrue(rRep.Parties[0].Warnings.Exists(w => w.Contains("Resolve permille")));
+            var rAuditDef = TacSimEncounterStudioModel.AuditRaiders(defaultCellRaider);
+            Assert.IsFalse(rAuditDef.Findings.Exists(f => f.Code == "RAMP_OUT_OF_REACH"));
         }
     }
 }

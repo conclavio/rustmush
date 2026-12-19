@@ -111,6 +111,10 @@ export function auditCastPack(
     // Room placement validation against loaded station catalog
     if (stationRooms.size > 0) {
       const rooms = stationRooms.get(npc.roomPack);
+      const roomNorm =
+        npc.roomPack && npc.room.startsWith(`${npc.roomPack}.`)
+          ? npc.room.slice(npc.roomPack.length + 1)
+          : npc.room;
       if (!rooms) {
         findings.push({
           severity: "error",
@@ -119,7 +123,7 @@ export function auditCastPack(
           entryId: npc.entryId,
           message: `${npc.name} references unknown station pack '${npc.roomPack}'.`,
         });
-      } else if (!rooms.has(npc.room)) {
+      } else if (!rooms.has(npc.room) && !rooms.has(roomNorm)) {
         findings.push({
           severity: "error",
           code: "BROKEN_CAST_ROOM",
@@ -171,10 +175,12 @@ export function auditCastPack(
       }
     }
 
-    // Lore tags tracking & dangling tag check
+    // Lore tags tracking & dangling tag check (deduplicated per NPC)
+    const npcSeenTags = new Set<string>();
     for (const rawTag of npc.tags) {
       const tag = rawTag.trim();
-      if (!tag) continue;
+      if (!tag || npcSeenTags.has(tag)) continue;
+      npcSeenTags.add(tag);
       const list = subscribersByTag.get(tag) ?? [];
       list.push(npc.entryId);
       subscribersByTag.set(tag, list);

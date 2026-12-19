@@ -90,11 +90,12 @@ export function collectAttachedLoreLines(
   for (const l of npc.lore) {
     if (l.fact.trim()) lines.push(`${l.subject}: ${l.fact}`);
   }
-  const tagSet = new Set(npc.tags);
+  const tagSet = new Set(npc.tags.map((t) => t.trim()).filter((t) => t.length > 0));
   for (const pool of lorePools) {
-    if (pool.tag && tagSet.has(pool.tag)) {
+    const tag = pool.tag.trim();
+    if (tag && tagSet.has(tag)) {
       for (const e of pool.entries) {
-        if (e.fact.trim()) lines.push(`[#${pool.tag}] ${e.subject}: ${e.fact}`);
+        if (e.fact.trim()) lines.push(`[#${tag}] ${e.subject}: ${e.fact}`);
       }
     }
   }
@@ -132,10 +133,11 @@ export function assembleNpcPromptPreview(
   const tierTokenCap = TIER_TOKEN_CAPS[npc.tier] ?? 800;
   const overBudget = estimatedTokens > tierTokenCap;
 
+  const existingCmds = new Set(npc.commandRefs.map((c) => c.trim()));
   const missingCommands: string[] = [];
   for (const iface of npc.interfaces) {
     const reqCmd = INTERFACE_COMMAND_MAP[iface];
-    if (reqCmd && !npc.commandRefs.includes(reqCmd) && !missingCommands.includes(reqCmd)) {
+    if (reqCmd && !existingCmds.has(reqCmd) && !missingCommands.includes(reqCmd)) {
       missingCommands.push(reqCmd);
     }
   }
@@ -173,10 +175,12 @@ export function assembleNpcPromptPreview(
 /** Merge any missing interface-required command refs into `npc.commandRefs`. */
 export function syncRecommendedCommands(npc: NpcEditorModel): string[] {
   const next = [...npc.commandRefs];
+  const existing = new Set(next.map((c) => c.trim()));
   for (const iface of npc.interfaces) {
     const reqCmd = INTERFACE_COMMAND_MAP[iface];
-    if (reqCmd && !next.includes(reqCmd)) {
+    if (reqCmd && !existing.has(reqCmd)) {
       next.push(reqCmd);
+      existing.add(reqCmd);
     }
   }
   return next;

@@ -163,6 +163,20 @@ namespace TacSim.Tests
             Assert.AreEqual(0, cAfter.ErrorCount);
             Assert.AreEqual(0, cAfter.WarningCount);
             Assert.AreEqual(100, cAfter.ConductScore);
+
+            // Short window_period_s (< 60s) clamps duration to fit inside periodS and clean docs return same ref
+            var shortPeriod = JsonNode.Parse(@"{
+              ""policy"": { ""bytes_per_unit"": 128, ""short_message_bytes"": 512, ""burst_units"": 8, ""standard_delay_s"": 10, ""deferred_min_s"": 120, ""window_period_s"": 30, ""window_start_s"": 0, ""window_duration_s"": 45 },
+              ""retail"": { ""standard_minor"": 100, ""priority_minor"": 500 },
+              ""billing"": { ""tariff"": { ""standard_minor"": 2500, ""priority_minor"": 10000, ""sovereign_minor"": 50000 }, ""governments"": [] }
+            }");
+            var spFixed = TacSimRelayConductModel.RepairRelayServiceSla(shortPeriod, out int spFixes);
+            Assert.AreEqual(1, spFixes);
+            var spAfter = TacSimRelayConductModel.AuditRelayServiceSla(spFixed);
+            Assert.AreEqual(0, spAfter.ErrorCount);
+            Assert.LessOrEqual(spAfter.WindowEndS, 30);
+            Assert.AreSame(spFixed, TacSimRelayConductModel.RepairRelayServiceSla(spFixed, out int spNoop));
+            Assert.AreEqual(0, spNoop);
         }
     }
 }

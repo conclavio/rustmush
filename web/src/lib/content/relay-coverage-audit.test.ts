@@ -74,4 +74,22 @@ describe("auditRelayCoverage & syncRelayStationCoverage", () => {
     expect(after.coverageScore).toBe(100);
     expect(after.stations[0]?.coveragePct).toBe(100);
   });
+
+  it("sorts audited station coverage rows deterministically by stationPackId", () => {
+    const stations: StationCatalogEntry[] = [
+      { pack_id: "neighborhood.zeta_port", version: 1, latched_version: 1, rooms: [{ id: "room.z1", name: "Z1", zone: "", tags: [], details: [] }] },
+      { pack_id: "neighborhood.alpha_port", version: 1, latched_version: 1, rooms: [{ id: "room.a1", name: "A1", zone: "", tags: [], details: [] }] },
+    ];
+    const def = {
+      nodes: {
+        z: { place: { pack: "neighborhood.zeta_port", entry: "room.z1" }, coverage: [{ pack: "neighborhood.zeta_port", entry: "room.z1" }] },
+        a: { place: { pack: "neighborhood.alpha_port", entry: "room.a1" }, coverage: [{ pack: "neighborhood.alpha_port", entry: "room.a1" }] },
+      },
+    };
+    const rep = auditRelayCoverage(def, stations);
+    expect(rep.stations.map((s) => s.stationPackId)).toEqual([
+      "neighborhood.alpha_port",
+      "neighborhood.zeta_port",
+    ]);
+  });
 });

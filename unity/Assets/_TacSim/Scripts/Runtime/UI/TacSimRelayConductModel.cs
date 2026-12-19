@@ -83,7 +83,7 @@ namespace TacSim.UI
             rep.BurstUnits = policy.IsObject ? Math.Max(0, policy.Int("burst_units", 8)) : 8;
             int periodS = policy.IsObject ? Math.Max(1, policy.Int("window_period_s", 86400)) : 86400;
             int durS = policy.IsObject ? Math.Max(0, policy.Int("window_duration_s", 3600)) : 3600;
-            rep.WindowDutyCyclePct = Math.Round((durS / (double)periodS) * 100.0, 2);
+            rep.WindowDutyCyclePct = Math.Round((durS / (double)periodS) * 100.0, 2, MidpointRounding.AwayFromZero);
 
             double rStd = retail.IsObject ? Math.Max(0.0, retail.Double("standard_minor", 100.0)) : 100.0;
             double rPri = retail.IsObject ? Math.Max(0.0, retail.Double("priority_minor", 500.0)) : 500.0;
@@ -91,11 +91,11 @@ namespace TacSim.UI
             double bPri = tariff != null && tariff.IsObject ? Math.Max(0.0, tariff.Double("priority_minor", 10000.0)) : 10000.0;
             double bSov = tariff != null && tariff.IsObject ? Math.Max(0.0, tariff.Double("sovereign_minor", 50000.0)) : 50000.0;
 
-            rep.RetailStandardCr = Math.Round(rStd / 100.0, 2);
-            rep.RetailPriorityCr = Math.Round(rPri / 100.0, 2);
-            rep.BillingStandardCr = Math.Round(bStd / 100.0, 2);
-            rep.BillingPriorityCr = Math.Round(bPri / 100.0, 2);
-            rep.BillingSovereignCr = Math.Round(bSov / 100.0, 2);
+            rep.RetailStandardCr = Math.Round(rStd / 100.0, 2, MidpointRounding.AwayFromZero);
+            rep.RetailPriorityCr = Math.Round(rPri / 100.0, 2, MidpointRounding.AwayFromZero);
+            rep.BillingStandardCr = Math.Round(bStd / 100.0, 2, MidpointRounding.AwayFromZero);
+            rep.BillingPriorityCr = Math.Round(bPri / 100.0, 2, MidpointRounding.AwayFromZero);
+            rep.BillingSovereignCr = Math.Round(bSov / 100.0, 2, MidpointRounding.AwayFromZero);
 
             rep.SampleUnits = rep.BytesPerUnit > 0 ? Math.Max(1, (int)Math.Ceiling(Math.Max(1, sampleBytes) / (double)rep.BytesPerUnit)) : 0;
             rep.SampleFitsBurst = rep.SampleUnits <= rep.BurstUnits;
@@ -118,7 +118,7 @@ namespace TacSim.UI
             rep.Name = doc.Str("name", "safe_conduct");
             rep.EscortUnit = doc.Str("escort", string.Empty);
             rep.CarrierUnit = doc.Str("carrier", string.Empty);
-            rep.MaximumS = (int)Math.Round(doc.Int("maximum_ms", 0) / 1000.0);
+            rep.MaximumS = (int)Math.Round(doc.Int("maximum_ms", 0) / 1000.0, MidpointRounding.AwayFromZero);
 
             var seeds = doc["seeds"].AsArray();
             rep.SeedCount = seeds != null ? seeds.Count : 0;
@@ -276,7 +276,7 @@ namespace TacSim.UI
             if (startS < 0 || startS >= periodS) { startS = 0; policy["window_start_s"] = JsonNode.FromLong(0); fixes++; }
             if (durS <= 0 || startS + durS > periodS)
             {
-                durS = Math.Max(60, Math.Min(3600, periodS - startS));
+                durS = Math.Max(1, Math.Min(3600, periodS - startS));
                 policy["window_duration_s"] = JsonNode.FromLong(durS);
                 fixes++;
             }
@@ -317,7 +317,7 @@ namespace TacSim.UI
             }
 
             fixedCount = fixes;
-            return next;
+            return fixes > 0 ? next : doc;
         }
 
         public static StudioProvingConductAuditReport AuditProvingConduct(JsonNode doc, ContentStudioCatalog catalog = null)
@@ -551,7 +551,7 @@ namespace TacSim.UI
             }
 
             fixedCount = fixes;
-            return next;
+            return fixes > 0 ? next : doc;
         }
 
         private static void AddFinding(List<StudioRelayConductFinding> list, bool isError, string code, string message)

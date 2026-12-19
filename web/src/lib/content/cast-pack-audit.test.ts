@@ -94,4 +94,45 @@ describe("cast-pack-audit", () => {
     const after = auditCastPack(extractNpcModels(updated), extractLorePools(updated), cat);
     expect(after.driftedCommandCount).toBe(0);
   });
+
+  it("normalizes pack-prefixed room refs and deduplicates repeated NPC lore tags", () => {
+    const cat = emptyCatalog();
+    cat.stations.push({
+      pack_id: "neighborhood.ceres_freeport",
+      version: 4,
+      latched_version: 4,
+      rooms: [{ id: "room.c05_registry", name: "Registry", zone: "public", tags: [], details: [] }],
+    });
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.cast.test", version: 1, kind: "campaign_seed" },
+      entries: {
+        "lore.port_ceres": {
+          kind: "lore",
+          def: { tag: "port_ceres", entries: [{ tier: "guarded", subject: "Dock", fact: "Busy.", source: "" }] },
+        },
+        "npc.prefixed": {
+          kind: "npc",
+          def: {
+            name: "Prefixed Clerk",
+            room_pack: "neighborhood.ceres_freeport",
+            room: "neighborhood.ceres_freeport.room.c05_registry",
+            tier: "minor",
+            tags: ["port_ceres", " port_ceres ", "unknown_tag", "unknown_tag"],
+            profile: {
+              persona: "Distinct clerk checking manifests.",
+              background: "Freeport.",
+              speech_style: "Crisp.",
+              interfaces: ["quest"],
+              command_refs: ["+quest"],
+              fallback: ["Check the board."],
+            },
+          },
+        },
+      },
+    };
+    const report = auditCastPack(extractNpcModels(doc), extractLorePools(doc), cat);
+    expect(report.findings.some((f) => f.code === "BROKEN_CAST_ROOM")).toBe(false);
+    expect(report.loreCoverage[0]?.subscribers).toEqual(["npc.prefixed"]);
+    expect(report.findings.filter((f) => f.code === "DANGLING_LORE_TAG")).toHaveLength(1);
+  });
 });

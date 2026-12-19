@@ -211,6 +211,8 @@ export function auditRelayCoverage(
     });
   }
 
+  stations.sort((a, b) => a.stationPackId.localeCompare(b.stationPackId));
+
   const errorCount = findings.filter((f) => f.severity === "error").length;
   const warningCount = findings.filter((f) => f.severity === "warning").length;
   const coverageScore = Math.max(0, 100 - errorCount * 16 - warningCount * 6);

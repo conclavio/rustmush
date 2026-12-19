@@ -63,15 +63,21 @@ namespace TacSim.UI
             }
             if (lorePools != null && npc.Tags.Count > 0)
             {
-                var tagSet = new HashSet<string>(npc.Tags, StringComparer.Ordinal);
+                var tagSet = new HashSet<string>(StringComparer.Ordinal);
+                for (int t = 0; t < npc.Tags.Count; t++)
+                {
+                    string trimmed = (npc.Tags[t] ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(trimmed)) tagSet.Add(trimmed);
+                }
                 for (int p = 0; p < lorePools.Count; p++)
                 {
                     var pool = lorePools[p];
-                    if (pool == null || string.IsNullOrEmpty(pool.Tag) || !tagSet.Contains(pool.Tag)) continue;
+                    string poolTag = pool != null ? (pool.Tag ?? string.Empty).Trim() : string.Empty;
+                    if (string.IsNullOrEmpty(poolTag) || !tagSet.Contains(poolTag)) continue;
                     for (int e = 0; e < pool.Entries.Count; e++)
                     {
                         if (!string.IsNullOrWhiteSpace(pool.Entries[e].Fact))
-                            lines.Add($"[#{pool.Tag}] {pool.Entries[e].Subject}: {pool.Entries[e].Fact}");
+                            lines.Add($"[#{poolTag}] {pool.Entries[e].Subject}: {pool.Entries[e].Fact}");
                     }
                 }
             }
@@ -114,10 +120,13 @@ namespace TacSim.UI
                 : (npc.Tier == "extra" ? 450 : 800)));
             res.OverBudget = res.EstimatedTokens > res.TierTokenCap;
 
+            var existingCmds = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < npc.CommandRefs.Count; i++)
+                existingCmds.Add((npc.CommandRefs[i] ?? string.Empty).Trim());
             for (int i = 0; i < npc.Interfaces.Count; i++)
             {
                 if (InterfaceCommandMap.TryGetValue(npc.Interfaces[i], out string reqCmd) &&
-                    !npc.CommandRefs.Contains(reqCmd) &&
+                    !existingCmds.Contains(reqCmd) &&
                     !res.MissingCommands.Contains(reqCmd))
                 {
                     res.MissingCommands.Add(reqCmd);
@@ -141,9 +150,12 @@ namespace TacSim.UI
             var next = new List<string>();
             if (npc == null) return next;
             next.AddRange(npc.CommandRefs);
+            var existing = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < next.Count; i++)
+                existing.Add((next[i] ?? string.Empty).Trim());
             for (int i = 0; i < npc.Interfaces.Count; i++)
             {
-                if (InterfaceCommandMap.TryGetValue(npc.Interfaces[i], out string reqCmd) && !next.Contains(reqCmd))
+                if (InterfaceCommandMap.TryGetValue(npc.Interfaces[i], out string reqCmd) && existing.Add(reqCmd))
                     next.Add(reqCmd);
             }
             return next;
@@ -284,7 +296,7 @@ namespace TacSim.UI
             res.CheckpointCount = quest.Checkpoints.Count;
             res.DistinctStations = stations.Count;
             res.DistinctRooms = rooms.Count;
-            res.EstimatedMinutes = Math.Round(minutes, 1);
+            res.EstimatedMinutes = Math.Round(minutes, 1, MidpointRounding.AwayFromZero);
             int penalty = res.Warnings.Count * 16 + (quest.Checkpoints.Count == 0 ? 40 : 0);
             res.PacingScore = Math.Max(0, Math.Min(100, 100 - penalty));
             return res;

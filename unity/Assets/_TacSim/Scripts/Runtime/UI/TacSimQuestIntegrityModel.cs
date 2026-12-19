@@ -102,37 +102,42 @@ namespace TacSim.UI
                 {
                     string pre = (q.PrerequisiteQuest ?? string.Empty).Trim();
                     if (string.IsNullOrEmpty(pre))
+                    {
                         rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "EMPTY_PREREQUISITE_QUEST", QuestId = q.EntryId, Message = $"Quest '{q.Title}' requires completed quest with empty target." });
-                    else if (string.Equals(pre, q.EntryId, StringComparison.Ordinal) || pre.EndsWith("/" + q.EntryId, StringComparison.Ordinal))
-                        rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "SELF_PREREQUISITE_CYCLE", QuestId = q.EntryId, Message = $"Quest '{q.EntryId}' cannot require itself." });
+                    }
                     else
                     {
                         int slashIdx = pre.IndexOf('/');
-                        string localTarget = string.Empty;
-                        bool isIntraPack = false;
-                        if (slashIdx < 0)
+                        string prePack = slashIdx >= 0 ? pre.Substring(0, slashIdx) : string.Empty;
+                        string preEntry = slashIdx >= 0 ? pre.Substring(slashIdx + 1) : pre;
+                        bool isSamePack = slashIdx < 0 || string.IsNullOrEmpty(normalizedPackId) || string.Equals(prePack, normalizedPackId, StringComparison.Ordinal);
+                        if (isSamePack && string.Equals(preEntry, q.EntryId, StringComparison.Ordinal))
                         {
-                            localTarget = pre;
-                            isIntraPack = true;
+                            rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "SELF_PREREQUISITE_CYCLE", QuestId = q.EntryId, Message = $"Quest '{q.EntryId}' cannot require itself." });
                         }
                         else
                         {
-                            string prePack = pre.Substring(0, slashIdx);
-                            string preEntry = pre.Substring(slashIdx + 1);
-                            if (!string.IsNullOrEmpty(normalizedPackId) && string.Equals(prePack, normalizedPackId, StringComparison.Ordinal))
+                            string localTarget = string.Empty;
+                            bool isIntraPack = false;
+                            if (slashIdx < 0)
+                            {
+                                localTarget = pre;
+                                isIntraPack = true;
+                            }
+                            else if (!string.IsNullOrEmpty(normalizedPackId) && string.Equals(prePack, normalizedPackId, StringComparison.Ordinal))
                             {
                                 localTarget = preEntry;
                                 isIntraPack = true;
                             }
-                            else if (localQuestIds.Contains(preEntry))
+                            else if (string.IsNullOrEmpty(normalizedPackId) && localQuestIds.Contains(preEntry))
                             {
                                 localTarget = preEntry;
                             }
+                            if (isIntraPack && !localQuestIds.Contains(localTarget))
+                                rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "MISSING_PREREQUISITE_QUEST", QuestId = q.EntryId, Message = $"Quest '{q.EntryId}' requires missing intra-pack prerequisite '{pre}'." });
+                            else if (!string.IsNullOrEmpty(localTarget) && localQuestIds.Contains(localTarget))
+                                localPrereqParent[q.EntryId] = localTarget;
                         }
-                        if (isIntraPack && !localQuestIds.Contains(localTarget))
-                            rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "MISSING_PREREQUISITE_QUEST", QuestId = q.EntryId, Message = $"Quest '{q.EntryId}' requires missing intra-pack prerequisite '{pre}'." });
-                        else if (!string.IsNullOrEmpty(localTarget) && localQuestIds.Contains(localTarget))
-                            localPrereqParent[q.EntryId] = localTarget;
                     }
                 }
 
@@ -172,9 +177,14 @@ namespace TacSim.UI
                         }
                         else
                         {
+                            string roomNorm = !string.IsNullOrEmpty(cp.RoomPack) && (cp.RoomEntry ?? string.Empty).StartsWith(cp.RoomPack + ".", StringComparison.Ordinal)
+                                ? cp.RoomEntry.Substring(cp.RoomPack.Length + 1)
+                                : (cp.RoomEntry ?? string.Empty);
                             StudioRoomEntry rm = null;
                             for (int ri = 0; ri < st.Rooms.Count; ri++)
-                                if (string.Equals(st.Rooms[ri].Id, cp.RoomEntry, StringComparison.Ordinal)) { rm = st.Rooms[ri]; break; }
+                                if (string.Equals(st.Rooms[ri].Id, cp.RoomEntry, StringComparison.Ordinal) ||
+                                    string.Equals(st.Rooms[ri].Id, roomNorm, StringComparison.Ordinal))
+                                { rm = st.Rooms[ri]; break; }
                             if (rm == null)
                                 rep.Findings.Add(new StudioQuestIntegrityFinding
                                 {
@@ -252,8 +262,15 @@ namespace TacSim.UI
             }
 
             foreach (var kv in giverCounts)
+            {
                 if (kv.Value > TacSimContentStudioModel.MaxQuestsPerNpc)
-                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "GIVER_OVER_CAP", Message = $"Giver '{kv.Key}' carries {kv.Value} quests (limit {TacSimContentStudioModel.MaxQuestsPerNpc})." });
+                {
+                    string firstQuestId = string.Empty;
+                    for (int qi = 0; qi < quests.Count; qi++)
+                        if (string.Equals(quests[qi].Npc, kv.Key, StringComparison.Ordinal)) { firstQuestId = quests[qi].EntryId; break; }
+                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "GIVER_OVER_CAP", QuestId = firstQuestId, Message = $"Giver '{kv.Key}' carries {kv.Value} quests (limit {TacSimContentStudioModel.MaxQuestsPerNpc})." });
+                }
+            }
 
             foreach (var kv in choiceGroups)
             {
@@ -290,9 +307,14 @@ namespace TacSim.UI
             {
                 var cp = quest.Checkpoints[i];
                 if (!stationByPack.TryGetValue(cp.RoomPack, out var st) || st.Rooms.Count == 0) continue;
+                string roomNorm = !string.IsNullOrEmpty(cp.RoomPack) && (cp.RoomEntry ?? string.Empty).StartsWith(cp.RoomPack + ".", StringComparison.Ordinal)
+                    ? cp.RoomEntry.Substring(cp.RoomPack.Length + 1)
+                    : (cp.RoomEntry ?? string.Empty);
                 bool exists = false;
                 for (int r = 0; r < st.Rooms.Count; r++)
-                    if (string.Equals(st.Rooms[r].Id, cp.RoomEntry, StringComparison.Ordinal)) { exists = true; break; }
+                    if (string.Equals(st.Rooms[r].Id, cp.RoomEntry, StringComparison.Ordinal) ||
+                        string.Equals(st.Rooms[r].Id, roomNorm, StringComparison.Ordinal))
+                    { exists = true; break; }
                 if (!exists)
                 {
                     cp.RoomEntry = st.Rooms[0].Id;
@@ -302,9 +324,10 @@ namespace TacSim.UI
             return fixedCount;
         }
 
-        public static int RepairQuestIntegrity(StudioQuestModel quest, ContentStudioCatalog catalog)
+        public static int RepairQuestIntegrity(StudioQuestModel quest, ContentStudioCatalog catalog, string packId = null)
         {
             if (quest == null) return 0;
+            string normalizedPackId = (packId ?? string.Empty).Trim();
             var stationByPack = new Dictionary<string, StudioStationEntry>(StringComparer.Ordinal);
             if (catalog != null)
             {
@@ -315,7 +338,12 @@ namespace TacSim.UI
             if (string.Equals(quest.PrerequisiteKind, "completed", StringComparison.Ordinal))
             {
                 string pre = (quest.PrerequisiteQuest ?? string.Empty).Trim();
-                if (string.IsNullOrEmpty(pre) || string.Equals(pre, quest.EntryId, StringComparison.Ordinal) || pre.EndsWith("/" + quest.EntryId, StringComparison.Ordinal))
+                int slashIdx = pre.IndexOf('/');
+                string prePack = slashIdx >= 0 ? pre.Substring(0, slashIdx) : string.Empty;
+                string preEntry = slashIdx >= 0 ? pre.Substring(slashIdx + 1) : pre;
+                bool isSelfCycle = string.Equals(preEntry, quest.EntryId, StringComparison.Ordinal) &&
+                    (slashIdx < 0 || string.IsNullOrEmpty(normalizedPackId) || string.Equals(prePack, normalizedPackId, StringComparison.Ordinal));
+                if (string.IsNullOrEmpty(pre) || isSelfCycle)
                 {
                     quest.PrerequisiteKind = "open";
                     quest.PrerequisiteQuest = string.Empty;
@@ -357,9 +385,14 @@ namespace TacSim.UI
 
                 if (stationByPack.TryGetValue(cp.RoomPack, out var st) && st.Rooms.Count > 0)
                 {
+                    string roomNorm = !string.IsNullOrEmpty(cp.RoomPack) && (cp.RoomEntry ?? string.Empty).StartsWith(cp.RoomPack + ".", StringComparison.Ordinal)
+                        ? cp.RoomEntry.Substring(cp.RoomPack.Length + 1)
+                        : (cp.RoomEntry ?? string.Empty);
                     StudioRoomEntry rm = null;
                     for (int r = 0; r < st.Rooms.Count; r++)
-                        if (string.Equals(st.Rooms[r].Id, cp.RoomEntry, StringComparison.Ordinal)) { rm = st.Rooms[r]; break; }
+                        if (string.Equals(st.Rooms[r].Id, cp.RoomEntry, StringComparison.Ordinal) ||
+                            string.Equals(st.Rooms[r].Id, roomNorm, StringComparison.Ordinal))
+                        { rm = st.Rooms[r]; break; }
                     if (rm == null)
                     {
                         rm = st.Rooms[0];
@@ -390,10 +423,15 @@ namespace TacSim.UI
                         cp.Objective.Destination = string.Equals(cp.Objective.Origin.Trim(), "ceres", StringComparison.Ordinal) ? "stickney" : "ceres";
                         fixedCount++;
                     }
-                    if (k == "survey" && cp.Objective.Mode != "scan" && cp.Objective.Mode != "sound")
+                    if (k == "survey")
                     {
-                        cp.Objective.Mode = "scan";
-                        fixedCount++;
+                        string trimmedMode = (cp.Objective.Mode ?? string.Empty).Trim();
+                        string normalizedMode = trimmedMode == "sound" ? "sound" : "scan";
+                        if (!string.Equals(cp.Objective.Mode, normalizedMode, StringComparison.Ordinal))
+                        {
+                            cp.Objective.Mode = normalizedMode;
+                            fixedCount++;
+                        }
                     }
                 }
             }

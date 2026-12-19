@@ -123,9 +123,9 @@ namespace TacSim.UI
                 var carrier = r["carrier"];
                 var cCell = carrier.IsObject ? carrier["cell"].AsArray() : null;
                 var rCell = carrier.IsObject ? carrier["ramp"].AsArray() : null;
-                int cx = cCell != null && cCell.Count >= 2 ? cCell[0].AsInt(0) : 0;
+                int cx = cCell != null && cCell.Count >= 2 ? cCell[0].AsInt(20) : 20;
                 int cy = cCell != null && cCell.Count >= 2 ? cCell[1].AsInt(0) : 0;
-                int rx = rCell != null && rCell.Count >= 2 ? rCell[0].AsInt(0) : 0;
+                int rx = rCell != null && rCell.Count >= 2 ? rCell[0].AsInt(22) : 22;
                 int ry = rCell != null && rCell.Count >= 2 ? rCell[1].AsInt(0) : 0;
                 int dist = Math.Max(Math.Abs(rx - cx), Math.Abs(ry - cy));
                 bool rampOk = dist >= 1 && dist <= RampReachCells;
@@ -158,6 +158,8 @@ namespace TacSim.UI
                 };
                 if (!rampOk) party.Warnings.Add($"Ramp distance {dist} outside 1..={RampReachCells} cells.");
                 if (unitCount == 0 || unitCount > 22) party.Warnings.Add($"Unit count {unitCount} outside 1..=22.");
+                if (party.ResolvePermille < 0 || party.ResolvePermille > 1000)
+                    party.Warnings.Add($"Resolve permille ({party.ResolvePermille}) must lie within 0..=1000.");
                 rep.Parties.Add(party);
             }
             return rep;
@@ -194,7 +196,7 @@ namespace TacSim.UI
                         if (p != null && p.Count >= 2) { bx += p[0].AsDouble(0); by += p[1].AsDouble(0); }
                     }
                     rx /= rCount; ry /= rCount; bx /= bCount; by /= bCount;
-                    distM = (int)Math.Round(Math.Sqrt((bx - rx) * (bx - rx) + (by - ry) * (by - ry)) * 10.0);
+                    distM = (int)Math.Round(Math.Sqrt((bx - rx) * (bx - rx) + (by - ry) * (by - ry)) * 10.0, MidpointRounding.AwayFromZero);
                 }
                 int delta = Math.Abs(rCount - bCount);
                 string name = sc.Str("name", $"scenario_{i}");
@@ -244,7 +246,7 @@ namespace TacSim.UI
                 double vx = actor.VelMmps[0] / 1000.0;
                 double vy = actor.VelMmps[1] / 1000.0;
                 double vz = actor.VelMmps[2] / 1000.0;
-                actor.SpeedMs = Math.Round(Math.Sqrt(vx * vx + vy * vy + vz * vz), 1);
+                actor.SpeedMs = Math.Round(Math.Sqrt(vx * vx + vy * vy + vz * vz), 1, MidpointRounding.AwayFromZero);
                 rep.Actors.Add(actor);
                 if (k == "corvette") corvette = actor;
                 if (k == "raider") raider = actor;
@@ -289,10 +291,10 @@ namespace TacSim.UI
             double cx = dx + vx * tca;
             double cy = dy + vy * tca;
             double cz = dz + vz * tca;
-            initialRangeKm = Math.Round(initDist / 1000.0, 1);
-            closingSpeedMs = initDist > 1e-6 ? Math.Round(-(dot / initDist), 1) : 0.0;
-            tcaS = Math.Round(tca, 0);
-            cpaKm = Math.Round(Math.Sqrt(cx * cx + cy * cy + cz * cz) / 1000.0, 2);
+            initialRangeKm = Math.Round(initDist / 1000.0, 1, MidpointRounding.AwayFromZero);
+            closingSpeedMs = initDist > 1e-6 ? Math.Round(-(dot / initDist), 1, MidpointRounding.AwayFromZero) : 0.0;
+            tcaS = Math.Round(tca, 0, MidpointRounding.AwayFromZero);
+            cpaKm = Math.Round(Math.Sqrt(cx * cx + cy * cy + cz * cz) / 1000.0, 2, MidpointRounding.AwayFromZero);
         }
 
         private static bool IsAnyCaseHex64(string s)
@@ -361,9 +363,9 @@ namespace TacSim.UI
 
                 var cCell = carrier.IsObject ? carrier["cell"].AsArray() : null;
                 var rCell = carrier.IsObject ? carrier["ramp"].AsArray() : null;
-                int cx = cCell != null && cCell.Count >= 2 ? cCell[0].AsInt(0) : 0;
+                int cx = cCell != null && cCell.Count >= 2 ? cCell[0].AsInt(20) : 20;
                 int cy = cCell != null && cCell.Count >= 2 ? cCell[1].AsInt(0) : 0;
-                int rx = rCell != null && rCell.Count >= 2 ? rCell[0].AsInt(0) : 0;
+                int rx = rCell != null && rCell.Count >= 2 ? rCell[0].AsInt(22) : 22;
                 int ry = rCell != null && rCell.Count >= 2 ? rCell[1].AsInt(0) : 0;
                 int dist = Math.Max(Math.Abs(rx - cx), Math.Abs(ry - cy));
                 if (dist < 1 || dist > RampReachCells)
@@ -493,7 +495,7 @@ namespace TacSim.UI
                 }
             }
             fixedCount = fixes;
-            return next;
+            return fixes > 0 ? next : doc;
         }
 
         public static JsonNode MutateRaiderUnits(JsonNode doc, int partyIndex, bool addUnit, string unitId = "tacsim.unit.line_tank", string unitName = "Raider Hull", int removeIndex = -1)
@@ -670,10 +672,12 @@ namespace TacSim.UI
                     sc["name"] = JsonNode.FromString(uniqueName);
                     fixes++;
                 }
-                string mode = sc.Str("mode", string.Empty).Trim();
-                if (mode != "skirmish" && mode != "hold")
+                string rawMode = sc.Str("mode", string.Empty);
+                string mode = rawMode.Trim();
+                string normalizedMode = (mode == "skirmish" || mode == "hold") ? mode : "skirmish";
+                if (!string.Equals(rawMode, normalizedMode, StringComparison.Ordinal))
                 {
-                    sc["mode"] = JsonNode.FromString("skirmish");
+                    sc["mode"] = JsonNode.FromString(normalizedMode);
                     fixes++;
                 }
                 var red = CleanCells(sc["red"].AsArray(), ref fixes);
@@ -715,7 +719,7 @@ namespace TacSim.UI
                 sc["blue"] = ToCellArray(blue);
             }
             fixedCount = fixes;
-            return next;
+            return fixes > 0 ? next : doc;
         }
 
         private static List<(int x, int y)> CleanCells(List<JsonNode> arr, ref int fixes)
@@ -802,9 +806,9 @@ namespace TacSim.UI
             if (dist < 1.0) return false;
             double curSpd = Math.Sqrt((double)tVel[0] * tVel[0] + (double)tVel[1] * tVel[1] + (double)tVel[2] * tVel[2]);
             double closingSpd = Math.Max(10000.0, curSpd >= 5000.0 ? curSpd : 20000.0);
-            long nvx = (long)Math.Round(cVel[0] + (dx / dist) * closingSpd);
-            long nvy = (long)Math.Round(cVel[1] + (dy / dist) * closingSpd);
-            long nvz = (long)Math.Round(cVel[2] + (dz / dist) * closingSpd);
+            long nvx = (long)Math.Round(cVel[0] + (dx / dist) * closingSpd, MidpointRounding.AwayFromZero);
+            long nvy = (long)Math.Round(cVel[1] + (dy / dist) * closingSpd, MidpointRounding.AwayFromZero);
+            long nvz = (long)Math.Round(cVel[2] + (dz / dist) * closingSpd, MidpointRounding.AwayFromZero);
             if (nvx != tVel[0] || nvy != tVel[1] || nvz != tVel[2])
             {
                 var vArr = JsonNode.NewArray();
@@ -850,7 +854,7 @@ namespace TacSim.UI
                         fixedCount++;
                 }
             }
-            return next;
+            return fixedCount > 0 ? next : doc;
         }
 
         private static void AddFinding(StudioEncounterAuditReport rep, bool isError, string code, string subject, string msg)

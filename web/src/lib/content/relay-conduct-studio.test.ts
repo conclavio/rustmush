@@ -162,4 +162,27 @@ describe("relay-conduct-studio", () => {
     expect(cAfter.warningCount).toBe(0);
     expect(cAfter.conductScore).toBe(100);
   });
+
+  it("clamps transmission window duration cleanly when window_period_s is under 60s and preserves clean docs", () => {
+    const shortPeriod: JsonValue = {
+      policy: {
+        bytes_per_unit: 128,
+        short_message_bytes: 512,
+        burst_units: 8,
+        standard_delay_s: 10,
+        deferred_min_s: 120,
+        window_period_s: 30,
+        window_start_s: 0,
+        window_duration_s: 45,
+      },
+      retail: { standard_minor: 100, priority_minor: 500 },
+      billing: { tariff: { standard_minor: 2500, priority_minor: 10000, sovereign_minor: 50000 }, governments: [] },
+    };
+    const fixed = repairRelayServiceSla(shortPeriod);
+    expect(fixed.fixedCount).toBe(1);
+    const after = auditRelayServiceSla(fixed.doc);
+    expect(after.errorCount).toBe(0);
+    expect(after.windowEndS).toBeLessThanOrEqual(30);
+    expect(repairRelayServiceSla(fixed.doc).doc).toBe(fixed.doc);
+  });
 });

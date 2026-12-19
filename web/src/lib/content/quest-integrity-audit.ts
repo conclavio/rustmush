@@ -143,39 +143,40 @@ export function auditQuestPack(
           questId: q.entryId,
           message: `Quest '${q.title}' has prerequisite kind 'completed' with no target quest.`,
         });
-      } else if (pre === q.entryId || pre.endsWith(`/${q.entryId}`)) {
-        findings.push({
-          severity: "error",
-          code: "SELF_PREREQUISITE_CYCLE",
-          questId: q.entryId,
-          message: `Quest '${q.entryId}' cannot require itself as a prerequisite.`,
-        });
       } else {
         const slashIdx = pre.indexOf("/");
-        let localTarget = "";
-        let isIntraPack = false;
-        if (slashIdx < 0) {
-          localTarget = pre;
-          isIntraPack = true;
-        } else {
-          const prePack = pre.slice(0, slashIdx);
-          const preEntry = pre.slice(slashIdx + 1);
-          if (normalizedPackId && prePack === normalizedPackId) {
-            localTarget = preEntry;
-            isIntraPack = true;
-          } else if (localQuestIds.has(preEntry)) {
-            localTarget = preEntry;
-          }
-        }
-        if (isIntraPack && !localQuestIds.has(localTarget)) {
+        const prePack = slashIdx >= 0 ? pre.slice(0, slashIdx) : "";
+        const preEntry = slashIdx >= 0 ? pre.slice(slashIdx + 1) : pre;
+        const isSamePack = slashIdx < 0 || !normalizedPackId || prePack === normalizedPackId;
+        if (isSamePack && preEntry === q.entryId) {
           findings.push({
             severity: "error",
-            code: "MISSING_PREREQUISITE_QUEST",
+            code: "SELF_PREREQUISITE_CYCLE",
             questId: q.entryId,
-            message: `Quest '${q.entryId}' requires missing intra-pack prerequisite '${pre}'.`,
+            message: `Quest '${q.entryId}' cannot require itself as a prerequisite.`,
           });
-        } else if (localTarget && localQuestIds.has(localTarget)) {
-          localPrereqParent.set(q.entryId, localTarget);
+        } else {
+          let localTarget = "";
+          let isIntraPack = false;
+          if (slashIdx < 0) {
+            localTarget = pre;
+            isIntraPack = true;
+          } else if (normalizedPackId && prePack === normalizedPackId) {
+            localTarget = preEntry;
+            isIntraPack = true;
+          } else if (!normalizedPackId && localQuestIds.has(preEntry)) {
+            localTarget = preEntry;
+          }
+          if (isIntraPack && !localQuestIds.has(localTarget)) {
+            findings.push({
+              severity: "error",
+              code: "MISSING_PREREQUISITE_QUEST",
+              questId: q.entryId,
+              message: `Quest '${q.entryId}' requires missing intra-pack prerequisite '${pre}'.`,
+            });
+          } else if (localTarget && localQuestIds.has(localTarget)) {
+            localPrereqParent.set(q.entryId, localTarget);
+          }
         }
       }
     }
@@ -261,7 +262,11 @@ export function auditQuestPack(
             message: `Checkpoint '${cp.id}' targets unknown station '${cp.roomPack}'.`,
           });
         } else {
-          const room = station.rooms.find((r) => r.id === cp.roomEntry);
+          const roomNorm =
+            cp.roomPack && cp.roomEntry.startsWith(`${cp.roomPack}.`)
+              ? cp.roomEntry.slice(cp.roomPack.length + 1)
+              : cp.roomEntry;
+          const room = station.rooms.find((r) => r.id === cp.roomEntry || r.id === roomNorm);
           if (!room) {
             findings.push({
               severity: "error",
@@ -474,7 +479,11 @@ export function repairQuestBrokenRooms(
   const checkpoints = quest.checkpoints.map((cp) => {
     const st = stationByPack.get(cp.roomPack);
     if (!st || st.rooms.length === 0) return cp;
-    if (st.rooms.some((r) => r.id === cp.roomEntry)) return cp;
+    const roomNorm =
+      cp.roomPack && cp.roomEntry.startsWith(`${cp.roomPack}.`)
+        ? cp.roomEntry.slice(cp.roomPack.length + 1)
+        : cp.roomEntry;
+    if (st.rooms.some((r) => r.id === cp.roomEntry || r.id === roomNorm)) return cp;
     const fallback = st.rooms[0];
     if (!fallback) return cp;
     fixedCount += 1;
@@ -499,8 +508,10 @@ export function repairQuestBrokenRooms(
 export function repairQuestIntegrity(
   quest: QuestEditorModel,
   catalog: CatalogData | null,
+  packId = "",
 ): { updated: QuestEditorModel; fixedCount: number } {
   const stationByPack = new Map((catalog?.stations ?? []).map((s) => [s.pack_id, s]));
+  const normalizedPackId = packId.trim();
   let fixedCount = 0;
   let prerequisiteKind = quest.prerequisiteKind;
   let prerequisiteQuest = quest.prerequisiteQuest;
@@ -508,7 +519,12 @@ export function repairQuestIntegrity(
 
   if (prerequisiteKind === "completed") {
     const pre = prerequisiteQuest.trim();
-    if (!pre || pre === quest.entryId || pre.endsWith(`/${quest.entryId}`)) {
+    const slashIdx = pre.indexOf("/");
+    const prePack = slashIdx >= 0 ? pre.slice(0, slashIdx) : "";
+    const preEntry = slashIdx >= 0 ? pre.slice(slashIdx + 1) : pre;
+    const isSelfCycle =
+      preEntry === quest.entryId && (slashIdx < 0 || !normalizedPackId || prePack === normalizedPackId);
+    if (!pre || isSelfCycle) {
       prerequisiteKind = "open";
       prerequisiteQuest = "";
       fixedCount += 1;
@@ -543,7 +559,11 @@ export function repairQuestIntegrity(
     // Rebind broken checkpoint room & repair observation detail
     const st = stationByPack.get(nextCp.roomPack);
     if (st && st.rooms.length > 0) {
-      let room = st.rooms.find((r) => r.id === nextCp.roomEntry);
+      const roomNorm =
+        nextCp.roomPack && nextCp.roomEntry.startsWith(`${nextCp.roomPack}.`)
+          ? nextCp.roomEntry.slice(nextCp.roomPack.length + 1)
+          : nextCp.roomEntry;
+      let room = st.rooms.find((r) => r.id === nextCp.roomEntry || r.id === roomNorm);
       if (!room) {
         room = st.rooms[0]!;
         nextCp.roomEntry = room.id;
@@ -582,14 +602,14 @@ export function repairQuestIntegrity(
       fixedCount += 1;
     }
 
-    // Normalize invalid survey mode
-    if (
-      nextCp.objective.kind === "survey" &&
-      nextCp.objective.mode !== "scan" &&
-      nextCp.objective.mode !== "sound"
-    ) {
-      nextCp.objective.mode = "scan";
-      fixedCount += 1;
+    // Normalize invalid or whitespace-padded survey mode
+    if (nextCp.objective.kind === "survey") {
+      const trimmedMode = (nextCp.objective.mode ?? "").trim();
+      const normalizedMode: "scan" | "sound" = trimmedMode === "sound" ? "sound" : "scan";
+      if (nextCp.objective.mode !== normalizedMode) {
+        nextCp.objective.mode = normalizedMode;
+        fixedCount += 1;
+      }
     }
 
     return nextCp;

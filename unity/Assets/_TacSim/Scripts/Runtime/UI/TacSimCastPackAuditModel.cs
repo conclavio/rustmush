@@ -20,6 +20,9 @@ namespace TacSim.UI
         public string EntryId = string.Empty;
         public string Tag = string.Empty;
         public int FactCount;
+        public int PublicCount;
+        public int GuardedCount;
+        public int SecretCount;
         public readonly List<string> Subscribers = new List<string>();
         public bool Orphan => Subscribers.Count == 0;
     }
@@ -32,6 +35,9 @@ namespace TacSim.UI
         public int MajorCount;
         public int MinorCount;
         public int ExtraCount;
+        public int StationCount;
+        public int CrewCount;
+        public int PassengerCount;
         public long TotalDailyTokens;
         public int DriftedCommandCount;
         public readonly List<StudioLoreCoverageRow> LoreCoverage = new List<StudioLoreCoverageRow>();
@@ -98,6 +104,10 @@ namespace TacSim.UI
                 else if (npc.Tier == "extra") report.ExtraCount++;
                 else report.MinorCount++;
 
+                if (npc.Role == "crew") report.CrewCount++;
+                else if (npc.Role == "passenger") report.PassengerCount++;
+                else report.StationCount++;
+
                 if (npc.Enabled)
                 {
                     report.EnabledCount++;
@@ -109,9 +119,12 @@ namespace TacSim.UI
 
                 if (stationRooms.Count > 0)
                 {
+                    string roomNorm = !string.IsNullOrEmpty(npc.RoomPack) && npc.Room.StartsWith(npc.RoomPack + ".", StringComparison.Ordinal)
+                        ? npc.Room.Substring(npc.RoomPack.Length + 1)
+                        : npc.Room;
                     if (!stationRooms.TryGetValue(npc.RoomPack, out HashSet<string> rooms))
                         AddFinding(report, "error", "BROKEN_CAST_STATION", "npc", npc.EntryId, $"{npc.Name} references unknown station '{npc.RoomPack}'.");
-                    else if (!rooms.Contains(npc.Room))
+                    else if (!rooms.Contains(npc.Room) && !rooms.Contains(roomNorm))
                         AddFinding(report, "error", "BROKEN_CAST_ROOM", "npc", npc.EntryId, $"{npc.Name} references missing room '{npc.Room}'.");
                 }
 
@@ -134,10 +147,11 @@ namespace TacSim.UI
                         personaSeen[normPersona] = npc.EntryId;
                 }
 
+                var npcSeenTags = new HashSet<string>(StringComparer.Ordinal);
                 for (int t = 0; t < npc.Tags.Count; t++)
                 {
                     string tag = (npc.Tags[t] ?? string.Empty).Trim();
-                    if (string.IsNullOrEmpty(tag)) continue;
+                    if (string.IsNullOrEmpty(tag) || !npcSeenTags.Add(tag)) continue;
                     if (!subscribersByTag.TryGetValue(tag, out List<string> subs))
                     {
                         subs = new List<string>();
@@ -147,17 +161,43 @@ namespace TacSim.UI
                     if (knownLoreTags.Count > 0 && !knownLoreTags.Contains(tag))
                         AddFinding(report, "warning", "DANGLING_LORE_TAG", "npc", npc.EntryId, $"{npc.Name} subscribes to unknown lore tag '#{tag}'.");
                 }
+
+                if (npc.CrewTerms != null)
+                {
+                    if (npc.CrewTerms.Duties.Count == 0 || npc.CrewTerms.FeeMinor < 0)
+                        AddFinding(report, "error", "INVALID_CREW_TERMS", "npc", npc.EntryId, $"{npc.Name} has invalid crew duties or negative fee.");
+                }
+                if (npc.PassengerTerms != null)
+                {
+                    if (string.Equals(npc.PassengerTerms.Origin, npc.PassengerTerms.Destination, StringComparison.Ordinal) ||
+                        npc.PassengerTerms.DeadlineDays <= 0)
+                    {
+                        AddFinding(report, "error", "INVALID_PASSENGER_TERMS", "npc", npc.EntryId, $"{npc.Name} passenger route has identical origin/destination or non-positive deadline.");
+                    }
+                }
             }
 
             for (int p = 0; p < pools.Count; p++)
             {
                 var pool = pools[p];
                 string tag = (pool.Tag ?? string.Empty).Trim();
+                int pubCount = 0;
+                int guardCount = 0;
+                int secCount = 0;
+                for (int e = 0; e < pool.Entries.Count; e++)
+                {
+                    if (pool.Entries[e].Tier == "secret") secCount++;
+                    else if (pool.Entries[e].Tier == "guarded") guardCount++;
+                    else pubCount++;
+                }
                 var row = new StudioLoreCoverageRow
                 {
                     EntryId = pool.EntryId,
                     Tag = tag,
                     FactCount = pool.Entries.Count,
+                    PublicCount = pubCount,
+                    GuardedCount = guardCount,
+                    SecretCount = secCount,
                 };
                 if (subscribersByTag.TryGetValue(tag, out List<string> subs))
                     row.Subscribers.AddRange(subs);
@@ -188,7 +228,7 @@ namespace TacSim.UI
                 updatedNpcs++;
                 addedCommands += missing.Count;
             }
-            return current;
+            return updatedNpcs > 0 ? current : doc;
         }
 
         private static List<string> MissingCommandsFor(StudioNpcModel npc)

@@ -202,6 +202,21 @@ namespace TacSim.Tests
             var feePostRep = TacSimHardwareRelayModel.AnalyzeGovernedHardware(feeFixed["entries"]["tacsim.hardware.catalogue"]["def"], goods);
             Assert.AreEqual(0, feePostRep.Warnings.Count);
             Assert.AreEqual(100000.0, feePostRep.TankPriceCr, 0.01);
+
+            // Duplicate pair between a and b must NOT inflate node degree or falsely flag a hub
+            var dupPairDef = JsonNode.Parse(@"{
+                ""operator_name"": ""Dup Pair Net"",
+                ""nodes"": { ""a"": {}, ""b"": {} },
+                ""pairs"": {
+                    ""p1"": { ""capacity_units_per_ic_second"": 5, ""halves"": [{ ""node"": ""a"" }, { ""node"": ""b"" }] },
+                    ""p2"": { ""capacity_units_per_ic_second"": 7, ""halves"": [{ ""node"": ""b"" }, { ""node"": ""a"" }] }
+                }
+            }");
+            var dupRep = TacSimHardwareRelayModel.AnalyzeRelayNetwork(dupPairDef);
+            Assert.AreEqual(1, dupRep.Nodes.Find(n => n.Id == "a").Degree);
+            Assert.IsFalse(dupRep.Nodes.Find(n => n.Id == "a").IsHub);
+            Assert.AreEqual(12.0, dupRep.TotalBandwidth, 0.01);
+            Assert.IsTrue(dupRep.Warnings.Exists(w => w.Contains("duplicates existing link")));
         }
     }
 }
