@@ -1,0 +1,537 @@
+// Tactical Arena Dijkstra Road-Network Arrival Timing & Graph Healer (PR 60).
+// Unity parity with web/src/lib/content/arena-route-audit.ts.
+using System;
+using System.Collections.Generic;
+using TacSim.Core;
+
+namespace TacSim.UI
+{
+    public sealed class StudioArenaRouteFinding
+    {
+        public string Severity = "error";
+        public string Code = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioArenaObjectiveRoadTiming
+    {
+        public string SpotName = string.Empty;
+        public string TargetNodeId = string.Empty;
+        public int SpotRoadGapM;
+        public bool RedReachable;
+        public bool BlueReachable;
+        public int RedRoadM;
+        public int BlueRoadM;
+        public int RoadDeltaM;
+        public int RedTankS;
+        public int BlueTankS;
+        public int RedScoutS;
+        public int BlueScoutS;
+        public int RedWalkerS;
+        public int BlueWalkerS;
+        public bool Balanced;
+        public readonly List<string> RedPathNodeIds = new List<string>();
+        public readonly List<string> BluePathNodeIds = new List<string>();
+    }
+
+    public sealed class StudioArenaRouteAuditReport
+    {
+        public string RedMusterNodeId = string.Empty;
+        public string BlueMusterNodeId = string.Empty;
+        public int ComponentCount;
+        public int DanglingEdgeCount;
+        public int OutOfZoneSpawnCount;
+        public int OffRoadKeySpotCount;
+        public int ErrorCount;
+        public int WarningCount;
+        public int RouteHealthScore = 100;
+        public readonly List<StudioArenaObjectiveRoadTiming> Objectives = new List<StudioArenaObjectiveRoadTiming>();
+        public readonly List<StudioArenaRouteFinding> Findings = new List<StudioArenaRouteFinding>();
+    }
+
+    public static class TacSimArenaRouteAuditModel
+    {
+        public const double TrackedTankSpeedMps = 15.0;
+        public const double WheeledScoutSpeedMps = 22.0;
+        public const double BipedWalkerSpeedMps = 10.0;
+        public const int RoadFairnessDeltaM = 250;
+        public const double MaxKeySpotRoadGapM = 250.0;
+
+        private struct NodePt
+        {
+            public string Id;
+            public int X;
+            public int Y;
+        }
+
+        private static bool TryLocateArena(JsonNode doc, out string entryId, out JsonNode def)
+        {
+            entryId = string.Empty;
+            def = null;
+            if (doc == null || !doc["entries"].IsObject) return false;
+            foreach (var kv in doc["entries"].AsObject())
+            {
+                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "arena" && kv.Value["def"].IsObject)
+                {
+                    entryId = kv.Key;
+                    def = kv.Value["def"];
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static double DistM(double x0, double y0, double x1, double y1, int cellCm)
+        {
+            double dx = x0 - x1;
+            double dy = y0 - y1;
+            return Math.Sqrt(dx * dx + dy * dy) * cellCm / 100.0;
+        }
+
+        private static bool TryNearestNode(List<NodePt> nodes, double x, double y, int cellCm, out NodePt best, out double bestDist)
+        {
+            best = default;
+            bestDist = double.PositiveInfinity;
+            bool found = false;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                double d = DistM(nodes[i].X, nodes[i].Y, x, y, cellCm);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = nodes[i];
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        private static bool RunDijkstra(
+            Dictionary<string, List<(string to, double w)>> adj,
+            string startId,
+            string goalId,
+            out double distOut,
+            List<string> pathOut)
+        {
+            distOut = 0.0;
+            pathOut.Clear();
+            if (string.IsNullOrEmpty(startId) || string.IsNullOrEmpty(goalId) || !adj.ContainsKey(startId) || !adj.ContainsKey(goalId))
+                return false;
+            if (startId == goalId)
+            {
+                pathOut.Add(startId);
+                return true;
+            }
+
+            var dist = new Dictionary<string, double>(StringComparer.Ordinal);
+            var prev = new Dictionary<string, string>(StringComparer.Ordinal);
+            var unvisited = new HashSet<string>(adj.Keys, StringComparer.Ordinal);
+            dist[startId] = 0.0;
+
+            while (unvisited.Count > 0)
+            {
+                string cur = null;
+                double bestD = double.PositiveInfinity;
+                foreach (var id in unvisited)
+                {
+                    double d = dist.TryGetValue(id, out double v) ? v : double.PositiveInfinity;
+                    if (d < bestD)
+                    {
+                        bestD = d;
+                        cur = id;
+                    }
+                }
+                if (cur == null || double.IsInfinity(bestD)) break;
+                if (cur == goalId) break;
+                unvisited.Remove(cur);
+
+                var edges = adj[cur];
+                for (int i = 0; i < edges.Count; i++)
+                {
+                    var e = edges[i];
+                    if (!unvisited.Contains(e.to)) continue;
+                    double alt = bestD + e.w;
+                    double curTo = dist.TryGetValue(e.to, out double existing) ? existing : double.PositiveInfinity;
+                    if (alt < curTo)
+                    {
+                        dist[e.to] = alt;
+                        prev[e.to] = cur;
+                    }
+                }
+            }
+
+            if (!dist.TryGetValue(goalId, out double finalD) || double.IsInfinity(finalD))
+                return false;
+
+            distOut = finalD;
+            string cursor = goalId;
+            while (!string.IsNullOrEmpty(cursor))
+            {
+                pathOut.Add(cursor);
+                if (!prev.TryGetValue(cursor, out cursor)) break;
+            }
+            pathOut.Reverse();
+            return true;
+        }
+
+        private static List<List<string>> FindComponents(
+            List<NodePt> nodes,
+            Dictionary<string, List<(string to, double w)>> adj)
+        {
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            var comps = new List<List<string>>();
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                string id = nodes[i].Id;
+                if (!visited.Add(id)) continue;
+                var comp = new List<string>();
+                var queue = new Queue<string>();
+                queue.Enqueue(id);
+                while (queue.Count > 0)
+                {
+                    string cur = queue.Dequeue();
+                    comp.Add(cur);
+                    if (!adj.TryGetValue(cur, out var edges)) continue;
+                    for (int e = 0; e < edges.Count; e++)
+                    {
+                        if (visited.Add(edges[e].to)) queue.Enqueue(edges[e].to);
+                    }
+                }
+                comps.Add(comp);
+            }
+            return comps;
+        }
+
+        public static StudioArenaRouteAuditReport Analyze(JsonNode doc)
+        {
+            if (!TryLocateArena(doc, out _, out var def)) return null;
+            var rep = new StudioArenaRouteAuditReport();
+            int cellCm = Math.Max(1, def.Int("cell_cm", 1000));
+
+            var nodes = new List<NodePt>();
+            var nodeById = new Dictionary<string, NodePt>(StringComparer.Ordinal);
+            var adj = new Dictionary<string, List<(string to, double w)>>(StringComparer.Ordinal);
+
+            var wp = def["waypoints"];
+            var rawNodes = wp.IsObject ? wp["nodes"].AsArray() : null;
+            if (rawNodes != null)
+            {
+                for (int i = 0; i < rawNodes.Count; i++)
+                {
+                    var n = rawNodes[i];
+                    if (!n.IsObject) continue;
+                    string id = n.Str("id", string.Empty);
+                    if (string.IsNullOrEmpty(id) || nodeById.ContainsKey(id)) continue;
+                    var pt = new NodePt { Id = id, X = n.Int("x", 0), Y = n.Int("y", 0) };
+                    nodes.Add(pt);
+                    nodeById[id] = pt;
+                    adj[id] = new List<(string to, double w)>();
+                }
+            }
+
+            var rawEdges = wp.IsObject ? wp["edges"].AsArray() : null;
+            if (rawEdges != null)
+            {
+                for (int i = 0; i < rawEdges.Count; i++)
+                {
+                    var e = rawEdges[i].AsArray();
+                    if (e == null || e.Count < 2) continue;
+                    string a = e[0].AsString(string.Empty);
+                    string b = e[1].AsString(string.Empty);
+                    if (!nodeById.TryGetValue(a, out var na) || !nodeById.TryGetValue(b, out var nb))
+                    {
+                        rep.DanglingEdgeCount++;
+                        AddFinding(rep, "error", "DANGLING_WAYPOINT_EDGE", $"Waypoint edge \"{a} -> {b}\" references a missing node.");
+                        continue;
+                    }
+                    double w = DistM(na.X, na.Y, nb.X, nb.Y, cellCm);
+                    adj[a].Add((b, w));
+                    adj[b].Add((a, w));
+                }
+            }
+
+            var comps = FindComponents(nodes, adj);
+            rep.ComponentCount = comps.Count;
+            if (comps.Count > 1)
+                AddFinding(rep, "error", "DISCONNECTED_WAYPOINT_COMPONENT", $"Waypoint road graph is split into {comps.Count} disconnected components.");
+
+            var zoneByTeam = new Dictionary<string, (int x0, int y0, int x1, int y1)>(StringComparer.Ordinal);
+            var rawZones = def["entry_zones"].AsArray();
+            if (rawZones != null)
+            {
+                for (int i = 0; i < rawZones.Count; i++)
+                {
+                    var z = rawZones[i];
+                    if (!z.IsObject) continue;
+                    string team = z.Str("team", string.Empty);
+                    zoneByTeam[team] = (z.Int("x0", 0), z.Int("y0", 0), z.Int("x1", 0), z.Int("y1", 0));
+                }
+            }
+
+            var rawTanks = def["tanks"].AsArray();
+            if (rawTanks != null)
+            {
+                for (int i = 0; i < rawTanks.Count; i++)
+                {
+                    var t = rawTanks[i];
+                    if (!t.IsObject) continue;
+                    string team = t.Str("team", string.Empty);
+                    if (!zoneByTeam.TryGetValue(team, out var z)) continue;
+                    int minX = Math.Min(z.x0, z.x1);
+                    int maxX = Math.Max(z.x0, z.x1);
+                    int minY = Math.Min(z.y0, z.y1);
+                    int maxY = Math.Max(z.y0, z.y1);
+                    int tx = t.Int("x", 0);
+                    int ty = t.Int("y", 0);
+                    if (tx < minX || tx > maxX || ty < minY || ty > maxY)
+                    {
+                        rep.OutOfZoneSpawnCount++;
+                        AddFinding(rep, "warning", "SPAWN_OUTSIDE_ENTRY_ZONE",
+                            $"Spawn \"{t.Str("id", string.Empty)}\" ({tx},{ty}) is outside {team} entry zone.");
+                    }
+                }
+            }
+
+            var spots = new List<(string name, int x, int y)>();
+            var spotByName = new Dictionary<string, (string name, int x, int y)>(StringComparer.Ordinal);
+            var rawSpots = def["key_spots"].AsArray();
+            if (rawSpots != null)
+            {
+                for (int i = 0; i < rawSpots.Count; i++)
+                {
+                    var s = rawSpots[i];
+                    if (!s.IsObject) continue;
+                    var sp = (s.Str("name", "Spot"), s.Int("x", 0), s.Int("y", 0));
+                    spots.Add(sp);
+                    spotByName[sp.Item1] = sp;
+                    if (TryNearestNode(nodes, sp.Item2, sp.Item3, cellCm, out var nearN, out double gapM) && gapM > MaxKeySpotRoadGapM)
+                    {
+                        rep.OffRoadKeySpotCount++;
+                        AddFinding(rep, "warning", "OFF_ROAD_KEY_SPOT",
+                            $"Key spot \"{sp.Item1}\" is {Math.Round(gapM)}m from nearest waypoint \"{nearN.Id}\".");
+                    }
+                }
+            }
+
+            string ResolveMuster(string team)
+            {
+                string exact = team == "red" ? "muster_red" : "muster_blue";
+                if (nodeById.ContainsKey(exact)) return exact;
+                if (zoneByTeam.TryGetValue(team, out var z) &&
+                    TryNearestNode(nodes, (z.x0 + z.x1) / 2.0, (z.y0 + z.y1) / 2.0, cellCm, out var hit, out _))
+                    return hit.Id;
+                return nodes.Count > 0 ? nodes[0].Id : string.Empty;
+            }
+
+            rep.RedMusterNodeId = ResolveMuster("red");
+            rep.BlueMusterNodeId = ResolveMuster("blue");
+
+            var objectiveSpots = new List<(string name, int x, int y)>();
+            var rawModes = def["modes"].AsArray();
+            if (rawModes != null)
+            {
+                for (int i = 0; i < rawModes.Count; i++)
+                {
+                    string spName = rawModes[i].Str("spot", string.Empty);
+                    if (spotByName.TryGetValue(spName, out var found))
+                        objectiveSpots.Add(found);
+                }
+            }
+            if (objectiveSpots.Count == 0 && spots.Count > 0)
+                objectiveSpots.Add(spots[0]);
+
+            for (int i = 0; i < objectiveSpots.Count; i++)
+            {
+                var sp = objectiveSpots[i];
+                if (!TryNearestNode(nodes, sp.x, sp.y, cellCm, out var nearN, out double gapM)) continue;
+                var row = new StudioArenaObjectiveRoadTiming
+                {
+                    SpotName = sp.name,
+                    TargetNodeId = nearN.Id,
+                    SpotRoadGapM = (int)Math.Round(gapM),
+                };
+                row.RedReachable = RunDijkstra(adj, rep.RedMusterNodeId, nearN.Id, out double redD, row.RedPathNodeIds);
+                row.BlueReachable = RunDijkstra(adj, rep.BlueMusterNodeId, nearN.Id, out double blueD, row.BluePathNodeIds);
+                if (row.RedReachable)
+                {
+                    row.RedRoadM = (int)Math.Round(redD + gapM);
+                    row.RedTankS = (int)Math.Round(row.RedRoadM / TrackedTankSpeedMps);
+                    row.RedScoutS = (int)Math.Round(row.RedRoadM / WheeledScoutSpeedMps);
+                    row.RedWalkerS = (int)Math.Round(row.RedRoadM / BipedWalkerSpeedMps);
+                }
+                if (row.BlueReachable)
+                {
+                    row.BlueRoadM = (int)Math.Round(blueD + gapM);
+                    row.BlueTankS = (int)Math.Round(row.BlueRoadM / TrackedTankSpeedMps);
+                    row.BlueScoutS = (int)Math.Round(row.BlueRoadM / WheeledScoutSpeedMps);
+                    row.BlueWalkerS = (int)Math.Round(row.BlueRoadM / BipedWalkerSpeedMps);
+                }
+                if (row.RedReachable && row.BlueReachable)
+                {
+                    row.RoadDeltaM = Math.Abs(row.RedRoadM - row.BlueRoadM);
+                    row.Balanced = row.RoadDeltaM <= RoadFairnessDeltaM;
+                    if (!row.Balanced)
+                        AddFinding(rep, "warning", "ROAD_ARRIVAL_IMBALANCE",
+                            $"Road distance to \"{sp.name}\" is unbalanced: Red {row.RedRoadM}m vs Blue {row.BlueRoadM}m (delta {row.RoadDeltaM}m).");
+                }
+                rep.Objectives.Add(row);
+            }
+
+            rep.RouteHealthScore = Math.Max(0, 100 - rep.ErrorCount * 20 - rep.WarningCount * 8);
+            return rep;
+        }
+
+        public static JsonNode HealGraphAndSpawns(JsonNode doc, out int fixedCount)
+        {
+            fixedCount = 0;
+            if (!TryLocateArena(doc, out string entryId, out _)) return doc;
+            var cloned = doc.Clone();
+            var def = cloned["entries"][entryId]["def"];
+            var defObj = def.AsObject();
+            if (defObj == null) return doc;
+
+            int cellCm = Math.Max(1, def.Int("cell_cm", 1000));
+            int changes = 0;
+
+            var nodes = new List<NodePt>();
+            var nodeById = new Dictionary<string, NodePt>(StringComparer.Ordinal);
+            var adj = new Dictionary<string, List<(string to, double w)>>(StringComparer.Ordinal);
+
+            var wp = def["waypoints"];
+            var rawNodes = wp.IsObject ? wp["nodes"].AsArray() : null;
+            if (rawNodes != null)
+            {
+                for (int i = 0; i < rawNodes.Count; i++)
+                {
+                    var n = rawNodes[i];
+                    if (!n.IsObject) continue;
+                    string id = n.Str("id", string.Empty);
+                    if (string.IsNullOrEmpty(id) || nodeById.ContainsKey(id)) continue;
+                    var pt = new NodePt { Id = id, X = n.Int("x", 0), Y = n.Int("y", 0) };
+                    nodes.Add(pt);
+                    nodeById[id] = pt;
+                    adj[id] = new List<(string to, double w)>();
+                }
+            }
+
+            var validEdges = new List<(string a, string b)>();
+            var seenEdges = new HashSet<string>(StringComparer.Ordinal);
+            var rawEdges = wp.IsObject ? wp["edges"].AsArray() : null;
+            if (rawEdges != null)
+            {
+                for (int i = 0; i < rawEdges.Count; i++)
+                {
+                    var e = rawEdges[i].AsArray();
+                    if (e == null || e.Count < 2) { changes++; continue; }
+                    string a = e[0].AsString(string.Empty);
+                    string b = e[1].AsString(string.Empty);
+                    if (!nodeById.TryGetValue(a, out var na) || !nodeById.TryGetValue(b, out var nb) || a == b)
+                    {
+                        changes++;
+                        continue;
+                    }
+                    string key = string.CompareOrdinal(a, b) < 0 ? (a + "::" + b) : (b + "::" + a);
+                    if (!seenEdges.Add(key)) { changes++; continue; }
+                    validEdges.Add((a, b));
+                    double w = DistM(na.X, na.Y, nb.X, nb.Y, cellCm);
+                    adj[a].Add((b, w));
+                    adj[b].Add((a, w));
+                }
+            }
+
+            var comps = FindComponents(nodes, adj);
+            while (comps.Count > 1)
+            {
+                var mainComp = comps[0];
+                string bestA = null;
+                string bestB = null;
+                double bestD = double.PositiveInfinity;
+                for (int c = 1; c < comps.Count; c++)
+                {
+                    var other = comps[c];
+                    for (int i = 0; i < mainComp.Count; i++)
+                    {
+                        var na = nodeById[mainComp[i]];
+                        for (int j = 0; j < other.Count; j++)
+                        {
+                            var nb = nodeById[other[j]];
+                            double d = DistM(na.X, na.Y, nb.X, nb.Y, cellCm);
+                            if (d < bestD)
+                            {
+                                bestD = d;
+                                bestA = na.Id;
+                                bestB = nb.Id;
+                            }
+                        }
+                    }
+                }
+                if (bestA == null || bestB == null) break;
+                validEdges.Add((bestA, bestB));
+                adj[bestA].Add((bestB, bestD));
+                adj[bestB].Add((bestA, bestD));
+                changes++;
+                comps = FindComponents(nodes, adj);
+            }
+
+            if (changes > 0 && wp.IsObject)
+            {
+                var nextEdges = JsonNode.NewArray();
+                for (int i = 0; i < validEdges.Count; i++)
+                {
+                    var pair = JsonNode.NewArray();
+                    pair.AsArray().Add(JsonNode.FromString(validEdges[i].a));
+                    pair.AsArray().Add(JsonNode.FromString(validEdges[i].b));
+                    nextEdges.AsArray().Add(pair);
+                }
+                wp.AsObject()["edges"] = nextEdges;
+            }
+
+            var zoneByTeam = new Dictionary<string, (int x0, int y0, int x1, int y1)>(StringComparer.Ordinal);
+            var rawZones = def["entry_zones"].AsArray();
+            if (rawZones != null)
+            {
+                for (int i = 0; i < rawZones.Count; i++)
+                {
+                    var z = rawZones[i];
+                    if (!z.IsObject) continue;
+                    zoneByTeam[z.Str("team", string.Empty)] = (z.Int("x0", 0), z.Int("y0", 0), z.Int("x1", 0), z.Int("y1", 0));
+                }
+            }
+
+            var rawTanks = def["tanks"].AsArray();
+            if (rawTanks != null)
+            {
+                for (int i = 0; i < rawTanks.Count; i++)
+                {
+                    var t = rawTanks[i];
+                    if (!t.IsObject) continue;
+                    string team = t.Str("team", string.Empty);
+                    if (!zoneByTeam.TryGetValue(team, out var z)) continue;
+                    int minX = Math.Min(z.x0, z.x1);
+                    int maxX = Math.Max(z.x0, z.x1);
+                    int minY = Math.Min(z.y0, z.y1);
+                    int maxY = Math.Max(z.y0, z.y1);
+                    int tx = t.Int("x", 0);
+                    int ty = t.Int("y", 0);
+                    int cx = Math.Min(maxX, Math.Max(minX, tx));
+                    int cy = Math.Min(maxY, Math.Max(minY, ty));
+                    if (cx != tx || cy != ty)
+                    {
+                        t.AsObject()["x"] = JsonNode.FromLong(cx);
+                        t.AsObject()["y"] = JsonNode.FromLong(cy);
+                        changes++;
+                    }
+                }
+            }
+
+            fixedCount = changes;
+            return changes > 0 ? cloned : doc;
+        }
+
+        private static void AddFinding(StudioArenaRouteAuditReport rep, string sev, string code, string msg)
+        {
+            rep.Findings.Add(new StudioArenaRouteFinding { Severity = sev, Code = code, Message = msg });
+            if (sev == "error") rep.ErrorCount++; else rep.WarningCount++;
+        }
+    }
+}
