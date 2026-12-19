@@ -5,6 +5,8 @@
   import type { PackSummary } from "../lib/content/store";
   import {
     buildPackDependencyDag,
+    formatPackDagSummary,
+    inspectPackNodeImpact,
     syncStagedRequiresVersions,
     type DependencyEdgeStatus,
   } from "../lib/content/pack-dependency-dag";
@@ -31,10 +33,35 @@
   const dag = $derived(buildPackDependencyDag(stagedFiles, catalogPacks));
   const nodeById = $derived(new Map(dag.nodes.map((n) => [n.id, n])));
 
+  let selectedNodeId = $state<string | null>(null);
+  let copyFeedback = $state("");
+
+  const activeImpact = $derived(
+    selectedNodeId ? inspectPackNodeImpact(dag, selectedNodeId) : null,
+  );
+  const highlightedIds = $derived(
+    activeImpact ? new Set(activeImpact.highlightedNodeIds) : null,
+  );
+
   function edgeColor(status: DependencyEdgeStatus): string {
     if (status === "missing" || status === "self_cycle") return "#f87171";
     if (status === "version_drift") return "#fbbf24";
     return "#34d399";
+  }
+
+  function edgeStatusLabel(
+    requiredVersion: number,
+    actualVersion: number | null,
+    status: DependencyEdgeStatus,
+  ): string {
+    if (status === "missing") return `v${requiredVersion} (missing)`;
+    if (status === "self_cycle") return "self-cycle";
+    if (status === "version_drift") return `v${requiredVersion} -> v${actualVersion ?? "?"}`;
+    return `v${requiredVersion}`;
+  }
+
+  function toggleInspectNode(packId: string) {
+    selectedNodeId = selectedNodeId === packId ? null : packId;
   }
 
   function handleSyncPins() {
@@ -42,6 +69,16 @@
     const res = syncStagedRequiresVersions(stagedFiles, catalogPacks);
     if (res.updates.length > 0) {
       onApplyUpdates(res.updates, res.summary);
+    }
+  }
+
+  async function handleCopySummary() {
+    const md = formatPackDagSummary(dag);
+    try {
+      await navigator.clipboard?.writeText(md);
+      copyFeedback = "Copied graph summary to clipboard.";
+    } catch {
+      copyFeedback = "Clipboard unavailable.";
     }
   }
 </script>
@@ -71,16 +108,27 @@
           {dag.driftCount > 0 ? "Sync Drifted Requires Pins" : "Repair Requires Pins"}
         </button>
       {/if}
+      <button type="button" class="copy-btn" onclick={handleCopySummary}>
+        Copy Graph Summary
+      </button>
     </div>
   </div>
+  {#if copyFeedback}
+    <div class="copy-status">{copyFeedback}</div>
+  {/if}
 
   {#if dag.publishOrder.length > 0}
     <div class="publish-strip">
       <span class="muted">Safe Publish Order:</span>
       {#each dag.publishOrder as pid, idx (pid)}
-        <span class="order-chip">
+        <button
+          type="button"
+          class="order-chip"
+          class:active={selectedNodeId === pid}
+          onclick={() => toggleInspectNode(pid)}
+        >
           {idx + 1}. {pid.replace(/^tacsim\.pack\./, "")}
-        </span>
+        </button>
       {/each}
     </div>
   {/if}
@@ -97,14 +145,16 @@
           {@const fromN = nodeById.get(e.fromPackId)}
           {@const toN = nodeById.get(e.toPackId)}
           {#if fromN && toN}
+            {@const edgeHighlighted = !highlightedIds || (highlightedIds.has(e.fromPackId) && highlightedIds.has(e.toPackId))}
             <line
               x1={toN.x + 76}
               y1={toN.y}
               x2={fromN.x - 76}
               y2={fromN.y}
               stroke={edgeColor(e.status)}
-              stroke-width={e.status === "ok" ? 1.4 : 2.1}
+              stroke-width={e.status === "ok" ? (edgeHighlighted && highlightedIds ? 2.2 : 1.4) : 2.2}
               stroke-dasharray={e.status === "missing" ? "4 2" : undefined}
+              opacity={edgeHighlighted ? 1 : 0.22}
             >
               <title>
                 {e.fromPackId} requires {e.toPackId} v{e.requiredVersion} (actual: {e.actualVersion ?? "missing"})
@@ -114,12 +164,22 @@
         {/each}
 
         {#each dag.nodes as n (n.id)}
-          <!-- svelte-ignore a11y_click_events_have_key_events -->
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          {@const nodeHighlighted = !highlightedIds || highlightedIds.has(n.id)}
+          {@const isSelected = selectedNodeId === n.id}
           <g
             transform={`translate(${n.x}, ${n.y})`}
             class="dag-node"
-            onclick={() => n.staged && onSelectFile?.(n.id)}
+            role="button"
+            tabindex="0"
+            aria-label={`Inspect pack ${n.id}`}
+            opacity={nodeHighlighted ? 1 : 0.28}
+            onclick={() => toggleInspectNode(n.id)}
+            onkeydown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                toggleInspectNode(n.id);
+              }
+            }}
           >
             <rect
               x="-76"
@@ -129,15 +189,19 @@
               rx="5"
               fill={n.inCycle
                 ? "rgba(127,29,29,0.7)"
-                : n.staged
-                  ? "rgba(14,165,233,0.22)"
-                  : "rgba(30,41,59,0.85)"}
-              stroke={n.inCycle
-                ? "#f87171"
-                : n.staged
-                  ? "#38bdf8"
-                  : "#64748b"}
-              stroke-width={n.staged ? 1.5 : 1}
+                : isSelected
+                  ? "rgba(56,189,248,0.34)"
+                  : n.staged
+                    ? "rgba(14,165,233,0.22)"
+                    : "rgba(30,41,59,0.85)"}
+              stroke={isSelected
+                ? "#f8fafc"
+                : n.inCycle
+                  ? "#f87171"
+                  : n.staged
+                    ? "#38bdf8"
+                    : "#64748b"}
+              stroke-width={isSelected ? 2.2 : n.staged ? 1.5 : 1}
             />
             <text x="0" y="-2" text-anchor="middle" class="node-id">
               {n.id.replace(/^tacsim\.pack\./, "").slice(0, 22)}
@@ -148,6 +212,75 @@
           </g>
         {/each}
       </svg>
+    </div>
+  {/if}
+
+  {#if activeImpact}
+    <div class="impact-card" role="region" aria-label="Pack impact inspector">
+      <div class="impact-head">
+        <div>
+          <strong>{activeImpact.node.id}</strong>
+          <span class="muted">
+            · {activeImpact.node.repoPath} · v{activeImpact.node.version ?? "?"} · layer {activeImpact.node.layer} ({activeImpact.node.staged ? "staged" : "shipped"})
+          </span>
+        </div>
+        <div class="dag-badges">
+          {#if activeImpact.node.staged && onSelectFile}
+            <button type="button" class="open-btn" onclick={() => onSelectFile?.(activeImpact.node.id)}>
+              Open in Editor
+            </button>
+          {/if}
+          <button type="button" class="copy-btn" onclick={() => (selectedNodeId = null)}>
+            Clear Focus
+          </button>
+        </div>
+      </div>
+
+      <div class="impact-cols">
+        <div class="impact-col">
+          <span class="muted">
+            Upstream Requires ({activeImpact.outgoingEdges.length} direct · {activeImpact.transitiveUpstream.length} transitive)
+          </span>
+          {#if activeImpact.outgoingEdges.length === 0}
+            <span class="muted">Root pack (no upstream dependencies).</span>
+          {:else}
+            <div class="impact-list">
+              {#each activeImpact.outgoingEdges as edge, idx (`out-${edge.toPackId}-${idx}`)}
+                <button
+                  type="button"
+                  class="impact-pill"
+                  class:warn={edge.status === "version_drift"}
+                  class:err={edge.status === "missing" || edge.status === "self_cycle"}
+                  onclick={() => toggleInspectNode(edge.toPackId)}
+                >
+                  {edge.toPackId.replace(/^tacsim\.pack\./, "")} · {edgeStatusLabel(edge.requiredVersion, edge.actualVersion, edge.status)}
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+
+        <div class="impact-col">
+          <span class="muted">
+            Downstream Blast Radius ({activeImpact.transitiveDownstream.length} pack(s))
+          </span>
+          {#if activeImpact.transitiveDownstream.length === 0}
+            <span class="muted">Leaf pack (no downstream dependents).</span>
+          {:else}
+            <div class="impact-list">
+              {#each activeImpact.transitiveDownstream as depId (depId)}
+                <button
+                  type="button"
+                  class="impact-pill"
+                  onclick={() => toggleInspectNode(depId)}
+                >
+                  {depId.replace(/^tacsim\.pack\./, "")}
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      </div>
     </div>
   {/if}
 </div>
@@ -226,5 +359,72 @@
   }
   .muted {
     color: #94a3b8;
+  }
+  .order-chip {
+    cursor: pointer;
+    font-size: 11px;
+  }
+  .order-chip.active {
+    border-color: #38bdf8;
+    background: rgba(14, 165, 233, 0.25);
+  }
+  .copy-btn,
+  .open-btn,
+  .impact-pill {
+    border-radius: 4px;
+    padding: 2px 7px;
+    font-size: 11px;
+    cursor: pointer;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(30, 41, 59, 0.9);
+    color: #e2e8f0;
+  }
+  .open-btn {
+    border-color: rgba(56, 189, 248, 0.65);
+    background: rgba(14, 165, 233, 0.22);
+    color: #bae6fd;
+  }
+  .copy-status {
+    color: #a7f3d0;
+    font-size: 10.5px;
+  }
+  .impact-card {
+    padding: 7px 8px;
+    border-radius: 5px;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    background: rgba(2, 6, 23, 0.72);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .impact-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  .impact-cols {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px;
+  }
+  .impact-col {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .impact-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .impact-pill.warn {
+    border-color: rgba(251, 191, 36, 0.55);
+    color: #fde68a;
+  }
+  .impact-pill.err {
+    border-color: rgba(248, 113, 113, 0.55);
+    color: #fecaca;
   }
 </style>

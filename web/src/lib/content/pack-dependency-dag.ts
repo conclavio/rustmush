@@ -414,3 +414,85 @@ export function syncStagedRequiresVersions(
 
   return { updates, syncedPins, summary };
 }
+
+export interface PackNodeImpact {
+  node: PackDependencyNode;
+  transitiveUpstream: string[];
+  transitiveDownstream: string[];
+  highlightedNodeIds: string[];
+  outgoingEdges: PackDependencyEdge[];
+  incomingEdges: PackDependencyEdge[];
+}
+
+/**
+ * Compute full transitive upstream dependencies and downstream blast-radius impact
+ * for a single node inside a {@link PackDependencyDagReport}.
+ */
+export function inspectPackNodeImpact(
+  dag: PackDependencyDagReport,
+  packId: string,
+): PackNodeImpact | null {
+  const byId = new Map(dag.nodes.map((n) => [n.id, n]));
+  const node = byId.get(packId);
+  if (!node) return null;
+
+  const upstreamSeen = new Set<string>();
+  const q: string[] = [...node.directDeps];
+  while (q.length > 0) {
+    const cur = q.shift();
+    if (!cur || cur === packId || upstreamSeen.has(cur)) continue;
+    upstreamSeen.add(cur);
+    const curNode = byId.get(cur);
+    if (curNode) {
+      for (const dep of curNode.directDeps) {
+        if (!upstreamSeen.has(dep) && dep !== packId) q.push(dep);
+      }
+    }
+  }
+  const transitiveUpstream = [...upstreamSeen].sort();
+  const transitiveDownstream = [...node.transitiveBlastRadius];
+  const highlightedSet = new Set<string>([
+    packId,
+    ...transitiveUpstream,
+    ...transitiveDownstream,
+  ]);
+  const highlightedNodeIds = [...highlightedSet].sort();
+
+  const outgoingEdges = dag.edges.filter((e) => e.fromPackId === packId);
+  const incomingEdges = dag.edges.filter((e) => e.toPackId === packId);
+
+  return {
+    node,
+    transitiveUpstream,
+    transitiveDownstream,
+    highlightedNodeIds,
+    outgoingEdges,
+    incomingEdges,
+  };
+}
+
+/** Format a PR-ready Markdown summary of the staged pack dependency graph, publish order, and pin diagnostics. */
+export function formatPackDagSummary(dag: PackDependencyDagReport): string {
+  const lines: string[] = [
+    `### Pack Dependency Graph (${dag.nodes.length} packs, ${dag.edges.length} requires)`,
+    `- **Version drift**: ${dag.driftCount} | **Missing**: ${dag.missingCount} | **Cycles**: ${dag.cyclePackIds.length} | **Duplicate requires**: ${dag.duplicateRequiresCount}`,
+  ];
+  if (dag.publishOrder.length > 0) {
+    lines.push(
+      `- **Safe publish order**: ${dag.publishOrder.map((id, idx) => `${idx + 1}. \`${id}\``).join(" -> ")}`,
+    );
+  }
+  if (dag.cyclePackIds.length > 0) {
+    lines.push(`- **Cycle packs**: ${dag.cyclePackIds.map((id) => `\`${id}\``).join(", ")}`);
+  }
+  const flaggedEdges = dag.edges.filter((e) => e.status !== "ok");
+  if (flaggedEdges.length > 0) {
+    lines.push("");
+    lines.push("#### Flagged Dependency Pins");
+    for (const e of flaggedEdges) {
+      const actual = e.actualVersion === null ? "missing" : `v${e.actualVersion}`;
+      lines.push(`- \`${e.fromPackId}\` -> \`${e.toPackId}\`: requires v${e.requiredVersion}, actual ${actual} (${e.status})`);
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}

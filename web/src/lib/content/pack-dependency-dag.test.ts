@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   buildPackDependencyDag,
+  formatPackDagSummary,
+  inspectPackNodeImpact,
   syncStagedRequiresVersions,
 } from "./pack-dependency-dag";
 
@@ -144,5 +146,47 @@ describe("pack-dependency-dag", () => {
     expect(dag.nodes.find((n) => n.id === "pack.c")?.inCycle).toBe(false);
     expect(dag.publishOrder).toEqual([]);
     expect(dag.nodes.find((n) => n.id === "pack.solo_self")?.layer).toBe(0);
+  });
+
+  it("inspects transitive upstream/downstream impact for a pack and formats Markdown graph summaries", () => {
+    const staged: Array<{ id: string; repoPath: string; currentDoc: JsonValue }> = [
+      {
+        id: "tacsim.pack.line_tank",
+        repoPath: "units/line_tank.json",
+        currentDoc: makePack("tacsim.pack.line_tank", 5, [
+          { id: "tacsim.pack.cannon_105", version: 1 },
+        ]),
+      },
+      {
+        id: "tacsim.pack.cannon_105",
+        repoPath: "weapons/cannon_105.json",
+        currentDoc: makePack("tacsim.pack.cannon_105", 2, [
+          { id: "tacsim.pack.he_105", version: 1 },
+        ]),
+      },
+      {
+        id: "tacsim.pack.he_105",
+        repoPath: "ammunition/he_105.json",
+        currentDoc: makePack("tacsim.pack.he_105", 1, []),
+      },
+    ];
+    const dag = buildPackDependencyDag(staged);
+    const cannonImpact = inspectPackNodeImpact(dag, "tacsim.pack.cannon_105")!;
+    expect(cannonImpact.transitiveUpstream).toEqual(["tacsim.pack.he_105"]);
+    expect(cannonImpact.transitiveDownstream).toEqual(["tacsim.pack.line_tank"]);
+    expect(cannonImpact.highlightedNodeIds).toEqual([
+      "tacsim.pack.cannon_105",
+      "tacsim.pack.he_105",
+      "tacsim.pack.line_tank",
+    ]);
+    expect(cannonImpact.outgoingEdges).toHaveLength(1);
+    expect(cannonImpact.incomingEdges).toHaveLength(1);
+    expect(inspectPackNodeImpact(dag, "nonexistent.pack")).toBeNull();
+
+    const md = formatPackDagSummary(dag);
+    expect(md).toContain("Pack Dependency Graph (3 packs, 2 requires)");
+    expect(md).toContain("Safe publish order");
+    expect(md).toContain("Flagged Dependency Pins");
+    expect(md).toContain("tacsim.pack.line_tank");
   });
 });

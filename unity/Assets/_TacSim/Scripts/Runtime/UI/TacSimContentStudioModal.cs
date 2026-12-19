@@ -702,6 +702,16 @@ namespace TacSim.UI
             return TacSimPackDependencyDagModel.BuildDag(Workspace.GetAllFiles(), Catalog?.Packs);
         }
 
+        public StudioPackNodeImpact InspectWorkspacePackImpact(string packId)
+        {
+            return TacSimPackDependencyDagModel.InspectNodeImpact(AnalyzeWorkspaceDependencyDag(), packId);
+        }
+
+        public string ExportWorkspaceDagSummary()
+        {
+            return TacSimPackDependencyDagModel.FormatDagSummary(AnalyzeWorkspaceDependencyDag());
+        }
+
         public StudioPrReadinessReport EvaluateWorkspacePrReadiness()
         {
             var cb = new List<string>();
