@@ -6181,3 +6181,148 @@ export function evaluateHistoryLiveBookContext(
     canSellHeld: !isSupply && holdQty > 0,
   };
 }
+
+// ── Wave NJ: Personal Market Listings Competitive Book Audit ────────────────
+
+export interface PersonalListingBookAudit {
+  goodSlug: string;
+  listingUnitPriceMinor: number;
+  bestCompetitorMinor: number;
+  deltaMinor: number;
+  statusKind: "top" | "tied" | "undercut" | "outbid";
+  badgeText: string;
+  isStale: boolean;
+  suggestedRepriceCr: number;
+}
+
+function parseCreditsMajorToMinor(text: string | null | undefined): number {
+  if (!text) return 0;
+  const cleaned = text.replace(/,/g, "");
+  const m = /(\d+(?:\.\d+)?)/.exec(cleaned);
+  if (!m || !m[1]) return 0;
+  const val = Number.parseFloat(m[1]);
+  if (!Number.isFinite(val) || val <= 0) return 0;
+  return Math.round(val * 100);
+}
+
+/**
+ * Wave NJ: Audits an active player-posted personal listing (`+market/mine`) against competing
+ * live book orders (excluding the player's own listing ID) or port Daily Port Bulletins to
+ * flag Top of Book, Tied, Undercut, or Outbid status and suggest an exact undercut reprice.
+ */
+export function evaluatePersonalListingBookAudit(
+  listing: {
+    listingId: string;
+    side: "ask" | "bid";
+    itemName: string;
+    unitPriceText: string;
+    venue: string;
+  },
+  trade: Pick<PortTradeSnapshot, "asks" | "bids" | "marketBulletins" | "venueId"> | null | undefined,
+): PersonalListingBookAudit | null {
+  const slug = canonicalCargoGoodSlug(listing.itemName);
+  if (!slug) return null;
+  const myPriceMinor = parseCreditsMajorToMinor(listing.unitPriceText);
+  if (myPriceMinor <= 0) return null;
+  const myId = Number.parseInt(listing.listingId.trim(), 10);
+  const hasMyId = Number.isFinite(myId) && myId > 0;
+  const isBid = listing.side === "bid";
+
+  const venueNorm = (listing.venue ?? "").trim().toLowerCase();
+  const curVen = (trade?.venueId ?? "").trim().toLowerCase();
+  const isCurrentVenue = !venueNorm || !curVen || venueNorm === curVen;
+
+  let bestComp = 0;
+  let sawOwnInLiveBook = false;
+  if (isCurrentVenue && trade) {
+    const rows = isBid ? trade.bids ?? [] : trade.asks ?? [];
+    for (const row of rows) {
+      if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
+      if (isBid && !row.funded) continue;
+      const g = canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName);
+      if (g !== slug) continue;
+      if (hasMyId && row.listingId === myId) {
+        sawOwnInLiveBook = true;
+        continue;
+      }
+      if (!isBid) {
+        if (bestComp === 0 || row.unitPriceMinor < bestComp) bestComp = row.unitPriceMinor;
+      } else if (row.unitPriceMinor > bestComp) {
+        bestComp = row.unitPriceMinor;
+      }
+    }
+  }
+
+  if (bestComp === 0 && (!isCurrentVenue || !sawOwnInLiveBook)) {
+    const quotes =
+      trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
+    for (const q of quotes ?? []) {
+      const venueMatches = venueNorm
+        ? (q.portId ?? "").trim().toLowerCase() === venueNorm ||
+          (q.venue ?? "").trim().toLowerCase() === venueNorm
+        : Boolean(q.isCurrentPort);
+      if (!venueMatches) continue;
+      if (!isBid && q.bestAskMinor !== null && q.bestAskMinor > 0 && q.askQty > 0) {
+        if (bestComp === 0 || q.bestAskMinor < bestComp) bestComp = q.bestAskMinor;
+      } else if (isBid && q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
+        if (q.bestBidMinor > bestComp) bestComp = q.bestBidMinor;
+      }
+    }
+  }
+
+  let statusKind: PersonalListingBookAudit["statusKind"] = "top";
+  let badgeText = "";
+  let isStale = false;
+  let deltaMinor = 0;
+  let suggestedRepriceCr = 0;
+
+  if (!isBid) {
+    if (bestComp <= 0) {
+      statusKind = "top";
+      badgeText = "Top of Book (Sole Ask)";
+    } else if (myPriceMinor > bestComp) {
+      statusKind = "undercut";
+      isStale = true;
+      deltaMinor = myPriceMinor - bestComp;
+      const matchAskCr = Math.max(1, Math.round(bestComp / 100));
+      const raw99 = Math.floor((bestComp * 0.99) / 100);
+      suggestedRepriceCr = Math.max(1, matchAskCr > 1 ? Math.min(matchAskCr - 1, raw99) : 1);
+      badgeText = `Undercut (+${(deltaMinor / 100).toFixed(2)}cr vs ${(bestComp / 100).toFixed(2)}cr)`;
+    } else if (myPriceMinor === bestComp) {
+      statusKind = "tied";
+      badgeText = "Tied Best Ask";
+    } else {
+      statusKind = "top";
+      deltaMinor = bestComp - myPriceMinor;
+      badgeText = `Top of Book (-${(deltaMinor / 100).toFixed(2)}cr vs next)`;
+    }
+  } else {
+    if (bestComp <= 0) {
+      statusKind = "top";
+      badgeText = "Top Bid (Sole Bid)";
+    } else if (myPriceMinor < bestComp) {
+      statusKind = "outbid";
+      isStale = true;
+      deltaMinor = bestComp - myPriceMinor;
+      badgeText = `Outbid (-${(deltaMinor / 100).toFixed(2)}cr vs ${(bestComp / 100).toFixed(2)}cr)`;
+    } else if (myPriceMinor === bestComp) {
+      statusKind = "tied";
+      badgeText = "Tied Top Bid";
+    } else {
+      statusKind = "top";
+      deltaMinor = myPriceMinor - bestComp;
+      badgeText = `Top Bid (+${(deltaMinor / 100).toFixed(2)}cr vs next)`;
+    }
+  }
+
+  return {
+    goodSlug: slug,
+    listingUnitPriceMinor: myPriceMinor,
+    bestCompetitorMinor: bestComp,
+    deltaMinor,
+    statusKind,
+    badgeText,
+    isStale,
+    suggestedRepriceCr,
+  };
+}

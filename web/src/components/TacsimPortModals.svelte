@@ -102,6 +102,7 @@
     evaluateCoopBuyoutForecast,
     evaluateDestinationBackhaulBrief,
     evaluateHistoryLiveBookContext,
+    evaluatePersonalListingBookAudit,
     evaluatePersonalPostPricing,
     evaluatePortLockerValuation,
     evaluateSailingPlanPnl,
@@ -316,6 +317,30 @@
   const parsedActiveRoster = $derived(parseActiveRosterLines(app.tacsim.activeRosterLines ?? []));
   const parsedActiveContracts = $derived(parseActiveContractsLines(app.tacsim.activeContractLines ?? []));
   const parsedPersonalMarket = $derived(parsePersonalMarketLines(app.tacsim.personalMarketLines ?? []));
+  const personalListingAudits = $derived.by(() => {
+    const out = new Map<string, ReturnType<typeof evaluatePersonalListingBookAudit>>();
+    for (const item of parsedPersonalMarket.listings) {
+      out.set(item.listingId, evaluatePersonalListingBookAudit(item, app.tacsim.trade));
+    }
+    return out;
+  });
+  const stalePersonalListings = $derived(
+    parsedPersonalMarket.listings.filter((item) => Boolean(personalListingAudits.get(item.listingId)?.isStale)),
+  );
+  function handleWithdrawAndReprice(withdrawCmd: string, goodSlug: string, suggestedCr: number): void {
+    onCmd(withdrawCmd);
+    postListingOpen = true;
+    postTargetDraft = goodSlug;
+    postPriceCrDraft = suggestedCr;
+    runQuery("+market/mine");
+  }
+  function handleWithdrawAllStaleListings(): void {
+    if (stalePersonalListings.length < 2) return;
+    for (const item of stalePersonalListings) {
+      onCmd(item.withdrawCommand);
+    }
+    runQuery("+market/mine");
+  }
   const parsedBayReport = $derived(parseBayLines(app.tacsim.bayReportLines ?? []));
   const parsedCoreDesk = $derived(parseCoreLines(app.tacsim.coreDeskLines ?? []));
   const parsedAccountStanding = $derived(parseAccountStandingLines(app.tacsim.accountStandingLines ?? []));
@@ -2038,6 +2063,15 @@
                   My Market Desk{#if parsedPersonalMarket.slotSummary}{" "}({parsedPersonalMarket.slotSummary}){/if}
                 </h3>
                 <div class="act-row">
+                  {#if stalePersonalListings.length >= 2}
+                    <button
+                      type="button"
+                      class="sellbtn sm"
+                      onclick={handleWithdrawAllStaleListings}
+                    >
+                      Withdraw All Undercut ({stalePersonalListings.length})
+                    </button>
+                  {/if}
                   <button type="button" class="ghost sm" onclick={() => runQuery("+market/mine")}>
                     Refresh Listings
                   </button>
@@ -2181,18 +2215,41 @@
               {#if parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0}
                 <div class="action-cards">
                   {#each parsedPersonalMarket.listings as item (item.listingId)}
-                    <div class="action-card">
+                    {@const audit = personalListingAudits.get(item.listingId) ?? null}
+                    <div
+                      class="action-card"
+                      class:warn-card={Boolean(audit?.isStale)}
+                    >
                       <div class="ac-main">
                         <div class="ac-top">
                           <span class="kind-pill">{item.side === "bid" ? "My Bid" : "My Ask"} #{item.listingId}</span>
                           <strong>{item.itemName}</strong>
                           <span class="muted">[{item.venue}]</span>
+                          {#if audit}
+                            <span
+                              class="listing-audit-pill"
+                              class:top={audit.statusKind === "top"}
+                              class:tied={audit.statusKind === "tied"}
+                              class:stale={audit.isStale}
+                            >
+                              {audit.badgeText}
+                            </span>
+                          {/if}
                         </div>
                         <span class="muted">
                           {item.quantityText} × <strong class="cr">{item.unitPriceText}</strong>
                         </span>
                       </div>
                       <div class="ac-btns">
+                        {#if audit && audit.isStale && item.side === "ask" && audit.suggestedRepriceCr > 0}
+                          <button
+                            type="button"
+                            class="buybtn sm"
+                            onclick={() => handleWithdrawAndReprice(item.withdrawCommand, audit.goodSlug, audit.suggestedRepriceCr)}
+                          >
+                            Withdraw &amp; Reprice ({audit.suggestedRepriceCr}cr)
+                          </button>
+                        {/if}
                         <button
                           type="button"
                           class="sellbtn sm"
@@ -10170,6 +10227,35 @@
     align-items: center;
     gap: 0.4rem;
     flex-wrap: wrap;
+  }
+
+  .listing-audit-pill {
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 0.08rem 0.36rem;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    color: #cbd5e1;
+    background: rgba(30, 41, 59, 0.6);
+  }
+
+  .listing-audit-pill.top {
+    border-color: rgba(52, 211, 153, 0.65);
+    color: #6ee7b7;
+    background: rgba(6, 78, 59, 0.5);
+  }
+
+  .listing-audit-pill.tied {
+    border-color: rgba(56, 189, 248, 0.55);
+    color: #bae6fd;
+    background: rgba(12, 74, 110, 0.48);
+  }
+
+  .listing-audit-pill.stale {
+    border-color: rgba(251, 146, 60, 0.72);
+    color: #fed7aa;
+    background: rgba(124, 45, 18, 0.58);
   }
 
   .works-margin-row {
