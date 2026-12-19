@@ -165,7 +165,10 @@ namespace TacSim.UI
         public int TotalArmor;
         public int TotalInternals;
         public int SectionCount;
+        public readonly List<string> Sections = new List<string>();
+        public readonly Dictionary<string, List<string>> SectionFacets = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         public int WeaponCount;
+        public readonly List<string> WeaponSlots = new List<string>();
         public int InteriorRoomCount;
         public double DryMassT;
     }
@@ -467,7 +470,7 @@ namespace TacSim.UI
                 {
                     var u = unitsArr[i];
                     if (!u.IsObject) continue;
-                    cat.Units.Add(new StudioUnitCatalogEntry
+                    var unitEntry = new StudioUnitCatalogEntry
                     {
                         PackId = u.Str("pack_id", string.Empty),
                         RepoPath = u.Str("repo_path", string.Empty),
@@ -481,7 +484,20 @@ namespace TacSim.UI
                         WeaponCount = u.Int("weapon_count", 0),
                         InteriorRoomCount = u.Int("interior_room_count", 0),
                         DryMassT = u.Double("dry_mass_t", 0.0),
-                    });
+                    };
+                    ReadStringList(u["sections"], unitEntry.Sections);
+                    ReadStringList(u["weapon_slots"], unitEntry.WeaponSlots);
+                    var sfObj = u["section_facets"].AsObject();
+                    if (sfObj != null)
+                    {
+                        foreach (var kv in sfObj)
+                        {
+                            var fl = new List<string>();
+                            ReadStringList(kv.Value, fl);
+                            unitEntry.SectionFacets[kv.Key] = fl;
+                        }
+                    }
+                    cat.Units.Add(unitEntry);
                 }
             }
 
