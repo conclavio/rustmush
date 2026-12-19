@@ -214,9 +214,13 @@ export function analyzeUnitHardpoints(
     if (typeof so.id === "string" && so.id) sectionIds.add(so.id);
   }
 
-  const heatMax = typeof def.heat_max === "number" ? def.heat_max : 0;
+  const heatMax =
+    typeof def.heat_max === "number" && Number.isFinite(def.heat_max)
+      ? def.heat_max
+      : 0;
   const heatDissipationPerS =
-    typeof def.heat_dissipation_per_s === "number"
+    typeof def.heat_dissipation_per_s === "number" &&
+    Number.isFinite(def.heat_dissipation_per_s)
       ? def.heat_dissipation_per_s
       : 0;
 
@@ -499,6 +503,17 @@ export function autoTuneUnitThermalSink(doc: JsonValue): {
   const audit = analyzeUnitHardpoints(doc);
   const targetMax = Math.max(60, Math.round(audit.salvoHeat * 3));
   const targetDiss = Math.max(3, Math.ceil(audit.totalHeatPerS * 0.75));
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
+    return { updated: doc, heatMax: targetMax, dissipationPerS: targetDiss };
+  }
+  const existingDef = findUnitDef(doc as Record<string, unknown>);
+  if (
+    !existingDef ||
+    (existingDef.heat_max === targetMax &&
+      existingDef.heat_dissipation_per_s === targetDiss)
+  ) {
+    return { updated: doc, heatMax: targetMax, dissipationPerS: targetDiss };
+  }
   const next = cloneDoc(doc);
   const def = findUnitDef(next);
   if (def) {

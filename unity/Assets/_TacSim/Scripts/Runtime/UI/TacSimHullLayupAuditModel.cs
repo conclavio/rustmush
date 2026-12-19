@@ -217,7 +217,7 @@ namespace TacSim.UI
                 int alloySharePct = totalBulkT > 0 ? (int)Math.Round(alloysT * 100.0 / totalBulkT, MidpointRounding.AwayFromZero) : 0;
 
                 int workUnits = Math.Max(0, def.Int("work_units", 0));
-                double buildDays = Math.Round(workUnits / (double)WorkUnitsPerDay, 1);
+                double buildDays = Math.Round(workUnits / (double)WorkUnitsPerDay, 1, MidpointRounding.AwayFromZero);
                 int? expectedDays = dryMassT > 0.0 ? (int?)ExpectedBuildDays(dryMassT) : null;
                 int? expectedWu = expectedDays.HasValue ? (int?)(expectedDays.Value * WorkUnitsPerDay) : null;
 
@@ -423,7 +423,7 @@ namespace TacSim.UI
         {
             fixedCount = 0;
             if (doc == null || !doc["entries"].IsObject) return doc;
-            var cloned = JsonNode.Parse(doc.ToJson());
+            var cloned = doc.Clone();
             var entries = cloned["entries"].AsObject();
             if (entries == null) return doc;
 

@@ -260,5 +260,29 @@ namespace TacSim.Tests
             var doc = TacSimLookStudioModel.ApplyToDoc(null, look);
             Assert.IsFalse(doc.ContainsKey("weapons"));
         }
+
+        [Test]
+        public void LookStudioModel_SyncTrimsPaddedUnitIdsAndWeaponKeysAndParseIgnoresNonStringWeapons()
+        {
+            var parsed = TacSimLookStudioModel.Parse(JsonNode.Parse(@"{
+                ""units"": [""  tacsim.unit.line_tank  ""],
+                ""label"": ""Tank"", ""short"": ""TK"", ""size_cm"": [700, 250],
+                ""weapons"": { "" cannon "": ""105"", ""bad_num"": 42 },
+                ""doll"": { ""view"": ""top"", ""rows"": [""HH""], ""legend"": { ""H"": { ""section"": ""hull"" } } }
+            }"));
+            Assert.IsFalse(parsed.Weapons.ContainsKey("bad_num"));
+
+            var unit = new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank", Label = "Line Tank" };
+            unit.Sections.Add("hull");
+            unit.WeaponSlots.Add("cannon");
+            var catalogUnits = new[] { unit };
+
+            int fixedCount = TacSimLookStudioModel.SyncLookToBoundUnits(parsed, catalogUnits);
+            Assert.AreEqual(2, fixedCount);
+            CollectionAssert.AreEqual(new[] { "tacsim.unit.line_tank" }, parsed.Units);
+            Assert.AreEqual(1, parsed.Weapons.Count);
+            Assert.AreEqual("105", parsed.Weapons["cannon"]);
+            Assert.AreEqual(0, TacSimLookStudioModel.SyncLookToBoundUnits(parsed, catalogUnits));
+        }
     }
 }

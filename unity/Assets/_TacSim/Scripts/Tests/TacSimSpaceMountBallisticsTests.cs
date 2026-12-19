@@ -77,5 +77,34 @@ namespace TacSim.Tests
             Assert.AreEqual(3, sFixes);
             Assert.AreEqual(0, TacSimSpaceMountBallisticsModel.Analyze(fixedSpinal["entries"]["slow_spinal"]["def"]).Findings.Count);
         }
+
+        [Test]
+        public void SpaceMountBallistics_RepairsCorruptNonNumericFieldsAndPreservesHealthyDoc()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1 },
+                ""entries"": {
+                    ""bad_pd"": {
+                        ""kind"": ""space_mount"",
+                        ""def"": {
+                            ""label"": ""Corrupt PD"",
+                            ""family"": {
+                                ""point_defence"": {
+                                    ""envelope_m"": ""bad"",
+                                    ""damage_per_burst"": ""bad"",
+                                    ""cycle_ms"": ""bad""
+                                }
+                            }
+                        }
+                    }
+                }
+            }");
+
+            var repaired = TacSimSpaceMountBallisticsModel.NormalizeBounds(doc, "bad_pd", out int fixes);
+            Assert.AreEqual(3, fixes);
+            var noop = TacSimSpaceMountBallisticsModel.NormalizeBounds(repaired, "bad_pd", out int noopFixes);
+            Assert.AreEqual(0, noopFixes);
+            Assert.AreSame(repaired, noop);
+        }
     }
 }

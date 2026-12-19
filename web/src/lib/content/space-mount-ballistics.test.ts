@@ -111,4 +111,35 @@ describe("analyzeSpaceMountBallistics & normalizeSpaceMountBounds", () => {
       ).findings,
     ).toHaveLength(0);
   });
+
+  it("handles corrupt non-numeric fields safely, repairs them, and preserves healthy doc reference", () => {
+    const corrupt: JsonValue = {
+      manifest: { id: "tacsim.pack.space_mounts", version: 1 },
+      entries: {
+        bad_pd: {
+          kind: "space_mount",
+          def: {
+            label: "Corrupt PD",
+            family: {
+              point_defence: {
+                envelope_m: "bad",
+                damage_per_burst: "bad",
+                cycle_ms: "bad",
+              },
+            },
+          },
+        },
+      },
+    };
+    const beforeDef = (corrupt as Record<string, Record<string, Record<string, JsonValue>>>).entries!.bad_pd!.def!;
+    const before = analyzeSpaceMountBallistics(beforeDef);
+    expect(Number.isFinite(before.sustainedDpm)).toBe(true);
+    expect(Number.isFinite(before.maxRangeKm)).toBe(true);
+
+    const fixed = normalizeSpaceMountBounds(corrupt, "bad_pd");
+    expect(fixed.fixedCount).toBe(3);
+    const noop = normalizeSpaceMountBounds(fixed.doc, "bad_pd");
+    expect(noop.fixedCount).toBe(0);
+    expect(noop.doc).toBe(fixed.doc);
+  });
 });

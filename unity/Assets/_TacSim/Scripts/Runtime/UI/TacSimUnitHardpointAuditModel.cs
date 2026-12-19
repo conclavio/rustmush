@@ -155,7 +155,7 @@ namespace TacSim.UI
                     {
                         expected.Add(ws.PackId);
                         if (ws.CycleMs > 0.0)
-                            rep.TotalHeatPerS = Math.Round(rep.TotalHeatPerS + (ws.HeatPerShot * 1000.0) / ws.CycleMs, 2);
+                            rep.TotalHeatPerS = Math.Round(rep.TotalHeatPerS + (ws.HeatPerShot * 1000.0) / ws.CycleMs, 2, MidpointRounding.AwayFromZero);
                         rep.SalvoHeat += ws.HeatPerShot;
                         if (ws.MaxRangeM > rep.MaxWeaponRangeM) rep.MaxWeaponRangeM = ws.MaxRangeM;
                     }
@@ -238,7 +238,7 @@ namespace TacSim.UI
             if (rep.UnusedRequires.Count > 0)
                 AddFinding(rep, "warning", "UNUSED_MANIFEST_REQUIRES", $"manifest.requires retains unmounted component pack(s): {string.Join(", ", rep.UnusedRequires)}.");
 
-            rep.NetHeatPerS = Math.Round(rep.TotalHeatPerS - rep.HeatDissipationPerS, 2);
+            rep.NetHeatPerS = Math.Round(rep.TotalHeatPerS - rep.HeatDissipationPerS, 2, MidpointRounding.AwayFromZero);
             rep.ThermallySustainable = rep.TotalHeatPerS <= 0.0 || rep.NetHeatPerS <= 0.0;
             rep.SustainableDutyPct = rep.TotalHeatPerS <= 0.0 || rep.HeatDissipationPerS >= rep.TotalHeatPerS
                 ? 100
@@ -305,9 +305,16 @@ namespace TacSim.UI
         public static JsonNode AutoTuneThermalSink(JsonNode doc, out long heatMax, out long dissipationPerS)
         {
             var rep = Analyze(doc);
-            heatMax = Math.Max(60L, (long)Math.Round(rep.SalvoHeat * 3.0));
+            heatMax = Math.Max(60L, (long)Math.Round(rep.SalvoHeat * 3.0, MidpointRounding.AwayFromZero));
             dissipationPerS = Math.Max(3L, (long)Math.Ceiling(rep.TotalHeatPerS * 0.75));
             if (doc == null || !doc.IsObject) return doc;
+            var existingDef = FindUnitDef(doc);
+            if (existingDef == null || !existingDef.IsObject) return doc;
+            bool maxMatches = (existingDef["heat_max"].Kind == JsonKind.Int || existingDef["heat_max"].Kind == JsonKind.Float)
+                && existingDef.Long("heat_max", -1L) == heatMax;
+            bool dissMatches = (existingDef["heat_dissipation_per_s"].Kind == JsonKind.Int || existingDef["heat_dissipation_per_s"].Kind == JsonKind.Float)
+                && existingDef.Long("heat_dissipation_per_s", -1L) == dissipationPerS;
+            if (maxMatches && dissMatches) return doc;
             var next = doc.Clone();
             var def = FindUnitDef(next);
             if (def != null && def.IsObject)

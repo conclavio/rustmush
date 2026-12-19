@@ -236,6 +236,7 @@ namespace TacSim.UI
                 if (f.Muzzles.Count > 0)
                 {
                     var muz = JsonNode.NewObject();
+                    int writtenMuzzles = 0;
                     foreach (var kv in f.Muzzles)
                     {
                         if (string.IsNullOrWhiteSpace(kv.Key)) continue;
@@ -243,8 +244,9 @@ namespace TacSim.UI
                         pair.Add(JsonNode.FromLong(Math.Max(0, kv.Value.X)));
                         pair.Add(JsonNode.FromLong(Math.Max(0, kv.Value.Y)));
                         muz[kv.Key.Trim()] = pair;
+                        writtenMuzzles++;
                     }
-                    fObj["muzzles"] = muz;
+                    if (writtenMuzzles > 0) fObj["muzzles"] = muz;
                 }
                 facings[fName] = fObj;
             }
@@ -273,7 +275,9 @@ namespace TacSim.UI
         {
             if (sheet == null || x < 0 || x >= sheet.Width || y < 0 || y >= sheet.Height) return;
             List<string> target = ResolveEditableRows(sheet, facing, pose, frameIndex);
-            if (target == null || y >= target.Count) return;
+            if (target == null) return;
+            string blankRow = new string('.', sheet.Width);
+            while (target.Count < sheet.Height) target.Add(blankRow);
 
             string row = target[y] ?? string.Empty;
             if (row.Length < sheet.Width) row = row + new string('.', sheet.Width - row.Length);

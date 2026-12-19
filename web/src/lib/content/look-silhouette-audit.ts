@@ -240,15 +240,16 @@ export function auditLookSilhouette(
   }
 
   // Model binding & canonical Rust check_look size parity (height within 2%, width within 0.5x..2.0x)
-  if (look?.model && modelsCatalog.length > 0) {
-    const matched = modelsCatalog.find((m) => m.id === look.model);
+  const modelId = look?.model.trim() ?? "";
+  if (modelId && modelsCatalog.length > 0) {
+    const matched = modelsCatalog.find((m) => m.id === modelId);
     if (!matched) {
       findings.push({
         code: "UNKNOWN_BAKED_MODEL",
         severity: "error",
-        message: `Assigned baked model "${look.model}" is not in the compiled model catalog.`,
+        message: `Assigned baked model "${modelId}" is not in the compiled model catalog.`,
       });
-    } else if (matched.size_cm[0] > 0 && matched.size_cm[1] > 0 && look.sizeWidthCm > 0 && look.sizeHeightCm > 0) {
+    } else if (matched.size_cm[0] > 0 && matched.size_cm[1] > 0 && look && look.sizeWidthCm > 0 && look.sizeHeightCm > 0) {
       const lw = look.sizeWidthCm;
       const lh = look.sizeHeightCm;
       const mw = matched.size_cm[0];
@@ -259,7 +260,7 @@ export function auditLookSilhouette(
         findings.push({
           code: "MODEL_SIZE_MISMATCH",
           severity: "error",
-          message: `Look dimensions (${lw}×${lh} cm) violate canonical model bounds for "${look.model}" (${mw}×${mh} cm; height must stay within 2%, width within 0.5x–2x).`,
+          message: `Look dimensions (${lw}×${lh} cm) violate canonical model bounds for "${modelId}" (${mw}×${mh} cm; height must stay within 2%, width within 0.5x–2x).`,
         });
       }
     }
@@ -447,8 +448,10 @@ export function autoCenterLookFrames(doc: JsonValue): {
   // Center sprite sheet frames
   const sprites = asRecord(clone.sprites);
   const sSize = Array.isArray(sprites.size) ? sprites.size : null;
-  const sW = sSize && sSize.length >= 2 ? Number(sSize[0]) : 0;
-  const sH = sSize && sSize.length >= 2 ? Number(sSize[1]) : 0;
+  const rawW = sSize && sSize.length >= 2 ? Number(sSize[0]) : 0;
+  const rawH = sSize && sSize.length >= 2 ? Number(sSize[1]) : 0;
+  const sW = Number.isFinite(rawW) ? Math.floor(rawW) : 0;
+  const sH = Number.isFinite(rawH) ? Math.floor(rawH) : 0;
 
   if (sW > 0 && sH > 0) {
     const facings = asRecord(sprites.facings);
@@ -468,8 +471,10 @@ export function autoCenterLookFrames(doc: JsonValue): {
             const muzzles = asRecord(f.muzzles);
             for (const [mKey, rawCoord] of Object.entries(muzzles)) {
               if (Array.isArray(rawCoord) && rawCoord.length >= 2) {
-                const mx = Math.max(0, Math.min(sW - 1, Math.floor(Number(rawCoord[0]) || 0) + res.dx));
-                const my = Math.max(0, Math.min(sH - 1, Math.floor(Number(rawCoord[1]) || 0) + res.dy));
+                const baseX = Number(rawCoord[0]);
+                const baseY = Number(rawCoord[1]);
+                const mx = Math.max(0, Math.min(sW - 1, (Number.isFinite(baseX) ? Math.floor(baseX) : 0) + res.dx));
+                const my = Math.max(0, Math.min(sH - 1, (Number.isFinite(baseY) ? Math.floor(baseY) : 0) + res.dy));
                 muzzles[mKey] = [mx, my];
               }
             }
@@ -505,7 +510,7 @@ export function autoCenterLookFrames(doc: JsonValue): {
     clone.sprites = sprites;
   }
 
-  return { doc: clone as unknown as JsonValue, fixedCount };
+  return { doc: fixedCount > 0 ? (clone as unknown as JsonValue) : doc, fixedCount };
 }
 
 /**

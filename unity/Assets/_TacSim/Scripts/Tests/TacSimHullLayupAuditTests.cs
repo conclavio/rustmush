@@ -201,5 +201,39 @@ namespace TacSim.Tests
             Assert.AreEqual(0, after.ErrorCount);
             Assert.AreEqual(0, after.WarningCount);
         }
+
+        [Test]
+        public void NonNumericWorkUnitsAreFlaggedAndRepairedCleanly()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3 },
+                ""entries"": {
+                    ""custom_rig"": {
+                        ""kind"": ""recipe"",
+                        ""def"": {
+                            ""label"": ""Custom rig hull"",
+                            ""output_lots"": ""each"",
+                            ""inputs"": [
+                                { ""commodity"": ""structural_alloys"", ""units"": 30 },
+                                { ""commodity"": ""industrial_parts"", ""units"": 10 }
+                            ],
+                            ""outputs"": [{ ""commodity"": ""tacsim.hull_kit.custom_rig"", ""units"": 1 }],
+                            ""requires"": [""tacsim.yard"", ""tacsim.yard.heavy""],
+                            ""work_units"": ""corrupt""
+                        }
+                    }
+                }
+            }");
+
+            var before = TacSimHullLayupAuditModel.Audit(doc, null, SampleGoods());
+            Assert.AreEqual(0, before.Rows[0].WorkUnits);
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_WORK_UNITS"));
+
+            var repaired = TacSimHullLayupAuditModel.Repair(doc, null, out int fixedCount);
+            Assert.AreEqual(1, fixedCount);
+            var after = TacSimHullLayupAuditModel.Audit(repaired, null, SampleGoods());
+            Assert.AreEqual(0, after.ErrorCount);
+            Assert.AreEqual(48, after.Rows[0].WorkUnits);
+        }
     }
 }

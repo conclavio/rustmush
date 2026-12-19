@@ -77,8 +77,10 @@ export function parseUnitLook(doc: JsonValue | null): UnitLookModel | null {
   const short = typeof doc.short === "string" ? doc.short : "";
   const model = typeof doc.model === "string" ? doc.model : "";
   const sizeArr = Array.isArray(doc.size_cm) ? doc.size_cm : [400, 200];
-  const sizeWidthCm = typeof sizeArr[0] === "number" ? Math.round(sizeArr[0]) : 400;
-  const sizeHeightCm = typeof sizeArr[1] === "number" ? Math.round(sizeArr[1]) : 200;
+  const sizeWidthCm =
+    typeof sizeArr[0] === "number" && Number.isFinite(sizeArr[0]) ? Math.round(sizeArr[0]) : 400;
+  const sizeHeightCm =
+    typeof sizeArr[1] === "number" && Number.isFinite(sizeArr[1]) ? Math.round(sizeArr[1]) : 200;
 
   const weapons: Record<string, string> = {};
   if (isRecord(doc.weapons)) {
@@ -134,9 +136,11 @@ export function applyUnitLookToDoc(
   if (next.model.trim().length > 0) {
     out.model = next.model.trim();
   }
+  const safeW = Number.isFinite(next.sizeWidthCm) ? Math.round(next.sizeWidthCm) : 400;
+  const safeH = Number.isFinite(next.sizeHeightCm) ? Math.round(next.sizeHeightCm) : 200;
   out.size_cm = [
-    Math.max(1, Math.min(MAX_SIZE_CM, Math.round(next.sizeWidthCm))),
-    Math.max(1, Math.min(MAX_SIZE_CM, Math.round(next.sizeHeightCm))),
+    Math.max(1, Math.min(MAX_SIZE_CM, safeW)),
+    Math.max(1, Math.min(MAX_SIZE_CM, safeH)),
   ];
   const weaponEntries = Object.entries(next.weapons).filter(
     ([k, v]) => k.trim().length > 0 && v.trim().length > 0,
@@ -196,8 +200,10 @@ export function paintDollCell(
 
 /** Resize the paper-doll grid cleanly within `1..=24` x `1..=16`, padding with `.` or cropping. */
 export function resizeDollGrid(doll: DollModel, nextW: number, nextH: number): DollModel {
-  const w = Math.max(1, Math.min(DOLL_MAX_W, Math.round(nextW)));
-  const h = Math.max(1, Math.min(DOLL_MAX_H, Math.round(nextH)));
+  const safeW = Number.isFinite(nextW) ? Math.round(nextW) : Math.max(1, doll.width);
+  const safeH = Number.isFinite(nextH) ? Math.round(nextH) : Math.max(1, doll.height);
+  const w = Math.max(1, Math.min(DOLL_MAX_W, safeW));
+  const h = Math.max(1, Math.min(DOLL_MAX_H, safeH));
   const rows: string[] = [];
   for (let y = 0; y < h; y++) {
     const existing = doll.rows[y] ?? "";
@@ -687,9 +693,11 @@ export function buildUnitFittedDoll(
         break;
       }
     }
+    if (!chosen) continue;
     usedGlyphs.add(chosen);
     legend.push({ glyph: chosen, section: sec, facet: null });
   }
+  if (legend.length === 0) return buildStarterDoll(view);
 
   const width = 14;
   const height = 8;
@@ -744,22 +752,26 @@ export function syncLookToBoundUnits(
   let nextUnits = [...look.units];
   const seenValidUnits = new Set<string>();
   const validUnits: string[] = [];
+  let trimmedUnits = 0;
   for (const u of nextUnits) {
     const clean = u.trim();
     if (byId.has(clean) && !seenValidUnits.has(clean)) {
       seenValidUnits.add(clean);
       validUnits.push(clean);
+      if (clean !== u) trimmedUnits++;
     }
   }
-  if (validUnits.length > 0 && validUnits.length < nextUnits.length) {
-    fixedCount += nextUnits.length - validUnits.length;
+  if (validUnits.length > 0 && (validUnits.length < nextUnits.length || trimmedUnits > 0)) {
+    fixedCount += (nextUnits.length - validUnits.length) + trimmedUnits;
     nextUnits = validUnits;
   }
 
   const matched = nextUnits
     .map((u) => byId.get(u.trim()))
     .filter((u): u is UnitCatalogEntry => Boolean(u));
-  if (matched.length === 0) return { look, fixedCount };
+  if (matched.length === 0) {
+    return { look: fixedCount > 0 ? { ...look, units: nextUnits } : look, fixedCount };
+  }
 
   const unionSections: string[] = [];
   const seenSec = new Set<string>();
@@ -780,13 +792,22 @@ export function syncLookToBoundUnits(
     }
   }
 
-  const nextWeapons = { ...look.weapons };
-  if (unionWeapons.length > 0) {
-    for (const key of Object.keys(nextWeapons)) {
-      if (!seenWpn.has(key.trim())) {
-        delete nextWeapons[key];
-        fixedCount++;
-      }
+  const nextWeapons: Record<string, string> = {};
+  for (const [key, val] of Object.entries(look.weapons)) {
+    const cleanKey = key.trim();
+    if (!cleanKey) {
+      fixedCount++;
+      continue;
+    }
+    if (unionWeapons.length > 0 && !seenWpn.has(cleanKey)) {
+      fixedCount++;
+      continue;
+    }
+    if (cleanKey !== key) {
+      fixedCount++;
+    }
+    if (!nextWeapons[cleanKey] || nextWeapons[cleanKey]!.trim().length === 0 || cleanKey === key) {
+      nextWeapons[cleanKey] = val;
     }
   }
   for (const slot of unionWeapons) {
@@ -810,6 +831,10 @@ export function syncLookToBoundUnits(
       look.doll?.view ?? (matched.some((u) => u.class === "walker") ? "upright" : "top");
     nextDoll = buildUnitFittedDoll(unionSections, view);
     fixedCount += Math.max(1, audit.orphanLegendGlyphs.length + audit.missingSections.length);
+  }
+
+  if (fixedCount === 0) {
+    return { look, fixedCount: 0 };
   }
 
   return {

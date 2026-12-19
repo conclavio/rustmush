@@ -165,5 +165,21 @@ describe("sprite-sheet-editor", () => {
     expect("   " in repaired.facings.front!.muzzles).toBe(false);
     expect(repaired.facings.front!.muzzles.coax).toEqual([15, 13]);
     expect(validateSpriteSheet(repaired)).toEqual([]);
+
+    // No-op repair & muzzle sync preserve sheet reference, out-of-range removeMovingFrame is safe, NaN step wraps to 0
+    const noopRepair = repairSpriteSheet(repaired);
+    expect(noopRepair.fixedCount).toBe(0);
+    expect(noopRepair.sheet).toBe(repaired);
+
+    const added = addMovingFrame(repaired, "front");
+    expect(removeMovingFrame(added, "front", -1)).toBe(added);
+    expect(removeMovingFrame(added, "front", 99)).toBe(added);
+    expect(resolvePlaybackFrame(repaired, "front", "moving", Number.NaN)?.rows).toHaveLength(14);
+
+    // Painting a frame with fewer rows than sheet.height pads rows cleanly without undefined holes
+    repaired.facings.front!.still = ["kk"];
+    const paddedPaint = paintSpritePixel(repaired, { kind: "still", facing: "front" }, 5, 10, "g", false);
+    expect(paddedPaint.facings.front!.still).toHaveLength(14);
+    expect(paddedPaint.facings.front!.still[10]![5]).toBe("g");
   });
 });

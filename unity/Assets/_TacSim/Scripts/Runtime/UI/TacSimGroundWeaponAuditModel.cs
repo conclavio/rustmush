@@ -62,6 +62,11 @@ namespace TacSim.UI
             ["tacsim.ammunition.missile_round"] = 4,
         };
 
+        private static bool IsNumeric(JsonNode node)
+        {
+            return node != null && (node.Kind == JsonKind.Int || node.Kind == JsonKind.Float);
+        }
+
         public static StudioGroundWeaponAuditReport Analyze(JsonNode def)
         {
             var rep = new StudioGroundWeaponAuditReport();
@@ -88,13 +93,13 @@ namespace TacSim.UI
                 AddFinding(rep, "error", "CYCLE_BELOW_CC2_FLOOR", $"cycle_ms ({cycleMs} ms) must be within {CycleFloorMs}..{MaxCycleMs} ms.");
             if (autoDef)
                 AddFinding(rep, "error", "AUTOMATIC_DEFENCE_REFUSED", "automatic_defence is refused on ground mounts (Doc 48e G13).");
-            if (delivery == "beam" && muzzleCms != 0L)
+            if (delivery == "beam" && ((def.ContainsKey("muzzle_speed_cms") && !IsNumeric(def["muzzle_speed_cms"])) || muzzleCms != 0L))
                 AddFinding(rep, "error", "BEAM_NONZERO_MUZZLE", $"beam weapons require muzzle_speed_cms = 0 (found {muzzleCms}).");
             if (delivery == "direct" && (muzzleCms <= 0L || muzzleCms > MaxMuzzleSpeedCms))
                 AddFinding(rep, "error", "DIRECT_INVALID_MUZZLE", $"direct weapons require muzzle_speed_cms in 1..{MaxMuzzleSpeedCms}.");
             if (burstRounds < 1 || burstRounds > MaxBurstRounds)
                 AddFinding(rep, "error", "INVALID_BURST_ROUNDS", $"burst_rounds ({burstRounds}) must be in 1..{MaxBurstRounds}.");
-            if (heatPerShot < 0 || heatPerShot > MaxHeatPerShot)
+            if ((def.ContainsKey("heat_per_shot") && !IsNumeric(def["heat_per_shot"])) || heatPerShot < 0 || heatPerShot > MaxHeatPerShot)
                 AddFinding(rep, "error", "EXCESSIVE_HEAT_PER_SHOT", $"heat_per_shot ({heatPerShot}) must be in 0..{MaxHeatPerShot}.");
             if (string.IsNullOrEmpty(ammo))
                 AddFinding(rep, "error", "MISSING_AMMUNITION_ID", "Weapon definition must reference an ammunition entry id.");
@@ -129,19 +134,19 @@ namespace TacSim.UI
             int safeBurst = burstRounds > 0 ? burstRounds : 1;
             int safeHeat = Math.Max(0, heatPerShot);
 
-            rep.EngagedPulsesPerCycle = Math.Round(safeCycle / 500.0, 1);
+            rep.EngagedPulsesPerCycle = Math.Round(safeCycle / 500.0, 1, MidpointRounding.AwayFromZero);
             rep.BurstRounds = safeBurst;
-            rep.PullsPerMinute = Math.Round(60_000.0 / safeCycle, 1);
-            rep.RoundsPerMinute = Math.Round(rep.PullsPerMinute * safeBurst, 1);
-            rep.MuzzleSpeedMps = Math.Round(Math.Max(0L, muzzleCms) / 100.0, 1);
+            rep.PullsPerMinute = Math.Round(60_000.0 / safeCycle, 1, MidpointRounding.AwayFromZero);
+            rep.RoundsPerMinute = Math.Round(rep.PullsPerMinute * safeBurst, 1, MidpointRounding.AwayFromZero);
+            rep.MuzzleSpeedMps = Math.Round(Math.Max(0L, muzzleCms) / 100.0, 1, MidpointRounding.AwayFromZero);
             rep.MaxRangeM = (int)Math.Round(maxRangeCm / 100.0, MidpointRounding.AwayFromZero);
             rep.ArenaDiagonalPct = Math.Min(999, (int)Math.Round(rep.MaxRangeM * 100.0 / ProvingGroundDiagonalM, MidpointRounding.AwayFromZero));
             rep.FlightTime600mS = delivery == "beam"
                 ? (double?)0.0
-                : (muzzleCms > 0L ? (double?)Math.Round(60_000.0 / muzzleCms, 2) : null);
+                : (muzzleCms > 0L ? (double?)Math.Round(60_000.0 / muzzleCms, 2, MidpointRounding.AwayFromZero) : null);
             rep.FlightTimeMaxS = delivery == "beam"
                 ? (double?)0.0
-                : (muzzleCms > 0L && maxRangeCm > 0L ? (double?)Math.Round((double)maxRangeCm / muzzleCms, 2) : null);
+                : (muzzleCms > 0L && maxRangeCm > 0L ? (double?)Math.Round((double)maxRangeCm / muzzleCms, 2, MidpointRounding.AwayFromZero) : null);
 
             rep.HeatPerShot = safeHeat;
             rep.HeatPerPull = safeHeat * safeBurst;
@@ -155,7 +160,7 @@ namespace TacSim.UI
             if (StandardAmmoLoads.TryGetValue(ammo, out int stdLoad))
             {
                 rep.StandardLoadRounds = stdLoad;
-                rep.SustainedFireMin = Math.Round(((double)stdLoad / safeBurst) * (safeCycle / 60_000.0), 1);
+                rep.SustainedFireMin = Math.Round(((double)stdLoad / safeBurst) * (safeCycle / 60_000.0), 1, MidpointRounding.AwayFromZero);
             }
 
             rep.HealthScore = Math.Max(0, 100 - rep.ErrorCount * 18 - rep.WarningCount * 8);
@@ -204,7 +209,7 @@ namespace TacSim.UI
             }
 
             long muzzle = def.Long("muzzle_speed_cms", 0L);
-            if (delivery == "beam" && muzzle != 0L)
+            if (delivery == "beam" && ((def.ContainsKey("muzzle_speed_cms") && !IsNumeric(def["muzzle_speed_cms"])) || muzzle != 0L))
             {
                 defObj["muzzle_speed_cms"] = JsonNode.FromLong(0L);
                 fixedCount++;
@@ -224,7 +229,7 @@ namespace TacSim.UI
             }
 
             int heat = def.Int("heat_per_shot", 0);
-            if (heat < 0 || heat > MaxHeatPerShot)
+            if ((def.ContainsKey("heat_per_shot") && !IsNumeric(def["heat_per_shot"])) || heat < 0 || heat > MaxHeatPerShot)
             {
                 defObj["heat_per_shot"] = JsonNode.FromLong(Math.Min(MaxHeatPerShot, Math.Max(0, heat)));
                 fixedCount++;

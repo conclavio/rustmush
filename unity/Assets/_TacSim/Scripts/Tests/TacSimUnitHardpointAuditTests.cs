@@ -107,5 +107,27 @@ namespace TacSim.Tests
             Assert.IsTrue(hasUnmanaged);
             Assert.IsFalse(hasMissile);
         }
+
+        [Test]
+        public void AutoTuneThermalSinkPreservesReferenceWhenAlreadyTunedOrNonUnit()
+        {
+            var nonUnit = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.empty"", ""version"": 1 }, ""entries"": {} }");
+            var nonUnitOut = TacSimUnitHardpointAuditModel.AutoTuneThermalSink(nonUnit, out _, out _);
+            Assert.AreSame(nonUnit, nonUnitOut);
+
+            var unit = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.tuned"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.unit.tuned"": {
+                        ""kind"": ""unit"",
+                        ""def"": { ""label"": ""Tuned"", ""class"": ""armour"", ""heat_max"": 60, ""heat_dissipation_per_s"": 3, ""sections"": [], ""components"": [] }
+                    }
+                }
+            }");
+            var tunedOut = TacSimUnitHardpointAuditModel.AutoTuneThermalSink(unit, out long hMax, out long diss);
+            Assert.AreEqual(60L, hMax);
+            Assert.AreEqual(3L, diss);
+            Assert.AreSame(unit, tunedOut);
+        }
     }
 }

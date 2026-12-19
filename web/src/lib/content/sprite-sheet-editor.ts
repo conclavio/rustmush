@@ -136,8 +136,8 @@ function isSpriteFacing(s: string): s is SpriteFacing {
 
 function readPair(v: unknown, fallback: [number, number]): [number, number] {
   if (!Array.isArray(v) || v.length < 2) return fallback;
-  const x = typeof v[0] === "number" ? Math.floor(v[0]) : fallback[0];
-  const y = typeof v[1] === "number" ? Math.floor(v[1]) : fallback[1];
+  const x = typeof v[0] === "number" && Number.isFinite(v[0]) ? Math.floor(v[0]) : fallback[0];
+  const y = typeof v[1] === "number" && Number.isFinite(v[1]) ? Math.floor(v[1]) : fallback[1];
   return [x, y];
 }
 
@@ -322,6 +322,8 @@ export function paintSpritePixel(
   if (!srcRows) return sheet;
   const brush = glyph.length === 1 ? glyph : ".";
   const rows = [...srcRows];
+  const blankRow = ".".repeat(sheet.width);
+  while (rows.length < sheet.height) rows.push(blankRow);
   const chars = [...(rows[y] ?? "")];
   while (chars.length < sheet.width) chars.push(".");
   chars[x] = brush;
@@ -357,8 +359,10 @@ export function paintSpritePixel(
 
 /** Update the ground anchor pixel clamped inside the sprite frame. */
 export function setSpriteAnchor(sheet: SpriteSheetModel, x: number, y: number): SpriteSheetModel {
-  const cx = Math.max(0, Math.min(sheet.width - 1, Math.floor(x)));
-  const cy = Math.max(0, Math.min(sheet.height - 1, Math.floor(y)));
+  const safeX = Number.isFinite(x) ? Math.floor(x) : sheet.anchor[0];
+  const safeY = Number.isFinite(y) ? Math.floor(y) : sheet.anchor[1];
+  const cx = Math.max(0, Math.min(sheet.width - 1, safeX));
+  const cy = Math.max(0, Math.min(sheet.height - 1, safeY));
   return { ...sheet, anchor: [cx, cy] };
 }
 
@@ -373,8 +377,10 @@ export function setSpriteMuzzle(
   const key = weaponId.trim();
   const f = sheet.facings[facing];
   if (!key || !f) return sheet;
-  const cx = Math.max(0, Math.min(sheet.width - 1, Math.floor(x)));
-  const cy = Math.max(0, Math.min(sheet.height - 1, Math.floor(y)));
+  const safeX = Number.isFinite(x) ? Math.floor(x) : 0;
+  const safeY = Number.isFinite(y) ? Math.floor(y) : 0;
+  const cx = Math.max(0, Math.min(sheet.width - 1, safeX));
+  const cy = Math.max(0, Math.min(sheet.height - 1, safeY));
   return {
     ...sheet,
     facings: {
@@ -424,7 +430,9 @@ export function removeMovingFrame(
   index: number,
 ): SpriteSheetModel {
   const f = sheet.facings[facing];
-  if (!f || f.moving.length <= MOVING_MIN_FRAMES) return sheet;
+  if (!f || f.moving.length <= MOVING_MIN_FRAMES || index < 0 || index >= f.moving.length) {
+    return sheet;
+  }
   return {
     ...sheet,
     facings: {
@@ -473,8 +481,10 @@ export function resizeSpriteSheet(
   nextW: number,
   nextH: number,
 ): SpriteSheetModel {
-  const width = Math.max(1, Math.min(SPRITE_MAX, Math.floor(nextW)));
-  const height = Math.max(1, Math.min(SPRITE_MAX, Math.floor(nextH)));
+  const safeW = Number.isFinite(nextW) ? Math.floor(nextW) : sheet.width;
+  const safeH = Number.isFinite(nextH) ? Math.floor(nextH) : sheet.height;
+  const width = Math.max(1, Math.min(SPRITE_MAX, safeW));
+  const height = Math.max(1, Math.min(SPRITE_MAX, safeH));
   const facings: Partial<Record<SpriteFacing, SpriteFacingModel>> = {};
   for (const fName of ALL_FACINGS) {
     const f = sheet.facings[fName];
@@ -522,7 +532,7 @@ export function resolvePlaybackFrame(
   if (!resolved) return null;
 
   const normStep = (len: number) => {
-    const n = Math.floor(step);
+    const n = Number.isFinite(step) ? Math.floor(step) : 0;
     return ((n % len) + len) % len;
   };
   let baseRows: string[] | null = null;
@@ -1081,12 +1091,16 @@ export function repairSpriteSheet(sheet: SpriteSheetModel): {
   fixedCount: number;
 } {
   let fixedCount = 0;
-  const width = Math.max(1, Math.min(SPRITE_MAX, Math.floor(sheet.width || 16)));
-  const height = Math.max(1, Math.min(SPRITE_MAX, Math.floor(sheet.height || 14)));
+  const rawW = Number.isFinite(sheet.width) && sheet.width > 0 ? Math.floor(sheet.width) : 16;
+  const rawH = Number.isFinite(sheet.height) && sheet.height > 0 ? Math.floor(sheet.height) : 14;
+  const width = Math.max(1, Math.min(SPRITE_MAX, rawW));
+  const height = Math.max(1, Math.min(SPRITE_MAX, rawH));
   if (width !== sheet.width || height !== sheet.height) fixedCount++;
 
-  const anchorX = Math.max(0, Math.min(width - 1, Math.floor(sheet.anchor[0])));
-  const anchorY = Math.max(0, Math.min(height - 1, Math.floor(sheet.anchor[1])));
+  const rawAnchorX = Number.isFinite(sheet.anchor[0]) ? Math.floor(sheet.anchor[0]) : Math.floor(width / 2);
+  const rawAnchorY = Number.isFinite(sheet.anchor[1]) ? Math.floor(sheet.anchor[1]) : Math.max(0, height - 1);
+  const anchorX = Math.max(0, Math.min(width - 1, rawAnchorX));
+  const anchorY = Math.max(0, Math.min(height - 1, rawAnchorY));
   if (anchorX !== sheet.anchor[0] || anchorY !== sheet.anchor[1]) fixedCount++;
 
   const seenPalette = new Set<string>();
@@ -1156,8 +1170,10 @@ export function repairSpriteSheet(sheet: SpriteSheetModel): {
         fixedCount++;
         continue;
       }
-      const cx = Math.max(0, Math.min(width - 1, Math.floor(mx)));
-      const cy = Math.max(0, Math.min(height - 1, Math.floor(my)));
+      const rawMx = Number.isFinite(mx) ? Math.floor(mx) : 0;
+      const rawMy = Number.isFinite(my) ? Math.floor(my) : 0;
+      const cx = Math.max(0, Math.min(width - 1, rawMx));
+      const cy = Math.max(0, Math.min(height - 1, rawMy));
       if (cleanKey !== wKey || cx !== mx || cy !== my) fixedCount++;
       muzzles[cleanKey] = [cx, cy];
     }
@@ -1205,7 +1221,7 @@ export function repairSpriteSheet(sheet: SpriteSheetModel): {
     fixedCount++;
   }
 
-  return { sheet: repaired, fixedCount };
+  return { sheet: fixedCount > 0 ? repaired : sheet, fixedCount };
 }
 
 /**
@@ -1308,5 +1324,5 @@ export function syncSpriteMuzzlesToUnits(
     nextFacings[fName] = { ...f, muzzles: nextMuzzles };
   }
 
-  return { sheet: { ...sheet, facings: nextFacings }, fixedCount };
+  return { sheet: fixedCount > 0 ? { ...sheet, facings: nextFacings } : sheet, fixedCount };
 }
