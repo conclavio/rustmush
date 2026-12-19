@@ -1,8 +1,10 @@
 <script lang="ts">
   // Global Cross-Pack Omnibox Search & Reverse-Reference Impact Inspector
   // (Content Studio PR 16).
+  import { onMount } from "svelte";
   import type { CatalogData, StudioSubTab } from "$lib/content/store";
   import {
+    countCatalogHitsByKind,
     findEntityReferences,
     type GlobalSearchHit,
     searchCatalog,
@@ -22,22 +24,66 @@
   let query = $state<string>("");
   let kindFilter = $state<SearchEntityKind>("all");
   let inspectedEntityId = $state<string>("");
+  let activeIndex = $state<number>(0);
+  let searchInput = $state<HTMLInputElement | null>(null);
 
   const hits = $derived<GlobalSearchHit[]>(searchCatalog(catalog, query, kindFilter, 36));
+  const kindCounts = $derived(countCatalogHitsByKind(catalog, query));
+  const clampedActiveIndex = $derived(
+    hits.length === 0 ? -1 : Math.max(0, Math.min(activeIndex, hits.length - 1)),
+  );
   const impact = $derived(
     inspectedEntityId ? findEntityReferences(inspectedEntityId, catalog) : null,
   );
+
+  onMount(() => {
+    searchInput?.focus();
+  });
+
+  function openHit(hit: GlobalSearchHit): void {
+    if (!hit.packId) return;
+    onJump(hit.tab, hit.packId, hit.title);
+    onClose();
+  }
+
+  function handleSearchKeydown(e: KeyboardEvent): void {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      onClose();
+      return;
+    }
+    if (hits.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      activeIndex = (clampedActiveIndex + 1) % hits.length;
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      activeIndex = (clampedActiveIndex - 1 + hits.length) % hits.length;
+    } else if (e.key === "Enter") {
+      const current = hits[clampedActiveIndex];
+      if (!current) return;
+      e.preventDefault();
+      if (e.shiftKey) {
+        inspectedEntityId = current.entityId;
+      } else {
+        openHit(current);
+      }
+    }
+  }
 
   const FILTERS: Array<{ id: SearchEntityKind; label: string }> = [
     { id: "all", label: "All" },
     { id: "station", label: "Stations" },
     { id: "room", label: "Rooms" },
+    { id: "item", label: "Items" },
     { id: "npc", label: "Cast" },
+    { id: "lore", label: "Lore" },
     { id: "unit", label: "Units" },
     { id: "look", label: "Looks" },
     { id: "model", label: "Models" },
     { id: "port", label: "Ports" },
     { id: "good", label: "Goods" },
+    { id: "cluster", label: "Clusters" },
     { id: "pack", label: "Packs" },
   ];
 </script>
@@ -50,11 +96,14 @@
 
   <div class="search-bar">
     <input
+      bind:this={searchInput}
       type="text"
       class="search-input"
-      placeholder="Search rooms, characters, ships, looks, baked models, ports, goods, or packs..."
+      placeholder="Search rooms, items, characters, lore, ships, looks, models, ports, goods, clusters, or packs..."
       aria-label="Global catalog search query"
       bind:value={query}
+      oninput={() => (activeIndex = 0)}
+      onkeydown={handleSearchKeydown}
     />
   </div>
 
@@ -64,9 +113,12 @@
         type="button"
         class="pill"
         class:active={kindFilter === f.id}
-        onclick={() => (kindFilter = f.id)}
+        onclick={() => {
+          kindFilter = f.id;
+          activeIndex = 0;
+        }}
       >
-        {f.label}
+        {f.label} ({kindCounts[f.id] ?? 0})
       </button>
     {/each}
   </div>
@@ -78,8 +130,12 @@
         <p class="muted">No matching entities in catalog for "{query}".</p>
       {:else}
         <div class="hit-list">
-          {#each hits as hit (`${hit.kind}-${hit.entityId}-${hit.packId}`)}
-            <div class="hit-row" class:selected={inspectedEntityId === hit.entityId}>
+          {#each hits as hit, idx (`${hit.kind}-${hit.entityId}-${hit.packId}-${idx}`)}
+            <div
+              class="hit-row"
+              class:selected={inspectedEntityId === hit.entityId}
+              class:keyboard-active={clampedActiveIndex === idx}
+            >
               <div class="hit-main">
                 <div class="hit-title">
                   <span class="kind-badge">{hit.badge}</span>
@@ -91,7 +147,10 @@
                 <button
                   type="button"
                   class="mini-btn"
-                  onclick={() => (inspectedEntityId = hit.entityId)}
+                  onclick={() => {
+                    activeIndex = idx;
+                    inspectedEntityId = hit.entityId;
+                  }}
                 >
                   Usages
                 </button>
@@ -99,10 +158,7 @@
                   <button
                     type="button"
                     class="mini-btn primary"
-                    onclick={() => {
-                      onJump(hit.tab, hit.packId, hit.title);
-                      onClose();
-                    }}
+                    onclick={() => openHit(hit)}
                   >
                     Open
                   </button>
@@ -160,6 +216,9 @@
         {/if}
       {/if}
     </div>
+  </div>
+  <div class="kbd-hint">
+    Keyboard: ArrowUp / ArrowDown to move · Enter to open · Shift+Enter to inspect usages · Esc to close
   </div>
 </div>
 
@@ -259,6 +318,14 @@
   .hit-row.selected {
     border-color: #58a6ff;
     background: rgba(88, 166, 255, 0.1);
+  }
+  .hit-row.keyboard-active {
+    outline: 1px solid #79c0ff;
+    background: rgba(88, 166, 255, 0.08);
+  }
+  .kbd-hint {
+    font-size: 10.5px;
+    color: #8b949e;
   }
   .hit-main {
     min-width: 0;

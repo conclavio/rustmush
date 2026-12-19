@@ -132,6 +132,66 @@ namespace TacSim.Tests
             Assert.AreEqual("tacsim.lane.vesta_pallas", TacSimGlobalSearchModel.FindEntityReferences("neighborhood.ceres_freeport", cat).References.Find(r => r.SourceKind == "Port").SourcePackId);
             cat.Looks.Add(new StudioLookCatalogEntry { Id = "crates/mush-pixel/looks/unmodelled.json", RepoPath = "crates/mush-pixel/looks/unmodelled.json", Label = "Unmodelled Drone", Short = "UD", Model = string.Empty });
             Assert.That(TacSimGlobalSearchModel.SearchCatalog(cat, "Unmodelled Drone", "look")[0].Subtitle, Does.Contain("model none"));
+
+            // Indexes storefront items, lore pools, space clusters, dynamic pack IDs, kind counts, and JumpToSearchHit
+            cat.SpaceClusters.Add(new StudioSpaceClusterEntry
+            {
+                Id = "cluster.trojan_l4",
+                Title = "Trojan L4 Belt",
+                Jurisdiction = "ceres_port",
+                RockCount = 14,
+            });
+            cat.Packs.Add(new StudioPackSummary
+            {
+                Id = "tacsim.market.goods",
+                RepoPath = "market/goods.json",
+                Family = "components",
+                Kind = "goods_table",
+                Version = 1,
+            });
+            cat.Packs.Add(new StudioPackSummary
+            {
+                Id = "tacsim.space.clusters",
+                RepoPath = "space/clusters.json",
+                Family = "corridor",
+                Kind = "space_clusters",
+                Version = 1,
+            });
+
+            var itemHits = TacSimGlobalSearchModel.SearchCatalog(cat, "Exchange Kiosk", "item");
+            Assert.AreEqual(1, itemHits.Count);
+            Assert.AreEqual("item.kiosk", itemHits[0].EntityId);
+            Assert.AreEqual("lore.ceres", TacSimGlobalSearchModel.SearchCatalog(cat, "ceres", "lore")[0].EntityId);
+            var clHits = TacSimGlobalSearchModel.SearchCatalog(cat, "Trojan L4", "cluster");
+            Assert.AreEqual(1, clHits.Count);
+            Assert.AreEqual("tacsim.space.clusters", clHits[0].PackId);
+            Assert.AreEqual("tacsim.market.goods", TacSimGlobalSearchModel.SearchCatalog(cat, "Potable Water", "good")[0].PackId);
+
+            var counts = TacSimGlobalSearchModel.CountCatalogHitsByKind(cat, string.Empty);
+            Assert.AreEqual(1, counts["item"]);
+            Assert.AreEqual(1, counts["lore"]);
+            Assert.AreEqual(1, counts["cluster"]);
+
+            var itemImpact = TacSimGlobalSearchModel.FindEntityReferences("item.kiosk", cat);
+            Assert.IsFalse(itemImpact.SafeToRename);
+            Assert.IsTrue(itemImpact.References.Exists(r => r.SourceKind == "Station Room"));
+
+            var clImpact = TacSimGlobalSearchModel.FindEntityReferences("ceres_port", cat);
+            Assert.IsTrue(clImpact.References.Exists(r => r.SourceKind == "Mining Cluster"));
+
+            var modalGo = new UnityEngine.GameObject("TestModalGlobalSearchJump");
+            try
+            {
+                var modal = modalGo.AddComponent<TacSimContentStudioModal>();
+                bool jumped = modal.JumpToSearchHit(itemHits[0]);
+                Assert.IsTrue(jumped);
+                Assert.AreEqual(ContentStudioTab.Stations, modal.ActiveTab);
+                Assert.AreEqual("item.kiosk", modal.SelectedEntryId);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(modalGo);
+            }
         }
 
         [Test]
