@@ -12,9 +12,12 @@ import {
   analyzeAmmunition,
   analyzeComputeCore,
   analyzePowerPlant,
+  analyzeResolution,
   buildAmmunitionPresetPatch,
   buildComputeCorePresetPatch,
   buildPowerPlantPresetPatch,
+  buildResolutionPresetPatch,
+  evaluateReferenceEngagements,
   type AmmunitionPresetId,
   type ComputeCorePresetId,
   type PowerPlantPresetId,
@@ -50,6 +53,11 @@ import {
   hardenRelayRedundancy,
   simulateRelayFailover,
 } from "./hardware-relay-studio";
+import {
+  auditHullLayupPack,
+  scheduleShipyardQueue,
+  stampHullLayupPreset,
+} from "./hull-layup-audit";
 import {
   analyzeSupplyChainBottlenecks,
   auditIndustryPack,
@@ -1741,5 +1749,60 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     };
     checkPlan("dray", gSec.drayPlan);
     checkPlan("dray_p", gSec.drayPPlan);
+
+    // Shipyard Hull Layup Stamps, Multi-Slipway Queue Scheduler & Resolution Curve Presets (engine #40)
+    const hrSec = FIXTURE.hullLayupQueueAndResolutionPresets;
+    let hullDoc: JsonValue = {
+      manifest: { id: "tacsim.industry.hulls", version: 3, kind: "rules_definition" },
+      entries: {},
+    };
+    for (const hs of hrSec.hullStampSequence as Array<{ presetId: string; expectedId: string }>) {
+      const stamped = stampHullLayupPreset(hullDoc, hs.presetId);
+      expect(stamped.createdId).toBe(hs.expectedId);
+      hullDoc = stamped.doc;
+    }
+    const hullAud = auditHullLayupPack(hullDoc);
+    expect(hullAud.findings).toHaveLength(0);
+    expect(hullAud.healthScore).toBe(100);
+
+    const qA = scheduleShipyardQueue(hullDoc, 2, 1);
+    expect(qA.totalHulls).toBe(hrSec.queue2Std1Hvy.totalHulls);
+    expect(qA.standardHulls).toBe(hrSec.queue2Std1Hvy.standardHulls);
+    expect(qA.heavyHulls).toBe(hrSec.queue2Std1Hvy.heavyHulls);
+    expect(qA.standardMakespanHours).toBe(hrSec.queue2Std1Hvy.standardMakespanHours);
+    expect(qA.standardMakespanDays).toBe(hrSec.queue2Std1Hvy.standardMakespanDays);
+    expect(qA.heavyMakespanHours).toBe(hrSec.queue2Std1Hvy.heavyMakespanHours);
+    expect(qA.heavyMakespanDays).toBe(hrSec.queue2Std1Hvy.heavyMakespanDays);
+    expect(qA.fleetMakespanHours).toBe(hrSec.queue2Std1Hvy.fleetMakespanHours);
+    expect(qA.fleetMakespanDays).toBe(hrSec.queue2Std1Hvy.fleetMakespanDays);
+    expect(qA.bottleneckTier).toBe(hrSec.queue2Std1Hvy.bottleneckTier);
+    expect(qA.totalAlloysT).toBe(hrSec.queue2Std1Hvy.totalAlloysT);
+    expect(qA.totalFittingsT).toBe(hrSec.queue2Std1Hvy.totalFittingsT);
+
+    const qB = scheduleShipyardQueue(hullDoc, 1, 2);
+    expect(qB.standardMakespanHours).toBe(hrSec.queue1Std2Hvy.standardMakespanHours);
+    expect(qB.standardMakespanDays).toBe(hrSec.queue1Std2Hvy.standardMakespanDays);
+    expect(qB.heavyMakespanHours).toBe(hrSec.queue1Std2Hvy.heavyMakespanHours);
+    expect(qB.heavyMakespanDays).toBe(hrSec.queue1Std2Hvy.heavyMakespanDays);
+    expect(qB.fleetMakespanHours).toBe(hrSec.queue1Std2Hvy.fleetMakespanHours);
+    expect(qB.fleetMakespanDays).toBe(hrSec.queue1Std2Hvy.fleetMakespanDays);
+    expect(qB.bottleneckTier).toBe(hrSec.queue1Std2Hvy.bottleneckTier);
+
+    for (const rp of hrSec.resolutionPresets as Array<{
+      id: string;
+      pMin: number;
+      pMax: number;
+      tank1KmHitPct: number;
+      tank2KmHitPct: number;
+    }>) {
+      const patch = buildResolutionPresetPatch(rp.id);
+      const res = analyzeResolution(patch);
+      expect(res.warnings, `res=${rp.id} warnings`).toHaveLength(0);
+      expect(res.pMin).toBe(rp.pMin);
+      expect(res.pMax).toBe(rp.pMax);
+      const refs = evaluateReferenceEngagements(res);
+      expect(refs[1]?.hitChancePct).toBe(rp.tank1KmHitPct);
+      expect(refs[2]?.hitChancePct).toBe(rp.tank2KmHitPct);
+    }
   });
 });

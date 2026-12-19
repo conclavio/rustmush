@@ -593,5 +593,166 @@ namespace TacSim.UI
 
             return fixedCount > 0 ? cloned : doc;
         }
+
+        public sealed class StudioShipyardQueueReport
+        {
+            public int StandardSlipways;
+            public int HeavySlipways;
+            public int TotalHulls;
+            public int StandardHulls;
+            public int HeavyHulls;
+            public int StandardMakespanHours;
+            public double StandardMakespanDays;
+            public int HeavyMakespanHours;
+            public double HeavyMakespanDays;
+            public int FleetMakespanHours;
+            public double FleetMakespanDays;
+            public string BottleneckTier = "balanced";
+            public int TotalAlloysT;
+            public int TotalFittingsT;
+            public long TotalFleetBillCr;
+        }
+
+        public static JsonNode StampHullLayupPreset(JsonNode doc, string presetId, out string createdId)
+        {
+            createdId = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(presetId)) return doc;
+
+            string baseId, label;
+            int alloysT, fittingsT, workUnits;
+            switch (presetId.Trim())
+            {
+                case "dray_hauler":
+                    baseId = "dray"; label = "Dray hull"; alloysT = 163; fittingsT = 55; workUnits = 288;
+                    break;
+                case "prospector_rig":
+                    baseId = "tv_prospector"; label = "Prospector hull"; alloysT = 5; fittingsT = 2; workUnits = 48;
+                    break;
+                case "line_tank":
+                    baseId = "line_tank"; label = "Line tank hull"; alloysT = 20; fittingsT = 7; workUnits = 48;
+                    break;
+                case "biped_walker":
+                    baseId = "biped_mk1"; label = "Mk1 biped hull"; alloysT = 34; fittingsT = 15; workUnits = 72;
+                    break;
+                default:
+                    return doc;
+            }
+
+            var cloned = doc.Clone();
+            if (!cloned["entries"].IsObject) cloned["entries"] = JsonNode.NewObject();
+            var entries = cloned["entries"].AsObject();
+
+            createdId = baseId;
+            int suffix = 2;
+            while (entries.ContainsKey(createdId)) createdId = $"{baseId}_{suffix++}";
+
+            string tier = ExpectedYardTier(createdId);
+            var reqArr = JsonNode.NewArray();
+            reqArr.Add(JsonNode.FromString(YardCapability));
+            if (tier != "standard") reqArr.Add(JsonNode.FromString(YardHeavyCapability));
+
+            var inputs = JsonNode.NewArray();
+            var aLine = JsonNode.NewObject();
+            aLine["commodity"] = JsonNode.FromString("structural_alloys");
+            aLine["units"] = JsonNode.FromLong(alloysT);
+            inputs.Add(aLine);
+            var fLine = JsonNode.NewObject();
+            fLine["commodity"] = JsonNode.FromString("industrial_parts");
+            fLine["units"] = JsonNode.FromLong(fittingsT);
+            inputs.Add(fLine);
+
+            var outputs = JsonNode.NewArray();
+            var oLine = JsonNode.NewObject();
+            oLine["commodity"] = JsonNode.FromString(HullKitPrefix + createdId);
+            oLine["units"] = JsonNode.FromLong(1);
+            outputs.Add(oLine);
+
+            var def = JsonNode.NewObject();
+            def["label"] = JsonNode.FromString(label);
+            def["output_lots"] = JsonNode.FromString("each");
+            def["inputs"] = inputs;
+            def["outputs"] = outputs;
+            def["requires"] = reqArr;
+            def["work_units"] = JsonNode.FromLong(workUnits);
+
+            var entry = JsonNode.NewObject();
+            entry["kind"] = JsonNode.FromString("recipe");
+            entry["def"] = def;
+            entries[createdId] = entry;
+            return cloned;
+        }
+
+        private static int LptMakespanHours(List<StudioHullLayupRow> rows, int slipwayCount)
+        {
+            if (rows.Count == 0 || slipwayCount <= 0) return 0;
+            var sorted = new List<StudioHullLayupRow>(rows);
+            sorted.Sort((a, b) =>
+            {
+                int cmp = b.WorkUnits.CompareTo(a.WorkUnits);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.EntryId, b.EntryId);
+            });
+            int[] loads = new int[slipwayCount];
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                int minIdx = 0;
+                for (int j = 1; j < loads.Length; j++)
+                    if (loads[j] < loads[minIdx]) minIdx = j;
+                loads[minIdx] += Math.Max(0, sorted[i].WorkUnits);
+            }
+            int max = 0;
+            for (int i = 0; i < loads.Length; i++)
+                if (loads[i] > max) max = loads[i];
+            return max;
+        }
+
+        public static StudioShipyardQueueReport ScheduleShipyardQueue(
+            JsonNode doc,
+            int standardSlipways = 2,
+            int heavySlipways = 1,
+            IReadOnlyList<StudioUnitCatalogEntry> unitsCatalog = null,
+            IReadOnlyList<StudioGoodEntry> goodsCatalog = null)
+        {
+            int stdCap = Math.Max(1, Math.Min(8, standardSlipways));
+            int hvyCap = Math.Max(1, Math.Min(8, heavySlipways));
+            var audit = Audit(doc, unitsCatalog, goodsCatalog);
+
+            var stdRows = new List<StudioHullLayupRow>();
+            var heavyRows = new List<StudioHullLayupRow>();
+            int totalAlloys = 0;
+            int totalFittings = 0;
+            long totalBill = 0;
+            for (int i = 0; i < audit.Rows.Count; i++)
+            {
+                var r = audit.Rows[i];
+                if (r.YardTier == "standard") stdRows.Add(r);
+                else heavyRows.Add(r);
+                totalAlloys += r.AlloysT;
+                totalFittings += r.FittingsT;
+                totalBill += r.TotalHullBillCr;
+            }
+
+            int stdHrs = LptMakespanHours(stdRows, stdCap);
+            int hvyHrs = LptMakespanHours(heavyRows, hvyCap);
+            int fleetHrs = Math.Max(stdHrs, hvyHrs);
+
+            return new StudioShipyardQueueReport
+            {
+                StandardSlipways = stdCap,
+                HeavySlipways = hvyCap,
+                TotalHulls = audit.Rows.Count,
+                StandardHulls = stdRows.Count,
+                HeavyHulls = heavyRows.Count,
+                StandardMakespanHours = stdHrs,
+                StandardMakespanDays = Math.Round(stdHrs / (double)WorkUnitsPerDay, 1, MidpointRounding.AwayFromZero),
+                HeavyMakespanHours = hvyHrs,
+                HeavyMakespanDays = Math.Round(hvyHrs / (double)WorkUnitsPerDay, 1, MidpointRounding.AwayFromZero),
+                FleetMakespanHours = fleetHrs,
+                FleetMakespanDays = Math.Round(fleetHrs / (double)WorkUnitsPerDay, 1, MidpointRounding.AwayFromZero),
+                BottleneckTier = stdHrs > hvyHrs ? "standard" : hvyHrs > stdHrs ? "heavy" : "balanced",
+                TotalAlloysT = totalAlloys,
+                TotalFittingsT = totalFittings,
+                TotalFleetBillCr = totalBill,
+            };
+        }
     }
 }

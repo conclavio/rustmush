@@ -1478,6 +1478,61 @@ namespace TacSim.Tests
             }
             AssertHoldPlan("dray", gSec["drayPlan"]);
             AssertHoldPlan("dray_p", gSec["drayPPlan"]);
+
+            // Shipyard Hull Layup Stamps, Multi-Slipway Queue Scheduler & Resolution Curve Presets (engine #40)
+            var hrSec = fx["hullLayupQueueAndResolutionPresets"];
+            var hullDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3, ""kind"": ""rules_definition"" }, ""entries"": {} }");
+            var hsArr = hrSec["hullStampSequence"].AsArray();
+            for (int i = 0; i < hsArr.Count; i++)
+            {
+                var hs = hsArr[i];
+                hullDoc = TacSimHullLayupAuditModel.StampHullLayupPreset(hullDoc, hs.Str("presetId", ""), out string cid);
+                Assert.AreEqual(hs.Str("expectedId", ""), cid);
+            }
+            var hullAud = TacSimHullLayupAuditModel.Audit(hullDoc);
+            Assert.AreEqual(0, hullAud.Findings.Count);
+            Assert.AreEqual(100, hullAud.HealthScore);
+
+            var expQA = hrSec["queue2Std1Hvy"];
+            var qA = TacSimHullLayupAuditModel.ScheduleShipyardQueue(hullDoc, 2, 1);
+            Assert.AreEqual(expQA.Int("totalHulls", -1), qA.TotalHulls);
+            Assert.AreEqual(expQA.Int("standardHulls", -1), qA.StandardHulls);
+            Assert.AreEqual(expQA.Int("heavyHulls", -1), qA.HeavyHulls);
+            Assert.AreEqual(expQA.Int("standardMakespanHours", -1), qA.StandardMakespanHours);
+            Assert.AreEqual(expQA.Double("standardMakespanDays", -1), qA.StandardMakespanDays, 0.01);
+            Assert.AreEqual(expQA.Int("heavyMakespanHours", -1), qA.HeavyMakespanHours);
+            Assert.AreEqual(expQA.Double("heavyMakespanDays", -1), qA.HeavyMakespanDays, 0.01);
+            Assert.AreEqual(expQA.Int("fleetMakespanHours", -1), qA.FleetMakespanHours);
+            Assert.AreEqual(expQA.Double("fleetMakespanDays", -1), qA.FleetMakespanDays, 0.01);
+            Assert.AreEqual(expQA.Str("bottleneckTier", ""), qA.BottleneckTier);
+            Assert.AreEqual(expQA.Int("totalAlloysT", -1), qA.TotalAlloysT);
+            Assert.AreEqual(expQA.Int("totalFittingsT", -1), qA.TotalFittingsT);
+
+            var expQB = hrSec["queue1Std2Hvy"];
+            var qB = TacSimHullLayupAuditModel.ScheduleShipyardQueue(hullDoc, 1, 2);
+            Assert.AreEqual(expQB.Int("standardMakespanHours", -1), qB.StandardMakespanHours);
+            Assert.AreEqual(expQB.Double("standardMakespanDays", -1), qB.StandardMakespanDays, 0.01);
+            Assert.AreEqual(expQB.Int("heavyMakespanHours", -1), qB.HeavyMakespanHours);
+            Assert.AreEqual(expQB.Double("heavyMakespanDays", -1), qB.HeavyMakespanDays, 0.01);
+            Assert.AreEqual(expQB.Int("fleetMakespanHours", -1), qB.FleetMakespanHours);
+            Assert.AreEqual(expQB.Double("fleetMakespanDays", -1), qB.FleetMakespanDays, 0.01);
+            Assert.AreEqual(expQB.Str("bottleneckTier", ""), qB.BottleneckTier);
+
+            var resSeed = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.resolution"", ""version"": 1, ""kind"": ""rules_definition"" }, ""entries"": { ""r"": { ""kind"": ""resolution"", ""def"": {} } } }");
+            var rpArr = hrSec["resolutionPresets"].AsArray();
+            for (int i = 0; i < rpArr.Count; i++)
+            {
+                var rp = rpArr[i];
+                string rpid = rp.Str("id", "");
+                var applied = TacSimBallisticsPowerModel.ApplyResolutionCurvePreset(resSeed, "r", rpid);
+                var res = TacSimBallisticsPowerModel.AnalyzeResolution(applied["entries"]["r"]["def"]);
+                Assert.AreEqual(0, res.Warnings.Count, $"res={rpid} warnings");
+                Assert.AreEqual(rp.Int("pMin", -1), res.PMin);
+                Assert.AreEqual(rp.Int("pMax", -1), res.PMax);
+                var refs = TacSimBallisticsPowerModel.EvaluateReferenceEngagements(res);
+                Assert.AreEqual(rp.Double("tank1KmHitPct", -1), refs[1].HitChancePct, 0.01);
+                Assert.AreEqual(rp.Double("tank2KmHitPct", -1), refs[2].HitChancePct, 0.01);
+            }
         }
     }
 }

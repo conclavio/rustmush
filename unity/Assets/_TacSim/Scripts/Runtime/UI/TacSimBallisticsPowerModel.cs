@@ -775,5 +775,58 @@ namespace TacSim.UI
             def["states"] = states;
             return next;
         }
+
+        public static JsonNode ApplyResolutionCurvePreset(JsonNode doc, string entryId, string presetId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            var entry = doc["entries"][entryId];
+            if (!entry.IsObject || !entry["def"].IsObject) return doc;
+
+            string label;
+            long pMin, pMax, eShoot, eLat, eGun, eSens;
+            long[,] knots;
+            switch (presetId)
+            {
+                case "precision_optics":
+                    label = "Stabilized precision optics resolution";
+                    pMin = 15; pMax = 970; eShoot = 600; eLat = 650; eGun = 1200; eSens = 750;
+                    knots = new long[,] { { 0, 0 }, { 250, 80 }, { 500, 220 }, { 1000, 480 }, { 2000, 740 }, { 4000, 900 }, { 8000, 960 }, { 16000, 985 } };
+                    break;
+                case "suppression_heavy":
+                    label = "Unstabilized suppression-cone resolution";
+                    pMin = 5; pMax = 900; eShoot = 1400; eLat = 1100; eGun = 850; eSens = 400;
+                    knots = new long[,] { { 0, 0 }, { 250, 30 }, { 500, 90 }, { 1000, 240 }, { 2000, 480 }, { 4000, 720 }, { 8000, 860 }, { 16000, 920 } };
+                    break;
+                default:
+                    label = "Stock direct-fire resolution";
+                    pMin = 10; pMax = 950; eShoot = 1000; eLat = 800; eGun = 1000; eSens = 500;
+                    knots = new long[,] { { 0, 0 }, { 250, 50 }, { 500, 150 }, { 1000, 350 }, { 2000, 600 }, { 4000, 820 }, { 8000, 940 }, { 16000, 980 } };
+                    break;
+            }
+
+            var next = doc.Clone();
+            var def = next["entries"][entryId]["def"];
+            def["label"] = JsonNode.FromString(label);
+            def["p_min"] = JsonNode.FromLong(pMin);
+            def["p_max"] = JsonNode.FromLong(pMax);
+
+            var curve = JsonNode.NewArray();
+            for (int i = 0; i < knots.GetLength(0); i++)
+            {
+                var pt = JsonNode.NewArray();
+                pt.Add(JsonNode.FromLong(knots[i, 0]));
+                pt.Add(JsonNode.FromLong(knots[i, 1]));
+                curve.Add(pt);
+            }
+            def["hit_curve"] = curve;
+
+            var et = JsonNode.NewObject();
+            et["shooter_speed"] = JsonNode.FromLong(eShoot);
+            et["target_lateral_speed"] = JsonNode.FromLong(eLat);
+            et["gunnery"] = JsonNode.FromLong(eGun);
+            et["sensor_condition"] = JsonNode.FromLong(eSens);
+            def["error_terms"] = et;
+            return next;
+        }
     }
 }

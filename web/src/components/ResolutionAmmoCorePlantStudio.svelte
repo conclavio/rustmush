@@ -5,6 +5,7 @@
     AMMUNITION_PRESETS,
     COMPUTE_CORE_PRESETS,
     POWER_PLANT_PRESETS,
+    RESOLUTION_CURVE_PRESETS,
     analyzeAmmunition,
     analyzeComputeCore,
     analyzePowerPlant,
@@ -12,6 +13,7 @@
     buildAmmunitionPresetPatch,
     buildComputeCorePresetPatch,
     buildPowerPlantPresetPatch,
+    buildResolutionPresetPatch,
     evaluateReferenceEngagements,
     evaluateResolutionShot,
     normalizePowerPlant,
@@ -19,6 +21,7 @@
     type AmmunitionPresetId,
     type ComputeCorePresetId,
     type PowerPlantPresetId,
+    type ResolutionCurvePresetId,
   } from "$lib/content/ballistics-power-studio";
 
   let {
@@ -109,6 +112,10 @@
   function handleApplyPlantPreset(presetId: PowerPlantPresetId): void {
     onPatch(buildPowerPlantPresetPatch(presetId));
   }
+
+  function handleApplyResolutionPreset(presetId: ResolutionCurvePresetId): void {
+    onPatch(buildResolutionPresetPatch(presetId));
+  }
 </script>
 
 {#if kind === "resolution" && resolution && shotProbe}
@@ -122,6 +129,18 @@
       <span class="bp-pill">
         Probe: {shotProbe.hitChancePct}% (x={shotProbe.xRatio}, {shotProbe.angularSizeMrad} mrad)
       </span>
+    </div>
+    <div class="preset-strip" data-testid="resolution-curve-presets" role="group" aria-label="Direct-fire resolution curve presets">
+      <span class="preset-lbl">Presets:</span>
+      {#each RESOLUTION_CURVE_PRESETS as preset (preset.id)}
+        <button
+          type="button"
+          class="bp-small-btn"
+          onclick={() => handleApplyResolutionPreset(preset.id)}
+        >
+          {preset.shortLabel}
+        </button>
+      {/each}
     </div>
     <svg viewBox="0 0 330 170" class="bp-svg" aria-label="Direct-fire hit probability curve">
       <rect x="30" y="20" width="280" height={toY(resolution.pMax) - 20} fill="rgba(248,81,73,0.12)" />

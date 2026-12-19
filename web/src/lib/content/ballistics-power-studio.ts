@@ -711,3 +711,110 @@ export function buildPowerPlantPresetPatch(presetId: PowerPlantPresetId): Record
     states: ["off", "starting", "online"],
   };
 }
+
+export type ResolutionCurvePresetId =
+  | "stock_direct_fire"
+  | "precision_optics"
+  | "suppression_heavy";
+
+export interface ResolutionCurvePresetMeta {
+  id: ResolutionCurvePresetId;
+  shortLabel: string;
+  label: string;
+  pMin: number;
+  pMax: number;
+  hitCurve: ReadonlyArray<readonly [number, number]>;
+  errorTerms: {
+    shooter_speed: number;
+    target_lateral_speed: number;
+    gunnery: number;
+    sensor_condition: number;
+  };
+}
+
+export const RESOLUTION_CURVE_PRESETS: ReadonlyArray<ResolutionCurvePresetMeta> = [
+  {
+    id: "stock_direct_fire",
+    shortLabel: "Stock Curve",
+    label: "Stock direct-fire resolution",
+    pMin: 10,
+    pMax: 950,
+    hitCurve: [
+      [0, 0],
+      [250, 50],
+      [500, 150],
+      [1000, 350],
+      [2000, 600],
+      [4000, 820],
+      [8000, 940],
+      [16000, 980],
+    ],
+    errorTerms: {
+      shooter_speed: 1000,
+      target_lateral_speed: 800,
+      gunnery: 1000,
+      sensor_condition: 500,
+    },
+  },
+  {
+    id: "precision_optics",
+    shortLabel: "Precision",
+    label: "Stabilized precision optics resolution",
+    pMin: 15,
+    pMax: 970,
+    hitCurve: [
+      [0, 0],
+      [250, 80],
+      [500, 220],
+      [1000, 480],
+      [2000, 740],
+      [4000, 900],
+      [8000, 960],
+      [16000, 985],
+    ],
+    errorTerms: {
+      shooter_speed: 600,
+      target_lateral_speed: 650,
+      gunnery: 1200,
+      sensor_condition: 750,
+    },
+  },
+  {
+    id: "suppression_heavy",
+    shortLabel: "Suppression",
+    label: "Unstabilized suppression-cone resolution",
+    pMin: 5,
+    pMax: 900,
+    hitCurve: [
+      [0, 0],
+      [250, 30],
+      [500, 90],
+      [1000, 240],
+      [2000, 480],
+      [4000, 720],
+      [8000, 860],
+      [16000, 920],
+    ],
+    errorTerms: {
+      shooter_speed: 1400,
+      target_lateral_speed: 1100,
+      gunnery: 850,
+      sensor_condition: 400,
+    },
+  },
+];
+
+export function buildResolutionPresetPatch(
+  presetId: ResolutionCurvePresetId | string,
+): Record<string, unknown> {
+  const p =
+    RESOLUTION_CURVE_PRESETS.find((x) => x.id === presetId) ??
+    RESOLUTION_CURVE_PRESETS[0]!;
+  return {
+    label: p.label,
+    p_min: p.pMin,
+    p_max: p.pMax,
+    hit_curve: p.hitCurve.map(([x, pm]) => [x, pm]),
+    error_terms: { ...p.errorTerms },
+  };
+}

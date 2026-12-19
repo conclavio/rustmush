@@ -536,3 +536,200 @@ export function repairHullLayupPack(
 
   return { doc: fixedCount > 0 ? (cloned as JsonValue) : doc, fixedCount };
 }
+
+export type HullLayupPresetId =
+  | "dray_hauler"
+  | "prospector_rig"
+  | "line_tank"
+  | "biped_walker";
+
+export interface HullLayupPreset {
+  id: HullLayupPresetId;
+  buttonLabel: string;
+  baseEntryId: string;
+  label: string;
+  alloysT: number;
+  fittingsT: number;
+  workUnits: number;
+}
+
+export const HULL_LAYUP_PRESETS: readonly HullLayupPreset[] = [
+  {
+    id: "dray_hauler",
+    buttonLabel: "+ Dray Hull",
+    baseEntryId: "dray",
+    label: "Dray hull",
+    alloysT: 163,
+    fittingsT: 55,
+    workUnits: 288,
+  },
+  {
+    id: "prospector_rig",
+    buttonLabel: "+ Prospector",
+    baseEntryId: "tv_prospector",
+    label: "Prospector hull",
+    alloysT: 5,
+    fittingsT: 2,
+    workUnits: 48,
+  },
+  {
+    id: "line_tank",
+    buttonLabel: "+ Line Tank",
+    baseEntryId: "line_tank",
+    label: "Line tank hull",
+    alloysT: 20,
+    fittingsT: 7,
+    workUnits: 48,
+  },
+  {
+    id: "biped_walker",
+    buttonLabel: "+ Biped Walker",
+    baseEntryId: "biped_mk1",
+    label: "Mk1 biped hull",
+    alloysT: 34,
+    fittingsT: 15,
+    workUnits: 72,
+  },
+];
+
+/** Stamp a canonical zero-warning shipyard hull layup recipe into `industry/hulls-v2.json`. */
+export function stampHullLayupPreset(
+  doc: JsonValue,
+  presetId: HullLayupPresetId | string,
+): { doc: JsonValue; createdId: string } {
+  const preset = HULL_LAYUP_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return { doc, createdId: "" };
+  const root = asRecord(doc);
+  if (!root) return { doc, createdId: "" };
+  const cloned = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(cloned.entries) ?? {};
+  cloned.entries = entries;
+
+  let createdId = preset.baseEntryId;
+  let suffix = 2;
+  while (Object.prototype.hasOwnProperty.call(entries, createdId)) {
+    createdId = `${preset.baseEntryId}_${suffix++}`;
+  }
+
+  const tier = expectedHullYardTier(createdId);
+  const requires =
+    tier === "standard" ? [YARD_CAPABILITY] : [YARD_CAPABILITY, YARD_HEAVY_CAPABILITY];
+
+  entries[createdId] = {
+    kind: "recipe",
+    def: {
+      label: preset.label,
+      output_lots: "each",
+      inputs: [
+        { commodity: "structural_alloys", units: preset.alloysT },
+        { commodity: "industrial_parts", units: preset.fittingsT },
+      ],
+      outputs: [{ commodity: `${HULL_KIT_PREFIX}${createdId}`, units: 1 }],
+      requires,
+      work_units: preset.workUnits,
+    },
+  };
+
+  return { doc: cloned as JsonValue, createdId };
+}
+
+export interface ShipyardQueueScheduleReport {
+  standardSlipways: number;
+  heavySlipways: number;
+  totalHulls: number;
+  standardHulls: number;
+  heavyHulls: number;
+  standardMakespanHours: number;
+  standardMakespanDays: number;
+  heavyMakespanHours: number;
+  heavyMakespanDays: number;
+  fleetMakespanHours: number;
+  fleetMakespanDays: number;
+  bottleneckTier: "standard" | "heavy" | "balanced";
+  totalAlloysT: number;
+  totalFittingsT: number;
+  totalFleetBillCr: number;
+}
+
+function roundAwayFromZero(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+function compareOrdinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function lptMakespanHours(rows: readonly HullLayupRow[], slipwayCount: number): number {
+  if (rows.length === 0 || slipwayCount <= 0) return 0;
+  const sorted = [...rows].sort(
+    (a, b) => b.workUnits - a.workUnits || compareOrdinal(a.entryId, b.entryId),
+  );
+  const loads = new Array<number>(slipwayCount).fill(0);
+  for (const r of sorted) {
+    let minIdx = 0;
+    for (let i = 1; i < loads.length; i++) {
+      if (loads[i]! < loads[minIdx]!) minIdx = i;
+    }
+    loads[minIdx] = loads[minIdx]! + Math.max(0, r.workUnits);
+  }
+  return Math.max(...loads);
+}
+
+/**
+ * Schedule a full shipyard hull layup pack across parallel Standard and Heavy
+ * slipways using deterministic Longest-Processing-Time-First bin packing.
+ */
+export function scheduleShipyardQueue(
+  doc: JsonValue | null,
+  standardSlipways = 2,
+  heavySlipways = 1,
+  unitsCatalog: ReadonlyArray<UnitCatalogEntry> = [],
+  goodsCatalog: ReadonlyArray<GoodCatalogEntry> = [],
+): ShipyardQueueScheduleReport {
+  const stdCap = Math.max(1, Math.min(8, Math.round(standardSlipways)));
+  const hvyCap = Math.max(1, Math.min(8, Math.round(heavySlipways)));
+  const audit = auditHullLayupPack(doc, unitsCatalog, goodsCatalog);
+
+  const stdRows = audit.rows.filter((r) => r.yardTier === "standard");
+  const heavyRows = audit.rows.filter((r) => r.yardTier !== "standard");
+  const standardMakespanHours = lptMakespanHours(stdRows, stdCap);
+  const heavyMakespanHours = lptMakespanHours(heavyRows, hvyCap);
+  const fleetMakespanHours = Math.max(standardMakespanHours, heavyMakespanHours);
+
+  const standardMakespanDays = roundAwayFromZero((standardMakespanHours / WORK_UNITS_PER_DAY) * 10) / 10;
+  const heavyMakespanDays = roundAwayFromZero((heavyMakespanHours / WORK_UNITS_PER_DAY) * 10) / 10;
+  const fleetMakespanDays = roundAwayFromZero((fleetMakespanHours / WORK_UNITS_PER_DAY) * 10) / 10;
+  const bottleneckTier: "standard" | "heavy" | "balanced" =
+    standardMakespanHours > heavyMakespanHours
+      ? "standard"
+      : heavyMakespanHours > standardMakespanHours
+        ? "heavy"
+        : "balanced";
+
+  let totalAlloysT = 0;
+  let totalFittingsT = 0;
+  let totalFleetBillCr = 0;
+  for (const r of audit.rows) {
+    totalAlloysT += r.alloysT;
+    totalFittingsT += r.fittingsT;
+    totalFleetBillCr += r.totalHullBillCr;
+  }
+
+  return {
+    standardSlipways: stdCap,
+    heavySlipways: hvyCap,
+    totalHulls: audit.rows.length,
+    standardHulls: stdRows.length,
+    heavyHulls: heavyRows.length,
+    standardMakespanHours,
+    standardMakespanDays,
+    heavyMakespanHours,
+    heavyMakespanDays,
+    fleetMakespanHours,
+    fleetMakespanDays,
+    bottleneckTier,
+    totalAlloysT,
+    totalFittingsT,
+    totalFleetBillCr,
+  };
+}

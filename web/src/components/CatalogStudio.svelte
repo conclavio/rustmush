@@ -50,8 +50,11 @@
     stampIndustryRecipePreset,
   } from "$lib/content/industry-facility-audit";
   import {
+    HULL_LAYUP_PRESETS,
     auditHullLayupPack,
     repairHullLayupPack,
+    scheduleShipyardQueue,
+    stampHullLayupPreset,
   } from "$lib/content/hull-layup-audit";
   import {
     SPACE_FIT_PRESETS,
@@ -160,6 +163,8 @@
   let shiftDistanceKm = $state<number>(2);
   let shiftRichness = $state<MiningRichness>("fair");
   let cargoPlannerHull = $state<CargoPlannerHullId>("dray");
+  let shipyardStdSlipways = $state<number>(2);
+  let shipyardHeavySlipways = $state<number>(1);
 
   function commitBoundedInt(
     raw: string,
@@ -2256,6 +2261,13 @@
               {@const hullAudit = auditHullLayupPack(documentJson, unitsCatalog, goodsCatalog)}
               {#if hullAudit.isHullPack}
                 {@const activeHullRow = hullAudit.rows.find((r) => r.entryId === activeRuleEntry.id) ?? null}
+                {@const yardQueue = scheduleShipyardQueue(
+                  documentJson,
+                  shipyardStdSlipways,
+                  shipyardHeavySlipways,
+                  unitsCatalog,
+                  goodsCatalog,
+                )}
                 <div class="calc-box" data-testid="hull-layup-audit">
                   <div class="calc-head">
                     <strong>
@@ -2277,6 +2289,50 @@
                         Sync Hull Layup BOM
                       </button>
                     {/if}
+                  </div>
+                  <div class="mind-chip-row" data-testid="hull-layup-presets" aria-label="Shipyard hull layup presets">
+                    <span class="card-sub">Stamp Hull:</span>
+                    {#each HULL_LAYUP_PRESETS as hp (hp.id)}
+                      <button
+                        type="button"
+                        class="mini-btn"
+                        onclick={() => {
+                          if (!documentJson) return;
+                          const res = stampHullLayupPreset(documentJson, hp.id);
+                          if (res.createdId) {
+                            selectedId = res.createdId;
+                            onChange(res.doc);
+                          }
+                        }}
+                      >
+                        {hp.buttonLabel}
+                      </button>
+                    {/each}
+                  </div>
+                  <div class="mind-chip-row" data-testid="shipyard-queue-sim">
+                    <span class="card-sub">Std Slipways:</span>
+                    {#each [1, 2, 3] as sc (sc)}
+                      <button
+                        type="button"
+                        class="mini-btn"
+                        onclick={() => (shipyardStdSlipways = sc)}
+                      >
+                        Std {sc}
+                      </button>
+                    {/each}
+                    <span class="card-sub">Heavy Slipways:</span>
+                    {#each [1, 2, 3] as hc (hc)}
+                      <button
+                        type="button"
+                        class="mini-btn"
+                        onclick={() => (shipyardHeavySlipways = hc)}
+                      >
+                        Hvy {hc}
+                      </button>
+                    {/each}
+                  </div>
+                  <div class="card-sub" data-testid="shipyard-queue-summary">
+                    Fleet Queue ({yardQueue.standardSlipways} std / {yardQueue.heavySlipways} hvy): {yardQueue.fleetMakespanDays}d makespan ({yardQueue.fleetMakespanHours}h · Std {yardQueue.standardMakespanDays}d / Hvy {yardQueue.heavyMakespanDays}d · Bottleneck: {yardQueue.bottleneckTier}) · Total BOM: {yardQueue.totalAlloysT}t alloys + {yardQueue.totalFittingsT}t parts ({yardQueue.totalFleetBillCr.toLocaleString()} cr)
                   </div>
                   {#if activeHullRow}
                     <div class="card-sub">
