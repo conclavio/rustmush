@@ -1746,7 +1746,7 @@ namespace TacSim.UI
                 return ComponentDocShape.RaidersTable;
             if (doc["scenarios"].IsArray && doc["chassis"].IsObject)
                 return ComponentDocShape.ProvingScenarios;
-            if (doc["corvette"].IsObject && doc["raider"].IsObject && doc["interdictor"].IsObject)
+            if (doc["corvette"].IsObject && doc["raider"].IsObject)
                 return ComponentDocShape.PicketCast;
             if (doc["policy"].IsObject && doc["retail"].IsObject && doc["billing"].IsObject)
                 return ComponentDocShape.RelayService;
