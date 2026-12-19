@@ -9,7 +9,13 @@ export type BatchMacroKind =
   | "scale_weapon_cycle_heat"
   | "scale_vendor_spreads"
   | "scale_recipe_work_units"
-  | "scale_ship_payload_drive";
+  | "scale_ship_payload_drive"
+  | "scale_ammo_damage_load"
+  | "scale_sensor_range"
+  | "scale_space_mount_damage_range"
+  | "scale_port_mill_throughput";
+
+export const BATCH_DELTA_PRESETS: readonly number[] = [-25, -10, 10, 25, 50];
 
 export interface BatchMacroSpec {
   kind: BatchMacroKind;
@@ -78,6 +84,33 @@ export const BATCH_MACRO_OPTIONS: readonly BatchMacroOption[] = [
     filterPlaceholder: "ship class/id filter (optional, e.g. hauler or corvette)",
     description:
       "Scales cargo bay mass/volume and flip-drive accel_mg while keeping payload_ceiling_kg above stowage + crew rail.",
+  },
+  {
+    kind: "scale_ammo_damage_load",
+    label: "Scale Ammunition Damage & Load Size",
+    filterPlaceholder: "ammo id/label/class filter (optional, e.g. ap or 105)",
+    description: "Scales damage and count_per_load across ammunition/*.json entries.",
+  },
+  {
+    kind: "scale_sensor_range",
+    label: "Scale Sensor Range & Classification",
+    filterPlaceholder: "sensor id/label filter (optional, e.g. thermal or visual)",
+    description:
+      "Scales max_range_cells, share_range_cells (clamped to max range), and classify_after_ms across sensors/*.json.",
+  },
+  {
+    kind: "scale_space_mount_damage_range",
+    label: "Scale Space Mount Damage & Range",
+    filterPlaceholder: "mount id/label/family filter (optional, e.g. laser or spinal)",
+    description:
+      "Scales tubes, laser, spinal, and point-defense damage, range, and envelope parameters across space/mounts.json.",
+  },
+  {
+    kind: "scale_port_mill_throughput",
+    label: "Scale Port Mill Daily Throughput",
+    filterPlaceholder: "ore/product/org/port filter (optional, e.g. ice_ore or metals)",
+    description:
+      "Scales vendor mill per_ic_day_t and batch_t across lane/*.json ports while keeping batch_t <= per_ic_day_t.",
   },
 ];
 
@@ -362,6 +395,196 @@ function applyMacroToSingleDoc(
         }
       }
     }
+  } else if (spec.kind === "scale_ammo_damage_load" && isRecord(clone.entries)) {
+    for (const [entryId, rawEntry] of Object.entries(clone.entries)) {
+      if (!isRecord(rawEntry) || rawEntry.kind !== "ammunition" || !isRecord(rawEntry.def)) continue;
+      const def = rawEntry.def;
+      if (!matchesFilter(filterLower, entryId, String(def.label ?? ""), String(def.penetration_class ?? ""))) {
+        continue;
+      }
+      if (isFiniteNumber(def.damage)) {
+        const before = def.damage;
+        const after = scaleInt(before, spec.deltaPct, 1);
+        if (after !== before) {
+          def.damage = after;
+          pushSample(`${entryId}.damage: ${before} -> ${after}`);
+        }
+      }
+      if (isFiniteNumber(def.count_per_load)) {
+        const before = def.count_per_load;
+        const after = scaleInt(before, spec.deltaPct, 1);
+        if (after !== before) {
+          def.count_per_load = after;
+          pushSample(`${entryId}.count_per_load: ${before} -> ${after}`);
+        }
+      }
+    }
+  } else if (spec.kind === "scale_sensor_range" && isRecord(clone.entries)) {
+    for (const [entryId, rawEntry] of Object.entries(clone.entries)) {
+      if (!isRecord(rawEntry) || rawEntry.kind !== "sensor" || !isRecord(rawEntry.def)) continue;
+      const def = rawEntry.def;
+      if (!matchesFilter(filterLower, entryId, String(def.label ?? ""))) continue;
+      let maxRangeCap = 500;
+      if (isFiniteNumber(def.max_range_cells)) {
+        const before = def.max_range_cells;
+        const after = scaleInt(before, spec.deltaPct, 1, 500);
+        maxRangeCap = after;
+        if (after !== before) {
+          def.max_range_cells = after;
+          pushSample(`${entryId}.max_range_cells: ${before} -> ${after}`);
+        }
+      }
+      if (isFiniteNumber(def.share_range_cells)) {
+        const before = def.share_range_cells;
+        const after = scaleInt(before, spec.deltaPct, 1, maxRangeCap);
+        if (after !== before) {
+          def.share_range_cells = after;
+          pushSample(`${entryId}.share_range_cells: ${before} -> ${after}`);
+        }
+      }
+      if (isFiniteNumber(def.classify_after_ms)) {
+        const before = def.classify_after_ms;
+        const after = scaleInt(before, spec.deltaPct, 100, 60_000);
+        if (after !== before) {
+          def.classify_after_ms = after;
+          pushSample(`${entryId}.classify_after_ms: ${before} -> ${after}`);
+        }
+      }
+    }
+  } else if (spec.kind === "scale_space_mount_damage_range" && isRecord(clone.entries)) {
+    for (const [entryId, rawEntry] of Object.entries(clone.entries)) {
+      if (!isRecord(rawEntry) || rawEntry.kind !== "space_mount" || !isRecord(rawEntry.def)) continue;
+      const def = rawEntry.def;
+      const fam = isRecord(def.family) ? def.family : null;
+      if (!fam) continue;
+      const famKeys = Object.keys(fam);
+      if (!matchesFilter(filterLower, entryId, String(def.label ?? ""), ...famKeys)) continue;
+
+      if (isRecord(fam.tubes)) {
+        if (isFiniteNumber(fam.tubes.warhead_damage)) {
+          const before = fam.tubes.warhead_damage;
+          const after = scaleInt(before, spec.deltaPct, 1);
+          if (after !== before) {
+            fam.tubes.warhead_damage = after;
+            pushSample(`${entryId}.warhead_damage: ${before} -> ${after}`);
+          }
+        }
+        if (isFiniteNumber(fam.tubes.dv_mps)) {
+          const before = fam.tubes.dv_mps;
+          const after = scaleInt(before, spec.deltaPct, 100);
+          if (after !== before) {
+            fam.tubes.dv_mps = after;
+            pushSample(`${entryId}.dv_mps: ${before} -> ${after}`);
+          }
+        }
+      }
+      if (isRecord(fam.laser)) {
+        if (isFiniteNumber(fam.laser.base_damage)) {
+          const before = fam.laser.base_damage;
+          const after = scaleInt(before, spec.deltaPct, 1);
+          if (after !== before) {
+            fam.laser.base_damage = after;
+            pushSample(`${entryId}.base_damage: ${before} -> ${after}`);
+          }
+        }
+        let rangeCap: number | undefined;
+        if (isFiniteNumber(fam.laser.max_range_m)) {
+          const before = fam.laser.max_range_m;
+          const after = scaleInt(before, spec.deltaPct, 1_000);
+          rangeCap = after;
+          if (after !== before) {
+            fam.laser.max_range_m = after;
+            pushSample(`${entryId}.max_range_m: ${before} -> ${after}`);
+          }
+        }
+        if (isFiniteNumber(fam.laser.falloff_half_m)) {
+          const before = fam.laser.falloff_half_m;
+          const after = scaleInt(before, spec.deltaPct, 1_000, rangeCap);
+          if (after !== before) {
+            fam.laser.falloff_half_m = after;
+            pushSample(`${entryId}.falloff_half_m: ${before} -> ${after}`);
+          }
+        }
+        if (isFiniteNumber(fam.laser.defence_range_m)) {
+          const before = fam.laser.defence_range_m;
+          const after = scaleInt(before, spec.deltaPct, 1_000, rangeCap);
+          if (after !== before) {
+            fam.laser.defence_range_m = after;
+            pushSample(`${entryId}.defence_range_m: ${before} -> ${after}`);
+          }
+        }
+      }
+      if (isRecord(fam.spinal)) {
+        if (isFiniteNumber(fam.spinal.round_damage)) {
+          const before = fam.spinal.round_damage;
+          const after = scaleInt(before, spec.deltaPct, 1);
+          if (after !== before) {
+            fam.spinal.round_damage = after;
+            pushSample(`${entryId}.round_damage: ${before} -> ${after}`);
+          }
+        }
+        if (isFiniteNumber(fam.spinal.max_range_m)) {
+          const before = fam.spinal.max_range_m;
+          const after = scaleInt(before, spec.deltaPct, 1_000);
+          if (after !== before) {
+            fam.spinal.max_range_m = after;
+            pushSample(`${entryId}.max_range_m: ${before} -> ${after}`);
+          }
+        }
+      }
+      if (isRecord(fam.point_defence)) {
+        if (isFiniteNumber(fam.point_defence.envelope_m)) {
+          const before = fam.point_defence.envelope_m;
+          const after = scaleInt(before, spec.deltaPct, 500);
+          if (after !== before) {
+            fam.point_defence.envelope_m = after;
+            pushSample(`${entryId}.envelope_m: ${before} -> ${after}`);
+          }
+        }
+        if (isFiniteNumber(fam.point_defence.burst_rounds)) {
+          const before = fam.point_defence.burst_rounds;
+          const after = scaleInt(before, spec.deltaPct, 1);
+          if (after !== before) {
+            fam.point_defence.burst_rounds = after;
+            pushSample(`${entryId}.burst_rounds: ${before} -> ${after}`);
+          }
+        }
+      }
+    }
+  } else if (spec.kind === "scale_port_mill_throughput" && isRecord(clone.entries)) {
+    for (const [entryId, rawEntry] of Object.entries(clone.entries)) {
+      if (!isRecord(rawEntry) || rawEntry.kind !== "port" || !isRecord(rawEntry.def)) continue;
+      const vendors = Array.isArray(rawEntry.def.vendors) ? rawEntry.def.vendors : [];
+      for (const v of vendors) {
+        if (!isRecord(v)) continue;
+        const org = String(v.org ?? "");
+        const mills = Array.isArray(v.mill) ? v.mill : [];
+        for (const m of mills) {
+          if (!isRecord(m)) continue;
+          const ore = String(m.ore ?? "");
+          const into = String(m.into ?? "");
+          if (!matchesFilter(filterLower, ore, into, org, entryId)) continue;
+          let dailyCap: number | undefined;
+          if (isFiniteNumber(m.per_ic_day_t)) {
+            const before = m.per_ic_day_t;
+            const after = scaleInt(before, spec.deltaPct, 1);
+            dailyCap = after;
+            if (after !== before) {
+              m.per_ic_day_t = after;
+              pushSample(`${entryId} ${ore}->${into} per_ic_day_t: ${before} -> ${after}`);
+            }
+          }
+          if (isFiniteNumber(m.batch_t)) {
+            const before = m.batch_t;
+            const after = scaleInt(before, spec.deltaPct, 1, dailyCap);
+            if (after !== before) {
+              m.batch_t = after;
+              pushSample(`${entryId} ${ore}->${into} batch_t: ${before} -> ${after}`);
+            }
+          }
+        }
+      }
+    }
   }
 
   return { changed, samples, nextDoc: changed > 0 ? (clone as JsonValue) : doc };
@@ -405,4 +628,15 @@ export function previewBatchMacro(
     totalFieldsChanged,
     affectedFiles,
   };
+}
+
+/** Format a copyable Markdown changelog summary for a batch rebalance preview. */
+export function formatBatchPreviewSummary(preview: BatchMacroPreview): string {
+  const lines = [`### Batch Rebalance Preview`, `- ${preview.summary}`];
+  for (const af of preview.affectedFiles) {
+    lines.push(
+      `- \`${af.repoPath}\` (${af.changesCount} change${af.changesCount === 1 ? "" : "s"}): ${af.sampleChanges.join("; ")}`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
 }

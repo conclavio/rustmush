@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -12,6 +13,10 @@ namespace TacSim.UI
         ScaleVendorSpreads = 3,
         ScaleRecipeWorkUnits = 4,
         ScaleShipPayloadDrive = 5,
+        ScaleAmmoDamageLoad = 6,
+        ScaleSensorRange = 7,
+        ScaleSpaceMountDamageRange = 8,
+        ScalePortMillThroughput = 9,
     }
 
     public sealed class StudioBatchMacroSpec
@@ -117,6 +122,21 @@ namespace TacSim.UI
                 applied++;
             }
             return applied;
+        }
+
+        public static string FormatBatchPreviewSummary(StudioBatchMacroPreview preview)
+        {
+            if (preview == null) return string.Empty;
+            var sb = new StringBuilder();
+            sb.AppendLine("### Batch Rebalance Preview");
+            sb.AppendLine($"- {preview.Summary}");
+            for (int i = 0; i < preview.AffectedFiles.Count; i++)
+            {
+                var af = preview.AffectedFiles[i];
+                string plural = af.ChangesCount == 1 ? string.Empty : "s";
+                sb.AppendLine($"- `{af.RepoPath}` ({af.ChangesCount} change{plural}): {string.Join("; ", af.SampleChanges)}");
+            }
+            return sb.ToString();
         }
 
         private static int ApplyToDoc(
@@ -426,6 +446,216 @@ namespace TacSim.UI
                             long nextRail = ((floorKg + 999L) / 1000L) * 1000L;
                             log["payload_ceiling_kg"] = JsonNode.FromLong(nextRail);
                             Record($"{kv.Key}.payload_ceiling_kg: {curRail} -> {nextRail}");
+                        }
+                    }
+                }
+            }
+            else if (kind == StudioBatchMacroKind.ScaleAmmoDamageLoad && root["entries"].IsObject)
+            {
+                foreach (var kv in root["entries"].AsObject())
+                {
+                    if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "ammunition" || !kv.Value["def"].IsObject) continue;
+                    var def = kv.Value["def"];
+                    if (!Matches(filterLower, kv.Key, def.Str("label", string.Empty), def.Str("penetration_class", string.Empty))) continue;
+                    if (IsNumeric(def["damage"]))
+                    {
+                        long before = def.Long("damage", 1);
+                        long after = ScaleLong(before, deltaPct, 1);
+                        if (after != before)
+                        {
+                            def["damage"] = JsonNode.FromLong(after);
+                            Record($"{kv.Key}.damage: {before} -> {after}");
+                        }
+                    }
+                    if (IsNumeric(def["count_per_load"]))
+                    {
+                        long before = def.Long("count_per_load", 1);
+                        long after = ScaleLong(before, deltaPct, 1);
+                        if (after != before)
+                        {
+                            def["count_per_load"] = JsonNode.FromLong(after);
+                            Record($"{kv.Key}.count_per_load: {before} -> {after}");
+                        }
+                    }
+                }
+            }
+            else if (kind == StudioBatchMacroKind.ScaleSensorRange && root["entries"].IsObject)
+            {
+                foreach (var kv in root["entries"].AsObject())
+                {
+                    if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "sensor" || !kv.Value["def"].IsObject) continue;
+                    var def = kv.Value["def"];
+                    if (!Matches(filterLower, kv.Key, def.Str("label", string.Empty))) continue;
+                    long maxRangeCap = 500;
+                    if (IsNumeric(def["max_range_cells"]))
+                    {
+                        long before = def.Long("max_range_cells", 1);
+                        long after = ScaleLong(before, deltaPct, 1, 500);
+                        maxRangeCap = after;
+                        if (after != before)
+                        {
+                            def["max_range_cells"] = JsonNode.FromLong(after);
+                            Record($"{kv.Key}.max_range_cells: {before} -> {after}");
+                        }
+                    }
+                    if (IsNumeric(def["share_range_cells"]))
+                    {
+                        long before = def.Long("share_range_cells", 1);
+                        long after = ScaleLong(before, deltaPct, 1, maxRangeCap);
+                        if (after != before)
+                        {
+                            def["share_range_cells"] = JsonNode.FromLong(after);
+                            Record($"{kv.Key}.share_range_cells: {before} -> {after}");
+                        }
+                    }
+                    if (IsNumeric(def["classify_after_ms"]))
+                    {
+                        long before = def.Long("classify_after_ms", 100);
+                        long after = ScaleLong(before, deltaPct, 100, 60000);
+                        if (after != before)
+                        {
+                            def["classify_after_ms"] = JsonNode.FromLong(after);
+                            Record($"{kv.Key}.classify_after_ms: {before} -> {after}");
+                        }
+                    }
+                }
+            }
+            else if (kind == StudioBatchMacroKind.ScaleSpaceMountDamageRange && root["entries"].IsObject)
+            {
+                foreach (var kv in root["entries"].AsObject())
+                {
+                    if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "space_mount" || !kv.Value["def"].IsObject) continue;
+                    var def = kv.Value["def"];
+                    var fam = def["family"];
+                    if (!fam.IsObject) continue;
+                    var famKeys = new List<string>(fam.AsObject().Keys);
+                    var filterFields = new List<string> { kv.Key, def.Str("label", string.Empty) };
+                    filterFields.AddRange(famKeys);
+                    if (!Matches(filterLower, filterFields.ToArray())) continue;
+
+                    var tubes = fam["tubes"];
+                    if (tubes.IsObject)
+                    {
+                        if (IsNumeric(tubes["warhead_damage"]))
+                        {
+                            long before = tubes.Long("warhead_damage", 1);
+                            long after = ScaleLong(before, deltaPct, 1);
+                            if (after != before) { tubes["warhead_damage"] = JsonNode.FromLong(after); Record($"{kv.Key}.warhead_damage: {before} -> {after}"); }
+                        }
+                        if (IsNumeric(tubes["dv_mps"]))
+                        {
+                            long before = tubes.Long("dv_mps", 100);
+                            long after = ScaleLong(before, deltaPct, 100);
+                            if (after != before) { tubes["dv_mps"] = JsonNode.FromLong(after); Record($"{kv.Key}.dv_mps: {before} -> {after}"); }
+                        }
+                    }
+                    var laser = fam["laser"];
+                    if (laser.IsObject)
+                    {
+                        if (IsNumeric(laser["base_damage"]))
+                        {
+                            long before = laser.Long("base_damage", 1);
+                            long after = ScaleLong(before, deltaPct, 1);
+                            if (after != before) { laser["base_damage"] = JsonNode.FromLong(after); Record($"{kv.Key}.base_damage: {before} -> {after}"); }
+                        }
+                        long? rangeCap = null;
+                        if (IsNumeric(laser["max_range_m"]))
+                        {
+                            long before = laser.Long("max_range_m", 1000);
+                            long after = ScaleLong(before, deltaPct, 1000);
+                            rangeCap = after;
+                            if (after != before) { laser["max_range_m"] = JsonNode.FromLong(after); Record($"{kv.Key}.max_range_m: {before} -> {after}"); }
+                        }
+                        if (IsNumeric(laser["falloff_half_m"]))
+                        {
+                            long before = laser.Long("falloff_half_m", 1000);
+                            long after = ScaleLong(before, deltaPct, 1000, rangeCap);
+                            if (after != before) { laser["falloff_half_m"] = JsonNode.FromLong(after); Record($"{kv.Key}.falloff_half_m: {before} -> {after}"); }
+                        }
+                        if (IsNumeric(laser["defence_range_m"]))
+                        {
+                            long before = laser.Long("defence_range_m", 1000);
+                            long after = ScaleLong(before, deltaPct, 1000, rangeCap);
+                            if (after != before) { laser["defence_range_m"] = JsonNode.FromLong(after); Record($"{kv.Key}.defence_range_m: {before} -> {after}"); }
+                        }
+                    }
+                    var spinal = fam["spinal"];
+                    if (spinal.IsObject)
+                    {
+                        if (IsNumeric(spinal["round_damage"]))
+                        {
+                            long before = spinal.Long("round_damage", 1);
+                            long after = ScaleLong(before, deltaPct, 1);
+                            if (after != before) { spinal["round_damage"] = JsonNode.FromLong(after); Record($"{kv.Key}.round_damage: {before} -> {after}"); }
+                        }
+                        if (IsNumeric(spinal["max_range_m"]))
+                        {
+                            long before = spinal.Long("max_range_m", 1000);
+                            long after = ScaleLong(before, deltaPct, 1000);
+                            if (after != before) { spinal["max_range_m"] = JsonNode.FromLong(after); Record($"{kv.Key}.max_range_m: {before} -> {after}"); }
+                        }
+                    }
+                    var pd = fam["point_defence"];
+                    if (pd.IsObject)
+                    {
+                        if (IsNumeric(pd["envelope_m"]))
+                        {
+                            long before = pd.Long("envelope_m", 500);
+                            long after = ScaleLong(before, deltaPct, 500);
+                            if (after != before) { pd["envelope_m"] = JsonNode.FromLong(after); Record($"{kv.Key}.envelope_m: {before} -> {after}"); }
+                        }
+                        if (IsNumeric(pd["burst_rounds"]))
+                        {
+                            long before = pd.Long("burst_rounds", 1);
+                            long after = ScaleLong(before, deltaPct, 1);
+                            if (after != before) { pd["burst_rounds"] = JsonNode.FromLong(after); Record($"{kv.Key}.burst_rounds: {before} -> {after}"); }
+                        }
+                    }
+                }
+            }
+            else if (kind == StudioBatchMacroKind.ScalePortMillThroughput && root["entries"].IsObject)
+            {
+                foreach (var kv in root["entries"].AsObject())
+                {
+                    if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "port" || !kv.Value["def"].IsObject) continue;
+                    var vendors = kv.Value["def"]["vendors"].AsArray();
+                    if (vendors == null) continue;
+                    for (int v = 0; v < vendors.Count; v++)
+                    {
+                        var vend = vendors[v];
+                        if (!vend.IsObject) continue;
+                        string org = vend.Str("org", string.Empty);
+                        var mills = vend["mill"].AsArray();
+                        if (mills == null) continue;
+                        for (int m = 0; m < mills.Count; m++)
+                        {
+                            var mill = mills[m];
+                            if (!mill.IsObject) continue;
+                            string ore = mill.Str("ore", string.Empty);
+                            string into = mill.Str("into", string.Empty);
+                            if (!Matches(filterLower, ore, into, org, kv.Key)) continue;
+                            long? dailyCap = null;
+                            if (IsNumeric(mill["per_ic_day_t"]))
+                            {
+                                long before = mill.Long("per_ic_day_t", 1);
+                                long after = ScaleLong(before, deltaPct, 1);
+                                dailyCap = after;
+                                if (after != before)
+                                {
+                                    mill["per_ic_day_t"] = JsonNode.FromLong(after);
+                                    Record($"{kv.Key} {ore}->{into} per_ic_day_t: {before} -> {after}");
+                                }
+                            }
+                            if (IsNumeric(mill["batch_t"]))
+                            {
+                                long before = mill.Long("batch_t", 1);
+                                long after = ScaleLong(before, deltaPct, 1, dailyCap);
+                                if (after != before)
+                                {
+                                    mill["batch_t"] = JsonNode.FromLong(after);
+                                    Record($"{kv.Key} {ore}->{into} batch_t: {before} -> {after}");
+                                }
+                            }
                         }
                     }
                 }

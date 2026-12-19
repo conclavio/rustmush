@@ -44,9 +44,16 @@ describe("WorkspacePrDrawer Batch Rebalance Macros", () => {
     expect(screen.getByLabelText("Batch rebalance macros")).toBeTruthy();
     expect(screen.getByText(/iron_ore: 100 -> 110 cr/)).toBeTruthy();
 
+    // Quick delta preset button updates live preview to +25%
+    await fireEvent.click(screen.getByRole("button", { name: "+25%" }));
+    expect(screen.getByText(/iron_ore: 100 -> 125 cr/)).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Copy Preview" }));
+    expect(screen.getByText(/Copied batch rebalance preview|Clipboard unavailable/)).toBeTruthy();
+
     await fireEvent.click(screen.getByRole("button", { name: "Apply Batch to Workspace" }));
     expect(applied.length).toBe(1);
     const updatedGoods = (applied[0]!.nextDoc as { goods: Array<{ reference_major: number }> }).goods;
-    expect(updatedGoods[0]!.reference_major).toBe(110);
+    expect(updatedGoods[0]!.reference_major).toBe(125);
   });
 });

@@ -34,8 +34,10 @@
     suggestPrMetadata,
   } from "$lib/content/pr-readiness";
   import {
+    BATCH_DELTA_PRESETS,
     BATCH_MACRO_OPTIONS,
     type BatchMacroKind,
+    formatBatchPreviewSummary,
     previewBatchMacro,
   } from "$lib/content/batch-rebalance";
   import type { PackSummary } from "$lib/content/store";
@@ -110,6 +112,17 @@
       batchPreview.summary,
     );
     localNotice = `Applied batch macro: ${batchPreview.summary}`;
+  }
+
+  async function copyBatchPreview(): Promise<void> {
+    if (!batchPreview) return;
+    const text = formatBatchPreviewSummary(batchPreview);
+    try {
+      await navigator.clipboard?.writeText(text);
+      localNotice = "Copied batch rebalance preview to clipboard.";
+    } catch {
+      localNotice = "Clipboard unavailable for batch preview.";
+    }
   }
 
   let selectedId = $state<string>("");
@@ -526,6 +539,24 @@
         >
           Apply Batch to Workspace
         </button>
+      </div>
+      <div class="batch-presets">
+        <span class="batch-desc">{activeMacroOption.description}</span>
+        <div class="stage-filter-pills">
+          {#each BATCH_DELTA_PRESETS as pct (pct)}
+            <button
+              type="button"
+              class="mini-auto-btn"
+              class:active-pill={batchDeltaPct === pct}
+              onclick={() => (batchDeltaPct = pct)}
+            >
+              {pct > 0 ? `+${pct}%` : `${pct}%`}
+            </button>
+          {/each}
+          <button type="button" class="mini-auto-btn" onclick={copyBatchPreview}>
+            Copy Preview
+          </button>
+        </div>
       </div>
       {#if batchPreview}
         <div class="batch-preview">
@@ -1186,6 +1217,17 @@
   .batch-summary {
     font-size: 11.5px;
     color: #fde68a;
+  }
+  .batch-presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .batch-desc {
+    font-size: 11px;
+    color: #94a3b8;
   }
   .branch-monitor {
     margin-top: 6px;
