@@ -6,6 +6,7 @@
   import SpriteSheetEditor from "./SpriteSheetEditor.svelte";
   import {
     applyUnitLookToDoc,
+    auditLookUnitBinding,
     buildStarterDoll,
     computeUnitLookCoverage,
     countDollGlyphs,
@@ -18,6 +19,7 @@
     parseUnitLook,
     pruneUnusedLegend,
     resizeDollGrid,
+    syncLookToBoundUnits,
     type UnitLookModel,
     validateUnitLook,
   } from "$lib/content/look-editor";
@@ -58,6 +60,9 @@
   const coverage = $derived(computeUnitLookCoverage(catalog));
   const silhouetteAudit = $derived(
     documentJson ? auditLookSilhouette(documentJson, catalog.models) : null,
+  );
+  const unitBindingAudit = $derived(
+    look ? auditLookUnitBinding(look, catalog.units) : null,
   );
 
   const filteredModels = $derived<ModelCatalogEntry[]>(
@@ -329,6 +334,37 @@
         {#each silhouetteAudit.findings as f, idx (`${f.code}-${idx}`)}
           <div class="issue-row" class:error={f.severity === "error"}>
             <strong>[{f.code}]</strong> {f.message}
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    {#if unitBindingAudit && catalog.units.length > 0}
+      <div class="issue-list" data-testid="look-unit-binding-audit">
+        <div class="panel-head">
+          <strong>
+            Unit Section &amp; Weapon Binding: {unitBindingAudit.bindingScore}%
+            · Bound Units {unitBindingAudit.boundUnitsMatched}/{unitBindingAudit.totalBoundUnits}
+            · Sections Covered {unitBindingAudit.coveredSections.length}/{unitBindingAudit.coveredSections.length + unitBindingAudit.missingSections.length}
+          </strong>
+          {#if look && unitBindingAudit.findings.length > 0 && unitBindingAudit.boundUnitsMatched > 0}
+            <button
+              type="button"
+              onclick={() => {
+                if (!look) return;
+                const { look: synced, fixedCount } = syncLookToBoundUnits(look, catalog.units);
+                if (fixedCount > 0) {
+                  commit(synced, `Synced paper-doll legend & weapon badges to bound unit(s) (${fixedCount} fix(es)).`);
+                }
+              }}
+            >
+              Sync Doll &amp; Weapons to Unit
+            </button>
+          {/if}
+        </div>
+        {#each unitBindingAudit.findings as bf, idx (`${bf.code}-${idx}`)}
+          <div class="issue-row" class:error={bf.severity === "error"}>
+            <strong>[{bf.code}]</strong> {bf.message}
           </div>
         {/each}
       </div>

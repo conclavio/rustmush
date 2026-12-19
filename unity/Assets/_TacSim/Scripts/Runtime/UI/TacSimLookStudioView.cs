@@ -46,6 +46,7 @@ namespace TacSim.UI
         public int RenderedCellCount => _cellNodes.Count;
         public string SummaryText => _summaryText != null ? _summaryText.text : string.Empty;
         public StudioLookSilhouetteAuditReport LastSilhouetteAudit { get; private set; }
+        public StudioLookUnitBindingAuditReport LastUnitBindingAudit { get; private set; }
 
         public TacSimLookStudioView(Transform parent, Font font, Action<JsonNode, string> onMutateDoc)
         {
@@ -84,10 +85,11 @@ namespace TacSim.UI
             barRt.offsetMin = new Vector2(0f, -56f);
             barRt.offsetMax = new Vector2(0f, -28f);
 
-            AddToolbarButton(barGo.transform, "Top Template", 0.00f, 0.24f, () => ApplyStarterTemplate("top"));
-            AddToolbarButton(barGo.transform, "Upright Template", 0.25f, 0.49f, () => ApplyStarterTemplate("upright"));
-            AddToolbarButton(barGo.transform, "Toggle Mirror X", 0.50f, 0.74f, ToggleMirrorHorizontal);
-            AddToolbarButton(barGo.transform, "Prune Legend", 0.75f, 1.00f, TriggerPruneLegend);
+            AddToolbarButton(barGo.transform, "Top Template", 0.00f, 0.19f, () => ApplyStarterTemplate("top"));
+            AddToolbarButton(barGo.transform, "Upright", 0.20f, 0.39f, () => ApplyStarterTemplate("upright"));
+            AddToolbarButton(barGo.transform, "Mirror X", 0.40f, 0.59f, ToggleMirrorHorizontal);
+            AddToolbarButton(barGo.transform, "Prune Legend", 0.60f, 0.79f, TriggerPruneLegend);
+            AddToolbarButton(barGo.transform, "Sync Unit", 0.80f, 1.00f, TriggerSyncLookToBoundUnits);
 
             // Paper-doll canvas area
             var gridPanel = new GameObject("DollGridCanvas");
@@ -187,6 +189,16 @@ namespace TacSim.UI
             if (_look == null || _look.Doll == null) return;
             int removed = TacSimLookStudioModel.PruneUnusedLegend(_look.Doll);
             Commit($"Pruned {removed} unused legend glyph(s).");
+        }
+
+        public void TriggerSyncLookToBoundUnits()
+        {
+            if (_look == null || _catalog == null || _catalog.Units.Count == 0) return;
+            int fixedCount = TacSimLookStudioModel.SyncLookToBoundUnits(_look, _catalog.Units);
+            if (fixedCount <= 0) return;
+            if (_look.Doll != null && _look.Doll.Legend.Count > 0)
+                ActiveBrushGlyph = _look.Doll.Legend[0].Glyph;
+            Commit($"Synced paper-doll legend & weapon badges to bound unit(s) ({fixedCount} fix(es)).");
         }
 
         public void AssignModel(string modelId, bool matchModelSize)
@@ -363,7 +375,8 @@ namespace TacSim.UI
             var sb = new StringBuilder();
             sb.AppendLine($"Validation: {(errCount == 0 ? "PASS" : errCount + " error(s)")}  |  Brush: '{ActiveBrushGlyph}'  |  Mirror X: {(MirrorHorizontal ? "ON" : "OFF")}");
             LastSilhouetteAudit = TacSimLookSilhouetteAuditModel.Audit(_activeDoc, _catalog != null ? _catalog.Models : null);
-            sb.AppendLine($"Readability: {LastSilhouetteAudit.ReadabilityScore}%  |  Doll Fill: {LastSilhouetteAudit.DollFillPct}% (Sym {LastSilhouetteAudit.DollSymmetryPct}%)  |  Contrast: {LastSilhouetteAudit.LuminanceSpan:0.##}  |  Team Livery: {LastSilhouetteAudit.TeamPixelSharePct}%");
+            LastUnitBindingAudit = TacSimLookStudioModel.AuditUnitBinding(_look, _catalog != null ? _catalog.Units : null);
+            sb.AppendLine($"Readability: {LastSilhouetteAudit.ReadabilityScore}%  |  Unit Binding: {LastUnitBindingAudit.BindingScore}% ({LastUnitBindingAudit.CoveredSections.Count}/{LastUnitBindingAudit.CoveredSections.Count + LastUnitBindingAudit.MissingSections.Count} sections)  |  Doll Fill: {LastSilhouetteAudit.DollFillPct}% (Sym {LastSilhouetteAudit.DollSymmetryPct}%)");
             sb.AppendLine($"Units ({_look.Units.Count}): {string.Join(", ", _look.Units)}");
             if (_look.Doll != null)
             {

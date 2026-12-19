@@ -76,7 +76,10 @@ export interface UnitCatalogEntry {
   total_armor: number;
   total_internals: number;
   section_count: number;
+  sections?: string[];
+  section_facets?: Record<string, string[]>;
   weapon_count: number;
+  weapon_slots?: string[];
   interior_room_count: number;
   dry_mass_t: number;
 }

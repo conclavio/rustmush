@@ -1,7 +1,7 @@
 // DOM-free Unit Look, Damage Paper-Doll Grid Painter, and Baked Model Studio
 // model (mirrors `crates/mush-pixel/src/look.rs` invariants).
 import type { JsonValue } from "../proto";
-import type { CatalogData, ModelCatalogEntry } from "./store";
+import type { CatalogData, ModelCatalogEntry, UnitCatalogEntry } from "./store";
 
 export const DOLL_MAX_W = 24;
 export const DOLL_MAX_H = 16;
@@ -422,4 +422,324 @@ export function computeUnitLookCoverage(catalog: CatalogData): UnitLookCoverageR
     isShip: u.is_ship,
     coveredByLookId: unitToLook.get(u.unit_id) ?? null,
   }));
+}
+
+export type LookBindingFindingCode =
+  | "UNKNOWN_BOUND_UNIT"
+  | "ORPHAN_DOLL_SECTION"
+  | "ORPHAN_DOLL_FACET"
+  | "UNCOVERED_UNIT_SECTION"
+  | "MISSING_WEAPON_SHORT_LABEL";
+
+export interface LookBindingFinding {
+  severity: "error" | "warning";
+  code: LookBindingFindingCode;
+  message: string;
+}
+
+export interface LookUnitBindingAuditReport {
+  boundUnitsMatched: number;
+  totalBoundUnits: number;
+  coveredSections: string[];
+  missingSections: string[];
+  orphanLegendGlyphs: string[];
+  missingWeaponSlots: string[];
+  errorCount: number;
+  warningCount: number;
+  bindingScore: number;
+  findings: LookBindingFinding[];
+}
+
+function defaultWeaponBadge(slotId: string): string {
+  const low = slotId.toLowerCase();
+  if (low.includes("autocannon")) return "30MM";
+  if (low.includes("cannon")) return "105";
+  if (low.includes("laser")) return "LSR";
+  if (low.includes("machine_gun") || low === "mg") return "MG";
+  if (low.includes("missile")) return "MSL";
+  const cleaned = slotId.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  return (cleaned || "WPN").slice(0, 4);
+}
+
+/**
+ * Cross-check a Unit Look's bound `units[]`, paper-doll `legend[*].section`/`facet`,
+ * and `weapons` short-label keys against `catalog.units` structural metadata.
+ */
+export function auditLookUnitBinding(
+  look: UnitLookModel | null,
+  catalogUnits: ReadonlyArray<UnitCatalogEntry>,
+): LookUnitBindingAuditReport {
+  const empty: LookUnitBindingAuditReport = {
+    boundUnitsMatched: 0,
+    totalBoundUnits: look?.units.length ?? 0,
+    coveredSections: [],
+    missingSections: [],
+    orphanLegendGlyphs: [],
+    missingWeaponSlots: [],
+    errorCount: 0,
+    warningCount: 0,
+    bindingScore: 100,
+    findings: [],
+  };
+  if (!look || catalogUnits.length === 0) return empty;
+
+  const byId = new Map<string, UnitCatalogEntry>();
+  for (const u of catalogUnits) byId.set(u.unit_id, u);
+
+  const findings: LookBindingFinding[] = [];
+  const matchedUnits: UnitCatalogEntry[] = [];
+  for (const uid of look.units) {
+    const clean = uid.trim();
+    if (!clean || clean === "*") continue;
+    const found = byId.get(clean);
+    if (!found) {
+      findings.push({
+        severity: "error",
+        code: "UNKNOWN_BOUND_UNIT",
+        message: `Look binds unknown unit "${clean}" (not in shipped unit catalog).`,
+      });
+    } else {
+      matchedUnits.push(found);
+    }
+  }
+
+  const unionSections = new Set<string>();
+  const unionFacets = new Map<string, Set<string>>();
+  const unionWeaponSlots = new Set<string>();
+  let hasSectionMetadata = false;
+
+  for (const u of matchedUnits) {
+    if (Array.isArray(u.sections) && u.sections.length > 0) {
+      hasSectionMetadata = true;
+      for (const sid of u.sections) unionSections.add(sid);
+    }
+    if (u.section_facets) {
+      for (const [sid, fList] of Object.entries(u.section_facets)) {
+        const set = unionFacets.get(sid) ?? new Set<string>();
+        for (const f of fList) set.add(f);
+        unionFacets.set(sid, set);
+      }
+    }
+    if (Array.isArray(u.weapon_slots)) {
+      for (const ws of u.weapon_slots) unionWeaponSlots.add(ws);
+    }
+  }
+
+  const coveredSectionsSet = new Set<string>();
+  const orphanLegendGlyphs: string[] = [];
+
+  if (look.doll && hasSectionMetadata) {
+    for (const entry of look.doll.legend) {
+      const sec = entry.section.trim();
+      if (!sec || !unionSections.has(sec)) {
+        orphanLegendGlyphs.push(entry.glyph);
+        findings.push({
+          severity: "error",
+          code: "ORPHAN_DOLL_SECTION",
+          message: `Paper-doll glyph "${entry.glyph}" targets section "${sec || "(empty)"}", which does not exist on bound unit(s).`,
+        });
+      } else {
+        coveredSectionsSet.add(sec);
+        if (entry.facet && entry.facet.trim().length > 0) {
+          const validFacets = unionFacets.get(sec);
+          if (validFacets && validFacets.size > 0 && !validFacets.has(entry.facet.trim())) {
+            findings.push({
+              severity: "warning",
+              code: "ORPHAN_DOLL_FACET",
+              message: `Paper-doll glyph "${entry.glyph}" targets facet "${sec}.${entry.facet}", not declared on bound unit(s).`,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  const missingSections: string[] = [];
+  if (look.doll && hasSectionMetadata) {
+    for (const sid of unionSections) {
+      if (!coveredSectionsSet.has(sid)) {
+        missingSections.push(sid);
+        findings.push({
+          severity: "warning",
+          code: "UNCOVERED_UNIT_SECTION",
+          message: `Bound unit section "${sid}" has no damage paper-doll legend glyph.`,
+        });
+      }
+    }
+  }
+
+  const missingWeaponSlots: string[] = [];
+  for (const slot of unionWeaponSlots) {
+    if (!look.weapons[slot] || look.weapons[slot]!.trim().length === 0) {
+      missingWeaponSlots.push(slot);
+      findings.push({
+        severity: "warning",
+        code: "MISSING_WEAPON_SHORT_LABEL",
+        message: `Weapon slot "${slot}" has no short badge label in look.weapons.`,
+      });
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.length - errorCount;
+  const bindingScore = Math.max(0, 100 - errorCount * 20 - warningCount * 8);
+
+  return {
+    boundUnitsMatched: matchedUnits.length,
+    totalBoundUnits: look.units.length,
+    coveredSections: Array.from(coveredSectionsSet),
+    missingSections,
+    orphanLegendGlyphs,
+    missingWeaponSlots,
+    errorCount,
+    warningCount,
+    bindingScore,
+    findings,
+  };
+}
+
+/** Synthesize a symmetric, centered 14x8 paper-doll covering every provided unit section ID. */
+export function buildUnitFittedDoll(
+  sectionIds: ReadonlyArray<string>,
+  view: DollViewKind = "top",
+): DollModel {
+  const uniqueSections = Array.from(new Set(sectionIds.filter((s) => s.trim().length > 0)));
+  if (uniqueSections.length === 0) return buildStarterDoll(view);
+
+  const usedGlyphs = new Set<string>([".", " "]);
+  const fallbackPool = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz123456789";
+  const legend: DollLegendEntry[] = [];
+
+  for (const sec of uniqueSections) {
+    let chosen = "";
+    const candidates = [
+      sec[0]?.toUpperCase() ?? "",
+      sec[0]?.toLowerCase() ?? "",
+      ...sec.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().split(""),
+      ...fallbackPool.split(""),
+    ];
+    for (const c of candidates) {
+      if (c.length === 1 && !usedGlyphs.has(c)) {
+        chosen = c;
+        break;
+      }
+    }
+    usedGlyphs.add(chosen);
+    legend.push({ glyph: chosen, section: sec, facet: null });
+  }
+
+  const width = 14;
+  const height = 8;
+  const grid: string[][] = Array.from({ length: height }, () => Array(width).fill("."));
+
+  // Paint centered symmetric 10x6 hull silhouette (x = 2..11, y = 1..6) split evenly across sections
+  const n = legend.length;
+  if (n <= 6) {
+    for (let i = 0; i < n; i++) {
+      const y0 = 1 + Math.floor((i * 6) / n);
+      const y1 = Math.max(y0 + 1, 1 + Math.floor(((i + 1) * 6) / n));
+      const glyph = legend[i]!.glyph;
+      for (let y = y0; y < Math.min(7, y1); y++) {
+        for (let x = 2; x <= 11; x++) {
+          grid[y]![x] = glyph;
+        }
+      }
+    }
+  } else {
+    // 7+ sections: fill 10x6 interior cells in mirrored horizontal pairs so every section appears symmetrically
+    const rowsToUse = 6;
+    const halfCols = 5;
+    let idx = 0;
+    for (let y = 1; y < 1 + rowsToUse; y++) {
+      for (let h = 0; h < halfCols; h++) {
+        const glyph = legend[idx % n]!.glyph;
+        grid[y]![2 + h] = glyph;
+        grid[y]![11 - h] = glyph;
+        idx++;
+      }
+    }
+  }
+
+  return {
+    view,
+    width,
+    height,
+    rows: grid.map((r) => r.join("")),
+    legend,
+  };
+}
+
+/** 1-click deterministic sync aligning a Look's paper-doll legend/grid and weapon badges to bound catalog units. */
+export function syncLookToBoundUnits(
+  look: UnitLookModel,
+  catalogUnits: ReadonlyArray<UnitCatalogEntry>,
+): { look: UnitLookModel; fixedCount: number } {
+  const byId = new Map<string, UnitCatalogEntry>();
+  for (const u of catalogUnits) byId.set(u.unit_id, u);
+
+  let fixedCount = 0;
+  let nextUnits = [...look.units];
+  const validUnits = nextUnits.filter((u) => byId.has(u.trim()));
+  if (validUnits.length > 0 && validUnits.length < nextUnits.length) {
+    fixedCount += nextUnits.length - validUnits.length;
+    nextUnits = validUnits;
+  }
+
+  const matched = nextUnits
+    .map((u) => byId.get(u.trim()))
+    .filter((u): u is UnitCatalogEntry => Boolean(u));
+  if (matched.length === 0) return { look, fixedCount };
+
+  const unionSections: string[] = [];
+  const seenSec = new Set<string>();
+  const unionWeapons: string[] = [];
+  const seenWpn = new Set<string>();
+  for (const u of matched) {
+    for (const s of u.sections ?? []) {
+      if (!seenSec.has(s)) {
+        seenSec.add(s);
+        unionSections.push(s);
+      }
+    }
+    for (const w of u.weapon_slots ?? []) {
+      if (!seenWpn.has(w)) {
+        seenWpn.add(w);
+        unionWeapons.push(w);
+      }
+    }
+  }
+
+  const nextWeapons = { ...look.weapons };
+  for (const slot of unionWeapons) {
+    if (!nextWeapons[slot] || nextWeapons[slot]!.trim().length === 0) {
+      nextWeapons[slot] = defaultWeaponBadge(slot);
+      fixedCount++;
+    }
+  }
+
+  let nextDoll = look.doll;
+  const audit = auditLookUnitBinding({ ...look, units: nextUnits }, catalogUnits);
+  const needsDollSync =
+    unionSections.length > 0 &&
+    (!look.doll ||
+      audit.orphanLegendGlyphs.length > 0 ||
+      audit.missingSections.length > 0 ||
+      audit.findings.some((f) => f.code === "ORPHAN_DOLL_FACET"));
+
+  if (needsDollSync) {
+    const view: DollViewKind =
+      look.doll?.view ?? (matched.some((u) => u.class === "walker") ? "upright" : "top");
+    nextDoll = buildUnitFittedDoll(unionSections, view);
+    fixedCount += Math.max(1, audit.orphanLegendGlyphs.length + audit.missingSections.length);
+  }
+
+  return {
+    look: {
+      ...look,
+      units: nextUnits,
+      weapons: nextWeapons,
+      doll: nextDoll,
+    },
+    fixedCount,
+  };
 }

@@ -2066,17 +2066,35 @@ fn summarize_unit_entry(pack_id: &str, repo_path: &str, unit_id: &str, def: &Val
     let mut total_internals = 0_u64;
     let mut section_count = 0_usize;
     let mut weapon_count = 0_usize;
+    let mut section_ids: Vec<String> = Vec::new();
+    let mut section_facets: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut weapon_slots: Vec<String> = Vec::new();
 
     if let Some(sections) = def.get("sections").and_then(Value::as_array) {
         section_count = sections.len();
         for sec in sections {
+            let sid = sec
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let mut facet_ids: Vec<String> = Vec::new();
             total_internals = total_internals
                 .saturating_add(sec.get("internals").and_then(Value::as_u64).unwrap_or(0));
             if let Some(facets) = sec.get("facets").and_then(Value::as_array) {
                 for facet in facets {
                     total_armor = total_armor
                         .saturating_add(facet.get("armor").and_then(Value::as_u64).unwrap_or(0));
+                    if let Some(fid) = facet.get("id").and_then(Value::as_str)
+                        && !fid.is_empty()
+                    {
+                        facet_ids.push(fid.to_owned());
+                    }
                 }
+            }
+            if !sid.is_empty() {
+                section_facets.insert(sid.clone(), facet_ids);
+                section_ids.push(sid);
             }
         }
     }
@@ -2087,6 +2105,11 @@ fn summarize_unit_entry(pack_id: &str, repo_path: &str, unit_id: &str, def: &Val
                 .and_then(|r| r.get("kind").and_then(Value::as_str).or_else(|| r.as_str()));
             if role_kind == Some("weapon") {
                 weapon_count = weapon_count.saturating_add(1);
+                if let Some(cid) = comp.get("id").and_then(Value::as_str)
+                    && !cid.is_empty()
+                {
+                    weapon_slots.push(cid.to_owned());
+                }
             }
         }
     }
@@ -2114,7 +2137,10 @@ fn summarize_unit_entry(pack_id: &str, repo_path: &str, unit_id: &str, def: &Val
         "total_armor": total_armor,
         "total_internals": total_internals,
         "section_count": section_count,
+        "sections": section_ids,
+        "section_facets": section_facets,
         "weapon_count": weapon_count,
+        "weapon_slots": weapon_slots,
         "interior_room_count": interior_room_count,
         "dry_mass_t": dry_mass_t,
     })
@@ -5171,6 +5197,20 @@ mod tests {
             );
             check_eq!(
                 line_tank.get("weapon_count").and_then(Value::as_u64),
+                Some(2)
+            );
+            check_eq!(
+                line_tank
+                    .get("sections")
+                    .and_then(Value::as_array)
+                    .map(Vec::len),
+                Some(5)
+            );
+            check_eq!(
+                line_tank
+                    .get("weapon_slots")
+                    .and_then(Value::as_array)
+                    .map(Vec::len),
                 Some(2)
             );
             check_eq!(
