@@ -17,7 +17,7 @@ namespace TacSim.UI
         public string Mark = string.Empty;
         public string Where = string.Empty;
         public int ChargePct;
-        public string LeaseStatus = "active"; // active | past_term | forfeit | ended | empty | unlisted
+        public string LeaseStatus = "active"; // active | past_term | forfeit | ended | empty | house | unlisted | relay_cargo
         public string LeaseDetail = string.Empty;
         public string Hopper = string.Empty;
     }
@@ -104,6 +104,52 @@ namespace TacSim.UI
             @"^Rig\s+(\d+):\s*empty\.\s*(.*)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+        // Review B-183: House-owned rigs (`yard.rs:131,133`), unlisted rigs (`tv.rs:240`),
+        // relay cargo bay slots (`tv.rs:2994,3055`), and wreck write-offs (`tv.rs:127`).
+        private static readonly Regex RigHouseSlotRx = new Regex(
+            @"^Rig\s+(\d+):\s*([^,]+),\s*(.+?);\s*charge\s+(\d+)\s*%;\s*hopper\s+(.+)\.$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex RigHouseNoteRx = new Regex(
+            @"^(.+?)'s\s+own\s+rig,\s*run\s+by\s+its\s+dispatcher;\s*no\s+lease\.$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex RigUnlistedRx = new Regex(
+            @"^Rig\s+\?:\s*([^,]+),\s*(.+?);\s*Occator's\s+books\s+for\s+it\s+cannot\s+be\s+read\.$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex RigRelayCargoRx = new Regex(
+            @"^Relay\s+cargo\s+#(\d+):\s*(.+)$",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex RigWrittenOffRx = new Regex(
+            @"^Occator\s+writes\s+.+?\s+off\s+where\s+it\s+fell;",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex VoidOfferedRx = new Regex(
+            @"^Party\s+[A-Z]\s+was a friend of yours:\s*\+field/void cancels the standing your party's fire on it cost,\s*until your next command or ten IC minutes\.$",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        private static readonly Regex VoidWaitingRx = new Regex(
+            @"^While you were away your party's fire on a friend cost standing:\s*\d+\s+change\(s\)\s+wait on you\.\s*\+field/void cancels them,\s*until your next command or ten IC minutes\.$",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        private int _lastRigSlot;
+
+        /// <summary>
+        /// Review B-162: Server pushes `FIELD_OPENED`, `FIELD_SETTLED`, `VOID_OFFERED`, and
+        /// `VOID_WAITING` unsolicited outside any `+field` query window.
+        /// </summary>
+        public static bool IsUnsolicitedFieldPushLine(string rawLine)
+        {
+            if (string.IsNullOrWhiteSpace(rawLine)) return false;
+            string trimmed = rawLine.Trim();
+            return FieldOpenedRx.IsMatch(trimmed) ||
+                   FieldSettledRx.IsMatch(trimmed) ||
+                   VoidOfferedRx.IsMatch(trimmed) ||
+                   VoidWaitingRx.IsMatch(trimmed);
+        }
+
         private static readonly Regex LeasePreviewRx = new Regex(
             @"To sign it,\s*type:\s*(\+tv/lease(?:\s+[a-z0-9_-]+)?\s+go)\b",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -135,6 +181,7 @@ namespace TacSim.UI
             Snapshot.PendingReturnPreviewText = string.Empty;
             Snapshot.RigsNotice = string.Empty;
             Snapshot.Rigs.Clear();
+            _lastRigSlot = 0;
         }
 
         public static string BuildFieldMarkContactCommand(string bearing, string band = null)
@@ -389,6 +436,72 @@ namespace TacSim.UI
                 return true;
             }
 
+            Match rh = RigHouseSlotRx.Match(trimmed);
+            if (rh.Success)
+            {
+                UpsertRig(new TerrainRigSlotEntry
+                {
+                    Slot = ParseInt(rh.Groups[1].Value),
+                    IsEmpty = false,
+                    Mark = rh.Groups[2].Value.Trim(),
+                    Where = rh.Groups[3].Value.Trim(),
+                    ChargePct = ParseInt(rh.Groups[4].Value),
+                    LeaseStatus = "house",
+                    LeaseDetail = "house rig (no lease)",
+                    Hopper = rh.Groups[5].Value.Trim()
+                });
+                return true;
+            }
+
+            Match rhn = RigHouseNoteRx.Match(trimmed);
+            if (rhn.Success)
+            {
+                for (int i = 0; i < Snapshot.Rigs.Count; i++)
+                {
+                    if (Snapshot.Rigs[i].Slot == _lastRigSlot && Snapshot.Rigs[i].LeaseStatus == "house")
+                    {
+                        Snapshot.Rigs[i].LeaseDetail = trimmed;
+                        break;
+                    }
+                }
+                return true;
+            }
+
+            Match runl = RigUnlistedRx.Match(trimmed);
+            if (runl.Success)
+            {
+                UpsertRig(new TerrainRigSlotEntry
+                {
+                    Slot = 0,
+                    IsEmpty = false,
+                    Mark = runl.Groups[1].Value.Trim(),
+                    Where = runl.Groups[2].Value.Trim(),
+                    ChargePct = 0,
+                    LeaseStatus = "unlisted",
+                    LeaseDetail = "Occator books unreadable",
+                    Hopper = "unknown"
+                });
+                return true;
+            }
+
+            Match rrc = RigRelayCargoRx.Match(trimmed);
+            if (rrc.Success)
+            {
+                int cargoId = ParseInt(rrc.Groups[1].Value);
+                UpsertRig(new TerrainRigSlotEntry
+                {
+                    Slot = 100 + cargoId,
+                    IsEmpty = false,
+                    Mark = $"Relay cargo #{cargoId}",
+                    Where = "in the bay",
+                    ChargePct = 100,
+                    LeaseStatus = "relay_cargo",
+                    LeaseDetail = rrc.Groups[2].Value.Trim(),
+                    Hopper = "5 t (1 bay slot)"
+                });
+                return true;
+            }
+
             Match lp = LeasePreviewRx.Match(trimmed);
             if (lp.Success)
             {
@@ -413,8 +526,9 @@ namespace TacSim.UI
                 return true;
             }
 
-            if (trimmed.StartsWith("You hand ", StringComparison.Ordinal) &&
-                trimmed.IndexOf("back across Occator's counter", StringComparison.OrdinalIgnoreCase) >= 0)
+            if ((trimmed.StartsWith("You hand ", StringComparison.Ordinal) &&
+                 trimmed.IndexOf("back across Occator's counter", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                RigWrittenOffRx.IsMatch(trimmed))
             {
                 Snapshot.PendingReturnSlot = 0;
                 Snapshot.PendingReturnPreviewText = string.Empty;
@@ -455,6 +569,7 @@ namespace TacSim.UI
         private void UpsertRig(TerrainRigSlotEntry entry)
         {
             Snapshot.HasRigsData = true;
+            _lastRigSlot = entry.Slot;
             for (int i = 0; i < Snapshot.Rigs.Count; i++)
             {
                 if (Snapshot.Rigs[i].Slot == entry.Slot)

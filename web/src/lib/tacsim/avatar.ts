@@ -568,3 +568,13 @@ export function saveLocalAvatar(profile: AvatarProfile, characterId?: string | n
     // Ignore storage errors.
   }
 }
+
+export function clearLocalAvatar(characterId?: string | null): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem(avatarStorageKeyForCharacter(characterId));
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+}

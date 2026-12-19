@@ -228,6 +228,20 @@ function foldLine(
   const trimmed = rawLine.trim();
 
   // ---- Narrative Recap (+recap / +recap/archive) — check archive BEFORE RECAP_HEADER_RE ----
+  if (
+    /^Nothing of scene #\d+ is archived yet;/i.test(trimmed) ||
+    trimmed === "No such archive page."
+  ) {
+    return {
+      next: {
+        ...state,
+        recapNotice: trimmed,
+        recapHasOlderArchive: false,
+        stream: "none",
+      },
+      changed: true,
+    };
+  }
   const rah = trimmed.match(RECAP_ARCHIVE_HEADER_RE);
   if (rah) {
     const pageStr = grp(rah, 1) || grp(rah, 2);

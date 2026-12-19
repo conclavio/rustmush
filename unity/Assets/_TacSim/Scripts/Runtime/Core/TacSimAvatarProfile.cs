@@ -552,26 +552,63 @@ namespace TacSim.Core
             return true;
         }
 
-        public static TacSimAvatarProfile LoadLocalOrDefault(PlayerAvatarPreset fallbackPreset = PlayerAvatarPreset.StellarTrooperFemale)
+        private static string ScopedPrefKey(string baseKey, string characterId)
+        {
+            if (string.IsNullOrWhiteSpace(characterId)) return baseKey;
+            string clean = characterId.Trim();
+            var sb = new System.Text.StringBuilder(baseKey.Length + clean.Length + 1);
+            sb.Append(baseKey).Append('.');
+            for (int i = 0; i < clean.Length; i++)
+            {
+                char ch = clean[i];
+                if (char.IsLetterOrDigit(ch) || ch == '_' || ch == '-' || ch == '#')
+                    sb.Append(ch);
+            }
+            return sb.ToString();
+        }
+
+        public static TacSimAvatarProfile LoadLocalOrDefault(
+            PlayerAvatarPreset fallbackPreset = PlayerAvatarPreset.StellarTrooperFemale,
+            string characterId = null)
         {
             if (Application.isPlaying)
             {
-                string savedSpec = PlayerPrefs.GetString(PrefLastAvatarSpec, string.Empty);
+                // Review B-166: Scope avatar persistence by character ID so Character A's saved look
+                // never leaks onto Character B after logout or character switch.
+                string specKey = ScopedPrefKey(PrefLastAvatarSpec, characterId);
+                string presetKey = ScopedPrefKey(PrefLastAvatarPreset, characterId);
+                string savedSpec = PlayerPrefs.GetString(specKey, string.Empty);
                 if (!string.IsNullOrEmpty(savedSpec) && TryParse(savedSpec, out var parsed))
                     return parsed;
 
-                int savedInt = PlayerPrefs.GetInt(PrefLastAvatarPreset, (int)fallbackPreset);
-                if (savedInt >= 0 && savedInt <= (int)PlayerAvatarPreset.StellarGirlCeleste)
-                    return CreateDefault((PlayerAvatarPreset)savedInt);
+                if (PlayerPrefs.HasKey(presetKey))
+                {
+                    int savedInt = PlayerPrefs.GetInt(presetKey, (int)fallbackPreset);
+                    if (savedInt >= 0 && savedInt <= (int)PlayerAvatarPreset.StellarGirlCeleste)
+                        return CreateDefault((PlayerAvatarPreset)savedInt);
+                }
             }
             return CreateDefault(fallbackPreset);
         }
 
-        public void SaveLocal()
+        public void SaveLocal(string characterId = null)
         {
             if (!Application.isPlaying) return;
-            PlayerPrefs.SetString(PrefLastAvatarSpec, ToWireSpec());
-            PlayerPrefs.SetInt(PrefLastAvatarPreset, (int)Archetype);
+            PlayerPrefs.SetString(ScopedPrefKey(PrefLastAvatarSpec, characterId), ToWireSpec());
+            PlayerPrefs.SetInt(ScopedPrefKey(PrefLastAvatarPreset, characterId), (int)Archetype);
+            PlayerPrefs.Save();
+        }
+
+        public static void ClearLocal(string characterId = null)
+        {
+            if (!Application.isPlaying) return;
+            PlayerPrefs.DeleteKey(ScopedPrefKey(PrefLastAvatarSpec, characterId));
+            PlayerPrefs.DeleteKey(ScopedPrefKey(PrefLastAvatarPreset, characterId));
+            if (string.IsNullOrWhiteSpace(characterId))
+            {
+                PlayerPrefs.DeleteKey(PrefLastAvatarSpec);
+                PlayerPrefs.DeleteKey(PrefLastAvatarPreset);
+            }
             PlayerPrefs.Save();
         }
 

@@ -9,7 +9,7 @@ export interface FieldPartyMarkEntry {
   mark: string;
 }
 
-export type RigLeaseStatus = "active" | "past_term" | "forfeit" | "ended" | "empty" | "unlisted";
+export type RigLeaseStatus = "active" | "past_term" | "forfeit" | "ended" | "empty" | "unlisted" | "house" | "relay_cargo";
 
 export interface TerrainRigSlotEntry {
   slot: number;
@@ -153,9 +153,29 @@ const FIELD_STATUS_RE =
 const FIELD_OPENED_RE =
   /^Field\s+(\d+)\s+is open on\s+(.+?):\s*the ground there is tactical until it settles\.$/;
 const FIELD_SETTLED_RE = /^Field\s+(\d+)\s+on\s+(.+?)\s+has settled:/;
+const VOID_OFFERED_RE =
+  /^Party\s+[A-Z]\s+was a friend of yours:\s*\+field\/void cancels the standing your party's fire on it cost,\s*until your next command or ten IC minutes\.$/;
+const VOID_WAITING_RE =
+  /^While you were away your party's fire on a friend cost standing:\s*\d+\s+change\(s\)\s+wait on you\.\s*\+field\/void cancels them,\s*until your next command or ten IC minutes\.$/;
 const PARTY_MARKED_RE = /^Your party now marks party\s+([A-Z])\s+(Hostile|Friendly|unmarked)\.$/i;
 const PARTY_CLEARED_STANDING_RE =
   /^Your party's mark on party\s+([A-Z])\s+is cleared to the standing Hostile\.$/i;
+
+/**
+ * Review B-162: Exact server-template predicate for unsolicited `+field` / friendly-fire void
+ * push notifications (`crates/tacsim/src/field/mod.rs:109,112`, `field/standing.rs:88,92`).
+ * Safe to accept outside a pending `+field` reply window without opening a B-01 spoof surface.
+ */
+export function isUnsolicitedFieldPushLine(rawLine: string): boolean {
+  const trimmed = (rawLine ?? "").trim();
+  if (!trimmed) return false;
+  return (
+    FIELD_OPENED_RE.test(trimmed) ||
+    FIELD_SETTLED_RE.test(trimmed) ||
+    VOID_OFFERED_RE.test(trimmed) ||
+    VOID_WAITING_RE.test(trimmed)
+  );
+}
 
 const RIG_ACTIVE_RE =
   /^Rig\s+(\d+):\s*([^,]+),\s*(.+?);\s*charge\s+(\d+)\s*%;\s*leased from Occator for\s+(.+?)\s+more;\s*hopper\s+(.+)\.$/i;
@@ -165,6 +185,15 @@ const RIG_FORFEIT_RE =
   /^Rig\s+(\d+):\s*([^,]+),\s*(.+?);\s*charge\s+(\d+)\s*%;\s*its deposit is forfeit:\s*(.+?);\s*hopper\s+(.+)\.$/i;
 const RIG_ENDED_RE =
   /^Rig\s+(\d+):\s*([^,]+),\s*(.+?);\s*charge\s+(\d+)\s*%;\s*its lease from Occator has ended:\s*(.+?);\s*hopper\s+(.+)\.$/i;
+// Review B-183: `HOUSE_RIG_SLOT` (`yard.rs:131`), `HOUSE_RIG_LINE` (`yard.rs:133`), `RIG_UNLISTED` (`tv.rs:240`),
+// relay cargo in bay (`tv.rs:2994, 3055`), and `WRITTEN_OFF` (`tv.rs:127`).
+const RIG_HOUSE_RE =
+  /^Rig\s+(\d+):\s*([^,]+),\s*(.+?);\s*charge\s+(\d+)\s*%;\s*hopper\s+(.+)\.$/i;
+const RIG_HOUSE_OWNER_RE = /^(.+?)'s own rig,\s*run by its dispatcher;\s*no lease\.$/i;
+const RIG_UNLISTED_RE = /^Rig\s+\?:\s*([^,]+),\s*(.+?);\s*(.+)\.?$/i;
+const RIG_RELAY_CARGO_RE = /^Relay cargo\s+#(\d+):\s*(.+)\.?$/i;
+const RIG_WRITTEN_OFF_RE =
+  /^Occator writes\s+(.+?)\s+off where it fell;\s*the deposit is Occator's,\s*and the lease is ended\.$/i;
 const RIG_EMPTY_RE = /^Rig\s+(\d+):\s*empty\.\s*(.*)$/i;
 const LEASE_PREVIEW_RE = /To sign it,\s*type:\s*(\+tv\/lease(?:\s+[a-z0-9_-]+)?\s+go)\b/i;
 const RETURN_PREVIEW_RE = /To sign it,\s*type:\s*\+tv\/(\d+)\s+lease return go\b/i;
@@ -393,6 +422,102 @@ function foldLine(
           leaseDetail: grp(remp, 2),
           hopper: "",
         }),
+      },
+      changed: true,
+    };
+  }
+
+  // Review B-183: House rig (`HOUSE_RIG_SLOT` / `HOUSE_RIG_LINE`), unlisted rig (`RIG_UNLISTED`),
+  // relay cargo in bay (`tv.rs:2994, 3055`), and wreck write-off (`WRITTEN_OFF`).
+  const rhouse = trimmed.match(RIG_HOUSE_RE);
+  if (rhouse) {
+    return {
+      next: {
+        ...state,
+        hasRigsData: true,
+        rigs: upsertRig(state.rigs, {
+          slot: Number.parseInt(grp(rhouse, 1), 10) || 1,
+          isEmpty: false,
+          mark: grp(rhouse, 2),
+          where: grp(rhouse, 3),
+          chargePct: Number.parseInt(grp(rhouse, 4), 10) || 0,
+          leaseStatus: "house",
+          leaseDetail: "House rig (no lease)",
+          hopper: grp(rhouse, 5),
+        }),
+      },
+      changed: true,
+    };
+  }
+
+  const rhouseOwner = trimmed.match(RIG_HOUSE_OWNER_RE);
+  if (rhouseOwner && state.rigs.length > 0) {
+    const lastIdx = state.rigs.length - 1;
+    const prev = state.rigs[lastIdx]!;
+    if (prev.leaseStatus === "house") {
+      const updated = state.rigs.slice();
+      updated[lastIdx] = { ...prev, leaseDetail: trimmed };
+      return { next: { ...state, rigs: updated }, changed: true };
+    }
+    return { next: { ...state, rigsNotice: trimmed }, changed: true };
+  }
+
+  const runl = trimmed.match(RIG_UNLISTED_RE);
+  if (runl) {
+    const nextSlot = state.rigs.reduce((m, r) => Math.max(m, r.slot), 0) + 1;
+    const mark = grp(runl, 1);
+    const existing = state.rigs.find((r) => r.leaseStatus === "unlisted" && r.mark === mark);
+    return {
+      next: {
+        ...state,
+        hasRigsData: true,
+        rigs: upsertRig(state.rigs, {
+          slot: existing ? existing.slot : Math.max(100, nextSlot),
+          isEmpty: false,
+          mark,
+          where: grp(runl, 2),
+          chargePct: 0,
+          leaseStatus: "unlisted",
+          leaseDetail: grp(runl, 3),
+          hopper: "unknown",
+        }),
+      },
+      changed: true,
+    };
+  }
+
+  const rcargo = trimmed.match(RIG_RELAY_CARGO_RE);
+  if (rcargo) {
+    const idNum = grp(rcargo, 1);
+    const mark = `Relay #${idNum}`;
+    const existing = state.rigs.find((r) => r.leaseStatus === "relay_cargo" && r.mark === mark);
+    const nextSlot = state.rigs.reduce((m, r) => Math.max(m, r.slot), 0) + 1;
+    return {
+      next: {
+        ...state,
+        hasRigsData: true,
+        rigs: upsertRig(state.rigs, {
+          slot: existing ? existing.slot : Math.max(200, nextSlot),
+          isEmpty: false,
+          mark,
+          where: "in the bay",
+          chargePct: 0,
+          leaseStatus: "relay_cargo",
+          leaseDetail: grp(rcargo, 2),
+          hopper: "5t relay cargo",
+        }),
+      },
+      changed: true,
+    };
+  }
+
+  if (RIG_WRITTEN_OFF_RE.test(trimmed)) {
+    return {
+      next: {
+        ...state,
+        pendingReturnSlot: 0,
+        pendingReturnPreviewText: "",
+        rigsNotice: trimmed,
       },
       changed: true,
     };

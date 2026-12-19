@@ -9,6 +9,7 @@ import { tacsimAudio } from "../tacsim/audio";
 import {
   AVATAR_FEED,
   clampAvatarProfile,
+  clearLocalAvatar,
   createDefaultAvatar,
   encodeAvatarSpec,
   loadLocalAvatar,
@@ -160,6 +161,7 @@ import {
 import {
   emptyFieldAndRigsState,
   foldFieldAndRigsOutput,
+  isUnsolicitedFieldPushLine,
   type FieldAndRigsState,
 } from "../tacsim/fieldAndRigs";
 import {
@@ -252,10 +254,26 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   if (head === "+market/history") out.push("marketHistory");
   else if (head === "+market/depth") out.push("marketDepth");
   else if (head === "+market/jobs") out.push("jobBoard");
-  else if (head === "+market/mine" || head === "+market/post" || head === "+market/withdraw") out.push("personalMarket");
+  // Review B-161: Include `+market/orders` & `+market/accept` so Open Quotes populate under reply-window scoping.
+  else if (
+    head === "+market/mine" ||
+    head === "+market/post" ||
+    head === "+market/withdraw" ||
+    head === "+market/orders" ||
+    head === "+market/accept"
+  ) out.push("personalMarket");
   else if (head === "+works" || head.startsWith("+works/") || head === "+yard" || head.startsWith("+yard/")) out.push("industry");
   else if (head === "+debts" || head.startsWith("+debts/")) out.push("debts");
-  else if (head === "+ship/orders" || head === "+ship/order") out.push("sailingOrders");
+  // Review B-161: Include `+ship/plan`, `+ship`, `+ship/hold`, `+ship/undock`, `+ship/lift`.
+  else if (
+    head === "+ship/orders" ||
+    head === "+ship/order" ||
+    head === "+ship/plan" ||
+    head === "+ship" ||
+    head === "+ship/hold" ||
+    head === "+ship/undock" ||
+    head === "+ship/lift"
+  ) out.push("sailingOrders");
   else if (head === "+coop" || head.startsWith("+coop/")) out.push("coopStatement");
   else if (head === "+sortie/crew") out.push("jobBoard", "sortieBoard");
   else if (head === "+sortie/condition" || head === "+sortie/extract") out.push("pilotCondition");
@@ -265,14 +283,25 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "+bay" || head.startsWith("+bay/")) out.push("bayReport");
   else if (head === "+core" || head.startsWith("+core/")) out.push("coreDesk");
   else if (head === "+credit" || head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
-  else if (head === "+mine" || head.startsWith("+mine/")) out.push("miningClaims", "orbitalAssay");
+  // Review B-161: Include `+claim`, `+claim/*`, and `+registry` so Web Mining Claims Portfolio receives replies.
+  else if (
+    head === "+mine" ||
+    head.startsWith("+mine/") ||
+    head === "+claim" ||
+    head.startsWith("+claim/") ||
+    head === "+registry" ||
+    head.startsWith("+registry/")
+  ) out.push("miningClaims", "orbitalAssay");
   else if (head === "+factions" || head === "+faction" || head.startsWith("+faction/") || head === "+clocks" || head === "+territory" || head === "+operation" || head.startsWith("+operation/") || head === "+chronicle" || head.startsWith("+chronicle/")) out.push("worldAffairs");
   else if (head === "+standing" || head.startsWith("+standing/")) out.push("worldAffairs", "accountStanding");
-  else if (head === "+party" || head.startsWith("+party/") || head === "+law" || head.startsWith("+law/") || head === "+hull/box" || head === "+notes" || head === "+note") out.push("squadAndLog");
-  else if (head === "+home" || head.startsWith("+home/") || head === "+stations" || head === "+relay" || head.startsWith("+relay/")) out.push("quartersAndRelay");
+  // Review B-161: Include `+note/*` (e.g. `+note/del`).
+  else if (head === "+party" || head.startsWith("+party/") || head === "+law" || head.startsWith("+law/") || head === "+hull/box" || head === "+notes" || head === "+note" || head.startsWith("+note/")) out.push("squadAndLog");
+  // Review B-161: Include `+guest`/`+guest/*` and `+focus`/`+focus/*`.
+  else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/") || head === "+stations" || head === "+focus" || head.startsWith("+focus/") || head === "+relay" || head.startsWith("+relay/")) out.push("quartersAndRelay");
   else if (head === "+record" || head.startsWith("+record/") || head === "+jobs" || head === "+job" || head.startsWith("+job/") || head === "+request") out.push("complianceAndTickets");
   else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "accountStanding");
-  else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+seat" || head.startsWith("+seat/") || head === "+orders" || head === "+order") out.push("travelSeatsOrders");
+  // Review B-161: Include `+intercept`/`+intercept/*`, `+orders/*` (`+orders/ack`), `+crewcall`/`+crewcall/*`.
+  else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+intercept" || head.startsWith("+intercept/") || head === "+seat" || head.startsWith("+seat/") || head === "+orders" || head.startsWith("+orders/") || head === "+order" || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
   else if (head === "+scene" || head.startsWith("+scene/") || head === "+recap" || head.startsWith("+recap/") || head === "+intel" || head.startsWith("+intel/") || head === "+npc" || head.startsWith("+npc/") || head === "+timestop" || head.startsWith("+timestop/")) out.push("sceneAndNpcIntel");
   else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/") || head === "+muster" || head.startsWith("+muster/")) out.push("relayFoundryAndMuster");
   else if (head === "+field" || head.startsWith("+field/") || head === "+tv" || head.startsWith("+tv/")) out.push("fieldAndRigs");
@@ -666,6 +695,7 @@ export class TacsimPortStore {
     this.spaceGuidanceMode = null;
     this.spaceDecoupled = false;
     this.spaceTowTarget = null;
+    this.spaceClampedDerelict = null;
     this.spaceAutopilotDest = null;
     this.spaceBridgeSeat = null;
     this.recentSimReplays = [];
@@ -1169,12 +1199,15 @@ export class TacsimPortStore {
         markConsumed(pWorld);
       }
     }
+    let consumedPlayerAuthoredSys = false;
     const pSquad = this.#pendingQueryEntry("squadAndLog", now);
     if (pSquad) {
       const nextSquad = foldSquadAndLogOutput(this.squadAndLog, line);
       if (nextSquad !== null) {
         this.squadAndLog = nextSquad;
         markConsumed(pSquad);
+        // Review B-165: `+notes` and `+party` render player-authored strings as `Sys`.
+        consumedPlayerAuthoredSys = true;
       }
     }
     const pQuarters = this.#pendingQueryEntry("quartersAndRelay", now);
@@ -1187,10 +1220,21 @@ export class TacsimPortStore {
     }
     const pComp = this.#pendingQueryEntry("complianceAndTickets", now);
     if (pComp) {
+      const prevCompStream = this.complianceAndTickets.stream;
       const nextComp = foldComplianceAndTicketsOutput(this.complianceAndTickets, line);
       if (nextComp !== null) {
         this.complianceAndTickets = nextComp;
         markConsumed(pComp);
+        // Review B-165: `+jobs`/`+job` titles & comments carry player-authored prose as `Sys`.
+        if (
+          nextComp.stream === "jobs_table" ||
+          nextComp.stream === "job_detail" ||
+          prevCompStream === "jobs_table" ||
+          prevCompStream === "job_detail" ||
+          /^Job\s+\d+/i.test(trimmed)
+        ) {
+          consumedPlayerAuthoredSys = true;
+        }
       }
     }
     const pTso = this.#pendingQueryEntry("travelSeatsOrders", now);
@@ -1203,10 +1247,20 @@ export class TacsimPortStore {
     }
     const pSceneIntel = this.#pendingQueryEntry("sceneAndNpcIntel", now);
     if (pSceneIntel) {
+      const prevSceneStream = this.sceneAndNpcIntel.stream;
       const nextSceneIntel = foldSceneAndNpcIntelOutput(this.sceneAndNpcIntel, line);
       if (nextSceneIntel.changed) {
         this.sceneAndNpcIntel = nextSceneIntel.next;
         markConsumed(pSceneIntel);
+        // Review B-165: `+intel` records & `+recap` lines carry player-authored/quoted text as `Sys`.
+        if (
+          nextSceneIntel.next.stream === "intel_list" ||
+          nextSceneIntel.next.stream === "recap_lines" ||
+          prevSceneStream === "intel_list" ||
+          prevSceneStream === "recap_lines"
+        ) {
+          consumedPlayerAuthoredSys = true;
+        }
       }
     }
     const pRfm = this.#pendingQueryEntry("relayFoundryAndMuster", now);
@@ -1218,11 +1272,13 @@ export class TacsimPortStore {
       }
     }
     const pField = this.#pendingQueryEntry("fieldAndRigs", now);
-    if (pField) {
+    // Review B-162: Always admit exact server unsolicited `+field` / `VOID_OFFERED` / `VOID_WAITING`
+    // push notifications even outside a pending `+field` reply window.
+    if (pField || isUnsolicitedFieldPushLine(trimmed)) {
       const nextFieldRigs = foldFieldAndRigsOutput(this.fieldAndRigs, line);
       if (nextFieldRigs.changed) {
         this.fieldAndRigs = nextFieldRigs.next;
-        markConsumed(pField);
+        if (pField) markConsumed(pField);
       }
     }
     const pBuild = this.#pendingQueryEntry("worldgenBuilder", now);
@@ -1232,6 +1288,14 @@ export class TacsimPortStore {
         this.worldgenBuilder = nextBuilder.next;
         markConsumed(pBuild);
       }
+    }
+    // Review B-165: Fence player-authored `Sys` surfaces (`+jobs`/`+job`, `+notes`, `+party`, `+intel`)
+    // from chat-offer chip extraction and unfenced voyage/tow/clamp state transitions.
+    if (consumedPlayerAuthoredSys) {
+      if (this.activeModal !== null && trimmed.length > 0 && !consumedBySilentQuery) {
+        this.#pushModalLine(trimmed);
+      }
+      return { consumedBySilentQuery };
     }
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
@@ -1729,6 +1793,11 @@ export class TacsimPortStore {
   }
 
   refreshFieldAndRigs(force = false): void {
+    // Review B-162: Never auto-send `+field`/`+tv` while a friendly-fire void offer is pending,
+    // because any command advances server `SessionStat::prev_input` and irrevocably expires the offer.
+    if (!force && this.fieldAndRigs.friendlyFireVoidPending) {
+      return;
+    }
     this.#dispatchUiQuery("+field", force);
     this.#dispatchUiQuery("+tv", force);
   }
@@ -2400,10 +2469,10 @@ export class TacsimPortStore {
   }
 
   resetSelfAvatar(): void {
-    const def = createDefaultAvatar(this.selfAvatar.archetype);
+    const def = createDefaultAvatar("trooper_f");
     this.selfAvatar = def;
     this.avatarSyncedWire = null;
-    saveLocalAvatar(def, this.#hooks.selfCharacterId());
+    clearLocalAvatar(this.#hooks.selfCharacterId());
     this.#hooks.sendCommand("+avatar/reset");
   }
 
@@ -2425,6 +2494,11 @@ export class TacsimPortStore {
         this.avatarSyncedWire = encodeAvatarSpec(parsed);
         saveLocalAvatar(parsed, selfId);
       }
+    } else if ("self_avatar" in obj && obj["self_avatar"] === null) {
+      // Review B-166: Server sends `"self_avatar": null` for default/reset avatars (`avatar.rs:441`).
+      this.selfAvatar = createDefaultAvatar("trooper_f");
+      this.avatarSyncedWire = null;
+      clearLocalAvatar(selfId);
     }
 
     const avatarsObj = asObj(obj["avatars"]);
@@ -2457,7 +2531,10 @@ export class TacsimPortStore {
             this.avatarSyncedWire = encodeAvatarSpec(parsed);
             saveLocalAvatar(parsed, selfId);
           } else {
+            // Review B-166: Server `+avatar/reset` broadcasts `updates[self] = null`.
+            this.selfAvatar = createDefaultAvatar("trooper_f");
             this.avatarSyncedWire = null;
+            clearLocalAvatar(selfId);
           }
           continue;
         }

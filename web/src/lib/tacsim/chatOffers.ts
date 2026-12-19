@@ -379,7 +379,7 @@ export function isBackgroundUiQuery(cmd: string): boolean {
  */
 export function shouldAlwaysShowSysInScrollback(plainLine: string): boolean {
   if (!plainLine || !plainLine.trim()) return false;
-  return /\b(?:refused|cannot|error|clearance granted|berth clamps|docked at|settled on the pad|fired|launched torpedo)\b/i.test(
+  return /\b(?:refused|cannot|error|clearance granted|berth clamps|docked at|settled on the pad|fired|launched torpedo|doing that too fast|too many commands queued|too many actions are committing|still committing)\b/i.test(
     plainLine,
   );
 }

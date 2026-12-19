@@ -254,11 +254,18 @@ function foldSingleLine(
   }
   if (
     trimmed.startsWith("Retail tariff v") ||
-    trimmed.startsWith("No paid service composed")
+    trimmed.startsWith("No paid service composed") ||
+    trimmed.startsWith("Exchange charter capitalization pending")
   ) {
     const cut = trimmed.toLowerCase().indexOf("+relay/outbox");
     const clean = cut > 0 ? trimmed.slice(0, cut).trim() : trimmed;
-    return { next: { ...state, relayTariffLine: clean }, changed: true };
+    const merged =
+      trimmed.startsWith("Exchange charter capitalization pending")
+        ? state.relayTariffLine
+          ? `${clean} ${state.relayTariffLine}`
+          : clean
+        : clean;
+    return { next: { ...state, relayTariffLine: merged }, changed: true };
   }
 
   const rl = RELAY_LINK_RE.exec(trimmed);
@@ -313,6 +320,18 @@ function foldSingleLine(
       if (lower.startsWith("waiting for you:")) {
         const copy = state.tenancies.slice();
         copy[idx] = { ...cur, pendingNotice: trimmed.slice("waiting for you:".length).trim() };
+        return { next: { ...state, tenancies: copy }, changed: true };
+      }
+      // Review B-185: Consume `+home` indented `funding:`, `inspection:`, `defaults:`, `notice:` lines cleanly.
+      if (
+        lower.startsWith("funding:") ||
+        lower.startsWith("inspection:") ||
+        lower.startsWith("defaults:") ||
+        lower.startsWith("notice:")
+      ) {
+        const copy = state.tenancies.slice();
+        const extra = cur.pendingNotice ? `${cur.pendingNotice} · ${trimmed}` : trimmed;
+        copy[idx] = { ...cur, pendingNotice: extra };
         return { next: { ...state, tenancies: copy }, changed: true };
       }
       return { next: state, changed: false };

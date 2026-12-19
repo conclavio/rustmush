@@ -781,7 +781,7 @@ namespace TacSim.UI
         public bool IsSpaceDecoupledSnapshot => _spaceDecoupled;
         public string SpaceDecoupleButtonLabelSnapshot => _spaceDecoupleLabel != null ? _spaceDecoupleLabel.text : string.Empty;
         public bool IsAutoFireOddsArmedHighlight { get; private set; }
-        public void ObserveSpaceSysLine(string plainLine)
+        public void ObserveSpaceSysLine(string plainLine, string selfActorName = null)
         {
             if (string.IsNullOrWhiteSpace(plainLine)) return;
             string trimmed = plainLine.Trim();
@@ -849,9 +849,17 @@ namespace TacSim.UI
             }
             else if (low.Contains(" now holds `"))
             {
+                // Review B-164 (B-22 parity): Server emits `{actor} now holds \`{station}\` on {ship}.`
+                // to the whole bridge. Only update the local HUD seat pill when the actor is "You"
+                // or matches our active character name.
+                int holdsIdx = low.IndexOf(" now holds `", StringComparison.Ordinal);
+                string actorPrefix = holdsIdx > 0 ? trimmed.Substring(0, holdsIdx).Trim() : string.Empty;
+                bool isSelfActor = string.Equals(actorPrefix, "You", StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrWhiteSpace(selfActorName) &&
+                     string.Equals(actorPrefix, selfActorName.Trim(), StringComparison.OrdinalIgnoreCase));
                 int bt1 = trimmed.IndexOf('`');
                 int bt2 = bt1 >= 0 ? trimmed.IndexOf('`', bt1 + 1) : -1;
-                if (bt2 > bt1 + 1)
+                if (isSelfActor && bt2 > bt1 + 1)
                 {
                     string seat = trimmed.Substring(bt1 + 1, bt2 - bt1 - 1).Trim().ToLowerInvariant();
                     if (seat == "command" || seat == "helm" || seat == "tactical" ||
@@ -7699,9 +7707,9 @@ namespace TacSim.UI
         /// Parses authoritative `SIM HISTORY` rows (`  #42  red wins [hold]  3m12s  4 v 4 ...`)
         /// into clickable `sim replay <id>` quick-launch pills inside the Simulator Selector Console.
         /// </summary>
-        public void IngestSimHistoryOutput(string plainText)
+        public bool IngestSimHistoryOutput(string plainText)
         {
-            if (string.IsNullOrWhiteSpace(plainText)) return;
+            if (string.IsNullOrWhiteSpace(plainText)) return false;
             string[] lines = plainText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
             bool changed = false;
 
@@ -7752,6 +7760,7 @@ namespace TacSim.UI
                     _parsedHistoryMatches.RemoveRange(MaxRecentReplayPills, _parsedHistoryMatches.Count - MaxRecentReplayPills);
                 RefreshRecentReplayPills();
             }
+            return changed;
         }
 
         private void RefreshRecentReplayPills()

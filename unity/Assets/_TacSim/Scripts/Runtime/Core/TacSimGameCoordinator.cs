@@ -712,7 +712,7 @@ namespace TacSim.Core
                         _activeAvatarProfile.SwitchArchetype(preset);
                     if (Player != null && Player.VisualSpawner != null)
                         Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
-                    _activeAvatarProfile.SaveLocal();
+                    _activeAvatarProfile.SaveLocal(ActiveAvatarCharacterKey);
                     Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Switched 3D avatar rig to <b>{TacSimAvatarProfile.GetArchetypeLabel(preset)}</b>.");
                 };
                 Hud.CharacterSheet.OnAvatarProfilePreviewed += profile =>
@@ -728,7 +728,7 @@ namespace TacSim.Core
                     if (profile == null) return;
                     _activeAvatarProfile = profile.Clone();
                     _activeAvatarPreset = _activeAvatarProfile.Archetype;
-                    _activeAvatarProfile.SaveLocal();
+                    _activeAvatarProfile.SaveLocal(ActiveAvatarCharacterKey);
                     if (Player != null && Player.VisualSpawner != null)
                         Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
                     string wire = _activeAvatarProfile.ToWireSpec();
@@ -740,7 +740,7 @@ namespace TacSim.Core
                 Hud.CharacterSheet.OnAvatarProfileResetRequested += () =>
                 {
                     _activeAvatarProfile = TacSimAvatarProfile.CreateDefault(_activeAvatarPreset);
-                    _activeAvatarProfile.SaveLocal();
+                    TacSimAvatarProfile.ClearLocal(ActiveAvatarCharacterKey);
                     if (Player != null && Player.VisualSpawner != null)
                         Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
                     if (_ws != null && _ws.IsConnected)
@@ -1160,6 +1160,49 @@ namespace TacSim.Core
             };
         }
 
+        private string ActiveAvatarCharacterKey =>
+            !string.IsNullOrEmpty(_ws?.ActiveCharacter?.Id)
+                ? _ws.ActiveCharacter.Id
+                : _pendingAvatarCharacterKey;
+        private string _pendingAvatarCharacterKey = string.Empty;
+
+        private void ResetSelfAvatarToDefault(string characterId, bool clearLocalPrefs, bool markSynced)
+        {
+            _activeAvatarProfile = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarTrooperFemale);
+            _activeAvatarPreset = _activeAvatarProfile.Archetype;
+            if (clearLocalPrefs)
+                TacSimAvatarProfile.ClearLocal(characterId);
+            Player?.VisualSpawner?.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
+            Hud?.CharacterSheet?.SetAvatarProfile(_activeAvatarProfile, markSynced: markSynced);
+        }
+
+        private static bool IsLikelySilentTradeModalReplyLine(string trimmed)
+        {
+            if (string.IsNullOrEmpty(trimmed)) return false;
+            return trimmed.StartsWith("The works here:", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("The yard here:", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Order ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Quote ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Contract ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Haul ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Escort ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("No ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Nothing ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Open ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Recent ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Showing ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Bay ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Core ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Debt", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("You owe", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("You hold no", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Shipyard:", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Works:", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Slots:", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Listing ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("#", StringComparison.Ordinal);
+        }
+
         private enum MailReadFenceState { Idle = 0, Header = 1, Body = 2 }
 
         private struct PendingSysQueryWindow
@@ -1173,7 +1216,6 @@ namespace TacSim.Core
         private readonly TacSimBatchCommandQueue _coordinatorBatchQueue = new TacSimBatchCommandQueue();
         public TacSimBatchCommandQueue CoordinatorBatchQueueForTests => _coordinatorBatchQueue;
         private bool _awaitingAppendedTradePage;
-        private float _silentUiQueryUntilUnscaled;
         private float _lastVisibleCommandUnscaled = -100f;
         private readonly Dictionary<string, PendingSysQueryWindow> _pendingSysQueries =
             new Dictionary<string, PendingSysQueryWindow>(StringComparer.Ordinal);
@@ -1187,7 +1229,7 @@ namespace TacSim.Core
         private static readonly System.Text.RegularExpressions.Regex RxRecapHeader =
             new System.Text.RegularExpressions.Regex(@"^Recap of .+ \(scene #\d+\)", System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
-        private void RecordOutboundPendingParsers(string cmd, bool isSilent)
+        internal void RecordOutboundPendingParsers(string cmd, bool isSilent)
         {
             if (string.IsNullOrWhiteSpace(cmd)) return;
             string trimmed = cmd.Trim();
@@ -1203,11 +1245,12 @@ namespace TacSim.Core
                 _pendingSysQueries[fam] = new PendingSysQueryWindow { ExpiresAtUnscaled = expires, Silent = keepSilent };
             }
 
-            if (head == "+party" || head.StartsWith("+party/") || head == "+law" || head.StartsWith("+law/") || head == "+hull/box" || head == "+notes" || head == "+note")
+            // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
+            if (head == "+party" || head.StartsWith("+party/") || head == "+law" || head.StartsWith("+law/") || head == "+hull/box" || head == "+notes" || head == "+note" || head.StartsWith("+note/"))
                 Arm("squadAndLog");
-            else if (head == "+home" || head.StartsWith("+home/") || head == "+stations" || head == "+relay" || head.StartsWith("+relay/"))
+            else if (head == "+home" || head.StartsWith("+home/") || head == "+guest" || head.StartsWith("+guest/") || head == "+stations" || head == "+focus" || head.StartsWith("+focus/") || head == "+relay" || head.StartsWith("+relay/"))
                 Arm("quartersAndRelay");
-            else if (head == "+travel" || head.StartsWith("+travel/") || head == "+stakeout" || head.StartsWith("+stakeout/") || head == "+seat" || head.StartsWith("+seat/") || head == "+orders" || head == "+order")
+            else if (head == "+travel" || head.StartsWith("+travel/") || head == "+stakeout" || head.StartsWith("+stakeout/") || head == "+intercept" || head.StartsWith("+intercept/") || head == "+seat" || head.StartsWith("+seat/") || head == "+orders" || head.StartsWith("+orders/") || head == "+order" || head == "+crewcall" || head.StartsWith("+crewcall/"))
                 Arm("travelSeatsOrders");
             else if (head == "+relaypair" || head.StartsWith("+relaypair/") || head == "+relayfleet" || head.StartsWith("+relayfleet/") || head == "+muster" || head.StartsWith("+muster/"))
                 Arm("relayFoundryMuster");
@@ -1225,6 +1268,16 @@ namespace TacSim.Core
                 Arm("simHistory");
             else if (head == "+quest" || head.StartsWith("+quest/"))
                 Arm("quests");
+            else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/"))
+                Arm("tradeMarket");
+            else if (head == "+ship" || head.StartsWith("+ship/"))
+                Arm("sailingOrders");
+            else if (head == "+coop" || head.StartsWith("+coop/") || head == "+credit" || head.StartsWith("+credit/") || head == "+license" || head.StartsWith("+license/"))
+                Arm("coopCredit");
+            else if (head == "+mine" || head.StartsWith("+mine/") || head == "+claim" || head.StartsWith("+claim/") || head == "+registry" || head.StartsWith("+registry/"))
+                Arm("miningClaims");
+            else if (head == "+helm" || head.StartsWith("+helm/") || head == "+tac" || head.StartsWith("+tac/") || head == "+salvage" || head.StartsWith("+salvage/"))
+                Arm("spaceHelm");
         }
 
         private bool TryGetPendingParser(string fam, out bool isSilent)
@@ -1304,6 +1357,7 @@ namespace TacSim.Core
         private float _nextUnitFrameSyncAt;
         private PlayerAvatarPreset _activeAvatarPreset = PlayerAvatarPreset.StellarTrooperFemale;
         private TacSimAvatarProfile _activeAvatarProfile = TacSimAvatarProfile.CreateDefault();
+        internal TacSimAvatarProfile ActiveAvatarProfileForTests => _activeAvatarProfile;
 
         private void PlotStationWayfinderRoute(string targetRoomEntry, bool autoWalk, bool isQuestObjective = false)
         {
@@ -3271,8 +3325,9 @@ namespace TacSim.Core
                 _contentSync.InitializeDiskCacheForServer(session.BaseHttpUrl);
 
                 Hud.SetLoginStatus($"Attaching WebSocket to <b>{safeChar}</b>...");
+                _pendingAvatarCharacterKey = chosen.Key ?? string.Empty;
                 _activeAvatarPreset = avatar;
-                _activeAvatarProfile = TacSimAvatarProfile.LoadLocalOrDefault(avatar);
+                _activeAvatarProfile = TacSimAvatarProfile.LoadLocalOrDefault(avatar, chosen.Key);
                 if (_activeAvatarProfile.Archetype != avatar)
                     _activeAvatarProfile.SwitchArchetype(avatar);
                 Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
@@ -5027,6 +5082,7 @@ namespace TacSim.Core
                 if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
                 if (Audio != null) Audio.PlayRadarScanPing();
                 SetCameraMode(CameraRigMode.OrbitalExterior);
+                RecordOutboundPendingParsers("+mine/ping", isSilent: false);
                 if (_ws != null && _ws.IsConnected) _ws.SendLine("+mine/ping");
                 else LogDisconnectedCommandNotice();
                 return;
@@ -5035,6 +5091,7 @@ namespace TacSim.Core
             {
                 if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
                 if (Audio != null) Audio.PlayUiClick();
+                RecordOutboundPendingParsers("+mine/status", isSilent: false);
                 if (_ws != null && _ws.IsConnected) _ws.SendLine("+mine/status");
                 else LogDisconnectedCommandNotice();
                 return;
@@ -5043,6 +5100,7 @@ namespace TacSim.Core
             {
                 if (Audio != null) Audio.PlayUiClick();
                 string licCmd = cmd == "space:license_buy" ? "+license/buy go" : "+license";
+                RecordOutboundPendingParsers(licCmd, isSilent: false);
                 if (_ws != null && _ws.IsConnected) _ws.SendLine(licCmd);
                 else LogDisconnectedCommandNotice();
                 return;
@@ -5061,8 +5119,10 @@ namespace TacSim.Core
                     if (Audio != null) Audio.PlayUiClick();
                     SpaceStage.NotifyApproachOrdered(rId);
                     RefreshOrbitalReadout();
+                    string approachCmd = $"+helm/approach {rId}";
+                    RecordOutboundPendingParsers(approachCmd, isSilent: false);
                     if (_ws != null && _ws.IsConnected)
-                        _ws.SendLine($"+helm/approach {rId}");
+                        _ws.SendLine(approachCmd);
                     else
                         LogDisconnectedCommandNotice();
                     return;
@@ -5094,6 +5154,7 @@ namespace TacSim.Core
                     else Audio.PlayUiClick();
                 }
                 SetCameraMode(CameraRigMode.OrbitalExterior);
+                RecordOutboundPendingParsers(wireCmd, isSilent: false);
                 if (_ws != null && _ws.IsConnected)
                     _ws.SendLine(wireCmd);
                 else
@@ -5116,6 +5177,7 @@ namespace TacSim.Core
                     if (MushProtocol.TryValidateSafeCommandToken(rawFam, out string safeFam))
                         stakeCmd = $"+mine/stake {stakeRock.ToUpperInvariant()} {safeFam}";
                 }
+                RecordOutboundPendingParsers(stakeCmd, isSilent: false);
                 if (_ws != null && _ws.IsConnected)
                     _ws.SendLine(stakeCmd);
                 else
@@ -5131,8 +5193,10 @@ namespace TacSim.Core
                     Hud.AppendLogLine("<color=#FFAA55>[MINING]</color> Select an orbital rock (`A`, `B`, or `C`) before contesting a claim.");
                     return;
                 }
+                string contestCmd = TacSimSpaceCombatTactics.BuildMineContestCommand(contestRock);
+                RecordOutboundPendingParsers(contestCmd, isSilent: false);
                 if (_ws != null && _ws.IsConnected)
-                    _ws.SendLine(TacSimSpaceCombatTactics.BuildMineContestCommand(contestRock));
+                    _ws.SendLine(contestCmd);
                 else
                     LogDisconnectedCommandNotice();
                 return;
@@ -5144,8 +5208,10 @@ namespace TacSim.Core
                 if (MushProtocol.TryValidateSafeCommandToken(rawTgt, out string tgt))
                 {
                     if (Audio != null) Audio.PlayRadarScanPing();
+                    string lockCmd = $"+tac/lock {tgt}";
+                    RecordOutboundPendingParsers(lockCmd, isSilent: false);
                     if (_ws != null && _ws.IsConnected)
-                        _ws.SendLine($"+tac/lock {tgt}");
+                        _ws.SendLine(lockCmd);
                     else
                         LogDisconnectedCommandNotice();
                     return;
@@ -5162,8 +5228,10 @@ namespace TacSim.Core
                 }
                 SetCameraMode(CameraRigMode.OrbitalExterior);
                 string kind = cmd == "space:tac_railgun" ? "railgun" : (cmd == "space:tac_torp" ? "torp" : "beam");
+                string tacCmd = $"+tac/{kind}";
+                RecordOutboundPendingParsers(tacCmd, isSilent: false);
                 if (_ws != null && _ws.IsConnected)
-                    _ws.SendLine($"+tac/{kind}");
+                    _ws.SendLine(tacCmd);
                 else
                     LogDisconnectedCommandNotice();
                 return;
@@ -5279,18 +5347,9 @@ namespace TacSim.Core
             bool effectiveSilent = isSilentQuery && (Time.unscaledTime - _lastVisibleCommandUnscaled >= 2.0f);
             RecordOutboundPendingParsers(cmd, effectiveSilent);
             string safeCmd = MushProtocol.EscapeUnityRichText(cmd);
-            if (isSilentQuery)
-            {
-                // Review B-46: Do not arm the silent suppression window right after a visible mutation command
-                // (e.g. QUEUE LOOP emitting `+ship/order ...` followed immediately by `+ship/orders`), or the
-                // visible command's own server replies would be swallowed.
-                if (effectiveSilent)
-                    _silentUiQueryUntilUnscaled = Time.unscaledTime + 2.0f;
-            }
-            else
+            if (!isSilentQuery)
             {
                 _lastVisibleCommandUnscaled = Time.unscaledTime;
-                _silentUiQueryUntilUnscaled = 0f;
                 Hud.AppendLogLine($"<color=#66CCFF>> {safeCmd}</color>");
             }
             if (Hud.IsModalOpen)
@@ -6294,7 +6353,7 @@ namespace TacSim.Core
             Hud?.InventoryModal?.BatchQueue.ObserveServerLine(plainLine, isError);
         }
 
-        private void HandleServerSystemLine(string plainLine, string richMarkup)
+        internal void HandleServerSystemLine(string plainLine, string richMarkup)
         {
             string trimmedLine = (plainLine ?? string.Empty).Trim();
 
@@ -6374,25 +6433,6 @@ namespace TacSim.Core
                 _inRecapStream = false;
             }
 
-            if (!string.IsNullOrEmpty(plainLine))
-            {
-                Hud.ObserveChatOfferLine(plainLine, null, signedOnly: false);
-                // Review B-150 / B-151 / B-152 / B-155: Drive all commit-paced batch queues centrally
-                // from authoritative server sys/error lines (never from local echoes or UI refreshes).
-                bool isErrorMarkup = !string.IsNullOrEmpty(richMarkup) &&
-                    (richMarkup.IndexOf("#FF55", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     richMarkup.IndexOf("#FF66", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     richMarkup.IndexOf("#E055", StringComparison.OrdinalIgnoreCase) >= 0);
-                NotifyBatchQueues(trimmedLine, isErrorMarkup);
-            }
-
-            bool wasSanitized = TacSimUiCommandSanitizer.TrySanitizeChatProse(plainLine, out string cleanPlain);
-            string display = wasSanitized
-                ? $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(cleanPlain)}</color>"
-                : (!string.IsNullOrEmpty(richMarkup)
-                    ? $"<color=#BBD8EE>{richMarkup}</color>"
-                    : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
-
             bool allowSquad = TryGetPendingParser("squadAndLog", out bool silentSquad);
             bool allowQuarters = TryGetPendingParser("quartersAndRelay", out bool silentQuarters);
             bool allowTravel = TryGetPendingParser("travelSeatsOrders", out bool silentTravel);
@@ -6404,40 +6444,115 @@ namespace TacSim.Core
             bool allowBuild = TryGetPendingParser("siteBuilder", out bool silentBuild);
             bool allowSimHist = TryGetPendingParser("simHistory", out bool silentSimHist);
             bool allowQuests = TryGetPendingParser("quests", out bool silentQuests);
+            bool allowTradeMarket = TryGetPendingParser("tradeMarket", out bool silentTradeMarket);
+            bool allowSailingOrders = TryGetPendingParser("sailingOrders", out bool silentSailingOrders);
+            bool allowCoopCredit = TryGetPendingParser("coopCredit", out bool silentCoopCredit);
+            bool allowMiningClaims = TryGetPendingParser("miningClaims", out bool silentMiningClaims);
 
+            // Review B-162: Always admit unsolicited server `+field` / friendly-fire void pushes
+            // even outside a pending query window, and never suppress them from Comms.
+            bool isUnsolicitedFieldPush = TacSimFieldAndRigsState.IsUnsolicitedFieldPushLine(trimmedLine);
+
+            // Review B-189: Only suppress when the SPECIFIC family that consumed the line is silent.
             bool consumedBySilentQuery = false;
+            bool consumedByPlayerAuthored = false;
             if (Hud.SocialModal != null)
             {
-                bool socialConsumed = Hud.SocialModal.IngestSystemLineScoped(
-                    plainLine, richMarkup, allowSquad, allowQuarters, allowTravel, allowRfm);
-                if (socialConsumed &&
-                    ((allowSquad && silentSquad) || (allowQuarters && silentQuarters) ||
-                     (allowTravel && silentTravel) || (allowRfm && silentRfm)))
-                    consumedBySilentQuery = true;
+                Hud.SocialModal.IngestSystemLineScoped(
+                    plainLine, richMarkup,
+                    allowSquad, silentSquad,
+                    allowQuarters, silentQuarters,
+                    allowTravel, silentTravel,
+                    allowRfm, silentRfm,
+                    out bool socialSilent,
+                    out bool socialPlayerAuthored);
+                if (socialSilent) consumedBySilentQuery = true;
+                if (socialPlayerAuthored) consumedByPlayerAuthored = true;
             }
             if (allowQuests && Hud.QuestJournal != null)
             {
-                Hud.QuestJournal.IngestServerOutput(plainLine, richMarkup);
-                if (silentQuests) consumedBySilentQuery = true;
+                bool qConsumed = Hud.QuestJournal.IngestServerOutput(plainLine, richMarkup);
+                if (qConsumed && silentQuests) consumedBySilentQuery = true;
             }
             if (Hud.SceneIntelModal != null)
             {
-                bool sceneConsumed = Hud.SceneIntelModal.IngestServerOutputScoped(
-                    plainLine, richMarkup, allowWorld, allowComp, allowSceneIntel, allowFieldRigs, allowBuild);
-                if (sceneConsumed &&
-                    ((allowWorld && silentWorld) || (allowComp && silentComp) ||
-                     (allowSceneIntel && silentSceneIntel) || (allowFieldRigs && silentFieldRigs) ||
-                     (allowBuild && silentBuild)))
-                    consumedBySilentQuery = true;
+                Hud.SceneIntelModal.IngestServerOutputScoped(
+                    plainLine, richMarkup,
+                    allowWorld, silentWorld,
+                    allowComp, silentComp,
+                    allowSceneIntel, silentSceneIntel,
+                    allowFieldRigs || isUnsolicitedFieldPush, allowFieldRigs && silentFieldRigs && !isUnsolicitedFieldPush,
+                    allowBuild, silentBuild,
+                    out bool sceneSilent,
+                    out bool scenePlayerAuthored);
+                if (sceneSilent) consumedBySilentQuery = true;
+                if (scenePlayerAuthored) consumedByPlayerAuthored = true;
             }
             if (allowSimHist && Hud.Overlays != null)
             {
-                Hud.Overlays.IngestSimHistoryOutput(plainLine);
-                if (silentSimHist) consumedBySilentQuery = true;
+                bool shConsumed = Hud.Overlays.IngestSimHistoryOutput(plainLine);
+                if (shConsumed && silentSimHist) consumedBySilentQuery = true;
             }
 
-            // Review B-25: Hide ONLY lines actively consumed by a pending silent query; never swallow
-            // unrelated arrivals ("You arrive at X.") or flood refusals via a blind 2-second timer.
+            // Review B-165: Player-authored Sys lines consumed by `+jobs`/`+job`, `+notes`, `+party`,
+            // or `+intel` must never feed chat-offer scraping, batch queues, or space/trade regexes.
+            if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
+            {
+                Hud.ObserveChatOfferLine(plainLine, null, signedOnly: false);
+                // Review B-150 / B-151 / B-152 / B-155: Drive all commit-paced batch queues centrally
+                // from authoritative server sys/error lines (never from local echoes or UI refreshes).
+                bool isErrorMarkup = !string.IsNullOrEmpty(richMarkup) &&
+                    (richMarkup.IndexOf("#FF55", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     richMarkup.IndexOf("#FF66", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     richMarkup.IndexOf("#E055", StringComparison.OrdinalIgnoreCase) >= 0);
+                NotifyBatchQueues(trimmedLine, isErrorMarkup);
+            }
+
+            bool prevUnderWayNar = TradeState != null && TradeState.HasActiveVoyage;
+            bool prevDockedNar = _hullIsDocked;
+            List<string> tradeFollowUps = null;
+            bool tradeMutated = false;
+            if (!consumedByPlayerAuthored && TradeState != null)
+            {
+                tradeMutated = TradeState.IngestServerLineScoped(
+                    plainLine, Time.time,
+                    allowMarket: allowTradeMarket,
+                    allowShipAndSailing: allowSailingOrders,
+                    allowCoopCredit: allowCoopCredit,
+                    allowMiningClaims: allowMiningClaims,
+                    out tradeFollowUps,
+                    out bool cMarket,
+                    out bool cSailing,
+                    out bool cCoop,
+                    out bool cMining);
+                if ((cMarket && silentTradeMarket) ||
+                    (cSailing && silentSailingOrders) ||
+                    (cCoop && silentCoopCredit) ||
+                    (cMining && silentMiningClaims))
+                {
+                    consumedBySilentQuery = true;
+                }
+            }
+
+            // Review B-163: Also suppress silent Trade Terminal modal query echoes (e.g. `+works`,
+            // `+yard`, `+market/jobs`, `+market/orders`, `+debts`, `+bay`, `+core`) while a silent
+            // `tradeMarket` query is pending and the modal is open, without hiding unrelated room notices.
+            if (!consumedBySilentQuery && allowTradeMarket && silentTradeMarket && Hud.IsModalOpen &&
+                (IsLikelySilentTradeModalReplyLine(trimmedLine) ||
+                 (plainLine != null && plainLine.StartsWith("  ", StringComparison.Ordinal))))
+            {
+                consumedBySilentQuery = true;
+            }
+
+            bool wasSanitized = TacSimUiCommandSanitizer.TrySanitizeChatProse(plainLine, out string cleanPlain);
+            string display = wasSanitized
+                ? $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(cleanPlain)}</color>"
+                : (!string.IsNullOrEmpty(richMarkup)
+                    ? $"<color=#BBD8EE>{richMarkup}</color>"
+                    : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
+
+            // Review B-25 & B-190: Hide ONLY lines actively consumed by a pending silent query; never swallow
+            // unrelated arrivals, combat events, or server flood/queue refusals.
             bool suppressCommsSpam = consumedBySilentQuery &&
                 !TacSimUiCommandSanitizer.ShouldAlwaysShowInComms(plainLine);
             if (!suppressCommsSpam)
@@ -6445,8 +6560,8 @@ namespace TacSim.Core
             if (Hud.IsModalOpen)
                 Hud.AppendModalResponseLine(display);
 
-            // Trigger surface/orbital action VFX only upon authoritative server outcome lines!
-            if (!string.IsNullOrEmpty(plainLine))
+            // Trigger surface/orbital action VFX and space sys telemetry only for non-player-authored lines.
+            if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
             {
                 if (SurfaceStage != null && SurfaceStage.IsExcursionActive)
                 {
@@ -6472,24 +6587,22 @@ namespace TacSim.Core
                     }
                 }
 
-                Hud?.Overlays?.ObserveSpaceSysLine(plainLine);
+                // Review B-164: Scope bridge seat updates to the active local character name.
+                Hud?.Overlays?.ObserveSpaceSysLine(plainLine, _ws?.ActiveCharacter?.Name);
                 if (TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(plainLine, out var spaceEv))
                 {
                     DispatchSpaceCombatEventFeedback(spaceEv);
                 }
             }
 
-            if (_isAboardShip) ShipInterior.UpdateGaugeText(plainLine);
-            else StationWorld.AppendBoardLine(plainLine);
+            if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
+            else StationWorld?.AppendBoardLine(plainLine);
 
-            bool prevUnderWayNar = TradeState != null && TradeState.HasActiveVoyage;
-            bool prevDockedNar = _hullIsDocked;
-            if (TradeState != null && TradeState.IngestServerLine(plainLine, Time.time, out var followUps) &&
-                followUps != null && _ws != null && _ws.IsConnected)
+            if (tradeMutated && tradeFollowUps != null && _ws != null && _ws.IsConnected)
             {
-                for (int i = 0; i < followUps.Count; i++)
+                for (int i = 0; i < tradeFollowUps.Count; i++)
                 {
-                    string nextCmd = followUps[i];
+                    string nextCmd = tradeFollowUps[i];
                     if (nextCmd == "ui:refresh_trade")
                     {
                         RequestPortTradeRefresh();
@@ -6498,7 +6611,7 @@ namespace TacSim.Core
                     _ws.SendLine(nextCmd);
                 }
             }
-            if (TradeState != null)
+            if (!consumedByPlayerAuthored && TradeState != null)
             {
                 bool nowUnderWayNar = TradeState.HasActiveVoyage;
                 if (nowUnderWayNar != prevUnderWayNar)
@@ -6512,17 +6625,27 @@ namespace TacSim.Core
         public void ApplyServerAvatarPanel(JsonNode data)
         {
             if (data == null || !data.IsObject) return;
-            string selfId = data.Str("self_id", _ws?.ActiveCharacter?.Id ?? string.Empty);
+            string selfId = data.Str("self_id", ActiveAvatarCharacterKey);
+            if (!string.IsNullOrEmpty(selfId))
+                _pendingAvatarCharacterKey = selfId;
 
-            // Keyframe: self_avatar + room avatars map
-            string selfSpec = data.Str("self_avatar", string.Empty);
-            if (!string.IsNullOrEmpty(selfSpec) && TacSimAvatarProfile.TryParse(selfSpec, out var parsedSelf))
+            // Review B-166: Keyframe `self_avatar` may be `null` for default avatars or after `+avatar/reset`.
+            if (data.ContainsKey("self_avatar"))
             {
-                _activeAvatarProfile = parsedSelf;
-                _activeAvatarPreset = parsedSelf.Archetype;
-                _activeAvatarProfile.SaveLocal();
-                Player?.VisualSpawner?.BuildAvatarVisual(AssetCatalog, parsedSelf);
-                Hud?.CharacterSheet?.SetAvatarProfile(parsedSelf, markSynced: true);
+                var selfNode = data["self_avatar"];
+                string selfSpec = (selfNode != null && !selfNode.IsNull) ? selfNode.AsString(string.Empty) : string.Empty;
+                if (!string.IsNullOrEmpty(selfSpec) && TacSimAvatarProfile.TryParse(selfSpec, out var parsedSelf))
+                {
+                    _activeAvatarProfile = parsedSelf;
+                    _activeAvatarPreset = parsedSelf.Archetype;
+                    _activeAvatarProfile.SaveLocal(selfId);
+                    Player?.VisualSpawner?.BuildAvatarVisual(AssetCatalog, parsedSelf);
+                    Hud?.CharacterSheet?.SetAvatarProfile(parsedSelf, markSynced: true);
+                }
+                else
+                {
+                    ResetSelfAvatarToDefault(selfId, clearLocalPrefs: true, markSynced: true);
+                }
             }
 
             var avatarsMap = data["avatars"]?.AsObject();
@@ -6532,7 +6655,7 @@ namespace TacSim.Core
                 foreach (var kv in avatarsMap)
                 {
                     if (string.IsNullOrEmpty(kv.Key)) continue;
-                    string spec = kv.Value != null ? kv.Value.AsString(string.Empty) : string.Empty;
+                    string spec = (kv.Value != null && !kv.Value.IsNull) ? kv.Value.AsString(string.Empty) : string.Empty;
                     TacSimAvatarProfile parsed = null;
                     if (!string.IsNullOrEmpty(spec))
                         TacSimAvatarProfile.TryParse(spec, out parsed);
@@ -6542,6 +6665,7 @@ namespace TacSim.Core
                         {
                             _activeAvatarProfile = parsed;
                             _activeAvatarPreset = parsed.Archetype;
+                            _activeAvatarProfile.SaveLocal(selfId);
                             Player?.VisualSpawner?.BuildAvatarVisual(AssetCatalog, parsed);
                             Hud?.CharacterSheet?.SetAvatarProfile(parsed, markSynced: true);
                         }
@@ -6574,9 +6698,13 @@ namespace TacSim.Core
                         {
                             _activeAvatarProfile = parsed;
                             _activeAvatarPreset = parsed.Archetype;
-                            _activeAvatarProfile.SaveLocal();
+                            _activeAvatarProfile.SaveLocal(selfId);
                             Player?.VisualSpawner?.BuildAvatarVisual(AssetCatalog, parsed);
                             Hud?.CharacterSheet?.SetAvatarProfile(parsed, markSynced: true);
+                        }
+                        else
+                        {
+                            ResetSelfAvatarToDefault(selfId, clearLocalPrefs: true, markSynced: true);
                         }
                         continue;
                     }

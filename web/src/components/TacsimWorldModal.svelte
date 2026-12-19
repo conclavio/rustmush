@@ -81,6 +81,8 @@
   let buildAnswerDrafts = $state<Record<number, string>>({});
   let armedWithdrawId = $state("");
   let armedPayFineId = $state("");
+  // Review B-206: 2-click safety confirmation for destructive `+timestop/leave` and `+timestop/end`.
+  let armedSceneAction = $state<"" | "leave" | "end">("");
 
   const BUILD_KIND_PRESETS = ["shop", "park", "house", "cantina", "workshop", "office"] as const;
 
@@ -88,6 +90,7 @@
     armedClearIntel = false;
     armedWithdrawId = "";
     armedPayFineId = "";
+    armedSceneAction = "";
     if (activeTab === "compliance") {
       app.tacsim.refreshComplianceAndTickets(true);
     } else if (activeTab === "scene") {
@@ -106,6 +109,7 @@
     armedClearIntel = false;
     armedWithdrawId = "";
     armedPayFineId = "";
+    armedSceneAction = "";
     if (tab === "compliance") {
       app.tacsim.refreshComplianceAndTickets(false);
     } else if (tab === "scene") {
@@ -158,6 +162,15 @@
   }
 
   function runTimestop(action: TimestopAction): void {
+    if (action === "leave" || action === "end") {
+      if (armedSceneAction !== action) {
+        armedSceneAction = action;
+        return;
+      }
+      armedSceneAction = "";
+    } else {
+      armedSceneAction = "";
+    }
     onCmd(buildTimestopCommand(action));
     setTimeout(() => app.tacsim.refreshSceneAndRecap(), 300);
   }
@@ -607,7 +620,9 @@
                     <div class="wm-work-card">
                       <div class="wm-work-info">
                         <div class="wm-work-head">
-                          <span class="wm-badge">{offer.kind === "haul" ? "Haul" : "Escort"} #{offer.jobId}</span>
+                          <span class="wm-badge">
+                            {offer.kind === "haul" ? "Haul" : offer.kind === "bid" ? "Bid" : "Escort"} #{offer.jobId}
+                          </span>
                           <span class="wm-work-pay">{offer.pay}</span>
                         </div>
                         <div class="wm-card-sub">{offer.summary} · At {offer.venue}</div>
@@ -617,7 +632,7 @@
                         class="wm-btn-accent"
                         onclick={() => acceptOpWork(offer)}
                       >
-                        Accept
+                        {offer.kind === "bid" ? "Sell All" : "Accept"}
                       </button>
                     </div>
                   {/each}
@@ -1010,10 +1025,10 @@
                   Rewind
                 </button>
                 <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("leave")}>
-                  Leave
+                  {armedSceneAction === "leave" ? "Confirm Leave?" : "Leave"}
                 </button>
                 <button type="button" class="wm-btn-close" onclick={() => runTimestop("end")}>
-                  End Scene
+                  {armedSceneAction === "end" ? "Confirm End Scene?" : "End Scene"}
                 </button>
               </div>
             </div>

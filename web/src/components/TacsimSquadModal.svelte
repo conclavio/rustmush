@@ -113,6 +113,8 @@
   let armedLockMusterOp = $state("");
   let armedLeaveTenancyId = $state("");
   let armedPartyAction = $state("");
+  // Review B-206: 2-click safety confirmation for lethal `+field/fire`.
+  let armedFieldFire = $state(false);
   let actionHint = $state("");
 
   const squad = $derived(app.tacsim.squadAndLog);
@@ -187,7 +189,27 @@
     actionHint = "";
     armedLeaveTenancyId = "";
     armedPartyAction = "";
+    armedFieldFire = false;
     refreshCurrentTab(tab, false);
+  }
+
+  function handleFieldOpenFire(): void {
+    const cmd = buildFieldFireContactCommand(fieldBearing, fieldBand || null);
+    if (!cmd) {
+      actionHint = "Pick a bearing.";
+      return;
+    }
+    if (!armedFieldFire) {
+      armedFieldFire = true;
+      actionHint = `Opening fire on bearing ${fieldBearing} risks faction standing. Click Confirm Fire to proceed.`;
+      return;
+    }
+    armedFieldFire = false;
+    actionHint = "";
+    // Review B-162: Never follow `+field/fire` with an automatic `+field`/`+tv` refresh;
+    // the server pushes `FIELD_OPENED`/`VOID_OFFERED` unsolicited and expires a friendly-fire
+    // void offer on the very next command.
+    onCmd(cmd);
   }
 
   function handleLeaveParty(partyId: string): void {
@@ -306,6 +328,7 @@
         onclick={() => {
           armedPartyAction = "";
           armedLeaveTenancyId = "";
+          armedFieldFire = false;
           refreshCurrentTab(activeTab, true);
         }}
       >
@@ -1531,14 +1554,9 @@
             <button
               type="button"
               class="sq-btn danger"
-              onclick={() =>
-                runAndRefresh(
-                  buildFieldFireContactCommand(fieldBearing, fieldBand || null),
-                  "field",
-                  "Pick a bearing.",
-                )}
+              onclick={handleFieldOpenFire}
             >
-              Open Fire
+              {armedFieldFire ? "Confirm Fire?" : "Open Fire"}
             </button>
           </div>
         </div>

@@ -685,12 +685,13 @@ export class GameApp {
     this.requests.clear();
     this.notifications.clear();
     this.presence.clear();
+    // Review B-166: Clear session BEFORE tacsim so tacsim.clear() never reloads the prior character's avatar.
+    this.session.clear();
     this.tacsim.clear();
     this.quests.reset();
     this.sceneFrame = null;
     this.paletteEntries = [];
     this.paletteSelected = 0;
-    this.session.clear();
     this.roomView = null;
     this.disconnectReason = null;
     this.#pending.clear();

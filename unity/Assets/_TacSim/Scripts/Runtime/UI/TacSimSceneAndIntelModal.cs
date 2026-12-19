@@ -219,12 +219,22 @@ namespace TacSim.UI
         private Button _fieldVoidBtn;
         private string _selectedBearing = "n";
         private string _selectedPartyLetter = "B";
+        private int _selectedRigSlot = 1;
         private Text _fieldSelectionText;
         private Text _rigsSummaryText;
         private Button _rigSignLeaseBtn;
         private Button _rigConfirmReturnBtn;
         private Button _rigQuietBtn;
         private Text _rigQuietBtnLabel;
+        private Button _rigSlotCycleBtn;
+        private Text _rigSlotCycleBtnLabel;
+        private Text _rigBoardBtnLabel;
+        private Text _rigLeaveBtnLabel;
+        private Text _rigReturnBtnLabel;
+        private Button _rigBayOutBtn;
+
+        private const float AutoRefreshCooldownSeconds = 2.5f;
+        private readonly float[] _lastAutoRefreshAt = { -100f, -100f, -100f, -100f, -100f, -100f, -100f, -100f };
 
         // Tab 7: Wave W Worldgen Site Builder (+build/*)
         private readonly TacSimWorldgenBuilderState _siteBuilder = new TacSimWorldgenBuilderState();
@@ -1147,9 +1157,9 @@ namespace TacSim.UI
             var fPane = CreatePanel(body, "FieldRoePane", new Vector2(0f, 0f), new Vector2(0.49f, 1f), new Vector2(0f, 4f), new Vector2(-4f, 0f), new Color(0.03f, 0.06f, 0.11f, 0.94f));
             var fTitle = CreateText(fPane.transform, "TACTICAL GROUND FIELD & ROE", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.72f, 0.44f));
             SetRect(fTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.54f, 1f), new Vector2(10f, -26f), new Vector2(-4f, -4f));
-            var fRefBtn = CreateButton(fPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestFieldAndRigsRefresh);
+            var fRefBtn = CreateButton(fPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), () => RequestFieldAndRigsRefresh(force: true));
             SetRect(fRefBtn.GetComponent<RectTransform>(), new Vector2(0.55f, 1f), new Vector2(0.75f, 1f), new Vector2(2f, -26f), new Vector2(-2f, -4f));
-            _fieldVoidBtn = CreateButton(fPane.transform, "VOID FF", new Color(0.56f, 0.18f, 0.22f), () => { OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildFieldVoidCommand()); RequestFieldAndRigsRefresh(); });
+            _fieldVoidBtn = CreateButton(fPane.transform, "VOID FF", new Color(0.56f, 0.18f, 0.22f), () => { OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildFieldVoidCommand()); RequestFieldAndRigsRefresh(force: true); });
             SetRect(_fieldVoidBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-8f, -4f));
 
             _fieldSummaryText = CreateText(fPane.transform, "Click REFRESH to inspect tactical field status and party ROE marks.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
@@ -1181,8 +1191,10 @@ namespace TacSim.UI
                 if (string.IsNullOrEmpty(cmd)) return;
                 if (!ConsumeOrArmConfirm($"field_fire:{brg}", _fieldOpenFireBtn, "OPEN FIRE", "CONFIRM FIRE"))
                     return;
+                // Review B-162: Do NOT immediately fire `+field`/`+tv` behind `+field/fire` —
+                // if friendly fire occurs, the server pushes VOID_OFFERED unsolicited and any
+                // follow-up command expires the void offer before the player can accept it.
                 OnCommandRequested?.Invoke(cmd);
-                RequestFieldAndRigsRefresh();
             });
 
             var ptyRow = CreatePanel(fPane.transform, "PartyRoeRow", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 6f), new Vector2(-8f, 36f), Color.clear);
@@ -1201,16 +1213,19 @@ namespace TacSim.UI
 
             // Right: Dray-P Terrain Vehicle Rig Bay (+tv)
             var rPane = CreatePanel(body, "TvRigBayPane", new Vector2(0.50f, 0f), new Vector2(1f, 1f), new Vector2(4f, 4f), Vector2.zero, new Color(0.03f, 0.06f, 0.11f, 0.94f));
-            var rTitle = CreateText(rPane.transform, "DRAY-P TERRAIN RIG BAY", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.84f));
-            SetRect(rTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.48f, 1f), new Vector2(10f, -26f), new Vector2(-4f, -4f));
+            var rTitle = CreateText(rPane.transform, "DRAY-P RIG BAY", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.84f));
+            SetRect(rTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.36f, 1f), new Vector2(10f, -26f), new Vector2(-4f, -4f));
             _rigQuietBtn = CreateButton(rPane.transform, "MUTE SND", new Color(0.22f, 0.32f, 0.44f), () =>
             {
                 OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvQuietCommand(!_fieldRigs.Snapshot.QuietSoundings));
             });
             _rigQuietBtnLabel = _rigQuietBtn.GetComponentInChildren<Text>();
-            SetRect(_rigQuietBtn.GetComponent<RectTransform>(), new Vector2(0.49f, 1f), new Vector2(0.74f, 1f), new Vector2(2f, -26f), new Vector2(-2f, -4f));
+            SetRect(_rigQuietBtn.GetComponent<RectTransform>(), new Vector2(0.37f, 1f), new Vector2(0.58f, 1f), new Vector2(2f, -26f), new Vector2(-2f, -4f));
             var bayInBtn = CreateButton(rPane.transform, "BAY IN", new Color(0.14f, 0.40f, 0.50f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvBayCommand(true)));
-            SetRect(bayInBtn.GetComponent<RectTransform>(), new Vector2(0.75f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-8f, -4f));
+            SetRect(bayInBtn.GetComponent<RectTransform>(), new Vector2(0.59f, 1f), new Vector2(0.79f, 1f), new Vector2(2f, -26f), new Vector2(-2f, -4f));
+            // Review B-184: Expose `+tv/bay out` alongside `BAY IN` so pilots can deploy out of the bay.
+            _rigBayOutBtn = CreateButton(rPane.transform, "BAY OUT", new Color(0.18f, 0.46f, 0.38f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvBayCommand(false)));
+            SetRect(_rigBayOutBtn.GetComponent<RectTransform>(), new Vector2(0.80f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-8f, -4f));
 
             _rigsSummaryText = CreateText(rPane.transform, "Click REFRESH to inspect your Dray-P's terrain vehicles, charge, lease terms, and hoppers.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
             _rigsSummaryText.supportRichText = true;
@@ -1220,6 +1235,13 @@ namespace TacSim.UI
             var leaseRow = CreatePanel(rPane.transform, "LeaseRow", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 78f), new Vector2(-8f, 108f), Color.clear);
             var lhlg = leaseRow.AddComponent<HorizontalLayoutGroup>();
             lhlg.spacing = 4f; lhlg.childControlWidth = true; lhlg.childControlHeight = true; lhlg.childForceExpandWidth = true;
+            // Review B-184: Rig slot selector (1..4) so rigs in bay slots #2-#4 are controllable.
+            _rigSlotCycleBtn = CreateButton(leaseRow.transform, "SLOT #1", new Color(0.16f, 0.30f, 0.44f), () =>
+            {
+                _selectedRigSlot = (_selectedRigSlot % 4) + 1;
+                RefreshFieldRigsUi();
+            });
+            _rigSlotCycleBtnLabel = _rigSlotCycleBtn.GetComponentInChildren<Text>();
             CreateButton(leaseRow.transform, "LEASE RIG", new Color(0.14f, 0.44f, 0.36f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvLeaseCommand(false, false)));
             CreateButton(leaseRow.transform, "ESCORT TANK", new Color(0.52f, 0.36f, 0.14f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvLeaseCommand(true, false)));
             _rigSignLeaseBtn = CreateButton(leaseRow.transform, "SIGN LEASE", new Color(0.18f, 0.56f, 0.42f), () =>
@@ -1234,9 +1256,12 @@ namespace TacSim.UI
             var rigActRow = CreatePanel(rPane.transform, "RigActRow", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 42f), new Vector2(-8f, 72f), Color.clear);
             var ahlg = rigActRow.AddComponent<HorizontalLayoutGroup>();
             ahlg.spacing = 4f; ahlg.childControlWidth = true; ahlg.childControlHeight = true; ahlg.childForceExpandWidth = true;
-            CreateButton(rigActRow.transform, "BOARD #1", new Color(0.14f, 0.46f, 0.38f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvBoardCommand(1, true)));
-            CreateButton(rigActRow.transform, "LEAVE #1", new Color(0.24f, 0.34f, 0.44f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvBoardCommand(1, false)));
-            CreateButton(rigActRow.transform, "RET #1", new Color(0.46f, 0.20f, 0.22f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvReturnCommand(1, false)));
+            var boardBtn = CreateButton(rigActRow.transform, "BOARD #1", new Color(0.14f, 0.46f, 0.38f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvBoardCommand(_selectedRigSlot, true)));
+            _rigBoardBtnLabel = boardBtn.GetComponentInChildren<Text>();
+            var leaveBtn = CreateButton(rigActRow.transform, "LEAVE #1", new Color(0.24f, 0.34f, 0.44f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvBoardCommand(_selectedRigSlot, false)));
+            _rigLeaveBtnLabel = leaveBtn.GetComponentInChildren<Text>();
+            var retBtn = CreateButton(rigActRow.transform, "RET #1", new Color(0.46f, 0.20f, 0.22f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvReturnCommand(_selectedRigSlot, false)));
+            _rigReturnBtnLabel = retBtn.GetComponentInChildren<Text>();
             _rigConfirmReturnBtn = CreateButton(rigActRow.transform, "SIGN RET", new Color(0.58f, 0.16f, 0.20f), () =>
             {
                 int slot = _fieldRigs.Snapshot.PendingReturnSlot;
@@ -1250,14 +1275,27 @@ namespace TacSim.UI
             var postRow = CreatePanel(rPane.transform, "PostureRow", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 6f), new Vector2(-8f, 36f), Color.clear);
             var pohlg = postRow.AddComponent<HorizontalLayoutGroup>();
             pohlg.spacing = 4f; pohlg.childControlWidth = true; pohlg.childControlHeight = true; pohlg.childForceExpandWidth = true;
-            CreateButton(postRow.transform, "POST: RETURN", new Color(0.16f, 0.36f, 0.46f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvPostureCommand(1, "return")));
-            CreateButton(postRow.transform, "POST: GUARD", new Color(0.50f, 0.34f, 0.14f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvPostureCommand(1, "guard")));
-            CreateButton(postRow.transform, "POST: HOLD", new Color(0.24f, 0.30f, 0.40f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvPostureCommand(1, "hold")));
-            CreateButton(postRow.transform, "CLR PLAN", new Color(0.32f, 0.24f, 0.34f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvPlanClearCommand(1)));
+            CreateButton(postRow.transform, "POST: RETURN", new Color(0.16f, 0.36f, 0.46f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvPostureCommand(_selectedRigSlot, "return")));
+            CreateButton(postRow.transform, "POST: GUARD", new Color(0.50f, 0.34f, 0.14f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvPostureCommand(_selectedRigSlot, "guard")));
+            CreateButton(postRow.transform, "POST: HOLD", new Color(0.24f, 0.30f, 0.40f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvPostureCommand(_selectedRigSlot, "hold")));
+            CreateButton(postRow.transform, "CLR PLAN", new Color(0.32f, 0.24f, 0.34f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsState.BuildTvPlanClearCommand(_selectedRigSlot)));
         }
 
-        private void RequestFieldAndRigsRefresh()
+        public int SelectedRigSlotSnapshot => _selectedRigSlot;
+        public Button RigSlotCycleButtonForTests => _rigSlotCycleBtn;
+        public Button RigBayOutButtonForTests => _rigBayOutBtn;
+        public void SelectRigSlotForTests(int slot)
         {
+            _selectedRigSlot = Mathf.Clamp(slot, 1, 4);
+            RefreshFieldRigsUi();
+        }
+
+        private void RequestFieldAndRigsRefresh(bool force = false)
+        {
+            // Review B-162: Server expires a pending friendly-fire void offer on the next command;
+            // skip automatic `+field`/`+tv` refreshes while a void offer is armed unless forced.
+            if (!force && _fieldRigs.Snapshot.FriendlyFireVoidPending)
+                return;
             OnCommandRequested?.Invoke("+field");
             OnCommandRequested?.Invoke("+tv");
         }
@@ -1497,6 +1535,30 @@ namespace TacSim.UI
             }
         }
 
+        private bool ConsumeAutoRefreshSlot(SceneIntelTab tab)
+        {
+            int idx = (int)tab;
+            if (idx < 0 || idx >= _lastAutoRefreshAt.Length) return true;
+            float now = Time.unscaledTime;
+            if (now - _lastAutoRefreshAt[idx] < AutoRefreshCooldownSeconds)
+                return false;
+            _lastAutoRefreshAt[idx] = now;
+            return true;
+        }
+
+        private void TriggerTabAutoRefresh(SceneIntelTab tab)
+        {
+            if (!ConsumeAutoRefreshSlot(tab)) return;
+            if (tab == SceneIntelTab.RpScene) OnRefreshScenesRequested?.Invoke();
+            else if (tab == SceneIntelTab.SignalContacts && !IsArenaSignalModeActive) OnRefreshContactsRequested?.Invoke();
+            else if (tab == SceneIntelTab.FactionsClocks) RequestFactionsAndClocksRefresh();
+            else if (tab == SceneIntelTab.TerritoryChronicle) RequestTerritoryAndChronicleRefresh();
+            else if (tab == SceneIntelTab.RecordTickets) RequestComplianceAndTicketsRefresh();
+            else if (tab == SceneIntelTab.NpcIntel) RequestNpcIntelRefresh();
+            else if (tab == SceneIntelTab.FieldRigs) RequestFieldAndRigsRefresh(force: false);
+            else if (tab == SceneIntelTab.SiteBuilder) RequestSiteBuilderRefresh();
+        }
+
         public void SelectTab(SceneIntelTab tab)
         {
             DisarmConfirmButtons();
@@ -1510,14 +1572,7 @@ namespace TacSim.UI
             }
             if (IsOpen)
             {
-                if (tab == SceneIntelTab.RpScene) OnRefreshScenesRequested?.Invoke();
-                else if (tab == SceneIntelTab.SignalContacts && !IsArenaSignalModeActive) OnRefreshContactsRequested?.Invoke();
-                else if (tab == SceneIntelTab.FactionsClocks) RequestFactionsAndClocksRefresh();
-                else if (tab == SceneIntelTab.TerritoryChronicle) RequestTerritoryAndChronicleRefresh();
-                else if (tab == SceneIntelTab.RecordTickets) RequestComplianceAndTicketsRefresh();
-                else if (tab == SceneIntelTab.NpcIntel) RequestNpcIntelRefresh();
-                else if (tab == SceneIntelTab.FieldRigs) RequestFieldAndRigsRefresh();
-                else if (tab == SceneIntelTab.SiteBuilder) RequestSiteBuilderRefresh();
+                TriggerTabAutoRefresh(tab);
                 RefreshContactsUi();
                 RefreshWorldAffairsUi();
                 RefreshComplianceUi();
@@ -1537,22 +1592,8 @@ namespace TacSim.UI
                 _modalRoot.transform.SetAsLastSibling();
                 if (IsArenaSignalModeActive)
                     SelectTab(SceneIntelTab.SignalContacts);
-                else if (ActiveTab == SceneIntelTab.RpScene)
-                    OnRefreshScenesRequested?.Invoke();
-                else if (ActiveTab == SceneIntelTab.SignalContacts)
-                    OnRefreshContactsRequested?.Invoke();
-                else if (ActiveTab == SceneIntelTab.FactionsClocks)
-                    RequestFactionsAndClocksRefresh();
-                else if (ActiveTab == SceneIntelTab.TerritoryChronicle)
-                    RequestTerritoryAndChronicleRefresh();
-                else if (ActiveTab == SceneIntelTab.RecordTickets)
-                    RequestComplianceAndTicketsRefresh();
-                else if (ActiveTab == SceneIntelTab.NpcIntel)
-                    RequestNpcIntelRefresh();
-                else if (ActiveTab == SceneIntelTab.FieldRigs)
-                    RequestFieldAndRigsRefresh();
-                else if (ActiveTab == SceneIntelTab.SiteBuilder)
-                    RequestSiteBuilderRefresh();
+                else
+                    TriggerTabAutoRefresh(ActiveTab);
                 RefreshSceneUi();
                 RefreshContactsUi();
                 RefreshWorldAffairsUi();
@@ -1582,6 +1623,8 @@ namespace TacSim.UI
             _lastTurnAlertKey = -1;
             _activeHullId = string.Empty;
             _firstUnpaidFineId = string.Empty;
+            _selectedRigSlot = 1;
+            for (int i = 0; i < _lastAutoRefreshAt.Length; i++) _lastAutoRefreshAt[i] = -100f;
             DisarmConfirmButtons();
             _worldAffairs.Reset();
             _compliance.Reset();
@@ -1750,6 +1793,34 @@ namespace TacSim.UI
             bool allowFieldRigs,
             bool allowSiteBuilder)
         {
+            return IngestServerOutputScoped(
+                plainLine, richMarkup,
+                allowWorldAffairs, false,
+                allowCompliance, false,
+                allowSceneNpcIntel, false,
+                allowFieldRigs, false,
+                allowSiteBuilder, false,
+                out _, out _);
+        }
+
+        /// <summary>
+        /// Review B-165 &amp; B-189: Tracks per-family silent-query consumption (preventing cross-family
+        /// suppression) and reports whether the line was consumed by a player-authored Sys stream
+        /// (`+jobs`/`+job` or `+intel`/`+recap`) so chat-offer scraping stays fenced.
+        /// </summary>
+        public bool IngestServerOutputScoped(
+            string plainLine,
+            string richMarkup,
+            bool allowWorldAffairs, bool silentWorldAffairs,
+            bool allowCompliance, bool silentCompliance,
+            bool allowSceneNpcIntel, bool silentSceneNpcIntel,
+            bool allowFieldRigs, bool silentFieldRigs,
+            bool allowSiteBuilder, bool silentSiteBuilder,
+            out bool consumedBySilent,
+            out bool consumedByPlayerAuthored)
+        {
+            consumedBySilent = false;
+            consumedByPlayerAuthored = false;
             if (string.IsNullOrWhiteSpace(plainLine)) return false;
 
             bool consumed = false;
@@ -1757,26 +1828,43 @@ namespace TacSim.UI
             {
                 RefreshWorldAffairsUi();
                 consumed = true;
+                if (silentWorldAffairs) consumedBySilent = true;
             }
-            if (allowCompliance && _compliance.IngestOutput(plainLine))
+            if (allowCompliance)
             {
-                RefreshComplianceUi();
-                consumed = true;
+                bool wasPlayerAuthored = _compliance.IsInPlayerAuthoredStream;
+                if (_compliance.IngestOutput(plainLine))
+                {
+                    RefreshComplianceUi();
+                    consumed = true;
+                    if (silentCompliance) consumedBySilent = true;
+                    if (wasPlayerAuthored || _compliance.IsInPlayerAuthoredStream)
+                        consumedByPlayerAuthored = true;
+                }
             }
-            if (allowSceneNpcIntel && _sceneNpcIntel.IngestOutput(plainLine))
+            if (allowSceneNpcIntel)
             {
-                RefreshNpcIntelUi();
-                consumed = true;
+                bool wasPlayerAuthored = _sceneNpcIntel.IsInPlayerAuthoredStream;
+                if (_sceneNpcIntel.IngestOutput(plainLine))
+                {
+                    RefreshNpcIntelUi();
+                    consumed = true;
+                    if (silentSceneNpcIntel) consumedBySilent = true;
+                    if (wasPlayerAuthored || _sceneNpcIntel.IsInPlayerAuthoredStream)
+                        consumedByPlayerAuthored = true;
+                }
             }
             if (allowFieldRigs && _fieldRigs.IngestOutput(plainLine))
             {
                 RefreshFieldRigsUi();
                 consumed = true;
+                if (silentFieldRigs) consumedBySilent = true;
             }
             if (allowSiteBuilder && _siteBuilder.IngestOutput(plainLine))
             {
                 RefreshSiteBuilderUi();
                 consumed = true;
+                if (silentSiteBuilder) consumedBySilent = true;
             }
 
             if (!_capturingContactInspect) return consumed;
@@ -1910,10 +1998,15 @@ namespace TacSim.UI
                     for (int i = 0; i < snap.Rigs.Count; i++)
                     {
                         var r = snap.Rigs[i];
+                        string selTag = r.Slot == _selectedRigSlot ? "<color=#FFEE66>▸</color> " : "• ";
                         if (r.IsEmpty)
-                            sb.AppendLine($"• <b>Rig {r.Slot}:</b> <color=#8EB0CA>Empty slot</color>");
+                            sb.AppendLine($"{selTag}<b>Rig {r.Slot}:</b> <color=#8EB0CA>Empty slot</color>");
+                        else if (r.LeaseStatus == "relay_cargo")
+                            sb.AppendLine($"• <b>{MushProtocol.EscapeUnityRichText(r.Mark)}</b> <color=#66CCFF>[CARGO]</color> · {MushProtocol.EscapeUnityRichText(r.LeaseDetail)}");
+                        else if (r.LeaseStatus == "unlisted")
+                            sb.AppendLine($"• <b>Rig ?: {MushProtocol.EscapeUnityRichText(r.Mark)}</b> <color=#FFAA55>[UNLISTED]</color> · {MushProtocol.EscapeUnityRichText(r.Where)} · {MushProtocol.EscapeUnityRichText(r.LeaseDetail)}");
                         else
-                            sb.AppendLine($"• <b>Rig {r.Slot}: {MushProtocol.EscapeUnityRichText(r.Mark)}</b> <color=#66EEAA>[{r.ChargePct}%]</color> · {MushProtocol.EscapeUnityRichText(r.Where)} · {MushProtocol.EscapeUnityRichText(r.LeaseDetail)} · Hopper: {MushProtocol.EscapeUnityRichText(r.Hopper)}");
+                            sb.AppendLine($"{selTag}<b>Rig {r.Slot}: {MushProtocol.EscapeUnityRichText(r.Mark)}</b> <color=#66EEAA>[{r.ChargePct}%]</color> · {MushProtocol.EscapeUnityRichText(r.Where)} · {MushProtocol.EscapeUnityRichText(r.LeaseDetail)} · Hopper: {MushProtocol.EscapeUnityRichText(r.Hopper)}");
                     }
                 }
                 if (!string.IsNullOrEmpty(snap.PendingLeasePreviewText))
@@ -1922,6 +2015,14 @@ namespace TacSim.UI
                     sb.AppendLine($"<color=#FF9999>Return preview: {MushProtocol.EscapeUnityRichText(snap.PendingReturnPreviewText)}</color>");
                 _rigsSummaryText.text = sb.ToString().TrimEnd();
             }
+            if (_rigSlotCycleBtnLabel != null)
+                _rigSlotCycleBtnLabel.text = $"SLOT #{_selectedRigSlot}";
+            if (_rigBoardBtnLabel != null)
+                _rigBoardBtnLabel.text = $"BOARD #{_selectedRigSlot}";
+            if (_rigLeaveBtnLabel != null)
+                _rigLeaveBtnLabel.text = $"LEAVE #{_selectedRigSlot}";
+            if (_rigReturnBtnLabel != null)
+                _rigReturnBtnLabel.text = $"RET #{_selectedRigSlot}";
             if (_rigSignLeaseBtn != null)
                 _rigSignLeaseBtn.interactable = !string.IsNullOrEmpty(snap.PendingLeasePreviewCmd);
             if (_rigConfirmReturnBtn != null)
@@ -2189,7 +2290,9 @@ namespace TacSim.UI
                 slot.BoundOffer = offer;
                 if (slot.Label != null)
                 {
-                    string kindLbl = string.Equals(offer.Kind, "haul", StringComparison.OrdinalIgnoreCase) ? "ACCEPT HAUL" : "ACCEPT ESCORT";
+                    string kindLbl = string.Equals(offer.Kind, "haul", StringComparison.OrdinalIgnoreCase)
+                        ? "ACCEPT HAUL"
+                        : (string.Equals(offer.Kind, "bid", StringComparison.OrdinalIgnoreCase) ? "SELL BID" : "ACCEPT ESCORT");
                     slot.Label.text = $"{kindLbl} #{offer.JobId} ({offer.Pay})";
                 }
                 if (!slot.Root.activeSelf) slot.Root.SetActive(true);

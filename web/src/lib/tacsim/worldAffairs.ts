@@ -44,11 +44,12 @@ export interface TerritoryRegionEntry {
 }
 
 export interface OperationWorkOffer {
-  kind: "haul" | "escort";
+  kind: "haul" | "escort" | "bid";
   jobId: string;
   summary: string;
   pay: string;
   venue: string;
+  command?: string;
 }
 
 export interface OperationSnapshot {
@@ -180,6 +181,7 @@ export function buildOperationAcceptCommand(
   const job = (offer.jobId ?? "").trim();
   if (!/^\d+$/.test(job)) return null;
   if (offer.kind === "haul") return `+haul/accept ${job}`;
+  if (offer.kind === "bid") return `+market/sell ${job}=all`;
   const rawHull = (hullId ?? "").trim();
   if (rawHull) {
     const normalized = rawHull.startsWith("#") ? rawHull : `#${rawHull}`;
@@ -608,6 +610,28 @@ function foldSingleWorldAffairsLine(
         };
       }
       if (state.opSection === "work") {
+        if (/^No job is posted for it now\.?$/i.test(trimmed)) {
+          return { next: state, changed: true };
+        }
+        // Review B-182: Parse `"The Republic's bid: ... Sell into it there: +market/sell <id>=<qty>"` (`op_page.rs:518-533`).
+        const bidM =
+          /^The Republic's bid:\s*(.+?)\s+at\s+(.+?)\s+a\s+tonne\s+at\s+([^.]+)\.\s*Sell into it there:\s*(\+market\/sell\s+(\d+)=<qty>)/i.exec(
+            trimmed,
+          );
+        if (bidM) {
+          const offer: OperationWorkOffer = {
+            kind: "bid",
+            jobId: bidM[5] ?? "",
+            summary: `Republic's bid: ${(bidM[1] ?? "").trim()}`,
+            pay: `${(bidM[2] ?? "").trim()}/t`,
+            venue: (bidM[3] ?? "").trim(),
+            command: (bidM[4] ?? "").trim(),
+          };
+          return {
+            next: { ...state, operation: { ...op, openWork: [...op.openWork, offer] } },
+            changed: true,
+          };
+        }
         const hm = OP_HAUL_RE.exec(trimmed);
         if (hm) {
           const offer: OperationWorkOffer = {
@@ -639,6 +663,9 @@ function foldSingleWorldAffairsLine(
         return { next: state, changed: false };
       }
 
+      if (/^No clock is running\b/i.test(trimmed) || /^[^:]+:\s*not running\.?$/i.test(trimmed)) {
+        return { next: state, changed: true };
+      }
       const cm = OP_CLOCK_RE.exec(trimmed);
       if (cm) {
         const filled = Number.parseInt(cm[3] ?? "0", 10) || 0;
