@@ -1,5 +1,6 @@
-// Pure DOM-free C# Combat Duel, Armor Breach / Time-to-Kill (TTK), Thermal
-// Sustainability & Space Torpedo Screen Saturation engine (Content Studio PR 12).
+// Pure DOM-free C# Combat Duel, Armor Breach / Time-to-Kill (TTK), Doc 49
+// CC.2/CC.3 ballistics & beam-vs-armor rules, Thermal Sustainability & Space
+// Torpedo Screen Saturation engine (parity with web combat-duel-sim.ts).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -11,11 +12,26 @@ namespace TacSim.UI
         public string SlotId = string.Empty;
         public string WeaponRef = string.Empty;
         public string Label = string.Empty;
+        public string Delivery = "direct";
         public bool InRange;
         public int HitProbPct;
         public double RawDps;
         public double EffectiveDps;
+        public double ArmorEffectiveDps;
         public double HeatPerSec;
+        public int AmmoEnduranceS;
+        public bool RunsDryBeforeKill;
+    }
+
+    public sealed class DuelIncomingThreatRow
+    {
+        public string WeaponLabel = string.Empty;
+        public string Delivery = "direct";
+        public int HitProbPct;
+        public double EffectiveDps;
+        public double ArmorEffectiveDps;
+        public double? BreachFrontS;
+        public double? BreachSideS;
     }
 
     public sealed class DuelSimulationResult
@@ -26,12 +42,16 @@ namespace TacSim.UI
         public int TargetArmor;
         public int TargetInternals;
         public double TotalEffectiveDps;
+        public double TotalArmorEffectiveDps;
         public double? TimeToBreachS;
         public double? TimeToKillS;
+        public int? SustainedEnduranceS;
+        public bool RunsDryBeforeKill;
         public double NetHeatPerSec;
         public double? OverheatTimeS;
         public string ThermalStatus = string.Empty;
         public readonly List<DuelWeaponBreakdown> Weapons = new List<DuelWeaponBreakdown>();
+        public readonly List<DuelIncomingThreatRow> IncomingThreats = new List<DuelIncomingThreatRow>();
     }
 
     public sealed class SpaceScreenSimulation
@@ -47,13 +67,17 @@ namespace TacSim.UI
 
     public static class TacSimCombatDuelModel
     {
+        public const double BeamArmorMultiplier = 0.2;
+
         private struct WeaponSpec
         {
             public string Label;
+            public string Delivery;
             public int CycleMs;
             public int Burst;
             public double Damage;
             public double Heat;
+            public int CountPerLoad;
             public double MaxRangeM;
             public double InnerRangeM;
             public double InnerMrad;
@@ -65,30 +89,56 @@ namespace TacSim.UI
             switch (refId)
             {
                 case "tacsim.weapon.cannon_105":
-                    return new WeaponSpec { Label = "105 mm Cannon", CycleMs = 15000, Burst = 1, Damage = 45, Heat = 0, MaxRangeM = 3000, InnerRangeM = 1500, InnerMrad = 3, OuterMrad = 6 };
+                    return new WeaponSpec { Label = "105 mm Cannon", Delivery = "direct", CycleMs = 15000, Burst = 1, Damage = 120, Heat = 0, CountPerLoad = 24, MaxRangeM = 3000, InnerRangeM = 1500, InnerMrad = 3, OuterMrad = 6 };
                 case "tacsim.weapon.autocannon_30":
-                    return new WeaponSpec { Label = "30 mm Autocannon", CycleMs = 4000, Burst = 3, Damage = 10, Heat = 0, MaxRangeM = 2000, InnerRangeM = 1000, InnerMrad = 4, OuterMrad = 8 };
+                    return new WeaponSpec { Label = "30 mm Autocannon", Delivery = "direct", CycleMs = 10000, Burst = 3, Damage = 20, Heat = 0, CountPerLoad = 120, MaxRangeM = 2000, InnerRangeM = 1000, InnerMrad = 4, OuterMrad = 8 };
                 case "tacsim.weapon.laser_mk1":
-                    return new WeaponSpec { Label = "Mk1 Pulse Laser", CycleMs = 5000, Burst = 1, Damage = 28, Heat = 24, MaxRangeM = 2200, InnerRangeM = 1100, InnerMrad = 1.5, OuterMrad = 3 };
+                    return new WeaponSpec { Label = "Mk1 Pulse Laser", Delivery = "beam", CycleMs = 5000, Burst = 1, Damage = 120, Heat = 20, CountPerLoad = 500, MaxRangeM = 2400, InnerRangeM = 1200, InnerMrad = 2, OuterMrad = 5 };
                 case "tacsim.weapon.mg_coax":
-                    return new WeaponSpec { Label = "7.62 mm Coax MG", CycleMs = 2500, Burst = 5, Damage = 2, Heat = 0, MaxRangeM = 900, InnerRangeM = 450, InnerMrad = 6, OuterMrad = 12 };
+                    return new WeaponSpec { Label = "7.62 mm Coax MG", Delivery = "direct", CycleMs = 5000, Burst = 10, Damage = 3, Heat = 0, CountPerLoad = 600, MaxRangeM = 1200, InnerRangeM = 600, InnerMrad = 8, OuterMrad = 16 };
                 case "tacsim.weapon.missile_lr":
-                    return new WeaponSpec { Label = "Long-Range Missile", CycleMs = 18000, Burst = 1, Damage = 60, Heat = 4, MaxRangeM = 3500, InnerRangeM = 1800, InnerMrad = 2, OuterMrad = 3.5 };
+                    return new WeaponSpec { Label = "Long-Range Missile", Delivery = "direct", CycleMs = 30000, Burst = 1, Damage = 350, Heat = 0, CountPerLoad = 4, MaxRangeM = 3000, InnerRangeM = 600, InnerMrad = 12, OuterMrad = 2 };
                 default:
-                    return new WeaponSpec { Label = refId ?? "weapon", CycleMs = 8000, Burst = 1, Damage = 25, Heat = 0, MaxRangeM = 2000, InnerRangeM = 1000, InnerMrad = 4, OuterMrad = 8 };
+                    bool isBeam = refId != null && refId.IndexOf("laser", StringComparison.OrdinalIgnoreCase) >= 0;
+                    return new WeaponSpec { Label = refId ?? "weapon", Delivery = isBeam ? "beam" : "direct", CycleMs = 10000, Burst = 1, Damage = 40, Heat = 0, CountPerLoad = 30, MaxRangeM = 2000, InnerRangeM = 1000, InnerMrad = 4, OuterMrad = 8 };
             }
         }
 
-        private static int FacetArmorForUnit(UnitShipModel unit, string facet)
+        public static int FacetArmorForUnit(UnitShipModel unit, string facet)
         {
+            if (unit == null) return 80;
             int best = 0;
             for (int i = 0; i < unit.Sections.Count; i++)
             {
                 var sec = unit.Sections[i];
-                for (int f = 0; f < sec.Facets.Count; f++)
+                if (string.Equals(facet, "side", StringComparison.Ordinal))
                 {
-                    if (string.Equals(sec.Facets[f].Id, facet, StringComparison.Ordinal) && sec.Facets[f].Armor > best)
-                        best = sec.Facets[f].Armor;
+                    int sideSum = 0;
+                    int sideCount = 0;
+                    for (int f = 0; f < sec.Facets.Count; f++)
+                    {
+                        string fid = sec.Facets[f].Id;
+                        if (string.Equals(fid, "side", StringComparison.Ordinal) ||
+                            string.Equals(fid, "left", StringComparison.Ordinal) ||
+                            string.Equals(fid, "right", StringComparison.Ordinal))
+                        {
+                            sideSum += sec.Facets[f].Armor;
+                            sideCount++;
+                        }
+                    }
+                    if (sideCount > 0)
+                    {
+                        int avg = (int)Math.Round(sideSum / (double)sideCount);
+                        if (avg > best) best = avg;
+                    }
+                }
+                else
+                {
+                    for (int f = 0; f < sec.Facets.Count; f++)
+                    {
+                        if (string.Equals(sec.Facets[f].Id, facet, StringComparison.Ordinal) && sec.Facets[f].Armor > best)
+                            best = sec.Facets[f].Armor;
+                    }
                 }
             }
             if (best > 0) return best;
@@ -114,13 +164,15 @@ namespace TacSim.UI
             switch (targetPresetId)
             {
                 case "heavy_mk1":
-                    targetLabel = "Heavy Tank Mk1"; aFront = 210; aSide = 140; aRear = 80; internals = 260; radius = 3.0; break;
+                    targetLabel = "Heavy Tank Mk1"; aFront = 700; aSide = 450; aRear = 250; internals = 320; radius = 3.0; break;
                 case "scout_mk1":
-                    targetLabel = "Scout Recon Mk1"; aFront = 60; aSide = 40; aRear = 30; internals = 110; radius = 2.0; break;
+                    targetLabel = "Scout Recon Mk1"; aFront = 200; aSide = 140; aRear = 100; internals = 120; radius = 2.0; break;
+                case "biped_mk1":
+                    targetLabel = "Biped Walker Mk1"; aFront = 450; aSide = 300; aRear = 220; internals = 260; radius = 2.6; break;
                 case "dray":
-                    targetLabel = "Dray Bulk Hauler"; aFront = 110; aSide = 85; aRear = 65; internals = 450; radius = 6.0; break;
+                    targetLabel = "Dray Bulk Hauler"; aFront = 120; aSide = 80; aRear = 60; internals = 600; radius = 6.0; break;
                 case "corvette":
-                    targetLabel = "Customs Corvette"; aFront = 220; aSide = 170; aRear = 130; internals = 700; radius = 8.0; break;
+                    targetLabel = "Customs Corvette"; aFront = 120; aSide = 80; aRear = 60; internals = 600; radius = 8.0; break;
                 case "mirror":
                     targetLabel = (string.IsNullOrEmpty(attacker.Label) ? attacker.UnitId : attacker.Label) + " (Mirror)";
                     aFront = FacetArmorForUnit(attacker, "front");
@@ -130,7 +182,7 @@ namespace TacSim.UI
                     radius = attacker.IsShip ? 6.5 : 2.5;
                     break;
                 default:
-                    targetLabel = "Line Tank"; aFront = 140; aSide = 95; aRear = 55; internals = 180; radius = 2.5; break;
+                    targetLabel = "Line Tank"; aFront = 400; aSide = 250; aRear = 150; internals = 200; radius = 2.5; break;
             }
 
             res.TargetLabel = targetLabel;
@@ -138,7 +190,9 @@ namespace TacSim.UI
             res.TargetInternals = internals;
 
             double totalEffDps = 0.0;
+            double totalArmorEffDps = 0.0;
             double totalHeatS = 0.0;
+            int? maxInRangeEnduranceS = null;
 
             for (int i = 0; i < attacker.Components.Count; i++)
             {
@@ -152,29 +206,53 @@ namespace TacSim.UI
                 double cycleS = Math.Max(1.0, wp.CycleMs / 1000.0);
                 double rawDps = Math.Round((wp.Damage * wp.Burst) / cycleS, 2);
                 double effDps = Math.Round(rawDps * (hitPct / 100.0), 2);
+                double armorMult = wp.Delivery == "beam" ? BeamArmorMultiplier : 1.0;
+                double armorEffDps = Math.Round(effDps * armorMult, 2);
                 double heatS = Math.Round(wp.Heat / cycleS, 2);
+                int pulls = Math.Max(1, wp.CountPerLoad / Math.Max(1, wp.Burst));
+                int enduranceS = (int)Math.Round(pulls * cycleS);
+
                 totalEffDps += effDps;
+                totalArmorEffDps += armorEffDps;
                 totalHeatS += heatS;
+                if (inRange)
+                {
+                    maxInRangeEnduranceS = maxInRangeEnduranceS.HasValue
+                        ? Math.Max(maxInRangeEnduranceS.Value, enduranceS)
+                        : enduranceS;
+                }
 
                 res.Weapons.Add(new DuelWeaponBreakdown
                 {
                     SlotId = comp.Id,
                     WeaponRef = comp.RefId,
                     Label = wp.Label,
+                    Delivery = wp.Delivery,
                     InRange = inRange,
                     HitProbPct = hitPct,
                     RawDps = rawDps,
                     EffectiveDps = effDps,
+                    ArmorEffectiveDps = armorEffDps,
                     HeatPerSec = heatS,
+                    AmmoEnduranceS = enduranceS,
                 });
             }
 
             res.TotalEffectiveDps = Math.Round(totalEffDps, 2);
-            if (res.TotalEffectiveDps > 0.0)
+            res.TotalArmorEffectiveDps = Math.Round(totalArmorEffDps, 2);
+            if (res.TotalArmorEffectiveDps > 0.0)
             {
-                res.TimeToBreachS = Math.Round(res.TargetArmor / res.TotalEffectiveDps, 1);
-                res.TimeToKillS = Math.Round((res.TargetArmor + res.TargetInternals) / res.TotalEffectiveDps, 1);
+                res.TimeToBreachS = Math.Round(res.TargetArmor / res.TotalArmorEffectiveDps, 1);
+                if (res.TotalEffectiveDps > 0.0)
+                    res.TimeToKillS = Math.Round(res.TimeToBreachS.Value + res.TargetInternals / res.TotalEffectiveDps, 1);
             }
+            res.SustainedEnduranceS = maxInRangeEnduranceS;
+            for (int i = 0; i < res.Weapons.Count; i++)
+            {
+                var w = res.Weapons[i];
+                w.RunsDryBeforeKill = w.InRange && res.TimeToKillS.HasValue && w.AmmoEnduranceS < res.TimeToKillS.Value;
+            }
+            res.RunsDryBeforeKill = res.TimeToKillS.HasValue && maxInRangeEnduranceS.HasValue && maxInRangeEnduranceS.Value < res.TimeToKillS.Value;
 
             double diss = attacker.HeatDissipationPerS ?? 0.0;
             double heatMax = attacker.HeatMax ?? 0.0;
@@ -196,6 +274,32 @@ namespace TacSim.UI
             {
                 res.OverheatTimeS = 0.0;
                 res.ThermalStatus = "No thermal sink configured!";
+            }
+
+            int ownFront = FacetArmorForUnit(attacker, "front");
+            int ownSide = FacetArmorForUnit(attacker, "side");
+            double ownRadius = attacker.IsShip ? 6.5 : 2.5;
+            string[] benchIds = { "tacsim.weapon.cannon_105", "tacsim.weapon.autocannon_30", "tacsim.weapon.laser_mk1" };
+            for (int b = 0; b < benchIds.Length; b++)
+            {
+                var wp = LookupWeapon(benchIds[b]);
+                bool inRange = res.RangeM <= wp.MaxRangeM;
+                double mrad = res.RangeM <= wp.InnerRangeM ? wp.InnerMrad : wp.OuterMrad;
+                int hitPct = inRange ? TacSimComponentStudioModel.ComputeCircularHitProbPct((res.RangeM * mrad) / 1000.0, ownRadius) : 0;
+                double rawDps = (wp.Damage * wp.Burst) / Math.Max(1.0, wp.CycleMs / 1000.0);
+                double effDps = Math.Round(rawDps * (hitPct / 100.0), 2);
+                double armorMult = wp.Delivery == "beam" ? BeamArmorMultiplier : 1.0;
+                double armorEffDps = Math.Round(effDps * armorMult, 2);
+                res.IncomingThreats.Add(new DuelIncomingThreatRow
+                {
+                    WeaponLabel = wp.Label,
+                    Delivery = wp.Delivery,
+                    HitProbPct = hitPct,
+                    EffectiveDps = effDps,
+                    ArmorEffectiveDps = armorEffDps,
+                    BreachFrontS = armorEffDps > 0.0 ? (double?)Math.Round(ownFront / armorEffDps, 1) : null,
+                    BreachSideS = armorEffDps > 0.0 ? (double?)Math.Round(ownSide / armorEffDps, 1) : null,
+                });
             }
 
             return res;

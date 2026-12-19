@@ -1,16 +1,20 @@
 // Pure DOM-free Combat Duel, Armor Breach / Time-to-Kill (TTK), Thermal
-// Sustainability, and Space Torpedo Screen Saturation simulator for the
-// Content Studio Ship & Combat Unit Designer (PR 12).
+// Sustainability, Doc 49 CC.2/CC.3 ballistics & beam-vs-armor rules, and Space
+// Torpedo Screen Saturation simulator for the Ship & Combat Unit Designer.
 import { computeCircularHitProbPct } from "./catalog-editor";
 import type { UnitShipModel } from "./unit-ship-editor";
+
+export const BEAM_ARMOR_MULTIPLIER = 0.2; // Doc 49 CC.3: beams deal 1/5 damage vs armor, full vs internals
 
 export interface WeaponBallisticsPreset {
   id: string;
   label: string;
+  delivery: "direct" | "beam";
   cycleMs: number;
   burstRounds: number;
   damagePerHit: number;
   heatPerShot: number;
+  countPerLoad: number;
   maxRangeM: number;
   innerRangeM: number;
   innerMrad: number;
@@ -31,17 +35,23 @@ export interface WeaponDuelBreakdown {
   slotId: string;
   weaponRef: string;
   label: string;
+  delivery: "direct" | "beam";
   inRange: boolean;
   hitProbPct: number;
   rawDps: number;
   effectiveDps: number;
+  armorEffectiveDps: number;
   heatPerSec: number;
+  ammoEnduranceS: number;
+  runsDryBeforeKill: boolean;
 }
 
 export interface IncomingThreatRow {
   weaponLabel: string;
+  delivery: "direct" | "beam";
   hitProbPct: number;
   effectiveDps: number;
+  armorEffectiveDps: number;
   breachFrontS: number | null;
   breachSideS: number | null;
 }
@@ -53,8 +63,11 @@ export interface DuelSimulationResult {
   targetArmor: number;
   targetInternals: number;
   totalEffectiveDps: number;
+  totalArmorEffectiveDps: number;
   timeToBreachS: number | null;
   timeToKillS: number | null;
+  sustainedEnduranceS: number | null;
+  runsDryBeforeKill: boolean;
   netHeatPerSec: number;
   overheatTimeS: number | null;
   thermalStatus: string;
@@ -72,14 +85,17 @@ export interface SpaceScreenSimulation {
   screenRating: "Warship Screen (Stops Salvo)" | "Hauler Screen (Leaks)" | "Unscreened";
 }
 
+/** Shipped Doc 49 weapon & ammunition specs (`crates/tacsim/content/{weapons,ammunition}/*.json`). */
 export const WEAPON_PRESETS: Record<string, WeaponBallisticsPreset> = {
   "tacsim.weapon.cannon_105": {
     id: "tacsim.weapon.cannon_105",
     label: "105 mm Cannon",
+    delivery: "direct",
     cycleMs: 15000,
     burstRounds: 1,
-    damagePerHit: 45,
+    damagePerHit: 120,
     heatPerShot: 0,
+    countPerLoad: 24,
     maxRangeM: 3000,
     innerRangeM: 1500,
     innerMrad: 3,
@@ -88,10 +104,12 @@ export const WEAPON_PRESETS: Record<string, WeaponBallisticsPreset> = {
   "tacsim.weapon.autocannon_30": {
     id: "tacsim.weapon.autocannon_30",
     label: "30 mm Autocannon",
-    cycleMs: 4000,
+    delivery: "direct",
+    cycleMs: 10000,
     burstRounds: 3,
-    damagePerHit: 10,
+    damagePerHit: 20,
     heatPerShot: 0,
+    countPerLoad: 120,
     maxRangeM: 2000,
     innerRangeM: 1000,
     innerMrad: 4,
@@ -100,48 +118,55 @@ export const WEAPON_PRESETS: Record<string, WeaponBallisticsPreset> = {
   "tacsim.weapon.laser_mk1": {
     id: "tacsim.weapon.laser_mk1",
     label: "Mk1 Pulse Laser",
+    delivery: "beam",
     cycleMs: 5000,
     burstRounds: 1,
-    damagePerHit: 28,
-    heatPerShot: 24,
-    maxRangeM: 2200,
-    innerRangeM: 1100,
-    innerMrad: 1.5,
-    outerMrad: 3,
+    damagePerHit: 120,
+    heatPerShot: 20,
+    countPerLoad: 500,
+    maxRangeM: 2400,
+    innerRangeM: 1200,
+    innerMrad: 2,
+    outerMrad: 5,
   },
   "tacsim.weapon.mg_coax": {
     id: "tacsim.weapon.mg_coax",
     label: "7.62 mm Coax MG",
-    cycleMs: 2500,
-    burstRounds: 5,
-    damagePerHit: 2,
+    delivery: "direct",
+    cycleMs: 5000,
+    burstRounds: 10,
+    damagePerHit: 3,
     heatPerShot: 0,
-    maxRangeM: 900,
-    innerRangeM: 450,
-    innerMrad: 6,
-    outerMrad: 12,
+    countPerLoad: 600,
+    maxRangeM: 1200,
+    innerRangeM: 600,
+    innerMrad: 8,
+    outerMrad: 16,
   },
   "tacsim.weapon.missile_lr": {
     id: "tacsim.weapon.missile_lr",
     label: "Long-Range Missile",
-    cycleMs: 18000,
+    delivery: "direct",
+    cycleMs: 30000,
     burstRounds: 1,
-    damagePerHit: 60,
-    heatPerShot: 4,
-    maxRangeM: 3500,
-    innerRangeM: 1800,
-    innerMrad: 2,
-    outerMrad: 3.5,
+    damagePerHit: 350,
+    heatPerShot: 0,
+    countPerLoad: 4,
+    maxRangeM: 3000,
+    innerRangeM: 600,
+    innerMrad: 12,
+    outerMrad: 2,
   },
 };
 
+/** Shipped hull armor & internals (`crates/tacsim/content/units/*.json`). */
 export const DUEL_TARGET_PRESETS: DuelTargetPreset[] = [
-  { id: "line_tank", label: "Line Tank", armorFront: 140, armorSide: 95, armorRear: 55, internals: 180, targetRadiusM: 2.5 },
-  { id: "heavy_mk1", label: "Heavy Tank Mk1", armorFront: 210, armorSide: 140, armorRear: 80, internals: 260, targetRadiusM: 3.0 },
-  { id: "scout_mk1", label: "Scout Recon Mk1", armorFront: 60, armorSide: 40, armorRear: 30, internals: 110, targetRadiusM: 2.0 },
-  { id: "biped_mk1", label: "Biped Walker Mk1", armorFront: 130, armorSide: 90, armorRear: 60, internals: 190, targetRadiusM: 2.6 },
-  { id: "dray", label: "Dray Bulk Hauler", armorFront: 110, armorSide: 85, armorRear: 65, internals: 450, targetRadiusM: 6.0 },
-  { id: "corvette", label: "Customs Corvette", armorFront: 220, armorSide: 170, armorRear: 130, internals: 700, targetRadiusM: 8.0 },
+  { id: "line_tank", label: "Line Tank", armorFront: 400, armorSide: 250, armorRear: 150, internals: 200, targetRadiusM: 2.5 },
+  { id: "heavy_mk1", label: "Heavy Tank Mk1", armorFront: 700, armorSide: 450, armorRear: 250, internals: 320, targetRadiusM: 3.0 },
+  { id: "scout_mk1", label: "Scout Recon Mk1", armorFront: 200, armorSide: 140, armorRear: 100, internals: 120, targetRadiusM: 2.0 },
+  { id: "biped_mk1", label: "Biped Walker Mk1", armorFront: 450, armorSide: 300, armorRear: 220, internals: 260, targetRadiusM: 2.6 },
+  { id: "dray", label: "Dray Bulk Hauler", armorFront: 120, armorSide: 80, armorRear: 60, internals: 600, targetRadiusM: 6.0 },
+  { id: "corvette", label: "Customs Corvette", armorFront: 120, armorSide: 80, armorRear: 60, internals: 600, targetRadiusM: 8.0 },
 ];
 
 function lookupWeaponPreset(refId: string): WeaponBallisticsPreset {
@@ -149,10 +174,12 @@ function lookupWeaponPreset(refId: string): WeaponBallisticsPreset {
     WEAPON_PRESETS[refId] ?? {
       id: refId,
       label: refId.replace(/^tacsim\.weapon\./, ""),
-      cycleMs: 8000,
+      delivery: refId.includes("laser") ? "beam" : "direct",
+      cycleMs: 10000,
       burstRounds: 1,
-      damagePerHit: 25,
+      damagePerHit: 40,
       heatPerShot: 0,
+      countPerLoad: 30,
       maxRangeM: 2000,
       innerRangeM: 1000,
       innerMrad: 4,
@@ -161,11 +188,30 @@ function lookupWeaponPreset(refId: string): WeaponBallisticsPreset {
   );
 }
 
-function facetArmorForUnit(unit: UnitShipModel, facet: "front" | "side" | "rear"): number {
+/** Read primary hull armor for a facet, mapping `"side"` to shipped `"left"`/`"right"` facets. */
+export function facetArmorForUnit(
+  unit: UnitShipModel,
+  facet: "front" | "side" | "rear",
+): number {
   let maxArmor = 0;
   for (const sec of unit.sections) {
-    for (const f of sec.facets) {
-      if (f.id === facet && f.armor > maxArmor) maxArmor = f.armor;
+    if (facet === "side") {
+      let sideSum = 0;
+      let sideCount = 0;
+      for (const f of sec.facets) {
+        if (f.id === "side" || f.id === "left" || f.id === "right") {
+          sideSum += f.armor;
+          sideCount += 1;
+        }
+      }
+      if (sideCount > 0) {
+        const avgSide = Math.round(sideSum / sideCount);
+        if (avgSide > maxArmor) maxArmor = avgSide;
+      }
+    } else {
+      for (const f of sec.facets) {
+        if (f.id === facet && f.armor > maxArmor) maxArmor = f.armor;
+      }
     }
   }
   if (maxArmor > 0) return maxArmor;
@@ -176,6 +222,7 @@ function facetArmorForUnit(unit: UnitShipModel, facet: "front" | "side" | "rear"
 /**
  * Simulate an engagement between the edited unit/ship (`attacker`) and a
  * target preset (or `"mirror"` self-duel) at `rangeM` against `targetFacet`.
+ * Applies Doc 49 CC.3 beam-vs-armor 1/5th damage scaling and Q-49-22 ammo endurance.
  */
 export function simulateUnitDuel(
   attacker: UnitShipModel,
@@ -208,7 +255,9 @@ export function simulateUnitDuel(
 
   const weapons: WeaponDuelBreakdown[] = [];
   let totalEffDps = 0;
+  let totalArmorEffDps = 0;
   let totalHeatPerSec = 0;
+  let maxInRangeEnduranceS: number | null = null;
 
   for (const comp of attacker.components) {
     if (comp.roleKind !== "weapon") continue;
@@ -220,29 +269,55 @@ export function simulateUnitDuel(
     const cycleS = Math.max(1, wp.cycleMs / 1000);
     const rawDps = Number(((wp.damagePerHit * wp.burstRounds) / cycleS).toFixed(2));
     const effectiveDps = Number((rawDps * (hitProbPct / 100)).toFixed(2));
+    const armorMult = wp.delivery === "beam" ? BEAM_ARMOR_MULTIPLIER : 1.0;
+    const armorEffectiveDps = Number((effectiveDps * armorMult).toFixed(2));
     const heatPerSec = Number((wp.heatPerShot / cycleS).toFixed(2));
+    const pulls = Math.max(1, Math.floor(wp.countPerLoad / Math.max(1, wp.burstRounds)));
+    const ammoEnduranceS = Math.round(pulls * cycleS);
+
     totalEffDps += effectiveDps;
+    totalArmorEffDps += armorEffectiveDps;
     totalHeatPerSec += heatPerSec;
+    if (inRange) {
+      maxInRangeEnduranceS =
+        maxInRangeEnduranceS === null
+          ? ammoEnduranceS
+          : Math.max(maxInRangeEnduranceS, ammoEnduranceS);
+    }
 
     weapons.push({
       slotId: comp.id,
       weaponRef: comp.refId,
       label: wp.label,
+      delivery: wp.delivery,
       inRange,
       hitProbPct,
       rawDps,
       effectiveDps,
+      armorEffectiveDps,
       heatPerSec,
+      ammoEnduranceS,
+      runsDryBeforeKill: false,
     });
   }
 
   totalEffDps = Number(totalEffDps.toFixed(2));
+  totalArmorEffDps = Number(totalArmorEffDps.toFixed(2));
   const timeToBreachS =
-    totalEffDps > 0 ? Number((targetArmor / totalEffDps).toFixed(1)) : null;
+    totalArmorEffDps > 0 ? Number((targetArmor / totalArmorEffDps).toFixed(1)) : null;
   const timeToKillS =
-    totalEffDps > 0
-      ? Number(((targetArmor + preset.internals) / totalEffDps).toFixed(1))
+    timeToBreachS !== null && totalEffDps > 0
+      ? Number((timeToBreachS + preset.internals / totalEffDps).toFixed(1))
       : null;
+
+  for (const w of weapons) {
+    w.runsDryBeforeKill =
+      w.inRange && timeToKillS !== null && w.ammoEnduranceS < timeToKillS;
+  }
+  const runsDryBeforeKill =
+    timeToKillS !== null &&
+    maxInRangeEnduranceS !== null &&
+    maxInRangeEnduranceS < timeToKillS;
 
   const dissipation = attacker.heatDissipationPerS ?? 0;
   const heatMax = attacker.heatMax ?? 0;
@@ -261,7 +336,7 @@ export function simulateUnitDuel(
     }
   }
 
-  // Incoming survivability against benchmark weapons at this range
+  // Incoming survivability against benchmark weapons at this range (applying Doc 49 beam armor rule)
   const ownFront = facetArmorForUnit(attacker, "front");
   const ownSide = facetArmorForUnit(attacker, "side");
   const ownRadius = attacker.isShip ? 6.5 : 2.5;
@@ -277,12 +352,16 @@ export function simulateUnitDuel(
       : 0;
     const rawDps = (wp.damagePerHit * wp.burstRounds) / Math.max(1, wp.cycleMs / 1000);
     const effDps = Number((rawDps * (hitProbPct / 100)).toFixed(2));
+    const armorMult = wp.delivery === "beam" ? BEAM_ARMOR_MULTIPLIER : 1.0;
+    const armorEffDps = Number((effDps * armorMult).toFixed(2));
     return {
       weaponLabel: wp.label,
+      delivery: wp.delivery,
       hitProbPct,
       effectiveDps: effDps,
-      breachFrontS: effDps > 0 ? Number((ownFront / effDps).toFixed(1)) : null,
-      breachSideS: effDps > 0 ? Number((ownSide / effDps).toFixed(1)) : null,
+      armorEffectiveDps: armorEffDps,
+      breachFrontS: armorEffDps > 0 ? Number((ownFront / armorEffDps).toFixed(1)) : null,
+      breachSideS: armorEffDps > 0 ? Number((ownSide / armorEffDps).toFixed(1)) : null,
     };
   });
 
@@ -293,8 +372,11 @@ export function simulateUnitDuel(
     targetArmor,
     targetInternals: preset.internals,
     totalEffectiveDps: totalEffDps,
+    totalArmorEffectiveDps: totalArmorEffDps,
     timeToBreachS,
     timeToKillS,
+    sustainedEnduranceS: maxInRangeEnduranceS,
+    runsDryBeforeKill,
     netHeatPerSec,
     overheatTimeS,
     thermalStatus,
