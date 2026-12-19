@@ -29,7 +29,11 @@
   } from "$lib/content/quest-npc-graph";
   import {
     assembleNpcPromptPreview,
+    createNpcFromRolePreset,
+    NPC_ROLE_PRESETS,
+    type NpcRolePresetId,
     probeNpcDialogue,
+    runNpcDialogueBattery,
     syncRecommendedCommands,
   } from "$lib/content/npc-dialogue-sim";
   import {
@@ -61,6 +65,7 @@
 
   let roleFilter = $state<NpcRoleFilter>("all");
   let selectedEntryId = $state<string>("");
+  let selectedPresetId = $state<NpcRolePresetId>("storefront_merchant");
   let showRosterGraph = $state<boolean>(true);
   let probeQuery = $state<string>("What schedules or berths do you know?");
   let showAssembledPrompt = $state<boolean>(false);
@@ -96,6 +101,9 @@
     activeNpc && probeQuery.trim()
       ? probeNpcDialogue(activeNpc, lorePools, probeQuery)
       : null,
+  );
+  const activeDialogueBattery = $derived(
+    activeNpc ? runNpcDialogueBattery(activeNpc, lorePools) : null,
   );
 
   const activeLorePool = $derived<LorePoolEditorModel | null>(
@@ -190,6 +198,20 @@
           : null,
     };
     commitNpc(model);
+  }
+
+  function addNpcFromPreset(): void {
+    if (!documentJson) return;
+    const res = createNpcFromRolePreset(
+      documentJson,
+      selectedPresetId,
+      activeNpc?.roomPack,
+      activeNpc?.room,
+    );
+    roleFilter = "all";
+    selectedEntryId = res.entryId;
+    onChange(res.doc);
+    onStatus(`Added ${res.model.name} (${res.entryId}) from preset ${selectedPresetId}.`);
   }
 
   function addNewLorePool(): void {
@@ -451,6 +473,16 @@
       <button type="button" onclick={() => (showRosterGraph = !showRosterGraph)}>
         {showRosterGraph ? "Hide Roster Network" : "Show Roster Network"}
       </button>
+      <select
+        class="preset-select"
+        aria-label="Character role archetype preset"
+        bind:value={selectedPresetId}
+      >
+        {#each NPC_ROLE_PRESETS as preset (preset.id)}
+          <option value={preset.id}>{preset.label}</option>
+        {/each}
+      </select>
+      <button type="button" onclick={addNpcFromPreset}>Add From Preset</button>
       <button type="button" onclick={() => addNewNpc("crew")}>+ New Crew</button>
       <button type="button" onclick={() => addNewNpc("passenger")}>+ New Passenger</button>
       <button type="button" onclick={() => addNewNpc("station")}>+ New Station NPC</button>
@@ -1352,6 +1384,27 @@
                 <span>{activeProbeResult.simulatedReply}</span>
               </div>
             {/if}
+            {#if activeDialogueBattery}
+              <div class="battery-box" data-testid="npc-dialogue-battery">
+                <span class="battery-summary">
+                  QA Battery: {activeDialogueBattery.passedCount}/{activeDialogueBattery.totalCount} ({activeDialogueBattery.groundingScorePct}%)
+                </span>
+                <div class="battery-cases">
+                  {#each activeDialogueBattery.cases as item (item.id)}
+                    <button
+                      type="button"
+                      class="battery-pill"
+                      class:pass={item.passed}
+                      class:fail={!item.passed}
+                      title={`Query: ${item.query} -> ${item.actualVerdict} (expected ${item.expectedVerdict})`}
+                      onclick={() => (probeQuery = item.query)}
+                    >
+                      {item.passed ? "Pass" : "Fail"} · {item.label} ({item.actualVerdict})
+                    </button>
+                  {/each}
+                </div>
+              </div>
+            {/if}
             {#if showAssembledPrompt}
               <pre class="prompt-pre">{activePromptPreview.assembledPrompt}</pre>
             {/if}
@@ -1730,5 +1783,48 @@
     display: flex;
     gap: 0.35rem;
     align-items: center;
+  }
+  .preset-select {
+    background: #161b22;
+    color: #c9d1d9;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+  .battery-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-top: 4px;
+    border-top: 1px solid #21262d;
+  }
+  .battery-summary {
+    font-size: 11px;
+    font-weight: 600;
+    color: #c9d1d9;
+  }
+  .battery-cases {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .battery-pill {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    border: 1px solid #30363d;
+    cursor: pointer;
+  }
+  .battery-pill.pass {
+    background: #12281c;
+    color: #7ee787;
+    border-color: #2ea043;
+  }
+  .battery-pill.fail {
+    background: #301417;
+    color: #ff7b72;
+    border-color: #f85149;
   }
 </style>

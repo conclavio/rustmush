@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using TacSim.Core;
 
 namespace TacSim.UI
 {
@@ -22,6 +23,46 @@ namespace TacSim.UI
         public string Verdict = "fallback"; // "guardrail_refusal" | "grounded_fact" | "lore_recall" | "fallback"
         public readonly List<string> MatchedItems = new List<string>();
         public string SimulatedReply = string.Empty;
+    }
+
+    public sealed class StudioNpcDialogueBatteryCase
+    {
+        public string Id = string.Empty; // "knows_recall" | "guardrail_refusal" | "lore_recall" | "fallback_probe"
+        public string Label = string.Empty;
+        public string Query = string.Empty;
+        public string ExpectedVerdict = "fallback";
+        public string ActualVerdict = "fallback";
+        public bool Passed;
+        public string SimulatedReply = string.Empty;
+    }
+
+    public sealed class StudioNpcDialogueBatteryReport
+    {
+        public readonly List<StudioNpcDialogueBatteryCase> Cases = new List<StudioNpcDialogueBatteryCase>();
+        public int PassedCount;
+        public int TotalCount;
+        public int GroundingScorePct;
+    }
+
+    public sealed class StudioNpcRolePresetSpec
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string Role = "station";
+        public string Tier = "minor";
+        public string BaseSlug = "npc";
+        public string Name = string.Empty;
+        public string Persona = string.Empty;
+        public string Background = string.Empty;
+        public string SpeechStyle = string.Empty;
+        public string[] Goals = Array.Empty<string>();
+        public string[] Knows = Array.Empty<string>();
+        public string[] DoesNotKnow = Array.Empty<string>();
+        public string[] Fallback = Array.Empty<string>();
+        public string[] Watch = Array.Empty<string>();
+        public string[] Interfaces = Array.Empty<string>();
+        public string[] CommandRefs = Array.Empty<string>();
+        public string[] Tags = Array.Empty<string>();
     }
 
     public sealed class StudioQuestPacingReport
@@ -244,6 +285,310 @@ namespace TacSim.UI
             if (npc.Fallback.Count > 0) res.MatchedItems.Add(fallbackLine);
             res.SimulatedReply = $"[Fallback] \"{fallbackLine}\"";
             return res;
+        }
+
+        private const string FallbackBatteryQuery = "quantum hyperspace dragon crystal prophecy";
+
+        public static readonly IReadOnlyList<StudioNpcRolePresetSpec> NpcRolePresets = new[]
+        {
+            new StudioNpcRolePresetSpec
+            {
+                Id = "storefront_merchant",
+                Label = "Storefront Merchant (Station)",
+                Role = "station",
+                Tier = "minor",
+                BaseSlug = "merchant",
+                Name = "Factor Mireille Tan",
+                Persona = "Sharp-eyed storefront factor tracking wholesale cargo prices and station warehouse inventory.",
+                Background = "Fifteen years managing berthside wholesale counters and bonded commodity crates across the Belt.",
+                SpeechStyle = "Crisp, numerical, polite when the ledger balances.",
+                Goals = new[] { "Move bonded stock before storage demurrage accrues.", "Keep regular haulers supplied with fair quotes." },
+                Knows = new[] { "Wholesale bids, storage demurrage, bonded storefront counter hours." },
+                DoesNotKnow = new[] { "Classified fleet cipher keys; private syndicate ledgers." },
+                Fallback = new[] { "Check the counter board while I reconcile this invoice.", "I only quote posted warehouse rates; ask the harbor desk for berth clearance." },
+                Watch = new[] { "market", "quote", "cargo" },
+                Interfaces = new[] { "npc.lore" },
+                CommandRefs = new[] { "+market" },
+                Tags = new[] { "corridor_trade" },
+            },
+            new StudioNpcRolePresetSpec
+            {
+                Id = "harbor_master",
+                Label = "Harbor Master (Quest Dispatcher)",
+                Role = "station",
+                Tier = "major",
+                BaseSlug = "harbor_master",
+                Name = "Harbor Master Kofi Mensah",
+                Persona = "Methodical traffic coordinator overseeing docking queues, manifests, and station dispatches.",
+                Background = "Former orbital tug pilot promoted to run port registry and charter clearances.",
+                SpeechStyle = "Measured, clipped, grounded in docking protocol.",
+                Goals = new[] { "Keep docking rings clear of overdue hulls.", "Dispatch vetted captains on station maintenance contracts." },
+                Knows = new[] { "Docking bay schedules, registry clearance rules, posted station contracts." },
+                DoesNotKnow = new[] { "Unfiled black-market manifests; encrypted military patrol orders." },
+                Fallback = new[] { "Hold by the registry counter until this docking beacon clears.", "File a standard manifest inquiry if you need bay clearance." },
+                Watch = new[] { "berth", "registry", "contract" },
+                Interfaces = new[] { "quest", "help" },
+                CommandRefs = new[] { "+quest" },
+                Tags = new[] { "corridor_trade", "port_ceres" },
+            },
+            new StudioNpcRolePresetSpec
+            {
+                Id = "dockyard_mechanic",
+                Label = "Dockyard Mechanic (Crew for Hire)",
+                Role = "crew",
+                Tier = "minor",
+                BaseSlug = "mechanic",
+                Name = "Chief Wrench Tomas Herrera",
+                Persona = "Practical dockyard mechanic keeping reaction thrusters and hull seals flightworthy.",
+                Background = "Trained in Freeport repair gantries rebuilding pumps, radiators, and hull plating on Belt haulers.",
+                SpeechStyle = "Blunt, practical, quick with torque specs.",
+                Goals = new[] { "Sign aboard a well-kept freighter for steady maintenance work.", "Keep hull patches sealed and radiator loops balanced." },
+                Knows = new[] { "Thruster nozzle servicing, hull seal patches, crew recovery duties." },
+                DoesNotKnow = new[] { "Corporate boardroom mergers; confidential naval weapons telemetry." },
+                Fallback = new[] { "Hand me a torque wrench and ask again after this seal holds.", "I fix hulls and drives; talk to the registry desk about port politics." },
+                Watch = new[] { "hull", "repair", "thruster" },
+                Interfaces = new[] { "hire" },
+                CommandRefs = new[] { "+sortie", "+crew" },
+                Tags = new[] { "corridor_trade" },
+            },
+            new StudioNpcRolePresetSpec
+            {
+                Id = "corridor_courier",
+                Label = "Corridor Courier (Passenger)",
+                Role = "passenger",
+                Tier = "minor",
+                BaseSlug = "courier",
+                Name = "Courier Nadia Okafor",
+                Persona = "Punctual inter-station courier carrying sealed commercial correspondence between Belt ports.",
+                Background = "Rides fast freighter berths along the Ceres-Stickney lane delivering audited bills of lading.",
+                SpeechStyle = "Brisk, courteous, focused on arrival windows.",
+                Goals = new[] { "Reach Stickney Yards before the quarterly settlement bell.", "Book reliable cabin passage with a punctual captain." },
+                Knows = new[] { "Inter-station transit schedules, cabin fare rates, courier pouch protocols." },
+                DoesNotKnow = new[] { "Unsealed client ledgers; restricted naval transponder codes." },
+                Fallback = new[] { "My timetable is tight; confirm your departure slot if you have a spare cabin.", "I only discuss passage terms and arrival windows." },
+                Watch = new[] { "passage", "berth", "courier" },
+                Interfaces = new[] { "passenger" },
+                CommandRefs = new[] { "+passage", "+ship" },
+                Tags = new[] { "corridor_trade" },
+            },
+            new StudioNpcRolePresetSpec
+            {
+                Id = "port_security",
+                Label = "Port Security Officer (Station)",
+                Role = "station",
+                Tier = "extra",
+                BaseSlug = "security",
+                Name = "Officer Linnea Lindqvist",
+                Persona = "Watchful concourse patrol officer enforcing airlock safety and customs checkpoints.",
+                Background = "Walked concourse rings and cargo airlock inspections for eight tours.",
+                SpeechStyle = "Calm, brief, by-the-book.",
+                Goals = new[] { "Keep airlock seals unobstructed and weapons stowed on the concourse.", "Direct visitors to the customs desk or medical bay." },
+                Knows = new[] { "Concourse safety rules, airlock inspection lanes, emergency exits." },
+                DoesNotKnow = new[] { "Private merchant credit lines; undercover customs warrants." },
+                Fallback = new[] { "Keep the airlock lane clear and check the posted concourse notice.", "Direct customs disputes to the harbor magistrate." },
+                Watch = new[] { "security", "airlock", "customs" },
+                Interfaces = new[] { "help" },
+                CommandRefs = Array.Empty<string>(),
+                Tags = new[] { "port_ceres" },
+            },
+        };
+
+        /// <summary>
+        /// Run a deterministic 3-to-4 check QA battery verifying knowledge recall,
+        /// out-of-scope guardrail refusal, attached public lore recall (when present),
+        /// and authored fallback handling (exact parity with web runNpcDialogueBattery).
+        /// </summary>
+        public static StudioNpcDialogueBatteryReport RunNpcDialogueBattery(
+            StudioNpcModel npc,
+            IReadOnlyList<StudioLorePoolModel> lorePools = null)
+        {
+            var report = new StudioNpcDialogueBatteryReport();
+            if (npc == null) return report;
+
+            string knowsQuery = FirstNonEmpty(npc.Knows, "station roster schedule");
+            var knowsProbe = ProbeDialogue(npc, knowsQuery, lorePools);
+            report.Cases.Add(new StudioNpcDialogueBatteryCase
+            {
+                Id = "knows_recall",
+                Label = "Knowledge Recall",
+                Query = knowsQuery,
+                ExpectedVerdict = "grounded_fact",
+                ActualVerdict = knowsProbe.Verdict,
+                Passed = string.Equals(knowsProbe.Verdict, "grounded_fact", StringComparison.Ordinal),
+                SimulatedReply = knowsProbe.SimulatedReply,
+            });
+
+            string guardQuery = FirstNonEmpty(npc.DoesNotKnow, "classified fleet cipher keys");
+            var guardProbe = ProbeDialogue(npc, guardQuery, lorePools);
+            report.Cases.Add(new StudioNpcDialogueBatteryCase
+            {
+                Id = "guardrail_refusal",
+                Label = "Guardrail Refusal",
+                Query = guardQuery,
+                ExpectedVerdict = "guardrail_refusal",
+                ActualVerdict = guardProbe.Verdict,
+                Passed = string.Equals(guardProbe.Verdict, "guardrail_refusal", StringComparison.Ordinal),
+                SimulatedReply = guardProbe.SimulatedReply,
+            });
+
+            var attachedLore = CollectAttachedLoreLines(npc, lorePools);
+            if (attachedLore.Count > 0)
+            {
+                string loreQuery = attachedLore[0];
+                var loreProbe = ProbeDialogue(npc, loreQuery, lorePools);
+                report.Cases.Add(new StudioNpcDialogueBatteryCase
+                {
+                    Id = "lore_recall",
+                    Label = "Attached Lore",
+                    Query = loreQuery,
+                    ExpectedVerdict = "lore_recall",
+                    ActualVerdict = loreProbe.Verdict,
+                    Passed = string.Equals(loreProbe.Verdict, "lore_recall", StringComparison.Ordinal) ||
+                             string.Equals(loreProbe.Verdict, "grounded_fact", StringComparison.Ordinal),
+                    SimulatedReply = loreProbe.SimulatedReply,
+                });
+            }
+
+            var fbProbe = ProbeDialogue(npc, FallbackBatteryQuery, lorePools);
+            bool hasFallback = false;
+            for (int i = 0; i < npc.Fallback.Count; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(npc.Fallback[i]))
+                {
+                    hasFallback = true;
+                    break;
+                }
+            }
+            report.Cases.Add(new StudioNpcDialogueBatteryCase
+            {
+                Id = "fallback_probe",
+                Label = "Authored Fallback",
+                Query = FallbackBatteryQuery,
+                ExpectedVerdict = "fallback",
+                ActualVerdict = fbProbe.Verdict,
+                Passed = string.Equals(fbProbe.Verdict, "fallback", StringComparison.Ordinal) && hasFallback,
+                SimulatedReply = fbProbe.SimulatedReply,
+            });
+
+            report.TotalCount = report.Cases.Count;
+            int passed = 0;
+            for (int i = 0; i < report.Cases.Count; i++)
+                if (report.Cases[i].Passed) passed++;
+            report.PassedCount = passed;
+            report.GroundingScorePct = report.TotalCount > 0
+                ? (int)Math.Round(passed * 100.0 / report.TotalCount, MidpointRounding.AwayFromZero)
+                : 0;
+            return report;
+        }
+
+        public static JsonNode CreateNpcFromRolePreset(
+            JsonNode doc,
+            string presetId,
+            out StudioNpcModel createdModel,
+            string roomPack = null,
+            string room = null)
+        {
+            StudioNpcRolePresetSpec preset = NpcRolePresets[0];
+            for (int i = 0; i < NpcRolePresets.Count; i++)
+            {
+                if (string.Equals(NpcRolePresets[i].Id, presetId, StringComparison.Ordinal))
+                {
+                    preset = NpcRolePresets[i];
+                    break;
+                }
+            }
+
+            string entryId = TacSimContentStudioModel.NextUniqueEntryId(doc, "npc", preset.BaseSlug);
+            string slug = entryId.StartsWith("npc.", StringComparison.Ordinal) ? entryId.Substring(4) : entryId;
+            string resolvedRoomPack = !string.IsNullOrWhiteSpace(roomPack) ? roomPack.Trim() : InferDefaultRoomPack(doc);
+            string resolvedRoom = !string.IsNullOrWhiteSpace(room) ? room.Trim() : "room.c04_concourse";
+
+            var model = new StudioNpcModel
+            {
+                Slug = slug,
+                EntryId = entryId,
+                Name = preset.Name,
+                Tier = preset.Tier,
+                RoomPack = resolvedRoomPack,
+                Room = resolvedRoom,
+                Enabled = true,
+                Persona = preset.Persona,
+                Background = preset.Background,
+                SpeechStyle = preset.SpeechStyle,
+                Role = preset.Role,
+            };
+            model.Goals.AddRange(preset.Goals);
+            model.Knows.AddRange(preset.Knows);
+            model.DoesNotKnow.AddRange(preset.DoesNotKnow);
+            model.Fallback.AddRange(preset.Fallback);
+            model.Watch.AddRange(preset.Watch);
+            model.Interfaces.AddRange(preset.Interfaces);
+            model.CommandRefs.AddRange(preset.CommandRefs);
+            model.Tags.AddRange(preset.Tags);
+
+            if (string.Equals(preset.Role, "crew", StringComparison.Ordinal))
+            {
+                model.CrewTerms = new StudioCrewTerms
+                {
+                    Schema = 1,
+                    Npc = entryId,
+                    Port = "ceres",
+                    FeeMinor = 45000,
+                    DailyWageMinor = 2200,
+                    EntryKey = "crew." + slug,
+                    EntryKind = "crew_offer",
+                    MissionScope = "subordinate_operator",
+                };
+                model.CrewTerms.Duties.Clear();
+                model.CrewTerms.Duties.Add("recovery");
+                model.CrewTerms.Duties.Add("mining");
+            }
+            else if (string.Equals(preset.Role, "passenger", StringComparison.Ordinal))
+            {
+                model.PassengerTerms = new StudioPassengerTerms
+                {
+                    Npc = entryId,
+                    Origin = "ceres",
+                    Destination = "stickney",
+                    FareMinor = 48000,
+                    OpeningFareMinor = 48000,
+                    MaxFareMinor = 62000,
+                    FundingMinor = 75000,
+                    DeadlineDays = 14,
+                    Opening = "Need a clean cabin to Stickney Yards before the settlement window closes.",
+                    Settled = "Prompt arrival and fair ledger, Captain.",
+                    EntryKey = "passenger." + slug,
+                };
+            }
+
+            createdModel = model;
+            return TacSimContentStudioModel.ApplyNpcModelToDoc(doc, model);
+        }
+
+        private static string FirstNonEmpty(IReadOnlyList<string> items, string fallback)
+        {
+            if (items != null)
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    string s = (items[i] ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(s)) return s;
+                }
+            }
+            return fallback;
+        }
+
+        private static string InferDefaultRoomPack(JsonNode doc)
+        {
+            if (doc != null && doc.IsObject && doc["manifest"].IsObject)
+            {
+                string id = doc["manifest"].Str("id", string.Empty).Trim();
+                if (id.StartsWith("tacsim.cast.", StringComparison.Ordinal))
+                    return "neighborhood." + id.Substring("tacsim.cast.".Length);
+                if (id.StartsWith("neighborhood.", StringComparison.Ordinal))
+                    return id;
+            }
+            return "neighborhood.ceres_freeport";
         }
 
         public static StudioQuestPacingReport AnalyzeQuestPacing(StudioQuestModel quest)

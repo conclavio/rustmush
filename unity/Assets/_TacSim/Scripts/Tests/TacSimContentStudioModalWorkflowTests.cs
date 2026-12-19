@@ -508,5 +508,68 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void QuestNpcView_RolePresetsDialogueBatteryProbeAndCommandSync_MatchWebParity()
+        {
+            var host = new GameObject("QuestNpcBatteryHost");
+            try
+            {
+                JsonNode latestDoc = null;
+                var view = new TacSimQuestNpcView(
+                    host.transform,
+                    null,
+                    (doc, _) => latestDoc = doc,
+                    _ => { },
+                    () => { });
+
+                var castDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.cast.ceres_freeport"", ""kind"": ""campaign_seed"", ""version"": 1, ""requires"": [] },
+                    ""entries"": {
+                        ""npc.drift_crew"": {
+                            ""kind"": ""npc"",
+                            ""def"": {
+                                ""name"": ""Drift Hand"",
+                                ""tier"": ""minor"",
+                                ""room_pack"": ""neighborhood.ceres_freeport"",
+                                ""room"": ""room.c05_registry"",
+                                ""profile"": {
+                                    ""persona"": ""Deck hand."",
+                                    ""interfaces"": [""hire""],
+                                    ""command_refs"": [],
+                                    ""knows"": [""Hull patch routines.""],
+                                    ""does_not_know"": [""Classified cipher tables.""],
+                                    ""fallback"": [""Ask the harbor desk.""]
+                                }
+                            }
+                        }
+                    }
+                }");
+
+                view.Refresh(ContentStudioTab.Npcs, "tacsim.cast.ceres_freeport", castDoc, "npc.drift_crew", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastNpcDialogueBattery);
+                Assert.AreEqual(100, view.LastNpcDialogueBattery.GroundingScorePct);
+                StringAssert.Contains("QA Battery 100% (3/3)", view.TelemetryText);
+
+                var probe = view.ProbeActiveNpc("classified cipher tables");
+                Assert.IsNotNull(probe);
+                Assert.AreEqual("guardrail_refusal", probe.Verdict);
+                Assert.AreSame(probe, view.LastNpcProbeResult);
+
+                Assert.AreEqual(1, view.TriggerSyncActiveNpcCommands());
+                Assert.IsNotNull(latestDoc);
+                Assert.AreEqual("+sortie", latestDoc["entries"]["npc.drift_crew"]["def"]["profile"]["command_refs"][0].AsString(""));
+
+                view.Refresh(ContentStudioTab.Npcs, "tacsim.cast.ceres_freeport", latestDoc, "npc.drift_crew", ContentStudioCatalog.Empty());
+                Assert.IsTrue(view.TriggerAddNpcFromPreset("corridor_courier"));
+                Assert.IsTrue(latestDoc["entries"].ContainsKey("npc.courier_1"));
+                Assert.IsTrue(latestDoc["entries"].ContainsKey("passenger.courier_1"));
+                Assert.AreEqual("room.c05_registry", latestDoc["entries"]["npc.courier_1"]["def"].Str("room", ""));
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

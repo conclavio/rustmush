@@ -389,6 +389,62 @@ namespace TacSim.Tests
                 df.Str("searchQuery", ""));
             string[] lines = filtered.Split('\n');
             Assert.AreEqual(df.Int("expectedLineCount", 0), lines.Length);
+
+            // NPC dialogue QA battery & all 5 canonical role presets
+            var nb = fx["npcDialogueBattery"];
+            var g = nb["groundedNpc"];
+            var gNpc = new StudioNpcModel
+            {
+                Slug = "battery_twin",
+                EntryId = g.Str("entryId", ""),
+                Name = g.Str("name", ""),
+                Tier = g.Str("tier", "minor"),
+                Role = g.Str("role", "station"),
+                RoomPack = g.Str("roomPack", ""),
+                Room = g.Str("room", ""),
+            };
+            ContentStudioCatalog.ReadStringList(g["knows"], gNpc.Knows);
+            ContentStudioCatalog.ReadStringList(g["doesNotKnow"], gNpc.DoesNotKnow);
+            ContentStudioCatalog.ReadStringList(g["fallback"], gNpc.Fallback);
+            ContentStudioCatalog.ReadStringList(g["tags"], gNpc.Tags);
+            var gPools = new List<StudioLorePoolModel>();
+            var rawGPools = g["pools"].AsArray();
+            for (int i = 0; i < rawGPools.Count; i++)
+            {
+                var pool = new StudioLorePoolModel { EntryId = $"pool_{i}", Tag = rawGPools[i].Str("tag", "") };
+                var ents = rawGPools[i]["entries"].AsArray();
+                for (int e = 0; e < ents.Count; e++)
+                {
+                    pool.Entries.Add(new StudioLoreFact
+                    {
+                        Tier = ents[e].Str("tier", "public"),
+                        Subject = ents[e].Str("subject", ""),
+                        Fact = ents[e].Str("fact", ""),
+                    });
+                }
+                gPools.Add(pool);
+            }
+            var bat = TacSimNpcDialogueSimModel.RunNpcDialogueBattery(gNpc, gPools);
+            var gExp = g["expected"];
+            Assert.AreEqual(gExp.Int("totalCount", 0), bat.TotalCount);
+            Assert.AreEqual(gExp.Int("passedCount", 0), bat.PassedCount);
+            Assert.AreEqual(gExp.Int("groundingScorePct", 0), bat.GroundingScorePct);
+            var expVerdicts = new List<string>();
+            ContentStudioCatalog.ReadStringList(gExp["verdicts"], expVerdicts);
+            var actVerdicts = new List<string>();
+            for (int i = 0; i < bat.Cases.Count; i++) actVerdicts.Add(bat.Cases[i].ActualVerdict);
+            CollectionAssert.AreEqual(expVerdicts, actVerdicts);
+
+            var basePack = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.cast.ceres_freeport"",""version"":1,""requires"":[]},""entries"":{}}");
+            var presetArr = nb["presetIds"].AsArray();
+            for (int i = 0; i < presetArr.Count; i++)
+            {
+                string pid = presetArr[i].AsString("");
+                TacSimNpcDialogueSimModel.CreateNpcFromRolePreset(basePack, pid, out StudioNpcModel created);
+                var pBat = TacSimNpcDialogueSimModel.RunNpcDialogueBattery(created, null);
+                Assert.AreEqual(100, pBat.GroundingScorePct, $"Preset {pid} must score 100%");
+                Assert.AreEqual(0, TacSimNpcDialogueSimModel.AssemblePromptPreview(created, null).MissingCommands.Count, $"Preset {pid} must have zero missing commands");
+            }
         }
     }
 }
