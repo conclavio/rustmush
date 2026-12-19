@@ -67,5 +67,106 @@ namespace TacSim.Tests
             Assert.IsTrue(clean.BerthsInSync);
             Assert.AreEqual(100, clean.ReadinessScore);
         }
+
+        [Test]
+        public void Analyze_PassesCanonicalBidirectionalExitsGaugesBaysAndHealsBrokenInterior()
+        {
+            var drayP = JsonNode.Parse(@"{
+              ""manifest"": { ""id"": ""tacsim.pack.dray_p"", ""version"": 5 },
+              ""entries"": {
+                ""tacsim.unit.dray_p"": {
+                  ""kind"": ""unit"",
+                  ""def"": {
+                    ""label"": ""Dray-P"",
+                    ""class"": ""hauler"",
+                    ""logistics"": {
+                      ""dry_mass_t"": 240,
+                      ""berths"": 2,
+                      ""occupant_allowance_kg"": 100,
+                      ""payload_ceiling_kg"": 181000,
+                      ""stowage"": {
+                        ""cargo"": { ""accepts"": [""stow.bulk"", ""stow.ore""], ""limits"": { ""si.mass_kg"": 86000 } },
+                        ""propellant"": { ""accepts"": [""stow.propellant""], ""limits"": { ""si.mass_kg"": 80000 } },
+                        ""locker"": { ""accepts"": [""stow.provisions""], ""limits"": { ""si.mass_kg"": 480 } }
+                      }
+                    },
+                    ""interior"": {
+                      ""space"": ""airlock"",
+                      ""store"": ""stowage"",
+                      ""berths_slot"": { ""id"": ""berths"", ""maximum_items"": 2 },
+                      ""rooms"": [
+                        { ""id"": ""airlock"", ""name"": ""Airlock"", ""kind"": ""walkable"" },
+                        { ""id"": ""passage"", ""name"": ""Passage"", ""kind"": ""walkable"" },
+                        { ""id"": ""bridge"", ""name"": ""Bridge"", ""kind"": ""walkable"" },
+                        { ""id"": ""stowage"", ""name"": ""Stowage"", ""kind"": ""store"" },
+                        { ""id"": ""bay"", ""name"": ""Vehicle Bay"", ""kind"": ""bay"" }
+                      ],
+                      ""exits"": [
+                        { ""from"": ""airlock"", ""to"": ""passage"", ""names"": [""Inner;in"", ""Airlock;al""] },
+                        { ""from"": ""passage"", ""to"": ""bridge"", ""names"": [""Bridge;u"", ""Passage;d""] }
+                      ],
+                      ""gauges"": { ""cargo"": [""passage"", ""bridge""], ""locker"": [""passage""] },
+                      ""bays"": [{ ""room"": ""bay"", ""slot"": { ""id"": ""rigs"", ""maximum_items"": 2 }, ""egress"": { ""label"": ""stern ramp"", ""x_cm"": 0, ""y_cm"": -3500, ""heading_mdeg"": 180000 } }]
+                    }
+                  }
+                }
+              }
+            }");
+
+            var rep = TacSimShipInteriorAuditModel.Analyze(drayP);
+            Assert.AreEqual(0, rep.AsymmetricHatches.Count);
+            Assert.AreEqual(0, rep.UnreachableRoomIds.Count);
+            Assert.AreEqual(1, rep.BayRoomCount);
+            Assert.AreEqual(120.0, rep.CrewEnduranceDays.Value, 0.1);
+            Assert.AreEqual(0, rep.ErrorCount);
+            Assert.AreEqual(0, rep.WarningCount);
+            Assert.AreEqual(100, rep.ReadinessScore);
+
+            var broken = JsonNode.Parse(@"{
+              ""manifest"": { ""id"": ""tacsim.pack.broken"", ""version"": 1 },
+              ""entries"": {
+                ""tacsim.unit.broken"": {
+                  ""kind"": ""unit"",
+                  ""def"": {
+                    ""label"": ""Broken"",
+                    ""class"": ""hauler"",
+                    ""logistics"": {
+                      ""dry_mass_t"": 150, ""berths"": 4, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 100000,
+                      ""stowage"": { ""cargo"": { ""limits"": { ""si.mass_kg"": 50000 } } }
+                    },
+                    ""interior"": {
+                      ""space"": ""airlock"", ""store"": ""stowage"",
+                      ""berths_slot"": { ""id"": ""berths"", ""maximum_items"": 2 },
+                      ""rooms"": [
+                        { ""id"": ""airlock"", ""name"": ""Airlock"", ""kind"": ""walkable"" },
+                        { ""id"": ""bridge"", ""name"": ""Bridge"", ""kind"": ""walkable"" },
+                        { ""id"": ""crew"", ""name"": ""Crew"", ""kind"": ""walkable"" },
+                        { ""id"": ""stowage"", ""name"": ""Stowage"", ""kind"": ""store"" }
+                      ],
+                      ""exits"": [
+                        { ""from"": ""airlock"", ""to"": ""bridge"", ""names"": [""Bridge;u""] },
+                        { ""from"": ""bridge"", ""to"": ""airlock"", ""names"": [""Airlock;d""] },
+                        { ""from"": ""bridge"", ""to"": ""stowage"", ""names"": [""Stow;s"", ""Back;b""] }
+                      ],
+                      ""gauges"": { ""cargo"": [""bridge"", ""stowage""], ""ghost"": [""bridge""] }
+                    }
+                  }
+                }
+              }
+            }");
+
+            var badRep = TacSimShipInteriorAuditModel.Analyze(broken);
+            Assert.IsTrue(badRep.Findings.Exists(f => f.Contains("[DUPLICATE_EXIT_PAIR]")));
+            Assert.IsTrue(badRep.Findings.Exists(f => f.Contains("[EXIT_TOUCHES_NON_WALKABLE]")));
+            Assert.IsTrue(badRep.Findings.Exists(f => f.Contains("[GAUGE_UNKNOWN_STOWAGE]")));
+            Assert.IsTrue(badRep.Findings.Exists(f => f.Contains("[GAUGE_NON_WALKABLE_ROOM]")));
+
+            var healed = TacSimShipInteriorAuditModel.HealShipInterior(broken, out int fixedCount);
+            Assert.GreaterOrEqual(fixedCount, 5);
+            var cleanHealed = TacSimShipInteriorAuditModel.Analyze(healed);
+            Assert.AreEqual(0, cleanHealed.ErrorCount);
+            Assert.AreEqual(0, cleanHealed.WarningCount);
+            Assert.AreEqual(100, cleanHealed.ReadinessScore);
+        }
     }
 }

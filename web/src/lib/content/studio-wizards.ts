@@ -951,28 +951,13 @@ export function buildNewUnitDraft(opts: {
         },
         {
           from: "deck",
-          to: "airlock",
-          names: ["Airlock <AL>;al;airlock;forward", "Inner Hatch <IN>;in;inner;deck"],
-        },
-        {
-          from: "deck",
           to: "bridge",
           names: ["Bridge <U>;bridge;up;u", "Passage <D>;deck;passage;down;d"],
-        },
-        {
-          from: "bridge",
-          to: "deck",
-          names: ["Passage <D>;deck;passage;down;d", "Bridge <U>;bridge;up;u"],
         },
         {
           from: "deck",
           to: "engineering",
           names: ["Engineering <E>;e;engineering;aft", "Passage <F>;f;deck;passage;forward"],
-        },
-        {
-          from: "engineering",
-          to: "deck",
-          names: ["Passage <F>;f;deck;passage;forward", "Engineering <E>;e;engineering;aft"],
         },
       ],
       gauges: {

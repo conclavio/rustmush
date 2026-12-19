@@ -96,5 +96,43 @@ namespace TacSim.Tests
             Assert.AreEqual(1, after.Berths);
             Assert.AreEqual(50, after.EffectiveLandingMg);
         }
+
+        [Test]
+        public void CustomBayKeysMatchedByAcceptsTagComputeProvisionsAndCrossings()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.custom_prospector"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.unit.custom_prospector"": {
+                        ""kind"": ""unit"",
+                        ""def"": {
+                            ""label"": ""Prospector Tender"",
+                            ""class"": ""hauler"",
+                            ""logistics"": {
+                                ""dry_mass_t"": 120,
+                                ""stowage"": {
+                                    ""hopper"": { ""accepts"": [""stow.ore""], ""limits"": { ""si.mass_kg"": 12000 } },
+                                    ""tank"": { ""accepts"": [""stow.propellant""], ""limits"": { ""si.mass_kg"": 40000 } },
+                                    ""locker"": { ""accepts"": [""stow.provisions""], ""limits"": { ""si.mass_kg"": 240 } }
+                                },
+                                ""berths"": 2,
+                                ""occupant_allowance_kg"": 100,
+                                ""payload_ceiling_kg"": 53000,
+                                ""drive"": {
+                                    ""class"": ""coast_hauler"",
+                                    ""law"": { ""flip"": { ""accel_mg"": 1000, ""exhaust_kms"": 26833, ""landing_accel_mg"": 50 } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }");
+
+            var rep = TacSimShipLogisticsRailAuditModel.Analyze(doc);
+            Assert.AreEqual(60.0, rep.ProvisionsCrewDays ?? 0.0, 0.01);
+            Assert.AreEqual(4, rep.Crossings.Count);
+            Assert.IsTrue(rep.Crossings[0].WithinTank);
+            Assert.AreEqual(0, rep.ErrorCount);
+        }
     }
 }

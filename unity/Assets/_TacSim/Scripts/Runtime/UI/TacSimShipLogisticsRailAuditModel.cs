@@ -93,6 +93,31 @@ namespace TacSim.UI
             return null;
         }
 
+        private static bool BayAcceptsAny(JsonNode bay, params string[] tags)
+        {
+            if (bay == null || !bay.IsObject) return false;
+            var acc = bay["accepts"];
+            if (acc.Kind == JsonKind.String)
+            {
+                string val = acc.AsString();
+                for (int i = 0; i < tags.Length; i++)
+                    if (string.Equals(val, tags[i], StringComparison.Ordinal)) return true;
+                return false;
+            }
+            var arr = acc.AsArray();
+            if (arr != null)
+            {
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    if (arr[i].Kind != JsonKind.String) continue;
+                    string val = arr[i].AsString();
+                    for (int j = 0; j < tags.Length; j++)
+                        if (string.Equals(val, tags[j], StringComparison.Ordinal)) return true;
+                }
+            }
+            return false;
+        }
+
         public static StudioShipLogisticsRailReport Analyze(JsonNode doc)
         {
             var rep = new StudioShipLogisticsRailReport();
@@ -118,9 +143,9 @@ namespace TacSim.UI
                     if (!bay.IsObject || !bay["limits"].IsObject) continue;
                     long massKg = Math.Max(0L, bay["limits"].Long("si.mass_kg", 0L));
                     stowageMassTotalKg += massKg;
-                    if (kv.Key == "cargo") cargoKg += massKg;
-                    else if (kv.Key == "propellant") propKg += massKg;
-                    else if (kv.Key == "provisions") provKg += massKg;
+                    if (kv.Key == "propellant" || BayAcceptsAny(bay, "stow.propellant")) propKg += massKg;
+                    else if (kv.Key == "provisions" || BayAcceptsAny(bay, "stow.provisions")) provKg += massKg;
+                    else if (kv.Key == "cargo" || BayAcceptsAny(bay, "stow.bulk", "stow.ore")) cargoKg += massKg;
                 }
             }
 
