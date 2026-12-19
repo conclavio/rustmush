@@ -1,5 +1,5 @@
 // T-7 (Web half): Generates and pins real Content Studio wizard, editor, repair,
-// and batch-macro outputs into `crates/tacsim/tests/fixtures/studio_outputs/`.
+// and batch-macro outputs into `crates/tacsim/tests/support/studio_outputs/`.
 // The Rust test `t7_studio_outputs_pass_real_rust_loaders` in
 // `crates/tacsim/src/content_studio.rs` decodes every fixture here through the
 // real engine loaders (`mush_atlas`, `tacsim::definitions`, `mush_npc`,
@@ -28,7 +28,7 @@ import {
 
 const REPO_ROOT = path.resolve(__dirname, "../../../..");
 const CONTENT_DIR = path.join(REPO_ROOT, "crates/tacsim/content");
-const FIXTURE_DIR = path.join(REPO_ROOT, "crates/tacsim/tests/fixtures/studio_outputs");
+const FIXTURE_DIR = path.join(REPO_ROOT, "crates/tacsim/tests/support/studio_outputs");
 const UPDATE = process.env.UPDATE_STUDIO_FIXTURES === "1";
 
 function readRepoJson(relPath: string): JsonValue {

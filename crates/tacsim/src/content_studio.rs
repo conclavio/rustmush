@@ -6454,7 +6454,7 @@ mod tests {
     fn t7_studio_outputs_pass_real_rust_loaders() -> Result<(), Box<dyn std::error::Error>> {
         with_staff_studio_ctx(|ctx| {
             let fixtures_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures/studio_outputs");
+                .join("tests/support/studio_outputs");
 
             let json_cases: &[(&str, &str)] = &[
                 (
