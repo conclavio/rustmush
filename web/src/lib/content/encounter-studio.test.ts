@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
 import {
+  alignPicketInterceptVector,
   analyzePicketCast,
   analyzeProvingScenarios,
   analyzeRaidersDoc,
+  auditPicketCast,
+  auditProvingScenarios,
+  auditRaidersEncounter,
   mutateRaiderUnits,
   mutateScenarioSpawn,
+  repairProvingScenarios,
+  repairRaidersEncounter,
   updatePicketActor,
   updateRaiderParty,
 } from "./encounter-studio";
@@ -110,5 +117,87 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
 
     const bad = updatePicketActor(doc, "corvette", { doctrine_sha256: "bad" });
     expect(analyzePicketCast(bad).warnings.length).toBe(1);
+    expect(rep.interdictorIntercept).not.toBeNull();
+    expect(rep.interdictorIntercept!.closingSpeedMs).toBeGreaterThan(30);
+  });
+
+  it("solves moving-target relative intercept (CPA = 0 km), resolves cross-team/centerline spawn collisions, and repairs Schema 5 raider errors", () => {
+    const validSha = "00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e";
+    const movingCross: JsonValue = {
+      corvette: {
+        commander: "C",
+        hull_name: "Corvette",
+        unit: "tacsim.unit.corvette",
+        doctrine: "picket",
+        doctrine_sha256: validSha.toUpperCase(),
+        pos_m: [0, 0, 0],
+        vel_mmps: [0, 30000, 0], // perpendicular 30 m/s velocity!
+      },
+      raider: {
+        commander: "R",
+        hull_name: "Raider",
+        unit: "tacsim.unit.raider_heavy",
+        doctrine: "raider",
+        doctrine_sha256: validSha,
+        pos_m: [100000, 0, 0],
+        vel_mmps: [15000, 0, 0],
+      },
+      drone: { doctrine: "drone", doctrine_sha256: validSha.toUpperCase() },
+    };
+    const aligned = alignPicketInterceptVector(movingCross);
+    expect(aligned.fixedCount).toBe(3); // 2 uppercase digests + 1 velocity fix
+    const picketAfter = analyzePicketCast(aligned.doc);
+    expect(picketAfter.intercept?.closestApproachKm).toBe(0);
+    expect(picketAfter.intercept?.closingSpeedMs).toBeGreaterThan(10);
+    expect(auditPicketCast(aligned.doc).encounterScore).toBe(100);
+
+    // Cross-team collision + centerline mirror collision
+    const collidingScenarios: JsonValue = {
+      format: 1,
+      ground: "tacsim.arena.proving_ground",
+      chassis: { I: "tacsim.unit.line_tank", II: "tacsim.unit.line_tank", III: "tacsim.unit.heavy_mk1" },
+      scenarios: [
+        { name: "overlap", mode: "skirmish", red: [[100, 97]], blue: [[100, 97]] },
+        { name: "centerline", mode: "skirmish", red: [[128, 97]], blue: [] },
+      ],
+    };
+    expect(auditProvingScenarios(collidingScenarios).errorCount).toBe(1);
+    const repairedSc = repairProvingScenarios(collidingScenarios);
+    expect(repairedSc.fixedCount).toBeGreaterThanOrEqual(2);
+    expect(auditProvingScenarios(repairedSc.doc).encounterScore).toBe(100);
+
+    // Schema 5 raider duplicate ID, unit resolve_permille overflow, bad director thresholds, bad schema
+    const badRaiders: JsonValue = {
+      schema: 4,
+      raiders: [
+        {
+          id: "dup_id",
+          label: "One",
+          resolve_permille: 500,
+          site: "ahuna_port",
+          carrier: { unit: "tacsim.unit.dray", cell: [10, 10], ramp: [12, 10], heading_mdeg: -45000 },
+          units: [{ unit: "tacsim.unit.line_tank", name: "U1", resolve_permille: 1400 }],
+          director: { presence_flights: 0, ore_kg: -50, cooldown_ic_s: 43200, threat: 1 },
+        },
+        {
+          id: "dup_id",
+          label: "Two",
+          resolve_permille: 500,
+          site: "urvara_port",
+          carrier: { unit: "tacsim.unit.dray", cell: [20, 10], ramp: [22, 10], heading_mdeg: 0 },
+          units: [{ unit: "tacsim.unit.line_tank", name: "U2" }],
+          director: { presence_flights: 2, ore_kg: 500, cooldown_ic_s: 43200, threat: 1 },
+        },
+      ],
+    };
+    const rAudit = auditRaidersEncounter(badRaiders);
+    expect(rAudit.findings.some((f) => f.code === "INVALID_RAIDER_SCHEMA")).toBe(true);
+    expect(rAudit.findings.some((f) => f.code === "DUPLICATE_RAIDER_ID")).toBe(true);
+    expect(rAudit.findings.some((f) => f.code === "INVALID_RESOLVE")).toBe(true);
+    expect(rAudit.findings.some((f) => f.code === "INVALID_DIRECTOR_THRESHOLD")).toBe(true);
+
+    const rFixed = repairRaidersEncounter(badRaiders);
+    expect(rFixed.fixedCount).toBeGreaterThanOrEqual(6);
+    expect(auditRaidersEncounter(rFixed.doc).encounterScore).toBe(100);
   });
 });

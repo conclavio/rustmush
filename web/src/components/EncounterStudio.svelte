@@ -412,7 +412,12 @@
       <h4>Space Picket &amp; Raider Cast (<code>space/picket_cast.json</code>)</h4>
       {#if picketReport.intercept}
         <span class="meta-badge">
-          Range: {picketReport.intercept.initialRangeKm} km · Closing: {picketReport.intercept.closingSpeedMs} m/s · Closest: {picketReport.intercept.closestApproachKm} km in {picketReport.intercept.timeToClosestApproachS}s
+          Raider Range: {picketReport.intercept.initialRangeKm} km · Closing: {picketReport.intercept.closingSpeedMs} m/s · Closest: {picketReport.intercept.closestApproachKm} km in {picketReport.intercept.timeToClosestApproachS}s
+        </span>
+      {/if}
+      {#if picketReport.interdictorIntercept}
+        <span class="meta-badge">
+          Interdictor: {picketReport.interdictorIntercept.initialRangeKm} km · {picketReport.interdictorIntercept.closingSpeedMs} m/s · Closest {picketReport.interdictorIntercept.closestApproachKm} km
         </span>
       {/if}
     </div>
@@ -424,7 +429,7 @@
             Picket Intercept &amp; Hash Health: <strong>{picketAudit.encounterScore}%</strong>
             ({picketAudit.errorCount} errors, {picketAudit.warningCount} warnings)
           </span>
-          {#if picketAudit.findings.some((f) => f.code === "DIVERGING_INTERCEPT_VECTOR" || f.code === "WIDE_MISS_CPA")}
+          {#if picketAudit.findings.some((f) => f.code === "DIVERGING_INTERCEPT_VECTOR" || f.code === "WIDE_MISS_CPA" || f.code === "INVALID_DOCTRINE_SHA256")}
             <button type="button" class="fix-btn" onclick={handleAlignPicket}>
               Align Raider Intercept Vector
             </button>
