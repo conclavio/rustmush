@@ -20,6 +20,8 @@
     flipSpriteFrameHorizontal,
     floodFillSpriteFrame,
     getSpriteFrameRows,
+    mirrorSpriteFacing,
+    oppositeHorizontalFacing,
     paintSpritePixel,
     parseSpriteSheet,
     removeMovingFrame,
@@ -473,6 +475,20 @@
                 )}
             >
               Copy Still
+            </button>
+          {/if}
+          {#if oppositeHorizontalFacing(selectedFacing)}
+            {@const oppFacing = oppositeHorizontalFacing(selectedFacing)!}
+            <button
+              type="button"
+              title={`Horizontally mirror ${selectedFacing} still, moving frames, and muzzles onto ${oppFacing}`}
+              onclick={() =>
+                commit(
+                  mirrorSpriteFacing(sheet, selectedFacing, oppFacing),
+                  `Mirrored ${selectedFacing} facing onto ${oppFacing}.`,
+                )}
+            >
+              Mirror → {oppFacing}
             </button>
           {/if}
         </div>

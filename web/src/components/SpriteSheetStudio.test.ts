@@ -149,4 +149,73 @@ describe("LookStudio Sprite Sheet & Animation tab", () => {
     expect(frontMuzzles.cannon_105).toEqual([2, 1]);
     expect(frontMuzzles.coax_mg).toBeDefined();
   });
+
+  it("mirrors right facing frames and muzzle X coordinates onto left facing in one click", async () => {
+    let latestDoc: JsonValue = {
+      units: ["tacsim.unit.line_tank"],
+      label: "Line Tank",
+      short: "TNK",
+      size_cm: [620, 260],
+      sprites: {
+        size: [4, 4],
+        anchor: [2, 3],
+        palette: { t: "team" },
+        facings: {
+          front: {
+            still: ["..t.", ".tt.", ".tt.", "...."],
+            moving: [
+              ["..t.", ".tt.", ".tt.", "...."],
+              ["..t.", ".tt.", ".tt.", "...."],
+            ],
+          },
+          rear: {
+            still: ["..t.", ".tt.", ".tt.", "...."],
+            moving: [
+              ["..t.", ".tt.", ".tt.", "...."],
+              ["..t.", ".tt.", ".tt.", "...."],
+            ],
+          },
+          right: {
+            still: ["t...", "tt..", "....", "...."],
+            moving: [
+              ["t...", "tt..", "....", "...."],
+              [".t..", "tt..", "....", "...."],
+            ],
+            muzzles: { cannon_105: [3, 1] },
+          },
+        },
+        wreck: [["..t.", ".tt.", "....", "...."]],
+      },
+    };
+
+    const view = render(LookStudio, {
+      props: {
+        documentJson: latestDoc,
+        catalog: EMPTY_CATALOG,
+        onChange: (next: JsonValue) => {
+          latestDoc = next;
+          view.rerender({
+            documentJson: latestDoc,
+            catalog: EMPTY_CATALOG,
+            onChange: (n: JsonValue) => {
+              latestDoc = n;
+            },
+          });
+        },
+      },
+    });
+
+    await fireEvent.click(screen.getByRole("tab", { name: "Sprite Sheet & Animation" }));
+    await fireEvent.click(screen.getByRole("tab", { name: "right" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Mirror → left" }));
+
+    const leftFacing = (
+      (latestDoc as Record<string, unknown>).sprites as {
+        facings: { left: { still: string[]; muzzles: Record<string, number[]> } };
+      }
+    ).facings.left;
+    expect(leftFacing.still[0]).toBe("...t");
+    expect(leftFacing.still[1]).toBe("..tt");
+    expect(leftFacing.muzzles.cannon_105).toEqual([0, 1]);
+  });
 });

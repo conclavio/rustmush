@@ -121,4 +121,45 @@ describe("LookStudio", () => {
     const flippedDoc = onChange.mock.calls[2]![0] as { doll: { rows: string[] } };
     expect(flippedDoc.doll.rows[1]).toBe("RHHHL.");
   });
+
+  it("detaches baked models with Clear Model and auto-fits paper-doll to bound catalog unit sections", async () => {
+    const catalog = emptyCatalog();
+    catalog.units = [
+      {
+        pack_id: "tacsim.pack.strider",
+        repo_path: "units/strider.json",
+        unit_id: "tacsim.unit.line_tank",
+        label: "Strider Walker",
+        class: "walker",
+        is_ship: false,
+        total_armor: 900,
+        total_internals: 300,
+        section_count: 6,
+        sections: ["head", "torso", "left_arm", "right_arm", "left_leg", "right_leg"],
+        weapon_count: 2,
+        interior_room_count: 0,
+        dry_mass_t: 45,
+      },
+    ];
+    let currentDoc: Record<string, unknown> = TANK_LOOK;
+    const onChange = vi.fn((next: unknown) => {
+      currentDoc = next as Record<string, unknown>;
+    });
+    const { getByRole, rerender } = render(LookStudio, {
+      documentJson: currentDoc as typeof TANK_LOOK,
+      catalog,
+      onChange,
+    });
+
+    await fireEvent.click(getByRole("button", { name: "Clear Model" }));
+    expect(currentDoc.model).toBeUndefined();
+
+    await rerender({ documentJson: currentDoc as typeof TANK_LOOK, catalog, onChange });
+    await fireEvent.click(getByRole("button", { name: "Auto-Fit Doll" }));
+    const doll = currentDoc.doll as { view: string; legend: Record<string, { section: string }> };
+    expect(doll.view).toBe("upright");
+    const sections = Object.values(doll.legend).map((l) => l.section);
+    expect(sections).toContain("head");
+    expect(sections).toContain("torso");
+  });
 });
