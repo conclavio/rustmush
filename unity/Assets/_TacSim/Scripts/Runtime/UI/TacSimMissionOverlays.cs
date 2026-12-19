@@ -149,9 +149,23 @@ namespace TacSim.UI
         public bool IsOrbitalCollarTargetBestVisible => _orbitalCollarTargetBestBtn != null && _orbitalCollarTargetBestBtn.gameObject.activeSelf;
         public bool IsOrbitalCollarTargetBestInteractable => _orbitalCollarTargetBestBtn != null && _orbitalCollarTargetBestBtn.gameObject.activeSelf && _orbitalCollarTargetBestBtn.interactable;
         public string OrbitalCollarTargetBestLabelSnapshot => _orbitalCollarTargetBestBtnLbl != null ? _orbitalCollarTargetBestBtnLbl.text : string.Empty;
+        public const int MaxCollectorDroneSlots = 4;
+        public const double DroneLaunchStandoffMeters = 250.0;
         public bool IsOrbitalCollarFullDronesVisible => _orbitalCollarFullDronesBtn != null && _orbitalCollarFullDronesBtn.gameObject.activeSelf;
         public bool IsOrbitalCollarFullDronesInteractable => _orbitalCollarFullDronesBtn != null && _orbitalCollarFullDronesBtn.gameObject.activeSelf && _orbitalCollarFullDronesBtn.interactable;
         public string OrbitalCollarFullDronesLabelSnapshot => _orbitalCollarFullDronesBtnLbl != null ? _orbitalCollarFullDronesBtnLbl.text : string.Empty;
+        public int OrbitalFreeDroneSlots { get; private set; } = MaxCollectorDroneSlots;
+        public bool IsOrbitalDroneBayFull { get; private set; }
+        public bool IsOrbitalDroneStandoffBlocked { get; private set; }
+        public bool IsOrbitalStationHeldByDrones { get; private set; }
+        public bool IsOrbitalStandoffResetVisible => _orbitalCollarStandoffResetBtn != null && _orbitalCollarStandoffResetBtn.gameObject.activeSelf;
+        public bool IsOrbitalStandoffResetInteractable => _orbitalCollarStandoffResetBtn != null && _orbitalCollarStandoffResetBtn.gameObject.activeSelf && _orbitalCollarStandoffResetBtn.interactable;
+        public bool TriggerOrbitalStandoffResetForTests()
+        {
+            if (!IsOrbitalStandoffResetInteractable || string.IsNullOrEmpty(_lastCollarActiveRock)) return false;
+            OnCommandRequested?.Invoke($"space:rock:{_lastCollarActiveRock}");
+            return true;
+        }
         public bool TriggerOrbitalCollarDronesForTests()
         {
             if (!IsOrbitalCollarDronesInteractable) return false;
@@ -166,9 +180,20 @@ namespace TacSim.UI
         {
             if (!IsOrbitalCollarFullDronesInteractable) return false;
             if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) return false;
-            string cmd = string.IsNullOrEmpty(_selectedOrbitalMineFamily)
-                ? "space:mine_drones_full"
-                : $"space:mine_drones:4:{_selectedOrbitalMineFamily}";
+            int count = Mathf.Clamp(_orbitalCollarBulkDroneCount, 1, MaxCollectorDroneSlots);
+            string cmd;
+            if (count >= MaxCollectorDroneSlots)
+            {
+                cmd = string.IsNullOrEmpty(_selectedOrbitalMineFamily)
+                    ? "space:mine_drones_full"
+                    : $"space:mine_drones:4:{_selectedOrbitalMineFamily}";
+            }
+            else
+            {
+                cmd = string.IsNullOrEmpty(_selectedOrbitalMineFamily)
+                    ? $"space:mine_drones:{count}"
+                    : $"space:mine_drones:{count}:{_selectedOrbitalMineFamily}";
+            }
             OnCommandRequested?.Invoke(cmd);
             return true;
         }
@@ -331,6 +356,9 @@ namespace TacSim.UI
         private Text _orbitalCollarDronesBtnLbl;
         private Button _orbitalCollarFullDronesBtn;
         private Text _orbitalCollarFullDronesBtnLbl;
+        private Button _orbitalCollarStandoffResetBtn;
+        private Text _orbitalCollarStandoffResetBtnLbl;
+        private int _orbitalCollarBulkDroneCount = 4;
         private Button _orbitalCollarTargetBestBtn;
         private Image _orbitalCollarTargetBestBtnImg;
         private Text _orbitalCollarTargetBestBtnLbl;
@@ -2846,9 +2874,11 @@ namespace TacSim.UI
                 opsAssay != null &&
                 opsAssay.TotalReserveTonnes <= 0;
             IsActiveRockDepleted = activeDepletedNow;
+            int opsActiveDrones = _space != null ? _space.AuthoritativeActiveDroneCount : 0;
+            bool opsDroneBayFull = opsActiveDrones >= MaxCollectorDroneSlots;
             if (_spaceMatchVelBtn != null) _spaceMatchVelBtn.interactable = canMineBurn;
             if (_spaceMiningLaserBtn != null) _spaceMiningLaserBtn.interactable = canMine && !activeDepletedNow;
-            if (_spaceDroneSortieBtn != null) _spaceDroneSortieBtn.interactable = canMine && !activeDepletedNow;
+            if (_spaceDroneSortieBtn != null) _spaceDroneSortieBtn.interactable = canMine && !activeDepletedNow && !opsDroneBayFull && !IsOrbitalDroneStandoffBlocked;
             OrbitalAssaySummarySnapshot = _tradeState != null ? _tradeState.FormatOrbitalAssaySummary() : string.Empty;
             string tenureRockId = !string.IsNullOrEmpty(_lastCollarActiveRock)
                 ? _lastCollarActiveRock
@@ -3065,8 +3095,24 @@ namespace TacSim.UI
                 int etaS = Mathf.Max(1, Mathf.RoundToInt((float)((rangeM - 2000.0) / relSpeedMps)));
                 etaTxt = etaS >= 60 ? $" · ETA {etaS / 60}m {etaS % 60}s" : $" · ETA {etaS}s";
             }
-            int activeDrones = _space != null ? _space.AuthoritativeActiveDroneCount : 0;
-            string dronesTxt = activeDrones > 0 ? $" · Drones: {activeDrones}" : string.Empty;
+            int activeDrones = _space != null ? Math.Max(0, _space.AuthoritativeActiveDroneCount) : 0;
+            int freeDroneSlots = Math.Max(0, MaxCollectorDroneSlots - activeDrones);
+            bool droneBayFull = freeDroneSlots <= 0;
+            bool dronesTooClose = isMatched && rangeM >= 0.0 && rangeM < DroneLaunchStandoffMeters;
+            bool stationHeldByDrones = activeDrones > 0;
+            OrbitalFreeDroneSlots = freeDroneSlots;
+            IsOrbitalDroneBayFull = droneBayFull;
+            IsOrbitalDroneStandoffBlocked = dronesTooClose;
+            IsOrbitalStationHeldByDrones = stationHeldByDrones;
+            _orbitalCollarBulkDroneCount = freeDroneSlots > 0 ? freeDroneSlots : MaxCollectorDroneSlots;
+            string dronesTxt = activeDrones > 0
+                ? (droneBayFull
+                    ? $" · Drones: {activeDrones}/{MaxCollectorDroneSlots} (Bay Full · Station Held)"
+                    : $" · Drones: {activeDrones}/{MaxCollectorDroneSlots} (Station Held)")
+                : string.Empty;
+            string standoffTxt = dronesTooClose
+                ? " · [STAND OFF <250m — APPROACH TO RESET]"
+                : string.Empty;
             bool holdFull = false;
             int freeT = 0;
             string holdTxt = string.Empty;
@@ -3268,26 +3314,51 @@ namespace TacSim.UI
             if (_orbitalCollarText != null)
             {
                 SetRect(_orbitalCollarText.rectTransform, new Vector2(0f, 0.34f), new Vector2(1f, 1f), new Vector2(10f, 0f), new Vector2(textRightInset, -2f));
-                _orbitalCollarText.text = $"COLLAR: ROCK {activeRock}{spectralTxt} · {rangeTxt}{speedTxt}{etaTxt} · {statusTag}{dronesTxt}{holdTxt}{cycleForecastTxt}{targetFamilyTxt}{assayTxt}{assayRiskOrDepletedTxt}{bloomHeatTxt}{licenseCollarTxt}{upsideOrAlertTxt}";
+                _orbitalCollarText.text = $"COLLAR: ROCK {activeRock}{spectralTxt} · {rangeTxt}{speedTxt}{etaTxt} · {statusTag}{dronesTxt}{standoffTxt}{holdTxt}{cycleForecastTxt}{targetFamilyTxt}{assayTxt}{assayRiskOrDepletedTxt}{bloomHeatTxt}{licenseCollarTxt}{upsideOrAlertTxt}";
             }
             if (_orbitalCollarTrackRt != null)
             {
                 SetRect(_orbitalCollarTrackRt, new Vector2(0f, 0.10f), new Vector2(1f, 0.30f), new Vector2(10f, 0f), new Vector2(textRightInset, 0f));
             }
+            bool dronesCanLaunch = !hullWrecked && !dockingActive && !holdFull && !collarRockDepleted && !droneBayFull && !dronesTooClose;
             if (_orbitalCollarDronesBtn != null)
             {
                 _orbitalCollarDronesBtn.gameObject.SetActive(showCollarDrones);
-                _orbitalCollarDronesBtn.interactable = !hullWrecked && !dockingActive && !holdFull && !collarRockDepleted;
+                _orbitalCollarDronesBtn.interactable = dronesCanLaunch;
                 if (_orbitalCollarDronesBtnLbl != null)
-                    _orbitalCollarDronesBtnLbl.text = activeDrones > 0 ? $"DRONES ({activeDrones})" : "DRONES";
+                    _orbitalCollarDronesBtnLbl.text = activeDrones > 0 ? $"DRONES ({activeDrones}/{MaxCollectorDroneSlots})" : "DRONES";
             }
             if (_orbitalCollarFullDronesBtn != null)
             {
                 _orbitalCollarFullDronesBtn.gameObject.SetActive(showCollarFullDrones);
-                _orbitalCollarFullDronesBtn.interactable = !hullWrecked && !dockingActive && !holdFull && !collarRockDepleted;
+                _orbitalCollarFullDronesBtn.interactable = dronesCanLaunch;
                 if (_orbitalCollarFullDronesBtnLbl != null)
-                    _orbitalCollarFullDronesBtnLbl.text = "4x DRONES";
+                {
+                    if (dronesTooClose)
+                        _orbitalCollarFullDronesBtnLbl.text = "STAND OFF <250m";
+                    else if (droneBayFull)
+                        _orbitalCollarFullDronesBtnLbl.text = $"BAY FULL ({activeDrones}/{MaxCollectorDroneSlots})";
+                    else if (activeDrones > 0)
+                        _orbitalCollarFullDronesBtnLbl.text = $"{freeDroneSlots}x REMAINING";
+                    else
+                        _orbitalCollarFullDronesBtnLbl.text = "4x DRONES";
+                }
             }
+            if (_orbitalCollarStandoffResetBtn != null)
+            {
+                bool showStandoffReset = dronesTooClose;
+                bool canResetStandoff = showStandoffReset && !hullWrecked && !dockingActive && hasCollarDv && !stationHeldByDrones;
+                _orbitalCollarStandoffResetBtn.gameObject.SetActive(showStandoffReset);
+                _orbitalCollarStandoffResetBtn.interactable = canResetStandoff;
+                if (_orbitalCollarStandoffResetBtnLbl != null && showStandoffReset)
+                {
+                    _orbitalCollarStandoffResetBtnLbl.text = stationHeldByDrones
+                        ? "DRONES OUT"
+                        : (!hasCollarDv ? "0 dV" : "RESET 600m");
+                }
+            }
+            if (_spaceDroneSortieBtn != null)
+                _spaceDroneSortieBtn.interactable = !hullWrecked && !dockingActive && !collarRockDepleted && !droneBayFull && !dronesTooClose;
             if (_orbitalCollarTargetBestBtn != null)
             {
                 _orbitalCollarTargetBestBtn.gameObject.SetActive(showCollarTargetBest);
@@ -3574,6 +3645,16 @@ namespace TacSim.UI
             if (_orbitalCollarFullDronesBtnLbl != null) _orbitalCollarFullDronesBtnLbl.fontSize = 10;
             SetRect(_orbitalCollarFullDronesBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-350f, 3f), new Vector2(-276f, -3f));
             _orbitalCollarFullDronesBtn.gameObject.SetActive(false);
+
+            _orbitalCollarStandoffResetBtn = CreateBtn(
+                _orbitalCollarBar.transform,
+                "RESET 600m",
+                new Color(0.16f, 0.44f, 0.58f),
+                () => TriggerOrbitalStandoffResetForTests());
+            _orbitalCollarStandoffResetBtnLbl = _orbitalCollarStandoffResetBtn.GetComponentInChildren<Text>();
+            if (_orbitalCollarStandoffResetBtnLbl != null) _orbitalCollarStandoffResetBtnLbl.fontSize = 9;
+            SetRect(_orbitalCollarStandoffResetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-572f, 3f), new Vector2(-486f, -3f));
+            _orbitalCollarStandoffResetBtn.gameObject.SetActive(false);
 
             _orbitalCollarDronesBtn = CreateBtn(
                 _orbitalCollarBar.transform,
@@ -5020,12 +5101,12 @@ namespace TacSim.UI
             if (_orbitalCollarDronesBtn != null && _orbitalCollarDronesBtn.gameObject.activeSelf)
             {
                 bool holdFullDrones = _tradeState != null && _tradeState.HoldMassLimitTonnes > 0 && _tradeState.HoldMassTonnes >= _tradeState.HoldMassLimitTonnes;
-                _orbitalCollarDronesBtn.interactable = !hullWrecked && !dockingActiveEarly && !holdFullDrones;
+                _orbitalCollarDronesBtn.interactable = !hullWrecked && !dockingActiveEarly && !holdFullDrones && !IsActiveRockDepleted && !IsOrbitalDroneBayFull && !IsOrbitalDroneStandoffBlocked;
             }
             if (_orbitalCollarFullDronesBtn != null && _orbitalCollarFullDronesBtn.gameObject.activeSelf)
             {
                 bool holdFullDrones = _tradeState != null && _tradeState.HoldMassLimitTonnes > 0 && _tradeState.HoldMassTonnes >= _tradeState.HoldMassLimitTonnes;
-                _orbitalCollarFullDronesBtn.interactable = !hullWrecked && !dockingActiveEarly && !holdFullDrones;
+                _orbitalCollarFullDronesBtn.interactable = !hullWrecked && !dockingActiveEarly && !holdFullDrones && !IsActiveRockDepleted && !IsOrbitalDroneBayFull && !IsOrbitalDroneStandoffBlocked;
             }
             if (_orbitalCollarTargetBestBtn != null && _orbitalCollarTargetBestBtn.gameObject.activeSelf)
                 _orbitalCollarTargetBestBtn.interactable = !hullWrecked && !dockingActiveEarly;
