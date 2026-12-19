@@ -1374,5 +1374,61 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_HullLayupQueueAndResolutionPresets_ApplyCleanly()
+        {
+            var host = new GameObject("HullResHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                var hullPack = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""dray"": {
+                            ""kind"": ""recipe"",
+                            ""def"": {
+                                ""label"": ""Dray hull"", ""output_lots"": ""each"", ""work_units"": 288,
+                                ""inputs"": [{ ""commodity"": ""structural_alloys"", ""units"": 163 }, { ""commodity"": ""industrial_parts"", ""units"": 55 }],
+                                ""outputs"": [{ ""commodity"": ""tacsim.hull_kit.dray"", ""units"": 1 }],
+                                ""requires"": [""tacsim.yard""]
+                            }
+                        }
+                    }
+                }");
+                view.Refresh(hullPack, "dray", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastShipyardQueue);
+                Assert.AreEqual(288, view.LastShipyardQueue.FleetMakespanHours);
+
+                string stamped = view.TriggerStampHullLayupPreset("line_tank");
+                Assert.AreEqual("line_tank", stamped);
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "line_tank", ContentStudioCatalog.Empty());
+                Assert.AreEqual(2, view.LastShipyardQueue.TotalHulls);
+                Assert.AreEqual(48, view.LastShipyardQueue.HeavyMakespanHours);
+
+                committed = null;
+                var resPack = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.resolution"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.resolution.stock"": {
+                            ""kind"": ""resolution"",
+                            ""def"": { ""label"": ""Stock"", ""hit_curve"": [[0,0],[1000,350]], ""p_min"": 10, ""p_max"": 950 }
+                        }
+                    }
+                }");
+                view.Refresh(resPack, "tacsim.resolution.stock", ContentStudioCatalog.Empty());
+                view.TriggerAction(3); // precision_optics
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "tacsim.resolution.stock", ContentStudioCatalog.Empty());
+                Assert.AreEqual(970, view.LastResolutionAnalysis.PMax);
+                StringAssert.Contains("1 km Tank: 52.3%", view.TelemetryText);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

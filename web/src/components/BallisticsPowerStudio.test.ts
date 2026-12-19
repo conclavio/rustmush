@@ -27,6 +27,33 @@ describe("CatalogStudio Resolution, Ammunition, Core & Plant visualizers", () =>
     expect(screen.getByText(/Probe:/i)).toBeTruthy();
   });
 
+  it("applies direct-fire resolution curve presets in one click", async () => {
+    const onChange = vi.fn();
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.pack.resolution", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.resolution.stock": {
+          kind: "resolution",
+          def: {
+            label: "Stock direct-fire",
+            hit_curve: [[0, 0], [1000, 350], [16000, 980]],
+            error_terms: { shooter_speed: 1000, target_lateral_speed: 800, gunnery: 1000, sensor_condition: 500 },
+            p_min: 10,
+            p_max: 950,
+          },
+        },
+      },
+    };
+    render(CatalogStudio, { props: { documentJson: doc, catalog: emptyCatalog(), onChange } });
+    await fireEvent.click(screen.getByRole("button", { name: "Precision" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]?.[0] as {
+      entries: { "tacsim.resolution.stock": { def: { p_max: number; error_terms: { shooter_speed: number } } } };
+    };
+    expect(updated.entries["tacsim.resolution.stock"].def.p_max).toBe(970);
+    expect(updated.entries["tacsim.resolution.stock"].def.error_terms.shooter_speed).toBe(600);
+  });
+
   it("renders armor breach matrix for ammunition and capability tiles for compute cores", () => {
     const ammoDoc: JsonValue = {
       manifest: { id: "tacsim.pack.he_105", version: 1, kind: "rules_definition" },

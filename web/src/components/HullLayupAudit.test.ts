@@ -61,4 +61,49 @@ describe("CatalogStudio Shipyard Hull Layup Parity", () => {
     expect(drayDef.work_units).toBe(288);
     expect(drayDef.requires).toEqual(["tacsim.yard"]);
   });
+
+  it("schedules shipyard slipway makespan across standard/heavy berths and stamps hull layup presets", async () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.industry.hulls", version: 3 },
+      entries: {
+        dray: {
+          kind: "recipe",
+          def: {
+            label: "Dray hull",
+            output_lots: "each",
+            inputs: [
+              { commodity: "structural_alloys", units: 163 },
+              { commodity: "industrial_parts", units: 55 },
+            ],
+            outputs: [{ commodity: "tacsim.hull_kit.dray", units: 1 }],
+            requires: ["tacsim.yard"],
+            work_units: 288,
+          },
+        },
+        biped_mk1: {
+          kind: "recipe",
+          def: {
+            label: "Mk1 biped hull",
+            output_lots: "each",
+            inputs: [
+              { commodity: "structural_alloys", units: 34 },
+              { commodity: "industrial_parts", units: 15 },
+            ],
+            outputs: [{ commodity: "tacsim.hull_kit.biped_mk1", units: 1 }],
+            requires: ["tacsim.yard", "tacsim.yard.heavy"],
+            work_units: 72,
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    render(CatalogStudio, { props: { documentJson: doc, catalog: emptyCatalog(), onChange } });
+    expect(screen.getByTestId("shipyard-queue-summary").textContent).toContain("12d makespan");
+    expect(screen.getByTestId("shipyard-queue-summary").textContent).toContain("Bottleneck: standard");
+
+    await fireEvent.click(screen.getByRole("button", { name: "+ Line Tank" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]?.[0] as { entries: Record<string, unknown> };
+    expect(updated.entries.line_tank).toBeTruthy();
+  });
 });

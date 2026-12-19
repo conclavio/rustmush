@@ -1146,5 +1146,42 @@
       "coValueLiftCr": 15400,
       "coValueLiftPct": 42.8
     }
+  },
+  "hullLayupQueueAndResolutionPresets": {
+    "hullStampSequence": [
+      { "presetId": "dray_hauler", "expectedId": "dray" },
+      { "presetId": "prospector_rig", "expectedId": "tv_prospector" },
+      { "presetId": "line_tank", "expectedId": "line_tank" },
+      { "presetId": "biped_walker", "expectedId": "biped_mk1" },
+      { "presetId": "dray_hauler", "expectedId": "dray_2" }
+    ],
+    "queue2Std1Hvy": {
+      "totalHulls": 5,
+      "standardHulls": 2,
+      "heavyHulls": 3,
+      "standardMakespanHours": 288,
+      "standardMakespanDays": 12.0,
+      "heavyMakespanHours": 408,
+      "heavyMakespanDays": 17.0,
+      "fleetMakespanHours": 408,
+      "fleetMakespanDays": 17.0,
+      "bottleneckTier": "heavy",
+      "totalAlloysT": 385,
+      "totalFittingsT": 134
+    },
+    "queue1Std2Hvy": {
+      "standardMakespanHours": 336,
+      "standardMakespanDays": 14.0,
+      "heavyMakespanHours": 288,
+      "heavyMakespanDays": 12.0,
+      "fleetMakespanHours": 336,
+      "fleetMakespanDays": 14.0,
+      "bottleneckTier": "standard"
+    },
+    "resolutionPresets": [
+      { "id": "stock_direct_fire", "pMin": 10, "pMax": 950, "tank1KmHitPct": 39.2, "tank2KmHitPct": 6.7 },
+      { "id": "precision_optics", "pMin": 15, "pMax": 970, "tank1KmHitPct": 52.3, "tank2KmHitPct": 10.3 },
+      { "id": "suppression_heavy", "pMin": 5, "pMax": 900, "tank1KmHitPct": 28.0, "tank2KmHitPct": 4.0 }
+    ]
   }
 }

@@ -55,6 +55,9 @@ namespace TacSim.UI
         public StudioIndustryAuditReport LastIndustryAudit { get; private set; }
         public TacSimIndustryAuditModel.StudioSupplyBottleneckReport LastSupplyBottlenecks { get; private set; }
         public StudioHullLayupAuditReport LastHullLayupAudit { get; private set; }
+        public TacSimHullLayupAuditModel.StudioShipyardQueueReport LastShipyardQueue { get; private set; }
+        public int ShipyardStandardSlipways { get; private set; } = 2;
+        public int ShipyardHeavySlipways { get; private set; } = 1;
         public StudioSpaceFitAuditReport LastSpaceFitAudit { get; private set; }
         public TacSimSpaceFitAuditModel.StudioSalvoInterceptionReport LastSalvoInterception { get; private set; }
         public int SalvoSimIncomingCount { get; private set; } = 2;
@@ -333,9 +336,11 @@ namespace TacSim.UI
                     TriggerHealArenaGraphAndSpawns();
                     return;
                 }
-                if (kind == "resolution" && slot == 1)
+                if (kind == "resolution")
                 {
-                    TriggerNormalizeResolutionCurve();
+                    if (slot == 1) { TriggerNormalizeResolutionCurve(); return; }
+                    string preset = slot == 2 ? "stock_direct_fire" : slot == 3 ? "precision_optics" : slot == 4 ? "suppression_heavy" : string.Empty;
+                    if (!string.IsNullOrEmpty(preset)) TriggerApplyResolutionPreset(preset);
                     return;
                 }
                 if (kind == "ammunition")
@@ -568,9 +573,13 @@ namespace TacSim.UI
                 LastSupplyBottlenecks = bottlenecks;
                 var hullAudit = TacSimHullLayupAuditModel.Audit(_doc, _catalog.Units, _catalog.Goods);
                 LastHullLayupAudit = hullAudit;
+                var yardQueue = hullAudit.IsHullPack
+                    ? TacSimHullLayupAuditModel.ScheduleShipyardQueue(_doc, ShipyardStandardSlipways, ShipyardHeavySlipways, _catalog.Units, _catalog.Goods)
+                    : null;
+                LastShipyardQueue = yardQueue;
                 string supplyLine = $"Supply-Chain DAG: {supply.Recipes.Count} recipes, {supply.Commodities.Count} commodities, {supply.EdgeCount} edges, Avg Margin {supply.AverageMarginPct:0.#}%, Underwater: {supply.UnderwaterRecipeIds.Count}\nFacility Audit: Balance {indAudit.BalanceScore}% ({indAudit.Facilities.Count} facilities, Median {indAudit.MedianCrPerHour:0.#} cr/hr, Outliers: {indAudit.OutlierCount})  |  Chain Flow: {bottlenecks.BalancedChainScore}% ({bottlenecks.BottleneckCount} bottleneck(s))";
-                if (hullAudit.IsHullPack)
-                    supplyLine += $"\nShipyard Hull Layup Parity: {hullAudit.HealthScore}% ({hullAudit.HullCount} hulls: {hullAudit.LightHullCount} light / {hullAudit.HeavyHullCount} heavy, {hullAudit.TotalSlipwayHours}h slipway, {hullAudit.ErrorCount} err / {hullAudit.WarningCount} warn)";
+                if (hullAudit.IsHullPack && yardQueue != null)
+                    supplyLine += $"\nShipyard Hull Layup Parity: {hullAudit.HealthScore}% ({hullAudit.HullCount} hulls: {hullAudit.LightHullCount} light / {hullAudit.HeavyHullCount} heavy, {hullAudit.TotalSlipwayHours}h slipway, {hullAudit.ErrorCount} err / {hullAudit.WarningCount} warn) | Queue ({yardQueue.StandardSlipways}s/{yardQueue.HeavySlipways}h): {yardQueue.FleetMakespanDays:0.#}d ({yardQueue.BottleneckTier})";
                 _detailText.text = econ.UnknownCommodities.Count > 0
                     ? supplyLine + "\nUnpriced commodities: " + string.Join(", ", econ.UnknownCommodities)
                     : supplyLine + "\nAll inputs and outputs matched catalog reference prices.";
@@ -621,7 +630,7 @@ namespace TacSim.UI
                     bars.Add(($"x={k.X:0}", (float)Math.Min(1.0, k.PPermille / 1000.0), $"{k.PPermille / 10.0:0.#}%", new Color(0.28f, 0.62f, 0.94f)));
                 }
                 _detailText.text = res.Warnings.Count > 0 ? string.Join("\n", res.Warnings) : "Monotonic direct-fire resolution curve.";
-                SetActionLabels("Normalize Curve", "Inspect", "Inspect", "Inspect");
+                SetActionLabels("Normalize Curve", "Stock Curve", "Precision", "Suppression");
             }
             else if (kind == "ammunition")
             {
@@ -1450,6 +1459,34 @@ namespace TacSim.UI
             if (_doc == null || _shape != ComponentDocShape.RulesPack) return;
             var next = TacSimHullLayupAuditModel.Repair(_doc, _catalog?.Units, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Synced {fixedCount} shipyard hull layup invariant(s).");
+        }
+
+        public void SetShipyardSlipways(int standardSlipways, int heavySlipways)
+        {
+            ShipyardStandardSlipways = Math.Max(1, Math.Min(8, standardSlipways));
+            ShipyardHeavySlipways = Math.Max(1, Math.Min(8, heavySlipways));
+            if (_doc != null && _shape == ComponentDocShape.RulesPack)
+                Refresh(_doc, _entryId, _catalog);
+        }
+
+        public string TriggerStampHullLayupPreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrWhiteSpace(presetId)) return string.Empty;
+            var next = TacSimHullLayupAuditModel.StampHullLayupPreset(_doc, presetId, out string createdId);
+            if (string.IsNullOrEmpty(createdId)) return string.Empty;
+            _entryId = createdId;
+            _onCommitDoc?.Invoke(next, $"Stamped shipyard hull layup preset '{presetId}' as '{createdId}'.");
+            _onSelectEntry?.Invoke(createdId);
+            return createdId;
+        }
+
+        public bool TriggerApplyResolutionPreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return false;
+            var next = TacSimBallisticsPowerModel.ApplyResolutionCurvePreset(_doc, _entryId, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied direct-fire resolution preset '{presetId}' to {_entryId}.");
+            return true;
         }
 
         public int TriggerRepairIndustryPack(double targetCrPerHour = 120.0)
