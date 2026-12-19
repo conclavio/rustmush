@@ -2177,6 +2177,26 @@ export function mindLines(frame: CockpitFrame): string[] {
 }
 
 /**
+ * Review B-10: `mind.next_switch_ms` is an absolute arena millisecond timestamp
+ * (`crates/tacsim/src/arena/step/frames.rs:328-335`), so profile switching is
+ * cooling down only while `next_switch_ms` exceeds the frame's arena clock (`t_ms`).
+ */
+export function isMindSwitchCoolingDown(
+  mind: Pick<CockpitMind, "next_switch_ms"> | null | undefined,
+  arenaClockMs: number | null | undefined,
+): boolean {
+  const nextMs = mind?.next_switch_ms;
+  if (typeof nextMs !== "number" || !Number.isFinite(nextMs) || nextMs <= 0) {
+    return false;
+  }
+  const nowMs =
+    typeof arenaClockMs === "number" && Number.isFinite(arenaClockMs) && arenaClockMs >= 0
+      ? arenaClockMs
+      : 0;
+  return nextMs > nowMs;
+}
+
+/**
  * **The arming line** (17b cut M1b.3) — the web's copy of the arena's ONE
  * formatter (`tacsim::match_::cockpit::arming_words`), byte for byte, pinned
  * equal by `web_view_model.txt` against the TUI golden's rows for the same

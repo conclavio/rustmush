@@ -40,6 +40,7 @@
     contactText,
     damageText,
     getLockedHostileIndex,
+    isMindSwitchCoolingDown,
     labelPlan,
     listLiveHostileContacts,
     markerOwners,
@@ -54,6 +55,7 @@
     type Marker,
   } from "$lib/cockpit";
   import { biomeTerrainColours } from "$lib/stores/map.svelte";
+  import { isInteractiveControl } from "$lib/keys";
   import {
     DEFAULT_MAX_SPEED_KPH,
     DEFAULT_REVERSE_KPH,
@@ -276,22 +278,33 @@
   function cycleContactSort(): void {
     contactSort = contactSort === "default" ? "odds" : contactSort === "odds" ? "range" : "default";
   }
+  let lastGroundAudioMatch: number | null = null;
   let lastGroundAudioNoticeSig = "";
 
   $effect(() => {
-    if (!frame || frame.notices.length === 0) {
+    if (!frame) {
+      lastGroundAudioMatch = null;
       lastGroundAudioNoticeSig = "";
       return;
     }
-    const latest = frame.notices[frame.notices.length - 1];
-    if (!latest) return;
-    const sig = `${frame.match}:${frame.notices.length}:${latest.kind}:${latest.designator ?? ""}:${latest.section ?? ""}`;
-    if (sig === lastGroundAudioNoticeSig) return;
-    const hadPrior = lastGroundAudioNoticeSig.length > 0;
-    lastGroundAudioNoticeSig = sig;
-    if (hadPrior) {
-      tacsimAudio.playForGroundCombatNotice(latest.kind);
+    const latest = frame.notices.length > 0 ? frame.notices[frame.notices.length - 1] : null;
+    const sig = latest
+      ? `${frame.match}:${frame.t_ms ?? ""}:${frame.notices.length}:${latest.kind}:${latest.designator ?? ""}:${latest.section ?? ""}`
+      : "";
+    // Review B-35: Seed per-match marker on first frame of a match, and retain it across
+    // quiet frames (`notices.length === 0`) so subsequent combat notices always trigger audio.
+    if (frame.match !== lastGroundAudioMatch) {
+      lastGroundAudioMatch = frame.match;
+      lastGroundAudioNoticeSig = sig;
+      return;
     }
+    if (!latest) {
+      lastGroundAudioNoticeSig = "";
+      return;
+    }
+    if (sig === lastGroundAudioNoticeSig) return;
+    lastGroundAudioNoticeSig = sig;
+    tacsimAudio.playForGroundCombatNotice(latest.kind);
   });
   const terrainTactics = $derived(evaluateTerrainTactics(ground, frame));
   const groundAlerts = $derived(evaluateGroundCombatAlerts(frame));
@@ -1345,12 +1358,14 @@
       return;
     }
     const tgt = ev.target as HTMLElement | null;
+    // Review B-36: Leave Tab to focused interactive controls (buttons, links, inputs, tabs).
     if (
       tgt &&
       (tgt.tagName === "INPUT" ||
         tgt.tagName === "TEXTAREA" ||
         tgt.tagName === "SELECT" ||
-        tgt.isContentEditable)
+        tgt.isContentEditable ||
+        isInteractiveControl(tgt))
     ) {
       return;
     }
@@ -3198,12 +3213,12 @@
                     disabled={frame.wreck ||
                       frame.mind?.off === true ||
                       frame.mind?.class === "0" ||
-                      (frame.mind?.next_switch_ms ?? 0) > 0}
+                      isMindSwitchCoolingDown(frame.mind, frame.t_ms)}
                     title={frame.wreck
                       ? "Vehicle destroyed"
                       : frame.mind?.off === true || frame.mind?.class === "0"
                         ? "Mind is on ROM — profile switch unavailable"
-                        : (frame.mind?.next_switch_ms ?? 0) > 0
+                        : isMindSwitchCoolingDown(frame.mind, frame.t_ms)
                           ? "Mind profile switch cooling down"
                           : `MIND PROFILE ${profile.name}`}
                     onclick={() => app.helm(`MIND PROFILE ${profile.name}`)}>{profile.name}</button

@@ -9506,7 +9506,7 @@ namespace TacSim.UI
         {
             if (_arena == null || _arena.State?.IsWreck == true || index < 0 || index >= _mindProfilePool.Count) return;
             var mind = _arena.State?.Mind;
-            if (mind != null && (mind.IsOff || string.Equals(mind.ClassWord, "0", StringComparison.OrdinalIgnoreCase) || (mind.NextSwitchMs.HasValue && mind.NextSwitchMs.Value > 0L)))
+            if (mind != null && (mind.IsOff || string.Equals(mind.ClassWord, "0", StringComparison.OrdinalIgnoreCase) || _arena.State.IsMindSwitchCoolingDown))
                 return;
             string prof = _mindProfilePool[index].BoundProfileName;
             if (!string.IsNullOrEmpty(prof))
@@ -9541,7 +9541,8 @@ namespace TacSim.UI
 
             if (!_mindStrip.activeSelf) _mindStrip.SetActive(true);
 
-            bool switchCooling = mind != null && mind.NextSwitchMs.HasValue && mind.NextSwitchMs.Value > 0L;
+            bool switchCooling = s != null && s.IsMindSwitchCoolingDown;
+            long switchCooldownRemMs = s != null ? s.MindSwitchCooldownRemainingMs : 0L;
             bool mindOnRom = mind != null && (mind.IsOff || string.Equals(mind.ClassWord, "0", StringComparison.OrdinalIgnoreCase));
 
             if (_mindHeaderText != null)
@@ -9555,7 +9556,7 @@ namespace TacSim.UI
                         ? $" [{MushProtocol.EscapeUnityRichText(mind.ClassWord)}/{MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(mind.CoreWord) ? "-" : mind.CoreWord)}]"
                         : string.Empty;
                     string stateTag = mindOnRom ? " <color=#FF9966>[ROM]</color>" : string.Empty;
-                    string cdTag = switchCooling ? $" <color=#FFCC55>CD {mind.NextSwitchMs.Value / 1000f:0.0}s</color>" : string.Empty;
+                    string cdTag = switchCooling ? $" <color=#FFCC55>CD {switchCooldownRemMs / 1000f:0.0}s</color>" : string.Empty;
                     _mindHeaderText.text = $"MIND: <b>{safeName}</b>{classBadge}{stateTag}{cdTag}";
                 }
                 else
@@ -10232,7 +10233,8 @@ namespace TacSim.UI
             bool lockedTargetIsNeutral = hasLockedDeckCt && !lockedTargetIsFriendly && TacSimGroundCombatTactics.IsNeutralContact(lockedWreckCt);
             bool lockedTargetNonFireable = lockedTargetIsWreck || lockedTargetIsFriendly || lockedTargetIsNeutral;
             bool volleyCanFire = !s.IsWreck && !powerNotOnline && !arenaUnarmed && !lockedTargetNonFireable;
-            bool volleyHot = volleyCanFire && wpnReady > 0 && s.HeatMax > 0 && (s.Heat + readyVolleyHeat) >= s.HeatMax;
+            // Review B-40: Server refuses heat strictly above ceiling (`now + per_shot > max`, `tacsim/src/arena/heat.rs:143`).
+            bool volleyHot = volleyCanFire && wpnReady > 0 && s.HeatMax > 0 && (s.Heat + readyVolleyHeat) > s.HeatMax;
             IsArenaVolleyOverheatRisk = volleyHot;
             if (_fireMainBtn != null)
                 _fireMainBtn.interactable = volleyCanFire && (wpnTotal == 0 || wpnReady > 0);

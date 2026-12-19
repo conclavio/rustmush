@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { isMindSwitchCoolingDown } from "$lib/cockpit";
   import type { GameApp } from "$lib/game.svelte";
   import MindCard from "./MindCard.svelte";
   let { app }: { app: GameApp } = $props();
@@ -22,7 +23,7 @@
   {#if mind}
     {@const hullWrecked = app.cockpit.frame?.wreck === true}
     {@const mindOnRom = mind.off === true || mind.class === "0"}
-    {@const switchCooling = (mind.next_switch_ms ?? 0) > 0}
+    {@const switchCooling = isMindSwitchCoolingDown(mind, app.cockpit.frame?.t_ms)}
     <p>Class {mind.class} · {mind.profiles[mind.active] ?? "no active profile"}. This is the sealed card; edits belong in a workshop working copy.</p>
     <div class="profiles">{#each mind.profiles as profile, i (i)}
       <button

@@ -580,6 +580,15 @@ export class TacsimWebAudio {
         this.playKillConfirmChord();
         return "kill_confirm_chord";
       case "warning":
+        // Review B-56: Ammo/order refusals must not sound the red-alert klaxon.
+        if (
+          sumLow.includes("no torpedo left") ||
+          sumLow.includes("no round left") ||
+          sumLow.includes("refused")
+        ) {
+          this.playUiChime();
+          return "ui_chime";
+        }
         this.playRedAlertKlaxon();
         return "red_alert_klaxon";
       default:

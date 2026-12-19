@@ -4559,9 +4559,10 @@ describe("interactive cockpit controls", () => {
     const { cockpit } = await seated();
     const raw = json("cockpit_frame.json");
 
-    // 1. Mind profile switch cooldown (next_switch_ms > 0) disables alternate profile buttons without rendering the numeric timer
+    // 1. Review B-10: Mind profile switch cooldown compares absolute `next_switch_ms` against arena clock `t_ms`
     cockpit.applyFrame({
       ...raw,
+      t_ms: 10000,
       wreck: false,
       mind: {
         name: "Standard Doctrine",
@@ -4580,8 +4581,10 @@ describe("interactive cockpit controls", () => {
     expect(hunterBtn.title).toContain("cooling down");
     expect(document.body.textContent).not.toContain("35000");
 
+    // Once arena clock reaches `next_switch_ms` (35000), switching unlocks even while `next_switch_ms` remains non-zero
     cockpit.applyFrame({
       ...raw,
+      t_ms: 35000,
       wreck: false,
       mind: {
         name: "Standard Doctrine",
@@ -4590,7 +4593,7 @@ describe("interactive cockpit controls", () => {
         class: "II",
         core: "II",
         channels: ["helm", "sensors", "fire"],
-        next_switch_ms: null,
+        next_switch_ms: 35000,
         off: false,
       },
     });
@@ -5566,6 +5569,53 @@ describe("interactive cockpit controls", () => {
     helmMock.mockClear();
     await fireEvent.click(alertBtn!);
     expect(helmMock).not.toHaveBeenCalled();
+  });
+
+  it("Review B-35 & B-36: plays ground notice audio across quiet frames and yields Tab when a button has focus", async () => {
+    const { cockpit, focusComposer } = await seated();
+    const raw = json("cockpit_frame.json");
+    const audioMod = await import("$lib/tacsim/audio");
+    const noticeSpy = vi.spyOn(audioMod.tacsimAudio, "playForGroundCombatNotice");
+
+    // Seed match on a quiet frame, then arrive with a notice, then a quiet frame, then another notice
+    cockpit.applyFrame({ ...raw, match: 910, t_ms: 1000, notices: [] });
+    await tick();
+    noticeSpy.mockClear();
+
+    cockpit.applyFrame({
+      ...raw,
+      match: 910,
+      t_ms: 2000,
+      notices: [{ kind: "hit", designator: "BA" }],
+    });
+    await tick();
+    expect(noticeSpy).toHaveBeenCalledWith("hit");
+
+    // Quiet frame must not reset match hydration marker
+    noticeSpy.mockClear();
+    cockpit.applyFrame({ ...raw, match: 910, t_ms: 3000, notices: [] });
+    await tick();
+    expect(noticeSpy).not.toHaveBeenCalled();
+
+    cockpit.applyFrame({
+      ...raw,
+      match: 910,
+      t_ms: 4000,
+      notices: [{ kind: "kill", designator: "BA" }],
+    });
+    await tick();
+    expect(noticeSpy).toHaveBeenCalledWith("kill");
+    noticeSpy.mockRestore();
+
+    // Review B-36: Pressing Tab while a cockpit button has focus must NOT hijack focus or send lock
+    const anyBtn = screen.getAllByRole("button").find((b) => !(b as HTMLButtonElement).disabled)!;
+    anyBtn.focus();
+    focusComposer.mockClear();
+    const tabEv = new KeyboardEvent("keydown", { key: "Tab", cancelable: true, bubbles: true });
+    anyBtn.dispatchEvent(tabEv);
+    await tick();
+    expect(tabEv.defaultPrevented).toBe(false);
+    expect(focusComposer).not.toHaveBeenCalled();
   });
 });
 

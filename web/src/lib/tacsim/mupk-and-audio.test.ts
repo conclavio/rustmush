@@ -153,6 +153,10 @@ describe("Track 8: .mupk v5 3D visual-hull carver & procedural WebAudio", () => 
     expect(audio.playForSpaceCombatEvent("lock")).toBe("target_lock_tone");
     expect(audio.playForSpaceCombatEvent("impact")).toBe("kill_confirm_chord");
     expect(audio.playForSpaceCombatEvent("warning")).toBe("red_alert_klaxon");
+    // Review B-56: Ammo/order refusals must play a soft UI chime instead of the red-alert klaxon
+    expect(audio.playForSpaceCombatEvent("warning", "No torpedo left in tube.")).toBe("ui_chime");
+    expect(audio.playForSpaceCombatEvent("warning", "No round left in magazine.")).toBe("ui_chime");
+    expect(audio.playForSpaceCombatEvent("warning", "Order refused.")).toBe("ui_chime");
   });
 
   it("preserves right-handed L/R chirality (W3D-M1), linearizes sRGB vertex colors (W3D-M2), and disposes fallback GPU objects", () => {
