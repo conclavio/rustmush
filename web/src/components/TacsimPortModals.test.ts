@@ -6576,4 +6576,133 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+works/collect 16");
     r.unmount();
   });
+
+  it("Wave NG: 24-Week Price History surfaces Live Book vs 24w avg, hold valuation, best remote bid, and 1-click Buy/Sell jump to Exchange", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 12_000,
+      cargoMaxKg: 100_000,
+      cargoL: 6_000,
+      cargoMaxL: 120_000,
+      propellantKg: 50_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metals", label: "Refined Metals", qty: 12, unit: "t", massKg: 12_000 },
+      ],
+    });
+    app.tacsim.trade.creditsMinor = 100_000;
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.asks = [
+      {
+        listingId: 701,
+        side: "ask",
+        goodId: "tacsim:metals",
+        itemName: "Refined Metals",
+        vendorName: "Ceres House",
+        venue: "ceres",
+        quantity: 30,
+        unit: "t",
+        unitPriceMinor: 9_000,
+        unitPriceText: "90.00cr",
+        funded: true,
+      },
+      {
+        listingId: 703,
+        side: "ask",
+        goodId: "tacsim:volatiles",
+        itemName: "Volatiles & Ice",
+        vendorName: "Ceres House",
+        venue: "ceres",
+        quantity: 20,
+        unit: "t",
+        unitPriceMinor: 4_000,
+        unitPriceText: "40.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.trade.bids = [
+      {
+        listingId: 702,
+        side: "bid",
+        goodId: "tacsim:metals",
+        itemName: "Refined Metals",
+        vendorName: "Ceres House",
+        venue: "ceres",
+        quantity: 25,
+        unit: "t",
+        unitPriceMinor: 8_500,
+        unitPriceText: "85.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 34,
+      publishedIcSecs: 2_937_600,
+      ageIcHours: 1,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          {
+            portId: "ceres",
+            portName: "Ceres Freeport",
+            venue: "ceres",
+            bestAskMinor: 9_000,
+            bestAskText: "90.00cr",
+            askQty: 30,
+            bestBidMinor: 8_500,
+            bestBidText: "85.00cr",
+            bidQty: 25,
+            isCurrentPort: true,
+          },
+          {
+            portId: "stickney",
+            portName: "Stickney Yards",
+            venue: "stickney",
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            bestBidMinor: 13_500,
+            bestBidText: "135.00cr",
+            bidQty: 80,
+            isCurrentPort: false,
+          },
+        ],
+      },
+    };
+    app.tacsim.marketHistoryLines = [
+      "House prices of metals here, by IC week, newest first (2):",
+      "  this IC week: ask 90.00cr, bid 85.00cr",
+      "  last IC week: ask 110.00cr, bid 105.00cr",
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Refined Metals" }));
+
+    // 1. Live Exchange Book Context strip shows live ask/bid vs 24w avg, hold valuation, and best remote bid spread
+    const strip = screen.getByRole("region", { name: "live exchange book context" });
+    expect(strip.textContent).toContain("90.00 Cr");
+    expect(strip.textContent).toContain("-10% vs 24w");
+    expect(strip.textContent).toContain("afford 11");
+    expect(strip.textContent).toContain("Hold: 12t");
+    expect(strip.textContent).toContain("~1020cr here");
+    expect(strip.textContent).toContain("135.00 Cr");
+    expect(strip.textContent).toContain("Stickney Yards");
+    expect(strip.textContent).toContain("+45cr/t");
+
+    // 2. Clicking Buy on Exchange jumps straight to Exchange Book filtered to "metals" (filtering out Volatiles)
+    await fireEvent.click(screen.getByRole("button", { name: "Buy on Exchange" }));
+    expect(r.container.textContent).toContain("Refined Metals");
+    expect(r.container.textContent).not.toContain("Volatiles & Ice");
+
+    // 3. Returning to 24-Week History and clicking Sell Held (12t) jumps straight to Exchange Book filtered to held metals
+    await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Sell Held (12t)" }));
+    expect(r.container.textContent).toContain("Refined Metals");
+    expect(r.container.textContent).not.toContain("Volatiles & Ice");
+    r.unmount();
+  });
 });

@@ -101,6 +101,7 @@
     evaluateCargoRefiningOpportunity,
     evaluateCoopBuyoutForecast,
     evaluateDestinationBackhaulBrief,
+    evaluateHistoryLiveBookContext,
     evaluatePersonalPostPricing,
     evaluatePortLockerValuation,
     evaluateSailingPlanPnl,
@@ -276,6 +277,21 @@
 
   const parsedHistory = $derived(parseMarketHistoryLines(app.tacsim.marketHistoryLines ?? []));
   const priceChartGeo = $derived(buildPriceChartGeometry(parsedHistory));
+  const historyLiveCtx = $derived(
+    evaluateHistoryLiveBookContext(
+      historyGood,
+      parsedHistory.rowsNewestFirst.length > 0 ? parsedHistory.askAvgMajor : null,
+      parsedHistory.rowsNewestFirst.length > 0 ? parsedHistory.bidAvgMajor : null,
+      app.tacsim.trade,
+      app.tacsim.trade.stowage,
+    ),
+  );
+  function jumpFromHistoryToExchange(goodSlug: string, preferInHold: boolean): void {
+    tradeSubView = "book";
+    exchangeShowSpreads = false;
+    exchangeQuickFilter = preferInHold ? "in_hold" : "all";
+    exchangeSearchQuery = goodSlug;
+  }
   const parsedJobCards = $derived(parseJobBoardLines(app.tacsim.jobBoardLines ?? []));
   const rankedJobBoard = $derived.by(() => {
     const st = app.tacsim.trade.stowage;
@@ -2861,6 +2877,83 @@
                 Check Debts
               </button>
             </div>
+
+            {#if historyLiveCtx}
+              <div class="history-live-strip" role="region" aria-label="live exchange book context">
+                <div class="hls-meta">
+                  <span class="hls-tag">Live Book</span>
+                  {#if historyLiveCtx.liveAskMinor > 0}
+                    <span class="hls-item">
+                      Ask <strong>{formatMinorCredits(historyLiveCtx.liveAskMinor)}</strong>
+                      {#if historyLiveCtx.liveAskVsAvgPct !== null}
+                        <span
+                          class="hls-delta"
+                          class:good={historyLiveCtx.liveAskVsAvgPct <= -5}
+                          class:warn={historyLiveCtx.liveAskVsAvgPct >= 5}
+                        >
+                          ({historyLiveCtx.liveAskVsAvgPct >= 0 ? "+" : ""}{Math.round(historyLiveCtx.liveAskVsAvgPct)}% vs 24w)
+                        </span>
+                      {/if}
+                      {#if historyLiveCtx.affordableBuyUnits > 0}
+                        <span class="muted">· afford {historyLiveCtx.affordableBuyUnits}</span>
+                      {/if}
+                    </span>
+                  {/if}
+                  {#if historyLiveCtx.liveBidMinor > 0}
+                    <span class="hls-item">
+                      Bid <strong>{formatMinorCredits(historyLiveCtx.liveBidMinor)}</strong>
+                      {#if historyLiveCtx.liveBidVsAvgPct !== null}
+                        <span
+                          class="hls-delta"
+                          class:good={historyLiveCtx.liveBidVsAvgPct >= 5}
+                          class:warn={historyLiveCtx.liveBidVsAvgPct <= -5}
+                        >
+                          ({historyLiveCtx.liveBidVsAvgPct >= 0 ? "+" : ""}{Math.round(historyLiveCtx.liveBidVsAvgPct)}% vs 24w)
+                        </span>
+                      {/if}
+                    </span>
+                  {/if}
+                  {#if historyLiveCtx.holdQty > 0}
+                    <span class="hls-item hold">
+                      Hold: <strong>{historyLiveCtx.holdQty}{historyLiveCtx.goodSlug === "provisions" ? "d" : "t"}</strong>
+                      {#if historyLiveCtx.estHoldLocalProceedsMinor > 0}
+                        (~{Math.round(historyLiveCtx.estHoldLocalProceedsMinor / 100)}cr here)
+                      {/if}
+                    </span>
+                  {/if}
+                  {#if historyLiveCtx.bestRemoteBidMinor > 0 && historyLiveCtx.bestRemoteBidPortName}
+                    <span class="hls-item">
+                      Best Remote: <strong>{formatMinorCredits(historyLiveCtx.bestRemoteBidMinor)}</strong> @ {historyLiveCtx.bestRemoteBidPortName}
+                      {#if historyLiveCtx.remoteSpreadVsAskMinor > 0}
+                        <span class="hls-delta good">
+                          (+{Math.round(historyLiveCtx.remoteSpreadVsAskMinor / 100)}cr/t)
+                        </span>
+                      {/if}
+                    </span>
+                  {/if}
+                </div>
+                <div class="hls-actions">
+                  {#if historyLiveCtx.canBuyHere || !(historyLiveCtx.canSellHeld && historyLiveCtx.liveBidMinor > 0)}
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      onclick={() => jumpFromHistoryToExchange(historyLiveCtx.goodSlug, false)}
+                    >
+                      {historyLiveCtx.canBuyHere ? "Buy on Exchange" : "View Exchange"}
+                    </button>
+                  {/if}
+                  {#if historyLiveCtx.canSellHeld && historyLiveCtx.liveBidMinor > 0}
+                    <button
+                      type="button"
+                      class="sellbtn sm"
+                      onclick={() => jumpFromHistoryToExchange(historyLiveCtx.goodSlug, true)}
+                    >
+                      Sell Held ({historyLiveCtx.holdQty}t)
+                    </button>
+                  {/if}
+                </div>
+              </div>
+            {/if}
 
             {#if parsedDebtLedger.debts.length > 0 || parsedDebtLedger.settledEmpty}
               <div class="card-section" aria-label="open debts cards">
@@ -10017,6 +10110,66 @@
     border-color: rgba(251, 191, 36, 0.65);
     color: #fde68a;
     background: rgba(120, 53, 15, 0.48);
+  }
+
+  .history-live-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    padding: 0.45rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    border-left: 3px solid #38bdf8;
+    background: rgba(8, 22, 36, 0.94);
+    font-size: 0.78rem;
+  }
+
+  .hls-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    color: #e2e8f0;
+  }
+
+  .hls-tag {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 0.1rem 0.36rem;
+    border-radius: 4px;
+    background: rgba(56, 189, 248, 0.18);
+    color: #7dd3fc;
+  }
+
+  .hls-item.hold {
+    color: #fde68a;
+  }
+
+  .hls-delta {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #bae6fd;
+  }
+
+  .hls-delta.good {
+    color: #6ee7b7;
+  }
+
+  .hls-delta.warn {
+    color: #fca5a5;
+  }
+
+  .hls-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
   }
 
   .works-margin-row {
