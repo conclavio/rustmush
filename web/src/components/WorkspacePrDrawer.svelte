@@ -29,10 +29,13 @@
     type BatchMacroKind,
     previewBatchMacro,
   } from "$lib/content/batch-rebalance";
+  import type { PackSummary } from "$lib/content/store";
+  import PackDependencyDagPanel from "./PackDependencyDagPanel.svelte";
   import type { JsonValue } from "$lib/proto";
 
   let {
     stagedFiles,
+    catalogPacks = [],
     checkingAll = false,
     onCheckAll,
     onSelectFile,
@@ -46,6 +49,7 @@
     onError,
   }: {
     stagedFiles: StagedWorkspaceFile[];
+    catalogPacks?: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">>;
     checkingAll?: boolean;
     onCheckAll: () => Promise<void>;
     onSelectFile: (packId: string) => void;
@@ -66,6 +70,7 @@
   } = $props();
 
   let showBatchTools = $state<boolean>(false);
+  let showDependencyDag = $state<boolean>(false);
   let batchMacroKind = $state<BatchMacroKind>("scale_goods_prices");
   let batchDeltaPct = $state<number>(10);
   let batchFilterText = $state<string>("");
@@ -311,6 +316,13 @@
           {showBatchTools ? "Hide Batch Macros" : "Batch Macros"}
         </button>
       {/if}
+      <button
+        type="button"
+        disabled={stagedFiles.length === 0}
+        onclick={() => (showDependencyDag = !showDependencyDag)}
+      >
+        {showDependencyDag ? "Hide Dependency Graph" : "Dependency Graph"}
+      </button>
       {#if onExportSnapshot}
         <button type="button" disabled={stagedFiles.length === 0} onclick={onExportSnapshot}>
           Save Snapshot
@@ -329,6 +341,18 @@
   {/if}
   {#if localNotice}
     <div class="ws-banner ok">{localNotice}</div>
+  {/if}
+
+  {#if showDependencyDag && stagedFiles.length > 0}
+    <PackDependencyDagPanel
+      {stagedFiles}
+      {catalogPacks}
+      {onSelectFile}
+      onApplyUpdates={(updates, summary) => {
+        onApplyBatchEdits?.(updates, summary);
+        localNotice = summary;
+      }}
+    />
   {/if}
 
   {#if showBatchTools && onApplyBatchEdits}

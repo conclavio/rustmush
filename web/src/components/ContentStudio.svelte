@@ -773,6 +773,7 @@
         />
         <WorkspacePrDrawer
           {stagedFiles}
+          catalogPacks={catalog.packs}
           {checkingAll}
           onCheckAll={checkAllStaged}
           onSelectFile={(id) => void loadPack(id)}
