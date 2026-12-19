@@ -460,9 +460,177 @@ export function formatMarketHistoryCommand(goodCode: string): string {
   return `+market/history tacsim:${clean}`;
 }
 
-export function formatMarketDepthCommand(goodCode: string): string {
+export function formatMarketDepthCommand(goodCode: string, venueId?: string | null): string {
   const clean = goodCode.trim().replace(/^tacsim:/i, "") || "volatiles";
-  return `+market/depth tacsim:${clean}`;
+  const ven = (venueId ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+  return ven ? `+market/depth tacsim:${clean} market=${ven}` : `+market/depth tacsim:${clean}`;
+}
+
+// ── Wave NL: Public Market Depth Order-Book Ladder (`+market/depth`) ────────
+
+export interface ParsedMarketDepthLevel {
+  priceText: string;
+  priceMinor: number;
+  quantity: number;
+  cumulativeQty: number;
+  sharePct: number;
+}
+
+export interface ParsedMarketDepthBook {
+  hasData: boolean;
+  goodCode: string;
+  venue: string;
+  lastTradeText: string;
+  bandLoText: string;
+  bandHiText: string;
+  windowDays: number;
+  volumeText: string;
+  emptyDepth: boolean;
+  totalDepthQty: number;
+  weightedAvgMinor: number;
+  levels: ParsedMarketDepthLevel[];
+}
+
+const DEPTH_HEAD_RE = /^([a-z0-9_]+):([a-z0-9_]+)\s+in\s+([a-z0-9_-]+)$/i;
+const DEPTH_TAPE_RE =
+  /^last\s+trade:\s*(.+?)\s{2,}band:\s*(.+?)\.\.(.+?)\s{2,}volume\s*\((\d+)\s*d\):\s*(.+)$/i;
+const DEPTH_LINE_RE = /^depth:\s*(.+)$/i;
+const DEPTH_BUCKET_RE = /([^\s×x]+)[×x](\d+)/g;
+
+function parseDepthPriceMinor(text: string): number {
+  const cleaned = text.replace(/,/g, "");
+  const m = /(\d+(?:\.\d+)?)/.exec(cleaned);
+  if (!m || !m[1]) return 0;
+  const v = Number.parseFloat(m[1]);
+  return Number.isFinite(v) && v > 0 ? Math.round(v * 100) : 0;
+}
+
+/**
+ * Wave NL: Folds `+market/depth` multi-line server replies into a dedicated store buffer.
+ */
+export function foldMarketDepthLines(acc: readonly string[], rawBlock: string): string[] | null {
+  const lines = rawBlock
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  if (lines.length === 0) return null;
+
+  let next = [...acc];
+  let changed = false;
+  for (const line of lines) {
+    if (DEPTH_HEAD_RE.test(line)) {
+      next = [line];
+      changed = true;
+    } else if (next.length > 0 && (DEPTH_TAPE_RE.test(line) || DEPTH_LINE_RE.test(line))) {
+      next.push(line);
+      changed = true;
+    }
+  }
+  return changed ? next : null;
+}
+
+/**
+ * Wave NL: Parses `+market/depth` output (`<ns>:<code> in <venue>`, trade tape, and depth ladder).
+ */
+export function parseMarketDepthLines(rawLines: readonly string[]): ParsedMarketDepthBook {
+  let book: ParsedMarketDepthBook = {
+    hasData: false,
+    goodCode: "",
+    venue: "",
+    lastTradeText: "—",
+    bandLoText: "—",
+    bandHiText: "—",
+    windowDays: 7,
+    volumeText: "0.00cr",
+    emptyDepth: false,
+    totalDepthQty: 0,
+    weightedAvgMinor: 0,
+    levels: [],
+  };
+
+  for (const rawBlock of rawLines) {
+    for (const rawLine of rawBlock.replace(/\r\n/g, "\n").split("\n")) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      const hm = DEPTH_HEAD_RE.exec(line);
+      if (hm && hm[2] && hm[3]) {
+        book = {
+          hasData: true,
+          goodCode: hm[2].trim().toLowerCase(),
+          venue: hm[3].trim().toLowerCase(),
+          lastTradeText: "—",
+          bandLoText: "—",
+          bandHiText: "—",
+          windowDays: 7,
+          volumeText: "0.00cr",
+          emptyDepth: false,
+          totalDepthQty: 0,
+          weightedAvgMinor: 0,
+          levels: [],
+        };
+        continue;
+      }
+
+      if (!book.hasData) continue;
+
+      const tm = DEPTH_TAPE_RE.exec(line);
+      if (tm && tm[1] && tm[2] && tm[3] && tm[4] && tm[5]) {
+        book.lastTradeText = tm[1].trim();
+        book.bandLoText = tm[2].trim();
+        book.bandHiText = tm[3].trim();
+        const wDays = Number.parseInt(tm[4], 10);
+        book.windowDays = Number.isFinite(wDays) && wDays > 0 ? wDays : 7;
+        book.volumeText = tm[5].trim();
+        continue;
+      }
+
+      const dm = DEPTH_LINE_RE.exec(line);
+      if (dm && dm[1]) {
+        const rest = dm[1].trim();
+        book.levels = [];
+        book.totalDepthQty = 0;
+        book.weightedAvgMinor = 0;
+        if (rest === "—" || rest === "-" || rest.toLowerCase() === "none") {
+          book.emptyDepth = true;
+          continue;
+        }
+        book.emptyDepth = false;
+        DEPTH_BUCKET_RE.lastIndex = 0;
+        let bm: RegExpExecArray | null;
+        let maxQty = 0;
+        let cumQty = 0;
+        let weightedSum = 0;
+        while ((bm = DEPTH_BUCKET_RE.exec(rest)) !== null) {
+          const priceText = (bm[1] ?? "").trim();
+          const qty = Number.parseInt(bm[2] ?? "0", 10) || 0;
+          if (!priceText || qty <= 0) continue;
+          const priceMinor = parseDepthPriceMinor(priceText);
+          cumQty += qty;
+          if (qty > maxQty) maxQty = qty;
+          if (priceMinor > 0) weightedSum += priceMinor * qty;
+          book.levels.push({
+            priceText,
+            priceMinor,
+            quantity: qty,
+            cumulativeQty: cumQty,
+            sharePct: 100,
+          });
+        }
+        book.totalDepthQty = cumQty;
+        book.weightedAvgMinor = cumQty > 0 ? Math.round(weightedSum / cumQty) : 0;
+        for (const lv of book.levels) {
+          lv.sharePct = maxQty > 0 ? Math.max(8, Math.round((lv.quantity * 100) / maxQty)) : 100;
+        }
+        if (book.levels.length === 0) {
+          book.emptyDepth = true;
+        }
+      }
+    }
+  }
+
+  return book;
 }
 
 export function formatHaulPostCommand(

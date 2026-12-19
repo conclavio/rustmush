@@ -5602,5 +5602,57 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNL_PublicMarketDepthOrderBookLadderAndCrossPortQuery()
+        {
+            var rootGo = new GameObject("WaveNLPublicDepthLadderTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                hud.EconomyPanels.SelectHistoryGoodForTests("metals");
+
+                // 1. Default venue ("Here") emits +market/depth tacsim:metals; cycling to Ceres -> Stickney emits market=stickney
+                hud.EconomyPanels.TriggerPublicDepthQueryForTests();
+                Assert.AreEqual("+market/depth tacsim:metals", emitted[emitted.Count - 1]);
+                Assert.AreEqual("ceres", hud.EconomyPanels.CycleDepthVenueForTests());
+                Assert.AreEqual("stickney", hud.EconomyPanels.CycleDepthVenueForTests());
+                hud.EconomyPanels.TriggerPublicDepthQueryForTests();
+                Assert.AreEqual("+market/depth tacsim:metals market=stickney", emitted[emitted.Count - 1]);
+
+                // 2. Authentic crates/mush-market +market/depth 3-line reply renders structured order-book ladder, cumulative qty, and VWAP
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
+                {
+                    "tacsim:metals in stickney",
+                    "  last trade: 95.00cr   band: 88.00cr..112.00cr   volume (7 d): 14200.00cr",
+                    "  depth: 90.00cr×30  94.00cr×10  102.00cr×40"
+                });
+
+                Assert.IsTrue(hud.EconomyPanels.IsHistoryDepthCardVisible);
+                Assert.IsTrue(hud.EconomyPanels.LatestMarketDepth.HasData);
+                Assert.AreEqual("metals", hud.EconomyPanels.LatestMarketDepth.GoodCode);
+                Assert.AreEqual("stickney", hud.EconomyPanels.LatestMarketDepth.Venue);
+                Assert.AreEqual(3, hud.EconomyPanels.LatestMarketDepth.Levels.Count);
+                Assert.AreEqual(80, hud.EconomyPanels.LatestMarketDepth.TotalDepthQty);
+                // VWAP = (9000*30 + 9400*10 + 10200*40) / 80 = (270000 + 94000 + 408000) / 80 = 772000 / 80 = 9650 (96.50cr)
+                Assert.AreEqual(9650L, hud.EconomyPanels.LatestMarketDepth.WeightedAvgMinor);
+                Assert.AreEqual(30, hud.EconomyPanels.LatestMarketDepth.Levels[0].CumulativeQty);
+                Assert.AreEqual(40, hud.EconomyPanels.LatestMarketDepth.Levels[1].CumulativeQty);
+                Assert.AreEqual(80, hud.EconomyPanels.LatestMarketDepth.Levels[2].CumulativeQty);
+                StringAssert.Contains("[PUBLIC DEPTH — METALS @ STICKNEY]", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                StringAssert.Contains("Depth: 80 units (VWAP 96.50cr)", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                StringAssert.Contains("90.00cr</b></color> ×30", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                StringAssert.Contains("cum 80", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

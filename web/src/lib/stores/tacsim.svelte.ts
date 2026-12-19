@@ -32,6 +32,7 @@ import {
   foldDebtLines,
   foldIndustryOrderLines,
   foldJobBoardLines,
+  foldMarketDepthLines,
   foldMarketHistoryLine,
   foldMiningClaimsLines,
   foldPersonalMarketLines,
@@ -242,6 +243,8 @@ export class TacsimPortStore {
   modalLog = $state<string[]>([]);
   /** The latest whole `+market/history` reply (heading plus every week row). */
   marketHistoryLines = $state<string[]>([]);
+  /** Latest `+market/depth` order-book ladder & 7d trade tape reply lines. */
+  marketDepthLines = $state<string[]>([]);
   /** Latest `+market/jobs` and `+sortie/crew` reply lines for interactive Job Board cards. */
   jobBoardLines = $state<string[]>([]);
   /** Latest `+works` and `+yard` facility status + active orders for interactive Industry cards. */
@@ -507,6 +510,7 @@ export class TacsimPortStore {
     this.detailModal = null;
     this.modalLog = [];
     this.marketHistoryLines = [];
+    this.marketDepthLines = [];
     this.jobBoardLines = [];
     this.industryOrderLines = [];
     this.debtLines = [];
@@ -735,6 +739,8 @@ export class TacsimPortStore {
   observeSys(line: string): void {
     const history = foldMarketHistoryLine(this.marketHistoryLines, line);
     if (history !== null) this.marketHistoryLines = history;
+    const depth = foldMarketDepthLines(this.marketDepthLines, line);
+    if (depth !== null) this.marketDepthLines = depth;
     const jobs = foldJobBoardLines(this.jobBoardLines, line);
     if (jobs !== null) this.jobBoardLines = jobs;
     const industry = foldIndustryOrderLines(this.industryOrderLines, line);

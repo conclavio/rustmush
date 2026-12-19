@@ -56,6 +56,7 @@
     parseIndustryOrderLines,
     resolveIndustryOrderHoldDelivery,
     parseJobBoardLines,
+    parseMarketDepthLines,
     parseMarketHistoryLines,
     parsePersonalMarketLines,
     parsePilotConditionLines,
@@ -164,6 +165,7 @@
   let hullNameDraft = $state("");
   let tradeSubView = $state<TradeSubView>("book");
   let historyGood = $state<string>("volatiles");
+  let historyDepthVenue = $state<string>("");
   let activeJobFilter = $state<string>("all");
   let jobIdDraft = $state<string>("");
   let surveyIdDraft = $state<string>(SURVEY_OFFERS[0]!.id);
@@ -277,6 +279,16 @@
   }
 
   const parsedHistory = $derived(parseMarketHistoryLines(app.tacsim.marketHistoryLines ?? []));
+  const parsedDepth = $derived(parseMarketDepthLines(app.tacsim.marketDepthLines ?? []));
+  const DEPTH_VENUES: readonly { id: string; label: string }[] = [
+    { id: "", label: "Here" },
+    { id: "ceres", label: "Ceres" },
+    { id: "stickney", label: "Stickney" },
+    { id: "vesta", label: "Vesta" },
+    { id: "pallas", label: "Pallas" },
+    { id: "hygiea", label: "Hygiea" },
+    { id: "europa", label: "Europa" },
+  ];
   const priceChartGeo = $derived(buildPriceChartGeometry(parsedHistory));
   const historyLiveCtx = $derived(
     evaluateHistoryLiveBookContext(
@@ -2926,14 +2938,60 @@
               <button
                 type="button"
                 class="ghost"
-                onclick={() => runQuery(formatMarketDepthCommand(historyGood))}
+                onclick={() => runQuery(formatMarketDepthCommand(historyGood, historyDepthVenue))}
               >
                 Public Depth
               </button>
+              <select
+                class="mini-input"
+                aria-label="public depth venue"
+                bind:value={historyDepthVenue}
+                onchange={() => runQuery(formatMarketDepthCommand(historyGood, historyDepthVenue))}
+              >
+                {#each DEPTH_VENUES as dv (dv.id)}
+                  <option value={dv.id}>Venue: {dv.label}</option>
+                {/each}
+              </select>
               <button type="button" class="ghost" onclick={() => runQuery("+debts")}>
                 Check Debts
               </button>
             </div>
+
+            {#if parsedDepth.hasData}
+              <div class="depth-ladder-card" role="region" aria-label="public market depth ladder">
+                <div class="depth-head">
+                  <strong>
+                    Public Depth — {parsedDepth.goodCode} @ {parsedDepth.venue}
+                  </strong>
+                  <div class="depth-tape">
+                    <span>Last: <strong>{parsedDepth.lastTradeText}</strong></span>
+                    <span>{parsedDepth.windowDays}d Band: {parsedDepth.bandLoText}–{parsedDepth.bandHiText}</span>
+                    <span>{parsedDepth.windowDays}d Vol: <strong>{parsedDepth.volumeText}</strong></span>
+                    {#if parsedDepth.totalDepthQty > 0 && parsedDepth.weightedAvgMinor > 0}
+                      <span class="depth-vwap">
+                        Depth: {parsedDepth.totalDepthQty} units · VWAP {formatMinorCredits(parsedDepth.weightedAvgMinor)}
+                      </span>
+                    {/if}
+                  </div>
+                </div>
+                {#if parsedDepth.levels.length > 0}
+                  <div class="depth-levels">
+                    {#each parsedDepth.levels as lv, li (li)}
+                      <div class="depth-row">
+                        <span class="depth-price">{lv.priceText}</span>
+                        <div class="depth-bar-track">
+                          <div class="depth-bar-fill" style={`width: ${lv.sharePct}%`}></div>
+                        </div>
+                        <span class="depth-qty">×{lv.quantity}</span>
+                        <span class="depth-cum muted">cum {lv.cumulativeQty}</span>
+                      </div>
+                    {/each}
+                  </div>
+                {:else}
+                  <p class="muted depth-empty">No open public asks on this venue book.</p>
+                {/if}
+              </div>
+            {/if}
 
             {#if historyLiveCtx}
               <div class="history-live-strip" role="region" aria-label="live exchange book context">
@@ -10256,6 +10314,92 @@
     border-color: rgba(251, 146, 60, 0.72);
     color: #fed7aa;
     background: rgba(124, 45, 18, 0.58);
+  }
+
+  .depth-ladder-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.5rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid rgba(52, 211, 153, 0.42);
+    border-left: 3px solid #34d399;
+    background: rgba(6, 18, 30, 0.94);
+    font-size: 0.76rem;
+  }
+
+  .depth-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .depth-tape {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    color: #cbd5e1;
+  }
+
+  .depth-vwap {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.08rem 0.36rem;
+    border-radius: 4px;
+    background: rgba(16, 185, 129, 0.18);
+    color: #6ee7b7;
+  }
+
+  .depth-levels {
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+  }
+
+  .depth-row {
+    display: grid;
+    grid-template-columns: 5.5rem 1fr 3.6rem 4.6rem;
+    align-items: center;
+    gap: 0.45rem;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
+
+  .depth-price {
+    color: #7dd3fc;
+    font-weight: 700;
+  }
+
+  .depth-bar-track {
+    height: 8px;
+    border-radius: 4px;
+    background: rgba(30, 41, 59, 0.88);
+    overflow: hidden;
+  }
+
+  .depth-bar-fill {
+    height: 100%;
+    border-radius: 4px;
+    background: linear-gradient(90deg, rgba(16, 185, 129, 0.82), rgba(56, 189, 248, 0.88));
+  }
+
+  .depth-qty {
+    text-align: right;
+    color: #e2e8f0;
+    font-weight: 700;
+  }
+
+  .depth-cum {
+    text-align: right;
+    font-size: 0.68rem;
+  }
+
+  .depth-empty {
+    margin: 0;
   }
 
   .works-margin-row {
