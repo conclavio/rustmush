@@ -131,6 +131,20 @@ namespace TacSim.UI
             }
             else if (catalog != null)
             {
+                string lanePackId = "tacsim.lane.ceres_phobos";
+                for (int i = 0; i < catalog.Packs.Count; i++)
+                {
+                    var pk = catalog.Packs[i];
+                    string rp = pk.RepoPath ?? string.Empty;
+                    string id = pk.Id ?? string.Empty;
+                    if (rp.StartsWith("lane/", StringComparison.Ordinal) ||
+                        rp.Contains("/lane/") ||
+                        id.StartsWith("tacsim.lane.", StringComparison.Ordinal))
+                    {
+                        lanePackId = id;
+                        break;
+                    }
+                }
                 var stationRooms = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
                 for (int i = 0; i < catalog.Stations.Count; i++)
                 {
@@ -150,7 +164,7 @@ namespace TacSim.UI
                         {
                             Severity = "error",
                             Category = "station",
-                            PackId = "tacsim.lane.ceres_phobos",
+                            PackId = lanePackId,
                             EntryId = port.Id,
                             Message = $"Port {port.Id} references unknown neighborhood {port.Area}.",
                         });
@@ -168,7 +182,7 @@ namespace TacSim.UI
                             {
                                 Severity = "error",
                                 Category = "station",
-                                PackId = "tacsim.lane.ceres_phobos",
+                                PackId = lanePackId,
                                 EntryId = port.Id,
                                 Message = $"Port {port.Id} role {kv.Key} points to missing room {rid}.",
                             });
@@ -271,6 +285,106 @@ namespace TacSim.UI
             report.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
             report.ReleaseReady = report.ErrorCount == 0 && report.UncheckedStagedCount == 0;
             return report;
+        }
+
+        public static bool FindingMatchesPillar(string category, string pillar)
+        {
+            if (string.IsNullOrWhiteSpace(pillar) || string.Equals(pillar, "all", StringComparison.OrdinalIgnoreCase))
+                return true;
+            string c = (category ?? string.Empty).Trim().ToLowerInvariant();
+            string p = pillar.Trim().ToLowerInvariant();
+            if (p == "stations") return c == "station";
+            if (p == "cast") return c == "npc" || c == "quest" || c == "cast";
+            if (p == "units")
+                return c == "unit" || c == "look" || c == "arena" || c == "encounter" || c == "doctrine" || c == "mind";
+            if (p == "economy")
+                return c == "industry" || c == "component" || c == "goods" || c == "economy";
+            if (p == "corridor") return c == "corridor" || c == "port" || c == "relay";
+            return c == "workspace";
+        }
+
+        public static List<StudioAuditFinding> FilterFindings(
+            EvaluatedAuditReport report,
+            string severity = "all",
+            string pillar = "all",
+            string query = "")
+        {
+            var results = new List<StudioAuditFinding>();
+            if (report == null) return results;
+            string sev = string.IsNullOrWhiteSpace(severity) ? "all" : severity.Trim().ToLowerInvariant();
+            if (sev == "drift") return results;
+            string q = (query ?? string.Empty).Trim().ToLowerInvariant();
+            for (int i = 0; i < report.Findings.Count; i++)
+            {
+                var f = report.Findings[i];
+                if (sev != "all" && !string.Equals(f.Severity, sev, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!FindingMatchesPillar(f.Category, pillar)) continue;
+                if (!string.IsNullOrEmpty(q))
+                {
+                    bool hit =
+                        (f.PackId ?? string.Empty).ToLowerInvariant().Contains(q) ||
+                        (f.EntryId ?? string.Empty).ToLowerInvariant().Contains(q) ||
+                        (f.Category ?? string.Empty).ToLowerInvariant().Contains(q) ||
+                        (f.Message ?? string.Empty).ToLowerInvariant().Contains(q) ||
+                        (f.Suggestion ?? string.Empty).ToLowerInvariant().Contains(q);
+                    if (!hit) continue;
+                }
+                results.Add(f);
+            }
+            return results;
+        }
+
+        public static string FormatAuditMarkdownReport(
+            EvaluatedAuditReport report,
+            StudioExecutiveDashboardReport dashboard = null)
+        {
+            if (report == null) return string.Empty;
+            var sb = new StringBuilder();
+            sb.AppendLine("## Content Studio Integrity Audit");
+            sb.AppendLine($"- **Readiness:** {report.ReadinessScore}% ({(report.ReleaseReady ? "Release Ready" : "Action Needed")})");
+            sb.AppendLine($"- **Coverage:** {report.CheckedPacks} packs | {report.ErrorCount} error(s) | {report.WarningCount} warning(s) | {report.DriftCount} live drift");
+            if (dashboard != null && dashboard.Pillars.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("### Health Pillars");
+                sb.AppendLine("| Pillar | Score | Status | Summary |");
+                sb.AppendLine("|---|---:|---|---|");
+                for (int i = 0; i < dashboard.Pillars.Count; i++)
+                {
+                    var p = dashboard.Pillars[i];
+                    sb.AppendLine($"| {p.Label} | {p.Score}% | {p.Grade} | {p.HeadlineMetric} ({p.ErrorCount} err / {p.WarningCount} warn) |");
+                }
+            }
+            if (report.Findings.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine($"### Findings ({report.Findings.Count})");
+                int cap = Math.Min(50, report.Findings.Count);
+                for (int i = 0; i < cap; i++)
+                {
+                    var f = report.Findings[i];
+                    string sug = !string.IsNullOrEmpty(f.Suggestion) ? $" — _{f.Suggestion}_" : string.Empty;
+                    sb.AppendLine($"- **[{(f.Severity ?? "warning").ToUpperInvariant()}]** `{f.PackId}` ({f.Category}): {f.Message}{sug}");
+                }
+            }
+            if (report.Drift.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine($"### Live-World Drift ({report.Drift.Count})");
+                int cap = Math.Min(50, report.Drift.Count);
+                for (int i = 0; i < cap; i++)
+                {
+                    var d = report.Drift[i];
+                    string path = !string.IsNullOrEmpty(d.RepoPath) ? d.RepoPath : d.PackId;
+                    sb.AppendLine($"- **{d.Status}** `{path}`: {d.Detail}");
+                }
+            }
+            if (report.Findings.Count == 0 && report.Drift.Count == 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("_All audited cross-pack references, station rooms, units, industry recipes, and source digests are clean._");
+            }
+            return sb.ToString();
         }
     }
 }

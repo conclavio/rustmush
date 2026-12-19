@@ -1083,6 +1083,18 @@ namespace TacSim.UI
             return TacSimIntegrityAuditModel.EvaluateProjectAudit(Catalog, Workspace);
         }
 
+        public List<StudioAuditFinding> FilterProjectAuditFindings(string severity = "all", string pillar = "all", string query = "")
+        {
+            return TacSimIntegrityAuditModel.FilterFindings(RunProjectAudit(), severity, pillar, query);
+        }
+
+        public string ExportProjectAuditMarkdown()
+        {
+            var audit = RunProjectAudit();
+            var dash = RunExecutiveDashboard();
+            return TacSimIntegrityAuditModel.FormatAuditMarkdownReport(audit, dash);
+        }
+
         public StudioExecutiveDashboardReport LastExecutiveDashboard { get; private set; }
 
         public StudioExecutiveDashboardReport RunExecutiveDashboard()
