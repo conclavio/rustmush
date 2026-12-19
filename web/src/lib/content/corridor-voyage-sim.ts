@@ -69,6 +69,7 @@ export interface VoyageLegSummary {
   isDominantOutlier: boolean;
   stowageIncompatible: boolean;
   usedReverseFallback: boolean;
+  unreachableRoute: boolean;
   thinMarket: boolean;
 }
 
@@ -79,6 +80,7 @@ export interface CorridorVoyageSimReport {
   bestLeg: VoyageLegSummary | null;
   outlierCount: number;
   incompatibleLegCount: number;
+  unreachableLegCount: number;
   warnings: string[];
 }
 
@@ -227,6 +229,7 @@ export function simulateCorridorVoyages(
       bestLeg: null,
       outlierCount: 0,
       incompatibleLegCount: 0,
+      unreachableLegCount: 0,
       warnings: [],
     };
   }
@@ -393,6 +396,7 @@ export function simulateCorridorVoyages(
       );
       if (path) usedReverseFallback = true;
     }
+    const unreachableRoute = !path && !isSamePortLoop;
 
     const rawDays = isSamePortLoop ? 0.5 : (path?.days ?? 4);
     const effectiveDays = Number(
@@ -440,6 +444,7 @@ export function simulateCorridorVoyages(
       isDominantOutlier: false,
       stowageIncompatible,
       usedReverseFallback,
+      unreachableRoute,
       thinMarket,
     });
   }
@@ -458,6 +463,7 @@ export function simulateCorridorVoyages(
   const warnings: string[] = [];
   let outlierCount = 0;
   let incompatibleLegCount = 0;
+  let unreachableLegCount = 0;
   for (const leg of legs) {
     if (leg.isSamePortLoop) {
       leg.isDominantOutlier = true;
@@ -486,6 +492,11 @@ export function simulateCorridorVoyages(
       warnings.push(
         `No directed route from ${leg.buyVenue} to ${leg.sellVenue} for '${leg.goodLabel}'; transit estimated via reverse leg.`,
       );
+    } else if (leg.unreachableRoute) {
+      unreachableLegCount += 1;
+      warnings.push(
+        `No corridor route connects ${leg.buyVenue} to ${leg.sellVenue} for '${leg.goodLabel}'.`,
+      );
     }
   }
 
@@ -496,6 +507,7 @@ export function simulateCorridorVoyages(
     bestLeg: legs[0] ?? null,
     outlierCount,
     incompatibleLegCount,
+    unreachableLegCount,
     warnings,
   };
 }

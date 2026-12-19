@@ -125,4 +125,32 @@ describe("storefront-economics", () => {
     expect(after.totalUnpricedQuotes).toBe(0);
     expect(after.totalUnstockedAsks).toBe(0);
   });
+
+  it("breaks 1-credit ask/bid inverted spread loops by lifting ask floor to 2 and flags invalid mill configs", () => {
+    const edgePort: Record<string, unknown> = {
+      venue: "Edge Depot",
+      orgs: [{ id: "o", capital_major: 100000 }],
+      vendors: [
+        {
+          org: "o",
+          stock: [{ good: "cheap_scrap", qty: 500 }],
+          asks: [{ good: "cheap_scrap", price_major: 1 }],
+          bids: [{ good: "cheap_scrap", price_major: 1, intake: 100 }],
+          mill: [
+            { kind: "smelt", ore: "metals", into: "metals", ratio: { ore: 0, product: 1 }, per_ic_day_t: 0 },
+          ],
+        },
+      ],
+    };
+    const rep = analyzePortStorefrontEconomics(edgePort);
+    expect(rep.samePortArbitrageGoods).toEqual(["cheap_scrap"]);
+    expect(rep.vendors[0]?.warnings.some((w) => w.includes("identical input and output"))).toBe(true);
+    expect(rep.vendors[0]?.warnings.some((w) => w.includes("positive ratio"))).toBe(true);
+
+    const fixed = repairPortInvertedSpreads(edgePort, 10);
+    expect(fixed.fixedCount).toBeGreaterThanOrEqual(1);
+    const after = analyzePortStorefrontEconomics(fixed.nextDef);
+    expect(after.samePortArbitrageGoods).toEqual([]);
+    expect(after.vendors[0]?.invertedSpreadCount).toBe(0);
+  });
 });

@@ -146,4 +146,18 @@ describe("corridor-voyage-sim", () => {
     expect(drayPRep.incompatibleLegCount).toBe(0);
     expect(drayPRep.legs.find((l) => l.goodId === "metal_ore")?.stowageIncompatible).toBe(false);
   });
+
+  it("flags completely unreachable trade legs when no route connects buy and sell ports", () => {
+    const isolatedDoc: JsonValue = {
+      manifest: { id: "tacsim.lane.isolated", version: 1 },
+      entries: {
+        port_a: { kind: "port", def: { venue: "Alpha", location: "loc_a", vendors: [{ asks: [{ good: "metals", price_major: 100 }], bids: [] }] } },
+        port_b: { kind: "port", def: { venue: "Beta", location: "loc_b", vendors: [{ asks: [], bids: [{ good: "metals", price_major: 300, intake: 200 }] }] } },
+      },
+    };
+    const rep = simulateCorridorVoyages(isolatedDoc, [], "dray");
+    expect(rep.unreachableLegCount).toBe(1);
+    expect(rep.legs[0]?.unreachableRoute).toBe(true);
+    expect(rep.warnings.some((w) => w.includes("No corridor route connects"))).toBe(true);
+  });
 });

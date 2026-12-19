@@ -48,6 +48,8 @@ namespace TacSim.UI
             public int WorkUnits;
             public string OutputLots;
             public readonly List<string> DuplicateIo = new List<string>();
+            public readonly List<string> NonPositiveUnitComms = new List<string>();
+            public readonly List<string> SelfCycleComms = new List<string>();
             public double GrossMarginCr;
             public double MarginPct;
             public double CrPerHour;
@@ -67,6 +69,41 @@ namespace TacSim.UI
                 string comm = arr[i].Str("commodity", string.Empty).Trim();
                 if (string.IsNullOrEmpty(comm)) continue;
                 if (!seen.Add(comm) && !dupsOut.Contains(comm)) dupsOut.Add(comm);
+            }
+        }
+
+        private static void CollectNonPositiveUnits(JsonNode arrNode, List<string> badOut)
+        {
+            var arr = arrNode.AsArray();
+            if (arr == null) return;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                if (!arr[i].IsObject) continue;
+                string comm = arr[i].Str("commodity", string.Empty).Trim();
+                int units = arr[i].Int("units", 0);
+                if (!string.IsNullOrEmpty(comm) && units <= 0 && !badOut.Contains(comm))
+                    badOut.Add(comm);
+            }
+        }
+
+        private static void CollectSelfCycle(JsonNode inputsNode, JsonNode outputsNode, List<string> overlapOut)
+        {
+            var ins = inputsNode.AsArray();
+            var outs = outputsNode.AsArray();
+            if (ins == null || outs == null) return;
+            var inSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < ins.Count; i++)
+            {
+                if (!ins[i].IsObject) continue;
+                string comm = ins[i].Str("commodity", string.Empty).Trim();
+                if (!string.IsNullOrEmpty(comm)) inSet.Add(comm);
+            }
+            for (int i = 0; i < outs.Count; i++)
+            {
+                if (!outs[i].IsObject) continue;
+                string comm = outs[i].Str("commodity", string.Empty).Trim();
+                if (!string.IsNullOrEmpty(comm) && inSet.Contains(comm) && !overlapOut.Contains(comm))
+                    overlapOut.Add(comm);
             }
         }
 
@@ -100,6 +137,9 @@ namespace TacSim.UI
                 };
                 CollectDuplicateCommodities(def["inputs"], row.DuplicateIo);
                 CollectDuplicateCommodities(def["outputs"], row.DuplicateIo);
+                CollectNonPositiveUnits(def["inputs"], row.NonPositiveUnitComms);
+                CollectNonPositiveUnits(def["outputs"], row.NonPositiveUnitComms);
+                CollectSelfCycle(def["inputs"], def["outputs"], row.SelfCycleComms);
                 var reqs = def["requires"].AsArray();
                 if (reqs != null)
                 {
@@ -161,6 +201,16 @@ namespace TacSim.UI
                 {
                     warnings++;
                     rep.Findings.Add(new StudioIndustryFinding { Severity = "warning", Code = "DUPLICATE_RECIPE_IO", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} repeats commodity line(s): {string.Join(", ", ev.DuplicateIo)}." });
+                }
+                if (ev.NonPositiveUnitComms.Count > 0)
+                {
+                    errors++;
+                    rep.Findings.Add(new StudioIndustryFinding { Severity = "error", Code = "NON_POSITIVE_IO_UNITS", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} has non-positive units on: {string.Join(", ", ev.NonPositiveUnitComms)}." });
+                }
+                if (ev.SelfCycleComms.Count > 0)
+                {
+                    warnings++;
+                    rep.Findings.Add(new StudioIndustryFinding { Severity = "warning", Code = "SELF_CYCLE_RECIPE", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} lists {string.Join(", ", ev.SelfCycleComms)} in both inputs and outputs." });
                 }
                 if (ev.OutputLots != null && ev.OutputLots != "pooled" && ev.OutputLots != "each")
                 {

@@ -94,5 +94,39 @@ namespace TacSim.Tests
             Assert.AreEqual(0, after.WarningCount);
             Assert.AreEqual(100, after.BalanceScore);
         }
+
+        [Test]
+        public void IndustryAuditFlagsNonPositiveIoUnitsAndSelfCycle_AndRepairClampsUnits()
+        {
+            var goods = new List<StudioGoodEntry>
+            {
+                new StudioGoodEntry { Id = "carbon_ore", Label = "Carbon Ore", ReferenceMajor = 50.0 },
+                new StudioGoodEntry { Id = "structural_alloys", Label = "Structural Alloys", ReferenceMajor = 300.0 },
+            };
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.industry.edge"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {
+                    ""bad_loop"": {
+                        ""kind"": ""recipe"",
+                        ""def"": {
+                            ""label"": ""Bad Loop"",
+                            ""requires"": [""tacsim.works""],
+                            ""work_units"": 4,
+                            ""inputs"": [{ ""commodity"": ""carbon_ore"", ""units"": 0 }],
+                            ""outputs"": [{ ""commodity"": ""carbon_ore"", ""units"": 1 }, { ""commodity"": ""structural_alloys"", ""units"": 1 }]
+                        }
+                    }
+                }
+            }");
+
+            var before = TacSimIndustryAuditModel.Audit(doc, goods);
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_IO_UNITS"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "SELF_CYCLE_RECIPE"));
+
+            var healed = TacSimIndustryAuditModel.RepairIndustryPack(doc, goods, out int fixedCount, 120.0);
+            Assert.GreaterOrEqual(fixedCount, 1);
+            var after = TacSimIndustryAuditModel.Audit(healed, goods);
+            Assert.IsFalse(after.Findings.Exists(f => f.Code == "NON_POSITIVE_IO_UNITS"));
+        }
     }
 }

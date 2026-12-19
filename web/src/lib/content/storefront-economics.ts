@@ -296,14 +296,28 @@ export function analyzePortStorefrontEconomics(
       const ore = asStr(m.ore);
       const into = asStr(m.into);
       const ratio = asObj(m.ratio);
-      const ratioOre = Math.max(1, asNum(ratio?.ore ?? m.ratio_ore, 1));
-      const ratioProduct = Math.max(1, asNum(ratio?.product ?? m.ratio_product, 1));
+      const rawRatioOre = asNum(ratio?.ore ?? m.ratio_ore, 1);
+      const rawRatioProduct = asNum(ratio?.product ?? m.ratio_product, 1);
+      const ratioOre = Math.max(1, rawRatioOre);
+      const ratioProduct = Math.max(1, rawRatioProduct);
       const withObj = asObj(m.with);
       const withGood = asStr(withObj?.good);
       const withPerRatio = withGood ? Math.max(0, asNum(withObj?.per_ratio, 1)) : 0;
       const batchT = Math.max(0, asNum(m.batch_t, 0));
-      const perIcDayT = Math.max(0, asNum(m.per_ic_day_t, 0));
+      const rawPerIcDayT = asNum(m.per_ic_day_t, 0);
+      const perIcDayT = Math.max(0, rawPerIcDayT);
       const floorT = Math.max(0, asNum(m.floor_t, 0));
+
+      if (!ore.trim() || !into.trim()) {
+        warnings.push(`Mill (${kind}) is missing input ore or output product good id.`);
+      } else if (ore.trim() === into.trim()) {
+        warnings.push(`Mill '${ore} -> ${into}' has identical input and output good.`);
+      }
+      if (rawRatioOre <= 0 || rawRatioProduct <= 0 || rawPerIcDayT <= 0) {
+        warnings.push(
+          `Mill '${ore || "?"} -> ${into || "?"}' requires positive ratio (${rawRatioOre}:${rawRatioProduct}) and per_ic_day_t (${rawPerIcDayT}).`,
+        );
+      }
       const yieldPct = Number(((ratioProduct / ratioOre) * 100).toFixed(1));
       const dailyOutputT = Number(((perIcDayT * ratioProduct) / ratioOre).toFixed(2));
 
@@ -434,6 +448,7 @@ export function repairPortInvertedSpreads(
 
   const factor = Math.max(0.5, Math.min(0.98, 1 - targetSpreadPct / 100));
   let fixedCount = 0;
+  const raiseAskFloorGoods = new Set<string>();
   for (const rawV of rawVendors) {
     const v = asObj(rawV);
     if (!v) continue;
@@ -442,9 +457,35 @@ export function repairPortInvertedSpreads(
       if (!b) continue;
       const g = asStr(b.good);
       const ask = minAskByGood.get(g);
-      if (ask !== undefined && asNum(b.price_major, 0) >= ask) {
-        b.price_major = Math.max(1, Math.floor(ask * factor));
-        fixedCount += 1;
+      const curBid = asNum(b.price_major, 0);
+      if (ask !== undefined && curBid >= ask) {
+        if (ask <= 1) {
+          // Cannot bid strictly below a 1-credit ask without going to 0: raise ask floor to 2 and set bid to 1
+          raiseAskFloorGoods.add(g);
+          if (curBid !== 1) {
+            b.price_major = 1;
+            fixedCount += 1;
+          }
+        } else {
+          const nextBid = Math.max(1, Math.min(ask - 1, Math.floor(ask * factor)));
+          b.price_major = nextBid;
+          fixedCount += 1;
+        }
+      }
+    }
+  }
+  if (raiseAskFloorGoods.size > 0) {
+    for (const rawV of rawVendors) {
+      const v = asObj(rawV);
+      if (!v) continue;
+      for (const rawAsk of asArr(v.asks)) {
+        const a = asObj(rawAsk);
+        if (!a) continue;
+        const g = asStr(a.good);
+        if (raiseAskFloorGoods.has(g) && asNum(a.price_major, 0) > 0 && asNum(a.price_major, 0) <= 1) {
+          a.price_major = 2;
+          fixedCount += 1;
+        }
       }
     }
   }

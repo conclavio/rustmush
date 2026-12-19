@@ -134,4 +134,33 @@ describe("industry-facility-audit", () => {
     expect(after.warningCount).toBe(0);
     expect(after.balanceScore).toBe(100);
   });
+
+  it("flags non-positive I/O line units and self-cycle recipes, and heals zero-unit lines in one click", () => {
+    const cyclicPack: JsonValue = {
+      manifest: { id: "tacsim.industry.edge", version: 1, kind: "rules_definition" },
+      entries: {
+        bad_loop: {
+          kind: "recipe",
+          def: {
+            label: "Bad Loop",
+            requires: ["tacsim.works"],
+            work_units: 4,
+            inputs: [{ commodity: "carbon_ore", units: 0 }],
+            outputs: [
+              { commodity: "carbon_ore", units: 1 },
+              { commodity: "structural_alloys", units: 1 },
+            ],
+          },
+        },
+      },
+    };
+    const before = auditIndustryPack(cyclicPack, GOODS);
+    expect(before.findings.some((f) => f.code === "NON_POSITIVE_IO_UNITS")).toBe(true);
+    expect(before.findings.some((f) => f.code === "SELF_CYCLE_RECIPE")).toBe(true);
+
+    const { doc: healed, fixedCount } = repairIndustryPack(cyclicPack, GOODS, 120);
+    expect(fixedCount).toBeGreaterThanOrEqual(1);
+    const after = auditIndustryPack(healed, GOODS);
+    expect(after.findings.some((f) => f.code === "NON_POSITIVE_IO_UNITS")).toBe(false);
+  });
 });

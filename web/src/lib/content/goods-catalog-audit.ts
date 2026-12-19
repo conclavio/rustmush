@@ -73,9 +73,10 @@ export function auditGoodsCatalog(doc: JsonValue | null): GoodsCatalogAuditRepor
 
   for (const raw of rawGoods) {
     const g = asRecord(raw);
-    const id = typeof g.id === "string" ? g.id : "";
-    const label = typeof g.label === "string" && g.label ? g.label : id;
-    const stowage = typeof g.stowage === "string" && g.stowage ? g.stowage : "stow.bulk";
+    const id = typeof g.id === "string" ? g.id.trim() : "";
+    const label = typeof g.label === "string" && g.label.trim() ? g.label : id;
+    const rawStowage = typeof g.stowage === "string" ? g.stowage.trim() : "";
+    const stowage = rawStowage || "stow.bulk";
     const goodClass = typeof g.class === "string" ? g.class : "trade";
     const measures = asRecord(g.measures);
     const massKg = typeof measures["si.mass_kg"] === "number" ? measures["si.mass_kg"] : 0;
@@ -83,17 +84,31 @@ export function auditGoodsCatalog(doc: JsonValue | null): GoodsCatalogAuditRepor
     const referenceMajor =
       typeof g.reference_major === "number" ? g.reference_major : 0;
 
-    if (id) {
-      if (seenIds.has(id)) {
-        findings.push({
-          severity: "error",
-          code: "DUPLICATE_GOOD_ID",
-          goodId: id,
-          message: `Duplicate good id '${id}' in goods table.`,
-        });
-      } else {
-        seenIds.add(id);
-      }
+    if (!id) {
+      findings.push({
+        severity: "error",
+        code: "EMPTY_GOOD_ID",
+        goodId: "(empty)",
+        message: `Good entry '${label || "(unnamed)"}' requires a non-empty id.`,
+      });
+    } else if (seenIds.has(id)) {
+      findings.push({
+        severity: "error",
+        code: "DUPLICATE_GOOD_ID",
+        goodId: id,
+        message: `Duplicate good id '${id}' in goods table.`,
+      });
+    } else {
+      seenIds.add(id);
+    }
+
+    if (rawStowage && !rawStowage.startsWith("stow.")) {
+      findings.push({
+        severity: "warning",
+        code: "UNKNOWN_STOWAGE_CLASS",
+        goodId: id,
+        message: `${label || id} uses non-canonical stowage '${rawStowage}' (expected 'stow.*').`,
+      });
     }
 
     if (referenceMajor <= 0) {
@@ -191,27 +206,46 @@ export function auditGoodsCatalog(doc: JsonValue | null): GoodsCatalogAuditRepor
   };
 }
 
-/** Repair any non-positive prices or mass/volume measures across `market/goods.json` in one click. */
+/** Repair non-positive prices, mass/volume measures, blank/duplicate IDs, and non-canonical stowage across `market/goods.json` in one click. */
 export function repairInvalidGoodMeasures(doc: JsonValue): {
   updated: JsonValue;
   fixedCount: number;
 } {
   const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
   const rawGoods = Array.isArray(next.goods) ? next.goods : [];
+  const seenIds = new Set<string>();
   let fixedCount = 0;
 
   for (let i = 0; i < rawGoods.length; i++) {
     const g = asRecord(rawGoods[i]);
-    if (typeof g.reference_major !== "number" || g.reference_major <= 0) {
+    const rawId = typeof g.id === "string" ? g.id : "";
+    const baseId = rawId.trim() || `good_${i + 1}`;
+    let uniqueId = baseId;
+    let suffix = 2;
+    while (seenIds.has(uniqueId)) {
+      uniqueId = `${baseId}_${suffix++}`;
+    }
+    if (uniqueId !== rawId) {
+      g.id = uniqueId;
+      fixedCount += 1;
+    }
+    seenIds.add(uniqueId);
+
+    if (typeof g.stowage === "string" && g.stowage.trim() && !g.stowage.trim().startsWith("stow.")) {
+      g.stowage = "stow.bulk";
+      fixedCount += 1;
+    }
+
+    if (typeof g.reference_major !== "number" || !Number.isFinite(g.reference_major) || g.reference_major <= 0) {
       g.reference_major = 10;
       fixedCount += 1;
     }
     const measures = { ...asRecord(g.measures) };
-    if (typeof measures["si.mass_kg"] !== "number" || measures["si.mass_kg"] <= 0) {
+    if (typeof measures["si.mass_kg"] !== "number" || !Number.isFinite(measures["si.mass_kg"]) || measures["si.mass_kg"] <= 0) {
       measures["si.mass_kg"] = 1000;
       fixedCount += 1;
     }
-    if (typeof measures["si.volume_l"] !== "number" || measures["si.volume_l"] <= 0) {
+    if (typeof measures["si.volume_l"] !== "number" || !Number.isFinite(measures["si.volume_l"]) || measures["si.volume_l"] <= 0) {
       measures["si.volume_l"] = 1000;
       fixedCount += 1;
     }
