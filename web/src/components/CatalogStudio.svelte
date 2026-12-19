@@ -41,6 +41,10 @@
     flipDualModeLaserPosture,
   } from "$lib/content/space-fit-audit";
   import {
+    auditGoodsCatalog,
+    repairInvalidGoodMeasures,
+  } from "$lib/content/goods-catalog-audit";
+  import {
     analyzeMindScript,
     buildMindStarterTemplate,
   } from "$lib/content/mind-script-editor";
@@ -1998,6 +2002,67 @@
               </div>
             </div>
           </div>
+
+          {#if documentJson}
+            {@const goodsAudit = auditGoodsCatalog(documentJson)}
+            <div class="calc-box" aria-label="Goods catalog density and economy audit">
+              <div class="calc-head">
+                <strong>
+                  Catalog Economy Score: {goodsAudit.economyScore}% · {goodsAudit.totalGoods} goods · {goodsAudit.stowageBuckets.length} stowage class(es)
+                </strong>
+                {#if goodsAudit.errorCount > 0}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const { updated, fixedCount } = repairInvalidGoodMeasures(documentJson);
+                      if (fixedCount > 0) onChange(updated);
+                    }}
+                  >
+                    Repair Invalid Measures
+                  </button>
+                {/if}
+              </div>
+              <div class="mind-chip-row">
+                {#each goodsAudit.stowageBuckets as bucket (bucket.stowage)}
+                  <span class="band-pill">
+                    {bucket.stowage}: {bucket.count} · avg {bucket.avgCrPerTonne} cr/t
+                  </span>
+                {/each}
+              </div>
+              {#if goodsAudit.topHoldValueGoods.length > 0}
+                <div class="mind-chip-row">
+                  <span class="card-sub">Top Dray Holds:</span>
+                  {#each goodsAudit.topHoldValueGoods.slice(0, 4) as row (row.id)}
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      onclick={() => (selectedId = row.id)}
+                    >
+                      {row.label}: {row.drayHoldValueCr.toLocaleString()} cr ({row.bulkDensityKgPerL} kg/L)
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+              {#if goodsAudit.findings.length > 0}
+                <div class="ind-findings">
+                  {#each goodsAudit.findings.slice(0, 6) as f, fIdx (fIdx)}
+                    <button
+                      type="button"
+                      class="ind-find-btn"
+                      class:err={f.severity === "error"}
+                      onclick={() => {
+                        if (f.goodId) selectedId = f.goodId;
+                      }}
+                    >
+                      [{f.code}] {f.message}
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          {/if}
         {/if}
       </div>
     </div>

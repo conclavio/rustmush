@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
+import { auditGoodsCatalog, repairInvalidGoodMeasures } from "./goods-catalog-audit";
+
+const SAMPLE_GOODS_DOC: JsonValue = {
+  version: 10,
+  measures: [
+    { id: "si.mass_kg", unit: "kg", word: "mass" },
+    { id: "si.volume_l", unit: "L", word: "volume" },
+  ],
+  goods: [
+    {
+      id: "metals",
+      label: "Metal Concentrate",
+      class: "trade",
+      stowage: "stow.bulk",
+      measures: { "si.mass_kg": 1000, "si.volume_l": 400 },
+      reference_major: 200,
+    },
+    {
+      id: "osmium_glitch",
+      label: "Hyperdense Brick",
+      class: "trade",
+      stowage: "stow.bulk",
+      measures: { "si.mass_kg": 1000, "si.volume_l": 20 },
+      reference_major: 5000,
+    },
+    {
+      id: "broken_good",
+      label: "Broken Entry",
+      class: "trade",
+      stowage: "stow.ore",
+      measures: { "si.mass_kg": 0, "si.volume_l": -5 },
+      reference_major: 0,
+    },
+  ],
+};
+
+describe("goods-catalog-audit", () => {
+  it("computes stowage buckets, flags invalid prices/measures/density/outliers, and repairs invalid measures", () => {
+    const rep = auditGoodsCatalog(SAMPLE_GOODS_DOC);
+    expect(rep.totalGoods).toBe(3);
+    expect(rep.stowageBuckets.map((b) => b.stowage)).toEqual(["stow.bulk", "stow.ore"]);
+    expect(rep.findings.some((f) => f.code === "INVALID_PRICE")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "INVALID_MEASURES")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "EXTREME_BULK_DENSITY")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "HIGH_HOLD_VALUE_OUTLIER")).toBe(true);
+    expect(rep.topHoldValueGoods[0]?.id).toBe("osmium_glitch");
+
+    const { updated, fixedCount } = repairInvalidGoodMeasures(SAMPLE_GOODS_DOC);
+    expect(fixedCount).toBe(3);
+    const after = auditGoodsCatalog(updated);
+    expect(after.errorCount).toBe(0);
+  });
+});
