@@ -2590,6 +2590,12 @@
                     ? `Hold Full (${orbitalHoldTelemetry.usedT}/${orbitalHoldTelemetry.maxT}t)`
                     : `Hold: ${orbitalHoldTelemetry.freeT}/${orbitalHoldTelemetry.maxT}t free`}
                 </span>
+                {#if orbitalCollar.matched && !orbitalHoldTelemetry.isFull && orbitalHoldTelemetry.freeT > 0}
+                  {@const cyclesToFill = Math.ceil(orbitalHoldTelemetry.freeT / 4)}
+                  <span class="oc-pill cycles">
+                    ~{cyclesToFill} laser cycles (~{cyclesToFill}m to fill)
+                  </span>
+                {/if}
               {/if}
               {#if orbitalCollarHoldUpsideCr !== null}
                 <span class="oc-pill upside">
@@ -2728,6 +2734,23 @@
                 }}
               >
                 Ping Rocks
+              </button>
+              <button
+                type="button"
+                class="qbtn"
+                disabled={spaceHullWrecked || dockingActive}
+                title={spaceHullWrecked
+                  ? "Hull wrecked — sensors offline"
+                  : dockingActive
+                    ? "6-DOF docking approach active — abort dock first"
+                    : "+mine/status"}
+                onclick={() => {
+                  if (!spaceHullWrecked && !dockingActive) {
+                    sendTacCmd("+mine/status");
+                  }
+                }}
+              >
+                Mine Status
               </button>
               {#if orbitalNextRock}
                 <button
@@ -2896,6 +2919,11 @@
             <span class="or-payout">
               Best Return: <strong>{orbitalOreReturn.bestPortLabel}</strong> (~{Math.round(orbitalOreReturn.estGrossMinor / 100)}cr)
             </span>
+            {#if orbitalOreReturn.splitPortSummary}
+              <span class="or-split-bonus">
+                {orbitalOreReturn.splitPortSummary}
+              </span>
+            {/if}
             <button
               type="button"
               class="or-plan-btn"
@@ -7266,6 +7294,21 @@
     background: rgb(127 29 29 / 82%);
     border: 1px solid rgb(248 113 113 / 70%);
     color: #fecaca;
+  }
+
+  .oc-pill.cycles {
+    background: rgb(14 48 64 / 86%);
+    border: 1px solid rgb(56 189 248 / 50%);
+    color: #bae6fd;
+  }
+
+  .or-split-bonus {
+    padding: 0.08rem 0.4rem;
+    border-radius: 4px;
+    background: rgb(120 53 15 / 78%);
+    border: 1px solid rgb(251 191 36 / 62%);
+    color: #fef08a;
+    font-weight: 700;
   }
 
   .cluster-assay-strip {

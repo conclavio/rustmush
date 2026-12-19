@@ -173,6 +173,13 @@ namespace TacSim.UI
         public string SpaceTopOreRockButtonLabelSnapshot => _spaceTopOreRockBtnLbl != null ? _spaceTopOreRockBtnLbl.text : string.Empty;
         public string SpaceTopOreRockSummarySnapshot { get; private set; } = string.Empty;
         public string OrbitalAssaySummarySnapshot { get; private set; } = string.Empty;
+        public bool IsSpaceMineStatusInteractable => _spaceMineStatusBtn != null && _spaceMineStatusBtn.interactable;
+        public bool TriggerSpaceMineStatusForTests()
+        {
+            if (!IsSpaceMineStatusInteractable) return false;
+            OnCommandRequested?.Invoke("space:mine_status");
+            return true;
+        }
         public bool TriggerSpaceTopOreRockForTests()
         {
             if (!IsSpaceTopOreRockInteractable || string.IsNullOrEmpty(_spaceTopOreRockId)) return false;
@@ -409,6 +416,7 @@ namespace TacSim.UI
         private Text _spacePdcAutoSlotLabel;
         private Button _spaceScanSlotBtn;
         private Button _spacePingRocksBtn;
+        private Button _spaceMineStatusBtn;
         private Button _spaceRockABtn;
         private Button _spaceRockBBtn;
         private Button _spaceRockCBtn;
@@ -2519,6 +2527,7 @@ namespace TacSim.UI
             bool canMineBurn = canMine && hasBurnDv;
 
             if (_spacePingRocksBtn != null) _spacePingRocksBtn.interactable = canMine;
+            if (_spaceMineStatusBtn != null) _spaceMineStatusBtn.interactable = canMine;
             if (_spaceRockABtn != null) _spaceRockABtn.interactable = canMineBurn;
             if (_spaceRockBBtn != null) _spaceRockBBtn.interactable = canMineBurn;
             if (_spaceRockCBtn != null) _spaceRockCBtn.interactable = canMineBurn;
@@ -2694,9 +2703,10 @@ namespace TacSim.UI
                     : $"ORE HOLD: {ret.HoldUsedTonnes}/{ret.HoldMaxTonnes}t ({ret.HoldFillPercent}%)")
                 : $"ORE HOLD: {ret.OreTonnes}t";
             long grossCr = (long)Math.Round(ret.EstGrossMinor / 100.0);
+            string splitClause = !string.IsNullOrEmpty(ret.SplitPortSummary) ? $" · {ret.SplitPortSummary}" : string.Empty;
             if (_orbitalOreReturnText != null)
             {
-                _orbitalOreReturnText.text = $"{holdPrefix} · {ret.OreSummary} · Best Return: {ret.BestPortLabel} (~{grossCr:0}cr)";
+                _orbitalOreReturnText.text = $"{holdPrefix} · {ret.OreSummary} · Best Return: {ret.BestPortLabel} (~{grossCr:0}cr){splitClause}";
             }
 
             Color accent = ret.IsHoldNearlyFull
@@ -3045,11 +3055,17 @@ namespace TacSim.UI
                     bloomHeatTxt = $" · Bloom Heat: {_tradeState.OrbitalMiningStatus.FrontierBloomHeat}";
                 }
             }
+            string cycleForecastTxt = string.Empty;
+            if (isMatched && !holdFull && freeT > 0)
+            {
+                int cyclesToFill = (int)Math.Ceiling(freeT / 4.0);
+                cycleForecastTxt = $" · ~{cyclesToFill} laser cycles (~{cyclesToFill}m to fill)";
+            }
             ApplySpaceTenureButtonGuards(!hullWrecked && !dockingActive, activeRock);
             if (_orbitalCollarText != null)
             {
                 SetRect(_orbitalCollarText.rectTransform, new Vector2(0f, 0.34f), new Vector2(1f, 1f), new Vector2(10f, 0f), new Vector2(textRightInset, -2f));
-                _orbitalCollarText.text = $"COLLAR: ROCK {activeRock}{spectralTxt} · {rangeTxt}{speedTxt}{etaTxt} · {statusTag}{dronesTxt}{holdTxt}{targetFamilyTxt}{assayTxt}{bloomHeatTxt}{upsideOrAlertTxt}";
+                _orbitalCollarText.text = $"COLLAR: ROCK {activeRock}{spectralTxt} · {rangeTxt}{speedTxt}{etaTxt} · {statusTag}{dronesTxt}{holdTxt}{cycleForecastTxt}{targetFamilyTxt}{assayTxt}{bloomHeatTxt}{upsideOrAlertTxt}";
             }
             if (_orbitalCollarTrackRt != null)
             {
@@ -3182,6 +3198,7 @@ namespace TacSim.UI
             _orbitalTargetLabel.supportRichText = true;
 
             _spacePingRocksBtn = CreateBtn(rowMine.transform, "PING ROCKS", new Color(0.12f, 0.38f, 0.44f), () => OnCommandRequested?.Invoke("space:mine_ping"));
+            _spaceMineStatusBtn = CreateBtn(rowMine.transform, "MINE STATUS", new Color(0.14f, 0.32f, 0.44f), () => OnCommandRequested?.Invoke("space:mine_status"));
             _spaceRockABtn = CreateBtn(rowMine.transform, "ROCK A", new Color(0.16f, 0.34f, 0.30f), () => OnCommandRequested?.Invoke("space:rock:A"));
             _spaceRockBBtn = CreateBtn(rowMine.transform, "ROCK B", new Color(0.16f, 0.34f, 0.30f), () => OnCommandRequested?.Invoke("space:rock:B"));
             _spaceRockCBtn = CreateBtn(rowMine.transform, "ROCK C", new Color(0.16f, 0.34f, 0.30f), () => OnCommandRequested?.Invoke("space:rock:C"));

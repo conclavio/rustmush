@@ -16373,4 +16373,109 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave MY: Orbital mining collar shows hold-fill laser cycle forecast, guarded Mine Status button, and multi-ore split-port bonus", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 994,
+      name: "Belt Prospector — Bridge",
+      desc: "Bridge deck in asteroid cluster.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#994",
+        hull_name: "Belt Prospector",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      market_bulletins: {
+        published_ic_day: 47,
+        published_ic_secs: 4_060_800,
+        age_ic_hours: 1,
+        cadence: "daily",
+        by_good: {
+          strategic_ore: [
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 82_000, best_bid_text: "820.00cr", bid_qty: 200, is_current_port: false },
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 60_000, best_bid_text: "600.00cr", bid_qty: 200, is_current_port: false },
+          ],
+          ice_ore: [
+            { venue: "ceres", port_id: "ceres", port_name: "Ceres Freeport", best_bid_minor: 5_000, best_bid_text: "50.00cr", bid_qty: 300, is_current_port: false },
+            { venue: "stickney", port_id: "stickney", port_name: "Stickney Yards", best_bid_minor: 2_000, best_bid_text: "20.00cr", bid_qty: 300, is_current_port: false },
+          ],
+        },
+      },
+      ship: {
+        hull_id: "#994",
+        hull_name: "Belt Prospector",
+        docked: false,
+        stowage: {
+          cargo_kg: 60_000,
+          cargo_limit_kg: 100_000,
+          tank_kg: 40_000,
+          tank_limit_kg: 80_000,
+          stores_days: 30,
+          stores_limit_days: 120,
+          items: [
+            { good: "tacsim:strategic_ore", label: "Strategic Ore", qty: 20, unit: "t", mass_kg: 20_000, stowage: "stow.ore" },
+            { good: "tacsim:ice_ore", label: "Ice Ore", qty: 40, unit: "t", mass_kg: 40_000, stowage: "stow.ore" },
+          ],
+        },
+      },
+    });
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 50,
+      contacts: [
+        { id: "ship.994", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.6, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 98,
+      delta_v_mps: 400,
+      mining: { matched_rock: "A", active_drones: 0 },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // 1. 40t free hold -> ~10 laser cycles (~10m to fill)
+    const collar = screen.getByLabelText("orbital mining collar reticle");
+    expect(collar.textContent).toContain("~10 laser cycles (~10m to fill)");
+
+    // 2. Mine Status button sends +mine/status
+    const statusBtn = within(collar).getByRole("button", { name: "Mine Status" }) as HTMLButtonElement;
+    expect(statusBtn.disabled).toBe(false);
+    await fireEvent.click(statusBtn);
+    expect(onCmd).toHaveBeenCalledWith("+mine/status");
+
+    // 3. Multi-ore return bar surfaces Split Bonus: +1200cr (Stickney Yards + Ceres Freeport)
+    const returnBar = screen.getByRole("status", { name: "orbital ore hold return telemetry" });
+    expect(returnBar.textContent).toContain("Split Bonus: +1200cr (Stickney Yards + Ceres Freeport)");
+
+    // 4. Hull wreck disables Mine Status
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 0,
+      delta_v_mps: 400,
+      mining: { matched_rock: "A", active_drones: 0 },
+    });
+    await tick();
+    expect((within(collar).getByRole("button", { name: "Mine Status" }) as HTMLButtonElement).disabled).toBe(true);
+
+    deck.unmount();
+  });
 });

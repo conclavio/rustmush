@@ -4525,5 +4525,89 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveMY_SpaceMiningCycleForecastSplitPortBonusAndMineStatusButton()
+        {
+            var rootGo = new GameObject("WaveMYRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.Overlays.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""credits_minor"": 250000, ""credits_text"": ""2500.00cr"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 47, ""published_ic_secs"": 4060800, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""strategic_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200 },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 60000, ""best_bid_text"": ""600.00cr"", ""bid_qty"": 200 }
+                            ],
+                            ""ice_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""bid_qty"": 300 },
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 2000, ""best_bid_text"": ""20.00cr"", ""bid_qty"": 300 }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#994"", ""hull_name"": ""Belt Prospector"", ""docked"": false,
+                        ""stowage"": {
+                            ""cargo_kg"": 60000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""tacsim:strategic_ore"", ""label"": ""Strategic Ore"", ""qty"": 20, ""unit"": ""t"", ""mass_kg"": 20000, ""stowage"": ""stow.ore"" },
+                                { ""good"": ""tacsim:ice_ore"", ""label"": ""Ice Ore"", ""qty"": 40, ""unit"": ""t"", ""mass_kg"": 40000, ""stowage"": ""stow.ore"" }
+                            ]
+                        }
+                    }
+                }"));
+
+                var spaceGo = new GameObject("WaveMYSpace");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                hud.Overlays.BindControllers(null, null, space);
+                hud.Overlays.SetHelmSeatedVisible(true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 50,
+                    ""contacts"": [
+                        { ""id"": ""ship.994"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 0.6, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
+                    ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.1);
+
+                // 1. Hold has 40t free -> ceil(40/4) = 10 laser cycles (~10m to fill)
+                StringAssert.Contains("~10 laser cycles (~10m to fill)", hud.Overlays.OrbitalCollarSnapshot);
+
+                // 2. Multi-ore hold (20t strategic @ Stickney 820cr + 40t ice @ Ceres 50cr = 18400cr vs single-port Stickney 20*820 + 40*20 = 17200cr -> Split Bonus +1200cr)
+                Assert.IsTrue(hud.Overlays.IsOrbitalOreReturnBarVisible);
+                StringAssert.Contains("Split Bonus: +1200cr (Stickney Yards + Ceres Freeport)", hud.Overlays.OrbitalOreReturnSnapshot);
+
+                // 3. Mine Status button emits space:mine_status when healthy and disables on hull wreck
+                Assert.IsTrue(hud.Overlays.IsSpaceMineStatusInteractable);
+                Assert.IsTrue(hud.Overlays.TriggerSpaceMineStatusForTests());
+                Assert.AreEqual("space:mine_status", emitted[emitted.Count - 1]);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 400, ""mining"": { ""matched_rock"": ""A"" } }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.1);
+                Assert.IsFalse(hud.Overlays.IsSpaceMineStatusInteractable);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

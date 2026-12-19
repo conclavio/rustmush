@@ -3112,6 +3112,8 @@ namespace TacSim.World
             public long EstGrossMinor;
             public bool IsLiveBulletin;
             public string PlanCommand;
+            public long SplitBonusMinor;
+            public string SplitPortSummary;
         }
 
         private static readonly string[] CanonicalOreSlugs =
@@ -3237,6 +3239,55 @@ namespace TacSim.World
                 ? $"+ship/plan {safePort}"
                 : string.Empty;
 
+            // Wave MY: Check if splitting 2+ distinct ores across their individual top ports beats single-port liquidation
+            long splitBonusMinor = 0L;
+            string splitSummary = string.Empty;
+            if (oreQty.Count >= 2)
+            {
+                long splitGross = 0L;
+                var splitPortLabels = new List<string>(3);
+                foreach (var kv in oreQty)
+                {
+                    long slugBestBid = 0L;
+                    string slugBestLbl = string.Empty;
+                    for (int p = 0; p < candidatePorts.Count; p++)
+                    {
+                        string pid = candidatePorts[p];
+                        bool isStickney = pid == "stickney" || pid.Contains("stickney") || pid == "phobos";
+                        bool isCeres = pid == "ceres" || pid.Contains("ceres") || pid.Contains("freeport");
+                        long bid = 0L;
+                        string pLbl = FormatArrivalPortDisplayName(pid);
+                        if (TryFindBulletinBidForPort(pid, kv.Key, out long bBid, out string bPortLbl) && bBid > 0L)
+                        {
+                            bid = bBid;
+                            if (!string.IsNullOrEmpty(bPortLbl)) pLbl = bPortLbl;
+                        }
+                        else
+                        {
+                            bid = ResolveDestinationBidMinor(pid, kv.Key, isStickney, isCeres, out string refLbl);
+                            if (!string.IsNullOrEmpty(refLbl)) pLbl = refLbl;
+                        }
+                        if (bid > slugBestBid)
+                        {
+                            slugBestBid = bid;
+                            slugBestLbl = pLbl;
+                        }
+                    }
+                    if (slugBestBid > 0L)
+                    {
+                        splitGross += slugBestBid * kv.Value;
+                        if (!string.IsNullOrEmpty(slugBestLbl) && !splitPortLabels.Contains(slugBestLbl))
+                            splitPortLabels.Add(slugBestLbl);
+                    }
+                }
+                if (splitPortLabels.Count >= 2 && splitGross > bestGross)
+                {
+                    splitBonusMinor = splitGross - bestGross;
+                    long bonusCr = (long)Math.Round(splitBonusMinor / 100.0);
+                    splitSummary = $"Split Bonus: +{bonusCr}cr ({splitPortLabels[0]} + {splitPortLabels[1]})";
+                }
+            }
+
             summary = new OrbitalOreHoldReturnSummary
             {
                 OreTonnes = totalOreT,
@@ -3250,7 +3301,9 @@ namespace TacSim.World
                 BestPortLabel = bestPortLabel,
                 EstGrossMinor = bestGross,
                 IsLiveBulletin = bestIsLive,
-                PlanCommand = planCmd
+                PlanCommand = planCmd,
+                SplitBonusMinor = splitBonusMinor,
+                SplitPortSummary = splitSummary
             };
             return true;
         }
