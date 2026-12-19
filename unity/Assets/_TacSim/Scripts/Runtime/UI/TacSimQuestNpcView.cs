@@ -44,6 +44,7 @@ namespace TacSim.UI
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public StudioNpcPromptPreview LastNpcPromptPreview { get; private set; }
         public StudioQuestPacingReport LastQuestPacingReport { get; private set; }
+        public StudioQuestIntegrityReport LastQuestIntegrityReport { get; private set; }
 
         public TacSimQuestNpcView(
             Transform parent,
@@ -185,10 +186,11 @@ namespace TacSim.UI
         {
             var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
             var dag = TacSimQuestNpcGraphModel.BuildQuestDagLayout(_packId, quests, _catalog);
+            LastQuestIntegrityReport = TacSimQuestIntegrityModel.AuditPack(quests, _catalog);
             var active = FindQuest(quests, _selectedEntryId);
             if (active != null) _selectedEntryId = active.EntryId;
 
-            _headerText.text = $"Quest Prerequisite & Choice DAG  ({_packId} — {quests.Count} quests, {dag.Edges.Count} edges)";
+            _headerText.text = $"Quest Prerequisite & Choice DAG  ({_packId} — {quests.Count} quests, {dag.Edges.Count} edges, Integrity {LastQuestIntegrityReport.PackScore}%)";
             var tel = new StringBuilder();
             tel.AppendLine(dag.Warnings.Count == 0
                 ? $"Graph Valid  |  Max Chain Depth: {dag.MaxRank + 1}  |  Cross-pack pins: {CountCrossPack(dag.Edges)}"

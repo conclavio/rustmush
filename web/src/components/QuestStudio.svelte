@@ -24,6 +24,10 @@
     buildQuestDagLayout,
   } from "$lib/content/quest-npc-graph";
   import { analyzeQuestPacing } from "$lib/content/npc-dialogue-sim";
+  import {
+    auditQuestPack,
+    repairQuestBrokenRooms,
+  } from "$lib/content/quest-integrity-audit";
 
   let {
     packId,
@@ -59,6 +63,7 @@
   );
   const checkpointFlow = $derived(buildCheckpointFlow(activeQuest, catalog));
   const questPacing = $derived(analyzeQuestPacing(activeQuest));
+  const integrityAudit = $derived(auditQuestPack(quests, catalog));
 
   const giverMeta = $derived(
     activeQuest
@@ -310,6 +315,53 @@
             </g>
           {/each}
         </svg>
+      </div>
+    {/if}
+
+    {#if quests.length > 0}
+      <div class="integrity-strip" aria-label="Quest pack integrity and choice branch audit">
+        <div class="integrity-head">
+          <strong>
+            Quest Pack Integrity: {integrityAudit.packScore}% ({integrityAudit.errorCount} error{integrityAudit.errorCount === 1 ? "" : "s"}, {integrityAudit.warningCount} warning{integrityAudit.warningCount === 1 ? "" : "s"})
+          </strong>
+          {#if integrityAudit.choiceGroups.length > 0}
+            <span class="integrity-meta">
+              Choice Groups: {integrityAudit.choiceGroups.map((g) => `${g.group} (${g.paths.length})`).join(", ")}
+            </span>
+          {/if}
+          {#if activeQuest && integrityAudit.findings.some((f) => f.questId === activeQuest.entryId && f.code === "BROKEN_CHECKPOINT_ROOM")}
+            <button
+              type="button"
+              class="integrity-fix-btn"
+              onclick={() => {
+                if (!activeQuest) return;
+                const { updated, fixedCount } = repairQuestBrokenRooms(activeQuest, catalog);
+                if (fixedCount > 0) {
+                  commitQuest(updated);
+                  onStatus(`Rebound ${fixedCount} broken checkpoint room(s) on ${activeQuest.entryId}.`);
+                }
+              }}
+            >
+              Auto-Fix Broken Room
+            </button>
+          {/if}
+        </div>
+        {#if integrityAudit.findings.length > 0}
+          <div class="integrity-list">
+            {#each integrityAudit.findings.slice(0, 8) as finding, fIdx (fIdx)}
+              <button
+                type="button"
+                class="integrity-row"
+                class:err={finding.severity === "error"}
+                onclick={() => {
+                  if (finding.questId) selectedEntryId = finding.questId;
+                }}
+              >
+                <span>[{finding.code}] {finding.message}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
       </div>
     {/if}
 
@@ -1057,5 +1109,53 @@
   .pacing-warn {
     color: #ff7b72;
     font-size: 10.5px;
+  }
+  .integrity-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 7px 9px;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 5px;
+    font-size: 11px;
+  }
+  .integrity-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .integrity-meta {
+    color: #8b949e;
+  }
+  .integrity-fix-btn {
+    margin-left: auto;
+    background: rgba(245, 158, 11, 0.22);
+    border: 1px solid #f59e0b;
+    color: #fde68a;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .integrity-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .integrity-row {
+    text-align: left;
+    background: rgba(30, 41, 59, 0.65);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    color: #fde68a;
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+  .integrity-row.err {
+    border-color: rgba(248, 113, 113, 0.45);
+    color: #fca5a5;
   }
 </style>
