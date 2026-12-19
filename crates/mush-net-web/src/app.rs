@@ -101,6 +101,10 @@ pub(crate) fn build(hooks: Arc<dyn WebHooks>, config: WebConfig) -> (Router, Opt
             "/api/content-studio/pr",
             post(crate::content_pr::submit_content_pr),
         )
+        .route(
+            "/api/content-studio/preflight",
+            post(crate::content_pr::preflight_content_pr),
+        )
         .layer(DefaultBodyLimit::max(
             crate::content_pr::CONTENT_PR_BODY_LIMIT_BYTES,
         ));

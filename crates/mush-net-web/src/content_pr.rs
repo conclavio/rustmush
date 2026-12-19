@@ -104,6 +104,49 @@ struct SubmitContentPrResp {
     next_command: String,
 }
 
+#[derive(Deserialize)]
+pub(crate) struct PreflightContentPrReq {
+    #[serde(default)]
+    base_branch: Option<String>,
+    #[serde(default)]
+    files: Vec<PreflightPrFile>,
+}
+
+#[derive(Deserialize)]
+struct PreflightPrFile {
+    path: String,
+    #[serde(default)]
+    baseline_content: Option<String>,
+    content: String,
+}
+
+#[derive(Serialize)]
+struct PreflightFileReport {
+    path: String,
+    status: String,
+    upstream_exists: bool,
+    detail: String,
+}
+
+#[derive(Serialize)]
+struct StudioBranchSummary {
+    branch: String,
+    short_sha: String,
+    subject: String,
+    ahead_of_base: usize,
+}
+
+#[derive(Serialize)]
+struct PreflightContentPrResp {
+    ok: bool,
+    base_branch: String,
+    base_sha: String,
+    has_conflicts: bool,
+    has_errors: bool,
+    files: Vec<PreflightFileReport>,
+    studio_branches: Vec<StudioBranchSummary>,
+}
+
 fn err_json(status: StatusCode, msg: &str) -> Response {
     (status, Json(serde_json::json!({ "error": msg }))).into_response()
 }
@@ -744,4 +787,240 @@ async fn apply_in_worktree(
         pr_url,
         next_command,
     })
+}
+
+fn normalize_text_for_compare(raw: &str) -> String {
+    let lf = raw.replace("\r\n", "\n");
+    lf.strip_suffix('\n').unwrap_or(&lf).to_owned()
+}
+
+async fn read_git_blob_at(repo_dir: &Path, rev: &str, rel_path: &str) -> Option<String> {
+    let spec = format!("{rev}:{rel_path}");
+    let output = Command::new("git")
+        .args(["show", &spec])
+        .current_dir(repo_dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .await
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout).ok()
+}
+
+async fn list_studio_branch_summaries(repo_dir: &Path, base_sha: &str) -> Vec<StudioBranchSummary> {
+    let raw = run_git(
+        repo_dir,
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname:short)\t%(objectname:short)\t%(subject)",
+            "refs/heads/content-studio/*",
+        ],
+    )
+    .await
+    .unwrap_or_default();
+
+    let mut out = Vec::new();
+    for line in raw.lines().take(24) {
+        let mut parts = line.splitn(3, '\t');
+        let Some(branch) = parts.next().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let short_sha = parts.next().map_or(String::new(), |s| s.trim().to_owned());
+        let subject = parts.next().map_or(String::new(), |s| s.trim().to_owned());
+        let range = format!("{base_sha}..{branch}");
+        let ahead_of_base = run_git(repo_dir, &["rev-list", "--count", &range])
+            .await
+            .ok()
+            .and_then(|s| s.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+        out.push(StudioBranchSummary {
+            branch: branch.to_owned(),
+            short_sha,
+            subject,
+            ahead_of_base,
+        });
+    }
+    out
+}
+
+async fn evaluate_preflight_file(
+    repo_dir: &Path,
+    base_sha: &str,
+    file: &PreflightPrFile,
+) -> (PreflightFileReport, bool, bool) {
+    let norm_path = match normalize_allowlisted_path(&file.path) {
+        Ok(p) => p,
+        Err(msg) => {
+            return (
+                PreflightFileReport {
+                    path: file.path.clone(),
+                    status: "invalid".to_owned(),
+                    upstream_exists: false,
+                    detail: msg,
+                },
+                false,
+                true,
+            );
+        }
+    };
+    if file.content.len() > MAX_FILE_BYTES {
+        return (
+            PreflightFileReport {
+                path: norm_path,
+                status: "invalid".to_owned(),
+                upstream_exists: false,
+                detail: "File exceeds 256 KiB limit.".to_owned(),
+            },
+            false,
+            true,
+        );
+    }
+    if norm_path.ends_with(".json")
+        && let Err(err) = serde_json::from_str::<serde_json::Value>(&file.content)
+    {
+        return (
+            PreflightFileReport {
+                path: norm_path,
+                status: "invalid".to_owned(),
+                upstream_exists: false,
+                detail: format!("Invalid JSON syntax: {err}"),
+            },
+            false,
+            true,
+        );
+    }
+
+    let upstream = read_git_blob_at(repo_dir, base_sha, &norm_path).await;
+    let Some(upstream_text) = upstream else {
+        return (
+            PreflightFileReport {
+                path: norm_path,
+                status: "new_file".to_owned(),
+                upstream_exists: false,
+                detail: "New content file; does not exist on base branch.".to_owned(),
+            },
+            false,
+            false,
+        );
+    };
+
+    let norm_upstream = normalize_text_for_compare(&upstream_text);
+    let norm_content = normalize_text_for_compare(&file.content);
+    if norm_upstream == norm_content {
+        return (
+            PreflightFileReport {
+                path: norm_path,
+                status: "unchanged".to_owned(),
+                upstream_exists: true,
+                detail: "Matches base branch verbatim.".to_owned(),
+            },
+            false,
+            false,
+        );
+    }
+
+    if let Some(ref baseline) = file.baseline_content {
+        let norm_baseline = normalize_text_for_compare(baseline);
+        if norm_baseline != norm_upstream {
+            return (
+                PreflightFileReport {
+                    path: norm_path,
+                    status: "upstream_drift".to_owned(),
+                    upstream_exists: true,
+                    detail: "Base branch file changed since baseline was loaded; reload or merge before submitting PR.".to_owned(),
+                },
+                true,
+                false,
+            );
+        }
+    }
+
+    (
+        PreflightFileReport {
+            path: norm_path,
+            status: "clean".to_owned(),
+            upstream_exists: true,
+            detail: "Clean edit against current base branch.".to_owned(),
+        },
+        false,
+        false,
+    )
+}
+
+/// `POST /api/content-studio/preflight` — read-only drift, conflict, and branch
+/// monitor check comparing staged files against `base_branch` without creating
+/// a worktree or mutating git state.
+pub(crate) async fn preflight_content_pr(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<PreflightContentPrReq>,
+) -> Response {
+    let repo_dir = match authorize_request(&state, &headers) {
+        Ok(dir) => dir,
+        Err((status, msg)) => return err_json(status, msg),
+    };
+
+    if req.files.len() > MAX_PR_FILES {
+        return err_json(
+            StatusCode::BAD_REQUEST,
+            "Too many files in preflight request (maximum 32).",
+        );
+    }
+
+    let base_branch_raw = req
+        .base_branch
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(state.config.content_studio_pr_base_branch.as_str());
+    let base_branch = match validate_ref_name(base_branch_raw) {
+        Ok(b) => b,
+        Err(msg) => return err_json(StatusCode::BAD_REQUEST, &msg),
+    };
+
+    let base_sha = match run_git(
+        &repo_dir,
+        &[
+            "rev-parse",
+            "--verify",
+            &format!("{base_branch}^{{commit}}"),
+        ],
+    )
+    .await
+    {
+        Ok(sha) => sha,
+        Err(_) => match run_git(&repo_dir, &["rev-parse", "HEAD"]).await {
+            Ok(sha) => sha,
+            Err(err) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, &err),
+        },
+    };
+
+    let mut reports = Vec::with_capacity(req.files.len());
+    let mut has_conflicts = false;
+    let mut has_errors = false;
+    for file in &req.files {
+        let (rep, conflict, invalid) = evaluate_preflight_file(&repo_dir, &base_sha, file).await;
+        has_conflicts |= conflict;
+        has_errors |= invalid;
+        reports.push(rep);
+    }
+
+    let studio_branches = list_studio_branch_summaries(&repo_dir, &base_sha).await;
+    let short_base = base_sha.get(..12).unwrap_or(&base_sha).to_owned();
+
+    (
+        StatusCode::OK,
+        Json(PreflightContentPrResp {
+            ok: !has_errors && !has_conflicts,
+            base_branch,
+            base_sha: short_base,
+            has_conflicts,
+            has_errors,
+            files: reports,
+            studio_branches,
+        }),
+    )
+        .into_response()
 }
