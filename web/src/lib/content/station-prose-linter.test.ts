@@ -4,6 +4,7 @@ import {
   auditRegionBiome,
   findBannedTermsInText,
   lintStationProse,
+  normalizeRegionBiomeBounds,
   patchRegionBackground,
   patchRegionTheme,
 } from "./station-prose-linter";
@@ -142,5 +143,20 @@ describe("station-prose-linter & region-biome-studio", () => {
     const capReport = lintStationProse(oversizedBp);
     expect(capReport.findings.some((f) => f.field === "short_desc" && f.severity === "error")).toBe(true);
     expect(capReport.findings.some((f) => f.field === "desc" && f.severity === "error")).toBe(true);
+
+    // Non-aligned grid extent is snapped up cleanly to multiples of ground_resolution_cm
+    const unaligned = {
+      name: "Unaligned",
+      kind: "surface",
+      body: "ceres",
+      extent: [[0, 0], [123, 255]],
+      ground_resolution_cm: 1000,
+      background: { surface: "regolith", relief_cm: 20, relief_period_cm: 1000 },
+      theme: { name: "TacSim 2350", banned: ["you see"], pov_rules: "Present tense." },
+    };
+    expect(auditRegionBiome(unaligned).findings.some((f) => f.code === "NON_ALIGNED_GRID")).toBe(true);
+    const norm = normalizeRegionBiomeBounds(unaligned);
+    expect(norm.fixedCount).toBe(1);
+    expect(auditRegionBiome(norm.def).findings).toEqual([]);
   });
 });

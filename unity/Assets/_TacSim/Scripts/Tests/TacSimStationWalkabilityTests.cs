@@ -134,6 +134,25 @@ namespace TacSim.Tests
             Assert.IsTrue(backPath.Found);
             CollectionAssert.AreEqual(new[] { "room.c03_exchange", "room.c02_arrivals", "room.c01_berth" }, backPath.RoomIds);
             Assert.IsTrue(backPath.Steps[0].ExitName.Contains("Arrivals"));
+
+            // Parses mush-atlas <TAG>;alias direction names and bridges a 2-room island with one single exit
+            var islandDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.island"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""struct.main"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 0, ""name"": ""Main"", ""z_offset_m"": 0, ""height_m"": 4 }] } },
+                    ""room.berth"": { ""kind"": ""room"", ""def"": { ""name"": ""Berth"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""struct.main"", 0] }, ""footprint"": { ""rect"": [[0, 0], [20, 20]] } } },
+                    ""room.trap"": { ""kind"": ""room"", ""def"": { ""name"": ""North Wing"", ""surface"": { ""floor"": [""struct.main"", 0] }, ""footprint"": { ""rect"": [[25, 0], [45, 20]] } } },
+                    ""room.iso_a"": { ""kind"": ""room"", ""def"": { ""name"": ""Iso A"", ""surface"": { ""floor"": [""struct.main"", 0] }, ""footprint"": { ""rect"": [[50, 0], [70, 20]] } } },
+                    ""room.iso_b"": { ""kind"": ""room"", ""def"": { ""name"": ""Iso B"", ""surface"": { ""floor"": [""struct.main"", 0] }, ""footprint"": { ""rect"": [[75, 0], [95, 20]] } } },
+                    ""exit.berth_to_trap"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.berth"", ""to"": ""room.trap"", ""names"": [""North <N>;n;north""] } },
+                    ""exit.iso_pair"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.iso_a"", ""to"": ""room.iso_b"", ""names"": [""East;e"", ""West;w""] } }
+                }
+            }");
+            var isoBefore = TacSimStationWalkabilityModel.Analyze(TacSimStationLayoutModel.ParseBlueprint(islandDoc));
+            Assert.AreEqual("south", isoBefore.AsymmetricExits[0].SuggestedReturnName);
+            var isoHealed = TacSimStationWalkabilityModel.RepairAllWalkabilityIssues(islandDoc, out int isoFixes);
+            Assert.AreEqual(2, isoFixes);
+            Assert.AreEqual(100, TacSimStationWalkabilityModel.Analyze(TacSimStationLayoutModel.ParseBlueprint(isoHealed)).WalkabilityScore);
         }
     }
 }

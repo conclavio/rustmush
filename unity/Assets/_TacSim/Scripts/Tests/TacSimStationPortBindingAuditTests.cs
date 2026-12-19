@@ -117,6 +117,18 @@ namespace TacSim.Tests
             Assert.AreEqual(1, ndFixes);
             var ndAfter = TacSimStationPortBindingAuditModel.Audit(TacSimStationLayoutModel.ParseBlueprint(ndFixed), catNoGallery);
             Assert.AreEqual(100, ndAfter.BindingScore);
+
+            // Scaffolding into a 0-room station promotes first scaffolded room to anchor and passes prose lint
+            var emptyStation = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": { ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""floors"": [{ ""index"": 1, ""name"": ""Public"", ""z_offset_m"": 6, ""height_m"": 4 }] } } }
+            }");
+            var scFixed = TacSimStationPortBindingAuditModel.Repair(emptyStation, TacSimStationLayoutModel.ParseBlueprint(emptyStation), cat, out int scCount);
+            Assert.AreEqual(4, scCount);
+            var scBp = TacSimStationLayoutModel.ParseBlueprint(scFixed);
+            var scAudit = TacSimStationPortBindingAuditModel.Audit(scBp, cat);
+            Assert.AreEqual(100, scAudit.BindingScore);
+            Assert.AreEqual(0, TacSimStationProseLinterModel.LintStationProse(scBp).Findings.Count);
         }
     }
 }

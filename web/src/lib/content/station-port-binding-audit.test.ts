@@ -194,5 +194,20 @@ describe("auditStationPortBindings & repairStationPortBindings", () => {
     const qRep = auditStationPortBindings(extractStationBlueprint(qualifiedExitDoc), cat);
     expect(qRep.unreachableRoles).toBe(0);
     expect(qRep.bindingScore).toBe(100);
+
+    // Scaffolding into a 0-room station promotes the first scaffolded room as anchor and wires all roles
+    const emptyStation: JsonValue = {
+      manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": { kind: "structure", def: { floors: [{ index: 1, name: "Public", z_offset_m: 6, height_m: 4 }] } },
+      },
+    };
+    const emptyBp = extractStationBlueprint(emptyStation);
+    const { doc: scaffolded, fixedCount: scFixes } = repairStationPortBindings(emptyStation, emptyBp, cat);
+    expect(scFixes).toBe(4);
+    const afterEmpty = auditStationPortBindings(extractStationBlueprint(scaffolded), cat);
+    expect(afterEmpty.errorCount).toBe(0);
+    expect(afterEmpty.unreachableRoles).toBe(0);
+    expect(afterEmpty.bindingScore).toBe(100);
   });
 });

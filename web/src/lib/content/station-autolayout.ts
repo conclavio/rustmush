@@ -25,6 +25,14 @@ export interface WingStampResult {
  * Rearrange every room on `deckIndex` into clean, non-overlapping rows snapped
  * to `gridSize` (sorted by exit connectivity so central hubs sit first).
  */
+function stripPackRoomRef(raw: string, packId: string): string {
+  if (!raw) return "";
+  const prefix = packId ? `${packId}.` : "";
+  if (prefix && raw.startsWith(prefix)) return raw.slice(prefix.length);
+  const idx = raw.lastIndexOf(".room.");
+  return idx >= 0 ? raw.slice(idx + 1) : raw;
+}
+
 export function autoArrangeStationDeck(
   doc: JsonValue,
   deckIndex: number,
@@ -40,8 +48,10 @@ export function autoArrangeStationDeck(
 
   const degree = new Map<string, number>();
   for (const e of bp.exits) {
-    degree.set(e.from, (degree.get(e.from) ?? 0) + 1);
-    degree.set(e.to, (degree.get(e.to) ?? 0) + 1);
+    const f = stripPackRoomRef(e.from, bp.packId);
+    const t = stripPackRoomRef(e.to, bp.packId);
+    degree.set(f, (degree.get(f) ?? 0) + 1);
+    degree.set(t, (degree.get(t) ?? 0) + 1);
   }
 
   const ordered = [...deckRooms].sort((a, b) => {
@@ -411,10 +421,10 @@ export function renderDeckBlueprintSvg(bp: StationBlueprint, deckIndex: number):
     `<text x="16" y="22" fill="#e6edf3" font-family="monospace" font-size="13" font-weight="bold">${escapeXml(bp.name)} — Deck ${deckIndex}: ${escapeXml(deck?.name ?? "Deck")} (${rooms.length} rooms)</text>`,
   ];
 
-  // Exits between rooms on this deck
+  // Exits between rooms on this deck (supporting pack-qualified refs)
   for (const e of bp.exits) {
-    const a = roomMap.get(e.from);
-    const b = roomMap.get(e.to);
+    const a = roomMap.get(stripPackRoomRef(e.from, bp.packId));
+    const b = roomMap.get(stripPackRoomRef(e.to, bp.packId));
     if (!a || !b) continue;
     const x1 = tx((a.rect[0] + a.rect[2]) / 2);
     const y1 = ty((a.rect[1] + a.rect[3]) / 2);

@@ -68,7 +68,7 @@ namespace TacSim.UI
             for (int i = 0; i < blueprint.Rooms.Count; i++)
             {
                 string hay = (blueprint.Rooms[i].Id + " " + blueprint.Rooms[i].Name).ToLowerInvariant();
-                if (hay.Contains("berth") || hay.Contains("dock") || hay.Contains("pad") || hay.Contains("airlock"))
+                if (hay.Contains("berth") || hay.Contains("dock") || hay.Contains("pad") || hay.Contains("airlock") || hay.Contains("arrival"))
                     return blueprint.Rooms[i].Id;
             }
             return blueprint.Rooms[0].Id;
@@ -209,7 +209,7 @@ namespace TacSim.UI
                             RoomAId = a.Id,
                             RoomBId = b.Id,
                             FloorIndex = a.FloorIndex,
-                            OverlapAreaSqM = Math.Round(ix * iy, 1),
+                            OverlapAreaSqM = Math.Round(ix * iy, 1, MidpointRounding.AwayFromZero),
                         });
                     }
                 }
@@ -329,15 +329,47 @@ namespace TacSim.UI
                 fixedCount++;
             }
 
-            // 2. Connect unreachable isolated rooms back to the reachable network
+            // 2. Connect unreachable isolated rooms/islands back to the reachable network (1 bridge per component)
             bp = TacSimStationLayoutModel.ParseBlueprint(curDoc);
             if (bp != null)
             {
                 rep = Analyze(bp, preferredStartRoomId);
+                var roomSet = new HashSet<string>(StringComparer.Ordinal);
+                var adj = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+                for (int r = 0; r < bp.Rooms.Count; r++)
+                {
+                    roomSet.Add(bp.Rooms[r].Id);
+                    adj[bp.Rooms[r].Id] = new List<string>();
+                }
+                for (int e = 0; e < bp.Exits.Count; e++)
+                {
+                    var ex = bp.Exits[e];
+                    string f = NormalizeRoomRef(ex.From, roomSet, bp.PackId);
+                    string t = NormalizeRoomRef(ex.To, roomSet, bp.PackId);
+                    if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || f == t) continue;
+                    adj[f].Add(t);
+                    if (ex.Names.Count >= 2) adj[t].Add(f);
+                }
+
                 var reachable = new HashSet<string>(rep.HopDistance.Keys, StringComparer.Ordinal);
+                void MarkReachableBfs(string seedId)
+                {
+                    var q = new Queue<string>();
+                    reachable.Add(seedId);
+                    q.Enqueue(seedId);
+                    while (q.Count > 0)
+                    {
+                        string cur = q.Dequeue();
+                        if (!adj.TryGetValue(cur, out var nexts)) continue;
+                        for (int idx = 0; idx < nexts.Count; idx++)
+                            if (reachable.Add(nexts[idx])) q.Enqueue(nexts[idx]);
+                    }
+                }
+
                 for (int i = 0; i < rep.UnreachableRoomIds.Count; i++)
                 {
                     string orphanId = rep.UnreachableRoomIds[i];
+                    if (reachable.Contains(orphanId)) continue;
                     StationRoomInfo orphan = null;
                     for (int r = 0; r < bp.Rooms.Count; r++)
                         if (string.Equals(bp.Rooms[r].Id, orphanId, StringComparison.Ordinal)) { orphan = bp.Rooms[r]; break; }
@@ -368,7 +400,9 @@ namespace TacSim.UI
                         out _,
                         forwardName: crossDeck ? "up" : "passage",
                         reverseName: crossDeck ? "down" : "back");
-                    reachable.Add(orphanId);
+                    if (adj.TryGetValue(targetId, out var tList)) tList.Add(orphanId);
+                    if (adj.TryGetValue(orphanId, out var oList)) oList.Add(targetId);
+                    MarkReachableBfs(orphanId);
                     fixedCount += 1;
                 }
             }
@@ -412,7 +446,18 @@ namespace TacSim.UI
 
         private static string OppositeDirectionName(List<string> names)
         {
-            string first = names != null && names.Count > 0 ? (names[0] ?? string.Empty).Trim().ToLowerInvariant() : string.Empty;
+            string raw = names != null && names.Count > 0 ? (names[0] ?? string.Empty) : string.Empty;
+            int semi = raw.IndexOf(';');
+            if (semi >= 0) raw = raw.Substring(0, semi);
+            int lt = raw.IndexOf('<');
+            while (lt >= 0)
+            {
+                int gt = raw.IndexOf('>', lt + 1);
+                if (gt < 0) break;
+                raw = raw.Remove(lt, gt - lt + 1);
+                lt = raw.IndexOf('<');
+            }
+            string first = raw.Trim().ToLowerInvariant();
             switch (first)
             {
                 case "north":
@@ -429,6 +474,11 @@ namespace TacSim.UI
                 case "d": return "up";
                 case "in": return "out";
                 case "out": return "in";
+                case "fore":
+                case "forward": return "aft";
+                case "aft": return "fore";
+                case "port": return "starboard";
+                case "starboard": return "port";
                 default: return "back";
             }
         }

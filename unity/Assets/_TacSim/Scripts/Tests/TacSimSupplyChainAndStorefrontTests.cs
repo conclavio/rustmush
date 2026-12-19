@@ -69,6 +69,30 @@ namespace TacSim.Tests
             Assert.AreEqual("neighborhood.ceres_freeport.item.belt_alloys_manifold", val.StorefrontItemRef);
             Assert.AreEqual("neighborhood.ceres_freeport.npc.belt_alloys_clerk", val.SignatoryNpcRef);
 
+            // Rejects inverted bid >= ask spreads
+            var invertedGoods = new List<StorefrontGoodSpec>
+            {
+                new StorefrontGoodSpec { Good = "water", AskPriceMajor = 100, StockQty = 50, BidPriceMajor = 100 }
+            };
+            var badVal = TacSimStorefrontBundleModel.Validate(
+                "ceres_freeport", "room.c10_slack_line", "bad_factor", "Bad Factor", "Clerk", 50000, invertedGoods);
+            Assert.IsFalse(badVal.Ok);
+            Assert.IsTrue(badVal.Errors.Exists(e => e.Contains("strictly below ask")));
+
+            // BuildBundle populates complete clerk profile + bid boards/refresh and deduplicates existing orgs
+            var bundle1 = TacSimStorefrontBundleModel.BuildBundle(
+                "ceres_freeport", "ceres_port", "room.c10_slack_line", "belt_alloys", "Belt Alloys Factor", "Tamsin Sato", 75000, "company", goods);
+            var clerkProf = bundle1.Companions[0].Doc["entries"]["npc.belt_alloys_clerk"]["def"]["profile"];
+            Assert.IsTrue(clerkProf["goals"].IsArray && clerkProf["goals"].AsArray().Count >= 1);
+            Assert.IsTrue(clerkProf["fallback"].IsArray && clerkProf["fallback"].AsArray().Count >= 1);
+            var firstBid = bundle1.Companions[1].Doc["entries"]["ceres_port"]["def"]["vendors"][0]["bids"][0];
+            Assert.IsTrue(firstBid["boards"].IsArray);
+            Assert.IsTrue(firstBid["refresh"].IsObject);
+            var bundle2 = TacSimStorefrontBundleModel.BuildBundle(
+                "ceres_freeport", "ceres_port", "room.c10_slack_line", "belt_alloys", "Belt Alloys Factor", "Tamsin Sato", 75000, "company", goods,
+                existingLaneDoc: bundle1.Companions[1].Doc);
+            Assert.AreEqual(1, bundle2.Companions[1].Doc["entries"]["ceres_port"]["def"]["orgs"].AsArray().Count);
+
             var modalGo = new GameObject("TestModalStorefront");
             try
             {

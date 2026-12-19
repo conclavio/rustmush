@@ -268,7 +268,7 @@ namespace TacSim.UI
                 var defObj = def.AsObject();
                 defObj["name"] = JsonNode.FromString(label);
                 defObj["short_desc"] = JsonNode.FromString($"Station {label.ToLowerInvariant()} serving {rep.MatchedPortVenue}.");
-                defObj["desc"] = JsonNode.FromString($"The {label.ToLowerInvariant()} for {rep.MatchedPortVenue}.");
+                defObj["desc"] = JsonNode.FromString($"The {label.ToLowerInvariant()} for {rep.MatchedPortVenue}, fitted with station signage, utility bulkheads, and portside access controls.");
                 defObj["kind"] = JsonNode.FromString("indoor");
                 defObj["site"] = JsonNode.FromString(string.IsNullOrEmpty(blueprint.PrimarySiteId) ? "site.hub" : blueprint.PrimarySiteId);
 
@@ -311,7 +311,11 @@ namespace TacSim.UI
                 nextX += 30;
                 count++;
 
-                if (!string.IsNullOrEmpty(anchorRoomId) && anchorRoomId != roomId)
+                if (string.IsNullOrEmpty(anchorRoomId))
+                {
+                    anchorRoomId = roomId;
+                }
+                else if (anchorRoomId != roomId)
                 {
                     string slug = roomId.StartsWith("room.", StringComparison.Ordinal) ? roomId.Substring(5) : roomId;
                     string exitId = "exit.auto_" + slug;
@@ -430,8 +434,15 @@ namespace TacSim.UI
 
         private static string TitleCase(string role)
         {
-            if (string.IsNullOrEmpty(role)) return "Port";
-            return char.ToUpperInvariant(role[0]) + (role.Length > 1 ? role.Substring(1) : string.Empty);
+            if (string.IsNullOrWhiteSpace(role)) return "Port";
+            string[] parts = role.Split(new[] { '_', '-', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) return "Port";
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string w = parts[i];
+                parts[i] = char.ToUpperInvariant(w[0]) + (w.Length > 1 ? w.Substring(1) : string.Empty);
+            }
+            return string.Join(" ", parts);
         }
 
         private static void AddFinding(

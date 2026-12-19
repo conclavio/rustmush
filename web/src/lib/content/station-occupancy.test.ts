@@ -111,4 +111,21 @@ describe("station-occupancy", () => {
     expect(rep.findings.some((f) => f.code === "ORPHAN_NPC_ROOM" && f.roomId === "room.deleted")).toBe(true);
     expect(rep.rooms.find((r) => r.roomId === "room.bar")?.heatTier).toBe("crowded");
   });
+
+  it("resolves pack-prefixed NPC room refs without falsely raising ORPHAN_NPC_ROOM", () => {
+    const bp = makeBlueprint();
+    const overlays: StationOverlays = {
+      castPackId: "tacsim.cast.ceres_freeport",
+      portId: "ceres_port",
+      portRooms: {},
+      portOrgs: [],
+      roomRoles: {},
+      vendors: [],
+      npcs: [makeNpc("n1", "Factor", "neighborhood.ceres_freeport.room.market")],
+    };
+    const rep = analyzeStationOccupancy(bp, overlays);
+    expect(rep.findings.some((f) => f.code === "ORPHAN_NPC_ROOM")).toBe(false);
+    expect(rep.findings.some((f) => f.code === "UNSTAFFED_STOREFRONT")).toBe(false);
+    expect(rep.rooms.find((r) => r.roomId === "room.market")?.npcCount).toBe(1);
+  });
 });

@@ -80,7 +80,8 @@ export function resolveDefaultStartRoom(blueprint: StationBlueprint): string {
 }
 
 function oppositeDirectionName(names: string[]): string {
-  const first = (names[0] ?? "").toLowerCase().trim();
+  const raw = (names[0] ?? "").split(";")[0] ?? "";
+  const first = raw.replace(/<[^>]*>/g, "").trim().toLowerCase();
   const opposites: Record<string, string> = {
     north: "south",
     n: "south",
@@ -96,6 +97,11 @@ function oppositeDirectionName(names: string[]): string {
     d: "up",
     in: "out",
     out: "in",
+    fore: "aft",
+    forward: "aft",
+    aft: "fore",
+    port: "starboard",
+    starboard: "port",
   };
   return opposites[first] ?? "back";
 }
@@ -370,12 +376,37 @@ export function repairAllWalkabilityIssues(
     fixedCount++;
   }
 
-  // 2. Connect unreachable isolated rooms back to the reachable network
+  // 2. Connect unreachable isolated rooms/islands back to the reachable network (1 bridge per component)
   bp = extractStationBlueprint(curDoc);
   if (bp) {
     report = analyzeStationWalkability(bp, preferredStartRoomId);
+    const roomSet = new Set(bp.rooms.map((r) => r.id));
+    const adj = new Map<string, string[]>();
+    for (const r of bp.rooms) adj.set(r.id, []);
+    for (const ex of bp.exits) {
+      const f = normalizeRoomRef(ex.from, roomSet, bp.packId);
+      const t = normalizeRoomRef(ex.to, roomSet, bp.packId);
+      if (!f || !t || f === t) continue;
+      adj.get(f)!.push(t);
+      if (ex.names.length >= 2) adj.get(t)!.push(f);
+    }
     const reachableIds = new Set(Object.keys(report.hopDistance));
+    const markReachableBfs = (seedId: string) => {
+      const q = [seedId];
+      reachableIds.add(seedId);
+      let head = 0;
+      while (head < q.length) {
+        const cur = q[head++]!;
+        for (const nxt of adj.get(cur) ?? []) {
+          if (!reachableIds.has(nxt)) {
+            reachableIds.add(nxt);
+            q.push(nxt);
+          }
+        }
+      }
+    };
     for (const orphanId of report.unreachableRoomIds) {
+      if (reachableIds.has(orphanId)) continue;
       const orphan = bp.rooms.find((r) => r.id === orphanId);
       if (!orphan) continue;
       // Pick closest reachable room on the same deck, falling back to startRoomId
@@ -405,7 +436,9 @@ export function repairAllWalkabilityIssues(
         forwardName: fwd,
         reverseName: rev,
       }).doc;
-      reachableIds.add(orphanId);
+      adj.get(targetId)?.push(orphanId);
+      adj.get(orphanId)?.push(targetId);
+      markReachableBfs(orphanId);
       fixedCount += 1;
     }
   }
