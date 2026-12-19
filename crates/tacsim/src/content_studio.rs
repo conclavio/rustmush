@@ -908,7 +908,7 @@ fn infer_repo_path(id: &str) -> String {
     if let Some(slug) = id.strip_prefix("tacsim.pack.") {
         return format!("packs/{slug}.json");
     }
-    if id.ends_with(".json") {
+    if id.ends_with(".json") || id.ends_with(".rhai") {
         return id.to_string();
     }
     format!("{id}.json")
@@ -961,7 +961,11 @@ fn code_bound_npcs() -> BTreeMap<(String, String), Vec<String>> {
                 .to_string();
             if let Some(vendors) = def.get("vendors").and_then(Value::as_array) {
                 for vendor in vendors {
-                    let v_id = vendor.get("id").and_then(Value::as_str).unwrap_or("vendor");
+                    let v_id = vendor
+                        .get("id")
+                        .or_else(|| vendor.get("org"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("vendor");
                     if let Some(sig) = vendor.get("signatory").and_then(Value::as_str) {
                         let npc_id = sig
                             .strip_prefix(&format!("{area}."))
@@ -1349,10 +1353,10 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
                 "model": doc_val.get("model").and_then(Value::as_str),
                 "size_cm": doc_val.get("size_cm").cloned().unwrap_or_else(|| json!([0, 0])),
                 "units": doc_val.get("units").cloned().unwrap_or_else(|| json!([])),
-                "has_doll": doll.is_some(),
+                "has_doll": doll.is_some_and(Value::is_object),
                 "doll_view": doll.and_then(|d| d.get("view")).and_then(Value::as_str),
                 "doll_size": [doll_w, doll_h],
-                "has_sprites": doc_val.get("sprites").is_some(),
+                "has_sprites": doc_val.get("sprites").is_some_and(Value::is_object),
             }));
             continue;
         }
@@ -1366,7 +1370,7 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
         let mut passenger_npcs = BTreeSet::new();
         for entry in entries.values() {
             match entry.get("kind").and_then(Value::as_str) {
-                Some("crew_offer") => {
+                Some("crew_offer" | "crew_for_hire") => {
                     if let Some(npc) = entry
                         .get("def")
                         .and_then(|d| d.get("npc"))
@@ -2319,7 +2323,9 @@ fn summarize_unit_entry(pack_id: &str, repo_path: &str, unit_id: &str, def: &Val
     }
 
     let logistics = def.get("logistics");
-    let has_drive = logistics.and_then(|l| l.get("drive")).is_some();
+    let has_drive = logistics
+        .and_then(|l| l.get("drive"))
+        .is_some_and(Value::is_object);
     let dry_mass_t = logistics
         .and_then(|l| l.get("dry_mass_t"))
         .and_then(Value::as_f64)
@@ -2881,7 +2887,15 @@ fn validate_proving_conduct(content: &Value) -> Result<(), String> {
     let Some(cases) = obj.get("cases").and_then(Value::as_array) else {
         return Err("proving/conduct.json: `cases` must be an array".to_owned());
     };
-    let case_set: BTreeSet<&str> = cases.iter().filter_map(Value::as_str).collect();
+    let mut case_set: BTreeSet<&str> = BTreeSet::new();
+    for (idx, item) in cases.iter().enumerate() {
+        let Some(name) = item.as_str().filter(|s| !s.trim().is_empty()) else {
+            return Err(format!(
+                "proving/conduct.json: `cases[{idx}]` must be a non-empty string"
+            ));
+        };
+        case_set.insert(name);
+    }
     if case_set.is_empty() {
         return Err("proving/conduct.json: `cases` must not be empty".to_owned());
     }
@@ -3382,7 +3396,7 @@ fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
             let Some(def) = entry.get("def") else {
                 continue;
             };
-            for field in ["room_pack", "npc_pack"] {
+            for field in ["room_pack", "npc_pack", "turn_in_npc_pack"] {
                 if let Some(dep) = def.get(field).and_then(Value::as_str)
                     && !dep.is_empty()
                     && dep != self_id
@@ -3390,12 +3404,20 @@ fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
                     needed.insert(dep.to_string());
                 }
             }
-            if let Some(prereq) = def.get("prerequisite").and_then(Value::as_object)
-                && let Some(q) = prereq.get("quest").and_then(Value::as_str)
-                && let Some((dep_pack, _)) = q.split_once('/')
-                && dep_pack != self_id
-            {
-                needed.insert(dep_pack.to_string());
+            if let Some(prereq) = def.get("prerequisite").and_then(Value::as_object) {
+                let prereq_quest = prereq
+                    .get("completed")
+                    .and_then(Value::as_object)
+                    .and_then(|c| c.get("quest"))
+                    .and_then(Value::as_str)
+                    .or_else(|| prereq.get("quest").and_then(Value::as_str));
+                if let Some(q) = prereq_quest
+                    && let Some((dep_pack, _)) = q.split_once('/')
+                    && !dep_pack.is_empty()
+                    && dep_pack != self_id
+                {
+                    needed.insert(dep_pack.to_string());
+                }
             }
             if let Some(cps) = def.get("checkpoints").and_then(Value::as_array) {
                 for cp in cps {
@@ -6154,6 +6176,132 @@ mod tests {
             &mut findings,
         );
         check_eq!(findings.len(), 4);
+        Ok(())
+    }
+
+    #[test]
+    fn studio_hardening_covers_new_rhai_paths_nested_quest_requires_vendor_org_and_conduct_cases()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // 1. New (non-shipped) .rhai mind script keeps .rhai extension and compiles/signs cleanly
+        check_eq!(
+            infer_repo_path("minds/custom_escort.rhai"),
+            "minds/custom_escort.rhai"
+        );
+        with_staff_studio_ctx(|ctx| {
+            let rhai_doc = json!({
+                "kind": "mind_script",
+                "repo_path": "minds/custom_escort.rhai",
+                "source": "fn think(view, card) { hold(); }\n"
+            });
+            let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                repo_path,
+                refusals,
+                pack,
+                digest,
+                ..
+            }) = check_document(ctx, "minds/custom_escort.rhai", rhai_doc, false)
+            else {
+                return Err("expected Checked for new .rhai script".into());
+            };
+            check_eq!(repo_path, "minds/custom_escort.rhai");
+            check!(refusals.is_empty(), "unexpected refusals: {refusals:?}");
+            check!(pack.is_some());
+            check!(digest.is_some());
+
+            // 2. reconcile_requires captures nested prerequisite.completed.quest & turn_in_npc_pack
+            let mut quest_doc = json!({
+                "manifest": {
+                    "id": "tacsim.quests.custom_chain",
+                    "version": 1,
+                    "kind": "campaign_seed",
+                    "requires": []
+                },
+                "entries": {
+                    "quest.chain_step": {
+                        "kind": "quest",
+                        "def": {
+                            "npc": "npc.oduya",
+                            "npc_pack": "tacsim.cast.ceres_freeport",
+                            "turn_in_npc": "npc.achterberg",
+                            "turn_in_npc_pack": "neighborhood.stickney_yards",
+                            "prerequisite": {
+                                "completed": {
+                                    "quest": "tacsim.passengers.stickney/quest.leila_second_reading"
+                                }
+                            },
+                            "title": "Chain Step",
+                            "destination": "ceres",
+                            "introduction": "Intro.",
+                            "completion": "Done.",
+                            "checkpoints": []
+                        }
+                    }
+                }
+            });
+            reconcile_requires(ctx, &mut quest_doc);
+            let reqs = quest_doc
+                .get("manifest")
+                .and_then(|m| m.get("requires"))
+                .and_then(Value::as_array)
+                .ok_or("missing reconciled requires")?;
+            check!(
+                reqs.iter()
+                    .any(|r| r.get("id").and_then(Value::as_str)
+                        == Some("tacsim.passengers.stickney")),
+                "expected nested prerequisite.completed.quest pack in requires: {reqs:?}"
+            );
+            check!(
+                reqs.iter().any(|r| r.get("id").and_then(Value::as_str)
+                    == Some("neighborhood.stickney_yards")
+                    && r.get("version").and_then(Value::as_u64) == Some(4)),
+                "expected turn_in_npc_pack in requires: {reqs:?}"
+            );
+            Ok(())
+        })?;
+
+        // 3. code_bound_npcs reports actual vendor org id rather than literal `vendor`
+        let bounds = code_bound_npcs();
+        let any_generic_vendor = bounds
+            .values()
+            .flatten()
+            .any(|r| r.contains("vendor `vendor` signatory"));
+        check!(
+            !any_generic_vendor,
+            "shipped vendor signatories should cite their vendor org id, not `vendor`"
+        );
+
+        // 4. summarize_unit_entry treats explicit `"drive": null` as non-ship
+        let ground_null_drive = summarize_unit_entry(
+            "tacsim.pack.ground_null",
+            "units/ground_null.json",
+            "tacsim.unit.ground_null",
+            &json!({
+                "label": "Ground Null Drive",
+                "class": "armour",
+                "logistics": { "drive": null, "dry_mass_t": 20 }
+            }),
+        );
+        check_eq!(
+            ground_null_drive.get("is_ship").and_then(Value::as_bool),
+            Some(false)
+        );
+
+        // 5. validate_proving_conduct rejects blank or non-string entries in `cases`
+        let bad_conduct = json!({
+            "format": 1,
+            "name": "test",
+            "escort": "a",
+            "carrier": "b",
+            "core": "I",
+            "ground": "g",
+            "maximum_ms": 1000,
+            "seeds": [1],
+            "cases": ["valid", ""],
+            "escort_cases": ["valid"],
+            "transit_cases": ["valid"]
+        });
+        check!(validate_proving_conduct(&bad_conduct).is_err());
+
         Ok(())
     }
 }
