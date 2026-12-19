@@ -55,6 +55,10 @@ namespace TacSim.UI
         public StudioRaidersReport LastRaidersReport { get; private set; }
         public StudioProvingScenariosReport LastScenariosReport { get; private set; }
         public StudioPicketCastReport LastPicketReport { get; private set; }
+        public StudioResolutionAnalysis LastResolutionAnalysis { get; private set; }
+        public StudioAmmunitionAnalysis LastAmmunitionAnalysis { get; private set; }
+        public StudioComputeCoreAnalysis LastComputeCoreAnalysis { get; private set; }
+        public StudioPowerPlantAnalysis LastPowerPlantAnalysis { get; private set; }
 
         public TacSimComponentStudioView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
         {
@@ -369,15 +373,61 @@ namespace TacSim.UI
                 _detailText.text = hr.Warnings.Count > 0 ? string.Join("\n", hr.Warnings) : "Monotonic hardware recipe work-unit schedule.";
                 SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
             }
+            else if (kind == "resolution")
+            {
+                var res = TacSimBallisticsPowerModel.AnalyzeResolution(def);
+                LastResolutionAnalysis = res;
+                var probe = TacSimBallisticsPowerModel.EvaluateShot(res, 350.0, 1000.0, 3.0);
+                _telemetryText.text = $"Clamp: {res.PMin / 10.0:0.#}%..{res.PMax / 10.0:0.#}%  |  Knots: {res.Knots.Count}  |  1 km Tank Shot: {probe.HitChancePct:0.#}% (x={probe.XRatio})";
+                _chartTitleText.text = "DIRECT-FIRE HIT-PROBABILITY CURVE KNOTS";
+                for (int i = 0; i < res.Knots.Count && bars.Count < MaxBars; i++)
+                {
+                    var k = res.Knots[i];
+                    bars.Add(($"x={k.X:0}", (float)Math.Min(1.0, k.PPermille / 1000.0), $"{k.PPermille / 10.0:0.#}%", new Color(0.28f, 0.62f, 0.94f)));
+                }
+                _detailText.text = res.Warnings.Count > 0 ? string.Join("\n", res.Warnings) : "Monotonic direct-fire resolution curve.";
+                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+            }
+            else if (kind == "ammunition")
+            {
+                var am = TacSimBallisticsPowerModel.AnalyzeAmmunition(def);
+                LastAmmunitionAnalysis = am;
+                _telemetryText.text = $"Damage: {am.Damage} ({am.PenetrationClass})  |  Load: {am.CountPerLoad} rds  |  Total Load Output: {am.TotalLoadDamage} dmg";
+                _chartTitleText.text = "ROUNDS TO BREACH ARMOR BENCHMARKS";
+                for (int i = 0; i < am.Benchmarks.Count && bars.Count < MaxBars; i++)
+                {
+                    var b = am.Benchmarks[i];
+                    bars.Add((b.PlateLabel, b.LoadPctUsed / 100f, $"{b.RoundsToBreach} rds ({b.LoadPctUsed}% load)", new Color(0.84f, 0.56f, 0.20f)));
+                }
+                _detailText.text = am.Warnings.Count > 0 ? string.Join("\n", am.Warnings) : def.Str("note", string.Empty);
+                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+            }
+            else if (kind == "core")
+            {
+                var core = TacSimBallisticsPowerModel.AnalyzeComputeCore(def);
+                LastComputeCoreAnalysis = core;
+                _telemetryText.text = $"Class {core.CoreClass} ({(core.Governed ? "Governed" : "Ungoverned")})  |  {core.OpsPerThink} ops / {core.ThinkIntervalS:0.##}s  |  {core.ContactRows} contacts ({core.OddsRows} odds)";
+                _chartTitleText.text = "COMPUTE CORE CLASS CAPABILITIES";
+                bars.Add(("Ops/Think", core.OpsPerThink / 4500f, $"{core.OpsPerThink} ops", new Color(0.24f, 0.74f, 0.42f)));
+                bars.Add(("Rule Slots", core.ConditionSlots / 6f, $"{core.ConditionSlots} slots", new Color(0.28f, 0.62f, 0.94f)));
+                bars.Add(("Memory Keys", core.MemoryKeys / 128f, $"{core.MemoryKeys} keys", new Color(0.56f, 0.44f, 0.92f)));
+                _detailText.text = def.Str("note", string.Empty);
+                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+            }
+            else if (kind == "plant")
+            {
+                var pl = TacSimBallisticsPowerModel.AnalyzePowerPlant(def);
+                LastPowerPlantAnalysis = pl;
+                _telemetryText.text = $"Dry Mass: {pl.MassTons:0.##} t ({pl.MassKg:0} kg)  |  Tier: {pl.SizeTier}  |  States: {string.Join(" -> ", pl.States)}";
+                _chartTitleText.text = "POWER PLANT MASS & LIFECYCLE";
+                bars.Add(("Dry Mass", (float)Math.Min(1.0, pl.MassKg / 60000.0), $"{pl.MassTons:0.##} t ({pl.SizeTier})", new Color(0.32f, 0.68f, 0.88f)));
+                _detailText.text = pl.Warnings.Count > 0 ? string.Join("\n", pl.Warnings) : def.Str("note", string.Empty);
+                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+            }
             else
             {
                 _telemetryText.text = $"Entry kind: {kind}  |  Label: {label}";
                 _chartTitleText.text = "COMPONENT ENTRY OVERVIEW";
-                if (kind == "plant")
-                {
-                    double massKg = def.Double("mass_kg", 0.0);
-                    bars.Add(("Dry Mass", (float)Math.Min(1.0, massKg / 60000.0), $"{massKg / 1000.0:0.##} t ({massKg:0} kg)", new Color(0.32f, 0.68f, 0.88f)));
-                }
                 _detailText.text = def.Str("note", string.Empty);
                 SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
             }

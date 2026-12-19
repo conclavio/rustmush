@@ -42,6 +42,7 @@
     updateHardwareClassTuple,
   } from "$lib/content/hardware-relay-studio";
   import EncounterStudio from "./EncounterStudio.svelte";
+  import ResolutionAmmoCorePlantStudio from "./ResolutionAmmoCorePlantStudio.svelte";
 
   let {
     documentJson,
@@ -468,6 +469,11 @@
                 />
               </label>
             </div>
+            <ResolutionAmmoCorePlantStudio
+              kind="ammunition"
+              {def}
+              onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
+            />
           {:else if activeRuleEntry.kind === "sensor"}
             {@const profile = computeSensorProfile(def as JsonValue)}
             <div class="field-grid">
@@ -671,6 +677,11 @@
                 <span>Governed Core (`governed: true`)</span>
               </label>
             </div>
+            <ResolutionAmmoCorePlantStudio
+              kind="core"
+              {def}
+              onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
+            />
           {:else if activeRuleEntry.kind === "plant"}
             <div class="field-grid">
               <label class="field-label">
@@ -706,6 +717,11 @@
                 Mass: {(Number(def.mass_kg ?? 0) / 1000).toFixed(2)} t · Operating States: {Array.isArray(def.states) ? (def.states as string[]).join(" → ") : "off → starting → online"}
               </strong>
             </div>
+            <ResolutionAmmoCorePlantStudio
+              kind="plant"
+              {def}
+              onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
+            />
           {:else if activeRuleEntry.kind === "space_mount"}
             {@const mountSummary = parseSpaceMountSummary(def as JsonValue)}
             {@const p = mountSummary.params}
@@ -1696,6 +1712,12 @@
                 </div>
               {/if}
             </div>
+          {:else if activeRuleEntry.kind === "resolution"}
+            <ResolutionAmmoCorePlantStudio
+              kind="resolution"
+              {def}
+              onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
+            />
           {/if}
 
           {#if typeof def.note === "string"}
