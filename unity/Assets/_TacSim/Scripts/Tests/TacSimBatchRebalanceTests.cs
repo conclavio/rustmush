@@ -131,6 +131,27 @@ namespace TacSim.Tests
             var millP = TacSimBatchRebalanceModel.PreviewBatchMacro(wsExp.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScalePortMillThroughput, DeltaPct = 50, FilterText = "ice_ore" });
             Assert.AreEqual(2, millP.TotalFieldsChanged);
             Assert.AreEqual(60L, millP.AffectedFiles[0].NextDoc["entries"]["ceres_port"]["def"]["vendors"][0]["mill"][0].Long("per_ic_day_t", 0));
+
+            // Passenger fares & port org capital macros
+            var wsEcon = new ContentWorkspaceChangeSet();
+            wsEcon.StageEdit("passengers.ceres", "passengers/ceres.json", null, JsonNode.Parse(@"{""entries"":{""passenger.nadia"":{""kind"":""passenger"",""def"":{""npc"":""npc.nadia"",""origin"":""ceres"",""destination"":""stickney"",""opening_fare_minor"":30000,""max_fare_minor"":50000,""funding_minor"":50000}},""passenger.shortfall"":{""kind"":""passenger"",""def"":{""npc"":""npc.shortfall"",""origin"":""vesta"",""destination"":""ceres"",""opening_fare_minor"":50,""max_fare_minor"":50,""funding_minor"":45}}}}"));
+            wsEcon.StageEdit("lane.orgs", "lane/ceres_phobos.json", null, JsonNode.Parse(@"{""entries"":{""ceres_port"":{""kind"":""port"",""def"":{""venue"":""ceres"",""orgs"":[{""id"":""coop"",""name"":""Belt Carriers"",""capital_major"":3100000,""faction"":""freeport""},{""id"":""tycho"",""name"":""Tycho"",""capital_major"":50000,""faction"":""concord""}]}}}}"));
+
+            var fareP = TacSimBatchRebalanceModel.PreviewBatchMacro(wsEcon.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScalePassengerFares, DeltaPct = 25, FilterText = "stickney" });
+            Assert.AreEqual(3, fareP.TotalFieldsChanged);
+            var nadiaDef = fareP.AffectedFiles[0].NextDoc["entries"]["passenger.nadia"]["def"];
+            Assert.AreEqual(37500L, nadiaDef.Long("opening_fare_minor", 0));
+            Assert.AreEqual(62500L, nadiaDef.Long("max_fare_minor", 0));
+            Assert.AreEqual(62500L, nadiaDef.Long("funding_minor", 0));
+
+            var healP = TacSimBatchRebalanceModel.PreviewBatchMacro(wsEcon.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScalePassengerFares, DeltaPct = 10, FilterText = "vesta" });
+            Assert.AreEqual(3, healP.TotalFieldsChanged);
+            Assert.AreEqual(55L, healP.AffectedFiles[0].NextDoc["entries"]["passenger.shortfall"]["def"].Long("funding_minor", 0));
+
+            var orgP = TacSimBatchRebalanceModel.PreviewBatchMacro(wsEcon.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScalePortOrgCapital, DeltaPct = -20, FilterText = "freeport" });
+            Assert.AreEqual(1, orgP.TotalFieldsChanged);
+            Assert.AreEqual(2480000L, orgP.AffectedFiles[0].NextDoc["entries"]["ceres_port"]["def"]["orgs"][0].Long("capital_major", 0));
+            Assert.AreEqual(50000L, orgP.AffectedFiles[0].NextDoc["entries"]["ceres_port"]["def"]["orgs"][1].Long("capital_major", 0));
         }
     }
 }

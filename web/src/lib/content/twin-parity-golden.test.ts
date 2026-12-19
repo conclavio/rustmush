@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { analyzeArenaPack, applyArenaScenarioPreset } from "./arena-studio";
 import { auditArenaRoutes } from "./arena-route-audit";
+import { previewBatchMacro } from "./batch-rebalance";
 import { computeEngineHitProbPct, evaluateEngineHitPermille } from "./catalog-editor";
 import { resolveEngineHitDamage, simulateUnitDuel } from "./combat-duel-sim";
 import { computeCorridorArbitrage } from "./corridor-arbitrage";
@@ -34,6 +35,7 @@ import {
 } from "./npc-dialogue-sim";
 import { createQuestFromTemplate } from "./quest-editor";
 import { auditQuestPack } from "./quest-integrity-audit";
+import { evaluatePrReadiness, suggestPrMetadata } from "./pr-readiness";
 import { emptyCatalog, type GoodCatalogEntry } from "./store";
 import type { LorePoolEditorModel, NpcEditorModel } from "./npc-editor";
 import { auditRelayServiceSla } from "./relay-conduct-studio";
@@ -678,5 +680,167 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         expect(obj.roadDeltaM, `arena=${p.id} spot=${obj.spotName}`).toBe(0);
       }
     }
+
+    // PR Readiness Gate, Unchanged File Detection, & Smart Metadata Parity (engine #25)
+    const prFiles = [
+      {
+        id: "tacsim.pack.line_tank",
+        repoPath: "units/line_tank.json",
+        baselineDoc: {
+          manifest: { id: "tacsim.pack.line_tank", version: 4, requires: [] },
+          entries: { "tacsim.unit.line_tank": { def: { note: "Old" } } },
+        } as JsonValue,
+        currentDoc: {
+          manifest: { id: "tacsim.pack.line_tank", version: 4, requires: [] },
+          entries: { "tacsim.unit.line_tank": { def: { note: "New prose" } } },
+        } as JsonValue,
+        checked: true,
+        digest: "abcdef123456",
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+      {
+        id: "tacsim.pack.noop",
+        repoPath: "units/noop.json",
+        baselineDoc: {
+          manifest: { id: "tacsim.pack.noop", version: 1, requires: [] },
+          entries: {},
+        } as JsonValue,
+        currentDoc: {
+          manifest: { id: "tacsim.pack.noop", version: 1, requires: [] },
+          entries: {},
+        } as JsonValue,
+        checked: true,
+        digest: "111111111111",
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+      {
+        id: "tacsim.cast.ceres_freeport",
+        repoPath: "cast/ceres_freeport.json",
+        baselineDoc: {
+          manifest: { id: "tacsim.cast.ceres_freeport", version: 1, requires: [] },
+          entries: { "npc.qureshi": { def: { room: "room.c05" } } },
+        } as JsonValue,
+        currentDoc: {
+          manifest: { id: "tacsim.cast.ceres_freeport", version: 2, requires: [] },
+          entries: { "npc.qureshi": { def: { room: "room.c09" } } },
+        } as JsonValue,
+        checked: true,
+        digest: "222222222222",
+        refusals: [],
+        cascade: false,
+        latchedVersion: 1,
+        preserveHistorical: true,
+      },
+    ];
+    const noPf = evaluatePrReadiness(prFiles, [], FIXTURE.prReadiness.codeBoundIds, null);
+    expect(noPf.verdict).toBe(FIXTURE.prReadiness.expectedNoPreflight.verdict);
+    expect(noPf.highestRisk).toBe(FIXTURE.prReadiness.expectedNoPreflight.highestRisk);
+    expect(noPf.score).toBe(FIXTURE.prReadiness.expectedNoPreflight.score);
+    expect(noPf.blockCount).toBe(FIXTURE.prReadiness.expectedNoPreflight.blockCount);
+    expect(noPf.warnCount).toBe(FIXTURE.prReadiness.expectedNoPreflight.warnCount);
+    expect(noPf.payloadFileCount).toBe(FIXTURE.prReadiness.expectedNoPreflight.payloadFileCount);
+    expect(noPf.historicalSnapshotCount).toBe(FIXTURE.prReadiness.expectedNoPreflight.historicalSnapshotCount);
+    expect(noPf.unchangedFileIds).toEqual(FIXTURE.prReadiness.expectedNoPreflight.unchangedFileIds);
+    const meta = suggestPrMetadata(prFiles);
+    expect(meta.title).toBe(FIXTURE.prReadiness.expectedNoPreflight.suggestedTitle);
+    expect(meta.branchSlug).toBe(FIXTURE.prReadiness.expectedNoPreflight.suggestedBranchSlug);
+
+    const cleanPf = {
+      ok: true,
+      base_branch: "main",
+      base_sha: "abc1234",
+      has_conflicts: false,
+      has_errors: false,
+      files: [],
+      studio_branches: [],
+    };
+    const withPf = evaluatePrReadiness(prFiles, [], FIXTURE.prReadiness.codeBoundIds, cleanPf);
+    expect(withPf.verdict).toBe(FIXTURE.prReadiness.expectedCleanPreflight.verdict);
+    expect(withPf.score).toBe(FIXTURE.prReadiness.expectedCleanPreflight.score);
+    expect(withPf.blockCount).toBe(FIXTURE.prReadiness.expectedCleanPreflight.blockCount);
+    expect(withPf.warnCount).toBe(FIXTURE.prReadiness.expectedCleanPreflight.warnCount);
+
+    const prunedProse = evaluatePrReadiness([prFiles[0]!], [], [], cleanPf);
+    expect(prunedProse.verdict).toBe(FIXTURE.prReadiness.expectedPrunedCleanProse.verdict);
+    expect(prunedProse.highestRisk).toBe(FIXTURE.prReadiness.expectedPrunedCleanProse.highestRisk);
+    expect(prunedProse.score).toBe(FIXTURE.prReadiness.expectedPrunedCleanProse.score);
+    expect(prunedProse.blockCount).toBe(FIXTURE.prReadiness.expectedPrunedCleanProse.blockCount);
+    expect(prunedProse.warnCount).toBe(FIXTURE.prReadiness.expectedPrunedCleanProse.warnCount);
+
+    // Batch Rebalance Macros: Passenger Fares & Port Org Capital Parity (engine #26)
+    const batchFiles: Array<{ id: string; repoPath: string; currentDoc: JsonValue }> = [
+      {
+        id: "tacsim.passengers.ceres",
+        repoPath: "passengers/ceres.json",
+        currentDoc: {
+          entries: {
+            "passenger.nadia": {
+              kind: "passenger",
+              def: { npc: "npc.nadia", origin: "ceres", destination: "stickney", opening_fare_minor: 30000, max_fare_minor: 50000, funding_minor: 50000 },
+            },
+            "passenger.edge": {
+              kind: "passenger",
+              def: { npc: "npc.edge", origin: "vesta", destination: "ceres", opening_fare_minor: 50, max_fare_minor: 50, funding_minor: 45 },
+            },
+          },
+        },
+      },
+      {
+        id: "tacsim.lane.ceres_phobos",
+        repoPath: "lane/ceres_phobos.json",
+        currentDoc: {
+          entries: {
+            ceres_port: {
+              kind: "port",
+              def: {
+                venue: "ceres",
+                location: "ceres_freeport",
+                orgs: [
+                  { id: "coop", name: "Belt Carriers", capital_major: 3100000, faction: "freeport" },
+                  { id: "tycho_mutual", name: "Tycho Mutual", capital_major: 50000, faction: "concord" },
+                ],
+              },
+            },
+          },
+        },
+      },
+    ];
+    const nadiaPrev = previewBatchMacro(batchFiles, {
+      kind: "scale_passenger_fares",
+      deltaPct: FIXTURE.batchRebalance.passengerDeltaPct,
+      filterText: FIXTURE.batchRebalance.passengerFilter,
+    });
+    expect(nadiaPrev.totalFieldsChanged).toBe(FIXTURE.batchRebalance.expectedNadia.fieldsChanged);
+    const nadiaDef = (nadiaPrev.affectedFiles[0]!.nextDoc as { entries: Record<string, { def: Record<string, number> }> }).entries["passenger.nadia"]!.def;
+    expect(nadiaDef.opening_fare_minor).toBe(FIXTURE.batchRebalance.expectedNadia.opening);
+    expect(nadiaDef.max_fare_minor).toBe(FIXTURE.batchRebalance.expectedNadia.max);
+    expect(nadiaDef.funding_minor).toBe(FIXTURE.batchRebalance.expectedNadia.funding);
+
+    const edgePrev = previewBatchMacro(batchFiles, {
+      kind: "scale_passenger_fares",
+      deltaPct: FIXTURE.batchRebalance.edgeDeltaPct,
+      filterText: FIXTURE.batchRebalance.edgeFilter,
+    });
+    expect(edgePrev.totalFieldsChanged).toBe(FIXTURE.batchRebalance.expectedEdge.fieldsChanged);
+    const edgeDef = (edgePrev.affectedFiles[0]!.nextDoc as { entries: Record<string, { def: Record<string, number> }> }).entries["passenger.edge"]!.def;
+    expect(edgeDef.opening_fare_minor).toBe(FIXTURE.batchRebalance.expectedEdge.opening);
+    expect(edgeDef.max_fare_minor).toBe(FIXTURE.batchRebalance.expectedEdge.max);
+    expect(edgeDef.funding_minor).toBe(FIXTURE.batchRebalance.expectedEdge.funding);
+
+    const orgPrev = previewBatchMacro(batchFiles, {
+      kind: "scale_port_org_capital",
+      deltaPct: FIXTURE.batchRebalance.orgDeltaPct,
+      filterText: FIXTURE.batchRebalance.orgFilter,
+    });
+    expect(orgPrev.totalFieldsChanged).toBe(FIXTURE.batchRebalance.expectedOrg.fieldsChanged);
+    const orgs = (orgPrev.affectedFiles[0]!.nextDoc as { entries: { ceres_port: { def: { orgs: Array<{ capital_major: number }> } } } }).entries.ceres_port.def.orgs;
+    expect(orgs[0]!.capital_major).toBe(FIXTURE.batchRebalance.expectedOrg.coopCapital);
+    expect(orgs[1]!.capital_major).toBe(FIXTURE.batchRebalance.expectedOrg.tychoCapital);
   });
 });

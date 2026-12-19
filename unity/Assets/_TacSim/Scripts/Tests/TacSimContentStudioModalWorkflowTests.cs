@@ -763,5 +763,53 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void Modal_PruneUnchangedStagedFilesAndPassengerOrgBatchMacros_WorkEndToEnd()
+        {
+            var go = new GameObject("WorkspacePruneBatchHost");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                var noopDoc = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.noop"",""version"":1,""requires"":[]},""entries"":{}}");
+                var passBase = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.passengers.ceres"",""version"":1,""requires"":[]},""entries"":{""passenger.nadia"":{""kind"":""passenger"",""def"":{""npc"":""npc.nadia"",""origin"":""ceres"",""destination"":""stickney"",""opening_fare_minor"":30000,""max_fare_minor"":50000,""funding_minor"":50000}}}}");
+                var passCur = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.passengers.ceres"",""version"":1,""requires"":[]},""entries"":{""passenger.nadia"":{""kind"":""passenger"",""def"":{""npc"":""npc.nadia"",""origin"":""ceres"",""destination"":""stickney"",""opening_fare_minor"":32000,""max_fare_minor"":50000,""funding_minor"":50000}}}}");
+                var portDoc = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.lane.ceres"",""version"":1,""requires"":[]},""entries"":{""ceres_port"":{""kind"":""port"",""def"":{""venue"":""ceres"",""orgs"":[{""id"":""coop"",""name"":""Belt Carriers"",""capital_major"":1000000,""faction"":""freeport""}]}}}}");
+
+                modal.Workspace.StageEdit("tacsim.pack.noop", "units/noop.json", noopDoc, noopDoc);
+                modal.Workspace.StageEdit("tacsim.passengers.ceres", "passengers/ceres.json", passBase, passCur);
+                modal.Workspace.StageEdit("tacsim.lane.ceres", "lane/ceres_phobos.json", portDoc, portDoc);
+
+                var before = modal.EvaluateWorkspacePrReadiness();
+                Assert.AreEqual(2, before.UnchangedFileIds.Count);
+
+                // First apply org capital batch macro so lane/ceres_phobos.json gains a real edit
+                int appliedOrg = modal.ApplyBatchRebalanceMacro(
+                    new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScalePortOrgCapital, DeltaPct = 20, FilterText = "freeport" },
+                    out var orgPrev);
+                Assert.AreEqual(1, appliedOrg);
+                Assert.AreEqual(1, orgPrev.TotalFieldsChanged);
+                Assert.AreEqual(1200000L, modal.Workspace.Get("tacsim.lane.ceres").CurrentDoc["entries"]["ceres_port"]["def"]["orgs"][0].Long("capital_major", 0));
+
+                // Apply passenger fare macro
+                int appliedFare = modal.ApplyBatchRebalanceMacro(
+                    new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScalePassengerFares, DeltaPct = 25, FilterText = "stickney" },
+                    out var farePrev);
+                Assert.AreEqual(1, appliedFare);
+                Assert.AreEqual(3, farePrev.TotalFieldsChanged);
+                Assert.AreEqual(40000L, modal.Workspace.Get("tacsim.passengers.ceres").CurrentDoc["entries"]["passenger.nadia"]["def"].Long("opening_fare_minor", 0));
+
+                // Only tacsim.pack.noop remains unchanged -> PruneUnchangedStagedFiles removes it cleanly
+                int pruned = modal.PruneUnchangedStagedFiles();
+                Assert.AreEqual(1, pruned);
+                Assert.IsNull(modal.Workspace.Get("tacsim.pack.noop"));
+                Assert.AreEqual(2, modal.Workspace.Count);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
     }
 }

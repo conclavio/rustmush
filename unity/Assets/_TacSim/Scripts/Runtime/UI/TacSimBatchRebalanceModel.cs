@@ -17,6 +17,8 @@ namespace TacSim.UI
         ScaleSensorRange = 7,
         ScaleSpaceMountDamageRange = 8,
         ScalePortMillThroughput = 9,
+        ScalePassengerFares = 10,
+        ScalePortOrgCapital = 11,
     }
 
     public sealed class StudioBatchMacroSpec
@@ -656,6 +658,88 @@ namespace TacSim.UI
                                     Record($"{kv.Key} {ore}->{into} batch_t: {before} -> {after}");
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            else if (kind == StudioBatchMacroKind.ScalePassengerFares && root["entries"].IsObject)
+            {
+                foreach (var kv in root["entries"].AsObject())
+                {
+                    if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "passenger" || !kv.Value["def"].IsObject) continue;
+                    var def = kv.Value["def"];
+                    if (!Matches(filterLower, kv.Key, def.Str("npc", string.Empty), def.Str("origin", string.Empty), def.Str("destination", string.Empty)))
+                        continue;
+                    long minMax = 1;
+                    if (IsNumeric(def["opening_fare_minor"]))
+                    {
+                        long before = def.Long("opening_fare_minor", 1);
+                        long after = ScaleLong(before, deltaPct, 1);
+                        minMax = after;
+                        if (after != before)
+                        {
+                            def["opening_fare_minor"] = JsonNode.FromLong(after);
+                            Record($"{kv.Key}.opening_fare_minor: {before} -> {after}");
+                        }
+                    }
+                    long minFunding = minMax;
+                    if (IsNumeric(def["max_fare_minor"]))
+                    {
+                        long before = def.Long("max_fare_minor", minMax);
+                        long after = ScaleLong(before, deltaPct, minMax);
+                        minFunding = after;
+                        if (after != before)
+                        {
+                            def["max_fare_minor"] = JsonNode.FromLong(after);
+                            Record($"{kv.Key}.max_fare_minor: {before} -> {after}");
+                        }
+                    }
+                    if (IsNumeric(def["funding_minor"]))
+                    {
+                        long before = def.Long("funding_minor", minFunding);
+                        long after = ScaleLong(before, deltaPct, minFunding);
+                        if (after != before)
+                        {
+                            def["funding_minor"] = JsonNode.FromLong(after);
+                            Record($"{kv.Key}.funding_minor: {before} -> {after}");
+                        }
+                    }
+                    if (IsNumeric(def["fare_minor"]))
+                    {
+                        long before = def.Long("fare_minor", 1);
+                        long after = ScaleLong(before, deltaPct, 1);
+                        if (after != before)
+                        {
+                            def["fare_minor"] = JsonNode.FromLong(after);
+                            Record($"{kv.Key}.fare_minor: {before} -> {after}");
+                        }
+                    }
+                }
+            }
+            else if (kind == StudioBatchMacroKind.ScalePortOrgCapital && root["entries"].IsObject)
+            {
+                foreach (var kv in root["entries"].AsObject())
+                {
+                    if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "port" || !kv.Value["def"].IsObject) continue;
+                    var def = kv.Value["def"];
+                    string venue = def.Str("venue", string.Empty);
+                    var orgs = def["orgs"].AsArray();
+                    if (orgs == null) continue;
+                    for (int oi = 0; oi < orgs.Count; oi++)
+                    {
+                        var org = orgs[oi];
+                        if (!org.IsObject || !IsNumeric(org["capital_major"])) continue;
+                        string orgId = org.Str("id", string.Empty);
+                        string orgName = org.Str("name", string.Empty);
+                        string faction = org.Str("faction", string.Empty);
+                        if (!Matches(filterLower, kv.Key, venue, orgId, orgName, faction))
+                            continue;
+                        long before = org.Long("capital_major", 1);
+                        long after = ScaleLong(before, deltaPct, 1);
+                        if (after != before)
+                        {
+                            org["capital_major"] = JsonNode.FromLong(after);
+                            Record($"{kv.Key} {orgId}.capital_major: {before} -> {after} cr");
                         }
                     }
                 }

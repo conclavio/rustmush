@@ -49,6 +49,7 @@ namespace TacSim.UI
         public int HistoricalSnapshotCount;
         public readonly List<string> DuplicatePaths = new List<string>();
         public readonly List<string> InvalidContentPaths = new List<string>();
+        public readonly List<string> UnchangedFileIds = new List<string>();
         public readonly List<string> PublishOrder = new List<string>();
         public readonly List<StudioFileRiskSummary> FileRisks = new List<StudioFileRiskSummary>();
         public readonly List<StudioPrReadinessGate> Gates = new List<StudioPrReadinessGate>();
@@ -235,7 +236,11 @@ namespace TacSim.UI
                 else if (nonProse && fr.Risk == "low")
                     Elevate("medium", "Numeric or structural gameplay fields modified");
 
-                if (meaningful == 0) emptyDiffs++;
+                if (meaningful == 0)
+                {
+                    emptyDiffs++;
+                    report.UnchangedFileIds.Add(f.Id);
+                }
                 if (fr.Reasons.Count == 0)
                     fr.Reasons.Add(meaningful == 0 ? "No semantic delta from baseline" : "Prose or label update");
 
@@ -261,12 +266,17 @@ namespace TacSim.UI
             else
                 AddGate(report, "dag", "Dependencies", "pass", $"Acyclic publish order ({dag.PublishOrder.Count} staged pack(s)).");
 
-            if (preflight != null)
+            if (preflight == null)
             {
-                if (preflight.HasConflicts || preflight.HasErrors)
-                    AddGate(report, "preflight", "Source Drift", "block", $"Upstream drift or error detected against {preflight.BaseBranch} @ {preflight.BaseSha}.");
-                else
-                    AddGate(report, "preflight", "Source Drift", "pass", $"Clean against {preflight.BaseBranch} @ {preflight.BaseSha}.");
+                AddGate(report, "preflight", "Source Drift", "warn", "Preflight drift check not yet run against target base branch.");
+            }
+            else if (preflight.HasConflicts || preflight.HasErrors)
+            {
+                AddGate(report, "preflight", "Source Drift", "block", $"Upstream drift or error detected against {preflight.BaseBranch} @ {preflight.BaseSha}.");
+            }
+            else
+            {
+                AddGate(report, "preflight", "Source Drift", "pass", $"Clean against {preflight.BaseBranch} @ {preflight.BaseSha}.");
             }
 
             if (allCodeBound.Count > 0)

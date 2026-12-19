@@ -277,5 +277,16 @@ describe("pr-readiness", () => {
     const bigRep = evaluatePrReadiness([bigProse], [], [], cleanPreflight);
     expect(bigRep.highestRisk).toBe("high");
     expect(bigRep.fileRisks[0]?.reasons.some((r) => r.includes("truncated"))).toBe(true);
+
+    // Unchanged staged files are surfaced in unchangedFileIds for one-click pruning
+    const noopFile = makeStaged({
+      id: "tacsim.pack.noop",
+      repoPath: "units/noop.json",
+      baselineDoc: { manifest: { id: "tacsim.pack.noop", version: 1 }, entries: {} },
+      currentDoc: { manifest: { id: "tacsim.pack.noop", version: 1 }, entries: {} },
+    });
+    const noopRep = evaluatePrReadiness([noopFile], [], [], cleanPreflight);
+    expect(noopRep.unchangedFileIds).toEqual(["tacsim.pack.noop"]);
+    expect(noopRep.gates.find((g) => g.id === "diffs")?.status).toBe("warn");
   });
 });

@@ -7,6 +7,15 @@ namespace TacSim.Tests
 {
     public sealed class TacSimPrReadinessTests
     {
+        private static ContentPrPreflightResponse CleanPreflight() => new ContentPrPreflightResponse
+        {
+            Ok = true,
+            BaseBranch = "main",
+            BaseSha = "abc1234",
+            HasConflicts = false,
+            HasErrors = false,
+        };
+
         [Test]
         public void PrReadinessClassifiesRiskBlocksRefusalsAndComposesNotes()
         {
@@ -19,10 +28,16 @@ namespace TacSim.Tests
                 IsChecked = true,
                 Digest = "abcdef1234",
             };
-            var lowRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { lowFile });
+            var noPfRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { lowFile });
+            Assert.AreEqual("needs_review", noPfRep.Verdict);
+            Assert.AreEqual(90, noPfRep.Score);
+            Assert.IsTrue(noPfRep.Gates.Exists(g => g.Id == "preflight" && g.Status == "warn"));
+
+            var lowRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { lowFile }, null, null, CleanPreflight());
             Assert.AreEqual("ready", lowRep.Verdict);
             Assert.AreEqual("low", lowRep.HighestRisk);
             Assert.AreEqual(100, lowRep.Score);
+            Assert.AreEqual(0, lowRep.UnchangedFileIds.Count);
 
             var riskyFile = new StagedContentFile
             {
@@ -61,7 +76,7 @@ namespace TacSim.Tests
                 IsChecked = true,
                 Digest = "1234",
             };
-            var okRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { okFile });
+            var okRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { okFile }, null, null, CleanPreflight());
             Assert.AreEqual("ready", okRep.Verdict);
             Assert.IsTrue(okRep.Gates.Exists(g => g.Id == "payload" && g.Status == "pass"));
 
@@ -118,7 +133,7 @@ namespace TacSim.Tests
             Assert.AreEqual(2, wire.Count);
             Assert.AreEqual("crates/tacsim/content/world/ceres_freeport-v2.json", wire[1].path);
 
-            var rep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { withHist });
+            var rep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { withHist }, null, null, CleanPreflight());
             Assert.AreEqual(2, rep.PayloadFileCount);
             Assert.AreEqual(1, rep.HistoricalSnapshotCount);
             Assert.AreEqual("ready", rep.Verdict);
@@ -206,7 +221,7 @@ namespace TacSim.Tests
                 CurrentDoc = JsonNode.Parse(@"{ ""kind"": ""mind_script"", ""source"": ""{ let x = 1; }\nfn think() {}"" }"),
                 IsChecked = true,
             };
-            var blockRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { blockRhai });
+            var blockRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { blockRhai }, null, null, CleanPreflight());
             Assert.AreEqual(0, blockRep.InvalidContentPaths.Count);
             Assert.AreEqual("ready", blockRep.Verdict);
 
@@ -254,8 +269,22 @@ namespace TacSim.Tests
                 CurrentDoc = nextBig,
                 IsChecked = true,
             };
-            var truncRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { truncFile });
+            var truncRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { truncFile }, null, null, CleanPreflight());
             Assert.AreEqual("high", truncRep.HighestRisk);
+
+            // Unchanged file tracking for one-click pruning
+            var noopFile = new StagedContentFile
+            {
+                Id = "tacsim.pack.noop",
+                RepoPath = "units/noop.json",
+                BaselinePrettyJson = @"{ ""manifest"": { ""id"": ""tacsim.pack.noop"", ""version"": 1 }, ""entries"": {} }",
+                CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.noop"", ""version"": 1 }, ""entries"": {} }"),
+                IsChecked = true,
+            };
+            var noopRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { noopFile }, null, null, CleanPreflight());
+            Assert.AreEqual(1, noopRep.UnchangedFileIds.Count);
+            Assert.AreEqual("tacsim.pack.noop", noopRep.UnchangedFileIds[0]);
+            Assert.IsTrue(noopRep.Gates.Exists(g => g.Id == "diffs" && g.Status == "warn"));
         }
     }
 }

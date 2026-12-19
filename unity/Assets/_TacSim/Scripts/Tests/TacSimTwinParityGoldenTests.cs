@@ -599,6 +599,132 @@ namespace TacSim.Tests
                 for (int o = 0; o < rRep.Objectives.Count; o++)
                     Assert.AreEqual(0, rRep.Objectives[o].RoadDeltaM, $"arena={pid} spot={rRep.Objectives[o].SpotName}");
             }
+
+            // PR Readiness Gate, Unchanged File Detection, & Smart Metadata Parity (engine #25)
+            var prSec = fx["prReadiness"];
+            var prFiles = new List<StagedContentFile>
+            {
+                new StagedContentFile
+                {
+                    Id = "tacsim.pack.line_tank",
+                    RepoPath = "units/line_tank.json",
+                    BaselinePrettyJson = @"{ ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 4, ""requires"": [] }, ""entries"": { ""tacsim.unit.line_tank"": { ""def"": { ""note"": ""Old"" } } } }",
+                    CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 4, ""requires"": [] }, ""entries"": { ""tacsim.unit.line_tank"": { ""def"": { ""note"": ""New prose"" } } } }"),
+                    IsChecked = true,
+                    Digest = "abcdef123456",
+                },
+                new StagedContentFile
+                {
+                    Id = "tacsim.pack.noop",
+                    RepoPath = "units/noop.json",
+                    BaselinePrettyJson = @"{ ""manifest"": { ""id"": ""tacsim.pack.noop"", ""version"": 1, ""requires"": [] }, ""entries"": {} }",
+                    CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.noop"", ""version"": 1, ""requires"": [] }, ""entries"": {} }"),
+                    IsChecked = true,
+                    Digest = "111111111111",
+                },
+                new StagedContentFile
+                {
+                    Id = "tacsim.cast.ceres_freeport",
+                    RepoPath = "cast/ceres_freeport.json",
+                    BaselinePrettyJson = @"{ ""manifest"": { ""id"": ""tacsim.cast.ceres_freeport"", ""version"": 1, ""requires"": [] }, ""entries"": { ""npc.qureshi"": { ""def"": { ""room"": ""room.c05"" } } } }",
+                    CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.cast.ceres_freeport"", ""version"": 2, ""requires"": [] }, ""entries"": { ""npc.qureshi"": { ""def"": { ""room"": ""room.c09"" } } } }"),
+                    IsChecked = true,
+                    Digest = "222222222222",
+                    LatchedVersion = 1,
+                    PreserveHistorical = true,
+                },
+            };
+            var cbList = new List<string>();
+            foreach (var cbItem in prSec["codeBoundIds"].AsArray()) cbList.Add(cbItem.AsString(""));
+            var noPf = TacSimPrReadinessModel.Evaluate(prFiles, null, cbList, null);
+            var expNoPf = prSec["expectedNoPreflight"];
+            Assert.AreEqual(expNoPf.Str("verdict", ""), noPf.Verdict);
+            Assert.AreEqual(expNoPf.Str("highestRisk", ""), noPf.HighestRisk);
+            Assert.AreEqual(expNoPf.Int("score", -1), noPf.Score);
+            Assert.AreEqual(expNoPf.Int("blockCount", -1), noPf.BlockCount);
+            Assert.AreEqual(expNoPf.Int("warnCount", -1), noPf.WarnCount);
+            Assert.AreEqual(expNoPf.Int("payloadFileCount", -1), noPf.PayloadFileCount);
+            Assert.AreEqual(expNoPf.Int("historicalSnapshotCount", -1), noPf.HistoricalSnapshotCount);
+            Assert.AreEqual(1, noPf.UnchangedFileIds.Count);
+            Assert.AreEqual(expNoPf["unchangedFileIds"][0].AsString(""), noPf.UnchangedFileIds[0]);
+            var meta = TacSimPrReadinessModel.SuggestPrMetadata(prFiles);
+            Assert.AreEqual(expNoPf.Str("suggestedTitle", ""), meta.Title);
+            Assert.AreEqual(expNoPf.Str("suggestedBranchSlug", ""), meta.BranchSlug);
+
+            var cleanPf = new ContentPrPreflightResponse
+            {
+                Ok = true,
+                BaseBranch = "main",
+                BaseSha = "abc1234",
+                HasConflicts = false,
+                HasErrors = false,
+            };
+            var withPf = TacSimPrReadinessModel.Evaluate(prFiles, null, cbList, cleanPf);
+            var expCleanPf = prSec["expectedCleanPreflight"];
+            Assert.AreEqual(expCleanPf.Str("verdict", ""), withPf.Verdict);
+            Assert.AreEqual(expCleanPf.Int("score", -1), withPf.Score);
+            Assert.AreEqual(expCleanPf.Int("blockCount", -1), withPf.BlockCount);
+            Assert.AreEqual(expCleanPf.Int("warnCount", -1), withPf.WarnCount);
+
+            var prunedProse = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { prFiles[0] }, null, null, cleanPf);
+            var expPruned = prSec["expectedPrunedCleanProse"];
+            Assert.AreEqual(expPruned.Str("verdict", ""), prunedProse.Verdict);
+            Assert.AreEqual(expPruned.Str("highestRisk", ""), prunedProse.HighestRisk);
+            Assert.AreEqual(expPruned.Int("score", -1), prunedProse.Score);
+            Assert.AreEqual(expPruned.Int("blockCount", -1), prunedProse.BlockCount);
+            Assert.AreEqual(expPruned.Int("warnCount", -1), prunedProse.WarnCount);
+
+            // Batch Rebalance Macros: Passenger Fares & Port Org Capital Parity (engine #26)
+            var bSec = fx["batchRebalance"];
+            var batchWs = new ContentWorkspaceChangeSet();
+            batchWs.StageEdit(
+                "tacsim.passengers.ceres",
+                "passengers/ceres.json",
+                null,
+                JsonNode.Parse(@"{""entries"":{""passenger.nadia"":{""kind"":""passenger"",""def"":{""npc"":""npc.nadia"",""origin"":""ceres"",""destination"":""stickney"",""opening_fare_minor"":30000,""max_fare_minor"":50000,""funding_minor"":50000}},""passenger.edge"":{""kind"":""passenger"",""def"":{""npc"":""npc.edge"",""origin"":""vesta"",""destination"":""ceres"",""opening_fare_minor"":50,""max_fare_minor"":50,""funding_minor"":45}}}}"));
+            batchWs.StageEdit(
+                "tacsim.lane.ceres_phobos",
+                "lane/ceres_phobos.json",
+                null,
+                JsonNode.Parse(@"{""entries"":{""ceres_port"":{""kind"":""port"",""def"":{""venue"":""ceres"",""location"":""ceres_freeport"",""orgs"":[{""id"":""coop"",""name"":""Belt Carriers"",""capital_major"":3100000,""faction"":""freeport""},{""id"":""tycho_mutual"",""name"":""Tycho Mutual"",""capital_major"":50000,""faction"":""concord""}]}}}}"));
+
+            var nadiaPrev = TacSimBatchRebalanceModel.PreviewBatchMacro(batchWs.GetAllFiles(), new StudioBatchMacroSpec
+            {
+                Kind = StudioBatchMacroKind.ScalePassengerFares,
+                DeltaPct = bSec.Double("passengerDeltaPct", 0),
+                FilterText = bSec.Str("passengerFilter", ""),
+            });
+            var expNadia = bSec["expectedNadia"];
+            Assert.AreEqual(expNadia.Int("fieldsChanged", -1), nadiaPrev.TotalFieldsChanged);
+            var nadiaDef = nadiaPrev.AffectedFiles[0].NextDoc["entries"]["passenger.nadia"]["def"];
+            Assert.AreEqual(expNadia.Long("opening", -1), nadiaDef.Long("opening_fare_minor", -1));
+            Assert.AreEqual(expNadia.Long("max", -1), nadiaDef.Long("max_fare_minor", -1));
+            Assert.AreEqual(expNadia.Long("funding", -1), nadiaDef.Long("funding_minor", -1));
+
+            var edgePrev = TacSimBatchRebalanceModel.PreviewBatchMacro(batchWs.GetAllFiles(), new StudioBatchMacroSpec
+            {
+                Kind = StudioBatchMacroKind.ScalePassengerFares,
+                DeltaPct = bSec.Double("edgeDeltaPct", 0),
+                FilterText = bSec.Str("edgeFilter", ""),
+            });
+            var expEdge = bSec["expectedEdge"];
+            Assert.AreEqual(expEdge.Int("fieldsChanged", -1), edgePrev.TotalFieldsChanged);
+            var edgeDef = edgePrev.AffectedFiles[0].NextDoc["entries"]["passenger.edge"]["def"];
+            Assert.AreEqual(expEdge.Long("opening", -1), edgeDef.Long("opening_fare_minor", -1));
+            Assert.AreEqual(expEdge.Long("max", -1), edgeDef.Long("max_fare_minor", -1));
+            Assert.AreEqual(expEdge.Long("funding", -1), edgeDef.Long("funding_minor", -1));
+
+            var orgPrev = TacSimBatchRebalanceModel.PreviewBatchMacro(batchWs.GetAllFiles(), new StudioBatchMacroSpec
+            {
+                Kind = StudioBatchMacroKind.ScalePortOrgCapital,
+                DeltaPct = bSec.Double("orgDeltaPct", 0),
+                FilterText = bSec.Str("orgFilter", ""),
+            });
+            var expOrg = bSec["expectedOrg"];
+            Assert.AreEqual(expOrg.Int("fieldsChanged", -1), orgPrev.TotalFieldsChanged);
+            var orgsArr = orgPrev.AffectedFiles[0].NextDoc["entries"]["ceres_port"]["def"]["orgs"].AsArray();
+            Assert.AreEqual(expOrg.Long("coopCapital", -1), orgsArr[0].Long("capital_major", -1));
+            Assert.AreEqual(expOrg.Long("tychoCapital", -1), orgsArr[1].Long("capital_major", -1));
         }
     }
 }
