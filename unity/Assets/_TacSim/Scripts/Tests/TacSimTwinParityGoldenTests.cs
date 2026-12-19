@@ -1533,6 +1533,90 @@ namespace TacSim.Tests
                 Assert.AreEqual(rp.Double("tank1KmHitPct", -1), refs[1].HitChancePct, 0.01);
                 Assert.AreEqual(rp.Double("tank2KmHitPct", -1), refs[2].HitChancePct, 0.01);
             }
+
+            // Governed Hardware Presets, Monthly Fab Simulator, Recipe & Conduct Presets (engine #41)
+            var ghSec = fx["governedHardwareAndConductPresets"];
+            var hwGoods = new List<StudioGoodEntry>
+            {
+                new StudioGoodEntry { Id = "instrument_boards", Family = "electronics", Stowage = "stow.bulk", ReferenceMajor = 900 },
+                new StudioGoodEntry { Id = "strategic_ore", Family = "strategic_elements", Stowage = "stow.ore", ReferenceMajor = 600 },
+            };
+            var hwSeed = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.hardware"", ""version"": 1, ""kind"": ""rules_definition"" }, ""entries"": { ""tacsim.hardware.catalogue"": { ""kind"": ""hardware_catalogue"", ""def"": {} }, ""tacsim.hardware.recipe"": { ""kind"": ""hardware_recipe"", ""def"": {} } } }");
+            var hpArr = ghSec["hardwarePresets"].AsArray();
+            for (int i = 0; i < hpArr.Count; i++)
+            {
+                var hp = hpArr[i];
+                string hpid = hp.Str("id", "");
+                int utilPct = hp.Int("utilPct", 100);
+                var applied = TacSimHardwareRelayModel.ApplyGovernedHardwarePreset(hwSeed, "tacsim.hardware.catalogue", hpid);
+                var def = applied["entries"]["tacsim.hardware.catalogue"]["def"];
+                var hw = TacSimHardwareRelayModel.AnalyzeGovernedHardware(def, hwGoods);
+                Assert.AreEqual(0, hw.Warnings.Count, $"hw={hpid} warnings");
+                var fab = TacSimHardwareRelayModel.SimulateGovernedFabMonth(def, hwGoods, utilPct);
+                Assert.AreEqual(hp.Int("totalDiesProduced", -1), fab.TotalDiesProduced);
+                Assert.AreEqual(hp.Int("fullLancesOutfitted", -1), fab.FullLancesOutfitted);
+                Assert.AreEqual(hp.Double("grossRevenueCr", -1), fab.GrossRevenueCr, 0.01);
+                Assert.AreEqual(hp.Double("materialSpendCr", -1), fab.MaterialSpendCr, 0.01);
+                Assert.AreEqual(hp.Double("integrationFeesCr", -1), fab.IntegrationFeesCr, 0.01);
+                Assert.AreEqual(hp.Double("netFabProfitCr", -1), fab.NetFabProfitCr, 0.01);
+                Assert.AreEqual(hp.Double("blendedMarginPct", -1), fab.BlendedMarginPct, 0.01);
+                int boardsU = 0, oreU = 0;
+                for (int f = 0; f < fab.Feedstock.Count; f++)
+                {
+                    if (fab.Feedstock[f].Good == "instrument_boards") boardsU = fab.Feedstock[f].TotalUnits;
+                    if (fab.Feedstock[f].Good == "strategic_ore") oreU = fab.Feedstock[f].TotalUnits;
+                }
+                Assert.AreEqual(hp.Int("boardsUnits", -1), boardsU);
+                Assert.AreEqual(hp.Int("oreUnits", -1), oreU);
+            }
+
+            var hrpArr = ghSec["recipePresets"].AsArray();
+            for (int i = 0; i < hrpArr.Count; i++)
+            {
+                var hrp = hrpArr[i];
+                string hrpid = hrp.Str("id", "");
+                var applied = TacSimHardwareRelayModel.ApplyHardwareRecipePreset(hwSeed, "tacsim.hardware.recipe", hrpid);
+                var hr = TacSimHardwareRelayModel.AnalyzeHardwareRecipe(applied["entries"]["tacsim.hardware.recipe"]["def"]);
+                Assert.AreEqual(0, hr.Warnings.Count, $"hr={hrpid} warnings");
+                Assert.AreEqual(hrp.Str("process", ""), hr.Process);
+                var expWu = hrp["workUnits"].AsArray();
+                Assert.AreEqual(expWu[0].AsLong(), hr.WorkUnits[0]);
+                Assert.AreEqual(expWu[1].AsLong(), hr.WorkUnits[1]);
+                Assert.AreEqual(expWu[2].AsLong(), hr.WorkUnits[2]);
+                Assert.AreEqual(hrp.Double("scaleClass2", -1), hr.ScaleClass2, 0.01);
+                Assert.AreEqual(hrp.Double("scaleClass3", -1), hr.ScaleClass3, 0.01);
+            }
+
+            var conductCatalog = ContentStudioCatalog.Empty();
+            conductCatalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank", Label = "Line tank" });
+            conductCatalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.heavy_mk1", Label = "Heavy tank" });
+            conductCatalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.conduct_carrier", Label = "Conduct carrier" });
+            var gMetals = new StudioGoodEntry { Id = "metals", Stowage = "stow.bulk", ReferenceMajor = 200 };
+            gMetals.Measures["si.mass_kg"] = 1000; gMetals.Measures["si.volume_l"] = 400;
+            var gAlloys = new StudioGoodEntry { Id = "structural_alloys", Stowage = "stow.bulk", ReferenceMajor = 400 };
+            gAlloys.Measures["si.mass_kg"] = 1000; gAlloys.Measures["si.volume_l"] = 300;
+            var gParts = new StudioGoodEntry { Id = "industrial_parts", Stowage = "stow.bulk", ReferenceMajor = 400 };
+            gParts.Measures["si.mass_kg"] = 1000; gParts.Measures["si.volume_l"] = 2300;
+            conductCatalog.Goods.Add(gMetals);
+            conductCatalog.Goods.Add(gAlloys);
+            conductCatalog.Goods.Add(gParts);
+            var conductSeed = JsonNode.Parse(@"{ ""format"": 1, ""name"": ""safe_conduct.ground.v1"", ""ground"": ""tacsim.arena.proving_ground"" }");
+            var cpArr = ghSec["conductPresets"].AsArray();
+            for (int i = 0; i < cpArr.Count; i++)
+            {
+                var cp = cpArr[i];
+                string cpid = cp.Str("id", "");
+                var applied = TacSimRelayConductModel.ApplyProvingConductPreset(conductSeed, cpid);
+                var rep = TacSimRelayConductModel.AnalyzeProvingConduct(applied);
+                var aud = TacSimRelayConductModel.AuditProvingConduct(applied, conductCatalog);
+                Assert.AreEqual(0, rep.Warnings.Count, $"conduct={cpid} rep warnings");
+                Assert.AreEqual(0, aud.Findings.Count, $"conduct={cpid} audit findings");
+                Assert.AreEqual(cp.Int("conductScore", -1), aud.ConductScore);
+                Assert.AreEqual(cp.Int("escortCount", -1), rep.EscortCount);
+                Assert.AreEqual(cp.Int("transitCount", -1), rep.TransitCount);
+                Assert.AreEqual(cp.Int("seedCount", -1), rep.SeedCount);
+                Assert.AreEqual(cp.Int("maximumS", -1), rep.MaximumS);
+            }
         }
     }
 }

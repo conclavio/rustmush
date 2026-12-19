@@ -795,5 +795,75 @@ namespace TacSim.UI
                 DailyRetailRevenueCr = revCr,
             };
         }
+
+        public static JsonNode ApplyProvingConductPreset(JsonNode doc, string presetId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(presetId)) return doc;
+            string[] allCases = { "convoy", "escort_threat", "missing_charge", "foreign_charge", "hold_fire", "threat_stop_resume", "blocked_route", "withdraw" };
+            string escort, carrier, core, commodity;
+            int qty, grade;
+            long limMass, limVol, maxMs;
+            long[] seeds;
+            string[] escortCases, transitCases;
+
+            switch (presetId.Trim())
+            {
+                case "standard_convoy":
+                    escort = "tacsim.unit.line_tank"; carrier = "tacsim.unit.conduct_carrier"; core = "tacsim.core.line";
+                    commodity = "metals"; qty = 1; grade = 50; limMass = 2000; limVol = 4000; maxMs = 120000;
+                    seeds = new[] { 2350L, 2351L, 2352L, 2353L, 2354L };
+                    escortCases = new[] { "convoy", "escort_threat", "missing_charge", "foreign_charge", "hold_fire", "withdraw" };
+                    transitCases = new[] { "convoy", "missing_charge", "hold_fire", "threat_stop_resume", "blocked_route", "withdraw" };
+                    break;
+                case "heavy_escort":
+                    escort = "tacsim.unit.heavy_mk1"; carrier = "tacsim.unit.conduct_carrier"; core = "tacsim.core.command";
+                    commodity = "structural_alloys"; qty = 2; grade = 75; limMass = 3000; limVol = 4000; maxMs = 180000;
+                    seeds = new[] { 2350L, 2351L, 2352L, 2353L, 2354L };
+                    escortCases = new[] { "convoy", "escort_threat", "missing_charge", "foreign_charge", "hold_fire", "blocked_route", "withdraw" };
+                    transitCases = new[] { "convoy", "missing_charge", "hold_fire", "threat_stop_resume", "blocked_route", "withdraw" };
+                    break;
+                case "contested_corridor":
+                    escort = "tacsim.unit.line_tank"; carrier = "tacsim.unit.conduct_carrier"; core = "tacsim.core.line";
+                    commodity = "industrial_parts"; qty = 1; grade = 60; limMass = 2000; limVol = 4000; maxMs = 240000;
+                    seeds = new[] { 2350L, 2351L, 2352L, 2353L, 2354L, 2355L, 2356L };
+                    escortCases = allCases;
+                    transitCases = allCases;
+                    break;
+                default:
+                    return doc;
+            }
+
+            JsonNode MakeStringArr(string[] items)
+            {
+                var arr = JsonNode.NewArray();
+                for (int i = 0; i < items.Length; i++) arr.Add(JsonNode.FromString(items[i]));
+                return arr;
+            }
+
+            var next = doc.Clone();
+            next["escort"] = JsonNode.FromString(escort);
+            next["carrier"] = JsonNode.FromString(carrier);
+            next["core"] = JsonNode.FromString(core);
+            next["maximum_ms"] = JsonNode.FromLong(maxMs);
+            var sArr = JsonNode.NewArray();
+            for (int i = 0; i < seeds.Length; i++) sArr.Add(JsonNode.FromLong(seeds[i]));
+            next["seeds"] = sArr;
+            next["cases"] = MakeStringArr(allCases);
+            next["escort_cases"] = MakeStringArr(escortCases);
+            next["transit_cases"] = MakeStringArr(transitCases);
+
+            var cargo = JsonNode.NewObject();
+            cargo["compartment"] = JsonNode.FromString("cargo");
+            cargo["accepts"] = MakeStringArr(new[] { "stow.bulk" });
+            var limits = JsonNode.NewObject();
+            limits["si.mass_kg"] = JsonNode.FromLong(limMass);
+            limits["si.volume_l"] = JsonNode.FromLong(limVol);
+            cargo["limits"] = limits;
+            cargo["commodity"] = JsonNode.FromString(commodity);
+            cargo["quantity"] = JsonNode.FromLong(qty);
+            cargo["grade"] = JsonNode.FromLong(grade);
+            next["cargo"] = cargo;
+            return next;
+        }
     }
 }

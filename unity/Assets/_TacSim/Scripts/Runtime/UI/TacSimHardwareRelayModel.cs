@@ -1107,6 +1107,177 @@ namespace TacSim.UI
             return addedPairs > 0 ? clone : doc;
         }
 
+        public sealed class StudioGovernedFabFeedstockRow
+        {
+            public string Good = string.Empty;
+            public int TotalUnits;
+        }
+
+        public sealed class StudioGovernedFabMonthReport
+        {
+            public int UtilizationPct = 100;
+            public int TotalDiesProduced;
+            public int FullLancesOutfitted;
+            public double GrossRevenueCr;
+            public double MaterialSpendCr;
+            public double IntegrationFeesCr;
+            public double NetFabProfitCr;
+            public double BlendedMarginPct;
+            public readonly List<StudioGovernedFabFeedstockRow> Feedstock = new List<StudioGovernedFabFeedstockRow>();
+        }
+
+        public static JsonNode ApplyGovernedHardwarePreset(JsonNode doc, string entryId, string presetId)
+        {
+            if (doc == null || !doc["entries"].IsObject || string.IsNullOrEmpty(entryId) || string.IsNullOrWhiteSpace(presetId))
+                return doc;
+            var probe = doc["entries"][entryId];
+            if (!probe.IsObject || !probe["def"].IsObject) return doc;
+
+            long[] cores;
+            long[] dies;
+            int permille;
+            long ungovern;
+            switch (presetId.Trim())
+            {
+                case "concord_standard":
+                    cores = new[] { 300000L, 800000L, 2500000L };
+                    dies = new[] { 64L, 16L, 4L };
+                    permille = 100;
+                    ungovern = 10000L;
+                    break;
+                case "wartime_surge":
+                    cores = new[] { 280000L, 720000L, 2200000L };
+                    dies = new[] { 128L, 32L, 8L };
+                    permille = 75;
+                    ungovern = 15000L;
+                    break;
+                case "frontier_ration":
+                    cores = new[] { 360000L, 960000L, 3200000L };
+                    dies = new[] { 32L, 8L, 2L };
+                    permille = 150;
+                    ungovern = 25000L;
+                    break;
+                default:
+                    return doc;
+            }
+
+            var clone = doc.Clone();
+            var def = clone["entries"][entryId]["def"];
+            def["scale"] = JsonNode.FromLong(2);
+            if (string.IsNullOrWhiteSpace(def.Str("tank", string.Empty)))
+                def["tank"] = JsonNode.FromString("tacsim.unit.line_tank");
+            def["tank_minor"] = JsonNode.FromLong(RequiredTankMinor);
+            def["fitting_minor"] = JsonNode.FromLong(RequiredFittingMinor);
+            def["ungovern_minor"] = JsonNode.FromLong(ungovern);
+            def["integration_permille"] = JsonNode.FromLong(permille);
+
+            var cArr = JsonNode.NewArray();
+            var dArr = JsonNode.NewArray();
+            for (int i = 0; i < 3; i++)
+            {
+                cArr.Add(JsonNode.FromLong(cores[i]));
+                dArr.Add(JsonNode.FromLong(dies[i]));
+            }
+            def["core_minor"] = cArr;
+            def["monthly_dies"] = dArr;
+
+            var chain = JsonNode.NewArray();
+            int[,] chainUnits = { { 1, 1 }, { 2, 1 }, { 4, 2 } };
+            for (int i = 0; i < 3; i++)
+            {
+                var tier = JsonNode.NewArray();
+                var l1 = JsonNode.NewObject();
+                l1["good"] = JsonNode.FromString("instrument_boards");
+                l1["units"] = JsonNode.FromLong(chainUnits[i, 0]);
+                var l2 = JsonNode.NewObject();
+                l2["good"] = JsonNode.FromString("strategic_ore");
+                l2["units"] = JsonNode.FromLong(chainUnits[i, 1]);
+                tier.Add(l1);
+                tier.Add(l2);
+                chain.Add(tier);
+            }
+            def["die_chain"] = chain;
+            return clone;
+        }
+
+        public static JsonNode ApplyHardwareRecipePreset(JsonNode doc, string entryId, string presetId)
+        {
+            if (doc == null || !doc["entries"].IsObject || string.IsNullOrEmpty(entryId) || string.IsNullOrWhiteSpace(presetId))
+                return doc;
+            var probe = doc["entries"][entryId];
+            if (!probe.IsObject || !probe["def"].IsObject) return doc;
+
+            string label, process;
+            long[] wu;
+            switch (presetId.Trim())
+            {
+                case "integrate":
+                    label = "Certified governed core integration"; process = "integrate"; wu = new[] { 24L, 48L, 96L };
+                    break;
+                case "refit":
+                    label = "Governed line-tank core fitting"; process = "refit"; wu = new[] { 1L, 2L, 4L };
+                    break;
+                case "ungovern":
+                    label = "Core fitting without the governor"; process = "ungovern"; wu = new[] { 1L, 2L, 4L };
+                    break;
+                default:
+                    return doc;
+            }
+
+            var clone = doc.Clone();
+            var def = clone["entries"][entryId]["def"];
+            def["label"] = JsonNode.FromString(label);
+            def["process"] = JsonNode.FromString(process);
+            var arr = JsonNode.NewArray();
+            for (int i = 0; i < 3; i++) arr.Add(JsonNode.FromLong(wu[i]));
+            def["work_units"] = arr;
+            return clone;
+        }
+
+        public static StudioGovernedFabMonthReport SimulateGovernedFabMonth(
+            JsonNode def,
+            IReadOnlyList<StudioGoodEntry> goodsCatalog = null,
+            int utilizationPct = 100)
+        {
+            int utilPct = Math.Max(10, Math.Min(100, utilizationPct));
+            var hw = AnalyzeGovernedHardware(def, goodsCatalog);
+            var rep = new StudioGovernedFabMonthReport { UtilizationPct = utilPct };
+            double gross = 0.0, mat = 0.0, integ = 0.0;
+            var feed = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            for (int i = 0; i < hw.Tiers.Count; i++)
+            {
+                var tier = hw.Tiers[i];
+                int produced = (Math.Max(0, tier.MonthlyDies) * utilPct) / 100;
+                rep.TotalDiesProduced += produced;
+                gross += produced * tier.CorePriceCr;
+                mat += produced * tier.MaterialCostCr;
+                integ += produced * tier.IntegrationFeeCr;
+                for (int j = 0; j < tier.DieChain.Count; j++)
+                {
+                    var line = tier.DieChain[j];
+                    if (string.IsNullOrEmpty(line.Good) || line.Units <= 0) continue;
+                    feed[line.Good] = (feed.TryGetValue(line.Good, out int cur) ? cur : 0) + produced * line.Units;
+                }
+            }
+
+            rep.FullLancesOutfitted = rep.TotalDiesProduced / 4;
+            rep.GrossRevenueCr = Math.Round(gross, 2, MidpointRounding.AwayFromZero);
+            rep.MaterialSpendCr = Math.Round(mat, 2, MidpointRounding.AwayFromZero);
+            rep.IntegrationFeesCr = Math.Round(integ, 2, MidpointRounding.AwayFromZero);
+            rep.NetFabProfitCr = Math.Round(rep.GrossRevenueCr - rep.MaterialSpendCr, 2, MidpointRounding.AwayFromZero);
+            rep.BlendedMarginPct = rep.GrossRevenueCr > 0.0
+                ? Math.Round((rep.NetFabProfitCr / rep.GrossRevenueCr) * 100.0, 1, MidpointRounding.AwayFromZero)
+                : 0.0;
+
+            var keys = new List<string>(feed.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < keys.Count; i++)
+                rep.Feedstock.Add(new StudioGovernedFabFeedstockRow { Good = keys[i], TotalUnits = feed[keys[i]] });
+
+            return rep;
+        }
+
         private static long[] ReadThreeLongs(JsonNode node, long d0, long d1, long d2)
         {
             var arr = node.AsArray();

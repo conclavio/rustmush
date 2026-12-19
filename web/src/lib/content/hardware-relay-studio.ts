@@ -1130,3 +1130,214 @@ export function hardenRelayRedundancy(
     addedPairIds,
   };
 }
+
+export type GovernedHardwarePresetId =
+  | "concord_standard"
+  | "wartime_surge"
+  | "frontier_ration";
+
+export interface GovernedHardwarePreset {
+  id: GovernedHardwarePresetId;
+  shortLabel: string;
+  summary: string;
+  coreMinor: [number, number, number];
+  monthlyDies: [number, number, number];
+  integrationPermille: number;
+  fittingMinor: number;
+  ungovernMinor: number;
+}
+
+export const GOVERNED_HARDWARE_PRESETS: readonly GovernedHardwarePreset[] = [
+  {
+    id: "concord_standard",
+    shortLabel: "Concord Std",
+    summary: "Shipped Concord v1 core tiers (3k/8k/25k cr, 64/16/4 monthly dies, 10% integration).",
+    coreMinor: [300000, 800000, 2500000],
+    monthlyDies: [64, 16, 4],
+    integrationPermille: 100,
+    fittingMinor: REQUIRED_FITTING_MINOR,
+    ungovernMinor: 10000,
+  },
+  {
+    id: "wartime_surge",
+    shortLabel: "Wartime Surge",
+    summary: "Double wartime die quotas (128/32/8 monthly dies) with streamlined 7.5% integration.",
+    coreMinor: [280000, 720000, 2200000],
+    monthlyDies: [128, 32, 8],
+    integrationPermille: 75,
+    fittingMinor: REQUIRED_FITTING_MINOR,
+    ungovernMinor: 15000,
+  },
+  {
+    id: "frontier_ration",
+    shortLabel: "Frontier Ration",
+    summary: "Scarce frontier quotas (32/8/2 monthly dies) with higher margins and 15% integration.",
+    coreMinor: [360000, 960000, 3200000],
+    monthlyDies: [32, 8, 2],
+    integrationPermille: 150,
+    fittingMinor: REQUIRED_FITTING_MINOR,
+    ungovernMinor: 25000,
+  },
+];
+
+const STANDARD_DIE_CHAIN = [
+  [
+    { good: "instrument_boards", units: 1 },
+    { good: "strategic_ore", units: 1 },
+  ],
+  [
+    { good: "instrument_boards", units: 2 },
+    { good: "strategic_ore", units: 1 },
+  ],
+  [
+    { good: "instrument_boards", units: 4 },
+    { good: "strategic_ore", units: 2 },
+  ],
+];
+
+/** Apply a canonical zero-warning governed hardware catalogue preset to a rules-pack entry. */
+export function applyGovernedHardwarePreset(
+  doc: JsonValue,
+  entryId: string,
+  presetId: GovernedHardwarePresetId | string,
+): JsonValue {
+  const preset = GOVERNED_HARDWARE_PRESETS.find((p) => p.id === presetId);
+  if (!preset || !isRecord(doc) || !isRecord(doc.entries)) return doc;
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = clone.entries as Record<string, Record<string, unknown>>;
+  const entry = entries[entryId];
+  if (!entry || !isRecord(entry.def)) return doc;
+  const def = entry.def;
+  def.scale = 2;
+  def.tank = typeof def.tank === "string" && def.tank.trim() ? def.tank : "tacsim.unit.line_tank";
+  def.tank_minor = REQUIRED_TANK_MINOR;
+  def.core_minor = [...preset.coreMinor];
+  def.monthly_dies = [...preset.monthlyDies];
+  def.integration_permille = preset.integrationPermille;
+  def.fitting_minor = preset.fittingMinor;
+  def.ungovern_minor = preset.ungovernMinor;
+  def.die_chain = JSON.parse(JSON.stringify(STANDARD_DIE_CHAIN));
+  return clone as JsonValue;
+}
+
+export type HardwareRecipePresetId = "integrate" | "refit" | "ungovern";
+
+export interface HardwareRecipePreset {
+  id: HardwareRecipePresetId;
+  shortLabel: string;
+  label: string;
+  process: HardwareRecipePresetId;
+  workUnits: [number, number, number];
+}
+
+export const HARDWARE_RECIPE_PRESETS: readonly HardwareRecipePreset[] = [
+  {
+    id: "integrate",
+    shortLabel: "Integrate",
+    label: "Certified governed core integration",
+    process: "integrate",
+    workUnits: [24, 48, 96],
+  },
+  {
+    id: "refit",
+    shortLabel: "Refit",
+    label: "Governed line-tank core fitting",
+    process: "refit",
+    workUnits: [1, 2, 4],
+  },
+  {
+    id: "ungovern",
+    shortLabel: "Ungovern",
+    label: "Core fitting without the governor",
+    process: "ungovern",
+    workUnits: [1, 2, 4],
+  },
+];
+
+/** Apply a canonical zero-warning `hardware_recipe` preset to a rules-pack entry. */
+export function applyHardwareRecipePreset(
+  doc: JsonValue,
+  entryId: string,
+  presetId: HardwareRecipePresetId | string,
+): JsonValue {
+  const preset = HARDWARE_RECIPE_PRESETS.find((p) => p.id === presetId);
+  if (!preset || !isRecord(doc) || !isRecord(doc.entries)) return doc;
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = clone.entries as Record<string, Record<string, unknown>>;
+  const entry = entries[entryId];
+  if (!entry || !isRecord(entry.def)) return doc;
+  entry.def.label = preset.label;
+  entry.def.process = preset.process;
+  entry.def.work_units = [...preset.workUnits];
+  return clone as JsonValue;
+}
+
+export interface GovernedFabFeedstockRow {
+  good: string;
+  totalUnits: number;
+}
+
+export interface GovernedFabMonthReport {
+  utilizationPct: number;
+  totalDiesProduced: number;
+  fullLancesOutfitted: number;
+  grossRevenueCr: number;
+  materialSpendCr: number;
+  integrationFeesCr: number;
+  netFabProfitCr: number;
+  blendedMarginPct: number;
+  feedstock: GovernedFabFeedstockRow[];
+}
+
+/**
+ * Simulate one monthly governed-hardware fab cycle across Classes I–III at a given
+ * quota utilization %, returning total dies, lances outfitted, feedstock demand,
+ * gross revenue, integration fees, net fab profit, and blended margin %.
+ */
+export function simulateGovernedFabMonth(
+  def: Record<string, unknown>,
+  goods: GoodCatalogEntry[] = [],
+  utilizationPct = 100,
+): GovernedFabMonthReport {
+  const utilPct = Math.max(10, Math.min(100, Math.round(utilizationPct)));
+  const hw = analyzeGovernedHardware(def, goods);
+  let totalDiesProduced = 0;
+  let grossRevenueCr = 0;
+  let materialSpendCr = 0;
+  let integrationFeesCr = 0;
+  const feedstockMap = new Map<string, number>();
+
+  for (const tier of hw.tiers) {
+    const produced = Math.floor((Math.max(0, tier.monthlyDies) * utilPct) / 100);
+    totalDiesProduced += produced;
+    grossRevenueCr += produced * tier.corePriceCr;
+    materialSpendCr += produced * tier.materialCostCr;
+    integrationFeesCr += produced * tier.integrationFeeCr;
+    for (const line of tier.dieChain) {
+      if (!line.good || line.units <= 0) continue;
+      feedstockMap.set(line.good, (feedstockMap.get(line.good) ?? 0) + produced * line.units);
+    }
+  }
+
+  const roundedGross = roundAwayFromZero(grossRevenueCr * 100) / 100;
+  const roundedMat = roundAwayFromZero(materialSpendCr * 100) / 100;
+  const roundedInt = roundAwayFromZero(integrationFeesCr * 100) / 100;
+  const netFabProfitCr = roundAwayFromZero((roundedGross - roundedMat) * 100) / 100;
+  const blendedMarginPct =
+    roundedGross > 0 ? roundAwayFromZero((netFabProfitCr / roundedGross) * 1000) / 10 : 0;
+  const feedstock: GovernedFabFeedstockRow[] = [...feedstockMap.entries()]
+    .sort(([a], [b]) => compareOrdinal(a, b))
+    .map(([good, totalUnits]) => ({ good, totalUnits }));
+
+  return {
+    utilizationPct: utilPct,
+    totalDiesProduced,
+    fullLancesOutfitted: Math.floor(totalDiesProduced / 4),
+    grossRevenueCr: roundedGross,
+    materialSpendCr: roundedMat,
+    integrationFeesCr: roundedInt,
+    netFabProfitCr,
+    blendedMarginPct,
+    feedstock,
+  };
+}

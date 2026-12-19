@@ -1430,5 +1430,57 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_GovernedHardwareFabSimAndConductPresets_ApplyCleanly()
+        {
+            var host = new GameObject("GovHwConductHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                var cat = ContentStudioCatalog.Empty();
+                cat.Goods.Add(new StudioGoodEntry { Id = "instrument_boards", Stowage = "stow.bulk", ReferenceMajor = 900 });
+                cat.Goods.Add(new StudioGoodEntry { Id = "strategic_ore", Stowage = "stow.ore", ReferenceMajor = 600 });
+
+                var hwDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.hardware"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.hardware.catalogue"": { ""kind"": ""hardware_catalogue"", ""def"": {} },
+                        ""tacsim.hardware.recipe"": { ""kind"": ""hardware_recipe"", ""def"": {} }
+                    }
+                }");
+                view.Refresh(hwDoc, "tacsim.hardware.catalogue", cat);
+                view.TriggerAction(2); // concord_standard
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "tacsim.hardware.catalogue", cat);
+                Assert.IsNotNull(view.LastGovernedFabMonth);
+                Assert.AreEqual(84, view.LastGovernedFabMonth.TotalDiesProduced);
+                Assert.AreEqual(63.4, view.LastGovernedFabMonth.BlendedMarginPct, 0.01);
+
+                view.SetHardwareFabUtilization(50);
+                Assert.AreEqual(42, view.LastGovernedFabMonth.TotalDiesProduced);
+
+                committed = null;
+                view.Refresh(hwDoc, "tacsim.hardware.recipe", cat);
+                view.TriggerAction(2); // integrate
+                Assert.IsNotNull(committed);
+                Assert.AreEqual("integrate", committed["entries"]["tacsim.hardware.recipe"]["def"].Str("process", ""));
+
+                committed = null;
+                var conductDoc = JsonNode.Parse(@"{ ""format"": 1, ""name"": ""safe_conduct.ground.v1"", ""ground"": ""tacsim.arena.proving_ground"", ""cases"": [""convoy""], ""escort_cases"": [""convoy""], ""transit_cases"": [""convoy""] }");
+                view.Refresh(conductDoc, string.Empty, cat);
+                view.TriggerAction(4); // contested_corridor
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, string.Empty, cat);
+                Assert.AreEqual(8, view.LastProvingConductReport.EscortCount);
+                Assert.AreEqual(7, view.LastProvingConductReport.SeedCount);
+                Assert.AreEqual(240, view.LastProvingConductReport.MaximumS);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

@@ -110,4 +110,29 @@ describe("CatalogStudio RelayService & ProvingConduct views", () => {
     );
     expect(onChange).toHaveBeenCalledTimes(1);
   });
+
+  it("applies safe-conduct convoy doctrine presets", async () => {
+    const onChange = vi.fn();
+    const { getByRole } = render(CatalogStudio, {
+      props: {
+        documentJson: CONDUCT_DOC,
+        catalog: emptyCatalog(),
+        onChange,
+      },
+    });
+    await fireEvent.click(getByRole("button", { name: "Contested Run" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]![0] as {
+      maximum_ms: number;
+      seeds: number[];
+      escort_cases: string[];
+      transit_cases: string[];
+      cargo: { commodity: string };
+    };
+    expect(updated.maximum_ms).toBe(240000);
+    expect(updated.seeds).toHaveLength(7);
+    expect(updated.escort_cases).toHaveLength(8);
+    expect(updated.transit_cases).toHaveLength(8);
+    expect(updated.cargo.commodity).toBe("industrial_parts");
+  });
 });
