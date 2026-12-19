@@ -45,6 +45,7 @@
   import ResolutionAmmoCorePlantStudio from "./ResolutionAmmoCorePlantStudio.svelte";
   import ArenaStudio from "./ArenaStudio.svelte";
   import RelayServiceAndConductStudio from "./RelayServiceAndConductStudio.svelte";
+  import MindEnvelopeStudio from "./MindEnvelopeStudio.svelte";
 
   let {
     documentJson,
@@ -2414,64 +2415,8 @@
         ></textarea>
       </label>
     </div>
-  {:else if shape === "mind_manifest" && documentJson && typeof documentJson === "object"}
-    {@const man = documentJson as Record<string, unknown>}
-    <div class="inspector-pane">
-      <div class="inspector-head">
-        <h4>Mind Doctrine Manifest: {String(man.name ?? "Unnamed")}</h4>
-        <span class="kind-pill accent">Class {String(man.rated_class ?? "I")}</span>
-      </div>
-      <div class="field-grid">
-        <label class="field-label">
-          <span>Doctrine Name</span>
-          <input
-            type="text"
-            value={String(man.name ?? "")}
-            oninput={(e) =>
-              onChange({ ...man, name: (e.currentTarget as HTMLInputElement).value } as JsonValue)}
-          />
-        </label>
-        <label class="field-label">
-          <span>Role</span>
-          <input
-            type="text"
-            value={String(man.role ?? "combat")}
-            oninput={(e) =>
-              onChange({ ...man, role: (e.currentTarget as HTMLInputElement).value } as JsonValue)}
-          />
-        </label>
-        <label class="field-label">
-          <span>Rated Core Class</span>
-          <select
-            value={String(man.rated_class ?? "I")}
-            onchange={(e) => {
-              const cls = (e.currentTarget as HTMLSelectElement).value;
-              const ceiling = cls === "III" ? 4500 : cls === "II" ? 3000 : 1500;
-              onChange({ ...man, rated_class: cls, ops_ceiling: ceiling } as JsonValue);
-            }}
-          >
-            <option value="I">Class I (1,500 ops)</option>
-            <option value="II">Class II (3,000 ops)</option>
-            <option value="III">Class III (4,500 ops)</option>
-          </select>
-        </label>
-        <label class="field-label">
-          <span>Ops Ceiling</span>
-          <input
-            type="number"
-            min="250"
-            max="4500"
-            step="250"
-            value={Number(man.ops_ceiling ?? 1500)}
-            oninput={(e) =>
-              onChange({
-                ...man,
-                ops_ceiling: Math.max(250, Number((e.currentTarget as HTMLInputElement).value) || 250),
-              } as JsonValue)}
-          />
-        </label>
-      </div>
-    </div>
+  {:else if (shape === "mind_envelope" || shape === "mind_manifest") && documentJson && typeof documentJson === "object"}
+    <MindEnvelopeStudio {documentJson} {shape} {onChange} />
   {:else if (shape === "raiders_table" || shape === "proving_scenarios" || shape === "picket_cast") && documentJson}
     <EncounterStudio {documentJson} {shape} {onChange} />
   {:else if (shape === "relay_service" || shape === "proving_conduct") && documentJson}

@@ -61,6 +61,8 @@ namespace TacSim.UI
         public StudioArenaReport LastArenaReport { get; private set; }
         public StudioRelayServiceReport LastRelayServiceReport { get; private set; }
         public StudioProvingConductReport LastProvingConductReport { get; private set; }
+        public StudioMindEnvelopeReport LastMindEnvelopeReport { get; private set; }
+        public StudioDoctrineManifestReport LastDoctrineManifestReport { get; private set; }
         public StudioPowerPlantAnalysis LastPowerPlantAnalysis { get; private set; }
 
         public TacSimComponentStudioView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
@@ -131,6 +133,12 @@ namespace TacSim.UI
                     break;
                 case ComponentDocShape.ProvingConduct:
                     RenderProvingConduct(bars);
+                    break;
+                case ComponentDocShape.MindEnvelope:
+                    RenderMindEnvelope(bars);
+                    break;
+                case ComponentDocShape.MindManifest:
+                    RenderMindManifest(bars);
                     break;
                 default:
                     if (_headerText != null) _headerText.text = "Component Document";
@@ -238,6 +246,12 @@ namespace TacSim.UI
                 else if (slot == 2) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustCabTemplateLogistics(_doc, _entryId, "berths", -1L, 1L), $"Reduced berths on {_entryId}.");
                 else if (slot == 3) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustCabTemplateLogistics(_doc, _entryId, "payload_ceiling_kg", 50L, 50L), $"Increased payload ceiling on {_entryId}.");
                 else if (slot == 4) _onCommitDoc?.Invoke(TacSimComponentStudioModel.AdjustCabTemplateLogistics(_doc, _entryId, "payload_ceiling_kg", -50L, 50L), $"Reduced payload ceiling on {_entryId}.");
+            }
+            else if (_shape == ComponentDocShape.MindEnvelope && slot == 1)
+            {
+                var fixedDoc = TacSimMindEnvelopeModel.ClampAndSyncPresets(_doc, out int count);
+                if (count > 0)
+                    _onCommitDoc?.Invoke(fixedDoc, $"Clamped & synced {count} preset parameter(s).");
             }
         }
 
@@ -544,6 +558,47 @@ namespace TacSim.UI
             bars.Add(("Escort Role", rep.EscortCount / denom, $"{rep.EscortCount} / {rep.TotalCases} cases", new Color(0.24f, 0.74f, 0.42f)));
             bars.Add(("Transit Role", rep.TransitCount / denom, $"{rep.TransitCount} / {rep.TotalCases} cases", new Color(0.28f, 0.62f, 0.94f)));
             _detailText.text = rep.Warnings.Count > 0 ? string.Join("\n", rep.Warnings) : "All safe-conduct cases covered with valid seeds.";
+            SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+        }
+
+        private void RenderMindEnvelope(List<(string label, float pct, string value, Color color)> bars)
+        {
+            var rep = TacSimMindEnvelopeModel.AnalyzeEnvelope(_doc);
+            LastMindEnvelopeReport = rep;
+            string activePreset = rep.PresetNames.Count > 0 ? rep.PresetNames[0] : string.Empty;
+            _headerText.text = $"Mind Doctrine Envelope (Class {rep.DeclaredClass})  [Integrity {rep.Score}%]";
+            _telemetryText.text = $"Controls: {rep.Fields.Count} ({rep.SectionCount} sections)  |  Presets: {string.Join(", ", rep.PresetNames)}  |  ABI: {rep.MindAbi}";
+            _chartTitleText.text = string.IsNullOrEmpty(activePreset) ? "ENVELOPE DEFAULTS" : $"PRESET '{activePreset}' CONTROL DECK";
+            Dictionary<string, JsonNode> activeMap = !string.IsNullOrEmpty(activePreset) && rep.Presets.TryGetValue(activePreset, out var m) ? m : null;
+            for (int i = 0; i < rep.Fields.Count && bars.Count < MaxBars; i++)
+            {
+                var f = rep.Fields[i];
+                JsonNode val = activeMap != null && activeMap.TryGetValue(f.Id, out var v) ? v : f.DefaultValue;
+                float pct = 0.7f;
+                if (f.Kind == "slider" && f.Max > f.Min && val != null && (val.Kind == JsonKind.Int || val.Kind == JsonKind.Float))
+                    pct = (float)Math.Max(0.05, Math.Min(1.0, (val.AsDouble() - f.Min) / (f.Max - f.Min)));
+                else if (f.Kind == "toggle")
+                    pct = val != null && val.AsBool() ? 1f : 0.15f;
+                bars.Add((f.Label, pct, TacSimMindEnvelopeModel.FormatValue(f, val), new Color(0.28f, 0.62f, 0.94f)));
+            }
+            _detailText.text = rep.Findings.Count > 0
+                ? $"Findings ({rep.ErrorCount} err, {rep.WarningCount} warn): {rep.Findings[0].Message}"
+                : "All envelope bounds, choices, and presets verified.";
+            SetActionLabels("Clamp & Sync", "Inspect", "Inspect", "Inspect");
+        }
+
+        private void RenderMindManifest(List<(string label, float pct, string value, Color color)> bars)
+        {
+            var rep = TacSimMindEnvelopeModel.AnalyzeDoctrineManifest(_doc);
+            LastDoctrineManifestReport = rep;
+            _headerText.text = $"Mind Doctrine Manifest: {rep.Name} (Class {rep.DeclaredClass})";
+            _telemetryText.text = $"Ops Ceiling: {rep.OpsCeiling}  |  Profiles: {rep.ProfileCount}  |  Functions: {rep.FunctionCount}  |  Memory Keys: {rep.MemoryKeyCount}";
+            _chartTitleText.text = "DOCTRINE MANIFEST FOOTPRINT";
+            long cap = rep.DeclaredClass == "III" ? 4500L : rep.DeclaredClass == "II" ? 3000L : 1500L;
+            bars.Add(("Ops Budget", (float)Math.Min(1.0, (double)rep.OpsCeiling / cap), $"{rep.OpsCeiling} / {cap} ops", rep.OpsCeiling > cap ? new Color(0.84f, 0.25f, 0.25f) : new Color(0.24f, 0.74f, 0.42f)));
+            bars.Add(("Functions", (float)Math.Min(1.0, rep.FunctionCount / 20.0), $"{rep.FunctionCount} fn", new Color(0.28f, 0.62f, 0.94f)));
+            bars.Add(("Memory Keys", (float)Math.Min(1.0, rep.MemoryKeyCount / 64.0), $"{rep.MemoryKeyCount} / 64 keys", new Color(0.56f, 0.44f, 0.92f)));
+            _detailText.text = rep.Warnings.Count > 0 ? string.Join("\n", rep.Warnings) : $"ABI: {rep.MindAbi}  |  Source: {rep.SourceBytes} B";
             SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
         }
 

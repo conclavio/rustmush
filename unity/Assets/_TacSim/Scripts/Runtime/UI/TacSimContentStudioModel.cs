@@ -32,7 +32,9 @@ namespace TacSim.UI
         ProvingScenarios = 9,
         PicketCast = 10,
         RelayService = 11,
-        ProvingConduct = 12
+        ProvingConduct = 12,
+        MindEnvelope = 13,
+        MindManifest = 14
     }
 
     public sealed class StudioPortEntry
@@ -1744,6 +1746,11 @@ namespace TacSim.UI
                 return ComponentDocShape.RelayService;
             if (doc["cases"].IsArray && doc["escort_cases"].IsArray && doc["transit_cases"].IsArray)
                 return ComponentDocShape.ProvingConduct;
+            if (doc["schema"].IsObject && doc["schema"]["sections"].IsArray)
+                return ComponentDocShape.MindEnvelope;
+            if (!string.IsNullOrEmpty(doc.Str("name", string.Empty))
+                && (doc["ops_ceiling"].Kind == JsonKind.Int || doc["ops_ceiling"].Kind == JsonKind.Float || (!string.IsNullOrEmpty(doc.Str("source_sha256", string.Empty)) && doc["functions"].IsArray)))
+                return ComponentDocShape.MindManifest;
             return ComponentDocShape.Unknown;
         }
 
