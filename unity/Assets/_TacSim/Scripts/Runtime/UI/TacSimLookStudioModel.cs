@@ -940,5 +940,269 @@ namespace TacSim.UI
 
             return fixedCount;
         }
+
+        public static readonly IReadOnlyList<(string Id, string Label, string View)> DollArchetypeStamps = new[]
+        {
+            ("line_tank", "Line Tank (Top 14x8)", "top"),
+            ("heavy_walker", "Biped Walker (Upright 12x11)", "upright"),
+            ("freighter_hull", "Freighter Ship (Top 12x10)", "top"),
+            ("gunship_corvette", "Armed Corvette (Top 14x10)", "top"),
+            ("fixed_turret", "Turret Emplacement (Top 10x10)", "top"),
+        };
+
+        public static StudioDollModel BuildArchetypeDoll(string stampId)
+        {
+            if (string.Equals(stampId, "heavy_walker", StringComparison.Ordinal))
+                return BuildStarterDoll("upright");
+            if (string.Equals(stampId, "freighter_hull", StringComparison.Ordinal))
+            {
+                var d = new StudioDollModel { View = "top", Width = 12, Height = 10 };
+                d.Rows.AddRange(new[]
+                {
+                    "....FFFF....",
+                    "...FBBBBF...",
+                    "..FLCCCCRF..",
+                    ".ALCCCCCCRA.",
+                    ".ALCCCCCCRA.",
+                    ".ALCCCCCCRA.",
+                    ".ALCCCCCCRA.",
+                    "..LDDDDDDR..",
+                    "..LDDDDDDR..",
+                    "...EEEEEE...",
+                });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'F', Section = "hull", Facet = "front" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'B', Section = "bridge" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'L', Section = "hull", Facet = "left" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'R', Section = "hull", Facet = "right" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'C', Section = "cargo" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'A', Section = "radiator" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'D', Section = "drive" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'E', Section = "hull", Facet = "rear" });
+                return d;
+            }
+            if (string.Equals(stampId, "gunship_corvette", StringComparison.Ordinal))
+            {
+                var d = new StudioDollModel { View = "top", Width = 14, Height = 10 };
+                d.Rows.AddRange(new[]
+                {
+                    "......FF......",
+                    ".....FFFF.....",
+                    "....WFFFFW....",
+                    "...WLBBBBRW...",
+                    "..WWLHHHHRWW..",
+                    "..LHHHHHHHHR..",
+                    "..LHHDDDDHHR..",
+                    "...LDDDDDDR...",
+                    "....LEEEER....",
+                    ".....EEEE.....",
+                });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'F', Section = "hull", Facet = "front" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'W', Section = "weapons" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'B', Section = "bridge" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'L', Section = "hull", Facet = "left" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'R', Section = "hull", Facet = "right" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'H', Section = "hull" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'D', Section = "drive" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'E', Section = "hull", Facet = "rear" });
+                return d;
+            }
+            if (string.Equals(stampId, "fixed_turret", StringComparison.Ordinal))
+            {
+                var d = new StudioDollModel { View = "top", Width = 10, Height = 10 };
+                d.Rows.AddRange(new[]
+                {
+                    "...FFFF...",
+                    "..FTTTTF..",
+                    ".LTTTTTTR.",
+                    ".LTTGGTTR.",
+                    ".LTGPPGTR.",
+                    ".LTGPPGTR.",
+                    ".LTTGGTTR.",
+                    ".LTTTTTTR.",
+                    "..BTTTTB..",
+                    "...BBBB...",
+                });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'F', Section = "hull", Facet = "front" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'B', Section = "hull", Facet = "rear" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'L', Section = "hull", Facet = "left" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'R', Section = "hull", Facet = "right" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'T', Section = "turret" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'G', Section = "gun" });
+                d.Legend.Add(new StudioDollLegendEntry { Glyph = 'P', Section = "power" });
+                return d;
+            }
+            var tank = new StudioDollModel { View = "top", Width = 14, Height = 8 };
+            tank.Rows.AddRange(new[]
+            {
+                "ll.FFFFFFFF.rr",
+                "ll.LHHHHHHR.rr",
+                "ll.LHTTTTHR.rr",
+                "ll.LHTTTTHR.rr",
+                "ll.LHTTTTHR.rr",
+                "ll.LHEEEEHR.rr",
+                "ll.LHEEEEHR.rr",
+                "ll.BBBBBBBB.rr",
+            });
+            tank.Legend.Add(new StudioDollLegendEntry { Glyph = 'F', Section = "hull", Facet = "front" });
+            tank.Legend.Add(new StudioDollLegendEntry { Glyph = 'B', Section = "hull", Facet = "rear" });
+            tank.Legend.Add(new StudioDollLegendEntry { Glyph = 'L', Section = "hull", Facet = "left" });
+            tank.Legend.Add(new StudioDollLegendEntry { Glyph = 'R', Section = "hull", Facet = "right" });
+            tank.Legend.Add(new StudioDollLegendEntry { Glyph = 'H', Section = "hull" });
+            tank.Legend.Add(new StudioDollLegendEntry { Glyph = 'T', Section = "turret" });
+            tank.Legend.Add(new StudioDollLegendEntry { Glyph = 'E', Section = "engine" });
+            tank.Legend.Add(new StudioDollLegendEntry { Glyph = 'l', Section = "left_track" });
+            tank.Legend.Add(new StudioDollLegendEntry { Glyph = 'r', Section = "right_track" });
+            return tank;
+        }
+
+        private static string MirrorSideToken(string section)
+        {
+            if (string.IsNullOrEmpty(section)) return string.Empty;
+            if (section.StartsWith("left_", StringComparison.Ordinal)) return "right_" + section.Substring(5);
+            if (section.StartsWith("right_", StringComparison.Ordinal)) return "left_" + section.Substring(6);
+            if (section.StartsWith("port_", StringComparison.Ordinal)) return "starboard_" + section.Substring(5);
+            if (section.StartsWith("starboard_", StringComparison.Ordinal)) return "port_" + section.Substring(10);
+            return section;
+        }
+
+        private static string MirrorFacetToken(string facet)
+        {
+            string f = (facet ?? string.Empty).Trim();
+            if (string.Equals(f, "left", StringComparison.Ordinal)) return "right";
+            if (string.Equals(f, "right", StringComparison.Ordinal)) return "left";
+            if (string.Equals(f, "port", StringComparison.Ordinal)) return "starboard";
+            if (string.Equals(f, "starboard", StringComparison.Ordinal)) return "port";
+            return f;
+        }
+
+        private static char ExpectedMirrorGlyph(StudioDollModel doll, char glyph)
+        {
+            if (glyph == '.' || glyph == ' ') return '.';
+            StudioDollLegendEntry entry = null;
+            for (int i = 0; i < doll.Legend.Count; i++)
+            {
+                if (doll.Legend[i].Glyph == glyph) { entry = doll.Legend[i]; break; }
+            }
+            if (entry == null) return glyph;
+            string mSec = MirrorSideToken(entry.Section);
+            string mFac = MirrorFacetToken(entry.Facet);
+            string curFac = (entry.Facet ?? string.Empty).Trim();
+            if (!string.Equals(mSec, entry.Section, StringComparison.Ordinal) ||
+                !string.Equals(mFac, curFac, StringComparison.Ordinal))
+            {
+                for (int i = 0; i < doll.Legend.Count; i++)
+                {
+                    var e = doll.Legend[i];
+                    if (string.Equals(e.Section, mSec, StringComparison.Ordinal) &&
+                        string.Equals((e.Facet ?? string.Empty).Trim(), mFac, StringComparison.Ordinal))
+                    {
+                        return e.Glyph;
+                    }
+                }
+            }
+            return glyph;
+        }
+
+        public static StudioDollCoverageReport AnalyzeDollCoverage(StudioDollModel doll)
+        {
+            var rep = new StudioDollCoverageReport();
+            if (doll == null || doll.Width <= 0 || doll.Rows.Count == 0)
+            {
+                rep.SemanticSymmetryPct = 100;
+                return rep;
+            }
+            int w = doll.Width;
+            int h = doll.Rows.Count;
+            rep.TotalGridCells = w * h;
+            var counts = new Dictionary<char, int>();
+            int filled = 0;
+            int symFilled = 0;
+
+            for (int y = 0; y < h; y++)
+            {
+                string row = doll.Rows[y] ?? string.Empty;
+                for (int x = 0; x < w; x++)
+                {
+                    char ch = x < row.Length ? row[x] : '.';
+                    if (ch == '.' || ch == ' ') continue;
+                    filled++;
+                    counts[ch] = counts.TryGetValue(ch, out int prev) ? prev + 1 : 1;
+                    int mx = w - 1 - x;
+                    char mCh = mx < row.Length ? row[mx] : '.';
+                    if (mCh == ExpectedMirrorGlyph(doll, ch)) symFilled++;
+                }
+            }
+
+            rep.TotalFilledCells = filled;
+            rep.FillPct = rep.TotalGridCells > 0 ? (int)Math.Round(filled * 100.0 / rep.TotalGridCells, MidpointRounding.AwayFromZero) : 0;
+            rep.SemanticSymmetryPct = filled > 0 ? (int)Math.Round(symFilled * 100.0 / filled, MidpointRounding.AwayFromZero) : 100;
+            rep.AsymmetricCells = filled - symFilled;
+
+            var legMap = new Dictionary<char, StudioDollLegendEntry>();
+            for (int i = 0; i < doll.Legend.Count; i++) legMap[doll.Legend[i].Glyph] = doll.Legend[i];
+
+            foreach (var kv in counts)
+            {
+                legMap.TryGetValue(kv.Key, out var leg);
+                rep.Sections.Add(new StudioDollSectionCoverageRow
+                {
+                    Glyph = kv.Key,
+                    Section = leg != null ? leg.Section : "(unmapped)",
+                    Facet = leg != null ? leg.Facet : string.Empty,
+                    Cells = kv.Value,
+                    SharePct = filled > 0 ? (int)Math.Round(kv.Value * 100.0 / filled, MidpointRounding.AwayFromZero) : 0,
+                });
+            }
+            rep.Sections.Sort((a, b) =>
+            {
+                int cmp = b.Cells.CompareTo(a.Cells);
+                return cmp != 0 ? cmp : a.Glyph.CompareTo(b.Glyph);
+            });
+            return rep;
+        }
+
+        public static bool MirrorLeftToRight(StudioDollModel doll)
+        {
+            if (doll == null || doll.Width <= 1 || doll.Rows.Count == 0) return false;
+            int w = doll.Width;
+            int half = w / 2;
+            bool changed = false;
+            for (int y = 0; y < doll.Rows.Count; y++)
+            {
+                string r = doll.Rows[y] ?? string.Empty;
+                var chars = new char[w];
+                for (int x = 0; x < w; x++) chars[x] = x < r.Length ? r[x] : '.';
+                for (int x = 0; x < half; x++)
+                {
+                    char mirrored = ExpectedMirrorGlyph(doll, chars[x]);
+                    if (chars[w - 1 - x] != mirrored)
+                    {
+                        chars[w - 1 - x] = mirrored;
+                        changed = true;
+                    }
+                }
+                doll.Rows[y] = new string(chars);
+            }
+            return changed;
+        }
+    }
+
+    public sealed class StudioDollSectionCoverageRow
+    {
+        public char Glyph;
+        public string Section = string.Empty;
+        public string Facet = string.Empty;
+        public int Cells;
+        public int SharePct;
+    }
+
+    public sealed class StudioDollCoverageReport
+    {
+        public int TotalFilledCells;
+        public int TotalGridCells;
+        public int FillPct;
+        public int SemanticSymmetryPct = 100;
+        public int AsymmetricCells;
+        public readonly List<StudioDollSectionCoverageRow> Sections = new List<StudioDollSectionCoverageRow>();
     }
 }

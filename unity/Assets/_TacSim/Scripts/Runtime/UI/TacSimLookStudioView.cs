@@ -49,6 +49,7 @@ namespace TacSim.UI
         public StudioLookSilhouetteAuditReport LastSilhouetteAudit { get; private set; }
         public StudioLookUnitBindingAuditReport LastUnitBindingAudit { get; private set; }
         public StudioSpriteMuzzleAuditReport LastSpriteMuzzleAudit { get; private set; }
+        public StudioDollCoverageReport LastDollCoverageReport { get; private set; }
 
         public TacSimLookStudioView(Transform parent, Font font, Action<JsonNode, string> onMutateDoc)
         {
@@ -244,6 +245,23 @@ namespace TacSim.UI
             _look.Doll = TacSimLookStudioModel.BuildStarterDoll(view);
             ActiveBrushGlyph = _look.Doll.Legend.Count > 0 ? _look.Doll.Legend[0].Glyph : 'F';
             Commit($"Applied {view} starter paper-doll template.");
+        }
+
+        public void ApplyArchetypeStamp(string stampId)
+        {
+            if (_look == null) return;
+            _look.Doll = TacSimLookStudioModel.BuildArchetypeDoll(stampId);
+            ActiveBrushGlyph = _look.Doll.Legend.Count > 0 ? _look.Doll.Legend[0].Glyph : 'F';
+            Commit($"Stamped {stampId} paper-doll archetype.");
+        }
+
+        public bool MirrorLeftToRightDoll()
+        {
+            if (_look == null || _look.Doll == null) return false;
+            bool changed = TacSimLookStudioModel.MirrorLeftToRight(_look.Doll);
+            if (!changed) return false;
+            Commit("Mirrored paper-doll left half onto right half with semantic facet pairs.");
+            return true;
         }
 
         public void TriggerPruneLegend()
@@ -722,7 +740,8 @@ namespace TacSim.UI
             sb.AppendLine($"Validation: {(errCount == 0 ? "PASS" : errCount + " error(s)")}  |  Tool: {ActiveTool}  |  Brush: '{ActiveBrushGlyph}'  |  Mirror X: {(MirrorHorizontal ? "ON" : "OFF")}");
             LastSilhouetteAudit = TacSimLookSilhouetteAuditModel.Audit(_activeDoc, _catalog != null ? _catalog.Models : null);
             LastUnitBindingAudit = TacSimLookStudioModel.AuditUnitBinding(_look, _catalog != null ? _catalog.Units : null);
-            sb.AppendLine($"Readability: {LastSilhouetteAudit.ReadabilityScore}%  |  Unit Binding: {LastUnitBindingAudit.BindingScore}% ({LastUnitBindingAudit.CoveredSections.Count}/{LastUnitBindingAudit.CoveredSections.Count + LastUnitBindingAudit.MissingSections.Count} sections)  |  Doll Fill: {LastSilhouetteAudit.DollFillPct}% (Sym {LastSilhouetteAudit.DollSymmetryPct}%)");
+            LastDollCoverageReport = TacSimLookStudioModel.AnalyzeDollCoverage(_look.Doll);
+            sb.AppendLine($"Readability: {LastSilhouetteAudit.ReadabilityScore}%  |  Unit Binding: {LastUnitBindingAudit.BindingScore}% ({LastUnitBindingAudit.CoveredSections.Count}/{LastUnitBindingAudit.CoveredSections.Count + LastUnitBindingAudit.MissingSections.Count} sections)  |  Doll Fill: {LastSilhouetteAudit.DollFillPct}% (Semantic Sym {LastDollCoverageReport.SemanticSymmetryPct}%)");
             sb.AppendLine($"Units ({_look.Units.Count}): {string.Join(", ", _look.Units)}");
             if (_look.Doll != null)
             {

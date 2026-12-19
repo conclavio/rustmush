@@ -16,6 +16,12 @@ import {
 } from "./corridor-voyage-sim";
 import { analyzeGovernedHardware } from "./hardware-relay-studio";
 import { auditIndustryPack } from "./industry-facility-audit";
+import {
+  analyzeDollCoverage,
+  buildArchetypeDoll,
+  mirrorLeftToRightDoll,
+  paintDollCell,
+} from "./look-editor";
 import { auditLookSilhouette } from "./look-silhouette-audit";
 import { analyzeMindScript } from "./mind-script-editor";
 import {
@@ -570,5 +576,22 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     });
     expect(afterRep.legs).toHaveLength(cvs.expected.afterUpsertLegCount);
     expect(afterRep.profitableLegCount).toBe(cvs.expected.afterUpsertProfitableCount);
+
+    // Look studio archetype stamps, semantic symmetry, and mirror L->R repair parity
+    for (const st of FIXTURE.lookDollStampsAndSymmetry.stamps as Array<{
+      id: string;
+      filledCells: number;
+      semanticSymmetryPct: number;
+    }>) {
+      const doll = buildArchetypeDoll(st.id);
+      const cov = analyzeDollCoverage(doll);
+      expect(cov.totalFilledCells, `stamp=${st.id}`).toBe(st.filledCells);
+      expect(cov.semanticSymmetryPct, `stamp=${st.id}`).toBe(st.semanticSymmetryPct);
+    }
+    const brokenTank = paintDollCell(buildArchetypeDoll("line_tank"), 13, 0, ".", false);
+    expect(analyzeDollCoverage(brokenTank).semanticSymmetryPct).toBeLessThan(100);
+    const repairedTank = mirrorLeftToRightDoll(brokenTank);
+    expect(analyzeDollCoverage(repairedTank).semanticSymmetryPct).toBe(100);
+    expect(repairedTank.rows[0]?.[13]).toBe("r");
   });
 });

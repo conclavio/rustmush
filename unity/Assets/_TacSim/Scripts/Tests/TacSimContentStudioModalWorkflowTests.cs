@@ -664,5 +664,49 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void LookStudioView_ArchetypeStampsAndSemanticMirrorRepair_MatchWebParity()
+        {
+            var host = new GameObject("LookArchetypeStampHost");
+            try
+            {
+                JsonNode latest = null;
+                var view = new TacSimLookStudioView(host.transform, null, (d, _) => latest = d);
+                var lookDoc = JsonNode.Parse(@"{
+                    ""units"": [""tacsim.unit.line_tank""],
+                    ""label"": ""Line Tank"",
+                    ""short"": ""TK"",
+                    ""size_cm"": [700, 250],
+                    ""doll"": {
+                        ""view"": ""top"",
+                        ""rows"": [""..FF.."", ""LHHHH."", ""..BB..""],
+                        ""legend"": {
+                            ""F"": { ""section"": ""hull"", ""facet"": ""front"" },
+                            ""B"": { ""section"": ""hull"", ""facet"": ""rear"" },
+                            ""L"": { ""section"": ""hull"", ""facet"": ""left"" },
+                            ""R"": { ""section"": ""hull"", ""facet"": ""right"" },
+                            ""H"": { ""section"": ""hull"" }
+                        }
+                    }
+                }");
+                view.Refresh(lookDoc, ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastDollCoverageReport);
+                Assert.Less(view.LastDollCoverageReport.SemanticSymmetryPct, 100);
+                Assert.IsTrue(view.MirrorLeftToRightDoll());
+                Assert.AreEqual(100, view.LastDollCoverageReport.SemanticSymmetryPct);
+                Assert.AreEqual("LHHHHR", latest["doll"]["rows"][1].AsString(""));
+                StringAssert.Contains("Semantic Sym 100%", view.SummaryText);
+
+                view.ApplyArchetypeStamp("freighter_hull");
+                Assert.AreEqual(10, latest["doll"]["rows"].Count);
+                Assert.AreEqual("cargo", latest["doll"]["legend"]["C"].Str("section", ""));
+                Assert.AreEqual(100, view.LastDollCoverageReport.SemanticSymmetryPct);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

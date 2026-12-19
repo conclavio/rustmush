@@ -5,19 +5,24 @@
   import type { CatalogData, ModelCatalogEntry } from "$lib/content/store";
   import SpriteSheetEditor from "./SpriteSheetEditor.svelte";
   import {
+    analyzeDollCoverage,
     applyUnitLookToDoc,
     auditLookUnitBinding,
+    buildArchetypeDoll,
     buildStarterDoll,
     buildUnitFittedDoll,
     computeUnitLookCoverage,
     countDollGlyphs,
+    DOLL_ARCHETYPE_STAMPS,
     DOLL_MAX_H,
     DOLL_MAX_W,
+    type DollArchetypeStampId,
     dollCellColor,
     type DollLegendEntry,
     type DollViewKind,
     flipDollHorizontal,
     floodFillDoll,
+    mirrorLeftToRightDoll,
     paintDollCell,
     parseUnitLook,
     pruneUnusedLegend,
@@ -48,6 +53,7 @@
 
   let activeSubMode = $state<"doll" | "sprites">("doll");
   let dollTool = $state<"paint" | "fill" | "eyedropper">("paint");
+  let selectedStampId = $state<DollArchetypeStampId>("freighter_hull");
   let activeGlyph = $state<string>("F");
   let mirrorSymmetry = $state<boolean>(true);
   let damagePreviewPct = $state<number>(0);
@@ -64,6 +70,7 @@
   const issues = $derived(look ? validateUnitLook(look, catalog.models) : []);
   const errorCount = $derived(issues.filter((i) => i.severity === "error").length);
   const glyphCounts = $derived(look?.doll ? countDollGlyphs(look.doll) : {});
+  const dollCoverage = $derived(analyzeDollCoverage(look?.doll ?? null));
   const coverage = $derived(computeUnitLookCoverage(catalog));
   const silhouetteAudit = $derived(
     documentJson ? auditLookSilhouette(documentJson, catalog.models) : null,
@@ -134,6 +141,21 @@
   function handleFlipDollHorizontal(): void {
     if (!look?.doll) return;
     commit({ ...look, doll: flipDollHorizontal(look.doll) }, "Flipped paper-doll horizontally.");
+  }
+
+  function handleMirrorLeftToRight(): void {
+    if (!look?.doll) return;
+    commit(
+      { ...look, doll: mirrorLeftToRightDoll(look.doll) },
+      "Mirrored paper-doll left half onto right half with semantic facet pairs.",
+    );
+  }
+
+  function handleApplyArchetypeStamp(): void {
+    if (!look) return;
+    const stamped = buildArchetypeDoll(selectedStampId);
+    activeGlyph = stamped.legend[0]?.glyph ?? "F";
+    commit({ ...look, doll: stamped }, `Stamped ${selectedStampId} paper-doll archetype.`);
   }
 
   function handleResize(nextW: number, nextH: number): void {
@@ -466,6 +488,16 @@
         <header class="panel-head">
           <h4>Damage Paper-Doll Pixel Painter</h4>
           <div class="head-controls">
+            <select
+              class="stamp-select"
+              aria-label="Paper-doll archetype stamp"
+              bind:value={selectedStampId}
+            >
+              {#each DOLL_ARCHETYPE_STAMPS as st (st.id)}
+                <option value={st.id}>{st.label}</option>
+              {/each}
+            </select>
+            <button type="button" onclick={handleApplyArchetypeStamp}>Stamp Archetype</button>
             <button type="button" onclick={() => handleStarterTemplate("top")}>
               Top Chassis Template
             </button>
@@ -558,6 +590,13 @@
               <button type="button" title="Shift doll up 1 cell" onclick={() => handleShiftDoll(0, -1)}>↑</button>
               <button type="button" title="Shift doll down 1 cell" onclick={() => handleShiftDoll(0, 1)}>↓</button>
               <button type="button" onclick={handleFlipDollHorizontal}>Flip H</button>
+              <button
+                type="button"
+                title="Mirror left half to right half with semantic left/right facet pairs"
+                onclick={handleMirrorLeftToRight}
+              >
+                Mirror L→R
+              </button>
             </div>
             <label class="dmg-slider">
               <span>Damage Preview: {damagePreviewPct}%</span>
@@ -622,6 +661,45 @@
                 </button>
               {/each}
             {/each}
+          </div>
+
+          <div class="coverage-heatmap" data-testid="doll-coverage-heatmap">
+            <div class="cov-head">
+              <strong>
+                Facet Coverage: {dollCoverage.fillPct}% ({dollCoverage.totalFilledCells}/{dollCoverage.totalGridCells} cells)
+              </strong>
+              <span class="cov-sym" class:asym={dollCoverage.semanticSymmetryPct < 100}>
+                Semantic Symmetry: {dollCoverage.semanticSymmetryPct}%
+                {#if dollCoverage.asymmetricCells > 0}
+                  ({dollCoverage.asymmetricCells} asymmetric)
+                {/if}
+              </span>
+            </div>
+            {#if dollCoverage.sections.length > 0}
+              <div class="cov-bar" role="presentation">
+                {#each dollCoverage.sections as sec (sec.glyph)}
+                  {@const lIdx = legendIndexFor(sec.glyph)}
+                  <div
+                    class="cov-seg"
+                    style:width={`${Math.max(2, sec.sharePct)}%`}
+                    style:background={lIdx >= 0 ? dollCellColor(lIdx, 0) : "#8b2635"}
+                    title={`${sec.glyph}: ${sec.section}${sec.facet ? "." + sec.facet : ""} (${sec.cells} cells, ${sec.sharePct}%)`}
+                  ></div>
+                {/each}
+              </div>
+              <div class="cov-pills">
+                {#each dollCoverage.sections as sec (sec.glyph)}
+                  <button
+                    type="button"
+                    class="cov-pill"
+                    class:active-pill={activeGlyph === sec.glyph}
+                    onclick={() => (activeGlyph = sec.glyph)}
+                  >
+                    <code>{sec.glyph}</code> {sec.section}{sec.facet ? `.${sec.facet}` : ""} · {sec.sharePct}%
+                  </button>
+                {/each}
+              </div>
+            {/if}
           </div>
 
           <div class="legend-editor">
@@ -1244,6 +1322,77 @@
 
   .tool-pills button.active-tool {
     background: rgba(88, 166, 255, 0.22);
+    border-color: #58a6ff;
+    color: #ffffff;
+  }
+
+  .stamp-select {
+    background: #161b22;
+    color: #c9d1d9;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+
+  .coverage-heatmap {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 7px 8px;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    font-size: 11px;
+  }
+
+  .cov-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .cov-sym {
+    color: #7ee787;
+    font-weight: 600;
+  }
+
+  .cov-sym.asym {
+    color: #f0b72f;
+  }
+
+  .cov-bar {
+    display: flex;
+    width: 100%;
+    height: 8px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: #161b22;
+  }
+
+  .cov-seg {
+    height: 100%;
+  }
+
+  .cov-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .cov-pill {
+    background: #161b22;
+    color: #c9d1d9;
+    border: 1px solid #30363d;
+    border-radius: 999px;
+    padding: 2px 7px;
+    font-size: 10px;
+    cursor: pointer;
+  }
+
+  .cov-pill.active-pill {
     border-color: #58a6ff;
     color: #ffffff;
   }
