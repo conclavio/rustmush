@@ -1,5 +1,7 @@
-// Pure DOM-free C# parity Content Creation Wizards for Stations (+ companion Cast NPCs),
-// Ships & Combat Units, and Components/Recipes (Content Studio PR 11).
+// Pure DOM-free C# parity Content Creation Wizards for Stations (+ companion Cast NPCs &
+// optional Region Biome pack), Ships & Combat Units, and Components/Recipes.
+// Generates engine-valid JSON ready to edit visually, pass every Content Studio auditor
+// at 100%, and stage into a source-tree PR.
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -54,17 +56,27 @@ namespace TacSim.UI
             string rawName,
             string archetype = "orbital_hub",
             int decks = 2,
-            bool includeStarterCast = true)
+            bool includeStarterCast = true,
+            bool includeRegionPack = false)
         {
             string slug = SanitizeSlug(rawSlug, "new_station");
             string stationName = string.IsNullOrWhiteSpace(rawName) ? slug : rawName.Trim();
             int deckCount = Math.Max(1, Math.Min(3, decks));
             string packId = "neighborhood." + slug;
             string repoPath = "atlas/neighborhood." + slug + ".json";
+            string regionId = "region." + slug;
             string structureId = "structure." + slug + "_hub";
+            const string localityId = "locality.main";
+            const string siteId = "site.main";
 
+            bool isSurface = string.Equals(archetype, "mining_outpost", StringComparison.Ordinal);
+            bool isRelay = string.Equals(archetype, "relay_platform", StringComparison.Ordinal);
+            string setting = isSurface ? "surface" : "station";
+            string siteKind = isRelay ? "relay_compound" : (isSurface ? "surface_site" : "site.transit");
+            string localityKind = isRelay ? "facility" : (isSurface ? "outpost" : "port");
+
+            string[] deckNames = GetDeckNames(archetype);
             var floors = JsonNode.NewArray();
-            string[] deckNames = { "Docking Concourse", "Public Exchange Deck", "Command & Registry" };
             for (int d = 0; d < deckCount; d++)
             {
                 var fl = JsonNode.NewObject();
@@ -75,57 +87,104 @@ namespace TacSim.UI
                 floors.Add(fl);
             }
 
+            int totalRooms = 3 + (deckCount > 1 ? 2 : 0) + (deckCount > 2 ? 1 : 0);
             var entries = JsonNode.NewObject();
+
+            // neighborhood entry
+            var nbDef = JsonNode.NewObject();
+            nbDef["name"] = JsonNode.FromString(stationName);
+            nbDef["locality"] = JsonNode.FromString(localityId);
+            nbDef["region"] = JsonNode.FromString(regionId);
+            nbDef["setting"] = JsonNode.FromString(setting);
+            nbDef["representation"] = JsonNode.FromString("authored");
+            nbDef["resolution_cm"] = JsonNode.FromLong(100);
+            nbDef["footprint"] = MakePoly4(90, 90, 215, 135);
+            var hyd = JsonNode.NewObject();
+            hyd["enabled"] = JsonNode.FromBool(false);
+            hyd["max_player_sites"] = JsonNode.FromLong(0);
+            nbDef["hydration"] = hyd;
+            var budget = JsonNode.NewObject();
+            budget["target"] = JsonNode.FromLong(totalRooms);
+            budget["maximum"] = JsonNode.FromLong(totalRooms + 4);
+            nbDef["room_budget"] = budget;
+            entries["neighborhood"] = WrapEntry("neighborhood", nbDef);
+
+            // locality.main entry
+            var locDef = JsonNode.NewObject();
+            locDef["region"] = JsonNode.FromString(regionId);
+            locDef["name"] = JsonNode.FromString(stationName);
+            locDef["kind"] = JsonNode.FromString(localityKind);
+            locDef["footprint"] = MakePoly4(90, 90, 215, 135);
+            entries[localityId] = WrapEntry("locality", locDef);
+
+            // site.main entry
+            var siteDef = JsonNode.NewObject();
+            siteDef["name"] = JsonNode.FromString(stationName);
+            siteDef["site_kind"] = JsonNode.FromString(siteKind);
+            siteDef["footprint"] = MakePoly4(90, 90, 215, 135);
+            entries[siteId] = WrapEntry("site", siteDef);
+
+            // structure entry
             var strDef = JsonNode.NewObject();
             strDef["name"] = JsonNode.FromString(stationName);
-            strDef["setting"] = JsonNode.FromString(archetype == "mining_outpost" ? "surface" : "station");
+            strDef["site"] = JsonNode.FromString(siteId);
+            strDef["setting"] = JsonNode.FromString(setting);
+            strDef["footprint"] = MakePoly4(90, 90, 215, 135);
             strDef["floors"] = floors;
-            var strEntry = JsonNode.NewObject();
-            strEntry["kind"] = JsonNode.FromString("structure");
-            strEntry["def"] = strDef;
-            entries[structureId] = strEntry;
+            entries[structureId] = WrapEntry("structure", strDef);
 
             var firstRoomPerDeck = new List<string>();
             for (int d = 0; d < deckCount; d++)
             {
-                var specs = d == 0
-                    ? new[] { ("berth", stationName + " Berth", "circulation", 100, 100, 130, 125), ("concourse", stationName + " Concourse", "circulation", 135, 100, 170, 125), ("exchange", stationName + " Storefront", "indoor", 175, 100, 205, 125) }
-                    : new[] { ($"deck{d}_gallery", $"Deck {d + 1} Gallery", "circulation", 135, 100, 170, 125), ($"deck{d}_ops", $"Deck {d + 1} Operations", "indoor", 175, 100, 205, 125) };
-
+                var specs = BuildDeckRoomSpecs(d, stationName);
+                string deckLabel = d < deckNames.Length ? deckNames[d] : $"Deck {d + 1}";
                 string prevRoom = null;
                 for (int i = 0; i < specs.Length; i++)
                 {
                     var sp = specs[i];
-                    string rid = $"room.{slug}_{sp.Item1}";
+                    string rid = $"room.{slug}_{sp.Suffix}";
                     if (i == 0) firstRoomPerDeck.Add(rid);
 
                     var rDef = JsonNode.NewObject();
-                    rDef["name"] = JsonNode.FromString(sp.Item2);
-                    rDef["kind"] = JsonNode.FromString(sp.Item3);
-                    rDef["structure"] = JsonNode.FromString(structureId);
-                    rDef["floor"] = JsonNode.FromLong(d);
+                    rDef["name"] = JsonNode.FromString(sp.Name);
+                    rDef["kind"] = JsonNode.FromString(sp.Kind);
+                    rDef["site"] = JsonNode.FromString(siteId);
+                    rDef["access"] = JsonNode.FromString("public");
+
+                    var surface = JsonNode.NewObject();
+                    var floorRef = JsonNode.NewArray();
+                    floorRef.Add(JsonNode.FromString(structureId));
+                    floorRef.Add(JsonNode.FromLong(d));
+                    surface["floor"] = floorRef;
+                    rDef["surface"] = surface;
+
                     var fp = JsonNode.NewObject();
                     var rect = JsonNode.NewArray();
-                    var p0 = JsonNode.NewArray(); p0.Add(JsonNode.FromLong(sp.Item4)); p0.Add(JsonNode.FromLong(sp.Item5));
-                    var p1 = JsonNode.NewArray(); p1.Add(JsonNode.FromLong(sp.Item6)); p1.Add(JsonNode.FromLong(sp.Item7));
+                    var p0 = JsonNode.NewArray(); p0.Add(JsonNode.FromLong(sp.X0)); p0.Add(JsonNode.FromLong(sp.Y0));
+                    var p1 = JsonNode.NewArray(); p1.Add(JsonNode.FromLong(sp.X1)); p1.Add(JsonNode.FromLong(sp.Y1));
                     rect.Add(p0); rect.Add(p1);
                     fp["rect"] = rect;
                     rDef["footprint"] = fp;
-                    rDef["short_desc"] = JsonNode.FromString($"{sp.Item2} aboard {stationName}.");
-                    rDef["desc"] = JsonNode.FromString($"{sp.Item2} inside {stationName}.");
+
+                    rDef["short_desc"] = JsonNode.FromString($"{sp.Name} aboard {stationName}.");
+                    rDef["desc"] = JsonNode.FromString($"{sp.Name} occupies {deckLabel} of {stationName}. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.");
                     var det = JsonNode.NewObject();
-                    det["board"] = JsonNode.FromString($"Status board for {stationName}.");
+                    det[sp.DetailKey] = JsonNode.FromString(sp.DetailProse);
                     rDef["details"] = det;
 
-                    var rEnt = JsonNode.NewObject();
-                    rEnt["kind"] = JsonNode.FromString("room");
-                    rEnt["def"] = rDef;
-                    entries[rid] = rEnt;
+                    if (sp.IsDock)
+                    {
+                        var markers = JsonNode.NewArray();
+                        markers.Add(JsonNode.FromString("port.dock"));
+                        rDef["markers"] = markers;
+                    }
+
+                    entries[rid] = WrapEntry("room", rDef);
 
                     if (!string.IsNullOrEmpty(prevRoom))
                     {
-                        AddExit(entries, $"exit.{prevRoom.Replace("room.", "")}_to_{sp.Item1}", prevRoom, rid, "east", "door", null);
-                        AddExit(entries, $"exit.{sp.Item1}_to_{prevRoom.Replace("room.", "")}", rid, prevRoom, "west", "door", null);
+                        AddExit(entries, $"exit.{prevRoom.Replace("room.", "")}_to_{sp.Suffix}", prevRoom, rid, new[] { "east", "e" }, "door", null);
+                        AddExit(entries, $"exit.{sp.Suffix}_to_{prevRoom.Replace("room.", "")}", rid, prevRoom, new[] { "west", "w" }, "door", null);
                     }
                     prevRoom = rid;
                 }
@@ -134,8 +193,8 @@ namespace TacSim.UI
                 {
                     string lo = firstRoomPerDeck[d - 1];
                     string hi = firstRoomPerDeck[d];
-                    AddExit(entries, $"exit.lift_{d - 1}_to_{d}", lo, hi, "up", "lift", 5.0);
-                    AddExit(entries, $"exit.lift_{d}_to_{d - 1}", hi, lo, "down", "lift", -5.0);
+                    AddExit(entries, $"exit.lift_{d - 1}_to_{d}", lo, hi, new[] { "up", "u", "lift" }, "lift", 5.0);
+                    AddExit(entries, $"exit.lift_{d}_to_{d - 1}", hi, lo, new[] { "down", "d", "lift" }, "lift", -5.0);
                 }
             }
 
@@ -143,13 +202,11 @@ namespace TacSim.UI
             var itemDef = JsonNode.NewObject();
             itemDef["name"] = JsonNode.FromString($"{stationName} Exchange Manifold");
             itemDef["room"] = JsonNode.FromString(storefrontRoom);
-            itemDef["desc"] = JsonNode.FromString($"Public trade terminal serving {stationName}.");
-            var itemEnt = JsonNode.NewObject();
-            itemEnt["kind"] = JsonNode.FromString("item");
-            itemEnt["def"] = itemDef;
-            entries[$"item.{slug}_manifold"] = itemEnt;
+            itemDef["desc"] = JsonNode.FromString($"Public trade terminal and manifest printer serving {stationName}.");
+            entries[$"item.{slug}_manifold"] = WrapEntry("item", itemDef);
 
-            var doc = BuildPackEnvelope(packId, "neighborhood", entries);
+            var stationReqs = includeRegionPack ? new[] { regionId } : Array.Empty<string>();
+            var doc = BuildPackEnvelope(packId, "neighborhood", entries, stationReqs);
             var res = new WizardResult
             {
                 Primary = new WizardGeneratedFile
@@ -160,7 +217,6 @@ namespace TacSim.UI
                     Doc = doc,
                     RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
                 },
-                Summary = $"Generated {deckCount}-deck {archetype} station {stationName} ({repoPath}).",
             };
 
             if (includeStarterCast)
@@ -168,31 +224,102 @@ namespace TacSim.UI
                 string castId = "tacsim.cast." + slug;
                 string castPath = "cast/" + slug + ".json";
                 var castEntries = JsonNode.NewObject();
-                var npcDef = JsonNode.NewObject();
-                npcDef["name"] = JsonNode.FromString($"{stationName} Dockmaster");
-                npcDef["tier"] = JsonNode.FromString("major");
-                npcDef["room_pack"] = JsonNode.FromString(packId);
-                npcDef["room"] = JsonNode.FromString(firstRoomPerDeck[0]);
-                var prof = JsonNode.NewObject();
-                prof["persona"] = JsonNode.FromString($"Calm berthing officer managing traffic at {stationName}.");
-                prof["background"] = JsonNode.FromString($"Ten years overseeing manifests at {stationName}.");
-                prof["speech_style"] = JsonNode.FromString("Crisp and practical.");
-                npcDef["profile"] = prof;
-                var npcEnt = JsonNode.NewObject();
-                npcEnt["kind"] = JsonNode.FromString("npc");
-                npcEnt["def"] = npcDef;
-                castEntries[$"npc.{slug}_dockmaster"] = npcEnt;
+                castEntries[$"npc.{slug}_dockmaster"] = MakeStarterNpc(
+                    $"{stationName} Dockmaster",
+                    "major",
+                    packId,
+                    firstRoomPerDeck[0],
+                    new[] { "quest", "help" },
+                    new[] { "+ship", "+quest" },
+                    new[] { "corridor_trade", "port_" + slug },
+                    $"Calm, exacting berthing officer keeping traffic orderly at {stationName}.",
+                    $"Has overseen docking manifests and berth clearances at {stationName} for a decade.",
+                    "Crisp, practical, and attentive to mass and clearance schedules.",
+                    "Keep berths clear and manifests accurate.",
+                    $"{stationName} berth traffic, deck layout, and corridor routes.",
+                    "Sealed military fleet movement orders.",
+                    "Berth log is open on my slate; give me a moment.");
+
+                castEntries[$"npc.{slug}_factor"] = MakeStarterNpc(
+                    $"{stationName} Trade Factor",
+                    "minor",
+                    packId,
+                    storefrontRoom,
+                    new[] { "help" },
+                    new[] { "+market" },
+                    new[] { "corridor_trade", "port_" + slug },
+                    $"Straight-dealing commodity broker managing the storefront terminal at {stationName}.",
+                    "Tracks spot asks, bids, and freight rates across the solar corridor.",
+                    "Direct and numbers-focused.",
+                    "Quote fair spot prices and settle cargo tallies promptly.",
+                    $"{stationName} storefront bids, asks, and local stock.",
+                    "Private syndicate ledgers.",
+                    "Check the board for live quotes; I settle in credits only.");
 
                 res.Companions.Add(new WizardGeneratedFile
                 {
                     Id = castId,
                     RepoPath = castPath,
                     Tab = ContentStudioTab.Npcs,
-                    Doc = BuildPackEnvelope(castId, "campaign_seed", castEntries),
+                    Doc = BuildPackEnvelope(castId, "campaign_seed", castEntries, new[] { packId }),
                     RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(castId, castPath),
                 });
             }
 
+            if (includeRegionPack)
+            {
+                string regionPath = "atlas/region." + slug + ".json";
+                var regionEntries = JsonNode.NewObject();
+
+                var regDef = JsonNode.NewObject();
+                regDef["name"] = JsonNode.FromString(stationName);
+                regDef["kind"] = JsonNode.FromString(isSurface ? "surface" : "orbital");
+                regDef["body"] = JsonNode.FromString(isSurface ? "ceres" : "sol");
+                var ext = JsonNode.NewArray();
+                var e0 = JsonNode.NewArray(); e0.Add(JsonNode.FromLong(0)); e0.Add(JsonNode.FromLong(0));
+                var e1 = JsonNode.NewArray(); e1.Add(JsonNode.FromLong(400)); e1.Add(JsonNode.FromLong(400));
+                ext.Add(e0); ext.Add(e1);
+                regDef["extent"] = ext;
+                regDef["datum_m"] = JsonNode.FromLong(0);
+                var bg = JsonNode.NewObject();
+                bg["surface"] = JsonNode.FromString(isSurface ? "regolith" : "basalt");
+                bg["mix"] = JsonNode.NewArray();
+                bg["relief_cm"] = JsonNode.FromLong(isSurface ? 120 : 0);
+                bg["relief_period_cm"] = JsonNode.FromLong(1000);
+                bg["seed"] = JsonNode.FromLong(2350);
+                regDef["background"] = bg;
+                regDef["ground_resolution_cm"] = JsonNode.FromLong(1000);
+
+                var theme = JsonNode.NewObject();
+                theme["name"] = JsonNode.FromString("TacSim 2350");
+                theme["banned"] = MakeStringArray(new[] { "warp", "hyperspace", "FTL", "teleport", "alien", "android", "gravity plating", "you see" });
+                theme["desc_length"] = JsonNode.FromString("medium");
+                theme["pov_rules"] = JsonNode.FromString("Present tense, no second person, no \"you see\"; no named NPCs in a room desc.");
+                regDef["theme"] = theme;
+                regionEntries[regionId] = WrapEntry("region", regDef);
+
+                var regLocDef = JsonNode.NewObject();
+                regLocDef["region"] = JsonNode.FromString(regionId);
+                regLocDef["name"] = JsonNode.FromString(stationName);
+                regLocDef["kind"] = JsonNode.FromString(localityKind);
+                regLocDef["footprint"] = MakePoly4(0, 0, 400, 400);
+                regionEntries["locality." + slug] = WrapEntry("locality", regLocDef);
+
+                res.Companions.Add(new WizardGeneratedFile
+                {
+                    Id = regionId,
+                    RepoPath = regionPath,
+                    Tab = ContentStudioTab.Corridor,
+                    Doc = BuildPackEnvelope(regionId, "region", regionEntries, Array.Empty<string>()),
+                    RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(regionId, regionPath),
+                });
+            }
+
+            var companionSummary = new List<string>();
+            if (includeStarterCast) companionSummary.Add("starter Cast NPCs");
+            if (includeRegionPack) companionSummary.Add("Region Biome pack");
+            string suffix = companionSummary.Count > 0 ? " + " + string.Join(" + ", companionSummary) : string.Empty;
+            res.Summary = $"Generated {deckCount}-deck {archetype} station {stationName} ({repoPath}){suffix}.";
             return res;
         }
 
@@ -205,68 +332,189 @@ namespace TacSim.UI
             string unitId = "tacsim.unit." + slug;
 
             bool isShip = archetype == "bulk_hauler" || archetype == "corvette";
-            string unitClass = archetype == "bulk_hauler" ? "hauler" : (archetype == "corvette" ? "capital" : (archetype == "assault_biped" ? "walker" : "armour"));
+            bool isCorvette = archetype == "corvette";
+            bool isDrone = archetype == "drone";
+            bool isScout = archetype == "scout_recon";
+            bool isBiped = archetype == "assault_biped";
+
+            string unitClass = archetype == "bulk_hauler"
+                ? "hauler"
+                : isCorvette
+                    ? "capital"
+                    : isBiped
+                        ? "walker"
+                        : isScout
+                            ? "wheeled"
+                            : isDrone
+                                ? "drone"
+                                : "armour";
 
             var sections = JsonNode.NewArray();
             if (isShip)
             {
-                sections.Add(MakeSection("bow", archetype == "corvette" ? 180 : 90, archetype == "corvette" ? 420 : 280));
-                sections.Add(MakeSection("midships", archetype == "corvette" ? 160 : 80, archetype == "corvette" ? 560 : 420));
-                sections.Add(MakeSection("stern", archetype == "corvette" ? 130 : 60, archetype == "corvette" ? 380 : 260));
+                sections.Add(MakeSection(
+                    "bow",
+                    isCorvette ? 420 : 320,
+                    new[] { ("front", isCorvette ? 180 : 120), ("left", isCorvette ? 140 : 80), ("right", isCorvette ? 140 : 80), ("top", isCorvette ? 100 : 60) },
+                    new[] { MakeConsequence("destroy_unit") }));
+                sections.Add(MakeSection(
+                    "midships",
+                    isCorvette ? 560 : 420,
+                    new[] { ("left", isCorvette ? 160 : 80), ("right", isCorvette ? 160 : 80), ("top", isCorvette ? 120 : 60) },
+                    new[] { MakeSlowConsequence(75) }));
+                sections.Add(MakeSection(
+                    "stern",
+                    isCorvette ? 380 : 260,
+                    new[] { ("rear", isCorvette ? 130 : 60), ("left", isCorvette ? 120 : 60), ("right", isCorvette ? 120 : 60) },
+                    new[] { MakeConsequence("disable_motion") }));
+            }
+            else if (isDrone)
+            {
+                sections.Add(MakeSection(
+                    "body",
+                    60,
+                    new[] { ("front", 60), ("left", 50), ("right", 50), ("rear", 40), ("top", 40) },
+                    new[] { MakeConsequence("destroy_unit") }));
             }
             else
             {
-                sections.Add(MakeSection("hull", 140, 180));
-                sections.Add(MakeSection("turret", 150, 120));
+                sections.Add(MakeSection(
+                    "hull",
+                    isScout ? 120 : 200,
+                    new[]
+                    {
+                        ("front", isScout ? 200 : 400),
+                        ("left", isScout ? 140 : 250),
+                        ("right", isScout ? 140 : 250),
+                        ("rear", isScout ? 100 : 150),
+                        ("top", isScout ? 80 : 100),
+                    },
+                    new[] { MakeConsequence("destroy_unit") }));
+                sections.Add(MakeSection(
+                    "turret",
+                    isScout ? 80 : 150,
+                    new[]
+                    {
+                        ("front", isScout ? 150 : 350),
+                        ("left", isScout ? 100 : 220),
+                        ("right", isScout ? 100 : 220),
+                        ("rear", isScout ? 80 : 140),
+                    },
+                    new[] { MakeRemoveWeaponsConsequence("turret"), MakeConsequence("destroy_core") }));
             }
 
+            string weaponId = (isScout || isDrone) ? "tacsim.weapon.autocannon_30" : "tacsim.weapon.cannon_105";
+            string weaponPackId = weaponId == "tacsim.weapon.autocannon_30" ? "tacsim.pack.autocannon_30" : "tacsim.pack.cannon_105";
+            string sensorId = isScout ? "tacsim.sensor.thermal_mk1" : "tacsim.sensor.visual_mk1";
+            string sensorPackId = sensorId == "tacsim.sensor.thermal_mk1" ? "tacsim.pack.thermal_mk1" : "tacsim.pack.visual_mk1";
+            string coreId = isCorvette
+                ? "tacsim.core.command"
+                : (archetype == "line_tank" || isBiped ? "tacsim.core.line" : "tacsim.core.doctrine");
+            string plantId = isCorvette
+                ? "tacsim.plant.capital_mk1"
+                : archetype == "bulk_hauler"
+                    ? "tacsim.plant.hauler_mk1"
+                    : isBiped
+                        ? "tacsim.plant.walker_mk1"
+                        : (isScout || isDrone ? "tacsim.plant.light_mk1" : "tacsim.plant.vehicle_mk1");
+
+            string mainSection = isShip ? "midships" : (isDrone ? "body" : "hull");
+            string weaponSection = isShip ? "bow" : (isDrone ? "body" : "turret");
+            string plantSection = isShip ? "stern" : (isDrone ? "body" : "hull");
+
             var comps = JsonNode.NewArray();
-            comps.Add(MakeComponent("primary_weapon", isShip ? "bow" : "turret", "weapon", "weapon", "tacsim.weapon.cannon_105"));
-            comps.Add(MakeComponent("main_sensor", isShip ? "bow" : "turret", "sensor", "sensor", "tacsim.sensor.visual_mk1"));
-            comps.Add(MakeComponent("core_unit", isShip ? "midships" : "hull", "core", "core", "tacsim.core.class_1"));
-            comps.Add(MakeComponent("power_plant", isShip ? "stern" : "hull", "plant", "plant", isShip ? "tacsim.plant.capital_mk1" : "tacsim.plant.vehicle_mk1"));
+            comps.Add(MakeWeaponComponent("primary_weapon", weaponSection, weaponId, false));
+            comps.Add(MakeSimpleComponent("main_sensor", weaponSection, "sensor", "sensor", sensorId));
+            comps.Add(MakeSimpleComponent("core_unit", mainSection, "core", "core", coreId));
+            comps.Add(MakePowerComponent("power_plant", plantSection, plantId, isCorvette ? "online" : "off"));
 
             var def = JsonNode.NewObject();
             def["label"] = JsonNode.FromString(label);
             def["class"] = JsonNode.FromString(unitClass);
-            def["sensor_height_cm"] = JsonNode.FromLong(isShip ? 400L : 180L);
+            def["sensor_height_cm"] = JsonNode.FromLong(isShip ? 1500L : (isBiped ? 900L : (isDrone ? 250L : 180L)));
+            def["heat_max"] = JsonNode.FromLong(isShip ? 1000L : 100L);
+            def["heat_dissipation_per_s"] = JsonNode.FromLong(isShip ? 30L : 10L);
             def["sections"] = sections;
             def["components"] = comps;
+            def["mobility"] = BuildMobilityNode(isShip, isScout, isBiped, isDrone);
+            def["facets"] = BuildFacetBands(isShip, isDrone);
+            def["silhouettes"] = BuildSilhouettes(isShip, isScout, isBiped, isDrone);
+            def["note"] = JsonNode.FromString($"Created via Content Studio Unit Wizard ({archetype}).");
 
             if (isShip)
             {
                 var logi = JsonNode.NewObject();
-                logi["dry_mass_t"] = JsonNode.FromDouble(archetype == "corvette" ? 240.0 : 140.0);
-                logi["propellant_t"] = JsonNode.FromDouble(archetype == "corvette" ? 120.0 : 80.0);
+                logi["dry_mass_t"] = JsonNode.FromLong(240);
+                logi["berths"] = JsonNode.FromLong(2);
+                logi["occupant_allowance_kg"] = JsonNode.FromLong(100);
+                logi["payload_ceiling_kg"] = JsonNode.FromLong(isCorvette ? 121000 : 181000);
+
                 var flip = JsonNode.NewObject();
-                flip["accel_mg"] = JsonNode.FromDouble(archetype == "corvette" ? 1200.0 : 500.0);
-                flip["exhaust_kms"] = JsonNode.FromDouble(archetype == "corvette" ? 450.0 : 320.0);
-                flip["landing_accel_mg"] = JsonNode.FromDouble(400.0);
-                var law = JsonNode.NewObject(); law["flip"] = flip;
-                var drive = JsonNode.NewObject(); drive["law"] = law;
+                flip["accel_mg"] = JsonNode.FromLong(isCorvette ? 3000 : 1000);
+                flip["exhaust_kms"] = JsonNode.FromLong(isCorvette ? 29394 : 26833);
+                flip["landing_accel_mg"] = JsonNode.FromLong(isCorvette ? 500 : 50);
+                var law = JsonNode.NewObject();
+                law["flip"] = flip;
+                var drive = JsonNode.NewObject();
+                drive["class"] = JsonNode.FromString(isCorvette ? "patrol_corvette" : "coast_hauler");
+                drive["law"] = law;
                 logi["drive"] = drive;
+
+                var stowage = JsonNode.NewObject();
+                stowage["cargo"] = MakeStowageBay("stow.bulk", isCorvette ? 40000 : 100000, isCorvette ? 50000 : 120000);
+                stowage["propellant"] = MakeStowageBay("stow.propellant", 80000, null);
+                stowage["provisions"] = MakeStowageBay("stow.provisions", 480, 1200);
+                logi["stowage"] = stowage;
                 def["logistics"] = logi;
 
                 var interior = JsonNode.NewObject();
+                interior["space"] = JsonNode.FromString("airlock");
+                interior["store"] = JsonNode.FromString("stowage");
+                var berthSlot = JsonNode.NewObject();
+                berthSlot["id"] = JsonNode.FromString("berths");
+                berthSlot["maximum_items"] = JsonNode.FromLong(2);
+                interior["berths_slot"] = berthSlot;
+
                 var rooms = JsonNode.NewArray();
-                rooms.Add(MakeInteriorRoom("bridge", "Bridge"));
-                rooms.Add(MakeInteriorRoom("deck", "Main Deck"));
-                rooms.Add(MakeInteriorRoom("engineering", "Engineering"));
+                rooms.Add(MakeInteriorRoom("airlock", "Airlock", "walkable",
+                    $"{label} two-place boarding lock with pressure gauge.",
+                    $"A two-place boarding lock aboard {label} with suit lockers, grab rails, and a pressure indicator beside the outer hatch."));
+                rooms.Add(MakeInteriorRoom("deck", "Central Passage", "walkable",
+                    $"{label} central passage linking lock, bridge, and drive bay.",
+                    $"Pressurized central spine aboard {label} lined with cable trays, tie-points, and manifest slates."));
+                rooms.Add(MakeInteriorRoom("bridge", "Bridge", "walkable",
+                    $"{label} command bridge with acceleration couches and flight displays.",
+                    $"Two acceleration couches face flight, tankage, and hold telemetry displays at the bow of {label}."));
+                rooms.Add(MakeInteriorRoom("engineering", "Engineering", "walkable",
+                    $"{label} reactor crawlway and reaction-mass manifold.",
+                    $"Warm pump housings, reaction-mass isolation valves, and tank gauges fill the aft drive crawlway of {label}."));
+                rooms.Add(MakeInteriorRoom("stowage", "Hold Stowage", "store",
+                    null,
+                    $"Sealed cargo racks, propellant tankage, and crew stores frames behind the bulkhead plating of {label}."));
+
                 var exits = JsonNode.NewArray();
-                exits.Add(MakeInteriorExit("bridge", "deck"));
-                exits.Add(MakeInteriorExit("deck", "bridge"));
-                exits.Add(MakeInteriorExit("deck", "engineering"));
-                exits.Add(MakeInteriorExit("engineering", "deck"));
+                exits.Add(MakeInteriorExit("airlock", "deck", new[] { "Inner Hatch <IN>;in;inner;deck", "Airlock <AL>;al;airlock;forward" }));
+                exits.Add(MakeInteriorExit("deck", "airlock", new[] { "Airlock <AL>;al;airlock;forward", "Inner Hatch <IN>;in;inner;deck" }));
+                exits.Add(MakeInteriorExit("deck", "bridge", new[] { "Bridge <U>;bridge;up;u", "Passage <D>;deck;passage;down;d" }));
+                exits.Add(MakeInteriorExit("bridge", "deck", new[] { "Passage <D>;deck;passage;down;d", "Bridge <U>;bridge;up;u" }));
+                exits.Add(MakeInteriorExit("deck", "engineering", new[] { "Engineering <E>;e;engineering;aft", "Passage <F>;f;deck;passage;forward" }));
+                exits.Add(MakeInteriorExit("engineering", "deck", new[] { "Passage <F>;f;deck;passage;forward", "Engineering <E>;e;engineering;aft" }));
+
+                var gauges = JsonNode.NewObject();
+                gauges["cargo"] = MakeStringArray(new[] { "deck", "bridge" });
+                gauges["propellant"] = MakeStringArray(new[] { "engineering", "bridge" });
+                gauges["provisions"] = MakeStringArray(new[] { "deck", "bridge" });
+
                 interior["rooms"] = rooms;
                 interior["exits"] = exits;
+                interior["gauges"] = gauges;
                 def["interior"] = interior;
             }
 
             var entries = JsonNode.NewObject();
-            var uEnt = JsonNode.NewObject();
-            uEnt["kind"] = JsonNode.FromString("unit");
-            uEnt["def"] = def;
-            entries[unitId] = uEnt;
+            entries[unitId] = WrapEntry("unit", def);
+
+            string[] requires = { weaponPackId, sensorPackId, "tacsim.pack.cores", "tacsim.pack.plants" };
 
             return new WizardResult
             {
@@ -275,7 +523,7 @@ namespace TacSim.UI
                     Id = packId,
                     RepoPath = repoPath,
                     Tab = ContentStudioTab.Units,
-                    Doc = BuildPackEnvelope(packId, "rules_definition", entries),
+                    Doc = BuildPackEnvelope(packId, "rules_definition", entries, requires),
                     RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
                 },
                 Summary = $"Generated {archetype} design {label} ({repoPath}).",
@@ -287,15 +535,22 @@ namespace TacSim.UI
             string slug = SanitizeSlug(rawSlug, "custom_component");
             string label = string.IsNullOrWhiteSpace(rawLabel) ? slug : rawLabel.Trim();
             string packId = "tacsim.pack." + slug;
-            string repoPath = archetype == "recipe" ? $"industry/{slug}.json" : $"weapons/{slug}.json";
+            string folder = archetype == "weapon"
+                ? "weapons"
+                : archetype == "sensor_ecm"
+                    ? "sensors"
+                    : archetype == "space_mount"
+                        ? "space"
+                        : "industry";
+            string repoPath = $"{folder}/{slug}.json";
             var entries = JsonNode.NewObject();
-            var ent = JsonNode.NewObject();
             var def = JsonNode.NewObject();
             def["label"] = JsonNode.FromString(label);
 
+            string[] requires = Array.Empty<string>();
+
             if (archetype == "recipe")
             {
-                ent["kind"] = JsonNode.FromString("recipe");
                 var ins = JsonNode.NewArray();
                 var l1 = JsonNode.NewObject(); l1["commodity"] = JsonNode.FromString("structural_alloys"); l1["units"] = JsonNode.FromLong(4); ins.Add(l1);
                 var outs = JsonNode.NewArray();
@@ -304,14 +559,60 @@ namespace TacSim.UI
                 def["outputs"] = outs;
                 def["work_units"] = JsonNode.FromLong(6);
                 def["output_lots"] = JsonNode.FromString("pooled");
-                ent["def"] = def;
-                entries[slug] = ent;
+                def["requires"] = MakeStringArray(new[] { "tacsim.works" });
+                entries[slug] = WrapEntry("recipe", def);
+            }
+            else if (archetype == "sensor_ecm")
+            {
+                def["max_range_cells"] = JsonNode.FromLong(1);
+                def["max_attenuation"] = JsonNode.FromLong(0);
+                def["classify_after_ms"] = JsonNode.FromLong(0);
+                def["sees_wrecks"] = JsonNode.FromBool(false);
+                def["share_range_cells"] = JsonNode.FromLong(0);
+                def["signature"] = JsonNode.NewArray();
+                def["emission"] = JsonNode.Null;
+                var jam = JsonNode.NewObject();
+                jam["radius_cells"] = JsonNode.FromLong(8);
+                jam["attenuation_cost"] = JsonNode.FromLong(30);
+                jam["signature_permille"] = JsonNode.FromLong(140);
+                def["jamming"] = jam;
+                def["note"] = JsonNode.FromString("Authored via Content Studio Component Wizard.");
+                entries["tacsim.sensor." + slug] = WrapEntry("sensor", def);
+            }
+            else if (archetype == "space_mount")
+            {
+                var offMode = JsonNode.NewObject();
+                offMode["cycle_ms"] = JsonNode.FromLong(5000);
+                var defMode = JsonNode.NewObject();
+                defMode["cycle_ms"] = JsonNode.FromLong(4000);
+                var modes = JsonNode.NewObject();
+                modes["offence"] = offMode;
+                modes["defence"] = defMode;
+
+                var laser = JsonNode.NewObject();
+                laser["base_damage"] = JsonNode.FromLong(35);
+                laser["falloff_half_m"] = JsonNode.FromLong(30000);
+                laser["max_range_m"] = JsonNode.FromLong(140000);
+                laser["defence_range_m"] = JsonNode.FromLong(45000);
+                laser["heat_per_shot_permille"] = JsonNode.FromLong(140);
+                laser["modes"] = modes;
+
+                var family = JsonNode.NewObject();
+                family["laser"] = laser;
+                def["family"] = family;
+                def["note"] = JsonNode.FromString("Authored via Content Studio Component Wizard.");
+                entries["tacsim.space_mount." + slug] = WrapEntry("space_mount", def);
             }
             else
             {
-                ent["kind"] = JsonNode.FromString("weapon");
+                requires = new[] { "tacsim.pack.he_105" };
                 def["delivery"] = JsonNode.FromString("direct");
+                var mount = JsonNode.NewObject();
+                mount["section"] = JsonNode.FromString("turret");
+                mount["facet"] = JsonNode.FromString("front");
+                def["mount"] = mount;
                 def["cycle_ms"] = JsonNode.FromLong(8000);
+                def["ammunition"] = JsonNode.FromString("tacsim.ammunition.he_105");
                 def["burst_rounds"] = JsonNode.FromLong(1);
                 def["muzzle_speed_cms"] = JsonNode.FromLong(110000);
                 def["heat_per_shot"] = JsonNode.FromLong(0);
@@ -319,8 +620,8 @@ namespace TacSim.UI
                 var b1 = JsonNode.NewObject(); b1["max_range_cm"] = JsonNode.FromLong(120000); b1["dispersion_mrad"] = JsonNode.FromLong(3); bands.Add(b1);
                 var b2 = JsonNode.NewObject(); b2["max_range_cm"] = JsonNode.FromLong(240000); b2["dispersion_mrad"] = JsonNode.FromLong(6); bands.Add(b2);
                 def["bands"] = bands;
-                ent["def"] = def;
-                entries["tacsim.weapon." + slug] = ent;
+                def["note"] = JsonNode.FromString("Authored via Content Studio Component Wizard.");
+                entries["tacsim.weapon." + slug] = WrapEntry("weapon", def);
             }
 
             return new WizardResult
@@ -330,55 +631,243 @@ namespace TacSim.UI
                     Id = packId,
                     RepoPath = repoPath,
                     Tab = ContentStudioTab.Components,
-                    Doc = BuildPackEnvelope(packId, "rules_definition", entries),
+                    Doc = BuildPackEnvelope(packId, "rules_definition", entries, requires),
                     RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
                 },
                 Summary = $"Generated {archetype} pack {label} ({repoPath}).",
             };
         }
 
-        private static JsonNode BuildPackEnvelope(string packId, string kind, JsonNode entries)
+        private readonly struct RoomSpec
+        {
+            public readonly string Suffix;
+            public readonly string Name;
+            public readonly string Kind;
+            public readonly int X0;
+            public readonly int Y0;
+            public readonly int X1;
+            public readonly int Y1;
+            public readonly string DetailKey;
+            public readonly string DetailProse;
+            public readonly bool IsDock;
+
+            public RoomSpec(string suffix, string name, string kind, int x0, int y0, int x1, int y1, string detailKey, string detailProse, bool isDock = false)
+            {
+                Suffix = suffix;
+                Name = name;
+                Kind = kind;
+                X0 = x0;
+                Y0 = y0;
+                X1 = x1;
+                Y1 = y1;
+                DetailKey = detailKey;
+                DetailProse = detailProse;
+                IsDock = isDock;
+            }
+        }
+
+        private static string[] GetDeckNames(string archetype)
+        {
+            switch (archetype)
+            {
+                case "mining_outpost":
+                    return new[] { "Surface Landing Pad", "Assay & Ore Locker", "Operations Loft" };
+                case "drydock_bay":
+                    return new[] { "Slipway Apron", "Fabrication Gallery", "Yard Foreman Deck" };
+                case "relay_platform":
+                    return new[] { "Berth Airlock", "Signal Core Deck", "Sensor Cupola" };
+                default:
+                    return new[] { "Docking Concourse", "Public Exchange Deck", "Command & Registry" };
+            }
+        }
+
+        private static RoomSpec[] BuildDeckRoomSpecs(int deckIndex, string stationName)
+        {
+            if (deckIndex == 0)
+            {
+                return new[]
+                {
+                    new RoomSpec("berth", stationName + " Berth", "circulation", 100, 100, 130, 125,
+                        "berth manifest", $"Stamped cargo chits, seal indicators, and berth clearance slips posted beside the {stationName} lock.", true),
+                    new RoomSpec("concourse", stationName + " Concourse", "circulation", 135, 100, 170, 125,
+                        "status board", $"Backlit transit schedule and corridor arrival board bolted along the central bulkhead of {stationName}."),
+                    new RoomSpec("exchange", stationName + " Storefront", "indoor", 175, 100, 205, 125,
+                        "trade counter", $"Brass-edged ledger counter and spot commodity ticker serving active brokers at {stationName}."),
+                };
+            }
+            if (deckIndex == 1)
+            {
+                return new[]
+                {
+                    new RoomSpec("gallery", "Upper Gallery", "circulation", 135, 100, 170, 125,
+                        "deck directory", $"Riveted wayfinding plaque listing upper-deck corridors, lift shafts, and emergency bulkhead seals for {stationName}."),
+                    new RoomSpec("registry", "Registry & Dispatch", "indoor", 175, 100, 205, 125,
+                        "registry terminal", $"Sealed charter printer and customs clearance ledger bolted to the {stationName} dispatch counter."),
+                };
+            }
+            return new[]
+            {
+                new RoomSpec("ops", "Operations Overlook", "indoor", 135, 100, 175, 125,
+                    "watch console", $"Traffic telemetry screens and transponder logs tracking inbound hulls approaching {stationName}."),
+            };
+        }
+
+        private static JsonNode BuildPackEnvelope(string packId, string kind, JsonNode entries, string[] requires)
         {
             var root = JsonNode.NewObject();
             var manifest = JsonNode.NewObject();
             manifest["id"] = JsonNode.FromString(packId);
             manifest["version"] = JsonNode.FromLong(1);
             manifest["kind"] = JsonNode.FromString(kind);
-            manifest["requires"] = JsonNode.NewArray();
+            var reqArr = JsonNode.NewArray();
+            if (requires != null)
+            {
+                for (int i = 0; i < requires.Length; i++)
+                {
+                    var req = JsonNode.NewObject();
+                    req["id"] = JsonNode.FromString(requires[i]);
+                    req["version"] = JsonNode.FromLong(1);
+                    reqArr.Add(req);
+                }
+            }
+            manifest["requires"] = reqArr;
             root["manifest"] = manifest;
             root["entries"] = entries;
             return root;
         }
 
-        private static void AddExit(JsonNode entries, string id, string from, string to, string name, string mode, double? dzM)
+        private static JsonNode WrapEntry(string kind, JsonNode def)
+        {
+            var entry = JsonNode.NewObject();
+            entry["kind"] = JsonNode.FromString(kind);
+            entry["def"] = def;
+            return entry;
+        }
+
+        private static JsonNode MakeStringArray(string[] items)
+        {
+            var arr = JsonNode.NewArray();
+            for (int i = 0; i < items.Length; i++) arr.Add(JsonNode.FromString(items[i]));
+            return arr;
+        }
+
+        private static JsonNode MakePoly4(int x0, int y0, int x1, int y1)
+        {
+            var poly = JsonNode.NewArray();
+            var c0 = JsonNode.NewArray(); c0.Add(JsonNode.FromLong(x0)); c0.Add(JsonNode.FromLong(y0)); poly.Add(c0);
+            var c1 = JsonNode.NewArray(); c1.Add(JsonNode.FromLong(x1)); c1.Add(JsonNode.FromLong(y0)); poly.Add(c1);
+            var c2 = JsonNode.NewArray(); c2.Add(JsonNode.FromLong(x1)); c2.Add(JsonNode.FromLong(y1)); poly.Add(c2);
+            var c3 = JsonNode.NewArray(); c3.Add(JsonNode.FromLong(x0)); c3.Add(JsonNode.FromLong(y1)); poly.Add(c3);
+            return poly;
+        }
+
+        private static void AddExit(JsonNode entries, string id, string from, string to, string[] names, string mode, double? dzM)
         {
             var d = JsonNode.NewObject();
             d["from"] = JsonNode.FromString(from);
             d["to"] = JsonNode.FromString(to);
-            var names = JsonNode.NewArray(); names.Add(JsonNode.FromString(name));
-            d["names"] = names;
-            d["portal_mode"] = JsonNode.FromString(mode);
-            if (dzM.HasValue) d["dz_m"] = JsonNode.FromDouble(dzM.Value);
-            var e = JsonNode.NewObject();
-            e["kind"] = JsonNode.FromString("exit");
-            e["def"] = d;
-            entries[id] = e;
+            d["names"] = MakeStringArray(names);
+            var portal = JsonNode.NewObject();
+            portal["mode"] = JsonNode.FromString(mode);
+            if (dzM.HasValue) portal["dz_m"] = JsonNode.FromDouble(dzM.Value);
+            d["portal"] = portal;
+            entries[id] = WrapEntry("exit", d);
         }
 
-        private static JsonNode MakeSection(string id, int frontArmor, int internals)
+        private static JsonNode MakeStarterNpc(
+            string name,
+            string tier,
+            string roomPack,
+            string room,
+            string[] interfaces,
+            string[] commandRefs,
+            string[] tags,
+            string persona,
+            string background,
+            string speechStyle,
+            string goal,
+            string knows,
+            string doesNotKnow,
+            string fallback)
+        {
+            var npcDef = JsonNode.NewObject();
+            npcDef["name"] = JsonNode.FromString(name);
+            npcDef["tier"] = JsonNode.FromString(tier);
+            npcDef["room_pack"] = JsonNode.FromString(roomPack);
+            npcDef["room"] = JsonNode.FromString(room);
+            npcDef["interfaces"] = MakeStringArray(interfaces);
+            npcDef["command_refs"] = MakeStringArray(commandRefs);
+            npcDef["tags"] = MakeStringArray(tags);
+
+            var prof = JsonNode.NewObject();
+            prof["persona"] = JsonNode.FromString(persona);
+            prof["background"] = JsonNode.FromString(background);
+            prof["speech_style"] = JsonNode.FromString(speechStyle);
+            prof["goals"] = MakeStringArray(new[] { goal });
+            prof["knows"] = MakeStringArray(new[] { knows });
+            prof["does_not_know"] = MakeStringArray(new[] { doesNotKnow });
+            prof["fallback"] = MakeStringArray(new[] { fallback });
+            npcDef["profile"] = prof;
+            return WrapEntry("npc", npcDef);
+        }
+
+        private static JsonNode MakeConsequence(string kind)
+        {
+            var c = JsonNode.NewObject();
+            c["kind"] = JsonNode.FromString(kind);
+            return c;
+        }
+
+        private static JsonNode MakeSlowConsequence(int percent)
+        {
+            var c = JsonNode.NewObject();
+            c["kind"] = JsonNode.FromString("slow");
+            c["percent"] = JsonNode.FromLong(percent);
+            return c;
+        }
+
+        private static JsonNode MakeRemoveWeaponsConsequence(string section)
+        {
+            var c = JsonNode.NewObject();
+            c["kind"] = JsonNode.FromString("remove_weapons");
+            c["section"] = JsonNode.FromString(section);
+            return c;
+        }
+
+        private static JsonNode MakeSection(string id, int internals, (string facetId, int armor)[] facets, JsonNode[] consequences)
         {
             var sec = JsonNode.NewObject();
             sec["id"] = JsonNode.FromString(id);
             sec["internals"] = JsonNode.FromLong(internals);
-            var facets = JsonNode.NewArray();
-            var f1 = JsonNode.NewObject(); f1["id"] = JsonNode.FromString("front"); f1["armor"] = JsonNode.FromLong(frontArmor); facets.Add(f1);
-            var f2 = JsonNode.NewObject(); f2["id"] = JsonNode.FromString("side"); f2["armor"] = JsonNode.FromLong(Math.Max(10, frontArmor * 7 / 10)); facets.Add(f2);
-            sec["facets"] = facets;
-            sec["consequences"] = JsonNode.NewArray();
+            var fArr = JsonNode.NewArray();
+            for (int i = 0; i < facets.Length; i++)
+            {
+                var f = JsonNode.NewObject();
+                f["id"] = JsonNode.FromString(facets[i].facetId);
+                f["armor"] = JsonNode.FromLong(facets[i].armor);
+                fArr.Add(f);
+            }
+            sec["facets"] = fArr;
+            var cArr = JsonNode.NewArray();
+            for (int i = 0; i < consequences.Length; i++) cArr.Add(consequences[i]);
+            sec["consequences"] = cArr;
             return sec;
         }
 
-        private static JsonNode MakeComponent(string id, string section, string kind, string refKey, string refVal)
+        private static JsonNode MakeWeaponComponent(string id, string section, string weaponId, bool coaxial)
+        {
+            var c = JsonNode.NewObject();
+            c["id"] = JsonNode.FromString(id);
+            c["section"] = JsonNode.FromString(section);
+            var role = JsonNode.NewObject();
+            role["kind"] = JsonNode.FromString("weapon");
+            role["weapon"] = JsonNode.FromString(weaponId);
+            role["coaxial"] = JsonNode.FromBool(coaxial);
+            c["role"] = role;
+            return c;
+        }
+
+        private static JsonNode MakeSimpleComponent(string id, string section, string kind, string refKey, string refVal)
         {
             var c = JsonNode.NewObject();
             c["id"] = JsonNode.FromString(id);
@@ -390,20 +879,170 @@ namespace TacSim.UI
             return c;
         }
 
-        private static JsonNode MakeInteriorRoom(string id, string name)
+        private static JsonNode MakePowerComponent(string id, string section, string plantId, string initialState)
+        {
+            var c = JsonNode.NewObject();
+            c["id"] = JsonNode.FromString(id);
+            c["section"] = JsonNode.FromString(section);
+            var role = JsonNode.NewObject();
+            role["kind"] = JsonNode.FromString("power");
+            role["plant"] = JsonNode.FromString(plantId);
+            role["capability"] = JsonNode.FromString("tacsim.power");
+            role["states"] = MakeStringArray(new[] { "off", "starting", "online" });
+            role["initial"] = JsonNode.FromString(initialState);
+            c["role"] = role;
+            return c;
+        }
+
+        private static JsonNode BuildMobilityNode(bool isShip, bool isScout, bool isBiped, bool isDrone)
+        {
+            string mode = isScout ? "wheeled" : (isBiped ? "legged" : "tracked");
+            int maxSpeed = isShip ? 0 : (isScout ? 2800 : (isBiped ? 1200 : (isDrone ? 2000 : 1500)));
+            int accel = isShip ? 100 : (isScout ? 280 : (isBiped ? 160 : (isDrone ? 200 : 100)));
+            int brake = isShip ? 200 : (isScout ? 380 : (isBiped ? 240 : (isDrone ? 300 : 200)));
+            int turnRate = isShip ? 1000 : (isScout ? 55000 : (isBiped ? 45000 : (isDrone ? 90000 : 30000)));
+            int revPct = isShip ? 0 : (isScout ? 60 : (isBiped ? 40 : (isDrone ? 100 : 50)));
+
+            var inner = JsonNode.NewObject();
+            inner["max_speed_cms"] = JsonNode.FromLong(maxSpeed);
+            inner["accel_cms2"] = JsonNode.FromLong(accel);
+            inner["brake_cms2"] = JsonNode.FromLong(brake);
+            inner["turn_rate_mdeg_s"] = JsonNode.FromLong(turnRate);
+            inner["reverse_factor_pct"] = JsonNode.FromLong(revPct);
+            var mob = JsonNode.NewObject();
+            mob[mode] = inner;
+            return mob;
+        }
+
+        private static JsonNode BuildFacetBands(bool isShip, bool isDrone)
+        {
+            var bands = JsonNode.NewArray();
+            if (isShip)
+            {
+                bands.Add(MakeFacetBand("front", new[] { ("bow", 100) }));
+                bands.Add(MakeFacetBand("left", new[] { ("bow", 30), ("midships", 45), ("stern", 25) }));
+                bands.Add(MakeFacetBand("right", new[] { ("bow", 30), ("midships", 45), ("stern", 25) }));
+                bands.Add(MakeFacetBand("rear", new[] { ("stern", 70), ("midships", 30) }));
+                bands.Add(MakeFacetBand("top", new[] { ("bow", 30), ("midships", 50), ("stern", 20) }));
+            }
+            else if (isDrone)
+            {
+                bands.Add(MakeFacetBand("front", new[] { ("body", 100) }));
+                bands.Add(MakeFacetBand("left", new[] { ("body", 100) }));
+                bands.Add(MakeFacetBand("right", new[] { ("body", 100) }));
+                bands.Add(MakeFacetBand("rear", new[] { ("body", 100) }));
+                bands.Add(MakeFacetBand("top", new[] { ("body", 100) }));
+            }
+            else
+            {
+                bands.Add(MakeFacetBand("front", new[] { ("hull", 50), ("turret", 50) }));
+                bands.Add(MakeFacetBand("left", new[] { ("hull", 65), ("turret", 35) }));
+                bands.Add(MakeFacetBand("right", new[] { ("hull", 65), ("turret", 35) }));
+                bands.Add(MakeFacetBand("rear", new[] { ("hull", 70), ("turret", 30) }));
+                bands.Add(MakeFacetBand("top", new[] { ("hull", 50), ("turret", 50) }));
+            }
+            return bands;
+        }
+
+        private static JsonNode MakeFacetBand(string band, (string section, int weight)[] weights)
+        {
+            var obj = JsonNode.NewObject();
+            obj["band"] = JsonNode.FromString(band);
+            var arr = JsonNode.NewArray();
+            for (int i = 0; i < weights.Length; i++)
+            {
+                var w = JsonNode.NewObject();
+                w["section"] = JsonNode.FromString(weights[i].section);
+                w["weight"] = JsonNode.FromLong(weights[i].weight);
+                arr.Add(w);
+            }
+            obj["sections"] = arr;
+            return obj;
+        }
+
+        private static JsonNode BuildSilhouettes(bool isShip, bool isScout, bool isBiped, bool isDrone)
+        {
+            var arr = JsonNode.NewArray();
+            if (isShip)
+            {
+                arr.Add(MakeSilhouette("front", 1800, 1600));
+                arr.Add(MakeSilhouette("left", 6000, 1600));
+                arr.Add(MakeSilhouette("right", 6000, 1600));
+                arr.Add(MakeSilhouette("rear", 1800, 1600));
+                arr.Add(MakeSilhouette("top", 6000, 1800));
+            }
+            else if (isBiped)
+            {
+                arr.Add(MakeSilhouette("front", 520, 1100));
+                arr.Add(MakeSilhouette("left", 340, 1100));
+                arr.Add(MakeSilhouette("right", 340, 1100));
+                arr.Add(MakeSilhouette("rear", 520, 1100));
+                arr.Add(MakeSilhouette("top", 520, 340));
+            }
+            else if (isDrone)
+            {
+                arr.Add(MakeSilhouette("front", 150, 100));
+                arr.Add(MakeSilhouette("left", 250, 100));
+                arr.Add(MakeSilhouette("right", 250, 100));
+                arr.Add(MakeSilhouette("rear", 150, 100));
+                arr.Add(MakeSilhouette("top", 250, 150));
+            }
+            else if (isScout)
+            {
+                arr.Add(MakeSilhouette("front", 260, 220));
+                arr.Add(MakeSilhouette("left", 520, 220));
+                arr.Add(MakeSilhouette("right", 520, 220));
+                arr.Add(MakeSilhouette("rear", 260, 220));
+                arr.Add(MakeSilhouette("top", 520, 260));
+            }
+            else
+            {
+                arr.Add(MakeSilhouette("front", 350, 250));
+                arr.Add(MakeSilhouette("left", 700, 250));
+                arr.Add(MakeSilhouette("right", 700, 250));
+                arr.Add(MakeSilhouette("rear", 350, 250));
+                arr.Add(MakeSilhouette("top", 700, 350));
+            }
+            return arr;
+        }
+
+        private static JsonNode MakeSilhouette(string band, int widthCm, int heightCm)
+        {
+            var s = JsonNode.NewObject();
+            s["band"] = JsonNode.FromString(band);
+            s["width_cm"] = JsonNode.FromLong(widthCm);
+            s["height_cm"] = JsonNode.FromLong(heightCm);
+            return s;
+        }
+
+        private static JsonNode MakeStowageBay(string acceptTag, long massKg, long? volumeL)
+        {
+            var bay = JsonNode.NewObject();
+            bay["accepts"] = MakeStringArray(new[] { acceptTag });
+            var limits = JsonNode.NewObject();
+            limits["si.mass_kg"] = JsonNode.FromLong(massKg);
+            if (volumeL.HasValue) limits["si.volume_l"] = JsonNode.FromLong(volumeL.Value);
+            bay["limits"] = limits;
+            return bay;
+        }
+
+        private static JsonNode MakeInteriorRoom(string id, string name, string kind, string shortDesc, string desc)
         {
             var r = JsonNode.NewObject();
             r["id"] = JsonNode.FromString(id);
             r["name"] = JsonNode.FromString(name);
-            r["kind"] = JsonNode.FromString("walkable");
+            r["kind"] = JsonNode.FromString(kind);
+            if (!string.IsNullOrEmpty(shortDesc)) r["short_desc"] = JsonNode.FromString(shortDesc);
+            if (!string.IsNullOrEmpty(desc)) r["desc"] = JsonNode.FromString(desc);
             return r;
         }
 
-        private static JsonNode MakeInteriorExit(string from, string to)
+        private static JsonNode MakeInteriorExit(string from, string to, string[] names)
         {
             var e = JsonNode.NewObject();
             e["from"] = JsonNode.FromString(from);
             e["to"] = JsonNode.FromString(to);
+            e["names"] = MakeStringArray(names);
             return e;
         }
     }
