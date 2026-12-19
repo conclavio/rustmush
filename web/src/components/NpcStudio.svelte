@@ -28,6 +28,10 @@
     probeNpcDialogue,
     syncRecommendedCommands,
   } from "$lib/content/npc-dialogue-sim";
+  import {
+    auditCastPack,
+    syncAllPackCommands,
+  } from "$lib/content/cast-pack-audit";
 
   let {
     documentJson,
@@ -60,6 +64,7 @@
   const npcs = $derived<NpcEditorModel[]>(extractNpcModels(documentJson));
   const lorePools = $derived<LorePoolEditorModel[]>(extractLorePools(documentJson));
   const networkGraph = $derived(buildNpcNetworkGraph(npcs, lorePools, catalog));
+  const castAudit = $derived(auditCastPack(npcs, lorePools, catalog));
 
   const filteredNpcs = $derived<NpcEditorModel[]>(
     npcs.filter((n) => {
@@ -408,6 +413,76 @@
       <button type="button" onclick={addNewLorePool}>+ New Lore Pool</button>
     </div>
   </div>
+
+  {#if npcs.length > 0 || lorePools.length > 0}
+    <div class="cast-audit-box" aria-label="Cast pack audit and lore coverage">
+      <div class="cast-audit-head">
+        <strong>
+          Cast Pack Health: {castAudit.packScore}% ({castAudit.errorCount} error{castAudit.errorCount === 1 ? "" : "s"}, {castAudit.warningCount} warning{castAudit.warningCount === 1 ? "" : "s"})
+        </strong>
+        <span class="cast-audit-meta">
+          Tiers: {castAudit.tierCounts.major} major · {castAudit.tierCounts.minor} minor · {castAudit.tierCounts.extra} extra · ~{castAudit.totalDailyTokens} tok/day
+        </span>
+        {#if castAudit.driftedCommandCount > 0 && documentJson}
+          <button
+            type="button"
+            class="sync-cmd-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              const { updated, updatedNpcCount, addedCommandCount } = syncAllPackCommands(
+                documentJson,
+                npcs,
+              );
+              if (updatedNpcCount > 0) {
+                onChange(updated);
+                onStatus(
+                  `Synced ${addedCommandCount} command ref(s) across ${updatedNpcCount} cast member(s).`,
+                );
+              }
+            }}
+          >
+            Sync All Pack Commands ({castAudit.driftedCommandCount})
+          </button>
+        {/if}
+      </div>
+
+      {#if castAudit.loreCoverage.length > 0}
+        <div class="lore-matrix">
+          {#each castAudit.loreCoverage as row (row.entryId)}
+            <button
+              type="button"
+              class="lore-cov-pill"
+              class:orphan={row.orphan}
+              onclick={() => {
+                roleFilter = "lore";
+                selectedEntryId = row.entryId;
+              }}
+            >
+              #{row.tag}: {row.factCount} fact(s) · {row.subscribers.length} cast
+            </button>
+          {/each}
+        </div>
+      {/if}
+
+      {#if castAudit.findings.length > 0}
+        <div class="cast-findings-list">
+          {#each castAudit.findings.slice(0, 8) as finding, fIdx (fIdx)}
+            <button
+              type="button"
+              class="cast-finding-row"
+              class:err={finding.severity === "error"}
+              onclick={() => {
+                roleFilter = finding.targetKind === "lore" ? "lore" : "all";
+                selectedEntryId = finding.entryId;
+              }}
+            >
+              [{finding.code}] {finding.message}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
 
   {#if showRosterGraph && npcs.length > 0}
     <div class="network-box">
@@ -1472,5 +1547,73 @@
     overflow-y: auto;
     font-size: 10.5px;
     color: #9fb3c8;
+  }
+  .cast-audit-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    font-size: 11px;
+  }
+  .cast-audit-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .cast-audit-meta {
+    color: #8b949e;
+    font-size: 10.5px;
+  }
+  .sync-cmd-btn {
+    background: #238636;
+    color: #ffffff;
+    border: 1px solid #2ea043;
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .lore-matrix {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .lore-cov-pill {
+    background: #1a1326;
+    color: #d2a8ff;
+    border: 1px solid #8957e5;
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+  .lore-cov-pill.orphan {
+    background: #3d2c12;
+    color: #f0b72f;
+    border-color: #d29922;
+  }
+  .cast-findings-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .cast-finding-row {
+    text-align: left;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 4px 7px;
+    color: #f0b72f;
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+  .cast-finding-row.err {
+    color: #ff7b72;
+    border-color: #6e2d2d;
   }
 </style>

@@ -45,6 +45,7 @@ namespace TacSim.UI
         public StudioNpcPromptPreview LastNpcPromptPreview { get; private set; }
         public StudioQuestPacingReport LastQuestPacingReport { get; private set; }
         public StudioQuestIntegrityReport LastQuestIntegrityReport { get; private set; }
+        public StudioCastPackAuditReport LastCastPackAudit { get; private set; }
 
         public TacSimQuestNpcView(
             Transform parent,
@@ -268,10 +269,11 @@ namespace TacSim.UI
         {
             var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
             var net = TacSimQuestNpcGraphModel.BuildNpcNetworkSummary(npcs, _catalog);
+            LastCastPackAudit = TacSimCastPackAuditModel.Audit(_doc, _catalog);
             var active = FindNpc(npcs, _selectedEntryId);
             if (active != null) _selectedEntryId = active.EntryId;
 
-            _headerText.text = $"Station Roster & Shared Lore-Pool Network  ({npcs.Count} NPCs across {net.Clusters.Count} rooms)";
+            _headerText.text = $"Station Roster & Shared Lore-Pool Network  ({npcs.Count} NPCs · Health {LastCastPackAudit.PackScore}%)";
             var tel = new StringBuilder();
             tel.AppendLine($"Rooms: {net.Clusters.Count}  |  Code-bound: {net.CodeBoundCount}  |  Shared Lore Tags: {net.LoreTagCounts.Count} ({net.TotalLoreLinks} links)");
             if (active != null)

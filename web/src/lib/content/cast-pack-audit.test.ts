@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
+import { extractLorePools, extractNpcModels } from "./npc-editor";
+import { emptyCatalog } from "./store";
+import { auditCastPack, syncAllPackCommands } from "./cast-pack-audit";
+
+const SAMPLE_CAST_PACK: JsonValue = {
+  manifest: { id: "tacsim.cast.ceres_freeport", version: 1, kind: "campaign_seed" },
+  entries: {
+    "lore.port_ceres": {
+      kind: "lore",
+      def: {
+        tag: "port_ceres",
+        entries: [{ tier: "public", subject: "Freeport", fact: "Mercurial port.", source: "" }],
+      },
+    },
+    "lore.unused_rumor": {
+      kind: "lore",
+      def: {
+        tag: "unused_rumor",
+        entries: [{ tier: "secret", subject: "Ghost", fact: "No one asks.", source: "" }],
+      },
+    },
+    "npc.oduya": {
+      kind: "npc",
+      def: {
+        name: "Oduya",
+        room_pack: "neighborhood.ceres_freeport",
+        room: "room.c05_registry",
+        tier: "major",
+        tags: ["port_ceres", "ghost_tag"],
+        profile: {
+          persona: "Registry clerk who stamps shipping manifests with crisp precision.",
+          background: "Freeport veteran.",
+          speech_style: "Direct.",
+          interfaces: ["quest", "coop"],
+          command_refs: [],
+          fallback: ["Check the board."],
+        },
+      },
+    },
+    "npc.broken": {
+      kind: "npc",
+      def: {
+        name: "Stray Hand",
+        room_pack: "neighborhood.ceres_freeport",
+        room: "room.deleted_airlock",
+        tier: "minor",
+        tags: ["port_ceres"],
+        profile: {
+          persona: "Registry clerk who stamps shipping manifests with crisp precision.",
+          background: "Dock hand.",
+          speech_style: "Short.",
+          interfaces: ["hire"],
+          command_refs: [],
+          fallback: [],
+        },
+      },
+    },
+  },
+};
+
+describe("cast-pack-audit", () => {
+  it("audits lore coverage, broken rooms, duplicate personas, command drift, and syncs all pack commands", () => {
+    const cat = emptyCatalog();
+    cat.stations.push({
+      pack_id: "neighborhood.ceres_freeport",
+      version: 4,
+      latched_version: 4,
+      rooms: [{ id: "room.c05_registry", name: "Registry", zone: "public", tags: [], details: [] }],
+    });
+
+    const npcs = extractNpcModels(SAMPLE_CAST_PACK);
+    const pools = extractLorePools(SAMPLE_CAST_PACK);
+    const report = auditCastPack(npcs, pools, cat);
+
+    expect(report.npcCount).toBe(2);
+    expect(report.driftedCommandCount).toBe(2);
+    expect(report.findings.some((f) => f.code === "BROKEN_CAST_ROOM")).toBe(true);
+    expect(report.findings.some((f) => f.code === "ORPHAN_LORE_POOL")).toBe(true);
+    expect(report.findings.some((f) => f.code === "DANGLING_LORE_TAG")).toBe(true);
+    expect(report.findings.some((f) => f.code === "DUPLICATE_PERSONA")).toBe(true);
+    expect(report.findings.some((f) => f.code === "MISSING_FALLBACK")).toBe(true);
+    expect(report.loreCoverage.find((r) => r.tag === "port_ceres")?.subscribers).toHaveLength(2);
+    expect(report.loreCoverage.find((r) => r.tag === "unused_rumor")?.orphan).toBe(true);
+
+    const { updated, updatedNpcCount, addedCommandCount } = syncAllPackCommands(
+      SAMPLE_CAST_PACK,
+      npcs,
+    );
+    expect(updatedNpcCount).toBe(2);
+    expect(addedCommandCount).toBe(3);
+
+    const after = auditCastPack(extractNpcModels(updated), extractLorePools(updated), cat);
+    expect(after.driftedCommandCount).toBe(0);
+  });
+});
