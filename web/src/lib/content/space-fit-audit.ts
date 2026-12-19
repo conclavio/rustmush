@@ -440,3 +440,210 @@ export function repairSpaceFit(
   next.entries = entries;
   return { doc: fixedCount > 0 ? (next as JsonValue) : doc, fixedCount };
 }
+
+// =========================================================================
+// Space Fit Role Loadout Presets & Salvo Interception Simulator (PR 154)
+// =========================================================================
+
+export type SpaceFitPresetId =
+  | "dray_hauler"
+  | "corvette_escort"
+  | "raider_heavy"
+  | "halcyon_cruiser";
+
+export interface SpaceFitPresetMeta {
+  id: SpaceFitPresetId;
+  shortLabel: string;
+  label: string;
+}
+
+export const SPACE_FIT_PRESETS: ReadonlyArray<SpaceFitPresetMeta> = [
+  { id: "dray_hauler", shortLabel: "Dray Hauler", label: "Dray bulk hauler" },
+  { id: "corvette_escort", shortLabel: "Customs Corvette", label: "Republic Customs corvette" },
+  { id: "raider_heavy", shortLabel: "Belt Raider", label: "Belt raider" },
+  { id: "halcyon_cruiser", shortLabel: "Halcyon Cruiser", label: "Halcyon cruiser" },
+];
+
+export const TORPEDO_WARHEAD_DAMAGE = 180;
+
+function roundAwayFromZero(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+export function buildSpaceFitPresetDef(presetId: SpaceFitPresetId): Record<string, unknown> {
+  if (presetId === "corvette_escort") {
+    return {
+      label: "Republic Customs corvette",
+      unit: "tacsim.unit.corvette",
+      pixel_model: "corvette",
+      decoys: 6,
+      rcs: {
+        trans_dv_mmps_per_frame: 40,
+        closure_dv_mmps_per_frame: 35,
+        attitude_rate_mdeg_s_per_frame: 240,
+        roll_rate_mdeg_s_per_frame: 320,
+        damp_trans_mmps_per_frame: 20,
+        damp_attitude_mdeg_s_per_frame: 120,
+        damp_roll_mdeg_s_per_frame: 160,
+        kg_per_pulse_batch: 1,
+      },
+      mounts: [
+        { id: "torp_bow", mount: "tacsim.space_mount.twin_tubes", magazine: 8 },
+        { id: "laser_1", mount: "tacsim.space_mount.turret_laser_short", modes: ["offence", "defence"], mode: "offence" },
+        { id: "laser_2", mount: "tacsim.space_mount.turret_laser", modes: ["offence", "defence"], mode: "defence" },
+        { id: "rail_spinal", mount: "tacsim.space_mount.spinal_gun", magazine: 24 },
+        { id: "pdc_port", mount: "tacsim.space_mount.rotary_pd", magazine: 3000 },
+        { id: "pdc_stbd", mount: "tacsim.space_mount.rotary_pd", magazine: 3000 },
+      ],
+    };
+  }
+  if (presetId === "raider_heavy") {
+    return {
+      label: "Belt raider",
+      unit: "tacsim.unit.raider_heavy",
+      pixel_model: "raider",
+      decoys: 6,
+      rcs: {
+        trans_dv_mmps_per_frame: 35,
+        closure_dv_mmps_per_frame: 30,
+        attitude_rate_mdeg_s_per_frame: 210,
+        roll_rate_mdeg_s_per_frame: 280,
+        damp_trans_mmps_per_frame: 18,
+        damp_attitude_mdeg_s_per_frame: 105,
+        damp_roll_mdeg_s_per_frame: 140,
+        kg_per_pulse_batch: 1,
+      },
+      mounts: [
+        { id: "torp_bow", mount: "tacsim.space_mount.twin_tubes", magazine: 8 },
+        { id: "laser_1", mount: "tacsim.space_mount.turret_laser", modes: ["offence", "defence"], mode: "offence" },
+        { id: "laser_2", mount: "tacsim.space_mount.turret_laser", modes: ["offence", "defence"], mode: "defence" },
+        { id: "rail_spinal", mount: "tacsim.space_mount.spinal_gun_slow", magazine: 24 },
+        { id: "pdc_port", mount: "tacsim.space_mount.rotary_pd", magazine: 3000 },
+        { id: "pdc_stbd", mount: "tacsim.space_mount.rotary_pd", magazine: 3000 },
+      ],
+    };
+  }
+  if (presetId === "halcyon_cruiser") {
+    return {
+      label: "Halcyon cruiser",
+      unit: "tacsim.unit.halcyon",
+      pixel_model: "halcyon",
+      decoys: 8,
+      rcs: {
+        trans_dv_mmps_per_frame: 18,
+        closure_dv_mmps_per_frame: 15,
+        attitude_rate_mdeg_s_per_frame: 100,
+        roll_rate_mdeg_s_per_frame: 140,
+        damp_trans_mmps_per_frame: 9,
+        damp_attitude_mdeg_s_per_frame: 50,
+        damp_roll_mdeg_s_per_frame: 70,
+        kg_per_pulse_batch: 2,
+      },
+      mounts: [
+        { id: "torp_bow", mount: "tacsim.space_mount.twin_tubes", magazine: 16 },
+        { id: "laser_dorsal", mount: "tacsim.space_mount.turret_laser", modes: ["offence", "defence"], mode: "offence" },
+        { id: "laser_ventral", mount: "tacsim.space_mount.turret_laser", modes: ["offence", "defence"], mode: "offence" },
+        { id: "rail_spinal", mount: "tacsim.space_mount.spinal_gun", magazine: 32 },
+        { id: "pdc_port", mount: "tacsim.space_mount.rotary_pd", magazine: 4000 },
+        { id: "pdc_stbd", mount: "tacsim.space_mount.rotary_pd", magazine: 4000 },
+        { id: "pdc_dorsal", mount: "tacsim.space_mount.rotary_pd", magazine: 4000 },
+        { id: "pdc_ventral", mount: "tacsim.space_mount.rotary_pd", magazine: 4000 },
+      ],
+    };
+  }
+  return {
+    label: "Dray bulk hauler",
+    unit: "tacsim.unit.dray",
+    pixel_model: "freighter",
+    decoys: 4,
+    rcs: {
+      trans_dv_mmps_per_frame: 30,
+      closure_dv_mmps_per_frame: 25,
+      attitude_rate_mdeg_s_per_frame: 180,
+      roll_rate_mdeg_s_per_frame: 240,
+      damp_trans_mmps_per_frame: 15,
+      damp_attitude_mdeg_s_per_frame: 90,
+      damp_roll_mdeg_s_per_frame: 120,
+      kg_per_pulse_batch: 1,
+    },
+    mounts: [
+      { id: "laser_dorsal", mount: "tacsim.space_mount.turret_laser", modes: ["offence", "defence"], mode: "offence" },
+      { id: "laser_ventral", mount: "tacsim.space_mount.turret_laser", modes: ["offence", "defence"], mode: "offence" },
+      { id: "pdc_dorsal", mount: "tacsim.space_mount.rotary_pd", magazine: 2000 },
+      { id: "pdc_ventral", mount: "tacsim.space_mount.rotary_pd", magazine: 2000 },
+    ],
+  };
+}
+
+/** Immutably applies a canonical 100%-readiness space_fit loadout preset. */
+export function applySpaceFitPreset(
+  doc: JsonValue,
+  entryId: string,
+  presetId: SpaceFitPresetId,
+): JsonValue {
+  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(next.entries);
+  const entry = asRecord(entries[entryId]);
+  if (entry.kind !== "space_fit") return doc;
+  const oldDef = asRecord(entry.def);
+  const nextDef = buildSpaceFitPresetDef(presetId);
+  if (typeof oldDef.note === "string" && oldDef.note.length > 0) {
+    nextDef.note = oldDef.note;
+  }
+  entry.def = nextDef;
+  entries[entryId] = entry;
+  next.entries = entries;
+  return next as JsonValue;
+}
+
+export type SalvoInterceptVerdict = "clean_stop" | "partial_leak" | "overwhelmed";
+
+export interface SalvoInterceptionReport {
+  incomingTorpedoes: number;
+  useDecoy: boolean;
+  decoyDiverted: number;
+  laserIntercepted: number;
+  pdcIntercepted: number;
+  leakers: number;
+  leakerDamage: number;
+  interceptPct: number;
+  verdict: SalvoInterceptVerdict;
+}
+
+/**
+ * Simulates Doc 49 CC.8 layered torpedo salvo interception (decoy diversion +
+ * defense-posture lasers at 45 km + rotary point-defense pairs at 4 km).
+ */
+export function simulateSalvoInterception(
+  def: JsonValue | null,
+  incomingTorpedoes = 2,
+  useDecoy = false,
+): SalvoInterceptionReport {
+  const incoming = Math.max(1, Math.min(16, Math.round(incomingTorpedoes)));
+  const audit = analyzeSpaceFit(def);
+  let rem = incoming;
+  const decoyDiverted = useDecoy && audit.decoys > 0 ? Math.min(1, rem) : 0;
+  rem -= decoyDiverted;
+  const laserIntercepted = Math.min(rem, audit.defenseLasers);
+  rem -= laserIntercepted;
+  const pdcCapacity = Math.floor(audit.rotaryPds / 2);
+  const pdcIntercepted = Math.min(rem, pdcCapacity);
+  rem -= pdcIntercepted;
+  const leakers = rem;
+  const leakerDamage = leakers * TORPEDO_WARHEAD_DAMAGE;
+  const interceptPct = roundAwayFromZero(((incoming - leakers) / incoming) * 100);
+  const verdict: SalvoInterceptVerdict =
+    leakers === 0 ? "clean_stop" : leakers < incoming ? "partial_leak" : "overwhelmed";
+
+  return {
+    incomingTorpedoes: incoming,
+    useDecoy,
+    decoyDiverted,
+    laserIntercepted,
+    pdcIntercepted,
+    leakers,
+    leakerDamage,
+    interceptPct,
+    verdict,
+  };
+}

@@ -720,3 +720,108 @@ export function normalizeSpaceMountBounds(
   clone.entries = entries;
   return { doc: fixedCount > 0 ? (clone as unknown as JsonValue) : doc, fixedCount };
 }
+
+// =========================================================================
+// Space Mount Archetype Presets (PR 154)
+// =========================================================================
+
+export type SpaceMountPresetId =
+  | "twin_tubes"
+  | "turret_laser"
+  | "spinal_gun"
+  | "rotary_pd";
+
+export interface SpaceMountPresetMeta {
+  id: SpaceMountPresetId;
+  shortLabel: string;
+  label: string;
+  familyKind: SpaceMountBallisticsFamily;
+}
+
+export const SPACE_MOUNT_PRESETS: ReadonlyArray<SpaceMountPresetMeta> = [
+  { id: "twin_tubes", shortLabel: "Twin Tubes", label: "Twin torpedo tubes", familyKind: "tubes" },
+  { id: "turret_laser", shortLabel: "Turret Laser", label: "Dual-mode turret laser", familyKind: "laser" },
+  { id: "spinal_gun", shortLabel: "Spinal Gun", label: "Spinal gun", familyKind: "spinal" },
+  { id: "rotary_pd", shortLabel: "Rotary PD", label: "Point-defense rotary", familyKind: "point_defence" },
+];
+
+export function buildSpaceMountPresetDef(presetId: SpaceMountPresetId): Record<string, unknown> {
+  if (presetId === "turret_laser") {
+    return {
+      label: "Dual-mode turret laser",
+      family: {
+        laser: {
+          base_damage: 30,
+          falloff_half_m: 25000,
+          max_range_m: 150000,
+          defence_range_m: 45000,
+          heat_per_shot_permille: 140,
+          modes: {
+            offence: { cycle_ms: 5000 },
+            defence: { cycle_ms: 4000 },
+          },
+        },
+      },
+    };
+  }
+  if (presetId === "spinal_gun") {
+    return {
+      label: "Spinal gun",
+      family: {
+        spinal: {
+          muzzle_mps: 20000,
+          max_range_m: 250000,
+          round_damage: 145,
+          heat_per_shot_permille: 220,
+          cycle_ms: 6000,
+        },
+      },
+    };
+  }
+  if (presetId === "rotary_pd") {
+    return {
+      label: "Point-defense rotary",
+      family: {
+        point_defence: {
+          envelope_m: 4000,
+          burst_rounds: 50,
+          cycle_ms: 500,
+          damage_per_burst: 50,
+        },
+      },
+    };
+  }
+  return {
+    label: "Twin torpedo tubes",
+    family: {
+      tubes: {
+        salvo: 2,
+        reload_ms: 8000,
+        accel_mps2: 250,
+        dv_mps: 12000,
+        warhead_damage: 180,
+      },
+    },
+  };
+}
+
+/** Immutably applies a canonical zero-warning Doc 49 CC.8 space_mount preset. */
+export function applySpaceMountPreset(
+  doc: JsonValue,
+  entryId: string,
+  presetId: SpaceMountPresetId,
+): JsonValue {
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(clone.entries);
+  const entry = asRecord(entries[entryId]);
+  if (entry.kind !== "space_mount") return doc;
+  const oldDef = asRecord(entry.def);
+  const nextDef = buildSpaceMountPresetDef(presetId);
+  if (typeof oldDef.note === "string" && oldDef.note.length > 0) {
+    nextDef.note = oldDef.note;
+  }
+  entry.def = nextDef;
+  entries[entryId] = entry;
+  clone.entries = entries;
+  return clone as unknown as JsonValue;
+}

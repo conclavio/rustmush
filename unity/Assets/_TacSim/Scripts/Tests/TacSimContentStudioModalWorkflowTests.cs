@@ -1181,5 +1181,48 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_SpaceMountFitPresetsAndSalvoSimulator_ApplyZeroWarningLoadouts()
+        {
+            var host = new GameObject("SpaceMountFitHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                var mountDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": { ""tacsim.space_mount.custom"": { ""kind"": ""space_mount"", ""def"": { ""label"": ""custom"", ""family"": {} } } }
+                }");
+                view.Refresh(mountDoc, "tacsim.space_mount.custom", ContentStudioCatalog.Empty());
+                view.TriggerAction(3); // spinal_gun
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "tacsim.space_mount.custom", ContentStudioCatalog.Empty());
+                Assert.AreEqual("spinal", view.LastSpaceMountBallistics.FamilyKind);
+                Assert.AreEqual(1450, view.LastSpaceMountBallistics.SustainedDpm);
+                Assert.AreEqual(0, view.LastSpaceMountBallistics.ErrorCount);
+
+                committed = null;
+                var fitDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.space_fits"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": { ""tacsim.space_fit.custom"": { ""kind"": ""space_fit"", ""def"": { ""label"": ""custom"", ""mounts"": [] } } }
+                }");
+                view.Refresh(fitDoc, "tacsim.space_fit.custom", ContentStudioCatalog.Empty());
+                Assert.IsTrue(view.TriggerApplySpaceFitPreset("dray_hauler"));
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "tacsim.space_fit.custom", ContentStudioCatalog.Empty());
+                Assert.AreEqual(100, view.LastSpaceFitAudit.ReadinessScore);
+                Assert.AreEqual(1, view.LastSalvoInterception.Leakers);
+                StringAssert.Contains("Salvo (2t): 1 leaker(s) (partial_leak)", view.TelemetryText);
+
+                view.SetSalvoSimParams(2, true);
+                Assert.AreEqual(0, view.LastSalvoInterception.Leakers);
+                StringAssert.Contains("Salvo (2t): 0 leaker(s) (clean_stop)", view.TelemetryText);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

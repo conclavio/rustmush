@@ -424,4 +424,52 @@ describe("CatalogStudio.svelte", () => {
     expect(updated.entries["tacsim.sensor.visual_mk1"].def.max_range_cells).toBe(45);
     expect(updated.entries["tacsim.sensor.visual_mk1"].def.max_attenuation).toBe(30);
   });
+
+  it("applies space mount/fit presets and simulates decoy-assisted torpedo salvo interception", async () => {
+    const onMountChange = vi.fn();
+    const mountDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.space_mounts", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.space_mount.custom": {
+          kind: "space_mount",
+          def: {
+            label: "Custom tubes",
+            family: { tubes: { salvo: 2, reload_ms: 8000, accel_mps2: 250, dv_mps: 12000, warhead_damage: 180 } },
+          },
+        },
+      },
+    };
+    const r1 = render(CatalogStudio, { documentJson: mountDoc, onChange: onMountChange });
+    await fireEvent.click(screen.getByRole("button", { name: "Spinal Gun" }));
+    expect(onMountChange).toHaveBeenCalledTimes(1);
+    r1.unmount();
+
+    const onFitChange = vi.fn();
+    const fitDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.space_fits", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.space_fit.dray": {
+          kind: "space_fit",
+          def: {
+            label: "Dray bulk hauler",
+            unit: "tacsim.unit.dray",
+            decoys: 4,
+            rcs: { trans_dv_mmps_per_frame: 30, attitude_rate_mdeg_s_per_frame: 180, roll_rate_mdeg_s_per_frame: 240, damp_trans_mmps_per_frame: 15, damp_attitude_mdeg_s_per_frame: 90, damp_roll_mdeg_s_per_frame: 120 },
+            mounts: [
+              { id: "pdc_dorsal", mount: "tacsim.space_mount.rotary_pd", magazine: 2000 },
+              { id: "pdc_ventral", mount: "tacsim.space_mount.rotary_pd", magazine: 2000 },
+            ],
+          },
+        },
+      },
+    };
+    render(CatalogStudio, { documentJson: fitDoc, onChange: onFitChange });
+    expect(screen.getByTestId("salvo-intercept-summary").textContent).toContain("1 leaker(s) (180 dmg)");
+    await fireEvent.click(screen.getByRole("button", { name: "Decoy: Off" }));
+    expect(screen.getByTestId("salvo-intercept-summary").textContent).toContain("100% stopped");
+    expect(screen.getByTestId("salvo-intercept-summary").textContent).toContain("0 leaker(s)");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Halcyon Cruiser" }));
+    expect(onFitChange).toHaveBeenCalledTimes(1);
+  });
 });

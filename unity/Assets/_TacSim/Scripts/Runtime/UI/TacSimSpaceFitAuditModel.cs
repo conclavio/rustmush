@@ -342,5 +342,166 @@ namespace TacSim.UI
             fixedCount = changes;
             return changes > 0 ? next : doc;
         }
+
+        // =========================================================================
+        // Space Fit Role Loadout Presets & Salvo Interception Simulator (PR 154)
+        // =========================================================================
+
+        public const int TorpedoWarheadDamage = 180;
+
+        public sealed class StudioSalvoInterceptionReport
+        {
+            public int IncomingTorpedoes;
+            public bool UseDecoy;
+            public int DecoyDiverted;
+            public int LaserIntercepted;
+            public int PdcIntercepted;
+            public int Leakers;
+            public int LeakerDamage;
+            public int InterceptPct;
+            public string Verdict = "clean_stop"; // "clean_stop" | "partial_leak" | "overwhelmed"
+        }
+
+        private static JsonNode MakeRcs(long trans, long close, long att, long roll, long dTrans, long dAtt, long dRoll, long kgBatch)
+        {
+            var r = JsonNode.NewObject();
+            r["trans_dv_mmps_per_frame"] = JsonNode.FromLong(trans);
+            r["closure_dv_mmps_per_frame"] = JsonNode.FromLong(close);
+            r["attitude_rate_mdeg_s_per_frame"] = JsonNode.FromLong(att);
+            r["roll_rate_mdeg_s_per_frame"] = JsonNode.FromLong(roll);
+            r["damp_trans_mmps_per_frame"] = JsonNode.FromLong(dTrans);
+            r["damp_attitude_mdeg_s_per_frame"] = JsonNode.FromLong(dAtt);
+            r["damp_roll_mdeg_s_per_frame"] = JsonNode.FromLong(dRoll);
+            r["kg_per_pulse_batch"] = JsonNode.FromLong(kgBatch);
+            return r;
+        }
+
+        private static JsonNode MakeLaserMount(string id, string mountRef, string mode)
+        {
+            var m = JsonNode.NewObject();
+            m["id"] = JsonNode.FromString(id);
+            m["mount"] = JsonNode.FromString(mountRef);
+            var modes = JsonNode.NewArray();
+            modes.AsArray().Add(JsonNode.FromString("offence"));
+            modes.AsArray().Add(JsonNode.FromString("defence"));
+            m["modes"] = modes;
+            m["mode"] = JsonNode.FromString(mode);
+            return m;
+        }
+
+        private static JsonNode MakeMagMount(string id, string mountRef, long mag)
+        {
+            var m = JsonNode.NewObject();
+            m["id"] = JsonNode.FromString(id);
+            m["mount"] = JsonNode.FromString(mountRef);
+            m["magazine"] = JsonNode.FromLong(mag);
+            return m;
+        }
+
+        public static JsonNode ApplySpaceFitPreset(JsonNode doc, string entryId, string presetId)
+        {
+            if (doc == null || !doc.IsObject || !doc["entries"].IsObject || string.IsNullOrEmpty(entryId)) return doc;
+            var entry = doc["entries"][entryId];
+            if (!entry.IsObject || entry.Str("kind", string.Empty) != "space_fit") return doc;
+
+            var next = doc.Clone();
+            var oldDef = next["entries"][entryId]["def"];
+            string note = oldDef.IsObject ? oldDef.Str("note", string.Empty) : string.Empty;
+            var def = JsonNode.NewObject();
+            var mounts = JsonNode.NewArray();
+
+            if (string.Equals(presetId, "corvette_escort", StringComparison.Ordinal))
+            {
+                def["label"] = JsonNode.FromString("Republic Customs corvette");
+                def["unit"] = JsonNode.FromString("tacsim.unit.corvette");
+                def["pixel_model"] = JsonNode.FromString("corvette");
+                def["decoys"] = JsonNode.FromLong(6L);
+                def["rcs"] = MakeRcs(40, 35, 240, 320, 20, 120, 160, 1);
+                mounts.AsArray().Add(MakeMagMount("torp_bow", "tacsim.space_mount.twin_tubes", 8));
+                mounts.AsArray().Add(MakeLaserMount("laser_1", "tacsim.space_mount.turret_laser_short", "offence"));
+                mounts.AsArray().Add(MakeLaserMount("laser_2", "tacsim.space_mount.turret_laser", "defence"));
+                mounts.AsArray().Add(MakeMagMount("rail_spinal", "tacsim.space_mount.spinal_gun", 24));
+                mounts.AsArray().Add(MakeMagMount("pdc_port", "tacsim.space_mount.rotary_pd", 3000));
+                mounts.AsArray().Add(MakeMagMount("pdc_stbd", "tacsim.space_mount.rotary_pd", 3000));
+            }
+            else if (string.Equals(presetId, "raider_heavy", StringComparison.Ordinal))
+            {
+                def["label"] = JsonNode.FromString("Belt raider");
+                def["unit"] = JsonNode.FromString("tacsim.unit.raider_heavy");
+                def["pixel_model"] = JsonNode.FromString("raider");
+                def["decoys"] = JsonNode.FromLong(6L);
+                def["rcs"] = MakeRcs(35, 30, 210, 280, 18, 105, 140, 1);
+                mounts.AsArray().Add(MakeMagMount("torp_bow", "tacsim.space_mount.twin_tubes", 8));
+                mounts.AsArray().Add(MakeLaserMount("laser_1", "tacsim.space_mount.turret_laser", "offence"));
+                mounts.AsArray().Add(MakeLaserMount("laser_2", "tacsim.space_mount.turret_laser", "defence"));
+                mounts.AsArray().Add(MakeMagMount("rail_spinal", "tacsim.space_mount.spinal_gun_slow", 24));
+                mounts.AsArray().Add(MakeMagMount("pdc_port", "tacsim.space_mount.rotary_pd", 3000));
+                mounts.AsArray().Add(MakeMagMount("pdc_stbd", "tacsim.space_mount.rotary_pd", 3000));
+            }
+            else if (string.Equals(presetId, "halcyon_cruiser", StringComparison.Ordinal))
+            {
+                def["label"] = JsonNode.FromString("Halcyon cruiser");
+                def["unit"] = JsonNode.FromString("tacsim.unit.halcyon");
+                def["pixel_model"] = JsonNode.FromString("halcyon");
+                def["decoys"] = JsonNode.FromLong(8L);
+                def["rcs"] = MakeRcs(18, 15, 100, 140, 9, 50, 70, 2);
+                mounts.AsArray().Add(MakeMagMount("torp_bow", "tacsim.space_mount.twin_tubes", 16));
+                mounts.AsArray().Add(MakeLaserMount("laser_dorsal", "tacsim.space_mount.turret_laser", "offence"));
+                mounts.AsArray().Add(MakeLaserMount("laser_ventral", "tacsim.space_mount.turret_laser", "offence"));
+                mounts.AsArray().Add(MakeMagMount("rail_spinal", "tacsim.space_mount.spinal_gun", 32));
+                mounts.AsArray().Add(MakeMagMount("pdc_port", "tacsim.space_mount.rotary_pd", 4000));
+                mounts.AsArray().Add(MakeMagMount("pdc_stbd", "tacsim.space_mount.rotary_pd", 4000));
+                mounts.AsArray().Add(MakeMagMount("pdc_dorsal", "tacsim.space_mount.rotary_pd", 4000));
+                mounts.AsArray().Add(MakeMagMount("pdc_ventral", "tacsim.space_mount.rotary_pd", 4000));
+            }
+            else
+            {
+                def["label"] = JsonNode.FromString("Dray bulk hauler");
+                def["unit"] = JsonNode.FromString("tacsim.unit.dray");
+                def["pixel_model"] = JsonNode.FromString("freighter");
+                def["decoys"] = JsonNode.FromLong(4L);
+                def["rcs"] = MakeRcs(30, 25, 180, 240, 15, 90, 120, 1);
+                mounts.AsArray().Add(MakeLaserMount("laser_dorsal", "tacsim.space_mount.turret_laser", "offence"));
+                mounts.AsArray().Add(MakeLaserMount("laser_ventral", "tacsim.space_mount.turret_laser", "offence"));
+                mounts.AsArray().Add(MakeMagMount("pdc_dorsal", "tacsim.space_mount.rotary_pd", 2000));
+                mounts.AsArray().Add(MakeMagMount("pdc_ventral", "tacsim.space_mount.rotary_pd", 2000));
+            }
+
+            def["mounts"] = mounts;
+            if (!string.IsNullOrEmpty(note)) def["note"] = JsonNode.FromString(note);
+            next["entries"][entryId]["def"] = def;
+            return next;
+        }
+
+        public static StudioSalvoInterceptionReport SimulateSalvoInterception(
+            JsonNode def,
+            int incomingTorpedoes = 2,
+            bool useDecoy = false)
+        {
+            int incoming = Math.Max(1, Math.Min(16, incomingTorpedoes));
+            var audit = Analyze(def);
+            int rem = incoming;
+            int decoyDiv = useDecoy && audit.Decoys > 0 ? Math.Min(1, rem) : 0;
+            rem -= decoyDiv;
+            int laserInt = Math.Min(rem, audit.DefenseLasers);
+            rem -= laserInt;
+            int pdcInt = Math.Min(rem, audit.RotaryPds / 2);
+            rem -= pdcInt;
+            int leakers = rem;
+            int pct = (int)Math.Round(((incoming - leakers) / (double)incoming) * 100.0, MidpointRounding.AwayFromZero);
+
+            return new StudioSalvoInterceptionReport
+            {
+                IncomingTorpedoes = incoming,
+                UseDecoy = useDecoy,
+                DecoyDiverted = decoyDiv,
+                LaserIntercepted = laserInt,
+                PdcIntercepted = pdcInt,
+                Leakers = leakers,
+                LeakerDamage = leakers * TorpedoWarheadDamage,
+                InterceptPct = pct,
+                Verdict = leakers == 0 ? "clean_stop" : leakers < incoming ? "partial_leak" : "overwhelmed",
+            };
+        }
     }
 }

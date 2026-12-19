@@ -916,5 +916,26 @@
     "thermalJam1": { "effectiveSigPermille": 150, "attenuationBudget": 5, "piercedCoverCount": 3, "groundStoppedM": 66, "rubblePierced": false },
     "ecmJam2Filter": { "effectiveSigPermille": 97, "attenuationBudget": 15, "piercedCoverCount": 4, "groundStoppedM": 52 },
     "eccmJam1Filter": { "effectiveSigPermille": 225, "attenuationBudget": 40, "piercedCoverCount": 5, "groundStoppedM": 121 }
+  },
+  "spaceMountFitPresetsAndSalvoSim": {
+    "mountPresets": [
+      { "id": "twin_tubes", "familyKind": "tubes", "sustainedDpm": 2700, "maxRangeKm": 250 },
+      { "id": "turret_laser", "familyKind": "laser", "sustainedDpm": 360, "maxRangeKm": 150 },
+      { "id": "spinal_gun", "familyKind": "spinal", "sustainedDpm": 1450, "maxRangeKm": 250 },
+      { "id": "rotary_pd", "familyKind": "point_defence", "sustainedDpm": 6000, "maxRangeKm": 4 }
+    ],
+    "fitPresets": [
+      { "id": "dray_hauler", "mountCount": 4, "screenRating": "hauler", "screenCapacity": 1.0, "readinessScore": 100 },
+      { "id": "corvette_escort", "mountCount": 6, "screenRating": "warship", "screenCapacity": 2.0, "readinessScore": 100 },
+      { "id": "raider_heavy", "mountCount": 6, "screenRating": "warship", "screenCapacity": 2.0, "readinessScore": 100 },
+      { "id": "halcyon_cruiser", "mountCount": 8, "screenRating": "warship", "screenCapacity": 2.0, "readinessScore": 100 }
+    ],
+    "salvoChecks": [
+      { "fitId": "dray_hauler", "incoming": 2, "useDecoy": false, "leakers": 1, "leakerDamage": 180, "interceptPct": 50, "verdict": "partial_leak" },
+      { "fitId": "dray_hauler", "incoming": 2, "useDecoy": true, "leakers": 0, "leakerDamage": 0, "interceptPct": 100, "verdict": "clean_stop" },
+      { "fitId": "corvette_escort", "incoming": 2, "useDecoy": false, "leakers": 0, "leakerDamage": 0, "interceptPct": 100, "verdict": "clean_stop" },
+      { "fitId": "corvette_escort", "incoming": 4, "useDecoy": true, "leakers": 1, "leakerDamage": 180, "interceptPct": 75, "verdict": "partial_leak" },
+      { "fitId": "halcyon_cruiser", "incoming": 2, "useDecoy": false, "leakers": 0, "leakerDamage": 0, "interceptPct": 100, "verdict": "clean_stop" }
+    ]
   }
 }
