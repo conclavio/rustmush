@@ -713,6 +713,192 @@ namespace TacSim.UI
             return next;
         }
 
+        public static JsonNode RenameDeck(JsonNode doc, int deckIndex, string newName)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(newName)) return doc;
+            string trimmed = newName.Trim();
+            var next = doc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject) return doc;
+            bool changed = false;
+            foreach (var kv in entries.AsObject())
+            {
+                if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "structure") continue;
+                var floors = kv.Value["def"]["floors"];
+                if (!floors.IsArray) break;
+                for (int i = 0; i < floors.Count; i++)
+                {
+                    if (floors[i].IsObject && floors[i].Int("index", -999) == deckIndex)
+                    {
+                        floors[i]["name"] = JsonNode.FromString(trimmed);
+                        changed = true;
+                    }
+                }
+                break;
+            }
+            return changed ? next : doc;
+        }
+
+        public static JsonNode RemoveDeck(JsonNode doc, int deckIndex, out string error)
+        {
+            error = string.Empty;
+            var bp = ParseBlueprint(doc);
+            if (bp == null)
+            {
+                error = "Invalid station document.";
+                return doc;
+            }
+            if (bp.Decks.Count <= 1)
+            {
+                error = "At least one deck is required on a station.";
+                return doc;
+            }
+            int roomsOnDeck = 0;
+            for (int i = 0; i < bp.Rooms.Count; i++)
+                if (bp.Rooms[i].FloorIndex == deckIndex) roomsOnDeck++;
+            if (roomsOnDeck > 0)
+            {
+                error = $"Deck {deckIndex} still contains {roomsOnDeck} room(s); move or remove them first.";
+                return doc;
+            }
+            int featsOnDeck = 0;
+            for (int i = 0; i < bp.Features.Count; i++)
+                if (bp.Features[i].FloorIndex == deckIndex) featsOnDeck++;
+            if (featsOnDeck > 0)
+            {
+                error = $"Deck {deckIndex} still contains {featsOnDeck} feature(s); remove them first.";
+                return doc;
+            }
+            var next = doc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject)
+            {
+                error = "Missing entries table.";
+                return doc;
+            }
+            foreach (var kv in entries.AsObject())
+            {
+                if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "structure") continue;
+                var floors = kv.Value["def"]["floors"];
+                if (!floors.IsArray) break;
+                var kept = JsonNode.NewArray();
+                bool removed = false;
+                for (int i = 0; i < floors.Count; i++)
+                {
+                    if (floors[i].IsObject && floors[i].Int("index", -999) == deckIndex)
+                    {
+                        removed = true;
+                        continue;
+                    }
+                    kept.Add(floors[i].Clone());
+                }
+                if (removed)
+                {
+                    kv.Value["def"]["floors"] = kept;
+                    return next;
+                }
+                break;
+            }
+            error = $"Deck {deckIndex} was not found.";
+            return doc;
+        }
+
+        public static JsonNode DuplicateRoom(JsonNode doc, string sourceRoomId, out string createdRoomId)
+        {
+            createdRoomId = string.Empty;
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(sourceRoomId)) return doc;
+            var next = doc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject || !entries.ContainsKey(sourceRoomId)) return doc;
+            var srcEntry = entries[sourceRoomId];
+            if (!srcEntry.IsObject || srcEntry.Str("kind", string.Empty) != "room" || !srcEntry["def"].IsObject)
+                return doc;
+
+            var bp = ParseBlueprint(doc);
+            StationRoomInfo srcRoom = null;
+            if (bp != null)
+            {
+                for (int i = 0; i < bp.Rooms.Count; i++)
+                {
+                    if (string.Equals(bp.Rooms[i].Id, sourceRoomId, StringComparison.Ordinal))
+                    {
+                        srcRoom = bp.Rooms[i];
+                        break;
+                    }
+                }
+            }
+
+            string baseId = sourceRoomId + "_copy";
+            string roomId = baseId;
+            int suffix = 2;
+            while (entries.ContainsKey(roomId))
+            {
+                roomId = baseId + "_" + suffix.ToString(CultureInfo.InvariantCulture);
+                suffix++;
+            }
+            createdRoomId = roomId;
+
+            var clonedDef = srcEntry["def"].Clone();
+            string origName = clonedDef.Str("name", sourceRoomId);
+            clonedDef["name"] = JsonNode.FromString(origName + " (Copy)");
+
+            if (clonedDef["markers"].IsArray)
+            {
+                var keptMarkers = JsonNode.NewArray();
+                var mArr = clonedDef["markers"].AsArray();
+                for (int i = 0; i < mArr.Count; i++)
+                {
+                    string m = mArr[i].AsString(string.Empty);
+                    if (!string.Equals(m, "port.dock", StringComparison.Ordinal))
+                        keptMarkers.Add(JsonNode.FromString(m));
+                }
+                if (keptMarkers.Count > 0) clonedDef["markers"] = keptMarkers;
+                else clonedDef.RemoveKey("markers");
+            }
+
+            if (srcRoom != null)
+            {
+                float w = Math.Max(5f, srcRoom.X1 - srcRoom.X0);
+                float h = Math.Max(5f, srcRoom.Y1 - srcRoom.Y0);
+                float nx0 = srcRoom.X1 + 5f;
+                float ny0 = srcRoom.Y0;
+                for (int step = 0; step < 12 && RectOverlapsDeck(bp, srcRoom.FloorIndex, nx0, ny0, nx0 + w, ny0 + h); step++)
+                {
+                    if (step % 2 == 0)
+                    {
+                        ny0 = srcRoom.Y1 + 5f + (step / 2) * (h + 5f);
+                        nx0 = srcRoom.X0;
+                    }
+                    else
+                    {
+                        nx0 = srcRoom.X1 + 5f + ((step + 1) / 2) * (w + 5f);
+                        ny0 = srcRoom.Y0;
+                    }
+                }
+                clonedDef["footprint"] = BuildRectNode(nx0, ny0, nx0 + w, ny0 + h);
+            }
+
+            var newEntry = JsonNode.NewObject();
+            newEntry["kind"] = JsonNode.FromString("room");
+            newEntry["def"] = clonedDef;
+            entries[roomId] = newEntry;
+            return next;
+        }
+
+        private static bool RectOverlapsDeck(StationBlueprint bp, int floorIndex, float rx0, float ry0, float rx1, float ry1)
+        {
+            if (bp == null) return false;
+            for (int i = 0; i < bp.Rooms.Count; i++)
+            {
+                var r = bp.Rooms[i];
+                if (!r.HasRect || r.FloorIndex != floorIndex) continue;
+                float ox = Math.Min(rx1, r.X1) - Math.Max(rx0, r.X0);
+                float oy = Math.Min(ry1, r.Y1) - Math.Max(ry0, r.Y0);
+                if (ox > 0.01f && oy > 0.01f) return true;
+            }
+            return false;
+        }
+
         public static JsonNode AddRoom(
             JsonNode doc,
             string name,
@@ -944,6 +1130,41 @@ namespace TacSim.UI
             return next;
         }
 
+        public static JsonNode UpdateExit(JsonNode doc, string exitId, string mode = null, string lockKind = null, string visibility = null)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(exitId)) return doc;
+            var next = doc.Clone();
+            var entry = next["entries"][exitId];
+            if (!entry.IsObject || entry.Str("kind", string.Empty) != "exit" || !entry["def"].IsObject)
+                return doc;
+            var def = entry["def"];
+            if (!def["portal"].IsObject) def["portal"] = JsonNode.NewObject();
+            var portal = def["portal"];
+            if (mode != null && !string.IsNullOrWhiteSpace(mode))
+                portal["mode"] = JsonNode.FromString(mode.Trim());
+            if (visibility != null)
+            {
+                if (!string.IsNullOrWhiteSpace(visibility)) portal["visibility"] = JsonNode.FromString(visibility.Trim());
+                else portal.RemoveKey("visibility");
+            }
+            if (lockKind != null)
+            {
+                if (!string.IsNullOrWhiteSpace(lockKind)) def["lock"] = JsonNode.FromString(lockKind.Trim());
+                else def.RemoveKey("lock");
+            }
+            return next;
+        }
+
+        public static JsonNode RemoveExit(JsonNode doc, string exitId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(exitId)) return doc;
+            var next = doc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject || !entries.ContainsKey(exitId)) return doc;
+            entries.RemoveKey(exitId);
+            return next;
+        }
+
         public static JsonNode AddFeature(JsonNode doc, string featureKind, string roomId, int floorIndex, float x0, float y0, float x1, float y1, out string createdFeatureId)
         {
             createdFeatureId = string.Empty;
@@ -1003,6 +1224,16 @@ namespace TacSim.UI
             return next;
         }
 
+        public static JsonNode RemoveFeature(JsonNode doc, string featureId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(featureId)) return doc;
+            var next = doc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject || !entries.ContainsKey(featureId)) return doc;
+            entries.RemoveKey(featureId);
+            return next;
+        }
+
         public static JsonNode AddStorefrontItem(JsonNode doc, string name, string desc, string roomId, out string createdItemId)
         {
             createdItemId = string.Empty;
@@ -1030,6 +1261,30 @@ namespace TacSim.UI
             entry["kind"] = JsonNode.FromString("item");
             entry["def"] = def;
             entries[itemId] = entry;
+            return next;
+        }
+
+        public static JsonNode UpdateStorefrontItem(JsonNode doc, string itemId, string name = null, string desc = null, string roomId = null)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(itemId)) return doc;
+            var next = doc.Clone();
+            var entry = next["entries"][itemId];
+            if (!entry.IsObject || entry.Str("kind", string.Empty) != "item" || !entry["def"].IsObject)
+                return doc;
+            var def = entry["def"];
+            if (name != null) def["name"] = JsonNode.FromString(name);
+            if (desc != null) def["desc"] = JsonNode.FromString(desc);
+            if (!string.IsNullOrWhiteSpace(roomId)) def["room"] = JsonNode.FromString(roomId.Trim());
+            return next;
+        }
+
+        public static JsonNode RemoveStorefrontItem(JsonNode doc, string itemId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrEmpty(itemId)) return doc;
+            var next = doc.Clone();
+            var entries = next["entries"];
+            if (!entries.IsObject || !entries.ContainsKey(itemId)) return doc;
+            entries.RemoveKey(itemId);
             return next;
         }
 

@@ -937,6 +937,148 @@ export function addStationDeck(
   return next as JsonValue;
 }
 
+export function renameStationDeck(
+  doc: JsonValue,
+  deckIndex: number,
+  newName: string,
+): JsonValue {
+  const trimmed = newName.trim();
+  if (!trimmed) return doc;
+  const next = cloneDoc(doc);
+  const entries = asObj(next.entries);
+  if (!entries) return doc;
+  let changed = false;
+  for (const raw of Object.values(entries)) {
+    const obj = asObj(raw);
+    if (asStr(obj?.kind) !== "structure") continue;
+    const def = asObj(obj?.def);
+    if (!def || !Array.isArray(def.floors)) continue;
+    for (const rawFl of def.floors) {
+      const fl = asObj(rawFl);
+      if (fl && Math.round(asNum(fl.index, -999)) === deckIndex) {
+        fl.name = trimmed;
+        changed = true;
+      }
+    }
+    break;
+  }
+  return changed ? (next as JsonValue) : doc;
+}
+
+export function removeStationDeck(
+  doc: JsonValue,
+  deckIndex: number,
+): { doc: JsonValue; removed: boolean; error?: string } {
+  const bp = extractStationBlueprint(doc);
+  if (!bp) return { doc, removed: false, error: "Invalid station document." };
+  if (bp.decks.length <= 1) {
+    return { doc, removed: false, error: "At least one deck is required on a station." };
+  }
+  const roomsOnDeck = bp.rooms.filter((r) => r.floorIndex === deckIndex);
+  if (roomsOnDeck.length > 0) {
+    return {
+      doc,
+      removed: false,
+      error: `Deck ${deckIndex} still contains ${roomsOnDeck.length} room(s); move or remove them first.`,
+    };
+  }
+  const featsOnDeck = bp.features.filter((f) => f.floorIndex === deckIndex);
+  if (featsOnDeck.length > 0) {
+    return {
+      doc,
+      removed: false,
+      error: `Deck ${deckIndex} still contains ${featsOnDeck.length} feature(s); remove them first.`,
+    };
+  }
+  const next = cloneDoc(doc);
+  const entries = asObj(next.entries);
+  if (!entries) return { doc, removed: false, error: "Missing entries table." };
+  for (const raw of Object.values(entries)) {
+    const obj = asObj(raw);
+    if (asStr(obj?.kind) !== "structure") continue;
+    const def = asObj(obj?.def);
+    if (!def || !Array.isArray(def.floors)) continue;
+    const before = def.floors.length;
+    def.floors = def.floors.filter((rawFl) => {
+      const fl = asObj(rawFl);
+      return !fl || Math.round(asNum(fl.index, -999)) !== deckIndex;
+    });
+    if ((def.floors as unknown[]).length < before) {
+      return { doc: next as JsonValue, removed: true };
+    }
+    break;
+  }
+  return { doc, removed: false, error: `Deck ${deckIndex} was not found.` };
+}
+
+export function duplicateStationRoom(
+  doc: JsonValue,
+  sourceRoomId: string,
+): { doc: JsonValue; roomId: string } {
+  const next = cloneDoc(doc);
+  const entries = asObj(next.entries);
+  const srcEntry = asObj(entries?.[sourceRoomId]);
+  const srcDef = asObj(srcEntry?.def);
+  if (!entries || !srcEntry || !srcDef || asStr(srcEntry.kind) !== "room") {
+    return { doc, roomId: "" };
+  }
+
+  const bp = extractStationBlueprint(doc);
+  const srcRoom = bp?.rooms.find((r) => r.id === sourceRoomId) ?? null;
+
+  const baseId = `${sourceRoomId}_copy`;
+  let roomId = baseId;
+  let suffix = 2;
+  while (roomId in entries) {
+    roomId = `${baseId}_${suffix}`;
+    suffix++;
+  }
+
+  const clonedDef = JSON.parse(JSON.stringify(srcDef)) as Record<string, unknown>;
+  const origName = asStr(clonedDef.name, sourceRoomId);
+  clonedDef.name = `${origName} (Copy)`;
+  if (Array.isArray(clonedDef.markers)) {
+    const filtered = (clonedDef.markers as unknown[]).filter((m) => m !== "port.dock");
+    if (filtered.length > 0) clonedDef.markers = filtered;
+    else delete clonedDef.markers;
+  }
+
+  if (srcRoom) {
+    const [x0, y0, x1, y1] = srcRoom.rect;
+    const w = Math.max(5, x1 - x0);
+    const h = Math.max(5, y1 - y0);
+    const sameDeckRooms = (bp?.rooms ?? []).filter(
+      (r) => r.floorIndex === srcRoom.floorIndex && r.hasRect,
+    );
+    const overlaps = (rx0: number, ry0: number, rx1: number, ry1: number): boolean =>
+      sameDeckRooms.some((r) => {
+        const ox = Math.min(rx1, r.rect[2]) - Math.max(rx0, r.rect[0]);
+        const oy = Math.min(ry1, r.rect[3]) - Math.max(ry0, r.rect[1]);
+        return ox > 0.01 && oy > 0.01;
+      });
+    let nx0 = x1 + 5;
+    let ny0 = y0;
+    for (let step = 0; step < 12 && overlaps(nx0, ny0, nx0 + w, ny0 + h); step++) {
+      if (step % 2 === 0) {
+        ny0 = y1 + 5 + Math.floor(step / 2) * (h + 5);
+        nx0 = x0;
+      } else {
+        nx0 = x1 + 5 + Math.ceil(step / 2) * (w + 5);
+        ny0 = y0;
+      }
+    }
+    const fp = asObj(clonedDef.footprint) ?? {};
+    fp.rect = [
+      [Math.round(nx0 * 10) / 10, Math.round(ny0 * 10) / 10],
+      [Math.round((nx0 + w) * 10) / 10, Math.round((ny0 + h) * 10) / 10],
+    ];
+    clonedDef.footprint = fp;
+  }
+
+  entries[roomId] = { kind: "room", def: clonedDef };
+  return { doc: next as JsonValue, roomId };
+}
+
 export function addStationRoom(
   doc: JsonValue,
   params: {
@@ -1281,6 +1423,22 @@ export function addStationStorefrontItem(
     },
   };
   return { doc: next as JsonValue, itemId };
+}
+
+export function updateStationStorefrontItem(
+  doc: JsonValue,
+  itemId: string,
+  patch: { name?: string; desc?: string; room?: string },
+): JsonValue {
+  const next = cloneDoc(doc);
+  const entries = asObj(next.entries);
+  const entry = asObj(entries?.[itemId]);
+  const def = asObj(entry?.def);
+  if (!entry || !def || asStr(entry.kind) !== "item") return doc;
+  if (patch.name !== undefined) def.name = patch.name;
+  if (patch.desc !== undefined) def.desc = patch.desc;
+  if (patch.room !== undefined && patch.room.trim()) def.room = patch.room.trim();
+  return next as JsonValue;
 }
 
 export function removeStationStorefrontItem(doc: JsonValue, itemId: string): JsonValue {
