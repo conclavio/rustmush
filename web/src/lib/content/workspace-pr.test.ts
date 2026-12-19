@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ContentWorkspace,
   buildOfflinePrBundle,
+  buildStagedPrFiles,
   computeUnifiedDiff,
+  formatStagedFileContent,
   fullRepoPath,
   submitContentPr,
 } from "./workspace-pr";
@@ -110,5 +112,37 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
         headers: expect.objectContaining({ Authorization: "Bearer secret-token" }),
       }),
     );
+  });
+
+  it("serializes raw Rhai source (not JSON wrapper) for .rhai mind scripts in PR payloads and diffs", () => {
+    const ws = new ContentWorkspace();
+    const beforeDoc = {
+      kind: "mind_script",
+      repo_path: "minds/kirkwood_picket.rhai",
+      sha256: "aaa",
+      source: "fn think(s) {\n  trace(\"v1\");\n}",
+    };
+    const afterDoc = {
+      kind: "mind_script",
+      repo_path: "minds/kirkwood_picket.rhai",
+      sha256: "bbb",
+      source: "fn think(s) {\n  trace(\"v2\");\n}",
+    };
+    ws.stageEdit("minds/kirkwood_picket.rhai", "minds/kirkwood_picket.rhai", beforeDoc, afterDoc);
+
+    const files = buildStagedPrFiles(ws.list());
+    expect(files).toHaveLength(1);
+    expect(files[0]!.path).toBe("crates/tacsim/content/minds/kirkwood_picket.rhai");
+    expect(files[0]!.content).toBe('fn think(s) {\n  trace("v2");\n}\n');
+    expect(files[0]!.content).not.toContain('"mind_script"');
+
+    const diff = computeUnifiedDiff(
+      formatStagedFileContent("minds/kirkwood_picket.rhai", beforeDoc),
+      formatStagedFileContent("minds/kirkwood_picket.rhai", afterDoc),
+      "minds/kirkwood_picket.rhai",
+    );
+    expect(diff.added).toBe(1);
+    expect(diff.removed).toBe(1);
+    expect(diff.lines.some((l) => l.kind === "add" && l.text.includes('trace("v2")'))).toBe(true);
   });
 });

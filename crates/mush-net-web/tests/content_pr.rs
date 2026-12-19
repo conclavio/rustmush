@@ -431,3 +431,101 @@ async fn content_pr_coordinator_accepts_large_corridor_pack_over_256kib_and_reje
     assert_eq!(pf_rej_json["has_errors"], json!(true));
     assert_eq!(pf_rej_json["files"][0]["status"], json!("invalid"));
 }
+
+#[tokio::test]
+async fn content_pr_coordinator_accepts_raw_rhai_and_rejects_json_mind_wrapper_or_empty_manifest_id()
+ {
+    let repo = TempGitRepo::create();
+    let hooks = Arc::new(MockWebHooks::new());
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    cfg.content_studio_repo_dir = Some(repo.dir.clone());
+    cfg.content_studio_pr_token = Some("rhai-guard-token-69".to_owned());
+    cfg.content_studio_pr_base_branch = "main".to_owned();
+    let addr = spawn_server(hooks, cfg).await;
+    let client = reqwest::Client::new();
+
+    // 1. Raw Rhai source succeeds in both /preflight and /pr
+    let raw_rhai = "fn think(s) {\n  // patrol escort mind\n  trace(\"ok\");\n}\n";
+    let pf_rhai = client
+        .post(format!("http://{addr}/api/content-studio/preflight"))
+        .bearer_auth("rhai-guard-token-69")
+        .json(&json!({
+            "base_branch": "main",
+            "files": [{ "path": "minds/patrol_escort.rhai", "content": raw_rhai }]
+        }))
+        .send()
+        .await
+        .expect("preflight rhai");
+    assert_eq!(pf_rhai.status(), StatusCode::OK);
+    let pf_rhai_json: Value = pf_rhai.json().await.expect("pf rhai json");
+    assert_eq!(pf_rhai_json["ok"], json!(true));
+    assert_eq!(pf_rhai_json["files"][0]["status"], json!("new_file"));
+
+    let pr_rhai = client
+        .post(format!("http://{addr}/api/content-studio/pr"))
+        .bearer_auth("rhai-guard-token-69")
+        .json(&json!({
+            "branch_slug": "patrol-mind",
+            "title": "feat(content): add patrol mind",
+            "dry_run": false,
+            "files": [{ "path": "minds/patrol_escort.rhai", "content": raw_rhai }]
+        }))
+        .send()
+        .await
+        .expect("commit rhai");
+    assert_eq!(pr_rhai.status(), StatusCode::OK);
+    let committed_rhai = run_git(
+        &repo.dir,
+        &[
+            "show",
+            "content-studio/patrol-mind:crates/tacsim/content/minds/patrol_escort.rhai",
+        ],
+    );
+    assert!(committed_rhai.starts_with("fn think(s)"));
+
+    // 2. Accidental JSON mind_script wrapper sent to a .rhai file is rejected by both /pr and /preflight
+    let wrapped = "{\"kind\":\"mind_script\",\"repo_path\":\"minds/patrol_escort.rhai\",\"source\":\"fn think(s) {}\"}\n";
+    let pr_bad_rhai = client
+        .post(format!("http://{addr}/api/content-studio/pr"))
+        .bearer_auth("rhai-guard-token-69")
+        .json(&json!({
+            "branch_slug": "bad-rhai",
+            "dry_run": true,
+            "files": [{ "path": "minds/patrol_escort.rhai", "content": wrapped }]
+        }))
+        .send()
+        .await
+        .expect("bad rhai pr");
+    assert_eq!(pr_bad_rhai.status(), StatusCode::BAD_REQUEST);
+
+    let pf_bad_rhai = client
+        .post(format!("http://{addr}/api/content-studio/preflight"))
+        .bearer_auth("rhai-guard-token-69")
+        .json(&json!({
+            "base_branch": "main",
+            "files": [{ "path": "minds/patrol_escort.rhai", "content": wrapped }]
+        }))
+        .send()
+        .await
+        .expect("bad rhai preflight");
+    let pf_bad_json: Value = pf_bad_rhai.json().await.expect("pf bad json");
+    assert_eq!(pf_bad_json["ok"], json!(false));
+    assert_eq!(pf_bad_json["has_errors"], json!(true));
+    assert_eq!(pf_bad_json["files"][0]["status"], json!("invalid"));
+
+    // 3. JSON pack with empty manifest.id is rejected
+    let bad_manifest = "{\"manifest\":{\"id\":\"\"},\"entries\":{}}\n";
+    let pr_bad_manifest = client
+        .post(format!("http://{addr}/api/content-studio/pr"))
+        .bearer_auth("rhai-guard-token-69")
+        .json(&json!({
+            "branch_slug": "bad-manifest",
+            "dry_run": true,
+            "files": [{ "path": "units/broken.json", "content": bad_manifest }]
+        }))
+        .send()
+        .await
+        .expect("bad manifest");
+    assert_eq!(pr_bad_manifest.status(), StatusCode::BAD_REQUEST);
+}

@@ -12,9 +12,10 @@
   } from "$lib/content/workspace-pr";
   import {
     buildOfflinePrBundle,
+    buildStagedPrFiles,
     computeUnifiedDiff,
     fetchContentRepoStatus,
-    formatCanonicalJson,
+    formatStagedFileContent,
     fullRepoPath,
     runContentPrPreflight,
     submitContentPr,
@@ -132,8 +133,10 @@
   const activeDiff = $derived<UnifiedDiffSummary | null>(
     activeFile
       ? computeUnifiedDiff(
-          activeFile.baselineDoc ? formatCanonicalJson(activeFile.baselineDoc) : "",
-          formatCanonicalJson(activeFile.currentDoc),
+          activeFile.baselineDoc
+            ? formatStagedFileContent(activeFile.repoPath, activeFile.baselineDoc)
+            : "",
+          formatStagedFileContent(activeFile.repoPath, activeFile.currentDoc),
           activeFile.repoPath,
         )
       : null,
@@ -176,8 +179,10 @@
     localNotice = "";
     const files = stagedFiles.map((f) => ({
       path: fullRepoPath(f.repoPath),
-      baseline_content: f.baselineDoc ? formatCanonicalJson(f.baselineDoc) : undefined,
-      content: formatCanonicalJson(f.currentDoc),
+      baseline_content: f.baselineDoc
+        ? formatStagedFileContent(f.repoPath, f.baselineDoc)
+        : undefined,
+      content: formatStagedFileContent(f.repoPath, f.currentDoc),
     }));
     const res = await preflightFn(prToken, {
       base_branch: baseBranch,
@@ -201,14 +206,7 @@
   }
 
   function buildPayloadFiles(): Array<{ path: string; content: string }> {
-    const out: Array<{ path: string; content: string }> = [];
-    for (const f of stagedFiles) {
-      out.push({
-        path: fullRepoPath(f.repoPath),
-        content: formatCanonicalJson(f.currentDoc),
-      });
-    }
-    return out;
+    return buildStagedPrFiles(stagedFiles);
   }
 
   async function refreshRepoStatus(): Promise<void> {
