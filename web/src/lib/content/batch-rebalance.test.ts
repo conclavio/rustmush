@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { previewBatchMacro } from "./batch-rebalance";
+import { formatBatchPreviewSummary, previewBatchMacro } from "./batch-rebalance";
 import { auditShipLogisticsRail } from "./ship-logistics-rail-audit";
 import type { JsonValue } from "../proto";
 
@@ -340,5 +340,94 @@ describe("batch-rebalance macro engine", () => {
     const nullDef = (nullPrev.affectedFiles[0]!.nextDoc as { entries: Record<string, { def: { cycle_ms: unknown; heat_per_shot: number } }> }).entries["tacsim.weapon.null_cycle"]!.def;
     expect(nullDef.cycle_ms).toBeNull();
     expect(nullDef.heat_per_shot).toBe(25);
+  });
+
+  it("scales ammunition, sensors, space mounts, and port mills with domain invariants and Markdown preview formatting", () => {
+    const staged: Array<{ id: string; repoPath: string; currentDoc: JsonValue }> = [
+      {
+        id: "ammo.ap30",
+        repoPath: "ammunition/ap_30.json",
+        currentDoc: {
+          entries: {
+            "tacsim.ammunition.ap_30": {
+              kind: "ammunition",
+              def: { label: "30 mm AP", damage: 20, penetration_class: "ap", count_per_load: 120 },
+            },
+          },
+        },
+      },
+      {
+        id: "sensors.visual",
+        repoPath: "sensors/visual_mk1.json",
+        currentDoc: {
+          entries: {
+            "tacsim.sensor.visual_mk1": {
+              kind: "sensor",
+              def: { label: "Visual Sight", max_range_cells: 60, share_range_cells: 50, classify_after_ms: 3000 },
+            },
+          },
+        },
+      },
+      {
+        id: "space.mounts",
+        repoPath: "space/mounts.json",
+        currentDoc: {
+          entries: {
+            "tacsim.space_mount.turret_laser": {
+              kind: "space_mount",
+              def: {
+                label: "Turret Laser",
+                family: {
+                  laser: { base_damage: 30, falloff_half_m: 25000, max_range_m: 150000, defence_range_m: 45000 },
+                },
+              },
+            },
+            "tacsim.space_mount.twin_tubes": {
+              kind: "space_mount",
+              def: {
+                label: "Twin Tubes",
+                family: {
+                  tubes: { warhead_damage: 180, dv_mps: 12000 },
+                },
+              },
+            },
+          },
+        },
+      },
+      {
+        id: "lane.ceres",
+        repoPath: "lane/ceres_phobos.json",
+        currentDoc: {
+          entries: {
+            ceres_port: {
+              kind: "port",
+              def: {
+                vendors: [
+                  {
+                    org: "occator",
+                    mill: [{ ore: "ice_ore", into: "volatiles", batch_t: 20, per_ic_day_t: 40 }],
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+    ];
+
+    const ammoPrev = previewBatchMacro(staged, { kind: "scale_ammo_damage_load", deltaPct: 25, filterText: "ap" });
+    expect(ammoPrev.totalFieldsChanged).toBe(2);
+    expect(ammoPrev.affectedFiles[0]!.sampleChanges[0]).toContain("20 -> 25");
+
+    const sensorPrev = previewBatchMacro(staged, { kind: "scale_sensor_range", deltaPct: 20, filterText: "visual" });
+    expect(sensorPrev.totalFieldsChanged).toBe(3);
+
+    const mountPrev = previewBatchMacro(staged, { kind: "scale_space_mount_damage_range", deltaPct: 10, filterText: "laser" });
+    expect(mountPrev.totalFieldsChanged).toBe(4);
+    expect(formatBatchPreviewSummary(mountPrev)).toContain("space/mounts.json");
+
+    const millPrev = previewBatchMacro(staged, { kind: "scale_port_mill_throughput", deltaPct: 50, filterText: "ice_ore" });
+    expect(millPrev.totalFieldsChanged).toBe(2);
+    expect(millPrev.affectedFiles[0]!.sampleChanges[0]).toContain("40 -> 60");
   });
 });

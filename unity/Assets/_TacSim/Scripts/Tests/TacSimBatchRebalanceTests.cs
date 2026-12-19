@@ -109,6 +109,28 @@ namespace TacSim.Tests
             var nullDef = nullPrev.AffectedFiles[0].NextDoc["entries"]["tacsim.weapon.null_cycle"]["def"];
             Assert.IsTrue(nullDef["cycle_ms"].IsNull);
             Assert.AreEqual(25L, nullDef.Long("heat_per_shot", 0));
+
+            // Expanded macros: ammunition, sensors, space mounts, port mills + Markdown summary parity
+            var wsExp = new ContentWorkspaceChangeSet();
+            wsExp.StageEdit("ammo.ap30", "ammunition/ap_30.json", null, JsonNode.Parse(@"{""entries"":{""tacsim.ammunition.ap_30"":{""kind"":""ammunition"",""def"":{""label"":""30 mm AP"",""damage"":20,""penetration_class"":""ap"",""count_per_load"":120}}}}"));
+            wsExp.StageEdit("sensors.vis", "sensors/visual_mk1.json", null, JsonNode.Parse(@"{""entries"":{""tacsim.sensor.visual_mk1"":{""kind"":""sensor"",""def"":{""label"":""Visual"",""max_range_cells"":60,""share_range_cells"":50,""classify_after_ms"":3000}}}}"));
+            wsExp.StageEdit("space.mounts", "space/mounts.json", null, JsonNode.Parse(@"{""entries"":{""tacsim.space_mount.turret_laser"":{""kind"":""space_mount"",""def"":{""label"":""Turret Laser"",""family"":{""laser"":{""base_damage"":30,""falloff_half_m"":25000,""max_range_m"":150000,""defence_range_m"":45000}}}}}}"));
+            wsExp.StageEdit("lane.mills", "lane/ceres_phobos.json", null, JsonNode.Parse(@"{""entries"":{""ceres_port"":{""kind"":""port"",""def"":{""vendors"":[{""org"":""occator"",""mill"":[{""ore"":""ice_ore"",""into"":""volatiles"",""batch_t"":20,""per_ic_day_t"":40}]}]}}}}"));
+
+            var ammoP = TacSimBatchRebalanceModel.PreviewBatchMacro(wsExp.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleAmmoDamageLoad, DeltaPct = 25, FilterText = "ap" });
+            Assert.AreEqual(2, ammoP.TotalFieldsChanged);
+            Assert.AreEqual(25L, ammoP.AffectedFiles[0].NextDoc["entries"]["tacsim.ammunition.ap_30"]["def"].Long("damage", 0));
+
+            var sensP = TacSimBatchRebalanceModel.PreviewBatchMacro(wsExp.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleSensorRange, DeltaPct = 20, FilterText = "visual" });
+            Assert.AreEqual(3, sensP.TotalFieldsChanged);
+
+            var mountP = TacSimBatchRebalanceModel.PreviewBatchMacro(wsExp.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleSpaceMountDamageRange, DeltaPct = 10, FilterText = "laser" });
+            Assert.AreEqual(4, mountP.TotalFieldsChanged);
+            Assert.That(TacSimBatchRebalanceModel.FormatBatchPreviewSummary(mountP), Does.Contain("space/mounts.json"));
+
+            var millP = TacSimBatchRebalanceModel.PreviewBatchMacro(wsExp.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScalePortMillThroughput, DeltaPct = 50, FilterText = "ice_ore" });
+            Assert.AreEqual(2, millP.TotalFieldsChanged);
+            Assert.AreEqual(60L, millP.AffectedFiles[0].NextDoc["entries"]["ceres_port"]["def"]["vendors"][0]["mill"][0].Long("per_ic_day_t", 0));
         }
     }
 }
