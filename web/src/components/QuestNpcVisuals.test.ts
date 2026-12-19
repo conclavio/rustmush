@@ -245,4 +245,55 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     expect(remNpcDoc.entries["npc.kessler"]).toBeUndefined();
     expect(remNpcDoc.entries["crew.kessler"]).toBeUndefined();
   });
+
+  it("adds role-preset NPCs with companion contracts and renders clickable Dialogue QA Battery", async () => {
+    const catalog = emptyCatalog();
+    const doc = {
+      manifest: { id: "tacsim.cast.ceres_freeport", version: 1, requires: [] },
+      entries: {
+        "npc.merchant_0": {
+          kind: "npc",
+          def: {
+            name: "Starter Factor",
+            tier: "minor",
+            room_pack: "neighborhood.ceres_freeport",
+            room: "room.c05_registry",
+            profile: {
+              persona: "Starter factor.",
+              knows: ["Wholesale bids and storage hours."],
+              does_not_know: ["Classified military cipher codes."],
+              fallback: ["Ask the harbor desk."],
+            },
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    render(NpcStudio, {
+      documentJson: doc,
+      catalog,
+      rpc: null,
+      onChange,
+      onStatus: vi.fn(),
+      onError: vi.fn(),
+    });
+
+    const battery = screen.getByTestId("npc-dialogue-battery");
+    expect(battery.textContent).toContain("QA Battery: 3/3 (100%)");
+    await fireEvent.click(screen.getByRole("button", { name: /Guardrail Refusal/i }));
+    const probeInput = screen.getByLabelText("Dialogue probe question") as HTMLInputElement;
+    expect(probeInput.value).toBe("Classified military cipher codes.");
+
+    const presetSelect = screen.getByLabelText("Character role archetype preset") as HTMLSelectElement;
+    await fireEvent.change(presetSelect, { target: { value: "dockyard_mechanic" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Add From Preset" }));
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]![0] as {
+      entries: Record<string, { kind: string; def: { room?: string } }>;
+    };
+    expect(updated.entries["npc.mechanic_1"]?.kind).toBe("npc");
+    expect(updated.entries["npc.mechanic_1"]?.def.room).toBe("room.c05_registry");
+    expect(updated.entries["crew.mechanic_1"]?.kind).toBe("crew_offer");
+  });
 });

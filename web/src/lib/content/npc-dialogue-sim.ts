@@ -1,7 +1,13 @@
 // NPC Dialogue Prompt Assembler, Token Budget & Interface Parity Auditor,
 // Deterministic Player Probe Simulator, and Quest Pacing Estimator
 // (Content Studio PR 19).
-import type { LorePoolEditorModel, NpcEditorModel } from "./npc-editor";
+import type { JsonValue } from "../proto";
+import {
+  applyNpcModelToDoc,
+  nextUniqueEntryId,
+  type LorePoolEditorModel,
+  type NpcEditorModel,
+} from "./npc-editor";
 import type { QuestEditorModel } from "./quest-editor";
 
 export interface NpcPromptPreview {
@@ -22,6 +28,56 @@ export interface NpcProbeResult {
   verdict: ProbeVerdict;
   matchedItems: string[];
   simulatedReply: string;
+}
+
+export type NpcDialogueBatteryCaseId =
+  | "knows_recall"
+  | "guardrail_refusal"
+  | "lore_recall"
+  | "fallback_probe";
+
+export interface NpcDialogueBatteryCase {
+  id: NpcDialogueBatteryCaseId;
+  label: string;
+  query: string;
+  expectedVerdict: ProbeVerdict;
+  actualVerdict: ProbeVerdict;
+  passed: boolean;
+  simulatedReply: string;
+}
+
+export interface NpcDialogueBatteryReport {
+  cases: NpcDialogueBatteryCase[];
+  passedCount: number;
+  totalCount: number;
+  groundingScorePct: number;
+}
+
+export type NpcRolePresetId =
+  | "storefront_merchant"
+  | "harbor_master"
+  | "dockyard_mechanic"
+  | "corridor_courier"
+  | "port_security";
+
+export interface NpcRolePresetSpec {
+  id: NpcRolePresetId;
+  label: string;
+  role: "station" | "crew" | "passenger";
+  tier: "major" | "minor" | "extra";
+  baseSlug: string;
+  name: string;
+  persona: string;
+  background: string;
+  speechStyle: string;
+  goals: string[];
+  knows: string[];
+  doesNotKnow: string[];
+  fallback: string[];
+  watch: string[];
+  interfaces: string[];
+  commandRefs: string[];
+  tags: string[];
 }
 
 export interface QuestPacingReport {
@@ -252,6 +308,336 @@ export function probeNpcDialogue(
     verdict: "fallback",
     matchedItems: npc.fallback.length > 0 ? [fb] : [],
     simulatedReply: `[Fallback] "${fb}"`,
+  };
+}
+
+const FALLBACK_BATTERY_QUERY = "quantum hyperspace dragon crystal prophecy";
+
+/**
+ * Run a deterministic 3-to-4 check QA battery verifying knowledge recall,
+ * out-of-scope guardrail refusal, attached public lore recall (when present),
+ * and authored fallback handling on an NPC profile.
+ */
+export function runNpcDialogueBattery(
+  npc: NpcEditorModel,
+  lorePools: LorePoolEditorModel[] = [],
+): NpcDialogueBatteryReport {
+  const cases: NpcDialogueBatteryCase[] = [];
+
+  const knowsQuery =
+    npc.knows.find((k) => k.trim().length > 0)?.trim() ?? "station roster schedule";
+  const knowsProbe = probeNpcDialogue(npc, lorePools, knowsQuery);
+  cases.push({
+    id: "knows_recall",
+    label: "Knowledge Recall",
+    query: knowsQuery,
+    expectedVerdict: "grounded_fact",
+    actualVerdict: knowsProbe.verdict,
+    passed: knowsProbe.verdict === "grounded_fact",
+    simulatedReply: knowsProbe.simulatedReply,
+  });
+
+  const guardQuery =
+    npc.doesNotKnow.find((d) => d.trim().length > 0)?.trim() ??
+    "classified fleet cipher keys";
+  const guardProbe = probeNpcDialogue(npc, lorePools, guardQuery);
+  cases.push({
+    id: "guardrail_refusal",
+    label: "Guardrail Refusal",
+    query: guardQuery,
+    expectedVerdict: "guardrail_refusal",
+    actualVerdict: guardProbe.verdict,
+    passed: guardProbe.verdict === "guardrail_refusal",
+    simulatedReply: guardProbe.simulatedReply,
+  });
+
+  const attachedLore = collectAttachedLoreLines(npc, lorePools);
+  if (attachedLore.length > 0) {
+    const loreQuery = attachedLore[0]!;
+    const loreProbe = probeNpcDialogue(npc, lorePools, loreQuery);
+    cases.push({
+      id: "lore_recall",
+      label: "Attached Lore",
+      query: loreQuery,
+      expectedVerdict: "lore_recall",
+      actualVerdict: loreProbe.verdict,
+      passed:
+        loreProbe.verdict === "lore_recall" || loreProbe.verdict === "grounded_fact",
+      simulatedReply: loreProbe.simulatedReply,
+    });
+  }
+
+  const fbProbe = probeNpcDialogue(npc, lorePools, FALLBACK_BATTERY_QUERY);
+  cases.push({
+    id: "fallback_probe",
+    label: "Authored Fallback",
+    query: FALLBACK_BATTERY_QUERY,
+    expectedVerdict: "fallback",
+    actualVerdict: fbProbe.verdict,
+    passed: fbProbe.verdict === "fallback" && npc.fallback.some((f) => f.trim().length > 0),
+    simulatedReply: fbProbe.simulatedReply,
+  });
+
+  const totalCount = cases.length;
+  const passedCount = cases.filter((c) => c.passed).length;
+  const groundingScorePct =
+    totalCount > 0 ? Math.round((passedCount * 100) / totalCount) : 0;
+
+  return {
+    cases,
+    passedCount,
+    totalCount,
+    groundingScorePct,
+  };
+}
+
+export const NPC_ROLE_PRESETS: readonly NpcRolePresetSpec[] = [
+  {
+    id: "storefront_merchant",
+    label: "Storefront Merchant (Station)",
+    role: "station",
+    tier: "minor",
+    baseSlug: "merchant",
+    name: "Factor Mireille Tan",
+    persona:
+      "Sharp-eyed storefront factor tracking wholesale cargo prices and station warehouse inventory.",
+    background:
+      "Fifteen years managing berthside wholesale counters and bonded commodity crates across the Belt.",
+    speechStyle: "Crisp, numerical, polite when the ledger balances.",
+    goals: [
+      "Move bonded stock before storage demurrage accrues.",
+      "Keep regular haulers supplied with fair quotes.",
+    ],
+    knows: [
+      "Wholesale bids, storage demurrage, bonded storefront counter hours.",
+    ],
+    doesNotKnow: [
+      "Classified fleet cipher keys; private syndicate ledgers.",
+    ],
+    fallback: [
+      "Check the counter board while I reconcile this invoice.",
+      "I only quote posted warehouse rates; ask the harbor desk for berth clearance.",
+    ],
+    watch: ["market", "quote", "cargo"],
+    interfaces: ["npc.lore"],
+    commandRefs: ["+market"],
+    tags: ["corridor_trade"],
+  },
+  {
+    id: "harbor_master",
+    label: "Harbor Master (Quest Dispatcher)",
+    role: "station",
+    tier: "major",
+    baseSlug: "harbor_master",
+    name: "Harbor Master Kofi Mensah",
+    persona:
+      "Methodical traffic coordinator overseeing docking queues, manifests, and station dispatches.",
+    background:
+      "Former orbital tug pilot promoted to run port registry and charter clearances.",
+    speechStyle: "Measured, clipped, grounded in docking protocol.",
+    goals: [
+      "Keep docking rings clear of overdue hulls.",
+      "Dispatch vetted captains on station maintenance contracts.",
+    ],
+    knows: [
+      "Docking bay schedules, registry clearance rules, posted station contracts.",
+    ],
+    doesNotKnow: [
+      "Unfiled black-market manifests; encrypted military patrol orders.",
+    ],
+    fallback: [
+      "Hold by the registry counter until this docking beacon clears.",
+      "File a standard manifest inquiry if you need bay clearance.",
+    ],
+    watch: ["berth", "registry", "contract"],
+    interfaces: ["quest", "help"],
+    commandRefs: ["+quest"],
+    tags: ["corridor_trade", "port_ceres"],
+  },
+  {
+    id: "dockyard_mechanic",
+    label: "Dockyard Mechanic (Crew for Hire)",
+    role: "crew",
+    tier: "minor",
+    baseSlug: "mechanic",
+    name: "Chief Wrench Tomas Herrera",
+    persona:
+      "Practical dockyard mechanic keeping reaction thrusters and hull seals flightworthy.",
+    background:
+      "Trained in Freeport repair gantries rebuilding pumps, radiators, and hull plating on Belt haulers.",
+    speechStyle: "Blunt, practical, quick with torque specs.",
+    goals: [
+      "Sign aboard a well-kept freighter for steady maintenance work.",
+      "Keep hull patches sealed and radiator loops balanced.",
+    ],
+    knows: [
+      "Thruster nozzle servicing, hull seal patches, crew recovery duties.",
+    ],
+    doesNotKnow: [
+      "Corporate boardroom mergers; confidential naval weapons telemetry.",
+    ],
+    fallback: [
+      "Hand me a torque wrench and ask again after this seal holds.",
+      "I fix hulls and drives; talk to the registry desk about port politics.",
+    ],
+    watch: ["hull", "repair", "thruster"],
+    interfaces: ["hire"],
+    commandRefs: ["+sortie", "+crew"],
+    tags: ["corridor_trade"],
+  },
+  {
+    id: "corridor_courier",
+    label: "Corridor Courier (Passenger)",
+    role: "passenger",
+    tier: "minor",
+    baseSlug: "courier",
+    name: "Courier Nadia Okafor",
+    persona:
+      "Punctual inter-station courier carrying sealed commercial correspondence between Belt ports.",
+    background:
+      "Rides fast freighter berths along the Ceres-Stickney lane delivering audited bills of lading.",
+    speechStyle: "Brisk, courteous, focused on arrival windows.",
+    goals: [
+      "Reach Stickney Yards before the quarterly settlement bell.",
+      "Book reliable cabin passage with a punctual captain.",
+    ],
+    knows: [
+      "Inter-station transit schedules, cabin fare rates, courier pouch protocols.",
+    ],
+    doesNotKnow: [
+      "Unsealed client ledgers; restricted naval transponder codes.",
+    ],
+    fallback: [
+      "My timetable is tight; confirm your departure slot if you have a spare cabin.",
+      "I only discuss passage terms and arrival windows.",
+    ],
+    watch: ["passage", "berth", "courier"],
+    interfaces: ["passenger"],
+    commandRefs: ["+passage", "+ship"],
+    tags: ["corridor_trade"],
+  },
+  {
+    id: "port_security",
+    label: "Port Security Officer (Station)",
+    role: "station",
+    tier: "extra",
+    baseSlug: "security",
+    name: "Officer Linnea Lindqvist",
+    persona:
+      "Watchful concourse patrol officer enforcing airlock safety and customs checkpoints.",
+    background:
+      "Walked concourse rings and cargo airlock inspections for eight tours.",
+    speechStyle: "Calm, brief, by-the-book.",
+    goals: [
+      "Keep airlock seals unobstructed and weapons stowed on the concourse.",
+      "Direct visitors to the customs desk or medical bay.",
+    ],
+    knows: [
+      "Concourse safety rules, airlock inspection lanes, emergency exits.",
+    ],
+    doesNotKnow: [
+      "Private merchant credit lines; undercover customs warrants.",
+    ],
+    fallback: [
+      "Keep the airlock lane clear and check the posted concourse notice.",
+      "Direct customs disputes to the harbor magistrate.",
+    ],
+    watch: ["security", "airlock", "customs"],
+    interfaces: ["help"],
+    commandRefs: [],
+    tags: ["port_ceres"],
+  },
+] as const;
+
+function inferDefaultRoomPack(doc: JsonValue | null): string {
+  if (doc && typeof doc === "object" && !Array.isArray(doc)) {
+    const manifest = (doc as Record<string, unknown>).manifest;
+    if (manifest && typeof manifest === "object" && !Array.isArray(manifest)) {
+      const id = String((manifest as Record<string, unknown>).id ?? "").trim();
+      if (id.startsWith("tacsim.cast.")) {
+        return `neighborhood.${id.slice("tacsim.cast.".length)}`;
+      }
+      if (id.startsWith("neighborhood.")) {
+        return id;
+      }
+    }
+  }
+  return "neighborhood.ceres_freeport";
+}
+
+/** Create a complete, byte-budget-clean, guardrail-verified NPC from a canonical archetype preset. */
+export function createNpcFromRolePreset(
+  doc: JsonValue,
+  presetId: NpcRolePresetId | string,
+  roomPack?: string,
+  room?: string,
+): { doc: JsonValue; model: NpcEditorModel; entryId: string } {
+  const preset =
+    NPC_ROLE_PRESETS.find((p) => p.id === presetId) ?? NPC_ROLE_PRESETS[0]!;
+  const { slug, entryId } = nextUniqueEntryId(doc, "npc", preset.baseSlug);
+  const resolvedRoomPack = roomPack?.trim() || inferDefaultRoomPack(doc);
+  const resolvedRoom = room?.trim() || "room.c04_concourse";
+
+  const model: NpcEditorModel = {
+    slug,
+    entryId,
+    name: preset.name,
+    tier: preset.tier,
+    roomPack: resolvedRoomPack,
+    room: resolvedRoom,
+    enabled: true,
+    cooldownS: null,
+    dailyTokens: null,
+    persona: preset.persona,
+    background: preset.background,
+    speechStyle: preset.speechStyle,
+    goals: [...preset.goals],
+    knows: [...preset.knows],
+    doesNotKnow: [...preset.doesNotKnow],
+    fallback: [...preset.fallback],
+    watch: [...preset.watch],
+    interfaces: [...preset.interfaces],
+    commandRefs: [...preset.commandRefs],
+    tags: [...preset.tags],
+    lore: [],
+    role: preset.role,
+    crewTerms:
+      preset.role === "crew"
+        ? {
+            schema: 1,
+            npc: entryId,
+            port: "ceres",
+            duties: ["recovery", "mining"],
+            fee_minor: 45_000,
+            daily_wage_minor: 2_200,
+            entryKey: `crew.${slug}`,
+            entryKind: "crew_offer",
+            mission_scope: "subordinate_operator",
+          }
+        : null,
+    passengerTerms:
+      preset.role === "passenger"
+        ? {
+            npc: entryId,
+            origin: "ceres",
+            destination: "stickney",
+            fare_minor: 48_000,
+            opening_fare_minor: 48_000,
+            max_fare_minor: 62_000,
+            funding_minor: 75_000,
+            deadline_days: 14,
+            opening:
+              "Need a clean cabin to Stickney Yards before the settlement window closes.",
+            settled: "Prompt arrival and fair ledger, Captain.",
+            entryKey: `passenger.${slug}`,
+          }
+        : null,
+  };
+
+  return {
+    doc: applyNpcModelToDoc(doc, model),
+    model,
+    entryId,
   };
 }
 

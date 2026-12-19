@@ -43,6 +43,8 @@ namespace TacSim.UI
         public int ActiveTileCount { get; private set; }
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public StudioNpcPromptPreview LastNpcPromptPreview { get; private set; }
+        public StudioNpcProbeResult LastNpcProbeResult { get; private set; }
+        public StudioNpcDialogueBatteryReport LastNpcDialogueBattery { get; private set; }
         public StudioQuestPacingReport LastQuestPacingReport { get; private set; }
         public StudioQuestIntegrityReport LastQuestIntegrityReport { get; private set; }
         public StudioCastPackAuditReport LastCastPackAudit { get; private set; }
@@ -87,6 +89,73 @@ namespace TacSim.UI
             if (fixedCount > 0)
                 _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active), $"Healed {fixedCount} integrity issue(s) on {active.EntryId}.");
             return fixedCount;
+        }
+
+        public StudioNpcProbeResult ProbeActiveNpc(string query)
+        {
+            if (_doc == null || !_doc.IsObject) return null;
+            var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
+            var active = FindNpc(npcs, _selectedEntryId);
+            if (active == null) return null;
+            var lorePools = TacSimContentStudioModel.ExtractLorePools(_doc);
+            LastNpcProbeResult = TacSimNpcDialogueSimModel.ProbeDialogue(active, query, lorePools);
+            if (_detailText != null)
+                _detailText.text = $"Probe [{LastNpcProbeResult.Verdict}]: {LastNpcProbeResult.SimulatedReply}";
+            return LastNpcProbeResult;
+        }
+
+        public bool TriggerAddNpcFromPreset(string presetId, string roomPack = null, string room = null)
+        {
+            if (_doc == null || !_doc.IsObject) return false;
+            var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
+            var active = FindNpc(npcs, _selectedEntryId);
+            string resolvedPack = !string.IsNullOrWhiteSpace(roomPack)
+                ? roomPack
+                : (active != null ? active.RoomPack : null);
+            string resolvedRoom = !string.IsNullOrWhiteSpace(room)
+                ? room
+                : (active != null ? active.Room : null);
+            var nextDoc = TacSimNpcDialogueSimModel.CreateNpcFromRolePreset(
+                _doc,
+                presetId,
+                out StudioNpcModel created,
+                resolvedPack,
+                resolvedRoom);
+            if (created == null) return false;
+            _selectedEntryId = created.EntryId;
+            _onCommitDoc?.Invoke(nextDoc, $"Added {created.Name} ({created.EntryId}) from preset {presetId}.");
+            return true;
+        }
+
+        public int TriggerSyncActiveNpcCommands()
+        {
+            if (_doc == null || !_doc.IsObject) return 0;
+            var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
+            var active = FindNpc(npcs, _selectedEntryId);
+            if (active == null) return 0;
+            int before = active.CommandRefs.Count;
+            var synced = TacSimNpcDialogueSimModel.SyncRecommendedCommands(active);
+            int added = Math.Max(0, synced.Count - before);
+            if (added == 0) return 0;
+            active.CommandRefs.Clear();
+            active.CommandRefs.AddRange(synced);
+            _onCommitDoc?.Invoke(
+                TacSimContentStudioModel.ApplyNpcModelToDoc(_doc, active),
+                $"Synced {added} command ref(s) onto {active.EntryId}.");
+            return added;
+        }
+
+        public int TriggerSyncAllPackCommands()
+        {
+            if (_doc == null || !_doc.IsObject) return 0;
+            var synced = TacSimCastPackAuditModel.SyncAllPackCommands(_doc, out int updatedNpcs, out int addedCommands);
+            if (updatedNpcs > 0)
+            {
+                _onCommitDoc?.Invoke(
+                    synced,
+                    $"Synced {addedCommands} command ref(s) across {updatedNpcs} cast member(s).");
+            }
+            return addedCommands;
         }
 
         public void Refresh(ContentStudioTab mode, string packId, JsonNode doc, string selectedEntryId, ContentStudioCatalog catalog)
@@ -390,7 +459,8 @@ namespace TacSim.UI
                 var budgets = TacSimQuestNpcGraphModel.ComputeNpcByteBudgets(active);
                 var lorePools = TacSimContentStudioModel.ExtractLorePools(_doc);
                 LastNpcPromptPreview = TacSimNpcDialogueSimModel.AssemblePromptPreview(active, lorePools);
-                tel.Append($"Selected {active.Name} ({active.Role})  |  Prompt ~{LastNpcPromptPreview.EstimatedTokens}/{LastNpcPromptPreview.TierTokenCap} tok ({LastNpcPromptPreview.AttachedLoreCount} lore)  |  ");
+                LastNpcDialogueBattery = TacSimNpcDialogueSimModel.RunNpcDialogueBattery(active, lorePools);
+                tel.Append($"Selected {active.Name} ({active.Role})  |  Prompt ~{LastNpcPromptPreview.EstimatedTokens}/{LastNpcPromptPreview.TierTokenCap} tok ({LastNpcPromptPreview.AttachedLoreCount} lore)  |  QA Battery {LastNpcDialogueBattery.GroundingScorePct}% ({LastNpcDialogueBattery.PassedCount}/{LastNpcDialogueBattery.TotalCount})  |  ");
                 for (int i = 0; i < budgets.Count; i++)
                 {
                     if (i > 0) tel.Append("  |  ");

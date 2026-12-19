@@ -535,5 +535,40 @@
     "changesOnly": true,
     "searchQuery": "price",
     "expectedLineCount": 5
+  },
+  "npcDialogueBattery": {
+    "groundedNpc": {
+      "entryId": "npc.battery_twin",
+      "name": "Factor Twin",
+      "tier": "minor",
+      "role": "station",
+      "roomPack": "neighborhood.ceres_freeport",
+      "room": "room.c05_registry",
+      "knows": ["Wholesale bids, storage demurrage, bonded storefront hours."],
+      "doesNotKnow": ["Classified fleet cipher keys; syndicate ledgers."],
+      "fallback": ["Check the counter board while I reconcile this invoice."],
+      "tags": ["belt_history"],
+      "pools": [
+        {
+          "tag": "belt_history",
+          "entries": [
+            { "tier": "public", "subject": "Vesta Foundry", "fact": "Vesta smelters cast the original hub rings." }
+          ]
+        }
+      ],
+      "expected": {
+        "totalCount": 4,
+        "passedCount": 4,
+        "groundingScorePct": 100,
+        "verdicts": ["grounded_fact", "guardrail_refusal", "lore_recall", "fallback"]
+      }
+    },
+    "presetIds": [
+      "storefront_merchant",
+      "harbor_master",
+      "dockyard_mechanic",
+      "corridor_courier",
+      "port_security"
+    ]
   }
 }

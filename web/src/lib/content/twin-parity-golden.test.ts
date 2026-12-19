@@ -15,7 +15,11 @@ import { analyzeGovernedHardware } from "./hardware-relay-studio";
 import { auditIndustryPack } from "./industry-facility-audit";
 import { auditLookSilhouette } from "./look-silhouette-audit";
 import { analyzeMindScript } from "./mind-script-editor";
-import { assembleNpcPromptPreview } from "./npc-dialogue-sim";
+import {
+  assembleNpcPromptPreview,
+  createNpcFromRolePreset,
+  runNpcDialogueBattery,
+} from "./npc-dialogue-sim";
 import type { LorePoolEditorModel, NpcEditorModel } from "./npc-editor";
 import { auditRelayServiceSla } from "./relay-conduct-studio";
 import { analyzeSensorEwMatrix } from "./sensor-ew-matrix";
@@ -390,5 +394,56 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       searchQuery: df.searchQuery,
     });
     expect(filtered).toHaveLength(df.expectedLineCount);
+
+    // NPC dialogue QA battery & all 5 canonical role presets
+    const nb = FIXTURE.npcDialogueBattery;
+    const g = nb.groundedNpc;
+    const gNpc: NpcEditorModel = {
+      slug: "battery_twin",
+      entryId: g.entryId,
+      name: g.name,
+      tier: g.tier,
+      role: g.role,
+      roomPack: g.roomPack,
+      room: g.room,
+      enabled: true,
+      cooldownS: null,
+      dailyTokens: null,
+      persona: "Merchant",
+      background: "Belt",
+      speechStyle: "Brief",
+      goals: [],
+      knows: g.knows,
+      doesNotKnow: g.doesNotKnow,
+      fallback: g.fallback,
+      watch: [],
+      interfaces: [],
+      commandRefs: [],
+      tags: g.tags,
+      lore: [],
+      crewTerms: null,
+      passengerTerms: null,
+    };
+    const gPools: LorePoolEditorModel[] = g.pools.map((p: Record<string, unknown>, i: number) => ({
+      entryId: `pool_${i}`,
+      tag: String(p.tag ?? ""),
+      entries: (p.entries as LorePoolEditorModel["entries"]) ?? [],
+    }));
+    const bat = runNpcDialogueBattery(gNpc, gPools);
+    expect(bat.totalCount).toBe(g.expected.totalCount);
+    expect(bat.passedCount).toBe(g.expected.passedCount);
+    expect(bat.groundingScorePct).toBe(g.expected.groundingScorePct);
+    expect(bat.cases.map((c) => c.actualVerdict)).toEqual(g.expected.verdicts);
+
+    const basePack = {
+      manifest: { id: "tacsim.cast.ceres_freeport", version: 1, requires: [] },
+      entries: {},
+    } as JsonValue;
+    for (const presetId of nb.presetIds as string[]) {
+      const created = createNpcFromRolePreset(basePack, presetId);
+      const pBat = runNpcDialogueBattery(created.model, []);
+      expect(pBat.groundingScorePct, `preset=${presetId}`).toBe(100);
+      expect(assembleNpcPromptPreview(created.model, []).missingCommands, `preset=${presetId}`).toEqual([]);
+    }
   });
 });
