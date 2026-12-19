@@ -725,6 +725,46 @@ namespace TacSim.Tests
             var orgsArr = orgPrev.AffectedFiles[0].NextDoc["entries"]["ceres_port"]["def"]["orgs"].AsArray();
             Assert.AreEqual(expOrg.Long("coopCapital", -1), orgsArr[0].Long("capital_major", -1));
             Assert.AreEqual(expOrg.Long("tychoCapital", -1), orgsArr[1].Long("capital_major", -1));
+
+            // Encounter Raider Wave Presets, Threat Budget, & 6v6 Proving Formations (engine #27)
+            var encSec = fx["encounterPresetsAndBudget"];
+            var raiderDoc = JsonNode.Parse(@"{ ""schema"": 5, ""raiders"": [] }");
+            var wavesArr = encSec["raiderWaves"].AsArray();
+            for (int i = 0; i < wavesArr.Count; i++)
+            {
+                var w = wavesArr[i];
+                string wid = w.Str("id", "");
+                raiderDoc = TacSimEncounterStudioModel.AddRaiderWaveFromPreset(raiderDoc, wid, null, out int pIdx, out _);
+                var rRep = TacSimEncounterStudioModel.AnalyzeRaiders(raiderDoc);
+                var budget = TacSimEncounterStudioModel.EvaluateRaiderPartyBudget(rRep.Parties[pIdx], null);
+                var audit = TacSimEncounterStudioModel.AuditRaiders(raiderDoc, null);
+                Assert.AreEqual(w.Int("hulls", -1), budget.HullCount, $"wave={wid} hulls");
+                Assert.AreEqual(w.Int("heavy", -1), budget.HeavyHullCount, $"wave={wid} heavy");
+                Assert.AreEqual(w.Int("armor", -1), budget.EstimatedTotalArmor, $"wave={wid} armor");
+                Assert.AreEqual(w.Int("internals", -1), budget.EstimatedTotalInternals, $"wave={wid} internals");
+                Assert.AreEqual(w.Int("moralePct", -1), budget.MoraleFactorPct, $"wave={wid} morale");
+                Assert.AreEqual(w.Int("budget", -1), budget.ThreatBudgetScore, $"wave={wid} budget");
+                Assert.AreEqual(w.Str("tier", ""), budget.DifficultyTier, $"wave={wid} tier");
+                Assert.AreEqual(100, audit.EncounterScore, $"wave={wid} audit");
+            }
+
+            var provingDoc = JsonNode.Parse(@"{ ""format"": 1, ""ground"": ""tacsim.arena.proving_ground"", ""chassis"": { ""I"": ""tacsim.unit.line_tank"", ""II"": ""tacsim.unit.line_tank"", ""III"": ""tacsim.unit.heavy_mk1"" }, ""scenarios"": [] }");
+            var formsArr = encSec["provingFormations"].AsArray();
+            for (int i = 0; i < formsArr.Count; i++)
+            {
+                var f = formsArr[i];
+                string fid = f.Str("id", "");
+                provingDoc = TacSimEncounterStudioModel.AddProvingScenarioFromPreset(provingDoc, fid, out int sIdx, out _);
+                var sRep = TacSimEncounterStudioModel.AnalyzeProvingScenarios(provingDoc);
+                var sc = sRep.Scenarios[sIdx];
+                var audit = TacSimEncounterStudioModel.AuditProvingScenarios(provingDoc, null);
+                Assert.AreEqual(f.Str("mode", ""), sc.Mode, $"form={fid} mode");
+                Assert.AreEqual(f.Int("redCount", -1), sc.RedCount, $"form={fid} red");
+                Assert.AreEqual(f.Int("blueCount", -1), sc.BlueCount, $"form={fid} blue");
+                Assert.AreEqual(0, sc.SymmetryDelta, $"form={fid} sym");
+                Assert.AreEqual(f.Int("engagementDistanceM", -1), sc.EngagementDistanceM, $"form={fid} dist");
+                Assert.AreEqual(100, audit.EncounterScore, $"form={fid} audit");
+            }
         }
     }
 }

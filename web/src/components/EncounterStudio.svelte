@@ -5,7 +5,13 @@
   import type { CatalogData } from "$lib/content/store";
   import type { ComponentDocShape } from "$lib/content/catalog-editor";
   import {
+    PROVING_FORMATION_PRESETS,
+    RAIDER_WAVE_PRESETS,
     RAMP_REACH_CELLS,
+    type ProvingFormationPresetId,
+    type RaiderWavePresetId,
+    addProvingScenarioFromPreset,
+    addRaiderWaveFromPreset,
     alignPicketInterceptVector,
     analyzePicketCast,
     analyzeProvingScenarios,
@@ -15,6 +21,7 @@
     auditRaidersEncounter,
     duplicateProvingScenario,
     duplicateRaiderParty,
+    evaluateRaiderPartyBudget,
     mutateRaiderUnits,
     mutateScenarioSpawn,
     removeProvingScenario,
@@ -41,12 +48,17 @@
 
   let selectedPartyIdx = $state<number>(0);
   let selectedScenarioIdx = $state<number>(0);
+  let selectedWavePreset = $state<RaiderWavePresetId>("armored_picket");
+  let selectedFormationPreset = $state<ProvingFormationPresetId>("echelon_flank");
   let newUnitId = $state<string>("tacsim.unit.line_tank");
   let newUnitName = $state<string>("Raider Three");
 
   const raidersReport = $derived(shape === "raiders_table" ? analyzeRaidersDoc(documentJson) : null);
   const activeParty = $derived(
     raidersReport?.parties[selectedPartyIdx] ?? raidersReport?.parties[0] ?? null,
+  );
+  const activePartyBudget = $derived(
+    activeParty ? evaluateRaiderPartyBudget(activeParty, catalog) : null,
   );
 
   const scenariosReport = $derived(
@@ -126,8 +138,38 @@
             Remove Party
           </button>
         {/if}
+        <select aria-label="Raider wave preset" bind:value={selectedWavePreset}>
+          {#each RAIDER_WAVE_PRESETS as preset (preset.id)}
+            <option value={preset.id}>{preset.label}</option>
+          {/each}
+        </select>
+        <button
+          type="button"
+          class="fix-btn"
+          onclick={() => {
+            const res = addRaiderWaveFromPreset(documentJson, selectedWavePreset, catalog);
+            if (res.partyIndex >= 0) {
+              selectedPartyIdx = res.partyIndex;
+              onChange(res.doc);
+            }
+          }}
+        >
+          Stamp Raider Wave
+        </button>
       </div>
     </div>
+
+    {#if activePartyBudget}
+      <div class="enc-audit" data-testid="raider-budget-bar">
+        <div class="card-head">
+          <span>
+            Threat Budget: <strong>{activePartyBudget.threatBudgetScore}</strong> ({activePartyBudget.difficultyTier}) ·
+            Armor {activePartyBudget.estimatedTotalArmor} · Internals {activePartyBudget.estimatedTotalInternals} ·
+            Heavy {activePartyBudget.heavyHullCount}/{activePartyBudget.hullCount} · Morale {activePartyBudget.moraleFactorPct}%
+          </span>
+        </div>
+      </div>
+    {/if}
 
     {#if raidersAudit}
       <div class="enc-audit" class:warn={raidersAudit.findings.length > 0} data-testid="raiders-audit">
@@ -463,6 +505,24 @@
             Remove Scenario
           </button>
         {/if}
+        <select aria-label="Proving formation preset" bind:value={selectedFormationPreset}>
+          {#each PROVING_FORMATION_PRESETS as preset (preset.id)}
+            <option value={preset.id}>{preset.label}</option>
+          {/each}
+        </select>
+        <button
+          type="button"
+          class="fix-btn"
+          onclick={() => {
+            const res = addProvingScenarioFromPreset(documentJson, selectedFormationPreset);
+            if (res.scenarioIndex >= 0) {
+              selectedScenarioIdx = res.scenarioIndex;
+              onChange(res.doc);
+            }
+          }}
+        >
+          Add Formation Preset
+        </button>
       </div>
     </div>
 

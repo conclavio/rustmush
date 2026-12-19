@@ -811,5 +811,45 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_EncounterWavePresetsAndProvingFormations_ComputeThreatBudgetAndCommitCleanly()
+        {
+            var host = new GameObject("EncounterPresetHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                var raiderDoc = JsonNode.Parse(@"{ ""schema"": 5, ""raiders"": [] }");
+                view.Refresh(raiderDoc, "", ContentStudioCatalog.Empty());
+                string partyId = view.TriggerAddRaiderWavePreset("heavy_siege_line");
+                Assert.AreEqual("tacsim.raider.heavy_siege_line", partyId);
+                Assert.IsNotNull(committed);
+
+                view.Refresh(committed, "", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastRaiderBudget);
+                Assert.AreEqual(4788, view.LastRaiderBudget.ThreatBudgetScore);
+                Assert.AreEqual("extreme", view.LastRaiderBudget.DifficultyTier);
+                Assert.AreEqual(100, view.LastEncounterAudit.EncounterScore);
+
+                committed = null;
+                var scDoc = JsonNode.Parse(@"{ ""format"": 1, ""ground"": ""tacsim.arena.proving_ground"", ""chassis"": { ""I"": ""tacsim.unit.line_tank"", ""II"": ""tacsim.unit.line_tank"", ""III"": ""tacsim.unit.heavy_mk1"" }, ""scenarios"": [] }");
+                view.Refresh(scDoc, "", ContentStudioCatalog.Empty());
+                string scName = view.TriggerAddProvingFormationPreset("ridge_hold");
+                Assert.AreEqual("ridge_hold", scName);
+                Assert.IsNotNull(committed);
+
+                view.Refresh(committed, "", ContentStudioCatalog.Empty());
+                Assert.AreEqual(1, view.LastScenariosReport.Scenarios.Count);
+                Assert.AreEqual(6, view.LastScenariosReport.Scenarios[0].RedCount);
+                Assert.AreEqual(6, view.LastScenariosReport.Scenarios[0].BlueCount);
+                Assert.AreEqual(560, view.LastScenariosReport.Scenarios[0].EngagementDistanceM);
+                Assert.AreEqual(100, view.LastEncounterAudit.EncounterScore);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }
