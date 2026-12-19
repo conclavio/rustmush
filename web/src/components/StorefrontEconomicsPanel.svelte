@@ -5,6 +5,7 @@
   import {
     analyzePortStorefrontEconomics,
     repairPortInvertedSpreads,
+    repairPortStorefrontIssues,
   } from "../lib/content/storefront-economics";
 
   let {
@@ -22,6 +23,13 @@
   function handleFixSpreads() {
     const { nextDef, fixedCount } = repairPortInvertedSpreads(portDef, 10);
     if (fixedCount > 0) {
+      onPatchDef(nextDef);
+    }
+  }
+
+  function handleHealAll() {
+    const { nextDef, totalFixed } = repairPortStorefrontIssues(portDef, goods, 10, 100);
+    if (totalFixed > 0) {
       onPatchDef(nextDef);
     }
   }
@@ -53,6 +61,11 @@
         {:else}
           <span class="pill ok">Spreads Clean</span>
         {/if}
+        {#if report.samePortArbitrageGoods.length > 0 || report.totalUnstockedAsks > 0 || report.totalUnpricedQuotes > 0}
+          <button type="button" class="fix-btn heal" onclick={handleHealAll}>
+            Heal Storefronts
+          </button>
+        {/if}
       </div>
     </div>
 
@@ -69,7 +82,9 @@
             <div class="mill-rows">
               {#each v.mills as m, mIdx (mIdx)}
                 <div class="mill-line" class:neg={!m.profitable}>
-                  <span>Mill: <strong>{m.ore} → {m.into}</strong> ({m.ratioOre}:{m.ratioProduct}, {m.yieldPct}%)</span>
+                  <span>
+                    Mill ({m.kind}): <strong>{m.ore}{#if m.withGood} + {m.withGood}{/if} → {m.into}</strong> ({m.ratioOre}:{m.ratioProduct}, {m.yieldPct}%)
+                  </span>
                   <span>{m.dailyOutputT} t/day · {m.dailyProfitCr >= 0 ? "+" : ""}{m.dailyProfitCr} cr/day</span>
                 </div>
               {/each}
