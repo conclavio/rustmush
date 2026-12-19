@@ -500,6 +500,22 @@ namespace TacSim.UI
             return TacSimBatchRebalanceModel.PreviewBatchMacro(Workspace.GetAllFiles(), spec);
         }
 
+        public StudioPackDependencyDagReport AnalyzeWorkspaceDependencyDag()
+        {
+            return TacSimPackDependencyDagModel.BuildDag(Workspace.GetAllFiles(), Catalog?.Packs);
+        }
+
+        public int SyncWorkspaceDependencyPins(out int syncedPins)
+        {
+            int count = TacSimPackDependencyDagModel.SyncStagedRequiresVersions(Workspace, Catalog?.Packs, out syncedPins);
+            if (count > 0)
+            {
+                StatusMessage = $"Synchronized {syncedPins} requires pin(s) across {count} staged pack(s).";
+                RefreshAllViews();
+            }
+            return count;
+        }
+
         public int ApplyBatchRebalanceMacro(StudioBatchMacroSpec spec, out StudioBatchMacroPreview preview)
         {
             int count = TacSimBatchRebalanceModel.ApplyBatchToWorkspace(Workspace, spec, out preview);

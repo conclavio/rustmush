@@ -1,0 +1,319 @@
+// Pure C# Pack Dependency DAG, Transitive Blast-Radius Analyzer,
+// Topological Publish-Order Sorter, and Cascade Requires Pin Synchronizer
+// (parity with web pack-dependency-dag.ts, Content Studio PR 31).
+using System;
+using System.Collections.Generic;
+using TacSim.Core;
+
+namespace TacSim.UI
+{
+    public enum DependencyEdgeStatus
+    {
+        Ok = 0,
+        VersionDrift = 1,
+        Missing = 2,
+    }
+
+    public sealed class StudioPackDependencyEdge
+    {
+        public string FromPackId = string.Empty;
+        public string ToPackId = string.Empty;
+        public int RequiredVersion;
+        public int? ActualVersion;
+        public DependencyEdgeStatus Status = DependencyEdgeStatus.Ok;
+    }
+
+    public sealed class StudioPackDependencyNode
+    {
+        public string Id = string.Empty;
+        public string RepoPath = string.Empty;
+        public int? Version;
+        public bool Staged;
+        public bool InCycle;
+        public readonly List<string> DirectDeps = new List<string>();
+        public readonly List<string> DirectDependents = new List<string>();
+        public readonly List<string> TransitiveBlastRadius = new List<string>();
+    }
+
+    public sealed class StudioPackDependencyDagReport
+    {
+        public readonly List<StudioPackDependencyNode> Nodes = new List<StudioPackDependencyNode>();
+        public readonly List<StudioPackDependencyEdge> Edges = new List<StudioPackDependencyEdge>();
+        public readonly List<string> PublishOrder = new List<string>();
+        public readonly List<string> CyclePackIds = new List<string>();
+        public int DriftCount;
+        public int MissingCount;
+    }
+
+    public static class TacSimPackDependencyDagModel
+    {
+        private sealed class StagedMeta
+        {
+            public string FileId = string.Empty;
+            public string PackId = string.Empty;
+            public string RepoPath = string.Empty;
+            public int? Version;
+            public readonly List<(string id, int version)> Requires = new List<(string id, int version)>();
+        }
+
+        private static StagedMeta ExtractMeta(StagedContentFile file)
+        {
+            var meta = new StagedMeta
+            {
+                FileId = file.Id,
+                PackId = file.Id,
+                RepoPath = file.RepoPath,
+            };
+            if (string.IsNullOrEmpty(file.CurrentPrettyJson)) return meta;
+            var root = JsonNode.Parse(file.CurrentPrettyJson);
+            if (!root.IsObject) return meta;
+            var manifest = root["manifest"];
+            if (!manifest.IsObject) return meta;
+
+            string mid = manifest.Str("id", string.Empty);
+            if (!string.IsNullOrEmpty(mid)) meta.PackId = mid;
+            if (manifest.ContainsKey("version") && !manifest["version"].IsNull)
+                meta.Version = manifest.Int("version", 1);
+
+            var reqs = manifest["requires"].AsArray();
+            if (reqs != null)
+            {
+                for (int i = 0; i < reqs.Count; i++)
+                {
+                    var r = reqs[i];
+                    if (!r.IsObject) continue;
+                    string rid = r.Str("id", string.Empty);
+                    if (!string.IsNullOrEmpty(rid))
+                        meta.Requires.Add((rid, Math.Max(0, r.Int("version", 1))));
+                }
+            }
+            return meta;
+        }
+
+        public static StudioPackDependencyDagReport BuildDag(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            IReadOnlyList<StudioPackSummary> catalogPacks = null)
+        {
+            var report = new StudioPackDependencyDagReport();
+            var stagedById = new Dictionary<string, StagedMeta>(StringComparer.Ordinal);
+            if (stagedFiles != null)
+            {
+                for (int i = 0; i < stagedFiles.Count; i++)
+                {
+                    var meta = ExtractMeta(stagedFiles[i]);
+                    stagedById[meta.PackId] = meta;
+                }
+            }
+
+            var catalogById = new Dictionary<string, StudioPackSummary>(StringComparer.Ordinal);
+            if (catalogPacks != null)
+            {
+                for (int i = 0; i < catalogPacks.Count; i++)
+                    catalogById[catalogPacks[i].Id] = catalogPacks[i];
+            }
+
+            var allNodeIds = new HashSet<string>(stagedById.Keys, StringComparer.Ordinal);
+            var depsMap = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var dependentsMap = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+            foreach (var kv in stagedById)
+            {
+                var s = kv.Value;
+                var depIds = new List<string>();
+                for (int i = 0; i < s.Requires.Count; i++)
+                {
+                    string reqId = s.Requires[i].id;
+                    int reqVer = s.Requires[i].version;
+                    depIds.Add(reqId);
+                    allNodeIds.Add(reqId);
+
+                    int? actual = null;
+                    if (stagedById.TryGetValue(reqId, out var st) && st.Version.HasValue)
+                        actual = st.Version.Value;
+                    else if (catalogById.TryGetValue(reqId, out var cat))
+                        actual = cat.Version;
+
+                    var status = DependencyEdgeStatus.Ok;
+                    if (!actual.HasValue)
+                    {
+                        status = DependencyEdgeStatus.Missing;
+                        report.MissingCount++;
+                    }
+                    else if (actual.Value != reqVer)
+                    {
+                        status = DependencyEdgeStatus.VersionDrift;
+                        report.DriftCount++;
+                    }
+
+                    report.Edges.Add(new StudioPackDependencyEdge
+                    {
+                        FromPackId = s.PackId,
+                        ToPackId = reqId,
+                        RequiredVersion = reqVer,
+                        ActualVersion = actual,
+                        Status = status,
+                    });
+
+                    if (!dependentsMap.TryGetValue(reqId, out var revList))
+                    {
+                        revList = new List<string>();
+                        dependentsMap[reqId] = revList;
+                    }
+                    if (!revList.Contains(s.PackId)) revList.Add(s.PackId);
+                }
+                depsMap[s.PackId] = depIds;
+            }
+
+            // Kahn's topological sort over staged packs (upstreams before dependents)
+            var stagedIds = new List<string>(stagedById.Keys);
+            stagedIds.Sort(StringComparer.Ordinal);
+            var inDegree = new Dictionary<string, int>(StringComparer.Ordinal);
+            var stagedDependents = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < stagedIds.Count; i++)
+            {
+                inDegree[stagedIds[i]] = 0;
+                stagedDependents[stagedIds[i]] = new List<string>();
+            }
+            for (int i = 0; i < stagedIds.Count; i++)
+            {
+                string sid = stagedIds[i];
+                if (!depsMap.TryGetValue(sid, out var deps)) continue;
+                for (int j = 0; j < deps.Count; j++)
+                {
+                    string dep = deps[j];
+                    if (stagedById.ContainsKey(dep) && !string.Equals(dep, sid, StringComparison.Ordinal))
+                    {
+                        inDegree[sid]++;
+                        stagedDependents[dep].Add(sid);
+                    }
+                }
+            }
+
+            var ready = new List<string>();
+            for (int i = 0; i < stagedIds.Count; i++)
+                if (inDegree[stagedIds[i]] == 0) ready.Add(stagedIds[i]);
+
+            while (ready.Count > 0)
+            {
+                ready.Sort(StringComparer.Ordinal);
+                string cur = ready[0];
+                ready.RemoveAt(0);
+                report.PublishOrder.Add(cur);
+                var nexts = stagedDependents[cur];
+                for (int i = 0; i < nexts.Count; i++)
+                {
+                    string nxt = nexts[i];
+                    inDegree[nxt]--;
+                    if (inDegree[nxt] == 0) ready.Add(nxt);
+                }
+            }
+
+            var publishedSet = new HashSet<string>(report.PublishOrder, StringComparer.Ordinal);
+            var cycleSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < stagedIds.Count; i++)
+            {
+                if (!publishedSet.Contains(stagedIds[i]))
+                {
+                    report.CyclePackIds.Add(stagedIds[i]);
+                    cycleSet.Add(stagedIds[i]);
+                }
+            }
+
+            var sortedNodes = new List<string>(allNodeIds);
+            sortedNodes.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < sortedNodes.Count; i++)
+            {
+                string nid = sortedNodes[i];
+                stagedById.TryGetValue(nid, out var st);
+                catalogById.TryGetValue(nid, out var cat);
+                var node = new StudioPackDependencyNode
+                {
+                    Id = nid,
+                    RepoPath = st != null ? st.RepoPath : (cat != null ? cat.RepoPath : nid),
+                    Version = st != null ? st.Version : (cat != null ? (int?)cat.Version : null),
+                    Staged = st != null,
+                    InCycle = cycleSet.Contains(nid),
+                };
+                if (depsMap.TryGetValue(nid, out var dList)) node.DirectDeps.AddRange(dList);
+                if (dependentsMap.TryGetValue(nid, out var rList)) node.DirectDependents.AddRange(rList);
+
+                // BFS transitive blast radius
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var q = new Queue<string>(node.DirectDependents);
+                while (q.Count > 0)
+                {
+                    string cur = q.Dequeue();
+                    if (string.Equals(cur, nid, StringComparison.Ordinal) || !seen.Add(cur)) continue;
+                    if (dependentsMap.TryGetValue(cur, out var more))
+                    {
+                        for (int m = 0; m < more.Count; m++)
+                            if (!seen.Contains(more[m])) q.Enqueue(more[m]);
+                    }
+                }
+                var blast = new List<string>(seen);
+                blast.Sort(StringComparer.Ordinal);
+                node.TransitiveBlastRadius.AddRange(blast);
+                report.Nodes.Add(node);
+            }
+
+            return report;
+        }
+
+        public static int SyncStagedRequiresVersions(
+            ContentWorkspaceChangeSet workspace,
+            IReadOnlyList<StudioPackSummary> catalogPacks,
+            out int syncedPins)
+        {
+            syncedPins = 0;
+            if (workspace == null) return 0;
+            var all = workspace.GetAllFiles();
+            var versionMap = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (catalogPacks != null)
+            {
+                for (int i = 0; i < catalogPacks.Count; i++)
+                    versionMap[catalogPacks[i].Id] = catalogPacks[i].Version;
+            }
+            for (int i = 0; i < all.Count; i++)
+            {
+                var meta = ExtractMeta(all[i]);
+                if (meta.Version.HasValue) versionMap[meta.PackId] = meta.Version.Value;
+            }
+
+            int filesTouched = 0;
+            for (int i = 0; i < all.Count; i++)
+            {
+                var file = all[i];
+                if (string.IsNullOrEmpty(file.CurrentPrettyJson)) continue;
+                var root = JsonNode.Parse(file.CurrentPrettyJson);
+                if (!root.IsObject) continue;
+                var reqs = root["manifest"]["requires"].AsArray();
+                if (reqs == null) continue;
+
+                bool touched = false;
+                for (int j = 0; j < reqs.Count; j++)
+                {
+                    var req = reqs[j];
+                    if (!req.IsObject) continue;
+                    string rid = req.Str("id", string.Empty);
+                    if (string.IsNullOrEmpty(rid)) continue;
+                    if (versionMap.TryGetValue(rid, out int actual) && req.Int("version", 0) != actual)
+                    {
+                        req["version"] = JsonNode.FromLong(actual);
+                        touched = true;
+                        syncedPins++;
+                    }
+                }
+
+                if (touched)
+                {
+                    JsonNode baseline = !string.IsNullOrEmpty(file.BaselinePrettyJson)
+                        ? JsonNode.Parse(file.BaselinePrettyJson)
+                        : null;
+                    workspace.StageEdit(file.Id, file.RepoPath, baseline, root);
+                    filesTouched++;
+                }
+            }
+            return filesTouched;
+        }
+    }
+}
