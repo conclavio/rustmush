@@ -35,6 +35,7 @@ namespace TacSim.UI
         public DuelSimulationResult LastDuelResult { get; private set; }
         public StudioFleetBalanceReport LastFleetBalanceReport { get; private set; }
         public UnitVulnerabilityReport LastVulnerabilityReport { get; private set; }
+        public StudioShipInteriorAuditReport LastInteriorAudit { get; private set; }
         public string SelectedSectionId { get; private set; } = string.Empty;
 
         public TacSimUnitDesignerView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
@@ -124,6 +125,13 @@ namespace TacSim.UI
             if (_doc == null || string.IsNullOrEmpty(band)) return;
             var updated = TacSimUnitVulnerabilityModel.NormalizeFacetBandWeights(_doc, band);
             _onCommitDoc?.Invoke(updated, $"Normalized {band} hit-attribution weights to 100%.");
+        }
+
+        public void TriggerSyncShipBerths()
+        {
+            if (_doc == null) return;
+            var updated = TacSimShipInteriorAuditModel.SyncBerthSlotCapacity(_doc);
+            _onCommitDoc?.Invoke(updated, "Synchronized ship interior berths_slot with logistics.berths.");
         }
 
         private void BuildUi()
@@ -226,6 +234,12 @@ namespace TacSim.UI
                 string strong = string.IsNullOrEmpty(LastVulnerabilityReport.StrongestBand) ? "n/a" : LastVulnerabilityReport.StrongestBand;
                 string weak = string.IsNullOrEmpty(LastVulnerabilityReport.WeakestBand) ? "n/a" : LastVulnerabilityReport.WeakestBand;
                 sb.AppendLine($"Vulnerability: Strong {strong} ({LastVulnerabilityReport.MaxEffectiveArmor:0.#})  |  Weak {weak} ({LastVulnerabilityReport.MinEffectiveArmor:0.#}, {LastVulnerabilityReport.FlankArmorRatioPct}%)  |  Diag: {LastVulnerabilityReport.Diagnostics.Count}");
+            }
+            LastInteriorAudit = TacSimShipInteriorAuditModel.Analyze(_doc);
+            if (LastInteriorAudit.HasInterior)
+            {
+                string endur = LastInteriorAudit.CrewEnduranceDays.HasValue ? $"{LastInteriorAudit.CrewEnduranceDays.Value:0.#}d" : "n/a";
+                sb.AppendLine($"Interior Audit: Readiness {LastInteriorAudit.ReadinessScore}% ({LastInteriorAudit.ReachableWalkableCount}/{LastInteriorAudit.WalkableRoomCount} reachable)  |  Endurance {endur}  |  Berths Sync: {(LastInteriorAudit.BerthsInSync ? "OK" : "DRIFT")}");
             }
             if (_telemetryText != null) _telemetryText.text = sb.ToString().TrimEnd();
 
