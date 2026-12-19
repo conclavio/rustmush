@@ -392,17 +392,21 @@ export function parseMarketHistoryLines(lines: readonly string[]): ParsedPriceHi
 
   const buyTrigger = validAsks.length >= 2 && askVsAvgPct !== null && askVsAvgPct <= -5;
   const sellTrigger = validBids.length >= 2 && bidVsAvgPct !== null && bidVsAvgPct >= 5;
+  // Review B-139: Label averages with actual sampled week span (`Nw avg`) instead of hardcoded `24w avg`.
+  const askSpanW = validAsks.length;
+  const bidSpanW = validBids.length;
+  const anySpanW = Math.max(askSpanW, bidSpanW);
   let signalKind: "buy" | "sell" | "fair" | "none" = "none";
   let signalLabel: string | null = null;
   if (buyTrigger && (!sellTrigger || Math.abs(askVsAvgPct!) >= Math.abs(bidVsAvgPct!))) {
     signalKind = "buy";
-    signalLabel = `Buy Signal (${Math.round(askVsAvgPct!)}% vs 24w avg)`;
+    signalLabel = `Buy Signal (${Math.round(askVsAvgPct!)}% vs ${askSpanW}w avg)`;
   } else if (sellTrigger) {
     signalKind = "sell";
-    signalLabel = `Sell Signal (+${Math.round(bidVsAvgPct!)}% vs 24w avg)`;
+    signalLabel = `Sell Signal (+${Math.round(bidVsAvgPct!)}% vs ${bidSpanW}w avg)`;
   } else if (validAsks.length >= 2 || validBids.length >= 2) {
     signalKind = "fair";
-    signalLabel = "Near 24w Avg";
+    signalLabel = `Near ${anySpanW}w Avg`;
   }
 
   return {
@@ -4746,4 +4750,66 @@ export function parseMiningClaimsLines(lines: readonly string[]): ParsedClaimsPo
   if (out.claims.length > out.claimsCount) out.claimsCount = out.claims.length;
   out.registryBlocks = regBlocks;
   return out;
+}
+
+/**
+ * Review B-86: Receipt-paced sequential command queue for multi-command batch buttons.
+ * Because the server holds at most one pending authoritative submission per actor
+ * (`crates/mush-core/src/engine.rs:770-783`), batch actions must send command 0 and wait
+ * for a server receipt before dispatching each subsequent mutation.
+ */
+export class SequentialBatchDispatcher {
+  #queue: string[] = [];
+  #inFlight = false;
+  #sendFn: ((cmd: string) => void) | null = null;
+  #onCompleteFn: (() => void) | null = null;
+
+  get pendingCount(): number {
+    return this.#queue.length;
+  }
+
+  get isInFlight(): boolean {
+    return this.#inFlight;
+  }
+
+  enqueue(
+    commands: readonly string[],
+    send: (cmd: string) => void,
+    onComplete?: () => void,
+  ): number {
+    const clean = commands.map((c) => c.trim()).filter((c) => c.length > 0);
+    if (clean.length === 0) return 0;
+    this.#sendFn = send;
+    if (onComplete) this.#onCompleteFn = onComplete;
+    this.#queue.push(...clean);
+    if (!this.#inFlight) {
+      this.#dispatchNext();
+    }
+    return clean.length;
+  }
+
+  onReceipt(): boolean {
+    if (!this.#inFlight) return false;
+    this.#inFlight = false;
+    return this.#dispatchNext();
+  }
+
+  clear(): void {
+    this.#queue.length = 0;
+    this.#inFlight = false;
+    this.#onCompleteFn = null;
+  }
+
+  #dispatchNext(): boolean {
+    if (this.#queue.length === 0) {
+      const done = this.#onCompleteFn;
+      this.#onCompleteFn = null;
+      done?.();
+      return false;
+    }
+    const next = this.#queue.shift()!;
+    this.#inFlight = true;
+    this.#sendFn?.(next);
+    return true;
+  }
 }

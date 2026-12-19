@@ -1022,9 +1022,9 @@ namespace TacSim.Tests
                 Assert.AreEqual("+market/buy #501=60 go max=72000", turnaroundCmds[0]);
                 Assert.AreEqual("+market/buy #502=28 go max=42000", turnaroundCmds[1]);
 
-                // 3. Bulletin-aware destination payout uses live Stickney bulletin bid (310cr/t * 10t = 3100cr + 5t carbon_ore * 60cr = 300cr -> 3400cr)
+                // 3. Bulletin-aware destination payout uses live Stickney bulletin bid (310cr/t * 10t = 3100cr; Review B-139: unquoted carbon_ore is not fabricated from static fallback when live bulletins exist)
                 Assert.IsTrue(trade.TryEstimateDestinationCargoPayout("stickney", out var payout));
-                Assert.AreEqual(340000L, payout.EstimatedGrossMinor);
+                Assert.AreEqual(310000L, payout.EstimatedGrossMinor);
 
                 // 4. Solar Map 3-icon Preflight Drawer shows shortfall for Stickney route (50t fuel, 5d stores) & inline turnaround buys exact route deficit (+30t fuel, +3d stores)
                 hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
@@ -1050,7 +1050,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.SolarMap.PreflightStoresReady);
                 StringAssert.Contains("✗ FUEL 20/50t (+30t)", hud.SolarMap.PreflightDrawerSnapshot);
                 StringAssert.Contains("✗ STORES 2/5d (+3d)", hud.SolarMap.PreflightDrawerSnapshot);
-                StringAssert.Contains("CARGO ~3400cr", hud.SolarMap.PreflightDrawerSnapshot);
+                StringAssert.Contains("CARGO ~3100cr", hud.SolarMap.PreflightDrawerSnapshot);
                 Assert.IsTrue(hud.SolarMap.HasInlineTurnaroundFix);
                 Assert.IsTrue(hud.SolarMap.TriggerInlineTurnaroundFix());
                 Assert.AreEqual(2, mapTurnaroundCmds.Count);
@@ -2736,6 +2736,11 @@ namespace TacSim.Tests
                 Assert.AreEqual("RENEW BLK C", hud.GroundChart.RenewClaimButtonLabelSnapshot);
                 StringAssert.Contains("[RENEW READY]", hud.GroundChart.DossierTextSnapshot);
                 StringAssert.Contains("(need 25t)", hud.GroundChart.DossierTextSnapshot);
+                // Review B-85: Paid claim renewal requires 2-click confirm before emitting +claim/renew ... go
+                Assert.IsFalse(hud.GroundChart.TriggerRenewClaimForTests());
+                Assert.IsTrue(hud.GroundChart.IsRenewClaimArmed);
+                Assert.AreEqual("CONFIRM RENEW C", hud.GroundChart.RenewClaimButtonLabelSnapshot);
+                Assert.AreEqual(0, emitted.Count);
                 Assert.IsTrue(hud.GroundChart.TriggerRenewClaimForTests());
                 CollectionAssert.Contains(emitted, "+claim/renew ahuna_flank C go");
             }
@@ -2873,10 +2878,11 @@ namespace TacSim.Tests
                 Assert.AreEqual("buy", hud.EconomyPanels.LatestHistory.SignalKind);
                 Assert.IsTrue(hud.EconomyPanels.LatestHistory.AskAverageMajor.HasValue);
                 Assert.AreEqual(100.0, hud.EconomyPanels.LatestHistory.AskAverageMajor.Value, 0.01);
-                StringAssert.Contains("BUY SIGNAL (-20% vs 24w avg)", hud.EconomyPanels.HistorySparkSummarySnapshot);
+                // Review B-139: 4-week sample displays actual window length ("4w avg") instead of fixed "24w avg"
+                StringAssert.Contains("BUY SIGNAL (-20% vs 4w avg)", hud.EconomyPanels.HistorySparkSummarySnapshot);
                 StringAssert.Contains("Avg 100.00", hud.EconomyPanels.HistorySparkSummarySnapshot);
 
-                // 2. 24-week history Sell Signal when latest bid surges above 24w average
+                // 2. Price history Sell Signal when latest bid surges above 4w average
                 hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
                 {
                     "House prices of Metals here, by IC week, newest first (4):",
@@ -2886,7 +2892,7 @@ namespace TacSim.Tests
                     "  3 IC weeks ago: ask 270.00 cr, bid 220.00 cr"
                 });
                 Assert.AreEqual("sell", hud.EconomyPanels.LatestHistory.SignalKind);
-                StringAssert.Contains("SELL SIGNAL (+20% vs 24w avg)", hud.EconomyPanels.HistorySparkSummarySnapshot);
+                StringAssert.Contains("SELL SIGNAL (+20% vs 4w avg)", hud.EconomyPanels.HistorySparkSummarySnapshot);
                 StringAssert.Contains("Avg 250.00", hud.EconomyPanels.HistorySparkSummarySnapshot);
 
                 // 3. Port Works refining margin & hold readiness
@@ -3258,26 +3264,27 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.EconomyPanels.TriggerPersonalPostSubmitForTests());
                 Assert.AreEqual(0, emitted.Count);
 
-                // 2. Valid 16-hex lot ID + metals pricing ref flags Above best ask (+10%) and shows hold proceeds (~2750cr)
+                // 2. Valid 16-hex lot ID + metals pricing ref flags Above best ask (+10%) and shows fee-net hold proceeds (~2613cr = 2750cr minus 1% listing + 3% cut + 1% levy)
                 hud.EconomyPanels.SetPersonalPostPricingGoodRefForTests("metals");
                 hud.EconomyPanels.SetPersonalPostTargetAndPriceForTests("lot#0123456789abcdef", 275m, 7);
                 StringAssert.Contains("Best Ask 250.00cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
                 StringAssert.Contains("Best Bid 210.00cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
                 StringAssert.Contains("Above best ask (+10%)", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
-                StringAssert.Contains("Hold 10t ~2750cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
+                StringAssert.Contains("Hold 10t ~2613cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
 
-                // 3. Undercut preset sets 247cr (-1% below 250cr) and emits +market/post lot#0123456789abcdef price=24700 days=7
+                // 3. Undercut preset sets 247cr (-1% below 250cr), shows net proceeds (~2347cr), and emits +market/post lot#0123456789abcdef price=24700 days=7
                 Assert.IsTrue(hud.EconomyPanels.ApplyPersonalPostPresetForTests("undercut"));
                 Assert.AreEqual("247", hud.EconomyPanels.PersonalPostPriceTextForTests);
                 StringAssert.Contains("Undercuts best ask (-1%)", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
-                StringAssert.Contains("Hold 10t ~2470cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
+                StringAssert.Contains("Hold 10t ~2347cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
                 Assert.IsTrue(hud.EconomyPanels.TriggerPersonalPostSubmitForTests());
                 CollectionAssert.Contains(emitted, "+market/post lot#0123456789abcdef price=24700 days=7");
 
-                // 4. Match Bid preset sets 210cr -> Instant fill range
+                // 4. Match Bid preset sets 210cr -> Review B-79: warns to sell into bid to avoid 1% listing fee (never claims "Instant fill")
                 Assert.IsTrue(hud.EconomyPanels.ApplyPersonalPostPresetForTests("match_bid"));
                 Assert.AreEqual("210", hud.EconomyPanels.PersonalPostPriceTextForTests);
-                StringAssert.Contains("Instant fill range", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
+                StringAssert.DoesNotContain("Instant fill", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
+                StringAssert.Contains("sell into bid to avoid 1% listing fee", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
             }
             finally
             {
@@ -4521,8 +4528,8 @@ namespace TacSim.Tests
 
                 hud.InventoryModal.OpenInspectingGood("metal_ore");
 
-                // 1. 20t metal_ore -> 8t Metals (8*260 = 2080cr @ Stickney vs 20*70 = 1400cr raw -> +680cr VALUE-ADD)
-                StringAssert.Contains("REFINING (5:2): 20t -> 8t Metals (~2080cr @ Stickney Yards vs ~1400cr raw · +680cr VALUE-ADD)", hud.InventoryModal.InspectorRefiningSummarySnapshot);
+                // 1. 20t metal_ore -> 8t Metals at exact recipes-v2.json 10:4 lot ratio (8*260 = 2080cr @ Stickney vs 20*70 = 1400cr raw -> +680cr VALUE-ADD)
+                StringAssert.Contains("REFINING (10:4): 20t -> 8t Metals (~2080cr @ Stickney Yards vs ~1400cr raw · +680cr VALUE-ADD)", hud.InventoryModal.InspectorRefiningSummarySnapshot);
                 Assert.IsTrue(hud.InventoryModal.IsInspectorOpenWorksVisible);
                 Assert.AreEqual("WORKS (+680cr)", hud.InventoryModal.InspectorOpenWorksLabelSnapshot);
 
@@ -4787,16 +4794,26 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.TriggerSpaceLicenseForTests());
                 Assert.AreEqual("space:license_check", overlayCmds[overlayCmds.Count - 1]);
 
-                // 2. No prospecting license -> Buy License emits +license/buy go / space:license_buy
+                // 2. No prospecting license -> Review B-85: 2-click confirm before paying 2,500 cr (+license/buy go / space:license_buy)
                 trade.IngestServerLine("You hold no prospecting license. +license/buy takes one from the Freeport Registry.", 1f, out _);
                 hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
                 Assert.AreEqual("BUY LICENSE (2500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
+                int mapCountBefore = mapCmds.Count;
+                Assert.IsFalse(hud.SolarMap.TriggerClusterLicenseForTests());
+                Assert.IsTrue(hud.SolarMap.IsClusterLicenseArmed);
+                Assert.AreEqual("CONFIRM BUY (2500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
+                Assert.AreEqual(mapCountBefore, mapCmds.Count);
                 Assert.IsTrue(hud.SolarMap.TriggerClusterLicenseForTests());
                 Assert.AreEqual("+license/buy go", mapCmds[mapCmds.Count - 1]);
 
                 Assert.AreEqual("BUY LICENSE", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
                 StringAssert.Contains("2,500cr", hud.Overlays.OrbitalCollarSnapshot);
+                int ovCountBefore = overlayCmds.Count;
+                Assert.IsFalse(hud.Overlays.TriggerSpaceLicenseForTests());
+                Assert.IsTrue(hud.Overlays.IsSpaceLicenseArmed);
+                Assert.AreEqual("CONFIRM BUY (2500cr)", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
+                Assert.AreEqual(ovCountBefore, overlayCmds.Count);
                 Assert.IsTrue(hud.Overlays.TriggerSpaceLicenseForTests());
                 Assert.AreEqual("space:license_buy", overlayCmds[overlayCmds.Count - 1]);
 
@@ -5141,22 +5158,28 @@ namespace TacSim.Tests
                 Assert.AreEqual("7d Rent: ~56.00cr", hud.InventoryModal.LockerWeeklyRentSummarySnapshot);
                 StringAssert.Contains("7d Rent ~56.00cr", hud.InventoryModal.LockerSummarySnapshot);
 
-                // 2. Locker has 12t remaining -> fits 10t Metal Ore + 2t Carbon Ore (2 lots, 12t)
+                // 2. Locker has 12t remaining -> fits 10t Metal Ore + 2t Carbon Ore; Review B-86 paces batch transfers on server receipts
                 Assert.IsTrue(hud.InventoryModal.IsLockerStowAllVisible);
                 Assert.IsTrue(hud.InventoryModal.IsLockerStowAllInteractable);
                 Assert.AreEqual("STOW ALL (2 · 12t) ->", hud.InventoryModal.LockerStowAllLabelSnapshot);
                 Assert.IsTrue(hud.InventoryModal.TriggerLockerStowAllForTests());
-                CollectionAssert.Contains(transfers, "@inv/move 401/metal_ore:10=502");
+                Assert.AreEqual(1, transfers.Count);
+                Assert.AreEqual("@inv/move 401/metal_ore:10=502", transfers[0]);
+                Assert.IsTrue(hud.InventoryModal.NotifyBatchReceiptForTests());
                 CollectionAssert.Contains(transfers, "@inv/move 401/carbon_ore:2=502");
+                hud.InventoryModal.NotifyBatchReceiptForTests();
 
-                // 3. Load All fits both locker lots (5t Metals + 3t Volatiles = 8t) into hold's 84t remaining mass
+                // 3. Load All fits both locker lots (5t Metals + 3t Volatiles = 8t) into hold's 84t remaining mass (receipt-paced)
                 transfers.Clear();
                 Assert.IsTrue(hud.InventoryModal.IsLockerLoadAllVisible);
                 Assert.IsTrue(hud.InventoryModal.IsLockerLoadAllInteractable);
                 Assert.AreEqual("<- LOAD ALL (2 · 8t)", hud.InventoryModal.LockerLoadAllLabelSnapshot);
                 Assert.IsTrue(hud.InventoryModal.TriggerLockerLoadAllForTests());
-                CollectionAssert.Contains(transfers, "@inv/move 502/metals:5=401");
+                Assert.AreEqual(1, transfers.Count);
+                Assert.AreEqual("@inv/move 502/metals:5=401", transfers[0]);
+                Assert.IsTrue(hud.InventoryModal.NotifyBatchReceiptForTests());
                 CollectionAssert.Contains(transfers, "@inv/move 502/volatiles:3=401");
+                hud.InventoryModal.NotifyBatchReceiptForTests();
 
                 // 4. Charter-locked hold disables Stow All with CHARTER LOCKED label
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -5224,11 +5247,13 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.EconomyPanels.TriggerFirstOrderDeliverForTests());
                 Assert.AreEqual("+works/deliver 14=metal_ore 30", emitted[emitted.Count - 1]);
 
-                // 2. Two ready orders (15 & 16) expose Collect All Ready (2) dispatching both +works/collect commands
+                // 2. Two ready orders (15 & 16) expose Collect All Ready (2) dispatching receipt-paced +works/collect commands (Review B-86)
                 emitted.Clear();
                 Assert.AreEqual(2, hud.EconomyPanels.ReadyOrderCollectAllCountSnapshot);
                 Assert.IsTrue(hud.EconomyPanels.TriggerCollectAllReadyOrdersForTests());
-                CollectionAssert.Contains(emitted, "+works/collect 15");
+                Assert.AreEqual(1, emitted.Count);
+                Assert.AreEqual("+works/collect 15", emitted[0]);
+                Assert.IsTrue(hud.EconomyPanels.NotifyBatchReceiptForTests());
                 CollectionAssert.Contains(emitted, "+works/collect 16");
             }
             finally
@@ -5522,13 +5547,15 @@ namespace TacSim.Tests
                 Assert.AreEqual(108, hud.EconomyPanels.FirstRepriceSuggestedCrSnapshot);
                 Assert.AreEqual(0, emitted.Count);
 
-                // 3. Batch Withdraw All Stale (2) requires 2-click confirm, then withdraws #42 and #44 while sparing Top-of-Book #43
+                // 3. Batch Withdraw All Stale (2) requires 2-click confirm, then receipt-paces #42 and #44 while sparing Top-of-Book #43 (Review B-86)
                 emitted.Clear();
                 Assert.IsTrue(hud.EconomyPanels.TriggerWithdrawAllStaleListingsForTests());
                 Assert.IsTrue(hud.EconomyPanels.IsWithdrawAllStaleArmedSnapshot);
                 Assert.AreEqual(0, emitted.Count);
                 Assert.IsTrue(hud.EconomyPanels.TriggerWithdrawAllStaleListingsForTests());
-                CollectionAssert.Contains(emitted, "+market/withdraw 42");
+                Assert.AreEqual(1, emitted.Count);
+                Assert.AreEqual("+market/withdraw 42", emitted[0]);
+                Assert.IsTrue(hud.EconomyPanels.NotifyBatchReceiptForTests());
                 CollectionAssert.Contains(emitted, "+market/withdraw 44");
                 CollectionAssert.DoesNotContain(emitted, "+market/withdraw 43");
             }
@@ -5814,12 +5841,18 @@ namespace TacSim.Tests
                     }
                 }"));
 
-                // Batch RENEW ALL (2) emits both renew commands
+                // Batch RENEW ALL (2): Review B-85 2-click confirm + Review B-86 receipt-paced dispatch
                 Assert.IsTrue(hud.GroundChart.IsRenewClaimButtonVisible);
                 Assert.AreEqual(2, hud.GroundChart.RenewableClaimCountSnapshot);
                 Assert.AreEqual("RENEW ALL (2)", hud.GroundChart.RenewClaimButtonLabelSnapshot);
+                Assert.IsFalse(hud.GroundChart.TriggerRenewClaimForTests());
+                Assert.IsTrue(hud.GroundChart.IsRenewClaimArmed);
+                Assert.AreEqual("CONFIRM RENEW ALL (2)", hud.GroundChart.RenewClaimButtonLabelSnapshot);
+                Assert.AreEqual(0, emitted.Count);
                 Assert.IsTrue(hud.GroundChart.TriggerRenewClaimForTests());
-                CollectionAssert.Contains(emitted, "+claim/renew ahuna_flank C go");
+                Assert.AreEqual(1, emitted.Count);
+                Assert.AreEqual("+claim/renew ahuna_flank C go", emitted[0]);
+                Assert.IsTrue(hud.GroundChart.NotifyBatchReceiptForTests());
                 CollectionAssert.Contains(emitted, "+claim/renew occator_rim B go");
 
                 // 1-click Work Floor navigator targets Kerwan Floor block A (-25t)
@@ -5830,20 +5863,20 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.GroundChart.TriggerWorkUnworkedClaimForTests());
                 CollectionAssert.Contains(emitted, "+ship/plan kerwan_floor");
 
-                // 2-click Release Safety Guard: click 1 arms CONFIRM REL A without emitting; click 2 emits +claim/release
+                // Review B-87: Release targets selected site (Ahuna Flank block C), names the site on the button, and emits trailing `go` after 2-click confirm
                 emitted.Clear();
                 Assert.IsTrue(hud.GroundChart.IsReleaseClaimButtonVisible);
-                Assert.AreEqual("RELEASE BLK A", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
+                Assert.AreEqual("RELEASE Ahuna Flank BLK C", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
                 Assert.IsFalse(hud.GroundChart.IsReleaseClaimArmed);
                 Assert.IsFalse(hud.GroundChart.TriggerReleaseClaimForTests());
                 Assert.AreEqual(0, emitted.Count);
                 Assert.IsTrue(hud.GroundChart.IsReleaseClaimArmed);
-                Assert.AreEqual("CONFIRM REL A", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
+                Assert.AreEqual("CONFIRM REL Ahuna Flank C", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
                 Assert.IsTrue(hud.GroundChart.TriggerReleaseClaimForTests());
                 Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+claim/release kerwan_floor A", emitted[0]);
+                Assert.AreEqual("+claim/release ahuna_flank C go", emitted[0]);
                 Assert.IsFalse(hud.GroundChart.IsReleaseClaimArmed);
-                Assert.AreEqual("RELEASE BLK A", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
+                Assert.AreEqual("RELEASE Ahuna Flank BLK C", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
 
                 // 2. Under way voyage disables WORK BLK A navigator cleanly
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -6143,11 +6176,14 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.EconomyPanels.IsAcceptAllQuotesArmed);
                 Assert.AreEqual("CONFIRM ACCEPT (2)", hud.EconomyPanels.AcceptAllQuotesLabelSnapshot);
 
+                // Review B-86: Click 2 dispatches quote #701 immediately and holds #702 until server receipt arrives
                 Assert.IsTrue(hud.EconomyPanels.TriggerAcceptAllOpenQuotesForTests());
-                Assert.AreEqual(2, emitted.Count);
+                Assert.AreEqual(1, emitted.Count);
                 Assert.AreEqual("+market/accept #701", emitted[0]);
-                Assert.AreEqual("+market/accept #702", emitted[1]);
                 Assert.IsFalse(hud.EconomyPanels.IsAcceptAllQuotesArmed);
+                Assert.IsTrue(hud.EconomyPanels.NotifyBatchReceiptForTests());
+                Assert.AreEqual(2, emitted.Count);
+                Assert.AreEqual("+market/accept #702", emitted[1]);
             }
             finally
             {
@@ -6367,12 +6403,14 @@ namespace TacSim.Tests
                     "  Order 23: metals x2, running, 5 of 10 work units."
                 });
 
-                // 1. Multi-input hold delivery: Order #21 exposes DELIVER ALL HELD (2) emitting both +works/deliver lines
+                // 1. Multi-input hold delivery: Order #21 exposes DELIVER ALL HELD (2) dispatching receipt-paced +works/deliver lines (Review B-86)
                 Assert.AreEqual(3, hud.EconomyPanels.ParsedIndustryOrderCount);
                 Assert.AreEqual(2, hud.EconomyPanels.FirstOrderDeliverAllCountSnapshot);
                 Assert.AreEqual("DELIVER ALL HELD (2)", hud.EconomyPanels.FirstOrderDeliverLabelSnapshot);
                 Assert.IsTrue(hud.EconomyPanels.TriggerFirstOrderDeliverAllForTests());
-                CollectionAssert.Contains(emitted, "+works/deliver 21=metals 15");
+                Assert.AreEqual(1, emitted.Count);
+                Assert.AreEqual("+works/deliver 21=metals 15", emitted[0]);
+                Assert.IsTrue(hud.EconomyPanels.NotifyBatchReceiptForTests());
                 CollectionAssert.Contains(emitted, "+works/deliver 21=volatiles 10");
                 emitted.Clear();
 
@@ -6719,6 +6757,272 @@ namespace TacSim.Tests
             Assert.AreEqual(15, titanCard.Economics.HaulTonnes);
             Assert.IsFalse(titanCard.Economics.FitsHold);
             Assert.AreEqual(3, titanCard.Economics.HoldDeficitTonnes);
+        }
+
+        [Test]
+        public void ReviewT11_TradeTwinParityFixture_MatchesWebHelperOutputs()
+        {
+            string FindParityFixture(string fileName)
+            {
+                foreach (string start in new[] { UnityEngine.Application.dataPath, System.Environment.CurrentDirectory, System.AppContext.BaseDirectory })
+                {
+                    if (string.IsNullOrEmpty(start)) continue;
+                    var dir = new System.IO.DirectoryInfo(start);
+                    for (int i = 0; i < 8 && dir != null; i++, dir = dir.Parent)
+                    {
+                        string cand = System.IO.Path.Combine(dir.FullName, "web", "src", "lib", "fixtures", fileName);
+                        if (System.IO.File.Exists(cand)) return cand;
+                    }
+                }
+                return null;
+            }
+
+            string fixturePath = FindParityFixture("trade_twin_parity.json");
+            Assert.IsNotNull(fixturePath, "Expected shared T-11 parity fixture web/src/lib/fixtures/trade_twin_parity.json");
+            var fx = JsonNode.Parse(System.IO.File.ReadAllText(fixturePath));
+
+            // 1. .50 midpoint rounding parity (B-88, B-79)
+            var r = fx["rounding_half_up"];
+            var roundState = new TacSimTradeAndShipState();
+            roundState.ApplyPortTradeFeed(JsonNode.Parse($@"{{
+                ""enabled"": true, ""venue"": ""{r.Str("venue", "ceres")}"",
+                ""listings"": [
+                    {{ ""id"": 501, ""side"": ""ask"", ""good"": ""{r.Str("good", "metals")}"", ""good_label"": ""Metals"", ""available_qty"": 50, ""unit_price_minor"": {r.Long("best_ask_minor", 0)}, ""price_text"": ""102.50cr"", ""funded"": true }},
+                    {{ ""id"": 502, ""side"": ""bid"", ""good"": ""{r.Str("good", "metals")}"", ""good_label"": ""Metals"", ""available_qty"": 50, ""unit_price_minor"": {r.Long("best_bid_minor", 0)}, ""price_text"": ""98.50cr"", ""funded"": true }}
+                ],
+                ""ship"": {{
+                    ""hull_id"": ""#901"", ""hull_name"": ""Dray"", ""docked"": true,
+                    ""stowage"": {{
+                        ""vault_id"": 101, ""charter_locked"": false,
+                        ""cargo_kg"": {r.Int("hold_qty", 10) * 1000}, ""cargo_limit_kg"": 100000,
+                        ""items"": [
+                            {{ ""good"": ""{r.Str("good", "metals")}"", ""label"": ""Metals"", ""qty"": {r.Int("hold_qty", 10)}, ""unit"": ""t"", ""reference_minor"": 20000 }}
+                        ]
+                    }}
+                }}
+            }}"));
+            Assert.IsTrue(roundState.TryEvaluatePersonalPostPricing(r.Str("good", "metals"), (decimal)r.Double("draft_price_cr", 0), out var postHint));
+            Assert.AreEqual(r.Int("expected_match_ask_cr", 0), postHint.MatchAskCr);
+            Assert.AreEqual(r.Int("expected_undercut_ask_cr", 0), postHint.UndercutAskCr);
+            Assert.AreEqual(r.Int("expected_match_bid_cr", 0), postHint.MatchBidCr);
+            Assert.AreEqual(r.Str("expected_competitiveness_kind", string.Empty), postHint.CompetitivenessKind);
+            StringAssert.DoesNotContain("Instant fill", postHint.CompetitivenessText);
+            StringAssert.Contains("sell into bid", postHint.CompetitivenessText);
+            Assert.AreEqual(r.Long("expected_est_hold_proceeds_minor", 0), postHint.EstHoldProceedsMinor);
+
+            Assert.IsTrue(roundState.TryEvaluatePersonalListingAudit(
+                r.Str("audit_listing_id", "#901"), false, "Metals", r.Str("audit_my_price_text", "110.00cr"), r.Str("venue", "ceres"), out var audit));
+            Assert.AreEqual(r.Str("expected_audit_status_kind", string.Empty), audit.StatusKind);
+            Assert.AreEqual(r.Int("expected_audit_suggested_reprice_cr", 0), audit.SuggestedRepriceCr);
+
+            var basisState = new TacSimTradeAndShipState();
+            basisState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                ""enabled"": true, ""venue"": ""ceres"",
+                ""ship"": {
+                    ""hull_id"": ""#902"", ""hull_name"": ""Dray"", ""docked"": true,
+                    ""stowage"": {
+                        ""cargo_kg"": 2000, ""cargo_limit_kg"": 100000,
+                        ""items"": [
+                            { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 1, ""unit"": ""t"", ""avg_cost_minor"": 10000, ""total_cost_minor"": 10000, ""cost_source"": ""purchased"" },
+                            { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 1, ""unit"": ""t"", ""avg_cost_minor"": 10001, ""total_cost_minor"": 10001, ""cost_source"": ""purchased"" }
+                        ]
+                    }
+                }
+            }"));
+            Assert.IsTrue(basisState.TryGetHoldCostBasis("metals", out long avgCost, out _, out int basisQty));
+            Assert.AreEqual(2, basisQty);
+            Assert.AreEqual(r.Long("expected_avg_cost_minor", 0), avgCost);
+
+            // 2. Mixed cost basis + bid_qty cap + Co-op charter deduction (B-89, B-80, B-78, B-139)
+            var m = fx["mixed_cost_basis_and_bid_qty_cap"];
+            string BuildMixedFeed(bool charterLocked) => $@"{{
+                ""enabled"": true, ""venue"": ""ceres"",
+                ""market_bulletins"": {{
+                    ""by_good"": {{
+                        ""{m.Str("good", "metals")}"": [
+                            {{ ""venue"": ""{m.Str("dest_port", "stickney")}"", ""port_id"": ""{m.Str("dest_port", "stickney")}"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": {m.Long("bid_minor", 0)}, ""bid_qty"": {m.Int("bid_qty", 0)}, ""is_current_port"": false }}
+                        ]
+                    }}
+                }},
+                ""ship"": {{
+                    ""hull_id"": ""#903"", ""hull_name"": ""Dray"", ""docked"": true,
+                    ""stowage"": {{
+                        ""vault_id"": 101, ""charter_locked"": {(charterLocked ? "true" : "false")},
+                        ""cargo_kg"": 20000, ""cargo_limit_kg"": 100000,
+                        ""items"": [
+                            {{ ""good"": ""{m.Str("good", "metals")}"", ""label"": ""Metals"", ""qty"": {m.Int("costed_qty", 0)}, ""unit"": ""t"", ""reference_minor"": {m.Long("reference_minor", 0)}, ""avg_cost_minor"": {m.Long("costed_avg_minor", 0)}, ""total_cost_minor"": {m.Long("costed_avg_minor", 0) * m.Int("costed_qty", 0)}, ""cost_source"": ""purchased"" }},
+                            {{ ""good"": ""{m.Str("good", "metals")}"", ""label"": ""Metals"", ""qty"": {m.Int("uncosted_qty", 0)}, ""unit"": ""t"", ""reference_minor"": {m.Long("reference_minor", 0)}, ""cost_source"": ""unknown"" }}
+                        ]
+                    }}
+                }}
+            }}";
+
+            var uncharteredState = new TacSimTradeAndShipState();
+            uncharteredState.ApplyPortTradeFeed(JsonNode.Parse(BuildMixedFeed(false)));
+            Assert.IsTrue(uncharteredState.TryEstimateDestinationCargoNetPnl(m.Str("dest_port", "stickney"), out var unchartered));
+            Assert.AreEqual(m["expected_unchartered"].Int("total_tonnes", 0), unchartered.Payout.TotalTonnes);
+            Assert.AreEqual(m["expected_unchartered"].Long("est_gross_minor", 0), unchartered.Payout.EstimatedGrossMinor);
+            Assert.AreEqual(m["expected_unchartered"].Long("matched_cost_basis_minor", 0), unchartered.MatchedCostBasisMinor);
+            Assert.AreEqual(m["expected_unchartered"].Long("net_pnl_minor", 0), unchartered.NetPnlMinor);
+
+            var charteredState = new TacSimTradeAndShipState();
+            charteredState.ApplyPortTradeFeed(JsonNode.Parse(BuildMixedFeed(true)));
+            Assert.IsTrue(charteredState.TryEstimateDestinationCargoNetPnl(m.Str("dest_port", "stickney"), out var chartered));
+            Assert.AreEqual(m["expected_chartered"].Int("total_tonnes", 0), chartered.Payout.TotalTonnes);
+            Assert.AreEqual(m["expected_chartered"].Long("est_gross_minor", 0), chartered.Payout.EstimatedGrossMinor);
+            Assert.AreEqual(m["expected_chartered"].Long("matched_cost_basis_minor", 0), chartered.MatchedCostBasisMinor);
+            Assert.AreEqual(m["expected_chartered"].Long("net_pnl_minor", 0), chartered.NetPnlMinor);
+
+            // 3. Server sale proceeds breakdown cases (B-78, B-83)
+            var proceedsArr = fx["sale_proceeds_cases"].AsArray();
+            for (int i = 0; i < proceedsArr.Count; i++)
+            {
+                var c = proceedsArr[i];
+                string cname = c.Str("name", $"case_{i}");
+                var res = TacSimTradeAndShipState.ComputeSaleNetProceeds(
+                    c.Long("unit_price_minor", 0),
+                    c.Int("quantity", 0),
+                    referenceMinor: c.Long("reference_minor", 0),
+                    charterLocked: c.Bool("charter_locked", false),
+                    isPersonal: c.Bool("is_personal", false),
+                    importDutyPermille: c.Int("import_duty_permille", 0));
+                Assert.AreEqual(c.Long("expected_gross_minor", 0), res.GrossMinor, cname);
+                Assert.AreEqual(c.Long("expected_coop_share_minor", 0), res.CoopShareMinor, cname);
+                Assert.AreEqual(c.Long("expected_venue_cut_minor", 0), res.VenueCutMinor, cname);
+                Assert.AreEqual(c.Long("expected_venue_levy_minor", 0), res.VenueLevyMinor, cname);
+                Assert.AreEqual(c.Long("expected_import_duty_minor", 0), res.ImportDutyMinor, cname);
+                Assert.AreEqual(c.Long("expected_net_proceeds_minor", 0), res.NetProceedsMinor, cname);
+            }
+
+            // 4. Exact recipes-v2.json refining cases (B-81)
+            var refineState = new TacSimTradeAndShipState();
+            var refArr = fx["refining_cases"].AsArray();
+            for (int i = 0; i < refArr.Count; i++)
+            {
+                var c = refArr[i];
+                bool ok = refineState.TryEvaluateCargoRefiningOpportunity(c.Str("good", string.Empty), c.Int("qty", 0), out var opp);
+                Assert.AreEqual(c.Bool("supported", false), ok, c.Str("good", string.Empty));
+                if (ok)
+                {
+                    Assert.AreEqual(c.Str("output", string.Empty), opp.OutputSlug);
+                    Assert.AreEqual(c.Int("ratio_in", 0), opp.RatioIn);
+                    Assert.AreEqual(c.Int("ratio_out", 0), opp.RatioOut);
+                    Assert.AreEqual(c.Int("convertible_in", 0), opp.ConvertibleInputQty);
+                    Assert.AreEqual(c.Int("refined_out", 0), opp.RefinedOutputQty);
+                    Assert.AreEqual(c.Int("needs_more", 0), opp.NeedsMoreForLot);
+                }
+            }
+
+            // 5. Haul Port Locker 20 t capacity guard (B-82)
+            var haulArr = fx["haul_locker_cap_cases"].AsArray();
+            for (int i = 0; i < haulArr.Count; i++)
+            {
+                var c = haulArr[i];
+                string cname = c.Str("name", $"haul_{i}");
+                var hs = new TacSimTradeAndShipState();
+                hs.ApplyPortTradeFeed(JsonNode.Parse($@"{{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000,
+                    ""ship"": {{
+                        ""hull_id"": ""#904"", ""hull_name"": ""Dray"", ""docked"": true,
+                        ""stowage"": {{
+                            ""vault_id"": 101, ""charter_locked"": false,
+                            ""cargo_kg"": {c.Int("hold_qty", 0) * 1000}, ""cargo_limit_kg"": 100000,
+                            ""items"": [ {{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": {c.Int("hold_qty", 0)}, ""unit"": ""t"" }} ]
+                        }}
+                    }},
+                    ""locker"": {{
+                        ""open"": true, ""venue"": ""ceres"", ""vault_id"": 202,
+                        ""mass_kg"": {c.Long("locker_used_kg", 0)}, ""mass_limit_kg"": {c.Long("locker_limit_kg", 20000)},
+                        ""volume_l"": 0, ""volume_limit_l"": 40000, ""items"": []
+                    }}
+                }}"));
+                Assert.IsTrue(hs.TryEvaluateHaulPostReadiness(c.Int("haul_qty", 0), "metals", "stickney", 500, out var hr), cname);
+                Assert.AreEqual(c.Bool("expected_ready", false), hr.IsReady, cname);
+                Assert.AreEqual(c.Str("expected_blocker_kind", string.Empty), hr.BlockerKind, cname);
+                if (c.Bool("expected_quick_fix_empty", false))
+                    Assert.IsTrue(string.IsNullOrEmpty(hr.QuickFixCommand), cname);
+                else
+                    Assert.AreEqual(c.Str("expected_quick_fix_command", string.Empty), hr.QuickFixCommand, cname);
+            }
+        }
+
+        [Test]
+        public void ReviewB83_B84_B140_B143_UnityTradePortFixes()
+        {
+            // B-83: Co-op buyout lay computes strictly from price above reference (0 lay when bid <= reference)
+            var coopTrade = new TacSimTradeAndShipState();
+            coopTrade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                ""enabled"": true, ""venue"": ""ceres"",
+                ""market_bulletins"": {
+                    ""by_good"": {
+                        ""metals"": [
+                            { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""bid_qty"": 10, ""is_current_port"": false }
+                        ]
+                    }
+                },
+                ""ship"": {
+                    ""hull_id"": ""#905"", ""hull_name"": ""Dray"", ""docked"": true,
+                    ""stowage"": {
+                        ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
+                        ""items"": [
+                            { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 10, ""unit"": ""t"", ""reference_minor"": 20000 }
+                        ]
+                    }
+                }
+            }"));
+            // Gross = 300,000; ref = 200,000; above-ref = 100,000; 25% lay = 25,000 -> holdNet = 275,000 (NOT 225,000 gross*75%!)
+            Assert.IsTrue(coopTrade.TryEvaluateCoopBuyoutForecast("in_force", 275000L, 250, out var forecast));
+            Assert.AreEqual(300000L, forecast.HoldLiquidationGrossMinor);
+            Assert.AreEqual(275000L, forecast.EffectiveHoldNetMinor);
+            Assert.IsTrue(forecast.HoldClosesBuyout);
+
+            // B-143: Exact kg stowage (no whole-tonne flooring) + listing-order-independent haul ref price + 0 free hold before stowage arrives
+            var noStowTrade = new TacSimTradeAndShipState();
+            Assert.IsTrue(noStowTrade.TryResolveWashFamilyOreMarket("metals", out var preStowQuote));
+            Assert.AreEqual(0, preStowQuote.FreeHoldTonnes);
+            Assert.AreEqual(0L, preStowQuote.EstFullHoldMinor);
+
+            var exactKgTrade = new TacSimTradeAndShipState();
+            exactKgTrade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 500000,
+                ""ship"": {
+                    ""hull_id"": ""#906"", ""hull_name"": ""Dray"", ""docked"": true,
+                    ""stowage"": { ""cargo_kg"": 1500, ""cargo_limit_kg"": 2000, ""cargo_l"": 0, ""cargo_limit_l"": 50000 }
+                }
+            }"));
+            // 500 kg free -> 0 tonnes of 1000kg metals fit (whole-tonne flooring previously saw (2-1)=1t!)
+            Assert.IsTrue(exactKgTrade.TryEvaluateSailingOrderLegPreview(true, "metals", "count", 1, 0, "stickney", out var legPrev));
+            Assert.AreEqual(0, legPrev.MaxFitQty);
+            Assert.IsTrue(legPrev.ExceedsCapacity);
+
+            // B-84 + B-140: Depth venues cycle ONLY shipped commercial ports; 0 credits flags quotes as short (not affordable)
+            var rootGo = new GameObject("ReviewB84B140Root");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                var cycled = new List<string>();
+                for (int i = 0; i < 6; i++)
+                    cycled.Add(hud.EconomyPanels.CycleDepthVenueForTests());
+                CollectionAssert.AreEqual(new[] { "ceres", "stickney", "luna", "deimos", "isidis", "titan" }, cycled);
+
+                // B-140: Explicit 0 credits marks open quotes as unaffordable (SHORT CREDITS)
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 0, ""balance_text"": ""0.00cr"" }"));
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
+                {
+                    "#801 5 × 100.00cr = 500.00cr — open (expires in 15m)",
+                    "#802 5 × 100.00cr = 500.00cr — open (expires in 12m)"
+                });
+                Assert.IsFalse(hud.EconomyPanels.IsAcceptAllQuotesInteractable);
+                Assert.AreEqual("SHORT CREDITS", hud.EconomyPanels.AcceptAllQuotesLabelSnapshot);
+                StringAssert.Contains("Short 1000.00cr (0.00cr avail)", hud.EconomyPanels.OpenQuotesAuditSummarySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
         }
     }
 }

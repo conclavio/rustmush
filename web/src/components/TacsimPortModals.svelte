@@ -68,6 +68,7 @@
     parseSailingPlanLines,
     parseSortieBoardLines,
     resolveJobCommandWithHull,
+    SequentialBatchDispatcher,
     SIM_UNIT_CHASSIS,
     SURVEY_OFFERS,
     WORKS_RECIPES,
@@ -309,14 +310,15 @@
 
   const parsedHistory = $derived(parseMarketHistoryLines(app.tacsim.marketHistoryLines ?? []));
   const parsedDepth = $derived(parseMarketDepthLines(app.tacsim.marketDepthLines ?? []));
+  // Review B-84: Canonical commercial port venues (`crates/tacsim/content/lane/ceres_phobos.json`).
   const DEPTH_VENUES: readonly { id: string; label: string }[] = [
     { id: "", label: "Here" },
     { id: "ceres", label: "Ceres" },
     { id: "stickney", label: "Stickney" },
-    { id: "vesta", label: "Vesta" },
-    { id: "pallas", label: "Pallas" },
-    { id: "hygiea", label: "Hygiea" },
-    { id: "europa", label: "Europa" },
+    { id: "luna", label: "Aitken (Luna)" },
+    { id: "deimos", label: "Voltaire (Deimos)" },
+    { id: "isidis", label: "Isidis" },
+    { id: "titan", label: "Ligeia (Titan)" },
   ];
   const priceChartGeo = $derived(buildPriceChartGeometry(parsedHistory));
   const historyLiveCtx = $derived(
@@ -374,6 +376,22 @@
   const stalePersonalListings = $derived(
     parsedPersonalMarket.listings.filter((item) => Boolean(personalListingAudits.get(item.listingId)?.isStale)),
   );
+  const localBatchDispatcher = new SequentialBatchDispatcher();
+  $effect(() => () => {
+    localBatchDispatcher.clear();
+    app.tacsim.batchDispatcher?.clear();
+  });
+  function dispatchPacedBatch(commands: readonly string[], onComplete?: () => void): void {
+    const clean = commands.map((c) => c.trim()).filter((c) => c.length > 0);
+    if (clean.length === 0) return;
+    if (clean.length === 1) {
+      onCmd(clean[0]!);
+      onComplete?.();
+      return;
+    }
+    const disp = app.tacsim.batchDispatcher ?? localBatchDispatcher;
+    disp.enqueue(clean, onCmd, onComplete);
+  }
   function handleWithdrawSingleListing(listingId: string, withdrawCmd: string): void {
     if (armedWithdrawListingId !== listingId) {
       armedWithdrawListingId = listingId;
@@ -390,20 +408,27 @@
       return;
     }
     armedWithdrawAllStale = false;
-    for (const item of stalePersonalListings) {
-      onCmd(item.withdrawCommand);
-    }
-    runQuery("+market/mine");
+    // Review B-86: Pace multi-command withdrawals one per server receipt (server holds 1 pending action per actor).
+    dispatchPacedBatch(
+      stalePersonalListings.map((item) => item.withdrawCommand),
+      () => runQuery("+market/mine"),
+    );
   }
   let acceptAllQuotesArmed = $state(false);
   const openQuotesAudit = $derived.by(() => {
     const openQuotes = parsedPersonalMarket.quotes.filter((q) => q.isOpen);
     let totalMinor = 0;
     for (const q of openQuotes) totalMinor += q.totalMinor;
-    const availCreditsMinor = app.tacsim.trade.creditsMinor ?? 0;
-    const allAffordable = availCreditsMinor <= 0 || totalMinor <= availCreditsMinor;
+    // Review B-140: 0 credits is broke (unaffordable), NOT unknown.
+    const hasBalance =
+      typeof app.tacsim.trade.creditsMinor === "number" &&
+      Number.isFinite(app.tacsim.trade.creditsMinor) &&
+      app.tacsim.trade.creditsMinor >= 0;
+    const availCreditsMinor = hasBalance ? app.tacsim.trade.creditsMinor : null;
+    const allAffordable = availCreditsMinor === null || totalMinor <= availCreditsMinor;
     const shortMinor =
-      availCreditsMinor > 0 && totalMinor > availCreditsMinor ? totalMinor - availCreditsMinor : 0;
+      availCreditsMinor !== null && totalMinor > availCreditsMinor ? totalMinor - availCreditsMinor : 0;
+    const signature = `${openQuotes.map((q) => `${q.quoteId}:${q.totalMinor}`).join(",")}|${availCreditsMinor ?? "u"}`;
     return {
       openQuotes,
       count: openQuotes.length,
@@ -411,20 +436,32 @@
       availCreditsMinor,
       allAffordable,
       shortMinor,
+      signature,
     };
+  });
+  let lastArmedQuotesSig = $state<string | null>(null);
+  $effect(() => {
+    if (acceptAllQuotesArmed && lastArmedQuotesSig !== openQuotesAudit.signature) {
+      acceptAllQuotesArmed = false;
+      lastArmedQuotesSig = null;
+    }
   });
   function handleAcceptAllOpenQuotes(): void {
     if (openQuotesAudit.count < 2 || !openQuotesAudit.allAffordable) return;
     if (!acceptAllQuotesArmed) {
       acceptAllQuotesArmed = true;
+      lastArmedQuotesSig = openQuotesAudit.signature;
       return;
     }
     acceptAllQuotesArmed = false;
-    for (const q of openQuotesAudit.openQuotes) {
-      onCmd(q.acceptCommand);
-    }
-    runQuery("+market/orders");
-    app.tacsim.requestPortTrade();
+    lastArmedQuotesSig = null;
+    dispatchPacedBatch(
+      openQuotesAudit.openQuotes.map((q) => q.acceptCommand),
+      () => {
+        runQuery("+market/orders");
+        app.tacsim.requestPortTrade();
+      },
+    );
   }
   const parsedBayReport = $derived(parseBayLines(app.tacsim.bayReportLines ?? []));
   const parsedCoreDesk = $derived(parseCoreLines(app.tacsim.coreDeskLines ?? []));
@@ -2387,9 +2424,9 @@
                 >
                   <span>
                     Open Quotes ({openQuotesAudit.count}): Total {formatMinorCredits(openQuotesAudit.totalMinor)}
-                    {#if openQuotesAudit.shortMinor > 0}
+                    {#if openQuotesAudit.shortMinor > 0 && openQuotesAudit.availCreditsMinor !== null}
                       · Short {formatMinorCredits(openQuotesAudit.shortMinor)} ({formatMinorCredits(openQuotesAudit.availCreditsMinor)} avail)
-                    {:else if openQuotesAudit.availCreditsMinor > 0}
+                    {:else if openQuotesAudit.availCreditsMinor !== null}
                       · All Affordable ({formatMinorCredits(openQuotesAudit.availCreditsMinor)} avail)
                     {/if}
                   </span>
@@ -2461,14 +2498,14 @@
                   {#each parsedPersonalMarket.quotes as q (q.quoteId)}
                     {@const quoteShort =
                       q.isOpen &&
-                      openQuotesAudit.availCreditsMinor > 0 &&
+                      openQuotesAudit.availCreditsMinor !== null &&
                       q.totalMinor > openQuotesAudit.availCreditsMinor}
                     <div class="action-card" class:warn-card={quoteShort}>
                       <div class="ac-main">
                         <div class="ac-top">
                           <span class="kind-pill">Quote #{q.quoteId}</span>
                           <strong>{q.summary}</strong>
-                          {#if q.isOpen && openQuotesAudit.availCreditsMinor > 0 && q.totalMinor > 0}
+                          {#if q.isOpen && openQuotesAudit.availCreditsMinor !== null && q.totalMinor > 0}
                             <span class="quote-afford-pill" class:short={quoteShort}>
                               {quoteShort
                                 ? `Short ${formatMinorCredits(q.totalMinor - openQuotesAudit.availCreditsMinor)}`
@@ -4197,12 +4234,14 @@
                   <button
                     type="button"
                     class="buybtn"
-                    disabled={haulPostReadiness !== null && !haulPostReadiness.isReady}
-                    title={haulPostReadiness && !haulPostReadiness.isReady
-                      ? haulPostReadiness.statusText
-                      : "Post a shipper haulage contract from your Port Locker"}
+                    disabled={haulPostReadiness === null || !haulPostReadiness.isReady}
+                    title={haulPostReadiness === null
+                      ? "Enter a positive haul quantity and fee to post"
+                      : !haulPostReadiness.isReady
+                        ? haulPostReadiness.statusText
+                        : "Post a shipper haulage contract from your Port Locker"}
                     onclick={() => {
-                      if (haulPostReadiness && !haulPostReadiness.isReady) return;
+                      if (haulPostReadiness === null || !haulPostReadiness.isReady) return;
                       onCmd(
                         formatHaulPostCommand(
                           haulQtyDraft,
@@ -4755,7 +4794,7 @@
                         type="button"
                         class="sellbtn sm"
                         onclick={() => {
-                          for (const rOrd of readyIndustryOrders) onCmd(rOrd.collectCommand);
+                          dispatchPacedBatch(readyIndustryOrders.map((rOrd) => rOrd.collectCommand));
                         }}
                       >
                         Collect All Ready ({readyIndustryOrders.length})
@@ -4806,7 +4845,7 @@
                               class="buybtn sm deliver-hold-btn"
                               title={`Deliver from docked ship hold (${orderAudit.deliverAllCommands.join(" · ")})`}
                               onclick={() => {
-                                for (const cmd of orderAudit.deliverAllCommands) onCmd(cmd);
+                                dispatchPacedBatch(orderAudit.deliverAllCommands);
                               }}
                             >
                               {orderAudit.deliverAllLabel}
@@ -8171,8 +8210,7 @@
                               : `Stow ${lkBulk.stowLotCount} fitting lot(s) (${lkBulk.stowTonnes}t) into port locker`}
                         onclick={() => {
                           if (st.charterLocked || sailingPlanBlock || lkBulk.stowCommands.length === 0) return;
-                          for (const cmd of lkBulk.stowCommands) onCmd(cmd);
-                          app.tacsim.requestPortTrade();
+                          dispatchPacedBatch(lkBulk.stowCommands, () => app.tacsim.requestPortTrade());
                         }}
                       >
                         {st.charterLocked
@@ -8227,8 +8265,7 @@
                             : `Load ${lkBulk.loadLotCount} fitting lot(s) (${lkBulk.loadTonnes}t) into ship hold`}
                         onclick={() => {
                           if (sailingPlanBlock || lkBulk.loadCommands.length === 0) return;
-                          for (const cmd of lkBulk.loadCommands) onCmd(cmd);
-                          app.tacsim.requestPortTrade();
+                          dispatchPacedBatch(lkBulk.loadCommands, () => app.tacsim.requestPortTrade());
                         }}
                       >
                         {lkBulk.loadCommands.length > 0

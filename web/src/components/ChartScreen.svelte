@@ -428,6 +428,8 @@
   }
 
   let armedArbBuyCmd = $state<string | null>(null);
+  // Review B-85: Require 2-click confirmation before spending 2,500cr on `+license/buy go`.
+  let armedClusterLicenseBuy = $state<boolean>(false);
 
   function dispatchMapCommand(cmd: string): void {
     if (!cmd) return;
@@ -465,6 +467,9 @@
     const curCmd = activeDrawerItem?.outboundArb?.buyCommand ?? null;
     if (armedArbBuyCmd !== null && armedArbBuyCmd !== curCmd) {
       armedArbBuyCmd = null;
+    }
+    if (clusterLicenseReadiness.command !== "+license/buy go") {
+      armedClusterLicenseBuy = false;
     }
   });
 
@@ -967,18 +972,30 @@
               </span>
               <span class="cl-lic-copy">{clusterLicenseReadiness.text}</span>
               {#if clusterLicenseReadiness.showButton && clusterLicenseReadiness.buttonLabel}
+                {@const isPaidLicense = clusterLicenseReadiness.command === "+license/buy go"}
                 <button
                   type="button"
                   class="cl-lic-btn {clusterLicenseReadiness.tone}"
+                  class:armed={isPaidLicense && armedClusterLicenseBuy}
                   disabled={clusterLicenseReadiness.disabled}
-                  title={clusterLicenseReadiness.command ?? "License suspended by Registry"}
+                  title={isPaidLicense
+                    ? (armedClusterLicenseBuy
+                        ? "Confirm spending 2,500cr (+license/buy go)"
+                        : "Click twice to confirm spending 2,500cr (+license/buy go)")
+                    : (clusterLicenseReadiness.command ?? "License suspended by Registry")}
                   onclick={() => {
-                    if (!clusterLicenseReadiness.disabled && clusterLicenseReadiness.command) {
-                      dispatchMapCommand(clusterLicenseReadiness.command);
+                    if (clusterLicenseReadiness.disabled || !clusterLicenseReadiness.command) return;
+                    if (isPaidLicense && !armedClusterLicenseBuy) {
+                      armedClusterLicenseBuy = true;
+                      return;
                     }
+                    armedClusterLicenseBuy = false;
+                    dispatchMapCommand(clusterLicenseReadiness.command);
                   }}
                 >
-                  {clusterLicenseReadiness.buttonLabel}
+                  {isPaidLicense && armedClusterLicenseBuy
+                    ? `Confirm ${clusterLicenseReadiness.buttonLabel}`
+                    : clusterLicenseReadiness.buttonLabel}
                 </button>
               {/if}
             </div>

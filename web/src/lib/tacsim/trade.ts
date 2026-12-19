@@ -42,6 +42,7 @@ export interface PortListingRow {
   unitPriceMinor: number;
   unitPriceText: string;
   funded: boolean;
+  isPersonal?: boolean;
 }
 
 export interface OpenBuyerQuote {
@@ -618,6 +619,7 @@ function parseListingRow(
     unitPriceMinor,
     unitPriceText,
     funded: asBool(r["funded"], true),
+    isPersonal: asBool(r["is_personal"], false),
   };
 }
 
@@ -1910,16 +1912,21 @@ export function estimateDestinationCargoPayout(
   const parts: Array<{ gross: number; text: string }> = [];
   for (const [slug, info] of heldBySlug.entries()) {
     let refBidMinor = 0;
+    let sellableQty = info.qty;
     const bMatch = findBulletinBidForPort(marketBulletins, destPort, slug);
     if (bMatch) {
       refBidMinor = bMatch.bidMinor;
+      // Review B-80: Cap valued quantity by destination bulletin `bid_qty`.
+      if (bMatch.bidQty > 0) {
+        sellableQty = Math.min(info.qty, bMatch.bidQty);
+      }
       if (bMatch.portName) destLabel = bMatch.portName;
-    } else if (isStickney) {
+    } else if (!hasBulletins && isStickney) {
       if (slug === "metals") refBidMinor = 28000;
       else if (slug === "volatiles") refBidMinor = 15000;
       else if (slug === "strategic_ore") refBidMinor = 70000;
       else if (slug === "carbon_ore") refBidMinor = 6000;
-    } else if (isCeres) {
+    } else if (!hasBulletins && isCeres) {
       if (slug === "industrial_parts") refBidMinor = 60000;
       else if (slug === "structural_alloys") refBidMinor = 45000;
       else if (slug === "strategic_ore") refBidMinor = 60000;
@@ -1927,11 +1934,11 @@ export function estimateDestinationCargoPayout(
       else if (slug === "carbon_ore") refBidMinor = 5000;
       else if (slug === "ice_ore") refBidMinor = 3500;
     }
-    if (refBidMinor <= 0) continue;
-    const gross = info.qty * refBidMinor;
-    totalTonnes += info.qty;
+    if (refBidMinor <= 0 || sellableQty <= 0) continue;
+    const gross = sellableQty * refBidMinor;
+    totalTonnes += sellableQty;
     estGrossMinor += gross;
-    parts.push({ gross, text: `${info.qty}t ${info.name}` });
+    parts.push({ gross, text: `${sellableQty}t ${info.name}` });
   }
   if (totalTonnes <= 0 || estGrossMinor <= 0) return null;
 
@@ -1944,7 +1951,7 @@ export function estimateDestinationCargoPayout(
   };
 }
 
-const MAJOR_PAYOUT_PORTS = ["ceres", "stickney", "luna", "deimos", "titan"] as const;
+const MAJOR_PAYOUT_PORTS = ["ceres", "stickney", "luna", "deimos", "isidis", "titan"] as const;
 
 export interface BestDestinationCargoPayout {
   portId: string;
@@ -3157,8 +3164,138 @@ export function getOwnedHoldCostBasis(
   };
 }
 
+// ── Review B-78 / B-83: Authoritative Server Sale Proceeds & Fee Deductions ──
+// Mirrors `crates/tacsim/src/port/proceeds.rs:92-109` (Co-op share above reference),
+// `crates/mush-market/src/fees.rs:29-33` (1% listing fee, 3% operator cut, 1% sink levy),
+// and `crates/tacsim/src/port/import_duty.rs:9-10` (import duty on catalog reference value).
+
+export const COOP_DEFAULT_SHARE_PERMILLE = 250;
+export const PERSONAL_LISTING_FEE_PERMILLE = 10;
+export const PERSONAL_SALE_CUT_PERMILLE = 30;
+export const PERSONAL_SALE_LEVY_PERMILLE = 10;
+export const PORT_LOCKER_MAX_KG = 20_000;
+export const PORT_LOCKER_MAX_L = 40_000;
+
+const DEFAULT_GOOD_REFERENCE_MINOR: Readonly<Record<string, number>> = {
+  metals: 20_000,
+  volatiles: 10_000,
+  structural_alloys: 40_000,
+  industrial_parts: 40_000,
+  propellant: 4_000,
+  provisions: 1_000,
+  instrument_boards: 60_000,
+  carbon_feedstock: 25_000,
+  metal_ore: 3_500,
+  ice_ore: 1_750,
+  carbon_ore: 3_000,
+  strategic_ore: 35_000,
+};
+
+export function resolveGoodReferencePriceMinor(
+  goodSlug: string | null | undefined,
+  stowage?: StowageSnapshot | null,
+  goodsById?: ReadonlyMap<string, GoodItemDef> | null,
+  fallbackBidMinor = 0,
+): number {
+  const slug = canonicalCargoGoodSlug(goodSlug);
+  if (!slug) return 0;
+  if (goodsById) {
+    const def = goodsById.get(slug) ?? goodsById.get(`tacsim:${slug}`);
+    if (def && def.referencePriceCr > 0) {
+      return Math.round(def.referencePriceCr * 100);
+    }
+  }
+  for (const line of stowage?.cargoLines ?? []) {
+    const g = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+    if (g === slug && typeof line.referenceMinor === "number" && line.referenceMinor > 0) {
+      return Math.round(line.referenceMinor);
+    }
+  }
+  const builtIn = DEFAULT_GOOD_REFERENCE_MINOR[slug];
+  if (typeof builtIn === "number" && builtIn > 0) return builtIn;
+  if (slug.endsWith("_ore") && fallbackBidMinor > 0) {
+    return Math.floor(fallbackBidMinor / 2);
+  }
+  return 0;
+}
+
+export interface SaleProceedsBreakdown {
+  grossMinor: number;
+  coopShareMinor: number;
+  venueCutMinor: number;
+  venueLevyMinor: number;
+  importDutyMinor: number;
+  totalDeductionsMinor: number;
+  netProceedsMinor: number;
+}
+
+export function computeSaleNetProceeds(params: {
+  unitPriceMinor: number;
+  quantity: number;
+  referenceMinor?: number;
+  charterLocked?: boolean;
+  coopSharePermille?: number;
+  isPersonal?: boolean;
+  importDutyPermille?: number;
+}): SaleProceedsBreakdown {
+  const qty = Math.max(0, Math.trunc(params.quantity || 0));
+  const unitPrice = Math.max(0, Math.round(params.unitPriceMinor || 0));
+  const grossMinor = unitPrice * qty;
+  if (grossMinor <= 0) {
+    return {
+      grossMinor: 0,
+      coopShareMinor: 0,
+      venueCutMinor: 0,
+      venueLevyMinor: 0,
+      importDutyMinor: 0,
+      totalDeductionsMinor: 0,
+      netProceedsMinor: 0,
+    };
+  }
+  const refMinor = Math.max(0, Math.round(params.referenceMinor ?? 0));
+  const permille =
+    typeof params.coopSharePermille === "number" && Number.isFinite(params.coopSharePermille) && params.coopSharePermille >= 0
+      ? Math.min(900, Math.trunc(params.coopSharePermille))
+      : params.charterLocked
+        ? COOP_DEFAULT_SHARE_PERMILLE
+        : 0;
+  const coopShareMinor =
+    permille > 0 && refMinor > 0
+      ? Math.floor((Math.max(0, unitPrice - refMinor) * qty * permille) / 1000)
+      : 0;
+  const venueCutMinor = params.isPersonal
+    ? Math.floor((grossMinor * PERSONAL_SALE_CUT_PERMILLE) / 1000)
+    : 0;
+  const venueLevyMinor = params.isPersonal
+    ? Math.floor((grossMinor * PERSONAL_SALE_LEVY_PERMILLE) / 1000)
+    : 0;
+  const dutyPermille =
+    typeof params.importDutyPermille === "number" && Number.isFinite(params.importDutyPermille) && params.importDutyPermille > 0
+      ? Math.trunc(params.importDutyPermille)
+      : 0;
+  const importDutyMinor =
+    dutyPermille > 0 && refMinor > 0
+      ? Math.min(grossMinor, Math.floor((refMinor * qty * dutyPermille) / 1000))
+      : 0;
+  const totalDeductionsMinor = Math.min(
+    grossMinor,
+    coopShareMinor + venueCutMinor + venueLevyMinor + importDutyMinor,
+  );
+  return {
+    grossMinor,
+    coopShareMinor,
+    venueCutMinor,
+    venueLevyMinor,
+    importDutyMinor,
+    totalDeductionsMinor,
+    netProceedsMinor: Math.max(0, grossMinor - totalDeductionsMinor),
+  };
+}
+
 export interface BidProfitPreview {
   grossMinor: number;
+  netProceedsMinor: number;
+  deductionsMinor: number;
   unitBasisMinor: number | null;
   costSource: string | null;
   profitMinor: number | null;
@@ -3170,30 +3307,72 @@ export function computeBidProfitPreview(
   row: PortListingRow,
   qty: number,
   stowage: StowageSnapshot | null | undefined,
+  opts?: {
+    goodsById?: ReadonlyMap<string, GoodItemDef> | null;
+    coopSharePermille?: number;
+    importDutyPermille?: number;
+  },
 ): BidProfitPreview {
   const safeQty = Math.max(1, Math.trunc(qty || 1));
   const grossMinor = row.unitPriceMinor > 0 ? row.unitPriceMinor * safeQty : 0;
   if (grossMinor <= 0) {
-    return { grossMinor: 0, unitBasisMinor: null, costSource: null, profitMinor: null, tone: "none", label: null };
+    return {
+      grossMinor: 0,
+      netProceedsMinor: 0,
+      deductionsMinor: 0,
+      unitBasisMinor: null,
+      costSource: null,
+      profitMinor: null,
+      tone: "none",
+      label: null,
+    };
   }
+  const refMinor = resolveGoodReferencePriceMinor(
+    row.goodId || row.itemName,
+    stowage,
+    opts?.goodsById,
+    row.unitPriceMinor,
+  );
+  const breakdown = computeSaleNetProceeds({
+    unitPriceMinor: row.unitPriceMinor,
+    quantity: safeQty,
+    referenceMinor: refMinor,
+    charterLocked: Boolean(stowage?.charterLocked),
+    coopSharePermille: opts?.coopSharePermille,
+    isPersonal: Boolean(row.isPersonal),
+    importDutyPermille: opts?.importDutyPermille,
+  });
   const basis = getOwnedHoldCostBasis(stowage, row.goodId, row.itemName);
   if (!basis) {
-    return { grossMinor, unitBasisMinor: null, costSource: null, profitMinor: null, tone: "none", label: null };
+    return {
+      grossMinor,
+      netProceedsMinor: breakdown.netProceedsMinor,
+      deductionsMinor: breakdown.totalDeductionsMinor,
+      unitBasisMinor: null,
+      costSource: null,
+      profitMinor: null,
+      tone: "none",
+      label: null,
+    };
   }
-  const profitMinor = (row.unitPriceMinor - basis.avgCostMinor) * safeQty;
+  const profitMinor = breakdown.netProceedsMinor - basis.avgCostMinor * safeQty;
   if (basis.costSource === "mined") {
     return {
       grossMinor,
+      netProceedsMinor: breakdown.netProceedsMinor,
+      deductionsMinor: breakdown.totalDeductionsMinor,
       unitBasisMinor: 0,
       costSource: "mined",
-      profitMinor: grossMinor,
+      profitMinor: breakdown.netProceedsMinor,
       tone: "profit",
-      label: `Mined (+${formatMinorCredits(grossMinor)} net)`,
+      label: `Mined (+${formatMinorCredits(breakdown.netProceedsMinor)} net)`,
     };
   }
   if (profitMinor > 0) {
     return {
       grossMinor,
+      netProceedsMinor: breakdown.netProceedsMinor,
+      deductionsMinor: breakdown.totalDeductionsMinor,
       unitBasisMinor: basis.avgCostMinor,
       costSource: basis.costSource,
       profitMinor,
@@ -3204,6 +3383,8 @@ export function computeBidProfitPreview(
   if (profitMinor < 0) {
     return {
       grossMinor,
+      netProceedsMinor: breakdown.netProceedsMinor,
+      deductionsMinor: breakdown.totalDeductionsMinor,
       unitBasisMinor: basis.avgCostMinor,
       costSource: basis.costSource,
       profitMinor,
@@ -3213,6 +3394,8 @@ export function computeBidProfitPreview(
   }
   return {
     grossMinor,
+    netProceedsMinor: breakdown.netProceedsMinor,
+    deductionsMinor: breakdown.totalDeductionsMinor,
     unitBasisMinor: basis.avgCostMinor,
     costSource: basis.costSource,
     profitMinor: 0,
@@ -3258,10 +3441,18 @@ export function computeAskTradePreview(
     bestRemoteBidMinor = bestRemote.bestBidMinor;
     bestRemotePortName = bestRemote.portName;
   }
-  const projectedProfitMinor =
-    bestRemoteBidMinor !== null && row.unitPriceMinor > 0 && bestRemoteBidMinor > row.unitPriceMinor
-      ? (bestRemoteBidMinor - row.unitPriceMinor) * safeQty
-      : null;
+  let projectedProfitMinor: number | null = null;
+  if (bestRemoteBidMinor !== null && row.unitPriceMinor > 0 && bestRemoteBidMinor > row.unitPriceMinor) {
+    const sellQty = bestRemote && bestRemote.bidQty > 0 ? Math.min(safeQty, bestRemote.bidQty) : safeQty;
+    const refMinor = resolveGoodReferencePriceMinor(row.goodId || row.itemName, stowage, goodsById, bestRemoteBidMinor);
+    const proceeds = computeSaleNetProceeds({
+      unitPriceMinor: bestRemoteBidMinor,
+      quantity: sellQty,
+      referenceMinor: refMinor,
+      charterLocked: Boolean(stowage?.charterLocked),
+    });
+    projectedProfitMinor = proceeds.netProceedsMinor - row.unitPriceMinor * sellQty;
+  }
 
   return {
     lineTotalMinor,
@@ -3339,7 +3530,9 @@ export function estimateCargoLineBestValueMinor(
   if (!item || item.qty <= 0) return 0;
   const best = getBestBulletinBid(trade, item.good, false);
   if (best && best.bestBidMinor !== null && best.bestBidMinor > 0) {
-    return best.bestBidMinor * item.qty;
+    // Review B-80: Cap valuation by destination bulletin `bidQty`.
+    const sellableQty = best.bidQty > 0 ? Math.min(item.qty, best.bidQty) : item.qty;
+    return best.bestBidMinor * sellableQty;
   }
   return item.referenceMinor && item.referenceMinor > 0 ? item.referenceMinor * item.qty : 0;
 }
@@ -3372,7 +3565,7 @@ export function computeCargoPortfolioSummary(
 ): CargoPortfolioSummary {
   const items = getAllStowedItems(stowage, goodsById).filter((it) => !it.isSupply);
   let lotCount = 0;
-  let totalTonnes = 0;
+  let totalMassKg = 0;
   let hasCostBasis = false;
   let totalCostBasisMinor = 0;
   let estimatedBestMarketValueMinor = 0;
@@ -3380,7 +3573,11 @@ export function computeCargoPortfolioSummary(
   for (const item of items) {
     if (item.qty <= 0) continue;
     lotCount++;
-    totalTonnes += item.qty;
+    // Review B-139: Sum actual mass (kg -> tonnes) instead of summing raw ledger unit counts.
+    totalMassKg +=
+      typeof item.massKg === "number" && Number.isFinite(item.massKg) && item.massKg > 0
+        ? item.massKg
+        : item.qty * (item.unitMassKg && item.unitMassKg > 0 ? item.unitMassKg : 1000);
     const isMined = (item.costSource ?? "").toLowerCase() === "mined";
     if (isMined) {
       hasCostBasis = true;
@@ -3393,6 +3590,7 @@ export function computeCargoPortfolioSummary(
     }
     estimatedBestMarketValueMinor += estimateCargoLineBestValueMinor(item, trade);
   }
+  const totalTonnes = totalMassKg > 0 ? Math.round(totalMassKg / 1000) : 0;
 
   const hasNetPnl = hasCostBasis && estimatedBestMarketValueMinor > 0;
   const estimatedNetPnlMinor = hasNetPnl ? estimatedBestMarketValueMinor - totalCostBasisMinor : 0;
@@ -3661,19 +3859,39 @@ export function estimateDestinationCargoNetPnl(
   }
 
   let hasBasis = false;
-  let costedGrossMinor = 0;
+  let costedNetProceedsMinor = 0;
   let totalBasisMinor = 0;
+  let uncostedNetProceedsMinor = 0;
   for (const [slug, heldQty] of qtyBySlug.entries()) {
     const bidInfo = resolveDestinationRefBidMinor(destPort, slug, marketBulletins);
-    if (!bidInfo || bidInfo.bidMinor <= 0) continue;
+    if (!bidInfo || bidInfo.bidMinor <= 0 || bidInfo.bidQty <= 0) continue;
+    // Review B-80: Cap valued quantity by destination `bidQty`.
+    const sellableQty = Math.min(heldQty, bidInfo.bidQty);
+    if (sellableQty <= 0) continue;
+    const refMinor = resolveGoodReferencePriceMinor(slug, stowage, null, bidInfo.bidMinor);
     const basis = getOwnedHoldCostBasis(stowage, slug);
-    if (!basis || basis.qty <= 0) continue;
-    const matchedQty = Math.min(heldQty, basis.qty);
-    if (matchedQty <= 0) continue;
-    hasBasis = true;
-    costedGrossMinor += matchedQty * bidInfo.bidMinor;
-    if (basis.costSource !== "mined") {
-      totalBasisMinor += matchedQty * basis.avgCostMinor;
+    const matchedQty = basis && basis.qty > 0 ? Math.min(sellableQty, basis.qty) : 0;
+    const uncostedQty = Math.max(0, sellableQty - matchedQty);
+    if (matchedQty > 0 && basis) {
+      hasBasis = true;
+      const netMatch = computeSaleNetProceeds({
+        unitPriceMinor: bidInfo.bidMinor,
+        quantity: matchedQty,
+        referenceMinor: refMinor,
+        charterLocked: Boolean(stowage.charterLocked),
+      }).netProceedsMinor;
+      costedNetProceedsMinor += netMatch;
+      if (basis.costSource !== "mined") {
+        totalBasisMinor += matchedQty * basis.avgCostMinor;
+      }
+    }
+    if (uncostedQty > 0) {
+      uncostedNetProceedsMinor += computeSaleNetProceeds({
+        unitPriceMinor: bidInfo.bidMinor,
+        quantity: uncostedQty,
+        referenceMinor: refMinor,
+        charterLocked: Boolean(stowage.charterLocked),
+      }).netProceedsMinor;
     }
   }
 
@@ -3681,7 +3899,8 @@ export function estimateDestinationCargoNetPnl(
     payout,
     hasBasis,
     matchedCostBasisMinor: totalBasisMinor,
-    netPnlMinor: hasBasis ? costedGrossMinor - totalBasisMinor : 0,
+    // Review B-139: Do not drop uncosted lots when computing mixed-hold net P/L.
+    netPnlMinor: hasBasis ? costedNetProceedsMinor + uncostedNetProceedsMinor - totalBasisMinor : 0,
   };
 }
 
@@ -4336,7 +4555,8 @@ export interface OrbitalOreHoldReturnSummary {
 }
 
 const CANONICAL_ORE_SLUGS = new Set(["strategic_ore", "metal_ore", "carbon_ore", "ice_ore"]);
-const DEFAULT_RETURN_PORTS = ["ceres", "stickney", "vesta", "lagrange", "tycho"] as const;
+// Review B-139: Only shipped commercial port venues (`crates/tacsim/content/lane/ceres_phobos.json`).
+const DEFAULT_RETURN_PORTS = ["ceres", "stickney", "luna", "deimos", "isidis", "titan"] as const;
 const ORE_REF_BID_BY_PORT: Record<string, Record<string, { minor: number; portLabel: string }>> = {
   stickney: {
     strategic_ore: { minor: 70_000, portLabel: "Stickney Yards" },
@@ -4410,24 +4630,27 @@ export function evaluateOrbitalOreHoldReturn(
       const quotes =
         trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
       let bid = 0;
+      let bidQtyCap = 0;
       for (const q of quotes ?? []) {
-        const qPid = (q.portId || q.venue || "").trim().toLowerCase();
+        const qPid = resolveCanonicalVenuePortId(q.portId || q.venue || q.portName || "");
         if (qPid === pid && q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
           if (q.bestBidMinor > bid) {
             bid = q.bestBidMinor;
+            bidQtyCap = q.bidQty;
             if (q.portName) portLabel = q.portName;
             anyLive = true;
           }
         }
       }
-      if (bid <= 0) {
+      if (bid <= 0 && !trade?.marketBulletins?.byGood) {
         const ref = ORE_REF_BID_BY_PORT[pid]?.[slug];
         if (ref) {
           bid = ref.minor;
           if (!anyLive) portLabel = ref.portLabel;
         }
       }
-      if (bid > 0) gross += bid * qty;
+      const sellQty = bidQtyCap > 0 ? Math.min(qty, bidQtyCap) : qty;
+      if (bid > 0 && sellQty > 0) gross += bid * sellQty;
     }
 
     if (gross > bestGross || (gross === bestGross && gross > 0 && anyLive && !bestIsLive)) {
@@ -4466,12 +4689,13 @@ export function evaluateOrbitalOreHoldReturn(
     let splitGross = 0;
     const splitPortLabels: string[] = [];
     for (const [slug, qty] of oreQty.entries()) {
-      let slugBestBid = 0;
+      let slugBestGross = 0;
       let slugBestLabel = "";
       for (const pid of candidatePorts) {
         const quotes =
           trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
         let bid = 0;
+        let bidQtyCap = 0;
         let portLabel =
           pid === "stickney"
             ? "Stickney Yards"
@@ -4479,28 +4703,31 @@ export function evaluateOrbitalOreHoldReturn(
               ? "Ceres Freeport"
               : titleCaseGoodSlug(pid);
         for (const q of quotes ?? []) {
-          const qPid = (q.portId || q.venue || "").trim().toLowerCase();
+          const qPid = resolveCanonicalVenuePortId(q.portId || q.venue || q.portName || "");
           if (qPid === pid && q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
             if (q.bestBidMinor > bid) {
               bid = q.bestBidMinor;
+              bidQtyCap = q.bidQty;
               if (q.portName) portLabel = q.portName;
             }
           }
         }
-        if (bid <= 0) {
+        if (bid <= 0 && !trade?.marketBulletins?.byGood) {
           const ref = ORE_REF_BID_BY_PORT[pid]?.[slug];
           if (ref) {
             bid = ref.minor;
             portLabel = ref.portLabel;
           }
         }
-        if (bid > slugBestBid) {
-          slugBestBid = bid;
+        const sellQty = bidQtyCap > 0 ? Math.min(qty, bidQtyCap) : qty;
+        const candGross = bid > 0 && sellQty > 0 ? bid * sellQty : 0;
+        if (candGross > slugBestGross) {
+          slugBestGross = candGross;
           slugBestLabel = portLabel;
         }
       }
-      if (slugBestBid > 0) {
-        splitGross += slugBestBid * qty;
+      if (slugBestGross > 0) {
+        splitGross += slugBestGross;
         if (slugBestLabel && !splitPortLabels.includes(slugBestLabel)) {
           splitPortLabels.push(slugBestLabel);
         }
@@ -4577,41 +4804,62 @@ export function evaluatePortLockerValuation(
   }
 
   let totalEstValueMinor = 0;
-  let totalTonnes = 0;
+  let totalMassKg = 0;
   const portTotals = new Map<string, number>();
 
   for (const item of locker.items ?? []) {
     if (!item || item.qty <= 0) continue;
-    totalTonnes += item.qty;
+    // Review B-139: Sum actual mass (kg -> tonnes) rather than raw ledger unit counts.
+    totalMassKg +=
+      typeof item.massKg === "number" && Number.isFinite(item.massKg) && item.massKg > 0
+        ? item.massKg
+        : item.qty * (item.unitMassKg && item.unitMassKg > 0 ? item.unitMassKg : 1000);
     const slug = canonicalCargoGoodSlug(item.good) || canonicalCargoGoodSlug(item.label);
     if (!slug) continue;
 
-    let outSell = resolveWorksOutputBestSell(slug, trade);
-    if (!outSell) {
-      const oreQ = resolveWashFamilyOreMarket(slug, trade ?? null, null);
-      if (oreQ && oreQ.bestBidMinor > 0) {
-        outSell = {
-          minor: oreQ.bestBidMinor,
-          portName: oreQ.bestPortLabel,
-          isLiveBulletin: oreQ.isLiveBulletin,
-        };
+    // Review B-80: Cap locker valuation by live bid quantity when available.
+    let unitBidMinor = 0;
+    let bestPortName = "";
+    let bidQtyCap = 0;
+    const liveQ = getBestBulletinBid(trade, slug, false);
+    if (liveQ && liveQ.bestBidMinor !== null && liveQ.bestBidMinor > 0 && liveQ.bidQty > 0) {
+      unitBidMinor = liveQ.bestBidMinor;
+      bestPortName = liveQ.portName || liveQ.portId || liveQ.venue;
+      bidQtyCap = liveQ.bidQty;
+    } else {
+      let outSell = resolveWorksOutputBestSell(slug, trade);
+      if (!outSell) {
+        const oreQ = resolveWashFamilyOreMarket(slug, trade ?? null, null);
+        if (oreQ && oreQ.bestBidMinor > 0) {
+          outSell = {
+            minor: oreQ.bestBidMinor,
+            portName: oreQ.bestPortLabel,
+            isLiveBulletin: oreQ.isLiveBulletin,
+          };
+        }
+      }
+      if (outSell && outSell.minor > 0) {
+        unitBidMinor = outSell.minor;
+        bestPortName = outSell.portName;
       }
     }
-    if (!outSell || outSell.minor <= 0) continue;
+    if (unitBidMinor <= 0) continue;
 
-    const estValueMinor = outSell.minor * item.qty;
+    const sellableQty = bidQtyCap > 0 ? Math.min(item.qty, bidQtyCap) : item.qty;
+    const estValueMinor = unitBidMinor * sellableQty;
     totalEstValueMinor += estValueMinor;
-    if (outSell.portName) {
-      portTotals.set(outSell.portName, (portTotals.get(outSell.portName) ?? 0) + estValueMinor);
+    if (bestPortName) {
+      portTotals.set(bestPortName, (portTotals.get(bestPortName) ?? 0) + estValueMinor);
     }
     byGood.set(item.good, {
       good: item.good,
       goodSlug: slug,
-      unitBidMinor: outSell.minor,
+      unitBidMinor,
       estValueMinor,
-      bestPortName: outSell.portName,
+      bestPortName,
     });
   }
+  const totalTonnes = totalMassKg > 0 ? Math.round(totalMassKg / 1000) : 0;
 
   let bestPortLabel: string | null = null;
   let bestPortPayoutMinor = 0;
@@ -4878,8 +5126,9 @@ export function evaluatePersonalPostPricing(
   let competitivenessText: string | null = null;
   if (draftMinor > 0) {
     if (bestBidMinor > 0 && draftMinor <= bestBidMinor) {
+      // Review B-79: `+market/post` only lists the lot and charges a 1% listing fee — it never auto-fills bids.
       competitivenessKind = "instant";
-      competitivenessText = "Instant fill range (≤ best bid)";
+      competitivenessText = "At/below best bid — sell into bid to avoid 1% listing fee";
     } else if (bestAskMinor > 0 && draftMinor < bestAskMinor) {
       const pct = Math.max(1, Math.round(((bestAskMinor - draftMinor) * 100) / bestAskMinor));
       competitivenessKind = "competitive";
@@ -4894,6 +5143,20 @@ export function evaluatePersonalPostPricing(
     }
   }
 
+  // Review B-79: Show personal post hold proceeds net of 1% listing fee + 3% operator cut + 1% sink levy.
+  const estGrossMinor = holdQty > 0 && draftMinor > 0 ? draftMinor * holdQty : 0;
+  const estListingFeeMinor =
+    estGrossMinor > 0 ? Math.floor((estGrossMinor * PERSONAL_LISTING_FEE_PERMILLE) / 1000) : 0;
+  const postSaleNet = computeSaleNetProceeds({
+    unitPriceMinor: draftMinor,
+    quantity: holdQty,
+    referenceMinor: resolveGoodReferencePriceMinor(slug, stowage, null, draftMinor),
+    charterLocked: Boolean(stowage?.charterLocked),
+    isPersonal: true,
+  });
+  const estHoldProceedsMinor =
+    estGrossMinor > 0 ? Math.max(0, postSaleNet.netProceedsMinor - estListingFeeMinor) : 0;
+
   return {
     goodSlug: slug,
     bestAskMinor,
@@ -4902,7 +5165,7 @@ export function evaluatePersonalPostPricing(
     matchAskCr,
     matchBidCr,
     holdQty,
-    estHoldProceedsMinor: holdQty > 0 && draftMinor > 0 ? draftMinor * holdQty : 0,
+    estHoldProceedsMinor,
     competitivenessKind,
     competitivenessText,
   };
@@ -4957,22 +5220,36 @@ export function evaluateCoopBuyoutForecast(
   const bestHold = trade?.stowage
     ? estimateBestDestinationCargoPayout(trade.stowage, trade.marketBulletins)
     : null;
-  if (bestHold && bestHold.payout.estGrossMinor > 0) {
+  if (bestHold && bestHold.payout.estGrossMinor > 0 && trade?.stowage) {
     holdGross = bestHold.payout.estGrossMinor;
     holdBestPortId = bestHold.portId;
     holdBestPortLabel = bestHold.payout.destLabel;
-    const netPnl = estimateDestinationCargoNetPnl(
-      bestHold.portId,
-      trade?.stowage,
-      trade?.marketBulletins,
-    );
-    if (netPnl && netPnl.hasBasis) {
-      const layCut =
-        netPnl.netPnlMinor > 0 ? Math.round(netPnl.netPnlMinor * (layPermille / 1000)) : 0;
-      holdNet = Math.max(0, holdGross - layCut);
-    } else {
-      holdNet = Math.round(holdGross * ((1000 - layPermille) / 1000));
+    // Review B-83: Compute Co-op share strictly from price above reference (`crates/tacsim/src/port/proceeds.rs:92-109`):
+    // `basis = max(0, price - reference) * qty`, `share = floor(basis * layPermille / 1000)`.
+    const heldBySlug = new Map<string, number>();
+    for (const line of trade.stowage.cargoLines ?? []) {
+      const qty = Math.floor(line.qty);
+      if (!Number.isFinite(qty) || qty <= 0) continue;
+      const slug = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+      if (!slug || slug === "propellant" || slug === "provisions") continue;
+      heldBySlug.set(slug, (heldBySlug.get(slug) ?? 0) + qty);
     }
+    let totalLayCut = 0;
+    for (const [slug, qty] of heldBySlug.entries()) {
+      const bMatch = findBulletinBidForPort(trade.marketBulletins, bestHold.portId, slug);
+      const unitBid = bMatch?.bidMinor ?? 0;
+      const sellQty = bMatch && bMatch.bidQty > 0 ? Math.min(qty, bMatch.bidQty) : qty;
+      if (unitBid <= 0 || sellQty <= 0) continue;
+      const refMinor = resolveGoodReferencePriceMinor(slug, trade.stowage, goodsById, unitBid);
+      const share = computeSaleNetProceeds({
+        unitPriceMinor: unitBid,
+        quantity: sellQty,
+        referenceMinor: refMinor,
+        coopSharePermille: layPermille,
+      }).coopShareMinor;
+      totalLayCut += share;
+    }
+    holdNet = Math.max(0, holdGross - totalLayCut);
   }
 
   const lockerVal = evaluatePortLockerValuation(trade?.locker, trade);
@@ -4995,10 +5272,14 @@ export function evaluateCoopBuyoutForecast(
     });
     const top = spreads.find((s) => s.estLoadProfitMinor > 0);
     if (top) {
-      netKeeperPerRunMinor = Math.max(
-        100,
-        Math.round(top.estLoadProfitMinor * ((1000 - layPermille) / 1000)),
-      );
+      const topRefMinor = resolveGoodReferencePriceMinor(top.goodSlug, trade.stowage, goodsById, top.sellBidMinor);
+      const runLayCut = computeSaleNetProceeds({
+        unitPriceMinor: top.sellBidMinor,
+        quantity: top.holdLoadQty,
+        referenceMinor: topRefMinor,
+        coopSharePermille: layPermille,
+      }).coopShareMinor;
+      netKeeperPerRunMinor = Math.max(100, top.estLoadProfitMinor - runLayCut);
       estimatedRunsRemaining = Math.max(1, Math.ceil(remainingAfterHoldMinor / netKeeperPerRunMinor));
       topRunLabel = `${top.goodLabel} (${top.buyPortName} → ${top.sellPortName})`;
     }
@@ -5321,7 +5602,7 @@ export interface GroundSiteYieldEvaluation<T extends GroundChartSiteInput = Grou
   oreLabel: string;
   bestBidMinor: number;
   bestPortLabel: string;
-  yieldGrade: "rich" | "fair" | "lean" | "trace";
+  yieldGrade: "rich" | "fair" | "lean" | "trace" | "barren";
   yieldScore: number;
   estHoldTonnes: number;
   estHoldGrossMinor: number;
@@ -5342,8 +5623,14 @@ function resolveGroundSiteOreFamily(
   return fallbackFamily ?? "";
 }
 
-function classifyGroundYieldGrade(text: string | null | undefined): "rich" | "fair" | "lean" | "trace" {
+function classifyGroundYieldGrade(
+  text: string | null | undefined,
+): "rich" | "fair" | "lean" | "trace" | "barren" {
   const s = (text ?? "").trim().toLowerCase();
+  // Review B-139: Barren / depleted / empty readings must not rank as trace.
+  if (s === "" || s === "0" || s === "none" || /\b(barren|empty|exhausted|depleted|worked\s*out|nothing)\b/.test(s)) {
+    return "barren";
+  }
   if (s === "*" || /\b(rich|high|dense|bonanza|grade\s*3)\b/.test(s)) return "rich";
   if (s === "+" || /\b(fair|medium|moderate|good|pocket|vein|grade\s*2)\b/.test(s)) return "fair";
   if (s === "-" || /\b(lean|low|weak|grade\s*1)\b/.test(s)) return "lean";
@@ -5381,8 +5668,11 @@ export function evaluateGroundChartSites<T extends GroundChartSiteInput>(
     const mkt = resolveWashFamilyOreMarket(fam, trade, stowage);
     if (!mkt || mkt.bestBidMinor <= 0) continue;
     const grade = classifyGroundYieldGrade(s.best || s.best_line);
-    const mult = grade === "rich" ? 1.5 : grade === "fair" ? 1.0 : grade === "lean" ? 0.6 : 0.5;
-    const estHoldTonnes = mkt.freeHoldTonnes > 0 ? mkt.freeHoldTonnes : 100;
+    const mult =
+      grade === "rich" ? 1.5 : grade === "fair" ? 1.0 : grade === "lean" ? 0.6 : grade === "trace" ? 0.5 : 0;
+    const hasHoldCap = Boolean(stowage && stowage.cargoMaxKg > 0);
+    // Review B-139: A full hold (`cargoMaxKg > 0 && freeHoldTonnes === 0`) shows 0 t free, never 100 t.
+    const estHoldTonnes = hasHoldCap ? mkt.freeHoldTonnes : 100;
     const estHoldGrossMinor = mkt.bestBidMinor * estHoldTonnes;
     const burnTonnes = parseGroundPassageBurnTonnes(s.passage);
     const roundTripFuelTonnes = burnTonnes > 0 ? burnTonnes * 2 : 0;
@@ -5811,8 +6101,9 @@ export function evaluateOrbitalMiningClusters(
 
   const maxT = stowage && stowage.cargoMaxKg > 0 ? Math.round(stowage.cargoMaxKg / 1000) : 0;
   const usedT = stowage ? Math.floor(Math.max(0, stowage.cargoKg) / 1000) : 0;
+  // Review B-139: Only default to 100t when stowage is absent (`maxT <= 0`); a full hold shows 0t free.
   const freeHold = maxT > 0 ? Math.max(0, maxT - usedT) : 100;
-  const estTonnes = freeHold > 0 ? freeHold : 100;
+  const estTonnes = freeHold;
 
   const out: OrbitalMiningClusterSummary[] = defs.map((d) => {
     let topOreLabel = "Metal Ore";
@@ -6015,13 +6306,15 @@ export interface CargoRefiningOpportunity {
   hasMarketComparison: boolean;
 }
 
+// Review B-81: Exact single-input player milling/refining recipes from `crates/tacsim/content/industry/recipes-v2.json`.
+// Players do NOT have a `volatiles -> propellant` recipe; ore lot sizes are 10 (metal_ore), 20 (ice_ore), 5 (carbon_ore -> 4).
 const SINGLE_INPUT_MILL_RECIPES: Readonly<
   Record<string, { outputSlug: string; outputLabel: string; ratioIn: number; ratioOut: number }>
 > = {
-  metal_ore: { outputSlug: "metals", outputLabel: "Metals", ratioIn: 5, ratioOut: 2 },
-  ice_ore: { outputSlug: "volatiles", outputLabel: "Volatiles", ratioIn: 5, ratioOut: 2 },
-  carbon_ore: { outputSlug: "carbon_feedstock", outputLabel: "Carbon Feedstock", ratioIn: 5, ratioOut: 2 },
-  volatiles: { outputSlug: "propellant", outputLabel: "Propellant", ratioIn: 5, ratioOut: 4 },
+  metal_ore: { outputSlug: "metals", outputLabel: "Metals", ratioIn: 10, ratioOut: 4 },
+  ice_ore: { outputSlug: "volatiles", outputLabel: "Volatiles", ratioIn: 20, ratioOut: 8 },
+  carbon_ore: { outputSlug: "carbon_feedstock", outputLabel: "Carbon Feedstock", ratioIn: 5, ratioOut: 4 },
+  metals: { outputSlug: "structural_alloys", outputLabel: "Structural Alloys", ratioIn: 5, ratioOut: 4 },
 };
 
 /**
@@ -6256,12 +6549,12 @@ export function evaluatePersonalListingBookAudit(
   if (!slug) return null;
   const myPriceMinor = parseCreditsMajorToMinor(listing.unitPriceText);
   if (myPriceMinor <= 0) return null;
-  const myId = Number.parseInt(listing.listingId.trim(), 10);
+  const myId = Number.parseInt(listing.listingId.trim().replace(/^#/, ""), 10);
   const hasMyId = Number.isFinite(myId) && myId > 0;
   const isBid = listing.side === "bid";
 
-  const venueNorm = (listing.venue ?? "").trim().toLowerCase();
-  const curVen = (trade?.venueId ?? "").trim().toLowerCase();
+  const venueNorm = resolveCanonicalVenuePortId(listing.venue ?? "");
+  const curVen = resolveCanonicalVenuePortId(trade?.venueId ?? "");
   const isCurrentVenue = !venueNorm || !curVen || venueNorm === curVen;
 
   let bestComp = 0;
@@ -6289,14 +6582,15 @@ export function evaluatePersonalListingBookAudit(
     const quotes =
       trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
     for (const q of quotes ?? []) {
-      const venueMatches = venueNorm
-        ? (q.portId ?? "").trim().toLowerCase() === venueNorm ||
-          (q.venue ?? "").trim().toLowerCase() === venueNorm
-        : Boolean(q.isCurrentPort);
+      const qVen = resolveCanonicalVenuePortId(q.portId || q.venue || q.portName || "");
+      const venueMatches = venueNorm ? qVen === venueNorm : Boolean(q.isCurrentPort);
       if (!venueMatches) continue;
       if (!isBid && q.bestAskMinor !== null && q.bestAskMinor > 0 && q.askQty > 0) {
+        // Review B-139: Do not count the player's own listing as a competing ask when sole on bulletin.
+        if (q.bestAskMinor === myPriceMinor) continue;
         if (bestComp === 0 || q.bestAskMinor < bestComp) bestComp = q.bestAskMinor;
       } else if (isBid && q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0) {
+        if (q.bestBidMinor === myPriceMinor) continue;
         if (q.bestBidMinor > bestComp) bestComp = q.bestBidMinor;
       }
     }
@@ -6521,7 +6815,27 @@ export function evaluateHaulPostReadiness(
   let quickFixCommand: string | null = null;
   let quickFixLabel: string | null = null;
 
-  const creditsMinor = trade?.creditsMinor ?? 0;
+  const creditsMinor =
+    typeof trade?.creditsMinor === "number" && Number.isFinite(trade.creditsMinor)
+      ? Math.max(0, trade.creditsMinor)
+      : null;
+
+  // Review B-82: Enforce server Port Locker capacity (`crates/tacsim/src/port/locker.rs:40-42`: 20,000 kg / 40,000 L).
+  const goodDef = goodsById?.get(slug) ?? goodsById?.get(`tacsim:${slug}`);
+  const unitMassKg = goodDef && goodDef.massKgPerUnit > 0 ? goodDef.massKgPerUnit : 1000;
+  const unitVolL = goodDef && goodDef.volumeLPerUnit > 0 ? goodDef.volumeLPerUnit : 0;
+  const lockerMassLimitKg = locker && locker.massLimitKg > 0 ? locker.massLimitKg : PORT_LOCKER_MAX_KG;
+  const lockerVolLimitL = locker && locker.volumeLimitL > 0 ? locker.volumeLimitL : PORT_LOCKER_MAX_L;
+  const lockerUsedKg = locker && locker.massKg > 0 ? locker.massKg : 0;
+  const lockerUsedL = locker && locker.volumeL > 0 ? locker.volumeL : 0;
+  const remLockerKg = Math.max(0, lockerMassLimitKg - lockerUsedKg);
+  const remLockerL = Math.max(0, lockerVolLimitL - lockerUsedL);
+  const neededMoveKg = missingLockerQty * unitMassKg;
+  const neededMoveL = missingLockerQty * unitVolL;
+  const totalHaulKg = cleanQty * unitMassKg;
+  const totalHaulL = cleanQty * unitVolL;
+  const exceedsLockerMax = totalHaulKg > lockerMassLimitKg || (unitVolL > 0 && totalHaulL > lockerVolLimitL);
+  const exceedsLockerRoom = neededMoveKg > remLockerKg || (unitVolL > 0 && neededMoveL > remLockerL);
 
   if (originPort && normDest && originPort === normDest) {
     isReady = false;
@@ -6539,7 +6853,14 @@ export function evaluateHaulPostReadiness(
     const holdVault = stowage?.vaultId ?? null;
     const lockerVault = locker?.vaultId ?? null;
     const charterLocked = Boolean(stowage?.charterLocked);
-    if (holdQty >= missingLockerQty && !charterLocked && holdVault && lockerVault) {
+    if (exceedsLockerMax) {
+      statusText = `Haul (${Math.ceil(totalHaulKg / 1000)}t) exceeds the ${Math.round(lockerMassLimitKg / 1000)}t Port Locker cap — cannot be staged in locker.`;
+    } else if (exceedsLockerRoom) {
+      const fitMassUnits = Math.floor(remLockerKg / unitMassKg);
+      const fitVolUnits = unitVolL > 0 ? Math.floor(remLockerL / unitVolL) : fitMassUnits;
+      const fitUnits = Math.max(0, Math.min(fitMassUnits, fitVolUnits));
+      statusText = `Locker has only ${Math.floor(remLockerKg / 1000)}t free (${fitUnits} fit of ${missingLockerQty} needed) — clear locker space first.`;
+    } else if (holdQty >= missingLockerQty && !charterLocked && holdVault && lockerVault) {
       const moveCmd = formatVaultMoveCommand(holdVault, lockerVault, holdMoveGoodId || slug, missingLockerQty);
       if (moveCmd) {
         quickFixCommand = moveCmd;
@@ -6551,7 +6872,7 @@ export function evaluateHaulPostReadiness(
     } else {
       statusText = `Locker has ${lockerQty}/${cleanQty}t ${slug} (need ${missingLockerQty}t more in locker).`;
     }
-  } else if (creditsMinor > 0 && feeMinor > creditsMinor) {
+  } else if (creditsMinor !== null && feeMinor > creditsMinor) {
     isReady = false;
     blockerKind = "short_credits";
     statusText = `Fee ${cleanFee}cr exceeds balance (${(creditsMinor / 100).toFixed(2)}cr available).`;

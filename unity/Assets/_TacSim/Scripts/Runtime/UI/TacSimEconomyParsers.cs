@@ -228,6 +228,70 @@ namespace TacSim.UI
         public string AcceptCommand = string.Empty;
     }
 
+    /// <summary>
+    /// Review B-86: Receipt-paced sequential command queue for multi-command batch buttons.
+    /// Sends command 0 immediately and holds commands 1..N-1 until a server receipt arrives,
+    /// avoiding collisions with the server's 1-pending-authoritative-action-per-actor limit
+    /// (`crates/mush-core/src/engine.rs:770-783`).
+    /// </summary>
+    public sealed class TacSimBatchCommandQueue
+    {
+        private readonly Queue<string> _queue = new Queue<string>();
+        private bool _inFlight;
+        private Action<string> _send;
+        private Action _onComplete;
+
+        public int PendingCount => _queue.Count;
+        public bool IsInFlight => _inFlight;
+
+        public int Enqueue(IReadOnlyList<string> commands, Action<string> send, Action onComplete = null)
+        {
+            if (commands == null || commands.Count == 0 || send == null) return 0;
+            int added = 0;
+            _send = send;
+            if (onComplete != null) _onComplete = onComplete;
+            for (int i = 0; i < commands.Count; i++)
+            {
+                string c = (commands[i] ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(c)) continue;
+                _queue.Enqueue(c);
+                added++;
+            }
+            if (added > 0 && !_inFlight)
+                DispatchNext();
+            return added;
+        }
+
+        public bool NotifyReceipt()
+        {
+            if (!_inFlight) return false;
+            _inFlight = false;
+            return DispatchNext();
+        }
+
+        public void Clear()
+        {
+            _queue.Clear();
+            _inFlight = false;
+            _onComplete = null;
+        }
+
+        private bool DispatchNext()
+        {
+            if (_queue.Count == 0)
+            {
+                var done = _onComplete;
+                _onComplete = null;
+                done?.Invoke();
+                return false;
+            }
+            string next = _queue.Dequeue();
+            _inFlight = true;
+            _send?.Invoke(next);
+            return true;
+        }
+    }
+
     public sealed class ParsedPersonalMarketDesk
     {
         public string SlotSummary = string.Empty;
@@ -3419,7 +3483,8 @@ namespace TacSim.UI
                             CanRenew = worked >= floor,
                             PlotCommand = $"+ship/plan {slug}",
                             RenewCommand = $"+claim/renew {slug} {blk} go",
-                            ReleaseCommand = $"+claim/release {slug} {blk}"
+                            // Review B-87: Confirmed release requires trailing `go` (`crates/tacsim/src/port/claims.rs:114-126`).
+                            ReleaseCommand = $"+claim/release {slug} {blk} go"
                         };
                         string key = $"{site}:{blk}";
                         if (claimMap.TryGetValue(key, out int idx)) res.Claims[idx] = item;

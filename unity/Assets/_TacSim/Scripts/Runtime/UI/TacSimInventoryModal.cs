@@ -142,6 +142,10 @@ namespace TacSim.UI
         private Transform _lockerHoldListRoot;
         private Transform _lockerVaultListRoot;
         private bool _lockerViewOpen;
+        // Review B-86: Receipt-paced sequential batch queue for Stow All / Load All locker transfers.
+        public TacSimBatchCommandQueue BatchQueue { get; } = new TacSimBatchCommandQueue();
+        public bool NotifyBatchReceiptForTests() => BatchQueue.NotifyReceipt();
+
         private readonly List<string> _lockerBulkStowCmds = new List<string>();
         private readonly List<string> _lockerBulkLoadCmds = new List<string>();
         private Button _lockerStowAllBtn;
@@ -257,15 +261,15 @@ namespace TacSim.UI
         public bool TriggerLockerStowAllForTests()
         {
             if (!IsLockerStowAllInteractable || _lockerBulkStowCmds.Count == 0) return false;
-            for (int i = 0; i < _lockerBulkStowCmds.Count; i++)
-                OnTransferCommandRequested?.Invoke(_lockerBulkStowCmds[i]);
+            // Review B-86: Send command 0 now and hold 1..N-1 until each server receipt/refresh arrives.
+            BatchQueue.Enqueue(_lockerBulkStowCmds, cmd => OnTransferCommandRequested?.Invoke(cmd));
             return true;
         }
         public bool TriggerLockerLoadAllForTests()
         {
             if (!IsLockerLoadAllInteractable || _lockerBulkLoadCmds.Count == 0) return false;
-            for (int i = 0; i < _lockerBulkLoadCmds.Count; i++)
-                OnTransferCommandRequested?.Invoke(_lockerBulkLoadCmds[i]);
+            // Review B-86: Send command 0 now and hold 1..N-1 until each server receipt/refresh arrives.
+            BatchQueue.Enqueue(_lockerBulkLoadCmds, cmd => OnTransferCommandRequested?.Invoke(cmd));
             return true;
         }
 
@@ -838,7 +842,11 @@ namespace TacSim.UI
             RefreshHoldBayCrateBar();
             RefreshTurnaroundBar();
             RefreshPortfolioSummaryBar();
-            if (_lockerViewOpen) RefreshLockerTransferView();
+            if (_lockerViewOpen)
+            {
+                BatchQueue.NotifyReceipt();
+                RefreshLockerTransferView();
+            }
 
             var allItems = _trade.GetAllStowedItems();
             int sellableHereCount = 0;

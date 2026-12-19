@@ -354,9 +354,17 @@ namespace TacSim.UI
         private Text _bestSitePlanBtnLbl;
         private string _bestSitePlanVenue = string.Empty;
         private string _bestSitePlanLetter = string.Empty;
+        // Review B-86: Receipt-paced sequential batch queue for multi-claim renewals.
+        public TacSimBatchCommandQueue BatchQueue { get; } = new TacSimBatchCommandQueue();
+        public bool NotifyBatchReceiptForTests() => BatchQueue.NotifyReceipt();
+
         private Button _renewClaimBtn;
         private Text _renewClaimBtnLbl;
+        private Image _renewClaimBtnBg;
         private string _renewClaimCmd = string.Empty;
+        private string _renewClaimBlock = string.Empty;
+        private string _renewClaimsSignature = string.Empty;
+        private string _armedRenewClaimsKey = string.Empty;
         private readonly List<string> _renewableClaimCmds = new List<string>();
         private Button _workClaimBtn;
         private Text _workClaimBtnLbl;
@@ -365,6 +373,7 @@ namespace TacSim.UI
         private Text _releaseClaimBtnLbl;
         private Image _releaseClaimBtnBg;
         private string _releaseClaimKey = string.Empty;
+        private string _releaseClaimSite = string.Empty;
         private string _releaseClaimBlock = string.Empty;
         private string _releaseClaimCmd = string.Empty;
         private string _armedReleaseClaimKey = string.Empty;
@@ -423,6 +432,7 @@ namespace TacSim.UI
         public bool IsRenewClaimButtonVisible => _renewClaimBtn != null && _renewClaimBtn.gameObject.activeSelf;
         public string RenewClaimButtonLabelSnapshot => _renewClaimBtnLbl != null ? _renewClaimBtnLbl.text : string.Empty;
         public int RenewableClaimCountSnapshot => _renewableClaimCmds.Count;
+        public bool IsRenewClaimArmed => !string.IsNullOrEmpty(_armedRenewClaimsKey) && string.Equals(_armedRenewClaimsKey, _renewClaimsSignature, StringComparison.OrdinalIgnoreCase);
         public bool IsWorkUnworkedClaimButtonVisible => _workClaimBtn != null && _workClaimBtn.gameObject.activeSelf;
         public bool IsWorkUnworkedClaimButtonInteractable => _workClaimBtn != null && _workClaimBtn.gameObject.activeSelf && _workClaimBtn.interactable;
         public string WorkUnworkedClaimLabelSnapshot => _workClaimBtnLbl != null ? _workClaimBtnLbl.text : string.Empty;
@@ -433,10 +443,21 @@ namespace TacSim.UI
 
         private bool DispatchRenewReadyClaims()
         {
+            if (_renewableClaimCmds.Count == 0 && string.IsNullOrEmpty(_renewClaimCmd))
+                return false;
+            // Review B-85: Require 2-click confirmation before paying/renewing claims.
+            if (!string.Equals(_armedRenewClaimsKey, _renewClaimsSignature, StringComparison.OrdinalIgnoreCase))
+            {
+                _armedRenewClaimsKey = _renewClaimsSignature;
+                RefreshRenewClaimButtonVisuals();
+                return false;
+            }
+            _armedRenewClaimsKey = string.Empty;
+            RefreshRenewClaimButtonVisuals();
             if (_renewableClaimCmds.Count > 0)
             {
-                for (int i = 0; i < _renewableClaimCmds.Count; i++)
-                    OnCommandRequested?.Invoke(_renewableClaimCmds[i]);
+                // Review B-86: Pace multi-claim renewals sequentially on server receipts.
+                BatchQueue.Enqueue(_renewableClaimCmds, cmd => OnCommandRequested?.Invoke(cmd));
                 return true;
             }
             if (!string.IsNullOrEmpty(_renewClaimCmd))
@@ -445,6 +466,33 @@ namespace TacSim.UI
                 return true;
             }
             return false;
+        }
+
+        private void RefreshRenewClaimButtonVisuals()
+        {
+            if (_renewClaimBtn == null) return;
+            bool armed = IsRenewClaimArmed;
+            if (_renewClaimBtnLbl != null)
+            {
+                if (_renewableClaimCmds.Count >= 2)
+                {
+                    _renewClaimBtnLbl.text = armed
+                        ? $"CONFIRM RENEW ALL ({_renewableClaimCmds.Count})"
+                        : $"RENEW ALL ({_renewableClaimCmds.Count})";
+                }
+                else
+                {
+                    _renewClaimBtnLbl.text = armed
+                        ? $"CONFIRM RENEW {_renewClaimBlock}"
+                        : $"RENEW BLK {_renewClaimBlock}";
+                }
+            }
+            if (_renewClaimBtnBg != null)
+            {
+                _renewClaimBtnBg.color = armed
+                    ? new Color(0.68f, 0.42f, 0.12f, 1f)
+                    : new Color(0.14f, 0.58f, 0.38f, 1f);
+            }
         }
 
         private bool DispatchWorkUnworkedClaim()
@@ -475,11 +523,13 @@ namespace TacSim.UI
         {
             if (_releaseClaimBtn == null) return;
             bool armed = IsReleaseClaimArmed;
+            string sitePart = !string.IsNullOrEmpty(_releaseClaimSite) ? $"{_releaseClaimSite} " : string.Empty;
             if (_releaseClaimBtnLbl != null)
             {
+                // Review B-87: Name the target site on both the initial and confirmation labels.
                 _releaseClaimBtnLbl.text = armed
-                    ? $"CONFIRM REL {_releaseClaimBlock}"
-                    : $"RELEASE BLK {_releaseClaimBlock}";
+                    ? $"CONFIRM REL {sitePart}{_releaseClaimBlock}"
+                    : $"RELEASE {sitePart}BLK {_releaseClaimBlock}";
             }
             if (_releaseClaimBtnBg != null)
             {
@@ -739,6 +789,7 @@ namespace TacSim.UI
             CreateButton(act2.transform, "REGISTRY", new Color(0.24f, 0.38f, 0.52f), DispatchSiteRegistry);
             CreateButton(act2.transform, "STAKE BLOCK", new Color(0.16f, 0.50f, 0.34f), DispatchStakeBlock);
             _renewClaimBtn = CreateButton(act2.transform, "RENEW CLAIM", new Color(0.14f, 0.58f, 0.38f), () => DispatchRenewReadyClaims());
+            _renewClaimBtnBg = _renewClaimBtn.GetComponent<Image>();
             _renewClaimBtnLbl = _renewClaimBtn.GetComponentInChildren<Text>();
             _renewClaimBtn.gameObject.SetActive(false);
             _workClaimBtn = CreateButton(act2.transform, "WORK CLAIM", new Color(0.20f, 0.44f, 0.60f), () => DispatchWorkUnworkedClaim());
@@ -1105,10 +1156,15 @@ namespace TacSim.UI
             _questReturnPortId = string.Empty;
             _questReturnBlocked = false;
             _questRestockCmd = string.Empty;
+            BatchQueue.Clear();
             _renewableClaimCmds.Clear();
             _renewClaimCmd = string.Empty;
+            _renewClaimBlock = string.Empty;
+            _renewClaimsSignature = string.Empty;
+            _armedRenewClaimsKey = string.Empty;
             _workClaimCmd = string.Empty;
             _releaseClaimKey = string.Empty;
+            _releaseClaimSite = string.Empty;
             _releaseClaimBlock = string.Empty;
             _releaseClaimCmd = string.Empty;
             _armedReleaseClaimKey = string.Empty;
@@ -1949,9 +2005,12 @@ namespace TacSim.UI
 
             ClaimsWorkSummarySnapshot = string.Empty;
             _renewClaimCmd = string.Empty;
+            _renewClaimBlock = string.Empty;
+            _renewClaimsSignature = string.Empty;
             _renewableClaimCmds.Clear();
             _workClaimCmd = string.Empty;
             _releaseClaimKey = string.Empty;
+            _releaseClaimSite = string.Empty;
             _releaseClaimBlock = string.Empty;
             _releaseClaimCmd = string.Empty;
             ParsedMiningClaim firstRenewable = null;
@@ -1995,8 +2054,37 @@ namespace TacSim.UI
                             }
                         }
                     }
-                    // Release candidate prefers the lowest-progress claim so accidental renewal claims aren't targeted first
-                    releaseCandidate = orderedClaims[orderedClaims.Count - 1];
+                    // Review B-87: Target the currently selected site's claim first (falling back
+                    // to lowest-progress only when the selected site has no held claim).
+                    string selectedSiteNorm = (active != null && !string.IsNullOrEmpty(active.Venue)
+                        ? active.Venue
+                        : (SelectedSiteVenue ?? string.Empty)).Trim().ToLowerInvariant();
+                    string selectedNameNorm = (active != null && !string.IsNullOrEmpty(active.Site)
+                        ? active.Site
+                        : string.Empty).Trim().ToLowerInvariant();
+                    if (!string.IsNullOrEmpty(selectedSiteNorm) || !string.IsNullOrEmpty(selectedNameNorm))
+                    {
+                        for (int ci = orderedClaims.Count - 1; ci >= 0; ci--)
+                        {
+                            var cl = orderedClaims[ci];
+                            string cSite = (cl.Site ?? string.Empty).Trim().ToLowerInvariant();
+                            string cSlug = cSite.Replace(' ', '_');
+                            bool siteMatch =
+                                (!string.IsNullOrEmpty(selectedSiteNorm) &&
+                                 (string.Equals(cSlug, selectedSiteNorm, StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(cSite, selectedSiteNorm, StringComparison.OrdinalIgnoreCase))) ||
+                                (!string.IsNullOrEmpty(selectedNameNorm) &&
+                                 (string.Equals(cSite, selectedNameNorm, StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(cSlug, selectedNameNorm.Replace(' ', '_'), StringComparison.OrdinalIgnoreCase)));
+                            if (siteMatch)
+                            {
+                                releaseCandidate = cl;
+                                break;
+                            }
+                        }
+                    }
+                    if (releaseCandidate == null)
+                        releaseCandidate = orderedClaims[orderedClaims.Count - 1];
                     string floorValBit = string.Empty;
                     if (remFloorT > 0 && _tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(ActiveFamily, out var clMkt) && clMkt.BestBidMinor > 0)
                     {
@@ -2043,12 +2131,15 @@ namespace TacSim.UI
                 if (showRenew)
                 {
                     _renewClaimCmd = firstRenewable.RenewCommand;
-                    if (_renewClaimBtnLbl != null)
-                    {
-                        _renewClaimBtnLbl.text = _renewableClaimCmds.Count >= 2
-                            ? $"RENEW ALL ({_renewableClaimCmds.Count})"
-                            : $"RENEW BLK {firstRenewable.Block}";
-                    }
+                    _renewClaimBlock = firstRenewable.Block;
+                    _renewClaimsSignature = string.Join("|", _renewableClaimCmds);
+                    if (!string.Equals(_armedRenewClaimsKey, _renewClaimsSignature, StringComparison.OrdinalIgnoreCase))
+                        _armedRenewClaimsKey = string.Empty;
+                    RefreshRenewClaimButtonVisuals();
+                }
+                else
+                {
+                    _armedRenewClaimsKey = string.Empty;
                 }
             }
             if (_workClaimBtn != null)
@@ -2072,6 +2163,7 @@ namespace TacSim.UI
                 if (showRel)
                 {
                     _releaseClaimKey = $"{releaseCandidate.Site}:{releaseCandidate.Block}";
+                    _releaseClaimSite = releaseCandidate.Site;
                     _releaseClaimBlock = releaseCandidate.Block;
                     _releaseClaimCmd = releaseCandidate.ReleaseCommand;
                     if (!string.Equals(_armedReleaseClaimKey, _releaseClaimKey, StringComparison.OrdinalIgnoreCase))

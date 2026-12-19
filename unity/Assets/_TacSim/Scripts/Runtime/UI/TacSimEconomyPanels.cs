@@ -159,15 +159,21 @@ namespace TacSim.UI
         /// <summary>The last `+market/history` reply; the HUD feeds it every server line.</summary>
         public MarketHistoryReply HistoryReply { get; } = new MarketHistoryReply();
 
+        // Review B-86: Receipt-paced sequential batch queue so multi-command buttons never
+        // collide with the server's 1-pending-authoritative-action-per-actor limit.
+        public TacSimBatchCommandQueue BatchQueue { get; } = new TacSimBatchCommandQueue();
+        public bool NotifyBatchReceiptForTests() => BatchQueue.NotifyReceipt();
+
+        // Review B-84: Shipped commercial market venues (`crates/tacsim/content/lane/ceres_phobos.json`).
         private static readonly (string code, string label)[] DepthVenues =
         {
             ("", "Here"),
             ("ceres", "Ceres"),
             ("stickney", "Stickney"),
-            ("vesta", "Vesta"),
-            ("pallas", "Pallas"),
-            ("hygiea", "Hygiea"),
-            ("europa", "Europa")
+            ("luna", "Aitken (Luna)"),
+            ("deimos", "Voltaire (Deimos)"),
+            ("isidis", "Isidis"),
+            ("titan", "Ligeia (Titan)")
         };
 
         private int _selectedDepthVenueIndex;
@@ -376,8 +382,8 @@ namespace TacSim.UI
                 return false;
             }
             _acceptAllQuotesArmed = false;
-            for (int i = 0; i < _openQuoteAcceptCmds.Count; i++)
-                _emitCommand?.Invoke(_openQuoteAcceptCmds[i]);
+            // Review B-86: Pace batch commands sequentially on server receipts.
+            BatchQueue.Enqueue(_openQuoteAcceptCmds, cmd => _emitCommand?.Invoke(cmd));
             if (_acceptAllQuotesBtnLbl != null)
                 _acceptAllQuotesBtnLbl.text = $"ACCEPT ALL ({_openQuoteAcceptCmds.Count})";
             return true;
@@ -414,8 +420,8 @@ namespace TacSim.UI
                 return true;
             }
             _armedWithdrawAllStale = false;
-            for (int i = 0; i < _staleListingWithdrawCmds.Count; i++)
-                _emitCommand?.Invoke(_staleListingWithdrawCmds[i]);
+            // Review B-86: Pace batch withdrawals sequentially on server receipts.
+            BatchQueue.Enqueue(_staleListingWithdrawCmds, cmd => _emitCommand?.Invoke(cmd));
             return true;
         }
         public int FirstOrderDeliverAllCountSnapshot => _firstOrderDeliverAllCmds.Count;
@@ -432,8 +438,8 @@ namespace TacSim.UI
         public bool TriggerFirstOrderDeliverAllForTests()
         {
             if (_firstOrderDeliverAllCmds.Count == 0) return false;
-            for (int i = 0; i < _firstOrderDeliverAllCmds.Count; i++)
-                _emitCommand?.Invoke(_firstOrderDeliverAllCmds[i]);
+            // Review B-86: Pace multi-input deliveries sequentially on server receipts.
+            BatchQueue.Enqueue(_firstOrderDeliverAllCmds, cmd => _emitCommand?.Invoke(cmd));
             return true;
         }
         public bool IsIndustryOrderCancelPastHalfForTests(string orderId, bool isYard = false)
@@ -460,8 +466,8 @@ namespace TacSim.UI
         public bool TriggerCollectAllReadyOrdersForTests()
         {
             if (_readyOrderCollectCmds.Count < 2) return false;
-            for (int i = 0; i < _readyOrderCollectCmds.Count; i++)
-                _emitCommand?.Invoke(_readyOrderCollectCmds[i]);
+            // Review B-86: Pace batch collections sequentially on server receipts.
+            BatchQueue.Enqueue(_readyOrderCollectCmds, cmd => _emitCommand?.Invoke(cmd));
             return true;
         }
         public bool TriggerQuoteMaxBatchForTests()
@@ -1130,13 +1136,14 @@ namespace TacSim.UI
             if (_historyDepthText != null) _historyDepthText.text = string.Empty;
             if (_historyLiveStrip != null) _historyLiveStrip.SetActive(false);
             if (_historyLiveLabel != null) _historyLiveLabel.text = string.Empty;
+            BatchQueue.Clear();
             _hasLatestHaulReadiness = false;
             _latestHaulReadiness = default;
             _haulReadinessQuickFixCmd = string.Empty;
             if (_haulReadinessStrip != null) _haulReadinessStrip.SetActive(false);
             if (_haulReadinessLabel != null) _haulReadinessLabel.text = string.Empty;
             if (_haulReadinessFixBtn != null) _haulReadinessFixBtn.gameObject.SetActive(false);
-            if (_postHaulBtn != null) _postHaulBtn.interactable = true;
+            if (_postHaulBtn != null) _postHaulBtn.interactable = false;
             UpdateJobsVerticalLayout();
             UpdateHistoryVerticalLayout();
             HighlightGoodButtons(0);
@@ -1248,7 +1255,8 @@ namespace TacSim.UI
                 _haulReadinessStrip.SetActive(false);
                 _haulReadinessLabel.text = string.Empty;
                 if (_haulReadinessFixBtn != null) _haulReadinessFixBtn.gameObject.SetActive(false);
-                if (_postHaulBtn != null) _postHaulBtn.interactable = true;
+                // Review B-140: Keep Haul Post gate closed when inputs are empty or invalid.
+                if (_postHaulBtn != null) _postHaulBtn.interactable = false;
                 UpdateJobsVerticalLayout();
                 return;
             }
@@ -1451,7 +1459,7 @@ namespace TacSim.UI
                 if (hint.BestBidMinor > 0) sb.Append($" · Best Bid {hint.BestBidMinor / 100m:0.00}cr");
                 if (!string.IsNullOrEmpty(hint.CompetitivenessText)) sb.Append($" · [{hint.CompetitivenessText}]");
                 if (hint.HoldQty > 0 && hint.EstHoldProceedsMinor > 0)
-                    sb.Append($" · Hold {hint.HoldQty}t ~{Math.Round(hint.EstHoldProceedsMinor / 100.0):0}cr");
+                    sb.Append($" · Hold {hint.HoldQty}t ~{TacSimTradeAndShipState.RoundHalfUp(hint.EstHoldProceedsMinor / 100.0):0}cr");
                 _postPricingHintText.text = sb.ToString();
             }
             else
@@ -1593,7 +1601,7 @@ namespace TacSim.UI
                 string batchBit = string.Empty;
                 if (m.MaxCraftableBatches >= 2)
                 {
-                    long totalCr = (long)Math.Round(Math.Abs(m.MaxBatchValueAddMinor) / 100.0);
+                    long totalCr = TacSimTradeAndShipState.RoundHalfUp(Math.Abs(m.MaxBatchValueAddMinor) / 100.0);
                     string totalPart = m.HasOutputValuation && m.MaxBatchValueAddMinor > 0 ? $" → +{totalCr:0}cr" : string.Empty;
                     batchBit = $" <color=#66EEFF><b>(Hold fits {m.MaxCraftableBatches}x{totalPart})</b></color>";
                 }
@@ -1771,20 +1779,22 @@ namespace TacSim.UI
 
             bool buyTrigger = askValid >= 2 && res.AskVsAveragePct.HasValue && res.AskVsAveragePct.Value <= -5.0;
             bool sellTrigger = bidValid >= 2 && res.BidVsAveragePct.HasValue && res.BidVsAveragePct.Value >= 5.0;
+            // Review B-139: Use actual sample window week count rather than hardcoded "24w avg".
+            int anySpanW = Math.Max(askValid, bidValid);
             if (buyTrigger && (!sellTrigger || Math.Abs(res.AskVsAveragePct.Value) >= Math.Abs(res.BidVsAveragePct.Value)))
             {
                 res.SignalKind = "buy";
-                res.SignalLabel = string.Format(CultureInfo.InvariantCulture, "BUY SIGNAL ({0:0}% vs 24w avg)", res.AskVsAveragePct.Value);
+                res.SignalLabel = string.Format(CultureInfo.InvariantCulture, "BUY SIGNAL ({0:0}% vs {1}w avg)", res.AskVsAveragePct.Value, askValid);
             }
             else if (sellTrigger)
             {
                 res.SignalKind = "sell";
-                res.SignalLabel = string.Format(CultureInfo.InvariantCulture, "SELL SIGNAL (+{0:0}% vs 24w avg)", res.BidVsAveragePct.Value);
+                res.SignalLabel = string.Format(CultureInfo.InvariantCulture, "SELL SIGNAL (+{0:0}% vs {1}w avg)", res.BidVsAveragePct.Value, bidValid);
             }
             else if (askValid >= 2 || bidValid >= 2)
             {
                 res.SignalKind = "fair";
-                res.SignalLabel = "NEAR 24W AVG";
+                res.SignalLabel = $"NEAR {anySpanW}W AVG";
             }
             return res;
         }
@@ -1797,6 +1807,9 @@ namespace TacSim.UI
         public void IngestTabEchoLines(TradeTerminalTab tab, IReadOnlyList<string> echoLines)
         {
             if (echoLines == null) return;
+            // Review B-86: Any non-empty server echo line acts as a receipt advancing the batch queue.
+            if (echoLines.Count > 0)
+                BatchQueue.NotifyReceipt();
             string joined = echoLines.Count > 0 ? string.Join("\n", echoLines) : "Ready.";
 
             if (tab == TradeTerminalTab.History)
@@ -2652,8 +2665,8 @@ namespace TacSim.UI
                         return;
                     }
                     _armedWithdrawAllStale = false;
-                    for (int k = 0; k < capturedBatch.Count; k++)
-                        _emitCommand?.Invoke(capturedBatch[k]);
+                    // Review B-86: Pace batch withdrawals sequentially on server receipts.
+                    BatchQueue.Enqueue(capturedBatch, cmd => _emitCommand?.Invoke(cmd));
                 });
                 batchBtnLbl = batchBtn.GetComponentInChildren<Text>();
                 SetRect(batchBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 4f), new Vector2(-8f, -4f));
@@ -2699,6 +2712,8 @@ namespace TacSim.UI
             }
 
             long availCreditsMinor = trade != null ? trade.CreditsMinor : 0L;
+            // Review B-140: 0 credits is broke (not unknown) once balance telemetry is present.
+            bool hasKnownCredits = trade != null && trade.HasCreditBalance;
             long openQuotesTotal = 0L;
             int openQuotesCount = 0;
             for (int i = 0; i < personalDesk.Quotes.Count; i++)
@@ -2711,11 +2726,11 @@ namespace TacSim.UI
                     _openQuoteAcceptCmds.Add(q.AcceptCommand);
             }
             _openQuotesTotalMinor = openQuotesTotal;
-            _openQuotesBatchAffordable = availCreditsMinor <= 0L || openQuotesTotal <= availCreditsMinor;
+            _openQuotesBatchAffordable = !hasKnownCredits || openQuotesTotal <= availCreditsMinor;
 
             if (openQuotesCount > 0)
             {
-                if (availCreditsMinor > 0L && openQuotesTotal > availCreditsMinor)
+                if (hasKnownCredits && openQuotesTotal > availCreditsMinor)
                 {
                     OpenQuotesAuditSummarySnapshot = string.Format(
                         CultureInfo.InvariantCulture,
@@ -2727,7 +2742,7 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    string availNote = availCreditsMinor > 0L
+                    string availNote = hasKnownCredits
                         ? string.Format(CultureInfo.InvariantCulture, " · All Affordable ({0:0.00}cr avail)", availCreditsMinor / 100m)
                         : string.Empty;
                     OpenQuotesAuditSummarySnapshot = string.Format(
@@ -2770,9 +2785,9 @@ namespace TacSim.UI
             {
                 var q = personalDesk.Quotes[i];
                 string aCmd = q.AcceptCommand;
-                bool quoteShort = q.IsOpen && availCreditsMinor > 0L && q.TotalMinor > availCreditsMinor;
+                bool quoteShort = q.IsOpen && hasKnownCredits && q.TotalMinor > availCreditsMinor;
                 string affordSuffix = string.Empty;
-                if (q.IsOpen && availCreditsMinor > 0L && q.TotalMinor > 0L)
+                if (q.IsOpen && hasKnownCredits && q.TotalMinor > 0L)
                 {
                     affordSuffix = quoteShort
                         ? string.Format(CultureInfo.InvariantCulture, " · [SHORT {0:0.00}cr]", (q.TotalMinor - availCreditsMinor) / 100m)
@@ -3246,8 +3261,7 @@ namespace TacSim.UI
             FirstOrderPayBillLabelSnapshot = string.Empty;
             var tradeForDeliver = _resolveTradeState != null ? _resolveTradeState() : null;
             long availCreditsMinor = tradeForDeliver != null ? tradeForDeliver.CreditsMinor : 0L;
-            bool hasKnownBalance = tradeForDeliver != null &&
-                (tradeForDeliver.CreditsMinor > 0L || !string.IsNullOrWhiteSpace(tradeForDeliver.CreditsText));
+            bool hasKnownBalance = tradeForDeliver != null && tradeForDeliver.HasCreditBalance;
             var summaryParts = new List<string>();
             bool recordedFirstPayBill = false;
 
@@ -3307,8 +3321,8 @@ namespace TacSim.UI
                         var capDeliverCmds = new List<string>(audit.DeliverAllCommands);
                         var delBtn = CreateButton(card.transform, audit.DeliverAllLabel, new Color(0.14f, 0.56f, 0.42f), () =>
                         {
-                            for (int di = 0; di < capDeliverCmds.Count; di++)
-                                _emitCommand?.Invoke(capDeliverCmds[di]);
+                            // Review B-86: Pace multi-input deliveries sequentially on server receipts.
+                            BatchQueue.Enqueue(capDeliverCmds, cmd => _emitCommand?.Invoke(cmd));
                         });
                         var delTxt = delBtn.GetComponentInChildren<Text>();
                         if (delTxt != null) delTxt.fontSize = 9;
