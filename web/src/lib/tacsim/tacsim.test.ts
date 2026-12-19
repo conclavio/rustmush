@@ -16627,4 +16627,104 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave NI: Space Mining Collar enforces 4-drone bay capacity, adaptive remaining launch, 250m standoff guard, and guarded 600m standoff reset", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 1012,
+      name: "Dray-P Prospector — Bridge",
+      desc: "Asteroid belt bridge.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#1012",
+        hull_name: "Dray-P Prospector",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 50,
+      contacts: [
+        { id: "ship.1012", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.6, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 100,
+      delta_v_mps: 500,
+      mining: { matched_rock: "A", active_drones: 2 },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const collar = screen.getByLabelText("orbital mining collar reticle");
+
+    // 1. 2/4 drones in flight at 600m -> shows Station Held pill and adapts bulk button to "2x Remaining" (+mine/drones A 2)
+    expect(collar.textContent).toContain("Drones: 2/4 · Station Held");
+    const remBtn = within(collar).getByRole("button", { name: "2x Remaining" }) as HTMLButtonElement;
+    expect(remBtn.disabled).toBe(false);
+    await fireEvent.click(remBtn);
+    expect(onCmd).toHaveBeenCalledWith("+mine/drones A 2");
+
+    // 2. 4/4 drones in flight (Bay Full) -> disables BOTH Launch Drones and Bay Full (4/4)
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 100,
+      delta_v_mps: 500,
+      mining: { matched_rock: "A", active_drones: 4 },
+    });
+    await tick();
+    expect(collar.textContent).toContain("Drones: 4/4 · Bay Full · Station Held");
+    expect((within(collar).getByRole("button", { name: "Launch Drones" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(collar).getByRole("button", { name: "Bay Full (4/4)" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // 3. Inside 250m standoff (180m) with 0 drones out -> blocks drone launches and offers 1-click Reset 600m Standoff (+helm/approach A)
+    onCmd.mockClear();
+    app.picture.observeSpaceHolotank({
+      range_km: 50,
+      contacts: [
+        { id: "ship.1012", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.18, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 100,
+      delta_v_mps: 500,
+      mining: { matched_rock: "A", active_drones: 0 },
+    });
+    await tick();
+    expect(collar.textContent).toContain("Stand Off <250m (No Drones)");
+    expect((within(collar).getByRole("button", { name: "Launch Drones" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(collar).getByRole("button", { name: "Stand Off <250m" }) as HTMLButtonElement).disabled).toBe(true);
+    const resetBtn = within(collar).getByRole("button", { name: "Reset 600m Standoff" }) as HTMLButtonElement;
+    expect(resetBtn.disabled).toBe(false);
+    await fireEvent.click(resetBtn);
+    expect(onCmd).toHaveBeenCalledWith("+helm/approach A");
+
+    // 4. Inside 250m standoff while 1 drone is still out -> station-hold disables Reset button as "Drones Out"
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 100,
+      delta_v_mps: 500,
+      mining: { matched_rock: "A", active_drones: 1 },
+    });
+    await tick();
+    const dronesOutReset = within(collar).getByRole("button", { name: "Drones Out" }) as HTMLButtonElement;
+    expect(dronesOutReset.disabled).toBe(true);
+
+    deck.unmount();
+  });
 });

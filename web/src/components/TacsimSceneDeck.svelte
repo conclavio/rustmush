@@ -65,6 +65,7 @@
     evaluateSpaceEngagementSolution,
     evaluateSpaceInterceptAdvisory,
     evaluateSpaceShipVitals,
+    evaluateOrbitalDroneBayGuard,
     evaluateOrbitalRockAssayValueMinor,
     extractOrbitalClusterRocks,
     extractOrbitalHolotankSummary,
@@ -1939,6 +1940,12 @@
     return orbitalCollar.primaryActionLabel;
   });
   const orbitalAssay = $derived(app.tacsim.orbitalClusterAssay ?? null);
+  const orbitalDroneBayGuard = $derived(
+    evaluateOrbitalDroneBayGuard(
+      orbitalCollar,
+      orbitalAssay?.status?.maxDrones ?? 4,
+    ),
+  );
   const orbitalBloomHeat = $derived(orbitalAssay?.status?.frontierBloomHeat ?? 0);
   const orbitalLicenseReadiness = $derived.by(() => {
     const standing = parseAccountStandingLines(app.tacsim.accountStandingLines ?? []);
@@ -2656,7 +2663,14 @@
               </span>
               <span class="oc-status">{orbitalCollar.statusLabel}</span>
               {#if orbitalCollar.activeDrones > 0}
-                <span class="oc-pill drones">Drones: {orbitalCollar.activeDrones}</span>
+                <span class="oc-pill drones" class:full={orbitalDroneBayGuard.bayFull}>
+                  Drones: {orbitalCollar.activeDrones}/{orbitalDroneBayGuard.maxDrones}{orbitalDroneBayGuard.bayFull ? " · Bay Full" : ""} · Station Held
+                </span>
+              {/if}
+              {#if orbitalDroneBayGuard.tooCloseStandoff}
+                <span class="oc-pill standoff" role="alert">
+                  Stand Off &lt;250m (No Drones)
+                </span>
               {/if}
               {#if orbitalCollar.laserActive}
                 <span class="oc-pill laser">Laser On</span>
@@ -2739,9 +2753,9 @@
               <button
                 type="button"
                 class="oc-cta"
-                class:ready={!spaceHullWrecked && !dockingActive && !(Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) && !(activeCollarRockDepleted && orbitalCollar.matched) && (orbitalCollar.inEnvelope || orbitalCollar.matched)}
+                class:ready={!spaceHullWrecked && !dockingActive && !(Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) && !(activeCollarRockDepleted && orbitalCollar.matched) && !(orbitalCollar.laserActive && orbitalCollar.matched && !orbitalDroneBayGuard.canLaunchOne) && (orbitalCollar.inEnvelope || orbitalCollar.matched)}
                 aria-pressed={!spaceHullWrecked && !dockingActive && orbitalCollar.matched}
-                disabled={spaceHullWrecked || dockingActive || (spaceBurnDry && !orbitalCollar.matched) || (Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) || (activeCollarRockDepleted && orbitalCollar.matched)}
+                disabled={spaceHullWrecked || dockingActive || (spaceBurnDry && !orbitalCollar.matched) || (Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) || (activeCollarRockDepleted && orbitalCollar.matched) || (orbitalCollar.laserActive && orbitalCollar.matched && !orbitalDroneBayGuard.canLaunchOne)}
                 data-dry-dv={!spaceHullWrecked && spaceBurnDry && !orbitalCollar.matched ? "true" : undefined}
                 title={spaceHullWrecked
                   ? "Hull wrecked — systems offline"
@@ -2751,27 +2765,33 @@
                       ? "Asteroid reserves depleted (0t) — approach another rock"
                       : Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched
                         ? "Cargo hold is full — plan return to port before extracting more ore"
-                        : spaceBurnDry && !orbitalCollar.matched
-                          ? "Out of propellant (0 m/s dV)"
-                          : orbitalCollarResolvedPrimaryCmd}
+                        : orbitalCollar.laserActive && orbitalCollar.matched && orbitalDroneBayGuard.blockReason
+                          ? orbitalDroneBayGuard.blockReason
+                          : spaceBurnDry && !orbitalCollar.matched
+                            ? "Out of propellant (0 m/s dV)"
+                            : orbitalCollarResolvedPrimaryCmd}
                 data-collar-state={orbitalCollar.matched
                   ? "matched"
                   : orbitalCollar.inEnvelope
                     ? "collar"
                     : "approach"}
                 onclick={() => {
-                  if (!spaceHullWrecked && !dockingActive && (!spaceBurnDry || orbitalCollar.matched) && !(Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) && !(activeCollarRockDepleted && orbitalCollar.matched)) {
+                  if (!spaceHullWrecked && !dockingActive && (!spaceBurnDry || orbitalCollar.matched) && !(Boolean(orbitalHoldTelemetry?.isFull) && orbitalCollar.matched) && !(activeCollarRockDepleted && orbitalCollar.matched) && !(orbitalCollar.laserActive && orbitalCollar.matched && !orbitalDroneBayGuard.canLaunchOne)) {
                     sendTacCmd(orbitalCollarResolvedPrimaryCmd);
                   }
                 }}
               >
-                {activeCollarRockDepleted && orbitalCollar.matched ? "Rock Depleted" : orbitalCollarResolvedPrimaryLabel}
+                {activeCollarRockDepleted && orbitalCollar.matched
+                  ? "Rock Depleted"
+                  : orbitalCollar.laserActive && orbitalCollar.matched && !orbitalDroneBayGuard.canLaunchOne
+                    ? orbitalDroneBayGuard.bulkLabel
+                    : orbitalCollarResolvedPrimaryLabel}
               </button>
               {#if orbitalCollar.matched && !orbitalCollar.laserActive}
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceHullWrecked || dockingActive || Boolean(orbitalHoldTelemetry?.isFull) || activeCollarRockDepleted}
+                  disabled={spaceHullWrecked || dockingActive || Boolean(orbitalHoldTelemetry?.isFull) || activeCollarRockDepleted || !orbitalDroneBayGuard.canLaunchOne}
                   title={spaceHullWrecked
                     ? "Hull wrecked — mining systems offline"
                     : dockingActive
@@ -2780,9 +2800,9 @@
                         ? "Asteroid reserves depleted (0t)"
                         : orbitalHoldTelemetry?.isFull
                           ? "Cargo hold is full — return to port before launching collector drones"
-                          : buildMineDronesCommand(orbitalCollar.rockId, 1, activeMineFamilyOption?.familyToken)}
+                          : orbitalDroneBayGuard.blockReason ?? buildMineDronesCommand(orbitalCollar.rockId, 1, activeMineFamilyOption?.familyToken)}
                   onclick={() => {
-                    if (!spaceHullWrecked && !dockingActive && !orbitalHoldTelemetry?.isFull && !activeCollarRockDepleted) {
+                    if (!spaceHullWrecked && !dockingActive && !orbitalHoldTelemetry?.isFull && !activeCollarRockDepleted && orbitalDroneBayGuard.canLaunchOne) {
                       sendTacCmd(buildMineDronesCommand(orbitalCollar.rockId, 1, activeMineFamilyOption?.familyToken));
                     }
                   }}
@@ -2794,7 +2814,7 @@
                 <button
                   type="button"
                   class="qbtn oc-drones-full"
-                  disabled={spaceHullWrecked || dockingActive || Boolean(orbitalHoldTelemetry?.isFull) || activeCollarRockDepleted}
+                  disabled={spaceHullWrecked || dockingActive || Boolean(orbitalHoldTelemetry?.isFull) || activeCollarRockDepleted || !orbitalDroneBayGuard.canLaunchBulk}
                   title={spaceHullWrecked
                     ? "Hull wrecked — mining systems offline"
                     : dockingActive
@@ -2803,14 +2823,35 @@
                         ? "Asteroid reserves depleted (0t)"
                         : orbitalHoldTelemetry?.isFull
                           ? "Cargo hold is full — return to port before launching collector drones"
-                          : buildMineDronesCommand(orbitalCollar.rockId, 4, activeMineFamilyOption?.familyToken)}
+                          : orbitalDroneBayGuard.blockReason ?? buildMineDronesCommand(orbitalCollar.rockId, orbitalDroneBayGuard.bulkLaunchCount, activeMineFamilyOption?.familyToken)}
                   onclick={() => {
-                    if (!spaceHullWrecked && !dockingActive && !orbitalHoldTelemetry?.isFull && !activeCollarRockDepleted) {
-                      sendTacCmd(buildMineDronesCommand(orbitalCollar.rockId, 4, activeMineFamilyOption?.familyToken));
+                    if (!spaceHullWrecked && !dockingActive && !orbitalHoldTelemetry?.isFull && !activeCollarRockDepleted && orbitalDroneBayGuard.canLaunchBulk) {
+                      sendTacCmd(buildMineDronesCommand(orbitalCollar.rockId, orbitalDroneBayGuard.bulkLaunchCount, activeMineFamilyOption?.familyToken));
                     }
                   }}
                 >
-                  4x Drones
+                  {orbitalDroneBayGuard.bulkLabel}
+                </button>
+              {/if}
+              {#if orbitalDroneBayGuard.resetStandoffCommand}
+                <button
+                  type="button"
+                  class="qbtn oc-standoff-reset"
+                  disabled={spaceHullWrecked || dockingActive || spaceBurnDry || orbitalDroneBayGuard.stationHeld}
+                  title={spaceHullWrecked
+                    ? "Hull wrecked — drive offline"
+                    : dockingActive
+                      ? "6-DOF docking approach active — abort dock first"
+                      : spaceBurnDry
+                        ? "Out of propellant (0 m/s dV)"
+                        : orbitalDroneBayGuard.stationHoldReason ?? orbitalDroneBayGuard.resetStandoffCommand}
+                  onclick={() => {
+                    if (!spaceHullWrecked && !dockingActive && !spaceBurnDry && !orbitalDroneBayGuard.stationHeld && orbitalDroneBayGuard.resetStandoffCommand) {
+                      sendTacCmd(orbitalDroneBayGuard.resetStandoffCommand);
+                    }
+                  }}
+                >
+                  {orbitalDroneBayGuard.stationHeld ? "Drones Out" : "Reset 600m Standoff"}
                 </button>
               {/if}
               <button
@@ -7646,6 +7687,24 @@
     border-color: rgb(251 191 36 / 55%);
     background: rgb(88 54 12 / 78%);
     color: #fef3c7;
+  }
+
+  .oc-pill.drones.full {
+    border-color: rgb(248 113 113 / 72%);
+    background: rgb(127 29 29 / 84%);
+    color: #fee2e2;
+  }
+
+  .oc-pill.standoff {
+    border-color: rgb(251 146 60 / 78%);
+    background: rgb(124 45 18 / 86%);
+    color: #ffedd5;
+  }
+
+  .qbtn.oc-standoff-reset {
+    border-color: rgb(56 189 248 / 72%);
+    background: rgb(12 74 110 / 84%);
+    color: #e0f2fe;
   }
 
   .oc-pill.laser {

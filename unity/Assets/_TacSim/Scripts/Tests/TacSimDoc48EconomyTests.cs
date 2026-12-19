@@ -5366,5 +5366,96 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNI_SpaceMiningDroneBayCapacityStandoffGuardAndReset()
+        {
+            var rootGo = new GameObject("WaveNIDroneBayStandoffTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.Overlays.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                var space = rootGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                hud.Overlays.BindControllers(null, null, space);
+                hud.Overlays.SetHelmSeatedVisible(true);
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 50,
+                    ""contacts"": [
+                        { ""id"": ""ship.1012"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 0.6, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+
+                // 1. 2/4 drones in flight at 600m standoff -> bulk button adapts to "2x REMAINING" and emits space:mine_drones:2 (+mine/drones A 2)
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
+                    ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 2 }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.2);
+
+                Assert.AreEqual(2, hud.Overlays.OrbitalFreeDroneSlots);
+                Assert.IsFalse(hud.Overlays.IsOrbitalDroneBayFull);
+                Assert.IsFalse(hud.Overlays.IsOrbitalDroneStandoffBlocked);
+                Assert.IsTrue(hud.Overlays.IsOrbitalStationHeldByDrones);
+                StringAssert.Contains("Drones: 2/4 (Station Held)", hud.Overlays.OrbitalCollarSnapshot);
+                Assert.AreEqual("2x REMAINING", hud.Overlays.OrbitalCollarFullDronesLabelSnapshot);
+                Assert.IsTrue(hud.Overlays.IsOrbitalCollarFullDronesInteractable);
+                Assert.IsTrue(hud.Overlays.TriggerOrbitalCollarFullDronesForTests());
+                Assert.AreEqual("space:mine_drones:2", emitted[emitted.Count - 1]);
+                Assert.AreEqual("+mine/drones A 2", TacSimGameCoordinator.ResolveOrbitalMiningCommand("space:mine_drones:2", "A", true, "A", out _));
+
+                // 2. 4/4 drones in flight (Bay Full) -> disables BOTH single and bulk drone launch buttons
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
+                    ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 4 }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.2);
+
+                Assert.AreEqual(0, hud.Overlays.OrbitalFreeDroneSlots);
+                Assert.IsTrue(hud.Overlays.IsOrbitalDroneBayFull);
+                Assert.IsFalse(hud.Overlays.IsOrbitalCollarDronesInteractable);
+                Assert.IsFalse(hud.Overlays.IsOrbitalCollarFullDronesInteractable);
+                Assert.AreEqual("BAY FULL (4/4)", hud.Overlays.OrbitalCollarFullDronesLabelSnapshot);
+                StringAssert.Contains("Bay Full", hud.Overlays.OrbitalCollarSnapshot);
+
+                // 3. Inside 250m standoff (180m) with 0 drones out -> blocks drone launches and offers 1-click Reset 600m Standoff (space:rock:A)
+                emitted.Clear();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
+                    ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 180.0, 0.1);
+
+                Assert.IsTrue(hud.Overlays.IsOrbitalDroneStandoffBlocked);
+                Assert.IsFalse(hud.Overlays.IsOrbitalCollarDronesInteractable);
+                Assert.IsFalse(hud.Overlays.IsOrbitalCollarFullDronesInteractable);
+                Assert.AreEqual("STAND OFF <250m", hud.Overlays.OrbitalCollarFullDronesLabelSnapshot);
+                StringAssert.Contains("[STAND OFF <250m — APPROACH TO RESET]", hud.Overlays.OrbitalCollarSnapshot);
+                Assert.IsTrue(hud.Overlays.IsOrbitalStandoffResetVisible);
+                Assert.IsTrue(hud.Overlays.IsOrbitalStandoffResetInteractable);
+                Assert.IsTrue(hud.Overlays.TriggerOrbitalStandoffResetForTests());
+                Assert.AreEqual("space:rock:A", emitted[emitted.Count - 1]);
+
+                // 4. Inside 250m standoff while 1 drone is still out -> station-hold disables Reset 600m Standoff
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
+                    ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 1 }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 180.0, 0.1);
+                Assert.IsTrue(hud.Overlays.IsOrbitalStandoffResetVisible);
+                Assert.IsFalse(hud.Overlays.IsOrbitalStandoffResetInteractable);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -4912,3 +4912,87 @@ export function foldOrbitalMiningAssayLine(
 
   return changed ? next : null;
 }
+
+// ── Wave NI: Collector Drone Bay Capacity, 250m Standoff Guard & Station-Hold ──
+
+export const MAX_COLLECTOR_DRONES = 4;
+export const DRONE_LAUNCH_STANDOFF_M = 250;
+
+export interface OrbitalDroneBayGuard {
+  activeDrones: number;
+  maxDrones: number;
+  freeSlots: number;
+  bayFull: boolean;
+  tooCloseStandoff: boolean;
+  stationHeld: boolean;
+  canLaunchOne: boolean;
+  canLaunchBulk: boolean;
+  bulkLaunchCount: number;
+  bulkLabel: string;
+  blockReason: string | null;
+  stationHoldReason: string | null;
+  resetStandoffCommand: string | null;
+}
+
+/**
+ * Wave NI: Mirrors the server's authentic collector drone bay cap (`MAX_EXCURSIONS_PER_OPERATOR = 4`),
+ * launch standoff floor (`DRONE_LAUNCH_STANDOFF_M = 250 m`), and active-drone station-hold advisory
+ * so bridge controls adapt bulk launches to remaining bay slots and prevent predictable refusals.
+ */
+export function evaluateOrbitalDroneBayGuard(
+  collar: Pick<OrbitalMiningCollarState, "rockId" | "matched" | "rangeM" | "activeDrones"> | null | undefined,
+  maxDrones = MAX_COLLECTOR_DRONES,
+): OrbitalDroneBayGuard {
+  const cap = Math.max(1, Math.trunc(maxDrones));
+  const activeDrones = Math.max(0, Math.trunc(collar?.activeDrones ?? 0));
+  const freeSlots = Math.max(0, cap - activeDrones);
+  const bayFull = freeSlots <= 0;
+  const tooCloseStandoff = Boolean(
+    collar?.matched &&
+      collar.rangeM !== null &&
+      Number.isFinite(collar.rangeM) &&
+      collar.rangeM >= 0 &&
+      collar.rangeM < DRONE_LAUNCH_STANDOFF_M,
+  );
+  const stationHeld = activeDrones > 0;
+  const canLaunchOne = !bayFull && !tooCloseStandoff;
+  const canLaunchBulk = !bayFull && !tooCloseStandoff;
+  const bulkLaunchCount = freeSlots > 0 ? freeSlots : cap;
+
+  let bulkLabel: string;
+  let blockReason: string | null = null;
+  if (tooCloseStandoff) {
+    bulkLabel = "Stand Off <250m";
+    blockReason = `Too close to Block ${collar?.rockId ?? ""} (${Math.round(collar?.rangeM ?? 0)} m) — stand off ${DRONE_LAUNCH_STANDOFF_M} m or more (+helm/approach ${collar?.rockId ?? ""})`;
+  } else if (bayFull) {
+    bulkLabel = `Bay Full (${activeDrones}/${cap})`;
+    blockReason = `Drone bay full (${activeDrones}/${cap} collector drones already in flight)`;
+  } else if (activeDrones > 0) {
+    bulkLabel = `${freeSlots}x Remaining`;
+  } else {
+    bulkLabel = `${cap}x Drones`;
+  }
+
+  const stationHoldReason = stationHeld
+    ? `Collector drones out (${activeDrones}/${cap}) — hold station until drones return (+mine/status)`
+    : null;
+
+  const resetStandoffCommand =
+    tooCloseStandoff && collar?.rockId ? `+helm/approach ${collar.rockId}` : null;
+
+  return {
+    activeDrones,
+    maxDrones: cap,
+    freeSlots,
+    bayFull,
+    tooCloseStandoff,
+    stationHeld,
+    canLaunchOne,
+    canLaunchBulk,
+    bulkLaunchCount,
+    bulkLabel,
+    blockReason,
+    stationHoldReason,
+    resetStandoffCommand,
+  };
+}
