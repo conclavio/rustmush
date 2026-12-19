@@ -1,5 +1,5 @@
-// Unity Content Studio Industry Recipe Facility Load & Margin Balance Auditor
-// — parity with web/src/lib/content/industry-facility-audit.ts (PR 43).
+// Unity Content Studio Industry Recipe Facility Load, Canonical Schema & Margin Balance Auditor
+// + 1-Click Pack-Wide Industry Healer — parity with web/src/lib/content/industry-facility-audit.ts.
 using System;
 using System.Collections.Generic;
 using TacSim.Core;
@@ -29,6 +29,8 @@ namespace TacSim.UI
         public int RecipeCount;
         public int UnderwaterCount;
         public int OutlierCount;
+        public int ErrorCount;
+        public int WarningCount;
         public double MedianCrPerHour;
         public readonly List<StudioIndustryFacilitySummary> Facilities = new List<StudioIndustryFacilitySummary>();
         public readonly List<StudioIndustryFinding> Findings = new List<StudioIndustryFinding>();
@@ -42,13 +44,30 @@ namespace TacSim.UI
             public string Id;
             public string Label;
             public readonly List<string> Requires = new List<string>();
+            public int RawWorkUnits;
             public int WorkUnits;
+            public string OutputLots;
+            public readonly List<string> DuplicateIo = new List<string>();
             public double GrossMarginCr;
             public double MarginPct;
             public double CrPerHour;
             public int InputCount;
             public int OutputCount;
             public int UnknownCount;
+        }
+
+        private static void CollectDuplicateCommodities(JsonNode arrNode, List<string> dupsOut)
+        {
+            var arr = arrNode.AsArray();
+            if (arr == null) return;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < arr.Count; i++)
+            {
+                if (!arr[i].IsObject) continue;
+                string comm = arr[i].Str("commodity", string.Empty).Trim();
+                if (string.IsNullOrEmpty(comm)) continue;
+                if (!seen.Add(comm) && !dupsOut.Contains(comm)) dupsOut.Add(comm);
+            }
         }
 
         public static StudioIndustryAuditReport Audit(JsonNode doc, IReadOnlyList<StudioGoodEntry> goods)
@@ -67,7 +86,11 @@ namespace TacSim.UI
                 {
                     Id = kv.Key,
                     Label = def.Str("label", kv.Key),
+                    RawWorkUnits = def.Int("work_units", 0),
                     WorkUnits = econ.WorkUnits,
+                    OutputLots = def["output_lots"] != null && def["output_lots"].Kind == JsonKind.String
+                        ? def.Str("output_lots", string.Empty)
+                        : null,
                     GrossMarginCr = econ.GrossMarginCr,
                     MarginPct = econ.MarginPct,
                     CrPerHour = econ.ValuePerWorkUnitCr,
@@ -75,6 +98,8 @@ namespace TacSim.UI
                     OutputCount = econ.Outputs.Count,
                     UnknownCount = econ.UnknownCommodities.Count,
                 };
+                CollectDuplicateCommodities(def["inputs"], row.DuplicateIo);
+                CollectDuplicateCommodities(def["outputs"], row.DuplicateIo);
                 var reqs = def["requires"].AsArray();
                 if (reqs != null)
                 {
@@ -127,6 +152,21 @@ namespace TacSim.UI
                     errors++;
                     rep.Findings.Add(new StudioIndustryFinding { Severity = "error", Code = "EMPTY_RECIPE_IO", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} missing inputs or outputs." });
                 }
+                if (ev.RawWorkUnits <= 0)
+                {
+                    errors++;
+                    rep.Findings.Add(new StudioIndustryFinding { Severity = "error", Code = "NON_POSITIVE_WORK_UNITS", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} has non-positive work_units ({ev.RawWorkUnits})." });
+                }
+                if (ev.DuplicateIo.Count > 0)
+                {
+                    warnings++;
+                    rep.Findings.Add(new StudioIndustryFinding { Severity = "warning", Code = "DUPLICATE_RECIPE_IO", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} repeats commodity line(s): {string.Join(", ", ev.DuplicateIo)}." });
+                }
+                if (ev.OutputLots != null && ev.OutputLots != "pooled" && ev.OutputLots != "each")
+                {
+                    warnings++;
+                    rep.Findings.Add(new StudioIndustryFinding { Severity = "warning", Code = "INVALID_OUTPUT_LOTS", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} has invalid output_lots \"{ev.OutputLots}\"." });
+                }
                 if (ev.Requires.Count == 0)
                 {
                     warnings++;
@@ -166,6 +206,8 @@ namespace TacSim.UI
                 });
             }
 
+            rep.ErrorCount = errors;
+            rep.WarningCount = warnings;
             rep.BalanceScore = Math.Max(0, 100 - errors * 15 - warnings * 6);
             return rep;
         }
@@ -183,6 +225,118 @@ namespace TacSim.UI
             nextWorkUnits = Math.Max(1, (int)Math.Round(baseVal / Math.Max(10.0, targetCrPerHour)));
             def["work_units"] = JsonNode.FromLong(nextWorkUnits);
             return next;
+        }
+
+        private static bool MergeIoLines(JsonNode arrNode, out JsonNode mergedArr, out List<string> commodities)
+        {
+            mergedArr = JsonNode.NewArray();
+            commodities = new List<string>();
+            var arr = arrNode.AsArray();
+            if (arr == null) return false;
+            var sums = new Dictionary<string, int>(StringComparer.Ordinal);
+            bool changed = false;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                if (!arr[i].IsObject) { changed = true; continue; }
+                string comm = arr[i].Str("commodity", string.Empty).Trim();
+                int rawU = arr[i].Int("units", 0);
+                int clampedU = Math.Max(1, rawU);
+                if (string.IsNullOrEmpty(comm)) { changed = true; continue; }
+                if (clampedU != rawU) changed = true;
+                if (sums.ContainsKey(comm)) { changed = true; sums[comm] += clampedU; }
+                else { commodities.Add(comm); sums[comm] = clampedU; }
+            }
+            for (int i = 0; i < commodities.Count; i++)
+            {
+                var line = JsonNode.NewObject();
+                line.AsObject()["commodity"] = JsonNode.FromString(commodities[i]);
+                line.AsObject()["units"] = JsonNode.FromLong(sums[commodities[i]]);
+                mergedArr.AsArray().Add(line);
+            }
+            return changed;
+        }
+
+        public static JsonNode RepairIndustryPack(
+            JsonNode doc,
+            IReadOnlyList<StudioGoodEntry> goods,
+            out int fixedCount,
+            double targetCrPerHour = 120.0)
+        {
+            fixedCount = 0;
+            if (doc == null || !doc["entries"].IsObject) return doc;
+            var before = Audit(doc, goods);
+            var outlierIds = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < before.Findings.Count; i++)
+            {
+                if (before.Findings[i].Code == "CR_PER_HOUR_OUTLIER")
+                    outlierIds.Add(before.Findings[i].RecipeId);
+            }
+
+            var next = doc.Clone();
+            var entries = next["entries"].AsObject();
+            if (entries == null) return doc;
+
+            foreach (var kv in entries)
+            {
+                if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "recipe") continue;
+                var def = kv.Value["def"];
+                if (!def.IsObject) continue;
+                var defObj = def.AsObject();
+
+                if (MergeIoLines(def["inputs"], out var mergedIn, out _) && mergedIn.AsArray().Count > 0)
+                {
+                    defObj["inputs"] = mergedIn;
+                    fixedCount++;
+                }
+                bool outChanged = MergeIoLines(def["outputs"], out var mergedOut, out var outComms);
+                if (outChanged && mergedOut.AsArray().Count > 0)
+                {
+                    defObj["outputs"] = mergedOut;
+                    fixedCount++;
+                }
+
+                if (def["output_lots"] != null && def["output_lots"].Kind == JsonKind.String)
+                {
+                    string ol = def.Str("output_lots", string.Empty);
+                    if (ol != "pooled" && ol != "each")
+                    {
+                        bool serial = outComms.Exists(c => c.StartsWith("tacsim.part.", StringComparison.Ordinal) || c.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal));
+                        defObj["output_lots"] = JsonNode.FromString(serial ? "each" : "pooled");
+                        fixedCount++;
+                    }
+                }
+
+                var reqs = def["requires"].AsArray();
+                bool hasReq = false;
+                if (reqs != null)
+                {
+                    for (int i = 0; i < reqs.Count; i++)
+                        if (!string.IsNullOrWhiteSpace(reqs[i].AsString(string.Empty))) { hasReq = true; break; }
+                }
+                if (!hasReq)
+                {
+                    bool isHull = outComms.Exists(c => c.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal));
+                    var reqArr = JsonNode.NewArray();
+                    reqArr.AsArray().Add(JsonNode.FromString(isHull ? "tacsim.yard" : "tacsim.works"));
+                    defObj["requires"] = reqArr;
+                    fixedCount++;
+                }
+
+                int rawWu = def.Int("work_units", 0);
+                if (rawWu <= 0 || outlierIds.Contains(kv.Key))
+                {
+                    var econ = TacSimComponentStudioModel.ComputeRecipeEconomics(def, goods);
+                    double baseVal = econ.GrossMarginCr > 0.0 ? econ.GrossMarginCr : econ.OutputValueCr;
+                    int nextWu = baseVal > 0.0 ? Math.Max(1, (int)Math.Round(baseVal / Math.Max(10.0, targetCrPerHour))) : 1;
+                    if (nextWu != rawWu)
+                    {
+                        defObj["work_units"] = JsonNode.FromLong(nextWu);
+                        fixedCount++;
+                    }
+                }
+            }
+
+            return fixedCount > 0 ? next : doc;
         }
     }
 }

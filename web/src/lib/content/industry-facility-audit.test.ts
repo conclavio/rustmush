@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import type { GoodCatalogEntry } from "./store";
-import { auditIndustryPack, rebalanceRecipeWorkUnits } from "./industry-facility-audit";
+import {
+  auditIndustryPack,
+  rebalanceRecipeWorkUnits,
+  repairIndustryPack,
+} from "./industry-facility-audit";
 
 const GOODS: GoodCatalogEntry[] = [
   {
@@ -94,5 +98,40 @@ describe("industry-facility-audit", () => {
     expect(nextWorkUnits).toBeGreaterThan(10);
     const after = auditIndustryPack(updated, GOODS);
     expect(after.outlierCount).toBe(0);
+  });
+
+  it("flags duplicate I/O lines, zero work_units, invalid output_lots, and heals the pack in one click", () => {
+    const brokenPack: JsonValue = {
+      manifest: { id: "tacsim.industry.recipes", version: 5, kind: "rules_definition" },
+      entries: {
+        sloppy_smelt: {
+          kind: "recipe",
+          def: {
+            label: "Sloppy Smelt",
+            output_lots: "invalid_mode",
+            requires: [],
+            work_units: 0,
+            inputs: [
+              { commodity: "carbon_ore", units: 2 },
+              { commodity: "carbon_ore", units: 2 },
+            ],
+            outputs: [{ commodity: "structural_alloys", units: 2 }],
+          },
+        },
+      },
+    };
+    const before = auditIndustryPack(brokenPack, GOODS);
+    const codes = new Set(before.findings.map((f) => f.code));
+    expect(codes.has("NON_POSITIVE_WORK_UNITS")).toBe(true);
+    expect(codes.has("DUPLICATE_RECIPE_IO")).toBe(true);
+    expect(codes.has("INVALID_OUTPUT_LOTS")).toBe(true);
+    expect(codes.has("MISSING_FACILITY_REQ")).toBe(true);
+
+    const { doc: healed, fixedCount } = repairIndustryPack(brokenPack, GOODS, 120);
+    expect(fixedCount).toBeGreaterThanOrEqual(4);
+    const after = auditIndustryPack(healed, GOODS);
+    expect(after.errorCount).toBe(0);
+    expect(after.warningCount).toBe(0);
+    expect(after.balanceScore).toBe(100);
   });
 });

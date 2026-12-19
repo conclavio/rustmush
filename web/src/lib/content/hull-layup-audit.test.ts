@@ -164,4 +164,43 @@ describe("auditHullLayupPack & repairHullLayupPack", () => {
     expect(after.rows.find((r) => r.entryId === "dray")?.workUnits).toBe(288);
     expect(after.rows.find((r) => r.entryId === "biped_mk1")?.yardTier).toBe("heavy");
   });
+
+  it("treats legacy armour-class biped units as walkers, catches duplicate inputs & zero work_units, and repairs them", () => {
+    const legacyBipedUnits: UnitCatalogEntry[] = [
+      makeUnit("biped_mk1", "armour", 0, false),
+    ];
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.industry.hulls", version: 3 },
+      entries: {
+        biped_mk1: {
+          kind: "recipe",
+          def: {
+            label: "Mk1 biped hull",
+            output_lots: "each",
+            inputs: [
+              { commodity: "structural_alloys", units: 20 },
+              { commodity: "structural_alloys", units: 14 },
+              { commodity: "industrial_parts", units: 15 },
+            ],
+            outputs: [{ commodity: "tacsim.hull_kit.biped_mk1", units: 1 }],
+            requires: ["tacsim.yard", "tacsim.yard.heavy"],
+            work_units: 0,
+          },
+        },
+      },
+    };
+    const before = auditHullLayupPack(doc, legacyBipedUnits, sampleGoods);
+    expect(before.rows[0]?.unitClass).toBe("walker");
+    expect(before.rows[0]?.expectedSharePct).toBe(70);
+    expect(before.findings.some((f) => f.code === "DUPLICATE_INPUT_COMMODITY")).toBe(true);
+    expect(before.findings.some((f) => f.code === "NON_POSITIVE_WORK_UNITS")).toBe(true);
+
+    const { doc: fixedDoc, fixedCount } = repairHullLayupPack(doc, legacyBipedUnits);
+    expect(fixedCount).toBe(2);
+    const after = auditHullLayupPack(fixedDoc, legacyBipedUnits, sampleGoods);
+    expect(after.errorCount).toBe(0);
+    expect(after.warningCount).toBe(0);
+    expect(after.rows[0]?.workUnits).toBe(48);
+    expect(after.rows[0]?.alloysT).toBe(34);
+  });
 });

@@ -83,6 +83,7 @@ export interface RelayNetworkReport {
   totalCoveredRooms: number;
   distinctStations: number;
   singlePointOfFailureNode: string | null;
+  articulationNodes: string[];
   warnings: string[];
 }
 
@@ -140,6 +141,7 @@ export function analyzeGovernedHardware(
 
     const rawLines = Array.isArray(rawChain[i]) ? (rawChain[i] as unknown[]) : [];
     const dieChain: DieChainLine[] = [];
+    const seenGoods = new Set<string>();
     let materialCostCr = 0;
     for (const item of rawLines) {
       if (!isRecord(item)) continue;
@@ -150,6 +152,13 @@ export function analyzeGovernedHardware(
       const lineTotalCr = unitPriceCr * units;
       materialCostCr += lineTotalCr;
       dieChain.push({ good, units, unitPriceCr, lineTotalCr, known });
+      if (good) {
+        if (seenGoods.has(good)) {
+          warnings.push(`${CLASS_LABELS[i]} die chain repeats commodity "${good}".`);
+        } else {
+          seenGoods.add(good);
+        }
+      }
       if (goods.length > 0 && !known && good) {
         warnings.push(`${CLASS_LABELS[i]} die chain references unknown commodity "${good}".`);
       }
@@ -186,6 +195,12 @@ export function analyzeGovernedHardware(
 
   if (tiers[1]!.coreMinor <= tiers[0]!.coreMinor || tiers[2]!.coreMinor <= tiers[1]!.coreMinor) {
     warnings.push("Core tier prices are not strictly increasing across Classes I -> II -> III.");
+  }
+  if (tiers[1]!.monthlyDies > tiers[0]!.monthlyDies || tiers[2]!.monthlyDies > tiers[1]!.monthlyDies) {
+    warnings.push("Monthly die quotas increase on a higher hardware class (expected Class I >= II >= III).");
+  }
+  if (integrationPermille < 0 || integrationPermille > 1000) {
+    warnings.push(`Integration markup (${integrationPermille} permille) must lie in 0..1000.`);
   }
 
   return {
@@ -284,6 +299,129 @@ export function mutateDieChainLine(
   return clone as JsonValue;
 }
 
+/**
+ * 1-click deterministic repair for `hardware_catalogue` and `hardware_recipe`
+ * entries: clamps integration permille, merges duplicate die-chain goods,
+ * restores positive descending monthly_dies, enforces positive-margin strictly
+ * increasing core_minor across Classes I -> II -> III, and fixes hardware_recipe
+ * non-decreasing work_units.
+ */
+export function repairGovernedHardware(
+  doc: JsonValue,
+  entryId: string,
+  goods: GoodCatalogEntry[] = [],
+): { doc: JsonValue; fixedCount: number } {
+  if (!isRecord(doc) || !isRecord(doc.entries)) return { doc, fixedCount: 0 };
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = clone.entries as Record<string, Record<string, unknown>>;
+  const entry = entries[entryId];
+  if (!entry || !isRecord(entry.def)) return { doc, fixedCount: 0 };
+
+  const kind = String(entry.kind ?? "");
+  const def = entry.def;
+  let fixedCount = 0;
+
+  if (kind === "hardware_recipe") {
+    const wu = readThreeNumbers(def.work_units, [1, 2, 4]);
+    const nextWu: [number, number, number] = [
+      Math.max(1, Math.round(wu[0])),
+      Math.max(1, Math.round(wu[1])),
+      Math.max(1, Math.round(wu[2])),
+    ];
+    if (nextWu[1] < nextWu[0]) nextWu[1] = nextWu[0];
+    if (nextWu[2] < nextWu[1]) nextWu[2] = nextWu[1];
+    if (nextWu[0] !== wu[0] || nextWu[1] !== wu[1] || nextWu[2] !== wu[2]) {
+      def.work_units = nextWu;
+      fixedCount++;
+    }
+    return { doc: fixedCount > 0 ? (clone as JsonValue) : doc, fixedCount };
+  }
+
+  if (kind !== "hardware_catalogue") return { doc, fixedCount: 0 };
+
+  const scale = typeof def.scale === "number" && def.scale >= 0 ? def.scale : 2;
+  const divisor = Math.pow(10, scale);
+  const prices = priceLookup(goods);
+
+  // 1. Clamp integration_permille
+  const rawPerm = Number(def.integration_permille ?? 100);
+  const clampedPerm = Math.max(0, Math.min(1000, Math.round(rawPerm)));
+  if (clampedPerm !== rawPerm) {
+    def.integration_permille = clampedPerm;
+    fixedCount++;
+  }
+
+  // 2. Merge duplicate commodities inside each class die_chain
+  const rawChain = Array.isArray(def.die_chain) ? def.die_chain : [];
+  const nextChain: Array<Array<{ good: string; units: number }>> = [[], [], []];
+  const matCostsCr = [0, 0, 0];
+  let chainChanged = false;
+  for (let i = 0; i < 3; i++) {
+    const rawLines = Array.isArray(rawChain[i]) ? (rawChain[i] as unknown[]) : [];
+    const byGood = new Map<string, number>();
+    for (const item of rawLines) {
+      if (!isRecord(item)) {
+        chainChanged = true;
+        continue;
+      }
+      const g = String(item.good ?? "").trim();
+      const u = Math.max(1, Math.round(Number(item.units ?? 1)));
+      if (!g) {
+        chainChanged = true;
+        continue;
+      }
+      if (byGood.has(g) || Number(item.units ?? 1) !== u) chainChanged = true;
+      byGood.set(g, (byGood.get(g) ?? 0) + u);
+    }
+    const merged = [...byGood.entries()].map(([good, units]) => ({ good, units }));
+    nextChain[i] = merged;
+    let cost = 0;
+    for (const line of merged) {
+      cost += (prices.get(line.good) ?? 0) * line.units;
+    }
+    matCostsCr[i] = cost;
+  }
+  if (chainChanged) {
+    def.die_chain = nextChain;
+    fixedCount++;
+  }
+
+  // 3. Enforce positive, non-increasing monthly_dies (Class I >= II >= III >= 1)
+  const rawDies = readThreeNumbers(def.monthly_dies, [64, 16, 4]);
+  const nextDies: [number, number, number] = [
+    Math.max(1, Math.round(rawDies[0])),
+    Math.max(1, Math.round(rawDies[1])),
+    Math.max(1, Math.round(rawDies[2])),
+  ];
+  if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];
+  if (nextDies[2] > nextDies[1]) nextDies[1] = nextDies[2];
+  if (nextDies[1] > nextDies[0]) nextDies[0] = nextDies[1];
+  if (nextDies[0] !== rawDies[0] || nextDies[1] !== rawDies[1] || nextDies[2] !== rawDies[2]) {
+    def.monthly_dies = nextDies;
+    fixedCount++;
+  }
+
+  // 4. Enforce positive margin (>= 1.2x material cost) & strictly increasing core_minor
+  const rawCores = readThreeNumbers(def.core_minor, [300_000, 800_000, 2_500_000]);
+  const nextCores: [number, number, number] = [
+    Math.max(100, Math.round(rawCores[0])),
+    Math.max(100, Math.round(rawCores[1])),
+    Math.max(100, Math.round(rawCores[2])),
+  ];
+  for (let i = 0; i < 3; i++) {
+    const minForMargin = Math.ceil(matCostsCr[i]! * 1.2 * divisor);
+    if (nextCores[i]! < minForMargin) nextCores[i] = minForMargin;
+  }
+  if (nextCores[1] <= nextCores[0]) nextCores[1] = nextCores[0] + Math.max(10_000, Math.round(nextCores[0] * 0.5));
+  if (nextCores[2] <= nextCores[1]) nextCores[2] = nextCores[1] + Math.max(10_000, Math.round(nextCores[1] * 0.5));
+  if (nextCores[0] !== rawCores[0] || nextCores[1] !== rawCores[1] || nextCores[2] !== rawCores[2]) {
+    def.core_minor = nextCores;
+    fixedCount++;
+  }
+
+  return { doc: fixedCount > 0 ? (clone as JsonValue) : doc, fixedCount };
+}
+
 /** Build a 2D SVG hub-and-spoke topology layout & link-budget report for a `relay_network` def. */
 export function analyzeRelayNetwork(
   def: Record<string, unknown>,
@@ -315,6 +453,7 @@ export function analyzeRelayNetwork(
   let totalBandwidth = 0;
   const warnings: string[] = [];
 
+  const seenPairKeys = new Set<string>();
   for (const [pairId, raw] of Object.entries(rawPairs)) {
     if (!isRecord(raw)) continue;
     const cap = Math.max(0, Number(raw.capacity_units_per_ic_second ?? 0));
@@ -322,10 +461,19 @@ export function analyzeRelayNetwork(
     const halves = Array.isArray(raw.halves) ? raw.halves : [];
     const nodeA = isRecord(halves[0]) ? String(halves[0].node ?? "") : "";
     const nodeB = isRecord(halves[1]) ? String(halves[1].node ?? "") : "";
-    const broken = !nodeA || !nodeB || !rawNodes[nodeA] || !rawNodes[nodeB];
-    if (broken) {
+    const selfLoop = Boolean(nodeA && nodeA === nodeB);
+    const broken = !nodeA || !nodeB || !rawNodes[nodeA] || !rawNodes[nodeB] || selfLoop;
+    if (selfLoop) {
+      warnings.push(`Relay pair "${pairId}" loops node "${nodeA}" to itself.`);
+    } else if (broken) {
       warnings.push(`Relay pair "${pairId}" references missing endpoint ("${nodeA}" <-> "${nodeB}").`);
     } else {
+      const pairKey = nodeA < nodeB ? `${nodeA}::${nodeB}` : `${nodeB}::${nodeA}`;
+      if (seenPairKeys.has(pairKey)) {
+        warnings.push(`Relay pair "${pairId}" duplicates existing link between "${nodeA}" and "${nodeB}".`);
+      } else {
+        seenPairKeys.add(pairKey);
+      }
       degreeMap.set(nodeA, (degreeMap.get(nodeA) ?? 0) + 1);
       degreeMap.set(nodeB, (degreeMap.get(nodeB) ?? 0) + 1);
       bwMap.set(nodeA, (bwMap.get(nodeA) ?? 0) + cap);
@@ -434,25 +582,54 @@ export function analyzeRelayNetwork(
     };
   });
 
-  // Detect single point of failure (if hub node is sole bridge for >= 2 spoke nodes)
-  let singlePointOfFailureNode: string | null = null;
-  if (hubId && nodeIds.length >= 3) {
-    const remaining = nodeIds.filter((id) => id !== hubId);
+  // Detect all articulation points (single points of failure whose removal increases component count)
+  const countComponents = (excludedId: string | null): number => {
     const visited = new Set<string>();
-    const queue: string[] = remaining.length > 0 ? [remaining[0]!] : [];
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      if (visited.has(cur)) continue;
-      visited.add(cur);
-      for (const next of adjacency.get(cur) ?? []) {
-        if (next !== hubId && !visited.has(next)) queue.push(next);
+    let comps = 0;
+    for (const id of nodeIds) {
+      if (id === excludedId || visited.has(id)) continue;
+      if ((degreeMap.get(id) ?? 0) === 0) continue;
+      comps++;
+      const queue: string[] = [id];
+      visited.add(id);
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        for (const next of adjacency.get(cur) ?? []) {
+          if (next !== excludedId && !visited.has(next)) {
+            visited.add(next);
+            queue.push(next);
+          }
+        }
       }
     }
-    if (visited.size < remaining.length) {
-      singlePointOfFailureNode = hubId;
-      warnings.push(
-        `Hub "${hubId}" is a single point of failure (losing it partitions ${remaining.length} endpoints).`,
-      );
+    return comps;
+  };
+
+  const baseComponents = countComponents(null);
+  const articulationNodes: string[] = [];
+  if (nodeIds.length >= 3) {
+    for (const candidate of nodeIds) {
+      if ((degreeMap.get(candidate) ?? 0) < 2) continue;
+      if (countComponents(candidate) > baseComponents) {
+        articulationNodes.push(candidate);
+      }
+    }
+  }
+
+  let singlePointOfFailureNode: string | null = null;
+  if (hubId && articulationNodes.includes(hubId)) {
+    singlePointOfFailureNode = hubId;
+  } else if (articulationNodes.length > 0) {
+    singlePointOfFailureNode = articulationNodes[0]!;
+  }
+  if (singlePointOfFailureNode) {
+    warnings.push(
+      `Hub "${singlePointOfFailureNode}" is a single point of failure (losing it partitions ${nodeIds.length - 1} endpoints).`,
+    );
+  }
+  for (const extraSpof of articulationNodes) {
+    if (extraSpof !== singlePointOfFailureNode) {
+      warnings.push(`Relay node "${extraSpof}" is an additional bridge single point of failure.`);
     }
   }
 
@@ -464,6 +641,7 @@ export function analyzeRelayNetwork(
     totalCoveredRooms,
     distinctStations: allStations.size,
     singlePointOfFailureNode,
+    articulationNodes,
     warnings,
   };
 }

@@ -112,5 +112,67 @@ namespace TacSim.Tests
             StringAssert.Contains("Total Capacity: 14 u/s", view.TelemetryText);
             Object.DestroyImmediate(host);
         }
+
+        [Test]
+        public void MutateDieChainRepairHardwareAndDetectRelaySelfLoopsAndMultiSpof()
+        {
+            var goods = new List<StudioGoodEntry>
+            {
+                new StudioGoodEntry { Id = "instrument_boards", ReferenceMajor = 500.0 },
+                new StudioGoodEntry { Id = "strategic_ore", ReferenceMajor = 200.0 },
+            };
+            var brokenHw = JsonNode.Parse(@"{
+                ""entries"": {
+                    ""tacsim.hardware.catalogue"": {
+                        ""kind"": ""hardware_catalogue"",
+                        ""def"": {
+                            ""scale"": 2,
+                            ""tank_minor"": 10000000,
+                            ""core_minor"": [50000, 40000, 30000],
+                            ""integration_permille"": 1500,
+                            ""monthly_dies"": [0, 8, 16],
+                            ""die_chain"": [
+                                [{ ""good"": ""instrument_boards"", ""units"": 1 }],
+                                [{ ""good"": ""instrument_boards"", ""units"": 2 }],
+                                [{ ""good"": ""instrument_boards"", ""units"": 4 }]
+                            ]
+                        }
+                    },
+                    ""core_refit"": {
+                        ""kind"": ""hardware_recipe"",
+                        ""def"": { ""label"": ""Refit"", ""process"": ""refit"", ""work_units"": [4, 2, 0] }
+                    }
+                }
+            }");
+
+            var withDup = TacSimHardwareRelayModel.MutateDieChainLine(brokenHw, "tacsim.hardware.catalogue", 0, "add", -1, "instrument_boards", 1);
+            var badRep = TacSimHardwareRelayModel.AnalyzeGovernedHardware(withDup["entries"]["tacsim.hardware.catalogue"]["def"], goods);
+            Assert.GreaterOrEqual(badRep.Warnings.Count, 4);
+
+            var fixedCat = TacSimHardwareRelayModel.RepairGovernedHardware(withDup, "tacsim.hardware.catalogue", goods, out int c1);
+            Assert.GreaterOrEqual(c1, 4);
+            var postCat = TacSimHardwareRelayModel.AnalyzeGovernedHardware(fixedCat["entries"]["tacsim.hardware.catalogue"]["def"], goods);
+            Assert.AreEqual(0, postCat.Warnings.Count);
+
+            var fixedRec = TacSimHardwareRelayModel.RepairGovernedHardware(fixedCat, "core_refit", goods, out int c2);
+            Assert.AreEqual(1, c2);
+            var postRec = TacSimHardwareRelayModel.AnalyzeHardwareRecipe(fixedRec["entries"]["core_refit"]["def"]);
+            Assert.AreEqual(0, postRec.Warnings.Count);
+
+            var chainDef = JsonNode.Parse(@"{
+                ""operator_name"": ""Chain Net"",
+                ""nodes"": { ""a"": {}, ""b"": {}, ""c"": {}, ""d"": {} },
+                ""pairs"": {
+                    ""ab"": { ""capacity_units_per_ic_second"": 4, ""halves"": [{ ""node"": ""a"" }, { ""node"": ""b"" }] },
+                    ""bc"": { ""capacity_units_per_ic_second"": 4, ""halves"": [{ ""node"": ""b"" }, { ""node"": ""c"" }] },
+                    ""cd"": { ""capacity_units_per_ic_second"": 4, ""halves"": [{ ""node"": ""c"" }, { ""node"": ""d"" }] },
+                    ""self_a"": { ""capacity_units_per_ic_second"": 4, ""halves"": [{ ""node"": ""a"" }, { ""node"": ""a"" }] }
+                }
+            }");
+            var chainRep = TacSimHardwareRelayModel.AnalyzeRelayNetwork(chainDef);
+            CollectionAssert.AreEqual(new[] { "b", "c" }, chainRep.ArticulationNodes);
+            Assert.IsTrue(chainRep.Warnings.Exists(w => w.Contains("loops node")));
+            Assert.AreEqual(1, chainRep.Nodes.Find(n => n.Id == "a").Degree);
+        }
     }
 }

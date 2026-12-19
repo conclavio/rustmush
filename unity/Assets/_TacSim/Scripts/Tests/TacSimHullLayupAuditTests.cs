@@ -120,5 +120,47 @@ namespace TacSim.Tests
             Assert.AreEqual(0, after.WarningCount);
             Assert.AreEqual(100, after.HealthScore);
         }
+
+        [Test]
+        public void LegacyArmourBipedResolvesWalkerAndDuplicateInputsRepairCleanly()
+        {
+            var units = new List<StudioUnitCatalogEntry>
+            {
+                new StudioUnitCatalogEntry { UnitId = "tacsim.unit.biped_mk1", UnitClass = "armour", DryMassT = 0.0 },
+            };
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3 },
+                ""entries"": {
+                    ""biped_mk1"": {
+                        ""kind"": ""recipe"",
+                        ""def"": {
+                            ""label"": ""Mk1 biped hull"",
+                            ""output_lots"": ""each"",
+                            ""inputs"": [
+                                { ""commodity"": ""structural_alloys"", ""units"": 20 },
+                                { ""commodity"": ""structural_alloys"", ""units"": 14 },
+                                { ""commodity"": ""industrial_parts"", ""units"": 15 }
+                            ],
+                            ""outputs"": [{ ""commodity"": ""tacsim.hull_kit.biped_mk1"", ""units"": 1 }],
+                            ""requires"": [""tacsim.yard"", ""tacsim.yard.heavy""],
+                            ""work_units"": 0
+                        }
+                    }
+                }
+            }");
+
+            var before = TacSimHullLayupAuditModel.Audit(doc, units, SampleGoods());
+            Assert.AreEqual("walker", before.Rows[0].UnitClass);
+            Assert.AreEqual(70, before.Rows[0].ExpectedSharePct);
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "DUPLICATE_INPUT_COMMODITY"));
+            Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_WORK_UNITS"));
+
+            var repaired = TacSimHullLayupAuditModel.Repair(doc, units, out int fixedCount);
+            Assert.AreEqual(2, fixedCount);
+            var after = TacSimHullLayupAuditModel.Audit(repaired, units, SampleGoods());
+            Assert.AreEqual(0, after.ErrorCount);
+            Assert.AreEqual(0, after.WarningCount);
+            Assert.AreEqual(48, after.Rows[0].WorkUnits);
+        }
     }
 }
