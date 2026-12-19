@@ -234,8 +234,8 @@ namespace TacSim.UI
             }
             sb.AppendLine($"Ship Interior: {_model.InteriorRooms.Count} room(s), {_model.InteriorExits.Count} hatch(es)  |  Checks: {(issues.Count == 0 ? "OK" : issues.Count + " issue(s): " + issues[0].Message)}");
             LastDuelResult = TacSimCombatDuelModel.SimulateUnitDuel(_model, _model.IsShip ? "corvette" : "line_tank", 1000.0, "front");
-            string ttk = LastDuelResult.TimeToKillS.HasValue ? $"{LastDuelResult.TimeToKillS.Value:0.#}s" : "n/a";
-            sb.AppendLine($"Duel @ 1000m vs {LastDuelResult.TargetLabel}: {LastDuelResult.TotalEffectiveDps:0.##} eff DPS  |  Est TTK {ttk}  |  {LastDuelResult.ThermalStatus}");
+            string ttk = LastDuelResult.TimeToKillS.HasValue ? $"{LastDuelResult.TimeToKillS.Value:0.#}s{(LastDuelResult.RunsDryBeforeKill ? " (dry)" : string.Empty)}" : "n/a";
+            sb.AppendLine($"Duel @ 1000m vs {LastDuelResult.TargetLabel}: {LastDuelResult.TotalArmorEffectiveDps:0.##}/{LastDuelResult.TotalEffectiveDps:0.##} arm/int DPS  |  Est TTK {ttk}  |  {LastDuelResult.ThermalStatus}");
             LastFleetBalanceReport = TacSimFleetBalanceModel.BuildReport(_fleetUnits, _model);
             sb.AppendLine($"Fleet Balance ({LastFleetBalanceReport.Rows.Count} units): {LastFleetBalanceReport.ActiveArmorPercentile}th class pct  |  Class median {LastFleetBalanceReport.ClassMedianArmor} ({LastFleetBalanceReport.ActiveVsClassMedianPct:+#;-#;0}%)  |  Anomalies: {LastFleetBalanceReport.AnomalyCount}");
             LastVulnerabilityReport = TacSimUnitVulnerabilityModel.Analyze(_doc);

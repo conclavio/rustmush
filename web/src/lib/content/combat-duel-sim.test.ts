@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  BEAM_ARMOR_MULTIPLIER,
+  facetArmorForUnit,
   simulateSpaceTorpedoScreen,
   simulateUnitDuel,
+  WEAPON_PRESETS,
 } from "./combat-duel-sim";
 import { buildNewUnitDraft } from "./studio-wizards";
 import { extractUnitShipModel } from "./unit-ship-editor";
@@ -51,5 +54,62 @@ describe("combat-duel-sim", () => {
     expect(hauler.leakerCount).toBe(1);
     expect(hauler.expectedHullDamage).toBe(180);
     expect(hauler.screenRating).toBe("Hauler Screen (Leaks)");
+  });
+
+  it("enforces Doc 49 CC.3 1/5th beam-vs-armor rule, maps left/right side facets, and detects ammo dry-out", () => {
+    const tankDraft = buildNewUnitDraft({
+      slug: "doc49_tank",
+      label: "Doc49 Tank",
+      archetype: "line_tank",
+    });
+    const tank = extractUnitShipModel(tankDraft.primary.doc)!;
+
+    // Side facet must resolve shipped left/right facets (250), not fall back to front (400)
+    expect(facetArmorForUnit(tank, "front")).toBe(400);
+    expect(facetArmorForUnit(tank, "side")).toBe(250);
+    expect(facetArmorForUnit(tank, "rear")).toBe(150);
+
+    const mirrorSide = simulateUnitDuel(tank, {
+      targetPresetId: "mirror",
+      rangeM: 800,
+      targetFacet: "side",
+    });
+    expect(mirrorSide.targetArmor).toBe(250);
+    const cannonThreat = mirrorSide.incomingThreats[0]!;
+    expect(cannonThreat.breachSideS!).toBeLessThan(cannonThreat.breachFrontS!);
+
+    // Beam weapon deals 1/5th damage against armor and full damage against internals (Doc 49 CC.3)
+    const laserTank = {
+      ...tank,
+      components: tank.components.map((c) =>
+        c.roleKind === "weapon" ? { ...c, refId: "tacsim.weapon.laser_mk1" } : c,
+      ),
+    };
+    const laserDuel = simulateUnitDuel(laserTank, {
+      targetPresetId: "line_tank",
+      rangeM: 600,
+      targetFacet: "front",
+    });
+    expect(laserDuel.weapons[0]?.delivery).toBe("beam");
+    expect(laserDuel.totalArmorEffectiveDps).toBeCloseTo(
+      laserDuel.totalEffectiveDps * BEAM_ARMOR_MULTIPLIER,
+      1,
+    );
+    expect(WEAPON_PRESETS["tacsim.weapon.cannon_105"]?.damagePerHit).toBe(120);
+
+    // 4-round missile rack (120s endurance) runs dry against a Heavy Tank at 2500m
+    const missileTank = {
+      ...tank,
+      components: tank.components.map((c) =>
+        c.roleKind === "weapon" ? { ...c, refId: "tacsim.weapon.missile_lr" } : c,
+      ),
+    };
+    const missileDuel = simulateUnitDuel(missileTank, {
+      targetPresetId: "heavy_mk1",
+      rangeM: 2500,
+      targetFacet: "front",
+    });
+    expect(missileDuel.weapons[0]?.ammoEnduranceS).toBe(120);
+    expect(missileDuel.runsDryBeforeKill).toBe(true);
   });
 });
