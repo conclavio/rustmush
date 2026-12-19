@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+import { fireEvent, render } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
+import type { JsonValue } from "$lib/proto";
+import { emptyCatalog } from "$lib/content/store";
+import CatalogStudio from "./CatalogStudio.svelte";
+
+const RELAY_SERVICE_DOC: JsonValue = {
+  policy: {
+    version: 1,
+    bytes_per_unit: 128,
+    short_message_bytes: 1024,
+    burst_units: 8,
+    standard_delay_s: 60,
+    deferred_min_s: 7200,
+    window_period_s: 86400,
+    window_start_s: 0,
+    window_duration_s: 3600,
+    aging_s: 300,
+  },
+  scandal_title: "The Exchange congestion board",
+  scandal_summary: "Delayed standard traffic.",
+  retail: { version: 1, standard_minor: 100, priority_minor: 500 },
+  billing: {
+    tariff: {
+      version: 1,
+      period_secs: 86400,
+      standard_minor: 2500,
+      priority_minor: 10000,
+      sovereign_minor: 50000,
+    },
+    governments: [
+      { port: "ceres_port", institution: "freeport_registry", government: "Ceres Freeport" },
+    ],
+  },
+};
+
+const CONDUCT_DOC: JsonValue = {
+  format: 1,
+  name: "safe_conduct.ground.v1",
+  escort: "tacsim.unit.line_tank",
+  carrier: "tacsim.unit.conduct_carrier",
+  core: "tacsim.core.line",
+  ground: "tacsim.arena.proving_ground",
+  cargo: {
+    compartment: "cargo",
+    limits: { "si.mass_kg": 2000, "si.volume_l": 4000 },
+    commodity: "metals",
+    quantity: 1,
+    grade: 50,
+  },
+  seeds: [2350, 2351],
+  maximum_ms: 120000,
+  cases: ["convoy", "blocked_route"],
+  escort_cases: ["convoy"],
+  transit_cases: ["convoy", "blocked_route"],
+};
+
+describe("CatalogStudio RelayService & ProvingConduct views", () => {
+  it("renders relay payload billing simulator and concession governments", () => {
+    const { getByText } = render(CatalogStudio, {
+      props: {
+        documentJson: RELAY_SERVICE_DOC,
+        catalog: emptyCatalog(),
+        onChange: vi.fn(),
+      },
+    });
+    expect(getByText(/Payload Billing & Burst Simulator/i)).toBeTruthy();
+    expect(getByText(/Ceres Freeport/i)).toBeTruthy();
+  });
+
+  it("renders safe-conduct role matrix and toggles role case assignment", async () => {
+    const onChange = vi.fn();
+    const { getByRole, getByText } = render(CatalogStudio, {
+      props: {
+        documentJson: CONDUCT_DOC,
+        catalog: emptyCatalog(),
+        onChange,
+      },
+    });
+    expect(getByText(/Safe-Conduct Role Coverage Matrix/i)).toBeTruthy();
+    await fireEvent.click(
+      getByRole("button", { name: /Toggle Escort case blocked_route/i }),
+    );
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+});

@@ -638,7 +638,19 @@ fn shipped_docs() -> Vec<DocSpec> {
             family: "component",
             bytes: crate::minds::content::linkdead_return_manifest_json(),
         },
-        // Frontier Raiders, Proving Ground Scenarios, and Space Picket Cast (PR 24)
+        DocSpec {
+            id: "minds/standard.rhai",
+            repo_path: "minds/standard.rhai",
+            family: "component",
+            bytes: crate::minds::STANDARD_RHAI,
+        },
+        DocSpec {
+            id: "minds/standard.json",
+            repo_path: "minds/standard.json",
+            family: "component",
+            bytes: crate::minds::STANDARD_MANIFEST_JSON,
+        },
+        // Frontier Raiders, Proving Ground Scenarios, Conduct Matrix, Relay Service & Space Picket Cast
         DocSpec {
             id: "field/raiders.json",
             repo_path: "field/raiders.json",
@@ -650,6 +662,18 @@ fn shipped_docs() -> Vec<DocSpec> {
             repo_path: "proving/scenarios.json",
             family: "component",
             bytes: include_str!("../content/proving/scenarios.json"),
+        },
+        DocSpec {
+            id: "proving/conduct.json",
+            repo_path: "proving/conduct.json",
+            family: "component",
+            bytes: include_str!("../content/proving/conduct.json"),
+        },
+        DocSpec {
+            id: "relays/service-v1.json",
+            repo_path: "relays/service-v1.json",
+            family: "component",
+            bytes: crate::relay_service::JSON,
         },
         DocSpec {
             id: "space/picket_cast.json",
@@ -2232,6 +2256,60 @@ fn validate_arena_entry(
     Ok(())
 }
 
+fn validate_proving_conduct(content: &Value) -> Result<(), String> {
+    let Some(obj) = content.as_object() else {
+        return Err("proving/conduct.json must be a JSON object".to_owned());
+    };
+    if obj.get("format").and_then(Value::as_u64) != Some(1) {
+        return Err("proving/conduct.json: `format` must be 1".to_owned());
+    }
+    for key in ["name", "escort", "carrier", "core", "ground"] {
+        if obj
+            .get(key)
+            .and_then(Value::as_str)
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            return Err(format!(
+                "proving/conduct.json: `{key}` must be a non-empty string"
+            ));
+        }
+    }
+    if obj.get("maximum_ms").and_then(Value::as_u64).unwrap_or(0) == 0 {
+        return Err("proving/conduct.json: `maximum_ms` must be > 0".to_owned());
+    }
+    let Some(seeds) = obj.get("seeds").and_then(Value::as_array) else {
+        return Err("proving/conduct.json: `seeds` must be an array".to_owned());
+    };
+    if seeds.is_empty() || !seeds.iter().all(Value::is_u64) {
+        return Err(
+            "proving/conduct.json: `seeds` must be a non-empty array of integers".to_owned(),
+        );
+    }
+    let Some(cases) = obj.get("cases").and_then(Value::as_array) else {
+        return Err("proving/conduct.json: `cases` must be an array".to_owned());
+    };
+    let case_set: BTreeSet<&str> = cases.iter().filter_map(Value::as_str).collect();
+    if case_set.is_empty() {
+        return Err("proving/conduct.json: `cases` must not be empty".to_owned());
+    }
+    for role_key in ["escort_cases", "transit_cases"] {
+        let Some(rc) = obj.get(role_key).and_then(Value::as_array) else {
+            return Err(format!(
+                "proving/conduct.json: `{role_key}` must be an array"
+            ));
+        };
+        for item in rc {
+            let name = item.as_str().unwrap_or("");
+            if !case_set.contains(name) {
+                return Err(format!(
+                    "proving/conduct.json: `{role_key}` references unknown case `{name}`"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn validate_proving_scenarios(content: &Value) -> Result<(), String> {
     let Some(obj) = content.as_object() else {
         return Err("proving/scenarios.json must be a JSON object".to_owned());
@@ -2368,6 +2446,30 @@ fn try_validate_encounter_table(
     if id == "proving/scenarios.json" || repo_path == "proving/scenarios.json" {
         return Some(
             validate_proving_scenarios(content)
+                .map_err(|e| vec![e])
+                .map(|()| CheckedDocument {
+                    pack: None,
+                    signed_doc: content.clone(),
+                    digest: Some(digest_hex()),
+                    cascade: Vec::new(),
+                }),
+        );
+    }
+    if id == "proving/conduct.json" || repo_path == "proving/conduct.json" {
+        return Some(
+            validate_proving_conduct(content)
+                .map_err(|e| vec![e])
+                .map(|()| CheckedDocument {
+                    pack: None,
+                    signed_doc: content.clone(),
+                    digest: Some(digest_hex()),
+                    cascade: Vec::new(),
+                }),
+        );
+    }
+    if id == "relays/service-v1.json" || repo_path == "relays/service-v1.json" {
+        return Some(
+            crate::relay_service::validate_json(encoded)
                 .map_err(|e| vec![e])
                 .map(|()| CheckedDocument {
                     pack: None,
@@ -5092,6 +5194,57 @@ mod tests {
                 }
             }
 
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn relay_service_conduct_and_standard_mind_load_and_validate()
+    -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            for doc_id in [
+                "relays/service-v1.json",
+                "proving/conduct.json",
+                "minds/standard.rhai",
+                "minds/standard.json",
+            ] {
+                let InvokeResult::ContentStudio(ContentStudioResponse::Document {
+                    repo_path,
+                    content,
+                    ..
+                }) = read_document(ctx, doc_id)
+                else {
+                    return Err(format!("expected Document for {doc_id}").into());
+                };
+                check_eq!(repo_path, doc_id);
+                let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                    refusals,
+                    digest,
+                    ..
+                }) = check_document(ctx, doc_id, content.clone(), false)
+                else {
+                    return Err(format!("expected Checked for {doc_id}").into());
+                };
+                check!(refusals.is_empty(), "{doc_id} refusals: {refusals:?}");
+                check!(digest.is_some());
+
+                // Inverted retail tariff must be refused on relays/service-v1.json
+                if doc_id == "relays/service-v1.json" {
+                    let mut broken = content;
+                    if let Some(retail) = broken.get_mut("retail").and_then(Value::as_object_mut) {
+                        retail.insert("standard_minor".into(), json!(900));
+                        retail.insert("priority_minor".into(), json!(100));
+                    }
+                    let InvokeResult::ContentStudio(ContentStudioResponse::Checked {
+                        refusals: bad_refusals,
+                        ..
+                    }) = check_document(ctx, doc_id, broken, false)
+                    else {
+                        return Err("expected Checked refusal for inverted relay tariff".into());
+                    };
+                    check!(!bad_refusals.is_empty());
+                }
+            }
             Ok(())
         })
     }

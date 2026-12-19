@@ -44,6 +44,7 @@
   import EncounterStudio from "./EncounterStudio.svelte";
   import ResolutionAmmoCorePlantStudio from "./ResolutionAmmoCorePlantStudio.svelte";
   import ArenaStudio from "./ArenaStudio.svelte";
+  import RelayServiceAndConductStudio from "./RelayServiceAndConductStudio.svelte";
 
   let {
     documentJson,
@@ -2473,6 +2474,8 @@
     </div>
   {:else if (shape === "raiders_table" || shape === "proving_scenarios" || shape === "picket_cast") && documentJson}
     <EncounterStudio {documentJson} {shape} {onChange} />
+  {:else if (shape === "relay_service" || shape === "proving_conduct") && documentJson}
+    <RelayServiceAndConductStudio {documentJson} {shape} {onChange} />
   {/if}
 </div>
 

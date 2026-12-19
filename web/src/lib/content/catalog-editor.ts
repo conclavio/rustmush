@@ -18,6 +18,8 @@ export type ComponentDocShape =
   | "raiders_table"
   | "proving_scenarios"
   | "picket_cast"
+  | "relay_service"
+  | "proving_conduct"
   | "unknown";
 
 export interface WeaponBandPreview {
@@ -194,6 +196,23 @@ export function detectComponentDocShape(doc: JsonValue | null): ComponentDocShap
     typeof root.raider === "object"
   ) {
     return "picket_cast";
+  }
+  if (
+    root.policy &&
+    root.retail &&
+    root.billing &&
+    typeof root.policy === "object" &&
+    typeof root.retail === "object" &&
+    typeof root.billing === "object"
+  ) {
+    return "relay_service";
+  }
+  if (
+    Array.isArray(root.cases) &&
+    Array.isArray(root.escort_cases) &&
+    Array.isArray(root.transit_cases)
+  ) {
+    return "proving_conduct";
   }
   return "unknown";
 }

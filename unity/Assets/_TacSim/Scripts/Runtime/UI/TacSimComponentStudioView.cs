@@ -59,6 +59,8 @@ namespace TacSim.UI
         public StudioAmmunitionAnalysis LastAmmunitionAnalysis { get; private set; }
         public StudioComputeCoreAnalysis LastComputeCoreAnalysis { get; private set; }
         public StudioArenaReport LastArenaReport { get; private set; }
+        public StudioRelayServiceReport LastRelayServiceReport { get; private set; }
+        public StudioProvingConductReport LastProvingConductReport { get; private set; }
         public StudioPowerPlantAnalysis LastPowerPlantAnalysis { get; private set; }
 
         public TacSimComponentStudioView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
@@ -123,6 +125,12 @@ namespace TacSim.UI
                     break;
                 case ComponentDocShape.PicketCast:
                     RenderPicketCast(bars);
+                    break;
+                case ComponentDocShape.RelayService:
+                    RenderRelayService(bars);
+                    break;
+                case ComponentDocShape.ProvingConduct:
+                    RenderProvingConduct(bars);
                     break;
                 default:
                     if (_headerText != null) _headerText.text = "Component Document";
@@ -507,6 +515,35 @@ namespace TacSim.UI
                 bars.Add((a.Key, (float)Math.Min(1.0, a.SpeedMs / 40.0), $"{a.SpeedMs:0.#} m/s | {a.Doctrine} ({(a.DigestValid ? "OK" : "BAD SHA")})", a.DigestValid ? new Color(0.24f, 0.74f, 0.42f) : new Color(0.84f, 0.25f, 0.25f)));
             }
             _detailText.text = rep.Warnings.Count > 0 ? string.Join("\n", rep.Warnings) : "All actor and drone doctrine SHA-256 digests are valid.";
+            SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+        }
+
+        private void RenderRelayService(List<(string label, float pct, string value, Color color)> bars)
+        {
+            var rep = TacSimRelayConductModel.AnalyzeRelayService(_doc);
+            LastRelayServiceReport = rep;
+            _headerText.text = $"Relay Service Tariff & Congestion Policy ({rep.GovernmentCount} govs)";
+            _telemetryText.text = $"Unit: {rep.BytesPerUnit} B  |  Burst: {rep.BurstUnits} u  |  Duty: {rep.WindowDutyCyclePct:0.##}%  |  Retail: {rep.RetailStandardCr:0.##} / {rep.RetailPriorityCr:0.##} cr";
+            _chartTitleText.text = "RELAY BILLING TARIFF LADDER (CREDITS / PERIOD)";
+            double maxTariff = Math.Max(1.0, rep.BillingSovereignCr);
+            bars.Add(("Standard", (float)(rep.BillingStandardCr / maxTariff), $"{rep.BillingStandardCr:0.##} cr", new Color(0.28f, 0.62f, 0.94f)));
+            bars.Add(("Priority", (float)(rep.BillingPriorityCr / maxTariff), $"{rep.BillingPriorityCr:0.##} cr", new Color(0.84f, 0.56f, 0.20f)));
+            bars.Add(("Sovereign", 1f, $"{rep.BillingSovereignCr:0.##} cr", new Color(0.68f, 0.42f, 0.92f)));
+            _detailText.text = rep.Warnings.Count > 0 ? string.Join("\n", rep.Warnings) : "All relay SLA and tariff invariants passed.";
+            SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+        }
+
+        private void RenderProvingConduct(List<(string label, float pct, string value, Color color)> bars)
+        {
+            var rep = TacSimRelayConductModel.AnalyzeProvingConduct(_doc);
+            LastProvingConductReport = rep;
+            _headerText.text = $"Safe-Conduct Proving Matrix ({rep.Name})";
+            _telemetryText.text = $"Escort: {rep.EscortUnit}  |  Carrier: {rep.CarrierUnit}  |  Seeds: {rep.SeedCount} ({rep.MaximumS}s cap)";
+            _chartTitleText.text = "ROLE COVERAGE ACROSS PROVING CASES";
+            float denom = Math.Max(1, rep.TotalCases);
+            bars.Add(("Escort Role", rep.EscortCount / denom, $"{rep.EscortCount} / {rep.TotalCases} cases", new Color(0.24f, 0.74f, 0.42f)));
+            bars.Add(("Transit Role", rep.TransitCount / denom, $"{rep.TransitCount} / {rep.TotalCases} cases", new Color(0.28f, 0.62f, 0.94f)));
+            _detailText.text = rep.Warnings.Count > 0 ? string.Join("\n", rep.Warnings) : "All safe-conduct cases covered with valid seeds.";
             SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
         }
 

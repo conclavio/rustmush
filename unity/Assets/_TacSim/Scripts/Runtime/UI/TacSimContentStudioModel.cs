@@ -30,7 +30,9 @@ namespace TacSim.UI
         CabTemplates = 7,
         RaidersTable = 8,
         ProvingScenarios = 9,
-        PicketCast = 10
+        PicketCast = 10,
+        RelayService = 11,
+        ProvingConduct = 12
     }
 
     public sealed class StudioPortEntry
@@ -1738,6 +1740,10 @@ namespace TacSim.UI
                 return ComponentDocShape.ProvingScenarios;
             if (doc["corvette"].IsObject && doc["raider"].IsObject && doc["interdictor"].IsObject)
                 return ComponentDocShape.PicketCast;
+            if (doc["policy"].IsObject && doc["retail"].IsObject && doc["billing"].IsObject)
+                return ComponentDocShape.RelayService;
+            if (doc["cases"].IsArray && doc["escort_cases"].IsArray && doc["transit_cases"].IsArray)
+                return ComponentDocShape.ProvingConduct;
             return ComponentDocShape.Unknown;
         }
 
