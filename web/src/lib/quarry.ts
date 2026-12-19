@@ -869,3 +869,119 @@ export function summarizeRigFleetStatus(
 
   return { cards, bySlot, inactiveAlerts };
 }
+
+// ── Wave NC: Multi-Rig Fleet Triage Posture & Priority Action ────────────────
+
+export interface GroundRigFleetTriageAction {
+  kind: "recover" | "unload" | "launch";
+  rigSlot: number;
+  label: string;
+  command: string;
+  tone: "danger" | "warn" | "launch";
+}
+
+export interface GroundRigFleetTriageSummary {
+  totalCount: number;
+  onGroundCount: number;
+  inBayCount: number;
+  drillingCount: number;
+  hopperFullCount: number;
+  lowBatteryCount: number;
+  allClear: boolean;
+  statusSummary: string;
+  nextAction: GroundRigFleetTriageAction | null;
+}
+
+export function summarizeGroundRigFleetTriage(
+  rigs: readonly SiteRig[] | null | undefined,
+): GroundRigFleetTriageSummary | null {
+  if (!rigs || rigs.length < 2) return null;
+
+  let onGroundCount = 0;
+  let inBayCount = 0;
+  let drillingCount = 0;
+  let hopperFullCount = 0;
+  let lowBatteryCount = 0;
+
+  let lowBatPick: { slot: number; chargePct: number } | null = null;
+  let fullPick: { slot: number; loadedT: number } | null = null;
+  let bayPickSlot: number | null = null;
+
+  for (const r of rigs) {
+    const onGround = r.cell !== null;
+    if (onGround) onGroundCount++;
+    else inBayCount++;
+
+    if (r.run !== null || (r.plan !== null && r.plan.state === "live")) {
+      drillingCount++;
+    }
+
+    const chargePct =
+      typeof r.charge_pct === "number" && Number.isFinite(r.charge_pct)
+        ? Math.max(0, Math.min(100, Math.round(r.charge_pct)))
+        : 100;
+    const { loadedT, capT } = parseRigHopperLoad(r.hopper);
+    const isHopperFull = capT > 0 && loadedT >= capT;
+    const isLowBattery = chargePct <= 25;
+
+    if (onGround && isHopperFull) {
+      hopperFullCount++;
+      if (!fullPick) fullPick = { slot: r.slot, loadedT };
+    }
+    if (onGround && isLowBattery) {
+      lowBatteryCount++;
+      if (!lowBatPick || chargePct < lowBatPick.chargePct) {
+        lowBatPick = { slot: r.slot, chargePct };
+      }
+    }
+    if (!onGround && bayPickSlot === null) {
+      bayPickSlot = r.slot;
+    }
+  }
+
+  let nextAction: GroundRigFleetTriageAction | null = null;
+  if (lowBatPick) {
+    nextAction = {
+      kind: "recover",
+      rigSlot: lowBatPick.slot,
+      label: `Recover Rig #${lowBatPick.slot} (${lowBatPick.chargePct}%)`,
+      command: rigPrefill(lowBatPick.slot, "recover go"),
+      tone: "danger",
+    };
+  } else if (fullPick) {
+    nextAction = {
+      kind: "unload",
+      rigSlot: fullPick.slot,
+      label: `Unload Rig #${fullPick.slot} (${fullPick.loadedT}t)`,
+      command: rigPrefill(fullPick.slot, "unload go"),
+      tone: "warn",
+    };
+  } else if (bayPickSlot !== null) {
+    nextAction = {
+      kind: "launch",
+      rigSlot: bayPickSlot,
+      label: `Launch Rig #${bayPickSlot} (In Bay)`,
+      command: rigPrefill(bayPickSlot, "launch go"),
+      tone: "launch",
+    };
+  }
+
+  const parts: string[] = [`${onGroundCount} On Ground`];
+  if (inBayCount > 0) parts.push(`${inBayCount} In Bay`);
+  if (drillingCount > 0) parts.push(`${drillingCount} Drilling`);
+  if (hopperFullCount > 0) parts.push(`${hopperFullCount} Full`);
+  if (lowBatteryCount > 0) parts.push(`${lowBatteryCount} Low Bat`);
+  if (!nextAction) parts.push("All Clear");
+
+  return {
+    totalCount: rigs.length,
+    onGroundCount,
+    inBayCount,
+    drillingCount,
+    hopperFullCount,
+    lowBatteryCount,
+    allClear: nextAction === null,
+    statusSummary: `Fleet (${rigs.length}): ${parts.join(" · ")}`,
+    nextAction,
+  };
+}
