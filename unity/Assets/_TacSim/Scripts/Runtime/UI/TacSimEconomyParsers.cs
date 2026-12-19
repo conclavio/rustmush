@@ -182,6 +182,8 @@ namespace TacSim.UI
         public string Summary = string.Empty;
         public string StateText = string.Empty;
         public bool IsOpen;
+        public int Quantity;
+        public long TotalMinor;
         public string AcceptCommand = string.Empty;
     }
 
@@ -1429,14 +1431,29 @@ namespace TacSim.UI
                     if (qm.Success)
                     {
                         string id = qm.Groups[1].Value;
+                        string summary = qm.Groups[2].Value.Trim();
                         string state = qm.Groups[3].Value.Trim();
                         bool isOpen = state.StartsWith("open", StringComparison.OrdinalIgnoreCase);
+                        int parsedQty = 0;
+                        var qtyM = Regex.Match(summary, @"^(\d+)");
+                        if (qtyM.Success)
+                            int.TryParse(qtyM.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedQty);
+                        long totalMinor = 0L;
+                        var eqM = Regex.Match(summary, @"=\s*([0-9,]+(?:\.[0-9]+)?)");
+                        if (eqM.Success &&
+                            double.TryParse(eqM.Groups[1].Value.Replace(",", string.Empty), NumberStyles.Float, CultureInfo.InvariantCulture, out double totCr) &&
+                            totCr > 0.0)
+                        {
+                            totalMinor = (long)Math.Round(totCr * 100.0);
+                        }
                         var qCard = new ParsedOpenQuoteCard
                         {
                             QuoteId = id,
-                            Summary = qm.Groups[2].Value.Trim(),
+                            Summary = summary,
                             StateText = state,
                             IsOpen = isOpen,
+                            Quantity = parsedQty,
+                            TotalMinor = totalMinor,
                             AcceptCommand = $"+market/accept #{id}"
                         };
                         if (quotesById.TryGetValue(id, out int idx)) desk.Quotes[idx] = qCard;

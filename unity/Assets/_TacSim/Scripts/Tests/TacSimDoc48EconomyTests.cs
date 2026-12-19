@@ -6070,5 +6070,71 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNR_OpenBuyerQuotesAffordabilityAuditAndTwoClickBatchAccept()
+        {
+            var rootGo = new GameObject("WaveNROpenQuotesAuditTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                // 1. Balance 1500cr with two open quotes totaling 1800cr (1000cr + 800cr) -> flags Short 300.00cr and disables batch Accept All
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 150000
+                }"));
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
+                {
+                    "#701 10 × 100.00cr = 1000.00cr — open (expires in 15m)",
+                    "#702 8 × 100.00cr = 800.00cr — open (expires in 12m)",
+                    "#703 5 × 50.00cr = 250.00cr — expired"
+                });
+
+                Assert.AreEqual(3, hud.EconomyPanels.ParsedOpenQuoteCount);
+                Assert.AreEqual(2, hud.EconomyPanels.OpenQuotesBatchCountSnapshot);
+                Assert.AreEqual(180000L, hud.EconomyPanels.OpenQuotesTotalMinorSnapshot);
+                StringAssert.Contains("Open Quotes (2): Total 1800.00cr · Short 300.00cr (1500.00cr avail)", hud.EconomyPanels.OpenQuotesAuditSummarySnapshot);
+                Assert.IsFalse(hud.EconomyPanels.IsAcceptAllQuotesInteractable);
+                Assert.AreEqual("SHORT CREDITS", hud.EconomyPanels.AcceptAllQuotesLabelSnapshot);
+                Assert.IsFalse(hud.EconomyPanels.TriggerAcceptAllOpenQuotesForTests());
+                Assert.AreEqual(0, emitted.Count);
+
+                // 2. Balance 2500cr -> all affordable; 2-click armed batch Accept All arms on click 1 and emits both +market/accept commands on click 2
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 250000
+                }"));
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
+                {
+                    "#701 10 × 100.00cr = 1000.00cr — open (expires in 15m)",
+                    "#702 8 × 100.00cr = 800.00cr — open (expires in 12m)"
+                });
+
+                StringAssert.Contains("Open Quotes (2): Total 1800.00cr · All Affordable (2500.00cr avail)", hud.EconomyPanels.OpenQuotesAuditSummarySnapshot);
+                Assert.IsTrue(hud.EconomyPanels.IsAcceptAllQuotesInteractable);
+                Assert.AreEqual("ACCEPT ALL (2)", hud.EconomyPanels.AcceptAllQuotesLabelSnapshot);
+                Assert.IsFalse(hud.EconomyPanels.IsAcceptAllQuotesArmed);
+
+                Assert.IsFalse(hud.EconomyPanels.TriggerAcceptAllOpenQuotesForTests());
+                Assert.AreEqual(0, emitted.Count);
+                Assert.IsTrue(hud.EconomyPanels.IsAcceptAllQuotesArmed);
+                Assert.AreEqual("CONFIRM ACCEPT (2)", hud.EconomyPanels.AcceptAllQuotesLabelSnapshot);
+
+                Assert.IsTrue(hud.EconomyPanels.TriggerAcceptAllOpenQuotesForTests());
+                Assert.AreEqual(2, emitted.Count);
+                Assert.AreEqual("+market/accept #701", emitted[0]);
+                Assert.AreEqual("+market/accept #702", emitted[1]);
+                Assert.IsFalse(hud.EconomyPanels.IsAcceptAllQuotesArmed);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

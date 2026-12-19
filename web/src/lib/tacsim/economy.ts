@@ -2190,6 +2190,8 @@ export interface ParsedOpenQuoteCard {
   summary: string;
   stateText: string;
   isOpen: boolean;
+  quantity: number;
+  totalMinor: number;
   acceptCommand: string;
 }
 
@@ -2347,12 +2349,25 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
       const qm = OPEN_QUOTE_ROW_RE.exec(line);
       if (qm && qm[1] && qm[2] && qm[3]) {
         const id = qm[1];
+        const summary = qm[2].trim();
         const stateText = qm[3].trim();
+        const qtyM = /^(\d+)/.exec(summary);
+        const quantity = qtyM && qtyM[1] ? Number.parseInt(qtyM[1], 10) : 0;
+        const eqM = /=\s*([0-9,]+(?:\.[0-9]+)?)/.exec(summary);
+        let totalMinor = 0;
+        if (eqM && eqM[1]) {
+          const parsedCr = Number.parseFloat(eqM[1].replace(/,/g, ""));
+          if (Number.isFinite(parsedCr) && parsedCr > 0) {
+            totalMinor = Math.round(parsedCr * 100);
+          }
+        }
         quotesById.set(id, {
           quoteId: id,
-          summary: qm[2].trim(),
+          summary,
           stateText,
           isOpen: stateText.toLowerCase().startsWith("open"),
+          quantity: Number.isFinite(quantity) ? quantity : 0,
+          totalMinor,
           acceptCommand: `+market/accept #${id}`,
         });
         emptyOrders = false;

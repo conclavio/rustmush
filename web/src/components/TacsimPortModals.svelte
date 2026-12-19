@@ -355,6 +355,37 @@
     }
     runQuery("+market/mine");
   }
+  let acceptAllQuotesArmed = $state(false);
+  const openQuotesAudit = $derived.by(() => {
+    const openQuotes = parsedPersonalMarket.quotes.filter((q) => q.isOpen);
+    let totalMinor = 0;
+    for (const q of openQuotes) totalMinor += q.totalMinor;
+    const availCreditsMinor = app.tacsim.trade.creditsMinor ?? 0;
+    const allAffordable = availCreditsMinor <= 0 || totalMinor <= availCreditsMinor;
+    const shortMinor =
+      availCreditsMinor > 0 && totalMinor > availCreditsMinor ? totalMinor - availCreditsMinor : 0;
+    return {
+      openQuotes,
+      count: openQuotes.length,
+      totalMinor,
+      availCreditsMinor,
+      allAffordable,
+      shortMinor,
+    };
+  });
+  function handleAcceptAllOpenQuotes(): void {
+    if (openQuotesAudit.count < 2 || !openQuotesAudit.allAffordable) return;
+    if (!acceptAllQuotesArmed) {
+      acceptAllQuotesArmed = true;
+      return;
+    }
+    acceptAllQuotesArmed = false;
+    for (const q of openQuotesAudit.openQuotes) {
+      onCmd(q.acceptCommand);
+    }
+    runQuery("+market/orders");
+    app.tacsim.requestPortTrade();
+  }
   const parsedBayReport = $derived(parseBayLines(app.tacsim.bayReportLines ?? []));
   const parsedCoreDesk = $derived(parseCoreLines(app.tacsim.coreDeskLines ?? []));
   const parsedAccountStanding = $derived(parseAccountStandingLines(app.tacsim.accountStandingLines ?? []));
@@ -2252,6 +2283,40 @@
                   </div>
                 {/if}
               {/if}
+              {#if openQuotesAudit.count > 0}
+                <div
+                  class="open-quotes-audit-bar"
+                  class:short={!openQuotesAudit.allAffordable}
+                  role="status"
+                  aria-label="open buyer quotes summary"
+                >
+                  <span>
+                    Open Quotes ({openQuotesAudit.count}): Total {formatMinorCredits(openQuotesAudit.totalMinor)}
+                    {#if openQuotesAudit.shortMinor > 0}
+                      · Short {formatMinorCredits(openQuotesAudit.shortMinor)} ({formatMinorCredits(openQuotesAudit.availCreditsMinor)} avail)
+                    {:else if openQuotesAudit.availCreditsMinor > 0}
+                      · All Affordable ({formatMinorCredits(openQuotesAudit.availCreditsMinor)} avail)
+                    {/if}
+                  </span>
+                  {#if openQuotesAudit.count >= 2}
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      class:armed={acceptAllQuotesArmed}
+                      disabled={!openQuotesAudit.allAffordable}
+                      onclick={handleAcceptAllOpenQuotes}
+                    >
+                      {#if !openQuotesAudit.allAffordable}
+                        Insufficient Credits
+                      {:else if acceptAllQuotesArmed}
+                        Confirm Accept All ({openQuotesAudit.count})
+                      {:else}
+                        Accept All Open ({openQuotesAudit.count} · {formatMinorCredits(openQuotesAudit.totalMinor)})
+                      {/if}
+                    </button>
+                  {/if}
+                </div>
+              {/if}
               {#if parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0}
                 <div class="action-cards">
                   {#each parsedPersonalMarket.listings as item (item.listingId)}
@@ -2301,11 +2366,22 @@
                     </div>
                   {/each}
                   {#each parsedPersonalMarket.quotes as q (q.quoteId)}
-                    <div class="action-card">
+                    {@const quoteShort =
+                      q.isOpen &&
+                      openQuotesAudit.availCreditsMinor > 0 &&
+                      q.totalMinor > openQuotesAudit.availCreditsMinor}
+                    <div class="action-card" class:warn-card={quoteShort}>
                       <div class="ac-main">
                         <div class="ac-top">
                           <span class="kind-pill">Quote #{q.quoteId}</span>
                           <strong>{q.summary}</strong>
+                          {#if q.isOpen && openQuotesAudit.availCreditsMinor > 0 && q.totalMinor > 0}
+                            <span class="quote-afford-pill" class:short={quoteShort}>
+                              {quoteShort
+                                ? `Short ${formatMinorCredits(q.totalMinor - openQuotesAudit.availCreditsMinor)}`
+                                : "Affordable"}
+                            </span>
+                          {/if}
                         </div>
                         <span class="muted">{q.stateText}</span>
                       </div>
@@ -2314,9 +2390,13 @@
                           <button
                             type="button"
                             class="buybtn sm"
-                            onclick={() => onCmd(q.acceptCommand)}
+                            disabled={quoteShort}
+                            title={quoteShort ? "Insufficient credits for this quote" : q.acceptCommand}
+                            onclick={() => {
+                              if (!quoteShort) onCmd(q.acceptCommand);
+                            }}
                           >
-                            Accept Quote
+                            {quoteShort ? "Short Credits" : "Accept Quote"}
                           </button>
                         </div>
                       {/if}
@@ -11895,5 +11975,41 @@
     margin-left: auto;
     border-color: rgba(251, 191, 36, 0.65);
     color: #fef08a;
+  }
+
+  .open-quotes-audit-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding: 0.38rem 0.56rem;
+    margin-bottom: 0.45rem;
+    border-radius: 5px;
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    background: rgba(10, 44, 38, 0.78);
+    color: #d1fae5;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+  }
+
+  .open-quotes-audit-bar.short {
+    border-color: rgba(251, 191, 36, 0.55);
+    background: rgba(58, 28, 16, 0.84);
+    color: #fef3c7;
+  }
+
+  .quote-afford-pill {
+    padding: 0.05rem 0.34rem;
+    border-radius: 4px;
+    font-size: 0.66rem;
+    font-weight: 800;
+    background: rgba(16, 102, 74, 0.88);
+    color: #a7f3d0;
+  }
+
+  .quote-afford-pill.short {
+    background: rgba(153, 27, 27, 0.88);
+    color: #fecaca;
   }
 </style>

@@ -7105,4 +7105,54 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(strip.textContent).toContain("Est 1,920.00 Cr @ Stickney Yards (Net +720.00 Cr)");
     r.unmount();
   });
+
+  it("Wave NR: My Market Desk audits Open Buyer Quotes against credits, guards unaffordable quotes, and supports 2-click Accept All Open", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade");
+    app.tacsim.trade.creditsMinor = 150_000;
+    app.tacsim.personalMarketLines = [
+      "#701 10 × 100.00cr = 1000.00cr — open (expires in 15m)",
+      "#702 8 × 100.00cr = 800.00cr — open (expires in 12m)",
+      "#703 5 × 50.00cr = 250.00cr — expired",
+    ];
+
+    // 1. Combined 1,800.00 Cr exceeds 1,500.00 Cr balance -> flags Short 300.00 Cr and disables Accept All Open
+    const r1 = render(TacsimPortModals, { props: { app, onCmd } });
+    const bar1 = screen.getByRole("status", { name: "open buyer quotes summary" });
+    expect(bar1.textContent).toContain("Open Quotes (2): Total 1,800.00 Cr");
+    expect(bar1.textContent).toContain("Short 300.00 Cr (1,500.00 Cr avail)");
+    const disBtn = within(bar1).getByRole("button", { name: "Insufficient Credits" }) as HTMLButtonElement;
+    expect(disBtn.disabled).toBe(true);
+    r1.unmount();
+
+    // 2. Balance 900.00 Cr -> Quote #701 (1,000.00 Cr) disables individually as Short Credits while Quote #702 (800.00 Cr) stays Affordable
+    app.tacsim.trade.creditsMinor = 90_000;
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
+    const desk2 = screen.getByLabelText("my listings and open quotes");
+    expect(desk2.textContent).toContain("Short 100.00 Cr");
+    const shortBtn = within(desk2).getByRole("button", { name: "Short Credits" }) as HTMLButtonElement;
+    expect(shortBtn.disabled).toBe(true);
+    const okBtn = within(desk2).getByRole("button", { name: "Accept Quote" }) as HTMLButtonElement;
+    expect(okBtn.disabled).toBe(false);
+    r2.unmount();
+
+    // 3. Balance 2,500.00 Cr -> All Affordable; 2-click armed Accept All Open arms on click 1 and sends both +market/accept commands on click 2
+    onCmd.mockClear();
+    app.tacsim.trade.creditsMinor = 250_000;
+    const r3 = render(TacsimPortModals, { props: { app, onCmd } });
+    const bar3 = screen.getByRole("status", { name: "open buyer quotes summary" });
+    expect(bar3.textContent).toContain("All Affordable (2,500.00 Cr avail)");
+    const batchBtn = within(bar3).getByRole("button", { name: "Accept All Open (2 · 1,800.00 Cr)" }) as HTMLButtonElement;
+    expect(batchBtn.disabled).toBe(false);
+
+    await fireEvent.click(batchBtn);
+    expect(onCmd).not.toHaveBeenCalled();
+    expect(batchBtn.textContent?.trim()).toBe("Confirm Accept All (2)");
+
+    await fireEvent.click(batchBtn);
+    expect(onCmd).toHaveBeenCalledWith("+market/accept #701");
+    expect(onCmd).toHaveBeenCalledWith("+market/accept #702");
+    r3.unmount();
+  });
 });

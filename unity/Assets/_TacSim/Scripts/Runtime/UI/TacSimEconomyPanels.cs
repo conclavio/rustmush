@@ -252,6 +252,12 @@ namespace TacSim.UI
         private string _firstRepriceGoodSlug = string.Empty;
         private int _firstRepriceSuggestedCr;
         private readonly List<string> _staleListingWithdrawCmds = new List<string>();
+        private readonly List<string> _openQuoteAcceptCmds = new List<string>();
+        private bool _openQuotesBatchAffordable = true;
+        private bool _acceptAllQuotesArmed;
+        private Button _acceptAllQuotesBtn;
+        private Text _acceptAllQuotesBtnLbl;
+        private long _openQuotesTotalMinor;
 
         public int ParsedDebtCount { get; private set; }
         public int ParsedPersonalListingCount { get; private set; }
@@ -339,6 +345,29 @@ namespace TacSim.UI
         public string FirstOrderDeliverLabelSnapshot => _firstOrderDeliverLabel;
         public int ReadyOrderCollectAllCountSnapshot => _readyOrderCollectCmds.Count;
         public string PersonalListingAuditSummarySnapshot { get; private set; } = string.Empty;
+        public string OpenQuotesAuditSummarySnapshot { get; private set; } = string.Empty;
+        public int OpenQuotesBatchCountSnapshot => _openQuoteAcceptCmds.Count;
+        public long OpenQuotesTotalMinorSnapshot => _openQuotesTotalMinor;
+        public bool IsAcceptAllQuotesInteractable => _acceptAllQuotesBtn != null && _acceptAllQuotesBtn.interactable;
+        public bool IsAcceptAllQuotesArmed => _acceptAllQuotesArmed;
+        public string AcceptAllQuotesLabelSnapshot => _acceptAllQuotesBtnLbl != null ? _acceptAllQuotesBtnLbl.text : string.Empty;
+        public bool TriggerAcceptAllOpenQuotesForTests()
+        {
+            if (_openQuoteAcceptCmds.Count < 2 || !_openQuotesBatchAffordable) return false;
+            if (!_acceptAllQuotesArmed)
+            {
+                _acceptAllQuotesArmed = true;
+                if (_acceptAllQuotesBtnLbl != null)
+                    _acceptAllQuotesBtnLbl.text = $"CONFIRM ACCEPT ({_openQuoteAcceptCmds.Count})";
+                return false;
+            }
+            _acceptAllQuotesArmed = false;
+            for (int i = 0; i < _openQuoteAcceptCmds.Count; i++)
+                _emitCommand?.Invoke(_openQuoteAcceptCmds[i]);
+            if (_acceptAllQuotesBtnLbl != null)
+                _acceptAllQuotesBtnLbl.text = $"ACCEPT ALL ({_openQuoteAcceptCmds.Count})";
+            return true;
+        }
         public bool IsHaulReadinessStripVisible => _haulReadinessStrip != null && _haulReadinessStrip.activeSelf;
         public string HaulReadinessSummarySnapshot => _haulReadinessLabel != null ? _haulReadinessLabel.text : string.Empty;
         public string HaulReadinessBlockerKindSnapshot => _hasLatestHaulReadiness ? _latestHaulReadiness.BlockerKind : string.Empty;
@@ -933,6 +962,13 @@ namespace TacSim.UI
             _firstRepriceGoodSlug = string.Empty;
             _firstRepriceSuggestedCr = 0;
             _staleListingWithdrawCmds.Clear();
+            _openQuoteAcceptCmds.Clear();
+            OpenQuotesAuditSummarySnapshot = string.Empty;
+            _openQuotesBatchAffordable = true;
+            _acceptAllQuotesArmed = false;
+            _acceptAllQuotesBtn = null;
+            _acceptAllQuotesBtnLbl = null;
+            _openQuotesTotalMinor = 0L;
             JobsSynergySummarySnapshot = string.Empty;
             FirstJobCardTextSnapshot = string.Empty;
             JobsCardsSummarySnapshot = string.Empty;
@@ -2401,6 +2437,13 @@ namespace TacSim.UI
             _firstRepriceGoodSlug = string.Empty;
             _firstRepriceSuggestedCr = 0;
             _staleListingWithdrawCmds.Clear();
+            _openQuoteAcceptCmds.Clear();
+            OpenQuotesAuditSummarySnapshot = string.Empty;
+            _openQuotesBatchAffordable = true;
+            _acceptAllQuotesArmed = false;
+            _acceptAllQuotesBtn = null;
+            _acceptAllQuotesBtnLbl = null;
+            _openQuotesTotalMinor = 0L;
             var auditSummaries = new List<string>(personalDesk.Listings.Count);
             var staleWithdrawBatch = new List<string>(personalDesk.Listings.Count);
             var auditsByListing = new List<(bool hasAudit, TacSimTradeAndShipState.PersonalListingBookAudit audit)>(personalDesk.Listings.Count);
@@ -2489,18 +2532,103 @@ namespace TacSim.UI
                 SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 4f), new Vector2(-8f, -4f));
             }
 
+            long availCreditsMinor = trade != null ? trade.CreditsMinor : 0L;
+            long openQuotesTotal = 0L;
+            int openQuotesCount = 0;
+            for (int i = 0; i < personalDesk.Quotes.Count; i++)
+            {
+                var q = personalDesk.Quotes[i];
+                if (!q.IsOpen) continue;
+                openQuotesCount++;
+                openQuotesTotal += q.TotalMinor;
+                if (!string.IsNullOrEmpty(q.AcceptCommand))
+                    _openQuoteAcceptCmds.Add(q.AcceptCommand);
+            }
+            _openQuotesTotalMinor = openQuotesTotal;
+            _openQuotesBatchAffordable = availCreditsMinor <= 0L || openQuotesTotal <= availCreditsMinor;
+
+            if (openQuotesCount > 0)
+            {
+                if (availCreditsMinor > 0L && openQuotesTotal > availCreditsMinor)
+                {
+                    OpenQuotesAuditSummarySnapshot = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "Open Quotes ({0}): Total {1:0.00}cr · Short {2:0.00}cr ({3:0.00}cr avail)",
+                        openQuotesCount,
+                        openQuotesTotal / 100m,
+                        (openQuotesTotal - availCreditsMinor) / 100m,
+                        availCreditsMinor / 100m);
+                }
+                else
+                {
+                    string availNote = availCreditsMinor > 0L
+                        ? string.Format(CultureInfo.InvariantCulture, " · All Affordable ({0:0.00}cr avail)", availCreditsMinor / 100m)
+                        : string.Empty;
+                    OpenQuotesAuditSummarySnapshot = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "Open Quotes ({0}): Total {1:0.00}cr{2}",
+                        openQuotesCount,
+                        openQuotesTotal / 100m,
+                        availNote);
+                }
+            }
+
+            if (openQuotesCount >= 2)
+            {
+                Color batchCol = _openQuotesBatchAffordable
+                    ? new Color(0.08f, 0.28f, 0.24f, 0.96f)
+                    : new Color(0.32f, 0.16f, 0.10f, 0.96f);
+                var qBatchCard = CreateCardRow(_debtCardsRoot, "OpenQuotesBatchCard", batchCol, 36f);
+                var qbLbl = CreateText(
+                    qBatchCard.transform,
+                    $"[QUOTES AUDIT] {OpenQuotesAuditSummarySnapshot}",
+                    11,
+                    FontStyle.Bold,
+                    TextAnchor.MiddleLeft,
+                    _openQuotesBatchAffordable ? new Color(0.72f, 0.98f, 0.86f) : new Color(1f, 0.86f, 0.62f));
+                SetRect(qbLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-196f, -2f));
+                string initLbl = _openQuotesBatchAffordable
+                    ? $"ACCEPT ALL ({openQuotesCount})"
+                    : "SHORT CREDITS";
+                _acceptAllQuotesBtn = CreateButton(
+                    qBatchCard.transform,
+                    initLbl,
+                    _openQuotesBatchAffordable ? new Color(0.14f, 0.54f, 0.36f) : new Color(0.42f, 0.22f, 0.18f),
+                    () => TriggerAcceptAllOpenQuotesForTests());
+                _acceptAllQuotesBtnLbl = _acceptAllQuotesBtn.GetComponentInChildren<Text>();
+                _acceptAllQuotesBtn.interactable = _openQuotesBatchAffordable;
+                SetRect(_acceptAllQuotesBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 4f), new Vector2(-8f, -4f));
+            }
+
             for (int i = 0; i < personalDesk.Quotes.Count; i++)
             {
                 var q = personalDesk.Quotes[i];
                 string aCmd = q.AcceptCommand;
-                var card = CreateCardRow(_debtCardsRoot, $"OpenQuoteCard_{q.QuoteId}", new Color(0.08f, 0.24f, 0.24f, 0.95f), 40f);
+                bool quoteShort = q.IsOpen && availCreditsMinor > 0L && q.TotalMinor > availCreditsMinor;
+                string affordSuffix = string.Empty;
+                if (q.IsOpen && availCreditsMinor > 0L && q.TotalMinor > 0L)
+                {
+                    affordSuffix = quoteShort
+                        ? string.Format(CultureInfo.InvariantCulture, " · [SHORT {0:0.00}cr]", (q.TotalMinor - availCreditsMinor) / 100m)
+                        : " · [AFFORDABLE]";
+                }
+                var card = CreateCardRow(
+                    _debtCardsRoot,
+                    $"OpenQuoteCard_{q.QuoteId}",
+                    quoteShort ? new Color(0.30f, 0.16f, 0.10f, 0.95f) : new Color(0.08f, 0.24f, 0.24f, 0.95f),
+                    40f);
                 var lbl = CreateText(card.transform,
-                    $"[QUOTE #{q.QuoteId}] {q.Summary} · {q.StateText}",
+                    $"[QUOTE #{q.QuoteId}] {q.Summary} · {q.StateText}{affordSuffix}",
                     11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.88f, 0.98f, 0.95f));
                 SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(q.IsOpen ? -136f : -10f, -2f));
                 if (q.IsOpen)
                 {
-                    var btn = CreateButton(card.transform, "ACCEPT QUOTE", new Color(0.14f, 0.52f, 0.36f), () => _emitCommand?.Invoke(aCmd));
+                    var btn = CreateButton(
+                        card.transform,
+                        quoteShort ? "SHORT CREDITS" : "ACCEPT QUOTE",
+                        quoteShort ? new Color(0.42f, 0.22f, 0.18f) : new Color(0.14f, 0.52f, 0.36f),
+                        () => { if (!quoteShort) _emitCommand?.Invoke(aCmd); });
+                    btn.interactable = !quoteShort;
                     SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-128f, 4f), new Vector2(-8f, -4f));
                 }
             }
