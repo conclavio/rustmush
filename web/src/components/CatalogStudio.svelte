@@ -64,9 +64,13 @@
     repairInvalidGoodMeasures,
   } from "$lib/content/goods-catalog-audit";
   import {
+    WORKSHOP_TARIFF_PRESETS,
+    applyWorkshopTariffPreset,
     auditCabTemplates,
     auditWorkshopTariff,
+    autoAssignUncoveredCabUnits,
     clampTariffToBayCeiling,
+    estimateFleetRefitBill,
     repairCabTemplateConflicts,
   } from "$lib/content/workshop-cab-audit";
   import {
@@ -125,6 +129,11 @@
   let weaponRolePresetId = $state<string>("tank_cannon");
   let weaponCompareTargetId = $state<string>("tacsim.weapon.cannon_105");
   let weaponCompareTargetWidthM = $state<number>(3.5);
+  let refitFleetSize = $state<number>(4);
+  let refitBerthCount = $state<number>(2);
+  let refitOperatorMult = $state<number>(1200);
+  let refitStructuralPts = $state<number>(150);
+  let refitReplacedParts = $state<number>(1);
 
   function commitBoundedInt(
     raw: string,
@@ -2991,6 +3000,17 @@
       </div>
       {#if documentJson}
         {@const tariffAudit = auditWorkshopTariff(documentJson)}
+        {@const lanceEst = estimateFleetRefitBill(documentJson, {
+          structuralPoints: refitStructuralPts,
+          rebuiltSections: 1,
+          repairedComponents: 1,
+          replacedComponents: refitReplacedParts,
+          ammoRounds: 40,
+          rearmOps: 1,
+          operatorMultiplierPermille: refitOperatorMult,
+          fleetSize: refitFleetSize,
+          berthCount: refitBerthCount,
+        })}
         <div class="calc-box" data-testid="workshop-tariff-audit">
           <div class="calc-head">
             <strong>
@@ -3009,6 +3029,46 @@
                 Clamp to Bay Ceiling
               </button>
             {/if}
+          </div>
+          <div class="mind-chip-row" aria-label="Workshop tariff schedule presets">
+            {#each WORKSHOP_TARIFF_PRESETS as preset (preset.id)}
+              <button
+                type="button"
+                class="mini-btn"
+                onclick={() => {
+                  if (!documentJson) return;
+                  onChange(applyWorkshopTariffPreset(documentJson, preset.id));
+                }}
+              >
+                {preset.shortLabel}
+              </button>
+            {/each}
+          </div>
+          <div class="field-grid" aria-label="Fleet refit turnaround estimator">
+            <label class="field-label">
+              <span>Fleet Size (hulls)</span>
+              <input type="number" min="1" max="20" bind:value={refitFleetSize} />
+            </label>
+            <label class="field-label">
+              <span>Workshop Berths</span>
+              <input type="number" min="1" max="16" bind:value={refitBerthCount} />
+            </label>
+            <label class="field-label">
+              <span>Operator Mult (‰)</span>
+              <input type="number" min="250" max="5000" step="50" bind:value={refitOperatorMult} />
+            </label>
+            <label class="field-label">
+              <span>Structural Pts</span>
+              <input type="number" min="0" max="2000" step="10" bind:value={refitStructuralPts} />
+            </label>
+            <label class="field-label">
+              <span>Replaced Parts</span>
+              <input type="number" min="0" max="10" bind:value={refitReplacedParts} />
+            </label>
+          </div>
+          <div class="band-pill" data-testid="fleet-refit-bill-summary">
+            <strong>Lance Estimate ({lanceEst.fleetSize} hulls / {lanceEst.berthCount} berths @ {(lanceEst.clampedMultiplierPermille / 1000).toFixed(2)}x{lanceEst.wasClamped ? " clamped" : ""}):</strong>
+            {lanceEst.scaledUnitBillCr.toLocaleString()} cr/hull · {lanceEst.fleetTotalBillCr.toLocaleString()} cr total · {lanceEst.fleetWallHours} hr wall ({lanceEst.unitDurationHours} hr/hull)
           </div>
           <div class="band-list">
             {#each tariffAudit.estimates as est (est.archetypeId)}
@@ -3030,6 +3090,22 @@
         <strong>
           Cab Template Fleet Coverage Audit ({cabAudit.templateCount} templates · {cabAudit.coveredUnitCount} units covered · {cabAudit.errorCount} errors, {cabAudit.warnCount} warnings)
         </strong>
+        {#if cabAudit.uncoveredGroundUnits.length > 0}
+          <button
+            type="button"
+            class="mini-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              const { doc: assigned, assignedCount } = autoAssignUncoveredCabUnits(
+                documentJson,
+                unitsCatalog,
+              );
+              if (assignedCount > 0) onChange(assigned);
+            }}
+          >
+            Assign {cabAudit.uncoveredGroundUnits.length} Uncovered Unit(s)
+          </button>
+        {/if}
         {#if cabAudit.errorCount > 0}
           <button
             type="button"

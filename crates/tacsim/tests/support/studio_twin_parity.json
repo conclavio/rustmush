@@ -880,5 +880,31 @@
       "afterChainScore": 100,
       "afterMetalsCoveragePct": 320
     }
+  },
+  "workshopTariffPresetsAndRefitEstimator": {
+    "tariffPresets": [
+      { "id": "freeport_standard", "refitMaxCr": 800, "tankBaseBillCr": 1130, "tankDurationHours": 11.7 },
+      { "id": "coop_subsidized", "refitMaxCr": 450, "tankBaseBillCr": 848, "tankDurationHours": 8.8 },
+      { "id": "frontier_emergency", "refitMaxCr": 1000, "tankBaseBillCr": 1496, "tankDurationHours": 15.3 },
+      { "id": "rapid_combat_bay", "refitMaxCr": 900, "tankBaseBillCr": 1312, "tankDurationHours": 5.9 }
+    ],
+    "lanceEstimate": {
+      "baseUnitBillCr": 1560,
+      "scaledUnitBillCr": 1872,
+      "clampedMultiplierPermille": 1200,
+      "wasClamped": false,
+      "unitDurationHours": 16.0,
+      "fleetTotalBillCr": 7488,
+      "fleetWallHours": 32.0,
+      "clampedOverMaxUnitBillCr": 3120,
+      "clampedOverMaxFleetBillCr": 12480
+    },
+    "cabAutoAssign": {
+      "beforeUncovered": 2,
+      "assignedCount": 2,
+      "armourUnitCount": 2,
+      "walkerUnitCount": 2,
+      "afterUncovered": 0
+    }
   }
 }

@@ -473,5 +473,216 @@ namespace TacSim.UI
             rep.Findings.Add(new StudioCabAuditFinding { Severity = sev, Code = code, TemplateKey = tmplKey, Message = msg });
             if (sev == "error") rep.ErrorCount++; else rep.WarningCount++;
         }
+
+        // =========================================================================
+        // Workshop Tariff Presets, Fleet Refit Estimator & Cab Auto-Assign (PR 152)
+        // =========================================================================
+
+        public sealed class StudioFleetRefitRequest
+        {
+            public int StructuralPoints;
+            public int RebuiltSections;
+            public int RepairedComponents;
+            public int ReplacedComponents;
+            public int AmmoRounds;
+            public int RearmOps;
+            public int OperatorMultiplierPermille = 1000;
+            public int FleetSize = 1;
+            public int BerthCount = 1;
+        }
+
+        public sealed class StudioFleetRefitBill
+        {
+            public long BaseUnitBillCr;
+            public long ScaledUnitBillCr;
+            public int ClampedMultiplierPermille;
+            public bool WasClamped;
+            public double UnitDurationHours;
+            public int FleetSize;
+            public int BerthCount;
+            public long FleetTotalBillCr;
+            public double FleetWallHours;
+            public bool WithinBayCeiling;
+        }
+
+        public static JsonNode ApplyWorkshopTariffPreset(JsonNode doc, string presetId)
+        {
+            if (doc == null || !doc.IsObject) return doc;
+            var next = doc.Clone();
+            if (!next.ContainsKey("version")) next["version"] = JsonNode.FromLong(1L);
+            var t = JsonNode.NewObject();
+            switch (presetId)
+            {
+                case "coop_subsidized":
+                    t["cost_per_structural_point_repair"] = JsonNode.FromLong(75L);
+                    t["duration_ic_per_structural_point_repair"] = JsonNode.FromLong(30L);
+                    t["base_cost_reconstruct_section"] = JsonNode.FromLong(60000L);
+                    t["base_duration_ic_reconstruct_section"] = JsonNode.FromLong(21600L);
+                    t["cost_repair_component"] = JsonNode.FromLong(15000L);
+                    t["duration_ic_repair_component"] = JsonNode.FromLong(5400L);
+                    t["labor_cost_replace_component"] = JsonNode.FromLong(30000L);
+                    t["duration_ic_replace_component"] = JsonNode.FromLong(10800L);
+                    t["cost_per_ammo_round"] = JsonNode.FromLong(20L);
+                    t["duration_ic_rearm_component"] = JsonNode.FromLong(1200L);
+                    t["min_multiplier_permille"] = JsonNode.FromLong(500L);
+                    t["max_multiplier_permille"] = JsonNode.FromLong(1500L);
+                    break;
+                case "frontier_emergency":
+                    t["cost_per_structural_point_repair"] = JsonNode.FromLong(150L);
+                    t["duration_ic_per_structural_point_repair"] = JsonNode.FromLong(48L);
+                    t["base_cost_reconstruct_section"] = JsonNode.FromLong(100000L);
+                    t["base_duration_ic_reconstruct_section"] = JsonNode.FromLong(36000L);
+                    t["cost_repair_component"] = JsonNode.FromLong(30000L);
+                    t["duration_ic_repair_component"] = JsonNode.FromLong(10800L);
+                    t["labor_cost_replace_component"] = JsonNode.FromLong(50000L);
+                    t["duration_ic_replace_component"] = JsonNode.FromLong(18000L);
+                    t["cost_per_ammo_round"] = JsonNode.FromLong(40L);
+                    t["duration_ic_rearm_component"] = JsonNode.FromLong(2400L);
+                    t["min_multiplier_permille"] = JsonNode.FromLong(800L);
+                    t["max_multiplier_permille"] = JsonNode.FromLong(2000L);
+                    break;
+                case "rapid_combat_bay":
+                    t["cost_per_structural_point_repair"] = JsonNode.FromLong(125L);
+                    t["duration_ic_per_structural_point_repair"] = JsonNode.FromLong(18L);
+                    t["base_cost_reconstruct_section"] = JsonNode.FromLong(90000L);
+                    t["base_duration_ic_reconstruct_section"] = JsonNode.FromLong(14400L);
+                    t["cost_repair_component"] = JsonNode.FromLong(25000L);
+                    t["duration_ic_repair_component"] = JsonNode.FromLong(3600L);
+                    t["labor_cost_replace_component"] = JsonNode.FromLong(50000L);
+                    t["duration_ic_replace_component"] = JsonNode.FromLong(7200L);
+                    t["cost_per_ammo_round"] = JsonNode.FromLong(30L);
+                    t["duration_ic_rearm_component"] = JsonNode.FromLong(900L);
+                    t["min_multiplier_permille"] = JsonNode.FromLong(750L);
+                    t["max_multiplier_permille"] = JsonNode.FromLong(1800L);
+                    break;
+                default:
+                    t["cost_per_structural_point_repair"] = JsonNode.FromLong(100L);
+                    t["duration_ic_per_structural_point_repair"] = JsonNode.FromLong(36L);
+                    t["base_cost_reconstruct_section"] = JsonNode.FromLong(80000L);
+                    t["base_duration_ic_reconstruct_section"] = JsonNode.FromLong(28800L);
+                    t["cost_repair_component"] = JsonNode.FromLong(20000L);
+                    t["duration_ic_repair_component"] = JsonNode.FromLong(7200L);
+                    t["labor_cost_replace_component"] = JsonNode.FromLong(40000L);
+                    t["duration_ic_replace_component"] = JsonNode.FromLong(14400L);
+                    t["cost_per_ammo_round"] = JsonNode.FromLong(25L);
+                    t["duration_ic_rearm_component"] = JsonNode.FromLong(1800L);
+                    t["min_multiplier_permille"] = JsonNode.FromLong(500L);
+                    t["max_multiplier_permille"] = JsonNode.FromLong(2000L);
+                    break;
+            }
+            next["tariff"] = t;
+            return next;
+        }
+
+        public static StudioFleetRefitBill EstimateFleetRefitBill(JsonNode doc, StudioFleetRefitRequest req)
+        {
+            var r = req ?? new StudioFleetRefitRequest();
+            var t = doc != null && doc.IsObject && doc["tariff"].IsObject ? doc["tariff"] : null;
+
+            double costPt = Math.Max(0.0, t != null ? t.Double("cost_per_structural_point_repair", 100.0) : 100.0);
+            double durPt = Math.Max(0.0, t != null ? t.Double("duration_ic_per_structural_point_repair", 36.0) : 36.0);
+            double costSec = Math.Max(0.0, t != null ? t.Double("base_cost_reconstruct_section", 80000.0) : 80000.0);
+            double durSec = Math.Max(0.0, t != null ? t.Double("base_duration_ic_reconstruct_section", 28800.0) : 28800.0);
+            double costRep = Math.Max(0.0, t != null ? t.Double("cost_repair_component", 20000.0) : 20000.0);
+            double durRep = Math.Max(0.0, t != null ? t.Double("duration_ic_repair_component", 7200.0) : 7200.0);
+            double costRepl = Math.Max(0.0, t != null ? t.Double("labor_cost_replace_component", 40000.0) : 40000.0);
+            double durRepl = Math.Max(0.0, t != null ? t.Double("duration_ic_replace_component", 14400.0) : 14400.0);
+            double costAmmo = Math.Max(0.0, t != null ? t.Double("cost_per_ammo_round", 25.0) : 25.0);
+            double durRearm = Math.Max(0.0, t != null ? t.Double("duration_ic_rearm_component", 1800.0) : 1800.0);
+            int minMult = Math.Max(1, (int)Math.Round(t != null ? t.Double("min_multiplier_permille", 500.0) : 500.0, MidpointRounding.AwayFromZero));
+            int maxMult = Math.Max(minMult, (int)Math.Round(t != null ? t.Double("max_multiplier_permille", 2000.0) : 2000.0, MidpointRounding.AwayFromZero));
+
+            int pts = Math.Max(0, r.StructuralPoints);
+            int rebuilds = Math.Max(0, r.RebuiltSections);
+            int repairs = Math.Max(0, r.RepairedComponents);
+            int replaces = Math.Max(0, r.ReplacedComponents);
+            int ammo = Math.Max(0, r.AmmoRounds);
+            int rearm = Math.Max(0, r.RearmOps);
+            int fleetSize = Math.Max(1, Math.Min(20, r.FleetSize));
+            int berthCount = Math.Max(1, Math.Min(16, r.BerthCount));
+            int rawMult = r.OperatorMultiplierPermille;
+            int clampedMult = Math.Max(minMult, Math.Min(maxMult, rawMult));
+
+            long baseUnitMinor = (long)Math.Round(
+                pts * costPt +
+                rebuilds * costSec +
+                repairs * costRep +
+                replaces * costRepl +
+                ammo * costAmmo,
+                MidpointRounding.AwayFromZero);
+            long scaledUnitMinor = (baseUnitMinor * clampedMult + 999L) / 1000L;
+            long baseUnitCr = (long)Math.Round(baseUnitMinor / 100.0, MidpointRounding.AwayFromZero);
+            long scaledUnitCr = (long)Math.Round(scaledUnitMinor / 100.0, MidpointRounding.AwayFromZero);
+
+            double unitSec =
+                pts * durPt +
+                rebuilds * durSec +
+                repairs * durRep +
+                replaces * durRepl +
+                rearm * durRearm;
+            double unitHours = Math.Round(unitSec / 3600.0, 1, MidpointRounding.AwayFromZero);
+            int batches = (fleetSize + berthCount - 1) / berthCount;
+            double fleetHours = Math.Round((unitSec * batches) / 3600.0, 1, MidpointRounding.AwayFromZero);
+            long refitSingleMinor = ((long)Math.Round(costRepl, MidpointRounding.AwayFromZero) * clampedMult + 999L) / 1000L;
+
+            return new StudioFleetRefitBill
+            {
+                BaseUnitBillCr = baseUnitCr,
+                ScaledUnitBillCr = scaledUnitCr,
+                ClampedMultiplierPermille = clampedMult,
+                WasClamped = clampedMult != rawMult,
+                UnitDurationHours = unitHours,
+                FleetSize = fleetSize,
+                BerthCount = berthCount,
+                FleetTotalBillCr = scaledUnitCr * fleetSize,
+                FleetWallHours = fleetHours,
+                WithinBayCeiling = refitSingleMinor <= BayMaxFeeMinor,
+            };
+        }
+
+        public static JsonNode AutoAssignUncoveredCabUnits(
+            JsonNode doc,
+            IReadOnlyList<StudioUnitCatalogEntry> units,
+            out int assignedCount)
+        {
+            assignedCount = 0;
+            if (doc == null || !doc.IsObject || !doc["templates"].IsObject) return doc;
+            var audit = AuditCabTemplates(doc, units);
+            if (audit.UncoveredGroundUnits.Count == 0) return doc;
+
+            var next = doc.Clone();
+            var templates = next["templates"].AsObject();
+            var keys = new List<string>(templates.Keys);
+            if (keys.Count == 0) return doc;
+            keys.Sort(StringComparer.Ordinal);
+
+            var sortedUncovered = new List<string>(audit.UncoveredGroundUnits);
+            sortedUncovered.Sort(StringComparer.Ordinal);
+
+            for (int i = 0; i < sortedUncovered.Count; i++)
+            {
+                string uid = sortedUncovered[i];
+                string lower = uid.ToLowerInvariant();
+                bool isWalker = lower.Contains("biped") || lower.Contains("walker");
+                string targetKey;
+                if (isWalker && templates.ContainsKey("walker_cab")) targetKey = "walker_cab";
+                else if (templates.ContainsKey("armour_cab")) targetKey = "armour_cab";
+                else targetKey = keys[0];
+
+                var tmpl = templates[targetKey];
+                if (!tmpl.IsObject) continue;
+                var applies = tmpl["applies"].AsArray();
+                if (applies == null)
+                {
+                    var created = JsonNode.NewArray();
+                    tmpl["applies"] = created;
+                    applies = created.AsArray();
+                }
+                applies.Add(JsonNode.FromString(uid));
+                assignedCount++;
+            }
+
+            return assignedCount > 0 ? next : doc;
+        }
     }
 }

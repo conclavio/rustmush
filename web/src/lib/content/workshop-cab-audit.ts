@@ -267,7 +267,7 @@ export function auditWorkshopTariff(
       baseBillCr: baseCr,
       minBillCr: minCr,
       maxBillCr: maxCr,
-      baseDurationHours: Number((totalSec / 3600).toFixed(1)),
+      baseDurationHours: roundAwayFromZero((totalSec / 3600) * 10) / 10,
     };
   });
 
@@ -565,4 +565,283 @@ export function repairCabTemplateConflicts(doc: JsonValue): {
 
   clone.templates = templates;
   return { doc: clone as unknown as JsonValue, fixedCount };
+}
+
+// =========================================================================
+// Workshop Tariff Presets, Fleet Refit Estimator & Cab Auto-Assign (PR 152)
+// =========================================================================
+
+export type WorkshopTariffPresetId =
+  | "freeport_standard"
+  | "coop_subsidized"
+  | "frontier_emergency"
+  | "rapid_combat_bay";
+
+export interface WorkshopTariffPresetMeta {
+  id: WorkshopTariffPresetId;
+  shortLabel: string;
+  label: string;
+  tariff: {
+    cost_per_structural_point_repair: number;
+    duration_ic_per_structural_point_repair: number;
+    base_cost_reconstruct_section: number;
+    base_duration_ic_reconstruct_section: number;
+    cost_repair_component: number;
+    duration_ic_repair_component: number;
+    labor_cost_replace_component: number;
+    duration_ic_replace_component: number;
+    cost_per_ammo_round: number;
+    duration_ic_rearm_component: number;
+    min_multiplier_permille: number;
+    max_multiplier_permille: number;
+  };
+}
+
+export const WORKSHOP_TARIFF_PRESETS: ReadonlyArray<WorkshopTariffPresetMeta> = [
+  {
+    id: "freeport_standard",
+    shortLabel: "Freeport 100 cr/h",
+    label: "Freeport Standard (100 cr/h)",
+    tariff: {
+      cost_per_structural_point_repair: 100,
+      duration_ic_per_structural_point_repair: 36,
+      base_cost_reconstruct_section: 80000,
+      base_duration_ic_reconstruct_section: 28800,
+      cost_repair_component: 20000,
+      duration_ic_repair_component: 7200,
+      labor_cost_replace_component: 40000,
+      duration_ic_replace_component: 14400,
+      cost_per_ammo_round: 25,
+      duration_ic_rearm_component: 1800,
+      min_multiplier_permille: 500,
+      max_multiplier_permille: 2000,
+    },
+  },
+  {
+    id: "coop_subsidized",
+    shortLabel: "Co-op 75 cr/h",
+    label: "Co-op Subsidized (75 cr/h)",
+    tariff: {
+      cost_per_structural_point_repair: 75,
+      duration_ic_per_structural_point_repair: 30,
+      base_cost_reconstruct_section: 60000,
+      base_duration_ic_reconstruct_section: 21600,
+      cost_repair_component: 15000,
+      duration_ic_repair_component: 5400,
+      labor_cost_replace_component: 30000,
+      duration_ic_replace_component: 10800,
+      cost_per_ammo_round: 20,
+      duration_ic_rearm_component: 1200,
+      min_multiplier_permille: 500,
+      max_multiplier_permille: 1500,
+    },
+  },
+  {
+    id: "frontier_emergency",
+    shortLabel: "Frontier 150 cr/h",
+    label: "Frontier Emergency (150 cr/h)",
+    tariff: {
+      cost_per_structural_point_repair: 150,
+      duration_ic_per_structural_point_repair: 48,
+      base_cost_reconstruct_section: 100000,
+      base_duration_ic_reconstruct_section: 36000,
+      cost_repair_component: 30000,
+      duration_ic_repair_component: 10800,
+      labor_cost_replace_component: 50000,
+      duration_ic_replace_component: 18000,
+      cost_per_ammo_round: 40,
+      duration_ic_rearm_component: 2400,
+      min_multiplier_permille: 800,
+      max_multiplier_permille: 2000,
+    },
+  },
+  {
+    id: "rapid_combat_bay",
+    shortLabel: "Combat Bay 125 cr/h",
+    label: "Rapid Combat Bay (125 cr/h, 2x speed)",
+    tariff: {
+      cost_per_structural_point_repair: 125,
+      duration_ic_per_structural_point_repair: 18,
+      base_cost_reconstruct_section: 90000,
+      base_duration_ic_reconstruct_section: 14400,
+      cost_repair_component: 25000,
+      duration_ic_repair_component: 3600,
+      labor_cost_replace_component: 50000,
+      duration_ic_replace_component: 7200,
+      cost_per_ammo_round: 30,
+      duration_ic_rearm_component: 900,
+      min_multiplier_permille: 750,
+      max_multiplier_permille: 1800,
+    },
+  },
+];
+
+function roundAwayFromZero(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+/** Immutably applies a canonical ceiling-safe workshop tariff schedule preset. */
+export function applyWorkshopTariffPreset(
+  doc: JsonValue,
+  presetId: WorkshopTariffPresetId,
+): JsonValue {
+  const meta =
+    WORKSHOP_TARIFF_PRESETS.find((p) => p.id === presetId) ??
+    WORKSHOP_TARIFF_PRESETS[0]!;
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  clone.version = Number(clone.version ?? 1);
+  clone.tariff = { ...meta.tariff };
+  return clone as unknown as JsonValue;
+}
+
+export interface FleetRefitRequest {
+  structuralPoints: number;
+  rebuiltSections: number;
+  repairedComponents: number;
+  replacedComponents: number;
+  ammoRounds: number;
+  rearmOps: number;
+  operatorMultiplierPermille: number;
+  fleetSize: number;
+  berthCount: number;
+}
+
+export interface FleetRefitBill {
+  baseUnitBillCr: number;
+  scaledUnitBillCr: number;
+  clampedMultiplierPermille: number;
+  wasClamped: boolean;
+  unitDurationHours: number;
+  fleetSize: number;
+  berthCount: number;
+  fleetTotalBillCr: number;
+  fleetWallHours: number;
+  withinBayCeiling: boolean;
+}
+
+/**
+ * Deterministic single-unit and multi-berth lance/fleet refit cost & wall-clock
+ * turnaround estimator matching Rust `div_ceil(1_000)` operator multiplier rounding.
+ */
+export function estimateFleetRefitBill(
+  doc: JsonValue | null,
+  req: FleetRefitRequest,
+): FleetRefitBill {
+  const root = asRecord(doc);
+  const t = asRecord(root.tariff);
+
+  const costPt = Math.max(0, Number(t.cost_per_structural_point_repair ?? 100));
+  const durPt = Math.max(0, Number(t.duration_ic_per_structural_point_repair ?? 36));
+  const costSec = Math.max(0, Number(t.base_cost_reconstruct_section ?? 80000));
+  const durSec = Math.max(0, Number(t.base_duration_ic_reconstruct_section ?? 28800));
+  const costRep = Math.max(0, Number(t.cost_repair_component ?? 20000));
+  const durRep = Math.max(0, Number(t.duration_ic_repair_component ?? 7200));
+  const costRepl = Math.max(0, Number(t.labor_cost_replace_component ?? 40000));
+  const durRepl = Math.max(0, Number(t.duration_ic_replace_component ?? 14400));
+  const costAmmo = Math.max(0, Number(t.cost_per_ammo_round ?? 25));
+  const durRearm = Math.max(0, Number(t.duration_ic_rearm_component ?? 1800));
+  const minMult = Math.max(1, Math.round(Number(t.min_multiplier_permille ?? 500)));
+  const maxMult = Math.max(minMult, Math.round(Number(t.max_multiplier_permille ?? 2000)));
+
+  const pts = Math.max(0, Math.floor(req.structuralPoints));
+  const rebuilds = Math.max(0, Math.floor(req.rebuiltSections));
+  const repairs = Math.max(0, Math.floor(req.repairedComponents));
+  const replaces = Math.max(0, Math.floor(req.replacedComponents));
+  const ammo = Math.max(0, Math.floor(req.ammoRounds));
+  const rearm = Math.max(0, Math.floor(req.rearmOps));
+  const fleetSize = Math.max(1, Math.min(20, Math.floor(req.fleetSize)));
+  const berthCount = Math.max(1, Math.min(16, Math.floor(req.berthCount)));
+  const rawMult = Math.round(req.operatorMultiplierPermille);
+  const clampedMult = Math.max(minMult, Math.min(maxMult, rawMult));
+  const wasClamped = clampedMult !== rawMult;
+
+  const baseUnitMinor = roundAwayFromZero(
+    pts * costPt +
+      rebuilds * costSec +
+      repairs * costRep +
+      replaces * costRepl +
+      ammo * costAmmo,
+  );
+  const scaledUnitMinor = Math.floor((baseUnitMinor * clampedMult + 999) / 1000);
+  const baseUnitBillCr = roundAwayFromZero(baseUnitMinor / 100);
+  const scaledUnitBillCr = roundAwayFromZero(scaledUnitMinor / 100);
+
+  const unitSec =
+    pts * durPt +
+    rebuilds * durSec +
+    repairs * durRep +
+    replaces * durRepl +
+    rearm * durRearm;
+  const unitDurationHours = roundAwayFromZero((unitSec / 3600) * 10) / 10;
+  const batches = Math.ceil(fleetSize / berthCount);
+  const fleetWallHours = roundAwayFromZero(((unitSec * batches) / 3600) * 10) / 10;
+  const refitSingleMinor = Math.floor((roundAwayFromZero(costRepl) * clampedMult + 999) / 1000);
+
+  return {
+    baseUnitBillCr,
+    scaledUnitBillCr,
+    clampedMultiplierPermille: clampedMult,
+    wasClamped,
+    unitDurationHours,
+    fleetSize,
+    berthCount,
+    fleetTotalBillCr: scaledUnitBillCr * fleetSize,
+    fleetWallHours,
+    withinBayCeiling: refitSingleMinor <= BAY_MAX_FEE_MINOR,
+  };
+}
+
+/**
+ * 1-click auto-assignment of all uncovered ground combat units in `unitsCatalog`
+ * to their matching canonical cab template (`walker_cab` for biped/walker designs,
+ * `armour_cab` for tracked/wheeled armor).
+ */
+export function autoAssignUncoveredCabUnits(
+  doc: JsonValue,
+  unitsCatalog: readonly UnitCatalogEntry[] = [],
+): { doc: JsonValue; assignedCount: number; assignedByTemplate: Record<string, string[]> } {
+  const audit = auditCabTemplates(doc, unitsCatalog);
+  if (audit.uncoveredGroundUnits.length === 0) {
+    return { doc, assignedCount: 0, assignedByTemplate: {} };
+  }
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const templates = asRecord(clone.templates);
+  const keys = Object.keys(templates).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  if (keys.length === 0) {
+    return { doc, assignedCount: 0, assignedByTemplate: {} };
+  }
+
+  const assignedByTemplate: Record<string, string[]> = {};
+  let assignedCount = 0;
+  const sortedUncovered = [...audit.uncoveredGroundUnits].sort((a, b) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+
+  for (const uid of sortedUncovered) {
+    const lower = uid.toLowerCase();
+    const isWalker = lower.includes("biped") || lower.includes("walker");
+    let targetKey: string;
+    if (isWalker && Object.prototype.hasOwnProperty.call(templates, "walker_cab")) {
+      targetKey = "walker_cab";
+    } else if (Object.prototype.hasOwnProperty.call(templates, "armour_cab")) {
+      targetKey = "armour_cab";
+    } else {
+      targetKey = keys[0]!;
+    }
+    const tmpl = asRecord(templates[targetKey]);
+    const applies = Array.isArray(tmpl.applies) ? [...(tmpl.applies as unknown[])] : [];
+    applies.push(uid);
+    tmpl.applies = applies;
+    templates[targetKey] = tmpl;
+    if (!assignedByTemplate[targetKey]) assignedByTemplate[targetKey] = [];
+    assignedByTemplate[targetKey]!.push(uid);
+    assignedCount += 1;
+  }
+
+  clone.templates = templates;
+  return {
+    doc: clone as unknown as JsonValue,
+    assignedCount,
+    assignedByTemplate,
+  };
 }
