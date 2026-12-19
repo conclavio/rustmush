@@ -565,6 +565,56 @@ namespace TacSim.Tests
                 Assert.IsTrue(latestDoc["entries"].ContainsKey("npc.courier_1"));
                 Assert.IsTrue(latestDoc["entries"].ContainsKey("passenger.courier_1"));
                 Assert.AreEqual("room.c05_registry", latestDoc["entries"]["npc.courier_1"]["def"].Str("room", ""));
+
+                // Quest template chaining & checkpoint auto-wire
+                var qCatalog = ContentStudioCatalog.Empty();
+                var st = new StudioStationEntry { PackId = "neighborhood.stickney_yards", Version = 4 };
+                var rm = new StudioRoomEntry { Id = "room.s01_berth", Name = "Berth" };
+                rm.Details.Add("berth plaque");
+                st.Rooms.Add(rm);
+                qCatalog.Stations.Add(st);
+                var qNpc = new StudioNpcCatalogEntry
+                {
+                    PackId = "tacsim.cast.stickney_yards",
+                    EntryId = "npc.yard_chief",
+                    Name = "Yard Chief",
+                    RoomPack = "neighborhood.stickney_yards",
+                    Room = "room.s01_berth",
+                    Role = "station",
+                    QuestCount = 0,
+                };
+                qNpc.Interfaces.Add("quest");
+                qCatalog.Npcs.Add(qNpc);
+
+                var qDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.quests.stickney_ops"", ""kind"": ""campaign_seed"", ""version"": 1, ""requires"": [] },
+                    ""entries"": {
+                        ""quest.intro"": {
+                            ""kind"": ""quest"",
+                            ""def"": {
+                                ""npc"": ""npc.yard_chief"",
+                                ""npc_pack"": ""neighborhood.stickney_yards"",
+                                ""title"": ""Intro Run"",
+                                ""introduction"": ""Start."",
+                                ""completion"": ""Done."",
+                                ""prerequisite"": ""open"",
+                                ""checkpoints"": [
+                                    { ""id"": ""step_1"", ""title"": ""Check"", ""room_pack"": ""neighborhood.bad"", ""room_entry"": ""room.bad"", ""detail"": """", ""instructions"": ""Look."" }
+                                ]
+                            }
+                        }
+                    }
+                }");
+                view.Refresh(ContentStudioTab.Quests, "tacsim.quests.stickney_ops", qDoc, "quest.intro", qCatalog);
+                Assert.AreEqual(1, view.TriggerAutoWireActiveQuest());
+                Assert.AreEqual("room.s01_berth", latestDoc["entries"]["quest.intro"]["def"]["checkpoints"][0].Str("room_entry", ""));
+                Assert.AreEqual("berth plaque", latestDoc["entries"]["quest.intro"]["def"]["checkpoints"][0].Str("detail", ""));
+
+                view.Refresh(ContentStudioTab.Quests, "tacsim.quests.stickney_ops", latestDoc, "quest.intro", qCatalog);
+                Assert.IsTrue(view.TriggerAddQuestFromTemplate("station_inspection", chainFromSelected: true));
+                Assert.IsTrue(latestDoc["entries"].ContainsKey("quest.inspection_tour_1"));
+                Assert.AreEqual("tacsim.quests.stickney_ops/quest.intro",
+                    latestDoc["entries"]["quest.inspection_tour_1"]["def"]["prerequisite"]["completed"].Str("quest", ""));
             }
             finally
             {

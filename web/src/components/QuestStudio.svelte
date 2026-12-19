@@ -10,7 +10,9 @@
   import {
     applyAssistPatchToQuest,
     applyQuestModelToDoc,
+    autoWireQuestCheckpoints,
     buildQuestDagEdges,
+    createQuestFromTemplate,
     duplicateQuestInDoc,
     extractQuestModels,
     moveQuestCheckpoint,
@@ -18,8 +20,10 @@
     OBJECTIVE_KINDS,
     type ObjectiveKind,
     QUEST_BOUNDS,
+    QUEST_TEMPLATES,
     type QuestCheckpointModel,
     type QuestEditorModel,
+    type QuestTemplateId,
     removeQuestFromDoc,
     utf8ByteLength,
   } from "$lib/content/quest-editor";
@@ -56,6 +60,7 @@
   } = $props();
 
   let selectedEntryId = $state<string>("");
+  let selectedTemplateId = $state<QuestTemplateId>("port_trade_run");
   let assistBrief = $state<string>(
     "Draft a follow-up invitation for a Stickney-to-Ceres fittings delivery with Dov Akintola",
   );
@@ -122,6 +127,35 @@
       ],
     };
     commitQuest(model);
+  }
+
+  function addQuestFromTemplate(chain: boolean): void {
+    if (!documentJson) return;
+    const res = createQuestFromTemplate(
+      documentJson,
+      selectedTemplateId,
+      packId,
+      catalog,
+      chain ? activeQuest : null,
+    );
+    selectedEntryId = res.entryId;
+    onChange(res.doc);
+    onStatus(
+      chain && activeQuest
+        ? `Chained ${res.model.title} (${res.entryId}) after ${activeQuest.entryId}.`
+        : `Added ${res.model.title} (${res.entryId}) from template ${selectedTemplateId}.`,
+    );
+  }
+
+  function handleAutoWireActiveQuest(): void {
+    if (!activeQuest) return;
+    const { quest: wired, changedCount } = autoWireQuestCheckpoints(activeQuest, catalog);
+    if (changedCount === 0) {
+      onStatus(`All checkpoints on ${activeQuest.entryId} are already wired to valid catalog entries.`);
+      return;
+    }
+    commitQuest(wired);
+    onStatus(`Auto-wired ${changedCount} checkpoint(s) on ${activeQuest.entryId} from live catalog.`);
   }
 
   function addCheckpoint(quest: QuestEditorModel): void {
@@ -239,6 +273,19 @@
     >
       {assistingScope === "full" ? "Drafting…" : "LLM Draft into Active Quest"}
     </button>
+    <select
+      class="template-select"
+      aria-label="Quest template preset"
+      bind:value={selectedTemplateId}
+    >
+      {#each QUEST_TEMPLATES as tpl (tpl.id)}
+        <option value={tpl.id}>{tpl.label}</option>
+      {/each}
+    </select>
+    <button type="button" onclick={() => addQuestFromTemplate(false)}>Add From Template</button>
+    {#if activeQuest}
+      <button type="button" onclick={() => addQuestFromTemplate(true)}>Chain From Template</button>
+    {/if}
     <button type="button" onclick={addNewQuest}>+ New Quest</button>
   </div>
 
@@ -246,6 +293,11 @@
   <div class="dag-box">
     <div class="dag-head">
       <strong>Quest Chain &amp; Choice DAG ({quests.length} quests in <code>{packId}</code>)</strong>
+      {#if activeQuest}
+        <span class="pacing-pill" data-testid="quest-pacing-pill">
+          Pacing: {questPacing.pacingScore}% (~{questPacing.estimatedMinutes} min)
+        </span>
+      {/if}
       {#if dagLayout.warnings.length > 0}
         <span class="dag-warn-pill">{dagLayout.warnings.length} warning(s)</span>
       {:else}
@@ -476,6 +528,9 @@
           <div class="section-head">
             <h4>{activeQuest.title} (<code>{activeQuest.entryId}</code>)</h4>
             <div class="head-actions">
+              <button type="button" class="small-btn" onclick={handleAutoWireActiveQuest}>
+                Auto-Wire Rooms
+              </button>
               <button type="button" class="small-btn" onclick={handleDuplicateActiveQuest}>
                 Duplicate Quest
               </button>
@@ -1286,5 +1341,21 @@
     display: flex;
     gap: 0.35rem;
     align-items: center;
+  }
+  .template-select {
+    background: #161b22;
+    color: #c9d1d9;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 4px 6px;
+    font-size: 11.5px;
+  }
+  .pacing-pill {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #132336;
+    color: #79c0ff;
+    border: 1px solid #1f6feb;
   }
 </style>

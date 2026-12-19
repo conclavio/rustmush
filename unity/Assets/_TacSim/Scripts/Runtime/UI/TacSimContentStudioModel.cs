@@ -2123,6 +2123,324 @@ namespace TacSim.UI
             return next;
         }
 
+        public static readonly IReadOnlyList<(string Id, string Label, string BaseSlug)> QuestTemplates = new[]
+        {
+            ("port_trade_run", "Port Trade Run (3 steps)", "trade_run"),
+            ("station_inspection", "Station Inspection Tour (3 steps)", "inspection_tour"),
+            ("passenger_charter", "Passenger Charter Lift (2 steps)", "passenger_charter"),
+            ("surface_survey", "Surface Survey & Ore Sample (3 steps)", "surface_survey"),
+        };
+
+        /// <summary>
+        /// Bind missing/invalid checkpoint rooms, observation details, contact/passenger NPCs,
+        /// and commodities against live catalog stations, cast, and goods (exact parity with web).
+        /// </summary>
+        public static int AutoWireQuestCheckpoints(StudioQuestModel quest, ContentStudioCatalog catalog)
+        {
+            if (quest == null) return 0;
+            var stations = new List<StudioStationEntry>();
+            if (catalog != null)
+            {
+                for (int i = 0; i < catalog.Stations.Count; i++)
+                    if (catalog.Stations[i].Rooms.Count > 0) stations.Add(catalog.Stations[i]);
+            }
+            var npcs = catalog != null ? catalog.Npcs : null;
+            var goods = catalog != null ? catalog.Goods : null;
+            int changedCount = 0;
+
+            for (int idx = 0; idx < quest.Checkpoints.Count; idx++)
+            {
+                var cp = quest.Checkpoints[idx];
+                bool touched = false;
+                if (cp.Objective == null) cp.Objective = new StudioQuestObjective();
+
+                if (stations.Count > 0)
+                {
+                    StudioStationEntry station = null;
+                    StudioRoomEntry room = null;
+                    for (int s = 0; s < stations.Count; s++)
+                    {
+                        if (string.Equals(stations[s].PackId, cp.RoomPack, StringComparison.Ordinal))
+                        {
+                            station = stations[s];
+                            for (int r = 0; r < station.Rooms.Count; r++)
+                            {
+                                if (string.Equals(station.Rooms[r].Id, cp.RoomEntry, StringComparison.Ordinal))
+                                {
+                                    room = station.Rooms[r];
+                                    break;
+                                }
+                            }
+                            break;
+                        }
+                    }
+                    if (station == null || room == null)
+                    {
+                        station = station ?? stations[0];
+                        room = station.Rooms[idx % station.Rooms.Count];
+                        if (!string.Equals(cp.RoomPack, station.PackId, StringComparison.Ordinal) ||
+                            !string.Equals(cp.RoomEntry, room.Id, StringComparison.Ordinal))
+                        {
+                            cp.RoomPack = station.PackId;
+                            cp.RoomEntry = room.Id;
+                            touched = true;
+                        }
+                    }
+                    if (string.Equals(cp.Objective.Kind, "observation", StringComparison.Ordinal))
+                    {
+                        string det = (cp.Detail ?? string.Empty).Trim();
+                        if (room.Details.Count > 0 && (string.IsNullOrEmpty(det) || !room.Details.Contains(det)))
+                        {
+                            cp.Detail = room.Details[0];
+                            touched = true;
+                        }
+                        else if (string.IsNullOrEmpty(det))
+                        {
+                            cp.Detail = "registry board";
+                            touched = true;
+                        }
+                    }
+                }
+                else if (string.Equals(cp.Objective.Kind, "observation", StringComparison.Ordinal) &&
+                         string.IsNullOrWhiteSpace(cp.Detail))
+                {
+                    cp.Detail = "registry board";
+                    touched = true;
+                }
+
+                if (npcs != null && npcs.Count > 0)
+                {
+                    if (string.Equals(cp.Objective.Kind, "contact", StringComparison.Ordinal) &&
+                        !ContainsNpcId(npcs, cp.Objective.Npc))
+                    {
+                        StudioNpcCatalogEntry picked = null;
+                        for (int n = 0; n < npcs.Count; n++)
+                        {
+                            if (string.Equals(npcs[n].RoomPack, cp.RoomPack, StringComparison.Ordinal))
+                            {
+                                picked = npcs[n];
+                                break;
+                            }
+                        }
+                        picked = picked ?? npcs[0];
+                        string pickedPack = picked.PackId.StartsWith("tacsim.cast.", StringComparison.Ordinal)
+                            ? picked.RoomPack
+                            : picked.PackId;
+                        cp.Objective.Npc = picked.EntryId;
+                        cp.Objective.NpcPack = !string.IsNullOrEmpty(pickedPack) ? pickedPack : cp.RoomPack;
+                        touched = true;
+                    }
+                    else if ((string.Equals(cp.Objective.Kind, "passenger", StringComparison.Ordinal) ||
+                              string.Equals(cp.Objective.Kind, "paid_passage", StringComparison.Ordinal)) &&
+                             !ContainsNpcId(npcs, cp.Objective.Npc))
+                    {
+                        StudioNpcCatalogEntry picked = null;
+                        for (int n = 0; n < npcs.Count; n++)
+                        {
+                            if (string.Equals(npcs[n].Role, "passenger", StringComparison.Ordinal))
+                            {
+                                picked = npcs[n];
+                                break;
+                            }
+                        }
+                        picked = picked ?? npcs[0];
+                        string pickedPack = picked.PackId.StartsWith("tacsim.cast.", StringComparison.Ordinal)
+                            ? picked.RoomPack
+                            : picked.PackId;
+                        cp.Objective.Npc = picked.EntryId;
+                        cp.Objective.NpcPack = !string.IsNullOrEmpty(pickedPack) ? pickedPack : cp.RoomPack;
+                        touched = true;
+                    }
+                }
+
+                if (goods != null && goods.Count > 0 &&
+                    (cp.Objective.Kind == "trade" || cp.Objective.Kind == "market_purchase" ||
+                     cp.Objective.Kind == "market_sale" || cp.Objective.Kind == "surface_mine"))
+                {
+                    bool foundGood = false;
+                    for (int g = 0; g < goods.Count; g++)
+                    {
+                        if (string.Equals(goods[g].Id, cp.Objective.Commodity, StringComparison.Ordinal))
+                        {
+                            foundGood = true;
+                            break;
+                        }
+                    }
+                    if (!foundGood)
+                    {
+                        cp.Objective.Commodity = goods[0].Id;
+                        touched = true;
+                    }
+                }
+
+                if (touched) changedCount++;
+            }
+            return changedCount;
+        }
+
+        private static bool ContainsNpcId(IReadOnlyList<StudioNpcCatalogEntry> npcs, string entryId)
+        {
+            for (int i = 0; i < npcs.Count; i++)
+                if (string.Equals(npcs[i].EntryId, entryId, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        public static JsonNode CreateQuestFromTemplate(
+            JsonNode doc,
+            string templateId,
+            string packId,
+            ContentStudioCatalog catalog,
+            out StudioQuestModel createdModel,
+            StudioQuestModel chainFromQuest = null)
+        {
+            string id = templateId ?? "port_trade_run";
+            string baseSlug = "trade_run";
+            for (int i = 0; i < QuestTemplates.Count; i++)
+            {
+                if (string.Equals(QuestTemplates[i].Id, id, StringComparison.Ordinal))
+                {
+                    baseSlug = QuestTemplates[i].BaseSlug;
+                    break;
+                }
+            }
+            string entryId = NextUniqueEntryId(doc, "quest", baseSlug);
+
+            StudioNpcCatalogEntry giver = null;
+            if (catalog != null && catalog.Npcs.Count > 0)
+            {
+                for (int i = 0; i < catalog.Npcs.Count; i++)
+                {
+                    if (catalog.Npcs[i].Interfaces.Contains("quest") && catalog.Npcs[i].QuestCount < MaxQuestsPerNpc)
+                    {
+                        giver = catalog.Npcs[i];
+                        break;
+                    }
+                }
+                giver = giver ?? catalog.Npcs[0];
+            }
+            string npcId = giver != null ? giver.EntryId : "npc.oduya";
+            string npcPack = giver != null
+                ? (giver.PackId.StartsWith("tacsim.cast.", StringComparison.Ordinal) ? giver.RoomPack : giver.PackId)
+                : "neighborhood.ceres_freeport";
+            if (string.IsNullOrWhiteSpace(npcPack)) npcPack = "neighborhood.ceres_freeport";
+
+            string trimmedPack = (packId ?? string.Empty).Trim();
+            var model = new StudioQuestModel
+            {
+                EntryId = entryId,
+                Npc = npcId,
+                NpcPack = npcPack,
+                PrerequisiteKind = chainFromQuest != null ? "completed" : "open",
+                PrerequisiteQuest = chainFromQuest != null
+                    ? (!string.IsNullOrEmpty(trimmedPack) ? $"{trimmedPack}/{chainFromQuest.EntryId}" : chainFromQuest.EntryId)
+                    : string.Empty,
+                Destination = "ceres",
+            };
+
+            if (string.Equals(id, "station_inspection", StringComparison.Ordinal))
+            {
+                model.Category = "station";
+                model.Title = "Freeport Berth Inspection Tour";
+                model.RewardSummary = "Registry clearance and local factor introduction.";
+                model.Introduction = "Walk the concourse to check the posted registry board, confirm your co-op standing, and introduce yourself to the dock factor.";
+                model.Completion = "The captain completed the station tour and logged in with the dock factor.";
+                model.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = "step_1", Title = "Inspect Registry Notice", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
+                    Detail = "registry board", Instructions = "Examine the posted registry board and run +quest/check.",
+                    Objective = new StudioQuestObjective { Kind = "observation" },
+                });
+                model.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = "step_2", Title = "Confirm Co-op Enrollment", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
+                    Instructions = "Enroll with the local port cooperative via +coop.",
+                    Objective = new StudioQuestObjective { Kind = "coop_enrolment" },
+                });
+                model.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = "step_3", Title = "Report to Port Contact", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
+                    Instructions = "Check in with the assigned port factor to close the inspection.",
+                    Objective = new StudioQuestObjective { Kind = "contact", NpcPack = "neighborhood.ceres_freeport", Npc = "npc.akintola" },
+                });
+            }
+            else if (string.Equals(id, "passenger_charter", StringComparison.Ordinal))
+            {
+                model.Category = "passage";
+                model.Title = "Corridor Passenger Charter";
+                model.RewardSummary = "Negotiated cabin fare and corridor reputation.";
+                model.Introduction = "Meet the waiting courier at the concourse, agree on a fair cabin rate, and deliver them safely to Stickney.";
+                model.Completion = "The captain completed the paid passenger charter on time.";
+                model.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = "step_1", Title = "Meet Prospective Passenger", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
+                    Instructions = "Introduce yourself to the waiting passenger and check berth terms.",
+                    Objective = new StudioQuestObjective { Kind = "contact", NpcPack = "neighborhood.ceres_freeport", Npc = "npc.akintola" },
+                });
+                model.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = "step_2", Title = "Complete Paid Passage", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
+                    Instructions = "Use +passage to accept and settle the Ceres-to-Stickney charter.",
+                    Objective = new StudioQuestObjective { Kind = "paid_passage", Origin = "ceres", Destination = "stickney", NpcPack = "neighborhood.ceres_freeport", Npc = "npc.akintola" },
+                });
+            }
+            else if (string.Equals(id, "surface_survey", StringComparison.Ordinal))
+            {
+                model.Category = "survey";
+                model.Title = "Belt Claim Survey & Core Sample";
+                model.RewardSummary = "Claim assay data and raw metal ore haul.";
+                model.Introduction = "Take a survey commission from the harbor office, run an orbital scan on an active cluster, and bring back a raw ore core.";
+                model.Completion = "The captain logged the orbital scan and returned with an assayed ore sample.";
+                model.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = "step_1", Title = "Accept Survey Commission", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
+                    Instructions = "Claim an active survey commission at the registry desk.",
+                    Objective = new StudioQuestObjective { Kind = "survey_commission" },
+                });
+                model.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = "step_2", Title = "Execute Orbital Scan", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
+                    Instructions = "Scan a belt claim block with your survey scanner.",
+                    Objective = new StudioQuestObjective { Kind = "survey", Mode = "scan" },
+                });
+                model.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = "step_3", Title = "Extract Surface Ore Sample", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
+                    Instructions = "Mine 4 units of metal_ore from the surveyed surface block.",
+                    Objective = new StudioQuestObjective { Kind = "surface_mine", Commodity = "metal_ore", Quantity = 4 },
+                });
+            }
+            else
+            {
+                model.Category = "trade";
+                model.Title = "Corridor Fittings Trade Run";
+                model.RewardSummary = "Market spread profit and harbor trade standing.";
+                model.Introduction = "Pick up a manifest of industrial fittings at Ceres, haul them down the corridor, and settle the sale on arrival.";
+                model.Completion = "The captain delivered the fittings manifest and settled accounts on schedule.";
+                model.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = "step_1", Title = "Acquire Industrial Fittings", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
+                    Instructions = "Purchase 2 units of industrial_parts on the Ceres market board.",
+                    Objective = new StudioQuestObjective { Kind = "market_purchase", Market = "ceres", Commodity = "industrial_parts", Quantity = 2 },
+                });
+                model.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = "step_2", Title = "Haul Corridor Cargo", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
+                    Instructions = "Carry the fittings manifest from Ceres to Stickney.",
+                    Objective = new StudioQuestObjective { Kind = "trade", Origin = "ceres", Destination = "stickney", Commodity = "industrial_parts", Quantity = 2 },
+                });
+                model.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = "step_3", Title = "Settle Sale at Destination", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
+                    Instructions = "Sell 2 units of industrial_parts at the Stickney market counter.",
+                    Objective = new StudioQuestObjective { Kind = "market_sale", Market = "stickney", Commodity = "industrial_parts", Quantity = 2 },
+                });
+            }
+
+            AutoWireQuestCheckpoints(model, catalog);
+            createdModel = model;
+            return ApplyQuestModelToDoc(doc, model);
+        }
+
         // ---- Quests ----
 
         public static List<StudioQuestModel> ExtractQuestModels(JsonNode doc)

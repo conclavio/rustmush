@@ -16,15 +16,18 @@ import { auditIndustryPack } from "./industry-facility-audit";
 import { auditLookSilhouette } from "./look-silhouette-audit";
 import { analyzeMindScript } from "./mind-script-editor";
 import {
+  analyzeQuestPacing,
   assembleNpcPromptPreview,
   createNpcFromRolePreset,
   runNpcDialogueBattery,
 } from "./npc-dialogue-sim";
+import { createQuestFromTemplate } from "./quest-editor";
+import { auditQuestPack } from "./quest-integrity-audit";
+import { emptyCatalog, type GoodCatalogEntry } from "./store";
 import type { LorePoolEditorModel, NpcEditorModel } from "./npc-editor";
 import { auditRelayServiceSla } from "./relay-conduct-studio";
 import { analyzeSensorEwMatrix } from "./sensor-ew-matrix";
 import { analyzeSpaceMountBallistics } from "./space-mount-ballistics";
-import type { GoodCatalogEntry } from "./store";
 import { buildSupplyChainGraph } from "./supply-chain-graph";
 import { extractStationBlueprint } from "./station-layout-editor";
 import { extractMultiDeckStack, findShortestRoomPath } from "./station-walkability";
@@ -444,6 +447,71 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const pBat = runNpcDialogueBattery(created.model, []);
       expect(pBat.groundingScorePct, `preset=${presetId}`).toBe(100);
       expect(assembleNpcPromptPreview(created.model, []).missingCommands, `preset=${presetId}`).toEqual([]);
+    }
+
+    // Quest templates & auto-wire parity across live catalog stations/cast/goods
+    const qCat = emptyCatalog();
+    qCat.stations = [
+      {
+        pack_id: "neighborhood.stickney_yards",
+        version: 4,
+        latched_version: 4,
+        rooms: [
+          { id: "room.s01_dock", name: "Dock", zone: "hub", tags: [], details: ["dock manifest"] },
+          { id: "room.s02_exchange", name: "Exchange", zone: "hub", tags: [], details: [] },
+        ],
+      },
+    ];
+    qCat.npcs = [
+      {
+        pack_id: "tacsim.cast.stickney_yards",
+        entry_id: "npc.stickney_chief",
+        name: "Chief",
+        room_pack: "neighborhood.stickney_yards",
+        room: "room.s01_dock",
+        tier: "major",
+        role: "station",
+        interfaces: ["quest"],
+        command_refs: ["+quest"],
+        tags: [],
+        quest_count: 1,
+        code_bound: false,
+        code_bindings: [],
+        latched: false,
+      },
+    ];
+    qCat.goods = [
+      {
+        id: "water",
+        label: "Water",
+        family: null,
+        class: "trade",
+        ledger_unit: "t",
+        quote_unit: "t",
+        stowage: "stow.bulk",
+        measures: {},
+        reference_major: 20,
+      },
+    ];
+    const qBase = {
+      manifest: { id: "tacsim.quests.twin_pack", version: 1, requires: [] },
+      entries: {},
+    } as JsonValue;
+    for (const tpl of FIXTURE.questTemplatesAndAutoWire.templates as Array<{
+      id: string;
+      checkpoints: number;
+      estimatedMinutes: number;
+      pacingScore: number;
+    }>) {
+      const created = createQuestFromTemplate(qBase, tpl.id, "tacsim.quests.twin_pack", qCat);
+      const pacing = analyzeQuestPacing(created.model);
+      const integrity = auditQuestPack([created.model], qCat, "tacsim.quests.twin_pack");
+      expect(created.model.checkpoints, `tpl=${tpl.id}`).toHaveLength(tpl.checkpoints);
+      expect(pacing.estimatedMinutes, `tpl=${tpl.id}`).toBe(tpl.estimatedMinutes);
+      expect(pacing.pacingScore, `tpl=${tpl.id}`).toBe(tpl.pacingScore);
+      expect(integrity.errorCount, `tpl=${tpl.id}`).toBe(0);
+      expect(integrity.warningCount, `tpl=${tpl.id}`).toBe(0);
+      expect(created.model.checkpoints[0]!.roomEntry, `tpl=${tpl.id}`).toBe("room.s01_dock");
     }
   });
 });

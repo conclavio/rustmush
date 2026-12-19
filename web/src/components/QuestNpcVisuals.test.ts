@@ -296,4 +296,103 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     expect(updated.entries["npc.mechanic_1"]?.def.room).toBe("room.c05_registry");
     expect(updated.entries["crew.mechanic_1"]?.kind).toBe("crew_offer");
   });
+
+  it("stamps chained quests from templates and auto-wires broken checkpoints against live catalog", async () => {
+    const catalog = emptyCatalog();
+    catalog.stations = [
+      {
+        pack_id: "neighborhood.stickney_yards",
+        version: 4,
+        latched_version: 4,
+        rooms: [
+          { id: "room.s01_berth", name: "Berth", zone: "hub", tags: [], details: ["berth plaque"] },
+          { id: "room.s02_hall", name: "Hall", zone: "hub", tags: [], details: [] },
+        ],
+      },
+    ];
+    catalog.npcs = [
+      {
+        pack_id: "tacsim.cast.stickney_yards",
+        entry_id: "npc.yard_chief",
+        name: "Yard Chief",
+        room_pack: "neighborhood.stickney_yards",
+        room: "room.s01_berth",
+        tier: "major",
+        role: "station",
+        interfaces: ["quest"],
+        command_refs: ["+quest"],
+        tags: [],
+        quest_count: 1,
+        code_bound: false,
+        code_bindings: [],
+        latched: false,
+      },
+    ];
+    const doc = {
+      manifest: { id: "tacsim.quests.stickney_ops", version: 1, requires: [] },
+      entries: {
+        "quest.intro": {
+          kind: "quest",
+          def: {
+            npc: "npc.yard_chief",
+            npc_pack: "neighborhood.stickney_yards",
+            title: "Intro Run",
+            introduction: "Start here.",
+            completion: "Done.",
+            prerequisite: "open",
+            checkpoints: [
+              {
+                id: "step_1",
+                title: "Broken Room",
+                room_pack: "neighborhood.missing",
+                room_entry: "room.nope",
+                detail: "",
+                instructions: "Check plaque.",
+              },
+            ],
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    render(QuestStudio, {
+      packId: "tacsim.quests.stickney_ops",
+      latchedVersion: null,
+      documentJson: doc,
+      catalog,
+      rpc: null,
+      onChange,
+      onStatus: vi.fn(),
+      onError: vi.fn(),
+    });
+
+    expect(screen.getByTestId("quest-pacing-pill").textContent).toContain("Pacing: 100%");
+    await fireEvent.click(screen.getByRole("button", { name: "Auto-Wire Rooms" }));
+    const wired = onChange.mock.calls[0]![0] as {
+      entries: {
+        "quest.intro": {
+          def: { checkpoints: Array<{ room_pack: string; room_entry: string; detail: string }> };
+        };
+      };
+    };
+    expect(wired.entries["quest.intro"].def.checkpoints[0]?.room_pack).toBe("neighborhood.stickney_yards");
+    expect(wired.entries["quest.intro"].def.checkpoints[0]?.room_entry).toBe("room.s01_berth");
+    expect(wired.entries["quest.intro"].def.checkpoints[0]?.detail).toBe("berth plaque");
+
+    const tplSelect = screen.getByLabelText("Quest template preset") as HTMLSelectElement;
+    await fireEvent.change(tplSelect, { target: { value: "station_inspection" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Chain From Template" }));
+    const chained = onChange.mock.calls[1]![0] as {
+      entries: Record<
+        string,
+        { def: { prerequisite?: { completed?: { quest?: string } }; checkpoints: Array<{ room_entry: string }> } }
+      >;
+    };
+    expect(chained.entries["quest.inspection_tour_1"]?.def.prerequisite?.completed?.quest).toBe(
+      "tacsim.quests.stickney_ops/quest.intro",
+    );
+    expect(chained.entries["quest.inspection_tour_1"]?.def.checkpoints[0]?.room_entry).toBe(
+      "room.s01_berth",
+    );
+  });
 });
