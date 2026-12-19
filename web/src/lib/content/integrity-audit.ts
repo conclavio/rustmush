@@ -77,7 +77,11 @@ export function evaluateProjectAudit(
     }
     for (const npc of catalog.npcs) {
       if (!npc.room_pack || !npc.room) continue;
-      if (!stationRooms.get(npc.room_pack)?.has(npc.room)) {
+      const rooms = stationRooms.get(npc.room_pack);
+      const roomNorm = npc.room.startsWith(`${npc.room_pack}.`)
+        ? npc.room.slice(npc.room_pack.length + 1)
+        : npc.room;
+      if (!rooms || (!rooms.has(npc.room) && !rooms.has(roomNorm))) {
         findings.push({
           severity: "error",
           category: "npc",

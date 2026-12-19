@@ -162,7 +162,9 @@ namespace TacSim.UI
             report.Rows.Sort((a, b) =>
             {
                 int cmp = b.TotalEhp.CompareTo(a.TotalEhp);
-                return cmp != 0 ? cmp : string.CompareOrdinal(a.Label, b.Label);
+                if (cmp != 0) return cmp;
+                cmp = string.CompareOrdinal(a.Label, b.Label);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.UnitId, b.UnitId);
             });
 
             if (report.ActiveRow != null)
@@ -206,9 +208,10 @@ namespace TacSim.UI
                 var r = report.Rows[i];
                 string marker = r.IsActiveDraft ? " (Draft)" : string.Empty;
                 string role = r.IsShip ? "Ship" : "Unit";
-                string notes = r.Anomalies.Count > 0 ? string.Join("; ", r.Anomalies) : "OK";
+                string safeLabel = (r.Label ?? string.Empty).Replace("|", "/");
+                string notes = (r.Anomalies.Count > 0 ? string.Join("; ", r.Anomalies) : "OK").Replace("|", "/");
                 sb.AppendLine(
-                    $"| {r.Label}{marker} | {r.UnitClass} | {role} | {r.TotalArmor} | {r.TotalInternals} | {r.TotalEhp} | {r.WeaponCount} | {r.DryMassT.ToString("0.#", CultureInfo.InvariantCulture)} | {notes} |");
+                    $"| {safeLabel}{marker} | {r.UnitClass} | {role} | {r.TotalArmor} | {r.TotalInternals} | {r.TotalEhp} | {r.WeaponCount} | {r.DryMassT.ToString("0.#", CultureInfo.InvariantCulture)} | {notes} |");
             }
             return sb.ToString().TrimEnd();
         }

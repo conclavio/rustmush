@@ -98,7 +98,8 @@ function utf8ByteLength(text: string): number {
 function validateWireFileContent(path: string, content: string): string | null {
   if (content.includes("\0")) return "contains NUL byte";
   const trimmed = content.trim();
-  if (path.endsWith(".rhai")) {
+  const lowerPath = path.toLowerCase();
+  if (lowerPath.endsWith(".rhai")) {
     if (!trimmed) return "empty Rhai script";
     if (trimmed.startsWith("{")) {
       try {
@@ -115,7 +116,7 @@ function validateWireFileContent(path: string, content: string): string | null {
     }
     return null;
   }
-  if (path.endsWith(".json")) {
+  if (lowerPath.endsWith(".json")) {
     try {
       const parsed = JSON.parse(content) as unknown;
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -267,7 +268,7 @@ export function evaluatePrReadiness(
     }
 
     if (
-      file.repoPath.endsWith(".rhai") ||
+      file.repoPath.toLowerCase().endsWith(".rhai") ||
       file.repoPath === "resolution.json" ||
       file.repoPath === "hardware/governed_hardware.json"
     ) {

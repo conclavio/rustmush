@@ -506,18 +506,23 @@ export function healArenaGraphAndSpawns(
     const maxX = zone ? Math.min(arena.cols - 1, Math.max(zone.x0, zone.x1)) : arena.cols - 1;
     const minY = zone ? Math.max(0, Math.min(zone.y0, zone.y1)) : 0;
     const maxY = zone ? Math.min(arena.rows - 1, Math.max(zone.y0, zone.y1)) : arena.rows - 1;
-    const cx = Math.round(Number(tank.x ?? 0));
-    const cy = Math.round(Number(tank.y ?? 0));
+    const rawX = Number(tank.x ?? 0);
+    const rawY = Number(tank.y ?? 0);
+    const cx = Number.isFinite(rawX) ? Math.round(rawX) : minX;
+    const cy = Number.isFinite(rawY) ? Math.round(rawY) : minY;
     const cell = pickFreeCellInBounds(cx, cy, minX, maxX, minY, maxY, occupied);
     occupied.add(`${cell.x},${cell.y}`);
-    if (cell.x !== cx || cell.y !== cy) {
+    if (!Number.isFinite(rawX) || !Number.isFinite(rawY) || cell.x !== cx || cell.y !== cy) {
       tank.x = cell.x;
       tank.y = cell.y;
       fixedCount++;
     }
-    const rawHdg = Math.round(Number(tank.heading_mdeg ?? 0));
-    if (rawHdg < 0 || rawHdg >= 360_000) {
-      tank.heading_mdeg = ((rawHdg % 360_000) + 360_000) % 360_000;
+    const rawHdgNum = Number(tank.heading_mdeg ?? 0);
+    const rawHdg = Number.isFinite(rawHdgNum) ? Math.round(rawHdgNum) : -1;
+    if (!Number.isFinite(rawHdgNum) || rawHdg < 0 || rawHdg >= 360_000) {
+      tank.heading_mdeg = Number.isFinite(rawHdgNum)
+        ? ((rawHdg % 360_000) + 360_000) % 360_000
+        : 0;
       fixedCount++;
     }
   }
@@ -526,7 +531,8 @@ export function healArenaGraphAndSpawns(
   const spotByName = new Map(arena.keySpots.map((sp) => [sp.name, sp]));
   const rawModes = Array.isArray(def.modes) ? (def.modes as Array<Record<string, unknown>>) : [];
   for (const m of rawModes) {
-    const r = Math.round(Number(m.radius_cells ?? 0));
+    const rawR = Number(m.radius_cells ?? 0);
+    const r = Number.isFinite(rawR) ? Math.round(rawR) : 0;
     let nextR = Math.max(1, Math.min(MAX_HOLD_RADIUS_CELLS, r));
     const spotName = String(m.spot ?? "");
     const spot = spotByName.get(spotName);
@@ -559,16 +565,17 @@ export function healArenaGraphAndSpawns(
         nextR = candidate;
       }
     }
-    if (nextR !== r) {
+    if (!Number.isFinite(rawR) || nextR !== r) {
       m.radius_cells = nextR;
       fixedCount++;
     }
-    const h = Math.round(Number(m.hold_ms ?? 0));
+    const rawH = Number(m.hold_ms ?? 0);
+    const h = Number.isFinite(rawH) ? Math.round(rawH) : 0;
     const snappedH = Math.max(
       MIN_HOLD_MS,
       Math.min(MAX_HOLD_MS, Math.round(h / 1000) * 1000),
     );
-    if (snappedH !== h) {
+    if (!Number.isFinite(rawH) || snappedH !== h) {
       m.hold_ms = snappedH;
       fixedCount++;
     }

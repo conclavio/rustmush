@@ -230,5 +230,16 @@ describe("pr-readiness", () => {
     expect(meta.families).toEqual(["station"]);
     expect(meta.title).toBe("feat(station): update ceres_freeport");
     expect(meta.branchSlug).toBe("station-ceres-freeport-update");
+
+    // Case-insensitive .RHAI extension still validates non-empty Rhai and classifies as high risk
+    const upperRhai = makeStaged({
+      id: "minds/CUSTOM.RHAI",
+      repoPath: "minds/CUSTOM.RHAI",
+      baselineDoc: null,
+      currentDoc: { kind: "mind_script", repo_path: "minds/CUSTOM.RHAI", source: "   " },
+    });
+    const upperRep = evaluatePrReadiness([upperRhai], [], [], cleanPreflight);
+    expect(upperRep.verdict).toBe("blocked");
+    expect(upperRep.highestRisk).toBe("high");
   });
 });

@@ -315,5 +315,30 @@ describe("batch-rebalance macro engine", () => {
     expect(wu[0]).toBe(12);
     expect(wu[1]).toBeGreaterThanOrEqual(wu[0]!);
     expect(wu[2]).toBeGreaterThanOrEqual(wu[1]!);
+
+    // Null or non-numeric fields are skipped cleanly without corruption
+    const nullFieldDoc: Array<{ id: string; repoPath: string; currentDoc: JsonValue }> = [
+      {
+        id: "weapons.null_cycle",
+        repoPath: "weapons/null_cycle.json",
+        currentDoc: {
+          entries: {
+            "tacsim.weapon.null_cycle": {
+              kind: "weapon",
+              def: { label: "Null Gun", cycle_ms: null, heat_per_shot: 20 },
+            },
+          },
+        },
+      },
+    ];
+    const nullPrev = previewBatchMacro(nullFieldDoc, {
+      kind: "scale_weapon_cycle_heat",
+      deltaPct: 25,
+      filterText: "",
+    });
+    expect(nullPrev.totalFieldsChanged).toBe(1);
+    const nullDef = (nullPrev.affectedFiles[0]!.nextDoc as { entries: Record<string, { def: { cycle_ms: unknown; heat_per_shot: number } }> }).entries["tacsim.weapon.null_cycle"]!.def;
+    expect(nullDef.cycle_ms).toBeNull();
+    expect(nullDef.heat_per_shot).toBe(25);
   });
 });

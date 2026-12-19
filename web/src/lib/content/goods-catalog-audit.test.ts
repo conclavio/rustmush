@@ -72,5 +72,15 @@ describe("goods-catalog-audit", () => {
     const after = auditGoodsCatalog(updated);
     expect(after.errorCount).toBe(0);
     expect(after.warningCount).toBe(0);
+    expect(repairInvalidGoodMeasures(updated).updated).toBe(updated);
+
+    // Unrounded bulk density edge: 1 kg / 100.4 L = 0.00996 < 0.01 must still flag EXTREME_BULK_DENSITY
+    const ultraLight: JsonValue = {
+      version: 10,
+      goods: [
+        { id: "foam", label: "Aerogel", class: "trade", stowage: "stow.general", measures: { "si.mass_kg": 1, "si.volume_l": 100.4 }, reference_major: 50 },
+      ],
+    };
+    expect(auditGoodsCatalog(ultraLight).findings.some((f) => f.code === "EXTREME_BULK_DENSITY")).toBe(true);
   });
 });

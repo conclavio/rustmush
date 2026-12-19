@@ -100,6 +100,15 @@ namespace TacSim.Tests
             Assert.AreEqual(12L, wuArr[0].AsLong(0));
             Assert.GreaterOrEqual(wuArr[1].AsLong(0), wuArr[0].AsLong(0));
             Assert.GreaterOrEqual(wuArr[2].AsLong(0), wuArr[1].AsLong(0));
+
+            // Null/non-numeric fields must NOT be overwritten with scaled zero
+            var wsNull = new ContentWorkspaceChangeSet();
+            wsNull.StageEdit("weapons.null_cycle", "weapons/null_cycle.json", null, JsonNode.Parse(@"{""entries"":{""tacsim.weapon.null_cycle"":{""kind"":""weapon"",""def"":{""label"":""Null Gun"",""cycle_ms"":null,""heat_per_shot"":20}}}}"));
+            var nullPrev = TacSimBatchRebalanceModel.PreviewBatchMacro(wsNull.GetAllFiles(), new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleWeaponCycleHeat, DeltaPct = 25 });
+            Assert.AreEqual(1, nullPrev.TotalFieldsChanged);
+            var nullDef = nullPrev.AffectedFiles[0].NextDoc["entries"]["tacsim.weapon.null_cycle"]["def"];
+            Assert.IsTrue(nullDef["cycle_ms"].IsNull);
+            Assert.AreEqual(25L, nullDef.Long("heat_per_shot", 0));
         }
     }
 }

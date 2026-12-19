@@ -154,7 +154,12 @@ export function buildFleetBalanceReport(
     };
   });
 
-  rows.sort((a, b) => b.totalEhp - a.totalEhp || a.label.localeCompare(b.label));
+  rows.sort(
+    (a, b) =>
+      b.totalEhp - a.totalEhp ||
+      a.label.localeCompare(b.label) ||
+      a.unitId.localeCompare(b.unitId),
+  );
 
   const activeRow = rows.find((r) => r.isActiveDraft) ?? null;
   let classMedianArmor = 0;
@@ -197,9 +202,10 @@ export function exportFleetBalanceMarkdown(report: FleetBalanceReport): string {
   for (const r of report.rows) {
     const marker = r.isActiveDraft ? " (Draft)" : "";
     const role = r.isShip ? "Ship" : "Unit";
-    const notes = r.anomalies.length > 0 ? r.anomalies.join("; ") : "OK";
+    const safeLabel = r.label.replace(/\|/g, "/");
+    const notes = (r.anomalies.length > 0 ? r.anomalies.join("; ") : "OK").replace(/\|/g, "/");
     lines.push(
-      `| ${r.label}${marker} | ${r.unitClass} | ${role} | ${r.totalArmor} | ${r.totalInternals} | ${r.totalEhp} | ${r.weaponCount} | ${r.dryMassT} | ${notes} |`,
+      `| ${safeLabel}${marker} | ${r.unitClass} | ${role} | ${r.totalArmor} | ${r.totalInternals} | ${r.totalEhp} | ${r.weaponCount} | ${r.dryMassT} | ${notes} |`,
     );
   }
   return lines.join("\n");

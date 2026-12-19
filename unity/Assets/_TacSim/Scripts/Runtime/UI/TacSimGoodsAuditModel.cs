@@ -14,12 +14,20 @@ namespace TacSim.UI
         public string Message = string.Empty;
     }
 
+    public sealed class StudioStowageBucketSummary
+    {
+        public string Stowage = string.Empty;
+        public int Count;
+        public int AvgCrPerTonne;
+    }
+
     public sealed class StudioGoodsAuditReport
     {
         public int TotalGoods;
         public int StowageClassCount;
         public string TopHoldGoodLabel = string.Empty;
         public long TopHoldValueCr;
+        public readonly List<StudioStowageBucketSummary> StowageBuckets = new List<StudioStowageBucketSummary>();
         public readonly List<StudioGoodsFinding> Findings = new List<StudioGoodsFinding>();
         public int ErrorCount;
         public int WarningCount;
@@ -36,14 +44,16 @@ namespace TacSim.UI
 
             rep.TotalGoods = goods.Count;
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
-            var stowSet = new HashSet<string>(StringComparer.Ordinal);
+            var bucketAcc = new Dictionary<string, (int count, double crPerTSum)>(StringComparer.Ordinal);
+            string topHoldGoodId = string.Empty;
 
             for (int i = 0; i < goods.Count; i++)
             {
                 var g = goods[i];
                 if (!g.IsObject) continue;
                 string id = g.Str("id", string.Empty).Trim();
-                string label = g.Str("label", id);
+                string rawLabel = g.Str("label", string.Empty);
+                string label = string.IsNullOrWhiteSpace(rawLabel) ? id : rawLabel;
                 string rawStow = g.Str("stowage", string.Empty).Trim();
                 string stow = string.IsNullOrEmpty(rawStow) ? "stow.bulk" : rawStow;
                 string gClass = g.Str("class", "trade");
@@ -51,7 +61,6 @@ namespace TacSim.UI
                 double massKg = measures.IsObject ? measures.Double("si.mass_kg", 0.0) : 0.0;
                 double volL = measures.IsObject ? measures.Double("si.volume_l", 0.0) : 0.0;
                 double price = g.Double("reference_major", 0.0);
-                stowSet.Add(stow);
 
                 if (string.IsNullOrEmpty(id))
                     AddFinding(rep, "error", "EMPTY_GOOD_ID", "(empty)", $"Good entry '{label}' requires a non-empty id.");
@@ -67,21 +76,42 @@ namespace TacSim.UI
                 double safeMass = Math.Max(0.01, massKg);
                 double safeVol = Math.Max(0.01, volL);
                 double density = safeMass / safeVol;
+                double crPerTonne = Math.Round((Math.Max(0.0, price) / safeMass) * 1000.0, 1, MidpointRounding.AwayFromZero);
                 if (massKg > 0.0 && volL > 0.0 && (density > 25.0 || density < 0.01))
                     AddFinding(rep, "warning", "EXTREME_BULK_DENSITY", id, $"{label} bulk density ({density:0.##} kg/L) outside 0.01-25 kg/L.");
 
                 var calc = TacSimContentStudioModel.ComputeHoldStowage(safeMass, safeVol, stow);
-                long holdVal = (long)Math.Round(calc.DrayMaxUnits * Math.Max(0.0, price));
-                if (holdVal > rep.TopHoldValueCr)
+                long holdVal = (long)Math.Round(calc.DrayMaxUnits * Math.Max(0.0, price), MidpointRounding.AwayFromZero);
+                if (holdVal > rep.TopHoldValueCr ||
+                    (holdVal == rep.TopHoldValueCr && holdVal > 0 &&
+                     (string.IsNullOrEmpty(topHoldGoodId) || string.CompareOrdinal(id, topHoldGoodId) < 0)))
                 {
                     rep.TopHoldValueCr = holdVal;
                     rep.TopHoldGoodLabel = label;
+                    topHoldGoodId = id;
                 }
                 if ((stow == "stow.bulk" || stow == "stow.ore") && gClass == "trade" && holdVal > 250000L)
                     AddFinding(rep, "warning", "HIGH_HOLD_VALUE_OUTLIER", id, $"{label} fills Dray hold to {holdVal} cr.");
+
+                bucketAcc.TryGetValue(stow, out var acc);
+                bucketAcc[stow] = (acc.count + 1, acc.crPerTSum + crPerTonne);
             }
 
-            rep.StowageClassCount = stowSet.Count;
+            var stowKeys = new List<string>(bucketAcc.Keys);
+            stowKeys.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < stowKeys.Count; i++)
+            {
+                string sk = stowKeys[i];
+                var acc = bucketAcc[sk];
+                rep.StowageBuckets.Add(new StudioStowageBucketSummary
+                {
+                    Stowage = sk,
+                    Count = acc.count,
+                    AvgCrPerTonne = acc.count > 0 ? (int)Math.Round(acc.crPerTSum / acc.count, MidpointRounding.AwayFromZero) : 0,
+                });
+            }
+
+            rep.StowageClassCount = bucketAcc.Count;
             rep.EconomyScore = Math.Max(0, 100 - rep.ErrorCount * 15 - rep.WarningCount * 6);
             return rep;
         }
@@ -92,7 +122,7 @@ namespace TacSim.UI
             if (doc == null || !doc.IsObject) return doc;
             var next = doc.Clone();
             var goods = next["goods"].AsArray();
-            if (goods == null) return next;
+            if (goods == null) return doc;
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < goods.Count; i++)
             {
@@ -132,7 +162,7 @@ namespace TacSim.UI
                     fixedCount++;
                 }
             }
-            return next;
+            return fixedCount > 0 ? next : doc;
         }
 
         private static void AddFinding(StudioGoodsAuditReport rep, string sev, string code, string gid, string msg)

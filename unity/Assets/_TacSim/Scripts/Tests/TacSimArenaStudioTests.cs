@@ -159,5 +159,25 @@ namespace TacSim.Tests
             Assert.AreEqual("Missing Spot", rep.Objectives[1].Spot);
             Assert.IsFalse(rep.Objectives[1].Balanced);
         }
+
+        [Test]
+        public void Analyze_EnforcesUtf8SpotNameBytesAndMirrorPreservesRedwoodPrefix()
+        {
+            var doc = JsonNode.Parse(ProvingGroundJson);
+            var def = doc["entries"]["tacsim.arena.proving_ground"]["def"];
+            var utfSpot = JsonNode.NewObject();
+            utfSpot["name"] = JsonNode.FromString(new string('\u00e9', 22)); // 44 UTF-8 bytes > 40
+            utfSpot["x"] = JsonNode.FromLong(100);
+            utfSpot["y"] = JsonNode.FromLong(100);
+            def["key_spots"].AsArray().Add(utfSpot);
+            def["tanks"][0]["name"] = JsonNode.FromString("Redwood Hull 1");
+
+            var rep = TacSimArenaStudioModel.Analyze(doc);
+            Assert.IsTrue(rep.Diagnostics.Exists(d => d.Contains("SPOT_NAME_INVALID")));
+
+            var mirrored = TacSimArenaStudioModel.MirrorRedToBlueSpawns(doc);
+            var tanks = mirrored["entries"]["tacsim.arena.proving_ground"]["def"]["tanks"].AsArray();
+            Assert.AreEqual("Redwood Hull 1", tanks[2].Str("name", string.Empty));
+        }
     }
 }

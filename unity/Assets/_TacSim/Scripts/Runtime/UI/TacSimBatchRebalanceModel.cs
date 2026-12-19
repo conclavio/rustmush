@@ -139,7 +139,7 @@ namespace TacSim.UI
                 for (int i = 0; i < goods.Count; i++)
                 {
                     var g = goods[i];
-                    if (!g.IsObject || !g.ContainsKey("reference_major")) continue;
+                    if (!g.IsObject || !IsNumeric(g["reference_major"])) continue;
                     string id = g.Str("id", string.Empty);
                     if (!Matches(filterLower, id, g.Str("label", string.Empty), g.Str("class", string.Empty), g.Str("stowage", string.Empty)))
                         continue;
@@ -165,7 +165,7 @@ namespace TacSim.UI
                     {
                         var sec = sections[s];
                         string secId = sec.Str("id", "sec");
-                        if (sec.ContainsKey("internals"))
+                        if (IsNumeric(sec["internals"]))
                         {
                             long beforeInt = sec.Long("internals", 0);
                             long afterInt = ScaleLong(beforeInt, deltaPct, 1);
@@ -181,18 +181,18 @@ namespace TacSim.UI
                         {
                             var fac = facets[f];
                             if (!fac.IsObject) continue;
-                            if (fac.ContainsKey("armor"))
+                            if (IsNumeric(fac["armor"]))
                             {
                                 long before = fac.Long("armor", 0);
                                 long after = ScaleLong(before, deltaPct, 1);
                                 if (after != before)
                                 {
                                     fac["armor"] = JsonNode.FromLong(after);
-                                    if (fac.ContainsKey("armor_max")) fac["armor_max"] = JsonNode.FromLong(after);
+                                    if (IsNumeric(fac["armor_max"])) fac["armor_max"] = JsonNode.FromLong(after);
                                     Record($"{kv.Key}.{secId}.{fac.Str("id", "facet")}: {before} -> {after}");
                                 }
                             }
-                            else if (fac.ContainsKey("armor_max"))
+                            else if (IsNumeric(fac["armor_max"]))
                             {
                                 long before = fac.Long("armor_max", 0);
                                 long after = ScaleLong(before, deltaPct, 1);
@@ -213,7 +213,7 @@ namespace TacSim.UI
                     if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "weapon" || !kv.Value["def"].IsObject) continue;
                     var def = kv.Value["def"];
                     if (!Matches(filterLower, kv.Key, def.Str("label", string.Empty))) continue;
-                    if (def.ContainsKey("cycle_ms"))
+                    if (IsNumeric(def["cycle_ms"]))
                     {
                         long before = def.Long("cycle_ms", 0);
                         // Doc 49 CC.2 floor: ground weapon cycle_ms must stay within 5,000..3,600,000 ms
@@ -224,7 +224,7 @@ namespace TacSim.UI
                             Record($"{kv.Key}.cycle_ms: {before} -> {after}");
                         }
                     }
-                    if (def.ContainsKey("heat_per_shot"))
+                    if (IsNumeric(def["heat_per_shot"]))
                     {
                         long before = def.Long("heat_per_shot", 0);
                         long after = ScaleLong(before, deltaPct, 0, 100000);
@@ -246,6 +246,7 @@ namespace TacSim.UI
                     for (int v = 0; v < vendors.Count; v++)
                     {
                         var vend = vendors[v];
+                        if (!vend.IsObject) continue;
                         var scaledRows = new List<(string side, string good, long before, JsonNode row)>();
                         var maxBidByGood = new Dictionary<string, long>(StringComparer.Ordinal);
                         string[] sides = { "asks", "bids" };
@@ -256,7 +257,7 @@ namespace TacSim.UI
                             for (int r = 0; r < rows.Count; r++)
                             {
                                 var row = rows[r];
-                                if (!row.IsObject || !row.ContainsKey("price_major")) continue;
+                                if (!row.IsObject || !IsNumeric(row["price_major"])) continue;
                                 string good = row.Str("good", string.Empty);
                                 if (!Matches(filterLower, good, kv.Key)) continue;
                                 long before = row.Long("price_major", 0);
@@ -305,6 +306,11 @@ namespace TacSim.UI
                         long prevTier = 1;
                         for (int j = 0; j < arr.Count; j++)
                         {
+                            if (!IsNumeric(arr[j]))
+                            {
+                                nextArr.Add(arr[j].Clone());
+                                continue;
+                            }
                             long before = arr[j].AsLong(1);
                             long after = Math.Max(prevTier, ScaleLong(before, deltaPct, 1));
                             prevTier = after;
@@ -317,7 +323,7 @@ namespace TacSim.UI
                             Record($"{kv.Key}.work_units scaled");
                         }
                     }
-                    else if (def.ContainsKey("work_units"))
+                    else if (IsNumeric(def["work_units"]))
                     {
                         long before = def.Long("work_units", 1);
                         long after = ScaleLong(before, deltaPct, 1);
@@ -366,7 +372,7 @@ namespace TacSim.UI
                             if (!isCargoBay) continue;
 
                             var lim = bay["limits"];
-                            if (lim.ContainsKey("si.mass_kg"))
+                            if (IsNumeric(lim["si.mass_kg"]))
                             {
                                 long before = lim.Long("si.mass_kg", 0);
                                 long after = ScaleLong(before, deltaPct, 1000);
@@ -376,7 +382,7 @@ namespace TacSim.UI
                                     Record($"{kv.Key}.{bayKey}.mass_kg: {before} -> {after}");
                                 }
                             }
-                            if (lim.ContainsKey("si.volume_l"))
+                            if (IsNumeric(lim["si.volume_l"]))
                             {
                                 long before = lim.Long("si.volume_l", 0);
                                 long after = ScaleLong(before, deltaPct, 1000);
@@ -390,7 +396,7 @@ namespace TacSim.UI
                     }
 
                     var flip = log["drive"].IsObject && log["drive"]["law"].IsObject ? log["drive"]["law"]["flip"] : null;
-                    if (flip != null && flip.IsObject && flip.ContainsKey("accel_mg"))
+                    if (flip != null && flip.IsObject && IsNumeric(flip["accel_mg"]))
                     {
                         long before = flip.Long("accel_mg", 0);
                         long after = ScaleLong(before, deltaPct, 50);
@@ -402,13 +408,13 @@ namespace TacSim.UI
                     }
 
                     // Preserve Doc 18 §4.2 rail invariant: payload_ceiling_kg >= stowage + berths * occupant_allowance_kg
-                    if (stow.IsObject && log.ContainsKey("payload_ceiling_kg"))
+                    if (stow.IsObject && IsNumeric(log["payload_ceiling_kg"]))
                     {
                         long totalStowKg = 0;
                         foreach (var bayKv in stow.AsObject())
                         {
                             var lim = bayKv.Value.IsObject ? bayKv.Value["limits"] : null;
-                            if (lim != null && lim.IsObject && lim.ContainsKey("si.mass_kg"))
+                            if (lim != null && lim.IsObject && IsNumeric(lim["si.mass_kg"]))
                                 totalStowKg += Math.Max(0L, lim.Long("si.mass_kg", 0));
                         }
                         long berths = Math.Max(0L, log.Long("berths", 0));
@@ -426,6 +432,11 @@ namespace TacSim.UI
             }
 
             return changed;
+        }
+
+        private static bool IsNumeric(JsonNode node)
+        {
+            return node != null && (node.Kind == JsonKind.Int || node.Kind == JsonKind.Float);
         }
 
         private static long ScaleLong(long val, double deltaPct, long minVal, long? maxVal = null)

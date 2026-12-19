@@ -197,4 +197,34 @@ describe("buildStudioExecutiveDashboard", () => {
     expect(econ.headlineMetric).toContain("2 packs");
     expect(econ.focusPackId).toBe("tacsim.weapon.cannon_105");
   });
+
+  it("focuses the station with the most empty-detail rooms rather than the first station with any empty room", () => {
+    const cat: CatalogData = {
+      ...emptyCatalog(),
+      stations: [
+        {
+          pack_id: "neighborhood.first_one_empty",
+          version: 1,
+          latched_version: 1,
+          rooms: [
+            { id: "r1", name: "R1", zone: "", tags: [], details: [] },
+            { id: "r2", name: "R2", zone: "", tags: [], details: ["bench"] },
+          ],
+        },
+        {
+          pack_id: "neighborhood.second_three_empty",
+          version: 1,
+          latched_version: 1,
+          rooms: [
+            { id: "s1", name: "S1", zone: "", tags: [], details: [] },
+            { id: "s2", name: "S2", zone: "", tags: [], details: [] },
+            { id: "s3", name: "S3", zone: "", tags: [], details: [] },
+          ],
+        },
+      ],
+    };
+    const dash = buildStudioExecutiveDashboard(cat);
+    const stPillar = dash.pillars.find((p) => p.id === "stations")!;
+    expect(stPillar.focusPackId).toBe("neighborhood.second_three_empty");
+  });
 });
