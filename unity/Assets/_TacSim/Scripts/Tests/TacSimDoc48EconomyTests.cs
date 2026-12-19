@@ -6136,5 +6136,77 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNS_JobBoardBondAffordabilityHoldGuardAndTakeableFilter()
+        {
+            var rootGo = new GameObject("WaveNSJobBoardBondGuardTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                // Free hold 20t (80/100t used), balance 300cr (30000 minor), selected destination Stickney
+                trade.SelectedDestinationPort = "stickney";
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 30000,
+                    ""ship"": {
+                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 80000, ""cargo_limit_kg"": 100000, ""cargo_l"": 96000, ""cargo_limit_l"": 120000 }
+                    }
+                }"));
+
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
+                {
+                    "Haul: 15 t alloys to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
+                    "  5 IC days from acceptance; posted by Yard A. Take it: +haul/accept 201",
+                    "Haul: 10 t metals to Stickney Yards. Pays 900.00cr, bond 500.00cr.",
+                    "  5 IC days from acceptance; posted by Yard B. Take it: +haul/accept 202",
+                    "Haul: 30 t volatiles to Stickney Yards. Pays 1200.00cr, bond 150.00cr.",
+                    "  5 IC days from acceptance; posted by Yard C. Take it: +haul/accept 203"
+                });
+
+                // 1. Only #201 is takeable (fits 15/20t AND 200cr bond <= 300cr -> 300% ROI); #202 is Short Bond (-200cr); #203 is Over hold (+10t short)
+                Assert.AreEqual(3, hud.EconomyPanels.ParsedJobCardCount);
+                Assert.AreEqual(1, hud.EconomyPanels.TakeableJobCountSnapshot);
+                Assert.AreEqual(3, hud.EconomyPanels.VisibleJobCardCountSnapshot);
+                StringAssert.Contains("Bond OK (300% ROI)", hud.EconomyPanels.FirstJobCardTextSnapshot);
+                Assert.IsTrue(hud.EconomyPanels.FirstJobPrimaryInteractableSnapshot);
+                StringAssert.Contains("Short Bond (-200.00cr)", hud.EconomyPanels.JobsCardsSummarySnapshot);
+                StringAssert.Contains("Over hold (+10t short)", hud.EconomyPanels.JobsCardsSummarySnapshot);
+
+                // 2. Enabling Takeable Only hides short-bond #202 and over-hold #203, keeping only #201
+                hud.EconomyPanels.SetJobsTakeableOnlyForTests(true);
+                Assert.IsTrue(hud.EconomyPanels.IsJobsTakeableOnly);
+                Assert.AreEqual(1, hud.EconomyPanels.VisibleJobCardCountSnapshot);
+                StringAssert.Contains("15 t alloys to Stickney Yards", hud.EconomyPanels.JobsCardsSummarySnapshot);
+                StringAssert.DoesNotContain("Short Bond", hud.EconomyPanels.JobsCardsSummarySnapshot);
+                StringAssert.DoesNotContain("Over hold", hud.EconomyPanels.JobsCardsSummarySnapshot);
+
+                // 3. With only 100cr balance, even #201 becomes Short Bond -> primary Accept button disables as SHORT BOND
+                hud.EconomyPanels.SetJobsTakeableOnlyForTests(false);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 10000,
+                    ""ship"": {
+                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 80000, ""cargo_limit_kg"": 100000, ""cargo_l"": 96000, ""cargo_limit_l"": 120000 }
+                    }
+                }"));
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
+                {
+                    "Haul: 15 t alloys to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
+                    "  5 IC days from acceptance; posted by Yard A. Take it: +haul/accept 201"
+                });
+                Assert.AreEqual(0, hud.EconomyPanels.TakeableJobCountSnapshot);
+                Assert.IsFalse(hud.EconomyPanels.FirstJobPrimaryInteractableSnapshot);
+                Assert.AreEqual("SHORT BOND", hud.EconomyPanels.FirstJobPrimaryLabelSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

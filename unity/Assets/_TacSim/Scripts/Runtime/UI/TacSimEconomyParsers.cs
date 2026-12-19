@@ -21,6 +21,8 @@ namespace TacSim.UI
     public struct JobCardEconomics
     {
         public double PayMajor;
+        public long BondMinor;
+        public int BondRoiPct;
         public int HaulTonnes;
         public int PayPerTonneCr;
         public string DestinationPortId;
@@ -31,6 +33,11 @@ namespace TacSim.UI
         public bool FitsHold;
         public int HoldDeficitTonnes;
         public string HoldFitText;
+        public bool HasBondCheck;
+        public bool AffordsBond;
+        public long BondDeficitMinor;
+        public string BondFitText;
+        public bool IsTakeable;
     }
 
     public sealed class RankedJobBoardCard
@@ -452,6 +459,25 @@ namespace TacSim.UI
             bool hasHoldCapacity,
             out string synergySummary)
         {
+            return EvaluateAndRankJobCards(
+                cards,
+                selectedDestPort,
+                bestCargoDestPort,
+                freeHoldTonnes,
+                hasHoldCapacity,
+                0L,
+                out synergySummary);
+        }
+
+        public static List<RankedJobBoardCard> EvaluateAndRankJobCards(
+            IReadOnlyList<ParsedJobBoardCard> cards,
+            string selectedDestPort,
+            string bestCargoDestPort,
+            int freeHoldTonnes,
+            bool hasHoldCapacity,
+            long availCreditsMinor,
+            out string synergySummary)
+        {
             synergySummary = string.Empty;
             var ranked = new List<RankedJobBoardCard>();
             if (cards == null || cards.Count == 0) return ranked;
@@ -532,6 +558,46 @@ namespace TacSim.UI
                         econ.HoldFitText = $"Over hold (+{econ.HoldDeficitTonnes}t short)";
                     }
                 }
+                else
+                {
+                    econ.FitsHold = true;
+                }
+
+                // Wave NS: Parse hauler bond, compute Bond ROI, and audit against live credits
+                econ.AffordsBond = true;
+                if (!string.IsNullOrEmpty(card.BondText))
+                {
+                    var bm = RxJobPayNumber.Match(card.BondText);
+                    if (bm.Success &&
+                        double.TryParse(bm.Groups[1].Value.Replace(",", string.Empty), NumberStyles.Float, CultureInfo.InvariantCulture, out double bondVal) &&
+                        bondVal > 0.0)
+                    {
+                        econ.BondMinor = (long)Math.Round(bondVal * 100.0);
+                        if (econ.PayMajor > 0.0)
+                            econ.BondRoiPct = (int)Math.Round((econ.PayMajor * 100.0) / bondVal);
+                        if (availCreditsMinor > 0L)
+                        {
+                            econ.HasBondCheck = true;
+                            if (econ.BondMinor <= availCreditsMinor)
+                            {
+                                econ.AffordsBond = true;
+                                econ.BondFitText = econ.BondRoiPct > 0
+                                    ? $"Bond OK ({econ.BondRoiPct}% ROI)"
+                                    : "Bond OK";
+                            }
+                            else
+                            {
+                                econ.AffordsBond = false;
+                                econ.BondDeficitMinor = econ.BondMinor - availCreditsMinor;
+                                econ.BondFitText = string.Format(
+                                    CultureInfo.InvariantCulture,
+                                    "Short Bond (-{0:0.00}cr)",
+                                    econ.BondDeficitMinor / 100m);
+                            }
+                        }
+                    }
+                }
+                econ.IsTakeable = (!econ.HasHoldCheck || econ.FitsHold) && (!econ.HasBondCheck || econ.AffordsBond);
 
                 ranked.Add(new RankedJobBoardCard
                 {
@@ -543,8 +609,12 @@ namespace TacSim.UI
 
             ranked.Sort((a, b) =>
             {
-                int aTier = a.Economics.IsRouteSynergy ? ((!a.Economics.HasHoldCheck || a.Economics.FitsHold) ? 2 : 1) : 0;
-                int bTier = b.Economics.IsRouteSynergy ? ((!b.Economics.HasHoldCheck || b.Economics.FitsHold) ? 2 : 1) : 0;
+                int aTier = a.Economics.IsRouteSynergy
+                    ? (a.Economics.IsTakeable ? 3 : 2)
+                    : (a.Economics.IsTakeable ? 1 : 0);
+                int bTier = b.Economics.IsRouteSynergy
+                    ? (b.Economics.IsTakeable ? 3 : 2)
+                    : (b.Economics.IsTakeable ? 1 : 0);
                 if (bTier != aTier) return bTier.CompareTo(aTier);
                 if (b.Economics.PayPerTonneCr != a.Economics.PayPerTonneCr)
                     return b.Economics.PayPerTonneCr.CompareTo(a.Economics.PayPerTonneCr);

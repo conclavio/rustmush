@@ -912,6 +912,8 @@ export function parseJobBoardLines(lines: readonly string[]): ParsedJobBoardCard
 
 export interface JobCardEconomics {
   payMajor: number;
+  bondMinor: number;
+  bondRoiPct: number;
   haulTonnes: number;
   payPerTonneCr: number;
   destinationPortId: string | null;
@@ -922,6 +924,11 @@ export interface JobCardEconomics {
   fitsHold: boolean;
   holdDeficitTonnes: number;
   holdFitText: string | null;
+  hasBondCheck: boolean;
+  affordsBond: boolean;
+  bondDeficitMinor: number;
+  bondFitText: string | null;
+  isTakeable: boolean;
 }
 
 export interface RankedJobBoardCard {
@@ -932,6 +939,7 @@ export interface RankedJobBoardCard {
 
 export interface JobBoardRankingResult {
   cards: RankedJobBoardCard[];
+  takeableCount: number;
   synergyCount: number;
   synergyPayTotalCr: number;
   synergyPortLabel: string | null;
@@ -971,11 +979,17 @@ export function evaluateAndRankJobBoardCards(params: {
   bestCargoDestPort?: string | null;
   freeHoldTonnes?: number | null;
   hasHoldCapacity?: boolean;
+  availCreditsMinor?: number | null;
 }): JobBoardRankingResult {
-  const { cards, selectedDestPort, bestCargoDestPort, freeHoldTonnes, hasHoldCapacity } = params;
+  const { cards, selectedDestPort, bestCargoDestPort, freeHoldTonnes, hasHoldCapacity, availCreditsMinor } = params;
+  const safeAvailCredits =
+    typeof availCreditsMinor === "number" && Number.isFinite(availCreditsMinor) && availCreditsMinor > 0
+      ? Math.trunc(availCreditsMinor)
+      : 0;
   if (!cards || cards.length === 0) {
     return {
       cards: [],
+      takeableCount: 0,
       synergyCount: 0,
       synergyPayTotalCr: 0,
       synergyPortLabel: null,
@@ -1045,10 +1059,39 @@ export function evaluateAndRankJobBoardCards(params: {
       }
     }
 
+    let bondMinor = 0;
+    let bondRoiPct = 0;
+    let hasBondCheck = false;
+    let affordsBond = true;
+    let bondDeficitMinor = 0;
+    let bondFitText: string | null = null;
+    if (card.bondText) {
+      const bm = JOB_PAY_NUMBER_RE.exec(card.bondText);
+      const parsedBond = bm && bm[1] ? Number(bm[1].replaceAll(",", "")) : 0;
+      if (Number.isFinite(parsedBond) && parsedBond > 0) {
+        bondMinor = Math.round(parsedBond * 100);
+        if (payMajor > 0) bondRoiPct = Math.round((payMajor * 100) / parsedBond);
+        if (safeAvailCredits > 0) {
+          hasBondCheck = true;
+          if (bondMinor <= safeAvailCredits) {
+            affordsBond = true;
+            bondFitText = bondRoiPct > 0 ? `Bond OK (${bondRoiPct}% ROI)` : "Bond OK";
+          } else {
+            affordsBond = false;
+            bondDeficitMinor = bondMinor - safeAvailCredits;
+            bondFitText = `Short Bond (-${(bondDeficitMinor / 100).toFixed(2)}cr)`;
+          }
+        }
+      }
+    }
+    const isTakeable = (!hasHoldCheck || fitsHold) && (!hasBondCheck || affordsBond);
+
     return {
       card,
       economics: {
         payMajor,
+        bondMinor,
+        bondRoiPct,
         haulTonnes,
         payPerTonneCr,
         destinationPortId: dest?.id ?? null,
@@ -1059,14 +1102,23 @@ export function evaluateAndRankJobBoardCards(params: {
         fitsHold,
         holdDeficitTonnes,
         holdFitText,
+        hasBondCheck,
+        affordsBond,
+        bondDeficitMinor,
+        bondFitText,
+        isTakeable,
       },
       originalIndex,
     };
   });
 
   ranked.sort((a, b) => {
-    const aTier = a.economics.isRouteSynergy ? (!a.economics.hasHoldCheck || a.economics.fitsHold ? 2 : 1) : 0;
-    const bTier = b.economics.isRouteSynergy ? (!b.economics.hasHoldCheck || b.economics.fitsHold ? 2 : 1) : 0;
+    const aTier = a.economics.isRouteSynergy
+      ? (a.economics.isTakeable ? 3 : 2)
+      : (a.economics.isTakeable ? 1 : 0);
+    const bTier = b.economics.isRouteSynergy
+      ? (b.economics.isTakeable ? 3 : 2)
+      : (b.economics.isTakeable ? 1 : 0);
     if (bTier !== aTier) return bTier - aTier;
     if (b.economics.payPerTonneCr !== a.economics.payPerTonneCr) {
       return b.economics.payPerTonneCr - a.economics.payPerTonneCr;
@@ -1077,6 +1129,7 @@ export function evaluateAndRankJobBoardCards(params: {
     return a.originalIndex - b.originalIndex;
   });
 
+  const takeableCount = ranked.filter((r) => r.economics.isTakeable).length;
   const roundedSynergyCr = Math.round(synergyPayTotal);
   const synergySummary =
     synergyCount > 0
@@ -1085,6 +1138,7 @@ export function evaluateAndRankJobBoardCards(params: {
 
   return {
     cards: ranked,
+    takeableCount,
     synergyCount,
     synergyPayTotalCr: roundedSynergyCr,
     synergyPortLabel,
