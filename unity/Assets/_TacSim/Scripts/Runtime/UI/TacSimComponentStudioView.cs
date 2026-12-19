@@ -299,9 +299,23 @@ namespace TacSim.UI
                     TriggerNormalizeResolutionCurve();
                     return;
                 }
-                if (kind == "plant" && slot == 1)
+                if (kind == "ammunition")
                 {
-                    TriggerNormalizePowerPlant();
+                    string preset = slot == 1 ? "ap_30" : slot == 2 ? "he_105" : slot == 3 ? "laser_charge" : slot == 4 ? "missile_round" : string.Empty;
+                    if (!string.IsNullOrEmpty(preset)) TriggerApplyAmmunitionPreset(preset);
+                    return;
+                }
+                if (kind == "core")
+                {
+                    string preset = slot == 1 ? "doctrine" : slot == 2 ? "line" : slot == 3 ? "command" : slot == 4 ? "command_ungoverned" : string.Empty;
+                    if (!string.IsNullOrEmpty(preset)) TriggerApplyComputeCorePreset(preset);
+                    return;
+                }
+                if (kind == "plant")
+                {
+                    if (slot == 1) { TriggerNormalizePowerPlant(); return; }
+                    string preset = slot == 2 ? "light_mk1" : slot == 3 ? "vehicle_mk1" : slot == 4 ? "hauler_mk1" : string.Empty;
+                    if (!string.IsNullOrEmpty(preset)) TriggerApplyPowerPlantPreset(preset);
                     return;
                 }
             }
@@ -555,15 +569,23 @@ namespace TacSim.UI
             {
                 var am = TacSimBallisticsPowerModel.AnalyzeAmmunition(def);
                 LastAmmunitionAnalysis = am;
-                _telemetryText.text = $"Damage: {am.Damage} ({am.PenetrationClass})  |  Load: {am.CountPerLoad} rds  |  Total Load Output: {am.TotalLoadDamage} dmg";
-                _chartTitleText.text = "ROUNDS TO BREACH ARMOR BENCHMARKS";
-                for (int i = 0; i < am.Benchmarks.Count && bars.Count < MaxBars; i++)
+                string beamTag = am.IsBeam ? $"  |  Beam 1/5th Armor: {am.EffectiveArmorDamage} dmg" : string.Empty;
+                _telemetryText.text = $"Damage: {am.Damage} ({am.PenetrationClass}){beamTag}  |  Load: {am.CountPerLoad} rds  |  Total Load Output: {am.TotalLoadDamage} dmg";
+                _chartTitleText.text = "KERNEL KILL-SHOT ARMOR PENETRATION MATRIX";
+                for (int i = 0; i < am.KillMatrix.Count && bars.Count < MaxBars; i++)
                 {
-                    var b = am.Benchmarks[i];
-                    bars.Add((b.PlateLabel, b.LoadPctUsed / 100f, $"{b.RoundsToBreach} rds ({b.LoadPctUsed}% load)", new Color(0.84f, 0.56f, 0.20f)));
+                    var k = am.KillMatrix[i];
+                    string val = k.CannotBreach
+                        ? "Cannot breach"
+                        : $"{k.RoundsToBreach} br / {k.RoundsToKill} kill ({k.KillsPerLoad}/load)";
+                    float fill = k.CannotBreach ? 0f : (float)Math.Min(1.0, k.KillLoadPct / 100.0);
+                    var col = k.CannotBreach
+                        ? new Color(0.75f, 0.25f, 0.25f)
+                        : k.KillLoadPct <= 50 ? new Color(0.24f, 0.74f, 0.42f) : new Color(0.84f, 0.56f, 0.20f);
+                    bars.Add((k.TargetLabel, fill, val, col));
                 }
                 _detailText.text = am.Warnings.Count > 0 ? string.Join("\n", am.Warnings) : def.Str("note", string.Empty);
-                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+                SetActionLabels("30mm AP", "105mm HE", "Laser Beam", "Missile");
             }
             else if (kind == "core")
             {
@@ -575,17 +597,22 @@ namespace TacSim.UI
                 bars.Add(("Rule Slots", core.ConditionSlots / 6f, $"{core.ConditionSlots} slots", new Color(0.28f, 0.62f, 0.94f)));
                 bars.Add(("Memory Keys", core.MemoryKeys / 128f, $"{core.MemoryKeys} keys", new Color(0.56f, 0.44f, 0.92f)));
                 _detailText.text = def.Str("note", string.Empty);
-                SetActionLabels("Inspect", "Inspect", "Inspect", "Inspect");
+                SetActionLabels("Class I", "Class II", "Class III", "Ungov III");
             }
             else if (kind == "plant")
             {
                 var pl = TacSimBallisticsPowerModel.AnalyzePowerPlant(def);
                 LastPowerPlantAnalysis = pl;
-                _telemetryText.text = $"Dry Mass: {pl.MassTons:0.##} t ({pl.MassKg:0} kg)  |  Tier: {pl.SizeTier}  |  States: {string.Join(" -> ", pl.States)}";
-                _chartTitleText.text = "POWER PLANT MASS & LIFECYCLE";
+                _telemetryText.text = $"Dry Mass: {pl.MassTons:0.##} t ({pl.MassKg:0} kg)  |  Tier: {pl.SizeTier}  |  Fits: {pl.FittingHullCount}/{pl.HullFits.Count} hulls  |  States: {string.Join(" -> ", pl.States)}";
+                _chartTitleText.text = "POWER PLANT MASS & HULL BUDGET FIT";
                 bars.Add(("Dry Mass", (float)Math.Min(1.0, pl.MassKg / 60000.0), $"{pl.MassTons:0.##} t ({pl.SizeTier})", new Color(0.32f, 0.68f, 0.88f)));
+                for (int i = 0; i < pl.HullFits.Count && bars.Count < MaxBars; i++)
+                {
+                    var hf = pl.HullFits[i];
+                    bars.Add((hf.HullLabel, (float)Math.Min(1.0, hf.MassPct / 100.0), $"{hf.MassPct:0.0}% ({(hf.Fits ? "Fit" : "Heavy")})", hf.Fits ? new Color(0.24f, 0.74f, 0.42f) : new Color(0.84f, 0.42f, 0.24f)));
+                }
                 _detailText.text = pl.Warnings.Count > 0 ? string.Join("\n", pl.Warnings) : def.Str("note", string.Empty);
-                SetActionLabels("Fix Lifecycle", "Inspect", "Inspect", "Inspect");
+                SetActionLabels("Fix Lifecycle", "Light 0.3t", "Vehicle 1.8t", "Hauler 30t");
             }
             else if (kind == "arena")
             {
@@ -890,6 +917,33 @@ namespace TacSim.UI
             var next = TacSimBallisticsPowerModel.NormalizePowerPlant(_doc, _entryId, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} power plant lifecycle field(s) on {_entryId}.");
             return fixedCount;
+        }
+
+        public bool TriggerApplyAmmunitionPreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return false;
+            var next = TacSimBallisticsPowerModel.ApplyAmmunitionPreset(_doc, _entryId, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied ammunition archetype preset '{presetId}' to {_entryId}.");
+            return true;
+        }
+
+        public bool TriggerApplyComputeCorePreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return false;
+            var next = TacSimBallisticsPowerModel.ApplyComputeCorePreset(_doc, _entryId, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied compute core archetype preset '{presetId}' to {_entryId}.");
+            return true;
+        }
+
+        public bool TriggerApplyPowerPlantPreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return false;
+            var next = TacSimBallisticsPowerModel.ApplyPowerPlantPreset(_doc, _entryId, presetId);
+            if (ReferenceEquals(next, _doc)) return false;
+            _onCommitDoc?.Invoke(next, $"Applied power plant archetype preset '{presetId}' to {_entryId}.");
+            return true;
         }
 
         private void RenderMindEnvelope(List<(string label, float pct, string value, Color color)> bars)

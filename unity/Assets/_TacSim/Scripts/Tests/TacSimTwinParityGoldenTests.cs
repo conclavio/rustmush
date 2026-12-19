@@ -977,6 +977,73 @@ namespace TacSim.Tests
             }
             Assert.AreEqual(expDist.Long("at100TotalNetDailyCashflowCr", 0), dist100.TotalNetDailyCashflowCr);
             Assert.AreEqual(expDist.Long("at100TotalProjectedEndingCapitalCr", 0), dist100.TotalProjectedEndingCapitalCr);
+
+            // Ammunition, Core & Power Plant Presets + Kernel Kill-Shot Matrix (engine #32)
+            var bpSec = fx["ammoPowerPlantPresetsAndKillMatrix"];
+            var ammoSeed = JsonNode.Parse(@"{ ""entries"": { ""a"": { ""kind"": ""ammunition"", ""def"": {} } } }");
+            var ammoPresetsArr = bpSec["ammoPresets"].AsArray();
+            for (int i = 0; i < ammoPresetsArr.Count; i++)
+            {
+                var ap = ammoPresetsArr[i];
+                string aid = ap.Str("id", "");
+                var nextA = TacSimBallisticsPowerModel.ApplyAmmunitionPreset(ammoSeed, "a", aid);
+                var am = TacSimBallisticsPowerModel.AnalyzeAmmunition(nextA["entries"]["a"]["def"]);
+                Assert.AreEqual(0, am.Warnings.Count, $"ammo={aid} warnings");
+                Assert.AreEqual(ap.Bool("isBeam", false), am.IsBeam, $"ammo={aid} beam");
+                Assert.AreEqual(ap.Int("effectiveArmorDamage", -1), am.EffectiveArmorDamage, $"ammo={aid} effDmg");
+                Assert.AreEqual(ap.Int("totalLoadDamage", -1), am.TotalLoadDamage, $"ammo={aid} totalLoad");
+                var drone = am.KillMatrix.Find(r => r.TargetLabel == "Drone Front");
+                var tank = am.KillMatrix.Find(r => r.TargetLabel == "Tank Front");
+                var heavy = am.KillMatrix.Find(r => r.TargetLabel == "Heavy Front");
+                Assert.AreEqual(ap["drone"].Int("breach", -1), drone.RoundsToBreach, $"ammo={aid} drone br");
+                Assert.AreEqual(ap["drone"].Int("kill", -1), drone.RoundsToKill, $"ammo={aid} drone kill");
+                Assert.AreEqual(ap["drone"].Int("killsPerLoad", -1), drone.KillsPerLoad, $"ammo={aid} drone kpl");
+                Assert.AreEqual(ap["drone"].Int("killLoadPct", -1), drone.KillLoadPct, $"ammo={aid} drone pct");
+                Assert.AreEqual(ap["tankFront"].Int("breach", -1), tank.RoundsToBreach, $"ammo={aid} tank br");
+                Assert.AreEqual(ap["tankFront"].Int("kill", -1), tank.RoundsToKill, $"ammo={aid} tank kill");
+                Assert.AreEqual(ap["tankFront"].Int("killsPerLoad", -1), tank.KillsPerLoad, $"ammo={aid} tank kpl");
+                Assert.AreEqual(ap["tankFront"].Int("killLoadPct", -1), tank.KillLoadPct, $"ammo={aid} tank pct");
+                Assert.AreEqual(ap["heavyFront"].Int("breach", -1), heavy.RoundsToBreach, $"ammo={aid} heavy br");
+                Assert.AreEqual(ap["heavyFront"].Int("kill", -1), heavy.RoundsToKill, $"ammo={aid} heavy kill");
+                Assert.AreEqual(ap["heavyFront"].Int("killsPerLoad", -1), heavy.KillsPerLoad, $"ammo={aid} heavy kpl");
+                Assert.AreEqual(ap["heavyFront"].Int("killLoadPct", -1), heavy.KillLoadPct, $"ammo={aid} heavy pct");
+            }
+
+            var wbSec = bpSec["weakBeam"];
+            var wbDef = JsonNode.Parse(@"{ ""label"": ""weak beam"", ""damage"": 4, ""penetration_class"": ""beam"", ""count_per_load"": 100 }");
+            var wbRes = TacSimBallisticsPowerModel.AnalyzeAmmunition(wbDef);
+            Assert.AreEqual(wbSec.Int("effectiveArmorDamage", -1), wbRes.EffectiveArmorDamage);
+            Assert.AreEqual(wbSec.Int("warningCount", -1), wbRes.Warnings.Count);
+            Assert.AreEqual(wbSec.Bool("cannotBreach", false), wbRes.KillMatrix[0].CannotBreach);
+
+            var plantSeed = JsonNode.Parse(@"{ ""entries"": { ""p"": { ""kind"": ""plant"", ""def"": {} } } }");
+            var plantPresetsArr = bpSec["plantPresets"].AsArray();
+            for (int i = 0; i < plantPresetsArr.Count; i++)
+            {
+                var pp = plantPresetsArr[i];
+                string pid = pp.Str("id", "");
+                var nextP = TacSimBallisticsPowerModel.ApplyPowerPlantPreset(plantSeed, "p", pid);
+                var pl = TacSimBallisticsPowerModel.AnalyzePowerPlant(nextP["entries"]["p"]["def"]);
+                Assert.AreEqual(0, pl.Warnings.Count, $"plant={pid} warnings");
+                Assert.AreEqual(pp.Double("massKg", -1), pl.MassKg, 0.01);
+                Assert.AreEqual(pp.Str("sizeTier", ""), pl.SizeTier);
+                Assert.AreEqual(pp.Int("fittingHullCount", -1), pl.FittingHullCount);
+                Assert.AreEqual(pp.Double("dronePct", -1), pl.HullFits.Find(h => h.HullLabel == "Recon Drone").MassPct, 0.01);
+                Assert.AreEqual(pp.Double("tankPct", -1), pl.HullFits.Find(h => h.HullLabel == "Line Tank").MassPct, 0.01);
+            }
+
+            var coreSeed = JsonNode.Parse(@"{ ""entries"": { ""c"": { ""kind"": ""core"", ""def"": {} } } }");
+            var corePresetsArr = bpSec["corePresets"].AsArray();
+            for (int i = 0; i < corePresetsArr.Count; i++)
+            {
+                var cp = corePresetsArr[i];
+                string cid = cp.Str("id", "");
+                var nextC = TacSimBallisticsPowerModel.ApplyComputeCorePreset(coreSeed, "c", cid);
+                var cr = TacSimBallisticsPowerModel.AnalyzeComputeCore(nextC["entries"]["c"]["def"]);
+                Assert.AreEqual(cp.Str("coreClass", ""), cr.CoreClass);
+                Assert.AreEqual(cp.Bool("governed", true), cr.Governed);
+                Assert.AreEqual(cp.Int("opsPerThink", -1), cr.OpsPerThink);
+            }
         }
     }
 }

@@ -8,6 +8,17 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { analyzeArenaPack, applyArenaScenarioPreset } from "./arena-studio";
 import { auditArenaRoutes } from "./arena-route-audit";
+import {
+  analyzeAmmunition,
+  analyzeComputeCore,
+  analyzePowerPlant,
+  buildAmmunitionPresetPatch,
+  buildComputeCorePresetPatch,
+  buildPowerPlantPresetPatch,
+  type AmmunitionPresetId,
+  type ComputeCorePresetId,
+  type PowerPlantPresetId,
+} from "./ballistics-power-studio";
 import { previewBatchMacro } from "./batch-rebalance";
 import { computeEngineHitProbPct, evaluateEngineHitPermille } from "./catalog-editor";
 import { resolveEngineHitDamage, simulateUnitDuel } from "./combat-duel-sim";
@@ -1145,5 +1156,77 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(dist100.vendors[1]?.stockoutGoods).toEqual(sfSec.expectedDistressed.at100ChandleryStockouts);
     expect(dist100.totalNetDailyCashflowCr).toBe(sfSec.expectedDistressed.at100TotalNetDailyCashflowCr);
     expect(dist100.totalProjectedEndingCapitalCr).toBe(sfSec.expectedDistressed.at100TotalProjectedEndingCapitalCr);
+
+    // Ammunition, Core & Power Plant Presets + Kernel Kill-Shot Matrix (engine #32)
+    const bpSec = FIXTURE.ammoPowerPlantPresetsAndKillMatrix;
+    for (const ap of bpSec.ammoPresets as Array<{
+      id: AmmunitionPresetId;
+      isBeam: boolean;
+      effectiveArmorDamage: number;
+      totalLoadDamage: number;
+      drone: { breach: number; kill: number; killsPerLoad: number; killLoadPct: number };
+      tankFront: { breach: number; kill: number; killsPerLoad: number; killLoadPct: number };
+      heavyFront: { breach: number; kill: number; killsPerLoad: number; killLoadPct: number };
+    }>) {
+      const a = analyzeAmmunition(buildAmmunitionPresetPatch(ap.id));
+      expect(a.warnings, `ammo=${ap.id} warnings`).toHaveLength(0);
+      expect(a.isBeam, `ammo=${ap.id} beam`).toBe(ap.isBeam);
+      expect(a.effectiveArmorDamage, `ammo=${ap.id} effDmg`).toBe(ap.effectiveArmorDamage);
+      expect(a.totalLoadDamage, `ammo=${ap.id} totalLoad`).toBe(ap.totalLoadDamage);
+      const drone = a.killMatrix.find((r) => r.targetLabel === "Drone Front");
+      const tank = a.killMatrix.find((r) => r.targetLabel === "Tank Front");
+      const heavy = a.killMatrix.find((r) => r.targetLabel === "Heavy Front");
+      expect(drone?.roundsToBreach).toBe(ap.drone.breach);
+      expect(drone?.roundsToKill).toBe(ap.drone.kill);
+      expect(drone?.killsPerLoad).toBe(ap.drone.killsPerLoad);
+      expect(drone?.killLoadPct).toBe(ap.drone.killLoadPct);
+      expect(tank?.roundsToBreach).toBe(ap.tankFront.breach);
+      expect(tank?.roundsToKill).toBe(ap.tankFront.kill);
+      expect(tank?.killsPerLoad).toBe(ap.tankFront.killsPerLoad);
+      expect(tank?.killLoadPct).toBe(ap.tankFront.killLoadPct);
+      expect(heavy?.roundsToBreach).toBe(ap.heavyFront.breach);
+      expect(heavy?.roundsToKill).toBe(ap.heavyFront.kill);
+      expect(heavy?.killsPerLoad).toBe(ap.heavyFront.killsPerLoad);
+      expect(heavy?.killLoadPct).toBe(ap.heavyFront.killLoadPct);
+    }
+
+    const weakBeam = analyzeAmmunition({
+      label: "weak beam",
+      damage: bpSec.weakBeam.damage,
+      penetration_class: "beam",
+      count_per_load: 100,
+    });
+    expect(weakBeam.effectiveArmorDamage).toBe(bpSec.weakBeam.effectiveArmorDamage);
+    expect(weakBeam.warnings).toHaveLength(bpSec.weakBeam.warningCount);
+    expect(weakBeam.killMatrix[0]?.cannotBreach).toBe(bpSec.weakBeam.cannotBreach);
+
+    for (const pp of bpSec.plantPresets as Array<{
+      id: PowerPlantPresetId;
+      massKg: number;
+      sizeTier: string;
+      fittingHullCount: number;
+      dronePct: number;
+      tankPct: number;
+    }>) {
+      const pl = analyzePowerPlant(buildPowerPlantPresetPatch(pp.id));
+      expect(pl.warnings, `plant=${pp.id} warnings`).toHaveLength(0);
+      expect(pl.massKg).toBe(pp.massKg);
+      expect(pl.sizeTier).toBe(pp.sizeTier);
+      expect(pl.fittingHullCount).toBe(pp.fittingHullCount);
+      expect(pl.hullFits.find((h) => h.hullLabel === "Recon Drone")?.massPct).toBe(pp.dronePct);
+      expect(pl.hullFits.find((h) => h.hullLabel === "Line Tank")?.massPct).toBe(pp.tankPct);
+    }
+
+    for (const cp of bpSec.corePresets as Array<{
+      id: ComputeCorePresetId;
+      coreClass: string;
+      governed: boolean;
+      opsPerThink: number;
+    }>) {
+      const c = analyzeComputeCore(buildComputeCorePresetPatch(cp.id));
+      expect(c.spec.coreClass).toBe(cp.coreClass);
+      expect(c.governed).toBe(cp.governed);
+      expect(c.spec.opsPerThink).toBe(cp.opsPerThink);
+    }
   });
 });

@@ -1024,5 +1024,45 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_AmmoCoreAndPowerPlantPresets_ApplyKernelKillMatrixAndHullFits()
+        {
+            var host = new GameObject("AmmoPlantHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                var ammoDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.ammo"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": { ""tacsim.ammunition.custom"": { ""kind"": ""ammunition"", ""def"": { ""label"": ""custom"", ""damage"": 10, ""penetration_class"": ""he"", ""count_per_load"": 20 } } }
+                }");
+                view.Refresh(ammoDoc, "tacsim.ammunition.custom", ContentStudioCatalog.Empty());
+                view.TriggerAction(3); // laser_charge
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "tacsim.ammunition.custom", ContentStudioCatalog.Empty());
+                Assert.IsTrue(view.LastAmmunitionAnalysis.IsBeam);
+                Assert.AreEqual(24, view.LastAmmunitionAnalysis.EffectiveArmorDamage);
+                Assert.AreEqual(19, view.LastAmmunitionAnalysis.KillMatrix.Find(r => r.TargetLabel == "Tank Front").RoundsToKill);
+                StringAssert.Contains("Beam 1/5th Armor: 24 dmg", view.TelemetryText);
+
+                committed = null;
+                var plantDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.plants"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": { ""tacsim.plant.custom"": { ""kind"": ""plant"", ""def"": { ""label"": ""custom"", ""mass_kg"": 500, ""states"": [""off"", ""starting"", ""online""] } } }
+                }");
+                view.Refresh(plantDoc, "tacsim.plant.custom", ContentStudioCatalog.Empty());
+                view.TriggerAction(4); // hauler_mk1
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "tacsim.plant.custom", ContentStudioCatalog.Empty());
+                Assert.AreEqual(30000.0, view.LastPowerPlantAnalysis.MassKg, 0.01);
+                Assert.AreEqual(2, view.LastPowerPlantAnalysis.FittingHullCount);
+                StringAssert.Contains("Fits: 2/6 hulls", view.TelemetryText);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

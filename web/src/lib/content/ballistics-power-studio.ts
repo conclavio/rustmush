@@ -35,13 +35,27 @@ export interface ArmorBreachBenchmark {
   loadPctUsed: number;
 }
 
+export interface AmmoKillShotRow {
+  targetLabel: string;
+  armorPoints: number;
+  internalsPoints: number;
+  roundsToBreach: number;
+  roundsToKill: number;
+  killLoadPct: number;
+  killsPerLoad: number;
+  cannotBreach: boolean;
+}
+
 export interface AmmunitionAnalysis {
   label: string;
   damage: number;
   penetrationClass: string;
+  isBeam: boolean;
+  effectiveArmorDamage: number;
   countPerLoad: number;
   totalLoadDamage: number;
   benchmarks: ArmorBreachBenchmark[];
+  killMatrix: AmmoKillShotRow[];
   warnings: string[];
 }
 
@@ -61,12 +75,21 @@ export interface ComputeCoreAnalysis {
   spec: ComputeCoreSpec;
 }
 
+export interface PowerPlantHullFitRow {
+  hullLabel: string;
+  hullMassKg: number;
+  massPct: number;
+  fits: boolean;
+}
+
 export interface PowerPlantAnalysis {
   label: string;
   massKg: number;
   massTons: number;
   sizeTier: string;
   states: string[];
+  hullFits: PowerPlantHullFitRow[];
+  fittingHullCount: number;
   warnings: string[];
 }
 
@@ -107,6 +130,39 @@ const ARMOR_BENCHMARKS: ReadonlyArray<{ label: string; armor: number }> = [
   { label: "Tank Front", armor: 400 },
   { label: "Heavy Glacis", armor: 600 },
 ];
+
+/** Canonical TacSim unit hull benchmarks (drone_mk1, line_tank, heavy_mk1). */
+export const KILL_SHOT_BENCHMARKS: ReadonlyArray<{
+  label: string;
+  armor: number;
+  internals: number;
+}> = [
+  { label: "Drone Front", armor: 60, internals: 60 },
+  { label: "Tank Rear", armor: 150, internals: 200 },
+  { label: "Tank Side", armor: 250, internals: 200 },
+  { label: "Tank Front", armor: 400, internals: 200 },
+  { label: "Heavy Front", armor: 700, internals: 320 },
+];
+
+/** Canonical TacSim hull mass classes for power-plant 25% mass-budget fit checks. */
+export const HULL_MASS_BENCHMARKS: ReadonlyArray<{
+  label: string;
+  hullMassKg: number;
+}> = [
+  { label: "Recon Drone", hullMassKg: 1500 },
+  { label: "Scout Buggy", hullMassKg: 6000 },
+  { label: "Biped Walker", hullMassKg: 18000 },
+  { label: "Line Tank", hullMassKg: 28000 },
+  { label: "Dray Hauler", hullMassKg: 160000 },
+  { label: "Corvette Hull", hullMassKg: 420000 },
+];
+
+/** Doc 49 unit CC.3 kernel beam armor spend fraction (200 permille = 1/5th). */
+export const BEAM_ARMOR_PERMILLE = 200;
+
+function roundAwayFromZero(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -209,21 +265,115 @@ export function evaluateResolutionShot(
   };
 }
 
-/** Analyze an `ammunition` rules-pack entry against standard armor facet plates. */
+/**
+ * Simulate kernel-exact TacSim hit-by-hit armor breach and internals kill counts
+ * (`crates/tacsim/src/arena/damage.rs::plan_hit`, Doc 49 unit CC.3 beam 1/5th armor rule).
+ */
+export function evaluateAmmoKillShotMatrix(
+  damage: number,
+  penetrationClass: string,
+  countPerLoad: number,
+): AmmoKillShotRow[] {
+  const safeDamage = Math.max(0, Math.floor(damage));
+  const safeLoad = Math.max(0, Math.floor(countPerLoad));
+  const isBeam = penetrationClass === "beam";
+  const maxShots = 1000;
+
+  return KILL_SHOT_BENCHMARKS.map((target) => {
+    let armor = target.armor;
+    let internals = target.internals;
+    let roundsToBreach = 0;
+    let roundsToKill = 0;
+    let cannotBreach = safeDamage <= 0;
+
+    if (!cannotBreach && isBeam) {
+      const against = Math.floor((safeDamage * BEAM_ARMOR_PERMILLE) / 1000);
+      if (against <= 0 && armor > 0) {
+        cannotBreach = true;
+      }
+    }
+
+    if (!cannotBreach) {
+      for (let shot = 1; shot <= maxShots; shot++) {
+        let spent = 0;
+        let overflow = 0;
+        if (isBeam) {
+          const against = Math.floor((safeDamage * BEAM_ARMOR_PERMILLE) / 1000);
+          if (against < armor) {
+            spent = against;
+            overflow = 0;
+          } else {
+            const used = Math.floor(
+              (armor * 1000 + BEAM_ARMOR_PERMILLE - 1) / BEAM_ARMOR_PERMILLE,
+            );
+            spent = armor;
+            overflow = Math.max(0, safeDamage - used);
+          }
+        } else {
+          spent = Math.min(safeDamage, armor);
+          overflow = Math.max(0, safeDamage - spent);
+        }
+
+        armor = Math.max(0, armor - spent);
+        internals = Math.max(0, internals - Math.min(overflow, internals));
+
+        if (armor <= 0 && roundsToBreach === 0) {
+          roundsToBreach = shot;
+        }
+        if (internals <= 0) {
+          roundsToKill = shot;
+          break;
+        }
+      }
+      if (roundsToKill === 0) {
+        cannotBreach = true;
+      }
+    }
+
+    const killLoadPct =
+      !cannotBreach && safeLoad > 0 && roundsToKill > 0
+        ? Math.min(999, roundAwayFromZero((roundsToKill / safeLoad) * 100))
+        : 0;
+    const killsPerLoad =
+      !cannotBreach && safeLoad > 0 && roundsToKill > 0
+        ? Math.floor(safeLoad / roundsToKill)
+        : 0;
+
+    return {
+      targetLabel: target.label,
+      armorPoints: target.armor,
+      internalsPoints: target.internals,
+      roundsToBreach: cannotBreach ? 0 : roundsToBreach,
+      roundsToKill: cannotBreach ? 0 : roundsToKill,
+      killLoadPct,
+      killsPerLoad,
+      cannotBreach,
+    };
+  });
+}
+
+/** Analyze an `ammunition` rules-pack entry against standard armor facet plates & kill-shot targets. */
 export function analyzeAmmunition(def: Record<string, unknown>): AmmunitionAnalysis {
   const label = String(def.label ?? "Ammunition");
   const damage = Math.max(0, Number(def.damage ?? 0));
   const penetrationClass = String(def.penetration_class ?? "he");
+  const isBeam = penetrationClass === "beam";
+  const effectiveArmorDamage = isBeam
+    ? Math.floor((Math.floor(damage) * BEAM_ARMOR_PERMILLE) / 1000)
+    : Math.floor(damage);
   const countPerLoad = Math.max(0, Number(def.count_per_load ?? 0));
   const totalLoadDamage = damage * countPerLoad;
   const warnings: string[] = [];
   if (damage <= 0) warnings.push("Ammunition damage is zero.");
   if (countPerLoad <= 0) warnings.push("count_per_load is zero.");
+  if (isBeam && damage > 0 && effectiveArmorDamage <= 0) {
+    warnings.push("Beam damage under 5 deals 0 armor damage under the 1/5th beam armor rule.");
+  }
 
   const benchmarks: ArmorBreachBenchmark[] = ARMOR_BENCHMARKS.map((b) => {
-    const rounds = damage > 0 ? Math.ceil(b.armor / damage) : 0;
+    const rounds = effectiveArmorDamage > 0 ? Math.ceil(b.armor / effectiveArmorDamage) : 0;
     const loadPct =
-      countPerLoad > 0 && rounds > 0 ? Math.min(100, Math.round((rounds / countPerLoad) * 100)) : 0;
+      countPerLoad > 0 && rounds > 0 ? Math.min(100, roundAwayFromZero((rounds / countPerLoad) * 100)) : 0;
     return {
       plateLabel: b.label,
       armorPoints: b.armor,
@@ -232,7 +382,20 @@ export function analyzeAmmunition(def: Record<string, unknown>): AmmunitionAnaly
     };
   });
 
-  return { label, damage, penetrationClass, countPerLoad, totalLoadDamage, benchmarks, warnings };
+  const killMatrix = evaluateAmmoKillShotMatrix(damage, penetrationClass, countPerLoad);
+
+  return {
+    label,
+    damage,
+    penetrationClass,
+    isBeam,
+    effectiveArmorDamage,
+    countPerLoad,
+    totalLoadDamage,
+    benchmarks,
+    killMatrix,
+    warnings,
+  };
 }
 
 /** Analyze a `core` rules-pack entry (`cores/cores.json`) into its doc 17 §9 capability table. */
@@ -248,11 +411,25 @@ export function analyzeComputeCore(def: Record<string, unknown>): ComputeCoreAna
   };
 }
 
-/** Analyze a `plant` rules-pack entry (`plants/plants.json`) mass tier & lifecycle states. */
+/** Evaluate power plant mass fraction across standard TacSim hull mass tiers (<= 25% budget). */
+export function evaluatePowerPlantHullFit(massKg: number): PowerPlantHullFitRow[] {
+  const safeMass = Math.max(0, Number.isFinite(massKg) ? massKg : 0);
+  return HULL_MASS_BENCHMARKS.map((h) => {
+    const massPct = roundAwayFromZero((safeMass / h.hullMassKg) * 1000) / 10;
+    return {
+      hullLabel: h.label,
+      hullMassKg: h.hullMassKg,
+      massPct,
+      fits: safeMass > 0 && massPct <= 25.0,
+    };
+  });
+}
+
+/** Analyze a `plant` rules-pack entry (`plants/plants.json`) mass tier, hull fit, & lifecycle states. */
 export function analyzePowerPlant(def: Record<string, unknown>): PowerPlantAnalysis {
   const label = String(def.label ?? "Power Plant");
   const massKg = Math.max(0, Number(def.mass_kg ?? 0));
-  const massTons = Math.round((massKg / 1000) * 100) / 100;
+  const massTons = roundAwayFromZero((massKg / 1000) * 100) / 100;
   const states = Array.isArray(def.states)
     ? def.states.filter((s): s is string => typeof s === "string")
     : [];
@@ -276,7 +453,9 @@ export function analyzePowerPlant(def: Record<string, unknown>): PowerPlantAnaly
             : massKg <= 40000
               ? "Orbital Hauler"
               : "Capital Ship";
-  return { label, massKg, massTons, sizeTier, states, warnings };
+  const hullFits = evaluatePowerPlantHullFit(massKg);
+  const fittingHullCount = hullFits.filter((h) => h.fits).length;
+  return { label, massKg, massTons, sizeTier, states, hullFits, fittingHullCount, warnings };
 }
 
 export interface ReferenceEngagementRow {
@@ -433,5 +612,102 @@ export function normalizePowerPlant(
       states: nextStates,
     },
     fixedCount,
+  };
+}
+
+// =========================================================================
+// Ammunition, Compute Core, & Power Plant Archetype Presets (PR 150)
+// =========================================================================
+
+export type AmmunitionPresetId =
+  | "ball_762"
+  | "ap_30"
+  | "he_105"
+  | "laser_charge"
+  | "missile_round";
+
+export interface AmmunitionPresetMeta {
+  id: AmmunitionPresetId;
+  shortLabel: string;
+  label: string;
+  damage: number;
+  penetrationClass: string;
+  countPerLoad: number;
+}
+
+export const AMMUNITION_PRESETS: ReadonlyArray<AmmunitionPresetMeta> = [
+  { id: "ball_762", shortLabel: "7.62 Ball", label: "7.62 mm ball", damage: 3, penetrationClass: "ball", countPerLoad: 600 },
+  { id: "ap_30", shortLabel: "30mm AP", label: "30 mm AP", damage: 20, penetrationClass: "ap", countPerLoad: 120 },
+  { id: "he_105", shortLabel: "105mm HE", label: "105 mm HE", damage: 120, penetrationClass: "he", countPerLoad: 24 },
+  { id: "laser_charge", shortLabel: "Laser Beam", label: "laser charge", damage: 120, penetrationClass: "beam", countPerLoad: 500 },
+  { id: "missile_round", shortLabel: "ATGM", label: "anti-armor missile", damage: 350, penetrationClass: "shaped", countPerLoad: 4 },
+];
+
+export function buildAmmunitionPresetPatch(presetId: AmmunitionPresetId): Record<string, unknown> {
+  const p = AMMUNITION_PRESETS.find((x) => x.id === presetId) ?? AMMUNITION_PRESETS[0]!;
+  return {
+    label: p.label,
+    damage: p.damage,
+    penetration_class: p.penetrationClass,
+    count_per_load: p.countPerLoad,
+  };
+}
+
+export type ComputeCorePresetId = "doctrine" | "line" | "command" | "command_ungoverned";
+
+export interface ComputeCorePresetMeta {
+  id: ComputeCorePresetId;
+  shortLabel: string;
+  label: string;
+  coreClass: "I" | "II" | "III";
+  governed: boolean;
+}
+
+export const COMPUTE_CORE_PRESETS: ReadonlyArray<ComputeCorePresetMeta> = [
+  { id: "doctrine", shortLabel: "Class I", label: "doctrine core", coreClass: "I", governed: true },
+  { id: "line", shortLabel: "Class II", label: "line core", coreClass: "II", governed: true },
+  { id: "command", shortLabel: "Class III", label: "command core", coreClass: "III", governed: true },
+  { id: "command_ungoverned", shortLabel: "Ungoverned III", label: "command core", coreClass: "III", governed: false },
+];
+
+export function buildComputeCorePresetPatch(presetId: ComputeCorePresetId): Record<string, unknown> {
+  const p = COMPUTE_CORE_PRESETS.find((x) => x.id === presetId) ?? COMPUTE_CORE_PRESETS[0]!;
+  return {
+    label: p.label,
+    class: p.coreClass,
+    governed: p.governed,
+  };
+}
+
+export type PowerPlantPresetId =
+  | "light_mk1"
+  | "vehicle_mk1"
+  | "walker_mk1"
+  | "station_mk1"
+  | "hauler_mk1"
+  | "capital_mk1";
+
+export interface PowerPlantPresetMeta {
+  id: PowerPlantPresetId;
+  shortLabel: string;
+  label: string;
+  massKg: number;
+}
+
+export const POWER_PLANT_PRESETS: ReadonlyArray<PowerPlantPresetMeta> = [
+  { id: "light_mk1", shortLabel: "Light 0.3t", label: "light power plant", massKg: 300 },
+  { id: "vehicle_mk1", shortLabel: "Vehicle 1.8t", label: "vehicle power plant", massKg: 1800 },
+  { id: "walker_mk1", shortLabel: "Walker 2.5t", label: "walker power plant", massKg: 2500 },
+  { id: "station_mk1", shortLabel: "Station 8t", label: "station power plant", massKg: 8000 },
+  { id: "hauler_mk1", shortLabel: "Hauler 30t", label: "hauler power plant", massKg: 30000 },
+  { id: "capital_mk1", shortLabel: "Capital 60t", label: "capital power plant", massKg: 60000 },
+];
+
+export function buildPowerPlantPresetPatch(presetId: PowerPlantPresetId): Record<string, unknown> {
+  const p = POWER_PLANT_PRESETS.find((x) => x.id === presetId) ?? POWER_PLANT_PRESETS[0]!;
+  return {
+    label: p.label,
+    mass_kg: p.massKg,
+    states: ["off", "starting", "online"],
   };
 }
