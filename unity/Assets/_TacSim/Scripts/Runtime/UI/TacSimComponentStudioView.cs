@@ -50,6 +50,7 @@ namespace TacSim.UI
         public int ActiveBarCount { get; private set; }
         public StudioSupplyChainGraph LastSupplyChainGraph { get; private set; }
         public StudioIndustryAuditReport LastIndustryAudit { get; private set; }
+        public StudioSpaceFitAuditReport LastSpaceFitAudit { get; private set; }
         public StudioMindScriptAnalysis LastMindAnalysis { get; private set; }
         public StudioGovernedHardwareReport LastHardwareReport { get; private set; }
         public StudioHardwareRecipeReport LastHardwareRecipeReport { get; private set; }
@@ -335,7 +336,11 @@ namespace TacSim.UI
             {
                 var mounts = def["mounts"].AsArray();
                 int mCount = mounts != null ? mounts.Count : 0;
-                _telemetryText.text = $"Hull: {def.Str("unit", "unknown")}  |  Model: {def.Str("pixel_model", "none")}  |  Decoys: {def.Int("decoys", 0)}  |  Hardpoints: {mCount}";
+                var fitAudit = TacSimSpaceFitAuditModel.Analyze(def);
+                LastSpaceFitAudit = fitAudit;
+                _telemetryText.text =
+                    $"Hull: {def.Str("unit", "unknown")}  |  Model: {def.Str("pixel_model", "none")}  |  Decoys: {def.Int("decoys", 0)}  |  Hardpoints: {mCount}\n" +
+                    $"Screen: {fitAudit.ScreenRating} ({fitAudit.ScreenCapacity:0.#} torp/salvo)  |  RCS Damp: {fitAudit.TransDampPct}%/{fitAudit.AttitudeDampPct}%/{fitAudit.RollDampPct}%  |  Readiness {fitAudit.ReadinessScore}%";
                 _chartTitleText.text = "SPACE FIT HARDPOINT LOADOUT";
                 if (mounts != null)
                 {
