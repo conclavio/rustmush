@@ -67,6 +67,7 @@ namespace TacSim.UI
         public StudioGovernedHardwareReport LastHardwareReport { get; private set; }
         public StudioHardwareRecipeReport LastHardwareRecipeReport { get; private set; }
         public StudioRaidersReport LastRaidersReport { get; private set; }
+        public StudioRaiderBudgetReport LastRaiderBudget { get; private set; }
         public StudioProvingScenariosReport LastScenariosReport { get; private set; }
         public StudioPicketCastReport LastPicketReport { get; private set; }
         public StudioEncounterAuditReport LastEncounterAudit { get; private set; }
@@ -196,15 +197,19 @@ namespace TacSim.UI
         {
             if (_doc == null || !_doc.IsObject) return;
 
-            if (_shape == ComponentDocShape.RaidersTable && slot == 1)
+            if (_shape == ComponentDocShape.RaidersTable)
             {
-                TriggerRepairRaiders();
-                return;
+                if (slot == 1) { TriggerRepairRaiders(); return; }
+                if (slot == 2) { TriggerAddRaiderWavePreset("scout_probe"); return; }
+                if (slot == 3) { TriggerAddRaiderWavePreset("armored_picket"); return; }
+                if (slot == 4) { TriggerAddRaiderWavePreset("heavy_siege_line"); return; }
             }
-            if (_shape == ComponentDocShape.ProvingScenarios && slot == 1)
+            if (_shape == ComponentDocShape.ProvingScenarios)
             {
-                TriggerRepairProvingScenarios();
-                return;
+                if (slot == 1) { TriggerRepairProvingScenarios(); return; }
+                if (slot == 2) { TriggerAddProvingFormationPreset("line_abreast"); return; }
+                if (slot == 3) { TriggerAddProvingFormationPreset("echelon_flank"); return; }
+                if (slot == 4) { TriggerAddProvingFormationPreset("ridge_hold"); return; }
             }
             if (_shape == ComponentDocShape.PicketCast && slot == 1)
             {
@@ -617,22 +622,25 @@ namespace TacSim.UI
         {
             var rep = TacSimEncounterStudioModel.AnalyzeRaiders(_doc);
             var audit = TacSimEncounterStudioModel.AuditRaiders(_doc, _catalog);
+            var leadBudget = rep.Parties.Count > 0 ? TacSimEncounterStudioModel.EvaluateRaiderPartyBudget(rep.Parties[0], _catalog) : null;
             LastRaidersReport = rep;
+            LastRaiderBudget = leadBudget;
             LastEncounterAudit = audit;
             _headerText.text = $"Frontier Raiders (Schema {rep.Schema}, {rep.Parties.Count} parties · Health {audit.EncounterScore}%)";
-            _telemetryText.text = rep.Parties.Count > 0
-                ? $"Lead Party: {rep.Parties[0].Label} ({rep.Parties[0].Organization}) @ {rep.Parties[0].Site} | Ramp: {rep.Parties[0].RampChebyshevDist}/4 cells"
+            _telemetryText.text = rep.Parties.Count > 0 && leadBudget != null
+                ? $"Lead Party: {rep.Parties[0].Label} ({rep.Parties[0].Organization}) @ {rep.Parties[0].Site} | Ramp: {rep.Parties[0].RampChebyshevDist}/4 | Threat Budget: {leadBudget.ThreatBudgetScore} ({leadBudget.DifficultyTier}, Armor {leadBudget.EstimatedTotalArmor})"
                 : "No frontier raider parties authored.";
             _chartTitleText.text = "RAIDER PARTY RESOLVE & HULL ROSTER";
             for (int i = 0; i < rep.Parties.Count && bars.Count < MaxBars; i++)
             {
                 var p = rep.Parties[i];
-                bars.Add((p.Label, p.ResolvePermille / 1000f, $"{p.UnitCount} hulls | resolve {p.ResolvePermille}/1000 | ramp {p.RampChebyshevDist}c", p.RampValid ? new Color(0.84f, 0.56f, 0.20f) : new Color(0.84f, 0.25f, 0.25f)));
+                var b = TacSimEncounterStudioModel.EvaluateRaiderPartyBudget(p, _catalog);
+                bars.Add((p.Label, p.ResolvePermille / 1000f, $"{p.UnitCount} hulls | budget {b.ThreatBudgetScore} ({b.DifficultyTier}) | ramp {p.RampChebyshevDist}c", p.RampValid ? new Color(0.84f, 0.56f, 0.20f) : new Color(0.84f, 0.25f, 0.25f)));
             }
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All frontier raider parties pass cross-pack, ramp, and hull checks.";
-            SetActionLabels("Normalize Raiders", "Inspect", "Inspect", "Inspect");
+            SetActionLabels("Normalize Raiders", "Stamp Scout", "Stamp Picket", "Stamp Siege");
         }
 
         private void RenderProvingScenarios(List<(string label, float pct, string value, Color color)> bars)
@@ -654,7 +662,7 @@ namespace TacSim.UI
             _detailText.text = audit.Findings.Count > 0
                 ? $"[{audit.Findings[0].Code}] {audit.Findings[0].Message}"
                 : "All proving scenarios and chassis references are balanced.";
-            SetActionLabels("Mirror Spawns", "Inspect", "Inspect", "Inspect");
+            SetActionLabels("Mirror Spawns", "Add Line 6v6", "Add Flank 6v6", "Add Ridge 6v6");
         }
 
         private void RenderPicketCast(List<(string label, float pct, string value, Color color)> bars)
@@ -709,6 +717,24 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(newId))
                 _onCommitDoc?.Invoke(next, $"Duplicated raider party as {newId}.");
             return newId;
+        }
+
+        public string TriggerAddRaiderWavePreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RaidersTable) return string.Empty;
+            var next = TacSimEncounterStudioModel.AddRaiderWaveFromPreset(_doc, presetId, _catalog, out _, out string partyId);
+            if (!string.IsNullOrEmpty(partyId))
+                _onCommitDoc?.Invoke(next, $"Stamped raider wave preset {presetId} as {partyId}.");
+            return partyId;
+        }
+
+        public string TriggerAddProvingFormationPreset(string presetId)
+        {
+            if (_doc == null || _shape != ComponentDocShape.ProvingScenarios) return string.Empty;
+            var next = TacSimEncounterStudioModel.AddProvingScenarioFromPreset(_doc, presetId, out _, out string scenarioName);
+            if (!string.IsNullOrEmpty(scenarioName))
+                _onCommitDoc?.Invoke(next, $"Added proving formation preset {presetId} as {scenarioName}.");
+            return scenarioName;
         }
 
         public bool TriggerRemoveRaiderParty(int partyIndex)

@@ -17,6 +17,17 @@ import {
   simulateCorridorVoyages,
   upsertCorridorTradeLeg,
 } from "./corridor-voyage-sim";
+import {
+  addProvingScenarioFromPreset,
+  addRaiderWaveFromPreset,
+  analyzeProvingScenarios,
+  analyzeRaidersDoc,
+  auditProvingScenarios,
+  auditRaidersEncounter,
+  evaluateRaiderPartyBudget,
+  type ProvingFormationPresetId,
+  type RaiderWavePresetId,
+} from "./encounter-studio";
 import { analyzeGovernedHardware } from "./hardware-relay-studio";
 import { auditIndustryPack } from "./industry-facility-audit";
 import {
@@ -842,5 +853,59 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     const orgs = (orgPrev.affectedFiles[0]!.nextDoc as { entries: { ceres_port: { def: { orgs: Array<{ capital_major: number }> } } } }).entries.ceres_port.def.orgs;
     expect(orgs[0]!.capital_major).toBe(FIXTURE.batchRebalance.expectedOrg.coopCapital);
     expect(orgs[1]!.capital_major).toBe(FIXTURE.batchRebalance.expectedOrg.tychoCapital);
+
+    // Encounter Raider Wave Presets, Threat Budget, & 6v6 Proving Formations (engine #27)
+    let raiderDoc: JsonValue = { schema: 5, raiders: [] };
+    for (const w of FIXTURE.encounterPresetsAndBudget.raiderWaves as Array<{
+      id: RaiderWavePresetId;
+      hulls: number;
+      heavy: number;
+      armor: number;
+      internals: number;
+      moralePct: number;
+      budget: number;
+      tier: string;
+    }>) {
+      const added = addRaiderWaveFromPreset(raiderDoc, w.id, null);
+      raiderDoc = added.doc;
+      const rep = analyzeRaidersDoc(raiderDoc);
+      const party = rep.parties[added.partyIndex]!;
+      const budget = evaluateRaiderPartyBudget(party, null);
+      const audit = auditRaidersEncounter(raiderDoc, null);
+      expect(budget.hullCount, `wave=${w.id}`).toBe(w.hulls);
+      expect(budget.heavyHullCount, `wave=${w.id}`).toBe(w.heavy);
+      expect(budget.estimatedTotalArmor, `wave=${w.id}`).toBe(w.armor);
+      expect(budget.estimatedTotalInternals, `wave=${w.id}`).toBe(w.internals);
+      expect(budget.moraleFactorPct, `wave=${w.id}`).toBe(w.moralePct);
+      expect(budget.threatBudgetScore, `wave=${w.id}`).toBe(w.budget);
+      expect(budget.difficultyTier, `wave=${w.id}`).toBe(w.tier);
+      expect(audit.encounterScore, `wave=${w.id} audit`).toBe(100);
+    }
+
+    let provingDoc: JsonValue = {
+      format: 1,
+      ground: "tacsim.arena.proving_ground",
+      chassis: { I: "tacsim.unit.line_tank", II: "tacsim.unit.line_tank", III: "tacsim.unit.heavy_mk1" },
+      scenarios: [],
+    };
+    for (const f of FIXTURE.encounterPresetsAndBudget.provingFormations as Array<{
+      id: ProvingFormationPresetId;
+      mode: string;
+      redCount: number;
+      blueCount: number;
+      engagementDistanceM: number;
+    }>) {
+      const added = addProvingScenarioFromPreset(provingDoc, f.id);
+      provingDoc = added.doc;
+      const rep = analyzeProvingScenarios(provingDoc);
+      const sc = rep.scenarios[added.scenarioIndex]!;
+      const audit = auditProvingScenarios(provingDoc, null);
+      expect(sc.mode, `form=${f.id}`).toBe(f.mode);
+      expect(sc.red.length, `form=${f.id}`).toBe(f.redCount);
+      expect(sc.blue.length, `form=${f.id}`).toBe(f.blueCount);
+      expect(sc.symmetryDelta, `form=${f.id}`).toBe(0);
+      expect(sc.engagementDistanceM, `form=${f.id}`).toBe(f.engagementDistanceM);
+      expect(audit.encounterScore, `form=${f.id} audit`).toBe(100);
+    }
   });
 });

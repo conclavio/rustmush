@@ -180,4 +180,74 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Remove Scenario" }));
     expect((scDoc as { scenarios: Array<{ name: string }> }).scenarios.map((s) => s.name)).toEqual(["duel"]);
   });
+
+  it("stamps raider wave presets with live threat budget telemetry and adds 6v6 proving formation presets", async () => {
+    let raiderDoc: JsonValue = {
+      schema: 5,
+      raiders: [
+        {
+          id: "tacsim.raider.ahuna_skulks",
+          label: "Skulk raiders",
+          leader: "Varga Teodor",
+          organization: "Skulk Syndicate",
+          resolve_permille: 400,
+          site: "ahuna_port",
+          carrier: { unit: "tacsim.unit.dray", name: "Skulk Barge", cell: [28, -2], heading_mdeg: 90000, ramp: [31, -2] },
+          units: [{ unit: "tacsim.unit.line_tank", name: "Skulk One", heading_mdeg: 90000 }],
+          director: { presence_flights: 3, ore_kg: 1000, cooldown_ic_s: 43200, threat: 1 },
+        },
+      ],
+    };
+
+    const { rerender } = render(CatalogStudio, {
+      props: {
+        documentJson: raiderDoc,
+        catalog: emptyCatalog(),
+        onChange: (next: JsonValue) => {
+          raiderDoc = next;
+        },
+      },
+    });
+
+    const waveSelect = screen.getByLabelText("Raider wave preset") as HTMLSelectElement;
+    await fireEvent.change(waveSelect, { target: { value: "heavy_siege_line" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Stamp Raider Wave" }));
+    const parties = (raiderDoc as { raiders: Array<{ id: string; units: unknown[] }> }).raiders;
+    expect(parties).toHaveLength(2);
+    expect(parties[1]!.id).toBe("tacsim.raider.heavy_siege_line");
+    expect(parties[1]!.units).toHaveLength(6);
+
+    await rerender({
+      documentJson: raiderDoc,
+      catalog: emptyCatalog(),
+      onChange: (next: JsonValue) => {
+        raiderDoc = next;
+      },
+    });
+    expect(screen.getByTestId("raider-budget-bar").textContent).toContain("4788 (extreme)");
+
+    // Switch to proving scenarios and add ridge_hold 6v6 formation preset
+    let scDoc: JsonValue = {
+      format: 1,
+      ground: "tacsim.arena.proving_ground",
+      chassis: { I: "tacsim.unit.line_tank", II: "tacsim.unit.line_tank", III: "tacsim.unit.heavy_mk1" },
+      scenarios: [{ name: "muster", mode: "skirmish", red: [], blue: [] }],
+    };
+    await rerender({
+      documentJson: scDoc,
+      catalog: emptyCatalog(),
+      onChange: (next: JsonValue) => {
+        scDoc = next;
+      },
+    });
+    const formSelect = screen.getByLabelText("Proving formation preset") as HTMLSelectElement;
+    await fireEvent.change(formSelect, { target: { value: "ridge_hold" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Add Formation Preset" }));
+    const scenarios = (scDoc as { scenarios: Array<{ name: string; mode: string; red: unknown[]; blue: unknown[] }> }).scenarios;
+    expect(scenarios).toHaveLength(2);
+    expect(scenarios[1]!.name).toBe("ridge_hold");
+    expect(scenarios[1]!.mode).toBe("hold");
+    expect(scenarios[1]!.red).toHaveLength(6);
+    expect(scenarios[1]!.blue).toHaveLength(6);
+  });
 });

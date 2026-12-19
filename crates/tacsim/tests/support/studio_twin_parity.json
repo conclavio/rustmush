@@ -698,5 +698,19 @@
     "orgDeltaPct": -20,
     "orgFilter": "freeport",
     "expectedOrg": { "coopCapital": 2480000, "tychoCapital": 50000, "fieldsChanged": 1 }
+  },
+  "encounterPresetsAndBudget": {
+    "raiderWaves": [
+      { "id": "scout_probe", "hulls": 2, "heavy": 0, "armor": 1600, "internals": 360, "moralePct": 45, "budget": 835, "tier": "low" },
+      { "id": "armored_picket", "hulls": 4, "heavy": 1, "armor": 4000, "internals": 860, "moralePct": 65, "budget": 2336, "tier": "moderate" },
+      { "id": "convoy_ambush", "hulls": 5, "heavy": 1, "armor": 4800, "internals": 1040, "moralePct": 70, "budget": 2897, "tier": "high" },
+      { "id": "heavy_siege_line", "hulls": 6, "heavy": 3, "armor": 7200, "internals": 1500, "moralePct": 90, "budget": 4788, "tier": "extreme" }
+    ],
+    "provingFormations": [
+      { "id": "line_abreast", "mode": "skirmish", "redCount": 6, "blueCount": 6, "engagementDistanceM": 490 },
+      { "id": "echelon_flank", "mode": "skirmish", "redCount": 6, "blueCount": 6, "engagementDistanceM": 580 },
+      { "id": "ridge_hold", "mode": "hold", "redCount": 6, "blueCount": 6, "engagementDistanceM": 560 },
+      { "id": "close_brawl", "mode": "skirmish", "redCount": 6, "blueCount": 6, "engagementDistanceM": 260 }
+    ]
   }
 }

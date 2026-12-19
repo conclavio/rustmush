@@ -22,6 +22,7 @@ namespace TacSim.UI
         public int RampChebyshevDist;
         public bool RampValid;
         public int UnitCount;
+        public readonly List<string> UnitIds = new List<string>();
         public int DirectorPresenceFlights;
         public long DirectorOreKg;
         public int DirectorCooldownIcS;
@@ -98,6 +99,18 @@ namespace TacSim.UI
         public readonly List<StudioEncounterAuditFinding> Findings = new List<StudioEncounterAuditFinding>();
     }
 
+    public sealed class StudioRaiderBudgetReport
+    {
+        public int HullCount;
+        public int HeavyHullCount;
+        public int EstimatedTotalArmor;
+        public int EstimatedTotalInternals;
+        public int MoraleFactorPct;
+        public int ThreatBudgetScore;
+        public string DifficultyTier = "low";
+        public int RecommendedDirectorThreat = 1;
+    }
+
     /// <summary>
     /// Pure C# parity analyzer for Frontier Raiders (`field/raiders.json`), Proving Ground
     /// Scenarios (`proving/scenarios.json`), and Space Picket Cast (`space/picket_cast.json`)
@@ -156,6 +169,13 @@ namespace TacSim.UI
                     DirectorCooldownIcS = dir.IsObject ? dir.Int("cooldown_ic_s", 43200) : 43200,
                     DirectorThreat = dir.IsObject ? dir.Int("threat", 2) : 2,
                 };
+                if (units != null)
+                {
+                    for (int u = 0; u < units.Count; u++)
+                    {
+                        if (units[u].IsObject) party.UnitIds.Add(units[u].Str("unit", "tacsim.unit.line_tank"));
+                    }
+                }
                 if (!rampOk) party.Warnings.Add($"Ramp distance {dist} outside 1..={RampReachCells} cells.");
                 if (unitCount == 0 || unitCount > 22) party.Warnings.Add($"Unit count {unitCount} outside 1..=22.");
                 if (party.ResolvePermille < 0 || party.ResolvePermille > 1000)
@@ -1171,6 +1191,264 @@ namespace TacSim.UI
             clone["scenarios"] = updated;
             removed = true;
             nextIndex = Math.Min(scenarioIndex, updated.Count - 1);
+            return clone;
+        }
+
+        private static string NextUniquePresetKey(IEnumerable<string> existing, string desired)
+        {
+            var seen = new HashSet<string>(existing, StringComparer.Ordinal);
+            if (!seen.Contains(desired)) return desired;
+            int n = 2;
+            while (seen.Contains($"{desired}_{n}")) n++;
+            return $"{desired}_{n}";
+        }
+
+        public static StudioRaiderBudgetReport EvaluateRaiderPartyBudget(
+            StudioRaiderPartySummary party,
+            ContentStudioCatalog catalog = null)
+        {
+            var rep = new StudioRaiderBudgetReport();
+            if (party == null) return rep;
+
+            var unitById = new Dictionary<string, StudioUnitCatalogEntry>(StringComparer.Ordinal);
+            if (catalog != null && catalog.Units != null)
+            {
+                for (int i = 0; i < catalog.Units.Count; i++)
+                    unitById[catalog.Units[i].UnitId] = catalog.Units[i];
+            }
+
+            int heavy = 0;
+            int armor = 0;
+            int internals = 0;
+            for (int i = 0; i < party.UnitIds.Count; i++)
+            {
+                string uid = party.UnitIds[i] ?? string.Empty;
+                bool idHeavy = uid.IndexOf("heavy", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (unitById.TryGetValue(uid, out var cat) && cat.TotalArmor > 0)
+                {
+                    armor += cat.TotalArmor;
+                    internals += Math.Max(0, cat.TotalInternals);
+                    if (idHeavy || cat.TotalArmor >= 1200) heavy++;
+                }
+                else
+                {
+                    if (idHeavy) heavy++;
+                    armor += idHeavy ? 1600 : 800;
+                    internals += idHeavy ? 320 : 180;
+                }
+            }
+
+            int clampedResolve = Math.Max(0, Math.Min(1000, party.ResolvePermille));
+            int moralePct = (int)Math.Round(clampedResolve / 10.0, MidpointRounding.AwayFromZero);
+            double baseCombat = armor * 0.45 + internals * 1.2;
+            double moraleMult = 0.5 + clampedResolve / 2000.0;
+            int score = (int)Math.Round(baseCombat * moraleMult, MidpointRounding.AwayFromZero);
+            string tier = score < 1200 ? "low" : score < 2500 ? "moderate" : score < 4500 ? "high" : "extreme";
+
+            rep.HullCount = party.UnitIds.Count;
+            rep.HeavyHullCount = heavy;
+            rep.EstimatedTotalArmor = armor;
+            rep.EstimatedTotalInternals = internals;
+            rep.MoraleFactorPct = moralePct;
+            rep.ThreatBudgetScore = score;
+            rep.DifficultyTier = tier;
+            rep.RecommendedDirectorThreat = Math.Max(1, Math.Min(22, rep.HullCount));
+            return rep;
+        }
+
+        public static JsonNode AddRaiderWaveFromPreset(
+            JsonNode doc,
+            string presetId,
+            ContentStudioCatalog catalog,
+            out int partyIndex,
+            out string partyId)
+        {
+            partyIndex = -1;
+            partyId = string.Empty;
+            if (doc == null || !doc.IsObject) return doc;
+            var clone = doc.Clone();
+            if (!clone["raiders"].IsArray) clone["raiders"] = JsonNode.NewArray();
+            if (clone.Int("schema", 0) != 5) clone["schema"] = JsonNode.FromLong(5);
+
+            var list = clone["raiders"].AsArray();
+            var existingIds = new List<string>(list.Count);
+            for (int i = 0; i < list.Count; i++)
+                existingIds.Add(list[i].IsObject ? list[i].Str("id", $"raider_{i}") : $"raider_{i}");
+
+            string site = (catalog != null && catalog.Ports.Count > 0 && !string.IsNullOrWhiteSpace(catalog.Ports[0].Id))
+                ? catalog.Ports[0].Id.Trim()
+                : "ahuna_port";
+
+            string norm = string.IsNullOrWhiteSpace(presetId) ? "scout_probe" : presetId.Trim().ToLowerInvariant();
+            string label;
+            string leader;
+            string org;
+            int resolve;
+            string carrierName;
+            int cx, cy, rx, ry, heading;
+            int presenceFlights, cooldownIcS;
+            long oreKg;
+            (string unit, string name)[] hulls;
+
+            if (norm == "armored_picket")
+            {
+                label = "Armored Picket"; leader = "Sora Lind"; org = "Iron Picket Guild";
+                resolve = 650; carrierName = "Picket Barge";
+                cx = 34; cy = 8; rx = 37; ry = 8; heading = 270000;
+                presenceFlights = 3; oreKg = 1200; cooldownIcS = 43200;
+                hulls = new[]
+                {
+                    ("tacsim.unit.line_tank", "Picket One"),
+                    ("tacsim.unit.line_tank", "Picket Two"),
+                    ("tacsim.unit.line_tank", "Picket Three"),
+                    ("tacsim.unit.heavy_mk1", "Picket Hammer"),
+                };
+            }
+            else if (norm == "convoy_ambush")
+            {
+                label = "Convoy Ambush"; leader = "Maren Voss"; org = "Kirkwood Corsairs";
+                resolve = 700; carrierName = "Corsair Lander";
+                cx = -28; cy = 12; rx = -25; ry = 12; heading = 90000;
+                presenceFlights = 4; oreKg = 1800; cooldownIcS = 36000;
+                hulls = new[]
+                {
+                    ("tacsim.unit.line_tank", "Ambush One"),
+                    ("tacsim.unit.line_tank", "Ambush Two"),
+                    ("tacsim.unit.line_tank", "Ambush Three"),
+                    ("tacsim.unit.line_tank", "Ambush Four"),
+                    ("tacsim.unit.heavy_mk1", "Ambush Anvil"),
+                };
+            }
+            else if (norm == "heavy_siege_line")
+            {
+                label = "Heavy Siege Line"; leader = "Vex Korin"; org = "Red Bastion Reavers";
+                resolve = 900; carrierName = "Bastion Heavy Barge";
+                cx = 42; cy = -14; rx = 39; ry = -14; heading = 270000;
+                presenceFlights = 5; oreKg = 2500; cooldownIcS = 57600;
+                hulls = new[]
+                {
+                    ("tacsim.unit.heavy_mk1", "Bastion One"),
+                    ("tacsim.unit.heavy_mk1", "Bastion Two"),
+                    ("tacsim.unit.heavy_mk1", "Bastion Three"),
+                    ("tacsim.unit.line_tank", "Escort One"),
+                    ("tacsim.unit.line_tank", "Escort Two"),
+                    ("tacsim.unit.line_tank", "Escort Three"),
+                };
+            }
+            else
+            {
+                norm = "scout_probe";
+                label = "Scout Probe"; leader = "Dario Kest"; org = "Belt Outriders";
+                resolve = 450; carrierName = "Outrider Skiff";
+                cx = 26; cy = -4; rx = 29; ry = -4; heading = 90000;
+                presenceFlights = 2; oreKg = 600; cooldownIcS = 28800;
+                hulls = new[]
+                {
+                    ("tacsim.unit.line_tank", "Outrider One"),
+                    ("tacsim.unit.line_tank", "Outrider Two"),
+                };
+            }
+
+            partyId = NextUniquePresetKey(existingIds, $"tacsim.raider.{norm}");
+            var partyNode = JsonNode.NewObject();
+            partyNode["id"] = JsonNode.FromString(partyId);
+            partyNode["label"] = JsonNode.FromString(label);
+            partyNode["leader"] = JsonNode.FromString(leader);
+            partyNode["organization"] = JsonNode.FromString(org);
+            partyNode["resolve_permille"] = JsonNode.FromLong(resolve);
+            partyNode["site"] = JsonNode.FromString(site);
+
+            var carrier = JsonNode.NewObject();
+            carrier["unit"] = JsonNode.FromString("tacsim.unit.dray");
+            carrier["name"] = JsonNode.FromString(carrierName);
+            var cellArr = JsonNode.NewArray(); cellArr.Add(JsonNode.FromLong(cx)); cellArr.Add(JsonNode.FromLong(cy));
+            carrier["cell"] = cellArr;
+            carrier["heading_mdeg"] = JsonNode.FromLong(heading);
+            var rampArr = JsonNode.NewArray(); rampArr.Add(JsonNode.FromLong(rx)); rampArr.Add(JsonNode.FromLong(ry));
+            carrier["ramp"] = rampArr;
+            partyNode["carrier"] = carrier;
+
+            var unitsArr = JsonNode.NewArray();
+            for (int i = 0; i < hulls.Length; i++)
+            {
+                var u = JsonNode.NewObject();
+                u["unit"] = JsonNode.FromString(hulls[i].unit);
+                u["name"] = JsonNode.FromString(hulls[i].name);
+                u["heading_mdeg"] = JsonNode.FromLong(heading);
+                unitsArr.Add(u);
+            }
+            partyNode["units"] = unitsArr;
+
+            var dirNode = JsonNode.NewObject();
+            dirNode["presence_flights"] = JsonNode.FromLong(presenceFlights);
+            dirNode["ore_kg"] = JsonNode.FromLong(oreKg);
+            dirNode["cooldown_ic_s"] = JsonNode.FromLong(cooldownIcS);
+            dirNode["threat"] = JsonNode.FromLong(hulls.Length);
+            partyNode["director"] = dirNode;
+
+            list.Add(partyNode);
+            partyIndex = list.Count - 1;
+            return clone;
+        }
+
+        public static JsonNode AddProvingScenarioFromPreset(
+            JsonNode doc,
+            string presetId,
+            out int scenarioIndex,
+            out string scenarioName)
+        {
+            scenarioIndex = -1;
+            scenarioName = string.Empty;
+            if (doc == null || !doc.IsObject) return doc;
+            var clone = doc.Clone();
+            if (!clone["scenarios"].IsArray) clone["scenarios"] = JsonNode.NewArray();
+            if (clone.Int("format", 0) != 1) clone["format"] = JsonNode.FromLong(1);
+            if (string.IsNullOrWhiteSpace(clone.Str("ground", string.Empty)))
+                clone["ground"] = JsonNode.FromString("tacsim.arena.proving_ground");
+
+            var list = clone["scenarios"].AsArray();
+            var existingNames = new List<string>(list.Count);
+            for (int i = 0; i < list.Count; i++)
+                existingNames.Add(list[i].IsObject ? list[i].Str("name", $"scenario_{i}") : $"scenario_{i}");
+
+            string norm = string.IsNullOrWhiteSpace(presetId) ? "line_abreast" : presetId.Trim().ToLowerInvariant();
+            string mode;
+            (int x, int y)[] red;
+            (int x, int y)[] blue;
+            if (norm == "echelon_flank")
+            {
+                mode = "skirmish";
+                red = new[] { (94, 90), (96, 94), (98, 98), (100, 102), (102, 106), (104, 110) };
+                blue = new[] { (162, 110), (160, 106), (158, 102), (156, 98), (154, 94), (152, 90) };
+            }
+            else if (norm == "ridge_hold")
+            {
+                mode = "hold";
+                red = new[] { (98, 122), (100, 125), (102, 127), (102, 129), (100, 131), (98, 134) };
+                blue = new[] { (158, 122), (156, 125), (154, 127), (154, 129), (156, 131), (158, 134) };
+            }
+            else if (norm == "close_brawl")
+            {
+                mode = "skirmish";
+                red = new[] { (116, 124), (116, 128), (116, 132), (114, 125), (114, 128), (114, 131) };
+                blue = new[] { (140, 124), (140, 128), (140, 132), (142, 125), (142, 128), (142, 131) };
+            }
+            else
+            {
+                norm = "line_abreast";
+                mode = "skirmish";
+                red = new[] { (104, 96), (104, 97), (104, 98), (103, 96), (103, 97), (103, 98) };
+                blue = new[] { (152, 96), (152, 97), (152, 98), (153, 96), (153, 97), (153, 98) };
+            }
+
+            scenarioName = NextUniquePresetKey(existingNames, norm);
+            var scNode = JsonNode.NewObject();
+            scNode["name"] = JsonNode.FromString(scenarioName);
+            scNode["mode"] = JsonNode.FromString(mode);
+            scNode["red"] = ToCellArray(new List<(int x, int y)>(red));
+            scNode["blue"] = ToCellArray(new List<(int x, int y)>(blue));
+            list.Add(scNode);
+            scenarioIndex = list.Count - 1;
             return clone;
         }
     }

@@ -1345,3 +1345,326 @@ export function alignPicketInterceptVector(
   }
   return { doc: fixedCount > 0 ? (next as JsonValue) : doc, fixedCount };
 }
+
+export type RaiderWavePresetId =
+  | "scout_probe"
+  | "armored_picket"
+  | "convoy_ambush"
+  | "heavy_siege_line";
+
+export interface RaiderWavePresetInfo {
+  id: RaiderWavePresetId;
+  label: string;
+  description: string;
+}
+
+export const RAIDER_WAVE_PRESETS: readonly RaiderWavePresetInfo[] = [
+  {
+    id: "scout_probe",
+    label: "Scout Probe (2 hulls)",
+    description: "Light 2-tank probe wave with low resolve and fast cooldown.",
+  },
+  {
+    id: "armored_picket",
+    label: "Armored Picket (4 hulls)",
+    description: "Mixed picket force (3 line tanks + 1 heavy) for mid-tier pressure.",
+  },
+  {
+    id: "convoy_ambush",
+    label: "Convoy Ambush (5 hulls)",
+    description: "High-threat ambush wing (4 line tanks + 1 heavy) targeting ore haulers.",
+  },
+  {
+    id: "heavy_siege_line",
+    label: "Heavy Siege Line (6 hulls)",
+    description: "Extreme-tier assault spearhead (3 heavy + 3 line tanks, high resolve).",
+  },
+];
+
+export type RaiderDifficultyTier = "low" | "moderate" | "high" | "extreme";
+
+export interface RaiderPartyBudgetReport {
+  hullCount: number;
+  heavyHullCount: number;
+  estimatedTotalArmor: number;
+  estimatedTotalInternals: number;
+  moraleFactorPct: number;
+  threatBudgetScore: number;
+  difficultyTier: RaiderDifficultyTier;
+  recommendedDirectorThreat: number;
+}
+
+/** Compute deterministic armor, internals, morale, and threat budget score for a frontier raider party. */
+export function evaluateRaiderPartyBudget(
+  party: Pick<RaiderPartySummary, "units" | "resolvePermille">,
+  catalog: CatalogData | null = null,
+): RaiderPartyBudgetReport {
+  const unitMap = new Map(
+    (catalog?.units ?? []).map((u) => [u.unit_id, u]),
+  );
+  let heavyHullCount = 0;
+  let estimatedTotalArmor = 0;
+  let estimatedTotalInternals = 0;
+
+  for (const u of party.units) {
+    const uid = u.unit ?? "";
+    const cat = unitMap.get(uid);
+    const idHeavy = uid.toLowerCase().includes("heavy");
+    if (cat && cat.total_armor > 0) {
+      estimatedTotalArmor += cat.total_armor;
+      estimatedTotalInternals += Math.max(0, cat.total_internals);
+      if (idHeavy || cat.total_armor >= 1200) heavyHullCount += 1;
+    } else {
+      if (idHeavy) heavyHullCount += 1;
+      estimatedTotalArmor += idHeavy ? 1600 : 800;
+      estimatedTotalInternals += idHeavy ? 320 : 180;
+    }
+  }
+
+  const clampedResolve = Math.max(0, Math.min(1000, Math.round(party.resolvePermille)));
+  const moraleFactorPct = Math.round(clampedResolve / 10);
+  const baseCombat = estimatedTotalArmor * 0.45 + estimatedTotalInternals * 1.2;
+  const moraleMult = 0.5 + clampedResolve / 2000;
+  const threatBudgetScore = Math.round(baseCombat * moraleMult);
+  const difficultyTier: RaiderDifficultyTier =
+    threatBudgetScore < 1200
+      ? "low"
+      : threatBudgetScore < 2500
+        ? "moderate"
+        : threatBudgetScore < 4500
+          ? "high"
+          : "extreme";
+  const hullCount = party.units.length;
+  return {
+    hullCount,
+    heavyHullCount,
+    estimatedTotalArmor,
+    estimatedTotalInternals,
+    moraleFactorPct,
+    threatBudgetScore,
+    difficultyTier,
+    recommendedDirectorThreat: Math.max(1, Math.min(22, hullCount)),
+  };
+}
+
+function nextUniquePresetKey(existing: Iterable<string>, desired: string): string {
+  const seen = new Set(existing);
+  if (!seen.has(desired)) return desired;
+  let n = 2;
+  while (seen.has(`${desired}_${n}`)) n += 1;
+  return `${desired}_${n}`;
+}
+
+/** Append a canonical Schema-5 frontier raider wave preset with 100% audit health. */
+export function addRaiderWaveFromPreset(
+  doc: JsonValue,
+  presetId: RaiderWavePresetId,
+  catalog: CatalogData | null = null,
+): { doc: JsonValue; partyIndex: number; partyId: string } {
+  if (!isRecord(doc)) return { doc, partyIndex: -1, partyId: "" };
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  if (!Array.isArray(clone.raiders)) clone.raiders = [];
+  if (Number(clone.schema ?? 0) !== 5) clone.schema = 5;
+
+  const list = clone.raiders as Array<Record<string, unknown>>;
+  const existingIds = list.map((r, i) => String(isRecord(r) ? (r.id ?? `raider_${i}`) : `raider_${i}`));
+  const site = (catalog?.ports?.[0]?.id && catalog.ports[0].id.trim()) || "ahuna_port";
+
+  const templates: Record<
+    RaiderWavePresetId,
+    {
+      label: string;
+      leader: string;
+      organization: string;
+      resolve: number;
+      carrierName: string;
+      cell: [number, number];
+      ramp: [number, number];
+      heading: number;
+      hulls: Array<{ unit: string; name: string }>;
+      presenceFlights: number;
+      oreKg: number;
+      cooldownIcS: number;
+    }
+  > = {
+    scout_probe: {
+      label: "Scout Probe",
+      leader: "Dario Kest",
+      organization: "Belt Outriders",
+      resolve: 450,
+      carrierName: "Outrider Skiff",
+      cell: [26, -4],
+      ramp: [29, -4],
+      heading: 90000,
+      hulls: [
+        { unit: "tacsim.unit.line_tank", name: "Outrider One" },
+        { unit: "tacsim.unit.line_tank", name: "Outrider Two" },
+      ],
+      presenceFlights: 2,
+      oreKg: 600,
+      cooldownIcS: 28800,
+    },
+    armored_picket: {
+      label: "Armored Picket",
+      leader: "Sora Lind",
+      organization: "Iron Picket Guild",
+      resolve: 650,
+      carrierName: "Picket Barge",
+      cell: [34, 8],
+      ramp: [37, 8],
+      heading: 270000,
+      hulls: [
+        { unit: "tacsim.unit.line_tank", name: "Picket One" },
+        { unit: "tacsim.unit.line_tank", name: "Picket Two" },
+        { unit: "tacsim.unit.line_tank", name: "Picket Three" },
+        { unit: "tacsim.unit.heavy_mk1", name: "Picket Hammer" },
+      ],
+      presenceFlights: 3,
+      oreKg: 1200,
+      cooldownIcS: 43200,
+    },
+    convoy_ambush: {
+      label: "Convoy Ambush",
+      leader: "Maren Voss",
+      organization: "Kirkwood Corsairs",
+      resolve: 700,
+      carrierName: "Corsair Lander",
+      cell: [-28, 12],
+      ramp: [-25, 12],
+      heading: 90000,
+      hulls: [
+        { unit: "tacsim.unit.line_tank", name: "Ambush One" },
+        { unit: "tacsim.unit.line_tank", name: "Ambush Two" },
+        { unit: "tacsim.unit.line_tank", name: "Ambush Three" },
+        { unit: "tacsim.unit.line_tank", name: "Ambush Four" },
+        { unit: "tacsim.unit.heavy_mk1", name: "Ambush Anvil" },
+      ],
+      presenceFlights: 4,
+      oreKg: 1800,
+      cooldownIcS: 36000,
+    },
+    heavy_siege_line: {
+      label: "Heavy Siege Line",
+      leader: "Vex Korin",
+      organization: "Red Bastion Reavers",
+      resolve: 900,
+      carrierName: "Bastion Heavy Barge",
+      cell: [42, -14],
+      ramp: [39, -14],
+      heading: 270000,
+      hulls: [
+        { unit: "tacsim.unit.heavy_mk1", name: "Bastion One" },
+        { unit: "tacsim.unit.heavy_mk1", name: "Bastion Two" },
+        { unit: "tacsim.unit.heavy_mk1", name: "Bastion Three" },
+        { unit: "tacsim.unit.line_tank", name: "Escort One" },
+        { unit: "tacsim.unit.line_tank", name: "Escort Two" },
+        { unit: "tacsim.unit.line_tank", name: "Escort Three" },
+      ],
+      presenceFlights: 5,
+      oreKg: 2500,
+      cooldownIcS: 57600,
+    },
+  };
+
+  const t = templates[presetId] ?? templates.scout_probe;
+  const partyId = nextUniquePresetKey(existingIds, `tacsim.raider.${presetId}`);
+  list.push({
+    id: partyId,
+    label: t.label,
+    leader: t.leader,
+    organization: t.organization,
+    resolve_permille: t.resolve,
+    site,
+    carrier: {
+      unit: "tacsim.unit.dray",
+      name: t.carrierName,
+      cell: [...t.cell],
+      heading_mdeg: t.heading,
+      ramp: [...t.ramp],
+    },
+    units: t.hulls.map((h) => ({
+      unit: h.unit,
+      name: h.name,
+      heading_mdeg: t.heading,
+    })),
+    director: {
+      presence_flights: t.presenceFlights,
+      ore_kg: t.oreKg,
+      cooldown_ic_s: t.cooldownIcS,
+      threat: t.hulls.length,
+    },
+  });
+  return { doc: clone as JsonValue, partyIndex: list.length - 1, partyId };
+}
+
+export type ProvingFormationPresetId =
+  | "line_abreast"
+  | "echelon_flank"
+  | "ridge_hold"
+  | "close_brawl";
+
+export interface ProvingFormationPresetInfo {
+  id: ProvingFormationPresetId;
+  label: string;
+  mode: "skirmish" | "hold";
+}
+
+export const PROVING_FORMATION_PRESETS: readonly ProvingFormationPresetInfo[] = [
+  { id: "line_abreast", label: "Line Abreast (6v6 Skirmish · 490 m)", mode: "skirmish" },
+  { id: "echelon_flank", label: "Echelon Flank (6v6 Skirmish · 580 m)", mode: "skirmish" },
+  { id: "ridge_hold", label: "Central Ridge Hold (6v6 Hold · 560 m)", mode: "hold" },
+  { id: "close_brawl", label: "Close Quarters Brawl (6v6 Skirmish · 260 m)", mode: "skirmish" },
+];
+
+/** Append a symmetric 6v6 proving ground formation scenario with 100% audit health. */
+export function addProvingScenarioFromPreset(
+  doc: JsonValue,
+  presetId: ProvingFormationPresetId,
+): { doc: JsonValue; scenarioIndex: number; scenarioName: string } {
+  if (!isRecord(doc)) return { doc, scenarioIndex: -1, scenarioName: "" };
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  if (!Array.isArray(clone.scenarios)) clone.scenarios = [];
+  if (Number(clone.format ?? 0) !== 1) clone.format = 1;
+  if (typeof clone.ground !== "string" || !clone.ground.trim()) {
+    clone.ground = "tacsim.arena.proving_ground";
+  }
+
+  const list = clone.scenarios as Array<Record<string, unknown>>;
+  const existingNames = list.map((s, i) => String(isRecord(s) ? (s.name ?? `scenario_${i}`) : `scenario_${i}`));
+
+  const templates: Record<
+    ProvingFormationPresetId,
+    { mode: "skirmish" | "hold"; red: Array<[number, number]>; blue: Array<[number, number]> }
+  > = {
+    line_abreast: {
+      mode: "skirmish",
+      red: [[104, 96], [104, 97], [104, 98], [103, 96], [103, 97], [103, 98]],
+      blue: [[152, 96], [152, 97], [152, 98], [153, 96], [153, 97], [153, 98]],
+    },
+    echelon_flank: {
+      mode: "skirmish",
+      red: [[94, 90], [96, 94], [98, 98], [100, 102], [102, 106], [104, 110]],
+      blue: [[162, 110], [160, 106], [158, 102], [156, 98], [154, 94], [152, 90]],
+    },
+    ridge_hold: {
+      mode: "hold",
+      red: [[98, 122], [100, 125], [102, 127], [102, 129], [100, 131], [98, 134]],
+      blue: [[158, 122], [156, 125], [154, 127], [154, 129], [156, 131], [158, 134]],
+    },
+    close_brawl: {
+      mode: "skirmish",
+      red: [[116, 124], [116, 128], [116, 132], [114, 125], [114, 128], [114, 131]],
+      blue: [[140, 124], [140, 128], [140, 132], [142, 125], [142, 128], [142, 131]],
+    },
+  };
+
+  const t = templates[presetId] ?? templates.line_abreast;
+  const scenarioName = nextUniquePresetKey(existingNames, presetId);
+  list.push({
+    name: scenarioName,
+    mode: t.mode,
+    red: t.red.map(([x, y]) => [x, y]),
+    blue: t.blue.map(([x, y]) => [x, y]),
+  });
+  return { doc: clone as JsonValue, scenarioIndex: list.length - 1, scenarioName };
+}
