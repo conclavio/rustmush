@@ -200,5 +200,40 @@ namespace TacSim.Tests
             var issues = TacSimStationLayoutModel.Validate(bp);
             Assert.AreEqual(0, issues.Count, "Valid cross-pack exit must not produce dangling_exit or unreachable errors");
         }
+
+        [Test]
+        public void StationLayout_NormalizesRoomsGuardsDzMIncludesFeatureBoundsAndStripsOnlyLeadingRoomPrefix()
+        {
+            Assert.AreEqual(0f, TacSimStationLayoutModel.SnapToGrid(float.NaN, 5f));
+            Assert.AreEqual(15f, TacSimStationLayoutModel.SnapToGrid(12.5f, 5f), 0.001f);
+
+            var doc = SampleStationDoc();
+            // Non-numeric dz_m parses as null rather than 0f
+            doc["entries"]["exit.c01_c03"]["def"]["portal"]["dz_m"] = JsonNode.FromString("bad");
+            // Duplicate markers are fully removed on toggle
+            var dupMarkers = JsonNode.NewArray();
+            dupMarkers.Add(JsonNode.FromString("port.dock"));
+            dupMarkers.Add(JsonNode.FromString("port.dock"));
+            doc["entries"]["room.c01_berth"]["def"]["markers"] = dupMarkers;
+
+            doc = TacSimStationLayoutModel.ToggleRoomMarker(doc, "room.c01_berth", "port.dock");
+            Assert.IsFalse(doc["entries"]["room.c01_berth"]["def"].ContainsKey("markers"));
+
+            // Reversed / degenerate rect in AddRoom normalizes min/max and enforces >= 2m size
+            doc = TacSimStationLayoutModel.AddRoom(doc, "Tiny Vault", 1, 160f, 160f, 160f, 160f, out string vaultId);
+            // Feature far outside room bounds expands blueprint bounds
+            doc = TacSimStationLayoutModel.AddFeature(doc, "wall", vaultId, 1, 300f, 310f, 340f, 320f, out _);
+            // Cross-pack exit slug keeps inner .room. token intact
+            doc = TacSimStationLayoutModel.AddExit(doc, "neighborhood.stickney.room.dock", vaultId, out string crossExitId);
+            Assert.That(crossExitId, Does.StartWith("exit.neighborhood_stickney_room_dock_"));
+
+            var bp = TacSimStationLayoutModel.ParseBlueprint(doc);
+            var exit = bp.Exits.Find(e => e.Id == "exit.c01_c03");
+            Assert.IsNull(exit.DzM);
+            var vault = bp.Rooms.Find(r => r.Id == vaultId);
+            Assert.GreaterOrEqual(vault.X1 - vault.X0, 2f);
+            Assert.GreaterOrEqual(vault.Y1 - vault.Y0, 2f);
+            Assert.GreaterOrEqual(bp.MaxX, 340f);
+        }
     }
 }

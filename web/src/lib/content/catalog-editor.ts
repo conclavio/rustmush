@@ -161,6 +161,18 @@ function asRecord(val: unknown): Record<string, unknown> {
     : {};
 }
 
+function finiteNum(val: unknown, fallback: number): number {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  return fallback;
+}
+
+function hasObjectEntry(doc: JsonValue, entryId: string): boolean {
+  const root = asRecord(doc);
+  const entries = asRecord(root.entries);
+  const entry = entries[entryId];
+  return Boolean(entry && typeof entry === "object" && !Array.isArray(entry));
+}
+
 function cloneObj(doc: JsonValue): Record<string, unknown> {
   return JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
 }
@@ -238,28 +250,26 @@ export function computeCircularHitProbPct(
   dispersionRadiusM: number,
   targetRadiusM = 2.5,
 ): number {
-  if (dispersionRadiusM <= 0.01) return 100;
-  const prob = 1 - Math.exp(-(targetRadiusM * targetRadiusM) / (2 * dispersionRadiusM * dispersionRadiusM));
+  if (!Number.isFinite(dispersionRadiusM) || dispersionRadiusM <= 0.01) return 100;
+  const safeTarget = Number.isFinite(targetRadiusM) && targetRadiusM > 0 ? targetRadiusM : 2.5;
+  const prob = 1 - Math.exp(-(safeTarget * safeTarget) / (2 * dispersionRadiusM * dispersionRadiusM));
   return Math.max(1, Math.min(100, Math.round(prob * 100)));
 }
 
 /** Compute weapon range bands, 1σ dispersion radius, flight time, RPM, and heat/min. */
 export function computeWeaponBallistics(weaponDef: JsonValue): WeaponBallisticsSummary {
   const def = asRecord(weaponDef);
-  const cycleMs = Math.max(1000, typeof def.cycle_ms === "number" ? def.cycle_ms : 6000);
-  const burst = Math.max(1, typeof def.burst_rounds === "number" ? def.burst_rounds : 1);
-  const heatPerShot = typeof def.heat_per_shot === "number" ? Math.max(0, def.heat_per_shot) : 0;
-  const speedCms =
-    typeof def.muzzle_speed_cms === "number" && def.muzzle_speed_cms > 0
-      ? def.muzzle_speed_cms
-      : 0;
+  const cycleMs = Math.max(1000, finiteNum(def.cycle_ms, 6000));
+  const burst = Math.max(1, finiteNum(def.burst_rounds, 1));
+  const heatPerShot = Math.max(0, finiteNum(def.heat_per_shot, 0));
+  const rawSpeed = finiteNum(def.muzzle_speed_cms, 0);
+  const speedCms = rawSpeed > 0 ? rawSpeed : 0;
   const rawBands = Array.isArray(def.bands) ? def.bands : [];
 
   const bands: WeaponBandPreview[] = rawBands.map((b, idx) => {
     const bo = asRecord(b);
-    const maxRangeCm = typeof bo.max_range_cm === "number" ? bo.max_range_cm : 0;
-    const dispersionMrad =
-      typeof bo.dispersion_mrad === "number" ? bo.dispersion_mrad : 0;
+    const maxRangeCm = finiteNum(bo.max_range_cm, 0);
+    const dispersionMrad = finiteNum(bo.dispersion_mrad, 0);
     const maxRangeM = maxRangeCm / 100;
     const dispersionRadiusM = (maxRangeM * dispersionMrad) / 1000;
     const flightTimeS = speedCms > 0 ? maxRangeCm / speedCms : 0;
@@ -456,7 +466,7 @@ export function computeRecipeEconomics(
   const def = asRecord(recipeDef);
   const priceMap = new Map<string, number>();
   for (const g of goodsCatalog) {
-    priceMap.set(g.id, Number(g.reference_major ?? 0));
+    priceMap.set(g.id, finiteNum(g.reference_major, 0));
   }
 
   const unknownCommodities: string[] = [];
@@ -464,8 +474,8 @@ export function computeRecipeEconomics(
     const arr = Array.isArray(raw) ? raw : [];
     return arr.map((item) => {
       const o = asRecord(item);
-      const commodity = String(o.commodity ?? "");
-      const units = Number(o.units ?? 0);
+      const commodity = typeof o.commodity === "string" ? o.commodity : "";
+      const units = finiteNum(o.units, 0);
       const known = priceMap.has(commodity);
       if (!known && commodity && !unknownCommodities.includes(commodity)) {
         unknownCommodities.push(commodity);
@@ -496,7 +506,7 @@ export function computeRecipeEconomics(
       : outputValueCr > 0
         ? 100
         : 0;
-  const workUnits = Math.max(1, Number(def.work_units ?? 1));
+  const workUnits = Math.max(1, finiteNum(def.work_units, 1));
   const valuePerWorkUnitCr = Number((grossMarginCr / workUnits).toFixed(1));
 
   return {
@@ -623,8 +633,8 @@ export function computeHoldStowage(
   volumeL: number,
   stowage: string,
 ): HoldStowageSummary {
-  const safeMass = Math.max(1, massKg);
-  const safeVol = Math.max(1, volumeL);
+  const safeMass = Number.isFinite(massKg) ? Math.max(1, massKg) : 1;
+  const safeVol = Number.isFinite(volumeL) ? Math.max(1, volumeL) : 1;
 
   if (stowage === "stow.propellant" || stowage === "stow.provisions") {
     return {
@@ -683,14 +693,16 @@ export function updateWeaponBand(
   bandIdx: number,
   patch: { max_range_cm?: number; dispersion_mrad?: number },
 ): JsonValue {
+  if (!hasObjectEntry(doc, entryId)) return doc;
+  const rawDef = asRecord(asRecord(asRecord(doc).entries)[entryId]).def;
+  const rawBands = Array.isArray(asRecord(rawDef).bands) ? (asRecord(rawDef).bands as unknown[]) : [];
+  if (bandIdx < 0 || bandIdx >= rawBands.length) return doc;
   const clone = cloneObj(doc);
   const entries = asRecord(clone.entries);
   const entry = asRecord(entries[entryId]);
   const def = asRecord(entry.def);
   const bands = Array.isArray(def.bands) ? [...def.bands] : [];
-  if (bandIdx >= 0 && bandIdx < bands.length) {
-    bands[bandIdx] = { ...asRecord(bands[bandIdx]), ...patch };
-  }
+  bands[bandIdx] = { ...asRecord(bands[bandIdx]), ...patch };
   entries[entryId] = { ...entry, def: { ...def, bands } };
   clone.entries = entries;
   return clone as JsonValue;
@@ -698,14 +710,15 @@ export function updateWeaponBand(
 
 /** Append a new range band to a weapon entry. */
 export function addWeaponBand(doc: JsonValue, entryId: string): JsonValue {
+  if (!hasObjectEntry(doc, entryId)) return doc;
   const clone = cloneObj(doc);
   const entries = asRecord(clone.entries);
   const entry = asRecord(entries[entryId]);
   const def = asRecord(entry.def);
   const bands = Array.isArray(def.bands) ? [...def.bands] : [];
   const prev = bands.length > 0 ? asRecord(bands[bands.length - 1]) : null;
-  const nextRangeCm = prev ? Number(prev.max_range_cm ?? 100000) + 100000 : 100000;
-  const nextDisp = prev ? Number(prev.dispersion_mrad ?? 3) + 3 : 3;
+  const nextRangeCm = prev ? finiteNum(prev.max_range_cm, 100000) + 100000 : 100000;
+  const nextDisp = prev ? finiteNum(prev.dispersion_mrad, 3) + 3 : 3;
   bands.push({ max_range_cm: nextRangeCm, dispersion_mrad: nextDisp });
   entries[entryId] = { ...entry, def: { ...def, bands } };
   clone.entries = entries;
@@ -718,12 +731,15 @@ export function removeWeaponBand(
   entryId: string,
   bandIdx: number,
 ): JsonValue {
+  if (!hasObjectEntry(doc, entryId)) return doc;
+  const rawDef = asRecord(asRecord(asRecord(doc).entries)[entryId]).def;
+  const rawBands = Array.isArray(asRecord(rawDef).bands) ? (asRecord(rawDef).bands as unknown[]) : [];
+  if (rawBands.length <= 1 || bandIdx < 0 || bandIdx >= rawBands.length) return doc;
   const clone = cloneObj(doc);
   const entries = asRecord(clone.entries);
   const entry = asRecord(entries[entryId]);
   const def = asRecord(entry.def);
   const bands = Array.isArray(def.bands) ? [...def.bands] : [];
-  if (bands.length <= 1 || bandIdx < 0 || bandIdx >= bands.length) return doc;
   bands.splice(bandIdx, 1);
   entries[entryId] = { ...entry, def: { ...def, bands } };
   clone.entries = entries;
@@ -737,7 +753,7 @@ export function updateSpaceMountFamily(
   familyKind: SpaceMountFamilyKind,
   patch: Record<string, unknown>,
 ): JsonValue {
-  if (familyKind === "unknown") return doc;
+  if (familyKind === "unknown" || !hasObjectEntry(doc, entryId)) return doc;
   const clone = cloneObj(doc);
   const entries = asRecord(clone.entries);
   const entry = asRecord(entries[entryId]);
@@ -764,6 +780,7 @@ export function addSpaceFitMount(
   entryId: string,
   mountSpec: { id: string; mount: string; magazine?: number; modes?: string[]; mode?: string },
 ): JsonValue {
+  if (!hasObjectEntry(doc, entryId)) return doc;
   const clone = cloneObj(doc);
   const entries = asRecord(clone.entries);
   const entry = asRecord(entries[entryId]);
@@ -781,14 +798,16 @@ export function updateSpaceFitMount(
   mountIndex: number,
   patch: Record<string, unknown>,
 ): JsonValue {
+  if (!hasObjectEntry(doc, entryId)) return doc;
+  const rawDef = asRecord(asRecord(asRecord(doc).entries)[entryId]).def;
+  const rawMounts = Array.isArray(asRecord(rawDef).mounts) ? (asRecord(rawDef).mounts as unknown[]) : [];
+  if (mountIndex < 0 || mountIndex >= rawMounts.length) return doc;
   const clone = cloneObj(doc);
   const entries = asRecord(clone.entries);
   const entry = asRecord(entries[entryId]);
   const def = asRecord(entry.def);
   const mounts = Array.isArray(def.mounts) ? [...def.mounts] : [];
-  if (mountIndex >= 0 && mountIndex < mounts.length) {
-    mounts[mountIndex] = { ...asRecord(mounts[mountIndex]), ...patch };
-  }
+  mounts[mountIndex] = { ...asRecord(mounts[mountIndex]), ...patch };
   entries[entryId] = { ...entry, def: { ...def, mounts } };
   clone.entries = entries;
   return clone as JsonValue;
@@ -799,14 +818,16 @@ export function removeSpaceFitMount(
   entryId: string,
   mountIndex: number,
 ): JsonValue {
+  if (!hasObjectEntry(doc, entryId)) return doc;
+  const rawDef = asRecord(asRecord(asRecord(doc).entries)[entryId]).def;
+  const rawMounts = Array.isArray(asRecord(rawDef).mounts) ? (asRecord(rawDef).mounts as unknown[]) : [];
+  if (mountIndex < 0 || mountIndex >= rawMounts.length) return doc;
   const clone = cloneObj(doc);
   const entries = asRecord(clone.entries);
   const entry = asRecord(entries[entryId]);
   const def = asRecord(entry.def);
   const mounts = Array.isArray(def.mounts) ? [...def.mounts] : [];
-  if (mountIndex >= 0 && mountIndex < mounts.length) {
-    mounts.splice(mountIndex, 1);
-  }
+  mounts.splice(mountIndex, 1);
   entries[entryId] = { ...entry, def: { ...def, mounts } };
   clone.entries = entries;
   return clone as JsonValue;
@@ -820,14 +841,16 @@ export function updateRecipeLine(
   lineIndex: number,
   patch: { commodity?: string; units?: number },
 ): JsonValue {
+  if (!hasObjectEntry(doc, entryId)) return doc;
+  const rawDef = asRecord(asRecord(asRecord(doc).entries)[entryId]).def;
+  const rawLines = Array.isArray(asRecord(rawDef)[side]) ? (asRecord(rawDef)[side] as unknown[]) : [];
+  if (lineIndex < 0 || lineIndex >= rawLines.length) return doc;
   const clone = cloneObj(doc);
   const entries = asRecord(clone.entries);
   const entry = asRecord(entries[entryId]);
   const def = asRecord(entry.def);
   const lines = Array.isArray(def[side]) ? [...(def[side] as unknown[])] : [];
-  if (lineIndex >= 0 && lineIndex < lines.length) {
-    lines[lineIndex] = { ...asRecord(lines[lineIndex]), ...patch };
-  }
+  lines[lineIndex] = { ...asRecord(lines[lineIndex]), ...patch };
   entries[entryId] = { ...entry, def: { ...def, [side]: lines } };
   clone.entries = entries;
   return clone as JsonValue;
@@ -840,12 +863,13 @@ export function addRecipeLine(
   commodity: string,
   units = 1,
 ): JsonValue {
+  if (!hasObjectEntry(doc, entryId)) return doc;
   const clone = cloneObj(doc);
   const entries = asRecord(clone.entries);
   const entry = asRecord(entries[entryId]);
   const def = asRecord(entry.def);
   const lines = Array.isArray(def[side]) ? [...(def[side] as unknown[])] : [];
-  lines.push({ commodity, units: Math.max(1, units) });
+  lines.push({ commodity, units: Math.max(1, finiteNum(units, 1)) });
   entries[entryId] = { ...entry, def: { ...def, [side]: lines } };
   clone.entries = entries;
   return clone as JsonValue;
@@ -857,14 +881,16 @@ export function removeRecipeLine(
   side: "inputs" | "outputs",
   lineIndex: number,
 ): JsonValue {
+  if (!hasObjectEntry(doc, entryId)) return doc;
+  const rawDef = asRecord(asRecord(asRecord(doc).entries)[entryId]).def;
+  const rawLines = Array.isArray(asRecord(rawDef)[side]) ? (asRecord(rawDef)[side] as unknown[]) : [];
+  if (lineIndex < 0 || lineIndex >= rawLines.length) return doc;
   const clone = cloneObj(doc);
   const entries = asRecord(clone.entries);
   const entry = asRecord(entries[entryId]);
   const def = asRecord(entry.def);
   const lines = Array.isArray(def[side]) ? [...(def[side] as unknown[])] : [];
-  if (lineIndex >= 0 && lineIndex < lines.length) {
-    lines.splice(lineIndex, 1);
-  }
+  lines.splice(lineIndex, 1);
   entries[entryId] = { ...entry, def: { ...def, [side]: lines } };
   clone.entries = entries;
   return clone as JsonValue;
@@ -887,6 +913,9 @@ export function updateCabTemplateLogistics(
   templateKey: string,
   patch: { berths?: number; occupant_allowance_kg?: number; payload_ceiling_kg?: number },
 ): JsonValue {
+  const rawTemplates = asRecord(asRecord(doc).templates);
+  const rawTmpl = rawTemplates[templateKey];
+  if (!rawTmpl || typeof rawTmpl !== "object" || Array.isArray(rawTmpl)) return doc;
   const clone = cloneObj(doc);
   const templates = asRecord(clone.templates);
   const tmpl = asRecord(templates[templateKey]);
@@ -905,6 +934,9 @@ export function toggleCabTemplateUnit(
   templateKey: string,
   unitId: string,
 ): JsonValue {
+  const rawTemplates = asRecord(asRecord(doc).templates);
+  const rawTmpl = rawTemplates[templateKey];
+  if (!rawTmpl || typeof rawTmpl !== "object" || Array.isArray(rawTmpl)) return doc;
   const clone = cloneObj(doc);
   const templates = asRecord(clone.templates);
   const tmpl = asRecord(templates[templateKey]);

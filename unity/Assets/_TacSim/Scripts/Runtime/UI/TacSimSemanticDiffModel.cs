@@ -75,7 +75,15 @@ namespace TacSim.UI
                     sb.AppendLine($"- **New file** `{repo}` ({status})");
                     continue;
                 }
-                var baselineNode = JsonNode.Parse(f.BaselinePrettyJson);
+                JsonNode baselineNode;
+                try
+                {
+                    baselineNode = JsonNode.Parse(f.BaselinePrettyJson);
+                }
+                catch
+                {
+                    baselineNode = JsonNode.FromString(f.BaselinePrettyJson);
+                }
                 var diff = Compute(baselineNode, f.SignedDoc ?? f.CurrentDoc, 12);
                 int shown = 0;
                 int meaningfulCount = 0;
@@ -233,7 +241,7 @@ namespace TacSim.UI
                 double bNum = before.AsDouble(0.0);
                 double aNum = after.AsDouble(0.0);
                 if (Math.Abs(aNum - bNum) < 1e-12) return;
-                delta = Math.Round(aNum - bNum, 3);
+                delta = Math.Round(aNum - bNum, 3, MidpointRounding.AwayFromZero);
             }
             string bFmt = FormatCompact(before);
             string aFmt = FormatCompact(after);

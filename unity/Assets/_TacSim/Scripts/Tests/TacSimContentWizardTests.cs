@@ -38,6 +38,13 @@ namespace TacSim.Tests
                 var regAudit = TacSimStationProseLinterModel.AuditRegionBiome(regEntry);
                 Assert.AreEqual(100, regAudit.BiomeScore);
                 Assert.AreEqual(0, regAudit.Findings.Count);
+
+                // Starter NPCs place interfaces/command_refs inside def.profile (not top-level def)
+                var dockDef = station.Companions[0].Doc["entries"]["npc.vesta_" + arch + "_dockmaster"]["def"];
+                Assert.IsFalse(dockDef.ContainsKey("interfaces"));
+                Assert.IsFalse(dockDef.ContainsKey("command_refs"));
+                Assert.AreEqual("quest", dockDef["profile"]["interfaces"][0].AsString(string.Empty));
+                Assert.AreEqual("+ship", dockDef["profile"]["command_refs"][0].AsString(string.Empty));
             }
 
             // Default station draft keeps 1 companion (starter Cast)
@@ -129,6 +136,7 @@ namespace TacSim.Tests
                 var parsedLook = TacSimLookStudioModel.Parse(lookDraft.Primary.Doc);
                 Assert.IsNotNull(parsedLook);
                 Assert.AreEqual(0, TacSimLookStudioModel.Validate(parsedLook).Count);
+                Assert.AreEqual("MG", parsedLook.Weapons["coax_mg"]);
 
                 var parsedSheet = TacSimSpriteSheetModel.Parse(lookDraft.Primary.Doc);
                 Assert.IsNotNull(parsedSheet);

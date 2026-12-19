@@ -190,4 +190,46 @@ describe("pack-cloner", () => {
     expect(clonedEnv.id).toBe("heavy_escort");
     expect(clonedEnv.name).toBe("Heavy Escort Doctrine");
   });
+
+  it("renames single-entry industry recipe keys without mangling commodity IDs and matches suffixes case-insensitively", () => {
+    const recipeDoc = {
+      manifest: { id: "tacsim.pack.iron", version: 3, kind: "rules_definition", digest: "abc" },
+      entries: {
+        iron: {
+          kind: "recipe",
+          def: {
+            label: "Iron smelting",
+            inputs: [{ commodity: "iron_ore", units: 4 }],
+            outputs: [
+              { commodity: "refined_iron", units: 2 },
+              { commodity: "tacsim.hull_kit.iron", units: 1 },
+            ],
+            work_units: 3,
+          },
+        },
+      },
+    };
+    const res = cloneDocumentWithNewSlug(
+      recipeDoc,
+      "tacsim.pack.iron",
+      "industry/iron.json",
+      "alloy_plates",
+      "Alloy Plates",
+    );
+    const cloned = res.primary.doc as {
+      entries: Record<
+        string,
+        { def: { label: string; inputs: Array<{ commodity: string }>; outputs: Array<{ commodity: string }> } }
+      >;
+    };
+    expect(cloned.entries.alloy_plates).toBeDefined();
+    expect(cloned.entries.iron).toBeUndefined();
+    expect(cloned.entries.alloy_plates!.def.inputs[0]!.commodity).toBe("iron_ore");
+    expect(cloned.entries.alloy_plates!.def.outputs[0]!.commodity).toBe("refined_iron");
+    expect(cloned.entries.alloy_plates!.def.outputs[1]!.commodity).toBe("tacsim.hull_kit.alloy_plates");
+
+    const upperRhai = previewCloneTarget("minds/SCOUT.RHAI", "minds/SCOUT.RHAI", "escort_v2");
+    expect(upperRhai.newRepoPath).toBe("minds/escort_v2.rhai");
+    expect(upperRhai.newId).toBe("minds/escort_v2.rhai");
+  });
 });

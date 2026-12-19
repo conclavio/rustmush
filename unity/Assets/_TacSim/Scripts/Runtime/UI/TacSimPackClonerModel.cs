@@ -200,7 +200,13 @@ namespace TacSim.UI
                             !string.Equals(kv.Key, slug, StringComparison.Ordinal))
                         {
                             string oldKey = kv.Key;
-                            cloned = ReplaceStringPrefixDeep(cloned, oldKey, slug);
+                            var nextEntry = ReplaceStringPrefixDeep(
+                                kv.Value,
+                                "tacsim.hull_kit." + oldKey,
+                                "tacsim.hull_kit." + slug);
+                            var nextEntries = JsonNode.NewObject();
+                            nextEntries[slug] = nextEntry;
+                            cloned["entries"] = nextEntries;
                             remappedNotes.Add($"{oldKey} -> {slug}");
                             remappedSingleFamily = true;
                         }
@@ -260,7 +266,7 @@ namespace TacSim.UI
             }
 
             // 5. Mind script wrapper, mind envelope/manifest JSON, or flat tool JSON
-            if (cleanRepo.EndsWith(".rhai", StringComparison.Ordinal) && cloned.IsObject)
+            if (cleanRepo.EndsWith(".rhai", StringComparison.OrdinalIgnoreCase) && cloned.IsObject)
             {
                 cloned["repo_path"] = JsonNode.FromString(newRepoPath);
                 cloned["sha256"] = JsonNode.FromString(ZeroDigest);
@@ -428,7 +434,7 @@ namespace TacSim.UI
                 return $"atlas/region.{slug}.json";
             if (originalRepoPath.StartsWith("crates/mush-pixel/looks/", StringComparison.Ordinal))
                 return $"crates/mush-pixel/looks/{slug}.json";
-            if (originalRepoPath.EndsWith(".rhai", StringComparison.Ordinal))
+            if (originalRepoPath.EndsWith(".rhai", StringComparison.OrdinalIgnoreCase))
             {
                 int slash = originalRepoPath.LastIndexOf('/');
                 string dir = slash >= 0 ? originalRepoPath.Substring(0, slash + 1) : "minds/";
@@ -455,7 +461,7 @@ namespace TacSim.UI
         {
             if (originalRepoPath.StartsWith("crates/mush-pixel/looks/", StringComparison.Ordinal))
                 return $"crates/mush-pixel/looks/{slug}.json";
-            if (originalRepoPath.EndsWith(".rhai", StringComparison.Ordinal))
+            if (originalRepoPath.EndsWith(".rhai", StringComparison.OrdinalIgnoreCase))
                 return $"minds/{slug}.rhai";
             if (originalRepoPath.EndsWith(".envelope.json", StringComparison.OrdinalIgnoreCase))
                 return $"minds/{slug}.envelope.json";

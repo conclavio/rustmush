@@ -62,6 +62,9 @@ describe("Content Studio store & export helpers (CS.0a)", () => {
     expect(historicalSnapshotPath("passengers/stickney.json", 1)).toBe(
       "passengers/stickney_v1.json",
     );
+    expect(historicalSnapshotPath("crates\\tacsim\\content\\passengers\\stickney.json", 2)).toBe(
+      "crates/tacsim/content/passengers/stickney_v2.json",
+    );
     expect(historicalSnapshotPath("relays/luna_ceres.json", 1)).toBe(
       "relays/luna_ceres-v1.json",
     );

@@ -116,7 +116,7 @@ namespace TacSim.Tests
             };
             var wire = TacSimContentPrCoordinator.BuildStagedPrFiles(new List<StagedContentFile> { withHist });
             Assert.AreEqual(2, wire.Count);
-            Assert.AreEqual("crates/tacsim/content/world/ceres_freeport.v2.json", wire[1].path);
+            Assert.AreEqual("crates/tacsim/content/world/ceres_freeport-v2.json", wire[1].path);
 
             var rep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { withHist });
             Assert.AreEqual(2, rep.PayloadFileCount);
