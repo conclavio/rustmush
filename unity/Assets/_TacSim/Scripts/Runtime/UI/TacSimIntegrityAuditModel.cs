@@ -90,6 +90,7 @@ namespace TacSim.UI
 
     public sealed class EvaluatedAuditReport
     {
+        public bool CatalogLoaded;
         public int CheckedPacks;
         public int ErrorCount;
         public int WarningCount;
@@ -103,7 +104,8 @@ namespace TacSim.UI
         public string FormatCompactSummary()
         {
             var sb = new StringBuilder();
-            sb.Append($"Audit: Readiness {ReadinessScore}% ({(ReleaseReady ? "Ready" : "Action Needed")})");
+            string status = !CatalogLoaded ? "Not Loaded" : (ReleaseReady ? "Ready" : "Action Needed");
+            sb.Append($"Audit: Readiness {ReadinessScore}% ({status})");
             sb.Append($" | {CheckedPacks} packs | {ErrorCount} err | {WarningCount} warn | {DriftCount} live drift");
             int shown = Math.Min(3, Findings.Count);
             for (int i = 0; i < shown; i++)
@@ -277,13 +279,21 @@ namespace TacSim.UI
             for (int i = 0; i < report.Findings.Count; i++)
                 if (string.Equals(report.Findings[i].Severity, "error", StringComparison.OrdinalIgnoreCase)) errors++;
 
+            bool catalogLoaded = checkedPacks > 0 ||
+                (catalog != null &&
+                 (catalog.Stations.Count > 0 ||
+                  catalog.Npcs.Count > 0 ||
+                  catalog.Units.Count > 0 ||
+                  catalog.Ports.Count > 0 ||
+                  catalog.Goods.Count > 0));
+            report.CatalogLoaded = catalogLoaded;
             report.CheckedPacks = checkedPacks;
             report.ErrorCount = errors;
             report.WarningCount = report.Findings.Count - errors;
             report.DriftCount = report.Drift.Count;
             int penalty = report.ErrorCount * 20 + report.WarningCount * 5 + report.DriftCount * 3;
-            report.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            report.ReleaseReady = report.ErrorCount == 0 && report.UncheckedStagedCount == 0;
+            report.ReadinessScore = catalogLoaded ? Math.Max(0, Math.Min(100, 100 - penalty)) : 0;
+            report.ReleaseReady = catalogLoaded && report.ErrorCount == 0 && report.UncheckedStagedCount == 0;
             return report;
         }
 
@@ -340,8 +350,11 @@ namespace TacSim.UI
         {
             if (report == null) return string.Empty;
             var sb = new StringBuilder();
+            string statusLabel = !report.CatalogLoaded
+                ? "Not Loaded"
+                : (report.ReleaseReady ? "Release Ready" : "Action Needed");
             sb.AppendLine("## Content Studio Integrity Audit");
-            sb.AppendLine($"- **Readiness:** {report.ReadinessScore}% ({(report.ReleaseReady ? "Release Ready" : "Action Needed")})");
+            sb.AppendLine($"- **Readiness:** {report.ReadinessScore}% ({statusLabel})");
             sb.AppendLine($"- **Coverage:** {report.CheckedPacks} packs | {report.ErrorCount} error(s) | {report.WarningCount} warning(s) | {report.DriftCount} live drift");
             if (dashboard != null && dashboard.Pillars.Count > 0)
             {
@@ -379,7 +392,12 @@ namespace TacSim.UI
                     sb.AppendLine($"- **{d.Status}** `{path}`: {d.Detail}");
                 }
             }
-            if (report.Findings.Count == 0 && report.Drift.Count == 0)
+            if (!report.CatalogLoaded)
+            {
+                sb.AppendLine();
+                sb.AppendLine("_Catalog not loaded yet — connect to server and refresh to audit content packs._");
+            }
+            else if (report.Findings.Count == 0 && report.Drift.Count == 0)
             {
                 sb.AppendLine();
                 sb.AppendLine("_All audited cross-pack references, station rooms, units, industry recipes, and source digests are clean._");

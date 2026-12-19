@@ -104,13 +104,20 @@ namespace TacSim.Tests
             Assert.IsTrue(unitContent.Contains("signed_sha256"));
 
             var pfPayload = TacSimContentPrCoordinator.BuildPreflightRequestPayload(ws, "main");
-            string rhaiBase = string.Empty;
+            string rhaiBaseSha = string.Empty;
+            bool hasLegacyBaseContent = false;
             for (int i = 0; i < pfPayload["files"].Count; i++)
             {
                 if (pfPayload["files"][i].Str("path", string.Empty).EndsWith(".rhai"))
-                    rhaiBase = pfPayload["files"][i].Str("baseline_content", string.Empty);
+                {
+                    rhaiBaseSha = pfPayload["files"][i].Str("baseline_sha256", string.Empty);
+                    hasLegacyBaseContent = pfPayload["files"][i].ContainsKey("baseline_content");
+                }
             }
-            Assert.AreEqual("fn think(s) { trace(\"v1\"); }\n", rhaiBase);
+            Assert.IsFalse(hasLegacyBaseContent, "B-113: preflight should send baseline_sha256 instead of duplicating baseline_content.");
+            Assert.AreEqual(
+                TacSimContentPrCoordinator.ComputeSha256Hex("fn think(s) { trace(\"v1\"); }\n"),
+                rhaiBaseSha);
         }
 
         [Test]
@@ -142,7 +149,9 @@ namespace TacSim.Tests
             ws.StageEdit("minds/picket.rhai", "minds/picket.rhai", null, rawBaselineStage.CurrentDoc);
             ws.Get("minds/picket.rhai").BaselinePrettyJson = "fn think(v) { hold(); }";
             var preflight = TacSimContentPrCoordinator.BuildPreflightRequestPayload(ws, "main");
-            Assert.AreEqual("fn think(v) { hold(); }\n", preflight["files"][0].Str("baseline_content", string.Empty));
+            Assert.AreEqual(
+                TacSimContentPrCoordinator.ComputeSha256Hex("fn think(v) { hold(); }\n"),
+                preflight["files"][0].Str("baseline_sha256", string.Empty));
 
             // New pack registration snippets, combined diff, and ClearWorkspace modal parity
             var ws2 = new ContentWorkspaceChangeSet();
@@ -194,6 +203,80 @@ namespace TacSim.Tests
             Assert.AreEqual("crates/mush-pixel/looks/line_tank_mk2.json", pairedReq["files"][1].Str("path"));
             Assert.That(regSnippet, Does.Contain("tacsim.pack.line_tank_mk2"));
             Assert.That(regSnippet, Does.Contain("units/line_tank_mk2.json"));
+        }
+
+        [Test]
+        public void B71_EndpointSafetyAndWsDerivation_RefusesPlainHttpOnRemoteHosts()
+        {
+            Assert.IsTrue(TacSimContentPrCoordinator.IsSafePrEndpoint("https://game.example.com", out _));
+            Assert.IsTrue(TacSimContentPrCoordinator.IsSafePrEndpoint("http://127.0.0.1:8080", out _));
+            Assert.IsTrue(TacSimContentPrCoordinator.IsSafePrEndpoint("http://localhost:8080", out _));
+            Assert.IsFalse(TacSimContentPrCoordinator.IsSafePrEndpoint("http://game.example.com", out string err));
+            Assert.That(err, Does.Contain("Refused insecure http://"));
+
+            var submitRes = TacSimContentPrCoordinator.SubmitPrAsync(
+                "http://remote.example.com",
+                "a-very-long-bearer-token-at-least-32-chars",
+                JsonNode.NewObject()).GetAwaiter().GetResult();
+            Assert.IsFalse(submitRes.Ok);
+            Assert.That(submitRes.Error, Does.Contain("Refused insecure http://"));
+
+            var ws = new TacSim.Net.MushWsClient();
+            var authField = typeof(TacSim.Net.MushWsClient).GetField("_activeAuth", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            authField.SetValue(ws, new TacSim.Net.MushAuthSession { BaseHttpUrl = "wss://studio.example.com/ws", Token = "tok" });
+            var modalGo = new UnityEngine.GameObject("TestModalRemoteUrl");
+            try
+            {
+                var modal = modalGo.AddComponent<TacSimContentStudioModal>();
+                modal.BindClient(ws);
+                Assert.AreEqual("https://studio.example.com", modal.PrBaseUrl);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(modalGo);
+            }
+        }
+
+        [Test]
+        public void B69_And_B147_CascadePreservesAuthorEditsAndSnapshotRoundTripsBaselineDoc()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            var laneBase = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.lane.ceres_phobos"",""version"":55,""requires"":[]},""entries"":{}}");
+            var laneEdit = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.lane.ceres_phobos"",""version"":56,""requires"":[]},""entries"":{}}");
+            var relayBase = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.relay.luna_ceres"",""version"":46,""requires"":[{""id"":""tacsim.lane.ceres_phobos"",""version"":55}]},""entries"":{""note"":""shipped""}}");
+            var relayEdit = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.relay.luna_ceres"",""version"":46,""requires"":[{""id"":""tacsim.lane.ceres_phobos"",""version"":55}]},""entries"":{""note"":""author edit""}}");
+            ws.StageEdit("tacsim.lane.ceres_phobos", "lane/ceres_phobos.json", laneBase, laneEdit, 55);
+            ws.StageEdit("tacsim.relay.luna_ceres", "relays/luna_ceres.json", relayBase, relayEdit, 46);
+
+            ws.MarkChecked("tacsim.lane.ceres_phobos", "lane/ceres_phobos.json", laneEdit, "aaaa", System.Array.Empty<string>(), new[]
+            {
+                new CascadePackEntry
+                {
+                    Id = "tacsim.relay.luna_ceres",
+                    RepoPath = "relays/luna_ceres.json",
+                    Version = 47,
+                    Digest = "bbbb",
+                    Pack = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.relay.luna_ceres"",""version"":47,""requires"":[{""id"":""tacsim.lane.ceres_phobos"",""version"":56}]},""entries"":{""note"":""shipped""}}"),
+                    Baseline = relayBase,
+                }
+            });
+
+            var relay = ws.Get("tacsim.relay.luna_ceres");
+            Assert.IsNotNull(relay);
+            Assert.AreEqual("author edit", relay.CurrentDoc["entries"].Str("note"));
+            Assert.AreEqual(47, relay.CurrentDoc["manifest"].Int("version"));
+            Assert.AreEqual(56, relay.CurrentDoc["manifest"]["requires"][0].Int("version"));
+            Assert.IsFalse(relay.IsChecked, "Merged dependent pack must require re-signing with author edits.");
+            Assert.IsFalse(relay.IsCascade);
+            Assert.That(relay.BaselinePrettyJson, Does.Contain("shipped"));
+
+            // Snapshot export emits baselineDoc object alongside baselinePrettyJson for Web/Unity parity
+            string snap = ws.ExportSnapshotJson();
+            var parsedSnap = JsonNode.Parse(snap);
+            Assert.IsTrue(parsedSnap["files"][0]["baselineDoc"].IsObject);
+            var ws2 = new ContentWorkspaceChangeSet();
+            Assert.IsTrue(ws2.ImportSnapshotJson(snap, out int restoredCount, out _));
+            Assert.AreEqual(2, restoredCount);
         }
     }
 }

@@ -209,6 +209,53 @@ namespace TacSim.Tests
             var blockRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { blockRhai });
             Assert.AreEqual(0, blockRep.InvalidContentPaths.Count);
             Assert.AreEqual("ready", blockRep.Verdict);
+
+            // B-67: any arbitrary JSON object on a .rhai path is blocked
+            var objRhai = new StagedContentFile
+            {
+                Id = "minds/obj.rhai",
+                RepoPath = "minds/obj.rhai",
+                CurrentDoc = JsonNode.Parse(@"{ ""arbitrary"": 42 }"),
+                IsChecked = true,
+            };
+            Assert.AreEqual("blocked", TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { objRhai }).Verdict);
+
+            // B-113: TotalBytes measures serialized JSON request body (including escaping overhead)
+            var quotesDoc = JsonNode.NewObject();
+            quotesDoc["note"] = JsonNode.FromString(new string('"', 4000));
+            var quotesFile = new StagedContentFile
+            {
+                Id = "tacsim.pack.quotes",
+                RepoPath = "units/quotes.json",
+                BaselinePrettyJson = @"{ ""note"": ""old"" }",
+                CurrentDoc = quotesDoc,
+                IsChecked = true,
+            };
+            var quotesRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { quotesFile });
+            Assert.Greater(quotesRep.TotalBytes, 8000);
+
+            // B-118: truncated semantic diff (> 60 changes) elevates file risk to high even for prose-only keys
+            var baseBig = JsonNode.NewObject();
+            var nextBig = JsonNode.NewObject();
+            var bEnt = JsonNode.NewObject();
+            var nEnt = JsonNode.NewObject();
+            for (int k = 0; k < 75; k++)
+            {
+                var bo = JsonNode.NewObject(); bo["note"] = JsonNode.FromString("old " + k); bEnt["k" + k] = bo;
+                var no = JsonNode.NewObject(); no["note"] = JsonNode.FromString("new " + k); nEnt["k" + k] = no;
+            }
+            baseBig["entries"] = bEnt;
+            nextBig["entries"] = nEnt;
+            var truncFile = new StagedContentFile
+            {
+                Id = "tacsim.pack.trunc",
+                RepoPath = "units/trunc.json",
+                BaselinePrettyJson = baseBig.ToPrettyJson(),
+                CurrentDoc = nextBig,
+                IsChecked = true,
+            };
+            var truncRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { truncFile });
+            Assert.AreEqual("high", truncRep.HighestRisk);
         }
     }
 }

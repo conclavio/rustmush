@@ -18,6 +18,7 @@ export type AuditPillarFilter =
   | "workspace";
 
 export interface EvaluatedAuditReport {
+  catalogLoaded: boolean;
   checkedPacks: number;
   findings: AuditFindingEntry[];
   drift: AuditDriftEntry[];
@@ -159,11 +160,20 @@ export function evaluateProjectAudit(
   const errorCount = findings.filter((f) => f.severity === "error").length;
   const warningCount = findings.length - errorCount;
   const driftCount = drift.length;
+  const catalogLoaded =
+    checkedPacks > 0 ||
+    (catalog !== null &&
+      (catalog.stations.length > 0 ||
+        catalog.npcs.length > 0 ||
+        catalog.units.length > 0 ||
+        catalog.ports.length > 0 ||
+        catalog.goods.length > 0));
   const penalty = errorCount * 20 + warningCount * 5 + driftCount * 3;
-  const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const releaseReady = errorCount === 0 && uncheckedStagedCount === 0;
+  const readinessScore = catalogLoaded ? Math.max(0, Math.min(100, 100 - penalty)) : 0;
+  const releaseReady = catalogLoaded && errorCount === 0 && uncheckedStagedCount === 0;
 
   return {
+    catalogLoaded,
     checkedPacks,
     findings,
     drift,
@@ -254,9 +264,14 @@ export function formatAuditMarkdownReport(
     warningCount: number;
   }>,
 ): string {
+  const statusLabel = !report.catalogLoaded
+    ? "Not Loaded"
+    : report.releaseReady
+      ? "Release Ready"
+      : "Action Needed";
   const lines: string[] = [
     `## Content Studio Integrity Audit`,
-    `- **Readiness:** ${report.readinessScore}% (${report.releaseReady ? "Release Ready" : "Action Needed"})`,
+    `- **Readiness:** ${report.readinessScore}% (${statusLabel})`,
     `- **Coverage:** ${report.checkedPacks} packs · ${report.errorCount} error(s) · ${report.warningCount} warning(s) · ${report.driftCount} live drift`,
   ];
   if (pillars && pillars.length > 0) {
@@ -279,7 +294,9 @@ export function formatAuditMarkdownReport(
       lines.push(`- **${d.status}** \`${d.repo_path || d.pack_id}\`: ${d.detail}`);
     }
   }
-  if (report.findings.length === 0 && report.drift.length === 0) {
+  if (!report.catalogLoaded) {
+    lines.push("", "_Catalog not loaded yet — connect to server and refresh to audit content packs._");
+  } else if (report.findings.length === 0 && report.drift.length === 0) {
     lines.push("", "_All audited cross-pack references, station rooms, units, industry recipes, and source digests are clean._");
   }
   return `${lines.join("\n")}\n`;

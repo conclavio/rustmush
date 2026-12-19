@@ -14,7 +14,7 @@
     buildCombinedUnifiedDiff,
     buildNewPackRegistrationSummary,
     buildOfflinePrBundle,
-    buildPreflightPrFiles,
+    buildPreflightPrFilesAsync,
     buildStagedPrFiles,
     computeUnifiedDiff,
     fetchContentRepoStatus,
@@ -138,9 +138,29 @@
   let preflightResult = $state<PreflightContentPrResponse | null>(null);
   let prResponse = $state<SubmitContentPrResponse | null>(null);
   let busy = $state<boolean>(false);
+  let confirmPrArmed = $state<boolean>(false);
   let localNotice = $state<string>("");
   let localError = $state<string>("");
   let snapshotFileInput = $state<HTMLInputElement | null>(null);
+
+  const workspacePreflightKey = $derived(
+    `${baseBranch}|${stagedFiles
+      .map(
+        (f) =>
+          `${f.id}:${f.repoPath}:${f.checked}:${f.digest ?? ""}:${f.preserveHistorical}:${formatStagedFileContent(f.repoPath, f.currentDoc)}`,
+      )
+      .join("|")}`,
+  );
+  let lastPreflightKey = "";
+
+  $effect(() => {
+    const key = workspacePreflightKey;
+    if (key !== lastPreflightKey) {
+      lastPreflightKey = key;
+      preflightResult = null;
+      confirmPrArmed = false;
+    }
+  });
 
   $effect(() => {
     if (stagedFiles.length === 0) {
@@ -200,6 +220,17 @@
   const unsignedCount = $derived(stagedFiles.filter((f) => !f.checked || f.refusals.length > 0).length);
   const refusedCount = $derived(stagedFiles.filter((f) => f.refusals.length > 0).length);
   const newFileCount = $derived(stagedFiles.filter((f) => f.baselineDoc === null).length);
+  const prBlockReason = $derived.by<string | null>(() => {
+    if (stagedFiles.length === 0) return "Stage at least one edited content file first.";
+    if (refusedCount > 0) return `Resolve ${refusedCount} refused file(s) before opening a PR.`;
+    if (unsignedCount > 0) return `Run Check & Sign All on ${unsignedCount} unsigned file(s) before opening a PR.`;
+    if (readinessReport.blockCount > 0) {
+      const blocked = readinessReport.gates.find((g) => g.status === "block");
+      return blocked ? `${blocked.label}: ${blocked.detail}` : "Resolve blocked readiness gates before opening a PR.";
+    }
+    return null;
+  });
+  const canOpenPr = $derived(!busy && prBlockReason === null);
   const newPackSnippets = $derived(buildNewPackRegistrationSummary(stagedFiles));
   const filteredStagedFiles = $derived.by(() => {
     const q = stagedFilterQuery.trim().toLowerCase();
@@ -251,10 +282,12 @@
   });
 
   async function runPreflightCheck(): Promise<void> {
+    if (busy) return;
     busy = true;
     localError = "";
     localNotice = "";
-    const files = buildPreflightPrFiles(stagedFiles);
+    const runKey = workspacePreflightKey;
+    const files = await buildPreflightPrFilesAsync(stagedFiles);
     const res = await preflightFn(prToken, {
       base_branch: baseBranch,
       files,
@@ -263,6 +296,9 @@
     if (!res.ok) {
       localError = res.error;
       onError?.(res.error);
+      return;
+    }
+    if (runKey !== workspacePreflightKey) {
       return;
     }
     preflightResult = res.data;
@@ -298,10 +334,24 @@
   }
 
   async function runPrSubmission(dryRun: boolean): Promise<void> {
+    if (busy) return;
     if (stagedFiles.length === 0) {
       localError = "Stage at least one edited content file first.";
       return;
     }
+    if (!dryRun && prBlockReason !== null) {
+      confirmPrArmed = false;
+      localError = prBlockReason;
+      onError?.(prBlockReason);
+      return;
+    }
+    if (!dryRun && !confirmPrArmed) {
+      confirmPrArmed = true;
+      localError = "";
+      localNotice = `Ready to commit ${stagedFiles.length} signed file(s) to content-studio/${branchSlug} against ${baseBranch}. Click Confirm Create Branch & Open PR to proceed.`;
+      return;
+    }
+    confirmPrArmed = false;
     busy = true;
     localError = "";
     localNotice = "";
@@ -822,11 +872,24 @@
       <button
         type="button"
         class="primary-btn"
-        disabled={busy || stagedFiles.length === 0}
+        disabled={!canOpenPr}
+        title={prBlockReason ?? "Arm and confirm branch + PR creation"}
         onclick={() => void runPrSubmission(false)}
       >
-        {busy ? "Submitting..." : "Create Branch & Open PR"}
+        {busy
+          ? "Submitting..."
+          : confirmPrArmed
+            ? "Confirm Create Branch & Open PR"
+            : "Create Branch & Open PR"}
       </button>
+      {#if confirmPrArmed && !busy}
+        <button type="button" onclick={() => (confirmPrArmed = false)}>
+          Cancel
+        </button>
+      {/if}
+      {#if prBlockReason && stagedFiles.length > 0}
+        <span class="warn-txt">{prBlockReason}</span>
+      {/if}
       {#if repoStatus}
         <span class="muted">
           Repo: {repoStatus.enabled ? `${repoStatus.base_branch} @ ${repoStatus.head_sha ?? "?"}` : "Offline mode"}

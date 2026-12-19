@@ -32,9 +32,9 @@ export function resolveRoomShortcut(
   const ambient = asRecord(room.ambient);
   const atlas = asRecord(ambient.atlas);
   const atlasPack =
-    String(atlas.neighborhood_pack ?? atlas.pack ?? "").trim();
+    String(atlas.pack ?? atlas.neighborhood_pack ?? "").trim();
   const atlasEntry =
-    String(atlas.neighborhood_entry ?? atlas.entry ?? "").trim();
+    String(atlas.entry ?? atlas.neighborhood_entry ?? "").trim();
 
   if (atlasPack) {
     const station = catalog.stations.find((s) => s.pack_id === atlasPack);

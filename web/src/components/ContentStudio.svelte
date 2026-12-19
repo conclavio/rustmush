@@ -31,6 +31,7 @@
     fullRepoPath,
     type StagedWorkspaceFile,
   } from "$lib/content/workspace-pr";
+  import { buildPackDependencyDag } from "$lib/content/pack-dependency-dag";
   import {
     buildTabDocumentPickerList,
     type CatalogData,
@@ -87,7 +88,9 @@
       : null,
   );
 
-  const WORKSPACE_STORAGE_KEY = "rustmush.content_studio.workspace_snapshot.v1";
+  const WORKSPACE_AUTOSAVE_KEY = "rustmush.content_studio.workspace_autosave.v1";
+  const WORKSPACE_SNAPSHOT_KEY = "rustmush.content_studio.workspace_snapshot.v1";
+  let loadRequestSeq = 0;
 
   function isEditableTarget(target: EventTarget | null): boolean {
     if (!target || typeof (target as HTMLElement).tagName !== "string") return false;
@@ -136,7 +139,7 @@
   function exportWorkspaceSnapshot(): void {
     const snap = workspace.exportSnapshotJson();
     try {
-      globalThis.localStorage?.setItem(WORKSPACE_STORAGE_KEY, snap);
+      globalThis.localStorage?.setItem(WORKSPACE_SNAPSHOT_KEY, snap);
     } catch {
       // ignore storage quota failures
     }
@@ -148,7 +151,10 @@
     let payload = rawJson;
     if (!payload) {
       try {
-        payload = globalThis.localStorage?.getItem(WORKSPACE_STORAGE_KEY) ?? "";
+        payload =
+          globalThis.localStorage?.getItem(WORKSPACE_SNAPSHOT_KEY) ??
+          globalThis.localStorage?.getItem(WORKSPACE_AUTOSAVE_KEY) ??
+          "";
       } catch {
         payload = "";
       }
@@ -213,10 +219,11 @@
       slug,
       cloneLabel,
     );
-    handleWizardGenerate(res);
-    showCloneBar = false;
-    cloneSlug = "";
-    cloneLabel = "";
+    if (handleWizardGenerate(res)) {
+      showCloneBar = false;
+      cloneSlug = "";
+      cloneLabel = "";
+    }
   }
 
   const history = new DocumentHistory<JsonValue>();
@@ -299,6 +306,18 @@
       resolveExistingDocForPatch(castPackId),
       resolveExistingDocForPatch(lanePackId),
     ]);
+    // B-68: never scaffold a 1-entry stub over a live catalog pack if reading it failed.
+    const existingCatalogIds = new Set(catalog.packs.map((p) => p.id));
+    for (const [pid, resolved] of [
+      [stationPackId, stationRef],
+      [castPackId, castRef],
+      [lanePackId, laneRef],
+    ] as const) {
+      if (existingCatalogIds.has(pid) && resolved.currentDoc === null) {
+        errorMessage = `Refused: live catalog pack "${pid}" could not be loaded; cannot patch storefront without its baseline document.`;
+        return;
+      }
+    }
     const res = buildStorefrontBundleDraft(
       spec,
       stationRef.currentDoc,
@@ -319,7 +338,28 @@
   function handleWizardGenerate(
     res: WizardResult,
     baselines?: Map<string, { baselineDoc: JsonValue | null; latchedVersion: number | null }>,
-  ): void {
+  ): boolean {
+    // B-68: refuse overwriting an existing catalog pack or staged workspace file unless an explicit baseline was loaded.
+    const allItems = [res.primary, ...res.companions];
+    const catalogIds = new Set(catalog.packs.map((p) => p.id));
+    const catalogPaths = new Set(catalog.packs.map((p) => fullRepoPath(p.repo_path)));
+    const stagedList = workspace.list();
+    const stagedIds = new Set(stagedList.map((f) => f.id));
+    const stagedPaths = new Set(stagedList.map((f) => fullRepoPath(f.repoPath)));
+    for (const item of allItems) {
+      if (baselines?.has(item.id)) continue;
+      const itemFullPath = fullRepoPath(item.repoPath);
+      if (
+        catalogIds.has(item.id) ||
+        catalogPaths.has(itemFullPath) ||
+        stagedIds.has(item.id) ||
+        stagedPaths.has(itemFullPath)
+      ) {
+        errorMessage = `Refused: "${item.id}" (${itemFullPath}) already exists in the catalog or workspace. Choose a unique slug or open the existing pack to edit it.`;
+        return false;
+      }
+    }
+
     const stageOne = (item: WizardResult["primary"]): {
       baselineDoc: JsonValue | null;
       latchedVersion: number | null;
@@ -364,9 +404,23 @@
     showWizard = false;
     statusMessage = res.summary;
     errorMessage = "";
+    return true;
   }
 
   onMount(() => {
+    // B-116: auto-restore prior autosaved workspace on reload before loading initial document.
+    try {
+      const autosaved = globalThis.localStorage?.getItem(WORKSPACE_AUTOSAVE_KEY);
+      if (autosaved) {
+        const restored = workspace.importSnapshotJson(autosaved);
+        if (restored.ok && restored.count > 0) {
+          stagedFiles = workspace.list();
+          statusMessage = `Restored ${restored.count} autosaved staged file(s) from previous session.`;
+        }
+      }
+    } catch {
+      // ignore storage errors in restricted environments
+    }
     rpc = new ContentStudioRpc(app.client);
     void refreshCatalogAndLoad("tacsim.crew.ceres");
     return () => {
@@ -396,6 +450,7 @@
 
   async function loadPack(id: string): Promise<void> {
     if (!rpc) return;
+    const reqSeq = ++loadRequestSeq;
     const staged = workspace.get(id);
     if (staged) {
       selectedPackId = staged.id;
@@ -418,6 +473,7 @@
     statusMessage = "";
     refusals = [];
     const res = await rpc.request({ op: "read", id });
+    if (reqSeq !== loadRequestSeq) return;
     loading = false;
     if (res.status === "error") {
       errorMessage = res.message;
@@ -443,9 +499,9 @@
     stagedFiles = workspace.list();
     try {
       if (workspace.size > 0) {
-        globalThis.localStorage?.setItem(WORKSPACE_STORAGE_KEY, workspace.exportSnapshotJson());
+        globalThis.localStorage?.setItem(WORKSPACE_AUTOSAVE_KEY, workspace.exportSnapshotJson());
       } else {
-        globalThis.localStorage?.removeItem(WORKSPACE_STORAGE_KEY);
+        globalThis.localStorage?.removeItem(WORKSPACE_AUTOSAVE_KEY);
       }
     } catch {
       // ignore storage errors in restricted environments
@@ -504,6 +560,19 @@
     }
   }
 
+  function syncActiveDocWithWorkspace(nextDoc: JsonValue): void {
+    if (!selectedPackId) return;
+    if (
+      baselineJson !== null &&
+      formatStagedFileContent(repoPath, nextDoc) === formatStagedFileContent(repoPath, baselineJson)
+    ) {
+      workspace.revert(selectedPackId);
+    } else {
+      workspace.stageEdit(selectedPackId, repoPath, baselineJson, nextDoc, latchedVersion);
+    }
+    syncWorkspaceSnapshot();
+  }
+
   function undoEdit(): void {
     if (!documentJson) return;
     const prev = history.undo(documentJson);
@@ -511,10 +580,7 @@
       documentJson = prev;
       rawEditorText = JSON.stringify(prev, null, 2);
       computedDigest = null;
-      if (selectedPackId) {
-        workspace.stageEdit(selectedPackId, repoPath, baselineJson, prev, latchedVersion);
-        syncWorkspaceSnapshot();
-      }
+      syncActiveDocWithWorkspace(prev);
       syncHistoryFlags();
     }
   }
@@ -526,42 +592,32 @@
       documentJson = next;
       rawEditorText = JSON.stringify(next, null, 2);
       computedDigest = null;
-      if (selectedPackId) {
-        workspace.stageEdit(selectedPackId, repoPath, baselineJson, next, latchedVersion);
-        syncWorkspaceSnapshot();
-      }
+      syncActiveDocWithWorkspace(next);
       syncHistoryFlags();
     }
   }
 
   async function checkAndSign(): Promise<void> {
     if (!rpc || !documentJson) return;
+    const targetId = selectedPackId;
     checking = true;
     errorMessage = "";
     statusMessage = "";
     refusals = [];
     const res = await rpc.request({
       op: "check",
-      id: selectedPackId,
+      id: targetId,
       content: documentJson,
       live_check: true,
     });
     checking = false;
     if (res.status === "error") {
-      errorMessage = res.message;
+      if (selectedPackId === targetId) {
+        errorMessage = res.message;
+      }
       return;
     }
     if (res.status === "checked") {
-      refusals = res.refusals;
-      computedDigest = res.digest;
-      cascadePacks = res.cascade;
-      if (res.pack !== null) {
-        documentJson = res.pack;
-        rawEditorText = JSON.stringify(res.pack, null, 2);
-        statusMessage = res.digest
-          ? `Signed ${res.repo_path} (digest ${res.digest.slice(0, 12)}…)`
-          : `Validated ${res.repo_path}`;
-      }
       workspace.markChecked(
         res.id,
         res.repo_path,
@@ -571,6 +627,19 @@
         res.cascade,
       );
       syncWorkspaceSnapshot();
+      // B-72: only mutate the active editor when the reply matches the currently selected document.
+      if (res.id === selectedPackId) {
+        refusals = res.refusals;
+        computedDigest = res.digest;
+        cascadePacks = res.cascade;
+        if (res.pack !== null) {
+          documentJson = res.pack;
+          rawEditorText = JSON.stringify(res.pack, null, 2);
+          statusMessage = res.digest
+            ? `Signed ${res.repo_path} (digest ${res.digest.slice(0, 12)}…)`
+            : `Validated ${res.repo_path}`;
+        }
+      }
     }
   }
 
@@ -580,13 +649,31 @@
     if (files.length === 0) return;
     checkingAll = true;
     errorMessage = "";
+    // B-69: check in topological dependency order so upstream bumps update dependent requires pins before dependents are signed.
+    const dag = buildPackDependencyDag(files, catalog.packs);
+    const orderedIds: string[] = [];
+    const seen = new Set<string>();
+    for (const id of dag.publishOrder) {
+      if (workspace.get(id) && !seen.has(id)) {
+        seen.add(id);
+        orderedIds.push(id);
+      }
+    }
+    for (const f of files) {
+      if (!seen.has(f.id)) {
+        seen.add(f.id);
+        orderedIds.push(f.id);
+      }
+    }
     let okCount = 0;
     let errCount = 0;
-    for (const file of files) {
+    for (const packId of orderedIds) {
+      const latest = workspace.get(packId);
+      if (!latest) continue;
       const res = await rpc.request({
         op: "check",
-        id: file.id,
-        content: file.currentDoc,
+        id: latest.id,
+        content: latest.currentDoc,
         live_check: true,
       });
       if (res.status === "checked") {
@@ -644,37 +731,45 @@
 
   async function publishToWorld(): Promise<void> {
     if (!rpc || !documentJson) return;
+    const targetId = selectedPackId;
+    const targetPath = repoPath;
+    const targetDigest = computedDigest;
     publishing = true;
     errorMessage = "";
     statusMessage = "";
     refusals = [];
     const res = await rpc.request({
       op: "publish",
-      id: selectedPackId,
+      id: targetId,
       content: documentJson,
       relocate_npcs: relocateNpcs,
     });
     publishing = false;
     if (res.status === "error") {
-      errorMessage = res.message;
+      if (selectedPackId === targetId) {
+        errorMessage = res.message;
+      }
       return;
     }
     if (res.status === "published") {
-      refusals = res.refusals;
-      statusMessage = res.summary;
-      if (res.pack !== null) {
-        documentJson = res.pack;
-        rawEditorText = JSON.stringify(res.pack, null, 2);
-        if (selectedPackId) {
-          workspace.markChecked(
-            selectedPackId,
-            repoPath,
-            res.pack,
-            computedDigest,
-            res.refusals,
-            [],
-          );
-          syncWorkspaceSnapshot();
+      if (res.pack !== null && targetId) {
+        workspace.markChecked(
+          targetId,
+          targetPath,
+          res.pack,
+          targetDigest,
+          res.refusals,
+          [],
+        );
+        syncWorkspaceSnapshot();
+      }
+      // B-72: apply active editor state only if the user has not switched to another pack.
+      if (selectedPackId === targetId) {
+        refusals = res.refusals;
+        statusMessage = res.summary;
+        if (res.pack !== null) {
+          documentJson = res.pack;
+          rawEditorText = JSON.stringify(res.pack, null, 2);
         }
       }
       const catRes = await rpc.request({ op: "catalog" });
@@ -906,6 +1001,7 @@
   {#if showWizard}
     <StudioWizardModal
       {catalog}
+      {stagedFiles}
       initialDomain={subTab === "looks"
         ? "look"
         : subTab === "units"
@@ -915,7 +1011,9 @@
             : subTab === "corridor"
               ? "storefront"
               : "station"}
-      onGenerate={handleWizardGenerate}
+      onGenerate={(res) => {
+        handleWizardGenerate(res);
+      }}
       onSubmitStorefront={handleStorefrontBundleSubmit}
       onClose={() => (showWizard = false)}
     />

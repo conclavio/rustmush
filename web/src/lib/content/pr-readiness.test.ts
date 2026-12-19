@@ -241,5 +241,41 @@ describe("pr-readiness", () => {
     const upperRep = evaluatePrReadiness([upperRhai], [], [], cleanPreflight);
     expect(upperRep.verdict).toBe("blocked");
     expect(upperRep.highestRisk).toBe("high");
+
+    // B-67: any arbitrary JSON object on a .rhai path is blocked
+    const anyJsonRhai = makeStaged({
+      id: "minds/obj.rhai",
+      repoPath: "minds/obj.rhai",
+      baselineDoc: null,
+      currentDoc: { arbitrary: 123 },
+    });
+    expect(evaluatePrReadiness([anyJsonRhai], [], [], cleanPreflight).verdict).toBe("blocked");
+
+    // B-113: totalBytes counts JSON escaping overhead (e.g. quotes/newlines inside serialized body)
+    const manyQuotes = makeStaged({
+      id: "tacsim.pack.quotes",
+      repoPath: "units/quotes.json",
+      baselineDoc: { note: "old" },
+      currentDoc: { note: '"'.repeat(4000) },
+    });
+    const qRep = evaluatePrReadiness([manyQuotes], [], [], cleanPreflight);
+    expect(qRep.totalBytes).toBeGreaterThan(8000);
+
+    // B-118: truncated semantic diff (> 60 changes) elevates file risk to high even for prose-only keys
+    const baseEntries: Record<string, { note: string }> = {};
+    const nextEntries: Record<string, { note: string }> = {};
+    for (let i = 0; i < 75; i++) {
+      baseEntries[`k${i}`] = { note: `old ${i}` };
+      nextEntries[`k${i}`] = { note: `new ${i}` };
+    }
+    const bigProse = makeStaged({
+      id: "tacsim.pack.bigprose",
+      repoPath: "units/bigprose.json",
+      baselineDoc: { entries: baseEntries },
+      currentDoc: { entries: nextEntries },
+    });
+    const bigRep = evaluatePrReadiness([bigProse], [], [], cleanPreflight);
+    expect(bigRep.highestRisk).toBe("high");
+    expect(bigRep.fileRisks[0]?.reasons.some((r) => r.includes("truncated"))).toBe(true);
   });
 });

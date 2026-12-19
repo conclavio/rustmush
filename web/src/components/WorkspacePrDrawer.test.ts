@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render } from "@testing-library/svelte";
+import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import WorkspacePrDrawer from "./WorkspacePrDrawer.svelte";
 
 describe("WorkspacePrDrawer component", () => {
@@ -79,7 +79,7 @@ describe("WorkspacePrDrawer component", () => {
     });
 
     await fireEvent.click(getByText("Preflight Drift Check"));
-    expect(preflightSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(preflightSpy).toHaveBeenCalledTimes(1));
     const payload = preflightSpy.mock.calls[0]![1];
     expect(payload.files).toHaveLength(2);
     expect(payload.files[0].path).toBe("crates/tacsim/content/atlas/neighborhood.ceres_freeport.json");
@@ -172,5 +172,113 @@ describe("WorkspacePrDrawer component", () => {
     // Revert All invokes callback
     await fireEvent.click(getByRole("button", { name: "Revert All" }));
     expect(onRevertAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("B-115, B-117, B-118: gates Create PR on signed readiness + two-click confirm, sends Keep vN snapshot, and clears stale preflight on change", async () => {
+    const submitPrSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        ok: true,
+        dry_run: false,
+        branch: "content-studio/ceres-v5",
+        base_branch: "main",
+        base_sha: "abcd1234",
+        commit_sha: "deadbeef1234",
+        files_changed: [
+          "crates/tacsim/content/atlas/neighborhood.ceres_freeport.json",
+          "crates/tacsim/content/atlas/neighborhood.ceres_freeport-v4.json",
+        ],
+        diff: "",
+        diff_truncated: false,
+        pushed: true,
+        pr_url: "https://github.com/conclavio/rustmush/pull/9999",
+        next_command: "git status",
+      },
+    });
+    const preflightSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        ok: true,
+        base_branch: "main",
+        base_sha: "abcd1234",
+        has_conflicts: false,
+        has_errors: false,
+        files: [
+          {
+            path: "crates/tacsim/content/atlas/neighborhood.ceres_freeport.json",
+            status: "clean",
+            upstream_exists: true,
+            detail: "Clean.",
+          },
+        ],
+        studio_branches: [],
+      },
+    });
+
+    const unsignedFile = {
+      id: "neighborhood.ceres_freeport",
+      repoPath: "atlas/neighborhood.ceres_freeport.json",
+      baselineDoc: { manifest: { id: "neighborhood.ceres_freeport", version: 4 }, entries: {} },
+      currentDoc: { manifest: { id: "neighborhood.ceres_freeport", version: 5 }, entries: {} },
+      checked: false,
+      digest: null,
+      refusals: [],
+      cascade: false,
+      latchedVersion: 4,
+      preserveHistorical: true,
+    };
+
+    const { getByRole, queryByText, rerender } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles: [unsignedFile],
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile: vi.fn(),
+        onToggleHistorical: vi.fn(),
+        preflightFn: preflightSpy,
+        submitPrFn: submitPrSpy,
+      },
+    });
+
+    // B-115: unsigned file disables Create Branch & Open PR
+    const openBtn = getByRole("button", { name: "Create Branch & Open PR" }) as HTMLButtonElement;
+    expect(openBtn.disabled).toBe(true);
+
+    // Run preflight, then mutate stagedFiles -> stale preflight badge must clear (B-118)
+    await fireEvent.click(getByRole("button", { name: "Preflight Drift Check" }));
+    await waitFor(() => expect(preflightSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(queryByText(/· clean/)).toBeTruthy());
+
+    const signedFile = {
+      ...unsignedFile,
+      checked: true,
+      digest: "abcdef0123456789",
+    };
+    await rerender({
+      stagedFiles: [signedFile],
+      onCheckAll: vi.fn().mockResolvedValue(undefined),
+      onSelectFile: vi.fn(),
+      onRevertFile: vi.fn(),
+      onToggleHistorical: vi.fn(),
+      preflightFn: preflightSpy,
+      submitPrFn: submitPrSpy,
+    });
+    expect(queryByText(/· clean/)).toBeNull();
+
+    // Now signed: first click arms confirm (does not call submitPrSpy yet)
+    const armedBtn = getByRole("button", { name: "Create Branch & Open PR" }) as HTMLButtonElement;
+    expect(armedBtn.disabled).toBe(false);
+    await fireEvent.click(armedBtn);
+    expect(submitPrSpy).not.toHaveBeenCalled();
+
+    // Second click confirms and submits BOTH main file and historical -v4 snapshot (B-117)
+    await fireEvent.click(getByRole("button", { name: "Confirm Create Branch & Open PR" }));
+    expect(submitPrSpy).toHaveBeenCalledTimes(1);
+    const submitted = submitPrSpy.mock.calls[0]![1];
+    expect(submitted.dry_run).toBe(false);
+    expect(submitted.files.map((f: { path: string }) => f.path)).toEqual([
+      "crates/tacsim/content/atlas/neighborhood.ceres_freeport.json",
+      "crates/tacsim/content/atlas/neighborhood.ceres_freeport-v4.json",
+    ]);
   });
 });

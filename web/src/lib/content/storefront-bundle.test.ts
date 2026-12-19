@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
 import { buildStorefrontBundleDraft, validateStorefrontBundle } from "./storefront-bundle";
 
 describe("storefront-bundle", () => {
@@ -94,5 +97,51 @@ describe("storefront-bundle", () => {
     expect(dup.ok).toBe(false);
     expect(dup.errors.some((e) => e.includes("Duplicate commodity id"))).toBe(true);
     expect(dup.errors.some((e) => e.includes("Intake quantity"))).toBe(true);
+  });
+
+  it("B-68: patches over shipped ceres_phobos lane, station, and cast packs while preserving all existing entries", () => {
+    const contentRoot = resolve(process.cwd(), "../crates/tacsim/content");
+    const shippedStation = JSON.parse(
+      readFileSync(resolve(contentRoot, "atlas/neighborhood.ceres_freeport.json"), "utf8"),
+    ) as JsonValue;
+    const shippedCast = JSON.parse(
+      readFileSync(resolve(contentRoot, "cast/ceres_freeport.json"), "utf8"),
+    ) as JsonValue;
+    const shippedLane = JSON.parse(
+      readFileSync(resolve(contentRoot, "lane/ceres_phobos.json"), "utf8"),
+    ) as JsonValue;
+
+    const origStationKeys = Object.keys((shippedStation as { entries: Record<string, unknown> }).entries);
+    const origCastKeys = Object.keys((shippedCast as { entries: Record<string, unknown> }).entries);
+    const origLaneKeys = Object.keys((shippedLane as { entries: Record<string, unknown> }).entries);
+    expect(origLaneKeys.length).toBeGreaterThan(20);
+    expect(origStationKeys.length).toBeGreaterThan(10);
+
+    const res = buildStorefrontBundleDraft(
+      {
+        stationSlug: "ceres_freeport",
+        portId: "ceres_port",
+        roomId: "room.c10_slack_line",
+        vendorSlug: "belt_alloys_test",
+        orgName: "Belt Alloys Test",
+        clerkName: "Tamsin Sato",
+        capitalMajor: 75000,
+        faction: "company",
+        goods: [{ good: "structural_alloys", askPriceMajor: 720, stockQty: 240 }],
+      },
+      shippedStation,
+      shippedCast,
+      shippedLane,
+    );
+
+    const patchedStation = (res.primary.doc as { entries: Record<string, unknown> }).entries;
+    const patchedCast = (res.companions[0]!.doc as { entries: Record<string, unknown> }).entries;
+    const patchedLane = (res.companions[1]!.doc as { entries: Record<string, unknown> }).entries;
+
+    for (const k of origStationKeys) expect(patchedStation[k]).toBeDefined();
+    for (const k of origCastKeys) expect(patchedCast[k]).toBeDefined();
+    for (const k of origLaneKeys) expect(patchedLane[k]).toBeDefined();
+    expect(patchedStation["item.belt_alloys_test_manifold"]).toBeDefined();
+    expect(patchedCast["npc.belt_alloys_test_clerk"]).toBeDefined();
   });
 });

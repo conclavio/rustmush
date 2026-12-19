@@ -45,4 +45,14 @@ describe("IntegrityAuditPanel.svelte", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Live Drift \(1\)/i }));
     expect(screen.getByText(/Live override active/i)).toBeTruthy();
   });
+
+  it("B-118: displays Catalog Not Loaded instead of Ready when catalog is empty", () => {
+    render(IntegrityAuditPanel, {
+      catalog: emptyCatalog(),
+      stagedFiles: [],
+      onOpenPack: vi.fn(),
+    });
+    expect(screen.getByText("Catalog Not Loaded")).toBeTruthy();
+    expect(screen.queryByText(/· Ready/)).toBeNull();
+  });
 });

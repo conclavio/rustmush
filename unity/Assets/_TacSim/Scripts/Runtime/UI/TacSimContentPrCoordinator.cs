@@ -3,8 +3,10 @@
 // patch-bundle builder for the Unity Content Studio (parity with web workspace-pr.ts).
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using TacSim.Core;
@@ -228,6 +230,100 @@ namespace TacSim.UI
                 return "http://127.0.0.1:8080";
             string portPart = parsed.IsDefaultPort ? string.Empty : ":" + parsed.Port;
             return $"{parsed.Scheme}://{parsed.Host}{portPart}";
+        }
+
+        /// <summary>
+        /// Validate that a Content Studio PR coordinator endpoint is safe to transmit
+        /// bearer tokens to: allows `https://` for any host and `http://` strictly for
+        /// loopback addresses (`localhost`, `127.0.0.1`, `::1`) (B-71).
+        /// </summary>
+        public static bool IsSafePrEndpoint(string httpBaseUrl, out string error)
+        {
+            error = string.Empty;
+            if (string.IsNullOrWhiteSpace(httpBaseUrl))
+            {
+                error = "PR coordinator base URL is empty.";
+                return false;
+            }
+            string normalized = DeriveHttpBaseUrl(httpBaseUrl);
+            if (!Uri.TryCreate(normalized, UriKind.Absolute, out Uri parsed))
+            {
+                error = $"Invalid PR coordinator base URL '{httpBaseUrl}'.";
+                return false;
+            }
+            if (string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!string.Equals(parsed.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+            {
+                error = $"Unsupported PR coordinator scheme '{parsed.Scheme}'. Use https://.";
+                return false;
+            }
+            string host = parsed.DnsSafeHost ?? string.Empty;
+            bool isLoopback = string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+                || parsed.IsLoopback
+                || (IPAddress.TryParse(host, out IPAddress ip) && IPAddress.IsLoopback(ip));
+            if (!isLoopback)
+            {
+                error = $"Refused insecure http:// PR endpoint for remote host '{host}'. Use https://.";
+                return false;
+            }
+            return true;
+        }
+
+        public static string ComputeSha256Hex(string text)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(text ?? string.Empty);
+            using (var sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(bytes);
+                var sb = new StringBuilder(hash.Length * 2);
+                for (int i = 0; i < hash.Length; i++)
+                    sb.Append(hash[i].ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
+        private static JsonNode SortJsonKeysDeep(JsonNode node)
+        {
+            if (node == null || node.IsNull) return JsonNode.Null;
+            if (node.IsArray)
+            {
+                var arr = JsonNode.NewArray();
+                var src = node.AsArray();
+                for (int i = 0; i < src.Count; i++)
+                    arr.Add(SortJsonKeysDeep(src[i]));
+                return arr;
+            }
+            if (node.IsObject)
+            {
+                var src = node.AsObject();
+                var keys = new List<string>(src.Keys);
+                keys.Sort(StringComparer.Ordinal);
+                var obj = JsonNode.NewObject();
+                for (int i = 0; i < keys.Count; i++)
+                    obj[keys[i]] = SortJsonKeysDeep(src[keys[i]]);
+                return obj;
+            }
+            return node.Clone();
+        }
+
+        public static string FormatBaselineForHash(string repoPath, string baselinePrettyJson)
+        {
+            if (string.IsNullOrEmpty(baselinePrettyJson)) return string.Empty;
+            string cleanPath = (repoPath ?? string.Empty).Trim();
+            if (cleanPath.EndsWith(".rhai", StringComparison.OrdinalIgnoreCase))
+                return FormatBaselineContent(repoPath, baselinePrettyJson);
+            try
+            {
+                var baseNode = JsonNode.Parse(baselinePrettyJson);
+                if (baseNode != null && !baseNode.IsNull)
+                    return SortJsonKeysDeep(baseNode).ToJson();
+            }
+            catch
+            {
+                // Fall back to raw normalized baseline text.
+            }
+            return FormatBaselineContent(repoPath, baselinePrettyJson);
         }
 
         public static UnifiedDiffResult ComputeUnifiedDiff(string beforeText, string afterText, string repoPath, int contextLines = 3)
@@ -523,7 +619,9 @@ namespace TacSim.UI
 
         public static async Task<ContentRepoStatus> FetchRepoStatusAsync(string httpBaseUrl, string bearerToken)
         {
-            string url = httpBaseUrl.TrimEnd('/') + "/api/content-studio/repo-status";
+            if (!IsSafePrEndpoint(httpBaseUrl, out string endpointErr))
+                throw new InvalidOperationException(endpointErr);
+            string url = DeriveHttpBaseUrl(httpBaseUrl).TrimEnd('/') + "/api/content-studio/repo-status";
             using (var msg = new HttpRequestMessage(HttpMethod.Get, url))
             {
                 if (!string.IsNullOrWhiteSpace(bearerToken))
@@ -539,7 +637,9 @@ namespace TacSim.UI
 
         public static async Task<ContentPrResponse> SubmitPrAsync(string httpBaseUrl, string bearerToken, JsonNode requestPayload)
         {
-            string url = httpBaseUrl.TrimEnd('/') + "/api/content-studio/pr";
+            if (!IsSafePrEndpoint(httpBaseUrl, out string endpointErr))
+                return new ContentPrResponse { Ok = false, Error = endpointErr };
+            string url = DeriveHttpBaseUrl(httpBaseUrl).TrimEnd('/') + "/api/content-studio/pr";
             using (var msg = new HttpRequestMessage(HttpMethod.Post, url))
             {
                 if (!string.IsNullOrWhiteSpace(bearerToken))
@@ -573,8 +673,9 @@ namespace TacSim.UI
                     item["path"] = JsonNode.FromString(FullRepoPath(f.RepoPath));
                     if (!string.IsNullOrEmpty(f.BaselinePrettyJson))
                     {
-                        string baseText = FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson);
-                        item["baseline_content"] = JsonNode.FromString(baseText);
+                        // B-113: send SHA-256 baseline hash instead of duplicating full baseline contents.
+                        string hashInput = FormatBaselineForHash(f.RepoPath, f.BaselinePrettyJson);
+                        item["baseline_sha256"] = JsonNode.FromString(ComputeSha256Hex(hashInput));
                     }
                     item["content"] = JsonNode.FromString(FormatStagedFileContent(f.RepoPath, effectiveDoc));
                     filesArr.Add(item);
@@ -596,7 +697,9 @@ namespace TacSim.UI
             string bearerToken,
             JsonNode requestPayload)
         {
-            string url = httpBaseUrl.TrimEnd('/') + "/api/content-studio/preflight";
+            if (!IsSafePrEndpoint(httpBaseUrl, out string endpointErr))
+                return new ContentPrPreflightResponse { Ok = false, Error = endpointErr };
+            string url = DeriveHttpBaseUrl(httpBaseUrl).TrimEnd('/') + "/api/content-studio/preflight";
             using (var msg = new HttpRequestMessage(HttpMethod.Post, url))
             {
                 if (!string.IsNullOrWhiteSpace(bearerToken))

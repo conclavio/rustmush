@@ -83,6 +83,14 @@ namespace TacSim.Tests
             });
             var withNpc = TacSimIntegrityAuditModel.EvaluateProjectAudit(cat, null);
             Assert.IsFalse(withNpc.Findings.Exists(f => f.EntryId == "npc.prefixed"));
+
+            // B-118: empty or null catalog reports Not Loaded (score 0, releaseReady false)
+            var emptyRep = TacSimIntegrityAuditModel.EvaluateProjectAudit(ContentStudioCatalog.Empty(), null);
+            Assert.IsFalse(emptyRep.CatalogLoaded);
+            Assert.AreEqual(0, emptyRep.ReadinessScore);
+            Assert.IsFalse(emptyRep.ReleaseReady);
+            Assert.That(emptyRep.FormatCompactSummary(), Does.Contain("Not Loaded"));
+            Assert.That(TacSimIntegrityAuditModel.FormatAuditMarkdownReport(emptyRep), Does.Contain("Not Loaded"));
         }
 
         [Test]

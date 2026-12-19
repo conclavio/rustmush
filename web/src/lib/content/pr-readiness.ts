@@ -105,10 +105,7 @@ function validateWireFileContent(path: string, content: string): string | null {
       try {
         const parsed = JSON.parse(trimmed) as unknown;
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          const obj = parsed as Record<string, unknown>;
-          if (obj.kind === "mind_script" || ("source" in obj && "repo_path" in obj)) {
-            return "contains serialized JSON wrapper instead of raw Rhai";
-          }
+          return "contains serialized JSON object instead of raw Rhai";
         }
       } catch {
         // Regular Rhai source that happens to open with `{` block
@@ -222,8 +219,8 @@ export function evaluatePrReadiness(
   const allCodeBoundTouched = new Set<string>();
   let emptyDiffCount = 0;
 
-  // Inspect actual wire payload (including historical snapshots) for byte budget, duplicate paths, & format validity
-  let totalBytes = 0;
+  // Inspect actual wire payload (including historical snapshots) for byte budget, duplicate paths, & format validity.
+  // B-113: measure the serialized JSON request body (including escaping overhead) against the 4 MiB server body cap.
   let oversizedFileCount = 0;
   let nearLimitFileCount = 0;
   const seenWirePaths = new Set<string>();
@@ -231,7 +228,6 @@ export function evaluatePrReadiness(
   const invalidContentPaths: string[] = [];
   for (const wf of wireFiles) {
     const bLen = utf8ByteLength(wf.content);
-    totalBytes += bLen;
     if (bLen > MAX_PR_FILE_BYTES) oversizedFileCount++;
     else if (bLen > MAX_PR_FILE_BYTES * 0.75) nearLimitFileCount++;
     if (seenWirePaths.has(wf.path)) {
@@ -244,6 +240,19 @@ export function evaluatePrReadiness(
       invalidContentPaths.push(`${wf.path} (${contentErr})`);
     }
   }
+  const totalBytes =
+    wireFiles.length === 0
+      ? 0
+      : utf8ByteLength(
+          JSON.stringify({
+            branch_slug: "content-update",
+            title: "feat(content): Content Studio update",
+            body: "",
+            base_branch: "main",
+            dry_run: false,
+            files: wireFiles,
+          }),
+        );
 
   for (const file of stagedFiles) {
     const fullPath = fullRepoPath(file.repoPath);
@@ -305,6 +314,10 @@ export function evaluatePrReadiness(
           allCodeBoundTouched.add(cbId);
         }
       }
+    }
+
+    if (sem.truncated) {
+      elevate("high", "Large diff truncated beyond 60 semantic changes");
     }
 
     if (touchedCodeBound.length > 0) {

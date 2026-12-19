@@ -119,4 +119,16 @@ describe("integrity-audit", () => {
     const withPrefixedNpc = evaluateProjectAudit(catalog, []);
     expect(withPrefixedNpc.findings.some((f) => f.entry_id === "npc.prefixed")).toBe(false);
   });
+
+  it("B-118: reports Not Loaded (score 0, releaseReady false) on an empty or null catalog", () => {
+    const emptyReport = evaluateProjectAudit(emptyCatalog(), []);
+    expect(emptyReport.catalogLoaded).toBe(false);
+    expect(emptyReport.readinessScore).toBe(0);
+    expect(emptyReport.releaseReady).toBe(false);
+
+    const nullReport = evaluateProjectAudit(null, []);
+    expect(nullReport.catalogLoaded).toBe(false);
+    expect(nullReport.readinessScore).toBe(0);
+    expect(nullReport.releaseReady).toBe(false);
+  });
 });

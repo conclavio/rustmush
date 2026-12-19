@@ -668,5 +668,149 @@ namespace TacSim.Tests
 
             UnityEngine.Object.DestroyImmediate(go);
         }
+
+        [Test]
+        public void ContentStudioModal_EnforcesCollisionUndoLatePublishPrGatesDisconnectPersistenceAndMaskedToken()
+        {
+            var go = new GameObject("TestContentStudioHardening");
+            var modal = go.AddComponent<TacSimContentStudioModal>();
+            modal.BuildStudioUi();
+
+            try
+            {
+                using (var ws = new MushWsClient())
+                {
+                    modal.BindClient(ws);
+                    modal.SetStudioOpen(true);
+
+                    // Feed catalog with an existing unit pack and live lane pack
+                    Assert.IsTrue(ws.TryDequeueOutbound(out string catWire));
+                    ulong catId = JsonNode.Parse(catWire)["d"].ULong("id");
+                    ws.InjectSyntheticEnvelope(new MushEnvelope
+                    {
+                        Seq = 1,
+                        EventType = "invoke_result",
+                        Data = JsonNode.Parse($@"{{
+                            ""id"": {catId},
+                            ""result"": {{
+                                ""service"": ""content_studio"",
+                                ""result"": {{
+                                    ""status"": ""catalog"",
+                                    ""catalog"": {{
+                                        ""packs"": [
+                                            {{ ""id"": ""tacsim.pack.corvette"", ""repo_path"": ""units/corvette.json"", ""family"": ""unit"", ""version"": 2 }},
+                                            {{ ""id"": ""tacsim.lane.ceres_phobos"", ""repo_path"": ""lane/ceres_phobos.json"", ""family"": ""corridor"", ""version"": 55 }},
+                                            {{ ""id"": ""tacsim.crew.ceres"", ""repo_path"": ""crew/ceres.json"", ""family"": ""npc"", ""version"": 1 }}
+                                        ]
+                                    }}
+                                }}
+                            }}
+                        }}")
+                    });
+                    ws.PumpMainThread();
+
+                    // B-68: Wizard refuses colliding unit slug "corvette"
+                    var collidingUnit = TacSimContentWizardModel.BuildNewUnitDraft("corvette", "Overwrite Corvette", "corvette");
+                    Assert.IsFalse(modal.ApplyWizardResult(collidingUnit));
+                    Assert.That(modal.ErrorMessage, Does.Contain("already exists"));
+                    Assert.AreEqual(0, modal.Workspace.Count);
+
+                    // B-68: Storefront bundle refuses scaffolding stub when existing lane pack is not loaded
+                    Assert.IsFalse(modal.CreateStorefrontBundleFromWizard(
+                        "ceres_freeport", "ceres_port", "room.c10", "new_factor", "New Factor", "Clerk",
+                        50000, "company", new[] { new StorefrontGoodSpec { Good = "water", AskPriceMajor = 100, StockQty = 20 } }));
+                    Assert.That(modal.ErrorMessage, Does.Contain("is not loaded"));
+
+                    // Load tacsim.crew.ceres, edit, then Undo -> B-70 removes zero-diff file from Workspace
+                    Assert.IsTrue(ws.TryDequeueOutbound(out string readWire));
+                    ulong readId = JsonNode.Parse(readWire)["d"].ULong("id");
+                    ws.InjectSyntheticEnvelope(new MushEnvelope
+                    {
+                        Seq = 2,
+                        EventType = "invoke_result",
+                        Data = JsonNode.Parse($@"{{
+                            ""id"": {readId},
+                            ""result"": {{
+                                ""service"": ""content_studio"",
+                                ""result"": {{
+                                    ""status"": ""document"",
+                                    ""id"": ""tacsim.crew.ceres"",
+                                    ""repo_path"": ""crew/ceres.json"",
+                                    ""content"": {{ ""manifest"": {{ ""id"": ""tacsim.crew.ceres"", ""version"": 1 }}, ""entries"": {{ ""npc.kessler"": {{ ""kind"": ""npc"", ""def"": {{ ""name"": ""Kessler"" }} }} }} }}
+                                }}
+                            }}
+                        }}")
+                    });
+                    ws.PumpMainThread();
+
+                    Assert.IsTrue(modal.ApplyRawJsonText(modal.ActiveDocument.ToPrettyJson().Replace("Kessler", "Kessler-Edited")));
+                    Assert.AreEqual(1, modal.Workspace.Count);
+                    modal.UndoEdit();
+                    Assert.AreEqual(0, modal.Workspace.Count, "B-70: Undoing back to baseline must unstage the zero-diff entry.");
+                    modal.RedoEdit();
+                    Assert.AreEqual(1, modal.Workspace.Count);
+
+                    // B-72: Start publish on crew, switch to staged unit, deliver late publish reply for crew -> active unit stays intact
+                    ulong pubReqId = modal.RequestPublish();
+                    Assert.Greater(pubReqId, 0UL);
+                    Assert.IsTrue(ws.TryDequeueOutbound(out _));
+
+                    modal.Workspace.StageEdit(
+                        "tacsim.pack.other",
+                        "units/other.json",
+                        null,
+                        JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.other"",""version"":1},""entries"":{""tacsim.unit.other"":{""def"":{""label"":""Other""}}}}"));
+                    modal.OpenPackInEditor("tacsim.pack.other");
+                    Assert.AreEqual("tacsim.pack.other", modal.SelectedDocumentId);
+
+                    ws.InjectSyntheticEnvelope(new MushEnvelope
+                    {
+                        Seq = 3,
+                        EventType = "invoke_result",
+                        Data = JsonNode.Parse($@"{{
+                            ""id"": {pubReqId},
+                            ""result"": {{
+                                ""service"": ""content_studio"",
+                                ""result"": {{
+                                    ""status"": ""published"",
+                                    ""id"": ""tacsim.crew.ceres"",
+                                    ""summary"": ""Published crew"",
+                                    ""refusals"": [],
+                                    ""pack"": {{ ""manifest"": {{ ""id"": ""tacsim.crew.ceres"", ""version"": 2 }}, ""entries"": {{}} }}
+                                }}
+                            }}
+                        }}")
+                    });
+                    ws.PumpMainThread();
+                    Assert.AreEqual("tacsim.pack.other", modal.SelectedDocumentId);
+                    Assert.AreEqual("tacsim.pack.other", modal.ActiveDocument["manifest"].Str("id"), "B-72: late publish reply must not overwrite active document.");
+
+                    // B-115: PR validation rejects unsigned staged files
+                    Assert.IsFalse(modal.TryValidateWorkspacePrSubmission(out string unsignedReason));
+                    Assert.That(unsignedReason, Does.Contain("unsigned"));
+
+                    // B-147: Workspace tab masks token field as Password and preserves user edits across refresh
+                    modal.SelectTab(ContentStudioTab.Workspace);
+                    var fieldC = typeof(TacSimContentStudioModal).GetField("_fieldCInput", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(modal) as UnityEngine.UI.InputField;
+                    var fieldA = typeof(TacSimContentStudioModal).GetField("_fieldAInput", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(modal) as UnityEngine.UI.InputField;
+                    Assert.AreEqual(UnityEngine.UI.InputField.ContentType.Password, fieldC.contentType);
+                    fieldA.text = "my-custom-slug";
+                    fieldC.text = "super-secret-token";
+                    modal.SelectTab(ContentStudioTab.Workspace); // triggers RefreshInspector
+                    Assert.AreEqual("my-custom-slug", fieldA.text);
+                    Assert.AreEqual("super-secret-token", fieldC.text);
+
+                    // B-116: fatal session disconnect preserves staged workspace edits
+                    Assert.AreEqual(2, modal.Workspace.Count);
+                    var fatalHandler = typeof(TacSimContentStudioModal).GetMethod("HandleFatalSessionEnded", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    fatalHandler.Invoke(modal, new object[] { "socket dropped" });
+                    Assert.AreEqual(2, modal.Workspace.Count, "B-116: disconnect must preserve staged workspace.");
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }
