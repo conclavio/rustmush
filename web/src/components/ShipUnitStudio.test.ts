@@ -2,8 +2,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render } from "@testing-library/svelte";
+import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import type { JsonValue } from "$lib/proto";
+import type { CatalogData } from "$lib/content/store";
 import ShipUnitStudio from "./ShipUnitStudio.svelte";
 
 function makeCorvetteDoc(): JsonValue {
@@ -169,5 +170,78 @@ describe("ShipUnitStudio component", () => {
     });
     expect(queryByRole("button", { name: /Drive & Stowage/ })).toBeNull();
     expect(queryByRole("button", { name: /Ship Interior/ })).toBeNull();
+  });
+
+  it("supports dueling against live catalog units and upgrades to exact facet armor via RPC", async () => {
+    const tankPath = path.resolve(process.cwd(), "../crates/tacsim/content/units/line_tank.json");
+    const heavyPath = path.resolve(process.cwd(), "../crates/tacsim/content/units/heavy_mk1.json");
+    const lineTankDoc = JSON.parse(fs.readFileSync(tankPath, "utf-8")) as JsonValue;
+    const heavyDoc = JSON.parse(fs.readFileSync(heavyPath, "utf-8")) as JsonValue;
+
+    const catalog: CatalogData = {
+      ports: [],
+      stations: [],
+      npcs: [],
+      lore_pools: [],
+      goods: [],
+      looks: [],
+      models: [],
+      interfaces: [],
+      command_refs: [],
+      space_clusters: [],
+      outer_bodies: [],
+      packs: [],
+      units: [
+        {
+          pack_id: "tacsim.unit.heavy_mk1",
+          repo_path: "units/heavy_mk1.json",
+          unit_id: "tacsim.unit.heavy_mk1",
+          label: "Heavy Tank Mk1",
+          class: "armour",
+          is_ship: false,
+          total_armor: 1400,
+          total_internals: 320,
+          section_count: 4,
+          weapon_count: 2,
+          interior_room_count: 0,
+          dry_mass_t: 70,
+        },
+      ],
+    };
+
+    const rpc = {
+      request: vi.fn(async (req: { op: string; id?: string }) => {
+        if (req.op === "read" && req.id === "tacsim.unit.heavy_mk1") {
+          return {
+            status: "document",
+            id: req.id,
+            repo_path: "units/heavy_mk1.json",
+            latched_version: 1,
+            retired: false,
+            content: heavyDoc,
+          };
+        }
+        return { status: "error", code: "not_found", message: "missing" };
+      }),
+    };
+
+    const { getByRole, getByLabelText, getByText } = render(ShipUnitStudio, {
+      props: {
+        documentJson: lineTankDoc,
+        catalog,
+        rpc: rpc as never,
+        onChange: vi.fn(),
+      },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /Duel & TTK/i }));
+    const targetSelect = getByLabelText(/Target Archetype/i) as HTMLSelectElement;
+    await fireEvent.change(targetSelect, { target: { value: "catalog:tacsim.unit.heavy_mk1" } });
+
+    await waitFor(() => {
+      expect(rpc.request).toHaveBeenCalledWith({ op: "read", id: "tacsim.unit.heavy_mk1" });
+      expect(getByText(/Exact facets/i)).toBeTruthy();
+      expect(getByText(/Armor Breach \(700\)/i)).toBeTruthy();
+    });
   });
 });

@@ -2,7 +2,10 @@
 // Sustainability, Doc 49 CC.2/CC.3 ballistics & beam-vs-armor rules, and Space
 // Torpedo Screen Saturation simulator for the Ship & Combat Unit Designer.
 import { computeEngineHitProbPct } from "./catalog-editor";
+import type { UnitCatalogEntry } from "./store";
 import type { UnitShipModel } from "./unit-ship-editor";
+
+export const CATALOG_DUEL_TARGET_PREFIX = "catalog:";
 
 export const BEAM_ARMOR_PERMILLE = 200; // `crates/tacsim/src/arena/damage.rs:145`
 export const BEAM_ARMOR_MULTIPLIER = BEAM_ARMOR_PERMILLE / 1000; // Doc 49 CC.3: beams deal 1/5 damage vs armor, full vs internals
@@ -253,6 +256,109 @@ function silhouetteWidthForUnit(unit: UnitShipModel, facet: "front" | "side" | "
     if (sil && sil.widthCm > 0) return sil.widthCm / 100;
   }
   return unit.isShip ? 18.0 : facet === "side" ? 7.0 : 3.5;
+}
+
+/**
+ * Build an approximate `UnitShipModel` duel target directly from a live
+ * `catalog.units` summary entry (used immediately before/without a full pack read).
+ */
+export function buildDuelTargetFromCatalogEntry(entry: UnitCatalogEntry): UnitShipModel {
+  const secCount = Math.max(1, entry.section_count || 1);
+  const perSecArmor = Math.max(40, Math.round((entry.total_armor || 0) / secCount));
+  const frontArmor = entry.is_ship
+    ? Math.max(40, Math.round(perSecArmor * 0.35))
+    : Math.max(40, Math.round(perSecArmor * 0.42));
+  const sideArmor = entry.is_ship
+    ? Math.max(40, Math.round(perSecArmor * 0.3))
+    : Math.max(30, Math.round(perSecArmor * 0.25));
+  const rearArmor = entry.is_ship
+    ? Math.max(30, Math.round(perSecArmor * 0.22))
+    : Math.max(20, Math.round(perSecArmor * 0.14));
+  const internals = Math.max(40, Math.round((entry.total_internals || 160) / secCount));
+
+  return {
+    packId: entry.pack_id,
+    unitId: entry.unit_id,
+    label: entry.label || entry.unit_id,
+    unitClass: entry.class || (entry.is_ship ? "ship" : "armour"),
+    isShip: entry.is_ship,
+    sensorHeightCm: 200,
+    heatMax: null,
+    heatDissipationPerS: null,
+    note: "",
+    sections: [
+      {
+        id: "hull",
+        internals,
+        facets: [
+          { id: "front", armor: frontArmor },
+          { id: "left", armor: sideArmor },
+          { id: "right", armor: sideArmor },
+          { id: "rear", armor: rearArmor },
+        ],
+        consequences: [],
+        struckThrough: null,
+        totalArmor: frontArmor + sideArmor * 2 + rearArmor,
+      },
+    ],
+    components: [],
+    facetBands: [],
+    silhouettes: entry.is_ship
+      ? [
+          { band: "front", widthCm: 1800, heightCm: 1200 },
+          { band: "left", widthCm: 6000, heightCm: 1200 },
+          { band: "rear", widthCm: 1800, heightCm: 1200 },
+        ]
+      : [
+          { band: "front", widthCm: 350, heightCm: 240 },
+          { band: "left", widthCm: 700, heightCm: 240 },
+          { band: "rear", widthCm: 350, heightCm: 240 },
+        ],
+    mobilityKind: entry.is_ship ? "orbital" : "tracked",
+    maxSpeedCms: 0,
+    accelCms2: 0,
+    brakeCms2: 0,
+    turnRateMdegS: 0,
+    reverseFactorPct: 50,
+    hasLogistics: entry.is_ship,
+    dryMassT: entry.dry_mass_t || 0,
+    berths: 1,
+    occupantAllowanceKg: 100,
+    payloadCeilingKg: 220,
+    hasDrive: entry.is_ship,
+    driveClass: "",
+    accelMg: 0,
+    exhaustKms: 0,
+    landingAccelMg: 0,
+    stowage: [],
+    hasInterior: entry.interior_room_count > 0,
+    interiorSpace: "",
+    interiorRooms: [],
+    interiorExits: [],
+    totalArmor: entry.total_armor || frontArmor + sideArmor * 2 + rearArmor,
+    totalInternals: entry.total_internals || internals,
+    maxSectionArmor: frontArmor,
+  };
+}
+
+/**
+ * Resolve a `"catalog:<unit_id>"` duel selection into a concrete `UnitShipModel`,
+ * preferring an already-loaded exact model over the synthesized catalog summary.
+ */
+export function resolveCatalogDuelTarget(
+  targetId: string,
+  catalogUnits: readonly UnitCatalogEntry[] = [],
+  loadedTargets?: Readonly<Record<string, UnitShipModel>>,
+): { targetUnit: UnitShipModel | null; exactLoaded: boolean; entry: UnitCatalogEntry | null } {
+  if (!targetId.startsWith(CATALOG_DUEL_TARGET_PREFIX)) {
+    return { targetUnit: null, exactLoaded: false, entry: null };
+  }
+  const uid = targetId.slice(CATALOG_DUEL_TARGET_PREFIX.length);
+  const entry = catalogUnits.find((u) => u.unit_id === uid) ?? null;
+  const loaded = loadedTargets?.[uid] ?? null;
+  if (loaded) return { targetUnit: loaded, exactLoaded: true, entry };
+  if (entry) return { targetUnit: buildDuelTargetFromCatalogEntry(entry), exactLoaded: false, entry };
+  return { targetUnit: null, exactLoaded: false, entry: null };
 }
 
 /**

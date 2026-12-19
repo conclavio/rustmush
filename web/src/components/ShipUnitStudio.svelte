@@ -3,6 +3,7 @@
   // Orthographic silhouettes, armor heatmap paper-doll, hardpoint component rack,
   // ground mobility, ship drive/Tsiolkovsky delta-v calculator, and visual interior graph.
   import type { JsonValue } from "$lib/proto";
+  import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
   import {
     KNOWN_CORES,
@@ -35,7 +36,9 @@
     validateUnitShipModel,
   } from "$lib/content/unit-ship-editor";
   import {
+    CATALOG_DUEL_TARGET_PREFIX,
     DUEL_TARGET_PRESETS,
+    resolveCatalogDuelTarget,
     simulateSpaceTorpedoScreen,
     simulateUnitDuel,
   } from "$lib/content/combat-duel-sim";
@@ -74,11 +77,13 @@
   let {
     documentJson,
     catalog = null,
+    rpc = null,
     onChange,
     onStatus,
   }: {
     documentJson: JsonValue | null;
     catalog?: CatalogData | null;
+    rpc?: ContentStudioRpc | null;
     onChange: (nextDoc: JsonValue) => void;
     onStatus?: (msg: string) => void;
   } = $props();
@@ -103,6 +108,8 @@
   let duelTargetId = $state<string>("line_tank");
   let duelRangeM = $state<number>(1000);
   let duelFacet = $state<"front" | "side" | "rear">("front");
+  let loadedTargetUnits = $state<Record<string, UnitShipModel>>({});
+  let loadingTargetId = $state<string>("");
   let screenLasers = $state<number>(1);
   let screenRotaries = $state<number>(2);
   let screenSalvo = $state<number>(2);
@@ -123,15 +130,41 @@
   const logisticsRail = $derived(
     documentJson ? auditShipLogisticsRail(documentJson) : null,
   );
+  const resolvedCatalogTarget = $derived(
+    resolveCatalogDuelTarget(duelTargetId, catalog?.units ?? [], loadedTargetUnits),
+  );
   const duelSim = $derived(
     model
       ? simulateUnitDuel(model, {
           targetPresetId: duelTargetId,
           rangeM: duelRangeM,
           targetFacet: duelFacet,
+          targetUnit: resolvedCatalogTarget.targetUnit,
         })
       : null,
   );
+
+  $effect(() => {
+    if (!rpc || !duelTargetId.startsWith(CATALOG_DUEL_TARGET_PREFIX)) return;
+    const uid = duelTargetId.slice(CATALOG_DUEL_TARGET_PREFIX.length);
+    if (!uid || loadedTargetUnits[uid] || loadingTargetId === uid) return;
+    const entry = (catalog?.units ?? []).find((u) => u.unit_id === uid);
+    if (!entry?.pack_id) return;
+    loadingTargetId = uid;
+    void rpc
+      .request({ op: "read", id: entry.pack_id })
+      .then((res) => {
+        if (res.status === "document" && res.content) {
+          const parsed = extractUnitShipModel(res.content);
+          if (parsed) {
+            loadedTargetUnits = { ...loadedTargetUnits, [uid]: parsed };
+          }
+        }
+      })
+      .finally(() => {
+        if (loadingTargetId === uid) loadingTargetId = "";
+      });
+  });
   const screenSim = $derived(
     simulateSpaceTorpedoScreen({
       defenceLasers: screenLasers,
@@ -907,12 +940,30 @@
             <h4>Combat Duel &amp; Armor Breach Simulator</h4>
             <div class="field-row">
               <label class="field">
-                <span>Target Archetype</span>
-                <select bind:value={duelTargetId}>
+                <span>
+                  Target Archetype
+                  {#if duelTargetId.startsWith(CATALOG_DUEL_TARGET_PREFIX)}
+                    <em class="muted">
+                      ({resolvedCatalogTarget.exactLoaded ? "Exact facets" : "Catalog estimate"})
+                    </em>
+                  {/if}
+                </span>
+                <select aria-label="Target Archetype" bind:value={duelTargetId}>
                   <option value="mirror">Mirror Self ({model.label || model.unitId})</option>
-                  {#each DUEL_TARGET_PRESETS as preset (preset.id)}
-                    <option value={preset.id}>{preset.label}</option>
-                  {/each}
+                  <optgroup label="Standard Presets">
+                    {#each DUEL_TARGET_PRESETS as preset (preset.id)}
+                      <option value={preset.id}>{preset.label}</option>
+                    {/each}
+                  </optgroup>
+                  {#if (catalog?.units?.length ?? 0) > 0}
+                    <optgroup label={`Live Catalog Units (${catalog!.units.length})`}>
+                      {#each catalog!.units as unit (unit.unit_id)}
+                        <option value={`${CATALOG_DUEL_TARGET_PREFIX}${unit.unit_id}`}>
+                          {unit.label} ({unit.unit_id})
+                        </option>
+                      {/each}
+                    </optgroup>
+                  {/if}
                 </select>
               </label>
               <label class="field">

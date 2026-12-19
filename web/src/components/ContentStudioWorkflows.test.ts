@@ -235,10 +235,13 @@ describe("ContentStudio full user workflows", () => {
       expect(getByRole("tab", { name: /Workspace & PR \(1\)/i })).toBeTruthy();
     });
 
-    // Check & Sign -> displays cascade notice banner
-    await fireEvent.click(getByRole("button", { name: "Check & Sign" }));
+    // Live check status pill shows "Modified · Unchecked" and clicking it triggers Check & Sign!
+    const statusPill = getByRole("button", { name: /Server check status: Modified · Unchecked/i });
+    expect(statusPill.getAttribute("data-check-status")).toBe("unchecked");
+    await fireEvent.click(statusPill);
     await waitFor(() => {
       expect(getByText(/Cascade notice:/i)).toBeTruthy();
+      expect(getByRole("button", { name: /Server check status: Server Checked \(aaaaaaaa\)/i })).toBeTruthy();
     });
 
     // Publish to Running World -> invokes publish RPC and shows status banner
