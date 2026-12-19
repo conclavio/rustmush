@@ -3,8 +3,11 @@ import {
   autoArrangeStationDeck,
   renderDeckBlueprintSvg,
   stampStationWingTemplate,
+  type StationWingKind,
 } from "./station-autolayout";
+import { auditStationDetails } from "./station-detail-audit";
 import { extractStationBlueprint } from "./station-layout-editor";
+import { lintStationProse } from "./station-prose-linter";
 import { analyzeStationWalkability } from "./station-walkability";
 
 describe("station-autolayout, wing templates, and SVG blueprint export", () => {
@@ -86,5 +89,53 @@ describe("station-autolayout, wing templates, and SVG blueprint export", () => {
     expect(svg).toContain("<svg");
     expect(svg).toContain("Exchange Floor");
     expect(svg).toContain("</svg>");
+  });
+
+  it("stamps all 4 wing templates including hab_quarters with audit-clean examine details and prose", () => {
+    const baseDoc = {
+      manifest: { id: "neighborhood.test", version: 1, kind: "neighborhood" },
+      entries: {
+        "struct.main": {
+          kind: "structure",
+          def: { name: "Test Station", floors: [{ index: 0, name: "Main", z_offset_m: 0 }] },
+        },
+        "room.entry": {
+          kind: "room",
+          def: {
+            name: "Entry Hub",
+            kind: "indoor",
+            short_desc: "Central docking concourse.",
+            desc: "Bolted alloy deck plates meet clean bulkhead panels.",
+            surface: { floor: ["struct.main", 0] },
+            footprint: { rect: [[0, 0], [20, 15]] },
+            details: {
+              plates: "Worn traction plates bolted to the frame.",
+              panels: "Stenciled aluminum inspection hatches.",
+            },
+          },
+        },
+      },
+    };
+
+    for (const kind of ["market_wing", "dock_airlock", "repair_bay", "hab_quarters"] as StationWingKind[]) {
+      const stamped = stampStationWingTemplate(baseDoc, 0, kind, "room.entry");
+      expect(stamped.createdRoomIds.length).toBe(3);
+      expect(stamped.createdExitCount).toBe(6);
+
+      const bp = extractStationBlueprint(stamped.doc)!;
+      const details = auditStationDetails(bp);
+      expect(details.emptyRoomCount).toBe(0);
+      expect(details.coveragePct).toBe(100);
+      expect(lintStationProse(bp).findings).toEqual([]);
+
+      if (kind === "hab_quarters") {
+        expect(bp.rooms.some((r) => r.name === "Crew Cabins")).toBe(true);
+        expect(bp.rooms.some((r) => r.name === "Galley Mess")).toBe(true);
+      }
+      if (kind === "dock_airlock") {
+        const gantry = bp.rooms.find((r) => r.name === "Berth Gantry");
+        expect(gantry?.markers).toContain("port.dock");
+      }
+    }
   });
 });

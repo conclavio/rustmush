@@ -33,6 +33,7 @@
   import {
     analyzeStationWalkability,
     findShortestRoomPath,
+    repairAllWalkabilityIssues,
     repairMissingReturnExit,
     type ShortestPathResult,
     type StationWalkabilityReport,
@@ -692,6 +693,7 @@
           <option value="market_wing">Market Wing</option>
           <option value="dock_airlock">Dock Airlock</option>
           <option value="repair_bay">Repair Bay</option>
+          <option value="hab_quarters">Hab Quarters</option>
         </select>
         <button type="button" onclick={handleStampWing}>Stamp Wing</button>
         <button type="button" onclick={handleExportDeckSvg}>Export SVG</button>
@@ -798,6 +800,25 @@
           <span class="walk-alert">
             {walkability.overlappingPairs.length} room overlap(s)
           </span>
+        {/if}
+        {#if walkability.walkabilityScore < 100 && documentJson}
+          <button
+            type="button"
+            class="walk-fix-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              const { doc: healed, fixedCount } = repairAllWalkabilityIssues(
+                documentJson,
+                walkability.startRoomId,
+              );
+              if (fixedCount > 0) {
+                onChange(healed);
+                onStatus?.(`Healed station walkability (${fixedCount} fix(es)).`);
+              }
+            }}
+          >
+            Heal All Walkability
+          </button>
         {/if}
         {#if walkability.asymmetricExits.length > 0 && documentJson}
           {@const asym = walkability.asymmetricExits[0]!}

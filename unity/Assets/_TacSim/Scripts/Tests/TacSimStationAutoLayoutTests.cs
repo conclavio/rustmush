@@ -40,7 +40,22 @@ namespace TacSim.Tests
             view.Refresh(latest, ContentStudioCatalog.Empty());
             string svg = view.ExportActiveDeckSvg();
             StringAssert.Contains("<svg", svg);
+            StringAssert.Contains("<line", svg);
             StringAssert.Contains("Exchange Floor", svg);
+            StringAssert.Contains("25x20m", svg);
+
+            // Hab quarters & dock airlock parity (markers, staff access, examine details)
+            var hab = TacSimStationAutoLayoutModel.StampWingTemplate(doc, 0, "hab_quarters", "room.a");
+            Assert.AreEqual(3, hab.CreatedRoomIds.Count);
+            Assert.AreEqual(6, hab.CreatedExitCount);
+            var habBp = TacSimStationLayoutModel.ParseBlueprint(hab.Doc);
+            Assert.IsTrue(habBp.Rooms.Exists(r => r.Name == "Crew Cabins" && r.Details.Count >= 2));
+
+            var dock = TacSimStationAutoLayoutModel.StampWingTemplate(doc, 0, "dock_airlock", "room.a");
+            var dockBp = TacSimStationLayoutModel.ParseBlueprint(dock.Doc);
+            Assert.IsTrue(dockBp.Rooms.Exists(r => r.Name == "Berth Gantry" && r.Markers.Contains("port.dock") && r.Details.Count >= 2));
+            Assert.IsTrue(dockBp.Rooms.Exists(r => r.Name == "Dockmaster Office" && r.Access == "staff"));
+
             Object.DestroyImmediate(host);
         }
     }
