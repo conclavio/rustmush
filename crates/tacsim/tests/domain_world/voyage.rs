@@ -4366,6 +4366,14 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         "hull vault holds live propellant before decouple: {tank_before_decouple} t"
     );
 
+    // Review B-23: guidance modes must be refused outside decoupled free flight rather than
+    // claiming "Helm guidance mode set" while mutating nothing.
+    let pre_guid = run(&mut rig.tw, pilot_actor, "+helm/guidance prograde");
+    assert!(
+        pre_guid.contains("decoupled free flight") && !pre_guid.contains("Helm guidance mode set"),
+        "B-23: expected refusal before decouple, got: {pre_guid}"
+    );
+
     // 1. Decouple from the corridor leg into 3D heliocentric free flight (`+helm/decouple`).
     let dec_out = run(&mut rig.tw, pilot_actor, "+helm/decouple");
     assert!(

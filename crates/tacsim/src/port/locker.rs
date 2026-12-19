@@ -80,6 +80,14 @@ pub struct Locker {
     pub owed_minor: i64,
 }
 
+/// Daily locker rent in minor credits for `held_kg` (every started tonne counts).
+/// Single source of truth shared by accrual, `+locker`, and `port.trade` locker projection (review B-57).
+#[must_use]
+pub fn daily_rent_minor(held_kg: u64) -> i64 {
+    let tonnes = i64::try_from(held_kg.div_ceil(1_000)).unwrap_or(i64::MAX);
+    tonnes.saturating_mul(LOCKER_MINOR_PER_T_DAY)
+}
+
 impl Locker {
     /// The record's own rules.
     ///
@@ -105,10 +113,7 @@ impl Locker {
         if days == 0 {
             return 0;
         }
-        let tonnes = i64::try_from(held_kg.div_ceil(1_000)).unwrap_or(i64::MAX);
-        let charge = tonnes
-            .saturating_mul(days)
-            .saturating_mul(LOCKER_MINOR_PER_T_DAY);
+        let charge = daily_rent_minor(held_kg).saturating_mul(days);
         self.owed_minor = self.owed_minor.saturating_add(charge);
         self.accrued_to_ic = self
             .accrued_to_ic
@@ -293,7 +298,6 @@ pub(crate) fn locker_cmd(ctx: &mut Ctx<'_>) -> Result<(), mush_core::CmdError> {
         line.replace("{venue}", venue.as_str())
     } else if let Some(record) = locker_of(ctx.w, actor, &venue).cloned() {
         let held = held_kg(ctx, VaultId(record.vault));
-        let tonnes = i64::try_from(held.div_ceil(1_000)).unwrap_or(i64::MAX);
         let ns = crate::port::berth::locker_namespace(venue.as_str(), actor);
         let owed = crate::port::berth::arrears_of(ctx.w, &PrincipalId::Object(actor), &ns);
         let money =
@@ -301,10 +305,7 @@ pub(crate) fn locker_cmd(ctx: &mut Ctx<'_>) -> Result<(), mush_core::CmdError> {
         LOCKER_SHOW
             .replace("{venue}", venue.as_str())
             .replace("{tonnes}", &crate::port::gauges::part_tonnes(held))
-            .replace(
-                "{rate}",
-                &money(tonnes.saturating_mul(LOCKER_MINOR_PER_T_DAY)),
-            )
+            .replace("{rate}", &money(daily_rent_minor(held)))
             .replace("{owed}", &money(owed))
     } else {
         LOCKER_NONE.replace("{venue}", venue.as_str())

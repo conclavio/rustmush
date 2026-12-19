@@ -1255,6 +1255,8 @@ pub(crate) fn build_tier1_space_panel_payloads(
         "heat_permille": heat_permille,
         "thrust_permille": thrust_permille,
         "hull_pct": hull_pct,
+        "disabled": tier1_ship.status.is_disabled(),
+        "hull_status": tier1_ship.status.feed_word(),
         "pdc_mode": "AUTO",
         "emcon": "STD",
         "bodies": bodies_json,
@@ -2097,11 +2099,17 @@ fn helm_guidance(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
     let raw = ctx.args.raw().trim().to_owned();
     if let Some(mode) = FreeFlightGuidanceMode::parse(&raw) {
-        if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>()
-            && let Some(ff) = book.free_flight_for_hull_mut(hull)
-        {
-            ff.guidance = mode;
-        }
+        let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() else {
+            return Err(CmdError::msg(
+                "Guidance modes require decoupled free flight (+helm/decouple first).",
+            ));
+        };
+        let Some(ff) = book.free_flight_for_hull_mut(hull) else {
+            return Err(CmdError::msg(
+                "Guidance modes require decoupled free flight (+helm/decouple first).",
+            ));
+        };
+        ff.guidance = mode;
         let _ = super::tick::submit_bubble_input(ctx, hull, "guidance", None);
         ctx.out.sys_to_actor(
             ctx.actor,
