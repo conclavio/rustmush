@@ -1226,5 +1226,161 @@ namespace TacSim.UI
             createdPresetName = name;
             return next;
         }
+
+        public static JsonNode ApplyDoctrineManifestClassPreset(JsonNode doc, string presetId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(presetId)) return doc;
+            string cls, defaultRole;
+            long opsCeiling;
+            string[] starterFns, starterMem;
+            (string name, string behavior)[] starterProfiles;
+
+            switch (presetId.Trim())
+            {
+                case "class_1_doctrine":
+                    cls = "I"; opsCeiling = 1500; defaultRole = "picket";
+                    starterFns = new[] { "think", "hold_lane" };
+                    starterMem = new[] { "phase", "target_id" };
+                    starterProfiles = new[]
+                    {
+                        ("patrol", "Hold sector and warn intruders"),
+                        ("withdraw", "Break contact at threshold"),
+                    };
+                    break;
+                case "class_2_line":
+                    cls = "II"; opsCeiling = 3000; defaultRole = "line_combat";
+                    starterFns = new[] { "think", "pick_target", "flank_step", "manage_heat" };
+                    starterMem = new[] { "phase", "target_id", "flank_dir", "heat_guard" };
+                    starterProfiles = new[]
+                    {
+                        ("advance", "Close to effective range"),
+                        ("hold", "Hold hull-down firing line"),
+                        ("withdraw", "Fall back when armor drops"),
+                    };
+                    break;
+                case "class_3_command":
+                    cls = "III"; opsCeiling = 4500; defaultRole = "command_lance";
+                    starterFns = new[] { "think", "pick_target", "assign_lance", "coordinate_focus", "manage_heat", "ew_counter" };
+                    starterMem = new[] { "phase", "target_id", "lance_focus", "flank_dir", "ew_mode", "heat_guard" };
+                    starterProfiles = new[]
+                    {
+                        ("assault", "Focus-fire breakthrough with lance"),
+                        ("screen", "Escort high-value carrier hulls"),
+                        ("flank", "Envelop exposed rear arcs"),
+                        ("withdraw", "Coordinated fighting withdrawal"),
+                    };
+                    break;
+                default:
+                    return doc;
+            }
+
+            var next = doc.Clone();
+            if (next.ContainsKey("declared_class"))
+                next["declared_class"] = JsonNode.FromString(cls);
+            else if (next.ContainsKey("core"))
+                next["core"] = JsonNode.FromString(cls);
+            else if (next.ContainsKey("rated_class"))
+                next["rated_class"] = JsonNode.FromString(cls);
+            else
+                next["declared_class"] = JsonNode.FromString(cls);
+
+            if (next.ContainsKey("ops_ceiling") || !next.ContainsKey("limits"))
+                next["ops_ceiling"] = JsonNode.FromLong(opsCeiling);
+            else
+            {
+                if (!next["limits"].IsObject) next["limits"] = JsonNode.NewObject();
+                next["limits"]["ops"] = JsonNode.FromLong(opsCeiling);
+            }
+
+            if (string.IsNullOrWhiteSpace(next.Str("role", string.Empty)))
+                next["role"] = JsonNode.FromString(defaultRole);
+
+            var dedupFns = new List<string>();
+            var fnSeen = new HashSet<string>(StringComparer.Ordinal);
+            var rawFns = next["functions"].AsArray();
+            if (rawFns != null)
+            {
+                for (int i = 0; i < rawFns.Count; i++)
+                {
+                    if (rawFns[i].Kind == JsonKind.String)
+                    {
+                        string s = rawFns[i].AsString();
+                        if (!string.IsNullOrWhiteSpace(s) && fnSeen.Add(s)) dedupFns.Add(s);
+                    }
+                }
+            }
+            var outFns = JsonNode.NewArray();
+            if (dedupFns.Count == 0)
+            {
+                for (int i = 0; i < starterFns.Length; i++) outFns.Add(JsonNode.FromString(starterFns[i]));
+            }
+            else
+            {
+                if (!fnSeen.Contains("think")) dedupFns.Insert(0, "think");
+                int capFn = Math.Min(32, dedupFns.Count);
+                for (int i = 0; i < capFn; i++) outFns.Add(JsonNode.FromString(dedupFns[i]));
+            }
+            next["functions"] = outFns;
+
+            int memCap = MaxMemoryKeysForClass(cls);
+            var dedupMem = new List<string>();
+            var memSeen = new HashSet<string>(StringComparer.Ordinal);
+            var rawMem = next["memory_keys"].AsArray();
+            if (rawMem != null)
+            {
+                for (int i = 0; i < rawMem.Count; i++)
+                {
+                    if (rawMem[i].Kind == JsonKind.String)
+                    {
+                        string k = rawMem[i].AsString();
+                        if (k.Length > 0 && k.Length <= 24 && memSeen.Add(k)) dedupMem.Add(k);
+                    }
+                }
+            }
+            var outMem = JsonNode.NewArray();
+            if (dedupMem.Count == 0)
+            {
+                for (int i = 0; i < starterMem.Length; i++) outMem.Add(JsonNode.FromString(starterMem[i]));
+            }
+            else
+            {
+                int takeMem = Math.Min(memCap, dedupMem.Count);
+                for (int i = 0; i < takeMem; i++) outMem.Add(JsonNode.FromString(dedupMem[i]));
+            }
+            next["memory_keys"] = outMem;
+
+            var rawRoles = next["roles"].AsArray();
+            if (rawRoles == null || rawRoles.Count == 0)
+            {
+                int profCap = MaxProfilesForClass(cls);
+                var rawProf = next["profiles"].AsArray();
+                var outProf = JsonNode.NewArray();
+                if (rawProf == null || rawProf.Count == 0)
+                {
+                    for (int i = 0; i < starterProfiles.Length; i++)
+                    {
+                        var p = JsonNode.NewObject();
+                        p["name"] = JsonNode.FromString(starterProfiles[i].name);
+                        p["behavior"] = JsonNode.FromString(starterProfiles[i].behavior);
+                        outProf.Add(p);
+                    }
+                }
+                else
+                {
+                    int takeProf = Math.Min(profCap, rawProf.Count);
+                    for (int i = 0; i < takeProf; i++) outProf.Add(rawProf[i].Clone());
+                }
+                next["profiles"] = outProf;
+            }
+
+            string srcSha = next.Str("source_sha256", string.Empty);
+            if (!string.IsNullOrEmpty(srcSha) && IsHex64CaseInsensitive(srcSha))
+                next["source_sha256"] = JsonNode.FromString(srcSha.ToLowerInvariant());
+            string envSha = next.Str("envelope_sha256", string.Empty);
+            if (!string.IsNullOrEmpty(envSha) && IsHex64CaseInsensitive(envSha))
+                next["envelope_sha256"] = JsonNode.FromString(envSha.ToLowerInvariant());
+
+            return next;
+        }
     }
 }

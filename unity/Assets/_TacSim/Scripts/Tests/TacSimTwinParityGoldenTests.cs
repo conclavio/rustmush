@@ -1617,6 +1617,71 @@ namespace TacSim.Tests
                 Assert.AreEqual(cp.Int("seedCount", -1), rep.SeedCount);
                 Assert.AreEqual(cp.Int("maximumS", -1), rep.MaximumS);
             }
+
+            // Space Picket Engagement Presets, Weapon-Range Intercept Simulator & Doctrine Manifest Class Presets (engine #42)
+            var pmSec = fx["picketEngagementAndManifestClassPresets"];
+            string hex64 = new string('a', 64);
+            var picketSeed = JsonNode.Parse($@"{{
+                ""corvette"": {{ ""commander"": ""Picket"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""p"", ""doctrine_sha256"": ""{hex64}"", ""pos_m"": [0,0,0], ""vel_mmps"": [0,0,0] }},
+                ""raider"": {{ ""commander"": ""Raider"", ""unit"": ""tacsim.unit.raider_heavy"", ""doctrine"": ""r"", ""doctrine_sha256"": ""{hex64}"", ""pos_m"": [100000,0,0], ""vel_mmps"": [0,0,0] }},
+                ""interdictor"": {{ ""commander"": ""Interdictor"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""i"", ""doctrine_sha256"": ""{hex64}"", ""pos_m"": [50000,0,0], ""vel_mmps"": [0,0,0] }},
+                ""drone"": {{ ""doctrine"": ""d"", ""doctrine_sha256"": ""{hex64}"" }}
+            }}");
+            var ppArr = pmSec["picketPresets"].AsArray();
+            for (int i = 0; i < ppArr.Count; i++)
+            {
+                var pp = ppArr[i];
+                string ppid = pp.Str("id", "");
+                var applied = TacSimEncounterStudioModel.ApplyPicketEngagementPreset(picketSeed, ppid);
+                var aud = TacSimEncounterStudioModel.AuditPicketCast(applied);
+                Assert.AreEqual(0, aud.Findings.Count, $"picket={ppid} findings");
+                var sim = TacSimEncounterStudioModel.SimulatePicketEngagement(applied, "raider");
+                Assert.AreEqual(pp.Double("initialRangeKm", -1), sim.InitialRangeKm, 0.01);
+                Assert.AreEqual(pp.Double("closingSpeedMs", -1), sim.ClosingSpeedMs, 0.01);
+                Assert.AreEqual(pp.Double("closestApproachKm", -1), sim.ClosestApproachKm, 0.01);
+                Assert.AreEqual(pp.Int("timeToClosestApproachS", -1), sim.TimeToClosestApproachS);
+                Assert.AreEqual(pp.Double("timeToTorpedoS", -99), sim.TimeToTorpedoS, 0.01);
+                Assert.AreEqual(pp.Double("timeToLaserS", -99), sim.TimeToLaserS, 0.01);
+                Assert.AreEqual(pp.Double("timeToPdS", -99), sim.TimeToPdS, 0.01);
+                Assert.AreEqual(pp.Str("verdict", ""), sim.Verdict);
+            }
+
+            var torpDoc = JsonNode.Parse(@"{ ""corvette"": { ""pos_m"": [0,0,0], ""vel_mmps"": [0,0,0] }, ""raider"": { ""pos_m"": [300000,200000,0], ""vel_mmps"": [-50000,0,0] } }");
+            var torpSim = TacSimEncounterStudioModel.SimulatePicketEngagement(torpDoc, "raider");
+            var expTorp = pmSec["torpedoDuelCheck"];
+            Assert.AreEqual(expTorp.Double("initialRangeKm", -1), torpSim.InitialRangeKm, 0.01);
+            Assert.AreEqual(expTorp.Double("closingSpeedMs", -1), torpSim.ClosingSpeedMs, 0.01);
+            Assert.AreEqual(expTorp.Double("closestApproachKm", -1), torpSim.ClosestApproachKm, 0.01);
+            Assert.AreEqual(expTorp.Int("timeToClosestApproachS", -1), torpSim.TimeToClosestApproachS);
+            Assert.AreEqual(expTorp.Double("timeToTorpedoS", -99), torpSim.TimeToTorpedoS, 0.01);
+            Assert.AreEqual(expTorp.Double("timeToLaserS", -99), torpSim.TimeToLaserS, 0.01);
+            Assert.AreEqual(expTorp.Double("timeToPdS", -99), torpSim.TimeToPdS, 0.01);
+            Assert.AreEqual(expTorp.Str("verdict", ""), torpSim.Verdict);
+
+            var noIntDoc = JsonNode.Parse(@"{ ""corvette"": { ""pos_m"": [0,0,0], ""vel_mmps"": [0,0,0] }, ""raider"": { ""pos_m"": [300000,0,0], ""vel_mmps"": [20000,0,0] } }");
+            var noIntSim = TacSimEncounterStudioModel.SimulatePicketEngagement(noIntDoc, "raider");
+            var expNoInt = pmSec["noInterceptCheck"];
+            Assert.AreEqual(expNoInt.Double("initialRangeKm", -1), noIntSim.InitialRangeKm, 0.01);
+            Assert.AreEqual(expNoInt.Double("closingSpeedMs", -1), noIntSim.ClosingSpeedMs, 0.01);
+            Assert.AreEqual(expNoInt.Double("closestApproachKm", -1), noIntSim.ClosestApproachKm, 0.01);
+            Assert.AreEqual(expNoInt.Int("timeToClosestApproachS", -1), noIntSim.TimeToClosestApproachS);
+            Assert.AreEqual(expNoInt.Str("verdict", ""), noIntSim.Verdict);
+
+            var manifestSeed = JsonNode.Parse(@"{ ""name"": ""picket.doctrine"", ""mind_abi"": ""v1"" }");
+            var manPresetArr = pmSec["manifestClassPresets"].AsArray();
+            for (int i = 0; i < manPresetArr.Count; i++)
+            {
+                var mp = manPresetArr[i];
+                string mpid = mp.Str("id", "");
+                var applied = TacSimMindEnvelopeModel.ApplyDoctrineManifestClassPreset(manifestSeed, mpid);
+                var rep = TacSimMindEnvelopeModel.AnalyzeDoctrineManifest(applied);
+                Assert.AreEqual(0, rep.Warnings.Count, $"manifest={mpid} warnings");
+                Assert.AreEqual(mp.Str("declaredClass", ""), rep.DeclaredClass);
+                Assert.AreEqual(mp.Long("opsCeiling", -1), rep.OpsCeiling);
+                Assert.AreEqual(mp.Int("functionCount", -1), rep.FunctionCount);
+                Assert.AreEqual(mp.Int("memoryKeyCount", -1), rep.MemoryKeyCount);
+                Assert.AreEqual(mp.Int("profileCount", -1), rep.ProfileCount);
+            }
         }
     }
 }

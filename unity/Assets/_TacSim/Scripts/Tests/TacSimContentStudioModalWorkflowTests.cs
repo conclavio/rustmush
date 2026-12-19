@@ -1482,5 +1482,62 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_PicketEngagementManifestClassAndArenaQuickActions_ApplyCleanly()
+        {
+            var host = new GameObject("PicketManifestArenaHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                string hex64 = new string('a', 64);
+                var picketDoc = JsonNode.Parse($@"{{
+                    ""corvette"": {{ ""commander"": ""Picket"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""p"", ""doctrine_sha256"": ""{hex64}"", ""pos_m"": [-6000,400,0], ""vel_mmps"": [13800,0,0] }},
+                    ""raider"": {{ ""commander"": ""Raider"", ""unit"": ""tacsim.unit.raider_heavy"", ""doctrine"": ""r"", ""doctrine_sha256"": ""{hex64}"", ""pos_m"": [120000,0,0], ""vel_mmps"": [-20000,0,0] }},
+                    ""interdictor"": {{ ""commander"": ""Interdictor"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""i"", ""doctrine_sha256"": ""{hex64}"", ""pos_m"": [18000,0,0], ""vel_mmps"": [-20000,0,0] }},
+                    ""drone"": {{ ""doctrine"": ""d"", ""doctrine_sha256"": ""{hex64}"" }}
+                }}");
+                view.Refresh(picketDoc, string.Empty, ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastPicketEngagementSim);
+                Assert.AreEqual("point_blank_merge", view.LastPicketEngagementSim.Verdict);
+                Assert.AreEqual(3610.1, view.LastPicketEngagementSim.TimeToPdS, 0.01);
+
+                view.TriggerAction(3); // long_intercept
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
+                Assert.AreEqual("laser_brawl", view.LastPicketEngagementSim.Verdict);
+                Assert.AreEqual(1257.2, view.LastPicketEngagementSim.TimeToTorpedoS, 0.01);
+
+                committed = null;
+                var manifestDoc = JsonNode.Parse(@"{ ""name"": ""picket.doctrine"", ""mind_abi"": ""v1"", ""declared_class"": ""I"", ""ops_ceiling"": 1500 }");
+                view.Refresh(manifestDoc, string.Empty, ContentStudioCatalog.Empty());
+                view.TriggerAction(4); // class_3_command
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
+                Assert.AreEqual("III", view.LastDoctrineManifestReport.DeclaredClass);
+                Assert.AreEqual(4500L, view.LastDoctrineManifestReport.OpsCeiling);
+                Assert.AreEqual(4, view.LastDoctrineManifestReport.ProfileCount);
+
+                committed = null;
+                var arenaDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.arena.test"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.arena.test"": {
+                            ""kind"": ""arena"",
+                            ""def"": { ""cols"": 256, ""rows"": 256, ""entry_zones"": [], ""key_spots"": [], ""waypoints"": { ""nodes"": [], ""edges"": [] }, ""modes"": [], ""tanks"": [] }
+                        }
+                    }
+                }");
+                view.Refresh(arenaDoc, "tacsim.arena.test", ContentStudioCatalog.Empty());
+                view.TriggerAction(4); // twin_ridge_corridor
+                Assert.IsNotNull(committed);
+                Assert.AreEqual(2, committed["entries"]["tacsim.arena.test"]["def"]["key_spots"].AsArray().Count);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

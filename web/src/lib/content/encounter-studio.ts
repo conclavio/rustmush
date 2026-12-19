@@ -1668,3 +1668,201 @@ export function addProvingScenarioFromPreset(
   });
   return { doc: clone as JsonValue, scenarioIndex: list.length - 1, scenarioName };
 }
+
+export type PicketEngagementPresetId =
+  | "close_patrol"
+  | "long_intercept"
+  | "escort_screen";
+
+export interface PicketEngagementPreset {
+  id: PicketEngagementPresetId;
+  shortLabel: string;
+  summary: string;
+  corvettePosM: [number, number, number];
+  corvetteVelMmps: [number, number, number];
+  raiderPosM: [number, number, number];
+  raiderVelMmps: [number, number, number];
+  interdictorPosM: [number, number, number];
+  interdictorVelMmps: [number, number, number];
+}
+
+export const PICKET_ENGAGEMENT_PRESETS: readonly PicketEngagementPreset[] = [
+  {
+    id: "close_patrol",
+    shortLabel: "Close Patrol",
+    summary: "Shipped Kirkwood customs intercept (126 km closing to 0.4 km PD merge).",
+    corvettePosM: [-6000, 400, 0],
+    corvetteVelMmps: [13800, 0, 0],
+    raiderPosM: [120000, 0, 0],
+    raiderVelMmps: [-20000, 0, 0],
+    interdictorPosM: [18000, 0, 0],
+    interdictorVelMmps: [-20000, 0, 0],
+  },
+  {
+    id: "long_intercept",
+    shortLabel: "Long Intercept",
+    summary: "Long-range torpedo opener (300.2 km) closing into 12 km laser brawl.",
+    corvettePosM: [-40000, 12000, 0],
+    corvetteVelMmps: [18000, 0, 0],
+    raiderPosM: [260000, 0, 0],
+    raiderVelMmps: [-22000, 0, 0],
+    interdictorPosM: [120000, 6000, 0],
+    interdictorVelMmps: [-16000, 0, 0],
+  },
+  {
+    id: "escort_screen",
+    shortLabel: "Escort Screen",
+    summary: "Flanking torpedo-range contact (201.4 km) closing to 24 km screen pass.",
+    corvettePosM: [-20000, -10000, 0],
+    corvetteVelMmps: [15000, 3000, 0],
+    raiderPosM: [180000, 14000, 0],
+    raiderVelMmps: [-25000, 3000, 0],
+    interdictorPosM: [60000, -10000, 0],
+    interdictorVelMmps: [-15000, 3000, 0],
+  },
+];
+
+/** Apply a canonical zero-warning orbital engagement vector preset to `space/picket_cast.json`. */
+export function applyPicketEngagementPreset(
+  doc: JsonValue,
+  presetId: PicketEngagementPresetId | string,
+): JsonValue {
+  const preset = PICKET_ENGAGEMENT_PRESETS.find((p) => p.id === presetId);
+  if (!preset || !isRecord(doc)) return doc;
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  if (isRecord(clone.corvette)) {
+    clone.corvette.pos_m = [...preset.corvettePosM];
+    clone.corvette.vel_mmps = [...preset.corvetteVelMmps];
+  }
+  if (isRecord(clone.raider)) {
+    clone.raider.pos_m = [...preset.raiderPosM];
+    clone.raider.vel_mmps = [...preset.raiderVelMmps];
+  }
+  if (isRecord(clone.interdictor)) {
+    clone.interdictor.pos_m = [...preset.interdictorPosM];
+    clone.interdictor.vel_mmps = [...preset.interdictorVelMmps];
+  }
+  return clone as JsonValue;
+}
+
+export type PicketEngagementVerdict =
+  | "point_blank_merge"
+  | "laser_brawl"
+  | "torpedo_duel"
+  | "no_intercept";
+
+export interface PicketEngagementSimReport {
+  targetKey: "raider" | "interdictor";
+  initialRangeKm: number;
+  closingSpeedMs: number;
+  closestApproachKm: number;
+  timeToClosestApproachS: number;
+  entersTorpedoRange: boolean;
+  timeToTorpedoS: number;
+  entersLaserRange: boolean;
+  timeToLaserS: number;
+  entersPdRange: boolean;
+  timeToPdS: number;
+  verdict: PicketEngagementVerdict;
+}
+
+const PICKET_TORPEDO_RANGE_M = 250_000;
+const PICKET_LASER_RANGE_M = 150_000;
+const PICKET_PD_RANGE_M = 4_000;
+
+function roundAwayFromZeroPicket(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+/**
+ * Compute exact closed-form kinematic entry times into Doc 49 orbital weapon envelopes
+ * (250 km torpedo, 150 km laser, 4 km point-defense) between `corvette` and `targetKey`.
+ */
+export function simulatePicketEngagement(
+  doc: JsonValue | null,
+  targetKey: "raider" | "interdictor" = "raider",
+): PicketEngagementSimReport {
+  const fallback: PicketEngagementSimReport = {
+    targetKey,
+    initialRangeKm: 0,
+    closingSpeedMs: 0,
+    closestApproachKm: 0,
+    timeToClosestApproachS: 0,
+    entersTorpedoRange: false,
+    timeToTorpedoS: -1,
+    entersLaserRange: false,
+    timeToLaserS: -1,
+    entersPdRange: false,
+    timeToPdS: -1,
+    verdict: "no_intercept",
+  };
+  if (!isRecord(doc) || !isRecord(doc.corvette) || !isRecord(doc[targetKey])) {
+    return fallback;
+  }
+  const cPos = readTriple(doc.corvette.pos_m);
+  const cVel = readTriple(doc.corvette.vel_mmps);
+  const tObj = doc[targetKey] as Record<string, unknown>;
+  const tPos = readTriple(tObj.pos_m);
+  const tVel = readTriple(tObj.vel_mmps);
+
+  const dx = tPos[0] - cPos[0];
+  const dy = tPos[1] - cPos[1];
+  const dz = tPos[2] - cPos[2];
+  const vx = (tVel[0] - cVel[0]) / 1000;
+  const vy = (tVel[1] - cVel[1]) / 1000;
+  const vz = (tVel[2] - cVel[2]) / 1000;
+
+  const a = vx * vx + vy * vy + vz * vz;
+  const b = dx * vx + dy * vy + dz * vz;
+  const c = dx * dx + dy * dy + dz * dz;
+  const initialDistM = Math.sqrt(c);
+
+  const initialRangeKm = roundAwayFromZeroPicket((initialDistM / 1000) * 10) / 10;
+  const closingSpeedMs =
+    initialDistM > 1e-6 ? roundAwayFromZeroPicket((-b / initialDistM) * 10) / 10 : 0;
+  const tCpa = a > 1e-9 && b < 0 ? -b / a : 0;
+  const cpaM = Math.sqrt(Math.max(0, c + 2 * b * tCpa + a * tCpa * tCpa));
+  const closestApproachKm = roundAwayFromZeroPicket((cpaM / 1000) * 100) / 100;
+  const timeToClosestApproachS = roundAwayFromZeroPicket(tCpa);
+
+  const solveEntryS = (rangeM: number): number => {
+    const r2 = rangeM * rangeM;
+    if (c <= r2) return 0;
+    if (a <= 1e-9 || b >= 0) return -1;
+    const disc = b * b - a * (c - r2);
+    if (disc < 0) return -1;
+    const t = (-b - Math.sqrt(disc)) / a;
+    if (t < 0) return -1;
+    return roundAwayFromZeroPicket(t * 10) / 10;
+  };
+
+  const timeToTorpedoS = solveEntryS(PICKET_TORPEDO_RANGE_M);
+  const timeToLaserS = solveEntryS(PICKET_LASER_RANGE_M);
+  const timeToPdS = solveEntryS(PICKET_PD_RANGE_M);
+  const entersTorpedoRange = timeToTorpedoS >= 0;
+  const entersLaserRange = timeToLaserS >= 0;
+  const entersPdRange = timeToPdS >= 0;
+
+  const verdict: PicketEngagementVerdict = entersPdRange
+    ? "point_blank_merge"
+    : entersLaserRange
+      ? "laser_brawl"
+      : entersTorpedoRange
+        ? "torpedo_duel"
+        : "no_intercept";
+
+  return {
+    targetKey,
+    initialRangeKm,
+    closingSpeedMs,
+    closestApproachKm,
+    timeToClosestApproachS,
+    entersTorpedoRange,
+    timeToTorpedoS,
+    entersLaserRange,
+    timeToLaserS,
+    entersPdRange,
+    timeToPdS,
+    verdict,
+  };
+}

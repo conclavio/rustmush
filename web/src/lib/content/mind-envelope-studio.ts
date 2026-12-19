@@ -1462,3 +1462,140 @@ export function syncManifestToTriad(
 
   return { updated: next as JsonValue, fixedCount };
 }
+
+export type DoctrineManifestClassPresetId =
+  | "class_1_doctrine"
+  | "class_2_line"
+  | "class_3_command";
+
+export interface DoctrineManifestClassPreset {
+  id: DoctrineManifestClassPresetId;
+  shortLabel: string;
+  declaredClass: "I" | "II" | "III";
+  opsCeiling: number;
+  defaultRole: string;
+  starterFunctions: string[];
+  starterMemoryKeys: string[];
+  starterProfiles: Array<{ name: string; behavior: string }>;
+}
+
+export const DOCTRINE_MANIFEST_CLASS_PRESETS: readonly DoctrineManifestClassPreset[] = [
+  {
+    id: "class_1_doctrine",
+    shortLabel: "Class I",
+    declaredClass: "I",
+    opsCeiling: 1500,
+    defaultRole: "picket",
+    starterFunctions: ["think", "hold_lane"],
+    starterMemoryKeys: ["phase", "target_id"],
+    starterProfiles: [
+      { name: "patrol", behavior: "Hold sector and warn intruders" },
+      { name: "withdraw", behavior: "Break contact at threshold" },
+    ],
+  },
+  {
+    id: "class_2_line",
+    shortLabel: "Class II",
+    declaredClass: "II",
+    opsCeiling: 3000,
+    defaultRole: "line_combat",
+    starterFunctions: ["think", "pick_target", "flank_step", "manage_heat"],
+    starterMemoryKeys: ["phase", "target_id", "flank_dir", "heat_guard"],
+    starterProfiles: [
+      { name: "advance", behavior: "Close to effective range" },
+      { name: "hold", behavior: "Hold hull-down firing line" },
+      { name: "withdraw", behavior: "Fall back when armor drops" },
+    ],
+  },
+  {
+    id: "class_3_command",
+    shortLabel: "Class III",
+    declaredClass: "III",
+    opsCeiling: 4500,
+    defaultRole: "command_lance",
+    starterFunctions: ["think", "pick_target", "assign_lance", "coordinate_focus", "manage_heat", "ew_counter"],
+    starterMemoryKeys: ["phase", "target_id", "lance_focus", "flank_dir", "ew_mode", "heat_guard"],
+    starterProfiles: [
+      { name: "assault", behavior: "Focus-fire breakthrough with lance" },
+      { name: "screen", behavior: "Escort high-value carrier hulls" },
+      { name: "flank", behavior: "Envelop exposed rear arcs" },
+      { name: "withdraw", behavior: "Coordinated fighting withdrawal" },
+    ],
+  },
+];
+
+/**
+ * Apply a canonical Class I / II / III core-tier doctrine manifest preset,
+ * preserving document metadata & schema key style while enforcing zero warnings.
+ */
+export function applyDoctrineManifestClassPreset(
+  doc: JsonValue,
+  presetId: DoctrineManifestClassPresetId | string,
+): JsonValue {
+  const preset = DOCTRINE_MANIFEST_CLASS_PRESETS.find((p) => p.id === presetId);
+  if (!preset || !doc || typeof doc !== "object" || Array.isArray(doc)) return doc;
+  const next = cloneDoc(doc);
+
+  if ("declared_class" in next) {
+    next.declared_class = preset.declaredClass;
+  } else if ("core" in next) {
+    next.core = preset.declaredClass;
+  } else if ("rated_class" in next) {
+    next.rated_class = preset.declaredClass;
+  } else {
+    next.declared_class = preset.declaredClass;
+  }
+
+  if ("ops_ceiling" in next || !("limits" in next)) {
+    next.ops_ceiling = preset.opsCeiling;
+  } else {
+    const limits = asRecord(next.limits);
+    next.limits = { ...limits, ops: preset.opsCeiling };
+  }
+
+  if (typeof next.role !== "string" || !next.role.trim()) {
+    next.role = preset.defaultRole;
+  }
+
+  const existingFns = Array.isArray(next.functions)
+    ? Array.from(new Set(next.functions.filter((f): f is string => typeof f === "string" && f.trim().length > 0)))
+    : [];
+  if (existingFns.length === 0) {
+    next.functions = [...preset.starterFunctions];
+  } else {
+    if (!existingFns.includes("think")) existingFns.unshift("think");
+    next.functions = existingFns.slice(0, 32);
+  }
+
+  const memCap = maxMemoryKeysForClass(preset.declaredClass);
+  const existingMem = Array.isArray(next.memory_keys)
+    ? Array.from(
+        new Set(
+          next.memory_keys.filter(
+            (k): k is string => typeof k === "string" && k.length > 0 && k.length <= 24,
+          ),
+        ),
+      )
+    : [];
+  next.memory_keys =
+    existingMem.length === 0 ? [...preset.starterMemoryKeys] : existingMem.slice(0, memCap);
+
+  const profCap = maxProfilesForClass(preset.declaredClass);
+  const hasRoles = Array.isArray(next.roles) && next.roles.length > 0;
+  if (!hasRoles) {
+    const existingProfiles = Array.isArray(next.profiles) ? next.profiles : [];
+    next.profiles =
+      existingProfiles.length === 0
+        ? preset.starterProfiles.map((p) => ({ ...p }))
+        : existingProfiles.slice(0, profCap);
+  }
+
+  if (typeof next.source_sha256 === "string" && isHex64CaseInsensitive(next.source_sha256)) {
+    next.source_sha256 = next.source_sha256.toLowerCase();
+  }
+  if (typeof next.envelope_sha256 === "string" && isHex64CaseInsensitive(next.envelope_sha256)) {
+    next.envelope_sha256 = next.envelope_sha256.toLowerCase();
+  }
+
+  return next as JsonValue;
+}

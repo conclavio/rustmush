@@ -1451,5 +1451,147 @@ namespace TacSim.UI
             scenarioIndex = list.Count - 1;
             return clone;
         }
+
+        public sealed class StudioPicketEngagementSimReport
+        {
+            public string TargetKey = "raider";
+            public double InitialRangeKm;
+            public double ClosingSpeedMs;
+            public double ClosestApproachKm;
+            public int TimeToClosestApproachS;
+            public bool EntersTorpedoRange;
+            public double TimeToTorpedoS = -1.0;
+            public bool EntersLaserRange;
+            public double TimeToLaserS = -1.0;
+            public bool EntersPdRange;
+            public double TimeToPdS = -1.0;
+            public string Verdict = "no_intercept";
+        }
+
+        public static JsonNode ApplyPicketEngagementPreset(JsonNode doc, string presetId)
+        {
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(presetId)) return doc;
+            long[] cPos, cVel, rPos, rVel, iPos, iVel;
+            switch (presetId.Trim())
+            {
+                case "close_patrol":
+                    cPos = new[] { -6000L, 400L, 0L }; cVel = new[] { 13800L, 0L, 0L };
+                    rPos = new[] { 120000L, 0L, 0L }; rVel = new[] { -20000L, 0L, 0L };
+                    iPos = new[] { 18000L, 0L, 0L }; iVel = new[] { -20000L, 0L, 0L };
+                    break;
+                case "long_intercept":
+                    cPos = new[] { -40000L, 12000L, 0L }; cVel = new[] { 18000L, 0L, 0L };
+                    rPos = new[] { 260000L, 0L, 0L }; rVel = new[] { -22000L, 0L, 0L };
+                    iPos = new[] { 120000L, 6000L, 0L }; iVel = new[] { -16000L, 0L, 0L };
+                    break;
+                case "escort_screen":
+                    cPos = new[] { -20000L, -10000L, 0L }; cVel = new[] { 15000L, 3000L, 0L };
+                    rPos = new[] { 180000L, 14000L, 0L }; rVel = new[] { -25000L, 3000L, 0L };
+                    iPos = new[] { 60000L, -10000L, 0L }; iVel = new[] { -15000L, 3000L, 0L };
+                    break;
+                default:
+                    return doc;
+            }
+
+            JsonNode MakeVec3(long[] v)
+            {
+                var arr = JsonNode.NewArray();
+                arr.Add(JsonNode.FromLong(v[0]));
+                arr.Add(JsonNode.FromLong(v[1]));
+                arr.Add(JsonNode.FromLong(v[2]));
+                return arr;
+            }
+
+            var clone = doc.Clone();
+            if (clone["corvette"].IsObject)
+            {
+                clone["corvette"]["pos_m"] = MakeVec3(cPos);
+                clone["corvette"]["vel_mmps"] = MakeVec3(cVel);
+            }
+            if (clone["raider"].IsObject)
+            {
+                clone["raider"]["pos_m"] = MakeVec3(rPos);
+                clone["raider"]["vel_mmps"] = MakeVec3(rVel);
+            }
+            if (clone["interdictor"].IsObject)
+            {
+                clone["interdictor"]["pos_m"] = MakeVec3(iPos);
+                clone["interdictor"]["vel_mmps"] = MakeVec3(iVel);
+            }
+            return clone;
+        }
+
+        public static StudioPicketEngagementSimReport SimulatePicketEngagement(JsonNode doc, string targetKey = "raider")
+        {
+            string normTarget = string.Equals(targetKey, "interdictor", StringComparison.Ordinal) ? "interdictor" : "raider";
+            var rep = new StudioPicketEngagementSimReport { TargetKey = normTarget };
+            if (doc == null || !doc.IsObject || !doc["corvette"].IsObject || !doc[normTarget].IsObject)
+                return rep;
+
+            double[] ReadVec3(JsonNode node)
+            {
+                var arr = node.AsArray();
+                return new[]
+                {
+                    arr != null && arr.Count > 0 ? arr[0].AsDouble(0.0) : 0.0,
+                    arr != null && arr.Count > 1 ? arr[1].AsDouble(0.0) : 0.0,
+                    arr != null && arr.Count > 2 ? arr[2].AsDouble(0.0) : 0.0,
+                };
+            }
+
+            var cPos = ReadVec3(doc["corvette"]["pos_m"]);
+            var cVel = ReadVec3(doc["corvette"]["vel_mmps"]);
+            var tPos = ReadVec3(doc[normTarget]["pos_m"]);
+            var tVel = ReadVec3(doc[normTarget]["vel_mmps"]);
+
+            double dx = tPos[0] - cPos[0];
+            double dy = tPos[1] - cPos[1];
+            double dz = tPos[2] - cPos[2];
+            double vx = (tVel[0] - cVel[0]) / 1000.0;
+            double vy = (tVel[1] - cVel[1]) / 1000.0;
+            double vz = (tVel[2] - cVel[2]) / 1000.0;
+
+            double a = vx * vx + vy * vy + vz * vz;
+            double b = dx * vx + dy * vy + dz * vz;
+            double c = dx * dx + dy * dy + dz * dz;
+            double initDist = Math.Sqrt(c);
+
+            rep.InitialRangeKm = Math.Round(initDist / 1000.0, 1, MidpointRounding.AwayFromZero);
+            rep.ClosingSpeedMs = initDist > 1e-6
+                ? Math.Round((-b / initDist), 1, MidpointRounding.AwayFromZero)
+                : 0.0;
+            double tCpa = (a > 1e-9 && b < 0.0) ? -b / a : 0.0;
+            double cpaM = Math.Sqrt(Math.Max(0.0, c + 2.0 * b * tCpa + a * tCpa * tCpa));
+            rep.ClosestApproachKm = Math.Round(cpaM / 1000.0, 2, MidpointRounding.AwayFromZero);
+            rep.TimeToClosestApproachS = (int)Math.Round(tCpa, MidpointRounding.AwayFromZero);
+
+            double SolveEntryS(double rangeM)
+            {
+                double r2 = rangeM * rangeM;
+                if (c <= r2) return 0.0;
+                if (a <= 1e-9 || b >= 0.0) return -1.0;
+                double disc = b * b - a * (c - r2);
+                if (disc < 0.0) return -1.0;
+                double t = (-b - Math.Sqrt(disc)) / a;
+                if (t < 0.0) return -1.0;
+                return Math.Round(t, 1, MidpointRounding.AwayFromZero);
+            }
+
+            rep.TimeToTorpedoS = SolveEntryS(250000.0);
+            rep.TimeToLaserS = SolveEntryS(150000.0);
+            rep.TimeToPdS = SolveEntryS(4000.0);
+            rep.EntersTorpedoRange = rep.TimeToTorpedoS >= 0.0;
+            rep.EntersLaserRange = rep.TimeToLaserS >= 0.0;
+            rep.EntersPdRange = rep.TimeToPdS >= 0.0;
+
+            rep.Verdict = rep.EntersPdRange
+                ? "point_blank_merge"
+                : rep.EntersLaserRange
+                    ? "laser_brawl"
+                    : rep.EntersTorpedoRange
+                        ? "torpedo_duel"
+                        : "no_intercept";
+            return rep;
+        }
     }
 }

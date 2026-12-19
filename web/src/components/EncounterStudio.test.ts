@@ -250,4 +250,68 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
     expect(scenarios[1]!.red).toHaveLength(6);
     expect(scenarios[1]!.blue).toHaveLength(6);
   });
+
+  it("applies space picket engagement vector presets and simulates weapon-range intercept envelopes", async () => {
+    let picketDoc: JsonValue = {
+      corvette: {
+        commander: "Picket",
+        organization: "Republic Customs",
+        hull_name: "Corvette",
+        unit: "tacsim.unit.corvette",
+        overlay: "tacsim.unit.corvette",
+        doctrine: "kirkwood_picket",
+        doctrine_sha256: "a".repeat(64),
+        pos_m: [-6000, 400, 0],
+        vel_mmps: [13800, 0, 0],
+      },
+      raider: {
+        commander: "Raider",
+        organization: "Kirkwood Corsairs",
+        hull_name: "Belt Raider",
+        unit: "tacsim.unit.raider_heavy",
+        overlay: "tacsim.unit.raider_heavy",
+        doctrine: "belt_raider",
+        doctrine_sha256: "b".repeat(64),
+        pos_m: [120000, 0, 0],
+        vel_mmps: [-20000, 0, 0],
+      },
+      interdictor: {
+        commander: "Interdictor",
+        organization: null,
+        hull_name: "Interdictor",
+        unit: "tacsim.unit.corvette",
+        overlay: "tacsim.unit.corvette_interdictor",
+        doctrine: "interdictor_patrol",
+        doctrine_sha256: "c".repeat(64),
+        pos_m: [18000, 0, 0],
+        vel_mmps: [-20000, 0, 0],
+      },
+      drone: { doctrine: "drone_mining", doctrine_sha256: "d".repeat(64) },
+    };
+
+    const { rerender } = render(CatalogStudio, {
+      props: {
+        documentJson: picketDoc,
+        catalog: emptyCatalog(),
+        onChange: (next: JsonValue) => {
+          picketDoc = next;
+        },
+      },
+    });
+
+    expect(screen.getByTestId("picket-engagement-sim").textContent).toContain("point blank merge");
+    expect(screen.getByTestId("picket-engagement-sim").textContent).toContain("3610.1s");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Long Intercept" }));
+    await rerender({
+      documentJson: picketDoc,
+      catalog: emptyCatalog(),
+      onChange: (next: JsonValue) => {
+        picketDoc = next;
+      },
+    });
+    expect(screen.getByTestId("picket-engagement-sim").textContent).toContain("laser brawl");
+    expect(screen.getByTestId("picket-engagement-sim").textContent).toContain("1257.2s");
+    expect(screen.getByTestId("picket-engagement-sim").textContent).toContain("3762s");
+  });
 });
