@@ -5,6 +5,8 @@
 // files a checked design exports. The rules are checked by the server
 // (`tacsim::design`, the `unit_design` invoke) and the look by the picture
 // module (`mush_pixel::design`); nothing here decides whether a design holds.
+import { newPackRegistrationSnippet } from "../content/store";
+import type { SubmitContentPrRequest } from "../content/workspace-pr";
 
 /** Any JSON value. */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -207,6 +209,26 @@ export function setWeapon(d: Draft, component: string, weapon: string): Draft {
   return n;
 }
 
+/** The draft with sensor component `component` fitting `sensor`. */
+export function setSensor(d: Draft, component: string, sensor: string): Draft {
+  const n = clone(d);
+  for (const c of componentsOf(n)) {
+    const role = c.role as JsonObject | undefined;
+    if (c.id === component && role?.kind === "sensor") role.sensor = sensor;
+  }
+  return n;
+}
+
+/** The draft with compute-core component `component` fitting `core`. */
+export function setCore(d: Draft, component: string, core: string): Draft {
+  const n = clone(d);
+  for (const c of componentsOf(n)) {
+    const role = c.role as JsonObject | undefined;
+    if (c.id === component && role?.kind === "core") role.core = core;
+  }
+  return n;
+}
+
 /** The draft with weapon component `component`'s short name `short` on its
  * look (empty removes it). */
 export function setWeaponName(d: Draft, component: string, short: string): Draft {
@@ -248,6 +270,28 @@ export function weaponComponents(d: Draft): { id: string; section: string; weapo
       id: String(c.id),
       section: String(c.section),
       weapon: String((c.role as JsonObject).weapon ?? ""),
+    }));
+}
+
+/** Every sensor component: its id, section and fitted sensor id. */
+export function sensorComponents(d: Draft): { id: string; section: string; sensor: string }[] {
+  return componentsOf(d)
+    .filter((c) => (c.role as JsonObject | undefined)?.kind === "sensor")
+    .map((c) => ({
+      id: String(c.id),
+      section: String(c.section),
+      sensor: String((c.role as JsonObject).sensor ?? ""),
+    }));
+}
+
+/** Every compute-core component: its id, section and fitted core id. */
+export function coreComponents(d: Draft): { id: string; section: string; core: string }[] {
+  return componentsOf(d)
+    .filter((c) => (c.role as JsonObject | undefined)?.kind === "core")
+    .map((c) => ({
+      id: String(c.id),
+      section: String(c.section),
+      core: String((c.role as JsonObject).core ?? ""),
     }));
 }
 
@@ -397,18 +441,110 @@ export interface ExportFile {
   text: string;
 }
 
+/** Normalized file stem for a designed unit (`crates/tacsim/content/units/<slug>.json`). */
+export function designSlug(d: Draft): string {
+  const raw = d.id.startsWith(DESIGN_PREFIX)
+    ? d.id.slice(DESIGN_PREFIX.length)
+    : d.id.startsWith(UNIT_PREFIX)
+      ? d.id.slice(UNIT_PREFIX.length)
+      : d.id;
+  return slugOf(raw) || "unnamed";
+}
+
 /** **The two files a checked design exports** (doc 31 D-31-8): the server's
  * finished rules pack for `crates/tacsim/content/units/` and the look for
  * `crates/mush-pixel/looks/`, as the tree formats JSON (two spaces, a
  * newline at the end). */
 export function exportFiles(d: Draft, pack: Json): ExportFile[] {
-  const slug = d.id.startsWith(DESIGN_PREFIX)
-    ? d.id.slice(DESIGN_PREFIX.length)
-    : d.id.startsWith(UNIT_PREFIX)
-      ? d.id.slice(UNIT_PREFIX.length)
-      : slugOf(d.id);
+  const slug = designSlug(d);
   return [
     { path: `crates/tacsim/content/units/${slug}.json`, text: `${JSON.stringify(pack, null, 2)}\n` },
     { path: `crates/mush-pixel/looks/${slug}.json`, text: `${JSON.stringify(d.look, null, 2)}\n` },
   ];
+}
+
+/** Summary of source-tree PR metadata, paths, files, and Rust registration snippet for a checked unit design. */
+export interface DesignPrSummary {
+  slug: string;
+  packId: string;
+  rulesPath: string;
+  lookPath: string;
+  registrationSnippet: string;
+  files: Array<{ path: string; content: string }>;
+  defaultBranchSlug: string;
+  defaultTitle: string;
+  defaultBody: string;
+}
+
+/** Build the paired rules-pack + look source-tree PR summary for a server-checked unit design. */
+export function buildDesignPrSummary(d: Draft, pack: Json): DesignPrSummary {
+  const slug = designSlug(d);
+  const exported = exportFiles(d, pack);
+  const rulesFile = exported[0]!;
+  const lookFile = exported[1]!;
+  const manifestObj =
+    pack && typeof pack === "object" && !Array.isArray(pack) && pack.manifest && typeof pack.manifest === "object" && !Array.isArray(pack.manifest)
+      ? (pack.manifest as JsonObject)
+      : null;
+  const packId =
+    manifestObj && typeof manifestObj.id === "string" && manifestObj.id.trim().length > 0
+      ? manifestObj.id.trim()
+      : `tacsim.pack.${slug}`;
+  const relRulesPath = `units/${slug}.json`;
+  const registrationSnippet = newPackRegistrationSnippet(packId, relRulesPath);
+  const label = typeof d.rules.label === "string" && d.rules.label.trim().length > 0 ? d.rules.label.trim() : slug;
+  const stats = figures(d);
+  const modelId = typeof d.look.model === "string" && d.look.model.trim().length > 0 ? d.look.model.trim() : "none";
+  const defaultBranchSlug = `unit-${slug.replace(/_/g, "-")}`;
+  const defaultTitle = `feat(content): add ${label} unit design`;
+  const defaultBody = [
+    `Authored in Unit Designer for \`${d.id}\` (pack \`${packId}\` v${d.version}).`,
+    "",
+    `- **Armor**: ${stats.armour} total across facets | **Internals**: ${stats.internals}`,
+    `- **Weapons**: ${stats.weapons.length > 0 ? stats.weapons.join(", ") : "none"} | **Model**: \`${modelId}\``,
+    `- **Files**: \`${rulesFile.path}\`, \`${lookFile.path}\``,
+    "",
+    "### Rust Pack Registration",
+    "```rust",
+    registrationSnippet,
+    "```",
+  ].join("\n");
+
+  return {
+    slug,
+    packId,
+    rulesPath: rulesFile.path,
+    lookPath: lookFile.path,
+    registrationSnippet,
+    files: [
+      { path: rulesFile.path, content: rulesFile.text },
+      { path: lookFile.path, content: lookFile.text },
+    ],
+    defaultBranchSlug,
+    defaultTitle,
+    defaultBody,
+  };
+}
+
+/** Build the `/api/content-studio/pr` request payload for a checked unit design. */
+export function buildDesignPrRequest(
+  d: Draft,
+  pack: Json,
+  opts: {
+    branchSlug?: string;
+    title?: string;
+    body?: string;
+    baseBranch?: string;
+    dryRun: boolean;
+  },
+): SubmitContentPrRequest {
+  const summary = buildDesignPrSummary(d, pack);
+  return {
+    branch_slug: opts.branchSlug?.trim() || summary.defaultBranchSlug,
+    title: opts.title?.trim() || summary.defaultTitle,
+    body: opts.body?.trim() || summary.defaultBody,
+    base_branch: opts.baseBranch?.trim() || "main",
+    dry_run: opts.dryRun,
+    files: summary.files,
+  };
 }

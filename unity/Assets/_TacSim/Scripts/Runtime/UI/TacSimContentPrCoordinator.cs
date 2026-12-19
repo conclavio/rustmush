@@ -414,6 +414,72 @@ namespace TacSim.UI
             return payload.ToPrettyJson() + "\n";
         }
 
+        /// <summary>
+        /// Build a paired `/api/content-studio/pr` payload containing both the unit rules pack
+        /// (`crates/tacsim/content/units/&lt;slug&gt;.json`) and unit look (`crates/mush-pixel/looks/&lt;slug&gt;.json`),
+        /// plus the D-34-5 Rust pack registration snippet (parity with web `buildDesignPrRequest`).
+        /// </summary>
+        public static JsonNode BuildPairedUnitAndLookPrPayload(
+            string unitId,
+            JsonNode unitPackDoc,
+            JsonNode lookDoc,
+            string branchSlug,
+            string title,
+            string body,
+            string baseBranch,
+            bool dryRun,
+            out string registrationSnippet)
+        {
+            string raw = (unitId ?? string.Empty).Trim();
+            if (raw.StartsWith("tacsim.unit.design.", StringComparison.Ordinal))
+                raw = raw.Substring("tacsim.unit.design.".Length);
+            else if (raw.StartsWith("tacsim.unit.", StringComparison.Ordinal))
+                raw = raw.Substring("tacsim.unit.".Length);
+            string slug = TacSimStationLayoutModel.SlugifyToken(raw, "unnamed");
+
+            string packId = unitPackDoc != null && unitPackDoc.IsObject && unitPackDoc["manifest"].IsObject
+                ? unitPackDoc["manifest"].Str("id", string.Empty)
+                : string.Empty;
+            if (string.IsNullOrWhiteSpace(packId))
+                packId = "tacsim.pack." + slug;
+
+            string relRulesPath = $"units/{slug}.json";
+            string fullRulesPath = "crates/tacsim/content/" + relRulesPath;
+            string fullLookPath = $"crates/mush-pixel/looks/{slug}.json";
+            registrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, relRulesPath);
+
+            string cleanSlug = string.IsNullOrWhiteSpace(branchSlug) ? "unit-" + slug.Replace('_', '-') : branchSlug.Trim();
+            string cleanTitle = string.IsNullOrWhiteSpace(title) ? $"feat(content): add {slug} unit design" : title.Trim();
+            string cleanBody = string.IsNullOrWhiteSpace(body)
+                ? $"Authored unit design `{unitId}` (`{fullRulesPath}` + `{fullLookPath}`).\n\n```rust\n{registrationSnippet}\n```"
+                : body.Trim();
+
+            var req = JsonNode.NewObject();
+            req["branch_slug"] = JsonNode.FromString(cleanSlug);
+            req["title"] = JsonNode.FromString(cleanTitle);
+            req["body"] = JsonNode.FromString(cleanBody);
+            req["base_branch"] = JsonNode.FromString(string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim());
+            req["dry_run"] = JsonNode.FromBool(dryRun);
+
+            var filesArr = JsonNode.NewArray();
+            if (unitPackDoc != null)
+            {
+                var rulesItem = JsonNode.NewObject();
+                rulesItem["path"] = JsonNode.FromString(fullRulesPath);
+                rulesItem["content"] = JsonNode.FromString(FormatStagedFileContent(fullRulesPath, unitPackDoc));
+                filesArr.Add(rulesItem);
+            }
+            if (lookDoc != null)
+            {
+                var lookItem = JsonNode.NewObject();
+                lookItem["path"] = JsonNode.FromString(fullLookPath);
+                lookItem["content"] = JsonNode.FromString(FormatStagedFileContent(fullLookPath, lookDoc));
+                filesArr.Add(lookItem);
+            }
+            req["files"] = filesArr;
+            return req;
+        }
+
         public static List<(string id, string repoPath, string snippet)> BuildNewPackRegistrationSummary(
             IReadOnlyList<StagedContentFile> files)
         {

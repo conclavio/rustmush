@@ -8,6 +8,10 @@
   import { onMount } from "svelte";
   import type { GameApp } from "$lib/game.svelte";
   import {
+    buildDesignPrRequest,
+    buildDesignPrSummary,
+    coreComponents,
+    cores,
     type Draft,
     draftFrom,
     exportFiles,
@@ -18,12 +22,16 @@
     rename,
     saveDraft,
     sections,
+    sensorComponents,
+    sensors,
+    setCore,
     setDollRows,
     setFacetArmor,
     setInternals,
     setLabel,
     setMaxSpeed,
     setModel,
+    setSensor,
     setShort,
     setWeapon,
     setWeaponName,
@@ -34,13 +42,26 @@
     type Json,
   } from "$lib/designer/unit-designer";
   import { UnitDesignRpc } from "$lib/designer/rpc";
+  import {
+    buildOfflinePrBundle,
+    submitContentPr,
+    type SubmitContentPrResponse,
+  } from "$lib/content/workspace-pr";
   import { localCapable, pixelModule } from "$lib/pixel/local";
   import type { LookCheck, PixelModule } from "$lib/pixel/wasm";
 
-  let { app }: { app: GameApp } = $props();
+  let {
+    app,
+    submitPrFn = submitContentPr,
+  }: {
+    app: GameApp;
+    submitPrFn?: typeof submitContentPr;
+  } = $props();
 
   const TEMPLATES = templates();
   const WEAPONS = weapons();
+  const SENSORS = sensors();
+  const CORES = cores();
   const MODELS = models();
 
   const storage = typeof localStorage === "undefined" ? null : localStorage;
@@ -63,6 +84,17 @@
   let published = $state("");
   let hitSection = $state<string | null>(null);
 
+  let prOpen = $state(false);
+  let prBranchSlug = $state("");
+  let prBaseBranch = $state("main");
+  let prTitle = $state("");
+  let prBody = $state("");
+  let prToken = $state("");
+  let prBusy = $state(false);
+  let prError = $state("");
+  let prStatus = $state("");
+  let prResponse = $state<SubmitContentPrResponse | null>(null);
+
   let facing = $state("front_right");
   let view = $state<"fp" | "iso">("fp");
   let pose = $state(0);
@@ -75,6 +107,10 @@
   const mine = $derived(draft ? figures(draft) : null);
   const theirs = $derived(template ? figures(draftFrom(template, "t")) : null);
   const hit = $derived(draft && hitSection ? testHit(draft, hitSection) : []);
+  const canExportOrPr = $derived(
+    checkedPack !== null && refusals.length === 0 && lookCheck.refusals.length === 0,
+  );
+  const prSummary = $derived(draft && checkedPack !== null ? buildDesignPrSummary(draft, checkedPack) : null);
   const dollRows = $derived(
     draft && draft.look.doll && Array.isArray((draft.look.doll as Record<string, Json>).rows)
       ? ((draft.look.doll as Record<string, Json>).rows as string[])
@@ -126,6 +162,9 @@
     canRedo = history.canRedo;
     checkedPack = null;
     refusals = [];
+    prResponse = null;
+    prError = "";
+    prStatus = "";
     saveDraft(storage, next);
   }
 
@@ -170,6 +209,15 @@
     }
     refusals = answer.refusals;
     checkedPack = answer.pack;
+    prResponse = null;
+    prError = "";
+    prStatus = "";
+    if (answer.pack !== null && draft) {
+      const nextSummary = buildDesignPrSummary(draft, answer.pack);
+      prBranchSlug = nextSummary.defaultBranchSlug;
+      prTitle = nextSummary.defaultTitle;
+      prBody = nextSummary.defaultBody;
+    }
   }
 
   /** **Publish** (doc 31 cut UD.3): the server checks again and keeps the
@@ -209,6 +257,84 @@
     }
   }
 
+  function togglePrPanel(): void {
+    prOpen = !prOpen;
+    if (prOpen && prSummary) {
+      if (!prBranchSlug.trim()) prBranchSlug = prSummary.defaultBranchSlug;
+      if (!prTitle.trim()) prTitle = prSummary.defaultTitle;
+      if (!prBody.trim()) prBody = prSummary.defaultBody;
+    }
+  }
+
+  async function submitDesignPr(dryRun: boolean): Promise<void> {
+    if (!draft || checkedPack === null) return;
+    prBusy = true;
+    prError = "";
+    prStatus = "";
+    const payload = buildDesignPrRequest(draft, checkedPack, {
+      branchSlug: prBranchSlug,
+      title: prTitle,
+      body: prBody,
+      baseBranch: prBaseBranch,
+      dryRun,
+    });
+    const res = await submitPrFn(prToken, payload);
+    prBusy = false;
+    if (!res.ok) {
+      prError = res.error;
+      prResponse = null;
+      return;
+    }
+    prResponse = res.data;
+    prStatus = dryRun
+      ? `Dry-run validated ${res.data.files_changed.length} file(s) against ${res.data.base_branch}.`
+      : res.data.pr_url
+        ? `Opened PR: ${res.data.pr_url}`
+        : `Created local branch ${res.data.branch} (${res.data.files_changed.length} file(s)).`;
+  }
+
+  function downloadPrBundle(): void {
+    if (!prSummary) return;
+    const { bundleJson } = buildOfflinePrBundle(prSummary.files, {
+      branchSlug: prBranchSlug || prSummary.defaultBranchSlug,
+      title: prTitle || prSummary.defaultTitle,
+      body: prBody || prSummary.defaultBody,
+      baseBranch: prBaseBranch || "main",
+    });
+    const blob = new Blob([bundleJson], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "content-studio-pr-bundle.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    prStatus = "Downloaded content-studio-pr-bundle.json.";
+  }
+
+  async function copyPrCommands(): Promise<void> {
+    if (!prSummary) return;
+    const { applyScript } = buildOfflinePrBundle(prSummary.files, {
+      branchSlug: prBranchSlug || prSummary.defaultBranchSlug,
+      title: prTitle || prSummary.defaultTitle,
+      body: prBody || prSummary.defaultBody,
+      baseBranch: prBaseBranch || "main",
+    });
+    try {
+      await navigator.clipboard?.writeText(applyScript);
+      prStatus = "Copied git and PR commands to clipboard.";
+    } catch {
+      prStatus = "Clipboard unavailable; download the PR bundle instead.";
+    }
+  }
+
+  async function copyText(text: string, label: string): Promise<void> {
+    try {
+      await navigator.clipboard?.writeText(text);
+      prStatus = `Copied ${label} to clipboard.`;
+    } catch {
+      prStatus = `Clipboard unavailable for ${label}.`;
+    }
+  }
+
   function num(e: Event): number {
     return Number((e.currentTarget as HTMLInputElement).value);
   }
@@ -238,14 +364,78 @@
     <button
       type="button"
       onclick={download}
-      disabled={checkedPack === null || refusals.length > 0 || lookCheck.refusals.length > 0}
+      disabled={!canExportOrPr}
     >Export</button>
     <button
       type="button"
+      onclick={togglePrPanel}
+      disabled={!canExportOrPr}
+      aria-expanded={prOpen}
+    >{prOpen ? "Hide Source-Tree PR" : "Source-Tree PR"}</button>
+    <button
+      type="button"
       onclick={publish}
-      disabled={publishing || checkedPack === null || refusals.length > 0 || lookCheck.refusals.length > 0}
+      disabled={publishing || !canExportOrPr}
     >{publishing ? "Publishing…" : "Publish"}</button>
   </div>
+
+  {#if prOpen && prSummary}
+    <section class="pane pr-panel" aria-label="Source-Tree PR">
+      <div class="pr-head">
+        <h3>Source-Tree PR Coordinator ({prSummary.slug})</h3>
+        <span class="muted">Files: <code>{prSummary.rulesPath}</code>, <code>{prSummary.lookPath}</code></span>
+      </div>
+      <div class="pr-grid">
+        <label class="field">Branch slug <input bind:value={prBranchSlug} aria-label="PR branch slug" /></label>
+        <label class="field">Base branch <input bind:value={prBaseBranch} aria-label="PR base branch" /></label>
+        <label class="field">PR title <input bind:value={prTitle} aria-label="PR title" /></label>
+        <label class="field">PR token <input type="password" bind:value={prToken} aria-label="PR bearer token" placeholder="Bearer token" /></label>
+      </div>
+      <label class="field pr-body-field">PR description
+        <textarea rows="4" bind:value={prBody} aria-label="PR description"></textarea>
+      </label>
+      <div class="pr-actions">
+        <button type="button" onclick={() => submitDesignPr(true)} disabled={prBusy}>
+          {prBusy ? "Working…" : "Dry-Run Diff"}
+        </button>
+        <button type="button" onclick={() => submitDesignPr(false)} disabled={prBusy}>
+          {prBusy ? "Working…" : "Create Branch & Open PR"}
+        </button>
+        <button type="button" onclick={downloadPrBundle}>Download PR Bundle</button>
+        <button type="button" onclick={copyPrCommands}>Copy PR Commands</button>
+        <button type="button" onclick={() => copyText(prSummary.registrationSnippet, "Rust registration snippet")}>
+          Copy Rust Snippet
+        </button>
+      </div>
+      {#if prError}<p class="refusal">{prError}</p>{/if}
+      {#if prStatus}<p class="ok">{prStatus}</p>{/if}
+      {#if prResponse}
+        <div class="pr-result">
+          <p class="ok">
+            Branch <code>{prResponse.branch}</code> on <code>{prResponse.base_branch}</code>
+            ({prResponse.files_changed.length} file(s))
+            {#if prResponse.pr_url}
+              — <a href={prResponse.pr_url} target="_blank" rel="noreferrer">{prResponse.pr_url}</a>
+            {/if}
+          </p>
+          {#if prResponse.next_command}
+            <pre class="code-box">{prResponse.next_command}</pre>
+          {/if}
+          {#if prResponse.diff}
+            <div class="pr-diff-head">
+              <strong>Server Git Diff{prResponse.diff_truncated ? " (truncated)" : ""}</strong>
+              <button type="button" onclick={() => copyText(prResponse!.diff, "server diff")}>Copy Server Diff</button>
+            </div>
+            <pre class="code-box">{prResponse.diff}</pre>
+          {/if}
+        </div>
+      {/if}
+      <details class="reg-details" open>
+        <summary>Rust Pack Registration Snippet ({prSummary.packId})</summary>
+        <pre class="code-box">{prSummary.registrationSnippet}</pre>
+      </details>
+    </section>
+  {/if}
 
   {#if draft}
     <div class="panes">
@@ -336,6 +526,50 @@
             {/each}
           </tbody>
         </table>
+        {#if sensorComponents(draft).length > 0}
+          <table class="grid">
+            <thead><tr><th>Sensor</th><th>On</th><th>Fits</th></tr></thead>
+            <tbody>
+              {#each sensorComponents(draft) as s (s.id)}
+                <tr>
+                  <td>{s.id}</td>
+                  <td>{s.section}</td>
+                  <td>
+                    <select
+                      aria-label={`Sensor ${s.id}`}
+                      value={s.sensor}
+                      onchange={(e) => edit(setSensor(draft!, s.id, (e.currentTarget as HTMLSelectElement).value))}
+                    >
+                      {#each SENSORS as x (x.id)}<option value={x.id}>{x.label}</option>{/each}
+                    </select>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+        {#if coreComponents(draft).length > 0}
+          <table class="grid">
+            <thead><tr><th>Core</th><th>On</th><th>Fits</th></tr></thead>
+            <tbody>
+              {#each coreComponents(draft) as c (c.id)}
+                <tr>
+                  <td>{c.id}</td>
+                  <td>{c.section}</td>
+                  <td>
+                    <select
+                      aria-label={`Core ${c.id}`}
+                      value={c.core}
+                      onchange={(e) => edit(setCore(draft!, c.id, (e.currentTarget as HTMLSelectElement).value))}
+                    >
+                      {#each CORES as x (x.id)}<option value={x.id}>{x.label}</option>{/each}
+                    </select>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
       </section>
 
       <section class="pane" aria-label="Look">
@@ -549,5 +783,52 @@
   .ok {
     color: var(--ok, #5a5);
     margin: 0;
+  }
+  .pr-panel {
+    gap: 0.45rem;
+  }
+  .pr-head,
+  .pr-diff-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .pr-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: 0.4rem;
+  }
+  .pr-body-field {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .pr-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .pr-result {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .code-box {
+    margin: 0;
+    padding: 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg-input);
+    font-family: var(--font-mono, monospace);
+    font-size: 0.72rem;
+    white-space: pre-wrap;
+    overflow-x: auto;
+    max-height: 16rem;
+  }
+  .reg-details summary {
+    cursor: pointer;
+    color: var(--fg-muted);
+    margin-bottom: 0.25rem;
   }
 </style>

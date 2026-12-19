@@ -101,4 +101,87 @@ describe("UnitDesignerStudio (doc 31 cut UD.2)", () => {
     await fireEvent.click(part);
     expect(screen.getByText("turret destroyed:")).toBeTruthy();
   });
+
+  it("edits sensors and cores and coordinates paired unit+look source-tree PRs", async () => {
+    localStorage.clear();
+    const checkedPack = { manifest: { id: "tacsim.pack.new_design" }, entries: {} };
+    const { app } = fakeApp({ status: "checked", refusals: [], pack: checkedPack });
+    const submitted: Array<{ token: string; dryRun: boolean; paths: string[] }> = [];
+    const submitPrFn = async (
+      token: string,
+      payload: {
+        branch_slug: string;
+        title: string;
+        body: string;
+        base_branch?: string;
+        dry_run: boolean;
+        files: Array<{ path: string; content: string }>;
+      },
+    ) => {
+      submitted.push({ token, dryRun: payload.dry_run, paths: payload.files.map((f) => f.path) });
+      return {
+        ok: true as const,
+        data: {
+          ok: true,
+          dry_run: payload.dry_run,
+          branch: `content-studio/${payload.branch_slug}`,
+          base_branch: payload.base_branch ?? "main",
+          base_sha: "abc1234",
+          commit_sha: payload.dry_run ? null : "def5678",
+          files_changed: payload.files.map((f) => f.path),
+          diff: "+++ b/crates/tacsim/content/units/new_design.json\n+  \"manifest\": {}",
+          diff_truncated: false,
+          pushed: !payload.dry_run,
+          pr_url: payload.dry_run ? null : "https://github.com/conclavio/rustmush/pull/9999",
+          next_command: "git push -u origin content-studio/unit-new-design",
+        },
+      };
+    };
+
+    render(UnitDesignerStudio, { props: { app, submitPrFn } });
+
+    // Swap sensor and core components directly in Rules pane
+    const sensorSelect = screen.getByLabelText("Sensor visual_sensor") as HTMLSelectElement;
+    const coreSelect = screen.getByLabelText("Core core") as HTMLSelectElement;
+    await fireEvent.change(sensorSelect, { target: { value: "tacsim.sensor.thermal_mk1" } });
+    await fireEvent.change(coreSelect, { target: { value: "tacsim.core.command" } });
+    expect(sensorSelect.value).toBe("tacsim.sensor.thermal_mk1");
+    expect(coreSelect.value).toBe("tacsim.core.command");
+
+    // Source-Tree PR starts disabled until server check succeeds
+    const prToggle = screen.getByRole("button", { name: "Source-Tree PR" });
+    expect(prToggle.hasAttribute("disabled")).toBe(true);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Check on server" }));
+    await tick();
+    await new Promise((r) => setTimeout(r, 0));
+    await tick();
+    expect(prToggle.hasAttribute("disabled")).toBe(false);
+
+    await fireEvent.click(prToggle);
+    expect(screen.getByRole("region", { name: "Source-Tree PR" })).toBeTruthy();
+    expect(screen.getByText(/Rust Pack Registration Snippet/)).toBeTruthy();
+
+    await fireEvent.input(screen.getByLabelText("PR bearer token"), { target: { value: "secret-tok" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Dry-Run Diff" }));
+    await tick();
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]).toEqual({
+      token: "secret-tok",
+      dryRun: true,
+      paths: [
+        "crates/tacsim/content/units/new_design.json",
+        "crates/mush-pixel/looks/new_design.json",
+      ],
+    });
+    expect(screen.getByText(/Server Git Diff/)).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Create Branch & Open PR" }));
+    await tick();
+    expect(submitted).toHaveLength(2);
+    expect(submitted[1]!.dryRun).toBe(false);
+    expect(
+      screen.getByRole("link", { name: "https://github.com/conclavio/rustmush/pull/9999" }),
+    ).toBeTruthy();
+  });
 });

@@ -715,6 +715,48 @@ namespace TacSim.UI
             return next;
         }
 
+        public static JsonNode UpdateComponentRef(JsonNode doc, int index, string newRefId)
+        {
+            if (doc == null || !doc.IsObject || index < 0 || string.IsNullOrWhiteSpace(newRefId)) return doc;
+            var next = doc.Clone();
+            if (!TryFindUnitDef(next, out _, out JsonNode def)) return doc;
+            var comps = def["components"].AsArray();
+            if (comps == null || index >= comps.Count || !comps[index].IsObject) return doc;
+            var role = comps[index]["role"];
+            if (!role.IsObject) return doc;
+
+            string clean = newRefId.Trim();
+            string kind = role.Str("kind", string.Empty);
+            if (kind == "weapon" || role.ContainsKey("weapon"))
+            {
+                role["weapon"] = JsonNode.FromString(clean);
+                if (clean == "tacsim.weapon.laser_mk1")
+                {
+                    if (!def.ContainsKey("heat_max") || def.Int("heat_max", 0) <= 0)
+                        def["heat_max"] = JsonNode.FromLong(100);
+                    if (!def.ContainsKey("heat_dissipation_per_s") || def.Int("heat_dissipation_per_s", 0) <= 0)
+                        def["heat_dissipation_per_s"] = JsonNode.FromLong(10);
+                }
+            }
+            else if (kind == "sensor" || role.ContainsKey("sensor"))
+            {
+                role["sensor"] = JsonNode.FromString(clean);
+            }
+            else if (kind == "core" || role.ContainsKey("core"))
+            {
+                role["core"] = JsonNode.FromString(clean);
+            }
+            else if (kind == "power" || role.ContainsKey("plant"))
+            {
+                role["plant"] = JsonNode.FromString(clean);
+            }
+            else
+            {
+                return doc;
+            }
+            return next;
+        }
+
         public static JsonNode UpdateUnitIdentity(
             JsonNode doc,
             string label = null,
