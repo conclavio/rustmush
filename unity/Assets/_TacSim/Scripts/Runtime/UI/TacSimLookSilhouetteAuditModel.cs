@@ -112,12 +112,17 @@ namespace TacSim.UI
                 }
                 else if (matched.SizeWidthCm > 0 && matched.SizeHeightCm > 0 && doc["size_cm"].IsArray && doc["size_cm"].Count >= 2)
                 {
-                    double w = doc["size_cm"][0].AsDouble();
-                    double h = doc["size_cm"][1].AsDouble();
-                    double wDrift = Math.Abs(w - matched.SizeWidthCm) / matched.SizeWidthCm;
-                    double hDrift = Math.Abs(h - matched.SizeHeightCm) / matched.SizeHeightCm;
-                    if (wDrift > 0.25 || hDrift > 0.25)
-                        AddFinding(rep, "warn", "MODEL_SIZE_MISMATCH", $"Look dimensions differ >25% from baked model '{modelId}'.");
+                    long lw = Math.Max(0L, doc["size_cm"][0].AsLong());
+                    long lh = Math.Max(0L, doc["size_cm"][1].AsLong());
+                    long mw = matched.SizeWidthCm;
+                    long mh = matched.SizeHeightCm;
+                    if (lw > 0 && lh > 0)
+                    {
+                        bool heightRefused = Math.Abs(mh - lh) * 50L > lh;
+                        bool widthRefused = mw * 2L < lw || mw > lw * 2L;
+                        if (heightRefused || widthRefused)
+                            AddFinding(rep, "error", "MODEL_SIZE_MISMATCH", $"Look dimensions ({lw}x{lh} cm) violate canonical model bounds for '{modelId}' ({mw}x{mh} cm; height within 2%, width within 0.5x-2x).");
+                    }
                 }
             }
 
@@ -232,7 +237,7 @@ namespace TacSim.UI
                 var rows = ExtractStrings(doll["rows"]);
                 int h = rows.Count;
                 int w = MaxRowWidth(rows);
-                if (w > 0 && h > 0 && TryCenterGrid(rows, w, h, out var centered))
+                if (w > 0 && h > 0 && TryCenterGrid(rows, w, h, out var centered, out _, out _))
                 {
                     doll["rows"] = ToJsonStringArray(centered);
                     fixedCount++;
@@ -250,24 +255,40 @@ namespace TacSim.UI
                     {
                         var fm = kv.Value;
                         if (!fm.IsObject) continue;
-                        if (fm["still"].IsArray && TryCenterGrid(ExtractStrings(fm["still"]), sW, sH, out var cStill))
+                        if (fm["still"].IsArray && TryCenterGrid(ExtractStrings(fm["still"]), sW, sH, out var cStill, out int dx, out int dy))
                         {
                             fm["still"] = ToJsonStringArray(cStill);
                             fixedCount++;
+                            if (fm["muzzles"].IsObject)
+                            {
+                                foreach (var mkv in fm["muzzles"].AsObject())
+                                {
+                                    var pair = mkv.Value.AsArray();
+                                    if (pair != null && pair.Count >= 2)
+                                    {
+                                        int mx = Math.Max(0, Math.Min(sW - 1, pair[0].AsInt(0) + dx));
+                                        int my = Math.Max(0, Math.Min(sH - 1, pair[1].AsInt(0) + dy));
+                                        var shifted = JsonNode.NewArray();
+                                        shifted.Add(JsonNode.FromLong(mx));
+                                        shifted.Add(JsonNode.FromLong(my));
+                                        fm["muzzles"][mkv.Key] = shifted;
+                                    }
+                                }
+                            }
                         }
                         if (fm["moving"].IsArray)
                         {
                             var mov = fm["moving"].AsArray();
                             for (int i = 0; i < mov.Count; i++)
                             {
-                                if (mov[i].IsArray && TryCenterGrid(ExtractStrings(mov[i]), sW, sH, out var cMov))
+                                if (mov[i].IsArray && TryCenterGrid(ExtractStrings(mov[i]), sW, sH, out var cMov, out _, out _))
                                 {
                                     mov[i] = ToJsonStringArray(cMov);
                                     fixedCount++;
                                 }
                             }
                         }
-                        if (fm["wreck"].IsArray && TryCenterGrid(ExtractStrings(fm["wreck"]), sW, sH, out var cWreck))
+                        if (fm["wreck"].IsArray && TryCenterGrid(ExtractStrings(fm["wreck"]), sW, sH, out var cWreck, out _, out _))
                         {
                             fm["wreck"] = ToJsonStringArray(cWreck);
                             fixedCount++;
@@ -276,6 +297,30 @@ namespace TacSim.UI
                 }
             }
 
+            return next;
+        }
+
+        public static JsonNode SyncLookSizeToModel(JsonNode doc, IReadOnlyList<StudioModelCatalogEntry> models, out bool changed)
+        {
+            changed = false;
+            if (doc == null || !doc.IsObject || models == null || models.Count == 0) return doc;
+            string modelId = doc.Str("model", string.Empty).Trim();
+            if (string.IsNullOrEmpty(modelId)) return doc;
+            StudioModelCatalogEntry matched = null;
+            for (int i = 0; i < models.Count; i++)
+            {
+                if (string.Equals(models[i].Id, modelId, StringComparison.Ordinal)) { matched = models[i]; break; }
+            }
+            if (matched == null || matched.SizeWidthCm <= 0 || matched.SizeHeightCm <= 0) return doc;
+            var cur = doc["size_cm"].AsArray();
+            if (cur != null && cur.Count >= 2 && cur[0].AsInt() == matched.SizeWidthCm && cur[1].AsInt() == matched.SizeHeightCm)
+                return doc;
+            var next = doc.Clone();
+            var sz = JsonNode.NewArray();
+            sz.Add(JsonNode.FromLong(matched.SizeWidthCm));
+            sz.Add(JsonNode.FromLong(matched.SizeHeightCm));
+            next["size_cm"] = sz;
+            changed = true;
             return next;
         }
 
@@ -353,15 +398,17 @@ namespace TacSim.UI
             };
         }
 
-        private static bool TryCenterGrid(List<string> rows, int w, int h, out List<string> centered)
+        private static bool TryCenterGrid(List<string> rows, int w, int h, out List<string> centered, out int dx, out int dy)
         {
             centered = null;
+            dx = 0;
+            dy = 0;
             var g = AnalyzeGrid(rows, w, h);
             if (g.Opaque == 0) return false;
-            int dx = -g.OffsetX;
-            int dy = -g.OffsetY;
+            dx = -g.OffsetX;
+            dy = -g.OffsetY;
             if (dx == 0 && dy == 0) return false;
-            if (g.MinX + dx < 0 || g.MaxX + dx >= w || g.MinY + dy < 0 || g.MaxY + dy >= h) return false;
+            if (g.MinX + dx < 0 || g.MaxX + dx >= w || g.MinY + dy < 0 || g.MaxY + dy >= h) { dx = 0; dy = 0; return false; }
 
             var grid = new char[h, w];
             for (int y = 0; y < h; y++)

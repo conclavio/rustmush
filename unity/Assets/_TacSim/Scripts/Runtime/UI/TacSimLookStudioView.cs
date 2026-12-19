@@ -364,6 +364,20 @@ namespace TacSim.UI
             _onMutateDoc?.Invoke(centered, $"Auto-centered {fixedCount} frame(s).");
         }
 
+        public bool TriggerSyncModelSize()
+        {
+            if (_activeDoc == null || _catalog == null) return false;
+            var snapped = TacSimLookSilhouetteAuditModel.SyncLookSizeToModel(_activeDoc, _catalog.Models, out bool changed);
+            if (!changed) return false;
+            _activeDoc = snapped;
+            _look = TacSimLookStudioModel.Parse(snapped);
+            _sheet = TacSimSpriteSheetModel.Parse(snapped);
+            RebuildGrid();
+            RenderSummary();
+            _onMutateDoc?.Invoke(snapped, "Snapped look size_cm to assigned baked model dimensions.");
+            return true;
+        }
+
         private void Commit(string message)
         {
             if (_look == null) return;

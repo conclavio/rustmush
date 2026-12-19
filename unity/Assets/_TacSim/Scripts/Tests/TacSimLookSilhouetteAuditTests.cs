@@ -55,5 +55,53 @@ namespace TacSim.Tests
             Assert.That(after.Findings.Exists(f => f.Code == "OFF_CENTER_DOLL"), Is.False);
             Assert.That(after.Findings.Exists(f => f.Code == "OFF_CENTER_SPRITE"), Is.False);
         }
+
+        [Test]
+        public void LookSilhouetteAudit_EnforcesCanonical2PctHeightAndHalfToDoubleWidth_AndShiftsMuzzles()
+        {
+            var models = new[]
+            {
+                new StudioModelCatalogEntry { Id = "mc.lt.fox_biped", SizeWidthCm = 963, SizeHeightCm = 1100, AssetPack = "Mechs" }
+            };
+            var shippedBiped = JsonNode.Parse(@"{
+                ""id"": ""biped"", ""label"": ""Biped"", ""short"": ""BP"",
+                ""model"": ""mc.lt.fox_biped"", ""size_cm"": [520, 1100],
+                ""units"": [""tacsim.unit.biped_mk1""]
+            }");
+            Assert.AreEqual(0, TacSimLookSilhouetteAuditModel.Audit(shippedBiped, models).Findings.Count);
+
+            var tallMismatch = JsonNode.Parse(@"{
+                ""id"": ""biped"", ""label"": ""Biped"", ""short"": ""BP"",
+                ""model"": ""mc.lt.fox_biped"", ""size_cm"": [520, 1160],
+                ""units"": [""tacsim.unit.biped_mk1""]
+            }");
+            var bad = TacSimLookSilhouetteAuditModel.Audit(tallMismatch, models);
+            Assert.IsTrue(bad.Findings.Exists(f => f.Code == "MODEL_SIZE_MISMATCH" && f.Severity == "error"));
+
+            var snapped = TacSimLookSilhouetteAuditModel.SyncLookSizeToModel(tallMismatch, models, out bool changed);
+            Assert.IsTrue(changed);
+            Assert.AreEqual(0, TacSimLookSilhouetteAuditModel.Audit(snapped, models).Findings.Count);
+
+            var spriteDoc = JsonNode.Parse(@"{
+                ""id"": ""muzzle_test"", ""label"": ""Muzzle Test"", ""short"": ""MT"",
+                ""size_cm"": [400, 200], ""units"": [""tacsim.unit.line_tank""],
+                ""sprites"": {
+                    ""size"": [8, 8], ""anchor"": [4, 7],
+                    ""palette"": { ""t"": ""team"", ""k"": ""black"" },
+                    ""facings"": {
+                        ""front"": {
+                            ""still"": [""tk......"",""kt......"",""........"",""........"",""........"",""........"",""........"",""........""],
+                            ""moving"": [],
+                            ""muzzles"": { ""cannon"": [1, 0] }
+                        }
+                    }
+                }
+            }");
+            var centered = TacSimLookSilhouetteAuditModel.AutoCenterLookFrames(spriteDoc, out int fixedCount);
+            Assert.GreaterOrEqual(fixedCount, 1);
+            var muzzle = centered["sprites"]["facings"]["front"]["muzzles"]["cannon"];
+            Assert.AreEqual(4, muzzle[0].AsInt());
+            Assert.AreEqual(3, muzzle[1].AsInt());
+        }
     }
 }
