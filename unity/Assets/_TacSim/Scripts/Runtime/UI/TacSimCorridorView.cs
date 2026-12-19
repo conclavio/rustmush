@@ -53,6 +53,7 @@ namespace TacSim.UI
         public StudioOuterBodiesReport LastOuterBodiesReport { get; private set; }
         public StudioOuterBodiesAuditReport LastOuterBodiesAudit { get; private set; }
         public StudioOptimalTransitWindow LastOuterBodiesWindow { get; private set; }
+        public StudioOuterTransferMatrixReport LastOuterTransferMatrix { get; private set; }
         public StudioPortStorefrontEconomicsReport LastStorefrontEconomics { get; private set; }
         public StudioCorridorVoyageReport LastVoyageReport { get; private set; }
         public StudioCorridorNetworkAuditReport LastNetworkAudit { get; private set; }
@@ -304,6 +305,7 @@ namespace TacSim.UI
                 LastOuterBodiesReport = null;
                 LastOuterBodiesAudit = null;
                 LastOuterBodiesWindow = null;
+                LastOuterTransferMatrix = null;
                 LastRegionBiomeAudit = null;
                 RenderRelayNetwork(relayDef);
                 return;
@@ -314,6 +316,7 @@ namespace TacSim.UI
                 LastOuterBodiesReport = null;
                 LastOuterBodiesAudit = null;
                 LastOuterBodiesWindow = null;
+                LastOuterTransferMatrix = null;
                 RenderRegionBiome(regionId, regionDef);
                 return;
             }
@@ -527,9 +530,20 @@ namespace TacSim.UI
             LastOuterBodiesReport = report;
             LastOuterBodiesAudit = TacSimOuterBodiesModel.AuditOuterBodies(_doc);
             LastOuterBodiesWindow = null;
+            LastOuterTransferMatrix = report.Bodies.Count >= 2
+                ? TacSimOuterBodiesModel.ComputeOuterTransferMatrix(
+                    _doc,
+                    string.IsNullOrEmpty(_selectedEntryId) ? report.Bodies[0].Id : _selectedEntryId,
+                    0.0,
+                    500.0)
+                : null;
             _headerText.text = $"Outer Bodies Orbital Ephemeris  ({report.PlanetCount} planets, {report.MoonCount} moons, {report.ClusterCount} clusters)";
             var tel = new StringBuilder();
             tel.Append($"Bodies: {report.Bodies.Count}  |  Frontier Clusters: {report.FrontierClusterCount}  |  Health: {LastOuterBodiesAudit.HealthScore}%");
+            if (LastOuterTransferMatrix != null)
+            {
+                tel.Append($"  |  Reachable: {LastOuterTransferMatrix.WithinDrayTankCount}/{LastOuterTransferMatrix.TotalDestinations} on 80t tank");
+            }
             if (report.Bodies.Count >= 2)
             {
                 var byId = TacSimOuterBodiesModel.IndexBodiesById(report.Bodies);
@@ -592,6 +606,16 @@ namespace TacSim.UI
             var next = TacSimOuterBodiesModel.AddOuterBody(_doc, out string createdId, preferredId, outerKind, parent, orbitAu);
             if (string.IsNullOrEmpty(createdId)) return string.Empty;
             _onCommitDoc?.Invoke(next, $"Added outer body {createdId} ({outerKind}).");
+            _onSelectEntry?.Invoke(createdId);
+            return createdId;
+        }
+
+        public string TriggerStampOuterBodyPreset(string presetId)
+        {
+            if (_doc == null) return string.Empty;
+            var next = TacSimOuterBodiesModel.StampOuterBodyPreset(_doc, presetId, out string createdId);
+            if (string.IsNullOrEmpty(createdId)) return string.Empty;
+            _onCommitDoc?.Invoke(next, $"Stamped outer body preset {presetId} as {createdId}.");
             _onSelectEntry?.Invoke(createdId);
             return createdId;
         }

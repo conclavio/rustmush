@@ -46,6 +46,12 @@ import {
 } from "./npc-dialogue-sim";
 import { createQuestFromTemplate } from "./quest-editor";
 import { auditQuestPack } from "./quest-integrity-audit";
+import {
+  auditOuterBodiesPack,
+  computeOuterTransferMatrix,
+  stampOuterBodyPreset,
+  type OuterBodyPresetId,
+} from "./outer-bodies-studio";
 import { evaluatePrReadiness, suggestPrMetadata } from "./pr-readiness";
 import { emptyCatalog, type GoodCatalogEntry } from "./store";
 import type { LorePoolEditorModel, NpcEditorModel } from "./npc-editor";
@@ -906,6 +912,45 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sc.symmetryDelta, `form=${f.id}`).toBe(0);
       expect(sc.engagementDistanceM, `form=${f.id}`).toBe(f.engagementDistanceM);
       expect(audit.encounterScore, `form=${f.id} audit`).toBe(100);
+    }
+
+    // Outer Bodies Archetype Presets & Transfer Reachability Matrix (engine #28)
+    let outerDoc: JsonValue = {
+      manifest: { id: "tacsim.sky.outer_bodies", version: 1, kind: "rules_definition" },
+      entries: {},
+    };
+    for (const presetId of FIXTURE.outerBodiesPresetsAndMatrix.presets as OuterBodyPresetId[]) {
+      outerDoc = stampOuterBodyPreset(outerDoc, presetId).doc;
+    }
+    const outerAudit = auditOuterBodiesPack(outerDoc);
+    const expOuter = FIXTURE.outerBodiesPresetsAndMatrix.expected;
+    expect(outerAudit.bodyCount).toBe(expOuter.bodyCount);
+    expect(outerAudit.errorCount).toBe(0);
+    expect(outerAudit.warningCount).toBe(0);
+    expect(outerAudit.healthScore).toBe(expOuter.healthScore);
+
+    const matrix = computeOuterTransferMatrix(
+      outerDoc,
+      FIXTURE.outerBodiesPresetsAndMatrix.originId,
+      FIXTURE.outerBodiesPresetsAndMatrix.dayOffset,
+      FIXTURE.outerBodiesPresetsAndMatrix.accelMg,
+    );
+    expect(matrix.totalDestinations).toBe(expOuter.totalDestinations);
+    expect(matrix.withinDrayTankCount).toBe(expOuter.withinDrayTankCount);
+    expect(matrix.exceedsDrayTankCount).toBe(expOuter.exceedsDrayTankCount);
+    expect(matrix.nearestBodyId).toBe(expOuter.nearestBodyId);
+    expect(matrix.nearestDurationDays).toBe(expOuter.nearestDurationDays);
+    expect(matrix.farthestBodyId).toBe(expOuter.farthestBodyId);
+    expect(matrix.farthestDurationDays).toBe(expOuter.farthestDurationDays);
+    for (let i = 0; i < expOuter.rows.length; i++) {
+      const expRow = expOuter.rows[i]!;
+      const gotRow = matrix.rows[i]!;
+      expect(gotRow.toId).toBe(expRow.toId);
+      expect(gotRow.distanceAu).toBe(expRow.distanceAu);
+      expect(gotRow.durationDays).toBe(expRow.durationDays);
+      expect(gotRow.totalDeltaVKms).toBe(expRow.totalDeltaVKms);
+      expect(gotRow.drayPropellantNeedT).toBe(expRow.drayPropellantNeedT);
+      expect(gotRow.exceedsDrayTankage).toBe(expRow.exceedsDrayTankage);
     }
   });
 });

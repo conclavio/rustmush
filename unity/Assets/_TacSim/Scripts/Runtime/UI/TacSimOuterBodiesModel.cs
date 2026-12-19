@@ -142,6 +142,34 @@ namespace TacSim.UI
         public int FixedEpochs;
     }
 
+    public sealed class StudioOuterTransferMatrixRow
+    {
+        public string ToId = string.Empty;
+        public string OuterKind = string.Empty;
+        public string Zone = string.Empty;
+        public double DistanceAu;
+        public double DurationDays;
+        public double TotalDeltaVKms;
+        public double DrayPropellantNeedT;
+        public bool ExceedsDrayTankage;
+        public bool SameParentSystem;
+    }
+
+    public sealed class StudioOuterTransferMatrixReport
+    {
+        public string OriginId = string.Empty;
+        public double DayOffset;
+        public double AccelMg;
+        public int TotalDestinations;
+        public int WithinDrayTankCount;
+        public int ExceedsDrayTankCount;
+        public string NearestBodyId = string.Empty;
+        public double NearestDurationDays;
+        public string FarthestBodyId = string.Empty;
+        public double FarthestDurationDays;
+        public readonly List<StudioOuterTransferMatrixRow> Rows = new List<StudioOuterTransferMatrixRow>();
+    }
+
     public static class TacSimOuterBodiesModel
     {
         public const double AuMeters = 149597870700.0;
@@ -1188,6 +1216,130 @@ namespace TacSim.UI
             });
             if (severity == "error") report.ErrorCount++;
             else report.WarningCount++;
+        }
+
+        public static JsonNode StampOuterBodyPreset(JsonNode doc, string presetId, out string createdBodyId)
+        {
+            string norm = string.IsNullOrWhiteSpace(presetId) ? "main_belt_metallic" : presetId.Trim().ToLowerInvariant();
+            string id = "main_belt_metallic";
+            string outerKind = "asteroid_cluster";
+            string parent = string.Empty;
+            double orbitAu = 2.65;
+            double periodDays = 0.0;
+            double phaseDeg = 35.0;
+            double radiusKm = 320.0;
+            double surfaceMg = 1.0;
+            string zone = "core";
+            string[] ores = null;
+            string[] spectrals = null;
+
+            if (norm == "trojan_ice_cluster")
+            {
+                id = "trojan_ice_cluster";
+                outerKind = "asteroid_cluster";
+                orbitAu = 5.204;
+                periodDays = 4332.406;
+                phaseDeg = 312.562;
+                radiusKm = 600.0;
+                surfaceMg = 1.0;
+                zone = "frontier";
+                ores = new[] { "ice_ore", "carbon_ore" };
+                spectrals = new[] { "c_type" };
+            }
+            else if (norm == "jovian_ice_moon")
+            {
+                id = "jovian_ice_moon";
+                outerKind = "moon";
+                parent = "jupiter";
+                orbitAu = 0.00449;
+                periodDays = 3.551;
+                phaseDeg = 110.0;
+                radiusKm = 1561.0;
+                surfaceMg = 134.0;
+                zone = null;
+            }
+            else if (norm == "kuiper_dwarf_world")
+            {
+                id = "kuiper_dwarf_world";
+                outerKind = "planet";
+                orbitAu = 39.48;
+                periodDays = 0.0;
+                phaseDeg = 240.0;
+                radiusKm = 1188.0;
+                surfaceMg = 63.0;
+                zone = null;
+            }
+            else
+            {
+                ores = new[] { "metal_ore", "strategic_ore" };
+                spectrals = new[] { "m_type", "s_type" };
+            }
+
+            var next = AddOuterBody(doc, out createdBodyId, id, outerKind, parent, orbitAu, periodDays, phaseDeg, radiusKm, surfaceMg, zone);
+            if (!string.IsNullOrEmpty(createdBodyId) && (ores != null || spectrals != null))
+            {
+                next = UpdateOuterBodyMetadata(next, createdBodyId, oreFamilies: ores, spectralClasses: spectrals);
+            }
+            return next;
+        }
+
+        public static StudioOuterTransferMatrixReport ComputeOuterTransferMatrix(
+            JsonNode doc,
+            string originId,
+            double dayOffset,
+            double accelMg)
+        {
+            var rep = new StudioOuterTransferMatrixReport
+            {
+                OriginId = originId ?? string.Empty,
+                DayOffset = dayOffset,
+                AccelMg = accelMg,
+            };
+            var outer = Analyze(doc);
+            if (outer.Bodies.Count == 0) return rep;
+            var byId = IndexBodiesById(outer.Bodies);
+            if (!byId.TryGetValue(rep.OriginId, out var origin))
+                origin = outer.Bodies[0];
+            rep.OriginId = origin.Id;
+
+            for (int i = 0; i < outer.Bodies.Count; i++)
+            {
+                var dest = outer.Bodies[i];
+                if (string.Equals(dest.Id, origin.Id, StringComparison.Ordinal)) continue;
+                var est = ComputeFlipBurnTransit(origin, dest, dayOffset, accelMg, byId);
+                rep.Rows.Add(new StudioOuterTransferMatrixRow
+                {
+                    ToId = dest.Id,
+                    OuterKind = dest.OuterKind,
+                    Zone = dest.Zone,
+                    DistanceAu = est.DistanceAu,
+                    DurationDays = est.DurationDays,
+                    TotalDeltaVKms = est.TotalDeltaVKms,
+                    DrayPropellantNeedT = est.DrayPropellantNeedT,
+                    ExceedsDrayTankage = est.ExceedsDrayTankage,
+                    SameParentSystem = est.SameParentSystem,
+                });
+            }
+
+            rep.Rows.Sort((a, b) =>
+            {
+                int cmp = a.DurationDays.CompareTo(b.DurationDays);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.ToId, b.ToId);
+            });
+            rep.TotalDestinations = rep.Rows.Count;
+            for (int i = 0; i < rep.Rows.Count; i++)
+            {
+                if (rep.Rows[i].ExceedsDrayTankage) rep.ExceedsDrayTankCount++;
+                else rep.WithinDrayTankCount++;
+            }
+            if (rep.Rows.Count > 0)
+            {
+                rep.NearestBodyId = rep.Rows[0].ToId;
+                rep.NearestDurationDays = rep.Rows[0].DurationDays;
+                rep.FarthestBodyId = rep.Rows[rep.Rows.Count - 1].ToId;
+                rep.FarthestDurationDays = rep.Rows[rep.Rows.Count - 1].DurationDays;
+            }
+            return rep;
         }
     }
 }

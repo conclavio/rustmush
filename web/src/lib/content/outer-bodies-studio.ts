@@ -1162,3 +1162,225 @@ export function updateOuterBodyMetadata(
   }
   return next;
 }
+
+export type OuterBodyPresetId =
+  | "main_belt_metallic"
+  | "trojan_ice_cluster"
+  | "jovian_ice_moon"
+  | "kuiper_dwarf_world";
+
+export interface OuterBodyPresetInfo {
+  id: OuterBodyPresetId;
+  label: string;
+  outerKind: "planet" | "moon" | "asteroid_cluster";
+  description: string;
+}
+
+export const OUTER_BODY_PRESETS: readonly OuterBodyPresetInfo[] = [
+  {
+    id: "main_belt_metallic",
+    label: "Main Belt Metallic Cluster (2.65 AU)",
+    outerKind: "asteroid_cluster",
+    description: "Core-zone M/S-type metallic & strategic ore belt cluster.",
+  },
+  {
+    id: "trojan_ice_cluster",
+    label: "Jupiter Trojan Ice Cluster (5.20 AU)",
+    outerKind: "asteroid_cluster",
+    description: "Frontier L4 Trojan volatile-rich C-type cluster ahead of Jupiter.",
+  },
+  {
+    id: "jovian_ice_moon",
+    label: "Jovian Ice Moon (Jupiter Orbit)",
+    outerKind: "moon",
+    description: "Galilean-scale icy moon orbiting Jupiter at 3.55d period.",
+  },
+  {
+    id: "kuiper_dwarf_world",
+    label: "Kuiper Dwarf World (39.48 AU)",
+    outerKind: "planet",
+    description: "Deep outer system dwarf world with Keplerian period.",
+  },
+];
+
+/** Stamp a canonical, 100%-audit-healthy outer body archetype into `sky/outer_bodies.json`. */
+export function stampOuterBodyPreset(
+  doc: JsonValue,
+  presetId: OuterBodyPresetId,
+): { doc: JsonValue; bodyId: string } {
+  const presets: Record<
+    OuterBodyPresetId,
+    {
+      id: string;
+      outerKind: "planet" | "moon" | "asteroid_cluster";
+      parent: string | null;
+      orbitAu: number;
+      periodDays?: number;
+      phaseDegAtEpoch: number;
+      radiusKm: number;
+      surfaceMg: number;
+      zone?: string;
+      oreFamilies?: string[];
+      spectralClasses?: string[];
+    }
+  > = {
+    main_belt_metallic: {
+      id: "main_belt_metallic",
+      outerKind: "asteroid_cluster",
+      parent: null,
+      orbitAu: 2.65,
+      phaseDegAtEpoch: 35,
+      radiusKm: 320,
+      surfaceMg: 1,
+      zone: "core",
+      oreFamilies: ["metal_ore", "strategic_ore"],
+      spectralClasses: ["m_type", "s_type"],
+    },
+    trojan_ice_cluster: {
+      id: "trojan_ice_cluster",
+      outerKind: "asteroid_cluster",
+      parent: null,
+      orbitAu: 5.204,
+      periodDays: 4332.406,
+      phaseDegAtEpoch: 312.562,
+      radiusKm: 600,
+      surfaceMg: 1,
+      zone: "frontier",
+      oreFamilies: ["ice_ore", "carbon_ore"],
+      spectralClasses: ["c_type"],
+    },
+    jovian_ice_moon: {
+      id: "jovian_ice_moon",
+      outerKind: "moon",
+      parent: "jupiter",
+      orbitAu: 0.00449,
+      periodDays: 3.551,
+      phaseDegAtEpoch: 110,
+      radiusKm: 1561,
+      surfaceMg: 134,
+    },
+    kuiper_dwarf_world: {
+      id: "kuiper_dwarf_world",
+      outerKind: "planet",
+      parent: null,
+      orbitAu: 39.48,
+      phaseDegAtEpoch: 240,
+      radiusKm: 1188,
+      surfaceMg: 63,
+    },
+  };
+
+  const p = presets[presetId] ?? presets.main_belt_metallic;
+  const added = addOuterBody(doc, {
+    id: p.id,
+    outerKind: p.outerKind,
+    parent: p.parent,
+    orbitAu: p.orbitAu,
+    periodDays: p.periodDays,
+    phaseDegAtEpoch: p.phaseDegAtEpoch,
+    radiusKm: p.radiusKm,
+    surfaceMg: p.surfaceMg,
+    zone: p.zone,
+  });
+  if (!added.bodyId) return added;
+  if (p.oreFamilies || p.spectralClasses) {
+    return {
+      doc: updateOuterBodyMetadata(added.doc, added.bodyId, {
+        oreFamilies: p.oreFamilies,
+        spectralClasses: p.spectralClasses,
+      }),
+      bodyId: added.bodyId,
+    };
+  }
+  return added;
+}
+
+export interface OuterTransferMatrixRow {
+  toId: string;
+  outerKind: string;
+  zone: string | null;
+  distanceAu: number;
+  durationDays: number;
+  totalDeltaVKms: number;
+  drayPropellantNeedT: number;
+  exceedsDrayTankage: boolean;
+  sameParentSystem: boolean;
+}
+
+export interface OuterTransferMatrixReport {
+  originId: string;
+  dayOffset: number;
+  accelMg: number;
+  totalDestinations: number;
+  withinDrayTankCount: number;
+  exceedsDrayTankCount: number;
+  nearestBodyId: string | null;
+  nearestDurationDays: number;
+  farthestBodyId: string | null;
+  farthestDurationDays: number;
+  rows: OuterTransferMatrixRow[];
+}
+
+/** Compute an all-destinations flip-burn transit & Dray 80t propellant reachability matrix from `originId`. */
+export function computeOuterTransferMatrix(
+  doc: JsonValue,
+  originId: string,
+  dayOffset: number,
+  accelMg: number,
+): OuterTransferMatrixReport {
+  const report = analyzeOuterBodiesPack(doc);
+  const byId = indexBodiesById(report.bodies);
+  const origin = byId[originId] ?? report.bodies[0] ?? null;
+  if (!origin) {
+    return {
+      originId,
+      dayOffset,
+      accelMg,
+      totalDestinations: 0,
+      withinDrayTankCount: 0,
+      exceedsDrayTankCount: 0,
+      nearestBodyId: null,
+      nearestDurationDays: 0,
+      farthestBodyId: null,
+      farthestDurationDays: 0,
+      rows: [],
+    };
+  }
+
+  const rows: OuterTransferMatrixRow[] = [];
+  for (const dest of report.bodies) {
+    if (dest.id === origin.id) continue;
+    const est = computeFlipBurnTransit(origin, dest, dayOffset, accelMg, byId);
+    rows.push({
+      toId: dest.id,
+      outerKind: dest.outerKind,
+      zone: dest.zone,
+      distanceAu: est.distanceAu,
+      durationDays: est.durationDays,
+      totalDeltaVKms: est.totalDeltaVKms,
+      drayPropellantNeedT: est.drayPropellantNeedT,
+      exceedsDrayTankage: est.exceedsDrayTankage,
+      sameParentSystem: est.sameParentSystem,
+    });
+  }
+
+  rows.sort((a, b) => a.durationDays - b.durationDays || a.toId.localeCompare(b.toId));
+  const withinDrayTankCount = rows.filter((r) => !r.exceedsDrayTankage).length;
+  const exceedsDrayTankCount = rows.length - withinDrayTankCount;
+  const nearest = rows[0] ?? null;
+  const farthest = rows[rows.length - 1] ?? null;
+
+  return {
+    originId: origin.id,
+    dayOffset,
+    accelMg,
+    totalDestinations: rows.length,
+    withinDrayTankCount,
+    exceedsDrayTankCount,
+    nearestBodyId: nearest ? nearest.toId : null,
+    nearestDurationDays: nearest ? nearest.durationDays : 0,
+    farthestBodyId: farthest ? farthest.toId : null,
+    farthestDurationDays: farthest ? farthest.durationDays : 0,
+    rows,
+  };
+}
