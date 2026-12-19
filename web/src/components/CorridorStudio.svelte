@@ -46,6 +46,7 @@
     computeCorridorArbitrage,
   } from "$lib/content/corridor-arbitrage";
   import { analyzeRelayNetwork } from "$lib/content/hardware-relay-studio";
+  import RegionBiomePanel from "./RegionBiomePanel.svelte";
 
   let {
     documentJson,
@@ -1579,6 +1580,11 @@
                 </label>
               </div>
             </div>
+          {:else if activeEntry.def.background && typeof activeEntry.def.background === "object"}
+            <RegionBiomePanel
+              def={activeEntry.def}
+              onChangeDef={(nextDef) => commitDef(nextDef)}
+            />
           {:else}
             <label class="sub-editor">
               <span>Entry Definition (<code>{activeEntry.id}</code>)</span>

@@ -37,6 +37,10 @@
     type ShortestPathResult,
     type StationWalkabilityReport,
   } from "$lib/content/station-walkability";
+  import {
+    lintStationProse,
+    type StationProseLintReport,
+  } from "$lib/content/station-prose-linter";
 
   type CanvasTool = "select" | "add-room" | "connect-exit";
   type InspectorTab = "layout" | "npcs" | "storefronts";
@@ -104,10 +108,12 @@
   let newVendorSignatory = $state<string>("");
 
   let showWalkabilityOverlay = $state<boolean>(false);
+  let showProseLinter = $state<boolean>(false);
   let pathFromRoomId = $state<string>("");
   let pathToRoomId = $state<string>("");
 
   const blueprint = $derived<StationBlueprint | null>(extractStationBlueprint(documentJson));
+  const proseLint = $derived<StationProseLintReport>(lintStationProse(blueprint));
   const overlays = $derived<StationOverlays | null>(
     blueprint ? buildStationOverlays(blueprint, catalog, castDoc, laneDoc) : null,
   );
@@ -612,6 +618,14 @@
         <span class="walk-score" class:warn={walkability.walkabilityScore < 90}>
           Walkability {walkability.walkabilityScore}% ({walkability.reachableCount}/{walkability.totalRooms} reachable)
         </span>
+        <button
+          type="button"
+          class="prose-pill-btn"
+          class:warn={proseLint.findings.length > 0}
+          onclick={() => (showProseLinter = !showProseLinter)}
+        >
+          Prose {proseLint.proseScore}% ({proseLint.findings.length} issue{proseLint.findings.length === 1 ? "" : "s"})
+        </button>
         <label class="walk-toggle">
           <input type="checkbox" bind:checked={showWalkabilityOverlay} />
           <span>Reachability Overlay</span>
@@ -671,6 +685,36 @@
           >
             Fix 1-Way Exit ({asym.toRoomId} -> {asym.fromRoomId})
           </button>
+        {/if}
+      </div>
+    {/if}
+
+    {#if showProseLinter}
+      <div class="prose-lint-drawer" aria-label="Station theme prose linter">
+        <div class="prose-drawer-head">
+          <strong>
+            Theme Prose Linter ({proseLint.roomsChecked} rooms, {proseLint.detailsChecked} details · Score {proseLint.proseScore}%)
+          </strong>
+        </div>
+        {#if proseLint.findings.length === 0}
+          <div class="prose-ok">All room descriptions and observation details pass TacSim 2350 theme style rules.</div>
+        {:else}
+          <div class="prose-list">
+            {#each proseLint.findings.slice(0, 12) as finding, idx (idx)}
+              <button
+                type="button"
+                class="prose-finding-row"
+                class:err={finding.severity === "error"}
+                onclick={() => {
+                  activeDeck = finding.deckIndex;
+                  selectedRoomId = finding.roomId;
+                }}
+              >
+                <span>[{finding.field}] {finding.message}</span>
+                <em>Jump -></em>
+              </button>
+            {/each}
+          </div>
         {/if}
       </div>
     {/if}
@@ -1590,5 +1634,59 @@
     padding: 2px 7px;
     font-size: 11px;
     cursor: pointer;
+  }
+  .prose-pill-btn {
+    background: rgba(16, 185, 129, 0.18);
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    color: #6ee7b7;
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .prose-pill-btn.warn {
+    background: rgba(248, 81, 73, 0.18);
+    border-color: rgba(248, 81, 73, 0.45);
+    color: #ffa198;
+  }
+  .prose-lint-drawer {
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 6px;
+    padding: 7px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 11.5px;
+  }
+  .prose-drawer-head {
+    color: #bae6fd;
+  }
+  .prose-ok {
+    color: #6ee7b7;
+  }
+  .prose-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .prose-finding-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: left;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 3px 7px;
+    color: #fde68a;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .prose-finding-row.err {
+    color: #ffa198;
+    border-color: rgba(248, 81, 73, 0.38);
   }
 </style>
