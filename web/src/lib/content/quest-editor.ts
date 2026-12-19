@@ -109,7 +109,10 @@ function parseObjective(raw: unknown): QuestObjectiveModel {
     unit: typeof obj.unit === "string" ? obj.unit : "tacsim.unit.dray_p",
     commodity:
       typeof obj.commodity === "string" ? obj.commodity : "industrial_parts",
-    quantity: typeof obj.quantity === "number" ? obj.quantity : 1,
+    quantity:
+      typeof obj.quantity === "number" && Number.isFinite(obj.quantity)
+        ? Math.max(1, Math.round(obj.quantity))
+        : 1,
     npcPack:
       typeof obj.npc_pack === "string"
         ? obj.npc_pack
@@ -122,6 +125,7 @@ function parseObjective(raw: unknown): QuestObjectiveModel {
 function serializeObjective(
   obj: QuestObjectiveModel,
 ): Record<string, unknown> | undefined {
+  const safeQty = Math.max(1, Math.round(Number.isFinite(obj.quantity) ? obj.quantity : 1));
   switch (obj.kind) {
     case "observation":
       return undefined; // default when `detail` is set
@@ -135,21 +139,21 @@ function serializeObjective(
         destination: obj.destination,
         kind: "trade",
         origin: obj.origin,
-        quantity: obj.quantity,
+        quantity: safeQty,
       };
     case "market_purchase":
       return {
         commodity: obj.commodity,
         kind: "market_purchase",
         market: obj.market || "ceres",
-        quantity: obj.quantity,
+        quantity: safeQty,
       };
     case "market_sale":
       return {
         commodity: obj.commodity,
         kind: "market_sale",
         market: obj.market || "ceres",
-        quantity: obj.quantity,
+        quantity: safeQty,
       };
     case "ship_refit":
       return {
@@ -160,7 +164,7 @@ function serializeObjective(
       return {
         commodity: obj.commodity,
         kind: "surface_mine",
-        quantity: obj.quantity,
+        quantity: safeQty,
       };
     case "passenger":
       return {

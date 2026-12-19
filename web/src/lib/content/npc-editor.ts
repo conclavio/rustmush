@@ -111,6 +111,10 @@ function asStringArray(val: unknown): string[] {
   return Array.isArray(val) ? val.filter((v): v is string => typeof v === "string") : [];
 }
 
+function finiteNum(val: unknown): number | null {
+  return typeof val === "number" && Number.isFinite(val) ? val : null;
+}
+
 function parseLoreArray(val: unknown): LoreFactItem[] {
   if (!Array.isArray(val)) return [];
   return val.map((item) => {
@@ -156,11 +160,8 @@ export function extractNpcModels(doc: JsonValue | null): NpcEditorModel[] {
         npc: def.npc,
         port: typeof terms.port === "string" ? terms.port : "ceres_port",
         duties: rawDuties.length > 0 ? rawDuties : ["recovery"],
-        fee_minor: typeof terms.fee_minor === "number" ? terms.fee_minor : 50_000,
-        daily_wage_minor:
-          typeof terms.daily_wage_minor === "number"
-            ? terms.daily_wage_minor
-            : 2_500,
+        fee_minor: finiteNum(terms.fee_minor) ?? 50_000,
+        daily_wage_minor: finiteNum(terms.daily_wage_minor) ?? 2_500,
         entryKey,
         entryKind: kind === "crew_offer" ? "crew_offer" : "crew_for_hire",
         mission_scope:
@@ -169,28 +170,19 @@ export function extractNpcModels(doc: JsonValue | null): NpcEditorModel[] {
             : undefined,
       });
     } else if (kind === "passenger" && typeof def.npc === "string") {
-      const openingFare =
-        typeof def.opening_fare_minor === "number"
-          ? def.opening_fare_minor
-          : undefined;
-      const maxFare =
-        typeof def.max_fare_minor === "number" ? def.max_fare_minor : undefined;
-      const funding =
-        typeof def.funding_minor === "number" ? def.funding_minor : undefined;
+      const openingFare = finiteNum(def.opening_fare_minor) ?? undefined;
+      const maxFare = finiteNum(def.max_fare_minor) ?? undefined;
+      const funding = finiteNum(def.funding_minor) ?? undefined;
       passengerByNpc.set(def.npc, {
         npc: def.npc,
         origin: typeof def.origin === "string" ? def.origin : "ceres_port",
         destination:
           typeof def.destination === "string" ? def.destination : "stickney_port",
-        fare_minor:
-          typeof def.fare_minor === "number"
-            ? def.fare_minor
-            : (openingFare ?? 40_000),
+        fare_minor: finiteNum(def.fare_minor) ?? openingFare ?? 40_000,
         opening_fare_minor: openingFare,
         max_fare_minor: maxFare,
         funding_minor: funding,
-        deadline_days:
-          typeof def.deadline_days === "number" ? def.deadline_days : 14,
+        deadline_days: finiteNum(def.deadline_days) ?? 14,
         opening: typeof def.opening === "string" ? def.opening : "",
         settled: typeof def.settled === "string" ? def.settled : "",
         entryKey,
@@ -230,9 +222,8 @@ export function extractNpcModels(doc: JsonValue | null): NpcEditorModel[] {
       roomPack: typeof def.room_pack === "string" ? def.room_pack : defaultRoomPack,
       room: typeof def.room === "string" ? def.room : "room.c04_concourse",
       enabled: profile.enabled !== false,
-      cooldownS: typeof profile.cooldown_s === "number" ? profile.cooldown_s : null,
-      dailyTokens:
-        typeof profile.daily_tokens === "number" ? profile.daily_tokens : null,
+      cooldownS: finiteNum(profile.cooldown_s),
+      dailyTokens: finiteNum(profile.daily_tokens),
       persona: typeof profile.persona === "string" ? profile.persona : "",
       background: typeof profile.background === "string" ? profile.background : "",
       speechStyle:
@@ -440,16 +431,19 @@ export function applyNpcModelToDoc(
   // Reconcile manifest.requires for every npc's room_pack in the pack
   const manifest = asRecord(clone.manifest);
   clone.manifest = manifest;
+  const selfPackId = typeof manifest.id === "string" ? manifest.id.trim() : "";
   const reqMap = new Map<string, number>();
   if (Array.isArray(manifest.requires)) {
     for (const r of manifest.requires) {
       const ro = asRecord(r);
+      const ver = finiteNum(ro.version);
       if (
         typeof ro.id === "string" &&
-        typeof ro.version === "number" &&
+        ver !== null &&
+        ro.id !== selfPackId &&
         !ro.id.startsWith("neighborhood.")
       ) {
-        reqMap.set(ro.id, ro.version);
+        reqMap.set(ro.id, ver);
       }
     }
   }
@@ -457,8 +451,9 @@ export function applyNpcModelToDoc(
     const e = asRecord(raw);
     if (e.kind === "npc") {
       const d = asRecord(e.def);
-      if (typeof d.room_pack === "string" && d.room_pack.trim()) {
-        reqMap.set(d.room_pack, requiredNeighborhoodVersion(d.room_pack));
+      if (typeof d.room_pack === "string" && d.room_pack.trim() && d.room_pack.trim() !== selfPackId) {
+        const rp = d.room_pack.trim();
+        reqMap.set(rp, requiredNeighborhoodVersion(rp));
       }
     }
   }
@@ -576,12 +571,8 @@ export function applyAssistPatchToNpc(
       npc: next.entryId,
       port: typeof termsObj.port === "string" ? termsObj.port : "ceres_port",
       duties: duties.length > 0 ? duties : ["recovery"],
-      fee_minor:
-        typeof termsObj.fee_minor === "number" ? termsObj.fee_minor : 50_000,
-      daily_wage_minor:
-        typeof termsObj.daily_wage_minor === "number"
-          ? termsObj.daily_wage_minor
-          : 2_500,
+      fee_minor: finiteNum(termsObj.fee_minor) ?? 50_000,
+      daily_wage_minor: finiteNum(termsObj.daily_wage_minor) ?? 2_500,
     };
   } else if (p.role === "passenger" && Object.keys(termsObj).length > 0) {
     next.role = "passenger";
@@ -593,12 +584,8 @@ export function applyAssistPatchToNpc(
         typeof termsObj.destination === "string"
           ? termsObj.destination
           : "stickney_port",
-      fare_minor:
-        typeof termsObj.fare_minor === "number" ? termsObj.fare_minor : 40_000,
-      deadline_days:
-        typeof termsObj.deadline_days === "number"
-          ? termsObj.deadline_days
-          : 14,
+      fare_minor: finiteNum(termsObj.fare_minor) ?? 40_000,
+      deadline_days: finiteNum(termsObj.deadline_days) ?? 14,
       opening: typeof termsObj.opening === "string" ? termsObj.opening : "",
       settled: typeof termsObj.settled === "string" ? termsObj.settled : "",
     };

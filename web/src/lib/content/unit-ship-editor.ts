@@ -334,9 +334,18 @@ export function extractUnitShipModel(doc: JsonValue | null): UnitShipModel | nul
         accepts: Array.isArray(bay.accepts)
           ? bay.accepts.filter((x): x is string => typeof x === "string")
           : [],
-        maxMassKg: typeof limits?.["si.mass_kg"] === "number" ? limits["si.mass_kg"] : null,
-        maxVolumeL: typeof limits?.["si.volume_l"] === "number" ? limits["si.volume_l"] : null,
-        maxItems: typeof bay.maximum_items === "number" ? bay.maximum_items : null,
+        maxMassKg:
+          typeof limits?.["si.mass_kg"] === "number" && Number.isFinite(limits["si.mass_kg"])
+            ? limits["si.mass_kg"]
+            : null,
+        maxVolumeL:
+          typeof limits?.["si.volume_l"] === "number" && Number.isFinite(limits["si.volume_l"])
+            ? limits["si.volume_l"]
+            : null,
+        maxItems:
+          typeof bay.maximum_items === "number" && Number.isFinite(bay.maximum_items)
+            ? bay.maximum_items
+            : null,
       });
     }
   }
@@ -380,9 +389,11 @@ export function extractUnitShipModel(doc: JsonValue | null): UnitShipModel | nul
     unitClass,
     isShip,
     sensorHeightCm: asNum(def.sensor_height_cm, 150),
-    heatMax: typeof def.heat_max === "number" ? def.heat_max : null,
+    heatMax: typeof def.heat_max === "number" && Number.isFinite(def.heat_max) ? def.heat_max : null,
     heatDissipationPerS:
-      typeof def.heat_dissipation_per_s === "number" ? def.heat_dissipation_per_s : null,
+      typeof def.heat_dissipation_per_s === "number" && Number.isFinite(def.heat_dissipation_per_s)
+        ? def.heat_dissipation_per_s
+        : null,
     note: asStr(def.note),
     sections,
     components,
@@ -611,15 +622,25 @@ export function updateUnitIdentity(
   const { def } = found;
   if (patch.label !== undefined) def.label = patch.label;
   if (patch.unitClass !== undefined) def.class = patch.unitClass;
-  if (patch.sensorHeightCm !== undefined) def.sensor_height_cm = Math.max(10, Math.round(patch.sensorHeightCm));
+  if (patch.sensorHeightCm !== undefined && Number.isFinite(patch.sensorHeightCm)) {
+    def.sensor_height_cm = Math.max(10, Math.round(patch.sensorHeightCm));
+  }
   if (patch.heatMax !== undefined) {
-    if (patch.heatMax === null || patch.heatMax <= 0) delete def.heat_max;
-    else def.heat_max = Math.round(patch.heatMax);
+    if (patch.heatMax === null || (Number.isFinite(patch.heatMax) && patch.heatMax <= 0)) {
+      delete def.heat_max;
+    } else if (Number.isFinite(patch.heatMax)) {
+      def.heat_max = Math.round(patch.heatMax);
+    }
   }
   if (patch.heatDissipationPerS !== undefined) {
-    if (patch.heatDissipationPerS === null || patch.heatDissipationPerS <= 0)
+    if (
+      patch.heatDissipationPerS === null ||
+      (Number.isFinite(patch.heatDissipationPerS) && patch.heatDissipationPerS <= 0)
+    ) {
       delete def.heat_dissipation_per_s;
-    else def.heat_dissipation_per_s = Math.round(patch.heatDissipationPerS);
+    } else if (Number.isFinite(patch.heatDissipationPerS)) {
+      def.heat_dissipation_per_s = Math.round(patch.heatDissipationPerS);
+    }
   }
   if (patch.note !== undefined) def.note = patch.note;
   return next as JsonValue;
@@ -631,6 +652,7 @@ export function updateSectionArmor(
   facetId: string,
   armor: number,
 ): JsonValue {
+  if (!Number.isFinite(armor)) return doc;
   const next = cloneDoc(doc);
   const found = findPrimaryUnitEntry(next);
   if (!found || !Array.isArray(found.def.sections)) return doc;
@@ -654,6 +676,7 @@ export function updateSectionInternals(
   sectionId: string,
   internals: number,
 ): JsonValue {
+  if (!Number.isFinite(internals)) return doc;
   const next = cloneDoc(doc);
   const found = findPrimaryUnitEntry(next);
   if (!found || !Array.isArray(found.def.sections)) return doc;
@@ -750,10 +773,18 @@ export function updateUnitMobility(
   if (!firstKey) return doc;
   const m = asObj(mobObj[firstKey]);
   if (!m) return doc;
-  if (patch.maxSpeedCms !== undefined) m.max_speed_cms = Math.max(0, Math.round(patch.maxSpeedCms));
-  if (patch.accelCms2 !== undefined) m.accel_cms2 = Math.max(1, Math.round(patch.accelCms2));
-  if (patch.brakeCms2 !== undefined) m.brake_cms2 = Math.max(1, Math.round(patch.brakeCms2));
-  if (patch.turnRateMdegS !== undefined) m.turn_rate_mdeg_s = Math.max(100, Math.round(patch.turnRateMdegS));
+  if (patch.maxSpeedCms !== undefined && Number.isFinite(patch.maxSpeedCms)) {
+    m.max_speed_cms = Math.max(0, Math.round(patch.maxSpeedCms));
+  }
+  if (patch.accelCms2 !== undefined && Number.isFinite(patch.accelCms2)) {
+    m.accel_cms2 = Math.max(1, Math.round(patch.accelCms2));
+  }
+  if (patch.brakeCms2 !== undefined && Number.isFinite(patch.brakeCms2)) {
+    m.brake_cms2 = Math.max(1, Math.round(patch.brakeCms2));
+  }
+  if (patch.turnRateMdegS !== undefined && Number.isFinite(patch.turnRateMdegS)) {
+    m.turn_rate_mdeg_s = Math.max(100, Math.round(patch.turnRateMdegS));
+  }
   return next as JsonValue;
 }
 
@@ -773,15 +804,20 @@ export function updateShipLogistics(
   if (!found) return doc;
   const logObj = (asObj(found.def.logistics) ?? {}) as Record<string, unknown>;
   found.def.logistics = logObj;
-  if (patch.dryMassT !== undefined) logObj.dry_mass_t = Math.max(1, Math.round(patch.dryMassT));
-  if (patch.berths !== undefined) logObj.berths = Math.max(0, Math.round(patch.berths));
-  if (patch.payloadCeilingKg !== undefined)
+  if (patch.dryMassT !== undefined && Number.isFinite(patch.dryMassT)) {
+    logObj.dry_mass_t = Math.max(1, Math.round(patch.dryMassT));
+  }
+  if (patch.berths !== undefined && Number.isFinite(patch.berths)) {
+    logObj.berths = Math.max(0, Math.round(patch.berths));
+  }
+  if (patch.payloadCeilingKg !== undefined && Number.isFinite(patch.payloadCeilingKg)) {
     logObj.payload_ceiling_kg = Math.max(0, Math.round(patch.payloadCeilingKg));
+  }
 
   if (
-    patch.accelMg !== undefined ||
-    patch.exhaustKms !== undefined ||
-    patch.landingAccelMg !== undefined
+    (patch.accelMg !== undefined && Number.isFinite(patch.accelMg)) ||
+    (patch.exhaustKms !== undefined && Number.isFinite(patch.exhaustKms)) ||
+    (patch.landingAccelMg !== undefined && Number.isFinite(patch.landingAccelMg))
   ) {
     const drive = (asObj(logObj.drive) ?? { class: "custom_drive", law: { flip: {} } }) as Record<
       string,
@@ -789,10 +825,15 @@ export function updateShipLogistics(
     >;
     const law = (asObj(drive.law) ?? {}) as Record<string, unknown>;
     const flip = (asObj(law.flip) ?? {}) as Record<string, unknown>;
-    if (patch.accelMg !== undefined) flip.accel_mg = Math.max(1, Math.round(patch.accelMg));
-    if (patch.exhaustKms !== undefined) flip.exhaust_kms = Math.max(100, Math.round(patch.exhaustKms));
-    if (patch.landingAccelMg !== undefined)
+    if (patch.accelMg !== undefined && Number.isFinite(patch.accelMg)) {
+      flip.accel_mg = Math.max(1, Math.round(patch.accelMg));
+    }
+    if (patch.exhaustKms !== undefined && Number.isFinite(patch.exhaustKms)) {
+      flip.exhaust_kms = Math.max(100, Math.round(patch.exhaustKms));
+    }
+    if (patch.landingAccelMg !== undefined && Number.isFinite(patch.landingAccelMg)) {
       flip.landing_accel_mg = Math.max(1, Math.round(patch.landingAccelMg));
+    }
     law.flip = flip;
     drive.law = law;
     logObj.drive = drive;
@@ -810,8 +851,12 @@ export function updateShipStowageBay(
   const bay = asObj(asObj(asObj(found?.def.logistics)?.stowage)?.[bayId]);
   if (!bay) return doc;
   const limits = (asObj(bay.limits) ?? {}) as Record<string, unknown>;
-  if (patch.maxMassKg !== undefined) limits["si.mass_kg"] = Math.max(0, Math.round(patch.maxMassKg));
-  if (patch.maxVolumeL !== undefined) limits["si.volume_l"] = Math.max(0, Math.round(patch.maxVolumeL));
+  if (patch.maxMassKg !== undefined && Number.isFinite(patch.maxMassKg)) {
+    limits["si.mass_kg"] = Math.max(0, Math.round(patch.maxMassKg));
+  }
+  if (patch.maxVolumeL !== undefined && Number.isFinite(patch.maxVolumeL)) {
+    limits["si.volume_l"] = Math.max(0, Math.round(patch.maxVolumeL));
+  }
   bay.limits = limits;
   return next as JsonValue;
 }
@@ -875,6 +920,22 @@ export function addShipInteriorRoom(
 }
 
 export function removeShipInteriorRoom(doc: JsonValue, roomId: string): JsonValue {
+  const rawRoot = asObj(doc);
+  const rawFound = rawRoot ? findPrimaryUnitEntry(rawRoot) : null;
+  const rawInt = asObj(rawFound?.def.interior);
+  if (!rawInt || !Array.isArray(rawInt.rooms)) return doc;
+  const hasRoom = rawInt.rooms.some((r) => asStr(asObj(r)?.id) === roomId);
+  const hasExit =
+    Array.isArray(rawInt.exits) &&
+    rawInt.exits.some((ex) => asStr(asObj(ex)?.from) === roomId || asStr(asObj(ex)?.to) === roomId);
+  const rawGauges = asObj(rawInt.gauges);
+  const hasGauge =
+    rawGauges !== null &&
+    Object.values(rawGauges).some(
+      (list) => Array.isArray(list) && list.some((r) => asStr(r) === roomId),
+    );
+  if (!hasRoom && !hasExit && !hasGauge) return doc;
+
   const next = cloneDoc(doc);
   const found = findPrimaryUnitEntry(next);
   const intObj = asObj(found?.def.interior);
