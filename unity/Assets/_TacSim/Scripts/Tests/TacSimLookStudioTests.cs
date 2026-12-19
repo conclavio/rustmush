@@ -201,5 +201,30 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void LookStudioModel_FlagsAndPrunesOrphanWeaponBadgesInSync()
+        {
+            var look = TacSimLookStudioModel.Parse(JsonNode.Parse(@"{
+                ""units"": [""tacsim.unit.line_tank_laser""],
+                ""label"": ""Laser Tank"", ""short"": ""LT"", ""size_cm"": [700, 250],
+                ""weapons"": { ""cannon"": ""105"", ""laser"": ""LSR"" },
+                ""doll"": { ""view"": ""top"", ""rows"": [""HH""], ""legend"": { ""H"": { ""section"": ""hull"" } } }
+            }"));
+            var unit = new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank_laser", Label = "Laser Tank" };
+            unit.Sections.Add("hull");
+            unit.WeaponSlots.Add("laser");
+            var catalogUnits = new[] { unit };
+
+            var rep = TacSimLookStudioModel.AuditUnitBinding(look, catalogUnits);
+            CollectionAssert.AreEqual(new[] { "cannon" }, rep.OrphanWeaponSlots);
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "ORPHAN_WEAPON_SHORT_LABEL" && f.IsError));
+
+            int fixedCount = TacSimLookStudioModel.SyncLookToBoundUnits(look, catalogUnits);
+            Assert.AreEqual(1, fixedCount);
+            Assert.IsFalse(look.Weapons.ContainsKey("cannon"));
+            Assert.AreEqual("LSR", look.Weapons["laser"]);
+            Assert.AreEqual(0, TacSimLookStudioModel.AuditUnitBinding(look, catalogUnits).Findings.Count);
+        }
     }
 }

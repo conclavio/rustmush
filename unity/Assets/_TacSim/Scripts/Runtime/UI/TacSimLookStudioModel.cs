@@ -63,6 +63,7 @@ namespace TacSim.UI
         public readonly List<string> MissingSections = new List<string>();
         public readonly List<char> OrphanLegendGlyphs = new List<char>();
         public readonly List<string> MissingWeaponSlots = new List<string>();
+        public readonly List<string> OrphanWeaponSlots = new List<string>();
         public int ErrorCount;
         public int WarningCount;
         public int BindingScore = 100;
@@ -333,17 +334,30 @@ namespace TacSim.UI
 
             if (!string.IsNullOrWhiteSpace(look.Model) && models != null && models.Count > 0)
             {
-                bool found = false;
+                StudioModelCatalogEntry matched = null;
                 for (int i = 0; i < models.Count; i++)
                 {
                     if (string.Equals(models[i].Id, look.Model.Trim(), StringComparison.Ordinal))
                     {
-                        found = true;
+                        matched = models[i];
                         break;
                     }
                 }
-                if (!found)
+                if (matched == null)
+                {
                     issues.Add(new StudioLookValidationIssue { IsError = true, Message = $"Baked model '{look.Model}' is not in the shipped model catalog." });
+                }
+                else if (matched.SizeWidthCm > 0 && matched.SizeHeightCm > 0 && look.SizeWidthCm > 0 && look.SizeHeightCm > 0)
+                {
+                    long lw = look.SizeWidthCm;
+                    long lh = look.SizeHeightCm;
+                    long mw = matched.SizeWidthCm;
+                    long mh = matched.SizeHeightCm;
+                    if (Math.Abs(mh - lh) * 50L > lh)
+                        issues.Add(new StudioLookValidationIssue { IsError = true, Message = $"Look height {lh} cm exceeds 2% tolerance of model '{matched.Id}' height ({mh} cm)." });
+                    if (mw * 2L < lw || mw > lw * 2L)
+                        issues.Add(new StudioLookValidationIssue { IsError = true, Message = $"Look width {lw} cm is outside 0.5x-2x of model '{matched.Id}' width ({mw} cm)." });
+                }
             }
 
             if (look.Doll != null)
@@ -571,6 +585,24 @@ namespace TacSim.UI
                 }
             }
 
+            if (unionWeaponSet.Count > 0)
+            {
+                foreach (var kv in look.Weapons)
+                {
+                    string clean = (kv.Key ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(clean) && !unionWeaponSet.Contains(clean))
+                    {
+                        rep.OrphanWeaponSlots.Add(clean);
+                        rep.Findings.Add(new StudioLookBindingFinding
+                        {
+                            IsError = true,
+                            Code = "ORPHAN_WEAPON_SHORT_LABEL",
+                            Message = $"Weapon badge '{clean}' in look.weapons is fitted to none of the bound unit(s).",
+                        });
+                    }
+                }
+            }
+
             int errs = 0;
             int warns = 0;
             for (int i = 0; i < rep.Findings.Count; i++)
@@ -717,6 +749,21 @@ namespace TacSim.UI
                     if (seenSec.Add(u.Sections[s])) unionSections.Add(u.Sections[s]);
                 for (int w = 0; w < u.WeaponSlots.Count; w++)
                     if (seenWpn.Add(u.WeaponSlots[w])) unionWeapons.Add(u.WeaponSlots[w]);
+            }
+
+            if (unionWeapons.Count > 0)
+            {
+                var orphanKeys = new List<string>();
+                foreach (var kv in look.Weapons)
+                {
+                    if (!seenWpn.Contains((kv.Key ?? string.Empty).Trim()))
+                        orphanKeys.Add(kv.Key);
+                }
+                for (int i = 0; i < orphanKeys.Count; i++)
+                {
+                    look.Weapons.Remove(orphanKeys[i]);
+                    fixedCount++;
+                }
             }
 
             for (int i = 0; i < unionWeapons.Count; i++)

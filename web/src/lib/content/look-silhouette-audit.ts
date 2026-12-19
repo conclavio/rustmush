@@ -154,15 +154,17 @@ function analyzeGrid(rows: readonly string[], width: number, height: number): Gr
 function centerGridRows(rows: readonly string[], width: number, height: number): {
   rows: string[];
   shifted: boolean;
+  dx: number;
+  dy: number;
 } {
   const geom = analyzeGrid(rows, width, height);
   if (geom.opaqueCount === 0) {
-    return { rows: [...rows], shifted: false };
+    return { rows: [...rows], shifted: false, dx: 0, dy: 0 };
   }
   const dx = -geom.offsetX;
   const dy = -geom.offsetY;
   if (dx === 0 && dy === 0) {
-    return { rows: [...rows], shifted: false };
+    return { rows: [...rows], shifted: false, dx: 0, dy: 0 };
   }
   // Ensure shift does not clip any opaque pixel
   if (
@@ -171,7 +173,7 @@ function centerGridRows(rows: readonly string[], width: number, height: number):
     geom.minY + dy < 0 ||
     geom.maxY + dy >= height
   ) {
-    return { rows: [...rows], shifted: false };
+    return { rows: [...rows], shifted: false, dx: 0, dy: 0 };
   }
 
   const grid: string[][] = Array.from({ length: height }, () =>
@@ -190,7 +192,7 @@ function centerGridRows(rows: readonly string[], width: number, height: number):
       }
     }
   }
-  return { rows: grid.map((r) => r.join("")), shifted: true };
+  return { rows: grid.map((r) => r.join("")), shifted: true, dx, dy };
 }
 
 /**
@@ -236,7 +238,7 @@ export function auditLookSilhouette(
     }
   }
 
-  // Model binding & size parity
+  // Model binding & canonical Rust check_look size parity (height within 2%, width within 0.5x..2.0x)
   if (look?.model && modelsCatalog.length > 0) {
     const matched = modelsCatalog.find((m) => m.id === look.model);
     if (!matched) {
@@ -245,14 +247,18 @@ export function auditLookSilhouette(
         severity: "error",
         message: `Assigned baked model "${look.model}" is not in the compiled model catalog.`,
       });
-    } else if (matched.size_cm[0] > 0 && matched.size_cm[1] > 0) {
-      const wDrift = Math.abs(look.sizeWidthCm - matched.size_cm[0]) / matched.size_cm[0];
-      const hDrift = Math.abs(look.sizeHeightCm - matched.size_cm[1]) / matched.size_cm[1];
-      if (wDrift > 0.25 || hDrift > 0.25) {
+    } else if (matched.size_cm[0] > 0 && matched.size_cm[1] > 0 && look.sizeWidthCm > 0 && look.sizeHeightCm > 0) {
+      const lw = look.sizeWidthCm;
+      const lh = look.sizeHeightCm;
+      const mw = matched.size_cm[0];
+      const mh = matched.size_cm[1];
+      const heightRefused = Math.abs(mh - lh) * 50 > lh;
+      const widthRefused = mw * 2 < lw || mw > lw * 2;
+      if (heightRefused || widthRefused) {
         findings.push({
           code: "MODEL_SIZE_MISMATCH",
-          severity: "warn",
-          message: `Look dimensions (${look.sizeWidthCm}×${look.sizeHeightCm} cm) differ >25% from baked model (${matched.size_cm[0]}×${matched.size_cm[1]} cm).`,
+          severity: "error",
+          message: `Look dimensions (${lw}×${lh} cm) violate canonical model bounds for "${look.model}" (${mw}×${mh} cm; height must stay within 2%, width within 0.5x–2x).`,
         });
       }
     }
@@ -446,6 +452,18 @@ export function autoCenterLookFrames(doc: JsonValue): {
         if (res.shifted) {
           f.still = res.rows;
           fixedCount++;
+          // Shift muzzle coordinates on this facing by the exact same (dx, dy) delta
+          if (f.muzzles && typeof f.muzzles === "object" && !Array.isArray(f.muzzles)) {
+            const muzzles = asRecord(f.muzzles);
+            for (const [mKey, rawCoord] of Object.entries(muzzles)) {
+              if (Array.isArray(rawCoord) && rawCoord.length >= 2) {
+                const mx = Math.max(0, Math.min(sW - 1, Math.floor(Number(rawCoord[0]) || 0) + res.dx));
+                const my = Math.max(0, Math.min(sH - 1, Math.floor(Number(rawCoord[1]) || 0) + res.dy));
+                muzzles[mKey] = [mx, my];
+              }
+            }
+            f.muzzles = muzzles;
+          }
         }
       }
       if (Array.isArray(f.moving)) {
@@ -477,4 +495,28 @@ export function autoCenterLookFrames(doc: JsonValue): {
   }
 
   return { doc: clone as unknown as JsonValue, fixedCount };
+}
+
+/**
+ * 1-click canonical repair: snap look `size_cm` to the assigned baked model's
+ * exact `[width_cm, height_cm]` so `check_look` height (2%) and width (0.5x–2x)
+ * bounds pass cleanly.
+ */
+export function syncLookSizeToModel(
+  doc: JsonValue,
+  modelsCatalog: readonly ModelCatalogEntry[],
+): { doc: JsonValue; changed: boolean } {
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const modelId = typeof clone.model === "string" ? clone.model.trim() : "";
+  if (!modelId) return { doc, changed: false };
+  const matched = modelsCatalog.find((m) => m.id === modelId);
+  if (!matched || matched.size_cm[0] <= 0 || matched.size_cm[1] <= 0) {
+    return { doc, changed: false };
+  }
+  const cur = Array.isArray(clone.size_cm) ? clone.size_cm : [];
+  if (Number(cur[0]) === matched.size_cm[0] && Number(cur[1]) === matched.size_cm[1]) {
+    return { doc, changed: false };
+  }
+  clone.size_cm = [matched.size_cm[0], matched.size_cm[1]];
+  return { doc: clone as unknown as JsonValue, changed: true };
 }

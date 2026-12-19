@@ -338,11 +338,34 @@ export function validateUnitLook(
     });
   }
   if (look.model.trim().length > 0 && models.length > 0) {
-    if (!models.some((m) => m.id === look.model.trim())) {
+    const matched = models.find((m) => m.id === look.model.trim());
+    if (!matched) {
       issues.push({
         severity: "error",
         message: `Baked model "${look.model}" is not in the shipped model catalog.`,
       });
+    } else if (
+      matched.size_cm[0] > 0 &&
+      matched.size_cm[1] > 0 &&
+      look.sizeWidthCm > 0 &&
+      look.sizeHeightCm > 0
+    ) {
+      const lw = look.sizeWidthCm;
+      const lh = look.sizeHeightCm;
+      const mw = matched.size_cm[0];
+      const mh = matched.size_cm[1];
+      if (Math.abs(mh - lh) * 50 > lh) {
+        issues.push({
+          severity: "error",
+          message: `Look height ${lh} cm exceeds 2% tolerance of model "${matched.id}" height (${mh} cm).`,
+        });
+      }
+      if (mw * 2 < lw || mw > lw * 2) {
+        issues.push({
+          severity: "error",
+          message: `Look width ${lw} cm is outside 0.5x–2x of model "${matched.id}" width (${mw} cm).`,
+        });
+      }
     }
   } else if (look.model.trim().length === 0 && !look.hasSprites) {
     issues.push({
@@ -429,7 +452,8 @@ export type LookBindingFindingCode =
   | "ORPHAN_DOLL_SECTION"
   | "ORPHAN_DOLL_FACET"
   | "UNCOVERED_UNIT_SECTION"
-  | "MISSING_WEAPON_SHORT_LABEL";
+  | "MISSING_WEAPON_SHORT_LABEL"
+  | "ORPHAN_WEAPON_SHORT_LABEL";
 
 export interface LookBindingFinding {
   severity: "error" | "warning";
@@ -444,6 +468,7 @@ export interface LookUnitBindingAuditReport {
   missingSections: string[];
   orphanLegendGlyphs: string[];
   missingWeaponSlots: string[];
+  orphanWeaponSlots: string[];
   errorCount: number;
   warningCount: number;
   bindingScore: number;
@@ -476,6 +501,7 @@ export function auditLookUnitBinding(
     missingSections: [],
     orphanLegendGlyphs: [],
     missingWeaponSlots: [],
+    orphanWeaponSlots: [],
     errorCount: 0,
     warningCount: 0,
     bindingScore: 100,
@@ -580,6 +606,22 @@ export function auditLookUnitBinding(
     }
   }
 
+  // Canonical Rust check_look refusal: every key in look.weapons must be fitted to at least one bound unit
+  const orphanWeaponSlots: string[] = [];
+  if (unionWeaponSlots.size > 0) {
+    for (const key of Object.keys(look.weapons)) {
+      const clean = key.trim();
+      if (clean && !unionWeaponSlots.has(clean)) {
+        orphanWeaponSlots.push(clean);
+        findings.push({
+          severity: "error",
+          code: "ORPHAN_WEAPON_SHORT_LABEL",
+          message: `Weapon badge "${clean}" in look.weapons is fitted to none of the bound unit(s).`,
+        });
+      }
+    }
+  }
+
   const errorCount = findings.filter((f) => f.severity === "error").length;
   const warningCount = findings.length - errorCount;
   const bindingScore = Math.max(0, 100 - errorCount * 20 - warningCount * 8);
@@ -591,6 +633,7 @@ export function auditLookUnitBinding(
     missingSections,
     orphanLegendGlyphs,
     missingWeaponSlots,
+    orphanWeaponSlots,
     errorCount,
     warningCount,
     bindingScore,
@@ -710,6 +753,14 @@ export function syncLookToBoundUnits(
   }
 
   const nextWeapons = { ...look.weapons };
+  if (unionWeapons.length > 0) {
+    for (const key of Object.keys(nextWeapons)) {
+      if (!seenWpn.has(key.trim())) {
+        delete nextWeapons[key];
+        fixedCount++;
+      }
+    }
+  }
   for (const slot of unionWeapons) {
     if (!nextWeapons[slot] || nextWeapons[slot]!.trim().length === 0) {
       nextWeapons[slot] = defaultWeaponBadge(slot);
