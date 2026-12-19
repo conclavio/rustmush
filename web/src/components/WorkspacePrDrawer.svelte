@@ -11,6 +11,8 @@
     UnifiedDiffSummary,
   } from "$lib/content/workspace-pr";
   import {
+    buildCombinedUnifiedDiff,
+    buildNewPackRegistrationSummary,
     buildOfflinePrBundle,
     buildPreflightPrFiles,
     buildStagedPrFiles,
@@ -48,11 +50,13 @@
     onCheckAll,
     onSelectFile,
     onRevertFile,
+    onRevertAll,
     onToggleHistorical,
     onApplyBatchEdits,
     onExportSnapshot,
     onImportSnapshot,
     preflightFn = runContentPrPreflight,
+    submitPrFn = submitContentPr,
     onStatus,
     onError,
   }: {
@@ -63,6 +67,7 @@
     onCheckAll: () => Promise<void>;
     onSelectFile: (packId: string) => void;
     onRevertFile: (packId: string) => void;
+    onRevertAll?: () => void;
     onToggleHistorical: (packId: string, preserve: boolean) => void;
     onApplyBatchEdits?: (
       updates: Array<{ id: string; nextDoc: JsonValue }>,
@@ -74,6 +79,7 @@
       token: string,
       payload: PreflightContentPrRequest,
     ) => Promise<{ ok: true; data: PreflightContentPrResponse } | { ok: false; error: string }>;
+    submitPrFn?: typeof submitContentPr;
     onStatus?: (msg: string) => void;
     onError?: (msg: string) => void;
   } = $props();
@@ -107,6 +113,8 @@
   }
 
   let selectedId = $state<string>("");
+  let stagedFilterQuery = $state<string>("");
+  let stagedStatusFilter = $state<"all" | "unsigned" | "refused" | "new">("all");
   let branchSlug = $state<string>("content-update");
   let prTitle = $state<string>("feat(content): Content Studio update");
   let prBody = $state<string>("Authored and digest-signed via RustMUSH Content Studio.");
@@ -177,6 +185,49 @@
   }
 
   const unsignedCount = $derived(stagedFiles.filter((f) => !f.checked || f.refusals.length > 0).length);
+  const refusedCount = $derived(stagedFiles.filter((f) => f.refusals.length > 0).length);
+  const newFileCount = $derived(stagedFiles.filter((f) => f.baselineDoc === null).length);
+  const newPackSnippets = $derived(buildNewPackRegistrationSummary(stagedFiles));
+  const filteredStagedFiles = $derived.by(() => {
+    const q = stagedFilterQuery.trim().toLowerCase();
+    return stagedFiles.filter((f) => {
+      if (stagedStatusFilter === "unsigned" && f.checked && f.refusals.length === 0) return false;
+      if (stagedStatusFilter === "refused" && f.refusals.length === 0) return false;
+      if (stagedStatusFilter === "new" && f.baselineDoc !== null) return false;
+      if (!q) return true;
+      return (
+        f.id.toLowerCase().includes(q) ||
+        fullRepoPath(f.repoPath).toLowerCase().includes(q)
+      );
+    });
+  });
+
+  function classifyServerDiffLine(line: string): "add" | "del" | "meta" | "context" {
+    if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("@@") || line.startsWith("diff ")) {
+      return "meta";
+    }
+    if (line.startsWith("+")) return "add";
+    if (line.startsWith("-")) return "del";
+    return "context";
+  }
+
+  async function copyTextToClipboard(text: string, successMessage: string): Promise<void> {
+    if (!text) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        localError = "";
+        localNotice = successMessage;
+      } catch (err) {
+        localError =
+          err instanceof Error
+            ? `Clipboard write failed: ${err.message}`
+            : "Clipboard write failed.";
+      }
+    } else {
+      localError = "Clipboard API unavailable in this browser.";
+    }
+  }
 
   const preflightByPath = $derived.by(() => {
     const map = new Map<string, PreflightFileReport>();
@@ -241,7 +292,7 @@
     busy = true;
     localError = "";
     localNotice = "";
-    const res = await submitContentPr(prToken, {
+    const res = await submitPrFn(prToken, {
       branch_slug: branchSlug,
       title: prTitle,
       body: prBody,
@@ -359,6 +410,32 @@
       <button type="button" disabled={stagedFiles.length === 0} onclick={() => void copyApplyCommands()}>
         Copy PR Commands
       </button>
+      <button
+        type="button"
+        disabled={stagedFiles.length === 0}
+        onclick={() =>
+          void copyTextToClipboard(
+            buildCombinedUnifiedDiff(stagedFiles),
+            `Copied combined unified diff for ${stagedFiles.length} staged file(s).`,
+          )}
+      >
+        Copy Combined Diff
+      </button>
+      {#if onRevertAll}
+        <button
+          type="button"
+          class="danger-btn"
+          disabled={stagedFiles.length === 0}
+          onclick={() => {
+            onRevertAll();
+            preflightResult = null;
+            prResponse = null;
+            localNotice = "Cleared all staged files from Workspace.";
+          }}
+        >
+          Revert All
+        </button>
+      {/if}
       {#if onApplyBatchEdits}
         <button
           type="button"
@@ -469,13 +546,58 @@
 
   <div class="ws-grid">
     <div class="staged-list">
-      <h4>Staged Changes</h4>
+      <h4>Staged Changes ({filteredStagedFiles.length}/{stagedFiles.length})</h4>
+      {#if stagedFiles.length > 0}
+        <input
+          type="text"
+          class="stage-filter-in"
+          placeholder="Filter staged files by path or pack id..."
+          aria-label="Filter staged files"
+          bind:value={stagedFilterQuery}
+        />
+        <div class="stage-filter-pills">
+          <button
+            type="button"
+            class="mini-auto-btn"
+            class:active-pill={stagedStatusFilter === "all"}
+            onclick={() => (stagedStatusFilter = "all")}
+          >
+            All ({stagedFiles.length})
+          </button>
+          <button
+            type="button"
+            class="mini-auto-btn"
+            class:active-pill={stagedStatusFilter === "unsigned"}
+            onclick={() => (stagedStatusFilter = "unsigned")}
+          >
+            Unsigned ({unsignedCount})
+          </button>
+          <button
+            type="button"
+            class="mini-auto-btn"
+            class:active-pill={stagedStatusFilter === "refused"}
+            onclick={() => (stagedStatusFilter = "refused")}
+          >
+            Refused ({refusedCount})
+          </button>
+          <button
+            type="button"
+            class="mini-auto-btn"
+            class:active-pill={stagedStatusFilter === "new"}
+            onclick={() => (stagedStatusFilter = "new")}
+          >
+            New ({newFileCount})
+          </button>
+        </div>
+      {/if}
       {#if stagedFiles.length === 0}
         <p class="muted">
           Edit any station layout, NPC cast, quest, ship/unit, component, or corridor pack to stage files for a multi-file source-tree PR.
         </p>
+      {:else if filteredStagedFiles.length === 0}
+        <p class="muted">No staged files match the current filter.</p>
       {:else}
-        {#each stagedFiles as file (file.id)}
+        {#each filteredStagedFiles as file (file.id)}
           {@const pf = preflightByPath.get(fullRepoPath(file.repoPath))}
           {@const fr = riskById.get(file.id)}
           <div class="file-card" class:selected={file.id === activeFile?.id}>
@@ -599,6 +721,26 @@
     </div>
   {/if}
 
+  {#if newPackSnippets.length > 0}
+    <div class="reg-box" aria-label="New pack source-tree registration snippets">
+      <div class="readiness-head">
+        <strong>New Pack Registration Snippets ({newPackSnippets.length})</strong>
+        <button
+          type="button"
+          class="mini-auto-btn"
+          onclick={() =>
+            void copyTextToClipboard(
+              newPackSnippets.map((s) => s.snippet).join("\n"),
+              `Copied ${newPackSnippets.length} Rust content registration snippet(s).`,
+            )}
+        >
+          Copy Snippets
+        </button>
+      </div>
+      <pre class="diff-view">{newPackSnippets.map((s) => s.snippet).join("\n")}</pre>
+    </div>
+  {/if}
+
   <div class="pr-form">
     <h4>Coordinate Source-Tree Branch &amp; GitHub PR</h4>
     <div class="form-row">
@@ -674,7 +816,7 @@
     {/if}
 
     {#if prResponse}
-      <div class="pr-result">
+      <div class="pr-result" aria-label="Pull request submission result">
         <div>
           <strong>Branch:</strong> <code>{prResponse.branch}</code>
           {#if prResponse.commit_sha}
@@ -684,7 +826,28 @@
             | <a href={prResponse.pr_url} target="_blank" rel="noreferrer">Open PR on GitHub</a>
           {/if}
         </div>
+        {#if prResponse.files_changed.length > 0}
+          <div class="muted">
+            Changed ({prResponse.files_changed.length}): {prResponse.files_changed.join(", ")}
+          </div>
+        {/if}
         <div class="muted">Next command: <code>{prResponse.next_command}</code></div>
+        {#if prResponse.diff}
+          <div class="readiness-head">
+            <strong>
+              Server {prResponse.dry_run ? "Dry-Run " : ""}Diff{prResponse.diff_truncated ? " (truncated)" : ""}
+            </strong>
+            <button
+              type="button"
+              class="mini-auto-btn"
+              onclick={() => void copyTextToClipboard(prResponse!.diff, "Copied server diff to clipboard.")}
+            >
+              Copy Server Diff
+            </button>
+          </div>
+          <pre class="diff-view">{#each prResponse.diff.split("\n") as line, idx (idx)}<span class="diff-line {classifyServerDiffLine(line)}">{line}
+</span>{/each}</pre>
+        {/if}
       </div>
     {/if}
   </div>
@@ -731,10 +894,38 @@
   .sr-file-input {
     display: none;
   }
+  .ws-actions button.danger-btn,
   .file-row-btns button.danger-btn {
     background: rgba(225, 29, 72, 0.22);
     border-color: rgba(244, 63, 94, 0.45);
     color: #fecdd3;
+  }
+  .stage-filter-in {
+    background: #0f172a;
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 4px;
+    padding: 4px 6px;
+    font-size: 11.5px;
+  }
+  .stage-filter-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .mini-auto-btn.active-pill {
+    background: rgba(56, 139, 253, 0.22);
+    border-color: #38bdf8;
+    color: #bae6fd;
+  }
+  .reg-box {
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 6px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
   .ws-banner {
     padding: 6px 8px;

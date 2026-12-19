@@ -426,6 +426,31 @@ namespace TacSim.UI
             return TacSimContentPrCoordinator.BuildPreflightRequestPayload(Workspace, baseBranch);
         }
 
+        public string BuildCombinedWorkspaceDiff()
+        {
+            return TacSimContentPrCoordinator.BuildCombinedUnifiedDiff(Workspace);
+        }
+
+        public List<(string id, string repoPath, string snippet)> GetNewPackRegistrationSnippets()
+        {
+            return TacSimContentPrCoordinator.BuildNewPackRegistrationSummary(Workspace.GetAllFiles());
+        }
+
+        public void ClearWorkspace()
+        {
+            var active = !string.IsNullOrEmpty(SelectedDocumentId) ? Workspace.Get(SelectedDocumentId) : null;
+            Workspace.Clear();
+            if (active != null && !string.IsNullOrEmpty(active.BaselinePrettyJson))
+            {
+                ActiveDocument = JsonNode.Parse(active.BaselinePrettyJson);
+                BaselineDocument = ActiveDocument.Clone();
+            }
+            ComputedDigest = string.Empty;
+            _refusals.Clear();
+            StatusMessage = "Cleared all staged workspace files.";
+            RefreshAllViews();
+        }
+
         public void ApplyWizardResult(WizardResult result)
         {
             if (result == null || result.Primary == null || result.Primary.Doc == null) return;
