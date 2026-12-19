@@ -41,6 +41,7 @@ import {
   foldMarketDirectoryLines,
   foldPilotConditionLines,
   foldSailingOrderLines,
+  foldSalvageDeskLines,
   foldSortieBoardLines,
   isValidHullDbref,
   SequentialBatchDispatcher,
@@ -215,6 +216,7 @@ export type PendingSysParserFamily =
   | "coopStatement"
   | "activeRoster"
   | "activeContracts"
+  | "salvageDesk"
   | "personalMarket"
   | "inventoryLots"
   | "marketDirectory"
@@ -294,7 +296,19 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "+sortie/condition" || head === "+sortie/extract") out.push("pilotCondition");
   else if (head === "+sortie/contract" || head === "+passage" || head.startsWith("+passage/")) out.push("activeRoster");
   else if (head === "+sortie" || head.startsWith("+sortie/")) out.push("sortieBoard", "activeRoster");
-  else if (head === "+haul" || head.startsWith("+haul/") || head === "+escort" || head.startsWith("+escort/") || head === "+survey" || head.startsWith("+survey/") || head === "+salvage" || head.startsWith("+salvage/")) out.push("activeContracts");
+  else if (
+    head === "+haul" ||
+    head.startsWith("+haul/") ||
+    head === "+escort" ||
+    head.startsWith("+escort/") ||
+    head === "+survey" ||
+    head.startsWith("+survey/")
+  )
+    out.push("activeContracts");
+  else if (head === "+salvage" || head.startsWith("+salvage/")) {
+    out.push("activeContracts");
+    out.push("salvageDesk");
+  }
   else if (head === "+bay" || head.startsWith("+bay/")) out.push("bayReport");
   else if (
     head === "+core" ||
@@ -395,6 +409,8 @@ export class TacsimPortStore {
   activeRosterLines = $state<string[]>([]);
   /** Latest `+haul`, `+escort`, `+survey`, & `+salvage/jobs` lines for Active Contracts Portfolio cards. */
   activeContractLines = $state<string[]>([]);
+  /** Wave OA: Latest `+salvage` claims, legal recovery, & `+salvage/forsale` dealership lines. */
+  salvageDeskLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
   batchReceiptSeq = $state(0);
@@ -685,6 +701,7 @@ export class TacsimPortStore {
     this.coopStatementLines = [];
     this.activeRosterLines = [];
     this.activeContractLines = [];
+    this.salvageDeskLines = [];
     this.personalMarketLines = [];
     this.inventoryLotsLines = [];
     this.marketDirectoryLines = [];
@@ -1152,6 +1169,14 @@ export class TacsimPortStore {
       if (contracts !== null) {
         this.activeContractLines = contracts;
         markConsumed(pContracts);
+      }
+    }
+    const pSalvage = this.#pendingQueryEntry("salvageDesk", now);
+    if (pSalvage) {
+      const salvage = foldSalvageDeskLines(this.salvageDeskLines, line);
+      if (salvage !== null) {
+        this.salvageDeskLines = salvage;
+        markConsumed(pSalvage);
       }
     }
     const pPersonal = this.#pendingQueryEntry("personalMarket", now);

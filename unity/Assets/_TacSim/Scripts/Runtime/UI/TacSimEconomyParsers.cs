@@ -5724,5 +5724,334 @@ namespace TacSim.UI
             }
             return outList;
         }
+
+        // ── Wave OA: Salvage Claims Desk, Legal Recovery Actions, Retrieval Posting & Restored Hull Dealership ──
+
+        private static readonly Regex RxSalvageNoClaims = new Regex(
+            @"^You\s+stand\s+in\s+no\s+salvage\s+claim\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSalvageClaimRow = new Regex(
+            @"^#(\d+)\s+the\s+(.+?)\s+[—-]\s+recovered\s+at\s+(.+?),\s+in\s+the\s+(.+?)'s\s+bay;\s*(.+?);\s*([^;]+)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSalvageFiledStage = new Regex(
+            @"^filed\s+as\s+contract\s+#(\d+),\s*(.+?),\s*(\d+)\s+contest\(s\)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSalvageForSaleHead = new Regex(
+            @"^Hulls\s+for\s+sale\s+by\s+the\s+recovery\s+houses:?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSalvageNoneForSale = new Regex(
+            @"^No\s+recovery\s+house\s+has\s+a\s+hull\s+for\s+sale\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSalvageForSaleRow = new Regex(
+            @"^#(\d+)\s+(.+?),\s+restored\s+by\s+(.+?)\s+at\s+(.+?):\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSalvageBuyPreview = new Regex(
+            @"^(.+?)\s+sells\s+the\s+(.+?),\s+berthed\s+in\s+its\s+workshop\s+at\s+(.+?),\s+for\s+(.+?)\.\s+Her\s+title\s+passes",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSalvageBuyFiled = new Regex(
+            @"^The\s+Registry\s+writes\s+the\s+sale\s+of\s+the\s+(.+?):\s*(.+?)\s+is\s+held\s+against\s+it",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSalvageInspected = new Regex(
+            @"^You\s+read\s+the\s+(.+?)'s\s+black\s+box:\s*(.+?)\.\s+What\s+you\s+read\s+is\s+your\s+evidence",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSalvageNotice = new Regex(
+            @"^(?:You\s+(?:would\s+(?:file|contest|hand|authorize|ask|refuse)|file\s+(?:a\s+salvage|your\s+contest)|hand\s+your\s+evidence|authorize)|The\s+registry\s+(?:has\s+sent|records\s+your\s+refusal|awards|vacates)|Post\s+a\s+retrieval\s+of|Retrieval\s+job\s+\S+\s+posted)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static string NormalizeSalvageHullRef(string raw)
+        {
+            string clean = (raw ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(clean)) return string.Empty;
+            bool allDigits = true;
+            for (int i = 0; i < clean.Length; i++)
+            {
+                if (!char.IsDigit(clean[i])) { allDigits = false; break; }
+            }
+            return allDigits ? $"#{clean}" : clean;
+        }
+
+        public static string FormatSalvageClaimCommand(string hullRef, bool confirm)
+        {
+            string r = NormalizeSalvageHullRef(hullRef);
+            if (string.IsNullOrEmpty(r)) return string.Empty;
+            return confirm ? $"+salvage/claim {r} go" : $"+salvage/claim {r}";
+        }
+
+        public static string FormatSalvageContestCommand(string hullRef, string ground, bool confirm)
+        {
+            string r = NormalizeSalvageHullRef(hullRef);
+            if (string.IsNullOrEmpty(r)) return string.Empty;
+            string g = (ground ?? string.Empty).Trim().ToLowerInvariant();
+            string suffix = (g == "recovery" || g == "procedure" || g == "right") ? $"={g}" : string.Empty;
+            return confirm ? $"+salvage/contest {r}{suffix} go" : $"+salvage/contest {r}{suffix}";
+        }
+
+        public static string FormatSalvageInspectCommand(string hullRef)
+        {
+            string r = NormalizeSalvageHullRef(hullRef);
+            return string.IsNullOrEmpty(r) ? string.Empty : $"+salvage/inspect {r}";
+        }
+
+        public static string FormatSalvageReportCommand(string hullRef, string recipient, bool confirm)
+        {
+            string r = NormalizeSalvageHullRef(hullRef);
+            string who = (recipient ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(r) || string.IsNullOrEmpty(who)) return string.Empty;
+            return confirm ? $"+salvage/report {r}={who} go" : $"+salvage/report {r}={who}";
+        }
+
+        public static string FormatSalvageRegistryLogCommand(string site, string filter = "")
+        {
+            string s = (site ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            string f = (filter ?? string.Empty).Trim();
+            return string.IsNullOrEmpty(f) ? $"+salvage/report {s} registry" : $"+salvage/report {s}={f} registry";
+        }
+
+        public static string FormatSalvageAuthorizeCommand(string targetRef, string who, long? untilSec, bool confirm)
+        {
+            string t = (targetRef ?? string.Empty).Trim();
+            string w = (who ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(t) || string.IsNullOrEmpty(w)) return string.Empty;
+            string normTarget = NormalizeSalvageHullRef(t);
+            string untilPart = untilSec.HasValue && untilSec.Value > 0L ? $" until={untilSec.Value}" : string.Empty;
+            return confirm
+                ? $"+salvage/authorize {normTarget}={w}{untilPart} go"
+                : $"+salvage/authorize {normTarget}={w}{untilPart}";
+        }
+
+        public static string FormatSalvageAskConsentCommand(string siteBlock, bool confirm)
+        {
+            string sb = (siteBlock ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(sb) || !sb.Contains("/")) return string.Empty;
+            return confirm ? $"+salvage/ask {sb} go" : $"+salvage/ask {sb}";
+        }
+
+        public static string FormatSalvageRefuseConsentCommand(string siteBlock, string who, bool confirm)
+        {
+            string sb = (siteBlock ?? string.Empty).Trim();
+            string w = (who ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(sb) || !sb.Contains("/") || string.IsNullOrEmpty(w)) return string.Empty;
+            return confirm ? $"+salvage/refuse {sb}={w} go" : $"+salvage/refuse {sb}={w}";
+        }
+
+        public static string FormatSalvageRetrieveCommand(string hullRef, string destPort, int? feeCredits, bool confirm)
+        {
+            string r = NormalizeSalvageHullRef(hullRef);
+            if (string.IsNullOrEmpty(r)) return string.Empty;
+            string p = (destPort ?? string.Empty).Trim();
+            string head = string.IsNullOrEmpty(p) ? r : $"{r}={p}";
+            string feePart = feeCredits.HasValue && feeCredits.Value > 0 ? $" fee={feeCredits.Value}" : string.Empty;
+            return confirm ? $"+salvage/retrieve {head}{feePart} go" : $"+salvage/retrieve {head}{feePart}";
+        }
+
+        public static string FormatSalvageBuyCommand(string hullRef, bool confirm)
+        {
+            string r = NormalizeSalvageHullRef(hullRef);
+            if (string.IsNullOrEmpty(r)) return string.Empty;
+            return confirm ? $"+salvage/buy {r} go" : $"+salvage/buy {r}";
+        }
+
+        public static ParsedSalvageDesk ParseSalvageDeskLines(IReadOnlyList<string> rawLines)
+        {
+            var desk = new ParsedSalvageDesk();
+            if (rawLines == null || rawLines.Count == 0) return desk;
+            var claimIdx = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var hullIdx = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string rawBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(rawBlock)) continue;
+                string[] sublines = rawBlock.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int s = 0; s < sublines.Length; s++)
+                {
+                    string line = sublines[s].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    if (RxSalvageNoClaims.IsMatch(line))
+                    {
+                        desk.HasData = true;
+                        desk.NoClaims = true;
+                        desk.Claims.Clear();
+                        claimIdx.Clear();
+                        continue;
+                    }
+
+                    if (RxSalvageForSaleHead.IsMatch(line))
+                    {
+                        desk.HasData = true;
+                        desk.NoForSale = false;
+                        desk.ForSaleHulls.Clear();
+                        hullIdx.Clear();
+                        continue;
+                    }
+
+                    if (RxSalvageNoneForSale.IsMatch(line))
+                    {
+                        desk.HasData = true;
+                        desk.NoForSale = true;
+                        desk.ForSaleHulls.Clear();
+                        hullIdx.Clear();
+                        continue;
+                    }
+
+                    var cm = RxSalvageClaimRow.Match(line);
+                    if (cm.Success)
+                    {
+                        desk.HasData = true;
+                        desk.NoClaims = false;
+                        string hid = cm.Groups[1].Value.Trim();
+                        string rawStage = cm.Groups[5].Value.Trim();
+                        var fm = RxSalvageFiledStage.Match(rawStage);
+                        int contests = 0;
+                        if (fm.Success) int.TryParse(fm.Groups[3].Value, out contests);
+                        var roles = new List<string>();
+                        string[] rParts = cm.Groups[6].Value.Split(',');
+                        bool isCust = false, ansTitle = false, isLand = false, holdsEv = false;
+                        for (int r = 0; r < rParts.Length; r++)
+                        {
+                            string tok = rParts[r].Trim();
+                            if (string.IsNullOrEmpty(tok)) continue;
+                            roles.Add(tok);
+                            string low = tok.ToLowerInvariant();
+                            if (low == "custodian") isCust = true;
+                            if (low.Contains("answers for the title")) ansTitle = true;
+                            if (low == "landholder") isLand = true;
+                            if (low.Contains("evidence")) holdsEv = true;
+                        }
+                        var row = new ParsedSalvageClaimRow
+                        {
+                            HullId = hid,
+                            HullRef = $"#{hid}",
+                            HullName = cm.Groups[2].Value.Trim(),
+                            Site = cm.Groups[3].Value.Trim(),
+                            Carrier = cm.Groups[4].Value.Trim(),
+                            IsFiled = fm.Success,
+                            ContractId = fm.Success ? fm.Groups[1].Value.Trim() : string.Empty,
+                            WindowText = fm.Success ? fm.Groups[2].Value.Trim() : rawStage,
+                            ContestCount = contests,
+                            RolesText = string.Join(", ", roles),
+                            IsCustodian = isCust,
+                            AnswersForTitle = ansTitle,
+                            IsLandholder = isLand,
+                            HoldsEvidence = holdsEv
+                        };
+                        if (claimIdx.TryGetValue(hid, out int cIdx)) desk.Claims[cIdx] = row;
+                        else { claimIdx[hid] = desk.Claims.Count; desk.Claims.Add(row); }
+                        continue;
+                    }
+
+                    var fsm = RxSalvageForSaleRow.Match(line);
+                    if (fsm.Success)
+                    {
+                        desk.HasData = true;
+                        desk.NoForSale = false;
+                        string hid = fsm.Groups[1].Value.Trim();
+                        var listing = new ParsedRestoredHullListing
+                        {
+                            HullId = hid,
+                            HullRef = $"#{hid}",
+                            HullName = fsm.Groups[2].Value.Trim(),
+                            House = fsm.Groups[3].Value.Trim(),
+                            Port = fsm.Groups[4].Value.Trim(),
+                            PriceText = fsm.Groups[5].Value.Trim(),
+                            PreviewCommand = $"+salvage/buy #{hid}",
+                            BuyCommand = $"+salvage/buy #{hid} go"
+                        };
+                        if (hullIdx.TryGetValue(hid, out int hIdx)) desk.ForSaleHulls[hIdx] = listing;
+                        else { hullIdx[hid] = desk.ForSaleHulls.Count; desk.ForSaleHulls.Add(listing); }
+                        continue;
+                    }
+
+                    var bpm = RxSalvageBuyPreview.Match(line);
+                    if (bpm.Success)
+                    {
+                        desk.HasData = true;
+                        desk.BuyPreviewSummary = $"{bpm.Groups[1].Value.Trim()} sells {bpm.Groups[2].Value.Trim()} ({bpm.Groups[3].Value.Trim()}) for {bpm.Groups[4].Value.Trim()}";
+                        desk.LatestNotice = line;
+                        continue;
+                    }
+
+                    if (RxSalvageBuyFiled.IsMatch(line))
+                    {
+                        desk.HasData = true;
+                        desk.BuyPreviewSummary = string.Empty;
+                        desk.LatestNotice = line;
+                        continue;
+                    }
+
+                    var im = RxSalvageInspected.Match(line);
+                    if (im.Success)
+                    {
+                        desk.HasData = true;
+                        desk.BlackBoxHullName = im.Groups[1].Value.Trim();
+                        desk.BlackBoxLines = im.Groups[2].Value.Trim();
+                        desk.LatestNotice = line;
+                        continue;
+                    }
+
+                    if (RxSalvageNotice.IsMatch(line))
+                    {
+                        desk.HasData = true;
+                        desk.LatestNotice = line;
+                    }
+                }
+            }
+
+            return desk;
+        }
+    }
+
+    public sealed class ParsedSalvageClaimRow
+    {
+        public string HullId = string.Empty;
+        public string HullRef = string.Empty;
+        public string HullName = string.Empty;
+        public string Site = string.Empty;
+        public string Carrier = string.Empty;
+        public bool IsFiled;
+        public string ContractId = string.Empty;
+        public string WindowText = string.Empty;
+        public int ContestCount;
+        public string RolesText = string.Empty;
+        public bool IsCustodian;
+        public bool AnswersForTitle;
+        public bool IsLandholder;
+        public bool HoldsEvidence;
+    }
+
+    public sealed class ParsedRestoredHullListing
+    {
+        public string HullId = string.Empty;
+        public string HullRef = string.Empty;
+        public string HullName = string.Empty;
+        public string House = string.Empty;
+        public string Port = string.Empty;
+        public string PriceText = string.Empty;
+        public string PreviewCommand = string.Empty;
+        public string BuyCommand = string.Empty;
+    }
+
+    public sealed class ParsedSalvageDesk
+    {
+        public bool HasData;
+        public bool NoClaims;
+        public bool NoForSale;
+        public string BlackBoxHullName = string.Empty;
+        public string BlackBoxLines = string.Empty;
+        public string BuyPreviewSummary = string.Empty;
+        public string LatestNotice = string.Empty;
+        public List<ParsedSalvageClaimRow> Claims { get; } = new List<ParsedSalvageClaimRow>();
+        public List<ParsedRestoredHullListing> ForSaleHulls { get; } = new List<ParsedRestoredHullListing>();
     }
 }

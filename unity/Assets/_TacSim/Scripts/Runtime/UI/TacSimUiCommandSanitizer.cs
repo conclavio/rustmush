@@ -60,6 +60,9 @@ namespace TacSim.UI
                 case "+ship/orders":
                 case "+ship/hold":
                 case "+credit":
+                case "+salvage":
+                case "+salvage/forsale":
+                case "+salvage/inspect":
                 case "+salvage/jobs":
                 case "+sortie/crew":
                 case "+sortie/contract":
