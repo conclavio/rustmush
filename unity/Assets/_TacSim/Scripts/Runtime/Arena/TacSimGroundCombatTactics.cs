@@ -924,7 +924,8 @@ namespace TacSim.Arena
                 {
                     safeCmds.Add($"fire {e.id}");
                 }
-                else if (!s.Overheated && runningHeat + e.heat < s.HeatMax)
+                // Review B-197 / B-40: Server `heat.rs:143` overheats only strictly `heat > heat_max`.
+                else if (!s.Overheated && runningHeat + e.heat <= s.HeatMax)
                 {
                     runningHeat += e.heat;
                     safeCmds.Add($"fire {e.id}");

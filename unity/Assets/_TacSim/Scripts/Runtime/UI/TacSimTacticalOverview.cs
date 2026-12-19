@@ -567,42 +567,7 @@ namespace TacSim.UI
                         int[] unitKills = null;
                         if (!_arena.IsLiveObserverActive && nRoster > 0)
                         {
-                            unitShots = new int[nRoster];
-                            unitHits = new int[nRoster];
-                            unitKills = new int[nRoster];
-                            float curMs = _arena.ReplayCursorMs;
-                            for (int si = 0; si < doc.Shots.Count; si++)
-                            {
-                                var shObj = doc.Shots[si];
-                                if (shObj.TimeMs > curMs) continue;
-                                if (shObj.ShooterIndex >= 0 && shObj.ShooterIndex < nRoster)
-                                {
-                                    unitShots[shObj.ShooterIndex]++;
-                                    if (string.Equals(shObj.Outcome, "hit", StringComparison.OrdinalIgnoreCase))
-                                        unitHits[shObj.ShooterIndex]++;
-                                }
-                            }
-                            for (int wi = 0; wi < doc.Destroyed.Count; wi++)
-                            {
-                                var wObj = doc.Destroyed[wi];
-                                if (wObj.TimeMs > curMs) continue;
-                                int killer = -1;
-                                long bestHitMs = -1;
-                                for (int si = 0; si < doc.Shots.Count; si++)
-                                {
-                                    var shObj = doc.Shots[si];
-                                    if (shObj.TimeMs > wObj.TimeMs) continue;
-                                    if (shObj.TargetIndex == wObj.RosterIndex &&
-                                        string.Equals(shObj.Outcome, "hit", StringComparison.OrdinalIgnoreCase) &&
-                                        shObj.ShooterIndex >= 0 && shObj.ShooterIndex < nRoster &&
-                                        shObj.TimeMs >= bestHitMs)
-                                    {
-                                        bestHitMs = shObj.TimeMs;
-                                        killer = shObj.ShooterIndex;
-                                    }
-                                }
-                                if (killer >= 0) unitKills[killer]++;
-                            }
+                            TacSimArenaReplayModel.ComputeUnitScorecard(doc, _arena.ReplayCursorMs, out unitShots, out unitHits, out unitKills, out _);
                         }
 
                         for (int i = 0; i < nRoster; i++)
@@ -1053,12 +1018,8 @@ namespace TacSim.UI
 
         private static bool IsIdMatchingTowTarget(string contactId, string activeTowId)
         {
-            if (string.IsNullOrWhiteSpace(contactId) || string.IsNullOrWhiteSpace(activeTowId))
-                return false;
-            string a = contactId.Trim().TrimStart('#');
-            if (a.StartsWith("ship.", StringComparison.OrdinalIgnoreCase)) a = a.Substring(5);
-            string b = activeTowId.Trim().TrimStart('#');
-            if (b.StartsWith("ship.", StringComparison.OrdinalIgnoreCase)) b = b.Substring(5);
+            string a = TacSim.Space.TacSimSpaceCombatTactics.NormalizeSpaceHullToken(contactId);
+            string b = TacSim.Space.TacSimSpaceCombatTactics.NormalizeSpaceHullToken(activeTowId);
             return !string.IsNullOrEmpty(a) && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         }
 

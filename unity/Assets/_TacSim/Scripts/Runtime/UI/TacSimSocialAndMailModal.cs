@@ -254,6 +254,7 @@ namespace TacSim.UI
         private Text _lawEmptyText;
         private GameObject _lawPreviewBanner;
         private Text _lawPreviewText;
+        private Button _lawConfirmBtn;
         private readonly List<PooledLawRow> _lawPool = new List<PooledLawRow>(MaxLawRows);
         private InputField _noteCatInput;
         private InputField _noteBodyInput;
@@ -361,46 +362,41 @@ namespace TacSim.UI
                 return n;
             }
         }
+        /// <summary>Review T-15: All row action test helpers invoke the live pooled Button `.onClick` handlers.</summary>
         public bool ClickRouteDepartForTests(int index)
         {
             if (index < 0 || index >= _routePool.Count || _routePool[index].Root == null || !_routePool[index].Root.activeSelf)
                 return false;
-            var slot = _routePool[index];
-            string cmd = TacSimTravelSeatsOrdersState.BuildTravelDepartCommand(slot.BoundPlace, slot.BoundStranded ? null : slot.BoundMode);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnCommandRequested?.Invoke(cmd);
+            var btn = _routePool[index].DepartBtn;
+            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
+            btn.onClick.Invoke();
             return true;
         }
         public bool ClickCheckpointWatchForTests(int index)
         {
             if (index < 0 || index >= _checkpointPool.Count || _checkpointPool[index].Root == null || !_checkpointPool[index].Root.activeSelf)
                 return false;
-            string cmd = TacSimTravelSeatsOrdersState.BuildStakeoutStartCommand(_checkpointPool[index].BoundCheckpoint);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnCommandRequested?.Invoke(cmd);
+            var btn = _checkpointPool[index].WatchBtn;
+            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
+            btn.onClick.Invoke();
             return true;
         }
         public bool ClickSeatPrimaryForTests(int index)
         {
             if (index < 0 || index >= _seatPool.Count || _seatPool[index].Root == null || !_seatPool[index].Root.activeSelf)
                 return false;
-            var slot = _seatPool[index];
-            string cmd = slot.BoundTaken
-                ? TacSimTravelSeatsOrdersState.BuildSeatActivateCommand(slot.BoundOpId, slot.BoundSeatId)
-                : TacSimTravelSeatsOrdersState.BuildSeatAcceptCommand(slot.BoundOpId, slot.BoundSeatId);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnCommandRequested?.Invoke(cmd);
+            var btn = _seatPool[index].PrimaryBtn;
+            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
+            btn.onClick.Invoke();
             return true;
         }
         public bool ClickEnvelopeAckForTests(int index)
         {
             if (index < 0 || index >= _envelopePool.Count || _envelopePool[index].Root == null || !_envelopePool[index].Root.activeSelf)
                 return false;
-            var slot = _envelopePool[index];
-            if (!slot.BoundCanAck) return false;
-            string cmd = TacSimTravelSeatsOrdersState.BuildOrderAckCommand(slot.BoundEnvelopeId);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnCommandRequested?.Invoke(cmd);
+            var btn = _envelopePool[index].AckBtn;
+            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
+            btn.onClick.Invoke();
             return true;
         }
         public string HomeSummarySnapshot => _homeSummaryText != null ? _homeSummaryText.text : string.Empty;
@@ -419,12 +415,9 @@ namespace TacSim.UI
         {
             if (index < 0 || index >= _billetPool.Count || _billetPool[index].Root == null || !_billetPool[index].Root.activeSelf)
                 return false;
-            var slot = _billetPool[index];
-            string cmd = slot.BoundFocused
-                ? TacSimQuartersAndRelayState.BuildReleaseFocusCommand(slot.BoundProxy)
-                : TacSimQuartersAndRelayState.BuildFocusCommand(slot.BoundUnit, slot.BoundStation);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnCommandRequested?.Invoke(cmd);
+            var btn = _billetPool[index].ActionBtn;
+            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
+            btn.onClick.Invoke();
             return true;
         }
         public bool TriggerHomeLeaveClickForTests()
@@ -483,9 +476,9 @@ namespace TacSim.UI
         {
             if (index < 0 || index >= _whoPool.Count || _whoPool[index].Root == null || !_whoPool[index].Root.activeSelf)
                 return false;
-            string cmd = TacSimSquadAndLogState.BuildPartyInviteCommand(_whoPool[index].BoundName);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnCommandRequested?.Invoke(cmd);
+            var btn = _whoPool[index].InviteBtn;
+            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
+            btn.onClick.Invoke();
             return true;
         }
 
@@ -493,9 +486,9 @@ namespace TacSim.UI
         {
             if (index < 0 || index >= _invitePool.Count || _invitePool[index].Root == null || !_invitePool[index].Root.activeSelf)
                 return false;
-            string cmd = TacSimSquadAndLogState.BuildPartyAcceptCommand(_invitePool[index].BoundPartyId);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnCommandRequested?.Invoke(cmd);
+            var btn = _invitePool[index].AcceptBtn;
+            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
+            btn.onClick.Invoke();
             return true;
         }
 
@@ -503,18 +496,17 @@ namespace TacSim.UI
         {
             if (index < 0 || index >= _lawPool.Count || _lawPool[index].Root == null || !_lawPool[index].Root.activeSelf)
                 return false;
-            string cmd = TacSimSquadAndLogState.BuildLawReportCommand(_lawPool[index].BoundQuoteId, confirm: false);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            _squadState.PrepareLawReportPreview(_lawPool[index].BoundQuoteId);
-            OnCommandRequested?.Invoke(cmd);
+            var btn = _lawPool[index].PreviewBtn;
+            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
+            btn.onClick.Invoke();
             return true;
         }
 
         public bool ClickLawConfirmForTests()
         {
-            string cmd = TacSimSquadAndLogState.BuildLawReportCommand(_squadState.Snapshot.PendingReportPreviewQuote, confirm: true);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnCommandRequested?.Invoke(cmd);
+            if (_lawConfirmBtn == null || _lawPreviewBanner == null || !_lawPreviewBanner.activeSelf || !_lawConfirmBtn.interactable)
+                return false;
+            _lawConfirmBtn.onClick.Invoke();
             return true;
         }
 
@@ -522,9 +514,9 @@ namespace TacSim.UI
         {
             if (index < 0 || index >= _notePool.Count || _notePool[index].Root == null || !_notePool[index].Root.activeSelf)
                 return false;
-            string cmd = TacSimSquadAndLogState.BuildNoteDeleteCommand("me", _notePool[index].BoundCategory);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnCommandRequested?.Invoke(cmd);
+            var btn = _notePool[index].DeleteBtn;
+            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
+            btn.onClick.Invoke();
             return true;
         }
 
@@ -1073,7 +1065,7 @@ namespace TacSim.UI
             _lawPreviewBanner = CreatePanel(lawPane.transform, "LawPreviewBanner", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(6f, 4f), new Vector2(-6f, 38f), new Color(0.36f, 0.12f, 0.16f, 0.96f));
             _lawPreviewText = CreateText(_lawPreviewBanner.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(1f, 0.90f, 0.90f));
             SetRect(_lawPreviewText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-114f, -2f));
-            var confirmLawBtn = CreateButton(_lawPreviewBanner.transform, "FILE REPORT", new Color(0.62f, 0.20f, 0.24f), () =>
+            _lawConfirmBtn = CreateButton(_lawPreviewBanner.transform, "FILE REPORT", new Color(0.62f, 0.20f, 0.24f), () =>
             {
                 string cmd = TacSimSquadAndLogState.BuildLawReportCommand(_squadState.Snapshot.PendingReportPreviewQuote, confirm: true);
                 if (!string.IsNullOrEmpty(cmd))
@@ -1082,7 +1074,7 @@ namespace TacSim.UI
                     OnCommandRequested?.Invoke("+law");
                 }
             });
-            SetRect(confirmLawBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-4f, -4f));
+            SetRect(_lawConfirmBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-4f, -4f));
             _lawPreviewBanner.SetActive(false);
 
             // Bottom: Captain's Character Notes

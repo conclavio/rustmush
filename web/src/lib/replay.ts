@@ -119,8 +119,8 @@ export interface Replay {
   roster: ReplayRoster[];
   keyframes: Keyframe[];
   shots: ReplayShot[];
-  /** `[t_ms, roster index]`, in tape order. */
-  destroyed: [number, number][];
+  /** `[t_ms, roster index]` (legacy) or `[t_ms, roster index, killer_idx_or_null]` (B-192), in tape order. */
+  destroyed: ([number, number] | [number, number, number | null])[];
   truncated: boolean;
   /** Why: `roster`, `keyframes`, `shots`, `page`, each once. */
   cut: string[];
@@ -218,16 +218,24 @@ export function decodeReplay(data: unknown): Replay | null {
         : [];
     },
   );
-  const destroyed: [number, number][] = (Array.isArray(data.destroyed) ? data.destroyed : []).flatMap(
-    (d): [number, number][] => {
-      if (!Array.isArray(d)) {
-        return [];
-      }
-      const t = nat(d[0]);
-      const at = nat(d[1]);
-      return t !== null && at !== null && at < n ? [[t, at]] : [];
-    },
-  );
+  const destroyed: ([number, number] | [number, number, number | null])[] = (
+    Array.isArray(data.destroyed) ? data.destroyed : []
+  ).flatMap((d): ([number, number] | [number, number, number | null])[] => {
+    if (!Array.isArray(d)) {
+      return [];
+    }
+    const t = nat(d[0]);
+    const at = nat(d[1]);
+    if (t === null || at === null || at >= n) {
+      return [];
+    }
+    if (d.length >= 3) {
+      const rawBy = d[2] === null ? null : nat(d[2]);
+      const by = rawBy !== null && rawBy < n ? rawBy : null;
+      return [[t, at, by]];
+    }
+    return [[t, at]];
+  });
   const cut = (Array.isArray(data.cut) ? data.cut : []).filter(
     (c): c is string => typeof c === "string" && ["roster", "keyframes", "shots", "page"].includes(c),
   );
@@ -907,11 +915,17 @@ export function computeReplayScorecard(doc: Replay, cursorMs: number): ReplaySco
 
   for (const s of doc.shots) {
     if (s.t_ms > cursorMs) continue;
+    // Review B-209: Exclude unresolved in-flight shots from resolved accuracy / hit tallies.
+    if (s.outcome === "flying") continue;
     const entry = doc.roster[s.shooter];
+    const targetEntry = doc.roster[s.target];
     const stat = unitStats[s.shooter];
     if (!entry || !stat) continue;
+    const isFriendlyFire =
+      s.shooter === s.target || (targetEntry !== undefined && entry.team === targetEntry.team);
     stat.shots += 1;
-    const isHit = s.outcome === "hit";
+    // Review B-192: Never credit friendly-fire hits toward accuracy or Top Gun MVP.
+    const isHit = s.outcome === "hit" && !isFriendlyFire;
     if (isHit) stat.hits += 1;
     if (entry.team === "blue") {
       blueShots += 1;
@@ -922,16 +936,43 @@ export function computeReplayScorecard(doc: Replay, cursorMs: number): ReplaySco
     }
   }
 
-  for (const [tMs, victimIdx] of doc.destroyed) {
+  const shotsTruncated = doc.cut.includes("shots");
+  for (const wreckRow of doc.destroyed) {
+    const tMs = wreckRow[0];
+    const victimIdx = wreckRow[1];
     if (tMs > cursorMs) continue;
     wrecked.add(victimIdx);
+    const victimEntry = doc.roster[victimIdx];
     let killer = -1;
-    let bestHitMs = -1;
-    for (const s of doc.shots) {
-      if (s.t_ms > tMs) continue;
-      if (s.target === victimIdx && s.outcome === "hit" && s.t_ms >= bestHitMs) {
-        bestHitMs = s.t_ms;
-        killer = s.shooter;
+    if (wreckRow.length >= 3) {
+      // Review B-192: Prefer authoritative server killer index (`by`); explicit `null` means unattributed.
+      const authKiller = wreckRow[2];
+      if (
+        typeof authKiller === "number" &&
+        authKiller >= 0 &&
+        authKiller < n &&
+        authKiller !== victimIdx &&
+        doc.roster[authKiller]?.team !== victimEntry?.team
+      ) {
+        killer = authKiller;
+      }
+    } else if (!shotsTruncated) {
+      // Legacy 2-element fallback (disabled when `cut` includes `"shots"` to prevent misattribution).
+      let bestHitMs = -1;
+      for (const s of doc.shots) {
+        if (s.t_ms > tMs) continue;
+        const shooterEntry = doc.roster[s.shooter];
+        if (
+          s.target === victimIdx &&
+          s.outcome === "hit" &&
+          s.shooter !== victimIdx &&
+          shooterEntry !== undefined &&
+          shooterEntry.team !== victimEntry?.team &&
+          s.t_ms >= bestHitMs
+        ) {
+          bestHitMs = s.t_ms;
+          killer = s.shooter;
+        }
       }
     }
     const kStat = unitStats[killer];
@@ -958,31 +999,33 @@ export function computeReplayScorecard(doc: Replay, cursorMs: number): ReplaySco
 
   const totalShots = redShots + blueShots;
   const totalHits = redHits + blueHits;
-  const pins: ReplayTimelinePin[] = [];
+  const wreckPins: ReplayTimelinePin[] = [];
+  const hitPins: ReplayTimelinePin[] = [];
   const endMs = Math.max(1, doc.end_ms);
-  // Review B-56: Collect all pins and sort chronologically BEFORE capping to 24.
-  const pushPin = (tMs: number, kind: "hit" | "wreck", label: string): void => {
-    pins.push({
-      tMs,
-      fracPct: Math.max(0, Math.min(100, Number(((tMs / endMs) * 100).toFixed(2)))),
-      kind,
-      label,
-    });
-  };
+  const makePin = (tMs: number, kind: "hit" | "wreck", label: string): ReplayTimelinePin => ({
+    tMs,
+    fracPct: Math.max(0, Math.min(100, Number(((tMs / endMs) * 100).toFixed(2)))),
+    kind,
+    label,
+  });
   for (const [tMs, victimIdx] of doc.destroyed) {
     const cs = doc.roster[victimIdx]?.callsign ?? "?";
-    pushPin(tMs, "wreck", `${cs} wrecked`);
+    wreckPins.push(makePin(tMs, "wreck", `${cs} wrecked`));
   }
   for (const s of doc.shots) {
     if (s.outcome !== "hit") continue;
     const sh = doc.roster[s.shooter]?.callsign ?? "?";
     const tg = doc.roster[s.target]?.callsign ?? "?";
-    pushPin(s.t_ms, "hit", `${sh} hit ${tg}`);
+    hitPins.push(makePin(s.t_ms, "hit", `${sh} hit ${tg}`));
   }
+  // Review B-193 + B-56: Reserve timeline pin slots for all wrecks first (so >=24 early hits
+  // never drop late-match wrecks), fill remaining slots chronologically from hits, then sort.
+  wreckPins.sort((a, b) => a.tMs - b.tMs);
+  hitPins.sort((a, b) => a.tMs - b.tMs);
+  const selectedWrecks = wreckPins.slice(0, 24);
+  const remainingSlots = Math.max(0, 24 - selectedWrecks.length);
+  const pins: ReplayTimelinePin[] = [...selectedWrecks, ...hitPins.slice(0, remainingSlots)];
   pins.sort((a, b) => a.tMs - b.tMs || (a.kind === "wreck" ? -1 : b.kind === "wreck" ? 1 : 0));
-  if (pins.length > 24) {
-    pins.length = 24;
-  }
 
   const topGun =
     topGunIdx >= 0

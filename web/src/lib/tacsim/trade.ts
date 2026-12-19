@@ -6145,17 +6145,42 @@ export interface OrbitalMiningClusterSummary {
   bestPortLabel: string;
   freeHoldTonnes: number;
   estFullHoldMinor: number;
+  /** Review B-208: Optional estimated one-way transit seconds/fuel to the cluster's anchor body. */
+  transitSeconds?: number | null;
+  transitFuelTonnes?: number | null;
+  estNetRunMinor?: number;
   autopilotCommand: string;
 }
 
+export interface OrbitalClusterTransitContext {
+  currentBodyId?: string | null;
+  routes?: ReadonlyArray<{
+    to?: string | null;
+    body?: string | null;
+    loaded?: {
+      total_s?: number | null;
+      burn_t?: number | null;
+      totalSeconds?: number | null;
+      burnTonnes?: number | null;
+    } | null;
+    empty?: {
+      total_s?: number | null;
+      burn_t?: number | null;
+      totalSeconds?: number | null;
+      burnTonnes?: number | null;
+    } | null;
+  }> | null;
+}
+
 /**
- * Wave MR: Evaluates the 4 canonical orbital asteroid mining clusters
- * (`crates/tacsim/content/lane/ceres_phobos.json`) against live Daily Port Bulletins
- * and ship hold capacity, ranking highest-value open clusters first.
+ * Wave MR + Review B-208: Evaluates the 4 canonical orbital asteroid mining clusters
+ * (`crates/tacsim/content/lane/ceres_phobos.json`) against live Daily Port Bulletins,
+ * ship hold capacity, and optional transit distance/fuel, ranking best net-value belts first.
  */
 export function evaluateOrbitalMiningClusters(
   trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
   stowage: StowageSnapshot | null | undefined,
+  transit?: OrbitalClusterTransitContext | null,
 ): OrbitalMiningClusterSummary[] {
   const defs: Array<{
     clusterId: string;
@@ -6215,7 +6240,47 @@ export function evaluateOrbitalMiningClusters(
   const freeHold = maxT > 0 ? Math.max(0, maxT - usedT) : 100;
   const estTonnes = freeHold;
 
-  const out: OrbitalMiningClusterSummary[] = defs.map((d) => {
+  const currentBodyNorm = (transit?.currentBodyId ?? "").trim().toLowerCase();
+  const routeList = transit?.routes ?? null;
+  // Propellant reference cost (~50cr/t = 5,000 minor) for round-trip fuel adjustment in Best Belt ranking.
+  const PROP_REF_MINOR_PER_T = 5_000;
+  const resolveAnchorTransit = (
+    anchorBody: string,
+  ): { transitSeconds: number | null; transitFuelTonnes: number | null; distanceRank: number } => {
+    const anchorNorm = anchorBody.trim().toLowerCase();
+    if (currentBodyNorm && currentBodyNorm === anchorNorm) {
+      return { transitSeconds: 0, transitFuelTonnes: 0, distanceRank: 0 };
+    }
+    if (routeList && routeList.length > 0) {
+      for (const r of routeList) {
+        const toNorm = (r.to ?? "").trim().toLowerCase();
+        const bodyNorm = (r.body ?? "").trim().toLowerCase();
+        if (toNorm === anchorNorm || bodyNorm === anchorNorm) {
+          const p = r.loaded ?? r.empty;
+          const rawSecs = p?.total_s ?? p?.totalSeconds;
+          const rawBurn = p?.burn_t ?? p?.burnTonnes;
+          const secs =
+            typeof rawSecs === "number" && Number.isFinite(rawSecs)
+              ? Math.max(0, Math.round(rawSecs))
+              : null;
+          const burn =
+            typeof rawBurn === "number" && Number.isFinite(rawBurn)
+              ? Math.max(0, Math.ceil(rawBurn))
+              : null;
+          return {
+            transitSeconds: secs,
+            transitFuelTonnes: burn,
+            distanceRank: secs !== null ? secs : burn !== null ? burn * 100 : 1_000_000,
+          };
+        }
+      }
+    }
+    // Canonical solar distance fallback when chart routes are absent (inner belt < outer Saturn ring).
+    const fallbackRank = anchorNorm === "ceres" ? 1 : anchorNorm === "pallas" ? 2 : 3;
+    return { transitSeconds: null, transitFuelTonnes: null, distanceRank: fallbackRank * 1_000_000 };
+  };
+
+  const out: Array<OrbitalMiningClusterSummary & { _distRank: number }> = defs.map((d) => {
     let topOreLabel = "Metal Ore";
     let topBidMinor = 0;
     let topBidQty = 0;
@@ -6234,6 +6299,11 @@ export function evaluateOrbitalMiningClusters(
     }
     // Review B-203: Cap full-hold payout by live port bid intake (`bid_qty`, e.g. 12t strategic ore).
     const sellableTonnes = topBidQty > 0 ? Math.min(estTonnes, topBidQty) : estTonnes;
+    const estFullHoldMinor = topBidMinor * sellableTonnes;
+    const tr = resolveAnchorTransit(d.anchorBody);
+    const roundTripFuelCostMinor =
+      tr.transitFuelTonnes !== null ? tr.transitFuelTonnes * 2 * PROP_REF_MINOR_PER_T : 0;
+    const estNetRunMinor = Math.max(0, estFullHoldMinor - roundTripFuelCostMinor);
     return {
       clusterId: d.clusterId,
       label: d.label,
@@ -6247,18 +6317,26 @@ export function evaluateOrbitalMiningClusters(
       topBidMinor,
       bestPortLabel,
       freeHoldTonnes: estTonnes,
-      estFullHoldMinor: topBidMinor * sellableTonnes,
+      estFullHoldMinor,
+      transitSeconds: tr.transitSeconds,
+      transitFuelTonnes: tr.transitFuelTonnes,
+      estNetRunMinor,
       autopilotCommand: `+helm/autopilot ${d.clusterId}`,
+      _distRank: tr.distanceRank,
     };
   });
 
   out.sort((a, b) => {
+    const netA = estTonnes > 0 ? (a.estNetRunMinor ?? a.estFullHoldMinor) : a.topBidMinor;
+    const netB = estTonnes > 0 ? (b.estNetRunMinor ?? b.estFullHoldMinor) : b.topBidMinor;
+    if (netB !== netA) return netB - netA;
+    if (a._distRank !== b._distRank) return a._distRank - b._distRank;
     if (b.topBidMinor !== a.topBidMinor) return b.topBidMinor - a.topBidMinor;
     if (a.isSyndicateHeld !== b.isSyndicateHeld) return a.isSyndicateHeld ? 1 : -1;
     if (a.zone !== b.zone) return a.zone === "Core" ? -1 : 1;
     return a.label.localeCompare(b.label);
   });
-  return out;
+  return out.map(({ _distRank: _ignored, ...rest }) => rest);
 }
 
 export type OrbitalClusterZoneFilter = "all" | "core" | "frontier";

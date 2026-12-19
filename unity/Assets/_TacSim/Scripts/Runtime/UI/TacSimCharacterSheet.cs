@@ -97,8 +97,10 @@ namespace TacSim.UI
         private ParsedCoopStatement _lastCoopStatement;
         private ParsedAccountStanding _lastAccountStanding;
         private ParsedPilotCondition _lastPilotCondition;
+        private Button _licenseCheckBtn;
         private Button _licenseActionBtn;
         private Text _licenseActionBtnLabel;
+        private Button _conditionCheckBtn;
         private Button _extractActionBtn;
         private Text _shipOrdersText;
 
@@ -158,40 +160,41 @@ namespace TacSim.UI
         public int CoopProgressPct => _lastCoopStatement != null ? _lastCoopStatement.ProgressPct : 0;
         public ParsedAccountStanding LastAccountStanding => _lastAccountStanding;
         public ParsedPilotCondition LastPilotCondition => _lastPilotCondition;
+        /// <summary>Review T-15: Invokes live button `.onClick` handlers (honoring `.interactable` gates).</summary>
         public bool TriggerConditionCheckForTests()
         {
-            OnCommandRequested?.Invoke("+sortie/condition");
+            if (_conditionCheckBtn == null || !_conditionCheckBtn.interactable) return false;
+            _conditionCheckBtn.onClick.Invoke();
             return true;
         }
         public bool TriggerExtractForTests()
         {
-            if (_lastPilotCondition == null || !_lastPilotCondition.CanRequestExtract)
-                return false;
-            OnCommandRequested?.Invoke("+sortie/extract");
+            if (_extractActionBtn == null || !_extractActionBtn.interactable) return false;
+            _extractActionBtn.onClick.Invoke();
             return true;
         }
         public bool TriggerCheckLicenseForTests()
         {
-            OnCommandRequested?.Invoke("+license");
+            if (_licenseCheckBtn == null || !_licenseCheckBtn.interactable) return false;
+            _licenseCheckBtn.onClick.Invoke();
             return true;
         }
         public bool TriggerBuyOrExtendLicenseForTests()
         {
-            if (_lastAccountStanding != null && _lastAccountStanding.LicenseState == "suspended")
-                return false;
-            OnCommandRequested?.Invoke("+license/buy go");
+            if (_licenseActionBtn == null || !_licenseActionBtn.interactable) return false;
+            _licenseActionBtn.onClick.Invoke();
             return true;
         }
         public bool TriggerCoopBuyoutForTests()
         {
-            if (!CoopCanBuyout) return false;
-            OnCommandRequested?.Invoke("+coop/buyout");
+            if (_coopBuyoutBtn == null || !_coopBuyoutBtn.interactable) return false;
+            _coopBuyoutBtn.onClick.Invoke();
             return true;
         }
         public bool TriggerCoopReleaseForTests()
         {
-            if (_lastCoopStatement == null || _lastCoopStatement.CharterStatus != "in_force") return false;
-            OnCommandRequested?.Invoke("+coop/release");
+            if (_coopReleaseBtn == null || !_coopReleaseBtn.interactable) return false;
+            _coopReleaseBtn.onClick.Invoke();
             return true;
         }
         public string SpaceFitHeaderSnapshot => _spaceFitHeaderText != null ? _spaceFitHeaderText.text : string.Empty;
@@ -382,10 +385,10 @@ namespace TacSim.UI
             actHlg.childForceExpandWidth = true;
 
             CreateButton(actRow.transform, "CREDITS", new Color(0.16f, 0.44f, 0.38f), () => OnCommandRequested?.Invoke("+credit"));
-            CreateButton(actRow.transform, "LICENSE", new Color(0.22f, 0.42f, 0.50f), () => OnCommandRequested?.Invoke("+license"));
+            _licenseCheckBtn = CreateButton(actRow.transform, "LICENSE", new Color(0.22f, 0.42f, 0.50f), () => OnCommandRequested?.Invoke("+license"));
             _licenseActionBtn = CreateButton(actRow.transform, "BUY LICENSE", new Color(0.46f, 0.34f, 0.14f), () => OnCommandRequested?.Invoke("+license/buy go"));
             _licenseActionBtnLabel = _licenseActionBtn.GetComponentInChildren<Text>();
-            CreateButton(actRow.transform, "CONDITION", new Color(0.24f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+sortie/condition"));
+            _conditionCheckBtn = CreateButton(actRow.transform, "CONDITION", new Color(0.24f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+sortie/condition"));
             _extractActionBtn = CreateButton(actRow.transform, "EXTRACT", new Color(0.54f, 0.18f, 0.18f), () => OnCommandRequested?.Invoke("+sortie/extract"));
             _extractActionBtn.interactable = false;
             CreateButton(actRow.transform, "CO-OP LEDGER", new Color(0.18f, 0.38f, 0.54f), () => OnCommandRequested?.Invoke("+coop/statement"));

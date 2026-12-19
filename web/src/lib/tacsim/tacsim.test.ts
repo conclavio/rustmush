@@ -17082,7 +17082,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "Scan" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Evade Port" }) as HTMLButtonElement).disabled).toBe(true);
 
-    // B-06: Decoupled free flight outside a bubble sends `+helm/burn` and enables Autopilot
+    // B-06 / B-167: Decoupled Tier-1 free flight outside a bubble omits `fire`, sends `+helm/burn`, and enables Autopilot
     app.picture.spaceHolotankData = null;
     app.tacsim.spaceDecoupled = true;
     app.tacsim.observeSpaceCockpit({
@@ -17093,7 +17093,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       delta_v_mps: 350,
       emcon: "STD",
       pdc_mode: "AUTO",
-      fire: { mounts: [] },
     });
     await tick();
     await fireEvent.click(screen.getByRole("button", { name: /Tactical/i }));

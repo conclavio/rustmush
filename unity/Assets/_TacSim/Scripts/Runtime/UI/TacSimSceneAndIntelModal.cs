@@ -337,11 +337,12 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(cmd);
             return true;
         }
+        /// <summary>Review T-15: Invokes the live `_payFirstFineBtn.onClick` handler (enforcing B-28 2-click confirm).</summary>
         public bool ClickPayFirstFineForTests()
         {
-            string cmd = TacSimComplianceAndTicketsState.BuildPayFineCommand(_firstUnpaidFineId);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnCommandRequested?.Invoke(cmd);
+            if (_payFirstFineBtn == null || !_payFirstFineBtn.gameObject.activeSelf || !_payFirstFineBtn.interactable)
+                return false;
+            _payFirstFineBtn.onClick.Invoke();
             return true;
         }
         public void ClickEndUserActionForTests() => HandleEndUserActionClicked();

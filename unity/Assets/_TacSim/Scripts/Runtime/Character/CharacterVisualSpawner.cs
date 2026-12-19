@@ -353,6 +353,31 @@ namespace TacSim.Character
 
         private void ReleaseOwnedCustomMaterials()
         {
+            // Review B-210: Restore original shared materials on live renderers BEFORE destroying
+            // owned clones so switching away from custom outfit `5` never leaves destroyed slots.
+            if (_ownedCustomMaterials.Count > 0 && _originalRendererMaterials.Count > 0)
+            {
+                var ownedSet = new HashSet<Material>(_ownedCustomMaterials);
+                foreach (var kv in _originalRendererMaterials)
+                {
+                    var r = kv.Key;
+                    var orig = kv.Value;
+                    if (r == null || orig == null) continue;
+                    var cur = r.sharedMaterials;
+                    if (cur == null) continue;
+                    bool referencesOwned = false;
+                    for (int s = 0; s < cur.Length; s++)
+                    {
+                        if (cur[s] != null && ownedSet.Contains(cur[s]))
+                        {
+                            referencesOwned = true;
+                            break;
+                        }
+                    }
+                    if (referencesOwned)
+                        r.sharedMaterials = orig;
+                }
+            }
             for (int i = 0; i < _ownedCustomMaterials.Count; i++)
             {
                 var mat = _ownedCustomMaterials[i];

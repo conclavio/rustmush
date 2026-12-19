@@ -2853,4 +2853,30 @@ describe("space-fire combat tactics", () => {
     expect(dockTel?.dxMm).toBe(-420);
     expect(dockTel?.remainingSec).toBe(60);
   });
+
+  it("Review B-167/B-168: Tier-1 cockpit without fire preserves disabled/hullStatus and sets hasFireBlock=false", () => {
+    const tier1Disabled = decodeSpaceFireFeed({
+      seated: true,
+      hull_pct: 42,
+      disabled: true,
+      hull_status: "disabled",
+      emcon: "STD",
+      delta_v_mps: 120,
+      mining: { cluster: "ceres_halo", matched_rock: "A", active_drones: 0 },
+    });
+    expect(tier1Disabled.hasFireBlock).toBe(false);
+    expect(tier1Disabled.disabled).toBe(true);
+    expect(tier1Disabled.hullStatus).toBe("disabled");
+    expect(isSpaceHullDisabled(tier1Disabled)).toBe(true);
+
+    const bubbleFrame = decodeSpaceFireFeed({
+      seated: true,
+      hull_pct: 80,
+      disabled: false,
+      hull_status: "operational",
+      fire: { mounts: [], lock_id: null },
+    });
+    expect(bubbleFrame.hasFireBlock).toBe(true);
+    expect(isSpaceHullDisabled(bubbleFrame)).toBe(false);
+  });
 });

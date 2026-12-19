@@ -1545,42 +1545,7 @@ namespace TacSim.UI
             int[] unitKills = null;
             if (!_arena.IsLiveObserverActive && nRoster > 0)
             {
-                unitShots = new int[nRoster];
-                unitHits = new int[nRoster];
-                unitKills = new int[nRoster];
-                float curMs = _arena.ReplayCursorMs;
-                for (int si = 0; si < doc.Shots.Count; si++)
-                {
-                    var shObj = doc.Shots[si];
-                    if (shObj.TimeMs > curMs) continue;
-                    if (shObj.ShooterIndex >= 0 && shObj.ShooterIndex < nRoster)
-                    {
-                        unitShots[shObj.ShooterIndex]++;
-                        if (string.Equals(shObj.Outcome, "hit", StringComparison.OrdinalIgnoreCase))
-                            unitHits[shObj.ShooterIndex]++;
-                    }
-                }
-                for (int wi = 0; wi < doc.Destroyed.Count; wi++)
-                {
-                    var wObj = doc.Destroyed[wi];
-                    if (wObj.TimeMs > curMs) continue;
-                    int killer = -1;
-                    long bestHitMs = -1;
-                    for (int si = 0; si < doc.Shots.Count; si++)
-                    {
-                        var shObj = doc.Shots[si];
-                        if (shObj.TimeMs > wObj.TimeMs) continue;
-                        if (shObj.TargetIndex == wObj.RosterIndex &&
-                            string.Equals(shObj.Outcome, "hit", StringComparison.OrdinalIgnoreCase) &&
-                            shObj.ShooterIndex >= 0 && shObj.ShooterIndex < nRoster &&
-                            shObj.TimeMs >= bestHitMs)
-                        {
-                            bestHitMs = shObj.TimeMs;
-                            killer = shObj.ShooterIndex;
-                        }
-                    }
-                    if (killer >= 0) unitKills[killer]++;
-                }
+                TacSimArenaReplayModel.ComputeUnitScorecard(doc, _arena.ReplayCursorMs, out unitShots, out unitHits, out unitKills, out _);
             }
             int used = 0;
 

@@ -133,13 +133,61 @@ namespace TacSim.Space
             return $"+helm/thrust 500,{dx},{dy},{dz}";
         }
 
+        /// <summary>
+        /// Review B-196 / B-31: Normalizes tow/contact hull identifiers (`#42`, `hull.42`, `ship.42`)
+        /// so server prose refs match holotank contact IDs.
+        /// </summary>
+        public static string NormalizeSpaceHullToken(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string s = raw.Trim();
+            if (s.StartsWith("#", StringComparison.Ordinal)) s = s.Substring(1);
+            else if (s.StartsWith("hull.", StringComparison.OrdinalIgnoreCase)) s = s.Substring(5);
+            else if (s.StartsWith("ship.", StringComparison.OrdinalIgnoreCase)) s = s.Substring(5);
+            return s.Trim().ToLowerInvariant();
+        }
+
+        /// <summary>
+        /// Review B-196 / B-30: Mirrors `crates/tacsim/src/space/commands.rs:208-223` bridge station
+        /// channel permissions. Unassigned/solo seat permits all channels.
+        /// </summary>
+        public static bool BridgeSeatHasChannel(string seat, string channel)
+        {
+            string norm = (seat ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(norm) || norm == "command") return true;
+            string ch = (channel ?? string.Empty).Trim().ToLowerInvariant();
+            if (norm == "helm") return ch == "movement";
+            if (norm == "tactical") return ch == "sensors" || ch == "fire";
+            if (norm == "ew") return ch == "sensors";
+            if (norm == "engineering") return ch == "damage_control";
+            if (norm == "flight_ops") return ch == "flight_ops";
+            return true;
+        }
+
         public static string BuildSalvageTowCommand(string targetId, bool release = false)
         {
             if (release) return "+helm/tow release";
-            if (!string.IsNullOrWhiteSpace(targetId) &&
-                MushProtocol.TryValidateSafeCommandToken(targetId, out string safeTarget, maxLen: 48))
+            if (!string.IsNullOrWhiteSpace(targetId))
             {
-                return $"+helm/tow {safeTarget}";
+                string trimmed = targetId.Trim();
+                bool hashPrefix = false;
+                if (trimmed.StartsWith("#", StringComparison.Ordinal) && trimmed.Length > 1)
+                {
+                    hashPrefix = true;
+                    trimmed = trimmed.Substring(1);
+                }
+                else if (trimmed.StartsWith("hull.", StringComparison.OrdinalIgnoreCase) && trimmed.Length > 5)
+                {
+                    hashPrefix = true;
+                    trimmed = trimmed.Substring(5);
+                }
+                else if (trimmed.StartsWith("ship.", StringComparison.OrdinalIgnoreCase) && trimmed.Length > 5)
+                {
+                    hashPrefix = true;
+                    trimmed = trimmed.Substring(5);
+                }
+                if (MushProtocol.TryValidateSafeCommandToken(trimmed, out string safeTarget, maxLen: 48))
+                    return hashPrefix ? $"+helm/tow #{safeTarget}" : $"+helm/tow {safeTarget}";
             }
             return "+helm/tow";
         }

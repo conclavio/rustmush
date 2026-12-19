@@ -253,8 +253,13 @@ namespace TacSim.World
         public void ResetSessionState()
         {
             ClearCrewActors();
+            ClearRemoteAvatars();
             _crewActorsCompartmentId = null;
             ActiveCompartmentId = "airlock";
+            _holoHullWrecked = false;
+            _lastHolotankFeed = null;
+            _lastSolarChart = null;
+            _holoShowingTacticalContacts = false;
             _holoTransitUnderWay = false;
             _holoTransitOrigin = string.Empty;
             _holoTransitDest = string.Empty;
@@ -264,6 +269,7 @@ namespace TacSim.World
             IsHoloShowingTransitArc = false;
             HasHoloFlipMidpointMarker = false;
             ClearHoloCombatVfx();
+            SetAlertLevel(ShipAlertLevel.Normal);
             PopulateHoloBlips(null);
         }
 
@@ -2180,13 +2186,25 @@ namespace TacSim.World
         private static bool IsTorpedoOutbound(JsonNode torp, double obsXKm, double obsYKm, double obsZKm)
         {
             if (torp == null || !torp.IsObject) return false;
-            if (torp.Bool("friendly", false) || IsFriendlyRelation(torp.Str("relation", torp.Str("iff", string.Empty))))
+            string torpRel = torp.Str("relation", torp.Str("iff", string.Empty)).Trim();
+            bool hasExplicitRel = torp.ContainsKey("friendly") || torp.ContainsKey("hostile") || !string.IsNullOrEmpty(torpRel);
+            if (torp.Bool("friendly", false) || IsFriendlyRelation(torpRel))
                 return true;
+            // Review B-170 / B-12: When explicit relation/iff/friendly is present and not friendly,
+            // never misclassify a hostile torpedo aimed at wingmen or an undetected target as outbound.
+            if (hasExplicitRel)
+                return false;
             if (torp.ContainsKey("target_x_km") || torp.ContainsKey("target_y_km") || torp.ContainsKey("target_z_km"))
             {
+                double xKm = torp.Double("x_km", obsXKm);
+                double yKm = torp.Double("y_km", obsYKm);
+                double zKm = torp.Double("z_km", obsZKm);
                 double tx = torp.Double("target_x_km", obsXKm);
                 double ty = torp.Double("target_y_km", obsYKm);
                 double tz = torp.Double("target_z_km", obsZKm);
+                double distFromSelfKm = Math.Sqrt((tx - xKm) * (tx - xKm) + (ty - yKm) * (ty - yKm) + (tz - zKm) * (tz - zKm));
+                if (double.IsNaN(distFromSelfKm) || double.IsInfinity(distFromSelfKm) || distFromSelfKm <= 0.05)
+                    return false;
                 double distToObsKm = Math.Sqrt((tx - obsXKm) * (tx - obsXKm) + (ty - obsYKm) * (ty - obsYKm) + (tz - obsZKm) * (tz - obsZKm));
                 if (!double.IsNaN(distToObsKm) && !double.IsInfinity(distToObsKm) && distToObsKm > 1.0)
                     return true;
@@ -2395,6 +2413,7 @@ namespace TacSim.World
             string lockedLabel = string.Empty;
             string lockedKind = string.Empty;
             bool lockedIsFriendly = false;
+            bool lockedIsNeutral = false;
             bool lockedInPdc = false;
 
             if (contacts != null && contacts.Count > 0)
@@ -2464,15 +2483,16 @@ namespace TacSim.World
                                              (rel.IndexOf("hostile", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                               rel.IndexOf("enemy", StringComparison.OrdinalIgnoreCase) >= 0);
                         bool isFriendlyShip = !isHostileShip && (c.Bool("friendly", false) || IsFriendlyRelation(rel));
+                        bool isNeutralShip = !isDerelict && !isRock && !isHostileShip && !isFriendlyShip;
                         Material m = isDerelict
                             ? derelictMat
                             : (isRock
                                 ? rockMat
-                                : (isFriendlyShip
+                                : (isFriendlyShip || isNeutralShip
                                     ? friendlyMat
                                     : (isLocked
                                         ? lockedMat
-                                        : (isHostileShip ? hostileMat : friendlyMat))));
+                                        : hostileMat)));
                         CreateHoloSphere(_holotankBlipsRoot, blipPos, isLocked ? 0.10f : 0.08f, m, clickableId: cid, isSolar: false, isRock: isRock, stemMat: stemMat);
                         if (!string.IsNullOrEmpty(rawId)) _holoContactLocalPositions[rawId] = blipPos;
                         if (!string.IsNullOrEmpty(cid)) _holoContactLocalPositions[cid] = blipPos;
@@ -2489,9 +2509,10 @@ namespace TacSim.World
                             _holoLockedLocalPos = blipPos;
                             lockedKind = isDerelict ? "derelict" : kind;
                             lockedIsFriendly = isFriendlyShip;
+                            lockedIsNeutral = isNeutralShip;
                             string lbl = c.Str("label", c.Str("name", cid)).Trim();
                             lockedLabel = !string.IsNullOrEmpty(lbl) ? lbl : rawId;
-                            lockedInPdc = !isDerelict && !isRock && !isFriendlyShip && pdcRangeKm > 0.0 && distKm <= pdcRangeKm;
+                            lockedInPdc = !isDerelict && !isRock && !isFriendlyShip && !isNeutralShip && pdcRangeKm > 0.0 && distKm <= pdcRangeKm;
                         }
                     }
                     renderedAny = true;
@@ -2632,20 +2653,23 @@ namespace TacSim.World
                     bool isLockRock = string.Equals(lockedKind, "asteroid", StringComparison.OrdinalIgnoreCase) ||
                                       string.Equals(lockedKind, "rock", StringComparison.OrdinalIgnoreCase);
                     bool isLockFriendly = !isLockDerelict && !isLockRock && lockedIsFriendly;
+                    bool isLockNeutral = !isLockDerelict && !isLockRock && !isLockFriendly && lockedIsNeutral;
                     tetherLr.sharedMaterial = isLockDerelict
                         ? UrpMaterialFactory.GetHologramUnlit("HoloTetherDerelict", new Color(0.22f, 0.88f, 0.62f, 0.90f))
                         : (isLockRock
                             ? UrpMaterialFactory.GetHologramUnlit("HoloTetherRock", new Color(1.0f, 0.78f, 0.28f, 0.90f))
                             : (isLockFriendly
                                 ? UrpMaterialFactory.GetHologramUnlit("HoloTetherFriendly", new Color(0.28f, 0.86f, 1.0f, 0.90f))
-                                : UrpMaterialFactory.GetHologramUnlit("HoloTetherHostile", new Color(1.0f, 0.26f, 0.34f, 0.92f))));
+                                : (isLockNeutral
+                                    ? UrpMaterialFactory.GetHologramUnlit("HoloTetherNeutral", new Color(0.62f, 0.74f, 0.86f, 0.88f))
+                                    : UrpMaterialFactory.GetHologramUnlit("HoloTetherHostile", new Color(1.0f, 0.26f, 0.34f, 0.92f)))));
                     tetherLr.positionCount = 2;
                     tetherLr.SetPosition(0, Vector3.zero);
                     tetherLr.SetPosition(1, lockedBlipPos);
                     HasHoloLockTether = true;
                     HoloLockTetherState = isLockDerelict
                         ? "derelict"
-                        : (isLockRock ? "rock" : (isLockFriendly ? "friendly" : "hostile"));
+                        : (isLockRock ? "rock" : (isLockFriendly ? "friendly" : (isLockNeutral ? "neutral" : "hostile")));
                     HoloLockedContactLabel = lockedLabel;
                     IsHoloLockedContactInPdc = !_holoHullWrecked && lockedInPdc;
                 }
@@ -2665,6 +2689,7 @@ namespace TacSim.World
                     if (isBannerDerelict) sb.Append(" [HULK]");
                     else if (isBannerRock) sb.Append(" [ROCK]");
                     else if (lockedIsFriendly) sb.Append(" [ALLY]");
+                    else if (lockedIsNeutral) sb.Append(" [NEUTRAL]");
                     else if (!_holoHullWrecked && lockedInPdc) sb.Append(" [IN PDC]");
                 }
                 if (plottedInboundTorps > 0)

@@ -152,6 +152,46 @@ namespace TacSim.Space
         public bool HasExplicitHullDisabled { get; private set; }
         public bool IsExplicitHullDisabled { get; private set; }
         public bool IsHullWrecked => HasExplicitHullDisabled ? IsExplicitHullDisabled : (HasHullVitals && HullIntegrityPct <= 0);
+        /// <summary>Review B-167: True only when `space.cockpit` carried an authoritative `fire` object.</summary>
+        public bool HasAuthoritativeFireBlock { get; private set; }
+        public bool IsInActiveSpaceBubble()
+        {
+            if (HasAuthoritativeFireBlock) return true;
+            for (int i = 0; i < _radarBlips.Count; i++)
+            {
+                if (!_radarBlips[i].IsRock) return true;
+            }
+            return false;
+        }
+        public bool TryGetRockRelSpeedMps(string rockId, out double relSpeedMps)
+        {
+            relSpeedMps = -1.0;
+            if (string.IsNullOrWhiteSpace(rockId)) return false;
+            string key = rockId.Trim();
+            for (int i = 0; i < _radarBlips.Count; i++)
+            {
+                var b = _radarBlips[i];
+                if (!b.IsRock || !string.Equals(b.Id, key, StringComparison.OrdinalIgnoreCase)) continue;
+                double vKms = Math.Sqrt(b.RelVelXKmS * b.RelVelXKmS + b.RelVelYKmS * b.RelVelYKmS + b.RelVelZKmS * b.RelVelZKmS);
+                if (vKms > 1e-6)
+                {
+                    relSpeedMps = vKms * 1000.0;
+                    return true;
+                }
+                if (b.HasClosingSpeed)
+                {
+                    relSpeedMps = Math.Abs(b.ClosingMps);
+                    return true;
+                }
+                break;
+            }
+            if (HasShipSpeed)
+            {
+                relSpeedMps = Math.Max(0.0, ShipSpeedMps);
+                return true;
+            }
+            return false;
+        }
         public DockingClientSession ActiveDockingSession { get; private set; }
         public bool GuidanceAssistEnabled { get; set; }
         public bool KeyboardSuspended { get; set; }
@@ -948,6 +988,13 @@ namespace TacSim.Space
             AuthoritativeMiningClusterId = string.Empty;
             AuthoritativeMatchedRockId = string.Empty;
             AuthoritativeApproachingRockId = string.Empty;
+            AuthoritativeMiningLaserRockId = string.Empty;
+            AuthoritativeActiveDroneCount = 0;
+            AuthoritativeLaserFamily = string.Empty;
+            AuthoritativeLaserYieldTonnes = 0;
+            AuthoritativeLaserStartedIc = 0;
+            AuthoritativeLaserDueIc = 0;
+            _authoritativeDroneWing.Clear();
             AuthoritativeMiningLaserRockId = string.Empty;
             AuthoritativeActiveDroneCount = 0;
             IsAuthoritativeMiningLaserActive = false;
@@ -1929,6 +1976,7 @@ namespace TacSim.Space
                     bool isRock = _knownRockIds.Contains(targetKey);
                     bool isDerelict = false;
                     bool isFriendly = false;
+                    bool isNeutral = false;
                     if (!isRock)
                     {
                         for (int bi = 0; bi < _radarBlips.Count; bi++)
@@ -1938,6 +1986,7 @@ namespace TacSim.Space
                             {
                                 isDerelict = _radarBlips[bi].IsDerelict;
                                 isFriendly = _radarBlips[bi].IsFriendly;
+                                isNeutral = !isDerelict && !isFriendly && !_radarBlips[bi].IsHostile;
                                 break;
                             }
                         }
@@ -1958,6 +2007,11 @@ namespace TacSim.Space
                     {
                         col = new Color(0.32f, 0.86f, 1.0f, 0.80f);
                         LockTetherState = "friendly";
+                    }
+                    else if (isNeutral)
+                    {
+                        col = new Color(0.58f, 0.72f, 0.84f, 0.80f);
+                        LockTetherState = "neutral";
                     }
                     else
                     {
@@ -2099,6 +2153,9 @@ namespace TacSim.Space
             ProgradeBearingDeg = 0f;
             ProgradePitchDeg = 0f;
             ThrottlePermille = 0f;
+            HasExplicitHullDisabled = false;
+            IsExplicitHullDisabled = false;
+            HasAuthoritativeFireBlock = false;
             HasHullVitals = false;
             HullIntegrityPct = 100;
             HeatPermille = 0;
@@ -2133,6 +2190,13 @@ namespace TacSim.Space
             AuthoritativeMiningClusterId = string.Empty;
             AuthoritativeMatchedRockId = string.Empty;
             AuthoritativeApproachingRockId = string.Empty;
+            AuthoritativeMiningLaserRockId = string.Empty;
+            AuthoritativeActiveDroneCount = 0;
+            AuthoritativeLaserFamily = string.Empty;
+            AuthoritativeLaserYieldTonnes = 0;
+            AuthoritativeLaserStartedIc = 0;
+            AuthoritativeLaserDueIc = 0;
+            _authoritativeDroneWing.Clear();
             _lastHolotankBurnPermille = 0f;
             _hasLastCockpitSpeed = false;
             _lastCockpitSpeedMps = 0f;
@@ -2187,6 +2251,15 @@ namespace TacSim.Space
             OnSpaceTelemetryChanged?.Invoke();
         }
 
+        private bool HasAnyNonRockRadarBlip()
+        {
+            for (int i = 0; i < _radarBlips.Count; i++)
+            {
+                if (!_radarBlips[i].IsRock) return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// Computes Unity ship rotation matching `crates/tacsim/src/space/bubble.rs:951-991`:
         /// positive `rollDeg` tilts starboard (`+X`) UP toward `+Y` (CCW looking forward along `+Z`).
@@ -2233,8 +2306,43 @@ namespace TacSim.Space
         /// </summary>
         public void ApplyHolotankFeed(JsonNode holotank)
         {
-            if (holotank == null || !holotank.IsObject || holotank.Bool("refused", false) || _contactsContainer == null)
+            if (holotank == null || !holotank.IsObject || _contactsContainer == null)
                 return;
+            // Review B-195: Clear stale tactical contacts/blips/title when server sends `refused: true`.
+            if (holotank.Bool("refused", false))
+            {
+                HasAuthoritativeFireBlock = false;
+                _knownRockIds.Clear();
+                OwnShipHolotankId = string.Empty;
+                _radarBlips.Clear();
+                BubbleTitle = string.Empty;
+                PdcRangeKm = 0.0;
+                MinTorpedoTtiSeconds = -1;
+                IncomingTorpedoCount = 0;
+                IncomingTorpedoesInPdcRange = 0;
+                NearestIncomingTorpedoKm = -1.0;
+                OutboundTorpedoCount = 0;
+                MinOutboundTorpedoTtiSeconds = -1;
+                for (int i = _contactsContainer.childCount - 1; i >= 0; i--)
+                {
+                    var ch = _contactsContainer.GetChild(i).gameObject;
+                    if (Application.isPlaying) Destroy(ch);
+                    else DestroyImmediate(ch);
+                }
+                _namedOrbitalTargets.Clear();
+                _targetLabelTexts.Clear();
+                _contactVelocityLines.Clear();
+                _contactBurnLines.Clear();
+                _contactStyleKeys.Clear();
+                _liveTorpedoMarkers.Clear();
+                _torpedoLabelTexts.Clear();
+                _torpedoTrajectoryLines.Clear();
+                SyncPdcDefenseRingVisual(0f);
+                SyncLockedAspectIndicator();
+                SyncOrbitalTacticalVisuals();
+                OnSpaceTelemetryChanged?.Invoke();
+                return;
+            }
 
             var seenTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seenTorpedoes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -2242,9 +2350,7 @@ namespace TacSim.Space
             OwnShipHolotankId = string.Empty;
             _radarBlips.Clear();
             RadarRangeKm = Math.Max(1.0, holotank.Double("range_km", 1000.0));
-            string holoTitle = holotank.Str("title", string.Empty).Trim();
-            if (!string.IsNullOrEmpty(holoTitle))
-                BubbleTitle = holoTitle;
+            BubbleTitle = holotank.Str("title", string.Empty).Trim();
             PdcRangeKm = Math.Max(0.0, holotank.Double("pdc_range_km", 0.0));
             MinTorpedoTtiSeconds = -1;
             IncomingTorpedoCount = 0;
@@ -2324,7 +2430,12 @@ namespace TacSim.Space
                     double rdx = rk.Double("x_km", 0.0) - obsXKm;
                     double rdy = rk.Double("y_km", 0.0) - obsYKm;
                     double rdz = rk.Double("z_km", 0.0) - obsZKm;
-                    _radarBlips.Add(new OrbitalRadarBlip(rId, $"ROCK {rId}", rdx, rdy, Math.Sqrt(rdx * rdx + rdy * rdy + rdz * rdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: string.Equals(SelectedRockId, rId, StringComparison.OrdinalIgnoreCase), offsetZKm: rdz, spectralClass: spectralTok));
+                    bool rkHasVel = rk.ContainsKey("vx_kms") || rk.ContainsKey("vy_kms") || rk.ContainsKey("vz_kms") ||
+                                    Math.Abs(obsVxKms) > 1e-6 || Math.Abs(obsVyKms) > 1e-6 || Math.Abs(obsVzKms) > 1e-6;
+                    double rdvx = rkHasVel ? rk.Double("vx_kms", 0.0) - obsVxKms : 0.0;
+                    double rdvy = rkHasVel ? rk.Double("vy_kms", 0.0) - obsVyKms : 0.0;
+                    double rdvz = rkHasVel ? rk.Double("vz_kms", 0.0) - obsVzKms : 0.0;
+                    _radarBlips.Add(new OrbitalRadarBlip(rId, $"ROCK {rId}", rdx, rdy, Math.Sqrt(rdx * rdx + rdy * rdy + rdz * rdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: string.Equals(SelectedRockId, rId, StringComparison.OrdinalIgnoreCase), relVelXKmS: rdvx, relVelYKmS: rdvy, offsetZKm: rdz, spectralClass: spectralTok, relVelZKmS: rdvz));
                     seenTargets.Add(rId);
                     rocksSpawned++;
                 }
@@ -2369,8 +2480,13 @@ namespace TacSim.Space
                         double cdx = c.Double("x_km", 0.0) - obsXKm;
                         double cdy = c.Double("y_km", 0.0) - obsYKm;
                         double cdz = c.Double("z_km", 0.0) - obsZKm;
+                        bool ckHasVel = c.ContainsKey("vx_kms") || c.ContainsKey("vy_kms") || c.ContainsKey("vz_kms") ||
+                                        Math.Abs(obsVxKms) > 1e-6 || Math.Abs(obsVyKms) > 1e-6 || Math.Abs(obsVzKms) > 1e-6;
+                        double cdvx = ckHasVel ? c.Double("vx_kms", 0.0) - obsVxKms : 0.0;
+                        double cdvy = ckHasVel ? c.Double("vy_kms", 0.0) - obsVyKms : 0.0;
+                        double cdvz = ckHasVel ? c.Double("vz_kms", 0.0) - obsVzKms : 0.0;
                         bool rkLocked = c.Bool("locked", false);
-                        _radarBlips.Add(new OrbitalRadarBlip(rKey, lbl, cdx, cdy, Math.Sqrt(cdx * cdx + cdy * cdy + cdz * cdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: rkLocked, offsetZKm: cdz, spectralClass: spectralTok));
+                        _radarBlips.Add(new OrbitalRadarBlip(rKey, lbl, cdx, cdy, Math.Sqrt(cdx * cdx + cdy * cdy + cdz * cdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: rkLocked, relVelXKmS: cdvx, relVelYKmS: cdvy, offsetZKm: cdz, spectralClass: spectralTok, relVelZKmS: cdvz));
                         seenTargets.Add(rKey);
                         contactsSpawned++;
                         if (rkLocked)
@@ -2460,6 +2576,9 @@ namespace TacSim.Space
             if (IncomingTorpedoesInPdcRange > _prevInPdcTorpedoCount && IncomingTorpedoesInPdcRange > 0)
                 OnSpaceCriticalAlarm?.Invoke("pdc_intrusion");
             _prevInPdcTorpedoCount = IncomingTorpedoesInPdcRange;
+
+            if (!HasAnyNonRockRadarBlip())
+                HasAuthoritativeFireBlock = false;
 
             SyncLockedAspectIndicator();
             SyncOrbitalTacticalVisuals();
@@ -3375,7 +3494,30 @@ namespace TacSim.Space
 
         public void ApplyCockpitFeed(JsonNode cockpit)
         {
-            if (cockpit == null || !cockpit.IsObject || cockpit.Bool("refused", false)) return;
+            if (cockpit == null || !cockpit.IsObject) return;
+            // Review B-195: Clear stale fire/lock/mining state when server sends `refused: true` or `active: false`.
+            if (cockpit.Bool("refused", false) || (cockpit.ContainsKey("active") && !cockpit.Bool("active", true)))
+            {
+                HasAuthoritativeFireBlock = false;
+                _fireMounts.Clear();
+                ActiveLock = null;
+                LockedContactId = string.Empty;
+                HasClusterMiningTelemetry = false;
+                AuthoritativeMiningClusterId = string.Empty;
+                AuthoritativeMatchedRockId = string.Empty;
+                AuthoritativeApproachingRockId = string.Empty;
+                AuthoritativeMiningLaserRockId = string.Empty;
+                AuthoritativeActiveDroneCount = 0;
+                AuthoritativeLaserFamily = string.Empty;
+                AuthoritativeLaserYieldTonnes = 0;
+                AuthoritativeLaserStartedIc = 0;
+                AuthoritativeLaserDueIc = 0;
+                _authoritativeDroneWing.Clear();
+                SyncLockedAspectIndicator();
+                SyncOrbitalTacticalVisuals();
+                OnSpaceTelemetryChanged?.Invoke();
+                return;
+            }
             ShipYawDeg = cockpit.Float("yaw_deg", ShipYawDeg);
             ShipPitchDeg = cockpit.Float("pitch_deg", ShipPitchDeg);
             ShipRollDeg = cockpit.Float("roll_deg", ShipRollDeg);
@@ -3504,8 +3646,20 @@ namespace TacSim.Space
             {
                 bool allowFallbackShips = _namedOrbitalTargets.Count == 0 && _liveTorpedoMarkers.Count == 0;
                 bool allowFallbackTorps = _liveTorpedoMarkers.Count == 0;
+                bool cockpitContactMarkedLocked = false;
                 if (allowFallbackShips || allowFallbackTorps)
                 {
+                    // Review B-195: Reset fallback torpedo counters before populating from cockpit contacts
+                    // so repeated cockpit frames never double-count incoming/outbound torpedoes.
+                    if (allowFallbackTorps)
+                    {
+                        IncomingTorpedoCount = 0;
+                        IncomingTorpedoesInPdcRange = 0;
+                        NearestIncomingTorpedoKm = -1.0;
+                        OutboundTorpedoCount = 0;
+                        MinTorpedoTtiSeconds = -1;
+                        MinOutboundTorpedoTtiSeconds = -1;
+                    }
                     int fallbackCap = Math.Min(cockpitContacts.Count, 64);
                     for (int i = 0; i < fallbackCap; i++)
                     {
@@ -3629,15 +3783,21 @@ namespace TacSim.Space
                                 isDerelict: derelict,
                                 offsetZKm: offZ));
                             if (ctLocked)
+                            {
                                 LockedContactId = cid;
+                                cockpitContactMarkedLocked = true;
+                            }
                         }
                     }
                 }
+                if (!cockpitContactMarkedLocked && !cockpit["fire"].IsObject && _namedOrbitalTargets.Count == 0)
+                    LockedContactId = string.Empty;
             }
 
             var fireNode = cockpit["fire"];
             if (fireNode.IsObject)
             {
+                HasAuthoritativeFireBlock = true;
                 ParseSpaceFireTelemetry(fireNode, _fireMounts, out var parsedLock);
                 ActiveLock = parsedLock;
                 if (ExtractLockedContactIdFromFireNode(fireNode, out string serverLock, out bool clearLock))
@@ -3650,6 +3810,7 @@ namespace TacSim.Space
             }
             else
             {
+                HasAuthoritativeFireBlock = false;
                 _fireMounts.Clear();
                 ActiveLock = null;
             }
@@ -3821,6 +3982,7 @@ namespace TacSim.Space
 
             if (_lockAspectLabel != null)
             {
+                bool lockIsNeutral = lockNonThreat && !lockIsDerelict && IsLockedContactNeutral();
                 if (ActiveLock != null)
                 {
                     string rangeStr = ActiveLock.RangeM >= 1000
@@ -3828,14 +3990,14 @@ namespace TacSim.Space
                         : $"{ActiveLock.RangeM} M";
                     string lbl = string.IsNullOrEmpty(ActiveLock.Label) ? ActiveLock.ShipId : ActiveLock.Label;
                     string aspectTag = lockNonThreat
-                        ? (lockIsDerelict ? "SALVAGE HULK" : "FRIENDLY")
+                        ? (lockIsDerelict ? "SALVAGE HULK" : (lockIsNeutral ? "NEUTRAL" : "FRIENDLY"))
                         : (IsDockingActive ? "DOCKING" : $"{facet.ToUpperInvariant()} BAND");
                     _lockAspectLabel.text = MushProtocolLiteEscape(
                         $"LOCK: {lbl.ToUpperInvariant()} · {rangeStr} · [{aspectTag}]");
                 }
                 else if (lockNonThreat)
                 {
-                    string roleTag = lockIsDerelict ? "SALVAGE HULK" : "FRIENDLY";
+                    string roleTag = lockIsDerelict ? "SALVAGE HULK" : (lockIsNeutral ? "NEUTRAL" : "FRIENDLY");
                     _lockAspectLabel.text = MushProtocolLiteEscape(
                         $"LOCK: {lockTargetId.ToUpperInvariant()} · [{roleTag}]");
                 }

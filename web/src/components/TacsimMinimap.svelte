@@ -34,6 +34,7 @@
     orbitalDryDv = false,
     orbitalDockingActive = false,
     orbitalHullWrecked = false,
+    radarZoomIdx = $bindable(1),
     onCmd,
   }: {
     stationPack: AtlasNeighborhoodPack;
@@ -60,6 +61,7 @@
     orbitalDryDv?: boolean;
     orbitalDockingActive?: boolean;
     orbitalHullWrecked?: boolean;
+    radarZoomIdx?: number;
     onCmd: (cmd: string) => void;
   } = $props();
 
@@ -69,7 +71,6 @@
   const RADAR_ZOOMS = [0.5, 1, 2, 4] as const;
   let radarModeOverride = $state<"radar" | "deck" | null>(null);
   let lastOrbitalRadarActive = $state<boolean | null>(null);
-  let radarZoomIdx = $state<number>(1);
   const radarZoom = $derived(RADAR_ZOOMS[radarZoomIdx] ?? 1);
 
   // Review B-49: Reset manual radar/deck override whenever orbital radar availability changes

@@ -2516,6 +2516,7 @@ namespace TacSim.World
         public void ResetSessionState()
         {
             ClearAllSpawnedActors();
+            ClearRemoteAvatars();
             _lastQuestMarkers = null;
             _step6RigRecoveryBlocked = false;
             _spawnedActorsRoomEntry = null;

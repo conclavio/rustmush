@@ -184,6 +184,7 @@
   let haulFeeDraft = $state<number>(250);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
+  let armedManualDebtPayId = $state<string | null>(null);
   let postListingOpen = $state<boolean>(false);
   let postTargetDraft = $state<string>("");
   let postPricingGoodRef = $state<string>("");
@@ -1173,6 +1174,10 @@
       armedWithdrawListingId = null;
       armedWithdrawAllStale = false;
       armedRoundTripKey = null;
+      armedManualDebtPayId = null;
+    }
+    if (tradeSubView !== "history" || armedManualDebtPayId !== debtIdDraft.trim()) {
+      armedManualDebtPayId = null;
     }
     if (stalePersonalListings.length < 2) {
       armedWithdrawAllStale = false;
@@ -3424,13 +3429,22 @@
                 <button
                   type="button"
                   class="sellbtn sm"
+                  class:armed={armedManualDebtPayId !== null && armedManualDebtPayId === debtIdDraft.trim()}
                   disabled={!/^\d+$/.test(debtIdDraft.trim())}
                   onclick={() => {
                     const id = debtIdDraft.trim();
-                    if (/^\d+$/.test(id)) onCmd(`+debts/pay ${id}`);
+                    if (!/^\d+$/.test(id)) return;
+                    if (armedManualDebtPayId !== id) {
+                      armedManualDebtPayId = id;
+                      return;
+                    }
+                    armedManualDebtPayId = null;
+                    onCmd(`+debts/pay ${id}`);
                   }}
                 >
-                  Pay Debt
+                  {armedManualDebtPayId !== null && armedManualDebtPayId === debtIdDraft.trim()
+                    ? `Confirm Pay #${debtIdDraft.trim()}`
+                    : "Pay Debt"}
                 </button>
               </div>
             </details>

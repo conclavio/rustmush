@@ -78,6 +78,8 @@ export interface SpaceFireSnapshot {
   mounts: SpaceMountRow[];
   lockId: string | null;
   lock: SpaceHeldLock | null;
+  /** Review B-167: True only when `space.cockpit` carried an authoritative `fire` object (active combat bubble). */
+  hasFireBlock?: boolean;
   emcon: string;
   thrustPermille: number;
   siteId: string | null;
@@ -314,6 +316,7 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     mounts: [],
     lockId: null,
     lock: null,
+    hasFireBlock: false,
     emcon: "standard",
     thrustPermille: 0,
     siteId: null,
@@ -621,11 +624,14 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       mounts: [],
       lockId: null,
       lock: null,
+      hasFireBlock: false,
       emcon,
       thrustPermille,
       siteId,
       mining,
       hullPct,
+      disabled,
+      hullStatus,
       heatPermille,
       deltaVMps,
       pdcMode,
@@ -698,6 +704,7 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     mounts,
     lockId,
     lock,
+    hasFireBlock: true,
     emcon,
     thrustPermille,
     siteId,

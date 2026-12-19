@@ -1528,8 +1528,13 @@
   const spaceCanMove = $derived(spaceSeatHasChannel(app.tacsim.spaceBridgeSeat, "movement"));
   const spaceCanSensors = $derived(spaceSeatHasChannel(app.tacsim.spaceBridgeSeat, "sensors"));
   const spaceCanFire = $derived(spaceSeatHasChannel(app.tacsim.spaceBridgeSeat, "fire"));
+  // Review B-210: Persist minimap radar zoom across orbital cruise unmount/remount transitions.
+  let minimapRadarZoomIdx = $state<number>(1);
+  // Review B-167: Tier-1 free flight and asteroid clusters always emit `holotank.title` and rock
+  // contacts; only an authoritative `fire` block or non-rock tactical contacts indicate a combat bubble.
   const inActiveSpaceBubble = $derived(
-    orbitalHolotankSummary.contacts.length > 0 || Boolean(orbitalHolotankSummary.bubbleTitle),
+    Boolean(app.tacsim.spaceFire.hasFireBlock) ||
+      orbitalHolotankSummary.contacts.some((c) => !c.isRock),
   );
   const inDecoupledFreeFlight = $derived(app.tacsim.spaceDecoupled && !inActiveSpaceBubble);
   const lockedOrbitalNonThreat = $derived(lockedOrbitalRole !== null);
@@ -5235,6 +5240,7 @@
             orbitalDryDv={spaceBurnDry}
             orbitalDockingActive={dockingActive}
             orbitalHullWrecked={spaceHullWrecked}
+            bind:radarZoomIdx={minimapRadarZoomIdx}
             onCmd={handleAction}
           />
         {/if}

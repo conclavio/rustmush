@@ -538,6 +538,63 @@ namespace UnityEngine
                 go.transform.localPosition = original.transform.localPosition;
                 go.transform.localRotation = original.transform.localRotation;
                 go.transform.localScale = original.transform.localScale;
+                if (original.GetComponent<MeshFilter>() != null)
+                    go.AddComponent<MeshFilter>();
+                var origMr = original.GetComponent<MeshRenderer>();
+                if (origMr != null)
+                {
+                    var mr = go.AddComponent<MeshRenderer>();
+                    mr.enabled = origMr.enabled;
+                    mr.sharedMaterial = origMr.sharedMaterial;
+                    mr.sharedMaterials = origMr.sharedMaterials != null ? (Material[])origMr.sharedMaterials.Clone() : Array.Empty<Material>();
+                    mr.bounds = origMr.bounds;
+                }
+                var origSmr = original.GetComponent<SkinnedMeshRenderer>();
+                if (origSmr != null)
+                {
+                    var smr = go.AddComponent<SkinnedMeshRenderer>();
+                    smr.enabled = origSmr.enabled;
+                    smr.sharedMaterial = origSmr.sharedMaterial;
+                    smr.sharedMaterials = origSmr.sharedMaterials != null ? (Material[])origSmr.sharedMaterials.Clone() : Array.Empty<Material>();
+                    smr.bounds = origSmr.bounds;
+                }
+                var origBox = original.GetComponent<BoxCollider>();
+                if (origBox != null)
+                {
+                    var bc = go.AddComponent<BoxCollider>();
+                    bc.enabled = origBox.enabled;
+                    bc.isTrigger = origBox.isTrigger;
+                    bc.center = origBox.center;
+                    bc.size = origBox.size;
+                }
+                var origSphere = original.GetComponent<SphereCollider>();
+                if (origSphere != null)
+                {
+                    var sc = go.AddComponent<SphereCollider>();
+                    sc.enabled = origSphere.enabled;
+                    sc.isTrigger = origSphere.isTrigger;
+                    sc.center = origSphere.center;
+                    sc.radius = origSphere.radius;
+                }
+                var origCap = original.GetComponent<CapsuleCollider>();
+                if (origCap != null)
+                {
+                    var cc = go.AddComponent<CapsuleCollider>();
+                    cc.enabled = origCap.enabled;
+                    cc.isTrigger = origCap.isTrigger;
+                    cc.center = origCap.center;
+                    cc.radius = origCap.radius;
+                    cc.height = origCap.height;
+                }
+                var origMeshCol = original.GetComponent<MeshCollider>();
+                if (origMeshCol != null)
+                {
+                    var mc = go.AddComponent<MeshCollider>();
+                    mc.enabled = origMeshCol.enabled;
+                    mc.isTrigger = origMeshCol.isTrigger;
+                    mc.sharedMesh = origMeshCol.sharedMesh;
+                    mc.convex = origMeshCol.convex;
+                }
                 for (int i = 0; i < original.transform.childCount; i++)
                 {
                     var childT = original.transform.GetChild(i);

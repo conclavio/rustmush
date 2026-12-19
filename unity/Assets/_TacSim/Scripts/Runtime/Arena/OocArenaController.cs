@@ -358,6 +358,7 @@ namespace TacSim.Arena
 
         public int RedAliveCount = 6;
         public int BlueAliveCount = 6;
+        public bool HasHoldControlScore;
         public int HoldControlScore;
         public string SquadPosture = "ENGAGE";
         public string Posture = "return"; // "return" | "guard" | "hold"
@@ -2610,9 +2611,15 @@ namespace TacSim.Arena
             }
 
             if (d["hold_score"].Kind == JsonKind.Int || d["hold_score"].Kind == JsonKind.Float)
+            {
+                State.HasHoldControlScore = true;
                 State.HoldControlScore = d.Int("hold_score", State.HoldControlScore);
+            }
             else if (d["hold_control_score"].Kind == JsonKind.Int || d["hold_control_score"].Kind == JsonKind.Float)
+            {
+                State.HasHoldControlScore = true;
                 State.HoldControlScore = d.Int("hold_control_score", State.HoldControlScore);
+            }
 
             // Live frames.rs:633 emits "ecm": "on" (radiating) | "off" (silent) | null (no pod); keep object fallback too.
             var ecmNode = d["ecm"];
@@ -3817,6 +3824,7 @@ namespace TacSim.Arena
                         Vector3 start = shRig.MuzzlePoint != null ? shRig.MuzzlePoint.position : shRig.Root.transform.position + Vector3.up * 1.8f;
                         Vector3 end = tgRig.Root.transform.position + Vector3.up * 1.6f;
                         bool isHit = string.Equals(shot.Outcome, "hit", StringComparison.OrdinalIgnoreCase);
+                        bool isMiss = string.Equals(shot.Outcome, "miss", StringComparison.OrdinalIgnoreCase);
                         Vector3 impactPt = isHit ? end : (end + tgRig.Root.transform.right * 4.5f);
                         SpawnShotTracer(start, impactPt, isLaser: isHit);
                         shRig.PlayWeaponRecoil();
@@ -3826,8 +3834,9 @@ namespace TacSim.Arena
                             SpawnImpactBurst(impactPt, ArenaImpactKind.Hit);
                             SpawnWorldCombatPopup(impactPt + Vector3.up * 3.8f, "HIT!", new Color(1.0f, 0.86f, 0.36f), 1.0f);
                         }
-                        else
+                        else if (isMiss)
                         {
+                            // Review B-209: Do not spawn Miss impact bursts for unresolved `"flying"` shots.
                             SpawnImpactBurst(impactPt, ArenaImpactKind.Miss);
                         }
                         OnWeaponShotFired?.Invoke(isHit);
@@ -4519,11 +4528,11 @@ namespace TacSim.Arena
             }
 
             string owner = "NEUTRAL";
-            if (State.HoldControlScore > 5)
+            if (State.HasHoldControlScore && State.HoldControlScore > 5)
             {
                 owner = "RED";
             }
-            else if (State.HoldControlScore < -5)
+            else if (State.HasHoldControlScore && State.HoldControlScore < -5)
             {
                 owner = "BLUE";
             }

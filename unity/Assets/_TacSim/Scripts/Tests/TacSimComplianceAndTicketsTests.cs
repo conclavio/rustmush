@@ -104,6 +104,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, hud.SceneIntelModal.VisibleTicketRowCount);
 
                 sent.Clear();
+                // Review T-15 / B-28: First click arms confirmation; second click executes `+debts/pay #44`.
+                Assert.IsTrue(hud.SceneIntelModal.ClickPayFirstFineForTests());
+                CollectionAssert.DoesNotContain(sent, "+debts/pay #44");
                 Assert.IsTrue(hud.SceneIntelModal.ClickPayFirstFineForTests());
                 hud.SceneIntelModal.ClickEndUserActionForTests();
                 Assert.IsTrue(hud.SceneIntelModal.ClickTicketRowForTests(0));

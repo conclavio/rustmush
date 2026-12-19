@@ -1530,4 +1530,77 @@ describe("ChartScreen quest destination guidance", () => {
     expect(panel.querySelectorAll("li.cluster-item").length).toBe(3);
     r.unmount();
   });
+
+  it("Review B-208: Best Belt ranking factors transit distance/fuel from current body and ChartScreen uses canonical port labels", async () => {
+    const { evaluateOrbitalMiningClusters } = await import("$lib/tacsim/trade");
+    const equalBulletins = {
+      marketBulletins: {
+        publishedIcDay: 10,
+        publishedIcSecs: 0,
+        ageIcHours: 1,
+        cadence: "daily" as const,
+        byGood: {
+          metal_ore: [
+            {
+              venue: "ceres",
+              portId: "ceres",
+              portName: "Ceres Freeport",
+              bestBidMinor: 15_000,
+              bestBidText: "150.00cr",
+              bidQty: 100,
+              bestAskMinor: null,
+              bestAskText: null,
+              askQty: 0,
+              isCurrentPort: false,
+            },
+          ],
+          strategic_ore: [
+            {
+              venue: "stickney",
+              portId: "stickney",
+              portName: "Stickney Yards",
+              bestBidMinor: 15_000,
+              bestBidText: "150.00cr",
+              bidQty: 100,
+              bestAskMinor: null,
+              bestAskText: null,
+              askQty: 0,
+              isCurrentPort: false,
+            },
+          ],
+        },
+      },
+    };
+    const stowage = {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 80_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 30,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+    // When at Titan with expensive fuel to Ceres, Saturn B-Ring Edge (0 transit) outranks distant Ceres belts
+    const fromTitan = evaluateOrbitalMiningClusters(equalBulletins, stowage, {
+      currentBodyId: "titan",
+      routes: [
+        { to: "ceres", body: "ceres", loaded: { totalSeconds: 18_000, burnTonnes: 40 } },
+        { to: "pallas", body: "pallas", loaded: { totalSeconds: 20_000, burnTonnes: 45 } },
+      ],
+    });
+    expect(fromTitan[0]?.clusterId).toBe("saturn_b_ring_edge");
+    expect(fromTitan[0]?.transitSeconds).toBe(0);
+    // When at Ceres with expensive fuel to Titan, Ceres belts outrank Saturn B-Ring Edge
+    const fromCeres = evaluateOrbitalMiningClusters(equalBulletins, stowage, {
+      currentBodyId: "ceres",
+      routes: [
+        { to: "titan", body: "titan", loaded: { totalSeconds: 18_000, burnTonnes: 40 } },
+        { to: "pallas", body: "pallas", loaded: { totalSeconds: 5_000, burnTonnes: 10 } },
+      ],
+    });
+    expect(["ceres_halo", "kirkwood_gap_3_1"]).toContain(fromCeres[0]?.clusterId);
+    expect(fromCeres[fromCeres.length - 1]?.clusterId).toBe("saturn_b_ring_edge");
+  });
 });
