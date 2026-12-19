@@ -1294,5 +1294,45 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_MiningToolPresetsShiftOptimizerAndResourceStamps_WorkEndToEnd()
+        {
+            var host = new GameObject("MiningToolHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                var drillDoc = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""id"": ""tacsim.tool.drill_core_mk1"",
+                    ""label"": ""Mk1 core drill"",
+                    ""role"": { ""drill"": { ""cycle_s"": 1800, ""rock_factor"": 2, ""energy_cu"": 2000, ""yield_t"": { ""lean"": 1, ""fair"": 2, ""rich"": 3 } } }
+                }");
+                view.Refresh(drillDoc, string.Empty, ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastMiningShift);
+                Assert.AreEqual(12, view.LastMiningShift.TotalTonnes);
+                Assert.AreEqual(840, view.LastMiningShift.GrossRevenueCr);
+
+                view.TriggerAction(3); // drill_fast_auger
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
+                view.SetMiningShiftParams(8, 2.0, "rich");
+                Assert.AreEqual(36, view.LastMiningShift.TotalTonnes);
+                Assert.AreEqual(2520, view.LastMiningShift.GrossRevenueCr);
+
+                committed = null;
+                var resDoc = JsonNode.Parse(@"{ ""version"": 1, ""resources"": [{ ""id"": ""tacsim.metals"", ""family"": ""metals"", ""code"": ""MET"", ""label"": ""Metals"", ""scale"": 0 }] }");
+                view.Refresh(resDoc, string.Empty, ContentStudioCatalog.Empty());
+                view.TriggerAction(2); // + Raw Ore
+                Assert.IsNotNull(committed);
+                Assert.AreEqual(2, committed["resources"].AsArray().Count);
+                Assert.AreEqual("ORE", committed["resources"].AsArray()[1].Str("code", ""));
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

@@ -472,4 +472,37 @@ describe("CatalogStudio.svelte", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Halcyon Cruiser" }));
     expect(onFitChange).toHaveBeenCalledTimes(1);
   });
+
+  it("applies mining tool presets, simulates Doc 20 shift ore yield, and stamps resource rows", async () => {
+    const onToolChange = vi.fn();
+    const drillDoc: JsonValue = {
+      version: 1,
+      id: "tacsim.tool.drill_core_mk1",
+      label: "Mk1 core drill",
+      role: {
+        drill: { cycle_s: 1800, rock_factor: 2, energy_cu: 2000, yield_t: { lean: 1, fair: 2, rich: 3 } },
+      },
+    };
+    const r1 = render(CatalogStudio, { documentJson: drillDoc, onChange: onToolChange });
+    expect(screen.getByTestId("mining-shift-summary").textContent).toContain("12 t / 8h (1.5 t/hr)");
+    await fireEvent.click(screen.getByRole("button", { name: "rich" }));
+    expect(screen.getByTestId("mining-shift-summary").textContent).toContain("24 t / 8h");
+    await fireEvent.click(screen.getByRole("button", { name: "Fast Regolith Auger" }));
+    expect(onToolChange).toHaveBeenCalledTimes(1);
+    const updatedTool = onToolChange.mock.calls[0]?.[0] as { role: { drill: { cycle_s: number } } };
+    expect(updatedTool.role.drill.cycle_s).toBe(1200);
+    r1.unmount();
+
+    const onResChange = vi.fn();
+    const resDoc: JsonValue = {
+      version: 1,
+      resources: [{ id: "tacsim.metals", family: "metals", code: "MET", label: "Metals", scale: 0 }],
+    };
+    render(CatalogStudio, { documentJson: resDoc, onChange: onResChange });
+    await fireEvent.click(screen.getByRole("button", { name: "+ Raw Ore" }));
+    expect(onResChange).toHaveBeenCalledTimes(1);
+    const updatedRes = onResChange.mock.calls[0]?.[0] as { resources: Array<{ id: string; code: string }> };
+    expect(updatedRes.resources).toHaveLength(2);
+    expect(updatedRes.resources[1]?.code).toBe("ORE");
+  });
 });

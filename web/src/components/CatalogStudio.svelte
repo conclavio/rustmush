@@ -77,10 +77,16 @@
     repairCabTemplateConflicts,
   } from "$lib/content/workshop-cab-audit";
   import {
+    MINING_TOOL_PRESETS,
+    RESOURCE_ROW_PRESETS,
     analyzeToolSortie,
+    applyMiningToolPreset,
     auditResourceTable,
     normalizeResourceCodes,
     normalizeToolSortieParams,
+    simulateMiningShift,
+    stampResourcePreset,
+    type MiningRichness,
   } from "$lib/content/resource-tool-audit";
   import {
     SPACE_MOUNT_PRESETS,
@@ -146,6 +152,9 @@
   let sensorEnvHasFilter = $state<boolean>(false);
   let salvoSimIncoming = $state<number>(2);
   let salvoSimUseDecoy = $state<boolean>(false);
+  let shiftHours = $state<number>(8);
+  let shiftDistanceKm = $state<number>(2);
+  let shiftRichness = $state<MiningRichness>("fair");
 
   function commitBoundedInt(
     raw: string,
@@ -3394,6 +3403,24 @@
           </button>
         {/if}
       </div>
+      {#if documentJson}
+        <div class="mind-chip-row" data-testid="resource-row-presets" aria-label="Resource row presets">
+          {#each RESOURCE_ROW_PRESETS as rp (rp.id)}
+            <button
+              type="button"
+              class="mini-btn"
+              title={rp.note}
+              onclick={() => {
+                if (!documentJson) return;
+                const { doc: stamped, createdId } = stampResourcePreset(documentJson, rp.id);
+                if (createdId) onChange(stamped);
+              }}
+            >
+              {rp.label}
+            </button>
+          {/each}
+        </div>
+      {/if}
       {#each resAudit.findings as f, idx (`${f.code}-${f.resourceId}-${idx}`)}
         <div class="warn-line">[{f.code}] {f.message}</div>
       {/each}
@@ -3416,11 +3443,32 @@
     {@const tool = documentJson as Record<string, unknown>}
     {@const toolSummary = computeToolRoleSummary(documentJson)}
     {@const sortie = analyzeToolSortie(documentJson)}
+    {@const shiftSim = simulateMiningShift(documentJson, {
+      shiftHours,
+      siteDistanceKm: shiftDistanceKm,
+      richness: shiftRichness,
+    })}
+    {@const rolePresets = MINING_TOOL_PRESETS.filter((p) => p.roleKind === sortie.roleKind)}
     <div class="inspector-pane">
       <div class="inspector-head">
         <h4>Mining Tool: {String(tool.label ?? tool.id)} (<code>{String(tool.id)}</code>)</h4>
         <span class="kind-pill accent">{toolSummary.roleKind}</span>
       </div>
+      {#if rolePresets.length > 0}
+        <div class="mind-chip-row" data-testid="mining-tool-presets" aria-label="Mining tool role presets">
+          <span class="card-sub">Role Presets:</span>
+          {#each rolePresets as tp (tp.id)}
+            <button
+              type="button"
+              class="mini-btn"
+              title={tp.summary}
+              onclick={() => onChange(applyMiningToolPreset(documentJson, tp.id))}
+            >
+              {tp.label}
+            </button>
+          {/each}
+        </div>
+      {/if}
       <div class="calc-box" data-testid="tool-sortie-audit">
         <div class="calc-head">
           <strong>
@@ -3448,6 +3496,50 @@
         {#each sortie.findings as f, idx (`${f.code}-${idx}`)}
           <div class="warn-line">[{f.code}] {f.message}</div>
         {/each}
+      </div>
+      <div class="calc-box" data-testid="mining-shift-sim">
+        <div class="calc-head">
+          <strong>Doc 20 Full-Shift Sortie Yield &amp; Battery-Swap Optimizer</strong>
+          <span class="band-pill" data-testid="mining-shift-summary">
+            {#if shiftSim.reachable}
+              {shiftSim.totalTonnes} t / {shiftSim.shiftHours}h ({shiftSim.tonnesPerHour} t/hr) · {shiftSim.sortiesPerShift} sorties × {shiftSim.tonnesPerSortie} t · Cycle {shiftSim.sortieCycleMin}m (bay {shiftSim.bayTurnaroundMin}m) · Limit: {shiftSim.limitingFactor} · Est. {shiftSim.grossRevenueCr.toLocaleString()} cr
+            {:else}
+              Out of battery range at {shiftSim.siteDistanceKm} km ({shiftSim.transitCu.toLocaleString()} cu needed &gt; {shiftSim.usableCu.toLocaleString()} cu usable)
+            {/if}
+          </span>
+        </div>
+        <div class="mind-chip-row">
+          <span class="card-sub">Richness:</span>
+          {#each ["lean", "fair", "rich"] as rich (rich)}
+            <button
+              type="button"
+              class="mini-btn"
+              onclick={() => (shiftRichness = rich as MiningRichness)}
+            >
+              {rich}
+            </button>
+          {/each}
+          <span class="card-sub">Site Dist:</span>
+          {#each [1, 2, 6] as km (km)}
+            <button
+              type="button"
+              class="mini-btn"
+              onclick={() => (shiftDistanceKm = km)}
+            >
+              {km} km
+            </button>
+          {/each}
+          <span class="card-sub">Shift:</span>
+          {#each [4, 8, 12] as hrs (hrs)}
+            <button
+              type="button"
+              class="mini-btn"
+              onclick={() => (shiftHours = hrs)}
+            >
+              {hrs}h
+            </button>
+          {/each}
+        </div>
       </div>
       {#if toolSummary.highlights.length > 0}
         <div class="calc-box">
