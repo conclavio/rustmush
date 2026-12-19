@@ -2143,8 +2143,7 @@ pub(crate) fn locker_stowage_json(
         volume_l = volume_l.saturating_add(unit_vol.saturating_mul(qty));
         items.push(build_stowage_item_json(&item_ctx, &good.id, qty));
     }
-    let tonnes = i64::try_from(mass_kg.div_ceil(1_000)).unwrap_or(i64::MAX);
-    let rate_minor = tonnes.saturating_mul(crate::port::locker::LOCKER_MINOR_PER_T_DAY);
+    let rate_minor = crate::port::locker::daily_rent_minor(mass_kg);
     let ns = crate::port::berth::locker_namespace(venue.as_str(), actor);
     let arrears_minor =
         crate::port::berth::arrears_of(w, &mush_org::PrincipalId::Object(actor), &ns);

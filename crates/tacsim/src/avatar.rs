@@ -21,7 +21,7 @@
 
 use std::sync::Arc;
 
-use mush_core::module::{ModError, Registrar};
+use mush_core::module::{ModError, Registrar, WorldEventKind};
 use mush_core::{
     ArgShape, Attr, Audience, CmdError, CommandSpec, Ctx, Flags, HookReadContext, ObjId, ObjKind,
     PanelFeedHandle, Powers, QueryHandler, World, WorldEvent, WorldObserver, perm,
@@ -382,6 +382,17 @@ pub fn read_avatar_spec(w: &World, who: ObjId) -> Option<String> {
 }
 
 fn build_avatar_keyframe(context: Option<&HookReadContext<'_>>, w: &World, looker: ObjId) -> Value {
+    build_avatar_keyframe_with(
+        |obs, subj| context.is_none_or(|hc| hc.can_perceive(obs, subj)),
+        w,
+        looker,
+    )
+}
+
+fn build_avatar_keyframe_with<F>(can_perceive: F, w: &World, looker: ObjId) -> Value
+where
+    F: Fn(ObjId, ObjId) -> bool,
+{
     let self_avatar = read_avatar_spec(w, looker);
     let room = w.get(looker).and_then(|o| o.location);
     let mut avatars = Map::new();
@@ -414,9 +425,7 @@ fn build_avatar_keyframe(context: Option<&HookReadContext<'_>>, w: &World, looke
                 if o.flags.contains(Flags::DARK) && !see_hidden && !perm::controls(w, looker, c) {
                     continue;
                 }
-                if let Some(hc) = context
-                    && !hc.can_perceive(looker, c)
-                {
+                if !can_perceive(looker, c) {
                     continue;
                 }
                 if let Some(spec) = read_avatar_spec(w, c) {
@@ -534,8 +543,17 @@ struct AvatarMoveObserver {
 
 impl WorldObserver for AvatarMoveObserver {
     fn on_event(&self, ctx: &mut Ctx<'_>, ev: &WorldEvent) {
-        let WorldEvent::Moved { who, to, .. } = *ev else {
-            return;
+        let (who, room, include_subject) = match *ev {
+            WorldEvent::Moved { who, to, .. } => (who, to, false),
+            // Review B-37: broadcast saved custom avatar when a player connects in place so
+            // existing room occupants see it without waiting for a room re-entry.
+            WorldEvent::Connected { who } => {
+                let Some(loc) = ctx.w.get(who).and_then(|o| o.location) else {
+                    return;
+                };
+                (who, loc, true)
+            }
+            _ => return,
         };
         let is_player = ctx.w.get(who).is_some_and(|o| o.kind == ObjKind::Player);
         if !is_player {
@@ -544,7 +562,7 @@ impl WorldObserver for AvatarMoveObserver {
         let Some(spec) = read_avatar_spec(ctx.w, who) else {
             return;
         };
-        broadcast_avatar_delta(&self.feed, ctx, who, to, Some(&spec), false);
+        broadcast_avatar_delta(&self.feed, ctx, who, room, Some(&spec), include_subject);
     }
 }
 
@@ -560,7 +578,11 @@ fn avatar_command(feed: &PanelFeedHandle, ctx: &mut Ctx<'_>) -> Result<(), CmdEr
         if let Some(room) = ctx.w.get(ctx.actor).and_then(|o| o.location) {
             broadcast_avatar_delta(feed, ctx, ctx.actor, room, None, true);
         } else {
-            let keyframe = build_avatar_keyframe(None, ctx.w, ctx.actor);
+            let keyframe = build_avatar_keyframe_with(
+                |obs, subj| ctx.can_perceive(obs, subj),
+                ctx.w,
+                ctx.actor,
+            );
             feed.keyframe(ctx, keyframe);
         }
         return Ok(());
@@ -577,7 +599,11 @@ fn avatar_command(feed: &PanelFeedHandle, ctx: &mut Ctx<'_>) -> Result<(), CmdEr
         if let Some(room) = ctx.w.get(ctx.actor).and_then(|o| o.location) {
             broadcast_avatar_delta(feed, ctx, ctx.actor, room, Some(&wire), true);
         } else {
-            let keyframe = build_avatar_keyframe(None, ctx.w, ctx.actor);
+            let keyframe = build_avatar_keyframe_with(
+                |obs, subj| ctx.can_perceive(obs, subj),
+                ctx.w,
+                ctx.actor,
+            );
             feed.keyframe(ctx, keyframe);
         }
         return Ok(());
@@ -597,13 +623,15 @@ fn avatar_command(feed: &PanelFeedHandle, ctx: &mut Ctx<'_>) -> Result<(), CmdEr
             );
         }
     }
-    let keyframe = build_avatar_keyframe(None, ctx.w, ctx.actor);
+    // Review B-50: apply the exact same perception filter as `AvatarQuery::query_with_context`.
+    let keyframe =
+        build_avatar_keyframe_with(|obs, subj| ctx.can_perceive(obs, subj), ctx.w, ctx.actor);
     feed.keyframe(ctx, keyframe);
     Ok(())
 }
 
 /// Register the `+avatar` command, `"tacsim.avatar"` panel feed/query, and
-/// live room-entry avatar sync observer.
+/// live room-entry + connect-in-place avatar sync observers.
 ///
 /// # Errors
 ///
@@ -624,11 +652,9 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         Arc::new(move |ctx: &mut Ctx<'_>| avatar_command(&cmd_feed, ctx)),
     )?;
 
-    reg.subscribe_moved(
-        "tacsim_avatar_sync",
-        1,
-        Arc::new(AvatarMoveObserver { feed }),
-    )?;
+    let observer: Arc<dyn WorldObserver> = Arc::new(AvatarMoveObserver { feed });
+    reg.subscribe_moved("tacsim_avatar_sync", 1, Arc::clone(&observer))?;
+    reg.subscribe(WorldEventKind::Connected, observer);
     Ok(())
 }
 
@@ -798,5 +824,213 @@ mod tests {
         };
         assert!(data["avatars"].get(dark_bob.to_string()).is_none());
         assert!(data["avatars"].get(offline.to_string()).is_none());
+    }
+
+    #[test]
+    fn review_t6_avatar_observer_broadcasts_on_move_and_connect_and_enforces_dark_perceive_and_cap()
+    {
+        use mush_core::module::{EventHook, HookPoint, Perceive};
+
+        struct ConcealOne(ObjId);
+        impl EventHook for ConcealOne {
+            fn perceives(
+                &self,
+                _ctx: &HookReadContext<'_>,
+                observer: ObjId,
+                subject: ObjId,
+            ) -> Perceive {
+                if subject == self.0 && observer != subject {
+                    Perceive::Conceal
+                } else {
+                    Perceive::Abstain
+                }
+            }
+        }
+
+        struct CloakModule(ObjId);
+        impl GameModule for CloakModule {
+            fn name(&self) -> &'static str {
+                "avatar_test_cloak"
+            }
+
+            fn register(&mut self, reg: &mut Registrar<'_>) -> Result<(), ModError> {
+                reg.hook(HookPoint::Perceive, Arc::new(ConcealOne(self.0)));
+                Ok(())
+            }
+        }
+
+        // 1. Connect-in-place observer broadcast (B-37 & T-6)
+        let mut tw = boot_avatar_world();
+        let bay_b = tw
+            .world_mut()
+            .create(ObjKind::Room, "Bay B", GOD, None)
+            .expect("bay b");
+        let bob = tw.spawn_player("Bob");
+        tw.world_mut().move_to(bob, bay_b).expect("move bob");
+
+        let spec = AvatarSpec::default_for(AvatarArchetype::Astra).to_wire();
+        // Create an offline player already sitting in Bay B with a saved avatar spec, then connect in place.
+        let alice = tw
+            .world_mut()
+            .create(ObjKind::Player, "Alice", GOD, Some(bay_b))
+            .expect("alice");
+        tw.world_mut()
+            .set_attr(alice, AVATAR_ATTR, Attr::text(spec.as_str(), alice))
+            .expect("set alice spec");
+
+        let connect_events = {
+            let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+            tw.engine_mut().step(
+                mush_core::Inbound::ConnUp {
+                    conn: 99,
+                    actor: alice,
+                    caps_structured: true,
+                    from_linkdead: false,
+                },
+                &mut out,
+                &mut fx,
+            );
+            out.events().to_vec()
+        };
+        let bob_saw_connect = connect_events.iter().any(|(aud, ev)| {
+            *aud == Audience::Actor(bob)
+                && matches!(
+                    ev,
+                    OutputEvent::Panel {
+                        feed,
+                        kind: PanelFrameKind::Delta,
+                        data,
+                    } if feed.as_str() == AVATAR_FEED
+                        && data["updates"][alice.to_string()].as_str() == Some(spec.as_str())
+                )
+        });
+        assert!(
+            bob_saw_connect,
+            "B-37: connecting in place broadcasts Alice's custom avatar to same-room Bob"
+        );
+
+        // Moving Alice into a new room with Carol broadcasts delta via WorldEvent::Moved (T-6)
+        let bay_c = tw
+            .world_mut()
+            .create(ObjKind::Room, "Bay C", GOD, None)
+            .expect("bay c");
+        let carol = tw.spawn_player("Carol");
+        tw.world_mut().move_to(carol, bay_c).expect("move carol");
+        let exit_bc = tw
+            .world_mut()
+            .create(ObjKind::Exit, "east", GOD, Some(bay_b))
+            .expect("exit");
+        tw.world_mut()
+            .get_mut(exit_bc)
+            .expect("exit mut")
+            .destination = Some(bay_c);
+        let move_events = tw.run(alice, "east");
+        let carol_saw_move = move_events.iter().any(|(aud, ev)| {
+            *aud == Audience::Actor(carol)
+                && matches!(
+                    ev,
+                    OutputEvent::Panel {
+                        feed,
+                        kind: PanelFrameKind::Delta,
+                        data,
+                    } if feed.as_str() == AVATAR_FEED
+                        && data["updates"][alice.to_string()].as_str() == Some(spec.as_str())
+                )
+        });
+        assert!(
+            carol_saw_move,
+            "T-6: moving into Bay C broadcasts Alice's custom avatar to Carol via WorldEvent::Moved"
+        );
+
+        // Dark room hides roommates from non-privileged looker in keyframe (T-6)
+        let dark_room = tw
+            .world_mut()
+            .create(ObjKind::Room, "Dark Room", GOD, None)
+            .expect("dark room");
+        tw.world_mut()
+            .set_flag(dark_room, Flags::DARK, true)
+            .expect("set dark room");
+        tw.world_mut()
+            .move_to(alice, dark_room)
+            .expect("alice dark");
+        tw.world_mut().move_to(bob, dark_room).expect("bob dark");
+        let dark_ev = AvatarQuery
+            .query(tw.world(), bob, &json!({}))
+            .expect("dark query");
+        let OutputEvent::Panel {
+            data: dark_data, ..
+        } = dark_ev
+        else {
+            panic!("expected panel");
+        };
+        assert!(
+            dark_data["avatars"].get(alice.to_string()).is_none(),
+            "T-6: dark room hides Alice from non-privileged Bob"
+        );
+
+        // 2. Room cap enforces MAX_ROOM_AVATARS (T-6)
+        let crowd_room = tw
+            .world_mut()
+            .create(ObjKind::Room, "Crowd Room", GOD, None)
+            .expect("crowd room");
+        let looker = tw.spawn_player("Looker");
+        tw.world_mut()
+            .move_to(looker, crowd_room)
+            .expect("move looker");
+        for i in 0..(MAX_ROOM_AVATARS + 5) {
+            let p = tw.spawn_player(&format!("Guest{i}"));
+            tw.world_mut().move_to(p, crowd_room).expect("move guest");
+            tw.world_mut()
+                .set_attr(p, AVATAR_ATTR, Attr::text(spec.as_str(), p))
+                .expect("set spec");
+        }
+        let crowd_ev = AvatarQuery
+            .query(tw.world(), looker, &json!({}))
+            .expect("crowd query");
+        let OutputEvent::Panel {
+            data: crowd_data, ..
+        } = crowd_ev
+        else {
+            panic!("expected panel");
+        };
+        assert_eq!(
+            crowd_data["avatars"].as_object().map(Map::len),
+            Some(MAX_ROOM_AVATARS),
+            "T-6: keyframe caps occupant entries at MAX_ROOM_AVATARS"
+        );
+
+        // 3. Bare `+avatar` applies HookPoint::Perceive concealment (B-50 & T-6)
+        let mut tw_p = TestWorld::with_modules(vec![Box::new(AvatarTestModule)]);
+        let viewer = tw_p.spawn_player("Viewer");
+        let hidden = tw_p.spawn_player("Hidden");
+        let mut tw_cloaked = TestWorld::with_modules(vec![
+            Box::new(AvatarTestModule),
+            Box::new(CloakModule(hidden)),
+        ]);
+        let v2 = tw_cloaked.spawn_player("Viewer2");
+        let h2 = tw_cloaked.spawn_player("Hidden2");
+        assert_eq!(h2, hidden);
+        assert_eq!(v2, viewer);
+        tw_cloaked
+            .world_mut()
+            .set_attr(h2, AVATAR_ATTR, Attr::text(spec.as_str(), h2))
+            .expect("set h2 spec");
+
+        let bare_events = tw_cloaked.run(v2, "+avatar");
+        let keyframe_data = bare_events
+            .iter()
+            .find_map(|(_, ev)| match ev {
+                OutputEvent::Panel {
+                    feed,
+                    kind: PanelFrameKind::Keyframe,
+                    data,
+                } if feed.as_str() == AVATAR_FEED => Some(data.clone()),
+                _ => None,
+            })
+            .expect("bare +avatar emits keyframe");
+        assert!(
+            keyframe_data["avatars"].get(h2.to_string()).is_none(),
+            "B-50: bare +avatar must conceal players hidden by HookPoint::Perceive"
+        );
     }
 }

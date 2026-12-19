@@ -1097,7 +1097,23 @@ fn freight(ctx: &mut Ctx<'_>, load: bool) -> Result<(), String> {
     Ok(())
 }
 fn command(ctx: &mut Ctx<'_>) -> Result<(), String> {
+    let mutating_switch = ctx.switches.has("install")
+        || ctx.switches.has("discover")
+        || ctx.switches.has("stock")
+        || ctx.switches.has("claim")
+        || ctx.switches.has("receive")
+        || ctx.switches.has("collect")
+        || ctx.switches.has("load")
+        || ctx.switches.has("unload");
     if current(ctx.w).is_none() {
+        if !mutating_switch {
+            // Review B-27: bare `+relaypair` is a pure read and must never create foundry state.
+            ctx.out.info(
+                ctx.actor,
+                "The lunar relay foundry has not been commissioned yet.",
+            );
+            return Ok(());
+        }
         boot(ctx)?;
     }
     let f = current(ctx.w)
@@ -1851,5 +1867,61 @@ mod tests {
         assert!(wire.get("blanks").is_none(), "{wire}");
         let back: Fabrications = serde_json::from_value(wire).expect("reads");
         assert_eq!(back, book);
+    }
+
+    #[test]
+    fn review_b27_bare_relaypair_is_read_only_when_foundry_uncommissioned() {
+        use mush_core::module::GameModule;
+        use smol_str::SmolStr;
+        use std::sync::Arc;
+        struct FoundryOnlyModule;
+        impl GameModule for FoundryOnlyModule {
+            fn name(&self) -> &'static str {
+                "tacsim"
+            }
+
+            fn register(
+                &mut self,
+                reg: &mut mush_core::Registrar<'_>,
+            ) -> Result<(), mush_core::ModError> {
+                reg.classify_commands(mush_core::CommandCompatibility::LegacyPostImage);
+                reg.command(
+                    mush_core::CommandSpec {
+                        name: "+relaypair".into(),
+                        shape: mush_core::ArgShape::EqPair,
+                        switches: [
+                            "install", "discover", "stock", "claim", "receive", "collect", "load",
+                            "unload",
+                        ]
+                        .into_iter()
+                        .map(SmolStr::new)
+                        .collect(),
+                        ..Default::default()
+                    },
+                    Arc::new(|ctx: &mut Ctx<'_>| command(ctx).map_err(mush_core::CmdError::msg)),
+                )?;
+                Ok(())
+            }
+        }
+        let mut tw = mush_testkit::TestWorld::with_modules(vec![Box::new(FoundryOnlyModule)]);
+        let pilot = tw.spawn_player("Pilot");
+        assert!(current(tw.world()).is_none());
+        let events = tw.run(pilot, "+relaypair");
+        let text = events
+            .iter()
+            .filter_map(|(_, ev)| match ev {
+                mush_proto::OutputEvent::Sys(rt) => Some(rt.to_plain_text()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            text.contains("not been commissioned yet"),
+            "expected read-only notice, got: {text}"
+        );
+        assert!(
+            current(tw.world()).is_none(),
+            "B-27: bare +relaypair must not create foundry state"
+        );
     }
 }
