@@ -342,3 +342,92 @@ async fn content_pr_preflight_detects_clean_new_unchanged_upstream_drift_and_stu
     assert_eq!(clean["has_conflicts"], json!(false));
     assert_eq!(clean["files"][0]["status"], json!("clean"));
 }
+
+#[tokio::test]
+async fn content_pr_coordinator_accepts_large_corridor_pack_over_256kib_and_rejects_over_1mib() {
+    let repo = TempGitRepo::create();
+    let hooks = Arc::new(MockWebHooks::new());
+    let mut cfg = test_config();
+    cfg.auth_burst = 0;
+    cfg.content_studio_repo_dir = Some(repo.dir.clone());
+    cfg.content_studio_pr_token = Some("size-budget-token-51".to_owned());
+    cfg.content_studio_pr_base_branch = "main".to_owned();
+    let addr = spawn_server(hooks, cfg).await;
+    let client = reqwest::Client::new();
+
+    // repo-status publishes the 1 MiB per-file budget and 32-file cap
+    let status_resp = client
+        .get(format!("http://{addr}/api/content-studio/repo-status"))
+        .bearer_auth("size-budget-token-51")
+        .send()
+        .await
+        .expect("repo-status");
+    assert_eq!(status_resp.status(), StatusCode::OK);
+    let status_json: Value = status_resp.json().await.expect("status json");
+    assert_eq!(status_json["max_file_bytes"], json!(1024 * 1024));
+    assert_eq!(status_json["max_pr_files"], json!(32));
+
+    // A ~300 KiB corridor pack (larger than the legacy 256 KiB cap) succeeds in preflight & dry-run PR
+    let padding_300k = "x".repeat(300 * 1024);
+    let large_corridor_json = format!("{{\"note\":\"{padding_300k}\"}}\n");
+    let pf_ok = client
+        .post(format!("http://{addr}/api/content-studio/preflight"))
+        .bearer_auth("size-budget-token-51")
+        .json(&json!({
+            "base_branch": "main",
+            "files": [{ "path": "lane/ceres_phobos.json", "content": large_corridor_json }]
+        }))
+        .send()
+        .await
+        .expect("large preflight");
+    assert_eq!(pf_ok.status(), StatusCode::OK);
+    let pf_json: Value = pf_ok.json().await.expect("pf json");
+    assert_eq!(pf_json["ok"], json!(true));
+    assert_eq!(pf_json["files"][0]["status"], json!("new_file"));
+
+    let dry_ok = client
+        .post(format!("http://{addr}/api/content-studio/pr"))
+        .bearer_auth("size-budget-token-51")
+        .json(&json!({
+            "branch_slug": "corridor-edit",
+            "title": "feat(content): update corridor pack",
+            "dry_run": true,
+            "files": [{ "path": "lane/ceres_phobos.json", "content": large_corridor_json }]
+        }))
+        .send()
+        .await
+        .expect("large dry run");
+    assert_eq!(dry_ok.status(), StatusCode::OK);
+
+    // A > 1 MiB file is rejected by both /pr (400) and /preflight (invalid)
+    let padding_over_1m = "y".repeat(1024 * 1024 + 64);
+    let too_large_json = format!("{{\"note\":\"{padding_over_1m}\"}}\n");
+    let pr_reject = client
+        .post(format!("http://{addr}/api/content-studio/pr"))
+        .bearer_auth("size-budget-token-51")
+        .json(&json!({
+            "branch_slug": "oversized",
+            "dry_run": true,
+            "files": [{ "path": "lane/ceres_phobos.json", "content": too_large_json }]
+        }))
+        .send()
+        .await
+        .expect("oversized pr");
+    assert_eq!(pr_reject.status(), StatusCode::BAD_REQUEST);
+
+    let pf_reject = client
+        .post(format!("http://{addr}/api/content-studio/preflight"))
+        .bearer_auth("size-budget-token-51")
+        .json(&json!({
+            "base_branch": "main",
+            "files": [{ "path": "lane/ceres_phobos.json", "content": too_large_json }]
+        }))
+        .send()
+        .await
+        .expect("oversized preflight");
+    assert_eq!(pf_reject.status(), StatusCode::OK);
+    let pf_rej_json: Value = pf_reject.json().await.expect("pf reject json");
+    assert_eq!(pf_rej_json["ok"], json!(false));
+    assert_eq!(pf_rej_json["has_errors"], json!(true));
+    assert_eq!(pf_rej_json["files"][0]["status"], json!("invalid"));
+}

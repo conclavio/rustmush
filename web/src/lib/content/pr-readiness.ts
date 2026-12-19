@@ -9,6 +9,10 @@ import {
   type StagedWorkspaceFile,
 } from "./workspace-pr";
 
+export const MAX_PR_FILE_BYTES = 1024 * 1024; // 1 MiB per staged file
+export const MAX_PR_TOTAL_BYTES = 4 * 1024 * 1024; // 4 MiB PR request cap
+export const MAX_PR_FILES = 32;
+
 export type PrRiskLevel = "low" | "medium" | "high";
 export type ReadinessGateStatus = "pass" | "warn" | "block";
 export type PrReadinessVerdict = "ready" | "needs_review" | "blocked";
@@ -22,6 +26,7 @@ export interface FileRiskSummary {
   addedCount: number;
   changedCount: number;
   removedCount: number;
+  bytes: number;
   codeBoundTouched: string[];
   sampleChanges: string[];
 }
@@ -39,6 +44,7 @@ export interface PrReadinessReport {
   score: number;
   blockCount: number;
   warnCount: number;
+  totalBytes: number;
   publishOrder: string[];
   fileRisks: FileRiskSummary[];
   gates: PrReadinessGate[];
@@ -90,9 +96,20 @@ export function evaluatePrReadiness(
   const fileRisks: FileRiskSummary[] = [];
   const allCodeBoundTouched = new Set<string>();
   let emptyDiffCount = 0;
+  let totalBytes = 0;
+  let oversizedFileCount = 0;
+  let nearLimitFileCount = 0;
 
   for (const file of stagedFiles) {
     const fullPath = fullRepoPath(file.repoPath);
+    const serialized =
+      typeof file.currentDoc === "string"
+        ? file.currentDoc
+        : JSON.stringify(file.currentDoc, null, 2) ?? "";
+    const fileBytes = serialized.length;
+    totalBytes += fileBytes;
+    if (fileBytes > MAX_PR_FILE_BYTES) oversizedFileCount++;
+    else if (fileBytes > MAX_PR_FILE_BYTES * 0.75) nearLimitFileCount++;
     const sem = computeSemanticDiff(file.baselineDoc, file.currentDoc, 60);
     const reasons: string[] = [];
     let risk: PrRiskLevel = "low";
@@ -176,6 +193,7 @@ export function evaluatePrReadiness(
       addedCount: sem.addedCount,
       changedCount: sem.changedCount,
       removedCount: sem.removedCount,
+      bytes: fileBytes,
       codeBoundTouched: touchedCodeBound,
       sampleChanges: meaningfulChanges.slice(0, 3).map((c) => c.summary),
     });
@@ -298,6 +316,35 @@ export function evaluatePrReadiness(
     });
   }
 
+  // Gate 6: Payload Size Budget (matches crates/mush-net-web/src/content_pr.rs)
+  const totalKib = (totalBytes / 1024).toFixed(1);
+  if (
+    stagedFiles.length > MAX_PR_FILES ||
+    oversizedFileCount > 0 ||
+    totalBytes > MAX_PR_TOTAL_BYTES
+  ) {
+    gates.push({
+      id: "payload",
+      label: "Payload Budget",
+      status: "block",
+      detail: `${totalKib} KiB across ${stagedFiles.length} file(s) exceeds coordinator limits (${MAX_PR_FILES} files, 1 MiB/file, 4 MiB total).`,
+    });
+  } else if (nearLimitFileCount > 0 || totalBytes > MAX_PR_TOTAL_BYTES * 0.75) {
+    gates.push({
+      id: "payload",
+      label: "Payload Budget",
+      status: "warn",
+      detail: `${totalKib} KiB across ${stagedFiles.length} file(s) is above 75% of the coordinator size cap.`,
+    });
+  } else {
+    gates.push({
+      id: "payload",
+      label: "Payload Budget",
+      status: "pass",
+      detail: `${totalKib} KiB across ${stagedFiles.length} file(s) (within 1 MiB/file, 4 MiB PR cap).`,
+    });
+  }
+
   const blockCount = gates.filter((g) => g.status === "block").length;
   const warnCount = gates.filter((g) => g.status === "warn").length;
   const verdict: PrReadinessVerdict =
@@ -318,6 +365,7 @@ export function evaluatePrReadiness(
     score,
     blockCount,
     warnCount,
+    totalBytes,
     publishOrder: dag.publishOrder,
     fileRisks,
     gates,
