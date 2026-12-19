@@ -32,11 +32,22 @@ export interface SpaceHeldLock {
   facet: string; // "front" | "left" | "right" | "rear" | "top"
 }
 
+export interface SpaceMiningDroneWingSlot {
+  slot: number;
+  rock: string;
+  family: string;
+}
+
 export interface SpaceMiningState {
   matchedRock: string | null;
   approachingRock: string | null;
   activeDrones: number;
   laserRock: string | null;
+  laserFamily?: string;
+  laserYieldTonnes?: number;
+  laserStartedIc?: number;
+  laserDueIc?: number;
+  drones?: SpaceMiningDroneWingSlot[];
 }
 
 export interface SpaceCockpitContactRow {
@@ -389,6 +400,37 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
         ? laserObj["rock"].trim().toUpperCase()
         : null;
     mining = { matchedRock, approachingRock, activeDrones, laserRock };
+    if (laserObj) {
+      if (typeof laserObj["family"] === "string" && laserObj["family"].trim().length > 0) {
+        mining.laserFamily = laserObj["family"].trim();
+      }
+      if (typeof laserObj["yield_t"] === "number" && Number.isFinite(laserObj["yield_t"]) && laserObj["yield_t"] > 0) {
+        mining.laserYieldTonnes = Math.trunc(laserObj["yield_t"]);
+      }
+      if (typeof laserObj["started_ic"] === "number" && Number.isFinite(laserObj["started_ic"]) && laserObj["started_ic"] > 0) {
+        mining.laserStartedIc = Math.trunc(laserObj["started_ic"]);
+      }
+      if (typeof laserObj["due_ic"] === "number" && Number.isFinite(laserObj["due_ic"]) && laserObj["due_ic"] > 0) {
+        mining.laserDueIc = Math.trunc(laserObj["due_ic"]);
+      }
+    }
+    if (Array.isArray(miningObj["drones"]) && miningObj["drones"].length > 0) {
+      const wing: SpaceMiningDroneWingSlot[] = [];
+      for (let di = 0; di < miningObj["drones"].length; di++) {
+        const dn = asObj(miningObj["drones"][di]);
+        if (!dn) continue;
+        const slot =
+          typeof dn["slot"] === "number" && Number.isFinite(dn["slot"]) && dn["slot"] > 0
+            ? Math.trunc(dn["slot"])
+            : di + 1;
+        const rock = typeof dn["rock"] === "string" ? dn["rock"].trim().toUpperCase() : "";
+        const family = typeof dn["family"] === "string" ? dn["family"].trim() : "";
+        if (rock) wing.push({ slot, rock, family });
+      }
+      if (wing.length > 0) {
+        mining.drones = wing;
+      }
+    }
   }
 
   const cockpitContacts: SpaceCockpitContactRow[] = [];
@@ -4994,5 +5036,69 @@ export function evaluateOrbitalDroneBayGuard(
     blockReason,
     stationHoldReason,
     resetStandoffCommand,
+  };
+}
+
+// ── Wave NK: Live Orbital Mining Laser Cycle Yield & Collector Drone Wing ────
+
+export interface OrbitalExtractionTelemetry {
+  laserActive: boolean;
+  laserPillText: string;
+  laserYieldTonnes: number;
+  laserEstValueMinor: number;
+  laserCycleSec: number;
+  droneWingSummary: string;
+}
+
+/**
+ * Wave NK: Summarizes live `mining.laser` cycle yield/duration/valuation and `mining.drones[]`
+ * per-slot collector wing assignments sent by `crates/tacsim` in `space.cockpit`.
+ */
+export function evaluateOrbitalExtractionTelemetry(
+  mining: SpaceMiningState | null | undefined,
+  resolveFamilyBid?: (familyLabel: string) => { bidMinor: number; portLabel: string } | null,
+): OrbitalExtractionTelemetry {
+  const laserActive = Boolean(mining?.laserRock);
+  const laserYieldTonnes = Math.max(0, Math.trunc(mining?.laserYieldTonnes ?? 0));
+  const laserFamily = (mining?.laserFamily ?? "").trim();
+  const startedIc = mining?.laserStartedIc ?? 0;
+  const dueIc = mining?.laserDueIc ?? 0;
+  const laserCycleSec = startedIc > 0 && dueIc > startedIc ? dueIc - startedIc : 0;
+
+  let laserEstValueMinor = 0;
+  let portPart = "";
+  if (laserActive && laserYieldTonnes > 0 && laserFamily && resolveFamilyBid) {
+    const q = resolveFamilyBid(laserFamily);
+    if (q && q.bidMinor > 0) {
+      laserEstValueMinor = q.bidMinor * laserYieldTonnes;
+      if (q.portLabel) portPart = ` @ ${q.portLabel}`;
+    }
+  }
+
+  let laserPillText = "Laser On";
+  if (laserActive && (laserYieldTonnes > 0 || laserFamily)) {
+    const yieldPart = laserYieldTonnes > 0 ? `${laserYieldTonnes}t` : "Active";
+    const famPart = laserFamily ? ` ${laserFamily}` : "";
+    const valPart =
+      laserEstValueMinor > 0 ? ` (~${Math.round(laserEstValueMinor / 100)}cr${portPart})` : "";
+    const durPart = laserCycleSec > 0 ? ` · ${laserCycleSec}s` : "";
+    laserPillText = `Laser On: ${yieldPart}${famPart}${valPart}${durPart}`;
+  }
+
+  const wingParts: string[] = [];
+  for (const d of mining?.drones ?? []) {
+    if (!d.rock) continue;
+    const shortFam = d.family ? `·${d.family.split(" ")[0]}` : "";
+    wingParts.push(`#${d.slot} ${d.rock}${shortFam}`);
+  }
+  const droneWingSummary = wingParts.length > 0 ? `Wing: ${wingParts.join(", ")}` : "";
+
+  return {
+    laserActive,
+    laserPillText,
+    laserYieldTonnes,
+    laserEstValueMinor,
+    laserCycleSec,
+    droneWingSummary,
   };
 }

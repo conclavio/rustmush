@@ -1684,6 +1684,8 @@ namespace TacSim.World
             {
                 case "carbon":
                 case "carbon_ore":
+                case "carbon_feedstock":
+                case "carbon feedstock":
                     oreSlug = "carbon_ore";
                     oreLabel = "Carbon Ore";
                     fallbackBidMinor = 6000;
@@ -1692,6 +1694,7 @@ namespace TacSim.World
                 case "metals":
                 case "metal":
                 case "metal_ore":
+                case "metal ore":
                     oreSlug = "metal_ore";
                     oreLabel = "Metal Ore";
                     fallbackBidMinor = 7000;
@@ -1700,6 +1703,7 @@ namespace TacSim.World
                 case "volatiles":
                 case "ice":
                 case "ice_ore":
+                case "ice ore":
                     oreSlug = "ice_ore";
                     oreLabel = "Ice Ore";
                     fallbackBidMinor = 3500;
@@ -1707,6 +1711,8 @@ namespace TacSim.World
                     break;
                 case "strategic":
                 case "strategic_ore":
+                case "strategic_elements":
+                case "strategic elements":
                     oreSlug = "strategic_ore";
                     oreLabel = "Strategic Ore";
                     fallbackBidMinor = 70000;

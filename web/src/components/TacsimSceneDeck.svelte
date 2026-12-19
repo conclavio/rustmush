@@ -66,6 +66,7 @@
     evaluateSpaceInterceptAdvisory,
     evaluateSpaceShipVitals,
     evaluateOrbitalDroneBayGuard,
+    evaluateOrbitalExtractionTelemetry,
     evaluateOrbitalRockAssayValueMinor,
     extractOrbitalClusterRocks,
     extractOrbitalHolotankSummary,
@@ -120,6 +121,7 @@
     getBestBulletinBid,
     getSpectralOreFamilyOptions,
     resolveSpectralOreMarket,
+    resolveWashFamilyOreMarket,
     summarizeShipSimCareer,
   } from "$lib/tacsim/trade";
   import { TacsimStage3D, type WorldInteractable3D } from "$lib/tacsim/stage3d";
@@ -1946,6 +1948,14 @@
       orbitalAssay?.status?.maxDrones ?? 4,
     ),
   );
+  const orbitalExtractionTel = $derived(
+    evaluateOrbitalExtractionTelemetry(app.tacsim.spaceFire.mining, (fam) => {
+      const q = resolveWashFamilyOreMarket(fam, app.tacsim.trade, app.tacsim.trade.stowage);
+      return q && q.bestBidMinor > 0
+        ? { bidMinor: q.bestBidMinor, portLabel: q.bestPortLabel }
+        : null;
+    }),
+  );
   const orbitalBloomHeat = $derived(orbitalAssay?.status?.frontierBloomHeat ?? 0);
   const orbitalLicenseReadiness = $derived.by(() => {
     const standing = parseAccountStandingLines(app.tacsim.accountStandingLines ?? []);
@@ -2667,13 +2677,16 @@
                   Drones: {orbitalCollar.activeDrones}/{orbitalDroneBayGuard.maxDrones}{orbitalDroneBayGuard.bayFull ? " · Bay Full" : ""} · Station Held
                 </span>
               {/if}
+              {#if orbitalExtractionTel.droneWingSummary}
+                <span class="oc-pill wing">{orbitalExtractionTel.droneWingSummary}</span>
+              {/if}
               {#if orbitalDroneBayGuard.tooCloseStandoff}
                 <span class="oc-pill standoff" role="alert">
                   Stand Off &lt;250m (No Drones)
                 </span>
               {/if}
               {#if orbitalCollar.laserActive}
-                <span class="oc-pill laser">Laser On</span>
+                <span class="oc-pill laser">{orbitalExtractionTel.laserPillText}</span>
               {/if}
               {#if orbitalHoldTelemetry}
                 <span class="oc-pill hold" class:full={orbitalHoldTelemetry.isFull}>
@@ -7711,6 +7724,12 @@
     border-color: rgb(52 211 153 / 65%);
     background: rgb(12 74 52 / 82%);
     color: #a7f3d0;
+  }
+
+  .oc-pill.wing {
+    border-color: rgb(125 211 252 / 55%);
+    background: rgb(12 44 68 / 82%);
+    color: #e0f2fe;
   }
 
   .oc-pill.hold.full {

@@ -5519,5 +5519,88 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveNK_SpaceMiningLaserCycleTelemetryDuplicateGuardAndDroneWing()
+        {
+            var rootGo = new GameObject("WaveNKLaserWingTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var emitted = new List<string>();
+                hud.Overlays.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                var space = rootGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                hud.Overlays.BindControllers(null, null, space);
+                hud.Overlays.SetHelmSeatedVisible(true);
+
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 36, ""published_ic_secs"": 3110400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""strategic_ore"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""bid_qty"": 200, ""is_current_port"": false }
+                            ]
+                        }
+                    }
+                }"));
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 50,
+                    ""contacts"": [
+                        { ""id"": ""ship.1015"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""A"", ""kind"": ""rock"", ""label"": ""ROCK A (M-TYPE)"", ""spectral"": ""M-TYPE"", ""x_km"": 0.6, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+
+                // 1. Active laser cycle (4t Strategic elements, 60s) + 2 drones in wing -> shows yield/value, wing slots, disables duplicate laser, switches primary CTA to DEPLOY DRONE
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
+                    ""mining"": {
+                        ""cluster"": ""ceres_ring"",
+                        ""matched_rock"": ""A"",
+                        ""active_drones"": 2,
+                        ""drones"": [
+                            { ""slot"": 1, ""rock"": ""A"", ""family"": ""Strategic elements"" },
+                            { ""slot"": 2, ""rock"": ""A"", ""family"": ""Metals"" }
+                        ],
+                        ""laser"": { ""rock"": ""A"", ""family"": ""Strategic elements"", ""started_ic"": 12000, ""due_ic"": 12060, ""yield_t"": 4 }
+                    }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, "A", 600.0, 0.1);
+
+                Assert.AreEqual("Laser: 4t Strategic elements (~3280cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalLaserTelemetrySnapshot);
+                Assert.AreEqual("Wing: #1 A·Strategic, #2 A·Metals", hud.Overlays.OrbitalDroneWingSnapshot);
+                StringAssert.Contains("Laser: 4t Strategic elements (~3280cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Wing: #1 A·Strategic, #2 A·Metals", hud.Overlays.OrbitalCollarSnapshot);
+                Assert.IsFalse(hud.Overlays.IsSpaceMiningLaserInteractable);
+                Assert.AreEqual("DEPLOY DRONE", hud.Overlays.OrbitalCollarPrimaryLabel);
+                Assert.IsTrue(hud.Overlays.IsOrbitalCollarPrimaryInteractable);
+                hud.Overlays.TriggerOrbitalCollarPrimaryAction();
+                Assert.AreEqual("space:mine_drones", emitted[emitted.Count - 1]);
+
+                // 2. When 4/4 drones are also out while laser is cycling -> primary CTA disables cleanly as "LASER CYCLING (4t)"
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500,
+                    ""mining"": {
+                        ""cluster"": ""ceres_ring"",
+                        ""matched_rock"": ""A"",
+                        ""active_drones"": 4,
+                        ""laser"": { ""rock"": ""A"", ""family"": ""Strategic elements"", ""started_ic"": 12000, ""due_ic"": 12060, ""yield_t"": 4 }
+                    }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, "A", 600.0, 0.1);
+                Assert.IsFalse(hud.Overlays.IsOrbitalCollarPrimaryInteractable);
+                Assert.AreEqual("LASER CYCLING (4t)", hud.Overlays.OrbitalCollarPrimaryLabel);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

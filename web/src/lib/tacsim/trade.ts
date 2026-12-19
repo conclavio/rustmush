@@ -3534,22 +3534,22 @@ export function resolveWashFamilyOreMarket(
   let fallbackBidMinor: number;
   let fallbackPort: string;
 
-  if (fam === "carbon" || fam === "carbon_ore") {
+  if (fam === "carbon" || fam === "carbon_ore" || fam === "carbon_feedstock" || fam === "carbon feedstock") {
     oreSlug = "carbon_ore";
     oreLabel = "Carbon Ore";
     fallbackBidMinor = 6000;
     fallbackPort = "Stickney Yards";
-  } else if (fam === "metals" || fam === "metal" || fam === "metal_ore") {
+  } else if (fam === "metals" || fam === "metal" || fam === "metal_ore" || fam === "metal ore") {
     oreSlug = "metal_ore";
     oreLabel = "Metal Ore";
     fallbackBidMinor = 7000;
     fallbackPort = "Ceres Freeport";
-  } else if (fam === "volatiles" || fam === "ice" || fam === "ice_ore") {
+  } else if (fam === "volatiles" || fam === "ice" || fam === "ice_ore" || fam === "ice ore") {
     oreSlug = "ice_ore";
     oreLabel = "Ice Ore";
     fallbackBidMinor = 3500;
     fallbackPort = "Ceres Freeport";
-  } else if (fam === "strategic" || fam === "strategic_ore") {
+  } else if (fam === "strategic" || fam === "strategic_ore" || fam === "strategic_elements" || fam === "strategic elements") {
     oreSlug = "strategic_ore";
     oreLabel = "Strategic Ore";
     fallbackBidMinor = 70000;

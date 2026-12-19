@@ -16727,4 +16727,119 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave NK: Space Mining Collar surfaces live laser cycle yield/valuation, duration, and per-slot collector drone wing telemetry", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 1015,
+      name: "Dray-P Prospector — Bridge",
+      desc: "Asteroid belt bridge.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#1015",
+        hull_name: "Dray-P Prospector",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      market_bulletins: {
+        published_ic_day: 36,
+        published_ic_secs: 3_110_400,
+        age_ic_hours: 1,
+        cadence: "daily",
+        by_good: {
+          strategic_ore: [
+            {
+              venue: "stickney",
+              port_id: "stickney",
+              port_name: "Stickney Yards",
+              best_bid_minor: 82_000,
+              best_bid_text: "820.00cr",
+              bid_qty: 200,
+              is_current_port: false,
+            },
+          ],
+        },
+      },
+    });
+    app.tacsim.sitAtBridgeHelm();
+    app.picture.observeSpaceHolotank({
+      range_km: 50,
+      contacts: [
+        { id: "ship.1015", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.6, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 100,
+      delta_v_mps: 500,
+      mining: {
+        cluster: "ceres_ring",
+        matched_rock: "A",
+        active_drones: 2,
+        drones: [
+          { slot: 1, rock: "A", family: "Strategic elements" },
+          { slot: 2, rock: "A", family: "Metals" },
+        ],
+        laser: {
+          rock: "A",
+          family: "Strategic elements",
+          started_ic: 12_000,
+          due_ic: 12_060,
+          yield_t: 4,
+        },
+      },
+    });
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const collar = screen.getByLabelText("orbital mining collar reticle");
+    expect(collar.textContent).toContain("Laser On: 4t Strategic elements (~3280cr @ Stickney Yards) · 60s");
+    expect(collar.textContent).toContain("Wing: #1 A·Strategic, #2 A·Metals");
+
+    // Primary CTA during active laser launches 1 drone when bay has capacity
+    const deployBtn = within(collar).getByRole("button", { name: "Deploy Drones" }) as HTMLButtonElement;
+    expect(deployBtn.disabled).toBe(false);
+    await fireEvent.click(deployBtn);
+    expect(onCmd).toHaveBeenCalledWith("+mine/drones A 1");
+
+    // When 4/4 bay is full while laser is active -> primary CTA disables cleanly showing Bay Full (4/4)
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 100,
+      delta_v_mps: 500,
+      mining: {
+        cluster: "ceres_ring",
+        matched_rock: "A",
+        active_drones: 4,
+        laser: {
+          rock: "A",
+          family: "Strategic elements",
+          started_ic: 12_000,
+          due_ic: 12_060,
+          yield_t: 4,
+        },
+      },
+    });
+    await tick();
+    const fullPrimary = collar.querySelector("button.oc-cta") as HTMLButtonElement;
+    expect(fullPrimary.disabled).toBe(true);
+    expect(fullPrimary.textContent).toContain("Bay Full (4/4)");
+
+    deck.unmount();
+  });
 });
