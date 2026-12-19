@@ -55,6 +55,11 @@ namespace TacSim.UI
         public StudioStationDetailAuditReport LastDetailAuditReport { get; private set; }
         public StudioStationPortBindingReport LastPortBindingReport { get; private set; }
         public bool OccupancyHeatmapMode { get; set; }
+        public bool WalkabilityOverlayMode { get; set; }
+        public bool HasFocusedInput =>
+            _root != null && _root.activeSelf && (
+                (_roomNameInput != null && _roomNameInput.isFocused) ||
+                (_roomShortInput != null && _roomShortInput.isFocused));
 
         public TacSimStationLayoutView(
             Transform parent,
@@ -89,6 +94,15 @@ namespace TacSim.UI
                 return;
             }
 
+            if (!string.IsNullOrEmpty(preferredRoomId))
+            {
+                var preferredRoom = FindRoom(preferredRoomId);
+                if (preferredRoom != null)
+                {
+                    SelectedRoomId = preferredRoom.Id;
+                    ActiveDeckIndex = preferredRoom.FloorIndex;
+                }
+            }
             // Ensure active deck exists
             bool hasActiveDeck = false;
             for (int i = 0; i < _blueprint.Decks.Count; i++)
@@ -103,9 +117,6 @@ namespace TacSim.UI
             {
                 ActiveDeckIndex = _blueprint.Decks.Count > 1 ? _blueprint.Decks[1].Index : _blueprint.Decks[0].Index;
             }
-
-            if (!string.IsNullOrEmpty(preferredRoomId) && FindRoom(preferredRoomId) != null)
-                SelectedRoomId = preferredRoomId;
             if (string.IsNullOrEmpty(SelectedRoomId) || FindRoom(SelectedRoomId) == null)
             {
                 SelectedRoomId = string.Empty;
@@ -121,9 +132,44 @@ namespace TacSim.UI
                     SelectedRoomId = _blueprint.Rooms[0].Id;
             }
 
+            LastWalkabilityReport = TacSimStationWalkabilityModel.Analyze(_blueprint);
+            LastOccupancyReport = TacSimStationOccupancyModel.Analyze(_blueprint, _catalog);
             RenderDecks();
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
+        }
+
+        public void ToggleOccupancyHeatmap()
+        {
+            OccupancyHeatmapMode = !OccupancyHeatmapMode;
+            if (OccupancyHeatmapMode) WalkabilityOverlayMode = false;
+            if (_blueprint != null) RenderFloorplanTiles();
+        }
+
+        public void ToggleWalkabilityOverlay()
+        {
+            WalkabilityOverlayMode = !WalkabilityOverlayMode;
+            if (WalkabilityOverlayMode) OccupancyHeatmapMode = false;
+            if (_blueprint != null) RenderFloorplanTiles();
+        }
+
+        public int TriggerSeedMissingDetails()
+        {
+            if (_doc == null || _blueprint == null) return 0;
+            var updated = TacSimStationDetailAuditModel.SeedMissingDetails(_doc, _blueprint, out int seededRooms, out int addedDetails);
+            if (seededRooms > 0)
+                _onCommitDoc?.Invoke(updated, $"Seeded {addedDetails} starter detail(s) across {seededRooms} room(s).");
+            return seededRooms;
+        }
+
+        public Color GetTileColorForRoom(string roomId)
+        {
+            for (int i = 0; i < _roomTileIds.Count; i++)
+            {
+                if (string.Equals(_roomTileIds[i], roomId, StringComparison.Ordinal) && i < _roomTileImages.Count)
+                    return _roomTileImages[i].color;
+            }
+            return Color.clear;
         }
 
         public void SelectDeck(int deckIndex)
@@ -378,7 +424,32 @@ namespace TacSim.UI
                 bool selected = string.Equals(rm.Id, SelectedRoomId, StringComparison.Ordinal);
 
                 Color fill = new Color(0.12f, 0.25f, 0.38f, 0.90f);
-                if (rm.Markers.Contains("port.dock")) fill = new Color(0.10f, 0.38f, 0.36f, 0.92f);
+                if (OccupancyHeatmapMode && LastOccupancyReport != null)
+                {
+                    var tier = OccupancyHeatTier.Empty;
+                    for (int oi = 0; oi < LastOccupancyReport.Rooms.Count; oi++)
+                    {
+                        if (string.Equals(LastOccupancyReport.Rooms[oi].RoomId, rm.Id, StringComparison.Ordinal))
+                        {
+                            tier = LastOccupancyReport.Rooms[oi].HeatTier;
+                            break;
+                        }
+                    }
+                    if (tier == OccupancyHeatTier.Crowded) fill = new Color(0.68f, 0.16f, 0.28f, 0.94f);
+                    else if (tier == OccupancyHeatTier.Lively) fill = new Color(0.12f, 0.48f, 0.34f, 0.92f);
+                    else if (tier == OccupancyHeatTier.Quiet) fill = new Color(0.14f, 0.34f, 0.50f, 0.90f);
+                    else fill = new Color(0.20f, 0.24f, 0.30f, 0.85f);
+                }
+                else if (WalkabilityOverlayMode && LastWalkabilityReport != null)
+                {
+                    if (LastWalkabilityReport.UnreachableRoomIds.Contains(rm.Id))
+                        fill = new Color(0.68f, 0.16f, 0.26f, 0.94f);
+                    else if (LastWalkabilityReport.OneWayTrapRoomIds.Contains(rm.Id))
+                        fill = new Color(0.68f, 0.44f, 0.10f, 0.94f);
+                    else
+                        fill = new Color(0.12f, 0.48f, 0.34f, 0.92f);
+                }
+                else if (rm.Markers.Contains("port.dock")) fill = new Color(0.10f, 0.38f, 0.36f, 0.92f);
                 else if (rm.Access == "staff" || rm.Access == "restricted") fill = new Color(0.38f, 0.14f, 0.20f, 0.92f);
                 else if (itemCount > 0) fill = new Color(0.40f, 0.28f, 0.10f, 0.92f);
                 if (selected) fill = Color.Lerp(fill, new Color(0.95f, 0.72f, 0.20f, 1f), 0.38f);
@@ -405,13 +476,13 @@ namespace TacSim.UI
             }
 
             var issues = TacSimStationLayoutModel.Validate(_blueprint);
-            LastWalkabilityReport = TacSimStationWalkabilityModel.Analyze(_blueprint);
+            if (LastWalkabilityReport == null) LastWalkabilityReport = TacSimStationWalkabilityModel.Analyze(_blueprint);
             LastProseLintReport = TacSimStationProseLinterModel.LintStationProse(_blueprint);
             LastDetailAuditReport = TacSimStationDetailAuditModel.Audit(_blueprint);
             LastPortBindingReport = TacSimStationPortBindingAuditModel.Audit(_blueprint, _catalog);
             if (_diagText != null)
             {
-                LastOccupancyReport = TacSimStationOccupancyModel.Analyze(_blueprint, _catalog);
+                if (LastOccupancyReport == null) LastOccupancyReport = TacSimStationOccupancyModel.Analyze(_blueprint, _catalog);
                 string portPart = !string.IsNullOrEmpty(LastPortBindingReport.MatchedPortId)
                     ? $"  |  Port Roles {LastPortBindingReport.BindingScore}% ({LastPortBindingReport.BoundRoles}/{LastPortBindingReport.TotalRoles})"
                     : string.Empty;

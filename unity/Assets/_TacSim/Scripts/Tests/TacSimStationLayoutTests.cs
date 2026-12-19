@@ -235,5 +235,47 @@ namespace TacSim.Tests
             Assert.GreaterOrEqual(vault.Y1 - vault.Y0, 2f);
             Assert.GreaterOrEqual(bp.MaxX, 340f);
         }
+
+        [Test]
+        public void StationLayoutView_AutoSwitchesDeckAppliesHeatmapWalkabilityOverlaysAndSeedsDetails()
+        {
+            var doc = SampleStationDoc();
+            // Add a Deck 0 room with no details and no exits (unreachable!) so both deck jump & overlays exercise
+            doc = TacSimStationLayoutModel.AddRoom(doc, "Lower Vault", 0, 110f, 110f, 145f, 130f, out string lowerId);
+
+            var go = new GameObject("TestStationViewRoot");
+            JsonNode committed = null;
+            var view = new TacSimStationLayoutView(
+                go.transform,
+                null,
+                (nextDoc, _) => committed = nextDoc,
+                _ => { });
+            view.SetVisible(true);
+
+            // Initially active on Deck 1; passing preferredRoomId on Deck 0 must auto-switch ActiveDeckIndex to 0
+            view.Refresh(doc, ContentStudioCatalog.Empty(), lowerId);
+            Assert.AreEqual(0, view.ActiveDeckIndex);
+            Assert.AreEqual(lowerId, view.SelectedRoomId);
+
+            Color normalColor = view.GetTileColorForRoom(lowerId);
+            view.ToggleOccupancyHeatmap();
+            Assert.IsTrue(view.OccupancyHeatmapMode);
+            Assert.IsFalse(view.WalkabilityOverlayMode);
+            Color heatmapColor = view.GetTileColorForRoom(lowerId);
+
+            view.ToggleWalkabilityOverlay();
+            Assert.IsFalse(view.OccupancyHeatmapMode);
+            Assert.IsTrue(view.WalkabilityOverlayMode);
+            Color walkColor = view.GetTileColorForRoom(lowerId);
+            Assert.AreNotEqual(normalColor, walkColor, "Walkability overlay must recolor unreachable room tile");
+            Assert.AreNotEqual(heatmapColor, walkColor, "Walkability and occupancy overlays should use distinct palettes");
+
+            int seeded = view.TriggerSeedMissingDetails();
+            Assert.Greater(seeded, 0);
+            Assert.IsNotNull(committed);
+            Assert.Greater(committed["entries"][lowerId]["def"]["details"].Count, 0);
+
+            UnityEngine.Object.DestroyImmediate(go);
+        }
     }
 }

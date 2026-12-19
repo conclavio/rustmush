@@ -62,7 +62,8 @@ namespace TacSim.UI
                 (_fieldCInput != null && _fieldCInput.isFocused) ||
                 (_bodyInput != null && _bodyInput.isFocused) ||
                 (_assistBriefInput != null && _assistBriefInput.isFocused) ||
-                (_rawJsonInput != null && _rawJsonInput.isFocused));
+                (_rawJsonInput != null && _rawJsonInput.isFocused) ||
+                (_stationLayoutView != null && _stationLayoutView.HasFocusedInput));
 
         public bool CanOpenViaHotkey =>
             _ws != null &&
