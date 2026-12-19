@@ -325,7 +325,11 @@ namespace TacSim.UI
             sb.AppendLine($"- **Highest Risk:** {report.HighestRisk.ToUpperInvariant()}");
             sb.AppendLine($"- **Staged Files:** {(files != null ? files.Count : 0)}");
             if (report.PublishOrder.Count > 0)
-                sb.AppendLine($"- **Publish Order:** {string.Join(" -> ", report.PublishOrder)}");
+            {
+                var quoted = new List<string>(report.PublishOrder.Count);
+                for (int i = 0; i < report.PublishOrder.Count; i++) quoted.Add($"`{report.PublishOrder[i]}`");
+                sb.AppendLine($"- **Publish Order:** {string.Join(" -> ", quoted)}");
+            }
             sb.AppendLine();
             sb.AppendLine("### File Risk & Semantic Changes");
             sb.AppendLine();
@@ -362,20 +366,35 @@ namespace TacSim.UI
                 if (string.IsNullOrEmpty(trimmed)) return "empty Rhai script";
                 if (trimmed.StartsWith("{", StringComparison.Ordinal))
                 {
-                    var parsed = JsonNode.Parse(trimmed);
-                    if (parsed != null && parsed.IsObject)
+                    try
                     {
-                        bool isMindWrapper = string.Equals(parsed.Str("kind", string.Empty), "mind_script", StringComparison.Ordinal)
-                            || (parsed.ContainsKey("source") && parsed.ContainsKey("repo_path"));
-                        if (isMindWrapper)
-                            return "contains serialized JSON wrapper instead of raw Rhai";
+                        var parsed = JsonNode.Parse(trimmed);
+                        if (parsed != null && parsed.IsObject)
+                        {
+                            bool isMindWrapper = string.Equals(parsed.Str("kind", string.Empty), "mind_script", StringComparison.Ordinal)
+                                || (parsed.ContainsKey("source") && parsed.ContainsKey("repo_path"));
+                            if (isMindWrapper)
+                                return "contains serialized JSON wrapper instead of raw Rhai";
+                        }
+                    }
+                    catch
+                    {
+                        // Regular Rhai source that happens to open with `{` block
                     }
                 }
                 return null;
             }
             if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
             {
-                var parsed = JsonNode.Parse(content);
+                JsonNode parsed;
+                try
+                {
+                    parsed = JsonNode.Parse(content);
+                }
+                catch
+                {
+                    return "invalid JSON syntax";
+                }
                 if (parsed == null || !parsed.IsObject) return "JSON root must be an object";
                 if (parsed.ContainsKey("manifest"))
                 {

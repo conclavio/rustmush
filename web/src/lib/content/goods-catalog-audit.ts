@@ -130,10 +130,11 @@ export function auditGoodsCatalog(doc: JsonValue | null): GoodsCatalogAuditRepor
 
     const safeMass = Math.max(0.01, massKg);
     const safeVol = Math.max(0.01, volumeL);
-    const bulkDensityKgPerL = Number((safeMass / safeVol).toFixed(2));
+    const rawDensity = safeMass / safeVol;
+    const bulkDensityKgPerL = Number(rawDensity.toFixed(2));
     const crPerTonne = Number(((Math.max(0, referenceMajor) / safeMass) * 1000).toFixed(1));
 
-    if (massKg > 0 && volumeL > 0 && (bulkDensityKgPerL > 25 || bulkDensityKgPerL < 0.01)) {
+    if (massKg > 0 && volumeL > 0 && (rawDensity > 25 || rawDensity < 0.01)) {
       findings.push({
         severity: "warning",
         code: "EXTREME_BULK_DENSITY",
@@ -188,7 +189,7 @@ export function auditGoodsCatalog(doc: JsonValue | null): GoodsCatalogAuditRepor
 
   const topHoldValueGoods = [...rows]
     .filter((r) => r.drayHoldValueCr > 0)
-    .sort((a, b) => b.drayHoldValueCr - a.drayHoldValueCr)
+    .sort((a, b) => b.drayHoldValueCr - a.drayHoldValueCr || a.id.localeCompare(b.id))
     .slice(0, 6);
 
   const errorCount = findings.filter((f) => f.severity === "error").length;
@@ -255,7 +256,7 @@ export function repairInvalidGoodMeasures(doc: JsonValue): {
 
   next.goods = rawGoods;
   return {
-    updated: next as JsonValue,
+    updated: fixedCount > 0 ? (next as JsonValue) : doc,
     fixedCount,
   };
 }

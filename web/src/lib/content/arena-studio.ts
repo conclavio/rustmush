@@ -291,6 +291,12 @@ export function parseArenaPack(doc: JsonValue): ArenaModel | null {
   };
 }
 
+const UTF8 = new TextEncoder();
+
+function utf8ByteLength(text: string): number {
+  return UTF8.encode(text).length;
+}
+
 function inBounds(x: number, y: number, cols: number, rows: number): boolean {
   return x >= 0 && x < cols && y >= 0 && y < rows;
 }
@@ -335,11 +341,11 @@ export function analyzeArenaPack(doc: JsonValue): ArenaAnalysisReport | null {
 
   const spotByName = new Map<string, ArenaKeySpot>();
   for (const sp of arena.keySpots) {
-    if (sp.name.trim().length < 2 || sp.name.length > MAX_SPOT_NAME_BYTES) {
+    if (sp.name.trim().length < 2 || utf8ByteLength(sp.name) > MAX_SPOT_NAME_BYTES) {
       diagnostics.push({
         severity: "error",
         code: "SPOT_NAME_INVALID",
-        message: `Key spot '${sp.name}' must be 2..${MAX_SPOT_NAME_BYTES} printable characters.`,
+        message: `Key spot '${sp.name}' must be 2..${MAX_SPOT_NAME_BYTES} UTF-8 bytes.`,
       });
     }
     if (spotByName.has(sp.name)) {

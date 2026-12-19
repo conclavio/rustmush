@@ -78,5 +78,15 @@ describe("fleet-balance", () => {
     const md = exportFleetBalanceMarkdown(report);
     expect(md).toContain("Super Tank Draft (Draft)");
     expect(md).toContain("| Unit | Class |");
+
+    // Deterministic unitId tie-break when EHP and label match
+    const tied = buildFleetBalanceReport(
+      [
+        { ...CATALOG_UNITS[0]!, unit_id: "tacsim.unit.z_twin", label: "Twin" },
+        { ...CATALOG_UNITS[0]!, unit_id: "tacsim.unit.a_twin", label: "Twin" },
+      ],
+      null,
+    );
+    expect(tied.rows.map((r) => r.unitId)).toEqual(["tacsim.unit.a_twin", "tacsim.unit.z_twin"]);
   });
 });

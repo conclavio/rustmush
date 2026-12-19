@@ -350,7 +350,7 @@ namespace TacSim.UI
                     {
                         rep.OffRoadKeySpotCount++;
                         AddFinding(rep, "warning", "OFF_ROAD_KEY_SPOT",
-                            $"Key spot \"{sp.Item1}\" is {Math.Round(gapM)}m from nearest waypoint \"{nearN.Id}\".");
+                            $"Key spot \"{sp.Item1}\" is {Math.Round(gapM, MidpointRounding.AwayFromZero)}m from nearest waypoint \"{nearN.Id}\".");
                     }
                 }
             }
@@ -403,7 +403,7 @@ namespace TacSim.UI
                     }
                 }
             }
-            if (objectiveSpots.Count == 0 && spots.Count > 0)
+            if ((rawModes == null || rawModes.Count == 0) && spots.Count > 0)
                 objectiveSpots.Add(spots[0]);
 
             for (int i = 0; i < objectiveSpots.Count; i++)
@@ -414,23 +414,23 @@ namespace TacSim.UI
                 {
                     SpotName = sp.name,
                     TargetNodeId = nearN.Id,
-                    SpotRoadGapM = (int)Math.Round(gapM),
+                    SpotRoadGapM = (int)Math.Round(gapM, MidpointRounding.AwayFromZero),
                 };
                 row.RedReachable = RunDijkstra(adj, rep.RedMusterNodeId, nearN.Id, out double redD, row.RedPathNodeIds);
                 row.BlueReachable = RunDijkstra(adj, rep.BlueMusterNodeId, nearN.Id, out double blueD, row.BluePathNodeIds);
                 if (row.RedReachable)
                 {
-                    row.RedRoadM = (int)Math.Round(redD + gapM);
-                    row.RedTankS = (int)Math.Round(row.RedRoadM / TrackedTankSpeedMps);
-                    row.RedScoutS = (int)Math.Round(row.RedRoadM / WheeledScoutSpeedMps);
-                    row.RedWalkerS = (int)Math.Round(row.RedRoadM / BipedWalkerSpeedMps);
+                    row.RedRoadM = (int)Math.Round(redD + gapM, MidpointRounding.AwayFromZero);
+                    row.RedTankS = (int)Math.Round(row.RedRoadM / TrackedTankSpeedMps, MidpointRounding.AwayFromZero);
+                    row.RedScoutS = (int)Math.Round(row.RedRoadM / WheeledScoutSpeedMps, MidpointRounding.AwayFromZero);
+                    row.RedWalkerS = (int)Math.Round(row.RedRoadM / BipedWalkerSpeedMps, MidpointRounding.AwayFromZero);
                 }
                 if (row.BlueReachable)
                 {
-                    row.BlueRoadM = (int)Math.Round(blueD + gapM);
-                    row.BlueTankS = (int)Math.Round(row.BlueRoadM / TrackedTankSpeedMps);
-                    row.BlueScoutS = (int)Math.Round(row.BlueRoadM / WheeledScoutSpeedMps);
-                    row.BlueWalkerS = (int)Math.Round(row.BlueRoadM / BipedWalkerSpeedMps);
+                    row.BlueRoadM = (int)Math.Round(blueD + gapM, MidpointRounding.AwayFromZero);
+                    row.BlueTankS = (int)Math.Round(row.BlueRoadM / TrackedTankSpeedMps, MidpointRounding.AwayFromZero);
+                    row.BlueScoutS = (int)Math.Round(row.BlueRoadM / WheeledScoutSpeedMps, MidpointRounding.AwayFromZero);
+                    row.BlueWalkerS = (int)Math.Round(row.BlueRoadM / BipedWalkerSpeedMps, MidpointRounding.AwayFromZero);
                 }
                 if (row.RedReachable && row.BlueReachable)
                 {

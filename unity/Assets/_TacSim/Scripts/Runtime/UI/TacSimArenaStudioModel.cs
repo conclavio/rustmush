@@ -3,6 +3,7 @@
 // for the Unity Content Studio (parity with web arena-studio.ts).
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -163,8 +164,8 @@ namespace TacSim.UI
                 Cols = cols,
                 Rows = rows,
                 CellCm = cellCm,
-                WidthM = (int)Math.Round(cols * cellM),
-                HeightM = (int)Math.Round(rows * cellM),
+                WidthM = (int)Math.Round(cols * cellM, MidpointRounding.AwayFromZero),
+                HeightM = (int)Math.Round(rows * cellM, MidpointRounding.AwayFromZero),
             };
 
             if (cols > MaxArenaSide || rows > MaxArenaSide)
@@ -205,8 +206,8 @@ namespace TacSim.UI
                     string name = s.Str("name", string.Empty);
                     int x = s.Int("x", 0);
                     int y = s.Int("y", 0);
-                    if (name.Trim().Length < 2 || name.Length > MaxSpotNameBytes)
-                        report.Diagnostics.Add($"[SPOT_NAME_INVALID] Key spot '{name}' must be 2..{MaxSpotNameBytes} printable characters.");
+                    if (name.Trim().Length < 2 || Encoding.UTF8.GetByteCount(name) > MaxSpotNameBytes)
+                        report.Diagnostics.Add($"[SPOT_NAME_INVALID] Key spot '{name}' must be 2..{MaxSpotNameBytes} UTF-8 bytes.");
                     if (!string.IsNullOrEmpty(name))
                     {
                         if (spotPos.ContainsKey(name))
@@ -390,8 +391,8 @@ namespace TacSim.UI
                     string spot = m.Str("spot", string.Empty);
                     int radiusCells = m.Int("radius_cells", 0);
                     int holdMs = m.Int("hold_ms", 0);
-                    int radiusM = (int)Math.Round(Math.Max(0, radiusCells) * cellM);
-                    int holdSec = (int)Math.Round(Math.Max(0, holdMs) / 1000.0);
+                    int radiusM = (int)Math.Round(Math.Max(0, radiusCells) * cellM, MidpointRounding.AwayFromZero);
+                    int holdSec = (int)Math.Round(Math.Max(0, holdMs) / 1000.0, MidpointRounding.AwayFromZero);
 
                     if (!seenModeWords.Add(mode))
                         report.Diagnostics.Add($"[DUPLICATE_MODE_WORD] Mode '{mode}' is declared twice.");
@@ -421,8 +422,8 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(hitTeam))
                         report.Diagnostics.Add($"[HOLD_OVERLAPS_ENTRY_ZONE] Mode '{mode}' at '{spot}' (r={radiusCells}) reaches the {hitTeam} entry zone.");
 
-                    int rDist = (int)Math.Round(Math.Sqrt((sp.x - rCx) * (sp.x - rCx) + (sp.y - rCy) * (sp.y - rCy)) * cellM);
-                    int bDist = (int)Math.Round(Math.Sqrt((sp.x - bCx) * (sp.x - bCx) + (sp.y - bCy) * (sp.y - bCy)) * cellM);
+                    int rDist = (int)Math.Round(Math.Sqrt((sp.x - rCx) * (sp.x - rCx) + (sp.y - rCy) * (sp.y - rCy)) * cellM, MidpointRounding.AwayFromZero);
+                    int bDist = (int)Math.Round(Math.Sqrt((sp.x - bCx) * (sp.x - bCx) + (sp.y - bCy) * (sp.y - bCy)) * cellM, MidpointRounding.AwayFromZero);
                     int delta = Math.Abs(rDist - bDist);
                     report.Objectives.Add(new StudioArenaObjectiveFairness
                     {
@@ -484,7 +485,7 @@ namespace TacSim.UI
                 target["radius_cells"] = JsonNode.FromLong(Math.Max(1, Math.Min(MaxHoldRadiusCells, radiusCells.Value)));
             if (holdMs.HasValue)
             {
-                int snapped = (int)(Math.Round(holdMs.Value / 1000.0) * 1000.0);
+                int snapped = (int)(Math.Round(holdMs.Value / 1000.0, MidpointRounding.AwayFromZero) * 1000.0);
                 target["hold_ms"] = JsonNode.FromLong(Math.Max(MinHoldMs, Math.Min(MaxHoldMs, snapped)));
             }
             return next;
@@ -647,7 +648,9 @@ namespace TacSim.UI
                 string redId = r.Str("id", "red_" + (i + 1));
                 string blueId = redId.StartsWith("red_", StringComparison.Ordinal) ? "blue_" + redId.Substring(4) : "blue_" + (i + 1);
                 string redName = r.Str("name", "Red Tank " + (i + 1));
-                string blueName = redName.StartsWith("Red", StringComparison.OrdinalIgnoreCase) ? "Blue" + redName.Substring(3) : redName;
+                bool startsWithRedWord = redName.StartsWith("Red", StringComparison.OrdinalIgnoreCase) &&
+                    (redName.Length == 3 || (!char.IsLetterOrDigit(redName[3]) && redName[3] != '_'));
+                string blueName = startsWithRedWord ? "Blue" + redName.Substring(3) : redName;
                 int prefX = Math.Max(0, Math.Min(cols - 1, cols - 1 - rx));
                 var cell = PickFreeCellInBounds(prefX, ry, blueMinX, blueMaxX, blueMinY, blueMaxY, occupied);
                 occupied.Add(cell.x + "," + cell.y);

@@ -85,6 +85,10 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
 
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
 function scaleInt(value: number, deltaPct: number, minVal = 1, maxVal?: number): number {
   const scaled = Math.round(value * (1 + deltaPct / 100));
   const floored = Math.max(minVal, scaled);
@@ -116,7 +120,7 @@ function applyMacroToSingleDoc(
 
   if (spec.kind === "scale_goods_prices" && Array.isArray(clone.goods)) {
     for (const raw of clone.goods) {
-      if (!isRecord(raw) || typeof raw.reference_major !== "number") continue;
+      if (!isRecord(raw) || !isFiniteNumber(raw.reference_major)) continue;
       const id = String(raw.id ?? "");
       const label = String(raw.label ?? "");
       const cls = String(raw.class ?? "");
@@ -140,7 +144,7 @@ function applyMacroToSingleDoc(
       for (const sec of sections) {
         if (!isRecord(sec)) continue;
         const secId = String(sec.id ?? "section");
-        if (typeof sec.internals === "number") {
+        if (isFiniteNumber(sec.internals)) {
           const before = sec.internals;
           const after = scaleInt(before, spec.deltaPct, 1);
           if (after !== before) {
@@ -152,15 +156,15 @@ function applyMacroToSingleDoc(
           for (const fac of sec.facets) {
             if (!isRecord(fac)) continue;
             const fId = String(fac.id ?? "facet");
-            if (typeof fac.armor === "number") {
+            if (isFiniteNumber(fac.armor)) {
               const before = fac.armor;
               const after = scaleInt(before, spec.deltaPct, 1);
               if (after !== before) {
                 fac.armor = after;
-                if (typeof fac.armor_max === "number") fac.armor_max = after;
+                if (isFiniteNumber(fac.armor_max)) fac.armor_max = after;
                 pushSample(`${entryId}.${secId}.${fId}: ${before} -> ${after}`);
               }
-            } else if (typeof fac.armor_max === "number") {
+            } else if (isFiniteNumber(fac.armor_max)) {
               const before = fac.armor_max;
               const after = scaleInt(before, spec.deltaPct, 1);
               if (after !== before) {
@@ -178,7 +182,7 @@ function applyMacroToSingleDoc(
       const def = rawEntry.def;
       const label = String(def.label ?? "");
       if (!matchesFilter(filterLower, entryId, label)) continue;
-      if (typeof def.cycle_ms === "number") {
+      if (isFiniteNumber(def.cycle_ms)) {
         const before = def.cycle_ms;
         // Doc 49 CC.2 floor: ground weapon cycle_ms must stay within 5,000..3,600,000 ms
         const after = scaleInt(before, spec.deltaPct, 5_000, 3_600_000);
@@ -187,7 +191,7 @@ function applyMacroToSingleDoc(
           pushSample(`${entryId}.cycle_ms: ${before} -> ${after}`);
         }
       }
-      if (typeof def.heat_per_shot === "number") {
+      if (isFiniteNumber(def.heat_per_shot)) {
         const before = def.heat_per_shot;
         const after = scaleInt(before, spec.deltaPct, 0, 100_000);
         if (after !== before) {
@@ -213,7 +217,7 @@ function applyMacroToSingleDoc(
         for (const side of ["asks", "bids"] as const) {
           const list = Array.isArray(v[side]) ? (v[side] as unknown[]) : [];
           for (const row of list) {
-            if (!isRecord(row) || typeof row.price_major !== "number") continue;
+            if (!isRecord(row) || !isFiniteNumber(row.price_major)) continue;
             const good = String(row.good ?? "");
             if (!matchesFilter(filterLower, good, entryId)) continue;
             const before = row.price_major;
@@ -250,7 +254,7 @@ function applyMacroToSingleDoc(
       const def = rawEntry.def;
       const label = String(def.label ?? "");
       if (!matchesFilter(filterLower, entryId, label)) continue;
-      if (typeof def.work_units === "number") {
+      if (isFiniteNumber(def.work_units)) {
         const before = def.work_units;
         const after = scaleInt(before, spec.deltaPct, 1);
         if (after !== before) {
@@ -260,7 +264,7 @@ function applyMacroToSingleDoc(
       } else if (Array.isArray(def.work_units)) {
         let prevTier = 1;
         const nextArr = (def.work_units as unknown[]).map((u) => {
-          if (typeof u !== "number") return u;
+          if (!isFiniteNumber(u)) return u;
           const scaled = Math.max(prevTier, scaleInt(u, spec.deltaPct, 1));
           prevTier = scaled;
           return scaled;
@@ -307,7 +311,7 @@ function applyMacroToSingleDoc(
               ));
           if (!isCargoBay) continue;
           const cargoLimits = rawBay.limits;
-          if (typeof cargoLimits["si.mass_kg"] === "number") {
+          if (isFiniteNumber(cargoLimits["si.mass_kg"])) {
             const before = cargoLimits["si.mass_kg"];
             const after = scaleInt(before, spec.deltaPct, 1_000);
             if (after !== before) {
@@ -315,7 +319,7 @@ function applyMacroToSingleDoc(
               pushSample(`${entryId}.${bayKey}.mass_kg: ${before} -> ${after}`);
             }
           }
-          if (typeof cargoLimits["si.volume_l"] === "number") {
+          if (isFiniteNumber(cargoLimits["si.volume_l"])) {
             const before = cargoLimits["si.volume_l"];
             const after = scaleInt(before, spec.deltaPct, 1_000);
             if (after !== before) {
@@ -329,7 +333,7 @@ function applyMacroToSingleDoc(
       const flip = isRecord(log.drive) && isRecord(log.drive.law) && isRecord(log.drive.law.flip)
         ? log.drive.law.flip
         : null;
-      if (flip && typeof flip.accel_mg === "number") {
+      if (flip && isFiniteNumber(flip.accel_mg)) {
         const before = flip.accel_mg;
         const after = scaleInt(before, spec.deltaPct, 50);
         if (after !== before) {
@@ -339,7 +343,7 @@ function applyMacroToSingleDoc(
       }
 
       // Preserve Doc 18 §4.2 rail invariant: payload_ceiling_kg >= stowage + berths * occupant_allowance_kg
-      if (stow && typeof log.payload_ceiling_kg === "number") {
+      if (stow && isFiniteNumber(log.payload_ceiling_kg)) {
         let totalStowKg = 0;
         for (const rawBay of Object.values(stow)) {
           const lim = isRecord(rawBay) && isRecord(rawBay.limits) ? rawBay.limits : null;
@@ -360,7 +364,7 @@ function applyMacroToSingleDoc(
     }
   }
 
-  return { changed, samples, nextDoc: clone as JsonValue };
+  return { changed, samples, nextDoc: changed > 0 ? (clone as JsonValue) : doc };
 }
 
 /** Run a non-mutating dry-run batch rebalance preview across all staged workspace files. */

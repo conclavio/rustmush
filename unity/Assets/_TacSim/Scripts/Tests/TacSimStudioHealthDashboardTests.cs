@@ -94,5 +94,27 @@ namespace TacSim.Tests
             Assert.That(econ.HeadlineMetric, Does.Contain("2 packs"));
             Assert.AreEqual("tacsim.weapon.cannon_105", econ.FocusPackId);
         }
+
+        [Test]
+        public void ExecutiveDashboard_FocusesStationWithMostEmptyDetailRooms()
+        {
+            var catalog = ContentStudioCatalog.Empty();
+            var st1 = new StudioStationEntry { PackId = "neighborhood.first_one_empty", Version = 1 };
+            st1.Rooms.Add(new StudioRoomEntry { Id = "r1", Name = "R1" });
+            var r2 = new StudioRoomEntry { Id = "r2", Name = "R2" };
+            r2.Details.Add("bench");
+            st1.Rooms.Add(r2);
+            catalog.Stations.Add(st1);
+
+            var st2 = new StudioStationEntry { PackId = "neighborhood.second_three_empty", Version = 1 };
+            st2.Rooms.Add(new StudioRoomEntry { Id = "s1", Name = "S1" });
+            st2.Rooms.Add(new StudioRoomEntry { Id = "s2", Name = "S2" });
+            st2.Rooms.Add(new StudioRoomEntry { Id = "s3", Name = "S3" });
+            catalog.Stations.Add(st2);
+
+            var dash = TacSimStudioHealthDashboardModel.Build(catalog, new ContentWorkspaceChangeSet());
+            var stPillar = dash.Pillars.Find(p => p.Id == "stations");
+            Assert.AreEqual("neighborhood.second_three_empty", stPillar.FocusPackId);
+        }
     }
 }

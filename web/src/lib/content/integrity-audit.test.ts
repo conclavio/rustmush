@@ -96,5 +96,27 @@ describe("integrity-audit", () => {
     expect(report.errorCount).toBe(1);
     expect(report.driftCount).toBe(1);
     expect(report.releaseReady).toBe(false);
+
+    // Pack-prefixed NPC room reference is accepted cleanly in fallback audit
+    catalog.npcs = [
+      {
+        pack_id: "tacsim.cast.ceres_freeport",
+        entry_id: "npc.prefixed",
+        name: "Prefixed",
+        room_pack: "neighborhood.ceres_freeport",
+        room: "neighborhood.ceres_freeport.room.c04_concourse",
+        tier: "minor",
+        role: "station",
+        interfaces: [],
+        command_refs: [],
+        tags: [],
+        quest_count: 0,
+        code_bound: false,
+        code_bindings: [],
+        latched: true,
+      },
+    ];
+    const withPrefixedNpc = evaluateProjectAudit(catalog, []);
+    expect(withPrefixedNpc.findings.some((f) => f.entry_id === "npc.prefixed")).toBe(false);
   });
 });

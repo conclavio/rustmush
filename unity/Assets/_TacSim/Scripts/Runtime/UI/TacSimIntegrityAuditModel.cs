@@ -180,7 +180,11 @@ namespace TacSim.UI
                 {
                     var npc = catalog.Npcs[i];
                     if (string.IsNullOrEmpty(npc.RoomPack) || string.IsNullOrEmpty(npc.Room)) continue;
-                    if (!stationRooms.TryGetValue(npc.RoomPack, out HashSet<string> rooms) || !rooms.Contains(npc.Room))
+                    string roomNorm = npc.Room.StartsWith(npc.RoomPack + ".", StringComparison.Ordinal)
+                        ? npc.Room.Substring(npc.RoomPack.Length + 1)
+                        : npc.Room;
+                    if (!stationRooms.TryGetValue(npc.RoomPack, out HashSet<string> rooms) ||
+                        (!rooms.Contains(npc.Room) && !rooms.Contains(roomNorm)))
                     {
                         report.Findings.Add(new StudioAuditFinding
                         {
@@ -257,7 +261,7 @@ namespace TacSim.UI
 
             int errors = 0;
             for (int i = 0; i < report.Findings.Count; i++)
-                if (string.Equals(report.Findings[i].Severity, "error", StringComparison.Ordinal)) errors++;
+                if (string.Equals(report.Findings[i].Severity, "error", StringComparison.OrdinalIgnoreCase)) errors++;
 
             report.CheckedPacks = checkedPacks;
             report.ErrorCount = errors;

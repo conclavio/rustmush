@@ -197,6 +197,18 @@ namespace TacSim.Tests
             var stMeta = TacSimPrReadinessModel.SuggestPrMetadata(new List<StagedContentFile> { stationEdit });
             Assert.AreEqual("feat(station): update ceres_freeport", stMeta.Title);
             Assert.AreEqual("station-ceres-freeport-update", stMeta.BranchSlug);
+
+            // Regular Rhai script starting with `{` block does not throw or trigger JSON wrapper block
+            var blockRhai = new StagedContentFile
+            {
+                Id = "minds/block.rhai",
+                RepoPath = "minds/block.rhai",
+                CurrentDoc = JsonNode.Parse(@"{ ""kind"": ""mind_script"", ""source"": ""{ let x = 1; }\nfn think() {}"" }"),
+                IsChecked = true,
+            };
+            var blockRep = TacSimPrReadinessModel.Evaluate(new List<StagedContentFile> { blockRhai });
+            Assert.AreEqual(0, blockRep.InvalidContentPaths.Count);
+            Assert.AreEqual("ready", blockRep.Verdict);
         }
     }
 }
