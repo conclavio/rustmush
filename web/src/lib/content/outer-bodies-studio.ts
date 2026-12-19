@@ -1,6 +1,6 @@
-// Pure DOM-free Outer Bodies Orbital Ephemeris Analyzer, Heliocentric/Moon
-// Orrery Layout, Brachistochrone Flip-Burn Transit Calculator, and Asteroid
-// Cluster Metadata Editor for Content Studio (PR 30).
+// Pure DOM-free Outer Bodies Orbital Ephemeris Analyzer, Parent-Relative Moon/Ring
+// Orrery Layout, Brachistochrone Flip-Burn & Tsiolkovsky Propellant Calculator,
+// Optimal Launch Window Finder, Canonical Schema Audit, and 1-Click Metadata Repair.
 import type { JsonValue } from "../proto";
 
 export const KNOWN_ORE_FAMILIES = [
@@ -11,17 +11,50 @@ export const KNOWN_ORE_FAMILIES = [
 ] as const;
 
 export const KNOWN_SPECTRAL_CLASSES = ["c_type", "s_type", "m_type"] as const;
+export const KNOWN_OUTER_KINDS = ["planet", "moon", "asteroid_cluster"] as const;
+export const KNOWN_CLUSTER_ZONES = ["core", "frontier"] as const;
 
 export const AU_METERS = 149_597_870_700;
 export const STANDARD_G_MS2 = 9.80665;
+export const MAX_OUTER_RADIUS_KM = 100_000;
+export const MAX_SURFACE_MG = 10_000;
+
+// Shipped drive physics from crates/tacsim/content/units/{dray,dray_p,corvette}.json
+export const DRAY_LOADED_FINAL_MASS_T = 340; // 240t dry + 100t cargo
+export const DRAY_TANKAGE_T = 80;
+export const DRAY_EXHAUST_KMS = 26_833;
+export const CORVETTE_EXHAUST_KMS = 29_394;
+
+export interface ParentOrbitSpec {
+  au: number;
+  periodDays: number;
+  phaseDegAtEpoch: number;
+}
 
 export const PARENT_ORBIT_AU: Record<string, number> = {
+  mercury: 0.387,
+  venus: 0.723,
+  earth: 1.0,
   mars: 1.524,
   ceres: 2.767,
   jupiter: 5.204,
   saturn: 9.582,
   uranus: 19.201,
   neptune: 30.047,
+};
+
+// Campaign epoch (74152540800 IC s) orbital periods & longitudes from
+// crates/tacsim/content/lane/ceres_phobos.json & sky/outer_bodies.json.
+export const PARENT_ORBIT_SPECS: Record<string, ParentOrbitSpec> = {
+  mercury: { au: 0.387, periodDays: 87.97, phaseDegAtEpoch: 208.271 },
+  venus: { au: 0.723, periodDays: 224.707, phaseDegAtEpoch: 226.585 },
+  earth: { au: 1.0, periodDays: 364.783, phaseDegAtEpoch: 226.77 },
+  mars: { au: 1.524, periodDays: 687.034, phaseDegAtEpoch: 276.24 },
+  ceres: { au: 2.767, periodDays: 1681.861, phaseDegAtEpoch: 281.654 },
+  jupiter: { au: 5.204, periodDays: 4332.406, phaseDegAtEpoch: 252.562 },
+  saturn: { au: 9.582, periodDays: 10751.362, phaseDegAtEpoch: 18.512 },
+  uranus: { au: 19.201, periodDays: 30705.915, phaseDegAtEpoch: 16.584 },
+  neptune: { au: 30.047, periodDays: 60418.865, phaseDegAtEpoch: 351.512 },
 };
 
 export interface EphemerisBodySummary {
@@ -32,6 +65,7 @@ export interface EphemerisBodySummary {
   heliocentricAu: number;
   periodDays: number;
   phaseDegAtEpoch: number;
+  epochIc: number | null;
   radiusKm: number;
   surfaceMg: number;
   zone: string | null;
@@ -52,6 +86,16 @@ export interface OuterBodiesReport {
   warnings: string[];
 }
 
+export interface BodyPositionAu {
+  xAu: number;
+  yAu: number;
+  angleDeg: number;
+  parentXAu: number | null;
+  parentYAu: number | null;
+  parentAngleDeg: number | null;
+  localAngleDeg: number | null;
+}
+
 export interface TransitEstimate {
   fromId: string;
   toId: string;
@@ -62,6 +106,50 @@ export interface TransitEstimate {
   peakVelocityKms: number;
   totalDeltaVKms: number;
   synodicPeriodDays: number | null;
+  exhaustKms: number;
+  propellantMassFractionPct: number;
+  drayPropellantNeedT: number;
+  exceedsDrayTankage: boolean;
+  sameParentSystem: boolean;
+}
+
+export interface OptimalTransitWindow {
+  fromId: string;
+  toId: string;
+  bestDayOffset: number;
+  minDistanceAu: number;
+  minDurationDays: number;
+  worstDistanceAu: number;
+  worstDurationDays: number;
+  savingsDays: number;
+  searchedHorizonDays: number;
+}
+
+export interface OuterBodyAuditFinding {
+  code: string;
+  severity: "error" | "warning";
+  bodyId: string;
+  message: string;
+}
+
+export interface OuterBodiesAuditReport {
+  bodyCount: number;
+  errorCount: number;
+  warningCount: number;
+  healthScore: number;
+  findings: OuterBodyAuditFinding[];
+}
+
+export interface OuterBodiesRepairResult {
+  doc: JsonValue;
+  fixedCount: number;
+  normalizedZones: number;
+  seededOres: number;
+  seededSpectrals: number;
+  strippedUnknownTags: number;
+  repairedPeriods: number;
+  repairedSurfaceBounds: number;
+  fixedEpochs: number;
 }
 
 type JsonObject = { [key: string]: JsonValue };
@@ -89,6 +177,35 @@ function cloneJson<T extends JsonValue>(doc: T): T {
   return JSON.parse(JSON.stringify(doc)) as T;
 }
 
+function normalizeAngleDeg(deg: number): number {
+  return ((deg % 360) + 360) % 360;
+}
+
+export function indexBodiesById(
+  bodies: readonly EphemerisBodySummary[],
+): Record<string, EphemerisBodySummary> {
+  const map: Record<string, EphemerisBodySummary> = {};
+  for (const b of bodies) {
+    map[b.id] = b;
+  }
+  return map;
+}
+
+export function resolveParentOrbitSpec(
+  parentId: string,
+  bodiesById?: Readonly<Record<string, EphemerisBodySummary>>,
+): ParentOrbitSpec | null {
+  const fromDoc = bodiesById?.[parentId];
+  if (fromDoc && !fromDoc.parent && fromDoc.orbitAu > 0) {
+    return {
+      au: fromDoc.orbitAu,
+      periodDays: fromDoc.periodDays,
+      phaseDegAtEpoch: fromDoc.phaseDegAtEpoch,
+    };
+  }
+  return PARENT_ORBIT_SPECS[parentId] ?? null;
+}
+
 export function analyzeOuterBodiesPack(doc: JsonValue): OuterBodiesReport {
   const root = asObject(doc);
   const entries = asObject(root?.entries);
@@ -106,6 +223,19 @@ export function analyzeOuterBodiesPack(doc: JsonValue): OuterBodiesReport {
     };
   }
 
+  // First pass: collect top-level heliocentric orbit radii for parent lookups in the same doc.
+  const docParentAu: Record<string, number> = {};
+  for (const [id, raw] of Object.entries(entries)) {
+    const entry = asObject(raw);
+    if (!entry || asString(entry.kind) !== "body") continue;
+    const def = asObject(entry.def);
+    if (!def) continue;
+    if (!asString(def.parent)) {
+      const orbitAu = Math.max(0, asNumber(def.orbit_au, 0));
+      if (orbitAu > 0) docParentAu[id] = orbitAu;
+    }
+  }
+
   for (const [id, raw] of Object.entries(entries)) {
     const entry = asObject(raw);
     if (!entry || asString(entry.kind) !== "body") continue;
@@ -117,6 +247,10 @@ export function analyzeOuterBodiesPack(doc: JsonValue): OuterBodiesReport {
     const orbitAu = Math.max(0, asNumber(def.orbit_au, 0));
     const periodDays = Math.max(0, asNumber(def.period_days, 0));
     const phaseDegAtEpoch = asNumber(def.phase_deg_at_epoch, 0);
+    const epochIc =
+      typeof def.epoch_ic === "number" && Number.isFinite(def.epoch_ic)
+        ? Math.trunc(def.epoch_ic)
+        : null;
     const radiusKm = Math.max(0, asNumber(def.radius_km, 0));
     const surfaceMg = Math.max(0, asNumber(def.surface_mg, 0));
     const zone = asString(def.zone) || null;
@@ -138,7 +272,9 @@ export function analyzeOuterBodiesPack(doc: JsonValue): OuterBodiesReport {
       }
     }
 
-    const parentAu = parent ? (PARENT_ORBIT_AU[parent] ?? 0) : 0;
+    const parentAu = parent
+      ? (docParentAu[parent] ?? PARENT_ORBIT_AU[parent] ?? 0)
+      : 0;
     const heliocentricAu = parent ? parentAu + orbitAu : orbitAu;
     const isStaticElement = elements.length <= 1;
 
@@ -157,6 +293,7 @@ export function analyzeOuterBodiesPack(doc: JsonValue): OuterBodiesReport {
       heliocentricAu: Number(heliocentricAu.toFixed(4)),
       periodDays,
       phaseDegAtEpoch,
+      epochIc,
       radiusKm,
       surfaceMg,
       zone,
@@ -186,16 +323,48 @@ export function analyzeOuterBodiesPack(doc: JsonValue): OuterBodiesReport {
 export function bodyPositionAuAtDay(
   body: EphemerisBodySummary,
   dayOffset: number,
-): { xAu: number; yAu: number; angleDeg: number } {
+  bodiesById?: Readonly<Record<string, EphemerisBodySummary>>,
+): BodyPositionAu {
+  if (body.parent) {
+    const pSpec = resolveParentOrbitSpec(body.parent, bodiesById);
+    const parentAu = pSpec ? pSpec.au : Math.max(0, body.heliocentricAu - body.orbitAu);
+    const parentMotion = pSpec && pSpec.periodDays > 0 ? 360 / pSpec.periodDays : 0;
+    const parentPhase = pSpec ? pSpec.phaseDegAtEpoch : 0;
+    const parentAngleDeg = normalizeAngleDeg(parentPhase + parentMotion * dayOffset);
+    const pRad = (parentAngleDeg * Math.PI) / 180;
+    const px = parentAu * Math.cos(pRad);
+    const py = parentAu * Math.sin(pRad);
+
+    const localMotion = body.periodDays > 0 ? 360 / body.periodDays : 0;
+    const localAngleDeg = normalizeAngleDeg(body.phaseDegAtEpoch + localMotion * dayOffset);
+    const mRad = (localAngleDeg * Math.PI) / 180;
+    const xAu = px + body.orbitAu * Math.cos(mRad);
+    const yAu = py + body.orbitAu * Math.sin(mRad);
+    const angleDeg = normalizeAngleDeg((Math.atan2(yAu, xAu) * 180) / Math.PI);
+
+    return {
+      xAu,
+      yAu,
+      angleDeg: Number(angleDeg.toFixed(1)),
+      parentXAu: px,
+      parentYAu: py,
+      parentAngleDeg: Number(parentAngleDeg.toFixed(1)),
+      localAngleDeg: Number(localAngleDeg.toFixed(1)),
+    };
+  }
+
   const meanMotionDegDay = body.periodDays > 0 ? 360 / body.periodDays : 0;
-  const angleDeg =
-    (((body.phaseDegAtEpoch + meanMotionDegDay * dayOffset) % 360) + 360) % 360;
+  const angleDeg = normalizeAngleDeg(body.phaseDegAtEpoch + meanMotionDegDay * dayOffset);
   const rad = (angleDeg * Math.PI) / 180;
-  const r = body.heliocentricAu;
+  const r = body.orbitAu > 0 ? body.orbitAu : body.heliocentricAu;
   return {
     xAu: r * Math.cos(rad),
     yAu: r * Math.sin(rad),
     angleDeg: Number(angleDeg.toFixed(1)),
+    parentXAu: null,
+    parentYAu: null,
+    parentAngleDeg: null,
+    localAngleDeg: null,
   };
 }
 
@@ -204,9 +373,10 @@ export function computeFlipBurnTransit(
   to: EphemerisBodySummary,
   dayOffset: number,
   accelMg: number,
+  bodiesById?: Readonly<Record<string, EphemerisBodySummary>>,
 ): TransitEstimate {
-  const p1 = bodyPositionAuAtDay(from, dayOffset);
-  const p2 = bodyPositionAuAtDay(to, dayOffset);
+  const p1 = bodyPositionAuAtDay(from, dayOffset, bodiesById);
+  const p2 = bodyPositionAuAtDay(to, dayOffset, bodiesById);
   const distanceAu = Math.max(
     0.0001,
     Math.hypot(p2.xAu - p1.xAu, p2.yAu - p1.yAu),
@@ -221,30 +391,494 @@ export function computeFlipBurnTransit(
   const peakVelocityKms = (accelMs2 * (durationS / 2)) / 1000;
   const totalDeltaVKms = peakVelocityKms * 2;
 
+  // Tsiolkovsky propellant burn against shipped fusion-torch exhaust velocities
+  const exhaustKms = safeAccelMg >= 2000 ? CORVETTE_EXHAUST_KMS : DRAY_EXHAUST_KMS;
+  const massRatio = Math.exp(totalDeltaVKms / exhaustKms);
+  const propellantMassFractionPct = ((massRatio - 1) / massRatio) * 100;
+  const drayPropellantNeedT = DRAY_LOADED_FINAL_MASS_T * (massRatio - 1);
+  const exceedsDrayTankage = drayPropellantNeedT > DRAY_TANKAGE_T;
+
+  const sameParentSystem =
+    (from.parent !== null && from.parent === to.parent) ||
+    from.parent === to.id ||
+    to.parent === from.id;
+
   let synodicPeriodDays: number | null = null;
-  if (
-    !from.parent &&
-    !to.parent &&
-    from.periodDays > 0 &&
-    to.periodDays > 0 &&
-    Math.abs(from.periodDays - to.periodDays) > 0.01
-  ) {
-    synodicPeriodDays = Number(
-      Math.abs(1 / (1 / from.periodDays - 1 / to.periodDays)).toFixed(1),
-    );
+  if (from.parent === to.id || to.parent === from.id) {
+    // Parent <-> moon distance stays fixed at the moon's semi-major axis.
+    synodicPeriodDays = null;
+  } else if (from.parent !== null && from.parent === to.parent) {
+    // Two moons or ring clusters around the same parent planet.
+    if (
+      from.periodDays > 0 &&
+      to.periodDays > 0 &&
+      Math.abs(from.periodDays - to.periodDays) > 0.01
+    ) {
+      synodicPeriodDays = Number(
+        Math.abs(1 / (1 / from.periodDays - 1 / to.periodDays)).toFixed(1),
+      );
+    }
+  } else {
+    // Heliocentric transfer (using each body's parent heliocentric period when orbiting a planet).
+    const t1 = from.parent
+      ? (resolveParentOrbitSpec(from.parent, bodiesById)?.periodDays ?? 0)
+      : from.periodDays;
+    const t2 = to.parent
+      ? (resolveParentOrbitSpec(to.parent, bodiesById)?.periodDays ?? 0)
+      : to.periodDays;
+    if (t1 > 0 && t2 > 0 && Math.abs(t1 - t2) > 0.01) {
+      synodicPeriodDays = Number(Math.abs(1 / (1 / t1 - 1 / t2)).toFixed(1));
+    }
   }
 
   return {
     fromId: from.id,
     toId: to.id,
     distanceAu: Number(distanceAu.toFixed(3)),
-    distanceMkm: Number(((distanceM / 1e9)).toFixed(1)),
+    distanceMkm: Number((distanceM / 1e9).toFixed(1)),
     accelMg: safeAccelMg,
     durationDays: Number(durationDays.toFixed(2)),
     peakVelocityKms: Number(peakVelocityKms.toFixed(1)),
     totalDeltaVKms: Number(totalDeltaVKms.toFixed(1)),
     synodicPeriodDays,
+    exhaustKms,
+    propellantMassFractionPct: Number(propellantMassFractionPct.toFixed(1)),
+    drayPropellantNeedT: Number(drayPropellantNeedT.toFixed(1)),
+    exceedsDrayTankage,
+    sameParentSystem,
   };
+}
+
+export function findOptimalTransitWindow(
+  from: EphemerisBodySummary,
+  to: EphemerisBodySummary,
+  startDay: number,
+  horizonDays: number,
+  accelMg: number,
+  bodiesById?: Readonly<Record<string, EphemerisBodySummary>>,
+): OptimalTransitWindow {
+  const base = computeFlipBurnTransit(from, to, startDay, accelMg, bodiesById);
+  const effectiveHorizon =
+    horizonDays > 0
+      ? horizonDays
+      : base.synodicPeriodDays !== null
+        ? Math.min(3650, Math.max(7, Math.ceil(base.synodicPeriodDays)))
+        : 365;
+
+  const samples = 120;
+  const step = effectiveHorizon / samples;
+  let bestDay = startDay;
+  let bestEst = base;
+  let worstEst = base;
+
+  for (let i = 0; i <= samples; i++) {
+    const day = startDay + step * i;
+    const est = computeFlipBurnTransit(from, to, day, accelMg, bodiesById);
+    if (est.distanceAu < bestEst.distanceAu) {
+      bestEst = est;
+      bestDay = day;
+    }
+    if (est.distanceAu > worstEst.distanceAu) {
+      worstEst = est;
+    }
+  }
+
+  // Fine local pass around the coarse minimum
+  const lo = Math.max(startDay, bestDay - step);
+  const hi = Math.min(startDay + effectiveHorizon, bestDay + step);
+  const fineSteps = 12;
+  for (let i = 0; i <= fineSteps; i++) {
+    const day = lo + ((hi - lo) * i) / fineSteps;
+    const est = computeFlipBurnTransit(from, to, day, accelMg, bodiesById);
+    if (est.distanceAu < bestEst.distanceAu) {
+      bestEst = est;
+      bestDay = day;
+    }
+  }
+
+  const savingsDays = Math.max(
+    0,
+    Number((base.durationDays - bestEst.durationDays).toFixed(2)),
+  );
+
+  return {
+    fromId: from.id,
+    toId: to.id,
+    bestDayOffset: Number(bestDay.toFixed(1)),
+    minDistanceAu: bestEst.distanceAu,
+    minDurationDays: bestEst.durationDays,
+    worstDistanceAu: worstEst.distanceAu,
+    worstDurationDays: worstEst.durationDays,
+    savingsDays,
+    searchedHorizonDays: Number(effectiveHorizon.toFixed(1)),
+  };
+}
+
+export function auditOuterBodiesPack(doc: JsonValue): OuterBodiesAuditReport {
+  const root = asObject(doc);
+  const entries = asObject(root?.entries);
+  const findings: OuterBodyAuditFinding[] = [];
+  if (!entries) {
+    return { bodyCount: 0, errorCount: 0, warningCount: 0, healthScore: 100, findings };
+  }
+
+  const knownKinds = new Set<string>(KNOWN_OUTER_KINDS);
+  const knownZones = new Set<string>(KNOWN_CLUSTER_ZONES);
+  const knownOres = new Set<string>(KNOWN_ORE_FAMILIES);
+  const knownSpectrals = new Set<string>(KNOWN_SPECTRAL_CLASSES);
+
+  const entryParents: Record<string, string | null> = {};
+  for (const [id, raw] of Object.entries(entries)) {
+    const entry = asObject(raw);
+    if (!entry || asString(entry.kind) !== "body") continue;
+    const def = asObject(entry.def);
+    if (!def) continue;
+    entryParents[id] = asString(def.parent) || null;
+  }
+
+  let bodyCount = 0;
+  for (const [id, raw] of Object.entries(entries)) {
+    const entry = asObject(raw);
+    if (!entry || asString(entry.kind) !== "body") continue;
+    const def = asObject(entry.def);
+    if (!def) continue;
+    bodyCount++;
+
+    const outerKind = asString(def.outer_kind);
+    const parent = asString(def.parent) || null;
+    const orbitAu = asNumber(def.orbit_au, 0);
+    const periodDays = asNumber(def.period_days, 0);
+    const radiusKm = asNumber(def.radius_km, 0);
+    const surfaceMg = asNumber(def.surface_mg, 0);
+    const zone = asString(def.zone);
+    const elements = asArray(def.elements);
+
+    if (!knownKinds.has(outerKind)) {
+      findings.push({
+        code: "INVALID_OUTER_KIND",
+        severity: "error",
+        bodyId: id,
+        message: `Body '${id}' has invalid outer_kind '${outerKind || "(missing)"}' (expected planet, moon, or asteroid_cluster).`,
+      });
+    }
+    if (orbitAu <= 0 || orbitAu > 100_000) {
+      findings.push({
+        code: "NON_POSITIVE_ORBIT",
+        severity: "error",
+        bodyId: id,
+        message: `Body '${id}' has out-of-range orbit_au (${orbitAu}).`,
+      });
+    }
+    if (periodDays <= 0 || periodDays > 1_000_000_000) {
+      findings.push({
+        code: "NON_POSITIVE_PERIOD",
+        severity: "error",
+        bodyId: id,
+        message: `Body '${id}' has out-of-range period_days (${periodDays}).`,
+      });
+    }
+    if (parent) {
+      const inDoc = Object.prototype.hasOwnProperty.call(entryParents, parent);
+      if (!inDoc && !PARENT_ORBIT_SPECS[parent]) {
+        findings.push({
+          code: "UNKNOWN_PARENT",
+          severity: "error",
+          bodyId: id,
+          message: `Body '${id}' references unknown parent body '${parent}'.`,
+        });
+      } else if (inDoc && entryParents[parent]) {
+        findings.push({
+          code: "NESTED_MOON_PARENT",
+          severity: "error",
+          bodyId: id,
+          message: `Body '${id}' orbits '${parent}', which is itself a moon (engine rejects nested moons).`,
+        });
+      }
+    } else if (outerKind === "moon") {
+      findings.push({
+        code: "MOON_MISSING_PARENT",
+        severity: "warning",
+        bodyId: id,
+        message: `Moon '${id}' has no parent planet specified.`,
+      });
+    }
+
+    if (radiusKm < 1 || radiusKm > MAX_OUTER_RADIUS_KM) {
+      findings.push({
+        code: "RADIUS_OUT_OF_BOUNDS",
+        severity: "error",
+        bodyId: id,
+        message: `Body '${id}' radius_km (${radiusKm}) must be 1..${MAX_OUTER_RADIUS_KM}.`,
+      });
+    }
+    if (surfaceMg < 1 || surfaceMg > MAX_SURFACE_MG) {
+      findings.push({
+        code: "GRAVITY_OUT_OF_BOUNDS",
+        severity: "error",
+        bodyId: id,
+        message: `Body '${id}' surface_mg (${surfaceMg}) must be 1..${MAX_SURFACE_MG}.`,
+      });
+    }
+
+    if (elements.length === 0) {
+      findings.push({
+        code: "EMPTY_ELEMENTS_TABLE",
+        severity: "error",
+        bodyId: id,
+        message: `Body '${id}' has an empty Keplerian elements table (outer_bodies requires at least 1 row).`,
+      });
+    } else {
+      if (typeof def.epoch_ic !== "number" || !Number.isFinite(def.epoch_ic)) {
+        findings.push({
+          code: "MISSING_EPOCH_IC",
+          severity: "warning",
+          bodyId: id,
+          message: `Body '${id}' carries ${elements.length} element row(s) without epoch_ic.`,
+        });
+      }
+      let prevEpoch = -Infinity;
+      for (let i = 0; i < elements.length; i++) {
+        const row = asArray(elements[i]);
+        const ep = asNumber(row[0], NaN);
+        if (!Number.isFinite(ep) || ep <= prevEpoch) {
+          findings.push({
+            code: "NON_MONOTONIC_ELEMENTS",
+            severity: "error",
+            bodyId: id,
+            message: `Body '${id}' elements table is not strictly ascending at row ${i}.`,
+          });
+          break;
+        }
+        prevEpoch = ep;
+      }
+    }
+
+    const oreFamilies = asArray(def.ore_families).map((v) => asString(v));
+    const spectralClasses = asArray(def.spectral_classes).map((v) => asString(v));
+    for (const ore of oreFamilies) {
+      if (ore && !knownOres.has(ore)) {
+        findings.push({
+          code: "UNKNOWN_ORE_FAMILY",
+          severity: "warning",
+          bodyId: id,
+          message: `Body '${id}' uses unknown ore family '${ore}'.`,
+        });
+      }
+    }
+    for (const sp of spectralClasses) {
+      if (sp && !knownSpectrals.has(sp)) {
+        findings.push({
+          code: "UNKNOWN_SPECTRAL_CLASS",
+          severity: "warning",
+          bodyId: id,
+          message: `Body '${id}' uses unknown spectral class '${sp}'.`,
+        });
+      }
+    }
+
+    if (outerKind === "asteroid_cluster") {
+      if (!knownZones.has(zone)) {
+        findings.push({
+          code: "INVALID_CLUSTER_ZONE",
+          severity: "warning",
+          bodyId: id,
+          message: `Asteroid cluster '${id}' has invalid zone '${zone || "(unset)"}' (expected core or frontier).`,
+        });
+      }
+      if (oreFamilies.filter((o) => knownOres.has(o)).length === 0) {
+        findings.push({
+          code: "EMPTY_CLUSTER_ORES",
+          severity: "warning",
+          bodyId: id,
+          message: `Asteroid cluster '${id}' has no valid ore_families authored.`,
+        });
+      }
+      if (spectralClasses.filter((s) => knownSpectrals.has(s)).length === 0) {
+        findings.push({
+          code: "EMPTY_CLUSTER_SPECTRAL",
+          severity: "warning",
+          bodyId: id,
+          message: `Asteroid cluster '${id}' has no valid spectral_classes authored.`,
+        });
+      }
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity === "warning").length;
+  const healthScore = Math.max(0, 100 - errorCount * 20 - warningCount * 7);
+
+  return {
+    bodyCount,
+    errorCount,
+    warningCount,
+    healthScore,
+    findings,
+  };
+}
+
+export function repairOuterBodiesMetadata(doc: JsonValue): OuterBodiesRepairResult {
+  const next = cloneJson(doc);
+  const root = asObject(next);
+  const entries = asObject(root?.entries);
+  const res: OuterBodiesRepairResult = {
+    doc: next,
+    fixedCount: 0,
+    normalizedZones: 0,
+    seededOres: 0,
+    seededSpectrals: 0,
+    strippedUnknownTags: 0,
+    repairedPeriods: 0,
+    repairedSurfaceBounds: 0,
+    fixedEpochs: 0,
+  };
+  if (!entries) return res;
+
+  const knownKinds = new Set<string>(KNOWN_OUTER_KINDS);
+  const knownZones = new Set<string>(KNOWN_CLUSTER_ZONES);
+  const knownOres = new Set<string>(KNOWN_ORE_FAMILIES);
+  const knownSpectrals = new Set<string>(KNOWN_SPECTRAL_CLASSES);
+
+  for (const [, raw] of Object.entries(entries)) {
+    const entry = asObject(raw);
+    if (!entry || asString(entry.kind) !== "body") continue;
+    const def = asObject(entry.def);
+    if (!def) continue;
+
+    const parent = asString(def.parent) || null;
+    let outerKind = asString(def.outer_kind);
+    if (!knownKinds.has(outerKind)) {
+      outerKind = parent ? "moon" : "planet";
+      def.outer_kind = outerKind;
+      res.fixedCount++;
+    }
+
+    const orbitAu = asNumber(def.orbit_au, 0);
+    const periodDays = asNumber(def.period_days, 0);
+    if (!parent && orbitAu > 0 && (periodDays <= 0 || periodDays > 1_000_000_000)) {
+      def.period_days = Number((365.256 * Math.pow(orbitAu, 1.5)).toFixed(3));
+      res.repairedPeriods++;
+      res.fixedCount++;
+    }
+
+    const radiusKm = asNumber(def.radius_km, 0);
+    if (radiusKm < 1 || radiusKm > MAX_OUTER_RADIUS_KM) {
+      def.radius_km =
+        radiusKm > MAX_OUTER_RADIUS_KM
+          ? MAX_OUTER_RADIUS_KM
+          : outerKind === "asteroid_cluster"
+            ? 500
+            : outerKind === "moon"
+              ? 1500
+              : 20000;
+      res.repairedSurfaceBounds++;
+      res.fixedCount++;
+    }
+
+    const surfaceMg = asNumber(def.surface_mg, 0);
+    if (surfaceMg < 1 || surfaceMg > MAX_SURFACE_MG) {
+      def.surface_mg =
+        surfaceMg > MAX_SURFACE_MG
+          ? MAX_SURFACE_MG
+          : outerKind === "asteroid_cluster"
+            ? 1
+            : outerKind === "moon"
+              ? 100
+              : 900;
+      res.repairedSurfaceBounds++;
+      res.fixedCount++;
+    }
+
+    // Sort/deduplicate non-monotonic element rows and seed missing epoch_ic.
+    const elements = asArray(def.elements);
+    if (elements.length > 0) {
+      let needsSort = false;
+      let prevEpoch = -Infinity;
+      for (const row of elements) {
+        const ep = asNumber(asArray(row)[0], NaN);
+        if (!Number.isFinite(ep) || ep <= prevEpoch) {
+          needsSort = true;
+          break;
+        }
+        prevEpoch = ep;
+      }
+      if (needsSort) {
+        const validRows = elements
+          .filter((r) => Number.isFinite(asNumber(asArray(r)[0], NaN)))
+          .sort((a, b) => asNumber(asArray(a)[0], 0) - asNumber(asArray(b)[0], 0));
+        const deduped: JsonValue[] = [];
+        let lastEp = -Infinity;
+        for (const r of validRows) {
+          const ep = asNumber(asArray(r)[0], 0);
+          if (ep > lastEp) {
+            deduped.push(r);
+            lastEp = ep;
+          }
+        }
+        def.elements = deduped;
+        res.fixedEpochs++;
+        res.fixedCount++;
+      }
+      const repairedEls = asArray(def.elements);
+      if (
+        repairedEls.length > 0 &&
+        (typeof def.epoch_ic !== "number" || !Number.isFinite(def.epoch_ic))
+      ) {
+        def.epoch_ic = Math.trunc(asNumber(asArray(repairedEls[0])[0], 0));
+        res.fixedEpochs++;
+        res.fixedCount++;
+      }
+    }
+
+    // Sanitize ore_families and spectral_classes
+    if (Array.isArray(def.ore_families)) {
+      const rawOres = def.ore_families.map((v) => asString(v));
+      const cleanOres = [...new Set(rawOres.filter((o) => knownOres.has(o)))];
+      if (cleanOres.length !== rawOres.length) {
+        def.ore_families = cleanOres;
+        res.strippedUnknownTags += rawOres.length - cleanOres.length;
+        res.fixedCount++;
+      }
+    }
+    if (Array.isArray(def.spectral_classes)) {
+      const rawSpecs = def.spectral_classes.map((v) => asString(v));
+      const cleanSpecs = [...new Set(rawSpecs.filter((s) => knownSpectrals.has(s)))];
+      if (cleanSpecs.length !== rawSpecs.length) {
+        def.spectral_classes = cleanSpecs;
+        res.strippedUnknownTags += rawSpecs.length - cleanSpecs.length;
+        res.fixedCount++;
+      }
+    }
+
+    if (outerKind === "asteroid_cluster") {
+      const parentAu = parent ? (PARENT_ORBIT_AU[parent] ?? 0) : 0;
+      const helioAu = parent ? parentAu + Math.max(0, orbitAu) : Math.max(0, orbitAu);
+      const zone = asString(def.zone);
+      if (!knownZones.has(zone)) {
+        def.zone = helioAu < 3.0 ? "core" : "frontier";
+        res.normalizedZones++;
+        res.fixedCount++;
+      }
+      const curOres = asArray(def.ore_families)
+        .map((v) => asString(v))
+        .filter((o) => knownOres.has(o));
+      if (curOres.length === 0) {
+        def.ore_families = ["ice_ore", "metal_ore"];
+        res.seededOres++;
+        res.fixedCount++;
+      }
+      const curSpecs = asArray(def.spectral_classes)
+        .map((v) => asString(v))
+        .filter((s) => knownSpectrals.has(s));
+      if (curSpecs.length === 0) {
+        def.spectral_classes = ["c_type", "s_type"];
+        res.seededSpectrals++;
+        res.fixedCount++;
+      }
+    }
+  }
+
+  return res;
 }
 
 export function updateOuterBodyMetadata(

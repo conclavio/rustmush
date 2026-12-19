@@ -57,8 +57,14 @@ describe("CorridorStudio OuterBodiesStudio view", () => {
 
     expect(getByText(/Orbital Ephemeris Orrery/i)).toBeTruthy();
     expect(getByText(/Flip-Burn Transit Planner/i)).toBeTruthy();
+    expect(getByText(/Best Window/i)).toBeTruthy();
+    expect(getByText(/Propellant:/i)).toBeTruthy();
 
     await fireEvent.click(getByRole("button", { name: "strategic_ore" }));
     expect(onChange).toHaveBeenCalledTimes(1);
+
+    // Missing epoch_ic triggers Normalize Outer Bodies one-click repair button
+    await fireEvent.click(getByRole("button", { name: "Normalize Outer Bodies" }));
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 });
