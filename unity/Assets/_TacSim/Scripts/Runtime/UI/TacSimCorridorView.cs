@@ -46,6 +46,7 @@ namespace TacSim.UI
         public int ActiveTileCount { get; private set; }
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public StudioRelayNetworkReport LastRelayReport { get; private set; }
+        public StudioOuterBodiesReport LastOuterBodiesReport { get; private set; }
 
         public TacSimCorridorView(
             Transform parent,
@@ -128,11 +129,22 @@ namespace TacSim.UI
         {
             if (TryFindRelayNetworkDef(out var relayDef))
             {
+                LastOuterBodiesReport = null;
                 RenderRelayNetwork(relayDef);
                 return;
             }
             LastRelayReport = null;
             var map = TacSimCorridorArbitrageModel.BuildCorridorMapSummary(_doc);
+            if (map.Ports.Count == 0 && map.Routes.Count == 0)
+            {
+                var outer = TacSimOuterBodiesModel.Analyze(_doc);
+                if (outer.Bodies.Count > 0)
+                {
+                    RenderOuterBodies(outer);
+                    return;
+                }
+            }
+            LastOuterBodiesReport = null;
             int hubs = 0, sites = 0;
             for (int i = 0; i < map.Ports.Count; i++)
                 if (map.Ports[i].IsMiningSite) sites++; else hubs++;
@@ -230,6 +242,48 @@ namespace TacSim.UI
             _detailText.text = report.Warnings.Count > 0
                 ? string.Join("\n", report.Warnings)
                 : "All relay endpoints connected with valid station room coverage.";
+        }
+
+        private void RenderOuterBodies(StudioOuterBodiesReport report)
+        {
+            LastOuterBodiesReport = report;
+            _headerText.text = $"Outer Bodies Orbital Ephemeris  ({report.PlanetCount} planets, {report.MoonCount} moons, {report.ClusterCount} clusters)";
+            var tel = new StringBuilder();
+            tel.Append($"Bodies: {report.Bodies.Count}  |  Frontier Clusters: {report.FrontierClusterCount}");
+            if (report.Bodies.Count >= 2)
+            {
+                var est = TacSimOuterBodiesModel.ComputeFlipBurnTransit(report.Bodies[0], report.Bodies[report.Bodies.Count - 1], 0.0, 500.0);
+                tel.Append($"  |  Span {est.FromId}->{est.ToId}: {est.DistanceAu:0.##} AU ({est.DurationDays:0.#}d @ 500mg)");
+            }
+            _telemetryText.text = tel.ToString();
+
+            int count = Math.Min(report.Bodies.Count, MaxTiles);
+            EnsureTiles(count);
+            ActiveTileCount = count;
+            int cols = Math.Max(1, Math.Min(4, count));
+            int rows = Math.Max(1, (count + cols - 1) / cols);
+            float w = 1f / cols;
+            float h = 1f / rows;
+            for (int i = 0; i < _tiles.Count; i++)
+            {
+                bool vis = i < count;
+                _tiles[i].gameObject.SetActive(vis);
+                if (!vis) continue;
+                var b = report.Bodies[i];
+                int col = i % cols;
+                int row = i / cols;
+                float y1 = 1f - row * h;
+                float y0 = Math.Max(0f, y1 - h);
+                SetRect(_tiles[i].GetComponent<RectTransform>(), new Vector2(col * w, y0), new Vector2((col + 1) * w, y1), new Vector2(4f, 4f), new Vector2(-4f, -4f));
+                _tileKeys[i] = b.Id;
+                _tileImages[i].color = b.OuterKind == "planet"
+                    ? new Color(0.12f, 0.30f, 0.46f)
+                    : b.OuterKind == "moon" ? new Color(0.24f, 0.20f, 0.42f) : new Color(0.36f, 0.26f, 0.12f);
+                _tileLabels[i].text = $"{b.Id}\n{b.HeliocentricAu:0.##} AU | {b.PeriodDays:0.#}d";
+            }
+            _detailText.text = report.Warnings.Count > 0
+                ? string.Join("\n", report.Warnings)
+                : "All outer body ephemeris tables and cluster ore profiles passed checks.";
         }
 
         private void RenderArbitrage()
