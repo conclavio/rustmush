@@ -63,6 +63,11 @@
     auditShipLogisticsRail,
     repairShipLogisticsRail,
   } from "$lib/content/ship-logistics-rail-audit";
+  import {
+    compareUnits,
+    formatUnitComparisonMarkdown,
+    resolveComparisonOpponent,
+  } from "$lib/content/unit-compare";
   import UnitVulnerabilityPanel from "./UnitVulnerabilityPanel.svelte";
 
   type EditorSection =
@@ -71,6 +76,7 @@
     | "logistics"
     | "interior"
     | "duel"
+    | "compare"
     | "balance"
     | "vulnerability";
 
@@ -108,6 +114,9 @@
   let duelTargetId = $state<string>("line_tank");
   let duelRangeM = $state<number>(1000);
   let duelFacet = $state<"front" | "side" | "rear">("front");
+  let compareTargetId = $state<string>("line_tank");
+  let compareRangeM = $state<number>(1000);
+  let compareFacet = $state<"front" | "side" | "rear">("front");
   let loadedTargetUnits = $state<Record<string, UnitShipModel>>({});
   let loadingTargetId = $state<string>("");
   let screenLasers = $state<number>(1);
@@ -143,10 +152,28 @@
         })
       : null,
   );
+  const resolvedCompareOpponent = $derived(
+    resolveComparisonOpponent(compareTargetId, catalog?.units ?? [], loadedTargetUnits),
+  );
+  const unitComparison = $derived(
+    model
+      ? compareUnits(model, resolvedCompareOpponent.unit, {
+          rangeM: compareRangeM,
+          facet: compareFacet,
+          rightIsExact: resolvedCompareOpponent.isExact,
+        })
+      : null,
+  );
 
   $effect(() => {
-    if (!rpc || !duelTargetId.startsWith(CATALOG_DUEL_TARGET_PREFIX)) return;
-    const uid = duelTargetId.slice(CATALOG_DUEL_TARGET_PREFIX.length);
+    const activeCatalogRef =
+      activeSectionTab === "compare" && compareTargetId.startsWith(CATALOG_DUEL_TARGET_PREFIX)
+        ? compareTargetId
+        : duelTargetId.startsWith(CATALOG_DUEL_TARGET_PREFIX)
+          ? duelTargetId
+          : "";
+    if (!rpc || !activeCatalogRef) return;
+    const uid = activeCatalogRef.slice(CATALOG_DUEL_TARGET_PREFIX.length);
     if (!uid || loadedTargetUnits[uid] || loadingTargetId === uid) return;
     const entry = (catalog?.units ?? []).find((u) => u.unit_id === uid);
     if (!entry?.pack_id) return;
@@ -472,6 +499,13 @@
             onclick={() => (activeSectionTab = "duel")}
           >
             Combat Duel &amp; TTK
+          </button>
+          <button
+            type="button"
+            class:active={activeSectionTab === "compare"}
+            onclick={() => (activeSectionTab = "compare")}
+          >
+            Side-by-Side Compare
           </button>
           <button
             type="button"
@@ -1356,6 +1390,146 @@
               onStatus?.(note);
             }}
           />
+        {:else if activeSectionTab === "compare" && unitComparison}
+          <div class="sub-card">
+            <div class="card-head">
+              <strong>Side-by-Side Unit &amp; Ship Comparison Workbench</strong>
+              <button
+                type="button"
+                class="primary-btn"
+                onclick={() => {
+                  const md = formatUnitComparisonMarkdown(unitComparison);
+                  void navigator.clipboard?.writeText(md);
+                  onStatus?.(`Copied side-by-side comparison Markdown (${unitComparison.leftLabel} vs ${unitComparison.rightLabel}).`);
+                }}
+              >
+                Copy Comparison Markdown
+              </button>
+            </div>
+            <div class="field-row">
+              <label class="field">
+                <span>Compare Against</span>
+                <select aria-label="Compare against unit" bind:value={compareTargetId}>
+                  {#if (catalog?.units ?? []).length > 0}
+                    <optgroup label={`Live Catalog Units (${(catalog?.units ?? []).length})`}>
+                      {#each catalog?.units ?? [] as cu (cu.unit_id)}
+                        <option value={`${CATALOG_DUEL_TARGET_PREFIX}${cu.unit_id}`}>
+                          {cu.label} ({cu.class}, {cu.total_armor} armor)
+                        </option>
+                      {/each}
+                    </optgroup>
+                  {/if}
+                  <optgroup label="Benchmark Archetypes">
+                    {#each DUEL_TARGET_PRESETS as preset (preset.id)}
+                      <option value={preset.id}>{preset.label}</option>
+                    {/each}
+                  </optgroup>
+                </select>
+              </label>
+              <label class="field compact">
+                <span>Facet</span>
+                <select aria-label="Comparison target facet" bind:value={compareFacet}>
+                  <option value="front">front</option>
+                  <option value="side">side</option>
+                  <option value="rear">rear</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Engagement Range: {compareRangeM} m</span>
+                <input
+                  type="range"
+                  aria-label="Comparison range"
+                  min="100"
+                  max="3500"
+                  step="50"
+                  bind:value={compareRangeM}
+                />
+              </label>
+            </div>
+
+            <div
+              class="compare-verdict"
+              class:win-left={unitComparison.verdict === "left_advantage"}
+              class:win-right={unitComparison.verdict === "right_advantage"}
+              data-testid="unit-compare-verdict"
+            >
+              <div>
+                <strong>{unitComparison.verdictSummary}</strong>
+                <span class="chip">
+                  {unitComparison.rightIsExact ? "Exact specs" : "Catalog estimate"}
+                </span>
+              </div>
+              <div class="metric-chips">
+                <span class="chip accent">
+                  {unitComparison.leftLabel} TTK:
+                  <strong>{unitComparison.leftDuel.timeToKillS !== null ? `${unitComparison.leftDuel.timeToKillS.toFixed(1)}s` : "n/a"}</strong>
+                </span>
+                <span class="chip">
+                  {unitComparison.rightLabel} TTK:
+                  <strong>{unitComparison.rightDuel.timeToKillS !== null ? `${unitComparison.rightDuel.timeToKillS.toFixed(1)}s` : "n/a"}</strong>
+                </span>
+              </div>
+            </div>
+
+            <table class="compare-table" data-testid="unit-compare-table">
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th>{unitComparison.leftLabel}</th>
+                  <th>Visual Ratio</th>
+                  <th>{unitComparison.rightLabel}</th>
+                  <th>Delta</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each unitComparison.metrics as row (row.key)}
+                  {@const lv = row.leftValue ?? 0}
+                  {@const rv = row.rightValue ?? 0}
+                  {@const maxVal = Math.max(Math.abs(lv), Math.abs(rv), 0.001)}
+                  {@const lPct = Math.min(100, Math.round((Math.abs(lv) / maxVal) * 100))}
+                  {@const rPct = Math.min(100, Math.round((Math.abs(rv) / maxVal) * 100))}
+                  <tr>
+                    <td>{row.label}</td>
+                    <td class:metric-win={row.winner === "left"}>
+                      {row.leftValue !== null ? `${row.leftValue}${row.unit ? ` ${row.unit}` : ""}` : "n/a"}
+                    </td>
+                    <td>
+                      <div class="compare-bars">
+                        <div class="bar-track"><div class="bar-fill left" style={`width:${lPct}%`}></div></div>
+                        <div class="bar-track"><div class="bar-fill right" style={`width:${rPct}%`}></div></div>
+                      </div>
+                    </td>
+                    <td class:metric-win={row.winner === "right"}>
+                      {row.rightValue !== null ? `${row.rightValue}${row.unit ? ` ${row.unit}` : ""}` : "n/a"}
+                    </td>
+                    <td class:metric-win={row.winner === "left"} class:metric-loss={row.winner === "right"}>
+                      {#if row.delta !== null}
+                        {row.delta > 0 ? "+" : ""}{row.delta}{row.unit ? ` ${row.unit}` : ""}
+                        {#if row.deltaPct !== null}
+                          <span class="muted">({row.deltaPct > 0 ? "+" : ""}{row.deltaPct}%)</span>
+                        {/if}
+                      {:else}
+                        n/a
+                      {/if}
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+
+            <div class="compare-loadouts">
+              <div class="loadout-box">
+                <strong>{unitComparison.leftLabel} Loadout</strong>
+                <div class="muted">Weapons: {unitComparison.leftWeapons.join(", ") || "none"}</div>
+                <div class="muted">Sensors / EW: {unitComparison.leftSensors.join(", ") || "none"}</div>
+              </div>
+              <div class="loadout-box">
+                <strong>{unitComparison.rightLabel} Loadout</strong>
+                <div class="muted">Weapons: {unitComparison.rightWeapons.join(", ") || "none"}</div>
+                <div class="muted">Sensors / EW: {unitComparison.rightSensors.join(", ") || "none"}</div>
+              </div>
+            </div>
+          </div>
         {/if}
       </div>
     </div>
@@ -1694,5 +1868,78 @@
     display: flex;
     flex-wrap: wrap;
     gap: 5px;
+  }
+  .compare-verdict {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    background: rgba(30, 41, 59, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 5px;
+    font-size: 12px;
+  }
+  .compare-verdict.win-left {
+    background: rgba(6, 78, 59, 0.3);
+    border-color: rgba(52, 211, 153, 0.55);
+  }
+  .compare-verdict.win-right {
+    background: rgba(120, 53, 15, 0.32);
+    border-color: rgba(245, 158, 11, 0.55);
+  }
+  .compare-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+  }
+  .compare-table th,
+  .compare-table td {
+    padding: 4px 6px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    text-align: left;
+  }
+  .compare-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 90px;
+  }
+  .bar-track {
+    height: 4px;
+    background: rgba(15, 23, 42, 0.85);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .bar-fill.left {
+    height: 100%;
+    background: #38bdf8;
+  }
+  .bar-fill.right {
+    height: 100%;
+    background: #f59e0b;
+  }
+  .metric-win {
+    color: #6ee7b7;
+    font-weight: 600;
+  }
+  .metric-loss {
+    color: #fda4af;
+  }
+  .compare-loadouts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .loadout-box {
+    padding: 6px 8px;
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 4px;
+    font-size: 11.5px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
   }
 </style>
