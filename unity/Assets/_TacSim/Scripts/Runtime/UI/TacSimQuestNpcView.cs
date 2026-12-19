@@ -208,7 +208,7 @@ namespace TacSim.UI
         {
             var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
             var dag = TacSimQuestNpcGraphModel.BuildQuestDagLayout(_packId, quests, _catalog);
-            LastQuestIntegrityReport = TacSimQuestIntegrityModel.AuditPack(quests, _catalog);
+            LastQuestIntegrityReport = TacSimQuestIntegrityModel.AuditPack(quests, _catalog, _packId);
             var active = FindQuest(quests, _selectedEntryId);
             if (active != null) _selectedEntryId = active.EntryId;
 

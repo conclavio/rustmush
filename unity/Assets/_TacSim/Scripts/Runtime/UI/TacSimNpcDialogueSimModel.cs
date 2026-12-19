@@ -108,7 +108,10 @@ namespace TacSim.UI
             res.AssembledPrompt = string.Join("\n\n", parts);
             res.CharCount = res.AssembledPrompt.Length;
             res.EstimatedTokens = Math.Max(1, (res.CharCount + 3) / 4);
-            res.TierTokenCap = npc.Tier == "major" ? 1600 : (npc.Tier == "supporting" ? 1000 : (npc.Tier == "extra" ? 450 : 600));
+            res.TierTokenCap = npc.Tier == "major" ? 1600
+                : (npc.Tier == "supporting" ? 1000
+                : (npc.Tier == "minor" ? 600
+                : (npc.Tier == "extra" ? 450 : 800)));
             res.OverBudget = res.EstimatedTokens > res.TierTokenCap;
 
             for (int i = 0; i < npc.Interfaces.Count; i++)
@@ -171,44 +174,52 @@ namespace TacSim.UI
                 return res;
             }
 
-            // 2. Direct knows
-            string bestKnow = string.Empty;
-            int bestKnowScore = 0;
+            // 2. Direct knows (top 2 matches + command guidance hints — parity with web)
+            var scoredKnows = new List<(string text, int score, int idx)>();
             for (int i = 0; i < npc.Knows.Count; i++)
             {
                 int sc = OverlapScore(qTokens, npc.Knows[i]);
-                if (sc > bestKnowScore)
-                {
-                    bestKnowScore = sc;
-                    bestKnow = npc.Knows[i];
-                }
+                if (sc > 0) scoredKnows.Add((npc.Knows[i], sc, i));
             }
-            if (bestKnowScore > 0)
+            if (scoredKnows.Count > 0)
             {
+                scoredKnows.Sort((a, b) =>
+                {
+                    int cmp = b.score.CompareTo(a.score);
+                    return cmp != 0 ? cmp : a.idx.CompareTo(b.idx);
+                });
                 res.Verdict = "grounded_fact";
-                res.MatchedItems.Add(bestKnow);
-                res.SimulatedReply = $"\"{bestKnow}\"";
+                int take = Math.Min(2, scoredKnows.Count);
+                for (int i = 0; i < take; i++) res.MatchedItems.Add(scoredKnows[i].text);
+                string cmdHint = string.Empty;
+                if (npc.CommandRefs.Count > 0)
+                {
+                    int hintCount = Math.Min(2, npc.CommandRefs.Count);
+                    cmdHint = " (hints: " + string.Join(", ", npc.CommandRefs.GetRange(0, hintCount)) + ")";
+                }
+                res.SimulatedReply = $"\"{scoredKnows[0].text}\"{cmdHint}";
                 return res;
             }
 
-            // 3. Personal & tag-attached shared lore
+            // 3. Personal & tag-attached shared lore (top 2 matches — parity with web)
             var attachedLore = CollectAttachedLoreLines(npc, lorePools);
-            string bestLore = string.Empty;
-            int bestLoreScore = 0;
+            var scoredLore = new List<(string text, int score, int idx)>();
             for (int i = 0; i < attachedLore.Count; i++)
             {
                 int sc = OverlapScore(qTokens, attachedLore[i]);
-                if (sc > bestLoreScore)
-                {
-                    bestLoreScore = sc;
-                    bestLore = attachedLore[i];
-                }
+                if (sc > 0) scoredLore.Add((attachedLore[i], sc, i));
             }
-            if (bestLoreScore > 0)
+            if (scoredLore.Count > 0)
             {
+                scoredLore.Sort((a, b) =>
+                {
+                    int cmp = b.score.CompareTo(a.score);
+                    return cmp != 0 ? cmp : a.idx.CompareTo(b.idx);
+                });
                 res.Verdict = "lore_recall";
-                res.MatchedItems.Add(bestLore);
-                res.SimulatedReply = $"[Lore recall] \"{bestLore}\"";
+                int take = Math.Min(2, scoredLore.Count);
+                for (int i = 0; i < take; i++) res.MatchedItems.Add(scoredLore[i].text);
+                res.SimulatedReply = $"[Lore recall] \"{scoredLore[0].text}\"";
                 return res;
             }
 
@@ -242,7 +253,7 @@ namespace TacSim.UI
                 var cp = quest.Checkpoints[i];
                 if (!string.IsNullOrEmpty(cp.RoomPack)) stations.Add(cp.RoomPack);
                 if (!string.IsNullOrEmpty(cp.RoomEntry)) rooms.Add(cp.RoomPack + ":" + cp.RoomEntry);
-                string kind = cp.Objective != null ? cp.Objective.Kind : "contact";
+                string kind = cp.Objective != null ? cp.Objective.Kind : "observation";
                 res.ObjectiveMix[kind] = res.ObjectiveMix.TryGetValue(kind, out int prev) ? prev + 1 : 1;
                 minutes += ObjectiveMinutes(kind);
                 if (!string.IsNullOrEmpty(cp.RoomPack) && !string.IsNullOrEmpty(prevStation) &&

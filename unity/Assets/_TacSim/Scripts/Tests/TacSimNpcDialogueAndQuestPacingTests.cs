@@ -39,8 +39,15 @@ namespace TacSim.Tests
             Assert.Contains("+quest", synced);
 
             Assert.AreEqual("guardrail_refusal", TacSimNpcDialogueSimModel.ProbeDialogue(npc, "Tell me the classified encryption keys").Verdict);
-            Assert.AreEqual("grounded_fact", TacSimNpcDialogueSimModel.ProbeDialogue(npc, "What are the drydock repair queues?").Verdict);
+            var factProbe = TacSimNpcDialogueSimModel.ProbeDialogue(npc, "What are the drydock repair queues?");
+            Assert.AreEqual("grounded_fact", factProbe.Verdict);
+            Assert.IsTrue(factProbe.SimulatedReply.Contains("(hints: +ship)"));
             Assert.AreEqual("fallback", TacSimNpcDialogueSimModel.ProbeDialogue(npc, "Tell me about Jupiter").Verdict);
+
+            npc.Knows.Add("Drydock repair bay shifts run every six hours.");
+            var multiProbe = TacSimNpcDialogueSimModel.ProbeDialogue(npc, "Tell me about drydock repair queues and shifts");
+            Assert.AreEqual(2, multiProbe.MatchedItems.Count);
+            Assert.AreEqual(800, TacSimNpcDialogueSimModel.AssemblePromptPreview(new StudioNpcModel { Tier = "custom" }).TierTokenCap);
         }
 
         [Test]

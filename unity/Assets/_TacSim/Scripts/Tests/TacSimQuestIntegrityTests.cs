@@ -169,5 +169,81 @@ namespace TacSim.Tests
             var probe = TacSimNpcDialogueSimModel.ProbeDialogue(npc, "Where does Occator electrolysis happen?", new[] { pool });
             Assert.AreEqual("lore_recall", probe.Verdict);
         }
+
+        [Test]
+        public void AuditPack_FlagsMultiHopCyclesMissingIntraPackPrereqsChoicePaidPassageAndInvalidSurveyMode_AndHeals()
+        {
+            var qA = new StudioQuestModel
+            {
+                EntryId = "quest.alpha",
+                Title = "Alpha",
+                Npc = "npc.oduya",
+                PrerequisiteKind = "completed",
+                PrerequisiteQuest = "tacsim.quests.chain/quest.beta",
+            };
+            qA.Checkpoints.Add(new StudioQuestCheckpoint
+            {
+                Id = "s1",
+                RoomPack = "neighborhood.ceres_freeport",
+                RoomEntry = "room.c05_registry",
+                Instructions = "Survey.",
+                Objective = new StudioQuestObjective { Kind = "survey", Mode = "bogus" },
+            });
+
+            var qB = new StudioQuestModel
+            {
+                EntryId = "quest.beta",
+                Title = "Beta",
+                Npc = "npc.oduya",
+                ChoiceGroup = "grp_bad",
+                ChoicePath = "a",
+                PrerequisiteKind = "completed",
+                PrerequisiteQuest = "tacsim.quests.chain/quest.alpha",
+            };
+            qB.Checkpoints.Add(new StudioQuestCheckpoint
+            {
+                Id = "s1",
+                RoomPack = "neighborhood.ceres_freeport",
+                RoomEntry = "room.c05_registry",
+                Instructions = "Deliver.",
+                Objective = new StudioQuestObjective { Kind = "trade", Origin = "ceres", Destination = "ceres", Commodity = "metals", Quantity = 2 },
+            });
+
+            var qC = new StudioQuestModel
+            {
+                EntryId = "quest.gamma",
+                Title = "Gamma",
+                Npc = "npc.oduya",
+                ChoiceGroup = "grp_bad",
+                ChoicePath = "b",
+                PrerequisiteKind = "paid_passage",
+            };
+            qC.Checkpoints.Add(new StudioQuestCheckpoint { Id = "s1", Instructions = "Step.", Objective = new StudioQuestObjective { Kind = "contact" } });
+
+            var qMissing = new StudioQuestModel
+            {
+                EntryId = "quest.orphan_pre",
+                Title = "Orphan",
+                Npc = "npc.oduya",
+                PrerequisiteKind = "completed",
+                PrerequisiteQuest = "tacsim.quests.chain/quest.nonexistent",
+            };
+            qMissing.Checkpoints.Add(new StudioQuestCheckpoint { Id = "s1", Instructions = "Step.", Objective = new StudioQuestObjective { Kind = "contact" } });
+
+            var rep = TacSimQuestIntegrityModel.AuditPack(new List<StudioQuestModel> { qA, qB, qC, qMissing }, null, "tacsim.quests.chain");
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "PREREQUISITE_CYCLE" && f.QuestId == "quest.alpha"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "PREREQUISITE_CYCLE" && f.QuestId == "quest.beta"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "MISSING_PREREQUISITE_QUEST" && f.QuestId == "quest.orphan_pre"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "CHOICE_WITH_PAID_PASSAGE" && f.QuestId == "quest.gamma"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "INVALID_SURVEY_MODE" && f.QuestId == "quest.alpha"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "SAME_ORIGIN_DEST" && f.QuestId == "quest.beta"));
+
+            Assert.GreaterOrEqual(TacSimQuestIntegrityModel.RepairQuestIntegrity(qA, null), 1);
+            Assert.AreEqual("scan", qA.Checkpoints[0].Objective.Mode);
+            Assert.GreaterOrEqual(TacSimQuestIntegrityModel.RepairQuestIntegrity(qB, null), 1);
+            Assert.AreEqual("stickney", qB.Checkpoints[0].Objective.Destination);
+            Assert.GreaterOrEqual(TacSimQuestIntegrityModel.RepairQuestIntegrity(qC, null), 1);
+            Assert.AreEqual("open", qC.PrerequisiteKind);
+        }
     }
 }

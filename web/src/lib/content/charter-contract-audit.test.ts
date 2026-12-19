@@ -97,4 +97,56 @@ describe("crew_offer parsing & auditCharterContracts", () => {
     expect(after.errorCount).toBe(0);
     expect(after.warnCount).toBe(0);
   });
+
+  it("validates technician duty, flags unknown/duplicate duties, missing ports, and unfunded legacy fare_minor or absent fare fields, then repairs cleanly", () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.charters.edge", version: 1 },
+      entries: {
+        "npc.tech": { kind: "npc", def: { name: "Tech", profile: { command_refs: ["+sortie"] } } },
+        "crew.tech": {
+          kind: "crew_offer",
+          def: {
+            npc: "npc.tech",
+            terms: { schema: 1, port: "ceres", duties: ["technician", "technician", "piracy"] },
+          },
+        },
+        "npc.legacy": { kind: "npc", def: { name: "Legacy", profile: { command_refs: ["+passage"] } } },
+        "passenger.legacy": {
+          kind: "passenger",
+          def: {
+            npc: "npc.legacy",
+            origin: "",
+            destination: "stickney",
+            fare_minor: 40000,
+            funding_minor: 15000,
+          },
+        },
+        "npc.nofare": { kind: "npc", def: { name: "NoFare", profile: { command_refs: ["+passage"] } } },
+        "passenger.nofare": {
+          kind: "passenger",
+          def: {
+            npc: "npc.nofare",
+            origin: "ceres",
+            destination: "stickney",
+            funding_minor: 10000,
+          },
+        },
+      },
+    };
+
+    const rep = auditCharterContracts(doc);
+    expect(rep.dutyCounts.technician).toBe(2);
+    expect(rep.findings.some((f) => f.code === "UNKNOWN_CREW_DUTY")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "DUPLICATE_CREW_DUTY")).toBe(true);
+    expect(rep.findings.some((f) => f.code === "MISSING_CONTRACT_PORT")).toBe(true);
+    expect(rep.findings.filter((f) => f.code === "UNFUNDED_MAX_FARE").length).toBe(1);
+    expect(rep.findings.some((f) => f.code === "INVERTED_FARE_BAND")).toBe(true);
+
+    const { doc: fixed, fixedCount } = repairCharterContracts(doc);
+    expect(fixedCount).toBeGreaterThanOrEqual(5);
+    const after = auditCharterContracts(fixed);
+    expect(after.errorCount).toBe(0);
+    expect(after.warnCount).toBe(0);
+    expect(after.dutyCounts.technician).toBe(1);
+  });
 });

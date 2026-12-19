@@ -39,11 +39,16 @@ namespace TacSim.UI
     {
         public static StudioQuestIntegrityReport AuditPack(
             IReadOnlyList<StudioQuestModel> quests,
-            ContentStudioCatalog catalog)
+            ContentStudioCatalog catalog,
+            string packId = null)
         {
             var rep = new StudioQuestIntegrityReport();
             if (quests == null) return rep;
             rep.QuestCount = quests.Count;
+            string normalizedPackId = (packId ?? string.Empty).Trim();
+            var localQuestIds = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < quests.Count; i++) localQuestIds.Add(quests[i].EntryId);
+            var localPrereqParent = new Dictionary<string, string>(StringComparer.Ordinal);
 
             var npcByEntry = new Dictionary<string, StudioNpcCatalogEntry>(StringComparer.Ordinal);
             var stationByPack = new Dictionary<string, StudioStationEntry>(StringComparer.Ordinal);
@@ -72,7 +77,12 @@ namespace TacSim.UI
                     string grp = q.ChoiceGroup.Trim();
                     if (!choiceGroups.TryGetValue(grp, out var list)) { list = new List<(string, string)>(); choiceGroups[grp] = list; }
                     list.Add((q.EntryId, string.IsNullOrWhiteSpace(q.ChoicePath) ? "(unnamed)" : q.ChoicePath.Trim()));
+                    if (string.Equals(q.PrerequisiteKind, "paid_passage", StringComparison.Ordinal))
+                        rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "CHOICE_WITH_PAID_PASSAGE", QuestId = q.EntryId, Message = $"Quest '{q.EntryId}' combines a choice group with 'paid_passage' prerequisite." });
                 }
+
+                if (string.IsNullOrWhiteSpace(q.Title))
+                    rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "EMPTY_QUEST_TITLE", QuestId = q.EntryId, Message = $"Quest '{q.EntryId}' requires a non-empty title." });
 
                 if (Encoding.UTF8.GetByteCount(q.Title ?? string.Empty) > TacSimContentStudioModel.MaxQuestTitleBytes)
                     rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "TITLE_TOO_LONG", QuestId = q.EntryId, Message = $"Title exceeds {TacSimContentStudioModel.MaxQuestTitleBytes} bytes." });
@@ -95,6 +105,35 @@ namespace TacSim.UI
                         rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "EMPTY_PREREQUISITE_QUEST", QuestId = q.EntryId, Message = $"Quest '{q.Title}' requires completed quest with empty target." });
                     else if (string.Equals(pre, q.EntryId, StringComparison.Ordinal) || pre.EndsWith("/" + q.EntryId, StringComparison.Ordinal))
                         rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "SELF_PREREQUISITE_CYCLE", QuestId = q.EntryId, Message = $"Quest '{q.EntryId}' cannot require itself." });
+                    else
+                    {
+                        int slashIdx = pre.IndexOf('/');
+                        string localTarget = string.Empty;
+                        bool isIntraPack = false;
+                        if (slashIdx < 0)
+                        {
+                            localTarget = pre;
+                            isIntraPack = true;
+                        }
+                        else
+                        {
+                            string prePack = pre.Substring(0, slashIdx);
+                            string preEntry = pre.Substring(slashIdx + 1);
+                            if (!string.IsNullOrEmpty(normalizedPackId) && string.Equals(prePack, normalizedPackId, StringComparison.Ordinal))
+                            {
+                                localTarget = preEntry;
+                                isIntraPack = true;
+                            }
+                            else if (localQuestIds.Contains(preEntry))
+                            {
+                                localTarget = preEntry;
+                            }
+                        }
+                        if (isIntraPack && !localQuestIds.Contains(localTarget))
+                            rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "MISSING_PREREQUISITE_QUEST", QuestId = q.EntryId, Message = $"Quest '{q.EntryId}' requires missing intra-pack prerequisite '{pre}'." });
+                        else if (!string.IsNullOrEmpty(localTarget) && localQuestIds.Contains(localTarget))
+                            localPrereqParent[q.EntryId] = localTarget;
+                    }
                 }
 
                 if (npcByEntry.Count > 0)
@@ -173,6 +212,41 @@ namespace TacSim.UI
                             if (string.IsNullOrEmpty(refitUnit) || (unitIds.Count > 0 && !unitIds.Contains(refitUnit)))
                                 rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "UNKNOWN_REFIT_UNIT", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Ship refit objective references unknown unit '{refitUnit}'." });
                         }
+                        if (objKind == "survey")
+                        {
+                            string mode = (cp.Objective.Mode ?? string.Empty).Trim();
+                            if (mode != "scan" && mode != "sound")
+                                rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "INVALID_SURVEY_MODE", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Survey objective on '{cp.Id}' has invalid mode '{mode}'." });
+                        }
+                    }
+                }
+            }
+
+            // Detect multi-hop prerequisite cycles (length >= 2) within the pack
+            var cycleReported = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string startId in localPrereqParent.Keys)
+            {
+                var pathIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+                var path = new List<string>();
+                string cur = startId;
+                while (!string.IsNullOrEmpty(cur) && !pathIndex.ContainsKey(cur))
+                {
+                    pathIndex[cur] = path.Count;
+                    path.Add(cur);
+                    cur = localPrereqParent.TryGetValue(cur, out string next) ? next : null;
+                }
+                if (!string.IsNullOrEmpty(cur) && pathIndex.TryGetValue(cur, out int cycleStart))
+                {
+                    int memberCount = path.Count - cycleStart;
+                    if (memberCount >= 2)
+                    {
+                        var members = path.GetRange(cycleStart, memberCount);
+                        string chain = string.Join(" -> ", members) + " -> " + cur;
+                        for (int m = 0; m < members.Count; m++)
+                        {
+                            if (cycleReported.Add(members[m]))
+                                rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "PREREQUISITE_CYCLE", QuestId = members[m], Message = $"Quest '{members[m]}' participates in a prerequisite cycle ({chain})." });
+                        }
                     }
                 }
             }
@@ -248,6 +322,11 @@ namespace TacSim.UI
                     fixedCount++;
                 }
             }
+            if (!string.IsNullOrWhiteSpace(quest.ChoiceGroup) && string.Equals(quest.PrerequisiteKind, "paid_passage", StringComparison.Ordinal))
+            {
+                quest.PrerequisiteKind = "open";
+                fixedCount++;
+            }
             if (!string.IsNullOrWhiteSpace(quest.TurnInDestination) && string.IsNullOrWhiteSpace(quest.TurnInNpc))
             {
                 quest.TurnInDestination = string.Empty;
@@ -302,6 +381,18 @@ namespace TacSim.UI
                     if ((k == "trade" || k == "market_purchase" || k == "market_sale" || k == "surface_mine") && cp.Objective.Quantity <= 0)
                     {
                         cp.Objective.Quantity = 1;
+                        fixedCount++;
+                    }
+                    if ((k == "trade" || k == "paid_passage") &&
+                        !string.IsNullOrWhiteSpace(cp.Objective.Origin) &&
+                        string.Equals(cp.Objective.Origin.Trim(), (cp.Objective.Destination ?? string.Empty).Trim(), StringComparison.Ordinal))
+                    {
+                        cp.Objective.Destination = string.Equals(cp.Objective.Origin.Trim(), "ceres", StringComparison.Ordinal) ? "stickney" : "ceres";
+                        fixedCount++;
+                    }
+                    if (k == "survey" && cp.Objective.Mode != "scan" && cp.Objective.Mode != "sound")
+                    {
+                        cp.Objective.Mode = "scan";
                         fixedCount++;
                     }
                 }

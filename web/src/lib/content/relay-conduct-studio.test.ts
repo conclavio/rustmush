@@ -3,6 +3,10 @@ import type { JsonValue } from "../proto";
 import {
   analyzeProvingConduct,
   analyzeRelayService,
+  auditProvingConduct,
+  auditRelayServiceSla,
+  repairProvingConduct,
+  repairRelayServiceSla,
   toggleConductRoleCase,
   updateRelayServiceField,
 } from "./relay-conduct-studio";
@@ -96,5 +100,66 @@ describe("relay-conduct-studio", () => {
     );
     const rep2 = analyzeProvingConduct(toggled);
     expect(rep2.escortCount).toBe(3);
+  });
+
+  it("flags and writes back non-positive relay tariffs and invalid proving cargo quantity, grade, and negative seeds", () => {
+    const badRelay: JsonValue = {
+      policy: {
+        bytes_per_unit: 128,
+        short_message_bytes: 1024,
+        burst_units: 8,
+        standard_delay_s: -10,
+        deferred_min_s: 7200,
+        window_period_s: 86400,
+        window_start_s: 0,
+        window_duration_s: 3600,
+      },
+      retail: { standard_minor: -50, priority_minor: -10 },
+      billing: {
+        tariff: { standard_minor: 0, priority_minor: 0, sovereign_minor: 0 },
+        governments: [],
+      },
+    };
+    const rAudit = auditRelayServiceSla(badRelay);
+    expect(rAudit.findings.filter((f) => f.code === "NON_POSITIVE_TARIFF").length).toBe(2);
+    expect(rAudit.findings.some((f) => f.code === "INVERTED_DEFERRED_DELAY")).toBe(true);
+
+    const rRepaired = repairRelayServiceSla(badRelay);
+    expect(rRepaired.fixedCount).toBeGreaterThanOrEqual(5);
+    const rAfter = auditRelayServiceSla(rRepaired.doc);
+    expect(rAfter.errorCount).toBe(0);
+    expect(rAfter.warningCount).toBe(0);
+    expect(rAfter.slaScore).toBe(100);
+
+    const badConduct: JsonValue = {
+      format: 1,
+      name: "safe_conduct.edge",
+      escort: "tacsim.unit.line_tank",
+      carrier: "tacsim.unit.conduct_carrier",
+      cargo: {
+        compartment: "cargo",
+        accepts: ["stow.bulk"],
+        limits: { "si.mass_kg": 2000, "si.volume_l": 4000 },
+        commodity: "metals",
+        quantity: 0,
+        grade: 150,
+      },
+      seeds: [-5, 2350],
+      maximum_ms: 120000,
+      cases: ["convoy"],
+      escort_cases: ["convoy"],
+      transit_cases: ["convoy"],
+    };
+    const cAudit = auditProvingConduct(badConduct);
+    expect(cAudit.findings.some((f) => f.code === "INVALID_CARGO_QTY")).toBe(true);
+    expect(cAudit.findings.some((f) => f.code === "INVALID_CARGO_GRADE")).toBe(true);
+    expect(cAudit.findings.some((f) => f.code === "EMPTY_OR_DUP_SEEDS")).toBe(true);
+
+    const cRepaired = repairProvingConduct(badConduct);
+    expect(cRepaired.fixedCount).toBeGreaterThanOrEqual(3);
+    const cAfter = auditProvingConduct(cRepaired.doc);
+    expect(cAfter.errorCount).toBe(0);
+    expect(cAfter.warningCount).toBe(0);
+    expect(cAfter.conductScore).toBe(100);
   });
 });

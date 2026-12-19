@@ -293,6 +293,7 @@ export type RelayServiceAuditCode =
   | "WINDOW_OVERFLOW"
   | "INVERTED_DEFERRED_DELAY"
   | "SHORT_MSG_EXCEEDS_BURST"
+  | "NON_POSITIVE_TARIFF"
   | "INVERTED_RETAIL_TARIFF"
   | "INVERTED_BILLING_LADDER"
   | "UNKNOWN_GOV_PORT"
@@ -360,16 +361,23 @@ export function auditRelayServiceSla(
     });
   }
 
-  if (defMinS <= stdDelayS) {
+  if (stdDelayS < 0 || defMinS <= stdDelayS) {
     findings.push({
       severity: "warning",
       code: "INVERTED_DEFERRED_DELAY",
-      message: `deferred_min_s (${defMinS}s) must exceed standard_delay_s (${stdDelayS}s).`,
+      message: `standard_delay_s (${stdDelayS}s) must be non-negative and below deferred_min_s (${defMinS}s).`,
     });
   }
 
   const rStd = asNumber(retail.standard_minor, 0);
   const rPri = asNumber(retail.priority_minor, 0);
+  if (rStd <= 0 || rPri <= 0) {
+    findings.push({
+      severity: "error",
+      code: "NON_POSITIVE_TARIFF",
+      message: `Retail tariffs (standard=${rStd}, priority=${rPri}) must both be positive.`,
+    });
+  }
   if (rPri < rStd) {
     findings.push({
       severity: "error",
@@ -381,6 +389,13 @@ export function auditRelayServiceSla(
   const bStd = asNumber(tariff.standard_minor, 0);
   const bPri = asNumber(tariff.priority_minor, 0);
   const bSov = asNumber(tariff.sovereign_minor, 0);
+  if (bStd <= 0 || bPri <= 0 || bSov <= 0) {
+    findings.push({
+      severity: "error",
+      code: "NON_POSITIVE_TARIFF",
+      message: `Billing tariff tiers (${bStd} / ${bPri} / ${bSov}) must all be positive.`,
+    });
+  }
   if (bPri < bStd || bSov < bPri) {
     findings.push({
       severity: "error",
@@ -477,7 +492,12 @@ export function repairRelayServiceSla(doc: JsonValue): { doc: JsonValue; fixedCo
     policy.window_duration_s = durS;
     fixedCount++;
   }
-  const stdDelayS = Math.max(0, Math.round(asNumber(policy.standard_delay_s, 60)));
+  let stdDelayS = Math.round(asNumber(policy.standard_delay_s, 60));
+  if (stdDelayS < 0) {
+    stdDelayS = 60;
+    policy.standard_delay_s = stdDelayS;
+    fixedCount++;
+  }
   const defMinS = Math.round(asNumber(policy.deferred_min_s, 7200));
   if (defMinS <= stdDelayS) {
     policy.deferred_min_s = stdDelayS + 3600;
@@ -486,9 +506,14 @@ export function repairRelayServiceSla(doc: JsonValue): { doc: JsonValue; fixedCo
 
   const retail = asObject(root.retail) ?? {};
   root.retail = retail;
-  const rStd = Math.max(1, Math.round(asNumber(retail.standard_minor, 100)));
+  let rStd = Math.round(asNumber(retail.standard_minor, 0));
+  if (rStd <= 0) {
+    rStd = 100;
+    retail.standard_minor = rStd;
+    fixedCount++;
+  }
   const rPri = Math.round(asNumber(retail.priority_minor, rStd * 5));
-  if (rPri < rStd) {
+  if (rPri <= 0 || rPri < rStd) {
     retail.priority_minor = rStd * 5;
     fixedCount++;
   }
@@ -497,15 +522,20 @@ export function repairRelayServiceSla(doc: JsonValue): { doc: JsonValue; fixedCo
   root.billing = billing;
   const tariff = asObject(billing.tariff) ?? {};
   billing.tariff = tariff;
-  const bStd = Math.max(1, Math.round(asNumber(tariff.standard_minor, 2500)));
+  let bStd = Math.round(asNumber(tariff.standard_minor, 0));
+  if (bStd <= 0) {
+    bStd = 2500;
+    tariff.standard_minor = bStd;
+    fixedCount++;
+  }
   let bPri = Math.round(asNumber(tariff.priority_minor, bStd * 4));
   let bSov = Math.round(asNumber(tariff.sovereign_minor, bPri * 5));
-  if (bPri < bStd) {
+  if (bPri <= 0 || bPri < bStd) {
     bPri = bStd * 4;
     tariff.priority_minor = bPri;
     fixedCount++;
   }
-  if (bSov < bPri) {
+  if (bSov <= 0 || bSov < bPri) {
     bSov = bPri * 5;
     tariff.sovereign_minor = bSov;
     fixedCount++;
@@ -534,6 +564,8 @@ export type ProvingConductAuditCode =
   | "UNKNOWN_ESCORT_UNIT"
   | "UNKNOWN_CARRIER_UNIT"
   | "UNKNOWN_CARGO_COMMODITY"
+  | "INVALID_CARGO_QTY"
+  | "INVALID_CARGO_GRADE"
   | "INCOMPATIBLE_CARGO_STOWAGE"
   | "CARGO_EXCEEDS_MASS_LIMIT"
   | "CARGO_EXCEEDS_VOLUME_LIMIT"
@@ -590,7 +622,25 @@ export function auditProvingConduct(
   }
 
   const commodity = asString(cargo.commodity).trim();
-  const qty = Math.max(0, Math.round(asNumber(cargo.quantity, 0)));
+  const rawQty = Math.round(asNumber(cargo.quantity, 0));
+  const qty = Math.max(0, rawQty);
+  if (asObject(root.cargo) && rawQty <= 0) {
+    findings.push({
+      severity: "error",
+      code: "INVALID_CARGO_QTY",
+      message: `Cargo quantity (${rawQty}) must be a positive integer.`,
+    });
+  }
+  if (asObject(root.cargo) && typeof cargo.grade === "number") {
+    const grade = Math.round(cargo.grade);
+    if (!Number.isFinite(cargo.grade) || grade < 0 || grade > 100) {
+      findings.push({
+        severity: "error",
+        code: "INVALID_CARGO_GRADE",
+        message: `Cargo grade (${cargo.grade}) must lie within 0..=100.`,
+      });
+    }
+  }
   const limitMassKg = Math.max(0, asNumber(limits["si.mass_kg"], 0));
   const limitVolL = Math.max(0, asNumber(limits["si.volume_l"], 0));
   const accepts = asArray(cargo.accepts)
@@ -646,17 +696,24 @@ export function auditProvingConduct(
     });
   }
 
-  const seeds = asArray(root.seeds)
+  const rawSeedVals = asArray(root.seeds);
+  const seeds = rawSeedVals
     .map((v) => Math.round(asNumber(v, -1)))
     .filter((v) => v >= 0);
-  if (seeds.length === 0 || new Set(seeds).size !== seeds.length) {
+  if (
+    seeds.length === 0 ||
+    seeds.length !== rawSeedVals.length ||
+    new Set(seeds).size !== seeds.length
+  ) {
     findings.push({
       severity: "warning",
       code: "EMPTY_OR_DUP_SEEDS",
       message:
         seeds.length === 0
           ? "At least one deterministic proving seed is required."
-          : "Duplicate deterministic seeds found in seeds list.",
+          : seeds.length !== rawSeedVals.length
+            ? "Deterministic seeds must be non-negative integers."
+            : "Duplicate deterministic seeds found in seeds list.",
     });
   }
 
@@ -732,15 +789,16 @@ export function repairProvingConduct(
     fixedCount++;
   }
 
-  // 2. Seeds non-empty & unique
-  const rawSeeds = asArray(root.seeds)
+  // 2. Seeds non-empty, non-negative, & unique
+  const rawSeedArr = asArray(root.seeds);
+  const rawSeeds = rawSeedArr
     .map((v) => Math.round(asNumber(v, -1)))
     .filter((v) => v >= 0);
   const uniqueSeeds = Array.from(new Set(rawSeeds));
   if (uniqueSeeds.length === 0) {
     root.seeds = [2350];
     fixedCount++;
-  } else if (uniqueSeeds.length !== rawSeeds.length) {
+  } else if (uniqueSeeds.length !== rawSeedArr.length) {
     root.seeds = uniqueSeeds;
     fixedCount++;
   }
@@ -772,8 +830,21 @@ export function repairProvingConduct(
   root.escort_cases = cleanEscort;
   root.transit_cases = cleanTransit;
 
-  // 4. Cargo stowage compatibility & mass/volume limits against goods catalog
+  // 4. Cargo quantity, grade, stowage compatibility & mass/volume limits against goods catalog
   const cargo = asObject(root.cargo);
+  if (cargo) {
+    if (Math.round(asNumber(cargo.quantity, 0)) <= 0) {
+      cargo.quantity = 1;
+      fixedCount++;
+    }
+    if (typeof cargo.grade === "number") {
+      const clamped = Math.max(0, Math.min(100, Math.round(cargo.grade || 0)));
+      if (!Number.isFinite(cargo.grade) || clamped !== cargo.grade) {
+        cargo.grade = clamped;
+        fixedCount++;
+      }
+    }
+  }
   const goods = catalog?.goods ?? [];
   if (cargo && goods.length > 0) {
     const commodity = asString(cargo.commodity).trim();

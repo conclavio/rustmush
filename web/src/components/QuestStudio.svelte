@@ -64,7 +64,7 @@
   );
   const checkpointFlow = $derived(buildCheckpointFlow(activeQuest, catalog));
   const questPacing = $derived(analyzeQuestPacing(activeQuest));
-  const integrityAudit = $derived(auditQuestPack(quests, catalog));
+  const integrityAudit = $derived(auditQuestPack(quests, catalog, packId));
 
   const giverMeta = $derived(
     activeQuest
@@ -523,11 +523,13 @@
                   ...activeQuest,
                   prerequisiteKind: (e.currentTarget as HTMLSelectElement).value as
                     | "open"
-                    | "completed",
+                    | "completed"
+                    | "paid_passage",
                 })}
             >
               <option value="open">open (always available)</option>
               <option value="completed">completed quest prerequisite</option>
+              <option value="paid_passage">paid passage prerequisite</option>
             </select>
           </label>
 

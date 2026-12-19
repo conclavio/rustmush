@@ -1023,7 +1023,7 @@ namespace TacSim.UI
         public string TurnInNpc = string.Empty;
         public string TurnInNpcPack = string.Empty;
         public string TurnInDestination = string.Empty;
-        public string PrerequisiteKind = "open"; // "open" | "completed"
+        public string PrerequisiteKind = "open"; // "open" | "completed" | "paid_passage"
         public string PrerequisiteQuest = string.Empty;
         public string ChoiceGroup = string.Empty;
         public string ChoicePath = string.Empty;
@@ -1571,7 +1571,11 @@ namespace TacSim.UI
                 string prereqKind = "open";
                 string prereqQuest = string.Empty;
                 var prereq = def["prerequisite"];
-                if (prereq.IsObject && prereq["completed"].IsObject)
+                if (prereq.Kind == JsonKind.String && string.Equals(prereq.AsString(), "paid_passage", StringComparison.Ordinal))
+                {
+                    prereqKind = "paid_passage";
+                }
+                else if (prereq.IsObject && prereq["completed"].IsObject)
                 {
                     string q = prereq["completed"].Str("quest", string.Empty);
                     if (!string.IsNullOrEmpty(q))
@@ -1688,6 +1692,10 @@ namespace TacSim.UI
                 comp["quest"] = JsonNode.FromString(quest.PrerequisiteQuest.Trim());
                 pre["completed"] = comp;
                 def["prerequisite"] = pre;
+            }
+            else if (string.Equals(quest.PrerequisiteKind, "paid_passage", StringComparison.Ordinal))
+            {
+                def["prerequisite"] = JsonNode.FromString("paid_passage");
             }
             else
             {
