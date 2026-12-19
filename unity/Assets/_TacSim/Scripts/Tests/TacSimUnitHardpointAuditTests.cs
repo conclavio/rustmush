@@ -47,5 +47,65 @@ namespace TacSim.Tests
             Assert.AreEqual(75, clean.SustainableDutyPct);
             Assert.AreEqual(100, clean.ReadinessScore);
         }
+
+        [Test]
+        public void HardpointAuditPopulatesUnusedRequiresDuplicateIdsEmptyRefsAndPrunesInSync()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": {
+                    ""id"": ""tacsim.pack.dup_rig"",
+                    ""version"": 1,
+                    ""kind"": ""rules_definition"",
+                    ""requires"": [
+                        { ""id"": ""tacsim.pack.cannon_105"", ""version"": 1 },
+                        { ""id"": ""tacsim.pack.missile_lr"", ""version"": 1 },
+                        { ""id"": ""tacsim.pack.custom_unmanaged"", ""version"": 1 }
+                    ]
+                },
+                ""entries"": {
+                    ""tacsim.unit.dup_rig"": {
+                        ""kind"": ""unit"",
+                        ""def"": {
+                            ""label"": ""Dup Rig"",
+                            ""class"": ""armour"",
+                            ""sections"": [{ ""id"": ""hull"", ""internals"": 200, ""facets"": [] }],
+                            ""components"": [
+                                { ""id"": ""slot_a"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.cannon_105"" } },
+                                { ""id"": ""slot_a"", ""section"": ""hull"", ""role"": { ""kind"": ""sensor"", ""sensor"": """" } },
+                                { ""id"": ""ecm"", ""section"": ""hull"", ""role"": { ""kind"": ""sensor"", ""sensor"": ""tacsim.sensor.ecm_mk1"" } },
+                                { ""id"": ""core"", ""section"": ""hull"", ""role"": { ""kind"": ""core"", ""core"": ""tacsim.core.line"" } }
+                            ]
+                        }
+                    }
+                }
+            }");
+
+            var rep = TacSimUnitHardpointAuditModel.Analyze(doc);
+            Assert.IsTrue(rep.HasEcm);
+            Assert.IsTrue(rep.HasCore);
+            Assert.AreEqual(3000, rep.BlindFireMarginM);
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "DUPLICATE_COMPONENT_ID"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "EMPTY_COMPONENT_REF"));
+            Assert.IsTrue(rep.Findings.Exists(f => f.Code == "UNUSED_MANIFEST_REQUIRES"));
+            CollectionAssert.AreEqual(new[] { "tacsim.pack.missile_lr" }, rep.UnusedRequires);
+
+            var synced = TacSimUnitHardpointAuditModel.SyncManifestRequires(doc, out int added, out int removed);
+            Assert.AreEqual(2, added);
+            Assert.AreEqual(1, removed);
+            var post = TacSimUnitHardpointAuditModel.Analyze(synced);
+            Assert.AreEqual(0, post.MissingRequires.Count);
+            Assert.AreEqual(0, post.UnusedRequires.Count);
+            var reqArr = synced["manifest"]["requires"].AsArray();
+            bool hasUnmanaged = false;
+            bool hasMissile = false;
+            for (int i = 0; i < reqArr.Count; i++)
+            {
+                string id = reqArr[i].Str("id", string.Empty);
+                if (id == "tacsim.pack.custom_unmanaged") hasUnmanaged = true;
+                if (id == "tacsim.pack.missile_lr") hasMissile = true;
+            }
+            Assert.IsTrue(hasUnmanaged);
+            Assert.IsFalse(hasMissile);
+        }
     }
 }

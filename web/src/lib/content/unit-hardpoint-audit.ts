@@ -237,13 +237,27 @@ export function analyzeUnitHardpoints(
   let maxSightRangeM = 0;
 
   const rawComps = Array.isArray(def.components) ? def.components : [];
+  const seenCompIds = new Set<string>();
   for (const raw of rawComps) {
     const c = asRecord(raw);
-    const slotId = typeof c.id === "string" ? c.id : "slot";
+    const rawSlotId = typeof c.id === "string" ? c.id.trim() : "";
+    const slotId = rawSlotId || "slot";
     const section = typeof c.section === "string" ? c.section : "";
     const role = asRecord(c.role);
     const kind = typeof role.kind === "string" ? role.kind : "";
     const sectionValid = sectionIds.size === 0 || sectionIds.has(section);
+
+    if (rawSlotId) {
+      if (seenCompIds.has(rawSlotId)) {
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_COMPONENT_ID",
+          message: `Component id '${rawSlotId}' is declared more than once.`,
+        });
+      } else {
+        seenCompIds.add(rawSlotId);
+      }
+    }
 
     if (!sectionValid) {
       findings.push({
@@ -256,7 +270,14 @@ export function analyzeUnitHardpoints(
     let refId = "";
     if (kind === "weapon") {
       weaponCount += 1;
-      refId = typeof role.weapon === "string" ? role.weapon : "";
+      refId = typeof role.weapon === "string" ? role.weapon.trim() : "";
+      if (!refId) {
+        findings.push({
+          severity: "error",
+          code: "EMPTY_COMPONENT_REF",
+          message: `Weapon component '${slotId}' is missing a weapon reference id.`,
+        });
+      }
       const spec = SHIPPED_WEAPON_SPECS[refId];
       const heatPerS =
         spec && spec.cycleMs > 0
@@ -277,7 +298,14 @@ export function analyzeUnitHardpoints(
       });
     } else if (kind === "sensor") {
       sensorCount += 1;
-      refId = typeof role.sensor === "string" ? role.sensor : "";
+      refId = typeof role.sensor === "string" ? role.sensor.trim() : "";
+      if (!refId) {
+        findings.push({
+          severity: "error",
+          code: "EMPTY_COMPONENT_REF",
+          message: `Sensor component '${slotId}' is missing a sensor reference id.`,
+        });
+      }
       const spec = SHIPPED_SENSOR_SPECS[refId];
       if (spec?.primarySight) {
         hasPrimarySight = true;
@@ -287,10 +315,24 @@ export function analyzeUnitHardpoints(
       if (refId === "tacsim.sensor.eccm_mk1") hasEccm = true;
     } else if (kind === "power") {
       hasPowerPlant = true;
-      refId = typeof role.plant === "string" ? role.plant : "";
+      refId = typeof role.plant === "string" ? role.plant.trim() : "";
+      if (!refId) {
+        findings.push({
+          severity: "error",
+          code: "EMPTY_COMPONENT_REF",
+          message: `Power component '${slotId}' is missing a plant reference id.`,
+        });
+      }
     } else if (kind === "core") {
       hasCore = true;
-      refId = typeof role.core === "string" ? role.core : "";
+      refId = typeof role.core === "string" ? role.core.trim() : "";
+      if (!refId) {
+        findings.push({
+          severity: "error",
+          code: "EMPTY_COMPONENT_REF",
+          message: `Core component '${slotId}' is missing a core reference id.`,
+        });
+      }
     }
 
     const packId = expectedPackForComponent(kind, refId);
@@ -411,26 +453,40 @@ export function analyzeUnitHardpoints(
   };
 }
 
-/** Add all missing component pack requirements to `manifest.requires[]` in one click. */
+/** Sync `manifest.requires[]` in one click: add missing component packs and prune unused managed packs. */
 export function syncUnitManifestRequires(doc: JsonValue): {
   updated: JsonValue;
   addedCount: number;
+  removedCount: number;
 } {
   const audit = analyzeUnitHardpoints(doc);
-  if (audit.missingRequires.length === 0) {
-    return { updated: doc, addedCount: 0 };
+  if (audit.missingRequires.length === 0 && audit.unusedRequires.length === 0) {
+    return { updated: doc, addedCount: 0, removedCount: 0 };
   }
   const next = cloneDoc(doc);
   const manifest = asRecord(next.manifest);
+  const unusedSet = new Set(audit.unusedRequires);
   const existing = Array.isArray(manifest.requires) ? [...manifest.requires] : [];
-  for (const packId of audit.missingRequires) {
-    existing.push({ id: packId, version: 1 });
+  const filtered: unknown[] = [];
+  let removedCount = 0;
+  for (const item of existing) {
+    const rec = asRecord(item);
+    const id = typeof rec.id === "string" ? rec.id : "";
+    if (id && unusedSet.has(id)) {
+      removedCount++;
+      continue;
+    }
+    filtered.push(item);
   }
-  manifest.requires = existing;
+  for (const packId of audit.missingRequires) {
+    filtered.push({ id: packId, version: 1 });
+  }
+  manifest.requires = filtered;
   next.manifest = manifest;
   return {
     updated: next as JsonValue,
     addedCount: audit.missingRequires.length,
+    removedCount,
   };
 }
 

@@ -29,6 +29,7 @@ export type HullLayupFindingCode =
   | "HEAVY_YARD_TIER_MISMATCH"
   | "WORK_UNITS_DRY_MASS_DRIFT"
   | "NON_POSITIVE_WORK_UNITS"
+  | "NON_POSITIVE_INPUT_UNITS"
   | "DUPLICATE_INPUT_COMMODITY"
   | "ALLOY_FITTING_RATIO_DRIFT"
   | "BULK_EXCEEDS_DRY_MASS"
@@ -172,13 +173,21 @@ export function auditHullLayupPack(
     const inputs = Array.isArray(def.inputs) ? def.inputs : [];
     let alloysT = 0;
     let fittingsT = 0;
+    let hasBadInputLine = false;
     const seenInputComms = new Set<string>();
     const dupInputComms = new Set<string>();
     for (const rawLine of inputs) {
       const line = asRecord(rawLine);
-      if (!line) continue;
-      const comm = String(line.commodity ?? "");
-      const qty = Math.max(0, Number(line.units ?? 0));
+      if (!line) {
+        hasBadInputLine = true;
+        continue;
+      }
+      const comm = String(line.commodity ?? "").trim();
+      const rawQty = Number(line.units ?? 0);
+      if (!comm || !Number.isFinite(rawQty) || rawQty <= 0) {
+        hasBadInputLine = true;
+      }
+      const qty = Math.max(0, Number.isFinite(rawQty) ? rawQty : 0);
       if (comm) {
         if (seenInputComms.has(comm)) dupInputComms.add(comm);
         else seenInputComms.add(comm);
@@ -256,12 +265,12 @@ export function auditHullLayupPack(
         message: `${entryId}: unit design "${unitId}" was not found in the active catalog.`,
       });
     }
-    if (kitCommodity !== expectedKit || outUnits !== 1) {
+    if (outputs.length !== 1 || kitCommodity !== expectedKit || outUnits !== 1) {
       findings.push({
         severity: "error",
         code: "KIT_OUTPUT_ID_MISMATCH",
         entryId,
-        message: `${entryId}: hull recipe output should produce 1 x "${expectedKit}" (found ${outUnits} x "${kitCommodity || "none"}").`,
+        message: `${entryId}: hull recipe output should produce 1 x "${expectedKit}" (found ${outputs.length} line(s), first: ${outUnits} x "${kitCommodity || "none"}").`,
       });
     }
     if (outputLots !== "each") {
@@ -300,6 +309,14 @@ export function auditHullLayupPack(
         code: "ALLOY_FITTING_RATIO_DRIFT",
         entryId,
         message: `${entryId}: alloy share is ${alloySharePct}% vs ${expectedSharePct}% expected for ${unitClass} hulls.`,
+      });
+    }
+    if (hasBadInputLine) {
+      findings.push({
+        severity: "error",
+        code: "NON_POSITIVE_INPUT_UNITS",
+        entryId,
+        message: `${entryId}: hull recipe contains an input line with a missing commodity id or non-positive units.`,
       });
     }
     if (dupInputComms.size > 0) {
@@ -402,11 +419,16 @@ export function repairHullLayupPack(
       fixedCount++;
     }
 
-    // 2. Output kit id & quantity
+    // 2. Output kit id & quantity (must be a single kit line)
     const expectedKit = `${HULL_KIT_PREFIX}${entryId}`;
     const outputs = Array.isArray(def.outputs) ? def.outputs : [];
     const firstOut = asRecord(outputs[0]);
-    if (!firstOut || String(firstOut.commodity ?? "") !== expectedKit || Number(firstOut.units ?? 0) !== 1) {
+    if (
+      outputs.length !== 1 ||
+      !firstOut ||
+      String(firstOut.commodity ?? "") !== expectedKit ||
+      Number(firstOut.units ?? 0) !== 1
+    ) {
       def.outputs = [{ commodity: expectedKit, units: 1 }];
       fixedCount++;
     }
@@ -446,11 +468,19 @@ export function repairHullLayupPack(
     let fittingLines = 0;
     const otherByComm = new Map<string, number>();
     let hadDupOther = false;
+    let hadBadInput = false;
     for (const rawLine of inputs) {
       const line = asRecord(rawLine);
-      if (!line) continue;
-      const comm = String(line.commodity ?? "");
-      const qty = Math.max(0, Number(line.units ?? 0));
+      if (!line) {
+        hadBadInput = true;
+        continue;
+      }
+      const comm = String(line.commodity ?? "").trim();
+      const rawQty = Number(line.units ?? 0);
+      if (!comm || !Number.isFinite(rawQty) || rawQty <= 0) {
+        hadBadInput = true;
+      }
+      const qty = Math.max(0, Number.isFinite(rawQty) ? rawQty : 0);
       if (comm === "structural_alloys") {
         alloysT += qty;
         alloyLines++;
@@ -468,7 +498,14 @@ export function repairHullLayupPack(
     const overMass = dryMassT > 0 && totalBulkT > Math.ceil(dryMassT * 1.05) + 2;
     const hasDupBulk = alloyLines > 1 || fittingLines > 1 || hadDupOther;
 
-    if (alloysT <= 0 || fittingsT <= 0 || Math.abs(currentShare - expectedShare) > 8 || overMass || hasDupBulk) {
+    if (
+      alloysT <= 0 ||
+      fittingsT <= 0 ||
+      Math.abs(currentShare - expectedShare) > 8 ||
+      overMass ||
+      hasDupBulk ||
+      hadBadInput
+    ) {
       const needsRebalance = alloysT <= 0 || fittingsT <= 0 || Math.abs(currentShare - expectedShare) > 8 || overMass;
       const targetTotal = overMass
         ? Math.max(4, Math.round(dryMassT * 0.92))

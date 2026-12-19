@@ -103,4 +103,48 @@ describe("auditGroundWeaponDef & normalizeGroundWeaponBounds", () => {
     expect(after.muzzleSpeedMps).toBe(0);
     expect(after.maxRangeM).toBe(2400);
   });
+
+  it("separates saturated max-range bands strictly, flags invalid delivery, and seeds missing ammunition", () => {
+    const saturatedDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.sat_gun", version: 1 },
+      entries: {
+        "tacsim.weapon.sat_gun": {
+          kind: "weapon",
+          def: {
+            label: "Saturated Plasma",
+            delivery: "plasma",
+            bands: [
+              { max_range_cm: 10_000_000, dispersion_mrad: 4 },
+              { max_range_cm: 10_000_000, dispersion_mrad: 6 },
+              { max_range_cm: 12_000_000, dispersion_mrad: 8 },
+            ],
+            cycle_ms: 10_000,
+            ammunition: "",
+            burst_rounds: 1,
+            muzzle_speed_cms: 100_000,
+            heat_per_shot: 0,
+          },
+        },
+      },
+    };
+    const entries = (saturatedDoc as Record<string, Record<string, Record<string, unknown>>>).entries;
+    const before = auditGroundWeaponDef(entries?.["tacsim.weapon.sat_gun"]?.def as JsonValue);
+    const codes = new Set(before.findings.map((f) => f.code));
+    expect(codes.has("INVALID_DELIVERY_KIND")).toBe(true);
+    expect(codes.has("MISSING_AMMUNITION_ID")).toBe(true);
+    expect(codes.has("BANDS_NOT_ASCENDING")).toBe(true);
+
+    const { doc: fixed, fixedCount } = normalizeGroundWeaponBounds(saturatedDoc, "tacsim.weapon.sat_gun");
+    expect(fixedCount).toBe(3);
+    const fixedDef = (fixed as Record<string, Record<string, Record<string, unknown>>>).entries?.[
+      "tacsim.weapon.sat_gun"
+    ]?.def as Record<string, unknown>;
+    const after = auditGroundWeaponDef(fixedDef as JsonValue);
+    expect(after.errorCount).toBe(0);
+    expect(fixedDef.delivery).toBe("direct");
+    expect(fixedDef.ammunition).toBe("tacsim.ammunition.he_105");
+    const ranges = (fixedDef.bands as Array<{ max_range_cm: number }>).map((b) => b.max_range_cm);
+    expect(ranges[0]! < ranges[1]! && ranges[1]! < ranges[2]!).toBe(true);
+    expect(ranges[2]!).toBeLessThanOrEqual(10_000_000);
+  });
 });

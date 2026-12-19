@@ -18,7 +18,10 @@ namespace TacSim.UI
         public int WeaponCount;
         public int SensorCount;
         public bool HasPrimarySight;
+        public bool HasEcm;
+        public bool HasEccm;
         public bool HasPowerPlant;
+        public bool HasCore;
         public double TotalHeatPerS;
         public double SalvoHeat;
         public double HeatMax;
@@ -29,6 +32,8 @@ namespace TacSim.UI
         public bool ThermallySustainable = true;
         public int MaxWeaponRangeM;
         public int MaxSightRangeM;
+        public int BlindFireMarginM;
+        public readonly List<string> ExpectedRequires = new List<string>();
         public readonly List<string> MissingRequires = new List<string>();
         public readonly List<string> UnusedRequires = new List<string>();
         public readonly List<StudioHardpointFinding> Findings = new List<StudioHardpointFinding>();
@@ -122,14 +127,18 @@ namespace TacSim.UI
             rep.HeatDissipationPerS = def.Double("heat_dissipation_per_s", 0.0);
 
             var expected = new HashSet<string>(StringComparer.Ordinal);
+            var seenCompIds = new HashSet<string>(StringComparer.Ordinal);
             var comps = def["components"].AsArray();
             int compCount = comps != null ? comps.Count : 0;
             for (int i = 0; i < compCount; i++)
             {
                 var c = comps[i];
                 if (!c.IsObject) continue;
-                string slotId = c.Str("id", $"slot_{i}");
+                string rawSlotId = c.Str("id", string.Empty).Trim();
+                string slotId = string.IsNullOrEmpty(rawSlotId) ? $"slot_{i}" : rawSlotId;
                 string sec = c.Str("section", string.Empty);
+                if (!string.IsNullOrEmpty(rawSlotId) && !seenCompIds.Add(rawSlotId))
+                    AddFinding(rep, "error", "DUPLICATE_COMPONENT_ID", $"Component id '{rawSlotId}' is declared more than once.");
                 if (sections.Count > 0 && !sections.Contains(sec))
                     AddFinding(rep, "error", "ORPHAN_COMPONENT_SECTION", $"Component '{slotId}' is mounted in unknown section '{sec}'.");
 
@@ -139,7 +148,9 @@ namespace TacSim.UI
                 if (kind == "weapon")
                 {
                     rep.WeaponCount++;
-                    string wRef = role.Str("weapon", string.Empty);
+                    string wRef = role.Str("weapon", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(wRef))
+                        AddFinding(rep, "error", "EMPTY_COMPONENT_REF", $"Weapon component '{slotId}' is missing a weapon reference id.");
                     if (Weapons.TryGetValue(wRef, out WeaponSpec ws))
                     {
                         expected.Add(ws.PackId);
@@ -152,7 +163,9 @@ namespace TacSim.UI
                 else if (kind == "sensor")
                 {
                     rep.SensorCount++;
-                    string sRef = role.Str("sensor", string.Empty);
+                    string sRef = role.Str("sensor", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(sRef))
+                        AddFinding(rep, "error", "EMPTY_COMPONENT_REF", $"Sensor component '{slotId}' is missing a sensor reference id.");
                     if (Sensors.TryGetValue(sRef, out SensorSpec ss))
                     {
                         expected.Add(ss.PackId);
@@ -162,17 +175,24 @@ namespace TacSim.UI
                             if (ss.SightRangeM > rep.MaxSightRangeM) rep.MaxSightRangeM = ss.SightRangeM;
                         }
                     }
+                    if (sRef == "tacsim.sensor.ecm_mk1") rep.HasEcm = true;
+                    if (sRef == "tacsim.sensor.eccm_mk1") rep.HasEccm = true;
                 }
                 else if (kind == "power")
                 {
                     rep.HasPowerPlant = true;
-                    string pRef = role.Str("plant", string.Empty);
+                    string pRef = role.Str("plant", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(pRef))
+                        AddFinding(rep, "error", "EMPTY_COMPONENT_REF", $"Power component '{slotId}' is missing a plant reference id.");
                     if (pRef.StartsWith("tacsim.plant.", StringComparison.Ordinal))
                         expected.Add("tacsim.pack.plants");
                 }
                 else if (kind == "core")
                 {
-                    string cRef = role.Str("core", string.Empty);
+                    rep.HasCore = true;
+                    string cRef = role.Str("core", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(cRef))
+                        AddFinding(rep, "error", "EMPTY_COMPONENT_REF", $"Core component '{slotId}' is missing a core reference id.");
                     if (cRef.StartsWith("tacsim.core.", StringComparison.Ordinal))
                         expected.Add("tacsim.pack.cores");
                 }
@@ -189,24 +209,42 @@ namespace TacSim.UI
                 }
             }
 
+            var managedPacks = new HashSet<string>(StringComparer.Ordinal)
+            {
+                "tacsim.pack.cores",
+                "tacsim.pack.plants",
+            };
+            foreach (var ws in Weapons.Values) managedPacks.Add(ws.PackId);
+            foreach (var ss in Sensors.Values) managedPacks.Add(ss.PackId);
+
             var expectedSorted = new List<string>(expected);
             expectedSorted.Sort(StringComparer.Ordinal);
             for (int i = 0; i < expectedSorted.Count; i++)
             {
+                rep.ExpectedRequires.Add(expectedSorted[i]);
                 if (!declared.Contains(expectedSorted[i]))
                     rep.MissingRequires.Add(expectedSorted[i]);
             }
 
+            foreach (var pid in declared)
+            {
+                if (managedPacks.Contains(pid) && !expected.Contains(pid))
+                    rep.UnusedRequires.Add(pid);
+            }
+            rep.UnusedRequires.Sort(StringComparer.Ordinal);
+
             if (rep.MissingRequires.Count > 0)
                 AddFinding(rep, "error", "MISSING_MANIFEST_REQUIRES", $"manifest.requires missing: {string.Join(", ", rep.MissingRequires)}.");
+            if (rep.UnusedRequires.Count > 0)
+                AddFinding(rep, "warning", "UNUSED_MANIFEST_REQUIRES", $"manifest.requires retains unmounted component pack(s): {string.Join(", ", rep.UnusedRequires)}.");
 
             rep.NetHeatPerS = Math.Round(rep.TotalHeatPerS - rep.HeatDissipationPerS, 2);
             rep.ThermallySustainable = rep.TotalHeatPerS <= 0.0 || rep.NetHeatPerS <= 0.0;
             rep.SustainableDutyPct = rep.TotalHeatPerS <= 0.0 || rep.HeatDissipationPerS >= rep.TotalHeatPerS
                 ? 100
-                : Math.Max(0, (int)Math.Round((rep.HeatDissipationPerS / rep.TotalHeatPerS) * 100.0));
+                : Math.Max(0, (int)Math.Round((rep.HeatDissipationPerS / rep.TotalHeatPerS) * 100.0, MidpointRounding.AwayFromZero));
             if (rep.TotalHeatPerS > 0.0 && rep.NetHeatPerS > 0.0)
-                rep.SecondsToOverheat = rep.HeatMax <= 0.0 ? 0 : (int)Math.Round(rep.HeatMax / rep.NetHeatPerS);
+                rep.SecondsToOverheat = rep.HeatMax <= 0.0 ? 0 : (int)Math.Round(rep.HeatMax / rep.NetHeatPerS, MidpointRounding.AwayFromZero);
 
             if (rep.TotalHeatPerS > 0.0 && (rep.HeatMax <= 0.0 || rep.HeatDissipationPerS <= 0.0))
                 AddFinding(rep, "error", "MISSING_THERMAL_SINK", "Mounted energy weapons generate heat without a configured thermal sink.");
@@ -218,27 +256,49 @@ namespace TacSim.UI
             if (!rep.HasPowerPlant && compCount > 0)
                 AddFinding(rep, "warning", "MISSING_POWER_PLANT", "Unit has components without a power plant.");
 
+            rep.BlindFireMarginM = Math.Max(0, rep.MaxWeaponRangeM - rep.MaxSightRangeM);
             rep.ReadinessScore = Math.Max(0, 100 - rep.ErrorCount * 20 - rep.WarningCount * 8);
             return rep;
         }
 
         public static JsonNode SyncManifestRequires(JsonNode doc, out int addedCount)
         {
+            return SyncManifestRequires(doc, out addedCount, out _);
+        }
+
+        public static JsonNode SyncManifestRequires(JsonNode doc, out int addedCount, out int removedCount)
+        {
             addedCount = 0;
+            removedCount = 0;
             var rep = Analyze(doc);
-            if (rep.MissingRequires.Count == 0 || doc == null || !doc.IsObject) return doc;
+            if ((rep.MissingRequires.Count == 0 && rep.UnusedRequires.Count == 0) || doc == null || !doc.IsObject) return doc;
             var next = doc.Clone();
             if (!next["manifest"].IsObject) next["manifest"] = JsonNode.NewObject();
-            if (!next["manifest"]["requires"].IsArray) next["manifest"]["requires"] = JsonNode.NewArray();
-            var reqs = next["manifest"]["requires"].AsArray();
+            var unusedSet = new HashSet<string>(rep.UnusedRequires, StringComparer.Ordinal);
+            var existing = next["manifest"]["requires"].AsArray();
+            var filtered = JsonNode.NewArray();
+            if (existing != null)
+            {
+                for (int i = 0; i < existing.Count; i++)
+                {
+                    string id = existing[i].IsObject ? existing[i].Str("id", string.Empty) : string.Empty;
+                    if (!string.IsNullOrEmpty(id) && unusedSet.Contains(id))
+                    {
+                        removedCount++;
+                        continue;
+                    }
+                    filtered.Add(existing[i]);
+                }
+            }
             for (int i = 0; i < rep.MissingRequires.Count; i++)
             {
                 var item = JsonNode.NewObject();
                 item["id"] = JsonNode.FromString(rep.MissingRequires[i]);
                 item["version"] = JsonNode.FromLong(1L);
-                reqs.Add(item);
+                filtered.Add(item);
                 addedCount++;
             }
+            next["manifest"]["requires"] = filtered;
             return next;
         }
 
