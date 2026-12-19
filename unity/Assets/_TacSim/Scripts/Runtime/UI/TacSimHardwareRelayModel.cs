@@ -101,6 +101,20 @@ namespace TacSim.UI
         public const string ForbiddenDieChainGood = "tacsim.electronics";
         public const long RequiredTankMinor = 10000000L;
         public const long RequiredFittingMinor = 10000L;
+        public const long MaxFinishedMinor = 10000000000L;
+        public const int MinIntegrationPermille = 1;
+        public const int MaxIntegrationPermille = 999;
+        public const int MaxHardwareRecipeWorkUnits = 167;
+        private static readonly HashSet<string> KnownHardwareProcesses = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "integrate", "refit", "ungovern"
+        };
+        public const int MaxRelayNodes = 32;
+        public const int MaxRelayPairs = 64;
+        public const int MaxRelayCoverage = 64;
+        public const double MaxRelayCapacity = 1000000.0;
+        public const int MaxRelayOperatorChars = 80;
+        public const int MaxRelayLabelChars = 128;
 
         public static StudioGovernedHardwareReport AnalyzeGovernedHardware(
             JsonNode def,
@@ -153,8 +167,19 @@ namespace TacSim.UI
                 tier.CorePctOfTank = report.TankPriceCr > 0.0
                     ? Math.Round((tier.CorePriceCr / report.TankPriceCr) * 100.0, 1, MidpointRounding.AwayFromZero)
                     : 0.0;
-                tier.IntegrationFeeCr = Math.Round((tier.CorePriceCr * report.IntegrationPermille) / 1000.0, 2, MidpointRounding.AwayFromZero);
+                // Matches Rust `CorePrices::integration_minor`: integer floor division `(finished_minor * integration_permille) / 1000`.
+                long integrationMinor = (coreMinor[i] > 0L && report.IntegrationPermille > 0)
+                    ? (coreMinor[i] * report.IntegrationPermille) / 1000L
+                    : 0L;
+                long dieMinor = coreMinor[i] - integrationMinor;
+                tier.IntegrationFeeCr = Math.Round(integrationMinor / divisor, 2, MidpointRounding.AwayFromZero);
                 tier.MonthlyCapValueCr = Math.Round(tier.MonthlyDies * tier.CorePriceCr, 0, MidpointRounding.AwayFromZero);
+                if (coreMinor[i] < 1L || coreMinor[i] > MaxFinishedMinor)
+                    report.Warnings.Add($"{ClassLabels[i]} core_minor ({coreMinor[i]}) must lie in 1..{MaxFinishedMinor}.");
+                else if (report.IntegrationPermille >= MinIntegrationPermille &&
+                         report.IntegrationPermille <= MaxIntegrationPermille &&
+                         (integrationMinor < 1L || dieMinor < 1L))
+                    report.Warnings.Add($"{ClassLabels[i]} core_minor ({coreMinor[i]}) splits below 1 minor unit at {report.IntegrationPermille} permille.");
 
                 double matCost = 0.0;
                 bool hasInvalidLine = false;
@@ -245,9 +270,9 @@ namespace TacSim.UI
             {
                 report.Warnings.Add("Monthly die quotas increase on a higher hardware class.");
             }
-            if (report.IntegrationPermille < 0 || report.IntegrationPermille > 1000)
+            if (report.IntegrationPermille < MinIntegrationPermille || report.IntegrationPermille > MaxIntegrationPermille)
             {
-                report.Warnings.Add($"Integration markup ({report.IntegrationPermille} permille) must lie in 0..1000.");
+                report.Warnings.Add($"Integration markup ({report.IntegrationPermille} permille) must lie in {MinIntegrationPermille}..{MaxIntegrationPermille}.");
             }
 
             return report;
@@ -264,8 +289,12 @@ namespace TacSim.UI
             double baseU = Math.Max(1.0, res.WorkUnits[0]);
             res.ScaleClass2 = Math.Round(res.WorkUnits[1] / baseU, 2, MidpointRounding.AwayFromZero);
             res.ScaleClass3 = Math.Round(res.WorkUnits[2] / baseU, 2, MidpointRounding.AwayFromZero);
+            if (!KnownHardwareProcesses.Contains(res.Process))
+                res.Warnings.Add($"Unknown hardware process \"{res.Process}\" (expected integrate, refit, ungovern).");
             if (res.WorkUnits[0] <= 0 || res.WorkUnits[1] <= 0 || res.WorkUnits[2] <= 0)
                 res.Warnings.Add("Every hardware class should require at least 1 work unit.");
+            if (res.WorkUnits[0] > MaxHardwareRecipeWorkUnits || res.WorkUnits[1] > MaxHardwareRecipeWorkUnits || res.WorkUnits[2] > MaxHardwareRecipeWorkUnits)
+                res.Warnings.Add($"Hardware recipe work units exceed loader max {MaxHardwareRecipeWorkUnits} (weekly cycle).");
             if (res.WorkUnits[1] < res.WorkUnits[0] || res.WorkUnits[2] < res.WorkUnits[1])
                 res.Warnings.Add("Work units decrease on a higher hardware class.");
             return res;
@@ -286,8 +315,10 @@ namespace TacSim.UI
             long[] cur = ReadThreeLongs(def[field], 1L, 2L, 4L);
             if (field == "monthly_dies")
                 cur[classIndex] = Math.Max(1L, Math.Min(MaxMonthlyDies, nextValue));
+            else if (field == "work_units")
+                cur[classIndex] = Math.Max(1L, Math.Min(MaxHardwareRecipeWorkUnits, nextValue));
             else
-                cur[classIndex] = Math.Max(1L, nextValue);
+                cur[classIndex] = Math.Max(1L, Math.Min(MaxFinishedMinor, nextValue));
             var arr = JsonNode.NewArray();
             for (int i = 0; i < 3; i++) arr.Add(JsonNode.FromLong(cur[i]));
             def[field] = arr;
@@ -398,7 +429,12 @@ namespace TacSim.UI
             if (kind == "hardware_recipe")
             {
                 long[] rawWu = ReadThreeLongs(def["work_units"], 1L, 2L, 4L);
-                long[] nextWu = { Math.Max(1L, rawWu[0]), Math.Max(1L, rawWu[1]), Math.Max(1L, rawWu[2]) };
+                long[] nextWu =
+                {
+                    Math.Max(1L, Math.Min(MaxHardwareRecipeWorkUnits, rawWu[0])),
+                    Math.Max(1L, Math.Min(MaxHardwareRecipeWorkUnits, rawWu[1])),
+                    Math.Max(1L, Math.Min(MaxHardwareRecipeWorkUnits, rawWu[2])),
+                };
                 if (nextWu[1] < nextWu[0]) nextWu[1] = nextWu[0];
                 if (nextWu[2] < nextWu[1]) nextWu[2] = nextWu[1];
                 if (nextWu[0] != rawWu[0] || nextWu[1] != rawWu[1] || nextWu[2] != rawWu[2])
@@ -444,7 +480,7 @@ namespace TacSim.UI
             }
 
             int rawPerm = def.Int("integration_permille", 100);
-            int clampedPerm = Math.Max(0, Math.Min(1000, rawPerm));
+            int clampedPerm = Math.Max(MinIntegrationPermille, Math.Min(MaxIntegrationPermille, rawPerm));
             if (clampedPerm != rawPerm)
             {
                 defObj["integration_permille"] = JsonNode.FromLong(clampedPerm);
@@ -525,14 +561,21 @@ namespace TacSim.UI
             }
 
             long[] rawCores = ReadThreeLongs(def["core_minor"], 300000L, 800000L, 2500000L);
-            long[] nextCores = { Math.Max(100L, rawCores[0]), Math.Max(100L, rawCores[1]), Math.Max(100L, rawCores[2]) };
+            long[] nextCores =
+            {
+                Math.Max(100L, Math.Min(MaxFinishedMinor, rawCores[0])),
+                Math.Max(100L, Math.Min(MaxFinishedMinor, rawCores[1])),
+                Math.Max(100L, Math.Min(MaxFinishedMinor, rawCores[2])),
+            };
+            long minForSplit = (1000L + clampedPerm - 1L) / Math.Max(1, clampedPerm);
             for (int i = 0; i < 3; i++)
             {
                 long minForMargin = (long)Math.Ceiling(matCostsCr[i] * 1.2 * divisor);
-                if (nextCores[i] < minForMargin) nextCores[i] = minForMargin;
+                if (nextCores[i] < minForMargin) nextCores[i] = Math.Min(MaxFinishedMinor, minForMargin);
+                if (nextCores[i] < minForSplit) nextCores[i] = Math.Min(MaxFinishedMinor, minForSplit);
             }
-            if (nextCores[1] <= nextCores[0]) nextCores[1] = nextCores[0] + Math.Max(10000L, (long)Math.Round(nextCores[0] * 0.5, MidpointRounding.AwayFromZero));
-            if (nextCores[2] <= nextCores[1]) nextCores[2] = nextCores[1] + Math.Max(10000L, (long)Math.Round(nextCores[1] * 0.5, MidpointRounding.AwayFromZero));
+            if (nextCores[1] <= nextCores[0]) nextCores[1] = Math.Min(MaxFinishedMinor, nextCores[0] + Math.Max(10000L, (long)Math.Round(nextCores[0] * 0.5, MidpointRounding.AwayFromZero)));
+            if (nextCores[2] <= nextCores[1]) nextCores[2] = Math.Min(MaxFinishedMinor, nextCores[1] + Math.Max(10000L, (long)Math.Round(nextCores[1] * 0.5, MidpointRounding.AwayFromZero)));
             if (nextCores[0] != rawCores[0] || nextCores[1] != rawCores[1] || nextCores[2] != rawCores[2])
             {
                 var arr = JsonNode.NewArray();
@@ -569,7 +612,15 @@ namespace TacSim.UI
                 adj[nodeIds[i]] = new HashSet<string>(StringComparer.Ordinal);
             }
 
+            if (string.IsNullOrWhiteSpace(report.OperatorName) || report.OperatorName.Length > MaxRelayOperatorChars)
+                report.Warnings.Add($"Relay operator_name must be 1..{MaxRelayOperatorChars} chars.");
+            if (nodeIds.Count > MaxRelayNodes)
+                report.Warnings.Add($"Relay network defines {nodeIds.Count} nodes (loader max {MaxRelayNodes}).");
+            if (pairsObj != null && pairsObj.Count > MaxRelayPairs)
+                report.Warnings.Add($"Relay network defines {pairsObj.Count} pairs (loader max {MaxRelayPairs}).");
+
             var seenPairKeys = new HashSet<string>(StringComparer.Ordinal);
+            var seenHalfIds = new HashSet<string>(StringComparer.Ordinal);
             if (pairsObj != null)
             {
                 foreach (var kv in pairsObj)
@@ -579,6 +630,12 @@ namespace TacSim.UI
                     double cap = Math.Max(0.0, p.Double("capacity_units_per_ic_second", 0.0));
                     string policy = p.Str("class_policy", "exchange");
                     var halves = p["halves"].AsArray();
+                    string halfAId = halves != null && halves.Count > 0 ? halves[0].Str("id", string.Empty).Trim() : string.Empty;
+                    string halfBId = halves != null && halves.Count > 1 ? halves[1].Str("id", string.Empty).Trim() : string.Empty;
+                    if (!string.IsNullOrEmpty(halfAId) && !seenHalfIds.Add(halfAId))
+                        report.Warnings.Add($"Relay pair \"{kv.Key}\" reuses half identity \"{halfAId}\".");
+                    if (!string.IsNullOrEmpty(halfBId) && !seenHalfIds.Add(halfBId))
+                        report.Warnings.Add($"Relay pair \"{kv.Key}\" reuses half identity \"{halfBId}\".");
                     string nodeA = halves != null && halves.Count > 0 ? halves[0].Str("node", string.Empty) : string.Empty;
                     string nodeB = halves != null && halves.Count > 1 ? halves[1].Str("node", string.Empty) : string.Empty;
                     bool selfLoop = !string.IsNullOrEmpty(nodeA) && string.Equals(nodeA, nodeB, StringComparison.Ordinal);
@@ -610,6 +667,7 @@ namespace TacSim.UI
                         bw[nodeB] += cap;
                     }
                     if (cap <= 0.0) report.Warnings.Add($"Relay pair \"{kv.Key}\" has zero bandwidth.");
+                    else if (cap > MaxRelayCapacity) report.Warnings.Add($"Relay pair \"{kv.Key}\" capacity ({cap:0}) exceeds loader max {MaxRelayCapacity:0}.");
                     if (!broken) report.TotalBandwidth += cap;
                     report.Links.Add(new StudioRelayTopologyLink
                     {
@@ -649,6 +707,11 @@ namespace TacSim.UI
                 }
                 var cov = raw["coverage"].AsArray();
                 int covCount = cov != null ? cov.Count : 0;
+                string nodeLabel = raw.Str("label", id);
+                if (string.IsNullOrWhiteSpace(nodeLabel) || nodeLabel.Length > MaxRelayLabelChars)
+                    report.Warnings.Add($"Relay node \"{id}\" label must be 1..{MaxRelayLabelChars} chars.");
+                if (covCount > MaxRelayCoverage)
+                    report.Warnings.Add($"Relay node \"{id}\" lists {covCount} covered rooms (loader max {MaxRelayCoverage}).");
                 if (cov != null)
                 {
                     for (int c = 0; c < cov.Count; c++)

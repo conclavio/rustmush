@@ -148,7 +148,7 @@ namespace TacSim.UI
                     }
                     else if (!nodeCovered.Contains(RoomKey(placePack, placeEntry)))
                     {
-                        AddFinding(rep, "warning", "PLACE_NOT_IN_COVERAGE", nodeId, placePack, placeEntry,
+                        AddFinding(rep, "error", "PLACE_NOT_IN_COVERAGE", nodeId, placePack, placeEntry,
                             $"Node \"{nodeId}\" host room \"{placePack}/{placeEntry}\" is missing from coverage.");
                     }
                 }

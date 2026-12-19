@@ -39,17 +39,22 @@ namespace TacSim.UI
 
     public static class TacSimIndustryAuditModel
     {
+        public const int MaxRecipeLines = 16;
+        public const long MaxRecipeUnits = 1000000000L;
+
         private sealed class EvalRow
         {
             public string Id;
             public string Label;
             public readonly List<string> Requires = new List<string>();
-            public int RawWorkUnits;
+            public long RawWorkUnits;
             public int WorkUnits;
             public string OutputLots;
             public readonly List<string> DuplicateIo = new List<string>();
             public readonly List<string> NonPositiveUnitComms = new List<string>();
+            public readonly List<string> OverMaxUnitComms = new List<string>();
             public readonly List<string> SelfCycleComms = new List<string>();
+            public bool OutputsKit;
             public double GrossMarginCr;
             public double MarginPct;
             public double CrPerHour;
@@ -86,6 +91,20 @@ namespace TacSim.UI
             }
         }
 
+        private static void CollectOverMaxUnits(JsonNode arrNode, List<string> badOut)
+        {
+            var arr = arrNode.AsArray();
+            if (arr == null) return;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                if (!arr[i].IsObject) continue;
+                string comm = arr[i].Str("commodity", string.Empty).Trim();
+                double units = arr[i].Double("units", 0.0);
+                if (!string.IsNullOrEmpty(comm) && units > MaxRecipeUnits && !badOut.Contains(comm))
+                    badOut.Add(comm);
+            }
+        }
+
         private static void CollectSelfCycle(JsonNode inputsNode, JsonNode outputsNode, List<string> overlapOut)
         {
             var ins = inputsNode.AsArray();
@@ -113,6 +132,20 @@ namespace TacSim.UI
             var entries = doc != null && doc.IsObject ? doc["entries"].AsObject() : null;
             if (entries == null) return rep;
 
+            var goodLookup = new Dictionary<string, StudioGoodEntry>(StringComparer.Ordinal);
+            if (goods != null)
+            {
+                for (int i = 0; i < goods.Count; i++)
+                    goodLookup[goods[i].Id] = goods[i];
+            }
+
+            bool IsKitCommodity(string cid)
+            {
+                if (cid.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal)) return true;
+                return goodLookup.TryGetValue(cid, out var meta) &&
+                       string.Equals(meta.GoodClass, "kit", StringComparison.Ordinal);
+            }
+
             var evals = new List<EvalRow>();
             foreach (var kv in entries)
             {
@@ -120,15 +153,25 @@ namespace TacSim.UI
                 var def = kv.Value["def"];
                 var econ = TacSimComponentStudioModel.ComputeRecipeEconomics(def, goods);
                 string rawLabel = def.Str("label", string.Empty);
+                bool outputsKit = false;
+                for (int oi = 0; oi < econ.Outputs.Count; oi++)
+                {
+                    if (IsKitCommodity(econ.Outputs[oi].Commodity))
+                    {
+                        outputsKit = true;
+                        break;
+                    }
+                }
                 var row = new EvalRow
                 {
                     Id = kv.Key,
                     Label = !string.IsNullOrEmpty(rawLabel) ? rawLabel : kv.Key,
-                    RawWorkUnits = def.Int("work_units", 0),
+                    RawWorkUnits = def.Long("work_units", 0L),
                     WorkUnits = econ.WorkUnits,
                     OutputLots = def["output_lots"] != null && def["output_lots"].Kind == JsonKind.String
                         ? def.Str("output_lots", string.Empty)
                         : null,
+                    OutputsKit = outputsKit,
                     GrossMarginCr = econ.GrossMarginCr,
                     MarginPct = econ.MarginPct,
                     CrPerHour = econ.ValuePerWorkUnitCr,
@@ -140,6 +183,8 @@ namespace TacSim.UI
                 CollectDuplicateCommodities(def["outputs"], row.DuplicateIo);
                 CollectNonPositiveUnits(def["inputs"], row.NonPositiveUnitComms);
                 CollectNonPositiveUnits(def["outputs"], row.NonPositiveUnitComms);
+                CollectOverMaxUnits(def["inputs"], row.OverMaxUnitComms);
+                CollectOverMaxUnits(def["outputs"], row.OverMaxUnitComms);
                 CollectSelfCycle(def["inputs"], def["outputs"], row.SelfCycleComms);
                 var reqs = def["requires"].AsArray();
                 if (reqs != null)
@@ -160,7 +205,7 @@ namespace TacSim.UI
             var posRates = new List<double>();
             for (int i = 0; i < evals.Count; i++)
             {
-                if (evals[i].UnknownCount == 0 && evals[i].CrPerHour > 0.0)
+                if (!evals[i].OutputsKit && evals[i].UnknownCount == 0 && evals[i].CrPerHour > 0.0)
                     posRates.Add(evals[i].CrPerHour);
             }
             posRates.Sort();
@@ -194,10 +239,20 @@ namespace TacSim.UI
                     errors++;
                     rep.Findings.Add(new StudioIndustryFinding { Severity = "error", Code = "EMPTY_RECIPE_IO", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} missing inputs or outputs." });
                 }
-                if (ev.RawWorkUnits <= 0)
+                if (ev.InputCount > MaxRecipeLines || ev.OutputCount > MaxRecipeLines)
+                {
+                    errors++;
+                    rep.Findings.Add(new StudioIndustryFinding { Severity = "error", Code = "TOO_MANY_RECIPE_LINES", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} exceeds loader limit of {MaxRecipeLines} lines per side." });
+                }
+                if (ev.RawWorkUnits <= 0L)
                 {
                     errors++;
                     rep.Findings.Add(new StudioIndustryFinding { Severity = "error", Code = "NON_POSITIVE_WORK_UNITS", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} has non-positive work_units ({ev.RawWorkUnits})." });
+                }
+                else if (ev.RawWorkUnits > MaxRecipeUnits)
+                {
+                    errors++;
+                    rep.Findings.Add(new StudioIndustryFinding { Severity = "error", Code = "WORK_UNITS_EXCEEDS_MAX", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} work_units ({ev.RawWorkUnits}) exceeds loader max {MaxRecipeUnits}." });
                 }
                 if (ev.DuplicateIo.Count > 0)
                 {
@@ -209,6 +264,11 @@ namespace TacSim.UI
                     errors++;
                     rep.Findings.Add(new StudioIndustryFinding { Severity = "error", Code = "NON_POSITIVE_IO_UNITS", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} has non-positive units on: {string.Join(", ", ev.NonPositiveUnitComms)}." });
                 }
+                if (ev.OverMaxUnitComms.Count > 0)
+                {
+                    errors++;
+                    rep.Findings.Add(new StudioIndustryFinding { Severity = "error", Code = "IO_UNITS_EXCEEDS_MAX", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} exceeds loader max {MaxRecipeUnits} units on: {string.Join(", ", ev.OverMaxUnitComms)}." });
+                }
                 if (ev.SelfCycleComms.Count > 0)
                 {
                     warnings++;
@@ -216,8 +276,8 @@ namespace TacSim.UI
                 }
                 if (ev.OutputLots != null && ev.OutputLots != "pooled" && ev.OutputLots != "each")
                 {
-                    warnings++;
-                    rep.Findings.Add(new StudioIndustryFinding { Severity = "warning", Code = "INVALID_OUTPUT_LOTS", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} has invalid output_lots \"{ev.OutputLots}\"." });
+                    errors++;
+                    rep.Findings.Add(new StudioIndustryFinding { Severity = "error", Code = "INVALID_OUTPUT_LOTS", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} has invalid output_lots \"{ev.OutputLots}\"." });
                 }
                 if (ev.Requires.Count == 0)
                 {
@@ -229,13 +289,13 @@ namespace TacSim.UI
                     warnings++;
                     rep.Findings.Add(new StudioIndustryFinding { Severity = "warning", Code = "UNPRICED_COMMODITY", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} references unpriced commodity." });
                 }
-                if (hasGoods && ev.UnknownCount == 0 && ev.GrossMarginCr < 0.0)
+                if (!ev.OutputsKit && hasGoods && ev.UnknownCount == 0 && ev.GrossMarginCr < 0.0)
                 {
                     rep.UnderwaterCount++;
-                    errors++;
-                    rep.Findings.Add(new StudioIndustryFinding { Severity = "error", Code = "UNDERWATER_RECIPE", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} runs underwater ({ev.GrossMarginCr:0.##} cr)." });
+                    warnings++;
+                    rep.Findings.Add(new StudioIndustryFinding { Severity = "warning", Code = "UNDERWATER_RECIPE", RecipeId = ev.Id, Label = ev.Label, Message = $"{ev.Label} runs underwater at global reference prices ({ev.GrossMarginCr:0.##} cr)." });
                 }
-                else if (hasGoods && ev.UnknownCount == 0 && ev.CrPerHour > outlierCap)
+                else if (!ev.OutputsKit && hasGoods && ev.UnknownCount == 0 && ev.CrPerHour > outlierCap)
                 {
                     rep.OutlierCount++;
                     warnings++;
@@ -285,17 +345,17 @@ namespace TacSim.UI
             commodities = new List<string>();
             var arr = arrNode.AsArray();
             if (arr == null) return false;
-            var sums = new Dictionary<string, int>(StringComparer.Ordinal);
+            var sums = new Dictionary<string, long>(StringComparer.Ordinal);
             bool changed = false;
             for (int i = 0; i < arr.Count; i++)
             {
                 if (!arr[i].IsObject) { changed = true; continue; }
                 string comm = arr[i].Str("commodity", string.Empty).Trim();
-                int rawU = arr[i].Int("units", 0);
-                int clampedU = Math.Max(1, rawU);
+                long rawU = arr[i].Long("units", 0L);
+                long clampedU = Math.Max(1L, Math.Min(MaxRecipeUnits, rawU));
                 if (string.IsNullOrEmpty(comm)) { changed = true; continue; }
                 if (clampedU != rawU) changed = true;
-                if (sums.ContainsKey(comm)) { changed = true; sums[comm] += clampedU; }
+                if (sums.ContainsKey(comm)) { changed = true; sums[comm] = Math.Min(MaxRecipeUnits, sums[comm] + clampedU); }
                 else { commodities.Add(comm); sums[comm] = clampedU; }
             }
             for (int i = 0; i < commodities.Count; i++)
@@ -374,12 +434,16 @@ namespace TacSim.UI
                     fixedCount++;
                 }
 
-                int rawWu = def.Int("work_units", 0);
-                if (rawWu <= 0 || outlierIds.Contains(kv.Key))
+                long rawWu = def.Long("work_units", 0L);
+                if (rawWu <= 0L || rawWu > MaxRecipeUnits || outlierIds.Contains(kv.Key))
                 {
                     var econ = TacSimComponentStudioModel.ComputeRecipeEconomics(def, goods);
                     double baseVal = econ.GrossMarginCr > 0.0 ? econ.GrossMarginCr : econ.OutputValueCr;
-                    int nextWu = baseVal > 0.0 ? Math.Max(1, (int)Math.Round(baseVal / Math.Max(10.0, targetCrPerHour), MidpointRounding.AwayFromZero)) : 1;
+                    long nextWu = rawWu > MaxRecipeUnits && !outlierIds.Contains(kv.Key)
+                        ? MaxRecipeUnits
+                        : (baseVal > 0.0
+                            ? Math.Max(1L, Math.Min(MaxRecipeUnits, (long)Math.Round(baseVal / Math.Max(10.0, targetCrPerHour), MidpointRounding.AwayFromZero)))
+                            : 1L);
                     if (nextWu != rawWu)
                     {
                         defObj["work_units"] = JsonNode.FromLong(nextWu);

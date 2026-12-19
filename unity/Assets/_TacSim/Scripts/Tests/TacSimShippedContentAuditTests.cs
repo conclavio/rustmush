@@ -216,5 +216,128 @@ namespace TacSim.Tests
             foreach (string file in Directory.GetFiles(Path.Combine(root, "crates", "mush-pixel", "looks"), "*.json"))
                 Assert.AreEqual(0, TacSimLookSilhouetteAuditModel.Audit(ReadJson(file)).ErrorCount, Path.GetFileName(file));
         }
+
+        [Test]
+        public void IndustryWorkshopCabHardwareAndRelayPacks_AllShippedPacksZeroErrors()
+        {
+            string root = FindRepoRoot();
+            string contentDir = Path.Combine(root, "crates", "tacsim", "content");
+
+            // Load shipped goods catalog
+            var goodsDoc = ReadJson(Path.Combine(contentDir, "market", "goods.json"));
+            var goods = new List<StudioGoodEntry>();
+            var rawGoods = goodsDoc["goods"].AsArray();
+            for (int i = 0; i < rawGoods.Count; i++)
+            {
+                var g = rawGoods[i];
+                goods.Add(new StudioGoodEntry
+                {
+                    Id = g.Str("id", string.Empty),
+                    Label = g.Str("label", string.Empty),
+                    GoodClass = g.Str("class", string.Empty),
+                    Stowage = g.Str("stowage", "stow.bulk"),
+                    ReferenceMajor = g.Double("reference_major", 0.0),
+                });
+            }
+
+            // Industry recipes, hulls, and relay manufacture
+            string[] recipePacks =
+            {
+                Path.Combine(contentDir, "industry", "recipes-v2.json"),
+                Path.Combine(contentDir, "industry", "hulls-v2.json"),
+                Path.Combine(contentDir, "relays", "manufacture-v1.json"),
+            };
+            for (int i = 0; i < recipePacks.Length; i++)
+            {
+                var doc = ReadJson(recipePacks[i]);
+                var audit = TacSimIndustryAuditModel.Audit(doc, goods);
+                Assert.Greater(audit.RecipeCount, 0, Path.GetFileName(recipePacks[i]));
+                Assert.AreEqual(0, audit.ErrorCount, Path.GetFileName(recipePacks[i]));
+
+                var dag = TacSimSupplyChainModel.Build(doc, goods);
+                Assert.AreEqual(audit.RecipeCount, dag.Recipes.Count, Path.GetFileName(recipePacks[i]));
+                if (recipePacks[i].EndsWith("hulls-v2.json", StringComparison.Ordinal))
+                {
+                    Assert.AreEqual(0, dag.UnderwaterRecipeIds.Count);
+                    Assert.AreEqual(0, audit.UnderwaterCount);
+                }
+            }
+
+            // Workshop tariff
+            var tariffDoc = ReadJson(Path.Combine(contentDir, "market", "workshop_tariff.json"));
+            var tariffAudit = TacSimWorkshopCabAuditModel.AuditWorkshopTariff(tariffDoc);
+            Assert.AreEqual(0, tariffAudit.ErrorCount);
+            Assert.IsFalse(tariffAudit.ExceedsBayCeiling);
+            Assert.AreEqual(800.0, tariffAudit.RefitMaxCr, 0.01);
+            TacSimWorkshopCabAuditModel.ClampTariffToBayCeiling(tariffDoc, out int tariffFixes);
+            Assert.AreEqual(0, tariffFixes);
+
+            // Cab templates against every real shipped unit
+            var units = new List<StudioUnitCatalogEntry>();
+            foreach (string file in Directory.GetFiles(Path.Combine(contentDir, "units"), "*.json"))
+            {
+                var doc = ReadJson(file);
+                foreach (var kv in doc["entries"].AsObject())
+                {
+                    var def = kv.Value["def"];
+                    bool isShip = def["logistics"].IsObject && def["logistics"]["drive"].IsObject;
+                    units.Add(new StudioUnitCatalogEntry { UnitId = kv.Key, IsShip = isShip });
+                    break;
+                }
+            }
+            var cabDoc = ReadJson(Path.Combine(contentDir, "industry", "cab_templates.json"));
+            var cabAudit = TacSimWorkshopCabAuditModel.AuditCabTemplates(cabDoc, units);
+            Assert.AreEqual(2, cabAudit.TemplateCount);
+            Assert.AreEqual(9, cabAudit.CoveredUnitCount);
+            Assert.AreEqual(0, cabAudit.ErrorCount);
+            Assert.AreEqual(0, cabAudit.UncoveredGroundUnits.Count);
+
+            // Governed hardware catalogue + recipes
+            var hwDoc = ReadJson(Path.Combine(contentDir, "hardware", "governed_hardware.json"));
+            var hwRep = TacSimHardwareRelayModel.AnalyzeGovernedHardware(hwDoc["entries"]["tacsim.hardware.catalogue"]["def"], goods);
+            Assert.AreEqual(3, hwRep.Tiers.Count);
+            Assert.AreEqual(100000.0, hwRep.TankPriceCr, 0.01);
+            Assert.AreEqual(0, hwRep.Warnings.Count);
+            foreach (var kv in hwDoc["entries"].AsObject())
+            {
+                if (kv.Value.Str("kind", string.Empty) != "hardware_recipe") continue;
+                var rRep = TacSimHardwareRelayModel.AnalyzeHardwareRecipe(kv.Value["def"]);
+                Assert.AreEqual(0, rRep.Warnings.Count, kv.Key);
+            }
+
+            // Relay network topology & station room coverage against all shipped neighborhoods
+            var relayPack = ReadJson(Path.Combine(contentDir, "relays", "luna_ceres.json"));
+            var relayDef = relayPack["entries"]["network"]["def"];
+            var netRep = TacSimHardwareRelayModel.AnalyzeRelayNetwork(relayDef);
+            Assert.AreEqual(5, netRep.Nodes.Count);
+            Assert.AreEqual(4, netRep.Links.Count);
+            Assert.AreEqual(32.0, netRep.TotalBandwidth, 0.01);
+            Assert.AreEqual("malapert", netRep.SinglePointOfFailureNode);
+            Assert.AreEqual(0, netRep.Warnings.FindAll(w => !w.Contains("single point of failure")).Count);
+
+            var stations = new List<StudioStationEntry>();
+            foreach (string file in Directory.GetFiles(Path.Combine(contentDir, "atlas"), "neighborhood.*.json"))
+            {
+                var doc = ReadJson(file);
+                var st = new StudioStationEntry
+                {
+                    PackId = doc["manifest"].Str("id", string.Empty),
+                    Version = doc["manifest"].Int("version", 1),
+                };
+                foreach (var kv in doc["entries"].AsObject())
+                {
+                    if (kv.Value.Str("kind", string.Empty) == "room")
+                        st.Rooms.Add(new StudioRoomEntry { Id = kv.Key, Name = kv.Value["def"].Str("name", kv.Key) });
+                }
+                stations.Add(st);
+            }
+            var covRep = TacSimRelayCoverageAuditModel.Audit(relayDef, stations);
+            Assert.AreEqual(8, covRep.AuditedStationCount);
+            Assert.AreEqual(0, covRep.ErrorCount);
+            Assert.AreEqual(0, covRep.WarningCount);
+            Assert.AreEqual(100, covRep.CoverageScore);
+            TacSimRelayCoverageAuditModel.SyncCoverage(relayPack, stations, out int covFixes);
+            Assert.AreEqual(0, covFixes);
+        }
     }
 }

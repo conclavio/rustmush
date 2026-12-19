@@ -70,6 +70,13 @@ namespace TacSim.UI
                     goodLookup[goodsCatalog[i].Id] = goodsCatalog[i];
             }
 
+            bool IsKitCommodity(string cid)
+            {
+                if (cid.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal)) return true;
+                return goodLookup.TryGetValue(cid, out var meta) &&
+                       string.Equals(meta.GoodClass, "kit", StringComparison.Ordinal);
+            }
+
             var commMap = new Dictionary<string, StudioSupplyCommodityNode>(StringComparer.Ordinal);
             var unpricedSet = new HashSet<string>(StringComparer.Ordinal);
 
@@ -90,9 +97,6 @@ namespace TacSim.UI
             }
 
             var entriesObj = doc["entries"].AsObject();
-            double marginSum = 0.0;
-            int pricedCount = 0;
-            double bestMargin = double.NegativeInfinity;
 
             foreach (var kv in entriesObj)
             {
@@ -106,11 +110,20 @@ namespace TacSim.UI
                 for (int i = 0; i < econ.UnknownCommodities.Count; i++)
                 {
                     string u = econ.UnknownCommodities[i];
-                    if (!u.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal))
+                    if (!IsKitCommodity(u))
                         unpricedSet.Add(u);
                 }
 
-                bool pricedBoth = econ.InputCostCr > 0.0 && econ.OutputValueCr > 0.0;
+                bool outputsKit = false;
+                for (int i = 0; i < econ.Outputs.Count; i++)
+                {
+                    if (IsKitCommodity(econ.Outputs[i].Commodity))
+                    {
+                        outputsKit = true;
+                        break;
+                    }
+                }
+                bool pricedBoth = !outputsKit && econ.InputCostCr > 0.0 && econ.OutputValueCr > 0.0;
                 bool underwater = pricedBoth && econ.GrossMarginCr < 0.0;
                 if (underwater)
                     graph.UnderwaterRecipeIds.Add(kv.Key);
@@ -142,17 +155,6 @@ namespace TacSim.UI
                 }
 
                 graph.Recipes.Add(recNode);
-
-                if (pricedBoth)
-                {
-                    marginSum += econ.MarginPct;
-                    pricedCount++;
-                    if (econ.MarginPct > bestMargin)
-                    {
-                        bestMargin = econ.MarginPct;
-                        graph.BestMarginRecipeId = kv.Key;
-                    }
-                }
             }
 
             var rawNodes = new List<StudioSupplyCommodityNode>();
@@ -183,6 +185,33 @@ namespace TacSim.UI
             graph.Commodities.AddRange(finishedNodes);
             graph.Recipes.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
             graph.UnderwaterRecipeIds.Sort(StringComparer.Ordinal);
+
+            double marginSum = 0.0;
+            int pricedCount = 0;
+            double bestMargin = double.NegativeInfinity;
+            for (int i = 0; i < graph.Recipes.Count; i++)
+            {
+                var rec = graph.Recipes[i];
+                bool outputsKit = false;
+                for (int o = 0; o < rec.Outputs.Count; o++)
+                {
+                    if (IsKitCommodity(rec.Outputs[o].Commodity))
+                    {
+                        outputsKit = true;
+                        break;
+                    }
+                }
+                if (!outputsKit && rec.InputCostCr > 0.0 && rec.OutputValueCr > 0.0)
+                {
+                    marginSum += rec.MarginPct;
+                    pricedCount++;
+                    if (rec.MarginPct > bestMargin)
+                    {
+                        bestMargin = rec.MarginPct;
+                        graph.BestMarginRecipeId = rec.Id;
+                    }
+                }
+            }
 
             graph.UnpricedCommodities.AddRange(unpricedSet);
             graph.UnpricedCommodities.Sort(StringComparer.Ordinal);

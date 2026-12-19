@@ -1,0 +1,334 @@
+// T-11 (Content Studio): Shared Cross-Client Twin Parity Golden Suite (Unity half).
+// Reads `crates/tacsim/tests/fixtures/studio_twin_parity.json` — the EXACT same
+// fixture file consumed by Web's `twin-parity-golden.test.ts` — and asserts
+// bit-for-bit identical numeric, rounding, and diagnostic parity across clients.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.UI;
+
+namespace TacSim.Tests
+{
+    [TestFixture]
+    public sealed class TacSimTwinParityGoldenTests
+    {
+        private static JsonNode LoadFixture()
+        {
+            string dir = AppContext.BaseDirectory;
+            for (int i = 0; i < 10 && !string.IsNullOrEmpty(dir); i++)
+            {
+                string candidate = Path.Combine(dir, "crates", "tacsim", "tests", "support", "studio_twin_parity.json");
+                if (File.Exists(candidate))
+                    return JsonNode.Parse(File.ReadAllText(candidate));
+                dir = Directory.GetParent(dir)?.FullName;
+            }
+            Assert.Fail("Could not locate crates/tacsim/tests/support/studio_twin_parity.json.");
+            return JsonNode.Null;
+        }
+
+        private static List<StudioGoodEntry> ParseGoods(JsonNode arrNode)
+        {
+            var list = new List<StudioGoodEntry>();
+            var arr = arrNode.AsArray();
+            if (arr == null) return list;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                var g = arr[i];
+                var entry = new StudioGoodEntry
+                {
+                    Id = g.Str("id", string.Empty),
+                    Label = g.Str("label", string.Empty),
+                    GoodClass = g.Str("class", "trade"),
+                    Stowage = g.Str("stowage", "stow.bulk"),
+                    ReferenceMajor = g.Double("reference_major", 0.0),
+                };
+                if (g["measures"].IsObject)
+                {
+                    foreach (var kv in g["measures"].AsObject())
+                        entry.Measures[kv.Key] = kv.Value.AsDouble(0.0);
+                }
+                list.Add(entry);
+            }
+            return list;
+        }
+
+        [Test]
+        public void HitCurveAndBeamDamage_MatchSharedGoldenFixture()
+        {
+            var fx = LoadFixture();
+            var permCases = fx["hitCurve"]["permilleCases"].AsArray();
+            for (int i = 0; i < permCases.Count; i++)
+            {
+                long x = permCases[i].Long("xPermille", 0L);
+                int expected = permCases[i].Int("expected", 0);
+                Assert.AreEqual(expected, TacSimComponentStudioModel.EvaluateEngineHitPermille(x), $"x={x}");
+            }
+
+            var probCases = fx["hitCurve"]["probCases"].AsArray();
+            for (int i = 0; i < probCases.Count; i++)
+            {
+                var c = probCases[i];
+                int actual = TacSimComponentStudioModel.ComputeEngineHitProbPct(
+                    c.Double("rangeM", 0.0),
+                    c.Double("dispersionMrad", 0.0),
+                    c.Double("targetWidthM", 3.5));
+                Assert.AreEqual(c.Int("expectedPct", 0), actual);
+            }
+
+            var dmgCases = fx["beamDamage"].AsArray();
+            for (int i = 0; i < dmgCases.Count; i++)
+            {
+                var c = dmgCases[i];
+                TacSimCombatDuelModel.ResolveEngineHitDamage(
+                    c.Int("armor", 0),
+                    c.Int("damage", 0),
+                    c.Bool("isBeam", false),
+                    out int spent,
+                    out int overflow);
+                Assert.AreEqual(c.Int("armorSpent", 0), spent);
+                Assert.AreEqual(c.Int("internalOverflow", 0), overflow);
+            }
+        }
+
+        [Test]
+        public void DuelSensorLaserAndCorridorEconomy_MatchSharedGoldenFixture()
+        {
+            var fx = LoadFixture();
+
+            // Combat duel sim
+            var duelCfg = fx["duelSim"];
+            var attacker = new UnitShipModel { UnitId = "attacker", Label = "Twin Attacker" };
+            attacker.Sections.Add(new UnitSectionInfo { Id = "hull", Internals = 200 });
+            attacker.Sections[0].Facets.Add(new UnitFacetArmor { Id = "front", Armor = 300 });
+            var wIds = duelCfg["attackerWeaponIds"].AsArray();
+            for (int i = 0; i < wIds.Count; i++)
+            {
+                attacker.Components.Add(new UnitComponentInfo
+                {
+                    Id = $"w_{i}",
+                    RoleKind = "weapon",
+                    RefId = wIds[i].AsString(string.Empty),
+                });
+            }
+            var tgtCfg = duelCfg["target"];
+            var target = new UnitShipModel
+            {
+                UnitId = tgtCfg.Str("unitId", string.Empty),
+                Label = tgtCfg.Str("label", string.Empty),
+            };
+            target.Sections.Add(new UnitSectionInfo { Id = "hull", Internals = tgtCfg.Int("internals", 0) });
+            target.Sections[0].Facets.Add(new UnitFacetArmor { Id = "front", Armor = tgtCfg.Int("frontArmor", 0) });
+            target.Sections[0].Facets.Add(new UnitFacetArmor { Id = "left", Armor = tgtCfg.Int("leftArmor", 0) });
+            target.Sections[0].Facets.Add(new UnitFacetArmor { Id = "right", Armor = tgtCfg.Int("rightArmor", 0) });
+            target.Silhouettes.Add(new UnitSilhouetteBand
+            {
+                Band = "left",
+                WidthCm = tgtCfg.Int("leftWidthCm", 0),
+                HeightCm = tgtCfg.Int("leftHeightCm", 0),
+            });
+
+            var duelRes = TacSimCombatDuelModel.SimulateUnitDuel(
+                attacker,
+                "line_tank",
+                duelCfg.Double("rangeM", 1000.0),
+                duelCfg.Str("facet", "side"),
+                null,
+                target);
+            var duelExp = duelCfg["expected"];
+            Assert.AreEqual(duelExp.Int("targetArmor", 0), duelRes.TargetArmor);
+            Assert.AreEqual(duelExp.Int("targetInternals", 0), duelRes.TargetInternals);
+            Assert.AreEqual(duelExp.Int("weaponCount", 0), duelRes.Weapons.Count);
+            Assert.AreEqual(duelExp.Int("cannonHitProbPct", 0), duelRes.Weapons[0].HitProbPct);
+            Assert.AreEqual(duelExp.Int("laserHitProbPct", 0), duelRes.Weapons[1].HitProbPct);
+
+            // Sensor EW
+            var ewExp = fx["sensorEw"]["expected"];
+            var ewRep = TacSimSensorEwMatrixModel.Analyze(fx["sensorEw"]["jammerDef"]);
+            Assert.AreEqual(ewExp.Int("burnThroughSinglePodRangeM", 0), ewRep.BurnThroughOnePodRangeM);
+            Assert.AreEqual(ewExp.Int("burnThroughTwoPodsRangeM", 0), ewRep.BurnThroughTwoPodsRangeM);
+            Assert.AreEqual(ewExp.Bool("jam2LightWoodsPierced", true), ewRep.Scenarios.Find(s => s.Id == "jam2_filter").LightWoodsPierced);
+            Assert.AreEqual(ewExp.Int("errorCount", 0), ewRep.ErrorCount);
+
+            // Laser ballistics
+            var laserRep = TacSimSpaceMountBallisticsModel.Analyze(fx["laserBallistics"]["mountDef"]);
+            var expPts = fx["laserBallistics"]["expectedPoints"].AsArray();
+            for (int i = 0; i < expPts.Count; i++)
+            {
+                int km = expPts[i].Int("rangeKm", 0);
+                double dmg = expPts[i].Double("damage", 0.0);
+                var pt = laserRep.Envelope.Find(e => e.RangeKm == km);
+                Assert.IsNotNull(pt, $"Missing rangeKm={km}");
+                Assert.AreEqual(dmg, pt.NumericValue, 0.001, $"rangeKm={km}");
+            }
+
+            // Corridor economy
+            var laneDoc = fx["corridorEconomy"]["laneDoc"];
+            var corrExp = fx["corridorEconomy"]["expected"];
+            var net = TacSimCorridorNetworkAuditModel.Audit(laneDoc);
+            Assert.AreEqual(corrExp.Int("asymmetricPairCount", 0), net.AsymmetricPairs.Count);
+
+            var metals = new StudioGoodEntry { Id = "metals", Label = "Metals", Stowage = "stow.bulk", ReferenceMajor = 100.0 };
+            metals.Measures["si.mass_kg"] = 1000.0;
+            metals.Measures["si.volume_l"] = 1000.0;
+            var corrGoods = new List<StudioGoodEntry> { metals };
+
+            var arb = TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(laneDoc, corrGoods);
+            Assert.AreEqual(corrExp.Int("arbitrageCount", 0), arb.Count);
+            Assert.AreEqual(corrExp.Long("fullHoldProfitCr", 0L), arb[0].FullHoldProfitCr);
+            Assert.GreaterOrEqual(arb[0].RouteDays, corrExp.Double("routeDaysMin", 0.0));
+            Assert.LessOrEqual(arb[0].RouteDays, corrExp.Double("routeDaysMax", 100.0));
+
+            var voy = TacSimCorridorVoyageModel.Simulate(laneDoc, corrGoods, "dray");
+            Assert.AreEqual(corrExp.Int("bestLegUnitsLoaded", 0), voy.BestLeg.UnitsLoaded);
+        }
+
+        [Test]
+        public void NpcMindRelayIndustryWorkshopCabHardwareAndLook_MatchSharedGoldenFixture()
+        {
+            var fx = LoadFixture();
+
+            // NPC dialogue
+            var npcCfg = fx["npcDialogue"];
+            var npc = new StudioNpcModel
+            {
+                EntryId = npcCfg.Str("entryId", string.Empty),
+                Name = npcCfg.Str("name", string.Empty),
+                Tier = npcCfg.Str("tier", "minor"),
+                Role = npcCfg.Str("role", string.Empty),
+                RoomPack = npcCfg.Str("roomPack", string.Empty),
+                Room = npcCfg.Str("room", string.Empty),
+                Persona = npcCfg.Str("persona", string.Empty),
+                Background = npcCfg.Str("background", string.Empty),
+                SpeechStyle = npcCfg.Str("speechStyle", string.Empty),
+            };
+            ContentStudioCatalog.ReadStringList(npcCfg["goals"], npc.Goals);
+            ContentStudioCatalog.ReadStringList(npcCfg["knows"], npc.Knows);
+            ContentStudioCatalog.ReadStringList(npcCfg["doesNotKnow"], npc.DoesNotKnow);
+            ContentStudioCatalog.ReadStringList(npcCfg["tags"], npc.Tags);
+            ContentStudioCatalog.ReadStringList(npcCfg["interfaces"], npc.Interfaces);
+            ContentStudioCatalog.ReadStringList(npcCfg["commandRefs"], npc.CommandRefs);
+            var rawLore = npcCfg["lore"].AsArray();
+            for (int i = 0; i < rawLore.Count; i++)
+            {
+                npc.Lore.Add(new StudioLoreFact
+                {
+                    Subject = rawLore[i].Str("subject", string.Empty),
+                    Fact = rawLore[i].Str("fact", string.Empty),
+                    Tier = rawLore[i].Str("tier", "public"),
+                });
+            }
+            var pools = new List<StudioLorePoolModel>();
+            var rawPools = npcCfg["pools"].AsArray();
+            for (int i = 0; i < rawPools.Count; i++)
+            {
+                var p = new StudioLorePoolModel { EntryId = $"pool_{i}", Tag = rawPools[i].Str("tag", string.Empty) };
+                var ents = rawPools[i]["entries"].AsArray();
+                for (int e = 0; e < ents.Count; e++)
+                {
+                    p.Entries.Add(new StudioLoreFact
+                    {
+                        Subject = ents[e].Str("subject", string.Empty),
+                        Fact = ents[e].Str("fact", string.Empty),
+                        Tier = ents[e].Str("tier", "public"),
+                    });
+                }
+                pools.Add(p);
+            }
+            var preview = TacSimNpcDialogueSimModel.AssemblePromptPreview(npc, pools);
+            var npcExp = npcCfg["expected"];
+            Assert.AreEqual(npcExp.Int("attachedLoreCount", 0), preview.AttachedLoreCount);
+            Assert.AreEqual(npcExp.Bool("overBudget", true), preview.OverBudget);
+            Assert.AreEqual(npcExp.Int("missingCommandCount", 0), preview.MissingCommands.Count);
+            StringAssert.Contains(npcExp.Str("mustContain", string.Empty), preview.AssembledPrompt);
+            var forbidden = npcExp["mustNotContain"].AsArray();
+            for (int i = 0; i < forbidden.Count; i++)
+                StringAssert.DoesNotContain(forbidden[i].AsString(string.Empty), preview.AssembledPrompt);
+
+            // Mind script
+            var mindCfg = fx["mindScript"];
+            var mindRes = TacSimMindScriptModel.Analyze(mindCfg.Str("source", string.Empty));
+            Assert.AreEqual(mindCfg["expected"].Bool("hasThinkFn", false), mindRes.HasThinkFn);
+            var expApis = new List<string>();
+            ContentStudioCatalog.ReadStringList(mindCfg["expected"]["apiCalls"], expApis);
+            CollectionAssert.AreEqual(expApis, mindRes.ApiCalls);
+            var expUnk = new List<string>();
+            ContentStudioCatalog.ReadStringList(mindCfg["expected"]["unknownCalls"], expUnk);
+            var actualUnk = new List<string>(mindRes.UnknownCalls);
+            actualUnk.Sort(StringComparer.Ordinal);
+            CollectionAssert.AreEqual(expUnk, actualUnk);
+
+            // Relay service SLA
+            var relayRep = TacSimRelayConductModel.AuditRelayServiceSla(fx["relayServiceSla"]["doc"]);
+            Assert.AreEqual(fx["relayServiceSla"]["expected"].Int("errorCount", 0), relayRep.ErrorCount);
+
+            // Industry & supply chain
+            var indCfg = fx["industryAndSupplyChain"];
+            var indGoods = ParseGoods(indCfg["goods"]);
+            var indAudit = TacSimIndustryAuditModel.Audit(indCfg["pack"], indGoods);
+            var indExp = indCfg["expected"];
+            Assert.AreEqual(indExp.Int("recipeCount", 0), indAudit.RecipeCount);
+            Assert.AreEqual(indExp.Int("underwaterCount", 0), indAudit.UnderwaterCount);
+            Assert.AreEqual(indExp.Int("errorCount", 0), indAudit.ErrorCount);
+            var actualIndErrs = new List<string>();
+            for (int i = 0; i < indAudit.Findings.Count; i++)
+                if (indAudit.Findings[i].Severity == "error") actualIndErrs.Add(indAudit.Findings[i].Code);
+            actualIndErrs.Sort(StringComparer.Ordinal);
+            var expIndErrs = new List<string>();
+            ContentStudioCatalog.ReadStringList(indExp["errorCodes"], expIndErrs);
+            CollectionAssert.AreEqual(expIndErrs, actualIndErrs);
+
+            var dag = TacSimSupplyChainModel.Build(indCfg["pack"], indGoods);
+            Assert.AreEqual(indExp.Int("dagUnderwaterCount", 0), dag.UnderwaterRecipeIds.Count);
+            Assert.AreEqual(indExp.Int("dagCommodityCount", 0), dag.Commodities.Count);
+            Assert.AreEqual(indExp.Str("dagBestMarginRecipeId", string.Empty), dag.BestMarginRecipeId);
+
+            // Workshop tariff div_ceil
+            var tarCfg = fx["workshopTariff"];
+            var tarRep = TacSimWorkshopCabAuditModel.AuditWorkshopTariff(tarCfg["doc"]);
+            var tarExp = tarCfg["expected"];
+            Assert.AreEqual(tarExp.Bool("exceedsBayCeiling", false), tarRep.ExceedsBayCeiling);
+            Assert.AreEqual(tarExp.Double("refitMaxCr", 0.0), tarRep.RefitMaxCr, 0.001);
+            Assert.AreEqual(tarExp.Int("errorCount", 0), tarRep.ErrorCount);
+            Assert.AreEqual(tarExp.Long("lineTankBaseBillCr", 0L), tarRep.Estimates.Find(e => e.ArchetypeId == "line_tank").BaseBillCr);
+            Assert.AreEqual(tarExp.Long("bipedWalkerBaseBillCr", 0L), tarRep.Estimates.Find(e => e.ArchetypeId == "biped_walker").BaseBillCr);
+            Assert.AreEqual(tarExp.Long("drayFreighterBaseBillCr", 0L), tarRep.Estimates.Find(e => e.ArchetypeId == "dray_freighter").BaseBillCr);
+
+            // Cab templates
+            var cabCfg = fx["cabTemplates"];
+            var cabRep = TacSimWorkshopCabAuditModel.AuditCabTemplates(cabCfg["doc"]);
+            var cabExp = cabCfg["expected"];
+            Assert.AreEqual(cabExp.Int("templateCount", 0), cabRep.TemplateCount);
+            Assert.AreEqual(cabExp.Int("coveredUnitCount", 0), cabRep.CoveredUnitCount);
+            Assert.AreEqual(cabExp.Int("errorCount", 0), cabRep.ErrorCount);
+            var expDups = new List<string>();
+            ContentStudioCatalog.ReadStringList(cabExp["duplicateUnits"], expDups);
+            CollectionAssert.AreEqual(expDups, cabRep.DuplicateUnits);
+            var actualCabErrs = new List<string>();
+            for (int i = 0; i < cabRep.Findings.Count; i++)
+                if (cabRep.Findings[i].Severity == "error") actualCabErrs.Add(cabRep.Findings[i].Code);
+            actualCabErrs.Sort(StringComparer.Ordinal);
+            var expCabErrs = new List<string>();
+            ContentStudioCatalog.ReadStringList(cabExp["errorCodes"], expCabErrs);
+            CollectionAssert.AreEqual(expCabErrs, actualCabErrs);
+
+            // Governed hardware
+            var hwCfg = fx["governedHardware"];
+            var hwGoods = ParseGoods(hwCfg["goods"]);
+            var hwRep = TacSimHardwareRelayModel.AnalyzeGovernedHardware(hwCfg["catalogueDef"], hwGoods);
+            var hwExp = hwCfg["expected"];
+            Assert.AreEqual(hwExp.Int("warningCount", 0), hwRep.Warnings.Count);
+            Assert.AreEqual(hwExp.Double("tier0IntegrationFeeCr", 0.0), hwRep.Tiers[0].IntegrationFeeCr, 0.001);
+            Assert.AreEqual(hwExp.Double("tier0MaterialCostCr", 0.0), hwRep.Tiers[0].MaterialCostCr, 0.001);
+            Assert.AreEqual(hwExp.Double("tier0GrossMarginCr", 0.0), hwRep.Tiers[0].GrossMarginCr, 0.001);
+            Assert.AreEqual(hwExp.Double("tier2MonthlyCapValueCr", 0.0), hwRep.Tiers[2].MonthlyCapValueCr, 0.001);
+
+            // Look sRGB contrast
+            var lookCfg = fx["lookContrast"];
+            var lookRep = TacSimLookSilhouetteAuditModel.Audit(lookCfg["doc"]);
+            Assert.AreEqual(lookCfg["expected"].Int("errorCount", 0), lookRep.ErrorCount);
+            Assert.AreEqual(lookCfg["expected"].Double("luminanceSpan", 0.0), lookRep.LuminanceSpan, 0.001);
+        }
+    }
+}

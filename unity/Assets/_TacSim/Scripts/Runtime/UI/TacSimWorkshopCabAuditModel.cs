@@ -71,6 +71,15 @@ namespace TacSim.UI
     public static class TacSimWorkshopCabAuditModel
     {
         public const long BayMaxFeeMinor = 100000L; // 1,000 cr bay fee ceiling
+        public const long MaxTariffCost = 1000000000L;
+        public const long MaxTariffDurationIc = 30L * 86400L; // 2,592,000 s (30 IC days)
+        public const long MaxTariffMultiplierPermille = 10000L;
+        public const int CabTemplatesVersion = 1;
+
+        private static readonly HashSet<string> KnownCabTemplateKeys = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "armour_cab", "walker_cab"
+        };
 
         private static readonly string[] ExemptPatterns =
         {
@@ -101,28 +110,39 @@ namespace TacSim.UI
             rep.MaxMultPermille = maxMult;
             rep.RefitBaseCr = Math.Round(costRepl / 100.0, 2, MidpointRounding.AwayFromZero);
 
-            double[] rates = { costPt, durPt, costSec, durSec, costRep, durRep, costRepl, durRepl, costAmmo, durRearm };
-            string[] names =
+            (string key, double val, double maxVal)[] checks =
             {
-                "cost_per_structural_point_repair", "duration_ic_per_structural_point_repair",
-                "base_cost_reconstruct_section", "base_duration_ic_reconstruct_section",
-                "cost_repair_component", "duration_ic_repair_component",
-                "labor_cost_replace_component", "duration_ic_replace_component",
-                "cost_per_ammo_round", "duration_ic_rearm_component"
+                ("cost_per_structural_point_repair", costPt, MaxTariffCost),
+                ("base_cost_reconstruct_section", costSec, MaxTariffCost),
+                ("cost_repair_component", costRep, MaxTariffCost),
+                ("labor_cost_replace_component", costRepl, MaxTariffCost),
+                ("cost_per_ammo_round", costAmmo, MaxTariffCost),
+                ("duration_ic_per_structural_point_repair", durPt, MaxTariffDurationIc),
+                ("base_duration_ic_reconstruct_section", durSec, MaxTariffDurationIc),
+                ("duration_ic_repair_component", durRep, MaxTariffDurationIc),
+                ("duration_ic_replace_component", durRepl, MaxTariffDurationIc),
+                ("duration_ic_rearm_component", durRearm, MaxTariffDurationIc),
             };
-            for (int i = 0; i < rates.Length; i++)
+            for (int i = 0; i < checks.Length; i++)
             {
-                if (rates[i] <= 0.0)
-                    AddWorkshopFinding(rep, "error", "NON_POSITIVE_RATE", $"Tariff field '{names[i]}' must be positive.");
+                if (double.IsNaN(checks[i].val) || double.IsInfinity(checks[i].val) || checks[i].val <= 0.0)
+                    AddWorkshopFinding(rep, "error", "NON_POSITIVE_RATE", $"Tariff field '{checks[i].key}' must be positive.");
+                else if (checks[i].val > checks[i].maxVal)
+                    AddWorkshopFinding(rep, "error", "RATE_EXCEEDS_LOADER_MAX", $"Tariff field '{checks[i].key}' exceeds loader max {checks[i].maxVal:0}.");
             }
 
-            if (minMult <= 0L || minMult > 1000L || maxMult < 1000L || minMult > maxMult)
+            if (minMult <= 0L || minMult > 1000L || maxMult < 1000L || maxMult > MaxTariffMultiplierPermille || minMult > maxMult)
             {
                 AddWorkshopFinding(rep, "error", "INVALID_MULTIPLIER_BAND",
-                    $"Operator multiplier band ({minMult}..{maxMult}) must bracket 1000 permille.");
+                    $"Operator multiplier band ({minMult}..{maxMult}) must bracket 1000 and not exceed {MaxTariffMultiplierPermille}.");
             }
 
-            long refitMaxMinor = (long)Math.Round(costRepl * maxMult / 1000.0, MidpointRounding.AwayFromZero);
+            // Matches Rust `WorkshopFacilityTariff::with_multiplier_permille`: `cost.saturating_mul(permille).div_ceil(1_000)`.
+            long safeRepl = Math.Max(0L, (long)Math.Round(costRepl, MidpointRounding.AwayFromZero));
+            long safeMax = Math.Max(0L, maxMult);
+            long refitMaxMinor = (safeRepl <= 1000000000000L && safeMax <= 1000000L)
+                ? (safeRepl * safeMax + 999L) / 1000L
+                : (long)Math.Ceiling((double)safeRepl * safeMax / 1000.0);
             rep.RefitMaxCr = Math.Round(refitMaxMinor / 100.0, 2, MidpointRounding.AwayFromZero);
             rep.ExceedsBayCeiling = refitMaxMinor > BayMaxFeeMinor;
             if (rep.ExceedsBayCeiling)
@@ -148,25 +168,34 @@ namespace TacSim.UI
             var next = doc.Clone();
             var t = next["tariff"];
 
-            (string key, long fallback)[] defaultRates =
+            (string key, long fallback, long maxVal)[] defaultRates =
             {
-                ("cost_per_structural_point_repair", 100L),
-                ("duration_ic_per_structural_point_repair", 36L),
-                ("base_cost_reconstruct_section", 80000L),
-                ("base_duration_ic_reconstruct_section", 28800L),
-                ("cost_repair_component", 20000L),
-                ("duration_ic_repair_component", 7200L),
-                ("duration_ic_replace_component", 14400L),
-                ("cost_per_ammo_round", 25L),
-                ("duration_ic_rearm_component", 1800L),
+                ("cost_per_structural_point_repair", 100L, MaxTariffCost),
+                ("duration_ic_per_structural_point_repair", 36L, MaxTariffDurationIc),
+                ("base_cost_reconstruct_section", 80000L, MaxTariffCost),
+                ("base_duration_ic_reconstruct_section", 28800L, MaxTariffDurationIc),
+                ("cost_repair_component", 20000L, MaxTariffCost),
+                ("duration_ic_repair_component", 7200L, MaxTariffDurationIc),
+                ("duration_ic_replace_component", 14400L, MaxTariffDurationIc),
+                ("cost_per_ammo_round", 25L, MaxTariffCost),
+                ("duration_ic_rearm_component", 1800L, MaxTariffDurationIc),
             };
             for (int i = 0; i < defaultRates.Length; i++)
             {
                 string key = defaultRates[i].key;
-                if (t.ContainsKey(key) && t.Double(key, 0.0) <= 0.0)
+                if (t.ContainsKey(key))
                 {
-                    t[key] = JsonNode.FromLong(defaultRates[i].fallback);
-                    fixedCount++;
+                    double val = t.Double(key, 0.0);
+                    if (val <= 0.0)
+                    {
+                        t[key] = JsonNode.FromLong(defaultRates[i].fallback);
+                        fixedCount++;
+                    }
+                    else if (val > defaultRates[i].maxVal)
+                    {
+                        t[key] = JsonNode.FromLong(defaultRates[i].maxVal);
+                        fixedCount++;
+                    }
                 }
             }
 
@@ -192,7 +221,7 @@ namespace TacSim.UI
                 t["labor_cost_replace_component"] = JsonNode.FromLong(replCost);
                 fixedCount++;
             }
-            long legalMax = Math.Max(1000L, (BayMaxFeeMinor * 1000L) / replCost);
+            long legalMax = Math.Min(MaxTariffMultiplierPermille, Math.Max(1000L, (BayMaxFeeMinor * 1000L) / replCost));
             if (maxMult < 1000L || maxMult > legalMax)
             {
                 t["max_multiplier_permille"] = JsonNode.FromLong(legalMax);
@@ -210,11 +239,22 @@ namespace TacSim.UI
             var ownerByUnit = new Dictionary<string, string>(StringComparer.Ordinal);
             var dupSet = new HashSet<string>(StringComparer.Ordinal);
 
+            if (doc.ContainsKey("version") && doc.Int("version", 0) != CabTemplatesVersion)
+            {
+                AddCabFinding(rep, "error", "INVALID_TEMPLATE_VERSION", "(table)",
+                    $"Cab templates version ({doc.Int("version", 0)}) must be {CabTemplatesVersion}.");
+            }
+
             foreach (var kv in templates)
             {
                 string key = kv.Key;
                 var tmpl = kv.Value;
                 if (!tmpl.IsObject) continue;
+                if (!KnownCabTemplateKeys.Contains(key))
+                {
+                    AddCabFinding(rep, "error", "UNKNOWN_TEMPLATE_CLASS", key,
+                        $"Template '{key}' is not a recognized engine class template (armour_cab, walker_cab).");
+                }
 
                 var appliesArr = tmpl["applies"].AsArray();
                 int unitCount = 0;

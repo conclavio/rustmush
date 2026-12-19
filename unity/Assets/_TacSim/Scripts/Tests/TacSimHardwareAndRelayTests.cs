@@ -219,6 +219,21 @@ namespace TacSim.Tests
             Assert.IsFalse(dupRep.Nodes.Find(n => n.Id == "a").IsHub);
             Assert.AreEqual(12.0, dupRep.TotalBandwidth, 0.01);
             Assert.IsTrue(dupRep.Warnings.Exists(w => w.Contains("duplicates existing link")));
+
+            // Engine bounds: integration_permille 1..999, hardware_recipe work_units <= 167, relay capacity <= 1_000_000 and unique half ids
+            var permZero = TacSimHardwareRelayModel.AnalyzeGovernedHardware(
+                JsonNode.Parse(@"{""scale"":2,""tank_minor"":10000000,""fitting_minor"":10000,""ungovern_minor"":10000,""core_minor"":[300000,800000,2500000],""integration_permille"":0,""monthly_dies"":[64,16,4],""die_chain"":[[],[],[]]}"),
+                goods);
+            Assert.IsTrue(permZero.Warnings.Exists(w => w.Contains("1..999")));
+
+            var recOver = TacSimHardwareRelayModel.AnalyzeHardwareRecipe(
+                JsonNode.Parse(@"{""label"":""Weekly overflow"",""process"":""integrate"",""work_units"":[24,48,200]}"));
+            Assert.IsTrue(recOver.Warnings.Exists(w => w.Contains("167")));
+
+            var relayOver = TacSimHardwareRelayModel.AnalyzeRelayNetwork(
+                JsonNode.Parse(@"{""operator_name"":""Test"",""nodes"":{""a"":{""label"":""A"",""coverage"":[]},""b"":{""label"":""B"",""coverage"":[]}},""pairs"":{""p1"":{""capacity_units_per_ic_second"":2000000,""halves"":[{""id"":""dup_half"",""node"":""a""},{""id"":""dup_half"",""node"":""b""}]}}}"));
+            Assert.IsTrue(relayOver.Warnings.Exists(w => w.Contains("reuses half identity")));
+            Assert.IsTrue(relayOver.Warnings.Exists(w => w.Contains("1000000")));
         }
     }
 }

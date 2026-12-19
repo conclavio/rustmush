@@ -47,7 +47,7 @@ describe("auditCabTemplates & repairCabTemplateConflicts", () => {
     const cabDoc: JsonValue = {
       version: 1,
       templates: {
-        tank_cab: {
+        armour_cab: {
           applies: ["tacsim.unit.line_tank", "tacsim.unit.biped_mk1"],
           logistics: { berths: 2, occupant_allowance_kg: 100, payload_ceiling_kg: 150 },
           interior: {
@@ -113,8 +113,8 @@ describe("auditCabTemplates & repairCabTemplateConflicts", () => {
     const badAnchorCab: JsonValue = {
       version: 1,
       templates: {
-        scout_cab: {
-          applies: ["tacsim.unit.scout"],
+        armour_cab: {
+          applies: ["tacsim.unit.scout_mk1"],
           logistics: { berths: 1, occupant_allowance_kg: 100, payload_ceiling_kg: 220 },
           interior: {
             space: "missing_cab",
@@ -128,5 +128,49 @@ describe("auditCabTemplates & repairCabTemplateConflicts", () => {
     const { doc: fixedCab, fixedCount: cFixes } = repairCabTemplateConflicts(badAnchorCab);
     expect(cFixes).toBe(2);
     expect(auditCabTemplates(fixedCab).findings).toHaveLength(0);
+  });
+
+  it("enforces WorkshopFacilityTariff div_ceil ceiling, loader upper bounds, and canonical cab template classes", () => {
+    // 99,010 * 1,010 = 100,000,100 -> Rust div_ceil(1000) = 100,001 > 100,000 BAY_MAX_FEE_MINOR
+    const divCeilTariff: JsonValue = {
+      version: 1,
+      tariff: {
+        cost_per_structural_point_repair: 100,
+        duration_ic_per_structural_point_repair: 36,
+        base_cost_reconstruct_section: 2_000_000_000,
+        base_duration_ic_reconstruct_section: 3_000_000,
+        cost_repair_component: 20000,
+        duration_ic_repair_component: 7200,
+        labor_cost_replace_component: 99010,
+        duration_ic_replace_component: 14400,
+        cost_per_ammo_round: 25,
+        duration_ic_rearm_component: 1800,
+        min_multiplier_permille: 500,
+        max_multiplier_permille: 1010,
+      },
+    };
+    const rep = auditWorkshopTariff(divCeilTariff);
+    expect(rep.exceedsBayCeiling).toBe(true);
+    expect(rep.refitMaxCr).toBe(1000.01);
+    expect(rep.findings.filter((f) => f.code === "RATE_EXCEEDS_LOADER_MAX")).toHaveLength(2);
+
+    const { doc: clamped } = clampTariffToBayCeiling(divCeilTariff);
+    const after = auditWorkshopTariff(clamped);
+    expect(after.errorCount).toBe(0);
+
+    // Unknown cab template class & wrong table version
+    const badVersionCab: JsonValue = {
+      version: 2,
+      templates: {
+        custom_cab: {
+          applies: ["tacsim.unit.line_tank"],
+          logistics: { berths: 1, occupant_allowance_kg: 100, payload_ceiling_kg: 220 },
+          interior: { space: "cab", store: "locker", rooms: [{ id: "cab" }, { id: "locker" }] },
+        },
+      },
+    };
+    const cabRep = auditCabTemplates(badVersionCab);
+    expect(cabRep.findings.some((f) => f.code === "INVALID_TEMPLATE_VERSION")).toBe(true);
+    expect(cabRep.findings.some((f) => f.code === "UNKNOWN_TEMPLATE_CLASS")).toBe(true);
   });
 });
