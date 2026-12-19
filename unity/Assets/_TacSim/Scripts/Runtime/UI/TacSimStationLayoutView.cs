@@ -52,6 +52,7 @@ namespace TacSim.UI
         public StudioStationWalkabilityReport LastWalkabilityReport { get; private set; }
         public StudioStationProseLintReport LastProseLintReport { get; private set; }
         public StudioStationOccupancyReport LastOccupancyReport { get; private set; }
+        public StudioStationDetailAuditReport LastDetailAuditReport { get; private set; }
         public bool OccupancyHeatmapMode { get; set; }
 
         public TacSimStationLayoutView(
@@ -397,10 +398,11 @@ namespace TacSim.UI
             var issues = TacSimStationLayoutModel.Validate(_blueprint);
             LastWalkabilityReport = TacSimStationWalkabilityModel.Analyze(_blueprint);
             LastProseLintReport = TacSimStationProseLinterModel.LintStationProse(_blueprint);
+            LastDetailAuditReport = TacSimStationDetailAuditModel.Audit(_blueprint);
             if (_diagText != null)
             {
                 LastOccupancyReport = TacSimStationOccupancyModel.Analyze(_blueprint, _catalog);
-                string walkSummary = $"Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps)  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts)";
+                string walkSummary = $"Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps)  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  Details {LastDetailAuditReport.CoveragePct}% ({LastDetailAuditReport.TotalDetails} kw)  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts)";
                 if (issues.Count == 0 && LastWalkabilityReport.WalkabilityScore >= 90)
                 {
                     _diagText.color = new Color(0.68f, 0.94f, 0.76f);

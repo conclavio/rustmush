@@ -51,6 +51,11 @@
     analyzeStationOccupancy,
     type StationOccupancyReport,
   } from "$lib/content/station-occupancy";
+  import {
+    auditStationDetails,
+    seedMissingStationDetails,
+    type StationDetailAuditReport,
+  } from "$lib/content/station-detail-audit";
 
   type CanvasTool = "select" | "add-room" | "connect-exit";
   type InspectorTab = "layout" | "npcs" | "storefronts";
@@ -121,12 +126,14 @@
   let showOccupancyHeatmap = $state<boolean>(false);
   let showOccupancyDrawer = $state<boolean>(false);
   let showProseLinter = $state<boolean>(false);
+  let showDetailAudit = $state<boolean>(false);
   let wingTemplateKind = $state<StationWingKind>("market_wing");
   let pathFromRoomId = $state<string>("");
   let pathToRoomId = $state<string>("");
 
   const blueprint = $derived<StationBlueprint | null>(extractStationBlueprint(documentJson));
   const proseLint = $derived<StationProseLintReport>(lintStationProse(blueprint));
+  const detailAudit = $derived<StationDetailAuditReport>(auditStationDetails(blueprint));
   const overlays = $derived<StationOverlays | null>(
     blueprint ? buildStationOverlays(blueprint, catalog, castDoc, laneDoc) : null,
   );
@@ -703,6 +710,14 @@
         >
           Occupancy {occupancy.livelinessScore}% ({occupancy.totalNpcs} cast · {occupancy.findings.length} alert{occupancy.findings.length === 1 ? "" : "s"})
         </button>
+        <button
+          type="button"
+          class="prose-pill-btn"
+          class:warn={detailAudit.findings.length > 0}
+          onclick={() => (showDetailAudit = !showDetailAudit)}
+        >
+          Details {detailAudit.coveragePct}% ({detailAudit.totalDetails} kw)
+        </button>
         <label class="walk-toggle">
           <input type="checkbox" bind:checked={showWalkabilityOverlay} />
           <span>Reachability Overlay</span>
@@ -766,6 +781,57 @@
           >
             Fix 1-Way Exit ({asym.toRoomId} -> {asym.fromRoomId})
           </button>
+        {/if}
+      </div>
+    {/if}
+
+    {#if showDetailAudit}
+      <div class="prose-lint-drawer" aria-label="Station room examine detail coverage audit">
+        <div class="prose-drawer-head">
+          <strong>
+            Examine Detail Coverage ({detailAudit.roomsWithDetails}/{detailAudit.totalRooms} rooms · {detailAudit.totalDetails} keywords · avg {detailAudit.avgDetailsPerRoom}/room)
+          </strong>
+          {#if detailAudit.emptyRoomCount > 0 && documentJson && blueprint}
+            <button
+              type="button"
+              class="walk-fix-btn"
+              onclick={() => {
+                if (!documentJson || !blueprint) return;
+                const { updated, seededRoomCount, addedDetailCount } = seedMissingStationDetails(
+                  documentJson,
+                  blueprint,
+                );
+                if (seededRoomCount > 0) {
+                  onChange(updated);
+                  onStatus?.(
+                    `Seeded ${addedDetailCount} starter detail(s) across ${seededRoomCount} empty room(s).`,
+                  );
+                }
+              }}
+            >
+              Seed Missing Details ({detailAudit.emptyRoomCount})
+            </button>
+          {/if}
+        </div>
+        {#if detailAudit.findings.length === 0}
+          <div class="prose-ok">All rooms carry rich examine details and complete prose.</div>
+        {:else}
+          <div class="prose-list">
+            {#each detailAudit.findings.slice(0, 12) as finding, idx (idx)}
+              <button
+                type="button"
+                class="prose-finding-row"
+                class:err={finding.severity === "error"}
+                onclick={() => {
+                  activeDeck = finding.deckIndex;
+                  selectedRoomId = finding.roomId;
+                }}
+              >
+                <span>[{finding.code}] {finding.message}</span>
+                <em>Jump -></em>
+              </button>
+            {/each}
+          </div>
         {/if}
       </div>
     {/if}
