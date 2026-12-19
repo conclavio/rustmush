@@ -357,4 +357,49 @@ describe("mind-envelope-studio", () => {
     expect(triadAfter.score).toBe(100);
     expect(triadAfter.findings).toEqual([]);
   });
+
+  it("snaps off-step slider max/default and deduplicates functions + strips empty memory_keys even when think is missing", () => {
+    const offStepEnv: JsonValue = {
+      schema: {
+        sections: [
+          {
+            id: "s1",
+            label: "S1",
+            station: "helm",
+            fields: [
+              {
+                id: "range_m",
+                label: "Range",
+                widget: { kind: "slider", min: 0, max: 105, step: 10, default: 25 },
+              },
+            ],
+          },
+        ],
+      },
+      presets: { P: { range_m: 105 } },
+      declared_class: "I",
+    };
+    expect(analyzeMindEnvelope(offStepEnv).findings.some((f) => f.code === "SLIDER_MAX_OFF_STEP")).toBe(true);
+    const { updated: snappedEnv, fixedCount: envFixes } = clampAndSyncEnvelopePresets(offStepEnv);
+    expect(envFixes).toBeGreaterThanOrEqual(3);
+    const afterEnv = analyzeMindEnvelope(snappedEnv);
+    expect(afterEnv.score).toBe(100);
+    expect(afterEnv.fields[0]?.max).toBe(100);
+    expect(afterEnv.fields[0]?.defaultValue).toBe(30);
+
+    const dupMissingThink: JsonValue = {
+      name: "Dup Manifest",
+      content_id: "house.dup",
+      declared_class: "I",
+      ops_ceiling: 1500,
+      functions: ["helper", "helper"],
+      memory_keys: ["goal", "", "goal"],
+    };
+    const { updated: fixedMan, fixedCount: mFixes } = repairDoctrineManifest(dupMissingThink);
+    expect(mFixes).toBeGreaterThanOrEqual(3);
+    const mRep = analyzeDoctrineManifest(fixedMan);
+    expect(mRep.functions).toEqual(["helper", "think"]);
+    expect(mRep.memoryKeys).toEqual(["goal"]);
+    expect(mRep.warnings).toEqual([]);
+  });
 });

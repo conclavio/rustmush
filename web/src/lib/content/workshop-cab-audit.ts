@@ -264,6 +264,28 @@ export function clampTariffToBayCeiling(doc: JsonValue): {
   const tariff = asRecord(clone.tariff);
   let fixedCount = 0;
 
+  const defaultRates: Array<[string, number]> = [
+    ["cost_per_structural_point_repair", 100],
+    ["duration_ic_per_structural_point_repair", 36],
+    ["base_cost_reconstruct_section", 80000],
+    ["base_duration_ic_reconstruct_section", 28800],
+    ["cost_repair_component", 20000],
+    ["duration_ic_repair_component", 7200],
+    ["duration_ic_replace_component", 14400],
+    ["cost_per_ammo_round", 25],
+    ["duration_ic_rearm_component", 1800],
+  ];
+  for (const [key, fallback] of defaultRates) {
+    const raw = tariff[key];
+    if (raw !== undefined) {
+      const num = Number(raw);
+      if (!Number.isFinite(num) || num <= 0) {
+        tariff[key] = fallback;
+        fixedCount++;
+      }
+    }
+  }
+
   let minMult = Number(tariff.min_multiplier_permille ?? 500);
   let maxMult = Number(tariff.max_multiplier_permille ?? 2000);
   let replCost = Number(tariff.labor_cost_replace_component ?? 40000);
@@ -455,6 +477,32 @@ export function repairCabTemplateConflicts(doc: JsonValue): {
       logi.payload_ceiling_kg = minNeeded + 120;
       tmpl.logistics = logi;
       fixedCount++;
+    }
+
+    const interior = asRecord(tmpl.interior);
+    const rooms = Array.isArray(interior.rooms) ? interior.rooms : [];
+    const roomIds = rooms
+      .map((r) => String(asRecord(r).id ?? "").trim())
+      .filter(Boolean);
+    if (roomIds.length > 0) {
+      const roomSet = new Set(roomIds);
+      const firstRoomId = roomIds[0]!;
+      const spaceId = String(interior.space ?? "").trim();
+      const storeId = String(interior.store ?? "").trim();
+      let interiorChanged = false;
+      if (spaceId && !roomSet.has(spaceId)) {
+        interior.space = firstRoomId;
+        interiorChanged = true;
+        fixedCount++;
+      }
+      if (storeId && !roomSet.has(storeId)) {
+        interior.store = firstRoomId;
+        interiorChanged = true;
+        fixedCount++;
+      }
+      if (interiorChanged) {
+        tmpl.interior = interior;
+      }
     }
   }
 

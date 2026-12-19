@@ -54,6 +54,10 @@ namespace TacSim.Tests
             Assert.Contains("bad_loss", graph.UnderwaterRecipeIds);
             Assert.AreEqual("fittings", graph.BestMarginRecipeId);
             Assert.AreEqual(0, graph.UnpricedCommodities.Count);
+            Assert.AreEqual("bad_loss", graph.Recipes[0].Id);
+            Assert.AreEqual("fittings", graph.Recipes[1].Id);
+            Assert.AreEqual(2, graph.Recipes[1].Inputs.Count);
+            Assert.AreEqual(1, graph.Recipes[1].Outputs.Count);
         }
 
         [Test]

@@ -22,6 +22,8 @@ namespace TacSim.UI
         public string Code = string.Empty;
         public string Label = string.Empty;
         public string Family = string.Empty;
+        public int Scale;
+        public int? AvgRefPriceCr;
         public readonly List<string> LinkedGoods = new List<string>();
     }
 
@@ -61,6 +63,7 @@ namespace TacSim.UI
         public int ScanSideM;
         public double ScanAreaKm2;
         public int SoundSideM;
+        public double SoundAreaKm2;
         public int QuietSideM;
         public int ScansPerRefBattery;
         public int SoundingsPerRefBattery;
@@ -107,22 +110,30 @@ namespace TacSim.UI
                 string code = r.Str("code", string.Empty).Trim();
                 string label = r.Str("label", id).Trim();
                 string family = r.Str("family", string.Empty).Trim();
+                int scale = r.Int("scale", 0);
+                string findingRid = !string.IsNullOrEmpty(id) ? id : code;
 
                 if (!string.IsNullOrEmpty(id) && !seenIds.Add(id))
                     AddResFinding(rep, "error", "DUPLICATE_RESOURCE_ID", id, $"Duplicate resource id '{id}'.");
 
                 if (!IsValidCode(code))
-                    AddResFinding(rep, "warn", "INVALID_RESOURCE_CODE", id, $"Resource '{label}' code '{code}' must be 2-4 uppercase alphanumeric characters.");
+                    AddResFinding(rep, "warn", "INVALID_RESOURCE_CODE", findingRid, $"Resource '{label}' code '{code}' must be 2-4 uppercase alphanumeric characters.");
 
                 string upper = code.ToUpperInvariant();
                 if (!string.IsNullOrEmpty(upper) && !seenCodes.Add(upper))
-                    AddResFinding(rep, "error", "DUPLICATE_RESOURCE_CODE", id, $"Duplicate resource ticker code '{upper}'.");
+                    AddResFinding(rep, "error", "DUPLICATE_RESOURCE_CODE", findingRid, $"Duplicate resource ticker code '{upper}'.");
 
-                var row = new StudioResourceCrossRefRow { Id = id, Code = code, Label = label, Family = family };
+                var row = new StudioResourceCrossRefRow { Id = id, Code = code, Label = label, Family = family, Scale = scale };
                 if (goodsByFamily.TryGetValue(family, out var matched) && matched.Count > 0)
                 {
                     rep.CoveredFamilyCount++;
-                    for (int j = 0; j < matched.Count; j++) row.LinkedGoods.Add(matched[j].Id);
+                    double sum = 0.0;
+                    for (int j = 0; j < matched.Count; j++)
+                    {
+                        row.LinkedGoods.Add(matched[j].Id);
+                        sum += matched[j].ReferenceMajor;
+                    }
+                    row.AvgRefPriceCr = (int)Math.Round(sum / matched.Count, MidpointRounding.AwayFromZero);
                 }
                 else if (goods != null && goods.Count > 0)
                 {
@@ -164,9 +175,11 @@ namespace TacSim.UI
                 int suffix = 2;
                 while (used.Contains(candidate))
                 {
-                    string prefix = clean.Length > 3 ? clean.Substring(0, 3) : clean;
-                    candidate = prefix + suffix.ToString();
+                    string sfx = suffix.ToString();
                     suffix++;
+                    int prefixLen = Math.Max(1, 4 - sfx.Length);
+                    string prefix = clean.Length > prefixLen ? clean.Substring(0, prefixLen) : clean;
+                    candidate = prefix + sfx;
                 }
                 used.Add(candidate);
                 if (!string.Equals(candidate, orig, StringComparison.Ordinal))
@@ -175,7 +188,7 @@ namespace TacSim.UI
                     fixedCount++;
                 }
             }
-            return next;
+            return fixedCount > 0 ? next : doc;
         }
 
         public static StudioToolSortieReport AnalyzeToolSortie(JsonNode doc)
@@ -206,8 +219,8 @@ namespace TacSim.UI
                 double safeEnergy = Math.Max(1.0, energyCu);
                 double safeCycle = Math.Max(1.0, cycleS);
                 rep.MaxCyclesOnRefBattery = (int)Math.Floor(RefUsableBatteryCu / safeEnergy);
-                rep.SortieHoursOnRefBattery = Math.Round((rep.MaxCyclesOnRefBattery * safeCycle) / 3600.0, 1);
-                rep.RichYieldTonnesPerHour = Math.Round(rich / (safeCycle / 3600.0), 1);
+                rep.SortieHoursOnRefBattery = Math.Round((rep.MaxCyclesOnRefBattery * safeCycle) / 3600.0, 1, MidpointRounding.AwayFromZero);
+                rep.RichYieldTonnesPerHour = Math.Round(rich / (safeCycle / 3600.0), 1, MidpointRounding.AwayFromZero);
                 rep.RichYieldPerSortieT = rep.MaxCyclesOnRefBattery * Math.Max(0, rich);
             }
             else if (role["battery"].IsObject)
@@ -224,15 +237,15 @@ namespace TacSim.UI
                 else if (reservePm > 300)
                     AddToolFinding(rep, "warn", "RESERVE_TOO_HIGH", $"Reserve floor ({reservePm} permille) exceeds 30%.");
 
-                rep.ReserveFloorCu = (long)Math.Round(Math.Max(0.0, cap) * Math.Max(0, reservePm) / 1000.0);
-                rep.UsableCapacityCu = Math.Max(0L, (long)Math.Round(cap) - rep.ReserveFloorCu);
-                rep.FullRechargeHours = Math.Round(Math.Max(0.0, cap) / Math.Max(1.0, recharge), 2);
+                rep.ReserveFloorCu = (long)Math.Round(Math.Max(0.0, cap) * Math.Max(0, reservePm) / 1000.0, MidpointRounding.AwayFromZero);
+                rep.UsableCapacityCu = Math.Max(0L, (long)Math.Round(cap, MidpointRounding.AwayFromZero) - rep.ReserveFloorCu);
+                rep.FullRechargeHours = Math.Round(Math.Max(0.0, cap) / Math.Max(1.0, recharge), 2, MidpointRounding.AwayFromZero);
                 if (rep.FullRechargeHours > 8.0)
                     AddToolFinding(rep, "warn", "SLOW_BAY_RECHARGE", $"Full recharge takes {rep.FullRechargeHours:0.#} hr.");
 
                 double regolithCu = Math.Max(0.1, driveCu * 1.5);
-                rep.RegolithRangeKm = Math.Round((rep.UsableCapacityCu / regolithCu) * 0.01, 1);
-                rep.OutAndBackRadiusKm = Math.Round(rep.RegolithRangeKm / 2.0, 1);
+                rep.RegolithRangeKm = Math.Round((rep.UsableCapacityCu / regolithCu) * 0.01, 1, MidpointRounding.AwayFromZero);
+                rep.OutAndBackRadiusKm = Math.Round(rep.RegolithRangeKm / 2.0, 1, MidpointRounding.AwayFromZero);
                 rep.DrillCyclesBeforeReserve = (int)Math.Floor(rep.UsableCapacityCu / RefDrillCycleCu);
             }
             else if (role["scanner"].IsObject)
@@ -252,8 +265,10 @@ namespace TacSim.UI
 
                 rep.ScanSideM = (2 * Math.Max(0, scanR) + 1) * 10;
                 double scanKm = rep.ScanSideM / 1000.0;
-                rep.ScanAreaKm2 = Math.Round(scanKm * scanKm, 2);
+                rep.ScanAreaKm2 = Math.Round(scanKm * scanKm, 2, MidpointRounding.AwayFromZero);
                 rep.SoundSideM = (2 * Math.Max(0, soundR) + 1) * 10;
+                double soundKm = rep.SoundSideM / 1000.0;
+                rep.SoundAreaKm2 = Math.Round(soundKm * soundKm, 3, MidpointRounding.AwayFromZero);
                 rep.QuietSideM = (2 * Math.Max(0, quietR) + 1) * 10;
                 rep.ScansPerRefBattery = (int)Math.Floor(RefUsableBatteryCu / Math.Max(1.0, scanCu));
                 rep.SoundingsPerRefBattery = (int)Math.Floor(RefUsableBatteryCu / Math.Max(1.0, soundCu));
@@ -277,10 +292,12 @@ namespace TacSim.UI
                 if (d["yield_t"].IsObject)
                 {
                     var y = d["yield_t"];
-                    int[] vals = { Math.Max(1, y.Int("lean", 1)), Math.Max(1, y.Int("fair", 2)), Math.Max(1, y.Int("rich", 3)) };
-                    int[] sorted = { vals[0], vals[1], vals[2] };
+                    int rawLean = y.Int("lean", 1);
+                    int rawFair = y.Int("fair", 2);
+                    int rawRich = y.Int("rich", 3);
+                    int[] sorted = { Math.Max(1, rawLean), Math.Max(1, rawFair), Math.Max(1, rawRich) };
                     Array.Sort(sorted);
-                    if (vals[0] != sorted[0] || vals[1] != sorted[1] || vals[2] != sorted[2])
+                    if (rawLean != sorted[0] || rawFair != sorted[1] || rawRich != sorted[2])
                     {
                         y["lean"] = JsonNode.FromLong(sorted[0]);
                         y["fair"] = JsonNode.FromLong(sorted[1]);
@@ -292,6 +309,19 @@ namespace TacSim.UI
             else if (role["battery"].IsObject)
             {
                 var b = role["battery"];
+                double rawCap = b.Double("capacity_cu", 0.0);
+                double cap = rawCap > 0.0 ? rawCap : 100000.0;
+                if (rawCap <= 0.0)
+                {
+                    b["capacity_cu"] = JsonNode.FromLong((long)cap);
+                    fixedCount++;
+                }
+                double rawRecharge = b.Double("bay_recharge_cu_per_ic_hour", 0.0);
+                if (rawRecharge <= 0.0 || cap / rawRecharge > 8.0)
+                {
+                    b["bay_recharge_cu_per_ic_hour"] = JsonNode.FromLong((long)Math.Ceiling(cap / 8.0));
+                    fixedCount++;
+                }
                 int pm = b.Int("reserve_permille", 50);
                 if (pm < 50 || pm > 250)
                 {
@@ -302,23 +332,37 @@ namespace TacSim.UI
             else if (role["scanner"].IsObject)
             {
                 var s = role["scanner"];
-                int scanR = Math.Max(4, s.Int("scan_radius_cells", 48));
-                int soundR = Math.Max(2, s.Int("sound_radius_cells", 16));
-                int quietR = Math.Max(1, s.Int("quiet_radius_cells", 8));
+                int rawScanR = s.Int("scan_radius_cells", 48);
+                int rawSoundR = s.Int("sound_radius_cells", 16);
+                int rawQuietR = s.Int("quiet_radius_cells", 8);
+                int scanR = Math.Max(4, rawScanR);
+                if (scanR != rawScanR)
+                {
+                    s["scan_radius_cells"] = JsonNode.FromLong(scanR);
+                    fixedCount++;
+                }
+                int soundR = Math.Max(2, rawSoundR);
                 if (soundR > scanR)
                 {
                     soundR = scanR;
+                }
+                if (soundR != rawSoundR)
+                {
                     s["sound_radius_cells"] = JsonNode.FromLong(soundR);
                     fixedCount++;
                 }
+                int quietR = Math.Max(1, rawQuietR);
                 if (quietR > soundR)
                 {
                     quietR = Math.Max(1, soundR / 2);
+                }
+                if (quietR != rawQuietR)
+                {
                     s["quiet_radius_cells"] = JsonNode.FromLong(quietR);
                     fixedCount++;
                 }
             }
-            return next;
+            return fixedCount > 0 ? next : doc;
         }
 
         private static bool IsValidCode(string code)

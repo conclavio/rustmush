@@ -85,7 +85,7 @@ namespace TacSim.UI
                         for (int r = 0; r < st.Rooms.Count; r++)
                         {
                             var rm = st.Rooms[r];
-                            string sec = $"{rm.Id} {st.PackId} {rm.Zone} {string.Join(" ", rm.Tags)}";
+                            string sec = $"{rm.Id} {st.PackId} {rm.Zone} {string.Join(" ", rm.Tags)} {string.Join(" ", rm.Details)}";
                             int sc = MatchScore(q, rm.Name, sec);
                             if (sc > 0)
                             {
@@ -111,7 +111,7 @@ namespace TacSim.UI
                 for (int i = 0; i < catalog.Npcs.Count; i++)
                 {
                     var npc = catalog.Npcs[i];
-                    string sec = $"{npc.EntryId} {npc.RoomPack} {npc.Room} {npc.Role} {string.Join(" ", npc.Tags)}";
+                    string sec = $"{npc.EntryId} {npc.RoomPack} {npc.Room} {npc.Role} {string.Join(" ", npc.Interfaces)} {string.Join(" ", npc.Tags)}";
                     int sc = MatchScore(q, npc.Name, sec);
                     if (sc > 0)
                     {
@@ -183,7 +183,7 @@ namespace TacSim.UI
                 for (int i = 0; i < catalog.Models.Count; i++)
                 {
                     var m = catalog.Models[i];
-                    int sc = MatchScore(q, m.Id, m.AssetPack);
+                    int sc = MatchScore(q, m.Id, $"{m.AssetPack} {m.SizeWidthCm}x{m.SizeHeightCm}");
                     if (sc > 0)
                     {
                         string ownerLook = string.Empty;
@@ -215,16 +215,17 @@ namespace TacSim.UI
                 for (int i = 0; i < catalog.Ports.Count; i++)
                 {
                     var p = catalog.Ports[i];
-                    string sec = $"{p.Id} {p.Location} {p.Area}";
-                    int sc = MatchScore(q, string.IsNullOrEmpty(p.Venue) ? p.Id : p.Venue, sec);
+                    string sec = $"{p.Id} {p.Location} {p.Area} {string.Join(" ", p.Orgs)} {string.Join(" ", p.Vendors)}";
+                    string venueLabel = string.IsNullOrEmpty(p.Venue) ? p.Id : p.Venue;
+                    int sc = MatchScore(q, venueLabel, sec);
                     if (sc > 0)
                     {
                         hits.Add(new StudioGlobalSearchHit
                         {
                             Kind = "port",
                             EntityId = p.Id,
-                            Title = $"{p.Venue} ({p.Id})",
-                            Subtitle = $"{p.Area} | {p.Vendors.Count} vendor(s)",
+                            Title = $"{venueLabel} ({p.Id})",
+                            Subtitle = $"{p.Area} | {p.Orgs.Count} org(s) | {p.Vendors.Count} vendor(s)",
                             PackId = "tacsim.lane.ceres_phobos",
                             Tab = ContentStudioTab.Corridor,
                             Badge = "Port",
@@ -239,7 +240,7 @@ namespace TacSim.UI
                 for (int i = 0; i < catalog.Goods.Count; i++)
                 {
                     var g = catalog.Goods[i];
-                    int sc = MatchScore(q, g.Label, $"{g.Id} {g.Stowage}");
+                    int sc = MatchScore(q, g.Label, $"{g.Id} {g.Family} {g.GoodClass} {g.Stowage} {g.ReferenceMajor}cr");
                     if (sc > 0)
                     {
                         hits.Add(new StudioGlobalSearchHit
@@ -312,7 +313,9 @@ namespace TacSim.UI
                 }
                 foreach (var kv in p.Rooms)
                 {
-                    if (string.Equals(kv.Value, id, StringComparison.Ordinal) || kv.Value.EndsWith("." + id, StringComparison.Ordinal))
+                    if (string.Equals(kv.Value, id, StringComparison.Ordinal) ||
+                        kv.Value.EndsWith("." + id, StringComparison.Ordinal) ||
+                        (!string.IsNullOrEmpty(p.Area) && string.Equals($"{p.Area}.{kv.Value}", id, StringComparison.Ordinal)))
                     {
                         report.References.Add(new StudioEntityReferenceHit
                         {
@@ -434,13 +437,18 @@ namespace TacSim.UI
         {
             string cid = id ?? string.Empty;
             string rp = repoPath ?? string.Empty;
-            if (cid.StartsWith("neighborhood.", StringComparison.Ordinal) || rp.StartsWith("atlas/neighborhood.", StringComparison.Ordinal))
+            if (cid.StartsWith("neighborhood.", StringComparison.Ordinal) ||
+                rp.StartsWith("atlas/neighborhood.", StringComparison.Ordinal) ||
+                rp.Contains("/atlas/neighborhood."))
                 return ContentStudioTab.Stations;
-            if (cid.StartsWith("region.", StringComparison.Ordinal) || rp.StartsWith("atlas/region.", StringComparison.Ordinal))
+            if (cid.StartsWith("region.", StringComparison.Ordinal) ||
+                rp.StartsWith("atlas/region.", StringComparison.Ordinal) ||
+                rp.Contains("/atlas/region."))
                 return ContentStudioTab.Corridor;
             if (family == "npc") return ContentStudioTab.Npcs;
             if (family == "quest") return ContentStudioTab.Quests;
-            if (family == "unit" || rp.StartsWith("units/", StringComparison.Ordinal)) return ContentStudioTab.Units;
+            if (family == "unit" || rp.StartsWith("units/", StringComparison.Ordinal) || rp.Contains("/units/"))
+                return ContentStudioTab.Units;
             if (family == "look" || rp.StartsWith("crates/mush-pixel/looks/", StringComparison.Ordinal)) return ContentStudioTab.Looks;
             if (family == "corridor") return ContentStudioTab.Corridor;
             return ContentStudioTab.Components;

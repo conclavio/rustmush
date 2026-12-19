@@ -716,8 +716,14 @@ export function clampAndSyncEnvelopePresets(doc: JsonValue): {
           w.scale = 1;
           fixedCount += 1;
         }
+        if (min <= max && step > 0 && isOffStep(max, min, step) && max - min >= step) {
+          max = min + Math.floor((max - min) / step) * step;
+          w.max = max;
+          fixedCount += 1;
+        }
         const defNum = typeof w.default === "number" ? w.default : min;
-        if (defNum < min || defNum > max || typeof w.default !== "number") {
+        const defOffStep = min <= max && step > 0 && isOffStep(defNum, min, step);
+        if (defNum < min || defNum > max || typeof w.default !== "number" || defOffStep) {
           const clamped = Math.max(min, Math.min(max, defNum));
           const snapped = min + Math.round((clamped - min) / step) * step;
           w.default = Math.max(min, Math.min(max, snapped));
@@ -848,21 +854,22 @@ export function repairDoctrineManifest(doc: JsonValue): {
     fixedCount += 1;
   }
 
-  if (rep.isHouseOrAcceptance && !rep.functions.includes("think")) {
-    next.functions = [...rep.functions, "think"];
+  const dedupFns = Array.from(new Set(rep.functions));
+  const hadDupFns = Array.isArray(next.functions) && dedupFns.length !== rep.functions.length;
+  const needsThink = rep.isHouseOrAcceptance && !dedupFns.includes("think");
+  if (needsThink) {
+    next.functions = [...dedupFns, "think"];
     fixedCount += 1;
-  } else if (Array.isArray(next.functions)) {
-    const dedupFns = Array.from(new Set(rep.functions));
-    if (dedupFns.length !== rep.functions.length) {
-      next.functions = dedupFns;
-      fixedCount += 1;
-    }
+    if (hadDupFns) fixedCount += 1;
+  } else if (hadDupFns) {
+    next.functions = dedupFns;
+    fixedCount += 1;
   }
 
   if (Array.isArray(next.memory_keys)) {
-    const dedupMem = Array.from(new Set(rep.memoryKeys));
-    if (dedupMem.length !== rep.memoryKeys.length) {
-      next.memory_keys = dedupMem;
+    const cleanMem = Array.from(new Set(rep.memoryKeys.filter((k) => k.length > 0)));
+    if (cleanMem.length !== rep.memoryKeys.length) {
+      next.memory_keys = cleanMem;
       fixedCount += 1;
     }
   }

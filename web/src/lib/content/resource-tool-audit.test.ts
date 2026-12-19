@@ -104,4 +104,53 @@ describe("analyzeToolSortie & normalizeToolSortieParams", () => {
     expect(after.errorCount).toBe(0);
     expect(after.quietSideM).toBe(170);
   });
+
+  it("keeps >=10 colliding resource codes within 4 chars and repairs negative drill yields, slow recharge, and negative scanner radii", () => {
+    const manyDupDoc: JsonValue = {
+      version: 1,
+      resources: Array.from({ length: 12 }, (_, i) => ({
+        id: `res_${i}`,
+        family: "metals",
+        code: "MET",
+        label: `Metal ${i}`,
+        scale: 0,
+      })),
+    };
+    const { doc: normRes } = normalizeResourceCodes(manyDupDoc);
+    const resAudit = auditResourceTable(normRes);
+    expect(resAudit.errorCount).toBe(0);
+    expect(resAudit.findings).toHaveLength(0);
+    expect(resAudit.rows.every((r) => r.code.length >= 2 && r.code.length <= 4)).toBe(true);
+
+    const negDrill: JsonValue = {
+      version: 1,
+      id: "tacsim.tool.drill_bad",
+      label: "Bad Drill",
+      role: { drill: { cycle_s: 1800, energy_cu: 2000, yield_t: { lean: -2, fair: 0, rich: 3 } } },
+    };
+    const { doc: fixedDrill, fixedCount: dFix } = normalizeToolSortieParams(negDrill);
+    expect(dFix).toBe(1);
+    expect((fixedDrill as { role: { drill: { yield_t: { lean: number; fair: number } } } }).role.drill.yield_t.lean).toBe(1);
+    expect((fixedDrill as { role: { drill: { yield_t: { lean: number; fair: number } } } }).role.drill.yield_t.fair).toBe(1);
+
+    const slowBat: JsonValue = {
+      version: 1,
+      id: "tacsim.tool.bat_slow",
+      label: "Slow Battery",
+      role: { battery: { capacity_cu: 100000, bay_recharge_cu_per_ic_hour: 5000, reserve_permille: 50 } },
+    };
+    const { doc: fixedBat, fixedCount: bFix } = normalizeToolSortieParams(slowBat);
+    expect(bFix).toBe(1);
+    expect(analyzeToolSortie(fixedBat).findings).toHaveLength(0);
+
+    const badScan: JsonValue = {
+      version: 1,
+      id: "tacsim.tool.scan_neg",
+      label: "Bad Scan",
+      role: { scanner: { scan_radius_cells: -4, sound_radius_cells: -2, quiet_radius_cells: -1 } },
+    };
+    const { doc: fixedScan, fixedCount: sFix } = normalizeToolSortieParams(badScan);
+    expect(sFix).toBe(3);
+    expect(analyzeToolSortie(fixedScan).scanSideM).toBe(90);
+  });
 });

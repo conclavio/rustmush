@@ -145,9 +145,11 @@ const CORE_TIERS: Array<{
  */
 function stripComments(normalizedSource: string): {
   code: string;
+  codeNoStrings: string;
   hasUnclosedBlockComment: boolean;
 } {
   let out = "";
+  let outNoStrings = "";
   let inString = false;
   let escaped = false;
   let inLineComment = false;
@@ -162,6 +164,7 @@ function stripComments(normalizedSource: string): {
       if (ch === "\n") {
         inLineComment = false;
         out += "\n";
+        outNoStrings += "\n";
       }
       continue;
     }
@@ -170,9 +173,11 @@ function stripComments(normalizedSource: string): {
       if (ch === "*" && next === "/") {
         inBlockComment = false;
         out += " ";
+        outNoStrings += " ";
         i += 1;
       } else if (ch === "\n") {
         out += "\n";
+        outNoStrings += "\n";
       }
       continue;
     }
@@ -181,10 +186,15 @@ function stripComments(normalizedSource: string): {
       out += ch;
       if (escaped) {
         escaped = false;
+        outNoStrings += ch === "\n" ? "\n" : " ";
       } else if (ch === "\\") {
         escaped = true;
+        outNoStrings += " ";
       } else if (ch === '"') {
         inString = false;
+        outNoStrings += '"';
+      } else {
+        outNoStrings += ch === "\n" ? "\n" : " ";
       }
       continue;
     }
@@ -192,46 +202,49 @@ function stripComments(normalizedSource: string): {
     if (ch === '"') {
       inString = true;
       out += ch;
+      outNoStrings += ch;
     } else if (ch === "/" && next === "/") {
       inLineComment = true;
       i += 1;
     } else if (ch === "/" && next === "*") {
       inBlockComment = true;
       out += " ";
+      outNoStrings += " ";
       i += 1;
     } else {
       out += ch;
+      outNoStrings += ch;
     }
   }
 
-  return { code: out, hasUnclosedBlockComment: inBlockComment };
+  return { code: out, codeNoStrings: outNoStrings, hasUnclosedBlockComment: inBlockComment };
 }
 
 /** Analyze a Rhai mind script for entry points, tactical APIs, functions, memory keys, card params, sandbox guardrails, and op-budget headroom. */
 export function analyzeMindScript(source: string): MindScriptAnalysis {
   const normalized = source.replace(/\r\n/g, "\n");
   const lines = normalized.split("\n");
-  const { code: codeOnly, hasUnclosedBlockComment } = stripComments(normalized);
+  const { code: codeOnly, codeNoStrings, hasUnclosedBlockComment } = stripComments(normalized);
   const codeLines = codeOnly.split("\n").filter((l) => l.trim().length > 0);
   const byteCount = new TextEncoder().encode(source).length;
 
   const functions: string[] = [];
   const fnRe = /\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
-  let m: RegExpExecArray | null = fnRe.exec(codeOnly);
+  let m: RegExpExecArray | null = fnRe.exec(codeNoStrings);
   while (m !== null) {
     if (m[1] && !functions.includes(m[1])) functions.push(m[1]);
-    m = fnRe.exec(codeOnly);
+    m = fnRe.exec(codeNoStrings);
   }
   const hasThinkFn = functions.includes("think");
 
   const memoryKeys: string[] = [];
-  const memRe = /\bthis\.([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|\+=|-=|\*=|\/=)/g;
-  m = memRe.exec(codeOnly);
+  const memRe = /\bthis\.([A-Za-z_][A-Za-z0-9_]*)\s*(?:=(?!=)|\+=|-=|\*=|\/=)/g;
+  m = memRe.exec(codeNoStrings);
   while (m !== null) {
     if (m[1] && !memoryKeys.includes(m[1])) memoryKeys.push(m[1]);
-    m = memRe.exec(codeOnly);
+    m = memRe.exec(codeNoStrings);
   }
-  const memBracketRe = /\bthis\s*\[\s*"([^"]+)"\s*\]\s*(?:=|\+=|-=|\*=|\/=)/g;
+  const memBracketRe = /\bthis\s*\[\s*"([^"]+)"\s*\]\s*(?:=(?!=)|\+=|-=|\*=|\/=)/g;
   m = memBracketRe.exec(codeOnly);
   while (m !== null) {
     if (m[1] && !memoryKeys.includes(m[1])) memoryKeys.push(m[1]);
@@ -252,36 +265,36 @@ export function analyzeMindScript(source: string): MindScriptAnalysis {
     m = cardBracketRe.exec(codeOnly);
   }
   const cardDotRe = /\bcard\.([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*\()/g;
-  m = cardDotRe.exec(codeOnly);
+  m = cardDotRe.exec(codeNoStrings);
   while (m !== null) {
     if (m[1] && !CARD_MAP_METHODS.has(m[1]) && !cardParams.includes(m[1])) {
       cardParams.push(m[1]);
     }
-    m = cardDotRe.exec(codeOnly);
+    m = cardDotRe.exec(codeNoStrings);
   }
 
   const forbiddenSymbols: string[] = [];
   for (const sym of FORBIDDEN_SANDBOX_CALLS) {
     const re = new RegExp(`\\b${sym}\\s*\\(`);
-    if (re.test(codeOnly)) forbiddenSymbols.push(sym);
+    if (re.test(codeNoStrings)) forbiddenSymbols.push(sym);
   }
-  if (/^\s*import\b/m.test(codeOnly) && !forbiddenSymbols.includes("import")) {
+  if (/^\s*import\b/m.test(codeNoStrings) && !forbiddenSymbols.includes("import")) {
     forbiddenSymbols.push("import");
   }
-  if (/^\s*export\b/m.test(codeOnly) && !forbiddenSymbols.includes("export")) {
+  if (/^\s*export\b/m.test(codeNoStrings) && !forbiddenSymbols.includes("export")) {
     forbiddenSymbols.push("export");
   }
 
-  const loopMatches = codeOnly.match(/\b(for|while|loop)\b/g);
+  const loopMatches = codeNoStrings.match(/\b(for|while|loop)\b/g);
   const loopCount = loopMatches ? loopMatches.length : 0;
 
-  const branchMatches = codeOnly.match(/\b(if|else\s+if|switch)\b/g);
+  const branchMatches = codeNoStrings.match(/\b(if|else\s+if|switch)\b/g);
   const branchCount = branchMatches ? branchMatches.length : 0;
 
   const apiCalls: string[] = [];
   for (const api of KNOWN_MIND_APIS) {
     const re = new RegExp(`\\b${api}\\s*\\(`);
-    if (re.test(codeOnly)) apiCalls.push(api);
+    if (re.test(codeNoStrings)) apiCalls.push(api);
   }
 
   const traceTags: string[] = [];
@@ -321,7 +334,7 @@ export function analyzeMindScript(source: string): MindScriptAnalysis {
   if (!hasThinkFn) {
     warnings.push("Missing required `fn think(v, c)` entry point.");
   }
-  if (/\bloop\s*\{/.test(codeOnly)) {
+  if (/\bloop\s*\{/.test(codeNoStrings)) {
     warnings.push("Unbounded `loop {}` detected; prefer bounded `for` iteration over contacts/weapons.");
   }
   if (forbiddenSymbols.length > 0) {

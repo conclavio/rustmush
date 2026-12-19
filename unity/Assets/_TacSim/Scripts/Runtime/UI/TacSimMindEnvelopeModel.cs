@@ -33,6 +33,15 @@ namespace TacSim.UI
         public string Message = string.Empty;
     }
 
+    public sealed class StudioPresetComparisonRow
+    {
+        public string FieldId = string.Empty;
+        public string Label = string.Empty;
+        public string Unit = string.Empty;
+        public readonly Dictionary<string, string> Values = new Dictionary<string, string>(StringComparer.Ordinal);
+        public bool DiffersAcrossPresets;
+    }
+
     public sealed class StudioMindEnvelopeReport
     {
         public string DeclaredClass = "II";
@@ -42,6 +51,7 @@ namespace TacSim.UI
         public List<string> PresetNames = new List<string>();
         public Dictionary<string, Dictionary<string, JsonNode>> Presets = new Dictionary<string, Dictionary<string, JsonNode>>();
         public List<StudioEnvelopeFinding> Findings = new List<StudioEnvelopeFinding>();
+        public List<StudioPresetComparisonRow> ComparisonRows = new List<StudioPresetComparisonRow>();
         public int ErrorCount;
         public int WarningCount;
         public int Score = 100;
@@ -215,7 +225,12 @@ namespace TacSim.UI
                         }
                         else if (kind == "choice")
                         {
-                            string ds = field.DefaultValue != null ? field.DefaultValue.AsString() : string.Empty;
+                            bool hasStrDefault = field.DefaultValue != null && field.DefaultValue.Kind == JsonKind.String;
+                            string ds = hasStrDefault
+                                ? field.DefaultValue.AsString()
+                                : (field.Choices.Count > 0 ? field.Choices[0] : string.Empty);
+                            if (!hasStrDefault && field.Choices.Count > 0)
+                                field.DefaultValue = JsonNode.FromString(ds);
                             if (field.Choices.Count == 0)
                                 AddFinding(report, "error", "CHOICE_EMPTY", string.Empty, fid, $"Choice '{fid}' has no options.");
                             else
@@ -330,6 +345,30 @@ namespace TacSim.UI
                 }
 
                 report.Presets[pName] = parsed;
+            }
+
+            for (int fi = 0; fi < report.Fields.Count; fi++)
+            {
+                var field = report.Fields[fi];
+                var row = new StudioPresetComparisonRow
+                {
+                    FieldId = field.Id,
+                    Label = field.Label,
+                    Unit = field.Unit,
+                };
+                var distinct = new HashSet<string>(StringComparer.Ordinal);
+                for (int pi = 0; pi < report.PresetNames.Count; pi++)
+                {
+                    string pName = report.PresetNames[pi];
+                    JsonNode rawVal = field.DefaultValue;
+                    if (report.Presets.TryGetValue(pName, out var pMap) && pMap.TryGetValue(field.Id, out var presetVal))
+                        rawVal = presetVal;
+                    string formatted = FormatValue(field, rawVal);
+                    row.Values[pName] = formatted;
+                    distinct.Add(formatted);
+                }
+                row.DiffersAcrossPresets = distinct.Count > 1;
+                report.ComparisonRows.Add(row);
             }
 
             report.Score = Math.Max(0, 100 - report.ErrorCount * 15 - report.WarningCount * 5);
@@ -472,12 +511,19 @@ namespace TacSim.UI
                                 w["scale"] = JsonNode.FromLong(1L);
                                 fixedCount++;
                             }
+                            if (min <= max && step > 0.0 && IsOffStep(max, min, step) && (max - min) >= step)
+                            {
+                                max = min + Math.Floor((max - min) / step) * step;
+                                w["max"] = FromNumber(max);
+                                fixedCount++;
+                            }
                             var defNode = w["default"];
                             double dv = IsNumeric(defNode) ? defNode.AsDouble() : min;
-                            if (!IsNumeric(defNode) || dv < min || dv > max)
+                            bool defOffStep = min <= max && step > 0.0 && IsOffStep(dv, min, step);
+                            if (!IsNumeric(defNode) || dv < min || dv > max || defOffStep)
                             {
                                 double clamped = Math.Max(min, Math.Min(max, dv));
-                                double snapped = min + Math.Round((clamped - min) / step) * step;
+                                double snapped = min + Math.Round((clamped - min) / step, MidpointRounding.AwayFromZero) * step;
                                 snapped = Math.Max(min, Math.Min(max, snapped));
                                 w["default"] = FromNumber(snapped);
                                 fixedCount++;
@@ -537,7 +583,7 @@ namespace TacSim.UI
                     }
                 }
             }
-            return next;
+            return fixedCount > 0 ? next : doc;
         }
 
         public static JsonNode RepairDoctrineManifest(JsonNode doc, out int fixedCount)
@@ -558,42 +604,47 @@ namespace TacSim.UI
                 fixedCount++;
             }
 
-            if (rep.IsHouseOrAcceptance && !rep.Functions.Contains("think"))
+            var seenFns = new HashSet<string>(StringComparer.Ordinal);
+            var dedupFns = JsonNode.NewArray();
+            bool dupFn = false;
+            for (int i = 0; i < rep.Functions.Count; i++)
             {
-                if (!next["functions"].IsArray) next["functions"] = JsonNode.NewArray();
-                next["functions"].AsArray().Add(JsonNode.FromString("think"));
-                fixedCount++;
+                if (seenFns.Add(rep.Functions[i])) dedupFns.Add(JsonNode.FromString(rep.Functions[i]));
+                else dupFn = true;
             }
-            else if (next["functions"].IsArray)
+            bool needsThink = rep.IsHouseOrAcceptance && !seenFns.Contains("think");
+            if (needsThink)
             {
-                var seenFns = new HashSet<string>(StringComparer.Ordinal);
-                var dedupFns = JsonNode.NewArray();
-                bool dupFn = false;
-                for (int i = 0; i < rep.Functions.Count; i++)
-                {
-                    if (seenFns.Add(rep.Functions[i])) dedupFns.Add(JsonNode.FromString(rep.Functions[i]));
-                    else dupFn = true;
-                }
-                if (dupFn)
-                {
-                    next["functions"] = dedupFns;
-                    fixedCount++;
-                }
+                dedupFns.Add(JsonNode.FromString("think"));
+                next["functions"] = dedupFns;
+                fixedCount++;
+                if (dupFn) fixedCount++;
+            }
+            else if (dupFn && next["functions"].IsArray)
+            {
+                next["functions"] = dedupFns;
+                fixedCount++;
             }
 
             if (next["memory_keys"].IsArray)
             {
                 var seenMem = new HashSet<string>(StringComparer.Ordinal);
-                var dedupMem = JsonNode.NewArray();
-                bool dupMem = false;
+                var cleanMem = JsonNode.NewArray();
+                bool changedMem = false;
                 for (int i = 0; i < rep.MemoryKeys.Count; i++)
                 {
-                    if (seenMem.Add(rep.MemoryKeys[i])) dedupMem.Add(JsonNode.FromString(rep.MemoryKeys[i]));
-                    else dupMem = true;
+                    string mk = rep.MemoryKeys[i];
+                    if (string.IsNullOrEmpty(mk))
+                    {
+                        changedMem = true;
+                        continue;
+                    }
+                    if (seenMem.Add(mk)) cleanMem.Add(JsonNode.FromString(mk));
+                    else changedMem = true;
                 }
-                if (dupMem)
+                if (changedMem)
                 {
-                    next["memory_keys"] = dedupMem;
+                    next["memory_keys"] = cleanMem;
                     fixedCount++;
                 }
             }
@@ -612,7 +663,7 @@ namespace TacSim.UI
                 fixedCount++;
             }
 
-            return next;
+            return fixedCount > 0 ? next : doc;
         }
 
         public static StudioDoctrineManifestReport AnalyzeDoctrineManifest(JsonNode doc)
@@ -808,7 +859,7 @@ namespace TacSim.UI
                     fixedCount++;
                 }
             }
-            return next;
+            return fixedCount > 0 ? next : manifestDoc;
         }
 
         public static string FormatValue(StudioEnvelopeField field, JsonNode val)
@@ -817,7 +868,7 @@ namespace TacSim.UI
             if (field.Kind == "toggle") return val.AsBool() ? "On" : "Off";
             if (field.Kind == "choice") return val.AsString();
             double num = val.AsDouble();
-            double scaled = field.Scale > 1.0 ? Math.Round(num / field.Scale, 2) : num;
+            double scaled = field.Scale > 1.0 ? Math.Round(num / field.Scale, 2, MidpointRounding.AwayFromZero) : num;
             string s = scaled.ToString("0.##", CultureInfo.InvariantCulture);
             return string.IsNullOrEmpty(field.Unit) ? s : $"{s} {field.Unit}";
         }
@@ -850,13 +901,11 @@ namespace TacSim.UI
                         double num = IsNumeric(val) ? val.AsDouble() : (spec.DefaultValue != null ? spec.DefaultValue.AsDouble() : spec.Min);
                         double clamped = Math.Max(spec.Min, Math.Min(spec.Max, num));
                         if (spec.Step > 0.0)
-                            clamped = spec.Min + Math.Round((clamped - spec.Min) / spec.Step) * spec.Step;
+                            clamped = spec.Min + Math.Round((clamped - spec.Min) / spec.Step, MidpointRounding.AwayFromZero) * spec.Step;
                         clamped = Math.Max(spec.Min, Math.Min(spec.Max, clamped));
                         if (!IsNumeric(val) || Math.Abs(val.AsDouble() - clamped) > 1e-6)
                         {
-                            pMap[key] = Math.Abs(clamped - Math.Round(clamped)) < 1e-6
-                                ? JsonNode.FromLong((long)Math.Round(clamped))
-                                : JsonNode.FromDouble(clamped);
+                            pMap[key] = FromNumber(clamped);
                             fixes++;
                         }
                     }
@@ -928,8 +977,8 @@ namespace TacSim.UI
         }
 
         private static JsonNode FromNumber(double v) =>
-            Math.Abs(v - Math.Round(v)) < 1e-6
-                ? JsonNode.FromLong((long)Math.Round(v))
+            Math.Abs(v - Math.Round(v, MidpointRounding.AwayFromZero)) < 1e-6
+                ? JsonNode.FromLong((long)Math.Round(v, MidpointRounding.AwayFromZero))
                 : JsonNode.FromDouble(v);
 
         private static bool IsHex64(string s)

@@ -21,6 +21,12 @@ namespace TacSim.UI
         public readonly List<string> ConsumedBy = new List<string>();
     }
 
+    public sealed class StudioSupplyRecipeFlowItem
+    {
+        public string Commodity = string.Empty;
+        public double Units;
+    }
+
     public sealed class StudioSupplyRecipeNode
     {
         public string Id = string.Empty;
@@ -31,6 +37,8 @@ namespace TacSim.UI
         public double GrossMarginCr;
         public double MarginPct;
         public bool Underwater;
+        public readonly List<StudioSupplyRecipeFlowItem> Inputs = new List<StudioSupplyRecipeFlowItem>();
+        public readonly List<StudioSupplyRecipeFlowItem> Outputs = new List<StudioSupplyRecipeFlowItem>();
     }
 
     public sealed class StudioSupplyChainGraph
@@ -107,20 +115,7 @@ namespace TacSim.UI
                 if (underwater)
                     graph.UnderwaterRecipeIds.Add(kv.Key);
 
-                for (int i = 0; i < econ.Inputs.Count; i++)
-                {
-                    var cn = EnsureCommodity(econ.Inputs[i].Commodity);
-                    if (!cn.ConsumedBy.Contains(kv.Key)) cn.ConsumedBy.Add(kv.Key);
-                    graph.EdgeCount++;
-                }
-                for (int i = 0; i < econ.Outputs.Count; i++)
-                {
-                    var cn = EnsureCommodity(econ.Outputs[i].Commodity);
-                    if (!cn.ProducedBy.Contains(kv.Key)) cn.ProducedBy.Add(kv.Key);
-                    graph.EdgeCount++;
-                }
-
-                graph.Recipes.Add(new StudioSupplyRecipeNode
+                var recNode = new StudioSupplyRecipeNode
                 {
                     Id = kv.Key,
                     Label = def.Str("label", kv.Key),
@@ -130,7 +125,23 @@ namespace TacSim.UI
                     GrossMarginCr = econ.GrossMarginCr,
                     MarginPct = econ.MarginPct,
                     Underwater = underwater,
-                });
+                };
+                for (int i = 0; i < econ.Inputs.Count; i++)
+                {
+                    var cn = EnsureCommodity(econ.Inputs[i].Commodity);
+                    if (!cn.ConsumedBy.Contains(kv.Key)) cn.ConsumedBy.Add(kv.Key);
+                    recNode.Inputs.Add(new StudioSupplyRecipeFlowItem { Commodity = econ.Inputs[i].Commodity, Units = econ.Inputs[i].Units });
+                    graph.EdgeCount++;
+                }
+                for (int i = 0; i < econ.Outputs.Count; i++)
+                {
+                    var cn = EnsureCommodity(econ.Outputs[i].Commodity);
+                    if (!cn.ProducedBy.Contains(kv.Key)) cn.ProducedBy.Add(kv.Key);
+                    recNode.Outputs.Add(new StudioSupplyRecipeFlowItem { Commodity = econ.Outputs[i].Commodity, Units = econ.Outputs[i].Units });
+                    graph.EdgeCount++;
+                }
+
+                graph.Recipes.Add(recNode);
 
                 if (pricedBoth)
                 {
@@ -144,21 +155,38 @@ namespace TacSim.UI
                 }
             }
 
+            var rawNodes = new List<StudioSupplyCommodityNode>();
+            var finishedNodes = new List<StudioSupplyCommodityNode>();
             foreach (var node in commMap.Values)
             {
                 bool isHull = node.Id.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal);
                 if (node.ProducedBy.Count > 0 && node.ConsumedBy.Count > 0 && !isHull)
+                {
                     node.Tier = StudioCommodityTier.Intermediate;
+                    rawNodes.Add(node);
+                }
                 else if (node.ProducedBy.Count > 0 || isHull)
+                {
                     node.Tier = StudioCommodityTier.Finished;
+                    finishedNodes.Add(node);
+                }
                 else
+                {
                     node.Tier = StudioCommodityTier.Raw;
-                graph.Commodities.Add(node);
+                    rawNodes.Add(node);
+                }
             }
+
+            rawNodes.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            finishedNodes.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            graph.Commodities.AddRange(rawNodes);
+            graph.Commodities.AddRange(finishedNodes);
+            graph.Recipes.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            graph.UnderwaterRecipeIds.Sort(StringComparer.Ordinal);
 
             graph.UnpricedCommodities.AddRange(unpricedSet);
             graph.UnpricedCommodities.Sort(StringComparer.Ordinal);
-            graph.AverageMarginPct = pricedCount > 0 ? Math.Round(marginSum / pricedCount, 1) : 0.0;
+            graph.AverageMarginPct = pricedCount > 0 ? Math.Round(marginSum / pricedCount, 1, MidpointRounding.AwayFromZero) : 0.0;
             return graph;
         }
     }

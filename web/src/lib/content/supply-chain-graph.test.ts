@@ -79,5 +79,10 @@ describe("supply-chain-graph", () => {
     expect(graph.underwaterRecipeIds).toContain("bad_loss");
     expect(graph.bestMarginRecipeId).toBe("fittings");
     expect(graph.unpricedCommodities).toEqual([]);
+
+    // Output edges targeting left-column intermediate commodities connect facing edges (294 -> 169) instead of crossing boxes
+    const interOut = graph.edges.find((e) => e.kind === "output" && e.commodity === "carbon_ore");
+    expect(interOut?.path.startsWith("M 294 ")).toBe(true);
+    expect(interOut?.path.endsWith(" 169 " + interOut.path.split(" ").pop())).toBe(true);
   });
 });

@@ -88,8 +88,9 @@ namespace TacSim.UI
 
             string mid = manifest.Str("id", string.Empty);
             if (!string.IsNullOrEmpty(mid)) meta.PackId = mid;
-            if (manifest.ContainsKey("version") && !manifest["version"].IsNull)
-                meta.Version = manifest.Int("version", 1);
+            var verNode = manifest["version"];
+            if (verNode != null && (verNode.Kind == JsonKind.Int || verNode.Kind == JsonKind.Float))
+                meta.Version = (int)Math.Round(verNode.AsDouble(1.0), MidpointRounding.AwayFromZero);
 
             var reqs = manifest["requires"].AsArray();
             if (reqs != null)
@@ -242,9 +243,35 @@ namespace TacSim.UI
 
             var publishedSet = new HashSet<string>(report.PublishOrder, StringComparer.Ordinal);
             var cycleSet = new HashSet<string>(StringComparer.Ordinal);
+            bool CanReachSelf(string startId)
+            {
+                var visited = new HashSet<string>(StringComparer.Ordinal);
+                var q = new Queue<string>();
+                if (depsMap.TryGetValue(startId, out var direct))
+                {
+                    for (int k = 0; k < direct.Count; k++)
+                    {
+                        string d = direct[k];
+                        if (string.Equals(d, startId, StringComparison.Ordinal)) return true;
+                        if (stagedById.ContainsKey(d) && visited.Add(d)) q.Enqueue(d);
+                    }
+                }
+                while (q.Count > 0)
+                {
+                    string cur = q.Dequeue();
+                    if (!depsMap.TryGetValue(cur, out var nextDeps)) continue;
+                    for (int k = 0; k < nextDeps.Count; k++)
+                    {
+                        string nxt = nextDeps[k];
+                        if (string.Equals(nxt, startId, StringComparison.Ordinal)) return true;
+                        if (stagedById.ContainsKey(nxt) && visited.Add(nxt)) q.Enqueue(nxt);
+                    }
+                }
+                return false;
+            }
             for (int i = 0; i < stagedIds.Count; i++)
             {
-                if (!publishedSet.Contains(stagedIds[i]))
+                if (!publishedSet.Contains(stagedIds[i]) && CanReachSelf(stagedIds[i]))
                 {
                     report.CyclePackIds.Add(stagedIds[i]);
                     cycleSet.Add(stagedIds[i]);
@@ -260,7 +287,10 @@ namespace TacSim.UI
                 if (depsMap.TryGetValue(id, out var dList))
                 {
                     for (int k = 0; k < dList.Count; k++)
+                    {
+                        if (string.Equals(dList[k], id, StringComparison.Ordinal)) continue;
                         best = Math.Max(best, ComputeLayer(dList[k], visiting) + 1);
+                    }
                 }
                 visiting.Remove(id);
                 layerOf[id] = best;
@@ -305,6 +335,12 @@ namespace TacSim.UI
                 node.TransitiveBlastRadius.AddRange(blast);
                 report.Nodes.Add(node);
             }
+
+            report.Nodes.Sort((a, b) =>
+            {
+                int cmp = a.Layer.CompareTo(b.Layer);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.Id, b.Id);
+            });
 
             return report;
         }

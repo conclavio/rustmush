@@ -222,6 +222,23 @@ namespace TacSim.Tests
             Assert.IsTrue(classII.CoreFits[1].Fits);
             Assert.AreEqual("II", classII.RecommendedClass);
 
+            // Equality check on this.* is not a write, and string literals never trigger fn/forbidden/loop/API matches
+            string strSafe =
+                "fn think(v, c) {\n" +
+                "    if this.mode == \"patrol\" && this[\"stance\"] == \"hold\" {\n" +
+                "        trace(\"fn fake() eval() sleep() for if loop { lock() }\");\n" +
+                "        hold();\n" +
+                "    }\n" +
+                "}";
+            var strRes = TacSimMindScriptModel.Analyze(strSafe);
+            CollectionAssert.AreEqual(new[] { "think" }, strRes.Functions);
+            Assert.AreEqual(0, strRes.MemoryKeys.Count);
+            Assert.AreEqual(0, strRes.ForbiddenSymbols.Count);
+            Assert.AreEqual(0, strRes.LoopCount);
+            Assert.AreEqual(1, strRes.BranchCount);
+            Assert.AreEqual(0, strRes.Warnings.Count);
+            Assert.IsFalse(strRes.ApiCalls.Contains("lock"));
+
             var rootGo = new GameObject("TestMindViewRoot");
             try
             {
