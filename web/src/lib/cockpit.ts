@@ -515,8 +515,6 @@ export interface CockpitFrame {
   motor?: CockpitMotor | null;
   /** Hull autonomous posture (`return` | `guard` | `hold`, Doc 45 AP.3). */
   posture?: string | null;
-  /** Hold-mode control score when reported (`hold_score` / `hold_control_score`). */
-  hold_score?: number | null;
 }
 
 export interface CockpitMotor {
@@ -1176,11 +1174,6 @@ export function decodeCockpitFrame(data: unknown): CockpitFrame | null {
     objective: Object.hasOwn(data, "objective") ? decodeObjective(data.objective) : undefined,
     ...(Object.hasOwn(data, "motor") ? { motor: decodeMotor(data.motor) } : {}),
     ...(Object.hasOwn(data, "posture") ? { posture: optStr(data.posture, 16) } : {}),
-    ...(Object.hasOwn(data, "hold_score")
-      ? { hold_score: optInt(data.hold_score) }
-      : Object.hasOwn(data, "hold_control_score")
-        ? { hold_score: optInt(data.hold_control_score) }
-        : {}),
   };
 }
 

@@ -966,4 +966,53 @@ describe("TacsimMinimap Orbital Radar", () => {
     expect(document.querySelector(".mm-lock-line")).toBeNull();
     expect(document.querySelector(".mm-blip-lock")).toBeNull();
   });
+
+  it("Review PR4 (B-47, B-48, B-49): torpedo dot ignores clicks, sub-10km rings show decimals (2.7k/5.3k/8k), clamped contacts show rim marker, and auto-radar resets across transitions", async () => {
+    const baseProps = {
+      stationPack: makePack(),
+      shipTemplate: makeShip(),
+      isAboardShip: true,
+      activeRoomEntry: null,
+      activeShipCompartment: "bridge",
+      orbitalRadarActive: true,
+      orbitalHolotank: {
+        range_km: 8,
+        contacts: [
+          { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+          { id: "A", name: "Rock A", kind: "rock", x_km: 3, y_km: 0, z_km: 0 },
+          { id: "far_1", label: "Far Raider", kind: "ship", relation: "hostile", x_km: 24, y_km: 0, z_km: 0 },
+        ],
+        torpedoes: [
+          { id: "t_1", relation: "hostile", x_km: 3, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 6 },
+        ],
+      },
+      onCmd: vi.fn(),
+    };
+
+    const view = render(TacsimMinimap, { props: baseProps });
+    await tick();
+
+    // B-48: 8 km range prints 2.7k, 5.3k, 8k
+    const ringLabels = Array.from(document.querySelectorAll(".mm-ring-lbl")).map((el) => el.textContent);
+    expect(ringLabels).toEqual(["2.7k", "5.3k", "8k"]);
+
+    // B-47: torpedo dot carries pointer-events: none class
+    const torpDot = document.querySelector(".mm-blip-dot[data-kind='torpedo_in']");
+    expect(torpDot?.classList.contains("mm-torp-dot")).toBe(true);
+
+    // B-49: beyond-range contact pinned to rim has data-clamped="true" and rim marker ring
+    const clampedDot = document.querySelector(".mm-blip-dot[data-clamped='true']");
+    expect(clampedDot).not.toBeNull();
+    expect(document.querySelector(".mm-blip-clamped")).not.toBeNull();
+
+    // B-49: manual toggle to Deck clears when orbitalRadarActive transitions off -> on
+    await fireEvent.click(screen.getByLabelText("Toggle orbital radar and deckplan"));
+    await tick();
+    expect(screen.queryByLabelText("orbital tactical radar")).toBeNull();
+    await view.rerender({ ...baseProps, orbitalRadarActive: false });
+    await tick();
+    await view.rerender({ ...baseProps, orbitalRadarActive: true });
+    await tick();
+    expect(screen.getByLabelText("orbital tactical radar")).toBeTruthy();
+  });
 });

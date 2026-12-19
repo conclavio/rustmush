@@ -646,7 +646,7 @@ export function spacePictureKey(key: string, mode: SpaceCameraMode): SpacePictur
       case "r":
         return { kind: "spaceOrder", cmd: "+tac/scan" };
       case "p":
-        return { kind: "spaceOrder", cmd: "+tac/pdc point" };
+        return { kind: "spaceOrder", cmd: "+tac/pdc manual" };
       case "P":
         return { kind: "spaceOrder", cmd: "+tac/pdc auto" };
       default:
@@ -673,7 +673,7 @@ export function spacePictureKey(key: string, mode: SpaceCameraMode): SpacePictur
     case "r":
       return { kind: "spaceOrder", cmd: "+tac/scan" };
     case "p":
-      return { kind: "spaceOrder", cmd: "+tac/pdc point" };
+      return { kind: "spaceOrder", cmd: "+tac/pdc manual" };
     case "P":
       return { kind: "spaceOrder", cmd: "+tac/pdc auto" };
     default:

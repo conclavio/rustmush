@@ -2842,9 +2842,7 @@ export function evaluateGroundVisorOwnVitals(
     const modeLow = (frame.mode ?? "").trim().toLowerCase();
     const modeLabel =
       modeLow === "hold"
-        ? typeof frame.hold_score === "number" && frame.hold_score > 0
-          ? `Hold ${Math.round(frame.hold_score)}`
-          : "Hold"
+        ? "Hold"
         : modeLow === "range"
           ? "Range"
           : undefined;
@@ -2960,9 +2958,7 @@ export function evaluateGroundVisorOwnVitals(
   const modeLow = (frame.mode ?? "").trim().toLowerCase();
   const modeLabel =
     modeLow === "hold"
-      ? typeof frame.hold_score === "number" && frame.hold_score > 0
-        ? `Hold ${Math.round(frame.hold_score)}`
-        : "Hold"
+      ? "Hold"
       : modeLow === "range"
         ? "Range"
         : undefined;

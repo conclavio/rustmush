@@ -969,11 +969,11 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Holo-Tank" }));
     expect(picture.spaceMode).toBe("holotank");
 
-    // Wave AF: Space combat PDC hotkeys (`p` -> point defense, `P` -> auto) and 6-DOF Docking 5-Gate telemetry HUD
+    // Wave AF + Review B-04: Space combat PDC hotkeys (`p` -> manual, `P` -> auto) and 6-DOF Docking 5-Gate telemetry HUD
     helm.mockClear();
     await fireEvent.keyDown(frame, { key: "p" });
     await fireEvent.keyDown(frame, { key: "P" });
-    expect(helm.mock.calls).toEqual([["+tac/pdc point"], ["+tac/pdc auto"]]);
+    expect(helm.mock.calls).toEqual([["+tac/pdc manual"], ["+tac/pdc auto"]]);
 
     picture.observeSpaceDocking({
       active: true,

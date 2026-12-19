@@ -111,6 +111,28 @@ namespace TacSim.Space
             return $"+helm/burn {ax},{ay},{az} {dur}";
         }
 
+        /// <summary>
+        /// Review B-06: Server refuses `+helm/burn` inside an active space bubble; use directional
+        /// `+helm/thrust 500,<dx>,<dy>,<dz>` in bubble combat and `+helm/burn` in decoupled free flight.
+        /// </summary>
+        public static string BuildSpaceManeuverBurnCommand(
+            int axMps2,
+            int ayMps2,
+            int azMps2,
+            int durationIcSec = 10,
+            bool inFreeFlight = false)
+        {
+            if (inFreeFlight)
+                return BuildCombatBurnCommand(axMps2, ayMps2, azMps2, durationIcSec);
+            double mag = Math.Sqrt((double)axMps2 * axMps2 + (double)ayMps2 * ayMps2 + (double)azMps2 * azMps2);
+            if (mag < 1e-6)
+                return "+helm/thrust 0";
+            int dx = Math.Max(-1000, Math.Min(1000, (int)Math.Round(axMps2 * 1000.0 / mag)));
+            int dy = Math.Max(-1000, Math.Min(1000, (int)Math.Round(ayMps2 * 1000.0 / mag)));
+            int dz = Math.Max(-1000, Math.Min(1000, (int)Math.Round(azMps2 * 1000.0 / mag)));
+            return $"+helm/thrust 500,{dx},{dy},{dz}";
+        }
+
         public static string BuildSalvageTowCommand(string targetId, bool release = false)
         {
             if (release) return "+helm/tow release";
@@ -449,9 +471,9 @@ namespace TacSim.Space
                     if (shiftHeld) return "+tac/pdc auto";
                     if (!string.IsNullOrWhiteSpace(currentPdcMode))
                         return string.Equals(currentPdcMode.Trim(), "AUTO", StringComparison.OrdinalIgnoreCase)
-                            ? "+tac/pdc point"
+                            ? "+tac/pdc manual"
                             : "+tac/pdc auto";
-                    return "+tac/pdc point";
+                    return "+tac/pdc manual";
                 default:
                     return string.Empty;
             }
@@ -573,9 +595,7 @@ namespace TacSim.Space
             string pdcInPart = inPdcRangeCount > 0 ? $" · IN PDC ({inPdcRangeCount})" : string.Empty;
             string pdcWarn = (pdcUp == "MAN" || pdcUp == "MANUAL")
                 ? " · PDC MANUAL!"
-                : (pdcUp == "OFF"
-                    ? " · PDC OFF!"
-                    : ((pdcUp == "OFFENSE" || pdcUp == "OFFENCE") ? " · PDC OFFENSE!" : string.Empty));
+                : string.Empty;
             string laserWarn = offenseLasersIdleCount > 0 ? $" · 0 DEF LASERS ({offenseLasersIdleCount} OFF)" : string.Empty;
             if (minTtiSeconds >= 0)
                 return $"INCOMING TORPEDOES ({count}) · TTI {minTtiSeconds}s{rangePart}{pdcInPart}{pdcWarn}{laserWarn}";
@@ -1471,6 +1491,7 @@ namespace TacSim.Space
         public static string NextSpaceEmconPosture(string current)
         {
             string norm = (current ?? string.Empty).Trim().ToLowerInvariant();
+            if (norm == "std") norm = "standard";
             if (norm == "ghost") return "passive";
             if (norm == "passive") return "standard";
             if (norm == "standard") return "combat";

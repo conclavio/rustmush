@@ -68,8 +68,29 @@
   let lastPlayerFloor = $state<number | null>(null);
   const RADAR_ZOOMS = [0.5, 1, 2, 4] as const;
   let radarModeOverride = $state<"radar" | "deck" | null>(null);
+  let lastOrbitalRadarActive = $state<boolean | null>(null);
   let radarZoomIdx = $state<number>(1);
   const radarZoom = $derived(RADAR_ZOOMS[radarZoomIdx] ?? 1);
+
+  // Review B-49: Reset manual radar/deck override whenever orbital radar availability changes
+  // (e.g. entering or leaving a space bubble) so auto-radar resumes cleanly.
+  $effect(() => {
+    const active = orbitalRadarActive;
+    if (lastOrbitalRadarActive !== null && lastOrbitalRadarActive !== active) {
+      radarModeOverride = null;
+    }
+    lastOrbitalRadarActive = active;
+  });
+
+  // Review B-48: Preserve one decimal place for sub-10 km non-integer radar rings (e.g. 8 km -> 2.7k, 5.3k, 8k).
+  function formatRadarRingKm(km: number): string {
+    const safe = Math.max(0.1, km);
+    const roundedInt = Math.round(safe);
+    if (safe >= 10 || Math.abs(safe - roundedInt) < 0.05) {
+      return `${roundedInt}k`;
+    }
+    return `${Number(safe.toFixed(1))}k`;
+  }
 
   function stepRadarZoom(delta: number): void {
     radarZoomIdx = Math.max(0, Math.min(RADAR_ZOOMS.length - 1, radarZoomIdx + delta));
@@ -177,8 +198,17 @@
     const floors = stationLayout.floors;
     if (floors.length <= 1) return;
     const idx = floors.indexOf(stationLayout.floorIndex);
-    const nextIdx = Math.max(0, Math.min(floors.length - 1, (idx >= 0 ? idx : 0) + delta));
-    manualFloorOffset = floors[nextIdx] ?? stationLayout.floorIndex;
+    if (idx >= 0) {
+      const nextIdx = Math.max(0, Math.min(floors.length - 1, idx + delta));
+      manualFloorOffset = floors[nextIdx] ?? stationLayout.floorIndex;
+      return;
+    }
+    const candidates =
+      delta > 0
+        ? floors.filter((f) => f > stationLayout.floorIndex)
+        : floors.filter((f) => f < stationLayout.floorIndex);
+    if (candidates.length === 0) return;
+    manualFloorOffset = delta > 0 ? candidates[0]! : candidates[candidates.length - 1]!;
   }
 
   function clickStationRoom(targetEntry: string): void {
@@ -301,12 +331,20 @@
       {/if}
       {#if !isAboardShip && !collapsed && stationLayout.floors.length > 1}
         {@const floorIdx = stationLayout.floors.indexOf(stationLayout.floorIndex)}
+        {@const canStepUp =
+          floorIdx >= 0
+            ? floorIdx < stationLayout.floors.length - 1
+            : stationLayout.floors.some((f) => f > stationLayout.floorIndex)}
+        {@const canStepDown =
+          floorIdx >= 0
+            ? floorIdx > 0
+            : stationLayout.floors.some((f) => f < stationLayout.floorIndex)}
         <button
           type="button"
           class="mm-btn"
           title="Deck up"
           aria-label="Deck up"
-          disabled={floorIdx >= stationLayout.floors.length - 1}
+          disabled={!canStepUp}
           onclick={() => stepFloor(+1)}
         >
           ▲
@@ -316,7 +354,7 @@
           class="mm-btn"
           title="Deck down"
           aria-label="Deck down"
-          disabled={floorIdx <= 0}
+          disabled={!canStepDown}
           onclick={() => stepFloor(-1)}
         >
           ▼
@@ -342,9 +380,9 @@
           <circle cx="90" cy="90" r="26" class="mm-radar-ring" />
           <circle cx="90" cy="90" r="52" class="mm-radar-ring" />
           <circle cx="90" cy="90" r="78" class="mm-radar-ring" />
-          <text x="92" y="66" class="mm-ring-lbl">{Math.max(1, Math.round(orbitalRadarPlot.rangeKm / 3))}k</text>
-          <text x="92" y="40" class="mm-ring-lbl">{Math.max(1, Math.round((orbitalRadarPlot.rangeKm * 2) / 3))}k</text>
-          <text x="92" y="16" class="mm-ring-lbl">{Math.max(1, Math.round(orbitalRadarPlot.rangeKm))}k</text>
+          <text x="92" y="66" class="mm-ring-lbl">{formatRadarRingKm(orbitalRadarPlot.rangeKm / 3)}</text>
+          <text x="92" y="40" class="mm-ring-lbl">{formatRadarRingKm((orbitalRadarPlot.rangeKm * 2) / 3)}</text>
+          <text x="92" y="16" class="mm-ring-lbl">{formatRadarRingKm(orbitalRadarPlot.rangeKm)}</text>
           <line x1="90" y1="10" x2="90" y2="170" class="mm-radar-axis" />
           <line x1="10" y1="90" x2="170" y2="90" class="mm-radar-axis" />
           <text x="90" y="9" text-anchor="middle" class="mm-cardinal">N</text>
@@ -482,7 +520,24 @@
                     data-kind={blip.kind}
                   />
                 {/if}
-                <circle cx={blip.x} cy={blip.y} r="4" class="mm-blip-dot" data-kind={blip.kind} />
+                <circle
+                  cx={blip.x}
+                  cy={blip.y}
+                  r="4"
+                  class="mm-blip-dot"
+                  data-kind={blip.kind}
+                  data-clamped={blip.clamped ? "true" : undefined}
+                />
+                {#if blip.clamped}
+                  <circle
+                    cx={blip.x}
+                    cy={blip.y}
+                    r="6.2"
+                    class="mm-blip-clamped"
+                    data-kind={blip.kind}
+                    aria-label="contact beyond radar range"
+                  />
+                {/if}
                 {#if typeof blip.deltaZKm === "number" && Math.abs(blip.deltaZKm) >= 1}
                   <text
                     x={blip.x - 7}
@@ -514,7 +569,7 @@
                   data-kind={blip.kind}
                 />
               {/if}
-              <circle cx={blip.x} cy={blip.y} r="2.8" class="mm-blip-dot" data-kind={blip.kind} />
+              <circle cx={blip.x} cy={blip.y} r="2.8" class="mm-blip-dot mm-torp-dot" data-kind={blip.kind} />
             {/if}
           {/each}
         </svg>
@@ -1063,10 +1118,24 @@
 
   .mm-blip-dot[data-kind="torpedo_in"] {
     fill: #ff6024;
+    pointer-events: none;
   }
 
   .mm-blip-dot[data-kind="torpedo_out"] {
     fill: #38bdf8;
+    pointer-events: none;
+  }
+
+  .mm-torp-dot {
+    pointer-events: none;
+  }
+
+  .mm-blip-clamped {
+    fill: none;
+    stroke: #94a3b8;
+    stroke-width: 1;
+    stroke-dasharray: 2 1.5;
+    pointer-events: none;
   }
 
   .mm-blip-lock {

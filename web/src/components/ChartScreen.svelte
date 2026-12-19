@@ -29,6 +29,7 @@
     type ChartRoute,
   } from "$lib/chart";
   import { expandRows } from "$lib/stores/map.svelte";
+  import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     GUIDED_TOUR_KEYS,
     evaluateSailingPreflightReadiness,
@@ -163,18 +164,10 @@
   );
   const needsRigRecovery = $derived(trackedHold?.tag === "[RECOVER RIG FIRST]");
   const oreHoldReady = $derived(trackedHold?.tag === "[ORE HOLD READY]");
-  const chartHullWrecked = $derived(
-    typeof app.tacsim?.spaceFire?.hullPct === "number" &&
-      Number.isFinite(app.tacsim.spaceFire.hullPct) &&
-      app.tacsim.spaceFire.hullPct <= 0,
+  const chartHullWrecked = $derived(isSpaceHullDisabled(app.tacsim?.spaceFire));
+  const chartDockingActive = $derived(
+    isSpaceDockingActive(app.picture?.spaceMode, app.picture?.spaceDockingData),
   );
-  const chartDockingActive = $derived.by(() => {
-    if (app.picture?.spaceMode === "docking") return true;
-    const dock = app.picture?.spaceDockingData;
-    if (dock === null || typeof dock !== "object") return false;
-    const rec = dock as { active?: unknown; closed?: unknown; refused?: unknown };
-    return rec.active !== false && rec.closed !== true && rec.refused !== true;
-  });
   const chartUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
   const chartPlanBlocked = $derived(chartHullWrecked || chartDockingActive);
   const chartAshoreBlocked = $derived(chartPlanBlocked || chartUnderWay);

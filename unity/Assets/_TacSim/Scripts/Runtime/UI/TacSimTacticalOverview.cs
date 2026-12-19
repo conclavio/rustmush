@@ -391,7 +391,7 @@ namespace TacSim.UI
 
         public bool LockBestSpaceTarget()
         {
-            if (_space == null || _space.IsDockingActive || (_space.HasHullVitals && _space.HullIntegrityPct <= 0)) return false;
+            if (_space == null || _space.IsDockingActive || _space.IsHullWrecked) return false;
             string bestId = TacSimSpaceCombatTactics.PickBestSpaceTarget(_space.RadarBlips);
             if (string.IsNullOrEmpty(bestId)) return false;
             OnSpaceRowClicked?.Invoke(bestId, false);
@@ -732,7 +732,7 @@ namespace TacSim.UI
             bool bestAlreadyLocked = false;
             if (isSpace && _space != null)
             {
-                bool spaceHullWrecked = _space.HasHullVitals && _space.HullIntegrityPct <= 0;
+                bool spaceHullWrecked = _space.IsHullWrecked;
                 string bestSpaceId = TacSimSpaceCombatTactics.PickBestSpaceTarget(_space.RadarBlips);
                 bestAvailable = !string.IsNullOrEmpty(bestSpaceId) && !_space.IsDockingActive && !spaceHullWrecked;
                 string liveSpaceLockId = ResolveEffectiveSpaceLockId(_space);
@@ -759,7 +759,7 @@ namespace TacSim.UI
 
             if (_headerText != null)
             {
-                bool spaceWreckHdr = isSpace && _space != null && _space.HasHullVitals && _space.HullIntegrityPct <= 0;
+                bool spaceWreckHdr = isSpace && _space != null && _space.IsHullWrecked;
                 bool spaceDryHdr = isSpace && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
                 bool arenaUnarmedHdr = isArena && _arena != null && _arena.IsUnarmedHull;
                 bool arenaDryHdr = isArena && _arena != null && _arena.AreAllArenaWeaponsDry();
@@ -887,7 +887,7 @@ namespace TacSim.UI
 
             bool isSpectator = stage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsSpectatorTheaterActive && _arena.ActiveReplayDoc != null;
             bool arenaWreck = !isSpectator && stage == TacSimActiveStage.SimulatorArena && _arena?.State?.IsWreck == true;
-            bool spaceWrecked = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.HasHullVitals && _space.HullIntegrityPct <= 0;
+            bool spaceWrecked = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.IsHullWrecked;
             bool spaceDocking = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.IsDockingActive;
             bool spaceDryDv = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
             bool spaceBeamBlocked = stage == TacSimActiveStage.ShipHelmSeated && _space != null &&
@@ -971,7 +971,7 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)
             {
-                if (_space != null && ((_space.HasHullVitals && _space.HullIntegrityPct <= 0) || _space.IsDockingActive))
+                if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive))
                     return;
                 if (e.IsRock && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0)
                     return;
@@ -999,7 +999,7 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)
             {
-                if (_space != null && ((_space.HasHullVitals && _space.HullIntegrityPct <= 0) || _space.IsDockingActive)) return;
+                if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) return;
                 if (e.IsRock && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0) return;
                 if (e.IsFriendly && !e.IsDerelict)
                 {

@@ -3970,7 +3970,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(readyCmds).toContain("+tac/beam raider_gc");
     expect(readyCmds).toContain("+tac/railgun raider_gc");
     expect(readyCmds).toContain("+tac/torp raider_gc");
-    expect(readyCmds).toContain("+helm/match raider_gc");
+    expect(readyCmds).not.toContain("+helm/match raider_gc");
     expect(readyCmds).toContain("+helm/approach ORE_GC");
 
     // 2. Ground Combat Arena: immobile + dry weapons omits Volley & All Stop while keeping Lock/Scan/Exit; wrecked keeps only Exit
@@ -4142,12 +4142,18 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       },
     });
     app.paletteQuery("/");
+    const preClampCmds = app.paletteEntries.map((e) => e.insert);
+    expect(preClampCmds).toContain("+helm/dock hulk_gf");
+    expect(preClampCmds).not.toContain("+helm/tow hulk_gf");
+    expect(preClampCmds).toContain("+helm/heading 90,0");
+    expect(preClampCmds).toContain("+helm/heading 270,0");
+    expect(preClampCmds).toContain("+helm/decouple");
+
+    // Hard-dock collar clamp unlocks Attach Salvage Tow in the palette
+    app.tacsim.spaceClampedDerelict = "hulk_gf";
+    app.paletteQuery("/");
     const spaceCmds = app.paletteEntries.map((e) => e.insert);
-    expect(spaceCmds).toContain("+helm/dock hulk_gf");
     expect(spaceCmds).toContain("+helm/tow hulk_gf");
-    expect(spaceCmds).toContain("+helm/heading 90,0");
-    expect(spaceCmds).toContain("+helm/heading 270,0");
-    expect(spaceCmds).toContain("+helm/decouple");
 
     // Active salvage tow switches palette shortcut to Release Salvage Tow
     app.tacsim.spaceTowTarget = "hulk_gf";
@@ -4403,8 +4409,10 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(hostileCmds).toContain("+helm/station tactical");
     expect(hostileCmds).not.toContain("+helm/station off");
 
-    // Switching lock to known derelict restores Attach Salvage Tow, and holding a bridge station exposes Vacate while omitting self-claim
-    app.tacsim.spaceBridgeSeat = "tactical";
+    // Switching lock to clamped derelict restores Attach Salvage Tow (requires Command/Helm seat for movement),
+    // while holding tactical exposes Vacate and omits self-claim
+    app.tacsim.spaceClampedDerelict = "hulk_in";
+    app.tacsim.spaceBridgeSeat = "command";
     app.tacsim.observeSpaceCockpit({
       seated: true,
       delta_v_mps: 240,
@@ -4418,7 +4426,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.paletteQuery("/");
     const hulkCmds = app.paletteEntries.map((e) => e.insert);
     expect(hulkCmds).toContain("+helm/tow hulk_in");
-    expect(hulkCmds).not.toContain("+helm/station tactical");
+    expect(hulkCmds).not.toContain("+helm/station command");
     expect(hulkCmds).toContain("+helm/station ew");
     expect(hulkCmds).toContain("+helm/station off");
   });

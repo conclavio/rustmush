@@ -1312,7 +1312,7 @@ namespace TacSim.Arena
                 int pct = sec.InternalsMax > 0 ? (int)Math.Round(sec.Internals * 100.0 / sec.InternalsMax) : 100;
                 if (pct <= 0 || cond == "destroyed") destroyed++;
                 else if (pct < 45 || cond == "crippled") crit++;
-                else if (pct < 80 || cond == "scarred") scarred++;
+                else if (pct < 80 || cond == "damaged" || cond == "scarred") scarred++;
                 else intact++;
             }
             var parts = new List<string>(4) { $"{intact}/{sections.Count} INTACT" };
