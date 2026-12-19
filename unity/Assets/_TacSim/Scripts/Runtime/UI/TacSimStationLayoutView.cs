@@ -53,6 +53,7 @@ namespace TacSim.UI
         public StudioStationProseLintReport LastProseLintReport { get; private set; }
         public StudioStationOccupancyReport LastOccupancyReport { get; private set; }
         public StudioStationDetailAuditReport LastDetailAuditReport { get; private set; }
+        public StudioStationPortBindingReport LastPortBindingReport { get; private set; }
         public bool OccupancyHeatmapMode { get; set; }
 
         public TacSimStationLayoutView(
@@ -399,10 +400,14 @@ namespace TacSim.UI
             LastWalkabilityReport = TacSimStationWalkabilityModel.Analyze(_blueprint);
             LastProseLintReport = TacSimStationProseLinterModel.LintStationProse(_blueprint);
             LastDetailAuditReport = TacSimStationDetailAuditModel.Audit(_blueprint);
+            LastPortBindingReport = TacSimStationPortBindingAuditModel.Audit(_blueprint, _catalog);
             if (_diagText != null)
             {
                 LastOccupancyReport = TacSimStationOccupancyModel.Analyze(_blueprint, _catalog);
-                string walkSummary = $"Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps)  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  Details {LastDetailAuditReport.CoveragePct}% ({LastDetailAuditReport.TotalDetails} kw)  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts)";
+                string portPart = !string.IsNullOrEmpty(LastPortBindingReport.MatchedPortId)
+                    ? $"  |  Port Roles {LastPortBindingReport.BindingScore}% ({LastPortBindingReport.BoundRoles}/{LastPortBindingReport.TotalRoles})"
+                    : string.Empty;
+                string walkSummary = $"Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps)  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  Details {LastDetailAuditReport.CoveragePct}% ({LastDetailAuditReport.TotalDetails} kw)  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts){portPart}";
                 if (issues.Count == 0 && LastWalkabilityReport.WalkabilityScore >= 90)
                 {
                     _diagText.color = new Color(0.68f, 0.94f, 0.76f);
@@ -452,6 +457,15 @@ namespace TacSim.UI
             if (moved > 0)
                 _onCommitDoc?.Invoke(updated, $"Auto-arranged {moved} room(s) on Deck {ActiveDeckIndex}.");
             return moved;
+        }
+
+        public int TriggerRepairPortBindings()
+        {
+            if (_doc == null || _blueprint == null) return 0;
+            var updated = TacSimStationPortBindingAuditModel.Repair(_doc, _blueprint, _catalog, out int fixedCount);
+            if (fixedCount > 0)
+                _onCommitDoc?.Invoke(updated, $"Repaired {fixedCount} port role / berth gallery binding(s).");
+            return fixedCount;
         }
 
         public StudioWingStampResult TriggerStampWing(string kind = "market_wing")

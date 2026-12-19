@@ -1008,7 +1008,12 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
                     .and_then(Value::as_array)
                     .map(|arr| {
                         arr.iter()
-                            .filter_map(|v| v.get("id").and_then(Value::as_str).map(String::from))
+                            .filter_map(|v| {
+                                v.get("id")
+                                    .or_else(|| v.get("org"))
+                                    .and_then(Value::as_str)
+                                    .map(String::from)
+                            })
                             .collect()
                     })
                     .unwrap_or_default();
@@ -1017,6 +1022,7 @@ pub fn build_catalog_from_world(w: &mush_core::World) -> Value {
                     "venue": def.get("venue").and_then(Value::as_str).unwrap_or(id),
                     "location": def.get("location").and_then(Value::as_str).unwrap_or(""),
                     "area": def.get("area").and_then(Value::as_str).unwrap_or(""),
+                    "gallery": def.get("gallery").and_then(Value::as_str).unwrap_or(""),
                     "rooms": def.get("rooms").cloned().unwrap_or_else(|| json!({})),
                     "orgs": org_ids,
                     "vendors": vendor_ids,
@@ -5628,6 +5634,39 @@ mod tests {
                     check!(!bad_refusals.is_empty());
                 }
             }
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn catalog_ports_expose_gallery_and_vendor_org_ids() -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let catalog = build_catalog_from_world(ctx.w);
+            let ports = catalog
+                .get("ports")
+                .and_then(Value::as_array)
+                .ok_or("catalog missing ports array")?;
+            let ceres = ports
+                .iter()
+                .find(|p| p.get("id").and_then(Value::as_str) == Some("ceres_port"))
+                .ok_or("ceres_port missing from catalog.ports")?;
+            check_eq!(
+                ceres.get("gallery").and_then(Value::as_str),
+                Some("neighborhood.ceres_freeport.room.c01_berth_gallery")
+            );
+            let vendors: Vec<&str> = ceres
+                .get("vendors")
+                .and_then(Value::as_array)
+                .map(|arr| arr.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            check!(
+                vendors.contains(&"freeport_exchange"),
+                "expected freeport_exchange in vendors: {vendors:?}"
+            );
+            check!(
+                vendors.contains(&"occator"),
+                "expected occator in vendors: {vendors:?}"
+            );
             Ok(())
         })
     }

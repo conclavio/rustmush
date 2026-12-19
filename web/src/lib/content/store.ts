@@ -17,6 +17,7 @@ export interface PortCatalogEntry {
   venue: string;
   location: string;
   area: string;
+  gallery?: string;
   rooms: Record<string, string>;
   orgs: string[];
   vendors: string[];
