@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { previewBatchMacro } from "./batch-rebalance";
+import { auditShipLogisticsRail } from "./ship-logistics-rail-audit";
 import type { JsonValue } from "../proto";
 
 describe("batch-rebalance macro engine", () => {
@@ -115,5 +116,98 @@ describe("batch-rebalance macro engine", () => {
     });
     expect(recipePrev.totalFieldsChanged).toBe(1);
     expect(recipePrev.affectedFiles[0]!.sampleChanges[0]).toContain("20 -> 30");
+  });
+
+  it("enforces Doc 49 CC.2 5000 ms weapon floor, scales section internals, and lifts ship payload rail", () => {
+    const staged: Array<{ id: string; repoPath: string; currentDoc: JsonValue }> = [
+      {
+        id: "weapons.fast",
+        repoPath: "weapons/fast.json",
+        currentDoc: {
+          entries: {
+            "tacsim.weapon.fast": {
+              kind: "weapon",
+              def: { label: "Fast Gun", cycle_ms: 8000, heat_per_shot: 10 },
+            },
+          },
+        },
+      },
+      {
+        id: "units.tank_with_internals",
+        repoPath: "units/tank.json",
+        currentDoc: {
+          entries: {
+            "tacsim.unit.tank": {
+              kind: "unit",
+              def: {
+                label: "Tank",
+                class: "armour",
+                sections: [{ id: "hull", internals: 200, facets: [{ id: "front", armor: 400 }] }],
+              },
+            },
+          },
+        },
+      },
+      {
+        id: "units.hauler",
+        repoPath: "units/hauler.json",
+        currentDoc: {
+          entries: {
+            "tacsim.unit.hauler": {
+              kind: "unit",
+              def: {
+                label: "Dray Hauler",
+                class: "hauler",
+                logistics: {
+                  dry_mass_t: 240,
+                  berths: 2,
+                  occupant_allowance_kg: 100,
+                  payload_ceiling_kg: 181000,
+                  drive: { class: "coast_hauler", law: { flip: { accel_mg: 1000, exhaust_kms: 26833, landing_accel_mg: 50 } } },
+                  stowage: {
+                    cargo: { accepts: ["stow.bulk"], limits: { "si.mass_kg": 100000, "si.volume_l": 120000 } },
+                    propellant: { accepts: ["stow.propellant"], limits: { "si.mass_kg": 80000 } },
+                    provisions: { accepts: ["stow.provisions"], limits: { "si.mass_kg": 480, "si.volume_l": 1200 } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    ];
+
+    // -60% on 8000 ms would be 3200 ms, clamped safely to Doc 49 CC.2 floor 5000 ms
+    const wpnDown = previewBatchMacro(staged, {
+      kind: "scale_weapon_cycle_heat",
+      deltaPct: -60,
+      filterText: "fast",
+    });
+    const wpnNext = (wpnDown.affectedFiles[0]!.nextDoc as { entries: Record<string, { def: { cycle_ms: number } }> })
+      .entries["tacsim.weapon.fast"]!.def;
+    expect(wpnNext.cycle_ms).toBe(5000);
+
+    // Scales both armor and internals
+    const tankUp = previewBatchMacro(staged, {
+      kind: "scale_unit_armor",
+      deltaPct: 25,
+      filterText: "tank",
+    });
+    expect(tankUp.totalFieldsChanged).toBe(2);
+    const secNext = (tankUp.affectedFiles[0]!.nextDoc as { entries: Record<string, { def: { sections: Array<{ internals: number; facets: Array<{ armor: number }> }> } }> })
+      .entries["tacsim.unit.tank"]!.def.sections[0]!;
+    expect(secNext.internals).toBe(250);
+    expect(secNext.facets[0]!.armor).toBe(500);
+
+    // Scales ship cargo & accel while automatically lifting payload_ceiling_kg above the rail
+    const shipUp = previewBatchMacro(staged, {
+      kind: "scale_ship_payload_drive",
+      deltaPct: 20,
+      filterText: "hauler",
+    });
+    expect(shipUp.affectedFiles).toHaveLength(1);
+    const railAudit = auditShipLogisticsRail(shipUp.affectedFiles[0]!.nextDoc);
+    expect(railAudit.railHealthScore).toBe(100);
+    expect(railAudit.payloadCeilingKg).toBeGreaterThanOrEqual(railAudit.payloadFloorKg);
   });
 });
