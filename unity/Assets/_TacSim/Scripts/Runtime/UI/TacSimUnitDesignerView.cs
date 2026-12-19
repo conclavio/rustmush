@@ -37,6 +37,7 @@ namespace TacSim.UI
         public UnitVulnerabilityReport LastVulnerabilityReport { get; private set; }
         public StudioShipInteriorAuditReport LastInteriorAudit { get; private set; }
         public StudioUnitHardpointAuditReport LastHardpointAudit { get; private set; }
+        public StudioShipLogisticsRailReport LastLogisticsRailAudit { get; private set; }
         public string SelectedSectionId { get; private set; } = string.Empty;
 
         public TacSimUnitDesignerView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc)
@@ -87,6 +88,14 @@ namespace TacSim.UI
             if (_doc == null || string.IsNullOrEmpty(SelectedSectionId)) return;
             var updated = TacSimUnitDesignerModel.AdjustSectionArmor(_doc, SelectedSectionId, delta);
             _onCommitDoc?.Invoke(updated, $"Adjusted {SelectedSectionId} facet armor by {delta:+#;-#;0}.");
+        }
+
+        public int TriggerRepairLogisticsRail()
+        {
+            if (_doc == null) return 0;
+            var next = TacSimShipLogisticsRailAuditModel.Repair(_doc, out int fixedCount);
+            if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Repaired {fixedCount} ship logistics rail / drive bound(s).");
+            return fixedCount;
         }
 
         public void MountWeaponOnSelected(string weaponId)
@@ -244,6 +253,11 @@ namespace TacSim.UI
             }
             LastHardpointAudit = TacSimUnitHardpointAuditModel.Analyze(_doc);
             sb.AppendLine($"Hardpoints: Readiness {LastHardpointAudit.ReadinessScore}%  |  Heat {LastHardpointAudit.TotalHeatPerS:0.#}/{LastHardpointAudit.HeatDissipationPerS:0.#}/s ({LastHardpointAudit.SustainableDutyPct}% duty)  |  Missing Requires: {LastHardpointAudit.MissingRequires.Count}");
+            LastLogisticsRailAudit = TacSimShipLogisticsRailAuditModel.Analyze(_doc);
+            if (LastLogisticsRailAudit.HasLogistics)
+            {
+                sb.AppendLine($"Payload Rail: {LastLogisticsRailAudit.RailHealthScore}%  |  Floor {LastLogisticsRailAudit.PayloadFloorKg} kg / Ceiling {LastLogisticsRailAudit.PayloadCeilingKg} kg ({LastLogisticsRailAudit.PayloadHeadroomKg:+#;-#;0} kg)  |  Landing: {LastLogisticsRailAudit.ClearedBodyCount}/{LastLogisticsRailAudit.LandingMatrix.Count} bodies @ {LastLogisticsRailAudit.EffectiveLandingMg} mg");
+            }
             if (_telemetryText != null) _telemetryText.text = sb.ToString().TrimEnd();
 
             UnitSectionInfo sel = null;
