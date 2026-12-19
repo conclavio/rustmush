@@ -90,23 +90,32 @@ namespace TacSim.UI
     public sealed class ParsedSailingOrderCard
     {
         public int OrderId;
+        public int QueuePosition;
         public string Summary = string.Empty;
         public string Status = string.Empty;
         public string PortLabel = string.Empty;
         public bool IsNext;
+        public bool IsInflight;
         public bool IsTerminal;
+        public bool CanMoveUp;
+        public bool CanMoveDown;
         public string StrikeCommand = string.Empty;
         public string SkipCommand = string.Empty;
+        public string MoveUpCommand = string.Empty;
+        public string MoveDownCommand = string.Empty;
     }
 
     public sealed class ParsedSailingPlan
     {
+        public const int MaxOrders = 16;
         public string HullLabel = string.Empty;
         public int Revision;
         public string PlanState = string.Empty;
         public string NextDue = string.Empty;
         public string HoldReason = string.Empty;
         public readonly List<ParsedSailingOrderCard> Orders = new List<ParsedSailingOrderCard>();
+        public int RemainingSlots => Math.Max(0, MaxOrders - Orders.Count);
+        public bool IsQueueFull => Orders.Count >= MaxOrders;
     }
 
     public sealed class ParsedCoopStatement
@@ -826,6 +835,10 @@ namespace TacSim.UI
             return result;
         }
 
+        public const int MaxSailingPlanOrders = ParsedSailingPlan.MaxOrders;
+        public const int MaxBayRigSlots = 4;
+        public const int MaxAwaitRigIcHours = 288;
+
         public static ParsedSailingPlan ParseSailingPlanLines(IReadOnlyList<string> rawLines)
         {
             var plan = new ParsedSailingPlan();
@@ -845,6 +858,10 @@ namespace TacSim.UI
                     var hm = RxSailingHeader.Match(line);
                     if (hm.Success)
                     {
+                        plan.Orders.Clear();
+                        byId.Clear();
+                        plan.NextDue = string.Empty;
+                        plan.HoldReason = string.Empty;
                         plan.HullLabel = hm.Groups[1].Value.Trim();
                         int.TryParse(hm.Groups[2].Value, out plan.Revision);
                         plan.PlanState = hm.Groups[3].Value.Trim().ToLowerInvariant();
@@ -880,6 +897,7 @@ namespace TacSim.UI
                             Status = status,
                             PortLabel = rm.Groups[4].Success ? rm.Groups[4].Value.Trim() : string.Empty,
                             IsNext = status == "next" || status == "at the counter",
+                            IsInflight = status == "at the counter",
                             IsTerminal = status == "done" || status == "skipped",
                             StrikeCommand = $"+ship/order del {oid}",
                             SkipCommand = $"+ship/order skip {oid}"
@@ -905,6 +923,7 @@ namespace TacSim.UI
                             Status = "pending",
                             PortLabel = string.Empty,
                             IsNext = plan.Orders.Count == 0,
+                            IsInflight = false,
                             IsTerminal = false,
                             StrikeCommand = $"+ship/order del {soid}",
                             SkipCommand = $"+ship/order skip {soid}"
@@ -914,6 +933,21 @@ namespace TacSim.UI
                         byId[soid] = card;
                     }
                 }
+            }
+
+            // Wave NT: Annotate 1-based queue position & server-valid `+ship/order move <id>=<pos>` bounds
+            // (`crates/tacsim/src/port/orders.rs`: cannot move an inflight order or move any order to <= inflight pos).
+            int inflightIdx = plan.Orders.FindIndex(o => o.IsInflight);
+            for (int idx = 0; idx < plan.Orders.Count; idx++)
+            {
+                var card = plan.Orders[idx];
+                int pos = idx + 1;
+                card.QueuePosition = pos;
+                bool movable = !card.IsTerminal && !card.IsInflight;
+                card.CanMoveUp = movable && idx > 0 && (inflightIdx < 0 || (pos - 1) > inflightIdx + 1);
+                card.CanMoveDown = movable && idx + 1 < plan.Orders.Count;
+                card.MoveUpCommand = card.CanMoveUp ? $"+ship/order move {card.OrderId}={pos - 1}" : string.Empty;
+                card.MoveDownCommand = card.CanMoveDown ? $"+ship/order move {card.OrderId}={pos + 1}" : string.Empty;
             }
             return plan;
         }
@@ -1174,7 +1208,8 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Wave I: Formats a canonical `+ship/order` leg matching `crates/tacsim/src/port/orders.rs:776`.
+        /// Wave I / NT: Formats a canonical `+ship/order` leg matching `crates/tacsim/src/port/orders.rs`
+        /// (`buy`, `sell`, `depart`, `stop`, and `await tv [&lt;slot&gt;|all] [until=&lt;N&gt;h]`).
         /// </summary>
         public static string FormatSailingOrderLegCommand(
             string action,
@@ -1184,10 +1219,22 @@ namespace TacSim.UI
             int priceLimitMajor = 0,
             string shortPolicy = "partial",
             string destPortId = null,
-            bool viaKirkwood = false)
+            bool viaKirkwood = false,
+            int awaitRigSlot = 0,
+            int awaitUntilIcHours = 0)
         {
             string act = (action ?? string.Empty).Trim().ToLowerInvariant();
             if (act == "stop") return "+ship/order stop";
+            if (act == "await" || act == "await_tv")
+            {
+                string slotTok = (awaitRigSlot >= 1 && awaitRigSlot <= MaxBayRigSlots)
+                    ? awaitRigSlot.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : "all";
+                string untilTok = awaitUntilIcHours > 0
+                    ? $" until={Math.Min(awaitUntilIcHours, MaxAwaitRigIcHours).ToString(System.Globalization.CultureInfo.InvariantCulture)}h"
+                    : string.Empty;
+                return $"+ship/order await tv {slotTok}{untilTok}";
+            }
             if (act == "depart")
             {
                 string port = (destPortId ?? string.Empty).Trim().ToLowerInvariant();

@@ -1480,15 +1480,25 @@ export function foldDebtLines(current: readonly string[], rawLine: string): stri
   return null;
 }
 
+export const MAX_SAILING_PLAN_ORDERS = 16;
+export const MAX_BAY_RIG_SLOTS = 4;
+export const MAX_AWAIT_RIG_IC_HOURS = 288;
+
 export interface ParsedSailingOrderCard {
   orderId: number;
+  queuePosition: number;
   summary: string;
   status: "next" | "pending" | "at the counter" | "done" | "skipped" | "held" | "filed";
   portLabel: string | null;
   isNext: boolean;
+  isInflight: boolean;
   isTerminal: boolean;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
   skipCommand: string;
   strikeCommand: string;
+  moveUpCommand: string | null;
+  moveDownCommand: string | null;
 }
 
 export interface ParsedSailingPlan {
@@ -1498,6 +1508,8 @@ export interface ParsedSailingPlan {
   nextDue: string | null;
   holdReason: string | null;
   orders: ParsedSailingOrderCard[];
+  remainingSlots: number;
+  isQueueFull: boolean;
 }
 
 // Mirrors `crates/tacsim/src/port/orders.rs`:
@@ -1587,6 +1599,9 @@ export function parseSailingPlanLines(lines: readonly string[]): ParsedSailingPl
 
       const hm = SAILING_HEADER_RE.exec(line);
       if (hm && hm[1] && hm[2] && hm[3]) {
+        byId.clear();
+        nextDue = null;
+        holdReason = null;
         hullLabel = hm[1].trim();
         revision = Number.parseInt(hm[2], 10) || 0;
         const st = hm[3].trim().toLowerCase();
@@ -1619,13 +1634,19 @@ export function parseSailingPlanLines(lines: readonly string[]): ParsedSailingPl
         const statusRaw = om[3].trim().toLowerCase() as ParsedSailingOrderCard["status"];
         byId.set(id, {
           orderId: id,
+          queuePosition: 0,
           summary: om[2].trim(),
           status: statusRaw,
           portLabel: om[4] ? om[4].trim() : null,
           isNext: statusRaw === "next" || statusRaw === "at the counter",
+          isInflight: statusRaw === "at the counter",
           isTerminal: statusRaw === "done" || statusRaw === "skipped",
+          canMoveUp: false,
+          canMoveDown: false,
           skipCommand: `+ship/order skip ${id}`,
           strikeCommand: `+ship/order del ${id}`,
+          moveUpCommand: null,
+          moveDownCommand: null,
         });
         continue;
       }
@@ -1636,23 +1657,44 @@ export function parseSailingPlanLines(lines: readonly string[]): ParsedSailingPl
         if (!Number.isFinite(id) || id <= 0 || byId.has(id)) continue;
         byId.set(id, {
           orderId: id,
+          queuePosition: 0,
           summary: sm[2].trim(),
           status: "filed",
           portLabel: null,
           isNext: false,
+          isInflight: false,
           isTerminal: false,
+          canMoveUp: false,
+          canMoveDown: false,
           skipCommand: `+ship/order skip ${id}`,
           strikeCommand: `+ship/order del ${id}`,
+          moveUpCommand: null,
+          moveDownCommand: null,
         });
       }
     }
   }
 
-  const orders = [...byId.values()].sort((a, b) => a.orderId - b.orderId);
+  // Wave NT: Preserve server queue execution order (required after `+ship/order move <id>=<pos>`)
+  // and compute exact server-valid reorder bounds respecting any inflight (`at the counter`) order.
+  const orders = [...byId.values()];
+  const inflightIdx = orders.findIndex((o) => o.isInflight);
+  for (let idx = 0; idx < orders.length; idx++) {
+    const ord = orders[idx]!;
+    const pos = idx + 1;
+    ord.queuePosition = pos;
+    const movable = !ord.isTerminal && !ord.isInflight;
+    ord.canMoveUp = movable && idx > 0 && (inflightIdx < 0 || pos - 1 > inflightIdx + 1);
+    ord.canMoveDown = movable && idx + 1 < orders.length;
+    ord.moveUpCommand = ord.canMoveUp ? `+ship/order move ${ord.orderId}=${pos - 1}` : null;
+    ord.moveDownCommand = ord.canMoveDown ? `+ship/order move ${ord.orderId}=${pos + 1}` : null;
+  }
   if (orders.length > 0 && planState === "empty") {
     planState = "running";
   }
-  return { hullLabel, revision, planState, nextDue, holdReason, orders };
+  const remainingSlots = Math.max(0, MAX_SAILING_PLAN_ORDERS - orders.length);
+  const isQueueFull = orders.length >= MAX_SAILING_PLAN_ORDERS;
+  return { hullLabel, revision, planState, nextDue, holdReason, orders, remainingSlots, isQueueFull };
 }
 
 export interface ParsedCoopStatement {
@@ -2438,7 +2480,7 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
   };
 }
 
-export type SailingOrderLegAction = "buy" | "sell" | "depart" | "stop";
+export type SailingOrderLegAction = "buy" | "sell" | "depart" | "stop" | "await";
 export type SailingOrderQtyMode = "count" | "all" | "fill";
 export type SailingOrderShortPolicy = "partial" | "skip" | "hold" | "";
 
@@ -2451,13 +2493,33 @@ export interface SailingOrderLegDraft {
   shortPolicy?: SailingOrderShortPolicy;
   destPortId?: string;
   viaKirkwood?: boolean;
+  awaitRigSlot?: number | null;
+  awaitUntilIcHours?: number | null;
 }
 
 /**
- * Wave I: Formats a canonical `+ship/order` leg matching `crates/tacsim/src/port/orders.rs:776`.
+ * Wave I / NT: Formats a canonical `+ship/order` leg matching `crates/tacsim/src/port/orders.rs`
+ * (`buy`, `sell`, `depart`, `stop`, and `await tv [<slot>|all] [until=<N>h]`).
  */
 export function formatSailingOrderLegCommand(draft: SailingOrderLegDraft): string | null {
   if (draft.action === "stop") return "+ship/order stop";
+  if (draft.action === "await") {
+    const slotNum =
+      typeof draft.awaitRigSlot === "number" && Number.isFinite(draft.awaitRigSlot)
+        ? Math.trunc(draft.awaitRigSlot)
+        : 0;
+    const slotTok =
+      slotNum >= 1 && slotNum <= MAX_BAY_RIG_SLOTS ? String(slotNum) : "all";
+    const rawHours =
+      typeof draft.awaitUntilIcHours === "number" && Number.isFinite(draft.awaitUntilIcHours)
+        ? Math.trunc(draft.awaitUntilIcHours)
+        : 0;
+    const untilTok =
+      rawHours > 0
+        ? ` until=${Math.min(rawHours, MAX_AWAIT_RIG_IC_HOURS)}h`
+        : "";
+    return `+ship/order await tv ${slotTok}${untilTok}`;
+  }
   if (draft.action === "depart") {
     const port = (draft.destPortId ?? "").trim().toLowerCase();
     if (!port) return null;
