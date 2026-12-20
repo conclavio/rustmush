@@ -223,6 +223,7 @@ import {
   buildHouseMindProvingPlanner,
   buildHullArmorConsequenceMatrix,
   buildInterplanetaryCorridorMatrixPlanner,
+  buildGovernedCoresAndHeavySlipwayAtlas,
   buildGroundFleetMobilityMatrix,
   buildGroundWeaponCycleAndHeatMatrix,
   buildHouseMindEnvelopesCatalog,
@@ -245,6 +246,7 @@ import {
   buildSpaceCombatMountAndScreenPlanner,
   buildSpacecraftHullComparisonMatrix,
   buildStockAiDoctrineMatrix,
+  buildSurfaceFieldTerrainAndRaidAtlas,
   buildSystemExportSinksAtlas,
   buildTychoRecoveryAndRelayRiskAdvisor,
   buildWorkshopLaborTariffSchedule,
@@ -6560,5 +6562,42 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const atDeimos = buildRelayTrunkCoverageAtlas({ venueId: "deimos" });
     expect(atDeimos.status).toBe("covered_by_fixed_trunk");
     expect(atDeimos.isLocalPortCovered).toBe(true);
+  });
+
+  it("Wave QY: maps 7 extraction fields with terrain/raider specs and audits 3 core die tiers plus 11 heavy-slipway hulls", () => {
+    // 1. Surface Extraction Field Terrain & Raid Director Atlas
+    const fields = buildSurfaceFieldTerrainAndRaidAtlas({});
+    expect(fields.status).toBe("field_terrain_atlas_ready");
+    expect(fields.totalAtlasRegions).toBe(15);
+    expect(fields.extractionSiteCount).toBe(7);
+    expect(fields.largestSiteId).toBe("urvara_reach");
+    expect(fields.largestSiteSideM).toBe(5120);
+    expect(fields.iciestSiteId).toBe("juling_shadow");
+    expect(fields.iciestSitePct).toBe(40);
+    expect(fields.maxReliefCm).toBe(150);
+    expect(fields.raidPresenceFlightsTrigger).toBe(3);
+    expect(fields.raidOreKgTrigger).toBe(1000);
+    expect(fields.raidCooldownIcHours).toBe(12);
+    expect(fields.sites.find((s) => s.siteId === "urvara_reach")?.raiderResolvePermille).toBe(750);
+    expect(fields.sites.find((s) => s.siteId === "ahuna_flank")?.raiderResolvePermille).toBe(400);
+    expect(fields.checkGroundChartCommand).toBe("+chart/ground");
+    expect(fields.checkTvCommand).toBe("+tv");
+    expect(fields.checkSortieCrewCommand).toBe("+sortie/crew");
+
+    // 2. Governed Cores & Heavy Slipway Gate Atlas
+    const cores = buildGovernedCoresAndHeavySlipwayAtlas({});
+    expect(cores.status).toBe("cores_and_slipway_ready");
+    expect(cores.coreTierCount).toBe(3);
+    expect(cores.totalMonthlyDies).toBe(84);
+    expect(cores.fittingAndUngovernFeeCr).toBe(100);
+    expect(cores.totalBuildableHulls).toBe(17);
+    expect(cores.standardYardHullCount).toBe(6);
+    expect(cores.heavySlipwayHullCount).toBe(11);
+    expect(cores.armorCabTemplateCount).toBe(7);
+    expect(cores.walkerCabTemplateCount).toBe(2);
+    expect(cores.tychoLifterWorkUnits).toBe(720);
+    expect(cores.checkCoreCommand).toBe("+core");
+    expect(cores.quoteLineTankCommand).toBe("+yard/quote line_tank");
+    expect(cores.quoteDrayCommand).toBe("+yard/quote dray");
   });
 });

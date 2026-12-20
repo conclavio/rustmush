@@ -307,6 +307,7 @@
     buildHouseMindProvingPlanner,
     buildHullArmorConsequenceMatrix,
     buildHullResaleReadinessAdvisor,
+    buildGovernedCoresAndHeavySlipwayAtlas,
     buildGroundFleetMobilityMatrix,
     buildGroundWeaponCycleAndHeatMatrix,
     buildHouseMindEnvelopesCatalog,
@@ -341,6 +342,7 @@
     buildSpaceCombatMountAndScreenPlanner,
     buildSpacecraftHullComparisonMatrix,
     buildStockAiDoctrineMatrix,
+    buildSurfaceFieldTerrainAndRaidAtlas,
     buildSystemExportSinksAtlas,
     buildTychoRecoveryAndRelayRiskAdvisor,
     buildWorkshopLaborTariffSchedule,
@@ -2952,6 +2954,12 @@
   );
   const liveRelayTrunkCoverage = $derived(
     buildRelayTrunkCoverageAtlas(app.tacsim.trade),
+  );
+  const liveSurfaceFieldTerrain = $derived(
+    buildSurfaceFieldTerrainAndRaidAtlas(app.tacsim.trade),
+  );
+  const liveGovernedCoresAndSlipway = $derived(
+    buildGovernedCoresAndHeavySlipwayAtlas(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14399,6 +14407,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRelayTrunkCoverage.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Extraction Field Terrain Mix, Relief &amp; Raid Director Atlas</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceFieldTerrain.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceFieldTerrain.checkTvCommand)}>
+                      Terrain Vehicles
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceFieldTerrain.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface extraction field terrain mix relief and raid director atlas">
+                  <div class="order-card-head">
+                    <strong>Extraction Fields &amp; Raids</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSurfaceFieldTerrain.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceFieldTerrain.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Governed Core Tiers, Monthly Die Quotas &amp; Heavy Slipway Gate Atlas</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveGovernedCoresAndSlipway.checkCoreCommand)}>
+                      Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGovernedCoresAndSlipway.quoteLineTankCommand)}>
+                      Quote Tank
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGovernedCoresAndSlipway.quoteDrayCommand)}>
+                      Quote Dray
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="governed core tiers monthly die quotas and heavy slipway gate atlas">
+                  <div class="order-card-head">
+                    <strong>Cores &amp; Heavy Slipway</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveGovernedCoresAndSlipway.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveGovernedCoresAndSlipway.advisoryNote}</p>
                 </div>
               </section>
             {/if}

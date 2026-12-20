@@ -25216,6 +25216,70 @@ namespace TacSim.UI
             plan.Nodes.Add(new RelayTrunkNodeRow { NodeId = "mercury", Label = "Mercury Relay Endpoint", CoveredRoomCount = 2, TrunkPairId = "luna_mercury", CapacityUnitsPerSec = 8, CoverageNote = "Covers Mercury Relay counter and relay rooms." });
             return plan;
         }
+
+        // ── Wave QY: Surface Extraction Field Terrain & Raid Director Atlas + Governed Core Tiers & Heavy Slipway Gate Atlas ──
+
+        public static SurfaceFieldTerrainPlan BuildSurfaceFieldTerrainAndRaidAtlas(TacSimTradeAndShipState trade)
+        {
+            var plan = new SurfaceFieldTerrainPlan
+            {
+                TotalAtlasRegions = 15,
+                ExtractionSiteCount = 7,
+                PortPadCount = 6,
+                RelayDepotCount = 2,
+                LargestSiteId = "urvara_reach",
+                LargestSiteSideM = 5120,
+                IciestSiteId = "juling_shadow",
+                IciestSitePct = 40,
+                MaxReliefCm = 150,
+                RaidPresenceFlightsTrigger = 3,
+                RaidOreKgTrigger = 1000,
+                RaidCooldownIcHours = 12,
+                RaidMaxThreatHulls = 2,
+                Status = "field_terrain_atlas_ready",
+                StatusLabel = "7 Extraction Fields (Urvara 5.12 km / 4x) · 2 Frontier Raider Zones",
+                AdvisoryNote = "Across 15 atlas regions (7 extraction fields, 6 ports, 2 relay depots), Urvara Reach spans 5,120x5,120 m (4x normal 2,560 m area); Juling Shadow is smoothest & iciest (40% ice, 100 cm relief), while Kerwan Floor & Rheasilvia hit 150 cm relief / 35% rock. Frontier raid director (3 flights, >=1,000 kg ore, 12 hr cooldown, 2 line tanks) seeds Skulk Syndicate (Varga Teodor, 400 permille resolve) at Ahuna and Reach Reavers (Oda Marrin, 750 permille) at Urvara.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckSortieCrewCommand = "+sortie/crew"
+            };
+
+            plan.Sites.Add(new SurfaceFieldTerrainRow { SiteId = "urvara_reach", Label = "Urvara Reach", Body = "ceres", ExtentSideM = 5120, IcePct = 18, RockPct = 30, ReliefCm = 120, RaiderLeader = "Oda Marrin", RaiderOrg = "Reach Reavers", RaiderResolvePermille = 750 });
+            plan.Sites.Add(new SurfaceFieldTerrainRow { SiteId = "ahuna_flank", Label = "Ahuna Flank", Body = "ceres", ExtentSideM = 2560, IcePct = 12, RockPct = 35, ReliefCm = 140, RaiderLeader = "Varga Teodor", RaiderOrg = "Skulk Syndicate", RaiderResolvePermille = 400 });
+            plan.Sites.Add(new SurfaceFieldTerrainRow { SiteId = "juling_shadow", Label = "Juling Shadow", Body = "ceres", ExtentSideM = 2560, IcePct = 40, RockPct = 12, ReliefCm = 100, RaiderLeader = null, RaiderOrg = null, RaiderResolvePermille = 0 });
+            plan.Sites.Add(new SurfaceFieldTerrainRow { SiteId = "kerwan_floor", Label = "Kerwan Floor", Body = "ceres", ExtentSideM = 2560, IcePct = 10, RockPct = 35, ReliefCm = 150, RaiderLeader = null, RaiderOrg = null, RaiderResolvePermille = 0 });
+            plan.Sites.Add(new SurfaceFieldTerrainRow { SiteId = "rheasilvia_commons", Label = "Rheasilvia Commons", Body = "vesta", ExtentSideM = 2560, IcePct = 10, RockPct = 30, ReliefCm = 150, RaiderLeader = null, RaiderOrg = null, RaiderResolvePermille = 0 });
+            plan.Sites.Add(new SurfaceFieldTerrainRow { SiteId = "occator_rim", Label = "Occator Rim", Body = "ceres", ExtentSideM = 2560, IcePct = 20, RockPct = 25, ReliefCm = 130, RaiderLeader = null, RaiderOrg = null, RaiderResolvePermille = 0 });
+            plan.Sites.Add(new SurfaceFieldTerrainRow { SiteId = "freeport_commons", Label = "Freeport Commons", Body = "ceres", ExtentSideM = 2560, IcePct = 25, RockPct = 15, ReliefCm = 120, RaiderLeader = null, RaiderOrg = null, RaiderResolvePermille = 0 });
+            return plan;
+        }
+
+        public static GovernedCoresAndSlipwayPlan BuildGovernedCoresAndHeavySlipwayAtlas(TacSimTradeAndShipState trade)
+        {
+            var plan = new GovernedCoresAndSlipwayPlan
+            {
+                CoreTierCount = 3,
+                TotalMonthlyDies = 84,
+                FittingAndUngovernFeeCr = 100,
+                TotalBuildableHulls = 17,
+                StandardYardHullCount = 6,
+                HeavySlipwayHullCount = 11,
+                ArmorCabTemplateCount = 7,
+                WalkerCabTemplateCount = 2,
+                TychoLifterWorkUnits = 720,
+                Status = "cores_and_slipway_ready",
+                StatusLabel = "3 Core Tiers (84 Dies/mo) · 11/17 Hulls Need Heavy Slipway",
+                AdvisoryNote = "Governed core hardware quotas total 84 dies/mo: Class I (64/mo, 3k cr, 1.5k ops/1s, 24 WU), Class II (16/mo, 8k cr, 3k ops/0.5s, 48 WU), Class III (4/mo, 25k cr, 4.5k ops/0.25s, 96 WU); fitting or ungoverning costs 100 cr (1/2/4 WU). Of 17 buildable hulls, only 6 (Dray, Dray-P, 4 TV rigs) build at standard yards; 11 (Line Tanks, Heavy, Scout, Bipeds, Tycho Crawler/Lifter 720 WU) require tacsim.yard.heavy.",
+                CheckCoreCommand = "+core",
+                QuoteLineTankCommand = "+yard/quote line_tank",
+                QuoteDrayCommand = "+yard/quote dray"
+            };
+
+            plan.Tiers.Add(new GovernedCoreTierRow { ClassTier = "I", Label = "Doctrine Core (Class I)", OpsBudget = 1500, ThinkPeriodMs = 1000, ContactRows = 12, MemoryKeys = 32, ReferencePriceCr = 3000, MonthlyDieQuota = 64, IntegrateWorkUnits = 24 });
+            plan.Tiers.Add(new GovernedCoreTierRow { ClassTier = "II", Label = "Line Core (Class II)", OpsBudget = 3000, ThinkPeriodMs = 500, ContactRows = 16, MemoryKeys = 64, ReferencePriceCr = 8000, MonthlyDieQuota = 16, IntegrateWorkUnits = 48 });
+            plan.Tiers.Add(new GovernedCoreTierRow { ClassTier = "III", Label = "Command Core (Class III)", OpsBudget = 4500, ThinkPeriodMs = 250, ContactRows = 24, MemoryKeys = 128, ReferencePriceCr = 25000, MonthlyDieQuota = 4, IntegrateWorkUnits = 96 });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -30271,5 +30335,76 @@ namespace TacSim.UI
         public string CheckRelayPairCommand = "+relaypair";
         public string CheckRelayFleetCommand = "+relayfleet";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class SurfaceFieldTerrainRow
+    {
+        public string SiteId = string.Empty;
+        public string Label = string.Empty;
+        public string Body = string.Empty;
+        public int ExtentSideM;
+        public int IcePct;
+        public int RockPct;
+        public int ReliefCm;
+        public string RaiderLeader;
+        public string RaiderOrg;
+        public int RaiderResolvePermille;
+    }
+
+    public sealed class SurfaceFieldTerrainPlan
+    {
+        public int TotalAtlasRegions = 15;
+        public int ExtractionSiteCount = 7;
+        public int PortPadCount = 6;
+        public int RelayDepotCount = 2;
+        public string LargestSiteId = "urvara_reach";
+        public int LargestSiteSideM = 5120;
+        public string IciestSiteId = "juling_shadow";
+        public int IciestSitePct = 40;
+        public int MaxReliefCm = 150;
+        public int RaidPresenceFlightsTrigger = 3;
+        public int RaidOreKgTrigger = 1000;
+        public int RaidCooldownIcHours = 12;
+        public int RaidMaxThreatHulls = 2;
+        public List<SurfaceFieldTerrainRow> Sites { get; } = new List<SurfaceFieldTerrainRow>();
+        public string Status = "field_terrain_atlas_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckSortieCrewCommand = "+sortie/crew";
+    }
+
+    public sealed class GovernedCoreTierRow
+    {
+        public string ClassTier = "I";
+        public string Label = string.Empty;
+        public int OpsBudget;
+        public int ThinkPeriodMs;
+        public int ContactRows;
+        public int MemoryKeys;
+        public int ReferencePriceCr;
+        public int MonthlyDieQuota;
+        public int IntegrateWorkUnits;
+    }
+
+    public sealed class GovernedCoresAndSlipwayPlan
+    {
+        public int CoreTierCount = 3;
+        public int TotalMonthlyDies = 84;
+        public int FittingAndUngovernFeeCr = 100;
+        public int TotalBuildableHulls = 17;
+        public int StandardYardHullCount = 6;
+        public int HeavySlipwayHullCount = 11;
+        public int ArmorCabTemplateCount = 7;
+        public int WalkerCabTemplateCount = 2;
+        public int TychoLifterWorkUnits = 720;
+        public List<GovernedCoreTierRow> Tiers { get; } = new List<GovernedCoreTierRow>();
+        public string Status = "cores_and_slipway_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string QuoteLineTankCommand = "+yard/quote line_tank";
+        public string QuoteDrayCommand = "+yard/quote dray";
     }
 }
