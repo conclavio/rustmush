@@ -307,10 +307,12 @@
     buildCrewWagesAndSynodicReachAdvisor,
     buildCustomsTransitAndSeizedAuctionAdvisor,
     buildEscortContractPresenceAndGraceAdvisor,
+    buildFacilitySaleEligibilityAdvisor,
     buildFacilityUpkeepAndMothballAdvisor,
     buildGeologyLatticeAndClaimRulesAdvisor,
     buildHaulContractBondAndCustodyAdvisor,
     buildHeavyRecoveryFleetAdvisor,
+    buildProspectingLicenseGraceAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
     buildSurfaceTowAndSalvageCustodyAdvisor,
     buildHistoryPriceSignalAdvisor,
@@ -3016,6 +3018,12 @@
   );
   const liveEscortContractRules = $derived(
     buildEscortContractPresenceAndGraceAdvisor(app.tacsim.trade),
+  );
+  const liveFacilitySaleEligibility = $derived(
+    buildFacilitySaleEligibilityAdvisor(app.tacsim.trade),
+  );
+  const liveProspectingLicenseGrace = $derived(
+    buildProspectingLicenseGraceAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14847,6 +14855,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEscortContractRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Port Facility Sale Eligibility &amp; Ownership Transfer Gate</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFacilitySaleEligibility.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFacilitySaleEligibility.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFacilitySaleEligibility.checkWorksQuoteCommand)}>
+                      Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="port facility sale eligibility and ownership transfer gate">
+                  <div class="order-card-head">
+                    <strong>Facility Sale Checklist</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFacilitySaleEligibility.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFacilitySaleEligibility.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Freeport Prospecting License Grace &amp; Entitlement Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveProspectingLicenseGrace.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveProspectingLicenseGrace.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveProspectingLicenseGrace.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="freeport prospecting license grace and entitlement rules">
+                  <div class="order-card-head">
+                    <strong>License Term &amp; Grace Continuity</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveProspectingLicenseGrace.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveProspectingLicenseGrace.advisoryNote}</p>
                 </div>
               </section>
             {/if}

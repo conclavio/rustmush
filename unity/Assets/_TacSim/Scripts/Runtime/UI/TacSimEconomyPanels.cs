@@ -1293,6 +1293,15 @@ namespace TacSim.UI
         private Button _escortRuleChartBtn;
         public HaulContractBondAndCustodyPlan LatestHaulContractRules { get; private set; }
         public EscortContractPresenceAndGracePlan LatestEscortContractRules { get; private set; }
+        // Wave RG: Port Facility Sale Eligibility Gate + Freeport Prospecting License Grace & Entitlement Rules
+        private Button _facilitySaleMarketBtn;
+        private Button _facilitySaleVendorsBtn;
+        private Button _facilitySaleWorksBtn;
+        private Button _licenceGateSurveyBtn;
+        private Button _licenceGateTvBtn;
+        private Button _licenceGateChartBtn;
+        public FacilitySaleEligibilityPlan LatestFacilitySaleEligibility { get; private set; }
+        public ProspectingLicenseGracePlan LatestProspectingLicenseGrace { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2899,6 +2908,12 @@ namespace TacSim.UI
                 "escort_rule_ship" => _escortRuleShipBtn,
                 "escort_rule_crew" => _escortRuleCrewBtn,
                 "escort_rule_chart" => _escortRuleChartBtn,
+                "facility_sale_market" => _facilitySaleMarketBtn,
+                "facility_sale_vendors" => _facilitySaleVendorsBtn,
+                "facility_sale_works" => _facilitySaleWorksBtn,
+                "licence_gate_survey" => _licenceGateSurveyBtn,
+                "licence_gate_tv" => _licenceGateTvBtn,
+                "licence_gate_chart" => _licenceGateChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4786,6 +4801,14 @@ namespace TacSim.UI
             _escortRuleShipBtn = null;
             _escortRuleCrewBtn = null;
             _escortRuleChartBtn = null;
+            LatestFacilitySaleEligibility = null;
+            LatestProspectingLicenseGrace = null;
+            _facilitySaleMarketBtn = null;
+            _facilitySaleVendorsBtn = null;
+            _facilitySaleWorksBtn = null;
+            _licenceGateSurveyBtn = null;
+            _licenceGateTvBtn = null;
+            _licenceGateChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10200,6 +10223,14 @@ namespace TacSim.UI
             _escortRuleShipBtn = null;
             _escortRuleCrewBtn = null;
             _escortRuleChartBtn = null;
+            LatestFacilitySaleEligibility = null;
+            LatestProspectingLicenseGrace = null;
+            _facilitySaleMarketBtn = null;
+            _facilitySaleVendorsBtn = null;
+            _facilitySaleWorksBtn = null;
+            _licenceGateSurveyBtn = null;
+            _licenceGateTvBtn = null;
+            _licenceGateChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14619,6 +14650,37 @@ namespace TacSim.UI
                 SetRect(_escortRuleCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _escortRuleChartBtn = CreateButton(erlcRf.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(erlChartCmdRf));
                 SetRect(_escortRuleChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RG: Port Facility Sale Eligibility Gate + Freeport Prospecting License Grace & Entitlement Rules
+                LatestFacilitySaleEligibility = TacSimEconomyParsers.BuildFacilitySaleEligibilityAdvisor(tradeForIndustry);
+                var fseRg = LatestFacilitySaleEligibility;
+                var fsecRg = CreateCardRow(_industryOrderCardsRoot, "FacilitySaleEligibilityCard", new Color(0.24f, 0.16f, 0.24f, 0.96f), 40f);
+                var fselRg = CreateText(fsecRg.transform, $"[FACILITY SALE: {fseRg.StatusLabel}] {fseRg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(fselRg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string fseMarketCmdRg = fseRg.CheckMarketCommand;
+                string fseVendorsCmdRg = fseRg.CheckVendorsCommand;
+                string fseWorksCmdRg = fseRg.CheckWorksQuoteCommand;
+                _facilitySaleMarketBtn = CreateButton(fsecRg.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(fseMarketCmdRg));
+                SetRect(_facilitySaleMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _facilitySaleVendorsBtn = CreateButton(fsecRg.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fseVendorsCmdRg));
+                SetRect(_facilitySaleVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _facilitySaleWorksBtn = CreateButton(fsecRg.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fseWorksCmdRg));
+                SetRect(_facilitySaleWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestProspectingLicenseGrace = TacSimEconomyParsers.BuildProspectingLicenseGraceAdvisor(tradeForIndustry);
+                var lgrRg = LatestProspectingLicenseGrace;
+                var lgrcRg = CreateCardRow(_industryOrderCardsRoot, "ProspectingLicenseGraceCard", new Color(0.12f, 0.26f, 0.24f, 0.96f), 40f);
+                var lgrlRg = CreateText(lgrcRg.transform, $"[LICENSE GRACE: {lgrRg.StatusLabel}] {lgrRg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(lgrlRg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string lgrSurveyCmdRg = lgrRg.CheckSurveyCommand;
+                string lgrTvCmdRg = lgrRg.CheckTvCommand;
+                string lgrChartCmdRg = lgrRg.CheckGroundChartCommand;
+                _licenceGateSurveyBtn = CreateButton(lgrcRg.transform, "SURVEY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(lgrSurveyCmdRg));
+                SetRect(_licenceGateSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _licenceGateTvBtn = CreateButton(lgrcRg.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lgrTvCmdRg));
+                SetRect(_licenceGateTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _licenceGateChartBtn = CreateButton(lgrcRg.transform, "GROUND CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lgrChartCmdRg));
+                SetRect(_licenceGateChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

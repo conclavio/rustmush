@@ -25712,6 +25712,59 @@ namespace TacSim.UI
             plan.Rules.Add(new EscortContractRuleRow { Id = "escort_haul_binding", Label = "Unbound Haul Escorts & Caps", ValueText = "Binds on haul accept · 16 open/actor · 512 global", Detail = "Shippers or organizations may post an escort bound to an untaken haul; it locks to the hauler's hull on acceptance and cancels cleanly if the haul closes untaken." });
             return plan;
         }
+
+        // ── Wave RG: Port Facility Sale Eligibility Gate + Freeport Prospecting License Grace & Entitlement Rules ──
+
+        public static FacilitySaleEligibilityPlan BuildFacilitySaleEligibilityAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FacilitySaleEligibilityPlan
+            {
+                SellableFacilityKindCount = 3,
+                NonSellableFacilityKindCount = 4,
+                RequiresIdleNoOpenOrders = true,
+                RequiresEmptyStores = true,
+                RequiresZeroRunningDebt = true,
+                RequiresLocalPortSale = true,
+                SoldYardStaysPublic = true,
+                Status = "facility_sale_gates_ready",
+                StatusLabel = "Refinery / Works / Yard Only · Idle, Empty & Debt-Free · Sold Yard Stays Public",
+                AdvisoryNote = "Only a port's refinery, works, or shipyard can be sold (never relay foundries, program workshops, medical rooms, or active vendor storefronts). Listing requires local port presence, zero open orders or layups, empty stores vault, and zero running-cost debt; settlement re-homes the stores vault and payee to the buyer while keeping a sold shipyard open to every customer.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckWorksQuoteCommand = "+works/quote structural_alloys"
+            };
+            plan.Rules.Add(new FacilitySaleRuleRow { Id = "sellable_kinds", Label = "3 Sellable vs 4 Non-Sellable Facility Kinds", StatusText = "Refinery / Works / Yard only", Detail = "Only a port's refinery, works, or shipyard may be listed; relay foundries, program workshops, medical rooms, and active vendor storefronts are never for sale." });
+            plan.Rules.Add(new FacilitySaleRuleRow { Id = "idle_empty_debt_free", Label = "Idle, Empty Stores & Zero Upkeep Debt", StatusText = "0 orders · 0 stores · 0 debt · local port", Detail = "Facility must have every work order and commission closed, completely empty stores vault, and zero unpaid running-cost debt, listed at its own port." });
+            plan.Rules.Add(new FacilitySaleRuleRow { Id = "digest_lock", Label = "State-Digest Quote Protection", StatusText = "Re-term or new debt voids quote", Detail = "Quotes digest owner, slots, capabilities, cost model, and upkeep debt standing; mutating terms or accruing debt before settlement voids the quote and refunds escrow." });
+            plan.Rules.Add(new FacilitySaleRuleRow { Id = "buyer_ownership", Label = "Buyer Vault Transfer & Public Shipyard Rule", StatusText = "Stores vault re-homes · sold yard stays public", Detail = "Settlement marks the facility owner-held, re-homes the stores vault and payee to the buyer, preserves the authored cost model, and keeps sold shipyards open to all customers." });
+            return plan;
+        }
+
+        public static ProspectingLicenseGracePlan BuildProspectingLicenseGraceAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ProspectingLicenseGracePlan
+            {
+                FeeCr = 2500,
+                TermIcDays = 168,
+                GraceIcDays = 28,
+                SettleWindowSecs = 3600,
+                OneLicensePerAccount = true,
+                GraceStillAuthorizes = true,
+                LapseReadPureNoTickWrite = true,
+                ExpiryForfeitsEscrowToRegistry = true,
+                UnpaidResidueStaysFrozen = true,
+                Status = "license_grace_ready",
+                StatusLabel = "2,500 cr / 168 d + 28 d Active Grace · Renew Stacks on Expiry · 1/Account",
+                AdvisoryNote = "Freeport Registry prospecting licenses cost 2,500 cr (1 per account, bought anywhere via public contract with 3,600 s settle window) for 168 IC days plus 28 IC days grace. Grace still authorizes rig leasing, mining, and claim staking/renewal, and renewing during grace extends from expiry rather than now; lapse is read purely against timestamps and unpaid entitlement residue stays Frozen.",
+                CheckSurveyCommand = "+survey",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground"
+            };
+            plan.Rules.Add(new ProspectingLicenseRuleRow { Id = "term_and_grace", Label = "168-Day Term + 28-Day Active Grace Window", ValueText = "2,500 cr · 168 IC d + 28 IC d grace", Detail = "One Freeport Registry prospecting license per account costs 2,500 cr from anywhere for 168 IC days plus 28 IC days of grace." });
+            plan.Rules.Add(new ProspectingLicenseRuleRow { Id = "grace_continuity", Label = "Grace Authorizes & Extends From Expiry", ValueText = "Authorized during grace · renewal stacks on expiry", Detail = "During the 28-day grace window, rig leasing, mining, and claim actions stay authorized and renewing extends continuously from the expiry date; after lapse, a fresh term starts from now." });
+            plan.Rules.Add(new ProspectingLicenseRuleRow { Id = "pure_read_gate", Label = "Pure-Read Lapse & Frozen Unpaid Residue Guard", ValueText = "Account stays open · Frozen until fee activates", Detail = "Entitlement accounts open Frozen and activate only after fee contract activation (3,600 s window, forfeit on stall); refused buys leave reusable Frozen residue that is never active without payment." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -31260,5 +31313,59 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class FacilitySaleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string StatusText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FacilitySaleEligibilityPlan
+    {
+        public int SellableFacilityKindCount = 3;
+        public int NonSellableFacilityKindCount = 4;
+        public bool RequiresIdleNoOpenOrders = true;
+        public bool RequiresEmptyStores = true;
+        public bool RequiresZeroRunningDebt = true;
+        public bool RequiresLocalPortSale = true;
+        public bool SoldYardStaysPublic = true;
+        public List<FacilitySaleRuleRow> Rules { get; } = new List<FacilitySaleRuleRow>();
+        public string Status = "facility_sale_gates_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckWorksQuoteCommand = "+works/quote structural_alloys";
+    }
+
+    public sealed class ProspectingLicenseRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ProspectingLicenseGracePlan
+    {
+        public int FeeCr = 2500;
+        public int TermIcDays = 168;
+        public int GraceIcDays = 28;
+        public int SettleWindowSecs = 3600;
+        public bool OneLicensePerAccount = true;
+        public bool GraceStillAuthorizes = true;
+        public bool LapseReadPureNoTickWrite = true;
+        public bool ExpiryForfeitsEscrowToRegistry = true;
+        public bool UnpaidResidueStaysFrozen = true;
+        public List<ProspectingLicenseRuleRow> Rules { get; } = new List<ProspectingLicenseRuleRow>();
+        public string Status = "license_grace_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSurveyCommand = "+survey";
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
     }
 }
