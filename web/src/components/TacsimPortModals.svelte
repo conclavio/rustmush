@@ -330,6 +330,8 @@
     buildPortLawAndSecurityJurisdictionAdvisor,
     buildProspectingLicenseGraceAdvisor,
     buildPublicTrafficAndWalletRulesAdvisor,
+    buildPublicDeskAffiliationsAdvisor,
+    buildVendorStorefrontVaultRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3232,6 +3234,12 @@
   );
   const liveDepartureBurnBundleRules = $derived(
     buildDepartureBurnBundleRulesAdvisor(app.tacsim.trade),
+  );
+  const livePublicDeskAffiliations = $derived(
+    buildPublicDeskAffiliationsAdvisor(app.tacsim.trade),
+  );
+  const liveVendorStorefrontVaultRules = $derived(
+    buildVendorStorefrontVaultRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16359,6 +16367,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveDepartureBurnBundleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Public Station Desk Affiliations &amp; Survey Factor Attribution</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePublicDeskAffiliations.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePublicDeskAffiliations.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePublicDeskAffiliations.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="public station desk affiliations and survey factor attribution">
+                  <div class="order-card-head">
+                    <strong>Desk Bindings &amp; Survey Factor</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePublicDeskAffiliations.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePublicDeskAffiliations.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Port Vendor Storefront Vaults &amp; Direct Clerk Withdraw Grants</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveVendorStorefrontVaultRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveVendorStorefrontVaultRules.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveVendorStorefrontVaultRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="port vendor storefront vaults and direct clerk withdraw grants">
+                  <div class="order-card-head">
+                    <strong>Storefront Vaults &amp; Catalog Packs</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveVendorStorefrontVaultRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveVendorStorefrontVaultRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

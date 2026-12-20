@@ -27065,6 +27065,49 @@ namespace TacSim.UI
             plan.Rules.Add(new DepartureBurnRuleRow { Id = "atomic_matter_first_ticket", Label = "Atomic Matter-First Debit Before Transit Ticket Insert", ValueText = "Debits tank & locker first · inserts transit ticket in one bundle", Detail = "Reaction mass and provisions debit through delegated inventory families inside the same atomic bundle that issues the transit ticket, guaranteeing no hull can depart without paying its full fuel and stores burn." });
             return plan;
         }
+
+        public static PublicDeskAffiliationsPlan BuildPublicDeskAffiliationsAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PublicDeskAffiliationsPlan
+            {
+                AuthoredCeresServiceRepsCount = 2,
+                OneTimeMarkerSurvivesStaffEdits = true,
+                PriorExplicitStaffAffiliationWins = true,
+                OnlyNamedSurveyFactorLearnsCompletion = true,
+                Status = "public_desk_affiliations_ready",
+                StatusLabel = "2 Ceres Public Desk Reps · One-Time Binding Marker · Named Survey Factor Only",
+                AdvisoryNote = "Ceres binds 2 authored public service representatives (npc.oduya to the program organization and npc.qureshi to Occator) by content identity under a one-time tacsim.public_desk_binding marker that survives staff edits and never overwrites explicit affiliations. Only the named public survey factor learns of completed commissions.",
+                CheckSurveyCommand = "+survey",
+                CheckCoopCommand = "+coop",
+                CheckVendorsCommand = "+market/vendors"
+            };
+            plan.Rules.Add(new PublicDeskAffiliationRuleRow { Id = "two_authored_ceres_desks", Label = "2 Content-Bound Ceres Public Service Representatives", ValueText = "npc.oduya -> program org · npc.qureshi -> occator (by content id)", Detail = "Public desk roles bind strictly by pack content identity and actual port organization rather than name strings or unimplemented polity labels, staying independent of informant principals and faction membership." });
+            plan.Rules.Add(new PublicDeskAffiliationRuleRow { Id = "one_time_binding_marker", Label = "One-Time Binding Marker & Staff Override Precedence", ValueText = "tacsim.public_desk_binding installed once · explicit staff edits win", Detail = "Each public desk installs its default affiliation once with a persistent marker so later ticks never silently put a reassigned or former employee back on the payroll, while prior explicit staff affiliations always win." });
+            plan.Rules.Add(new PublicDeskAffiliationRuleRow { Id = "named_survey_factor_only", Label = "Completed Commission Attribution to Named Survey Factor", ValueText = "Only npc.qureshi learns completion · hidden factions & reassigned omitted", Detail = "Shared organization affiliation alone does not grant personal trust across every employee; only the active named public survey factor for a non-hidden faction is notified when a survey commission completes." });
+            return plan;
+        }
+
+        public static VendorStorefrontVaultRulesPlan BuildVendorStorefrontVaultRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new VendorStorefrontVaultRulesPlan
+            {
+                CatalogPacksLoadedOnApplyCount = 4,
+                ClerksPerPort = 1,
+                DirectClerkWithdrawNoMembership = true,
+                OneVaultPerBackingContainer = true,
+                ApplierPostsNoDrawListings = true,
+                Status = "vendor_storefront_vaults_ready",
+                StatusLabel = "4 Catalog Packs · 1 Dark Clerk/Port · Direct vault.withdraw · Stock Arm Lists Asks",
+                AdvisoryNote = "Each port apply idempotently loads 4 market catalog packs (goods, cores, hulls, facilities), installs 1 dark stock clerk per port with a direct non-membership vault.withdraw grant on each org-owned storefront vault (backed by one unique container, works room, or clerk singleton), and lets the stock arm list Draw asks once pools exist while revising standing bids in place.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckWorksCommand = "+works"
+            };
+            plan.Rules.Add(new VendorStorefrontVaultRuleRow { Id = "four_catalog_packs_and_clerk", Label = "4 Idempotent Catalog Packs & Singleton Dark Stock Clerk", ValueText = "Goods, cores, hulls & facilities packs · 1 dark clerk in staff spine", Detail = "Every port apply loads the goods, governed core, hull, and facility market catalog packs idempotently and ensures one dark stock clerk in the staff spine with a direct vault.withdraw grant in each vendor org root scope." });
+            plan.Rules.Add(new VendorStorefrontVaultRuleRow { Id = "one_vault_per_storefront", Label = "Unique Backing Storefront Vaults & Map-Row Identity", ValueText = "Authored item, works room or clerk singleton · 1 vault per backing", Detail = "Each vendor storefront resolves by name only on first apply and by map row thereafter; any storefront container already backing a vault is refused before writes, and live recorded clerks or vaults are never silently recreated." });
+            plan.Rules.Add(new VendorStorefrontVaultRuleRow { Id = "no_direct_draw_and_bid_revision", Label = "Stock Arm Draw Listing Separation & Non-Retiring Bids", ValueText = "Applier makes no Draw ask · bids revise in place & saturate at 0", Detail = "Port updates never post Draw asks directly (withdrawing re-priced asks for the stock arm to relist once pools exist) and never drop recorded stock rows or standing bids, revising intake in place and saturating reductions at 0." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -34019,5 +34062,52 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckShipPlanCommand = "+ship/plan ceres";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class PublicDeskAffiliationRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PublicDeskAffiliationsPlan
+    {
+        public int AuthoredCeresServiceRepsCount = 2;
+        public bool OneTimeMarkerSurvivesStaffEdits = true;
+        public bool PriorExplicitStaffAffiliationWins = true;
+        public bool OnlyNamedSurveyFactorLearnsCompletion = true;
+        public List<PublicDeskAffiliationRuleRow> Rules { get; } = new List<PublicDeskAffiliationRuleRow>();
+        public string Status = "public_desk_affiliations_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSurveyCommand = "+survey";
+        public string CheckCoopCommand = "+coop";
+        public string CheckVendorsCommand = "+market/vendors";
+    }
+
+    public sealed class VendorStorefrontVaultRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class VendorStorefrontVaultRulesPlan
+    {
+        public int CatalogPacksLoadedOnApplyCount = 4;
+        public int ClerksPerPort = 1;
+        public bool DirectClerkWithdrawNoMembership = true;
+        public bool OneVaultPerBackingContainer = true;
+        public bool ApplierPostsNoDrawListings = true;
+        public List<VendorStorefrontVaultRuleRow> Rules { get; } = new List<VendorStorefrontVaultRuleRow>();
+        public string Status = "vendor_storefront_vaults_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckWorksCommand = "+works";
     }
 }
