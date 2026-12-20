@@ -451,6 +451,8 @@ import {
   buildProcurementLedgerIndexRulesAdvisor,
   buildRelayWorldTermsFrontRulesAdvisor,
   buildUnderwritingPublicationAuthorityRulesAdvisor,
+  buildUnderwritingBootAuditRulesAdvisor,
+  buildCoreFittingCounterPacerRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10944,5 +10946,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(aut.checkCreditCommand).toBe("+credit");
     expect(aut.checkShipCommand).toBe("+ship");
     expect(aut.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave WB: exposes underwriting 8-family boot audit inverse (128/page, 65,536 cap) and core counter pacer (2 s tick, 3 patience / 4 tries, go consent) rules", () => {
+    // 1. Underwriting 8-Family Boot Audit Inverse
+    const aud = buildUnderwritingBootAuditRulesAdvisor({});
+    expect(aud.status).toBe("underwriting_boot_audit_rules_ready");
+    expect(aud.auditedFamiliesCount).toBe(8);
+    expect(aud.scanPageSize).toBe(128);
+    expect(aud.maxRowsPerFamily).toBe(65536);
+    expect(aud.hullKeyHexDigits).toBe(8);
+    expect(aud.enforcesUniqueCommitsRequestsAndOpens).toBe(true);
+    expect(aud.loadedBytesNeverMintDepartureOrLossAuthority).toBe(true);
+    expect(aud.rules).toHaveLength(3);
+    expect(aud.checkCreditCommand).toBe("+credit");
+    expect(aud.checkShipCommand).toBe("+ship");
+    expect(aud.checkMarketCommand).toBe("+market");
+
+    // 2. Fitting Shop Core Counter Pacer
+    const cnt = buildCoreFittingCounterPacerRulesAdvisor({});
+    expect(cnt.status).toBe("core_fitting_counter_pacer_rules_ready");
+    expect(cnt.tickPeriodSeconds).toBe(2);
+    expect(cnt.stepPatienceFires).toBe(3);
+    expect(cnt.maxStepTries).toBe(4);
+    expect(cnt.maxConcurrentRequestsPerPlayer).toBe(1);
+    expect(cnt.explicitGoConsentRequired).toBe(true);
+    expect(cnt.durableProjectionResumesAcrossRestarts).toBe(true);
+    expect(cnt.nonGodShopAgentOnly).toBe(true);
+    expect(cnt.rules).toHaveLength(3);
+    expect(cnt.checkCoreCommand).toBe("+core");
+    expect(cnt.checkBayCommand).toBe("+bay ship");
+    expect(cnt.checkCoopCommand).toBe("+coop");
   });
 });

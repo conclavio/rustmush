@@ -526,6 +526,8 @@
     buildProcurementLedgerIndexRulesAdvisor,
     buildRelayWorldTermsFrontRulesAdvisor,
     buildUnderwritingPublicationAuthorityRulesAdvisor,
+    buildUnderwritingBootAuditRulesAdvisor,
+    buildCoreFittingCounterPacerRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4016,6 +4018,12 @@
   );
   const liveUnderwritingPublicationAuthorityRules = $derived(
     buildUnderwritingPublicationAuthorityRulesAdvisor(app.tacsim.trade),
+  );
+  const liveUnderwritingBootAuditRules = $derived(
+    buildUnderwritingBootAuditRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCoreFittingCounterPacerRules = $derived(
+    buildCoreFittingCounterPacerRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21847,6 +21855,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveUnderwritingPublicationAuthorityRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Underwriting 8-Family Boot Audit Inverse &amp; Parity Guard</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveUnderwritingBootAuditRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingBootAuditRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingBootAuditRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="underwriting boot audit inverse 8 families 128 page scan 65536 row cap native economy roll parity and zero authority from loaded bytes rules">
+                  <div class="order-card-head">
+                    <strong>Boot Audit Inverse</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveUnderwritingBootAuditRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveUnderwritingBootAuditRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Fitting Shop Counter Pacer (2 s Tick · Explicit go Consent)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCoreFittingCounterPacerRules.checkCoreCommand)}>
+                      Core Counter
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreFittingCounterPacerRules.checkBayCommand)}>
+                      Refit Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreFittingCounterPacerRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="fitting shop core counter pacer 2 second coarse tick 3 fire patience 4 tries explicit go consent and restart safe durable projections rules">
+                  <div class="order-card-head">
+                    <strong>Core Counter Pacer</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCoreFittingCounterPacerRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCoreFittingCounterPacerRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
