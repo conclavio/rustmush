@@ -191,6 +191,9 @@ import {
   formatOpTermsCommand,
   formatOpWithdrawCommand,
   parseCampaignForcesAndOpsLines,
+  analyzeRefiningMargins,
+  buildBayTriagePlan,
+  rankCorridorTradeOpportunities,
   formatAccountListCommand,
   formatAccountShowCommand,
   formatContractActionCommand,
@@ -2826,5 +2829,85 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.operations[0]?.concedeCommand).toBeNull();
     expect(desk.operations[0]?.bondText).toContain("account #12");
     expect(desk.operations[1]?.noticeOnly).toBe(true);
+  });
+
+  it("Wave OQ: computes refining margins, corridor hazard trade opportunities, and bay damage triage presets", () => {
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 250_000,
+      asks: [
+        { goodId: "metals", itemName: "Refined Metals", quantity: 30, unitPriceMinor: 10_000, funded: true },
+        { goodId: "carbon_ore", itemName: "Carbon Ore", quantity: 20, unitPriceMinor: 4_000, funded: true },
+      ],
+      bids: [
+        { goodId: "metal_ore", itemName: "Metal Ore", quantity: 50, unitPriceMinor: 3_000, funded: true },
+        { goodId: "metals", itemName: "Refined Metals", quantity: 40, unitPriceMinor: 11_000, funded: true },
+        { goodId: "structural_alloys", itemName: "Structural Alloys", quantity: 20, unitPriceMinor: 20_000, funded: true },
+      ],
+      stowage: {
+        cargoKg: 20_000,
+        cargoMaxKg: 100_000,
+        cargoLines: [
+          { good: "metal_ore", qty: 25 },
+          { good: "metals", qty: 10 },
+        ],
+      },
+      locker: {
+        open: true,
+        items: [{ good: "metal_ore", qty: 5 }],
+      },
+      marketBulletins: {
+        byGood: {
+          metals: [
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 15_000, bidQty: 40, bestAskMinor: null, askQty: 0, isCurrentPort: false },
+          ],
+          structural_alloys: [
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 22_000, bidQty: 25, bestAskMinor: null, askQty: 0, isCurrentPort: false },
+          ],
+        },
+      },
+    };
+
+    const margins = analyzeRefiningMargins(trade);
+    const metalsRow = margins.find((r) => r.recipeId === "metals");
+    expect(metalsRow).toBeDefined();
+    expect(metalsRow?.stowedBatches).toBe(3); // 25 hold + 5 locker = 30 metal_ore -> 3 batches of 10
+    expect(metalsRow?.verdict).toBe("smelt"); // 4 * 150cr = 600cr vs 10 * 30cr = 300cr -> +300cr/batch
+    expect(metalsRow?.smeltVsRawDeltaMinor).toBe(30_000);
+    expect(metalsRow?.quoteCommand).toBe("+works/quote metals 3");
+    expect(metalsRow?.orderCommand).toBe("+works/order metals 3");
+
+    const opps = rankCorridorTradeOpportunities(trade, 6);
+    expect(opps.length).toBeGreaterThanOrEqual(1);
+    expect(opps[0]?.goodId).toBe("metals");
+    expect(opps[0]?.corridorId).toBe("ceres_stickney");
+    expect(opps[0]?.riskTier).toBe("high");
+    expect(opps[0]?.recommendedQty).toBe(25); // 2500cr / 100cr = 25 (clamped by credits)
+    expect(opps[0]?.tripProfitMinor).toBe(125_000);
+    expect(opps[0]?.inspectCorridorCommand).toBe("@corridor/rules ceres_stickney");
+    expect(opps[0]?.plotRouteCommand).toBe("+ship/plan stickney");
+
+    const bayReport = parseBayLines([
+      "Phoenix (#77) stands in a workshop.",
+      "Condition: damaged.",
+      "armor hull  400.00cr  2h00",
+      "mend reactor  650.00cr  3h30",
+      "unjam autocannon  150.00cr  0h30",
+      "rearm pdc  200.00cr  1h00",
+      "replace sight  500.00cr  2h00",
+      "No sight in the workshop's stores.",
+    ]);
+    const triage = buildBayTriagePlan(bayReport, 100_000, ["hull", "reactor"]);
+    expect(triage.flightReady.jobCount).toBe(2);
+    expect(triage.flightReady.estimatedCostMinor).toBe(105_000);
+    expect(triage.flightReady.affordable).toBe(false);
+    expect(triage.flightReady.shortfallMinor).toBe(5_000);
+    expect(triage.flightReady.estimatedTimeText).toBe("5h30");
+    expect(triage.combatReady.jobCount).toBe(3);
+    expect(triage.combatReady.missingStorePartsCount).toBe(1);
+    expect(triage.fullOverhaul.jobCount).toBe(5);
+    expect(triage.selected.jobCount).toBe(2);
+    expect(triage.selected.orderCommand).toBe("+bay/order #77=hull,reactor");
   });
 });

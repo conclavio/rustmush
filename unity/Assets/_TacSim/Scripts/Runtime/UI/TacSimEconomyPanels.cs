@@ -648,6 +648,22 @@ namespace TacSim.UI
         public bool IsCampaignForcesOpsOpen => _campaignForcesOpsPanel != null && _campaignForcesOpsPanel.activeSelf;
         public int ParsedFormationCount => LatestCampaignForcesOps != null ? LatestCampaignForcesOps.Formations.Count : 0;
         public int ParsedCampaignOperationCount => LatestCampaignForcesOps != null ? LatestCampaignForcesOps.Operations.Count : 0;
+        // Wave OQ: Live Refining Profit Analyzer, Corridor Hazard Trade Advisor & Bay Triage Presets
+        private bool _profitAdvisorOpen;
+        private Button _bayTriageFlightBtn;
+        private Button _bayTriageCombatBtn;
+        private Button _bayTriageAllBtn;
+        private Button _bayTriageClearBtn;
+        private Text _bayTriageBudgetLbl;
+        private readonly Dictionary<string, Button> _refiningQuoteBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _refiningOrderBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _corridorOppRulesBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _corridorOppPlotBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        public List<RefiningMarginRow> LatestRefiningMargins { get; private set; } = new List<RefiningMarginRow>();
+        public List<CorridorTradeOpportunity> LatestCorridorTradeOpps { get; private set; } = new List<CorridorTradeOpportunity>();
+        public BayTriagePlan LatestBayTriagePlan { get; private set; }
+        public string BayTriageBudgetSnapshot { get; private set; } = string.Empty;
+        public bool IsProfitAdvisorOpen => _profitAdvisorOpen;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1779,6 +1795,45 @@ namespace TacSim.UI
             if (LatestCampaignForcesOps != null && LatestCampaignForcesOps.Operations.Count > 0)
                 return LatestCampaignForcesOps.Operations[0].Id;
             return string.Empty;
+        }
+
+        public void SetProfitAdvisorOpen(bool open)
+        {
+            _profitAdvisorOpen = open;
+            RebuildIndustryOrderCards(Array.Empty<string>());
+        }
+
+        public bool TriggerBayTriagePresetForTests(string preset)
+        {
+            Button btn = (preset ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "flight_ready" => _bayTriageFlightBtn,
+                "combat_ready" => _bayTriageCombatBtn,
+                "all" => _bayTriageAllBtn,
+                "clear" => _bayTriageClearBtn,
+                "order_selected" => _bayOrderSelectedBtn,
+                _ => null
+            };
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerProfitAdvisorActionForTests(string action, string key)
+        {
+            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
+            string k = key ?? string.Empty;
+            Button btn = act switch
+            {
+                "refine_quote" => _refiningQuoteBtns.TryGetValue(k, out var qb) ? qb : null,
+                "refine_order" => _refiningOrderBtns.TryGetValue(k, out var ob) ? ob : null,
+                "corridor_rules" => _corridorOppRulesBtns.TryGetValue(k, out var rb) ? rb : null,
+                "corridor_plot" => _corridorOppPlotBtns.TryGetValue(k, out var pb) ? pb : null,
+                _ => null
+            };
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
         }
 
         public void SetMindMarketInputsForTests(
@@ -3086,6 +3141,20 @@ namespace TacSim.UI
             LatestRecoveryAndContacts = new ParsedRecoveryAndContactsDesk();
             if (_campaignForcesOpsPanel != null) _campaignForcesOpsPanel.SetActive(false);
             LatestCampaignForcesOps = new ParsedCampaignForcesAndOpsDesk();
+            _profitAdvisorOpen = false;
+            LatestRefiningMargins.Clear();
+            LatestCorridorTradeOpps.Clear();
+            LatestBayTriagePlan = null;
+            BayTriageBudgetSnapshot = string.Empty;
+            _bayTriageFlightBtn = null;
+            _bayTriageCombatBtn = null;
+            _bayTriageAllBtn = null;
+            _bayTriageClearBtn = null;
+            _bayTriageBudgetLbl = null;
+            _refiningQuoteBtns.Clear();
+            _refiningOrderBtns.Clear();
+            _corridorOppRulesBtns.Clear();
+            _corridorOppPlotBtns.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
             _opTermFieldIndex = 13;
             if (_opTermFieldBtnLbl != null) _opTermFieldBtnLbl.text = "visibility";
@@ -5118,6 +5187,10 @@ namespace TacSim.UI
                     _emitCommand?.Invoke(TacSimEconomyParsers.FormatFormationListCommand());
                     _emitCommand?.Invoke(TacSimEconomyParsers.FormatOpListCommand());
                 }
+            });
+            CreateButton(topRow, "Smelt/Routes", new Color(0.16f, 0.42f, 0.36f), () =>
+            {
+                SetProfitAdvisorOpen(!_profitAdvisorOpen);
             });
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
@@ -7994,6 +8067,17 @@ namespace TacSim.UI
             _bayStripCompBtns.Clear();
             _selectedBayWorkTokens.Clear();
             _bayOrderSelectedBtn = null;
+            _bayTriageFlightBtn = null;
+            _bayTriageCombatBtn = null;
+            _bayTriageAllBtn = null;
+            _bayTriageClearBtn = null;
+            _bayTriageBudgetLbl = null;
+            LatestBayTriagePlan = null;
+            BayTriageBudgetSnapshot = string.Empty;
+            _refiningQuoteBtns.Clear();
+            _refiningOrderBtns.Clear();
+            _corridorOppRulesBtns.Clear();
+            _corridorOppPlotBtns.Clear();
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -8016,7 +8100,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData && !corridorDesk.HasData && !mindMktDesk.HasData && !sortiePlanDesk.HasData && !journeyMindDesk.HasData && !recoveryDesk.HasData && !campaignDesk.HasData)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData && !corridorDesk.HasData && !mindMktDesk.HasData && !sortiePlanDesk.HasData && !journeyMindDesk.HasData && !recoveryDesk.HasData && !campaignDesk.HasData && !_profitAdvisorOpen)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -8188,22 +8272,86 @@ namespace TacSim.UI
                 if (bay.QuotedJobs.Count > 0)
                 {
                     var qHead = CreateCardRow(_industryOrderCardsRoot, "BayQuotedJobsHead", new Color(0.10f, 0.20f, 0.30f, 0.95f), 32f);
-                    var qhLbl = CreateText(qHead.transform, $"ITEMIZED QUOTE ({bay.QuotedJobs.Count} jobs) — toggle jobs to order selectively", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.70f, 0.92f, 1f));
+                    var qhLbl = CreateText(qHead.transform, $"ITEMIZED QUOTE ({bay.QuotedJobs.Count} jobs) — toggle jobs or pick a triage preset", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.70f, 0.92f, 1f));
                     SetRect(qhLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-168f, -2f));
                     Text selOrdTxt = null;
+                    long bayCreditsMinor = tradeForIndustry != null ? tradeForIndustry.CreditsMinor : 0L;
+                    LatestBayTriagePlan = TacSimEconomyParsers.BuildBayTriagePlan(bay, bayCreditsMinor, _selectedBayWorkTokens, bayTarget);
+                    var jobToggleLabels = new List<(string Token, Text Label)>();
+
+                    void RefreshBayTriageSelectionUi()
+                    {
+                        LatestBayTriagePlan = TacSimEconomyParsers.BuildBayTriagePlan(bay, bayCreditsMinor, _selectedBayWorkTokens, bayTarget);
+                        if (selOrdTxt != null) selOrdTxt.text = $"ORDER SELECTED ({_selectedBayWorkTokens.Count})";
+                        if (_bayOrderSelectedBtn != null) _bayOrderSelectedBtn.interactable = _selectedBayWorkTokens.Count > 0;
+                        for (int ti = 0; ti < jobToggleLabels.Count; ti++)
+                        {
+                            bool sel = _selectedBayWorkTokens.Exists(t => string.Equals(t, jobToggleLabels[ti].Token, StringComparison.OrdinalIgnoreCase));
+                            if (jobToggleLabels[ti].Label != null) jobToggleLabels[ti].Label.text = sel ? "[x] SEL" : "[ ] ADD";
+                        }
+                        var sp = LatestBayTriagePlan.Selected;
+                        if (sp.JobCount > 0)
+                        {
+                            string budgetNote = sp.Affordable ? "Fits credits" : $"Short {TacSimEconomyParsers.FormatMinorCreditsCompact(sp.ShortfallMinor)}";
+                            string missNote = sp.MissingStorePartsCount > 0 ? $" · {sp.MissingStorePartsCount} NO_PART" : string.Empty;
+                            BayTriageBudgetSnapshot = $"Selected: {sp.JobCount} job(s) · Est. {sp.EstimatedCostText} · {sp.EstimatedTimeText} · {budgetNote}{missNote}";
+                        }
+                        else
+                        {
+                            BayTriageBudgetSnapshot = "Select jobs or pick Flight-Ready / Combat-Ready / All preset";
+                        }
+                        if (_bayTriageBudgetLbl != null) _bayTriageBudgetLbl.text = BayTriageBudgetSnapshot;
+                    }
+
                     _bayOrderSelectedBtn = CreateButton(qHead.transform, "ORDER SELECTED (0)", new Color(0.14f, 0.50f, 0.38f), () =>
                     {
                         string selCmd = TacSimEconomyParsers.BuildBaySelectiveOrderCommand(bayTarget, _selectedBayWorkTokens);
                         if (string.IsNullOrEmpty(selCmd)) return;
                         _selectedBayWorkTokens.Clear();
-                        if (selOrdTxt != null) selOrdTxt.text = "ORDER SELECTED (0)";
-                        _bayOrderSelectedBtn.interactable = false;
+                        RefreshBayTriageSelectionUi();
                         _emitCommand?.Invoke(selCmd);
                     });
                     _bayOrderSelectedBtn.interactable = false;
                     selOrdTxt = _bayOrderSelectedBtn.GetComponentInChildren<Text>();
                     if (selOrdTxt != null) selOrdTxt.fontSize = 9;
                     SetRect(_bayOrderSelectedBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-160f, 4f), new Vector2(-8f, -4f));
+
+                    // Wave OQ: 1-Click Bay Battle-Damage Triage Presets + Live Budget Bar
+                    var triageRow = CreateCardRow(_industryOrderCardsRoot, "BayTriagePresetRow", new Color(0.08f, 0.17f, 0.27f, 0.94f), 32f);
+                    _bayTriageBudgetLbl = CreateText(triageRow.transform, "Select jobs or pick Flight-Ready / Combat-Ready / All preset", 9, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.84f, 0.96f, 0.92f));
+                    SetRect(_bayTriageBudgetLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-340f, -2f));
+                    var flPre = LatestBayTriagePlan.FlightReady;
+                    var cbPre = LatestBayTriagePlan.CombatReady;
+                    var allPre = LatestBayTriagePlan.FullOverhaul;
+                    _bayTriageFlightBtn = CreateButton(triageRow.transform, $"FLIGHT ({flPre.JobCount})", new Color(0.16f, 0.42f, 0.38f), () =>
+                    {
+                        _selectedBayWorkTokens.Clear();
+                        _selectedBayWorkTokens.AddRange(flPre.Tokens);
+                        RefreshBayTriageSelectionUi();
+                    });
+                    _bayTriageFlightBtn.interactable = flPre.JobCount > 0;
+                    SetRect(_bayTriageFlightBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-334f, 4f), new Vector2(-244f, -4f));
+                    _bayTriageCombatBtn = CreateButton(triageRow.transform, $"COMBAT ({cbPre.JobCount})", new Color(0.32f, 0.26f, 0.46f), () =>
+                    {
+                        _selectedBayWorkTokens.Clear();
+                        _selectedBayWorkTokens.AddRange(cbPre.Tokens);
+                        RefreshBayTriageSelectionUi();
+                    });
+                    _bayTriageCombatBtn.interactable = cbPre.JobCount > 0;
+                    SetRect(_bayTriageCombatBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-240f, 4f), new Vector2(-148f, -4f));
+                    _bayTriageAllBtn = CreateButton(triageRow.transform, $"ALL ({allPre.JobCount})", new Color(0.20f, 0.36f, 0.50f), () =>
+                    {
+                        _selectedBayWorkTokens.Clear();
+                        _selectedBayWorkTokens.AddRange(allPre.Tokens);
+                        RefreshBayTriageSelectionUi();
+                    });
+                    SetRect(_bayTriageAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 4f), new Vector2(-72f, -4f));
+                    _bayTriageClearBtn = CreateButton(triageRow.transform, "CLR", new Color(0.26f, 0.24f, 0.30f), () =>
+                    {
+                        _selectedBayWorkTokens.Clear();
+                        RefreshBayTriageSelectionUi();
+                    });
+                    SetRect(_bayTriageClearBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-68f, 4f), new Vector2(-8f, -4f));
 
                     for (int ji = 0; ji < bay.QuotedJobs.Count; ji++)
                     {
@@ -8221,21 +8369,13 @@ namespace TacSim.UI
                         var togBtn = CreateButton(jRow.transform, "[ ] ADD", new Color(0.16f, 0.30f, 0.44f), () =>
                         {
                             int idx = _selectedBayWorkTokens.FindIndex(t => string.Equals(t, tok, StringComparison.OrdinalIgnoreCase));
-                            if (idx >= 0)
-                            {
-                                _selectedBayWorkTokens.RemoveAt(idx);
-                                if (togTxt != null) togTxt.text = "[ ] ADD";
-                            }
-                            else
-                            {
-                                _selectedBayWorkTokens.Add(tok);
-                                if (togTxt != null) togTxt.text = "[x] SEL";
-                            }
-                            if (selOrdTxt != null) selOrdTxt.text = $"ORDER SELECTED ({_selectedBayWorkTokens.Count})";
-                            if (_bayOrderSelectedBtn != null) _bayOrderSelectedBtn.interactable = _selectedBayWorkTokens.Count > 0;
+                            if (idx >= 0) _selectedBayWorkTokens.RemoveAt(idx);
+                            else _selectedBayWorkTokens.Add(tok);
+                            RefreshBayTriageSelectionUi();
                         });
                         togTxt = togBtn.GetComponentInChildren<Text>();
                         if (togTxt != null) togTxt.fontSize = 9;
+                        jobToggleLabels.Add((tok, togTxt));
                         SetRect(togBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 3f), new Vector2(-8f, -3f));
                         _bayJobToggleBtns.Add(togBtn);
                     }
@@ -9430,6 +9570,60 @@ namespace TacSim.UI
                             () => _emitCommand?.Invoke(conCmd));
                         SetRect(conBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
                         _opCardConcedeBtns[oid] = conBtn;
+                    }
+                }
+            }
+
+            // Wave OQ: Live Refining Profit Analyzer ("Smelt vs Sell Raw") & Corridor Hazard Trade Matrix cards
+            if (_profitAdvisorOpen && tradeForIndustry != null)
+            {
+                LatestRefiningMargins = TacSimEconomyParsers.AnalyzeRefiningMargins(tradeForIndustry);
+                LatestCorridorTradeOpps = TacSimEconomyParsers.RankCorridorTradeOpportunities(tradeForIndustry, 6);
+
+                for (int ri = 0; ri < LatestRefiningMargins.Count; ri++)
+                {
+                    var rm = LatestRefiningMargins[ri];
+                    string recId = rm.RecipeId;
+                    string tag = rm.Verdict == "smelt" ? "SMELT PROFIT" : (rm.Verdict == "sell_raw" ? "SELL RAW" : "NO QUOTE");
+                    string deltaTxt = rm.SmeltVsRawDeltaMinor.HasValue
+                        ? $" · {(rm.SmeltVsRawDeltaMinor.Value >= 0L ? "+" : string.Empty)}{TacSimEconomyParsers.FormatMinorCreditsCompact(rm.SmeltVsRawDeltaMinor.Value)}/batch"
+                        : string.Empty;
+                    string batchTxt = rm.StowedBatches > 0 ? $" · {rm.StowedBatches} stowed" : string.Empty;
+                    var rc = CreateCardRow(_industryOrderCardsRoot, $"RefiningMarginCard_{recId}", rm.Verdict == "smelt" ? new Color(0.08f, 0.26f, 0.22f, 0.95f) : new Color(0.14f, 0.18f, 0.26f, 0.95f), 38f);
+                    var rl = CreateText(rc.transform, $"[{tag}] {rm.Label} ({rm.InputsSummary} -> {rm.OutputSummary}){deltaTxt}{batchTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(rl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-216f, -2f));
+                    string qCmd = rm.QuoteCommand;
+                    string oCmd = rm.OrderCommand;
+                    var qBtn = CreateButton(rc.transform, $"QUOTE x{rm.RecommendedBatches}", new Color(0.18f, 0.38f, 0.50f), () => _emitCommand?.Invoke(qCmd));
+                    SetRect(qBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-114f, -4f));
+                    _refiningQuoteBtns[recId] = qBtn;
+                    var oBtn = CreateConfirmButton(rc.transform, $"ref_ord_{recId}", $"ORDER x{rm.RecommendedBatches}", "CONFIRM", new Color(0.14f, 0.48f, 0.34f),
+                        () => NotifyIndustryConfirm(oCmd),
+                        () => _emitCommand?.Invoke(oCmd));
+                    SetRect(oBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
+                    _refiningOrderBtns[recId] = oBtn;
+                }
+
+                for (int ci = 0; ci < LatestCorridorTradeOpps.Count; ci++)
+                {
+                    var opp = LatestCorridorTradeOpps[ci];
+                    string key = $"{opp.GoodId}:{opp.DestPortId}";
+                    var cc = CreateCardRow(_industryOrderCardsRoot, $"CorridorOppCard_{opp.GoodId}_{opp.DestPortId}", opp.RiskTier == "high" ? new Color(0.32f, 0.16f, 0.14f, 0.95f) : new Color(0.08f, 0.22f, 0.30f, 0.95f), 38f);
+                    var cl = CreateText(cc.transform, $"[{opp.RiskTier.ToUpperInvariant()} RISK · {opp.HazardHint}] {opp.ItemLabel} -> {opp.DestPortName} x{opp.RecommendedQty} · +{TacSimEconomyParsers.FormatMinorCreditsCompact(opp.TripProfitMinor)} ({opp.RoiPct}% ROI)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(cl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-202f, -2f));
+                    if (!string.IsNullOrEmpty(opp.InspectCorridorCommand))
+                    {
+                        string rCmd = opp.InspectCorridorCommand;
+                        var rBtn = CreateButton(cc.transform, "RULES", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rCmd));
+                        SetRect(rBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-196f, 4f), new Vector2(-104f, -4f));
+                        _corridorOppRulesBtns[key] = rBtn;
+                    }
+                    if (!string.IsNullOrEmpty(opp.PlotRouteCommand))
+                    {
+                        string pCmd = opp.PlotRouteCommand;
+                        var pBtn = CreateButton(cc.transform, "PLOT", new Color(0.16f, 0.46f, 0.36f), () => _emitCommand?.Invoke(pCmd));
+                        SetRect(pBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 4f), new Vector2(-6f, -4f));
+                        _corridorOppPlotBtns[key] = pBtn;
                     }
                 }
             }

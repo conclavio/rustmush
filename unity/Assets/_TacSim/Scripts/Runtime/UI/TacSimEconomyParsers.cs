@@ -11501,6 +11501,476 @@ namespace TacSim.UI
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
         }
+
+        // -------------------------------------------------------------------
+        // Wave OQ: Live Refining Profit Analyzer ("Smelt vs Sell Raw"),
+        //          Corridor Hazard-Adjusted Trade Advisor, & Bay Triage Presets
+        // -------------------------------------------------------------------
+
+        public static readonly RefiningChainDef[] RefiningChains = new[]
+        {
+            new RefiningChainDef("metals", "Metal ore milling", new[] { ("metal_ore", 10) }, "metals", 4, 2),
+            new RefiningChainDef("volatiles", "Ice ore milling", new[] { ("ice_ore", 20) }, "volatiles", 8, 2),
+            new RefiningChainDef("carbon_feedstock", "Carbon feedstock pressing", new[] { ("carbon_ore", 5) }, "carbon_feedstock", 4, 4),
+            new RefiningChainDef("structural_alloys", "Alloy refining", new[] { ("metals", 5) }, "structural_alloys", 4, 9),
+            new RefiningChainDef("fittings", "Fittings batch", new[] { ("structural_alloys", 5), ("carbon_ore", 1) }, "industrial_parts", 5, 6)
+        };
+
+        private static readonly HashSet<string> CorridorVenueWordSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "ceres", "stickney", "luna", "deimos", "titan",
+            "commons", "kerwan", "ahuna", "juling", "occator",
+            "rheasilvia", "urvara", "isidis"
+        };
+
+        private static readonly Dictionary<string, string> ShippedCorridorHazardHints = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "ceres_stickney", "hazard 4 / interdict 3" },
+            { "ceres_stickney_direct", "direct" },
+            { "stickney_ceres", "2 legs" },
+            { "ceres_aitken", "Ceres -> Luna" },
+            { "aitken_voltaire", "Luna -> Deimos" },
+            { "aitken_ligeia", "Luna -> Titan (outer)" },
+            { "stickney_isidis", "Phobos -> Mars surface" },
+            { "ceres_rheasilvia", "Ceres -> Vesta" },
+            { "ceres_commons", "local extraction" },
+            { "ceres_occator", "local extraction" }
+        };
+
+        private static string NormalizeGoodSlug(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            return Regex.Replace(raw.Trim().ToLowerInvariant(), @"[\s-]+", "_");
+        }
+
+        public static string FormatMinorCreditsCompact(long minor)
+        {
+            string sign = minor < 0 ? "-" : string.Empty;
+            long abs = minor < 0 ? -minor : minor;
+            long whole = abs / 100L;
+            long frac = abs % 100L;
+            return frac == 0L
+                ? $"{sign}{whole.ToString("N0", CultureInfo.InvariantCulture)}cr"
+                : $"{sign}{whole.ToString("N0", CultureInfo.InvariantCulture)}.{frac:00}cr";
+        }
+
+        private static Dictionary<string, int> CollectStowedQuantities(TacSimTradeAndShipState trade)
+        {
+            var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade == null) return map;
+            void AddLots(IReadOnlyList<HoldCargoLot> lots)
+            {
+                if (lots == null) return;
+                for (int i = 0; i < lots.Count; i++)
+                {
+                    var lot = lots[i];
+                    if (lot == null || lot.Quantity <= 0) continue;
+                    string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(lot.GoodId) ? lot.GoodId : lot.Label);
+                    if (string.IsNullOrEmpty(slug)) continue;
+                    map.TryGetValue(slug, out int cur);
+                    map[slug] = cur + lot.Quantity;
+                }
+            }
+            AddLots(trade.CargoLots);
+            AddLots(trade.SupplyLots);
+            if (trade.PortLockerOpen) AddLots(trade.PortLockerItems);
+            return map;
+        }
+
+        private static bool TryBestBidQuoteForGood(TacSimTradeAndShipState trade, string goodSlug, out long unitMinor, out string portName)
+        {
+            unitMinor = 0L;
+            portName = !string.IsNullOrEmpty(trade?.ShipDockedPort) ? trade.ShipDockedPort : (!string.IsNullOrEmpty(trade?.ActiveVenue) ? trade.ActiveVenue : "Local");
+            if (trade == null) return false;
+            string target = NormalizeGoodSlug(goodSlug);
+            if (trade.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var row = trade.Listings[i];
+                    if (row == null || !row.IsWantedBid || !row.IsFunded) continue;
+                    if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) != target) continue;
+                    if (row.UnitPriceMinor > unitMinor)
+                    {
+                        unitMinor = row.UnitPriceMinor;
+                        portName = !string.IsNullOrEmpty(trade.ShipDockedPort) ? trade.ShipDockedPort : "Local";
+                    }
+                }
+            }
+            if (trade.BulletinByGood != null)
+            {
+                foreach (var kv in trade.BulletinByGood)
+                {
+                    if (NormalizeGoodSlug(kv.Key) != target || kv.Value == null) continue;
+                    for (int i = 0; i < kv.Value.Count; i++)
+                    {
+                        var q = kv.Value[i];
+                        if (q != null && q.BestBidMinor.HasValue && q.BestBidMinor.Value > unitMinor)
+                        {
+                            unitMinor = q.BestBidMinor.Value;
+                            portName = !string.IsNullOrEmpty(q.PortName) ? q.PortName : (!string.IsNullOrEmpty(q.PortId) ? q.PortId : q.Venue);
+                        }
+                    }
+                }
+            }
+            return unitMinor > 0L;
+        }
+
+        private static long? LowestLocalAskForGood(TacSimTradeAndShipState trade, string goodSlug)
+        {
+            if (trade == null) return null;
+            string target = NormalizeGoodSlug(goodSlug);
+            long lowest = long.MaxValue;
+            if (trade.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var row = trade.Listings[i];
+                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                    if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) != target) continue;
+                    if (row.UnitPriceMinor < lowest) lowest = row.UnitPriceMinor;
+                }
+            }
+            if (trade.BulletinByGood != null)
+            {
+                foreach (var kv in trade.BulletinByGood)
+                {
+                    if (NormalizeGoodSlug(kv.Key) != target || kv.Value == null) continue;
+                    for (int i = 0; i < kv.Value.Count; i++)
+                    {
+                        var q = kv.Value[i];
+                        if (q != null && q.IsCurrentPort && q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L && q.BestAskMinor.Value < lowest)
+                            lowest = q.BestAskMinor.Value;
+                    }
+                }
+            }
+            return lowest < long.MaxValue ? (long?)lowest : null;
+        }
+
+        public static List<RefiningMarginRow> AnalyzeRefiningMargins(TacSimTradeAndShipState trade)
+        {
+            var stowed = CollectStowedQuantities(trade);
+            var rows = new List<RefiningMarginRow>(RefiningChains.Length);
+            for (int c = 0; c < RefiningChains.Length; c++)
+            {
+                var chain = RefiningChains[c];
+                int stowedBatches = int.MaxValue;
+                long sellRawTotal = 0L;
+                bool hasAllRawBids = true;
+                long buyInputTotal = 0L;
+                bool hasAllAsks = true;
+                var inParts = new string[chain.Inputs.Length];
+
+                for (int i = 0; i < chain.Inputs.Length; i++)
+                {
+                    string g = chain.Inputs[i].Good;
+                    int req = chain.Inputs[i].Qty;
+                    inParts[i] = $"{req} {g}";
+                    stowed.TryGetValue(g, out int have);
+                    stowedBatches = Math.Min(stowedBatches, have / Math.Max(1, req));
+
+                    if (TryBestBidQuoteForGood(trade, g, out long rawBidUnit, out _))
+                        sellRawTotal += rawBidUnit * req;
+                    else
+                        hasAllRawBids = false;
+
+                    long? askUnit = LowestLocalAskForGood(trade, g);
+                    if (askUnit.HasValue)
+                        buyInputTotal += askUnit.Value * req;
+                    else
+                        hasAllAsks = false;
+                }
+                if (stowedBatches == int.MaxValue) stowedBatches = 0;
+
+                long? outputValue = null;
+                string bestOutPort = string.Empty;
+                if (TryBestBidQuoteForGood(trade, chain.OutputGood, out long outBidUnit, out string outPort))
+                {
+                    outputValue = outBidUnit * chain.OutputQty;
+                    bestOutPort = outPort;
+                }
+
+                long? sellRaw = hasAllRawBids ? (long?)sellRawTotal : null;
+                long? buyInput = hasAllAsks ? (long?)buyInputTotal : null;
+                long? smeltDelta = (outputValue.HasValue && sellRaw.HasValue) ? (long?)(outputValue.Value - sellRaw.Value) : null;
+                long? buyDelta = (outputValue.HasValue && buyInput.HasValue) ? (long?)(outputValue.Value - buyInput.Value) : null;
+                long? perWu = smeltDelta.HasValue ? (long?)Math.Round((double)smeltDelta.Value / Math.Max(1, chain.WorkUnits)) : null;
+
+                string verdict = "no_quote";
+                if (smeltDelta.HasValue) verdict = smeltDelta.Value > 0L ? "smelt" : "sell_raw";
+                else if (buyDelta.HasValue) verdict = buyDelta.Value > 0L ? "smelt" : "sell_raw";
+
+                int recBatches = Math.Max(1, stowedBatches);
+                rows.Add(new RefiningMarginRow
+                {
+                    RecipeId = chain.Id,
+                    Label = chain.Label,
+                    InputsSummary = string.Join(" + ", inParts),
+                    OutputSummary = $"{chain.OutputQty} {chain.OutputGood}",
+                    WorkUnits = chain.WorkUnits,
+                    StowedBatches = stowedBatches,
+                    SellRawValueMinor = sellRaw,
+                    BuyInputCostMinor = buyInput,
+                    OutputValueMinor = outputValue,
+                    BestOutputPort = bestOutPort,
+                    SmeltVsRawDeltaMinor = smeltDelta,
+                    BuyAndSmeltDeltaMinor = buyDelta,
+                    ValuePerWorkUnitMinor = perWu,
+                    Verdict = verdict,
+                    RecommendedBatches = recBatches,
+                    QuoteCommand = $"+works/quote {chain.Id} {recBatches}",
+                    OrderCommand = $"+works/order {chain.Id} {recBatches}"
+                });
+            }
+
+            rows.Sort((a, b) =>
+            {
+                int aReady = (a.StowedBatches > 0 && a.Verdict == "smelt") ? 1 : 0;
+                int bReady = (b.StowedBatches > 0 && b.Verdict == "smelt") ? 1 : 0;
+                if (aReady != bReady) return bReady.CompareTo(aReady);
+                long aDelta = a.SmeltVsRawDeltaMinor ?? a.BuyAndSmeltDeltaMinor ?? long.MinValue;
+                long bDelta = b.SmeltVsRawDeltaMinor ?? b.BuyAndSmeltDeltaMinor ?? long.MinValue;
+                return bDelta.CompareTo(aDelta);
+            });
+            return rows;
+        }
+
+        private static readonly Regex RxBayFlightCritical = new Regex(
+            @"\b(?:hull|chassis|frame|drive|thruster|engine|plant|reactor|power|fuel|propellant|cockpit|bridge|helm|leg|track|wheel|rotor|life|armor|structure)\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxBayCombatReady = new Regex(
+            @"\b(?:gun|cannon|autocannon|laser|beam|missile|rack|torp|pdc|mount|turret|weapon|ammo|mag|round|sensor|radar|sight|thermal|visual|ecm|eccm|core)\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static long ParseBayQuoteCreditsMinor(string costText)
+        {
+            if (string.IsNullOrWhiteSpace(costText)) return 0L;
+            string s = costText.Trim().ToLowerInvariant();
+            if (s == "no fee" || s == "free") return 0L;
+            var m = Regex.Match(s, @"([0-9][0-9,]*(?:\.[0-9]{1,2})?)");
+            if (!m.Success) return 0L;
+            string cleaned = m.Groups[1].Value.Replace(",", string.Empty);
+            if (decimal.TryParse(cleaned, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal val) && val > 0m)
+                return (long)Math.Round(val * 100m, MidpointRounding.AwayFromZero);
+            return 0L;
+        }
+
+        public static int ParseBayQuoteMinutes(string hoursText)
+        {
+            if (string.IsNullOrWhiteSpace(hoursText)) return 0;
+            string s = hoursText.Trim().ToLowerInvariant();
+            var m = Regex.Match(s, @"(\d+)\s*h\s*(\d{1,2})");
+            if (m.Success &&
+                int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int h) &&
+                int.TryParse(m.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int mm))
+                return h * 60 + mm;
+            var hOnly = Regex.Match(s, @"(\d+)\s*h");
+            if (hOnly.Success && int.TryParse(hOnly.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int h2))
+                return h2 * 60;
+            return 0;
+        }
+
+        private static string FormatBayMinutes(int mins)
+        {
+            int m = Math.Max(0, mins);
+            return $"{m / 60}h{(m % 60):00}";
+        }
+
+        private static BayTriageBucketSummary SummarizeBayBucket(
+            string kind,
+            string label,
+            List<ParsedBayQuotedJob> jobs,
+            string hullRef,
+            long creditsMinor)
+        {
+            var summary = new BayTriageBucketSummary { Kind = kind, Label = label, JobCount = jobs.Count };
+            long costMinor = 0L;
+            int mins = 0;
+            int missing = 0;
+            for (int i = 0; i < jobs.Count; i++)
+            {
+                var job = jobs[i];
+                if (!summary.Tokens.Exists(t => string.Equals(t, job.OrderToken, StringComparison.OrdinalIgnoreCase)))
+                    summary.Tokens.Add(job.OrderToken);
+                costMinor += ParseBayQuoteCreditsMinor(job.CostText);
+                if (!string.IsNullOrEmpty(job.StorePartCostText))
+                    costMinor += ParseBayQuoteCreditsMinor(job.StorePartCostText);
+                if (!string.IsNullOrEmpty(job.StorePartUnavailable))
+                    missing++;
+                mins += ParseBayQuoteMinutes(job.HoursText);
+            }
+            long safeCredits = Math.Max(0L, creditsMinor);
+            long shortfall = Math.Max(0L, costMinor - safeCredits);
+            summary.EstimatedCostMinor = costMinor;
+            summary.EstimatedCostText = FormatMinorCreditsCompact(costMinor);
+            summary.EstimatedMinutes = mins;
+            summary.EstimatedTimeText = FormatBayMinutes(mins);
+            summary.MissingStorePartsCount = missing;
+            summary.Affordable = shortfall == 0L;
+            summary.ShortfallMinor = shortfall;
+            summary.OrderCommand = (!string.IsNullOrEmpty(hullRef) && summary.Tokens.Count > 0)
+                ? BuildBaySelectiveOrderCommand(hullRef, summary.Tokens)
+                : string.Empty;
+            return summary;
+        }
+
+        public static BayTriagePlan BuildBayTriagePlan(
+            ParsedBayReport bay,
+            long creditsMinor,
+            IReadOnlyList<string> selectedTokens = null,
+            string fallbackHullRef = "")
+        {
+            string hullRef = (bay != null && !string.IsNullOrEmpty(bay.HullRef)) ? bay.HullRef : (fallbackHullRef ?? string.Empty);
+            var jobs = (bay != null && bay.QuotedJobs != null) ? bay.QuotedJobs : new List<ParsedBayQuotedJob>();
+            var flightJobs = new List<ParsedBayQuotedJob>();
+            var combatJobs = new List<ParsedBayQuotedJob>();
+            var selSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (selectedTokens != null)
+            {
+                for (int i = 0; i < selectedTokens.Count; i++)
+                    if (!string.IsNullOrWhiteSpace(selectedTokens[i])) selSet.Add(selectedTokens[i].Trim());
+            }
+            var selectedJobs = new List<ParsedBayQuotedJob>();
+
+            for (int i = 0; i < jobs.Count; i++)
+            {
+                var j = jobs[i];
+                string k = (j.Kind ?? string.Empty).ToLowerInvariant();
+                string hay = $"{j.Target} {j.Description}";
+                if (k == "rebuild" || k == "armor" || RxBayFlightCritical.IsMatch(hay))
+                    flightJobs.Add(j);
+                if (k == "unjam" || k == "rearm" || k == "recharge" || RxBayCombatReady.IsMatch(hay))
+                    combatJobs.Add(j);
+                if (selSet.Contains(j.OrderToken))
+                    selectedJobs.Add(j);
+            }
+
+            return new BayTriagePlan
+            {
+                HullRef = hullRef,
+                FlightReady = SummarizeBayBucket("flight_ready", "Flight-Ready", flightJobs, hullRef, creditsMinor),
+                CombatReady = SummarizeBayBucket("combat_ready", "Combat-Ready", combatJobs, hullRef, creditsMinor),
+                FullOverhaul = SummarizeBayBucket("full_overhaul", "All Work", jobs, hullRef, creditsMinor),
+                Selected = SummarizeBayBucket("selected", "Selected", selectedJobs, hullRef, creditsMinor)
+            };
+        }
+
+        private static string NormalizeCorridorHubId(string raw)
+        {
+            string s = (raw ?? string.Empty).Trim().ToLowerInvariant();
+            if (s.Contains("ceres") || s.Contains("freeport")) return "ceres";
+            if (s.Contains("stickney") || s.Contains("phobos")) return "stickney";
+            if (s.Contains("luna") || s.Contains("aitken")) return "luna";
+            if (s.Contains("deimos") || s.Contains("voltaire")) return "deimos";
+            if (s.Contains("titan") || s.Contains("ligeia")) return "titan";
+            if (s.Contains("kirkwood")) return "kirkwood";
+            if (s.Contains("isidis")) return "isidis";
+            return Regex.Replace(s, @"[^a-z0-9_]", string.Empty);
+        }
+
+        private static string[] CorridorEndpointAliases(string hub)
+        {
+            if (hub == "luna") return new[] { "aitken", "luna" };
+            if (hub == "deimos") return new[] { "voltaire", "deimos" };
+            if (hub == "titan") return new[] { "ligeia", "titan" };
+            return new[] { hub };
+        }
+
+        private static (string CorridorId, string RiskTier, string HazardHint) ResolveCorridorRisk(string originHub, string destHub)
+        {
+            if (string.IsNullOrEmpty(originHub) || string.IsNullOrEmpty(destHub) || originHub == destHub)
+                return (string.Empty, "low", "local lane");
+            string[] oList = CorridorEndpointAliases(originHub);
+            string[] dList = CorridorEndpointAliases(destHub);
+            for (int oi = 0; oi < oList.Length; oi++)
+            {
+                for (int di = 0; di < dList.Length; di++)
+                {
+                    string key = $"{oList[oi]}_{dList[di]}";
+                    if (ShippedCorridorHazardHints.TryGetValue(key, out string hint))
+                    {
+                        bool isHigh = Regex.IsMatch(hint, @"hazard\s*[4-9]|interdict\s*[3-9]|pirate|contested", RegexOptions.IgnoreCase);
+                        bool isMod = Regex.IsMatch(hint, @"2 legs|hazard\s*[23]|interdict\s*[12]|outer|titan|deimos", RegexOptions.IgnoreCase) || destHub == "titan";
+                        return (key, isHigh ? "high" : (isMod ? "moderate" : "low"), hint);
+                    }
+                }
+            }
+            bool isOuter = destHub == "titan" || originHub == "titan";
+            return (string.Empty, isOuter ? "moderate" : "low", isOuter ? "long-haul outer corridor" : "standard transit");
+        }
+
+        public static List<CorridorTradeOpportunity> RankCorridorTradeOpportunities(TacSimTradeAndShipState trade, int maxRows = 6)
+        {
+            var opps = new List<CorridorTradeOpportunity>();
+            if (trade == null || trade.Listings == null || trade.Listings.Count == 0 || trade.BulletinByGood == null)
+                return opps;
+
+            string originHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(trade.ShipDockedPort) ? trade.ShipDockedPort : trade.ActiveVenue);
+            string originPort = !string.IsNullOrEmpty(trade.ShipDockedPort) ? trade.ShipDockedPort : (!string.IsNullOrEmpty(trade.ActiveVenue) ? trade.ActiveVenue : "Current Port");
+            long creditsMinor = Math.Max(0L, trade.CreditsMinor);
+            int freeTonnes = Math.Max(1, Math.Max(0, trade.HoldMassLimitTonnes - trade.HoldMassTonnes));
+
+            var bestAskByGood = new Dictionary<string, (long AskMinor, int Qty, string Label)>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < trade.Listings.Count; i++)
+            {
+                var row = trade.Listings[i];
+                if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
+                if (string.IsNullOrEmpty(slug)) continue;
+                if (!bestAskByGood.TryGetValue(slug, out var cur) || row.UnitPriceMinor < cur.AskMinor)
+                    bestAskByGood[slug] = (row.UnitPriceMinor, row.Quantity, !string.IsNullOrEmpty(row.ItemName) ? row.ItemName : slug.Replace("_", " "));
+            }
+
+            foreach (var kv in bestAskByGood)
+            {
+                string slug = kv.Key;
+                var ask = kv.Value;
+                if (!trade.BulletinByGood.TryGetValue(slug, out var quotes) || quotes == null) continue;
+                for (int qi = 0; qi < quotes.Count; qi++)
+                {
+                    var q = quotes[qi];
+                    if (q == null || q.IsCurrentPort || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= ask.AskMinor) continue;
+                    long unitMargin = q.BestBidMinor.Value - ask.AskMinor;
+                    string destHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(q.PortId) ? q.PortId : (!string.IsNullOrEmpty(q.Venue) ? q.Venue : q.PortName));
+                    int affordableQty = creditsMinor > 0L ? (int)Math.Min(int.MaxValue, creditsMinor / ask.AskMinor) : ask.Qty;
+                    int remoteCap = q.BidQuantity > 0 ? q.BidQuantity : ask.Qty;
+                    int recQty = Math.Max(1, Math.Min(Math.Min(ask.Qty, remoteCap), Math.Min(freeTonnes, Math.Max(1, affordableQty))));
+                    long tripProfit = unitMargin * recQty;
+                    int roiPct = (int)Math.Round((unitMargin * 100.0) / Math.Max(1L, ask.AskMinor));
+                    var risk = ResolveCorridorRisk(originHub, destHub);
+                    bool validVenue = CorridorVenueWordSet.Contains(destHub);
+
+                    opps.Add(new CorridorTradeOpportunity
+                    {
+                        GoodId = slug,
+                        ItemLabel = ask.Label,
+                        OriginPort = originPort,
+                        DestPortId = !string.IsNullOrEmpty(destHub) ? destHub : q.PortId,
+                        DestPortName = !string.IsNullOrEmpty(q.PortName) ? q.PortName : (!string.IsNullOrEmpty(q.PortId) ? q.PortId : q.Venue),
+                        CorridorId = risk.CorridorId,
+                        RiskTier = risk.RiskTier,
+                        HazardHint = risk.HazardHint,
+                        LocalAskMinor = ask.AskMinor,
+                        RemoteBidMinor = q.BestBidMinor.Value,
+                        UnitMarginMinor = unitMargin,
+                        RecommendedQty = recQty,
+                        TripProfitMinor = tripProfit,
+                        RoiPct = roiPct,
+                        InspectCorridorCommand = !string.IsNullOrEmpty(risk.CorridorId) ? $"@corridor/rules {risk.CorridorId}" : string.Empty,
+                        PlotRouteCommand = validVenue ? $"+ship/plan {destHub}" : string.Empty
+                    });
+                }
+            }
+
+            opps.Sort((a, b) =>
+            {
+                int cmp = b.TripProfitMinor.CompareTo(a.TripProfitMinor);
+                return cmp != 0 ? cmp : b.RoiPct.CompareTo(a.RoiPct);
+            });
+            int limit = Math.Max(1, maxRows);
+            if (opps.Count > limit) opps.RemoveRange(limit, opps.Count - limit);
+            return opps;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -12042,6 +12512,92 @@ namespace TacSim.UI
         public string LatestNotice = string.Empty;
         public List<ParsedFormationRow> Formations { get; } = new List<ParsedFormationRow>();
         public List<ParsedCampaignOperationRow> Operations { get; } = new List<ParsedCampaignOperationRow>();
+    }
+
+    public sealed class RefiningChainDef
+    {
+        public readonly string Id;
+        public readonly string Label;
+        public readonly (string Good, int Qty)[] Inputs;
+        public readonly string OutputGood;
+        public readonly int OutputQty;
+        public readonly int WorkUnits;
+
+        public RefiningChainDef(string id, string label, (string Good, int Qty)[] inputs, string outputGood, int outputQty, int workUnits)
+        {
+            Id = id;
+            Label = label;
+            Inputs = inputs;
+            OutputGood = outputGood;
+            OutputQty = outputQty;
+            WorkUnits = workUnits;
+        }
+    }
+
+    public sealed class RefiningMarginRow
+    {
+        public string RecipeId = string.Empty;
+        public string Label = string.Empty;
+        public string InputsSummary = string.Empty;
+        public string OutputSummary = string.Empty;
+        public int WorkUnits;
+        public int StowedBatches;
+        public long? SellRawValueMinor;
+        public long? BuyInputCostMinor;
+        public long? OutputValueMinor;
+        public string BestOutputPort = string.Empty;
+        public long? SmeltVsRawDeltaMinor;
+        public long? BuyAndSmeltDeltaMinor;
+        public long? ValuePerWorkUnitMinor;
+        public string Verdict = "no_quote";
+        public int RecommendedBatches = 1;
+        public string QuoteCommand = string.Empty;
+        public string OrderCommand = string.Empty;
+    }
+
+    public sealed class BayTriageBucketSummary
+    {
+        public string Kind = string.Empty;
+        public string Label = string.Empty;
+        public int JobCount;
+        public long EstimatedCostMinor;
+        public string EstimatedCostText = "0cr";
+        public int EstimatedMinutes;
+        public string EstimatedTimeText = "0h00";
+        public int MissingStorePartsCount;
+        public bool Affordable;
+        public long ShortfallMinor;
+        public string OrderCommand = string.Empty;
+        public List<string> Tokens { get; } = new List<string>();
+    }
+
+    public sealed class BayTriagePlan
+    {
+        public string HullRef = string.Empty;
+        public BayTriageBucketSummary FlightReady = new BayTriageBucketSummary();
+        public BayTriageBucketSummary CombatReady = new BayTriageBucketSummary();
+        public BayTriageBucketSummary FullOverhaul = new BayTriageBucketSummary();
+        public BayTriageBucketSummary Selected = new BayTriageBucketSummary();
+    }
+
+    public sealed class CorridorTradeOpportunity
+    {
+        public string GoodId = string.Empty;
+        public string ItemLabel = string.Empty;
+        public string OriginPort = string.Empty;
+        public string DestPortId = string.Empty;
+        public string DestPortName = string.Empty;
+        public string CorridorId = string.Empty;
+        public string RiskTier = "low";
+        public string HazardHint = string.Empty;
+        public long LocalAskMinor;
+        public long RemoteBidMinor;
+        public long UnitMarginMinor;
+        public int RecommendedQty;
+        public long TripProfitMinor;
+        public int RoiPct;
+        public string InspectCorridorCommand = string.Empty;
+        public string PlotRouteCommand = string.Empty;
     }
 
     public sealed class ParsedOreDepositRow

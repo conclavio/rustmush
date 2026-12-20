@@ -266,6 +266,10 @@
     formatOpWithdrawCommand,
     parseCampaignForcesAndOpsLines,
     type OperationTermField,
+    analyzeRefiningMargins,
+    buildBayTriagePlan,
+    formatMinorCreditsCompact,
+    rankCorridorTradeOpportunities,
     parseActiveContractsLines,
     parseActiveRosterLines,
     parseBayLines,
@@ -546,6 +550,9 @@
   let opJoinTargetDraft = $state<string>("");
   let opWithdrawUnitDraft = $state<string>("");
   let armedCampaignOpKey = $state<string | null>(null);
+  // Wave OQ: Live Refining Margins, Corridor Hazard Trade Advisor & Bay Triage Presets
+  let profitAdvisorOpen = $state<boolean>(false);
+  let armedRefiningOrderKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1327,6 +1334,24 @@
       return;
     }
     armedCampaignOpKey = null;
+    onCmd(cmd);
+  }
+  const liveRefiningMargins = $derived(analyzeRefiningMargins(app.tacsim.trade));
+  const liveCorridorTradeOpps = $derived(rankCorridorTradeOpportunities(app.tacsim.trade, 6));
+  const liveBayTriagePlan = $derived(
+    buildBayTriagePlan(
+      parsedBayReport,
+      app.tacsim.trade.creditsMinor ?? 0,
+      selectedBayWorkTokens,
+      app.tacsim.trade.hullId || "ship",
+    ),
+  );
+  function triggerArmedRefiningOrder(key: string, cmd: string): void {
+    if (armedRefiningOrderKey !== key) {
+      armedRefiningOrderKey = key;
+      return;
+    }
+    armedRefiningOrderKey = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -6796,6 +6821,13 @@
               >
                 Forces &amp; Ops
               </button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => (profitAdvisorOpen = !profitAdvisorOpen)}
+              >
+                Smelt &amp; Route Advisor
+              </button>
             </div>
 
             {#if wreckLedgerOpen || parsedWreckAndLedger.hasData}
@@ -9394,6 +9426,110 @@
               </section>
             {/if}
 
+            {#if profitAdvisorOpen}
+              <section class="card-section bay-panel" aria-label="refining profit analyzer and corridor risk trade matrix">
+                <div class="card-section-head">
+                  <h3>Smelt vs Sell Raw &amp; Corridor Risk Advisor</h3>
+                  <button type="button" class="ghost sm" onclick={() => (profitAdvisorOpen = false)}>Hide</button>
+                </div>
+
+                <div class="order-cards" aria-label="refining margin comparison">
+                  {#each liveRefiningMargins as rm (`rm-${rm.recipeId}`)}
+                    <div class="order-card">
+                      <div class="order-card-head">
+                        <strong>{rm.label}</strong>
+                        <span
+                          class="badge"
+                          data-tone={rm.verdict === "smelt" ? "ok" : rm.verdict === "sell_raw" ? "warn" : "neutral"}
+                        >
+                          {rm.verdict === "smelt"
+                            ? "Smelt Profit"
+                            : rm.verdict === "sell_raw"
+                              ? "Sell Raw"
+                              : "No Quote"}
+                        </span>
+                        <span class="muted">
+                          {rm.inputsSummary} → {rm.outputSummary} ({rm.workUnits} WU)
+                          {#if rm.stowedBatches > 0} · <strong>{rm.stowedBatches} batch(es) stowed</strong>{/if}
+                        </span>
+                        <button type="button" class="ghost sm" onclick={() => runQuery(rm.quoteCommand)}>
+                          Quote ×{rm.recommendedBatches}
+                        </button>
+                        <button
+                          type="button"
+                          class="buybtn sm"
+                          onclick={() => triggerArmedRefiningOrder(`ref_${rm.recipeId}`, rm.orderCommand)}
+                        >
+                          {armedRefiningOrderKey === `ref_${rm.recipeId}`
+                            ? `Confirm Order ×${rm.recommendedBatches}`
+                            : `Order ×${rm.recommendedBatches}`}
+                        </button>
+                      </div>
+                      <div class="muted">
+                        {#if rm.smeltVsRawDeltaMinor !== null}
+                          Smelt vs Raw: <strong>{rm.smeltVsRawDeltaMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(rm.smeltVsRawDeltaMinor)}/batch</strong>
+                          {#if rm.valuePerWorkUnitMinor !== null} ({formatMinorCreditsCompact(rm.valuePerWorkUnitMinor)}/WU){/if}
+                        {:else}
+                          Awaiting live market bids for raw input / output spread.
+                        {/if}
+                        {#if rm.bestOutputPort} · Best buyer: {rm.bestOutputPort}{/if}
+                        {#if rm.buyAndSmeltDeltaMinor !== null}
+                          {" "}· Buy-Input Margin: {rm.buyAndSmeltDeltaMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(rm.buyAndSmeltDeltaMinor)}
+                        {/if}
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+
+                {#if liveCorridorTradeOpps.length > 0}
+                  <div class="card-section-head" style="margin-top: 0.6rem;">
+                    <h4>Hazard-Adjusted Corridor Trade Opportunities</h4>
+                  </div>
+                  <div class="order-cards" aria-label="corridor trade risk matrix">
+                    {#each liveCorridorTradeOpps as opp (`ctrade-${opp.goodId}-${opp.destPortId}`)}
+                      <div class="order-card">
+                        <div class="order-card-head">
+                          <strong>{opp.itemLabel}</strong>
+                          <span class="muted">→ {opp.destPortName}</span>
+                          <span
+                            class="badge"
+                            data-tone={opp.riskTier === "high" ? "warn" : opp.riskTier === "moderate" ? "neutral" : "ok"}
+                          >
+                            {opp.riskTier.toUpperCase()} RISK · {opp.hazardHint}
+                          </span>
+                          <span class="muted">
+                            ×{opp.recommendedQty} · <strong>+{formatMinorCreditsCompact(opp.tripProfitMinor)}</strong> ({opp.roiPct}% ROI)
+                          </span>
+                          {#if opp.inspectCorridorCommand}
+                            <button
+                              type="button"
+                              class="ghost sm"
+                              onclick={() => runQuery(opp.inspectCorridorCommand!)}
+                            >
+                              Corridor Rules
+                            </button>
+                          {/if}
+                          {#if opp.plotRouteCommand}
+                            <button
+                              type="button"
+                              class="buybtn sm"
+                              onclick={() => onCmd(opp.plotRouteCommand!)}
+                            >
+                              Plot Route
+                            </button>
+                          {/if}
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {:else}
+                  <p class="muted" style="margin-top: 0.4rem;">
+                    No profitable remote port spreads detected from current market bulletins.
+                  </p>
+                {/if}
+              </section>
+            {/if}
+
             {#if extractionDeskOpen || parsedExtractionDesk.hasData}
               <section class="card-section bay-panel" aria-label="ore deposits claims extraction and license desk">
                 <div class="card-section-head">
@@ -9897,20 +10033,70 @@
                   <div class="bay-jobs-box" aria-label="bay quoted jobs">
                     <div class="bay-jobs-head">
                       <strong>Itemized Work Quote ({parsedBayReport.quotedJobs.length})</strong>
-                      {#if selectiveBayCmd}
+                      <div class="act-row" aria-label="bay battle damage triage presets">
                         <button
                           type="button"
-                          class="buybtn sm"
-                          title={selectiveBayCmd}
-                          onclick={() => {
-                            onCmd(selectiveBayCmd);
-                            selectedBayWorkTokens = [];
-                          }}
+                          class="ghost sm"
+                          disabled={liveBayTriagePlan.flightReady.jobCount === 0}
+                          title="Select structural, armor, drive & reactor repairs"
+                          onclick={() => (selectedBayWorkTokens = [...liveBayTriagePlan.flightReady.tokens])}
                         >
-                          Order Selected ({selectedBayWorkTokens.length})
+                          Flight-Ready ({liveBayTriagePlan.flightReady.jobCount} · {liveBayTriagePlan.flightReady.estimatedCostText})
                         </button>
-                      {/if}
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          disabled={liveBayTriagePlan.combatReady.jobCount === 0}
+                          title="Select weapons, mounts, ammo & sensor repairs"
+                          onclick={() => (selectedBayWorkTokens = [...liveBayTriagePlan.combatReady.tokens])}
+                        >
+                          Combat-Ready ({liveBayTriagePlan.combatReady.jobCount} · {liveBayTriagePlan.combatReady.estimatedCostText})
+                        </button>
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          onclick={() => (selectedBayWorkTokens = [...liveBayTriagePlan.fullOverhaul.tokens])}
+                        >
+                          All ({liveBayTriagePlan.fullOverhaul.jobCount} · {liveBayTriagePlan.fullOverhaul.estimatedCostText})
+                        </button>
+                        {#if selectedBayWorkTokens.length > 0}
+                          <button type="button" class="ghost sm" onclick={() => (selectedBayWorkTokens = [])}>
+                            Clear
+                          </button>
+                        {/if}
+                        {#if selectiveBayCmd}
+                          <button
+                            type="button"
+                            class="buybtn sm"
+                            title={selectiveBayCmd}
+                            onclick={() => {
+                              onCmd(selectiveBayCmd);
+                              selectedBayWorkTokens = [];
+                            }}
+                          >
+                            Order Selected ({selectedBayWorkTokens.length})
+                          </button>
+                        {/if}
+                      </div>
                     </div>
+                    {#if liveBayTriagePlan.selected.jobCount > 0}
+                      <div
+                        class="bay-alert"
+                        class:warn={!liveBayTriagePlan.selected.affordable || liveBayTriagePlan.selected.missingStorePartsCount > 0}
+                        aria-label="selected repair budget summary"
+                      >
+                        <strong>Selected Triage:</strong> {liveBayTriagePlan.selected.jobCount} job(s) · Est.{" "}
+                        {liveBayTriagePlan.selected.estimatedCostText} · {liveBayTriagePlan.selected.estimatedTimeText}
+                        {#if liveBayTriagePlan.selected.affordable}
+                          {" "}· Fits credits
+                        {:else}
+                          {" "}· Short {formatMinorCreditsCompact(liveBayTriagePlan.selected.shortfallMinor)}
+                        {/if}
+                        {#if liveBayTriagePlan.selected.missingStorePartsCount > 0}
+                          {" "}· {liveBayTriagePlan.selected.missingStorePartsCount} job(s) missing store part
+                        {/if}
+                      </div>
+                    {/if}
                     <div class="bay-jobs-list">
                       {#each parsedBayReport.quotedJobs as job (`${job.kind}-${job.target}-${job.description}`)}
                         {@const checked = selectedBayWorkTokens.includes(job.orderToken)}
