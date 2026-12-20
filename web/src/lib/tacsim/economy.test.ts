@@ -385,6 +385,8 @@ import {
   buildSortieFieldWorkReceiptsRulesAdvisor,
   buildHaulStorefrontAskSquaringRulesAdvisor,
   buildPassengerBilateralEscrowRulesAdvisor,
+  buildBlockClaimTenureLogRulesAdvisor,
+  buildPortSecurityProvenOffensesRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9834,5 +9836,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(psg.checkPassageCommand).toBe("+passage");
     expect(psg.checkShipCommand).toBe("+ship");
     expect(psg.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave UU: computes block claim tenure log rules and port security proven offense/quarantine rules", () => {
+    // 1. Block-Level Claim Tenure & Non-Blocking Claim Log
+    const ten = buildBlockClaimTenureLogRulesAdvisor({});
+    expect(ten.status).toBe("block_claim_tenure_log_rules_ready");
+    expect(ten.claimsFamilyId).toBe("tacsim.claims");
+    expect(ten.maxClaimLogRowsPerSite).toBe(16);
+    expect(ten.paperStatesCount).toBe(2);
+    expect(ten.zeroDepositCountOrReserveLeakedPublicly).toBe(true);
+    expect(ten.unreadableClaimLogDropsWithoutBlocking).toBe(true);
+    expect(ten.rules).toHaveLength(3);
+    expect(ten.checkGroundChartCommand).toBe("+chart/ground");
+    expect(ten.checkSurveyCommand).toBe("+survey");
+    expect(ten.checkTvCommand).toBe("+tv");
+
+    // 2. Port Security Proven Offenses, Salvage Fines & Polity Quarantine
+    const sec = buildPortSecurityProvenOffensesRulesAdvisor({});
+    expect(sec.status).toBe("port_security_proven_offenses_rules_ready");
+    expect(sec.finePickupMajorCredits).toBe(500);
+    expect(sec.fineScrapMajorCredits).toBe(2000);
+    expect(sec.fineRecoveryMajorCredits).toBe(5000);
+    expect(sec.witnessReportSightIcSeconds).toBe(86400);
+    expect(sec.reporterRewardPermille).toBe(200);
+    expect(sec.unpaidFineGraceIcDays).toBe(28);
+    expect(sec.rules).toHaveLength(3);
+    expect(sec.checkSalvageCommand).toBe("+salvage");
+    expect(sec.checkShipCommand).toBe("+ship");
+    expect(sec.checkCreditCommand).toBe("+credit");
   });
 });
