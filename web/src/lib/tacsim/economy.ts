@@ -31430,3 +31430,180 @@ export function buildPortMillThroughputAtlas(
     quoteAlloysCommand: "+works/quote structural_alloys",
   };
 }
+
+// ── Wave QS: Six-Port Institutional Liquidity & Buyer Solvency Atlas + Six-Port Signatory & Desk NPC Directory ──
+
+export interface PortLiquidityAtlasRow {
+  portId: string;
+  label: string;
+  orgCount: number;
+  totalCapitalMajor: number;
+  leadBuyerOrgId: string;
+  leadBuyerCapitalMajor: number;
+  liquidityWarning: string | null;
+  isCurrentPort: boolean;
+}
+
+export interface PortOrgLiquidityPlan {
+  localPortId: string;
+  totalOrgCount: number;
+  totalSystemCapitalMajor: number;
+  ceresLiquiditySharePct: number;
+  deepestSingleBuyerOrgId: string;
+  deepestSingleBuyerCapitalMajor: number;
+  ports: PortLiquidityAtlasRow[];
+  status: "shallow_buyer_warning" | "deep_liquidity_port";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildPortOrgLiquidityAtlas(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): PortOrgLiquidityPlan {
+  const localPortId = normalizeCorridorHubId(trade?.venueId || trade?.portName || "ceres") || "ceres";
+
+  const ports: PortLiquidityAtlasRow[] = [
+    { portId: "ceres", label: "Ceres Freeport", orgCount: 10, totalCapitalMajor: 9_000_000, leadBuyerOrgId: "freeport_exchange", leadBuyerCapitalMajor: 4_000_000, liquidityWarning: null, isCurrentPort: localPortId === "ceres" },
+    { portId: "deimos", label: "Voltaire Anchorage (Deimos)", orgCount: 3, totalCapitalMajor: 3_450_000, leadBuyerOrgId: "syrtis_bonded", leadBuyerCapitalMajor: 3_100_000, liquidityWarning: null, isCurrentPort: localPortId === "deimos" },
+    { portId: "luna", label: "Aitken Highport (Luna)", orgCount: 6, totalCapitalMajor: 1_500_000, leadBuyerOrgId: "habitat_board", leadBuyerCapitalMajor: 1_000_000, liquidityWarning: "Crisium Instruments holds 50k cash — check funding before selling bulk strategic_ore.", isCurrentPort: localPortId === "luna" },
+    { portId: "titan", label: "Ligeia Terminal (Titan)", orgCount: 3, totalCapitalMajor: 1_450_000, leadBuyerOrgId: "selk_townships", leadBuyerCapitalMajor: 1_350_000, liquidityWarning: null, isCurrentPort: localPortId === "titan" },
+    { portId: "stickney", label: "Stickney Yards (Phobos)", orgCount: 4, totalCapitalMajor: 720_000, leadBuyerOrgId: "kasei", leadBuyerCapitalMajor: 600_000, liquidityWarning: "Stickney Yards starts at 50k (+50k raise) and Republic Customs at 20k — split large hardware/propellant sales.", isCurrentPort: localPortId === "stickney" },
+    { portId: "isidis", label: "Isidis Concession (Mars)", orgCount: 3, totalCapitalMajor: 450_000, leadBuyerOrgId: "isidis_tank_farm", leadBuyerCapitalMajor: 300_000, liquidityWarning: "Isidis Tank Farm holds 300k for propellant bids only (no retail market).", isCurrentPort: localPortId === "isidis" },
+  ];
+
+  const totalOrgCount = ports.reduce((s, p) => s + p.orgCount, 0); // 29
+  const totalSystemCapitalMajor = ports.reduce((s, p) => s + p.totalCapitalMajor, 0); // 16,570,000 cr
+  const isShallow = localPortId === "stickney" || localPortId === "isidis";
+
+  return {
+    localPortId,
+    totalOrgCount,
+    totalSystemCapitalMajor,
+    ceresLiquiditySharePct: Math.round((9_000_000 * 100) / totalSystemCapitalMajor), // 54%
+    deepestSingleBuyerOrgId: "freeport_exchange",
+    deepestSingleBuyerCapitalMajor: 4_000_000,
+    ports,
+    status: isShallow ? "shallow_buyer_warning" : "deep_liquidity_port",
+    statusLabel: isShallow
+      ? "Shallow Port Cash · Watch Yards 50k / Customs 20k Caps"
+      : "29 Orgs · 16.57M System Liquidity (Ceres 54% / Deimos 21%)",
+    advisoryNote: isShallow
+      ? "Liquidity caution at Stickney/Isidis: Kasei holds 600k for metals/volatiles, but Stickney Yards starts at 50k (+50k raise) and Republic Customs at 20k (200t propellant cap). Split large weapon/plant buyback sales or sell heavy parts at Ceres (9.0M liquidity)."
+      : "29 chartered orgs hold 16.57M cr starting market liquidity: Ceres 9.0M (54%: Exchange 4.0M, Co-op 3.1M, Works 1.0M), Deimos 3.45M (Syrtis Bonded 3.1M), Luna 1.50M (Habitat 1.0M; watch Crisium 50k), Titan 1.45M (Selk Townships 1.35M), Stickney 720k, Isidis 450k.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface PortCastDeskRow {
+  portId: string;
+  label: string;
+  npcCount: number;
+  exchangeContacts: string;
+  receivingContacts: string;
+  supplyAndDockContacts: string;
+  loungeAndRegistryContacts: string;
+  isCurrentPort: boolean;
+}
+
+export interface SixPortCastDirectoryPlan {
+  localPortId: string;
+  totalNamedNpcs: number;
+  currentPortEntry: PortCastDeskRow;
+  ports: PortCastDeskRow[];
+  status: "cast_directory_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkVendorsCommand: string;
+  checkQuestCommand: string;
+  checkPassageCommand: string;
+}
+
+export function buildSixPortCastDirectory(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): SixPortCastDirectoryPlan {
+  const localPortId = normalizeCorridorHubId(trade?.venueId || trade?.portName || "ceres") || "ceres";
+
+  const ports: PortCastDeskRow[] = [
+    {
+      portId: "ceres",
+      label: "Ceres Freeport",
+      npcCount: 13,
+      exchangeContacts: "Rosalind Qureshi-Mbeki (Occator), Margit Søndergaard-Achebe (Exchange)",
+      receivingContacts: "Nkem Halvorsen (Clearing), Corin Mbatha (Tycho)",
+      supplyAndDockContacts: "Dov Akintola (Chandlery)",
+      loungeAndRegistryContacts: "Ilse Oduya-Brandt & Matthias Kalu (Registry), Yusra \"Ma\" Petrossian (Slack Line)",
+      isCurrentPort: localPortId === "ceres",
+    },
+    {
+      portId: "stickney",
+      label: "Stickney Yards (Phobos)",
+      npcCount: 9,
+      exchangeContacts: "Wren Castillo-Haugen (Service / Yards)",
+      receivingContacts: "Jonas Achterberg-Nkemelu (Kasei Receiving)",
+      supplyAndDockContacts: "Hanne Okonkwo-Steyn (Commissary), Pavla Adeyinka-Rusk (Harbormaster), Teodora Ilunga-Brandt (Customs)",
+      loungeAndRegistryContacts: "Dmitri \"Mitya\" Abubakar-Lange (Shift Board)",
+      isCurrentPort: localPortId === "stickney",
+    },
+    {
+      portId: "luna",
+      label: "Aitken Highport (Luna)",
+      npcCount: 13,
+      exchangeContacts: "Lorcan Mwangi-Eriksen (Cabeus), Anneliese Okafor-Thistlewood (Crisium)",
+      receivingContacts: "Thandiwe Albrecht-Sato (Habitat Receiving), Mireille Devereux-Anand (Clearing)",
+      supplyAndDockContacts: "Imogen Batista-Okeke (Chandlery), Aurelio Kowalczyk-Amadi (Dockmaster)",
+      loungeAndRegistryContacts: "Maren Ferro-Wainwright & Kwabena Holt-Iversen (Registry), Ngozi Rasmussen-Oto (Cold Trap)",
+      isCurrentPort: localPortId === "luna",
+    },
+    {
+      portId: "deimos",
+      label: "Voltaire Anchorage (Deimos)",
+      npcCount: 9,
+      exchangeContacts: "Emeka Strand-Villanueva (Syrtis Bonded Exchange)",
+      receivingContacts: "Caspian Abiodun-Fleck (Strategic Reserve Receiving)",
+      supplyAndDockContacts: "Aurek Szabo-Mensah (Harbormaster), Femi Rautio-Grant (Customs)",
+      loungeAndRegistryContacts: "Marisol Kettunen-Ade & Wilhelmina Tsai-Barros (Long Straw Lounge)",
+      isCurrentPort: localPortId === "deimos",
+    },
+    {
+      portId: "titan",
+      label: "Ligeia Terminal (Titan)",
+      npcCount: 8,
+      exchangeContacts: "Ysolde Marangoni-Teague (Titan Concession Exchange)",
+      receivingContacts: "Saoirse Tupou-Lindahl (Selk Townships Receiving)",
+      supplyAndDockContacts: "Barnabas Oyelowo-Krauss (Commissary), Kenji Abara-Vos (Dockmaster)",
+      loungeAndRegistryContacts: "Noor Adichie-Brun (Arrivals), Ottoline Quayle-Ibekwe (Ninety-Four Lounge)",
+      isCurrentPort: localPortId === "titan",
+    },
+    {
+      portId: "isidis",
+      label: "Isidis Concession (Mars)",
+      npcCount: 2,
+      exchangeContacts: "Beatrix Oyelaran (Concession Factor)",
+      receivingContacts: "Ilse Achterberg-Mensah (Occator Tank Farm)",
+      supplyAndDockContacts: "Factor landing field only (no commissary)",
+      loungeAndRegistryContacts: "Concession outpost (2 resident officials)",
+      isCurrentPort: localPortId === "isidis",
+    },
+  ];
+
+  const totalNamedNpcs = ports.reduce((s, p) => s + p.npcCount, 0); // 54
+  const currentPortEntry = ports.find((p) => p.isCurrentPort) ?? ports[0]!;
+
+  return {
+    localPortId,
+    totalNamedNpcs,
+    currentPortEntry,
+    ports,
+    status: "cast_directory_ready",
+    statusLabel: `${currentPortEntry.label} (${currentPortEntry.npcCount} NPCs) · ${totalNamedNpcs} System-Wide`,
+    advisoryNote: `${currentPortEntry.label} key desks (${currentPortEntry.npcCount} of ${totalNamedNpcs} named port staff): Exchange — ${currentPortEntry.exchangeContacts}; Receiving — ${currentPortEntry.receivingContacts}; Supply/Dock — ${currentPortEntry.supplyAndDockContacts}; Lounge/Registry — ${currentPortEntry.loungeAndRegistryContacts}.`,
+    checkVendorsCommand: "+market/vendors",
+    checkQuestCommand: "+quest",
+    checkPassageCommand: "+passage",
+  };
+}

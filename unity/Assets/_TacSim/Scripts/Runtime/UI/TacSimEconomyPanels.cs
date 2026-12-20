@@ -1167,6 +1167,15 @@ namespace TacSim.UI
         private Button _portMillAlloysBtn;
         public SystemExportSinksPlan LatestSystemExportSinks { get; private set; }
         public PortMillThroughputPlan LatestPortMillThroughput { get; private set; }
+        // Wave QS: Six-Port Institutional Liquidity & Buyer Solvency Atlas + Six-Port Signatory & Desk NPC Directory
+        private Button _orgCapMarketBtn;
+        private Button _orgCapVendorsBtn;
+        private Button _orgCapChartBtn;
+        private Button _portCastVendorsBtn;
+        private Button _portCastQuestBtn;
+        private Button _portCastPassageBtn;
+        public PortOrgLiquidityPlan LatestPortOrgLiquidity { get; private set; }
+        public SixPortCastDirectoryPlan LatestSixPortCast { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2689,6 +2698,12 @@ namespace TacSim.UI
                 "port_mill_vendors" => _portMillVendorsBtn,
                 "port_mill_metals" => _portMillMetalsBtn,
                 "port_mill_alloys" => _portMillAlloysBtn,
+                "org_cap_market" => _orgCapMarketBtn,
+                "org_cap_vendors" => _orgCapVendorsBtn,
+                "org_cap_chart" => _orgCapChartBtn,
+                "port_cast_vendors" => _portCastVendorsBtn,
+                "port_cast_quest" => _portCastQuestBtn,
+                "port_cast_passage" => _portCastPassageBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4464,6 +4479,14 @@ namespace TacSim.UI
             _portMillVendorsBtn = null;
             _portMillMetalsBtn = null;
             _portMillAlloysBtn = null;
+            LatestPortOrgLiquidity = null;
+            LatestSixPortCast = null;
+            _orgCapMarketBtn = null;
+            _orgCapVendorsBtn = null;
+            _orgCapChartBtn = null;
+            _portCastVendorsBtn = null;
+            _portCastQuestBtn = null;
+            _portCastPassageBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9766,6 +9789,14 @@ namespace TacSim.UI
             _portMillVendorsBtn = null;
             _portMillMetalsBtn = null;
             _portMillAlloysBtn = null;
+            LatestPortOrgLiquidity = null;
+            LatestSixPortCast = null;
+            _orgCapMarketBtn = null;
+            _orgCapVendorsBtn = null;
+            _orgCapChartBtn = null;
+            _portCastVendorsBtn = null;
+            _portCastQuestBtn = null;
+            _portCastPassageBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13751,6 +13782,37 @@ namespace TacSim.UI
                 SetRect(_portMillMetalsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _portMillAlloysBtn = CreateButton(pmtcQr.transform, "ALLOYS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pmtAlloysCmdQr));
                 SetRect(_portMillAlloysBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QS: Six-Port Institutional Liquidity & Buyer Solvency Atlas + Six-Port Signatory & Desk NPC Directory
+                LatestPortOrgLiquidity = TacSimEconomyParsers.BuildPortOrgLiquidityAtlas(tradeForIndustry);
+                var polQs = LatestPortOrgLiquidity;
+                var polcQs = CreateCardRow(_industryOrderCardsRoot, "PortOrgLiquidityCard", polQs.Status == "shallow_buyer_warning" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var pollQs = CreateText(polcQs.transform, $"[LIQUIDITY: {polQs.StatusLabel}] {polQs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pollQs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string polMarketCmdQs = polQs.CheckMarketCommand;
+                string polVendorsCmdQs = polQs.CheckVendorsCommand;
+                string polChartCmdQs = polQs.CheckChartCommand;
+                _orgCapMarketBtn = CreateButton(polcQs.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(polMarketCmdQs));
+                SetRect(_orgCapMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _orgCapVendorsBtn = CreateButton(polcQs.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(polVendorsCmdQs));
+                SetRect(_orgCapVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _orgCapChartBtn = CreateButton(polcQs.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(polChartCmdQs));
+                SetRect(_orgCapChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSixPortCast = TacSimEconomyParsers.BuildSixPortCastDirectory(tradeForIndustry);
+                var spcQs = LatestSixPortCast;
+                var spccQs = CreateCardRow(_industryOrderCardsRoot, "SixPortCastCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var spclQs = CreateText(spccQs.transform, $"[PORT STAFF: {spcQs.StatusLabel}] {spcQs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(spclQs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string spcVendorsCmdQs = spcQs.CheckVendorsCommand;
+                string spcQuestCmdQs = spcQs.CheckQuestCommand;
+                string spcPassageCmdQs = spcQs.CheckPassageCommand;
+                _portCastVendorsBtn = CreateButton(spccQs.transform, "DESKS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(spcVendorsCmdQs));
+                SetRect(_portCastVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _portCastQuestBtn = CreateButton(spccQs.transform, "QUESTS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(spcQuestCmdQs));
+                SetRect(_portCastQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _portCastPassageBtn = CreateButton(spccQs.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(spcPassageCmdQs));
+                SetRect(_portCastPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

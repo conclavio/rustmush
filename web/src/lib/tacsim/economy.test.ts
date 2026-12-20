@@ -227,10 +227,12 @@ import {
   buildMiningSiteTenureAtlas,
   buildOuterSystemArbitragePlanner,
   buildPortMillThroughputAtlas,
+  buildPortOrgLiquidityAtlas,
   buildRelayServiceTariffAndSlaAdvisor,
   buildRigBatteryAndMastBudgetPlanner,
   buildRigLeasePoolAndFacilityCapexAdvisor,
   buildSensorEcmConcealmentCalculator,
+  buildSixPortCastDirectory,
   buildSlackLineCrewDirectory,
   buildSpaceCombatMountAndScreenPlanner,
   buildSpacecraftHullComparisonMatrix,
@@ -6327,5 +6329,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mills.checkVendorsCommand).toBe("+market/vendors");
     expect(mills.quoteMetalsCommand).toBe("+works/quote metals");
     expect(mills.quoteAlloysCommand).toBe("+works/quote structural_alloys");
+  });
+
+  it("Wave QS: totals 16.57M institutional liquidity across 29 orgs and maps all 54 named NPCs across 6 ports", () => {
+    // 1. Six-Port Institutional Liquidity Atlas
+    const atStickney = buildPortOrgLiquidityAtlas({ venueId: "stickney" });
+    expect(atStickney.status).toBe("shallow_buyer_warning");
+    expect(atStickney.totalOrgCount).toBe(29);
+    expect(atStickney.totalSystemCapitalMajor).toBe(16_570_000);
+    expect(atStickney.ceresLiquiditySharePct).toBe(54);
+    expect(atStickney.deepestSingleBuyerOrgId).toBe("freeport_exchange");
+    expect(atStickney.ports).toHaveLength(6);
+    expect(atStickney.checkMarketCommand).toBe("+market");
+    expect(atStickney.checkVendorsCommand).toBe("+market/vendors");
+    expect(atStickney.checkChartCommand).toBe("+chart");
+
+    const atCeres = buildPortOrgLiquidityAtlas({ venueId: "ceres" });
+    expect(atCeres.status).toBe("deep_liquidity_port");
+
+    // 2. Six-Port Signatory & Desk NPC Directory
+    const castTitan = buildSixPortCastDirectory({ venueId: "titan" });
+    expect(castTitan.totalNamedNpcs).toBe(54);
+    expect(castTitan.ports).toHaveLength(6);
+    expect(castTitan.currentPortEntry.portId).toBe("titan");
+    expect(castTitan.currentPortEntry.npcCount).toBe(8);
+    expect(castTitan.currentPortEntry.receivingContacts).toContain("Saoirse Tupou-Lindahl");
+    expect(castTitan.checkVendorsCommand).toBe("+market/vendors");
+    expect(castTitan.checkQuestCommand).toBe("+quest");
+    expect(castTitan.checkPassageCommand).toBe("+passage");
   });
 });

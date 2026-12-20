@@ -323,10 +323,12 @@
     buildMiningSiteTenureAtlas,
     buildOuterSystemArbitragePlanner,
     buildPortMillThroughputAtlas,
+    buildPortOrgLiquidityAtlas,
     buildRelayServiceTariffAndSlaAdvisor,
     buildRigBatteryAndMastBudgetPlanner,
     buildRigLeasePoolAndFacilityCapexAdvisor,
     buildSensorEcmConcealmentCalculator,
+    buildSixPortCastDirectory,
     buildSlackLineCrewDirectory,
     buildSpaceCombatMountAndScreenPlanner,
     buildSpacecraftHullComparisonMatrix,
@@ -2904,6 +2906,12 @@
   );
   const livePortMillThroughput = $derived(
     buildPortMillThroughputAtlas(app.tacsim.trade),
+  );
+  const livePortOrgLiquidity = $derived(
+    buildPortOrgLiquidityAtlas(app.tacsim.trade),
+  );
+  const liveSixPortCast = $derived(
+    buildSixPortCastDirectory(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14063,6 +14071,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePortMillThroughput.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Six-Port Institutional Liquidity &amp; Buyer Solvency Atlas</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortOrgLiquidity.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortOrgLiquidity.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortOrgLiquidity.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="six-port institutional liquidity and buyer solvency atlas">
+                  <div class="order-card-head">
+                    <strong>Port Buyer Liquidity</strong>
+                    <span class="badge" data-tone={livePortOrgLiquidity.status === "shallow_buyer_warning" ? "warn" : "ok"}>
+                      {livePortOrgLiquidity.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortOrgLiquidity.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Six-Port Signatory, Official &amp; Lounge NPC Directory</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSixPortCast.checkVendorsCommand)}>
+                      Port Desks
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSixPortCast.checkQuestCommand)}>
+                      Quests
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSixPortCast.checkPassageCommand)}>
+                      Passage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="six-port signatory official and lounge npc directory">
+                  <div class="order-card-head">
+                    <strong>Port Staff Directory</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSixPortCast.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSixPortCast.advisoryNote}</p>
                 </div>
               </section>
             {/if}
