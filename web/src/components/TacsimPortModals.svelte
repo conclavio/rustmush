@@ -418,6 +418,8 @@
     buildGovernedCoreResaleRulesAdvisor,
     buildSquadSignalContactsRulesAdvisor,
     buildGroundReplayTapeBoundsRulesAdvisor,
+    buildHullBlackBoxLedgerRulesAdvisor,
+    buildFieldAdmissionAbsentRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3584,6 +3586,12 @@
   );
   const liveGroundReplayTapeBoundsRules = $derived(
     buildGroundReplayTapeBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHullBlackBoxLedgerRules = $derived(
+    buildHullBlackBoxLedgerRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFieldAdmissionAbsentRules = $derived(
+    buildFieldAdmissionAbsentRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18823,6 +18831,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveGroundReplayTapeBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Hull Black-Box Ledger &amp; Open/Close Pair Reserve</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHullBlackBoxLedgerRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullBlackBoxLedgerRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullBlackBoxLedgerRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="hull black box ledger four thousand line cap two line open reserve surface port hosts and atomic bundle rules">
+                  <div class="order-card-head">
+                    <strong>Hull Black-Box Ledger &amp; Reserve</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHullBlackBoxLedgerRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHullBlackBoxLedgerRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Field Atomic Admission, Absent Handoff &amp; Closing Tombstone</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldAdmissionAbsentRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldAdmissionAbsentRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldAdmissionAbsentRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="field atomic admission one second tick five minute link loss grace and durable closing tombstone rules">
+                  <div class="order-card-head">
+                    <strong>Field Admission &amp; Absent Handoff</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFieldAdmissionAbsentRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldAdmissionAbsentRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

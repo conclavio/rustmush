@@ -343,6 +343,8 @@ import {
   buildGovernedCoreResaleRulesAdvisor,
   buildSquadSignalContactsRulesAdvisor,
   buildGroundReplayTapeBoundsRulesAdvisor,
+  buildHullBlackBoxLedgerRulesAdvisor,
+  buildFieldAdmissionAbsentRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9202,5 +9204,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rpl.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(rpl.checkGroundChartCommand).toBe("+chart/ground");
     expect(rpl.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave TZ: computes hull black-box ledger reserve rules and field atomic admission handoff gates", () => {
+    // 1. Hull Black-Box Ledger & Open/Close Pair Reserve
+    const blk = buildHullBlackBoxLedgerRulesAdvisor({});
+    expect(blk.status).toBe("hull_black_box_ledger_rules_ready");
+    expect(blk.provisionalMaxLinesPerHull).toBe(4096);
+    expect(blk.openNeedsTwoFreeLinesCloseNeedsOne).toBe(true);
+    expect(blk.epochHostsCount).toBe(2);
+    expect(blk.appendsRideAuthoritativeActBundle).toBe(true);
+    expect(blk.poolAdmissionRecordedNeverRefused).toBe(true);
+    expect(blk.rules).toHaveLength(3);
+    expect(blk.checkTvCommand).toBe("+tv");
+    expect(blk.checkShipCommand).toBe("+ship");
+    expect(blk.checkMindsCommand).toBe("+minds");
+
+    // 2. Field Atomic Admission, Absent Handoff & Closing Tombstone
+    const adm = buildFieldAdmissionAbsentRulesAdvisor({});
+    expect(adm.status).toBe("field_admission_absent_rules_ready");
+    expect(adm.coarseFieldTickSeconds).toBe(1);
+    expect(adm.linkLossGraceMinutes).toBe(5);
+    expect(adm.zeroPartialAdmissionOnRefusal).toBe(true);
+    expect(adm.durableClosingTombstonePreventsCrashReadmit).toBe(true);
+    expect(adm.absentCheckoutsSeatFirstThenHandoverBeforePulse).toBe(true);
+    expect(adm.rules).toHaveLength(3);
+    expect(adm.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(adm.checkTvCommand).toBe("+tv");
+    expect(adm.checkGroundChartCommand).toBe("+chart/ground");
   });
 });

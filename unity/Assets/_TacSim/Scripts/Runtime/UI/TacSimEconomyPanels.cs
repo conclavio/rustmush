@@ -1932,6 +1932,15 @@ namespace TacSim.UI
         private Button _rplGndTvBtn;
         public SquadSignalContactsRulesPlan LatestSquadSignalContactsRules { get; private set; }
         public GroundReplayTapeBoundsRulesPlan LatestGroundReplayTapeBoundsRules { get; private set; }
+        // Wave TZ (PR 161): Hull Black-Box Ledger & Open Reserve + Field Atomic Admission & Absent Handoff
+        private Button _blkBoxTvBtn;
+        private Button _blkBoxShipBtn;
+        private Button _blkBoxMindsBtn;
+        private Button _fldAdmPlansBtn;
+        private Button _fldAdmTvBtn;
+        private Button _fldAdmChartBtn;
+        public HullBlackBoxLedgerRulesPlan LatestHullBlackBoxLedgerRules { get; private set; }
+        public FieldAdmissionAbsentRulesPlan LatestFieldAdmissionAbsentRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3964,6 +3973,12 @@ namespace TacSim.UI
                 "rpl_gnd_plans" => _rplGndPlansBtn,
                 "rpl_gnd_chart" => _rplGndChartBtn,
                 "rpl_gnd_tv" => _rplGndTvBtn,
+                "blk_box_tv" => _blkBoxTvBtn,
+                "blk_box_ship" => _blkBoxShipBtn,
+                "blk_box_minds" => _blkBoxMindsBtn,
+                "fld_adm_plans" => _fldAdmPlansBtn,
+                "fld_adm_tv" => _fldAdmTvBtn,
+                "fld_adm_chart" => _fldAdmChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6419,6 +6434,14 @@ namespace TacSim.UI
             _rplGndPlansBtn = null;
             _rplGndChartBtn = null;
             _rplGndTvBtn = null;
+            LatestHullBlackBoxLedgerRules = null;
+            LatestFieldAdmissionAbsentRules = null;
+            _blkBoxTvBtn = null;
+            _blkBoxShipBtn = null;
+            _blkBoxMindsBtn = null;
+            _fldAdmPlansBtn = null;
+            _fldAdmTvBtn = null;
+            _fldAdmChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12401,6 +12424,14 @@ namespace TacSim.UI
             _rplGndPlansBtn = null;
             _rplGndChartBtn = null;
             _rplGndTvBtn = null;
+            LatestHullBlackBoxLedgerRules = null;
+            LatestFieldAdmissionAbsentRules = null;
+            _blkBoxTvBtn = null;
+            _blkBoxShipBtn = null;
+            _blkBoxMindsBtn = null;
+            _fldAdmPlansBtn = null;
+            _fldAdmTvBtn = null;
+            _fldAdmChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19014,6 +19045,36 @@ namespace TacSim.UI
                 SetRect(_rplGndChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _rplGndTvBtn = CreateButton(rplcTy.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rplTvCmdTy));
                 SetRect(_rplGndTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHullBlackBoxLedgerRules = TacSimEconomyParsers.BuildHullBlackBoxLedgerRulesAdvisor(tradeForIndustry);
+                var blkTz = LatestHullBlackBoxLedgerRules;
+                var blkcTz = CreateCardRow(_industryOrderCardsRoot, "HullBlackBoxLedgerCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var blklTz = CreateText(blkcTz.transform, $"[BLACK BOX: {blkTz.StatusLabel}] {blkTz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(blklTz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string blkTvCmdTz = blkTz.CheckTvCommand;
+                string blkShipCmdTz = blkTz.CheckShipCommand;
+                string blkMindsCmdTz = blkTz.CheckMindsCommand;
+                _blkBoxTvBtn = CreateButton(blkcTz.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(blkTvCmdTz));
+                SetRect(_blkBoxTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _blkBoxShipBtn = CreateButton(blkcTz.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(blkShipCmdTz));
+                SetRect(_blkBoxShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _blkBoxMindsBtn = CreateButton(blkcTz.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(blkMindsCmdTz));
+                SetRect(_blkBoxMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestFieldAdmissionAbsentRules = TacSimEconomyParsers.BuildFieldAdmissionAbsentRulesAdvisor(tradeForIndustry);
+                var admTz = LatestFieldAdmissionAbsentRules;
+                var admcTz = CreateCardRow(_industryOrderCardsRoot, "FieldAdmissionAbsentCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var admlTz = CreateText(admcTz.transform, $"[FIELD ADMIT: {admTz.StatusLabel}] {admTz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(admlTz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string admPlansCmdTz = admTz.CheckSortiePlansCommand;
+                string admTvCmdTz = admTz.CheckTvCommand;
+                string admChartCmdTz = admTz.CheckGroundChartCommand;
+                _fldAdmPlansBtn = CreateButton(admcTz.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(admPlansCmdTz));
+                SetRect(_fldAdmPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fldAdmTvBtn = CreateButton(admcTz.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(admTvCmdTz));
+                SetRect(_fldAdmTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fldAdmChartBtn = CreateButton(admcTz.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(admChartCmdTz));
+                SetRect(_fldAdmChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

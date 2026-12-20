@@ -42872,3 +42872,127 @@ export function buildGroundReplayTapeBoundsRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+export interface HullBlackBoxLedgerRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HullBlackBoxLedgerRulesPlan {
+  provisionalMaxLinesPerHull: number;
+  openNeedsTwoFreeLinesCloseNeedsOne: boolean;
+  epochHostsCount: number;
+  appendsRideAuthoritativeActBundle: boolean;
+  poolAdmissionRecordedNeverRefused: boolean;
+  rules: HullBlackBoxLedgerRuleRow[];
+  status: "hull_black_box_ledger_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkShipCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildHullBlackBoxLedgerRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HullBlackBoxLedgerRulesPlan {
+  const rules: HullBlackBoxLedgerRuleRow[] = [
+    {
+      id: "per_hull_ledger_cap_and_two_line_open_pair_reserve",
+      label: "4,096-Line Per-Hull Black Box & 2-Line Open Reserve Guarantee",
+      valueText: "hull.<n> ledger (4,096 lines) · mind_sealed requires 2 free lines, sortie_closed 1 · unrecorded fallback",
+      detail: "Each hull keeps a durable mush_core::Ledger log (hull.<n>, provisional 4,096-line cap) where mind_sealed reserves 2 free lines so every logged open has room for its sortie_closed pair; past the cap the act still completes tagged unrecorded.",
+    },
+    {
+      id: "surface_and_port_nested_hangar_epochs_in_act_bundle",
+      label: "2 Epoch Hosts (Surface & Port) Committed Inside Authoritative Act Bundles",
+      valueText: "Surface rig excursions nest inside open Port carrier voyages · appended atomically in act bundle",
+      detail: "BlackBoxParticipant commits mind_sealed and sortie_closed lines inside the exact authoritative bundle of rig launch/recover, staff recovery, or ship depart/dock across both Surface and Port hosts (with rig bay hangars referencing their carrier's open epoch).",
+    },
+    {
+      id: "audit_only_pool_admission_never_blocks_dispatch",
+      label: "Audit-Only Pool Admission — Recorded for Inspection, Never Refuses Dispatch",
+      valueText: "Records unit class, host & site epoch count · never refuses launch · idempotent via record state",
+      detail: "Every mind_sealed line logs the unit class, host, and open site epoch count as non-blocking forensic evidence (never refusing dispatch), and re-runs stay idempotent from durable record state without RAM request IDs.",
+    },
+  ];
+  return {
+    provisionalMaxLinesPerHull: 4096,
+    openNeedsTwoFreeLinesCloseNeedsOne: true,
+    epochHostsCount: 2,
+    appendsRideAuthoritativeActBundle: true,
+    poolAdmissionRecordedNeverRefused: true,
+    rules,
+    status: "hull_black_box_ledger_rules_ready",
+    statusLabel: "4,096-Line Hull Ledger · 2-Line Open Reserve · Surface+Port Nested · Atomic Act Bundle",
+    advisoryNote:
+      "Each hull writes durable black-box mind_sealed and sortie_closed pairs (hull.<n>, 4,096-line cap) atomically inside authoritative launch/recover/voyage bundles across Surface and Port hosts, reserving 2 free lines per open so closes always fit while recording pool admissions without blocking dispatch.",
+    checkTvCommand: "+tv",
+    checkShipCommand: "+ship",
+    checkMindsCommand: "+minds",
+  };
+}
+
+export interface FieldAdmissionAbsentRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FieldAdmissionAbsentRulesPlan {
+  coarseFieldTickSeconds: number;
+  linkLossGraceMinutes: number;
+  zeroPartialAdmissionOnRefusal: boolean;
+  durableClosingTombstonePreventsCrashReadmit: boolean;
+  absentCheckoutsSeatFirstThenHandoverBeforePulse: boolean;
+  rules: FieldAdmissionAbsentRuleRow[];
+  status: "field_admission_absent_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkTvCommand: string;
+  checkGroundChartCommand: string;
+}
+
+export function buildFieldAdmissionAbsentRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FieldAdmissionAbsentRulesPlan {
+  const rules: FieldAdmissionAbsentRuleRow[] = [
+    {
+      id: "atomic_all_or_nothing_admission_on_one_second_field_tick",
+      label: "1 s Coarse Field Tick & All-or-Nothing Atomic Admission (Zero Partial Admit)",
+      valueText: "1 s tick (paused on frozen W-clock) · waits for ramp handoffs · any refusal demotes immediately",
+      detail: "The 1-second tacsim.field tick pauses when world time is frozen, waits until no ramp handoff is in flight, and checks out all grounded rigs and pad carriers atomically—any refusal immediately demotes the site and informs the promoter with zero partial admission.",
+    },
+    {
+      id: "five_minute_link_loss_grace_and_immediate_absent_handover",
+      label: "Player-Clock Absent Handoff — 5-Minute Link-Loss Grace vs Immediate Quit/Incap",
+      valueText: "Disconnected/quit/incap/held -> immediate absent mind · link lost <5 min -> remainder of 5 min grace",
+      detail: "Admission checks connection state on the player's own clock: seated live pilots start at controls, link-dead pilots under 5 minutes keep their remaining grace, and disconnected, incapacitated, or held pilots hand over to absent ROE before pulse 1.",
+    },
+    {
+      id: "durable_field_closing_tombstone_prevents_crash_readmission",
+      label: "Durable FieldClosing Tombstone Prevents Crash Re-Admission Between Lanes",
+      valueText: "FieldClosing written beside check-ins · deleted only after close lands · seat checkout precedes handoff",
+      detail: "Owed field closes persist a durable FieldClosing tombstone beside check-ins until the close write lands so a crash between lanes never re-admits a finished field, and absent units always check out as a pilot seat before same-turn absent handover.",
+    },
+  ];
+  return {
+    coarseFieldTickSeconds: 1,
+    linkLossGraceMinutes: 5,
+    zeroPartialAdmissionOnRefusal: true,
+    durableClosingTombstonePreventsCrashReadmit: true,
+    absentCheckoutsSeatFirstThenHandoverBeforePulse: true,
+    rules,
+    status: "field_admission_absent_rules_ready",
+    statusLabel: "1 s Field Tick · Zero Partial Admit · 5-Min Link-Loss Grace · Durable Closing Tombstone",
+    advisoryNote:
+      "The 1-second field tick admits all grounded rigs and carriers atomically (demoting immediately on any refusal with zero partial admit), applies player-clock absent handoffs (5-minute link-loss grace vs immediate quit/incap ahead of pulse 1), and guards closes with durable FieldClosing tombstones.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+  };
+}
