@@ -1676,5 +1676,40 @@
       { "npcEntryId": "npc.c1", "fromRoomId": "room.concourse", "toRoomId": "room.med_bay", "reason": "relieve_crowding" }
     ],
     "appliedCastMoves": 2
+  },
+  "fleetClassTierBudgetAndNormalizer": {
+    "beforeNormalize": {
+      "armourMedianArmor": 1200,
+      "armourMedianInternals": 250,
+      "armourMedianEhp": 1450,
+      "armourSpreadRatio": 4.27,
+      "armourOvertunedIds": ["tacsim.unit.super_tank"],
+      "armourUndertunedIds": ["tacsim.unit.scout_tank"],
+      "armourGrade": "D",
+      "haulerGrade": "A",
+      "peerMedianArmor": 1000,
+      "peerMedianInternals": 200,
+      "peerMedianEhp": 1200,
+      "activeEhpDeltaPct": 167,
+      "activeVerdict": "overtuned",
+      "recommendedArmorScalePct": -64,
+      "recommendedInternalsScalePct": -50,
+      "fleetBalanceScore": 70
+    },
+    "afterNormalize": {
+      "changedFields": 5,
+      "newTotalArmor": 1000,
+      "newTotalInternals": 200,
+      "frontAfter": 429,
+      "leftAfter": 214,
+      "rightAfter": 214,
+      "rearAfter": 143,
+      "activeEhp": 1200,
+      "activeEhpDeltaPct": 0,
+      "activeVerdict": "within_band",
+      "armourSpreadRatio": 2.27,
+      "armourGrade": "C",
+      "fleetBalanceScore": 76
+    }
   }
 }

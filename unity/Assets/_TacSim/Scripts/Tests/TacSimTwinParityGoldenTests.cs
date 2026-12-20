@@ -2669,6 +2669,90 @@ namespace TacSim.Tests
                 Assert.AreEqual("room.market", occAppliedDoc["entries"]["npc.lost"]["def"].Str("room", ""));
                 Assert.AreEqual("room.med_bay", occAppliedDoc["entries"]["npc.c1"]["def"].Str("room", ""));
             }
+
+            // Fleet Class Tier Budget Auditor & Power-Creep Auto-Normalizer (engine #54)
+            {
+                var ftSec = fx["fleetClassTierBudgetAndNormalizer"];
+                var ftPeers = new List<StudioUnitCatalogEntry>
+                {
+                    new StudioUnitCatalogEntry { PackId = "p1", UnitId = "tacsim.unit.scout_tank", Label = "Scout Tank", UnitClass = "armour", IsShip = false, TotalArmor = 600, TotalInternals = 150, SectionCount = 1, WeaponCount = 1, DryMassT = 25 },
+                    new StudioUnitCatalogEntry { PackId = "p2", UnitId = "tacsim.unit.line_tank", Label = "Line Tank", UnitClass = "armour", IsShip = false, TotalArmor = 1000, TotalInternals = 200, SectionCount = 1, WeaponCount = 2, DryMassT = 45 },
+                    new StudioUnitCatalogEntry { PackId = "p3", UnitId = "tacsim.unit.heavy_mk1", Label = "Heavy Tank", UnitClass = "armour", IsShip = false, TotalArmor = 1400, TotalInternals = 300, SectionCount = 1, WeaponCount = 2, DryMassT = 65 },
+                    new StudioUnitCatalogEntry { PackId = "p4", UnitId = "tacsim.unit.dray", Label = "Dray Hauler", UnitClass = "hauler", IsShip = true, TotalArmor = 200, TotalInternals = 200, SectionCount = 1, WeaponCount = 0, InteriorRoomCount = 3, DryMassT = 250 },
+                };
+                var ftDraftDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.super_tank"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.unit.super_tank"": {
+                            ""kind"": ""unit"",
+                            ""def"": {
+                                ""label"": ""Super Tank"", ""class"": ""armour"",
+                                ""sections"": [{
+                                    ""id"": ""hull"", ""internals"": 400,
+                                    ""facets"": [
+                                        { ""id"": ""front"", ""armor"": 1200 },
+                                        { ""id"": ""left"", ""armor"": 600 },
+                                        { ""id"": ""right"", ""armor"": 600 },
+                                        { ""id"": ""rear"", ""armor"": 400 }
+                                    ]
+                                }],
+                                ""components"": [
+                                    { ""id"": ""main_gun"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.cannon_105"" } },
+                                    { ""id"": ""coax"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.mg_coax"" } }
+                                ]
+                            }
+                        }
+                    }
+                }");
+                var ftRepBefore = TacSimFleetBalanceModel.BuildReport(ftPeers, TacSimUnitDesignerModel.Parse(ftDraftDoc));
+                var ftAudBefore = TacSimFleetBalanceModel.AuditClassTiers(ftRepBefore);
+                var expFB = ftSec["beforeNormalize"];
+                var armB = ftAudBefore.Classes.Find(c => c.UnitClass == "armour");
+                var haulB = ftAudBefore.Classes.Find(c => c.UnitClass == "hauler");
+                Assert.AreEqual(expFB.Int("armourMedianArmor", -1), armB.MedianArmor);
+                Assert.AreEqual(expFB.Int("armourMedianInternals", -1), armB.MedianInternals);
+                Assert.AreEqual(expFB.Int("armourMedianEhp", -1), armB.MedianEhp);
+                Assert.AreEqual(expFB.Double("armourSpreadRatio", -1), armB.SpreadRatio, 1e-6);
+                Assert.AreEqual(expFB["armourOvertunedIds"].AsArray()[0].AsString(""), armB.OvertunedIds[0]);
+                Assert.AreEqual(expFB["armourUndertunedIds"].AsArray()[0].AsString(""), armB.UndertunedIds[0]);
+                Assert.AreEqual(expFB.Str("armourGrade", ""), armB.BalanceGrade);
+                Assert.AreEqual(expFB.Str("haulerGrade", ""), haulB.BalanceGrade);
+                Assert.AreEqual(expFB.Int("peerMedianArmor", -1), ftAudBefore.PeerMedianArmor);
+                Assert.AreEqual(expFB.Int("peerMedianInternals", -1), ftAudBefore.PeerMedianInternals);
+                Assert.AreEqual(expFB.Int("peerMedianEhp", -1), ftAudBefore.PeerMedianEhp);
+                Assert.AreEqual(expFB.Int("activeEhpDeltaPct", -999), ftAudBefore.ActiveEhpDeltaPct);
+                Assert.AreEqual(expFB.Str("activeVerdict", ""), ftAudBefore.ActiveVerdict);
+                Assert.AreEqual(expFB.Int("recommendedArmorScalePct", -999), ftAudBefore.RecommendedArmorScalePct);
+                Assert.AreEqual(expFB.Int("recommendedInternalsScalePct", -999), ftAudBefore.RecommendedInternalsScalePct);
+                Assert.AreEqual(expFB.Int("fleetBalanceScore", -1), ftAudBefore.FleetBalanceScore);
+
+                var ftNormDoc = TacSimFleetBalanceModel.NormalizeUnitToClassBudget(
+                    ftDraftDoc,
+                    ftAudBefore.PeerMedianArmor,
+                    ftAudBefore.PeerMedianInternals,
+                    out int ftChanged,
+                    out int ftNewArm,
+                    out int ftNewInt);
+                var expFA = ftSec["afterNormalize"];
+                Assert.AreEqual(expFA.Int("changedFields", -1), ftChanged);
+                Assert.AreEqual(expFA.Int("newTotalArmor", -1), ftNewArm);
+                Assert.AreEqual(expFA.Int("newTotalInternals", -1), ftNewInt);
+                var nfArr = ftNormDoc["entries"]["tacsim.unit.super_tank"]["def"]["sections"].AsArray()[0]["facets"].AsArray();
+                Assert.AreEqual(expFA.Int("frontAfter", -1), nfArr[0].Int("armor", -1));
+                Assert.AreEqual(expFA.Int("leftAfter", -1), nfArr[1].Int("armor", -1));
+                Assert.AreEqual(expFA.Int("rightAfter", -1), nfArr[2].Int("armor", -1));
+                Assert.AreEqual(expFA.Int("rearAfter", -1), nfArr[3].Int("armor", -1));
+
+                var ftRepAfter = TacSimFleetBalanceModel.BuildReport(ftPeers, TacSimUnitDesignerModel.Parse(ftNormDoc));
+                var ftAudAfter = TacSimFleetBalanceModel.AuditClassTiers(ftRepAfter);
+                var armA = ftAudAfter.Classes.Find(c => c.UnitClass == "armour");
+                Assert.AreEqual(expFA.Int("activeEhp", -1), ftAudAfter.ActiveEhp);
+                Assert.AreEqual(expFA.Int("activeEhpDeltaPct", -999), ftAudAfter.ActiveEhpDeltaPct);
+                Assert.AreEqual(expFA.Str("activeVerdict", ""), ftAudAfter.ActiveVerdict);
+                Assert.AreEqual(expFA.Double("armourSpreadRatio", -1), armA.SpreadRatio, 1e-6);
+                Assert.AreEqual(expFA.Str("armourGrade", ""), armA.BalanceGrade);
+                Assert.AreEqual(expFA.Int("fleetBalanceScore", -1), ftAudAfter.FleetBalanceScore);
+            }
         }
     }
 }

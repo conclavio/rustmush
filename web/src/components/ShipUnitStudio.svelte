@@ -48,9 +48,11 @@
     sweepDuelAcrossRanges,
   } from "$lib/content/combat-duel-sim";
   import {
+    auditFleetClassTiers,
     type BalanceAxisPreset,
     buildFleetBalanceReport,
     exportFleetBalanceMarkdown,
+    normalizeUnitToClassBudget,
   } from "$lib/content/fleet-balance";
   import {
     analyzeShipInterior,
@@ -136,6 +138,7 @@
   const fleetBalance = $derived(
     buildFleetBalanceReport(catalog?.units ?? [], model, balanceAxis),
   );
+  const classTierAudit = $derived(auditFleetClassTiers(fleetBalance));
   const interiorAudit = $derived(
     documentJson ? analyzeShipInterior(documentJson) : null,
   );
@@ -1390,6 +1393,37 @@
                 <span class="chip">
                   Fleet Anomalies: <strong>{fleetBalance.anomalyCount}</strong>
                 </span>
+              </div>
+              <div class="metric-chips" data-testid="fleet-class-tier-budget">
+                <span class="chip accent">
+                  Fleet Tier Score: <strong>{classTierAudit.fleetBalanceScore}%</strong>
+                </span>
+                <span class="chip">
+                  Tier Verdict: <strong>{classTierAudit.activeVerdict}</strong>
+                  ({classTierAudit.activeEhpDeltaPct >= 0 ? "+" : ""}{classTierAudit.activeEhpDeltaPct}% vs peer EHP {classTierAudit.peerMedianEhp})
+                </span>
+                {#if (classTierAudit.activeVerdict === "overtuned" || classTierAudit.activeVerdict === "undertuned") && documentJson}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const res = normalizeUnitToClassBudget(
+                        documentJson,
+                        classTierAudit.peerMedianArmor,
+                        classTierAudit.peerMedianInternals,
+                      );
+                      if (res.changedFields > 0) {
+                        onChange(res.doc);
+                        onStatus?.(
+                          `Normalized unit to class median (${res.newTotalArmor} armor / ${res.newTotalInternals} internals).`,
+                        );
+                      }
+                    }}
+                  >
+                    Normalize to Class Median
+                  </button>
+                {/if}
               </div>
             {/if}
 
