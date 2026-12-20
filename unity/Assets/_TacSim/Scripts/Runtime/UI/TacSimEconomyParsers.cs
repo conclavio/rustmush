@@ -29206,6 +29206,50 @@ namespace TacSim.UI
             plan.Rules.Add(new DetachmentChatGateRuleRow { Id = "open_before_speak_and_separate_fenced_order_commands", Label = "Open Channel Before Speaking & Separate Fenced Orders / Acknowledgements", ValueText = "First call sets up channel before sending · IC transit queued != received · orders/WILCO stay separate", Detail = "Opening a detachment chat requests managed channel setup before any message may be sent; lines ride real IC transit where queued does not guarantee receipt, and tactical orders plus acknowledgements remain separate fenced commands." });
             return plan;
         }
+
+        public static PracticeDetachmentHostRulesPlan BuildPracticeDetachmentHostRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PracticeDetachmentHostRulesPlan
+            {
+                PracticeGroupSizeUnits = 6,
+                RamOnlyFreshAdmissionNoncePerRestart = true,
+                RequiresLiveSeatedStationAndOptIn = true,
+                FailedRefreshClosesOldAuthorityAdmission = true,
+                BlueSideOffsetSeparatesDetachmentIds = true,
+                Status = "practice_detachment_host_rules_ready",
+                StatusLabel = "6-Unit OOC Group · RAM-Only + Fresh Boot Nonce · Seated Opt-In · Fail-Closed Refresh",
+                AdvisoryNote = "Opt-in OOC practice detachments confine command authority to a checked-out 6-unit group in RAM, minting a fresh admission revision nonce on every restart, requiring live seated station opt-in with exact (detachment, revision, term) fences, and fail-closing stale authority on refresh failure.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckSortieCrewCommand = "+sortie/crew",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new PracticeDetachmentHostRuleRow { Id = "six_unit_ooc_group_scope_isolated_from_ic_grants", Label = "Opt-In OOC Practice Host Confined to a Checked-Out 6-Unit Group", ValueText = "GROUP_SIZE = 6 · OOC practice only · IC personnel, grants & durable missions stay separate", Detail = "Practice detachment command authority is strictly confined to a checked-out 6-unit group in an OOC practice match—never granting IC personnel rights, org grants, or durable mission authority." });
+            plan.Rules.Add(new PracticeDetachmentHostRuleRow { Id = "ram_only_host_with_fresh_restart_nonce_and_opt_in_gate", Label = "RAM-Only Host — Fresh Admission Nonce Per Restart & Explicit Opt-In Required", ValueText = "Fresh non-zero admission nonce on boot · requires live seated station + explicit +sortie/practice opt-in", Detail = "PracticeHost lives purely in RAM: every server restart mints a fresh non-zero OOC admission revision nonce and requires live seated pilots to opt back in via +sortie/practice before issuing fenced orders." });
+            plan.Rules.Add(new PracticeDetachmentHostRuleRow { Id = "failed_refresh_closes_authority_and_exact_fence_validation", Label = "Failed World Refresh Closes Authority & Exact (detachment, revision, term) Fence", ValueText = "refresh_valid fail-closes stale authority · exact detachment/revision/term checked · deterministic ID stride", Detail = "A failed world refresh marks refresh_valid false so stale authority never admits orders, every command must match its projected detachment, revision, and term fences, and match/team IDs use a non-colliding 131,072 stride (Blue offset 65,536)." });
+            return plan;
+        }
+
+        public static SiteGroundCacheRulesPlan BuildSiteGroundCacheRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SiteGroundCacheRulesPlan
+            {
+                SiteCacheCapacity = 16,
+                SiteCellCm = 1000,
+                StructuralCaptureEqualityAvoidsRehashing = true,
+                NonBuildingPeekWarmsOneSitePerSurfaceTick = true,
+                SiteTruthNeverSerializes = true,
+                Status = "site_ground_cache_rules_ready",
+                StatusLabel = "16-Site RAM LRU · 10 m Cells · Zero-Rehash Structural Peek · 1 Warm/Tick · Zero Disk Serialize",
+                AdvisoryNote = "Site terrain composites and unserialized geology tables (10 m cells) live in a 16-entry RAM LRU with zero-rehash structural capture equality, non-building command peeks (cold misses report still being mapped), and at most 1 site warmed per tacsim.surface tick.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new SiteGroundCacheRuleRow { Id = "sixteen_entry_ram_lru_and_structural_capture_equality", Label = "16-Site In-RAM LRU Cache & Zero-Rehash Structural Capture Equality", ValueText = "SITE_CACHE_CAPACITY = 16 · 1,000 cm (10 m) cells · structural equality hit avoids per-peek SHA-256", Detail = "Site terrain composites and geology tables (10 m cells across 256x256 or 512x512 sites) sit in a 16-entry RAM LRU keyed by (region, site_revision, key_version); keeping the full captured input lets warm peeks hit by structural equality without rehashing or trusting resettable pack revision stamps." });
+            plan.Rules.Add(new SiteGroundCacheRuleRow { Id = "non_building_command_peek_and_one_warm_per_surface_tick", Label = "Non-Building Peek on Command Path & Max 1 Site Warm Per Surface Tick", ValueText = "site_ground_cached never builds inline (miss -> still being mapped) · surface tick warms <=1 site/fire", Detail = "Player status, scan commands, and offer projections call only the non-building site_ground_cached peek—returning still being mapped on a cold miss—while the tacsim.surface tick warms at most 1 requested site per fire." });
+            plan.Rules.Add(new SiteGroundCacheRuleRow { Id = "unserialized_geology_truth_and_body_install_invalidation", Label = "Unserialized Geology Truth & Body-Wide Cache Drop on Geology Reinstall", ValueText = "SiteGeology & SiteGround derive zero serde traits · installing body geology evicts all body sites", Detail = "Site geology truth (2 bytes per pocket-family encoding class and tonnes) never serializes to disk, and replacing a body's geology table immediately evicts every cached site on that body." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -38482,5 +38526,53 @@ namespace TacSim.UI
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckSortieCrewCommand = "+sortie/crew";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class PracticeDetachmentHostRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PracticeDetachmentHostRulesPlan
+    {
+        public int PracticeGroupSizeUnits = 6;
+        public bool RamOnlyFreshAdmissionNoncePerRestart = true;
+        public bool RequiresLiveSeatedStationAndOptIn = true;
+        public bool FailedRefreshClosesOldAuthorityAdmission = true;
+        public bool BlueSideOffsetSeparatesDetachmentIds = true;
+        public List<PracticeDetachmentHostRuleRow> Rules { get; } = new List<PracticeDetachmentHostRuleRow>();
+        public string Status = "practice_detachment_host_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckSortieCrewCommand = "+sortie/crew";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class SiteGroundCacheRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SiteGroundCacheRulesPlan
+    {
+        public int SiteCacheCapacity = 16;
+        public int SiteCellCm = 1000;
+        public bool StructuralCaptureEqualityAvoidsRehashing = true;
+        public bool NonBuildingPeekWarmsOneSitePerSurfaceTick = true;
+        public bool SiteTruthNeverSerializes = true;
+        public List<SiteGroundCacheRuleRow> Rules { get; } = new List<SiteGroundCacheRuleRow>();
+        public string Status = "site_ground_cache_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckSurveyCommand = "+survey";
     }
 }

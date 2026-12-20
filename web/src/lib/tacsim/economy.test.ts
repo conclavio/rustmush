@@ -349,6 +349,8 @@ import {
   buildFieldEjectionCaptureRulesAdvisor,
   buildFixtureRaiderLifecycleRulesAdvisor,
   buildDetachmentChatGateRulesAdvisor,
+  buildPracticeDetachmentHostRulesAdvisor,
+  buildSiteGroundCacheRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9292,5 +9294,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cht.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(cht.checkSortieCrewCommand).toBe("+sortie/crew");
     expect(cht.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave UC: computes OOC practice detachment host rules and site ground LRU cache peek rules", () => {
+    // 1. OOC Practice Detachment Host & 6-Unit Group Scope
+    const prc = buildPracticeDetachmentHostRulesAdvisor({});
+    expect(prc.status).toBe("practice_detachment_host_rules_ready");
+    expect(prc.practiceGroupSizeUnits).toBe(6);
+    expect(prc.ramOnlyFreshAdmissionNoncePerRestart).toBe(true);
+    expect(prc.requiresLiveSeatedStationAndOptIn).toBe(true);
+    expect(prc.failedRefreshClosesOldAuthorityAdmission).toBe(true);
+    expect(prc.blueSideOffsetSeparatesDetachmentIds).toBe(true);
+    expect(prc.rules).toHaveLength(3);
+    expect(prc.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(prc.checkSortieCrewCommand).toBe("+sortie/crew");
+    expect(prc.checkMindsCommand).toBe("+minds");
+
+    // 2. Site Ground Composite LRU Cache & Non-Building Peek Rules
+    const gnd = buildSiteGroundCacheRulesAdvisor({});
+    expect(gnd.status).toBe("site_ground_cache_rules_ready");
+    expect(gnd.siteCacheCapacity).toBe(16);
+    expect(gnd.siteCellCm).toBe(1000);
+    expect(gnd.structuralCaptureEqualityAvoidsRehashing).toBe(true);
+    expect(gnd.nonBuildingPeekWarmsOneSitePerSurfaceTick).toBe(true);
+    expect(gnd.siteTruthNeverSerializes).toBe(true);
+    expect(gnd.rules).toHaveLength(3);
+    expect(gnd.checkGroundChartCommand).toBe("+chart/ground");
+    expect(gnd.checkTvCommand).toBe("+tv");
+    expect(gnd.checkSurveyCommand).toBe("+survey");
   });
 });

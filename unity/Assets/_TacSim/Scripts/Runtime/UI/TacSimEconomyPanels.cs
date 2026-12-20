@@ -1959,6 +1959,15 @@ namespace TacSim.UI
         private Button _dtChtTvBtn;
         public FixtureRaiderLifecycleRulesPlan LatestFixtureRaiderLifecycleRules { get; private set; }
         public DetachmentChatGateRulesPlan LatestDetachmentChatGateRules { get; private set; }
+        // Wave UC (PR 164): OOC Practice Detachment Host + Site Ground LRU Cache & Peek
+        private Button _prcHstPlansBtn;
+        private Button _prcHstCrewBtn;
+        private Button _prcHstMindsBtn;
+        private Button _gndCchChartBtn;
+        private Button _gndCchTvBtn;
+        private Button _gndCchSurveyBtn;
+        public PracticeDetachmentHostRulesPlan LatestPracticeDetachmentHostRules { get; private set; }
+        public SiteGroundCacheRulesPlan LatestSiteGroundCacheRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4009,6 +4018,12 @@ namespace TacSim.UI
                 "dt_cht_plans" => _dtChtPlansBtn,
                 "dt_cht_crew" => _dtChtCrewBtn,
                 "dt_cht_tv" => _dtChtTvBtn,
+                "prc_hst_plans" => _prcHstPlansBtn,
+                "prc_hst_crew" => _prcHstCrewBtn,
+                "prc_hst_minds" => _prcHstMindsBtn,
+                "gnd_cch_chart" => _gndCchChartBtn,
+                "gnd_cch_tv" => _gndCchTvBtn,
+                "gnd_cch_survey" => _gndCchSurveyBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6488,6 +6503,14 @@ namespace TacSim.UI
             _dtChtPlansBtn = null;
             _dtChtCrewBtn = null;
             _dtChtTvBtn = null;
+            LatestPracticeDetachmentHostRules = null;
+            LatestSiteGroundCacheRules = null;
+            _prcHstPlansBtn = null;
+            _prcHstCrewBtn = null;
+            _prcHstMindsBtn = null;
+            _gndCchChartBtn = null;
+            _gndCchTvBtn = null;
+            _gndCchSurveyBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12494,6 +12517,14 @@ namespace TacSim.UI
             _dtChtPlansBtn = null;
             _dtChtCrewBtn = null;
             _dtChtTvBtn = null;
+            LatestPracticeDetachmentHostRules = null;
+            LatestSiteGroundCacheRules = null;
+            _prcHstPlansBtn = null;
+            _prcHstCrewBtn = null;
+            _prcHstMindsBtn = null;
+            _gndCchChartBtn = null;
+            _gndCchTvBtn = null;
+            _gndCchSurveyBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19197,6 +19228,36 @@ namespace TacSim.UI
                 SetRect(_dtChtCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _dtChtTvBtn = CreateButton(chtcUb.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(chtTvCmdUb));
                 SetRect(_dtChtTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPracticeDetachmentHostRules = TacSimEconomyParsers.BuildPracticeDetachmentHostRulesAdvisor(tradeForIndustry);
+                var prcUc = LatestPracticeDetachmentHostRules;
+                var prccUc = CreateCardRow(_industryOrderCardsRoot, "PracticeDetachmentHostCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var prclUc = CreateText(prccUc.transform, $"[PRACTICE HOST: {prcUc.StatusLabel}] {prcUc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(prclUc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string prcPlansCmdUc = prcUc.CheckSortiePlansCommand;
+                string prcCrewCmdUc = prcUc.CheckSortieCrewCommand;
+                string prcMindsCmdUc = prcUc.CheckMindsCommand;
+                _prcHstPlansBtn = CreateButton(prccUc.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(prcPlansCmdUc));
+                SetRect(_prcHstPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prcHstCrewBtn = CreateButton(prccUc.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prcCrewCmdUc));
+                SetRect(_prcHstCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prcHstMindsBtn = CreateButton(prccUc.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prcMindsCmdUc));
+                SetRect(_prcHstMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSiteGroundCacheRules = TacSimEconomyParsers.BuildSiteGroundCacheRulesAdvisor(tradeForIndustry);
+                var gndUc = LatestSiteGroundCacheRules;
+                var gndcUc = CreateCardRow(_industryOrderCardsRoot, "SiteGroundCacheCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var gndlUc = CreateText(gndcUc.transform, $"[SITE CACHE: {gndUc.StatusLabel}] {gndUc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(gndlUc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string gndChartCmdUc = gndUc.CheckGroundChartCommand;
+                string gndTvCmdUc = gndUc.CheckTvCommand;
+                string gndSurveyCmdUc = gndUc.CheckSurveyCommand;
+                _gndCchChartBtn = CreateButton(gndcUc.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(gndChartCmdUc));
+                SetRect(_gndCchChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _gndCchTvBtn = CreateButton(gndcUc.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gndTvCmdUc));
+                SetRect(_gndCchTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _gndCchSurveyBtn = CreateButton(gndcUc.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gndSurveyCmdUc));
+                SetRect(_gndCchSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
