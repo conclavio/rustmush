@@ -29074,6 +29074,50 @@ namespace TacSim.UI
             plan.Rules.Add(new GroundReplayTapeBoundsRuleRow { Id = "zero_live_content_lookup_full_locomotion_price_snapshot", Label = "Zero Live-Content Lookup — Embedded Locomotion Prices & Mode Rules", ValueText = "Self-contained terrain + locomotion prices + Hold rules + homes · immune to later content edits", Detail = "Every ReplayGround embeds complete terrain cells, locomotion cost tables, key spots, Hold rules, and homes inside the tape so playback never queries today's live content packs and remains deterministic across releases." });
             return plan;
         }
+
+        public static HullBlackBoxLedgerRulesPlan BuildHullBlackBoxLedgerRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HullBlackBoxLedgerRulesPlan
+            {
+                ProvisionalMaxLinesPerHull = 4096,
+                OpenNeedsTwoFreeLinesCloseNeedsOne = true,
+                EpochHostsCount = 2,
+                AppendsRideAuthoritativeActBundle = true,
+                PoolAdmissionRecordedNeverRefused = true,
+                Status = "hull_black_box_ledger_rules_ready",
+                StatusLabel = "4,096-Line Hull Ledger · 2-Line Open Reserve · Surface+Port Nested · Atomic Act Bundle",
+                AdvisoryNote = "Each hull writes durable black-box mind_sealed and sortie_closed pairs (hull.<n>, 4,096-line cap) atomically inside authoritative launch/recover/voyage bundles across Surface and Port hosts, reserving 2 free lines per open so closes always fit while recording pool admissions without blocking dispatch.",
+                CheckTvCommand = "+tv",
+                CheckShipCommand = "+ship",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new HullBlackBoxLedgerRuleRow { Id = "per_hull_ledger_cap_and_two_line_open_pair_reserve", Label = "4,096-Line Per-Hull Black Box & 2-Line Open Reserve Guarantee", ValueText = "hull.<n> ledger (4,096 lines) · mind_sealed requires 2 free lines, sortie_closed 1 · unrecorded fallback", Detail = "Each hull keeps a durable mush_core::Ledger log (hull.<n>, provisional 4,096-line cap) where mind_sealed reserves 2 free lines so every logged open has room for its sortie_closed pair; past the cap the act still completes tagged unrecorded." });
+            plan.Rules.Add(new HullBlackBoxLedgerRuleRow { Id = "surface_and_port_nested_hangar_epochs_in_act_bundle", Label = "2 Epoch Hosts (Surface & Port) Committed Inside Authoritative Act Bundles", ValueText = "Surface rig excursions nest inside open Port carrier voyages · appended atomically in act bundle", Detail = "BlackBoxParticipant commits mind_sealed and sortie_closed lines inside the exact authoritative bundle of rig launch/recover, staff recovery, or ship depart/dock across both Surface and Port hosts (with rig bay hangars referencing their carrier's open epoch)." });
+            plan.Rules.Add(new HullBlackBoxLedgerRuleRow { Id = "audit_only_pool_admission_never_blocks_dispatch", Label = "Audit-Only Pool Admission — Recorded for Inspection, Never Refuses Dispatch", ValueText = "Records unit class, host & site epoch count · never refuses launch · idempotent via record state", Detail = "Every mind_sealed line logs the unit class, host, and open site epoch count as non-blocking forensic evidence (never refusing dispatch), and re-runs stay idempotent from durable record state without RAM request IDs." });
+            return plan;
+        }
+
+        public static FieldAdmissionAbsentRulesPlan BuildFieldAdmissionAbsentRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FieldAdmissionAbsentRulesPlan
+            {
+                CoarseFieldTickSeconds = 1,
+                LinkLossGraceMinutes = 5,
+                ZeroPartialAdmissionOnRefusal = true,
+                DurableClosingTombstonePreventsCrashReadmit = true,
+                AbsentCheckoutsSeatFirstThenHandoverBeforePulse = true,
+                Status = "field_admission_absent_rules_ready",
+                StatusLabel = "1 s Field Tick · Zero Partial Admit · 5-Min Link-Loss Grace · Durable Closing Tombstone",
+                AdvisoryNote = "The 1-second field tick admits all grounded rigs and carriers atomically (demoting immediately on any refusal with zero partial admit), applies player-clock absent handoffs (5-minute link-loss grace vs immediate quit/incap ahead of pulse 1), and guards closes with durable FieldClosing tombstones.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground"
+            };
+            plan.Rules.Add(new FieldAdmissionAbsentRuleRow { Id = "atomic_all_or_nothing_admission_on_one_second_field_tick", Label = "1 s Coarse Field Tick & All-or-Nothing Atomic Admission (Zero Partial Admit)", ValueText = "1 s tick (paused on frozen W-clock) · waits for ramp handoffs · any refusal demotes immediately", Detail = "The 1-second tacsim.field tick pauses when world time is frozen, waits until no ramp handoff is in flight, and checks out all grounded rigs and pad carriers atomically—any refusal immediately demotes the site and informs the promoter with zero partial admission." });
+            plan.Rules.Add(new FieldAdmissionAbsentRuleRow { Id = "five_minute_link_loss_grace_and_immediate_absent_handover", Label = "Player-Clock Absent Handoff — 5-Minute Link-Loss Grace vs Immediate Quit/Incap", ValueText = "Disconnected/quit/incap/held -> immediate absent mind · link lost <5 min -> remainder of 5 min grace", Detail = "Admission checks connection state on the player's own clock: seated live pilots start at controls, link-dead pilots under 5 minutes keep their remaining grace, and disconnected, incapacitated, or held pilots hand over to absent ROE before pulse 1." });
+            plan.Rules.Add(new FieldAdmissionAbsentRuleRow { Id = "durable_field_closing_tombstone_prevents_crash_readmission", Label = "Durable FieldClosing Tombstone Prevents Crash Re-Admission Between Lanes", ValueText = "FieldClosing written beside check-ins · deleted only after close lands · seat checkout precedes handoff", Detail = "Owed field closes persist a durable FieldClosing tombstone beside check-ins until the close write lands so a crash between lanes never re-admits a finished field, and absent units always check out as a pilot seat before same-turn absent handover." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -38206,5 +38250,53 @@ namespace TacSim.UI
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class HullBlackBoxLedgerRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HullBlackBoxLedgerRulesPlan
+    {
+        public int ProvisionalMaxLinesPerHull = 4096;
+        public bool OpenNeedsTwoFreeLinesCloseNeedsOne = true;
+        public int EpochHostsCount = 2;
+        public bool AppendsRideAuthoritativeActBundle = true;
+        public bool PoolAdmissionRecordedNeverRefused = true;
+        public List<HullBlackBoxLedgerRuleRow> Rules { get; } = new List<HullBlackBoxLedgerRuleRow>();
+        public string Status = "hull_black_box_ledger_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckShipCommand = "+ship";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class FieldAdmissionAbsentRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FieldAdmissionAbsentRulesPlan
+    {
+        public int CoarseFieldTickSeconds = 1;
+        public int LinkLossGraceMinutes = 5;
+        public bool ZeroPartialAdmissionOnRefusal = true;
+        public bool DurableClosingTombstonePreventsCrashReadmit = true;
+        public bool AbsentCheckoutsSeatFirstThenHandoverBeforePulse = true;
+        public List<FieldAdmissionAbsentRuleRow> Rules { get; } = new List<FieldAdmissionAbsentRuleRow>();
+        public string Status = "field_admission_absent_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
     }
 }
