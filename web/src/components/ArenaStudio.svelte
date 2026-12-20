@@ -27,7 +27,9 @@
     updateArenaTankSpawn,
   } from "../lib/content/arena-studio";
   import {
+    analyzeArenaMatchFairness,
     auditArenaRoutes,
+    autoBalanceArenaFairness,
     healArenaGraphAndSpawns,
   } from "../lib/content/arena-route-audit";
 
@@ -54,6 +56,7 @@
 
   const report = $derived.by(() => analyzeArenaPack(doc));
   const routeAudit = $derived.by(() => auditArenaRoutes(doc));
+  const fairnessReport = $derived.by(() => analyzeArenaMatchFairness(doc));
   const unitOptions = $derived<string[]>(
     catalog?.units && catalog.units.length > 0
       ? catalog.units.map((u) => u.unit_id)
@@ -134,6 +137,32 @@
         </button>
       {/if}
     </div>
+
+    {#if fairnessReport}
+      <div class="arena-diag" data-testid="arena-match-fairness">
+        <strong>
+          Match Fairness: {fairnessReport.matchFairnessScore}% (Grade {fairnessReport.fairnessGrade})
+        </strong>
+        {#each fairnessReport.holdWindows as hw (hw.modeIndex)}
+          <span class="diag-tag" class:err={!hw.contestedBeforeCapture}>
+            {hw.spotName}: Hold {hw.holdSeconds}s · First {hw.firstArrivalTeam} ({hw.arrivalAdvantageS}s skew) ·
+            {hw.contestedBeforeCapture ? `Contest +${hw.contestMarginS}s` : `Uncontestable (${hw.contestMarginS}s)`}
+          </span>
+        {/each}
+        {#if fairnessReport.spawnDelta > 0 || fairnessReport.uncontestableModeCount > 0 || fairnessReport.entryAreaDeltaPct > 25 || fairnessReport.holdWindows.length === 0}
+          <button
+            type="button"
+            class="action-btn"
+            onclick={() => {
+              const { doc: balanced, fixesCount } = autoBalanceArenaFairness(doc);
+              if (fixesCount > 0) onChange(balanced);
+            }}
+          >
+            Auto-Balance Fairness
+          </button>
+        {/if}
+      </div>
+    {/if}
 
     {#if routeAudit}
       <div class="arena-diag" data-testid="arena-route-audit">

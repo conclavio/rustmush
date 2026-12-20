@@ -170,4 +170,28 @@ describe("CatalogStudio ArenaStudio view", () => {
     expect(def.tanks.filter((t) => t.team === "blue")).toHaveLength(5);
     expect(def.key_spots[0]?.name).toBe("Citadel Plaza");
   });
+
+  it("displays Match Fairness contestation windows and auto-balances skewed team spawns & hold duration", async () => {
+    const onChange = vi.fn();
+    const { getByRole, getByTestId } = render(CatalogStudio, {
+      props: {
+        documentJson: makeArenaDoc(),
+        catalog: emptyCatalog(),
+        onChange,
+      },
+    });
+
+    const fairBox = getByTestId("arena-match-fairness");
+    expect(fairBox.textContent).toContain("Match Fairness: 75% (Grade B)");
+    expect(fairBox.textContent).toContain("Contest +118s");
+
+    await fireEvent.click(getByRole("button", { name: "Auto-Balance Fairness" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const balanced = onChange.mock.calls[0]![0] as {
+      entries: { "tacsim.arena.proving_ground": { def: { tanks: Array<{ team: string }> } } };
+    };
+    const tanks = balanced.entries["tacsim.arena.proving_ground"].def.tanks;
+    expect(tanks.filter((t) => t.team === "red")).toHaveLength(2);
+    expect(tanks.filter((t) => t.team === "blue")).toHaveLength(2);
+  });
 });

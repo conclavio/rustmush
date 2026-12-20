@@ -7,7 +7,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { analyzeArenaPack, applyArenaScenarioPreset } from "./arena-studio";
-import { auditArenaRoutes } from "./arena-route-audit";
+import {
+  analyzeArenaMatchFairness,
+  auditArenaRoutes,
+  autoBalanceArenaFairness,
+} from "./arena-route-audit";
 import {
   analyzeAmmunition,
   analyzeComputeCore,
@@ -2579,5 +2583,79 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(lAfter.triangularLoopCount).toBe(clSec.afterSeed.triangularLoopCount);
     expect(lAfter.deadheadRoutes).toHaveLength(clSec.afterSeed.deadheadCount);
     expect(lAfter.twoWayBalanceScore).toBe(clSec.afterSeed.twoWayBalanceScore);
+
+    // Arena Match Fairness & Hold-Mode Contestation Window Simulator + Auto-Balancer (engine #49)
+    const afSec = FIXTURE.arenaMatchFairnessAndContestation;
+    const skewedArenaDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.skewed_arena", version: 1, kind: "campaign_seed" },
+      entries: {
+        "tacsim.arena.skewed": {
+          kind: "arena",
+          def: {
+            label: "Skewed Basin",
+            cols: 256,
+            rows: 256,
+            cell_cm: 1000,
+            entry_zones: [
+              { team: "red", x0: 0, y0: 0, x1: 15, y1: 255 },
+              { team: "blue", x0: 248, y0: 0, x1: 255, y1: 255 },
+            ],
+            key_spots: [
+              { name: "Forward Outpost", x: 70, y: 128 },
+              { name: "Close Knoll", x: 85, y: 128 },
+            ],
+            waypoints: {
+              nodes: [
+                { id: "muster_red", x: 10, y: 128 },
+                { id: "forward_red", x: 70, y: 128 },
+                { id: "muster_blue", x: 250, y: 128 },
+              ],
+              edges: [
+                ["muster_red", "forward_red"],
+                ["forward_red", "muster_blue"],
+              ],
+            },
+            modes: [{ mode: "hold", spot: "Forward Outpost", radius_cells: 6, hold_ms: 45000 }],
+            tanks: [
+              { id: "red_1", name: "Red 1", team: "red", x: 6, y: 128, heading_mdeg: 90000, unit: "tacsim.unit.line_tank" },
+              { id: "red_2", name: "Red 2", team: "red", x: 6, y: 124, heading_mdeg: 90000, unit: "tacsim.unit.line_tank" },
+              { id: "red_3", name: "Red 3", team: "red", x: 6, y: 120, heading_mdeg: 90000, unit: "tacsim.unit.line_tank" },
+              { id: "blue_1", name: "Blue 1", team: "blue", x: 250, y: 128, heading_mdeg: 270000, unit: "tacsim.unit.line_tank" },
+            ],
+          },
+        },
+      },
+    };
+    const afBefore = analyzeArenaMatchFairness(skewedArenaDoc)!;
+    expect(afBefore.redSpawnCount).toBe(afSec.beforeBalance.redSpawnCount);
+    expect(afBefore.blueSpawnCount).toBe(afSec.beforeBalance.blueSpawnCount);
+    expect(afBefore.spawnDelta).toBe(afSec.beforeBalance.spawnDelta);
+    expect(afBefore.redEntryAreaCells).toBe(afSec.beforeBalance.redEntryAreaCells);
+    expect(afBefore.blueEntryAreaCells).toBe(afSec.beforeBalance.blueEntryAreaCells);
+    expect(afBefore.entryAreaDeltaPct).toBe(afSec.beforeBalance.entryAreaDeltaPct);
+    expect(afBefore.minSpotSeparationM).toBe(afSec.beforeBalance.minSpotSeparationM);
+    expect(afBefore.maxArrivalAdvantageS).toBe(afSec.beforeBalance.maxArrivalAdvantageS);
+    expect(afBefore.uncontestableModeCount).toBe(afSec.beforeBalance.uncontestableModeCount);
+    expect(afBefore.holdWindows[0]?.holdSeconds).toBe(afSec.beforeBalance.holdSeconds);
+    expect(afBefore.holdWindows[0]?.redTankS).toBe(afSec.beforeBalance.redTankS);
+    expect(afBefore.holdWindows[0]?.blueTankS).toBe(afSec.beforeBalance.blueTankS);
+    expect(afBefore.holdWindows[0]?.firstArrivalTeam).toBe(afSec.beforeBalance.firstArrivalTeam);
+    expect(afBefore.holdWindows[0]?.earliestCaptureWindowS).toBe(afSec.beforeBalance.earliestCaptureWindowS);
+    expect(afBefore.holdWindows[0]?.contestMarginS).toBe(afSec.beforeBalance.contestMarginS);
+    expect(afBefore.holdWindows[0]?.contestedBeforeCapture).toBe(afSec.beforeBalance.contestedBeforeCapture);
+    expect(afBefore.matchFairnessScore).toBe(afSec.beforeBalance.matchFairnessScore);
+    expect(afBefore.fairnessGrade).toBe(afSec.beforeBalance.fairnessGrade);
+
+    const arenaBalRes = autoBalanceArenaFairness(skewedArenaDoc);
+    expect(arenaBalRes.fixesCount).toBe(afSec.afterBalance.fixesCount);
+    const afAfter = analyzeArenaMatchFairness(arenaBalRes.doc)!;
+    expect(afAfter.spawnDelta).toBe(afSec.afterBalance.spawnDelta);
+    expect(afAfter.entryAreaDeltaPct).toBe(afSec.afterBalance.entryAreaDeltaPct);
+    expect(afAfter.uncontestableModeCount).toBe(afSec.afterBalance.uncontestableModeCount);
+    expect(afAfter.holdWindows[0]?.holdSeconds).toBe(afSec.afterBalance.holdSeconds);
+    expect(afAfter.holdWindows[0]?.contestMarginS).toBe(afSec.afterBalance.contestMarginS);
+    expect(afAfter.holdWindows[0]?.contestedBeforeCapture).toBe(afSec.afterBalance.contestedBeforeCapture);
+    expect(afAfter.matchFairnessScore).toBe(afSec.afterBalance.matchFairnessScore);
+    expect(afAfter.fairnessGrade).toBe(afSec.afterBalance.fairnessGrade);
   });
 });

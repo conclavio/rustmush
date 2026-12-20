@@ -1526,5 +1526,38 @@
       "deadheadCount": 0,
       "twoWayBalanceScore": 100
     }
+  },
+  "arenaMatchFairnessAndContestation": {
+    "beforeBalance": {
+      "redSpawnCount": 3,
+      "blueSpawnCount": 1,
+      "spawnDelta": 2,
+      "redEntryAreaCells": 4096,
+      "blueEntryAreaCells": 2048,
+      "entryAreaDeltaPct": 50,
+      "minSpotSeparationM": 150,
+      "maxArrivalAdvantageS": 80,
+      "uncontestableModeCount": 1,
+      "holdSeconds": 45,
+      "redTankS": 40,
+      "blueTankS": 120,
+      "firstArrivalTeam": "red",
+      "earliestCaptureWindowS": 85,
+      "contestMarginS": -35,
+      "contestedBeforeCapture": false,
+      "matchFairnessScore": 20,
+      "fairnessGrade": "D"
+    },
+    "afterBalance": {
+      "fixesCount": 3,
+      "spawnDelta": 0,
+      "entryAreaDeltaPct": 0,
+      "uncontestableModeCount": 0,
+      "holdSeconds": 95,
+      "contestMarginS": 15,
+      "contestedBeforeCapture": true,
+      "matchFairnessScore": 75,
+      "fairnessGrade": "B"
+    }
   }
 }

@@ -6,6 +6,7 @@ import {
   MAX_HOLD_RADIUS_CELLS,
   MIN_HOLD_MS,
   holdSquareOverlapsEntryZone,
+  mirrorRedToBlueSpawns,
   parseArenaPack,
   pickFreeCellInBounds,
   type ArenaModel,
@@ -29,7 +30,13 @@ export type ArenaRouteFindingCode =
   | "HOLD_OVERLAPS_ENTRY_ZONE"
   | "HOLD_MODE_INVALID_BOUNDS"
   | "ROAD_ARRIVAL_IMBALANCE"
-  | "OFF_ROAD_KEY_SPOT";
+  | "OFF_ROAD_KEY_SPOT"
+  | "UNEQUAL_TEAM_SPAWNS"
+  | "UNCONTESTABLE_HOLD_MODE"
+  | "SEVERE_ARRIVAL_SKEW"
+  | "ASYMMETRIC_ENTRY_ZONES"
+  | "CLUSTERED_KEY_SPOTS"
+  | "NO_HOLD_OBJECTIVES";
 
 export interface ArenaRouteFinding {
   severity: "error" | "warning";
@@ -582,4 +589,278 @@ export function healArenaGraphAndSpawns(
   }
 
   return { doc: fixedCount > 0 ? (cloned as JsonValue) : doc, fixedCount };
+}
+
+export interface ArenaHoldContestationWindow {
+  modeIndex: number;
+  spotName: string;
+  holdSeconds: number;
+  redTankS: number;
+  blueTankS: number;
+  firstArrivalTeam: "red" | "blue" | "tie";
+  arrivalAdvantageS: number;
+  earliestCaptureWindowS: number;
+  contestMarginS: number;
+  contestedBeforeCapture: boolean;
+}
+
+export interface ArenaMatchFairnessReport {
+  redSpawnCount: number;
+  blueSpawnCount: number;
+  spawnDelta: number;
+  redEntryAreaCells: number;
+  blueEntryAreaCells: number;
+  entryAreaDeltaPct: number;
+  minSpotSeparationM: number;
+  maxArrivalAdvantageS: number;
+  uncontestableModeCount: number;
+  holdWindows: ArenaHoldContestationWindow[];
+  matchFairnessScore: number;
+  fairnessGrade: "A" | "B" | "C" | "D";
+  findings: ArenaRouteFinding[];
+}
+
+function roundIntAwayArena(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+/**
+ * Evaluate Arena competitive match fairness: team spawn parity, entry-zone area
+ * symmetry, objective key-spot separation, and Hold-Mode contestation windows
+ * (whether the slower team can physically arrive before the faster team finishes capturing).
+ */
+export function analyzeArenaMatchFairness(
+  doc: JsonValue | null,
+): ArenaMatchFairnessReport | null {
+  if (!doc) return null;
+  const arena = parseArenaPack(doc);
+  const routeAudit = auditArenaRoutes(doc);
+  if (!arena || !routeAudit) return null;
+
+  let redSpawnCount = 0;
+  let blueSpawnCount = 0;
+  for (const t of arena.tanks) {
+    if (t.team === "red") redSpawnCount++;
+    else if (t.team === "blue") blueSpawnCount++;
+  }
+  const spawnDelta = Math.abs(redSpawnCount - blueSpawnCount);
+
+  let redEntryAreaCells = 0;
+  let blueEntryAreaCells = 0;
+  for (const z of arena.entryZones) {
+    const w = Math.abs(z.x1 - z.x0) + 1;
+    const h = Math.abs(z.y1 - z.y0) + 1;
+    const area = w * h;
+    if (z.team === "red") redEntryAreaCells += area;
+    else if (z.team === "blue") blueEntryAreaCells += area;
+  }
+  const maxEntryArea = Math.max(redEntryAreaCells, blueEntryAreaCells);
+  const entryAreaDeltaPct =
+    maxEntryArea > 0
+      ? roundIntAwayArena((Math.abs(redEntryAreaCells - blueEntryAreaCells) / maxEntryArea) * 100)
+      : 0;
+
+  let minSpotSeparationM = 0;
+  if (arena.keySpots.length >= 2) {
+    let minD = Infinity;
+    for (let i = 0; i < arena.keySpots.length; i++) {
+      for (let j = i + 1; j < arena.keySpots.length; j++) {
+        const d = distM(arena.keySpots[i]!, arena.keySpots[j]!, arena.cellCm);
+        if (d < minD) minD = d;
+      }
+    }
+    minSpotSeparationM = Number.isFinite(minD) ? roundIntAwayArena(minD) : 0;
+  }
+
+  const timingBySpot = new Map(routeAudit.objectives.map((o) => [o.spotName, o]));
+  const holdWindows: ArenaHoldContestationWindow[] = [];
+  let maxArrivalAdvantageS = 0;
+  let uncontestableModeCount = 0;
+
+  for (let i = 0; i < arena.modes.length; i++) {
+    const mode = arena.modes[i]!;
+    const timing = timingBySpot.get(mode.spot);
+    const redTankS = timing?.redTankS ?? 0;
+    const blueTankS = timing?.blueTankS ?? 0;
+    const holdSeconds = roundIntAwayArena(mode.holdMs / 1000);
+    const arrivalAdvantageS = Math.abs(redTankS - blueTankS);
+    const firstArrivalTeam: "red" | "blue" | "tie" =
+      arrivalAdvantageS <= 3 ? "tie" : redTankS < blueTankS ? "red" : "blue";
+    const earliestCaptureWindowS = Math.min(redTankS, blueTankS) + holdSeconds;
+    const contestMarginS = earliestCaptureWindowS - Math.max(redTankS, blueTankS);
+    const contestedBeforeCapture = contestMarginS > 0;
+    if (arrivalAdvantageS > maxArrivalAdvantageS) maxArrivalAdvantageS = arrivalAdvantageS;
+    if (!contestedBeforeCapture) uncontestableModeCount++;
+
+    holdWindows.push({
+      modeIndex: i,
+      spotName: mode.spot,
+      holdSeconds,
+      redTankS,
+      blueTankS,
+      firstArrivalTeam,
+      arrivalAdvantageS,
+      earliestCaptureWindowS,
+      contestMarginS,
+      contestedBeforeCapture,
+    });
+  }
+
+  const findings: ArenaRouteFinding[] = [];
+  let score = 100;
+
+  if (spawnDelta > 0) {
+    score -= 25;
+    findings.push({
+      severity: "error",
+      code: "UNEQUAL_TEAM_SPAWNS",
+      message: `Unequal team force count: Red ${redSpawnCount} vs Blue ${blueSpawnCount}.`,
+    });
+  }
+  if (uncontestableModeCount > 0) {
+    score -= Math.min(40, uncontestableModeCount * 20);
+    for (const hw of holdWindows) {
+      if (!hw.contestedBeforeCapture) {
+        findings.push({
+          severity: "error",
+          code: "UNCONTESTABLE_HOLD_MODE",
+          message: `Hold on "${hw.spotName}" (${hw.holdSeconds}s) completes before the slower team can arrive (${hw.arrivalAdvantageS}s skew).`,
+        });
+      }
+    }
+  }
+  if (maxArrivalAdvantageS > 15) {
+    score -= 15;
+    findings.push({
+      severity: "warning",
+      code: "SEVERE_ARRIVAL_SKEW",
+      message: `Team tank arrival skew reaches ${maxArrivalAdvantageS}s (recommend <= 15s).`,
+    });
+  }
+  if (redEntryAreaCells > 0 && blueEntryAreaCells > 0 && entryAreaDeltaPct > 25) {
+    score -= 10;
+    findings.push({
+      severity: "warning",
+      code: "ASYMMETRIC_ENTRY_ZONES",
+      message: `Entry zone footprint differs by ${entryAreaDeltaPct}% (Red ${redEntryAreaCells} vs Blue ${blueEntryAreaCells} cells).`,
+    });
+  }
+  if (arena.keySpots.length >= 2 && minSpotSeparationM < 250) {
+    score -= 10;
+    findings.push({
+      severity: "warning",
+      code: "CLUSTERED_KEY_SPOTS",
+      message: `Closest key spots are only ${minSpotSeparationM}m apart (recommend >= 250m).`,
+    });
+  }
+  if (holdWindows.length === 0) {
+    score -= 10;
+    findings.push({
+      severity: "warning",
+      code: "NO_HOLD_OBJECTIVES",
+      message: "Arena defines zero Hold capture objectives.",
+    });
+  }
+
+  const matchFairnessScore = Math.max(0, score);
+  const fairnessGrade: "A" | "B" | "C" | "D" =
+    matchFairnessScore >= 90
+      ? "A"
+      : matchFairnessScore >= 75
+        ? "B"
+        : matchFairnessScore >= 60
+          ? "C"
+          : "D";
+
+  return {
+    redSpawnCount,
+    blueSpawnCount,
+    spawnDelta,
+    redEntryAreaCells,
+    blueEntryAreaCells,
+    entryAreaDeltaPct,
+    minSpotSeparationM,
+    maxArrivalAdvantageS,
+    uncontestableModeCount,
+    holdWindows,
+    matchFairnessScore,
+    fairnessGrade,
+    findings,
+  };
+}
+
+/**
+ * 1-click Arena fairness auto-balancer: mirrors asymmetric entry zones, mirrors
+ * unequal Red->Blue spawns, widens uncontestable hold durations to a 15s contest
+ * margin, and seeds a 60s hold objective if none exist.
+ */
+export function autoBalanceArenaFairness(
+  doc: JsonValue,
+): { doc: JsonValue; fixesCount: number } {
+  const fairness = analyzeArenaMatchFairness(doc);
+  const arena = parseArenaPack(doc);
+  if (!fairness || !arena) return { doc, fixesCount: 0 };
+
+  let workDoc: JsonValue = JSON.parse(JSON.stringify(doc)) as JsonValue;
+  let fixesCount = 0;
+
+  // 1. Mirror Red entry zone onto Blue if footprint differs > 25%
+  if (fairness.redEntryAreaCells > 0 && fairness.entryAreaDeltaPct > 25) {
+    const entries = (workDoc as Record<string, unknown>).entries as
+      | Record<string, Record<string, unknown>>
+      | undefined;
+    const def = entries?.[arena.entryId]?.def as Record<string, unknown> | undefined;
+    const rawZones = Array.isArray(def?.entry_zones)
+      ? (def!.entry_zones as Array<Record<string, unknown>>)
+      : [];
+    const redZone = rawZones.find((z) => String(z.team ?? "") === "red");
+    const blueZone = rawZones.find((z) => String(z.team ?? "") === "blue");
+    if (redZone && blueZone) {
+      const rx0 = Number(redZone.x0 ?? 0);
+      const rx1 = Number(redZone.x1 ?? 0);
+      const ry0 = Number(redZone.y0 ?? 0);
+      const ry1 = Number(redZone.y1 ?? 0);
+      blueZone.x0 = Math.max(0, arena.cols - 1 - Math.max(rx0, rx1));
+      blueZone.x1 = Math.min(arena.cols - 1, arena.cols - 1 - Math.min(rx0, rx1));
+      blueZone.y0 = ry0;
+      blueZone.y1 = ry1;
+      fixesCount++;
+    }
+  }
+
+  // 2. Mirror Red spawns to Blue if spawn counts differ
+  if (fairness.spawnDelta > 0 && fairness.redSpawnCount > 0) {
+    workDoc = mirrorRedToBlueSpawns(workDoc);
+    fixesCount++;
+  }
+
+  // 3. Raise uncontestable Hold durations to >= arrivalAdvantageS + 15s (rounded up to 5s step)
+  const entries = (workDoc as Record<string, unknown>).entries as
+    | Record<string, Record<string, unknown>>
+    | undefined;
+  const def = entries?.[arena.entryId]?.def as Record<string, unknown> | undefined;
+  if (def) {
+    const rawModes = Array.isArray(def.modes) ? (def.modes as Array<Record<string, unknown>>) : [];
+    for (const hw of fairness.holdWindows) {
+      if (!hw.contestedBeforeCapture && rawModes[hw.modeIndex]) {
+        const targetSec = Math.ceil((hw.arrivalAdvantageS + 15) / 5) * 5;
+        const nextMs = Math.max(MIN_HOLD_MS, Math.min(MAX_HOLD_MS, targetSec * 1000));
+        rawModes[hw.modeIndex]!.hold_ms = nextMs;
+        fixesCount++;
+      }
+    }
+    if (rawModes.length === 0 && arena.keySpots.length > 0) {
+      def.modes = [
+        {
+          mode: "hold",
+          spot: arena.keySpots[0]!.name,
+          radius_cells: 6,
+          hold_ms: 60_000,
+        },
+      ];
+      fixesCount++;
+    }
+  }
+
+  return { doc: fixesCount > 0 ? workDoc : doc, fixesCount };
 }

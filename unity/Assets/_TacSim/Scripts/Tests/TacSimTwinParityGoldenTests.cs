@@ -2247,6 +2247,79 @@ namespace TacSim.Tests
                 Assert.AreEqual(expA.Int("deadheadCount", -1), lAfter.DeadheadRoutes.Count);
                 Assert.AreEqual(expA.Int("twoWayBalanceScore", -1), lAfter.TwoWayBalanceScore);
             }
+
+            // Arena Match Fairness & Hold-Mode Contestation Window Simulator + Auto-Balancer (engine #49)
+            {
+                var afSec = fx["arenaMatchFairnessAndContestation"];
+                var skewedDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.skewed_arena"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""tacsim.arena.skewed"": {
+                            ""kind"": ""arena"",
+                            ""def"": {
+                                ""label"": ""Skewed Basin"", ""cols"": 256, ""rows"": 256, ""cell_cm"": 1000,
+                                ""entry_zones"": [
+                                    { ""team"": ""red"", ""x0"": 0, ""y0"": 0, ""x1"": 15, ""y1"": 255 },
+                                    { ""team"": ""blue"", ""x0"": 248, ""y0"": 0, ""x1"": 255, ""y1"": 255 }
+                                ],
+                                ""key_spots"": [
+                                    { ""name"": ""Forward Outpost"", ""x"": 70, ""y"": 128 },
+                                    { ""name"": ""Close Knoll"", ""x"": 85, ""y"": 128 }
+                                ],
+                                ""waypoints"": {
+                                    ""nodes"": [
+                                        { ""id"": ""muster_red"", ""x"": 10, ""y"": 128 },
+                                        { ""id"": ""forward_red"", ""x"": 70, ""y"": 128 },
+                                        { ""id"": ""muster_blue"", ""x"": 250, ""y"": 128 }
+                                    ],
+                                    ""edges"": [[""muster_red"", ""forward_red""], [""forward_red"", ""muster_blue""]]
+                                },
+                                ""modes"": [{ ""mode"": ""hold"", ""spot"": ""Forward Outpost"", ""radius_cells"": 6, ""hold_ms"": 45000 }],
+                                ""tanks"": [
+                                    { ""id"": ""red_1"", ""name"": ""Red 1"", ""team"": ""red"", ""x"": 6, ""y"": 128, ""heading_mdeg"": 90000, ""unit"": ""tacsim.unit.line_tank"" },
+                                    { ""id"": ""red_2"", ""name"": ""Red 2"", ""team"": ""red"", ""x"": 6, ""y"": 124, ""heading_mdeg"": 90000, ""unit"": ""tacsim.unit.line_tank"" },
+                                    { ""id"": ""red_3"", ""name"": ""Red 3"", ""team"": ""red"", ""x"": 6, ""y"": 120, ""heading_mdeg"": 90000, ""unit"": ""tacsim.unit.line_tank"" },
+                                    { ""id"": ""blue_1"", ""name"": ""Blue 1"", ""team"": ""blue"", ""x"": 250, ""y"": 128, ""heading_mdeg"": 270000, ""unit"": ""tacsim.unit.line_tank"" }
+                                ]
+                            }
+                        }
+                    }
+                }");
+                var afBefore = TacSimArenaRouteAuditModel.AnalyzeMatchFairness(skewedDoc);
+                Assert.IsNotNull(afBefore);
+                var expB = afSec["beforeBalance"];
+                Assert.AreEqual(expB.Int("redSpawnCount", -1), afBefore.RedSpawnCount);
+                Assert.AreEqual(expB.Int("blueSpawnCount", -1), afBefore.BlueSpawnCount);
+                Assert.AreEqual(expB.Int("spawnDelta", -1), afBefore.SpawnDelta);
+                Assert.AreEqual(expB.Int("redEntryAreaCells", -1), afBefore.RedEntryAreaCells);
+                Assert.AreEqual(expB.Int("blueEntryAreaCells", -1), afBefore.BlueEntryAreaCells);
+                Assert.AreEqual(expB.Int("entryAreaDeltaPct", -1), afBefore.EntryAreaDeltaPct);
+                Assert.AreEqual(expB.Int("minSpotSeparationM", -1), afBefore.MinSpotSeparationM);
+                Assert.AreEqual(expB.Int("maxArrivalAdvantageS", -1), afBefore.MaxArrivalAdvantageS);
+                Assert.AreEqual(expB.Int("uncontestableModeCount", -1), afBefore.UncontestableModeCount);
+                Assert.AreEqual(expB.Int("holdSeconds", -1), afBefore.HoldWindows[0].HoldSeconds);
+                Assert.AreEqual(expB.Int("redTankS", -1), afBefore.HoldWindows[0].RedTankS);
+                Assert.AreEqual(expB.Int("blueTankS", -1), afBefore.HoldWindows[0].BlueTankS);
+                Assert.AreEqual(expB.Str("firstArrivalTeam", ""), afBefore.HoldWindows[0].FirstArrivalTeam);
+                Assert.AreEqual(expB.Int("earliestCaptureWindowS", -1), afBefore.HoldWindows[0].EarliestCaptureWindowS);
+                Assert.AreEqual(expB.Int("contestMarginS", -999), afBefore.HoldWindows[0].ContestMarginS);
+                Assert.AreEqual(expB.Bool("contestedBeforeCapture", true), afBefore.HoldWindows[0].ContestedBeforeCapture);
+                Assert.AreEqual(expB.Int("matchFairnessScore", -1), afBefore.MatchFairnessScore);
+                Assert.AreEqual(expB.Str("fairnessGrade", ""), afBefore.FairnessGrade);
+
+                var balancedArenaDoc = TacSimArenaRouteAuditModel.AutoBalanceFairness(skewedDoc, out int balFixes);
+                var expA = afSec["afterBalance"];
+                Assert.AreEqual(expA.Int("fixesCount", -1), balFixes);
+                var afAfter = TacSimArenaRouteAuditModel.AnalyzeMatchFairness(balancedArenaDoc);
+                Assert.AreEqual(expA.Int("spawnDelta", -1), afAfter.SpawnDelta);
+                Assert.AreEqual(expA.Int("entryAreaDeltaPct", -1), afAfter.EntryAreaDeltaPct);
+                Assert.AreEqual(expA.Int("uncontestableModeCount", -1), afAfter.UncontestableModeCount);
+                Assert.AreEqual(expA.Int("holdSeconds", -1), afAfter.HoldWindows[0].HoldSeconds);
+                Assert.AreEqual(expA.Int("contestMarginS", -999), afAfter.HoldWindows[0].ContestMarginS);
+                Assert.AreEqual(expA.Bool("contestedBeforeCapture", false), afAfter.HoldWindows[0].ContestedBeforeCapture);
+                Assert.AreEqual(expA.Int("matchFairnessScore", -1), afAfter.MatchFairnessScore);
+                Assert.AreEqual(expA.Str("fairnessGrade", ""), afAfter.FairnessGrade);
+            }
         }
     }
 }

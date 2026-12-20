@@ -97,6 +97,7 @@ namespace TacSim.UI
         public StudioComputeCoreAnalysis LastComputeCoreAnalysis { get; private set; }
         public StudioArenaReport LastArenaReport { get; private set; }
         public StudioArenaRouteAuditReport LastArenaRouteAudit { get; private set; }
+        public StudioArenaMatchFairnessReport LastArenaMatchFairness { get; private set; }
         public StudioRelayServiceReport LastRelayServiceReport { get; private set; }
         public StudioRelayServiceAuditReport LastRelayServiceAudit { get; private set; }
         public TacSimRelayConductModel.StudioRelayDailyThroughputReport LastRelayThroughput { get; private set; }
@@ -715,12 +716,17 @@ namespace TacSim.UI
                 LastArenaReport = ar;
                 var routeAudit = TacSimArenaRouteAuditModel.Analyze(_doc);
                 LastArenaRouteAudit = routeAudit;
+                var fairness = TacSimArenaRouteAuditModel.AnalyzeMatchFairness(_doc);
+                LastArenaMatchFairness = fairness;
                 if (ar != null)
                 {
                     string roadPart = routeAudit != null && routeAudit.Objectives.Count > 0
                         ? $"\nRoad Timing ({routeAudit.RouteHealthScore}%): {routeAudit.Objectives[0].SpotName} — Red {routeAudit.Objectives[0].RedRoadM}m ({routeAudit.Objectives[0].RedTankS}s tank) vs Blue {routeAudit.Objectives[0].BlueRoadM}m ({routeAudit.Objectives[0].BlueTankS}s tank)"
                         : string.Empty;
-                    _telemetryText.text = $"Grid: {ar.Cols}x{ar.Rows} ({ar.WidthM}m x {ar.HeightM}m)  |  Spawns: Red {ar.RedCount} vs Blue {ar.BlueCount}  |  Waypoints: {ar.WaypointNodeCount} ({ar.RoadNetworkKm:0.##} km, {ar.ConnectedComponents} comp){roadPart}";
+                    string fairPart = fairness != null
+                        ? $"  |  Fairness: {fairness.MatchFairnessScore}% (Grade {fairness.FairnessGrade})"
+                        : string.Empty;
+                    _telemetryText.text = $"Grid: {ar.Cols}x{ar.Rows} ({ar.WidthM}m x {ar.HeightM}m)  |  Spawns: Red {ar.RedCount} vs Blue {ar.BlueCount}  |  Waypoints: {ar.WaypointNodeCount} ({ar.RoadNetworkKm:0.##} km, {ar.ConnectedComponents} comp){fairPart}{roadPart}";
                     _chartTitleText.text = "TACTICAL ARENA OBJECTIVE SYMMETRY & WAYPOINTS";
                     for (int i = 0; i < ar.Objectives.Count && bars.Count < MaxBars; i++)
                     {
@@ -1640,6 +1646,14 @@ namespace TacSim.UI
             var next = TacSimArenaRouteAuditModel.HealGraphAndSpawns(_doc, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Healed {fixedCount} arena waypoint / spawn / mode issue(s).");
             return fixedCount;
+        }
+
+        public int TriggerAutoBalanceArenaFairness()
+        {
+            if (_doc == null) return 0;
+            var next = TacSimArenaRouteAuditModel.AutoBalanceFairness(_doc, out int fixesCount);
+            if (fixesCount > 0) _onCommitDoc?.Invoke(next, $"Auto-balanced {fixesCount} arena match fairness issue(s).");
+            return fixesCount;
         }
 
         public void TriggerMoveArenaKeySpot(string spotName, int x, int y)
