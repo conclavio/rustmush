@@ -446,5 +446,59 @@ namespace TacSim.Tests
                 Assert.AreEqual(100, prev.Rollup.OverallScore);
             }
         }
+
+        [Test]
+        public void BuildNewMindDoctrineDraft_AllArchetypesScoreGradeA100AcrossTriadAndFleetMatrix()
+        {
+            string[] archetypes = { "skirmish_picket", "armored_vanguard", "command_overwatch" };
+            var fleet = new System.Collections.Generic.List<TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput>();
+            for (int i = 0; i < archetypes.Length; i++)
+            {
+                string arch = archetypes[i];
+                var draft = TacSimContentWizardModel.BuildNewMindDoctrineDraft("doc_" + arch, "Doctrine " + arch, arch, "house");
+                Assert.AreEqual("tacsim.mind.doc_" + arch, draft.Primary.Id);
+                Assert.AreEqual("minds/house/doc_" + arch + ".manifest.json", draft.Primary.RepoPath);
+                Assert.AreEqual(ContentStudioTab.Components, draft.Primary.Tab);
+                Assert.AreEqual(2, draft.Companions.Count);
+
+                var envDoc = draft.Companions[0].Doc;
+                var scrDoc = draft.Companions[1].Doc;
+                string scriptSource = scrDoc.Str("source", "");
+
+                var manReady = TacSimMindEnvelopeModel.AnalyzeMindSuiteReadiness(
+                    draft.Primary.Doc,
+                    "mind_manifest",
+                    new TacSimMindEnvelopeModel.StudioMindSuiteTriadContext
+                    {
+                        ScriptSource = scriptSource,
+                        EnvelopeDoc = envDoc,
+                    });
+                Assert.IsTrue(manReady.ReadyForRelease);
+                Assert.AreEqual(100, manReady.ReadinessScore);
+                Assert.AreEqual(0, manReady.TotalErrors);
+
+                var triad = TacSimMindEnvelopeModel.AuditDoctrineTriad(scriptSource, envDoc, draft.Primary.Doc);
+                Assert.AreEqual(100, triad.Score);
+                Assert.AreEqual(0, triad.ErrorCount);
+
+                var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
+                Assert.IsTrue(prev.ReadyToStage);
+                Assert.AreEqual("A", prev.Rollup.OverallGrade);
+                Assert.AreEqual(100, prev.Rollup.OverallScore);
+
+                fleet.Add(new TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput
+                {
+                    Id = arch,
+                    ManifestDoc = draft.Primary.Doc,
+                    EnvelopeDoc = envDoc,
+                    ScriptSource = scriptSource,
+                });
+            }
+
+            var fleetReport = TacSimMindEnvelopeModel.AuditMindDoctrineFleetMatrix(fleet);
+            Assert.AreEqual(100, fleetReport.FleetScore);
+            Assert.AreEqual("A", fleetReport.Grade);
+            Assert.AreEqual(3, fleetReport.CoveredClassCount);
+        }
     }
 }

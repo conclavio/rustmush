@@ -164,6 +164,7 @@ import {
   analyzeMindEnvelope,
   analyzeMindSuiteReadiness,
   applyDoctrineManifestClassPreset,
+  auditDoctrineTriad,
   auditMindDoctrineFleetMatrix,
   generateEnvelopePosturePreset,
   healMindSuite,
@@ -276,6 +277,7 @@ import {
   buildNewCastPackDraft,
   buildNewCorridorDraft,
   buildNewEncounterDraft,
+  buildNewMindDoctrineDraft,
   buildNewQuestPackDraft,
   buildNewRegionBiomeDraft,
   buildNewStationDraft,
@@ -284,6 +286,7 @@ import {
   type CastPackArchetype,
   type CorridorArchetype,
   type EncounterArchetype,
+  type MindDoctrineArchetype,
   type QuestPackArchetype,
   type RegionBiomeArchetype,
 } from "./studio-wizards";
@@ -11109,6 +11112,110 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const mfmSec = FIXTURE.mindDoctrineFleetMatrix;
       expect(auditMindDoctrineFleetMatrix(mfmSec.healthyBundles)).toEqual(mfmSec.expectedHealthy);
       expect(auditMindDoctrineFleetMatrix(mfmSec.driftedBundles)).toEqual(mfmSec.expectedDrifted);
+    }
+
+    // Visual Mind Doctrine Triad Creation Wizard (engine #143)
+    {
+      const mdwSec = FIXTURE.mindDoctrineCreationWizard;
+      const fleetBundles: Array<{
+        id: string;
+        manifestDoc: JsonValue;
+        envelopeDoc: JsonValue;
+        scriptSource: string;
+      }> = [];
+      for (const tc of mdwSec.cases as Array<{
+        slug: string;
+        label: string;
+        archetype: MindDoctrineArchetype;
+        publisher: string;
+        expected: {
+          packId: string;
+          repoPath: string;
+          envelopeRepoPath: string;
+          scriptRepoPath: string;
+          summary: string;
+          declaredClass: string;
+          opsCeiling: number;
+          sourceBytes: number;
+          sourceSha256: string;
+          envelopeSha256: string;
+          manifestReadinessScore: number;
+          manifestGrade: string;
+          manifestErrors: number;
+          manifestWarnings: number;
+          envelopeReadinessScore: number;
+          scriptReadinessScore: number;
+          triadScore: number;
+          triadErrors: number;
+          triadWarnings: number;
+          previewGrade: string;
+          previewScore: number;
+          readyToStage: boolean;
+        };
+      }>) {
+        const draft = buildNewMindDoctrineDraft({
+          slug: tc.slug,
+          label: tc.label,
+          archetype: tc.archetype,
+          publisher: tc.publisher,
+        });
+        expect(draft.primary.id).toBe(tc.expected.packId);
+        expect(draft.primary.repoPath).toBe(tc.expected.repoPath);
+        expect(draft.companions).toHaveLength(2);
+        expect(draft.companions[0]!.repoPath).toBe(tc.expected.envelopeRepoPath);
+        expect(draft.companions[1]!.repoPath).toBe(tc.expected.scriptRepoPath);
+        expect(draft.summary).toBe(tc.expected.summary);
+
+        const manDoc = draft.primary.doc as Record<string, unknown>;
+        const envDoc = draft.companions[0]!.doc;
+        const scrDoc = draft.companions[1]!.doc as Record<string, unknown>;
+        const scriptSource = String(scrDoc.source ?? "");
+
+        expect(manDoc.declared_class).toBe(tc.expected.declaredClass);
+        expect(manDoc.ops_ceiling).toBe(tc.expected.opsCeiling);
+        expect(manDoc.source_bytes).toBe(tc.expected.sourceBytes);
+        expect(manDoc.source_sha256).toBe(tc.expected.sourceSha256);
+        expect(manDoc.envelope_sha256).toBe(tc.expected.envelopeSha256);
+
+        const manReady = analyzeMindSuiteReadiness(draft.primary.doc, "mind_manifest", {
+          scriptSource,
+          envelopeDoc: envDoc,
+        });
+        expect(manReady.readinessScore).toBe(tc.expected.manifestReadinessScore);
+        expect(manReady.grade).toBe(tc.expected.manifestGrade);
+        expect(manReady.totalErrors).toBe(tc.expected.manifestErrors);
+        expect(manReady.totalWarnings).toBe(tc.expected.manifestWarnings);
+
+        expect(analyzeMindSuiteReadiness(envDoc, "mind_envelope").readinessScore).toBe(
+          tc.expected.envelopeReadinessScore,
+        );
+        expect(analyzeMindSuiteReadiness(draft.companions[1]!.doc, "mind_script").readinessScore).toBe(
+          tc.expected.scriptReadinessScore,
+        );
+
+        const triad = auditDoctrineTriad(scriptSource, envDoc, draft.primary.doc);
+        expect(triad.score).toBe(tc.expected.triadScore);
+        expect(triad.errorCount).toBe(tc.expected.triadErrors);
+        expect(triad.warningCount).toBe(tc.expected.triadWarnings);
+
+        const prev = previewWizardDraftQuality(draft, null);
+        expect(prev.rollup.overallGrade).toBe(tc.expected.previewGrade);
+        expect(prev.rollup.overallScore).toBe(tc.expected.previewScore);
+        expect(prev.readyToStage).toBe(tc.expected.readyToStage);
+
+        fleetBundles.push({
+          id: tc.slug,
+          manifestDoc: draft.primary.doc,
+          envelopeDoc: envDoc,
+          scriptSource,
+        });
+      }
+
+      const combinedFleet = auditMindDoctrineFleetMatrix(fleetBundles);
+      expect(combinedFleet.summary).toBe(mdwSec.expectedCombinedFleetSummary);
+      expect(combinedFleet.fleetScore).toBe(mdwSec.expectedCombinedFleetScore);
+      expect(combinedFleet.grade).toBe(mdwSec.expectedCombinedFleetGrade);
+      expect(combinedFleet.coveredClassCount).toBe(mdwSec.expectedCombinedCoveredClasses);
     }
   });
 });

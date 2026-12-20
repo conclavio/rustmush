@@ -2467,6 +2467,343 @@ namespace TacSim.UI
             };
         }
 
+        public static WizardResult BuildNewMindDoctrineDraft(
+            string rawSlug,
+            string rawLabel,
+            string rawArchetype = "skirmish_picket",
+            string rawPublisher = "house")
+        {
+            string slug = SanitizeSlug(rawSlug, "iron_picket");
+            string label = string.IsNullOrWhiteSpace(rawLabel) ? "Iron Picket" : rawLabel.Trim();
+            string publisher = SanitizeSlug(string.IsNullOrWhiteSpace(rawPublisher) ? "house" : rawPublisher, "house");
+            string arch = (rawArchetype == "armored_vanguard" || rawArchetype == "command_overwatch")
+                ? rawArchetype
+                : "skirmish_picket";
+
+            string packId = $"tacsim.mind.{slug}";
+            string manifestPath = $"minds/house/{slug}.manifest.json";
+            string envelopePath = $"minds/house/{slug}.envelope.json";
+            string scriptPath = $"minds/house/{slug}.rhai";
+            string contentId = $"{publisher}.{slug}";
+
+            string declaredClass = arch == "command_overwatch" ? "III" : arch == "armored_vanguard" ? "II" : "I";
+            long opsCeiling = arch == "command_overwatch" ? 4500L : arch == "armored_vanguard" ? 3000L : 1500L;
+
+            JsonNode MakeSliderField(string id, string fieldLabel, long defVal, string help, long maxVal, long minVal, long stepVal, string unit)
+            {
+                var w = JsonNode.NewObject();
+                w["default"] = JsonNode.FromLong(defVal);
+                w["help"] = JsonNode.FromString(help);
+                w["kind"] = JsonNode.FromString("slider");
+                w["max"] = JsonNode.FromLong(maxVal);
+                w["min"] = JsonNode.FromLong(minVal);
+                w["scale"] = JsonNode.FromLong(1L);
+                w["step"] = JsonNode.FromLong(stepVal);
+                w["unit"] = JsonNode.FromString(unit);
+
+                var f = JsonNode.NewObject();
+                f["id"] = JsonNode.FromString(id);
+                f["label"] = JsonNode.FromString(fieldLabel);
+                f["widget"] = w;
+                return f;
+            }
+
+            JsonNode MakeToggleField(string id, string fieldLabel, bool defVal, string help)
+            {
+                var w = JsonNode.NewObject();
+                w["default"] = JsonNode.FromBool(defVal);
+                w["help"] = JsonNode.FromString(help);
+                w["kind"] = JsonNode.FromString("toggle");
+
+                var f = JsonNode.NewObject();
+                f["id"] = JsonNode.FromString(id);
+                f["label"] = JsonNode.FromString(fieldLabel);
+                f["widget"] = w;
+                return f;
+            }
+
+            JsonNode MakeSection(string id, string secLabel, string station, params JsonNode[] fields)
+            {
+                var arr = JsonNode.NewArray();
+                for (int i = 0; i < fields.Length; i++) arr.Add(fields[i]);
+                var s = JsonNode.NewObject();
+                s["fields"] = arr;
+                s["id"] = JsonNode.FromString(id);
+                s["label"] = JsonNode.FromString(secLabel);
+                s["station"] = JsonNode.FromString(station);
+                return s;
+            }
+
+            JsonNode MakeProfile(string name, string behavior)
+            {
+                var p = JsonNode.NewObject();
+                p["name"] = JsonNode.FromString(name);
+                p["behavior"] = JsonNode.FromString(behavior);
+                return p;
+            }
+
+            string scriptSource;
+            string[] functions;
+            string[] memoryKeys;
+            var profilesArr = JsonNode.NewArray();
+            var sectionsArr = JsonNode.NewArray();
+            var presetsObj = JsonNode.NewObject();
+
+            if (arch == "command_overwatch")
+            {
+                functions = new[] { "select_contact", "execute_fire", "think" };
+                memoryKeys = new[] { "phase", "salvos" };
+                profilesArr.Add(MakeProfile("Command", "Balanced long-range engagement with stealth emission control."));
+                profilesArr.Add(MakeProfile("Overwatch", "Extended sensor watch and long stand-off firing discipline."));
+                profilesArr.Add(MakeProfile("Reserve", "Conservative single-round defense at maximum stand-off."));
+                profilesArr.Add(MakeProfile("Suppress", "High-cadence four-round salvos with active sensors."));
+
+                scriptSource = string.Join("\n", new[]
+                {
+                    "fn select_contact(v, max_range) {",
+                    "    let foe = best_hostile(v);",
+                    "    if foe != () && range_to(v, foe.id) <= max_range {",
+                    "        return foe;",
+                    "    }",
+                    "    return ();",
+                    "}",
+                    "",
+                    "fn execute_fire(v, foe, stand_off, burst_cap) {",
+                    "    lock(foe.id);",
+                    "    let goal = stand_off_cell(v, foe.id, stand_off);",
+                    "    if goal != () { goto(goal); }",
+                    "    if !would_overheat(v) {",
+                    "        this.salvos = burst_cap;",
+                    "        fire(0, burst_cap);",
+                    "        trace(\"overwatch_fire\");",
+                    "    }",
+                    "}",
+                    "",
+                    "fn think(v, c) {",
+                    "    let max_range = c.get(\"engage_range_m\");",
+                    "    let stand_off = c.get(\"stand_off_m\");",
+                    "    let burst_cap = c.get(\"burst_cap\");",
+                    "    let stealth = c.get(\"use_emcon\");",
+                    "    let foe = select_contact(v, max_range);",
+                    "    if foe != () {",
+                    "        emcon(stealth);",
+                    "        this.phase = \"engage\";",
+                    "        execute_fire(v, foe, stand_off, burst_cap);",
+                    "        return;",
+                    "    }",
+                    "    emcon(false);",
+                    "    this.phase = \"overwatch\";",
+                    "    hold();",
+                    "}",
+                });
+
+                void AddOwPreset(string pName, long burst, long engage, long standOff, bool useEmcon)
+                {
+                    var o = JsonNode.NewObject();
+                    o["burst_cap"] = JsonNode.FromLong(burst);
+                    o["engage_range_m"] = JsonNode.FromLong(engage);
+                    o["stand_off_m"] = JsonNode.FromLong(standOff);
+                    o["use_emcon"] = JsonNode.FromBool(useEmcon);
+                    presetsObj[pName] = o;
+                }
+                AddOwPreset("Command", 2, 1000, 500, true);
+                AddOwPreset("Overwatch", 2, 1400, 700, true);
+                AddOwPreset("Reserve", 1, 700, 800, true);
+                AddOwPreset("Suppress", 4, 1100, 400, false);
+
+                sectionsArr.Add(MakeSection(
+                    "helm",
+                    "Positioning & Range",
+                    "helm",
+                    MakeSliderField("engage_range_m", "Engagement Range", 1000, "Maximum target distance to initiate lock and fire.", 1600, 300, 50, "m"),
+                    MakeSliderField("stand_off_m", "Stand-Off Distance", 500, "Desired maneuvering distance from locked contact.", 900, 150, 50, "m")));
+                sectionsArr.Add(MakeSection(
+                    "weapons",
+                    "Fire Control & Sensors",
+                    "weapons",
+                    MakeSliderField("burst_cap", "Salvo Burst Cap", 2, "Maximum rounds fired per thermal cycle.", 4, 1, 1, "rds"),
+                    MakeToggleField("use_emcon", "Stealth Emission Control", true, "Suppress active emissions during engagement.")));
+            }
+            else if (arch == "armored_vanguard")
+            {
+                functions = new[] { "engage_foe", "think" };
+                memoryKeys = new[] { "phase", "salvos" };
+                profilesArr.Add(MakeProfile("Assault", "Close-range three-round push against frontline armor."));
+                profilesArr.Add(MakeProfile("Guard", "Single-round standoff defense holding ground."));
+                profilesArr.Add(MakeProfile("Vanguard", "Balanced two-round maneuver drill at mid range."));
+
+                scriptSource = string.Join("\n", new[]
+                {
+                    "fn engage_foe(v, foe, stand_off, burst_cap) {",
+                    "    lock(foe.id);",
+                    "    let goal = stand_off_cell(v, foe.id, stand_off);",
+                    "    if goal != () { goto(goal); }",
+                    "    if !would_overheat(v) {",
+                    "        this.salvos = burst_cap;",
+                    "        fire(0, burst_cap);",
+                    "        trace(\"vanguard_salvo\");",
+                    "    }",
+                    "}",
+                    "",
+                    "fn think(v, c) {",
+                    "    let max_range = c.get(\"engage_range_m\");",
+                    "    let stand_off = c.get(\"stand_off_m\");",
+                    "    let burst_cap = c.get(\"burst_cap\");",
+                    "    let foe = best_hostile(v);",
+                    "    if foe != () && range_to(v, foe.id) <= max_range {",
+                    "        this.phase = \"engage\";",
+                    "        engage_foe(v, foe, stand_off, burst_cap);",
+                    "        return;",
+                    "    }",
+                    "    this.phase = \"hold\";",
+                    "    hold();",
+                    "}",
+                });
+
+                void AddVgPreset(string pName, long burst, long engage, long standOff)
+                {
+                    var o = JsonNode.NewObject();
+                    o["burst_cap"] = JsonNode.FromLong(burst);
+                    o["engage_range_m"] = JsonNode.FromLong(engage);
+                    o["stand_off_m"] = JsonNode.FromLong(standOff);
+                    presetsObj[pName] = o;
+                }
+                AddVgPreset("Assault", 3, 900, 200);
+                AddVgPreset("Guard", 1, 600, 450);
+                AddVgPreset("Vanguard", 2, 750, 300);
+
+                sectionsArr.Add(MakeSection(
+                    "helm",
+                    "Positioning & Range",
+                    "helm",
+                    MakeSliderField("engage_range_m", "Engagement Range", 750, "Maximum hostile distance to initiate engagement.", 1200, 200, 50, "m"),
+                    MakeSliderField("stand_off_m", "Stand-Off Distance", 300, "Preferred fighting separation from hostile hull.", 700, 100, 50, "m")));
+                sectionsArr.Add(MakeSection(
+                    "weapons",
+                    "Fire Control",
+                    "weapons",
+                    MakeSliderField("burst_cap", "Salvo Burst Cap", 2, "Maximum rounds fired per volley.", 3, 1, 1, "rds")));
+            }
+            else
+            {
+                functions = new[] { "pick_target", "think" };
+                memoryKeys = new[] { "phase" };
+                profilesArr.Add(MakeProfile("Picket", "Compact Class I perimeter watch with disciplined single-round fire."));
+                profilesArr.Add(MakeProfile("Screen", "Wider screening reach with deeper stand-off margin."));
+
+                scriptSource = string.Join("\n", new[]
+                {
+                    "fn pick_target(v, max_range) {",
+                    "    let foe = best_hostile(v);",
+                    "    if foe != () && range_to(v, foe.id) <= max_range {",
+                    "        return foe;",
+                    "    }",
+                    "    return ();",
+                    "}",
+                    "",
+                    "fn think(v, c) {",
+                    "    let max_range = c.get(\"engage_range_m\");",
+                    "    let stand_off = c.get(\"stand_off_m\");",
+                    "    let foe = pick_target(v, max_range);",
+                    "    if foe != () {",
+                    "        this.phase = \"engage\";",
+                    "        lock(foe.id);",
+                    "        let goal = stand_off_cell(v, foe.id, stand_off);",
+                    "        if goal != () { goto(goal); }",
+                    "        if !would_overheat(v) { fire(0, 1); }",
+                    "        trace(\"picket_fire\");",
+                    "        return;",
+                    "    }",
+                    "    this.phase = \"watch\";",
+                    "    hold();",
+                    "}",
+                });
+
+                void AddPkPreset(string pName, long engage, long standOff)
+                {
+                    var o = JsonNode.NewObject();
+                    o["engage_range_m"] = JsonNode.FromLong(engage);
+                    o["stand_off_m"] = JsonNode.FromLong(standOff);
+                    presetsObj[pName] = o;
+                }
+                AddPkPreset("Picket", 600, 350);
+                AddPkPreset("Screen", 800, 450);
+
+                sectionsArr.Add(MakeSection(
+                    "helm",
+                    "Positioning & Range",
+                    "helm",
+                    MakeSliderField("engage_range_m", "Engagement Range", 600, "Maximum hostile distance to lock and engage.", 1000, 200, 50, "m"),
+                    MakeSliderField("stand_off_m", "Stand-Off Distance", 350, "Desired maneuvering separation from locked target.", 600, 100, 50, "m")));
+            }
+
+            var schemaObj = JsonNode.NewObject();
+            schemaObj["sections"] = sectionsArr;
+
+            var envelopeDoc = JsonNode.NewObject();
+            envelopeDoc["declared_class"] = JsonNode.FromString(declaredClass);
+            envelopeDoc["mind_abi"] = JsonNode.FromString(TacSimMindEnvelopeModel.CanonicalMindAbi);
+            envelopeDoc["presets"] = presetsObj;
+            envelopeDoc["schema"] = schemaObj;
+
+            long sourceBytes = System.Text.Encoding.UTF8.GetByteCount(scriptSource);
+            string sourceSha256 = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(scriptSource);
+            string envelopeCanonicalText = envelopeDoc.ToPrettyJson() + "\n";
+            string envelopeSha256 = TacSimMindEnvelopeModel.ComputeSha256HexUtf8(envelopeCanonicalText);
+
+            var manifestDoc = JsonNode.NewObject();
+            manifestDoc["name"] = JsonNode.FromString(label);
+            manifestDoc["content_id"] = JsonNode.FromString(contentId);
+            manifestDoc["content_version"] = JsonNode.FromLong(1L);
+            manifestDoc["status"] = JsonNode.FromString("unfiled_combat_content");
+            manifestDoc["declared_class"] = JsonNode.FromString(declaredClass);
+            manifestDoc["ops_ceiling"] = JsonNode.FromLong(opsCeiling);
+            manifestDoc["mind_abi"] = JsonNode.FromString(TacSimMindEnvelopeModel.CanonicalMindAbi);
+            manifestDoc["source_sha256"] = JsonNode.FromString(sourceSha256);
+            manifestDoc["source_bytes"] = JsonNode.FromLong(sourceBytes);
+            manifestDoc["envelope_sha256"] = JsonNode.FromString(envelopeSha256);
+            manifestDoc["profiles"] = profilesArr;
+            manifestDoc["memory_keys"] = MakeStringArray(memoryKeys);
+            manifestDoc["functions"] = MakeStringArray(functions);
+            manifestDoc["authoring_choices"] = JsonNode.FromString($"Provisional {label} Class {declaredClass} tactical doctrine defaults generated by Content Studio.");
+            manifestDoc["authority"] = JsonNode.FromString("Source, envelope, and manifest draft only; requires house review and filing prior to live distribution.");
+
+            var scriptDoc = JsonNode.NewObject();
+            scriptDoc["kind"] = JsonNode.FromString("mind_script");
+            scriptDoc["repo_path"] = JsonNode.FromString(scriptPath);
+            scriptDoc["source"] = JsonNode.FromString(scriptSource);
+
+            var result = new WizardResult
+            {
+                Primary = new WizardGeneratedFile
+                {
+                    Id = packId,
+                    RepoPath = manifestPath,
+                    Tab = ContentStudioTab.Components,
+                    Doc = manifestDoc,
+                    RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, manifestPath),
+                },
+                Summary = $"Generated {arch} mind doctrine triad {label} (Class {declaredClass}, {opsCeiling} ops, {profilesArr.Count} presets, 3 files).",
+            };
+            result.Companions.Add(new WizardGeneratedFile
+            {
+                Id = packId + ".envelope",
+                RepoPath = envelopePath,
+                Tab = ContentStudioTab.Components,
+                Doc = envelopeDoc,
+                RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId + ".envelope", envelopePath),
+            });
+            result.Companions.Add(new WizardGeneratedFile
+            {
+                Id = packId + ".script",
+                RepoPath = scriptPath,
+                Tab = ContentStudioTab.Components,
+                Doc = scriptDoc,
+                RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId + ".script", scriptPath),
+            });
+            return result;
+        }
+
         private static JsonNode MakeInteriorExit(string from, string to, string[] names)
         {
             var e = JsonNode.NewObject();

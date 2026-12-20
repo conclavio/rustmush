@@ -6,6 +6,7 @@ import {
   buildNewCorridorDraft,
   buildNewEncounterDraft,
   buildNewLookDraft,
+  buildNewMindDoctrineDraft,
   buildNewQuestPackDraft,
   buildNewRegionBiomeDraft,
   buildNewStationDraft,
@@ -17,6 +18,7 @@ import {
   type ComponentArchetype,
   type CorridorArchetype,
   type EncounterArchetype,
+  type MindDoctrineArchetype,
   type QuestPackArchetype,
   type RegionBiomeArchetype,
   type StationArchetype,
@@ -24,6 +26,11 @@ import {
 } from "./studio-wizards";
 import { analyzeCastPackReleaseGate } from "./cast-pack-audit";
 import { analyzeRegionBiomeReadiness } from "./region-biome-audit";
+import {
+  analyzeMindSuiteReadiness,
+  auditDoctrineTriad,
+  auditMindDoctrineFleetMatrix,
+} from "./mind-envelope-studio";
 import { analyzeArenaReadiness } from "./arena-route-audit";
 import {
   analyzeEncounterSuiteReadiness,
@@ -546,5 +553,45 @@ describe("studio-wizards", () => {
       expect(preview.rollup.overallGrade).toBe("A");
       expect(preview.rollup.overallScore).toBe(100);
     }
+  });
+
+  it("generates SHA-256-synced 3-file Mind Doctrine triads across Class I/II/III scoring Grade A 100% (PR 261)", () => {
+    const archetypes: MindDoctrineArchetype[] = [
+      "skirmish_picket",
+      "armored_vanguard",
+      "command_overwatch",
+    ];
+    const fleetBundles = archetypes.map((archetype) => {
+      const draft = buildNewMindDoctrineDraft({
+        slug: `doc_${archetype}`,
+        label: `Doctrine ${archetype}`,
+        archetype,
+        publisher: "house",
+      });
+      expect(draft.primary.repoPath).toBe(`minds/house/doc_${archetype}.manifest.json`);
+      expect(draft.companions).toHaveLength(2);
+      const envDoc = draft.companions[0]!.doc;
+      const scrDoc = draft.companions[1]!.doc as Record<string, unknown>;
+      const scriptSource = String(scrDoc.source ?? "");
+
+      expect(
+        analyzeMindSuiteReadiness(draft.primary.doc, "mind_manifest", {
+          scriptSource,
+          envelopeDoc: envDoc,
+        }).readinessScore,
+      ).toBe(100);
+      expect(auditDoctrineTriad(scriptSource, envDoc, draft.primary.doc).score).toBe(100);
+      const preview = previewWizardDraftQuality(draft, null);
+      expect(preview.readyToStage).toBe(true);
+      expect(preview.rollup.overallGrade).toBe("A");
+      expect(preview.rollup.overallScore).toBe(100);
+
+      return { id: archetype, manifestDoc: draft.primary.doc, envelopeDoc: envDoc, scriptSource };
+    });
+
+    const fleet = auditMindDoctrineFleetMatrix(fleetBundles);
+    expect(fleet.fleetScore).toBe(100);
+    expect(fleet.grade).toBe("A");
+    expect(fleet.coveredClassCount).toBe(3);
   });
 });

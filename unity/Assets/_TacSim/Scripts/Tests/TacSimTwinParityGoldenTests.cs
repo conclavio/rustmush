@@ -11019,6 +11019,84 @@ namespace TacSim.Tests
                 AssertMfmReport(mfmSec["expectedHealthy"], TacSimMindEnvelopeModel.AuditMindDoctrineFleetMatrix(ParseMfmBundles(mfmSec["healthyBundles"])));
                 AssertMfmReport(mfmSec["expectedDrifted"], TacSimMindEnvelopeModel.AuditMindDoctrineFleetMatrix(ParseMfmBundles(mfmSec["driftedBundles"])));
             }
+
+            // Visual Mind Doctrine Triad Creation Wizard (engine #143)
+            {
+                var mdwSec = fx["mindDoctrineCreationWizard"];
+                var mdwCases = mdwSec["cases"].AsArray();
+                var mdwFleet = new List<TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput>();
+                for (int ci = 0; ci < mdwCases.Count; ci++)
+                {
+                    var tc = mdwCases[ci];
+                    var exp = tc["expected"];
+                    var mdwDraft = TacSimContentWizardModel.BuildNewMindDoctrineDraft(
+                        tc.Str("slug", ""),
+                        tc.Str("label", ""),
+                        tc.Str("archetype", "skirmish_picket"),
+                        tc.Str("publisher", "house"));
+                    Assert.AreEqual(exp.Str("packId", ""), mdwDraft.Primary.Id);
+                    Assert.AreEqual(exp.Str("repoPath", ""), mdwDraft.Primary.RepoPath);
+                    Assert.AreEqual(2, mdwDraft.Companions.Count);
+                    Assert.AreEqual(exp.Str("envelopeRepoPath", ""), mdwDraft.Companions[0].RepoPath);
+                    Assert.AreEqual(exp.Str("scriptRepoPath", ""), mdwDraft.Companions[1].RepoPath);
+                    Assert.AreEqual(exp.Str("summary", ""), mdwDraft.Summary);
+
+                    var mdwManDoc = mdwDraft.Primary.Doc;
+                    var mdwEnvDoc = mdwDraft.Companions[0].Doc;
+                    var mdwScrDoc = mdwDraft.Companions[1].Doc;
+                    string mdwScriptSource = mdwScrDoc.Str("source", "");
+
+                    Assert.AreEqual(exp.Str("declaredClass", ""), mdwManDoc.Str("declared_class", ""));
+                    Assert.AreEqual(exp.Long("opsCeiling", -1L), mdwManDoc.Long("ops_ceiling", -1L));
+                    Assert.AreEqual(exp.Long("sourceBytes", -1L), mdwManDoc.Long("source_bytes", -1L));
+                    Assert.AreEqual(exp.Str("sourceSha256", ""), mdwManDoc.Str("source_sha256", ""));
+                    Assert.AreEqual(exp.Str("envelopeSha256", ""), mdwManDoc.Str("envelope_sha256", ""));
+
+                    var mdwManReady = TacSimMindEnvelopeModel.AnalyzeMindSuiteReadiness(
+                        mdwManDoc,
+                        "mind_manifest",
+                        new TacSimMindEnvelopeModel.StudioMindSuiteTriadContext
+                        {
+                            ScriptSource = mdwScriptSource,
+                            EnvelopeDoc = mdwEnvDoc,
+                        });
+                    Assert.AreEqual(exp.Int("manifestReadinessScore", -1), mdwManReady.ReadinessScore);
+                    Assert.AreEqual(exp.Str("manifestGrade", ""), mdwManReady.Grade);
+                    Assert.AreEqual(exp.Int("manifestErrors", -1), mdwManReady.TotalErrors);
+                    Assert.AreEqual(exp.Int("manifestWarnings", -1), mdwManReady.TotalWarnings);
+
+                    Assert.AreEqual(
+                        exp.Int("envelopeReadinessScore", -1),
+                        TacSimMindEnvelopeModel.AnalyzeMindSuiteReadiness(mdwEnvDoc, "mind_envelope").ReadinessScore);
+                    Assert.AreEqual(
+                        exp.Int("scriptReadinessScore", -1),
+                        TacSimMindEnvelopeModel.AnalyzeMindSuiteReadiness(mdwScrDoc, "mind_script").ReadinessScore);
+
+                    var mdwTriad = TacSimMindEnvelopeModel.AuditDoctrineTriad(mdwScriptSource, mdwEnvDoc, mdwManDoc);
+                    Assert.AreEqual(exp.Int("triadScore", -1), mdwTriad.Score);
+                    Assert.AreEqual(exp.Int("triadErrors", -1), mdwTriad.ErrorCount);
+                    Assert.AreEqual(exp.Int("triadWarnings", -1), mdwTriad.WarningCount);
+
+                    var mdwPrev = TacSimContentWizardModel.PreviewDraftQuality(mdwDraft, null);
+                    Assert.AreEqual(exp.Str("previewGrade", ""), mdwPrev.Rollup.OverallGrade);
+                    Assert.AreEqual(exp.Int("previewScore", -1), mdwPrev.Rollup.OverallScore);
+                    Assert.AreEqual(exp.Bool("readyToStage", false), mdwPrev.ReadyToStage);
+
+                    mdwFleet.Add(new TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput
+                    {
+                        Id = tc.Str("slug", ""),
+                        ManifestDoc = mdwManDoc,
+                        EnvelopeDoc = mdwEnvDoc,
+                        ScriptSource = mdwScriptSource,
+                    });
+                }
+
+                var combinedFleet = TacSimMindEnvelopeModel.AuditMindDoctrineFleetMatrix(mdwFleet);
+                Assert.AreEqual(mdwSec.Str("expectedCombinedFleetSummary", ""), combinedFleet.Summary);
+                Assert.AreEqual(mdwSec.Int("expectedCombinedFleetScore", -1), combinedFleet.FleetScore);
+                Assert.AreEqual(mdwSec.Str("expectedCombinedFleetGrade", ""), combinedFleet.Grade);
+                Assert.AreEqual(mdwSec.Int("expectedCombinedCoveredClasses", -1), combinedFleet.CoveredClassCount);
+            }
         }
     }
 }

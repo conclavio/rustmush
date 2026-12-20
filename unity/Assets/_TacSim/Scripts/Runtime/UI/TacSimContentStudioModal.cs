@@ -903,6 +903,19 @@ namespace TacSim.UI
                 groundResolutionCm));
         }
 
+        public void CreateNewMindDoctrineFromWizard(
+            string slug = "iron_picket",
+            string label = "Iron Picket",
+            string archetype = "skirmish_picket",
+            string publisher = "house")
+        {
+            ApplyWizardResult(TacSimContentWizardModel.BuildNewMindDoctrineDraft(
+                slug,
+                label,
+                archetype,
+                publisher));
+        }
+
         public void CreateNewLookFromWizard(
             string slug = "vanguard_tank",
             string label = "Vanguard Tank",
