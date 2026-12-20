@@ -3,7 +3,7 @@
 // resolves to a real, reachable room (and that the berth gallery carries `port.dock`).
 import type { JsonValue } from "../proto";
 import type { CatalogData, PortCatalogEntry } from "./store";
-import type { StationBlueprint } from "./station-layout-editor";
+import { extractStationBlueprint, type StationBlueprint } from "./station-layout-editor";
 
 export type PortBindingFindingCode =
   | "MISSING_BERTH_GALLERY_ROOM"
@@ -390,4 +390,362 @@ export function repairStationPortBindings(
   }
 
   return { doc: fixedCount > 0 ? (cloned as JsonValue) : doc, fixedCount };
+}
+
+export type StationPortAccessGrade = "A" | "B" | "C" | "D" | "F";
+
+export interface StationPortAccessReadinessReport {
+  audit: StationPortBindingReport;
+  matchedPort: boolean;
+  berthStartRoomId: string;
+  dockMarkerRoomIds: string[];
+  extraDockMarkerRoomIds: string[];
+  galleryReachableFromArrivals: boolean;
+  missingRoleNames: string[];
+  unreachableFromBerthRoles: string[];
+  maxHopsFromBerth: number;
+  avgHopsFromBerth: number;
+  farthestRole: string;
+  crossDeckRoleCount: number;
+  sharedRoleRoomIds: string[];
+  crossDeckDoorExitIds: string[];
+  readinessScore: number;
+  readinessGrade: StationPortAccessGrade;
+  needsOptimization: boolean;
+}
+
+export interface StationPortAccessOptimizeResult {
+  doc: JsonValue;
+  optimized: boolean;
+  baseBindingFixes: number;
+  extraDockMarkersStripped: number;
+  galleryLinksAdded: number;
+  crossDeckPortalsFixed: number;
+  totalFixes: number;
+  scoreBefore: number;
+  scoreAfter: number;
+  summary: string;
+}
+
+const VERTICAL_PORTAL_MODES = new Set(["stair", "ramp", "ladder", "hatch"]);
+
+function cmpOrdinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function round1(val: number): number {
+  return Math.round(val * 10) / 10;
+}
+
+function gradeForAccessScore(score: number): StationPortAccessGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+function computeHopDistances(
+  blueprint: StationBlueprint,
+  startRoomId: string,
+): Map<string, number> {
+  const adj = new Map<string, Set<string>>();
+  for (const rm of blueprint.rooms) adj.set(rm.id, new Set<string>());
+  for (const ex of blueprint.exits) {
+    const from = stripPackPrefix(ex.from, blueprint.packId);
+    const to = stripPackPrefix(ex.to, blueprint.packId);
+    adj.get(from)?.add(to);
+    if (ex.names.length >= 2) adj.get(to)?.add(from);
+  }
+  const dist = new Map<string, number>();
+  if (!startRoomId || !adj.has(startRoomId)) return dist;
+  dist.set(startRoomId, 0);
+  const queue = [startRoomId];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const curD = dist.get(cur)!;
+    const nexts = Array.from(adj.get(cur) ?? []).sort(cmpOrdinal);
+    for (const nxt of nexts) {
+      if (!dist.has(nxt)) {
+        dist.set(nxt, curD + 1);
+        queue.push(nxt);
+      }
+    }
+  }
+  return dist;
+}
+
+export function analyzeStationPortAccessReadiness(
+  blueprint: StationBlueprint | null,
+  catalog: CatalogData | null,
+): StationPortAccessReadinessReport {
+  const audit = auditStationPortBindings(blueprint, catalog);
+  if (!blueprint || !audit.matchedPortId) {
+    return {
+      audit,
+      matchedPort: false,
+      berthStartRoomId: "",
+      dockMarkerRoomIds: [],
+      extraDockMarkerRoomIds: [],
+      galleryReachableFromArrivals: true,
+      missingRoleNames: [],
+      unreachableFromBerthRoles: [],
+      maxHopsFromBerth: 0,
+      avgHopsFromBerth: 0,
+      farthestRole: "",
+      crossDeckRoleCount: 0,
+      sharedRoleRoomIds: [],
+      crossDeckDoorExitIds: [],
+      readinessScore: 100,
+      readinessGrade: "A",
+      needsOptimization: false,
+    };
+  }
+
+  const roomById = new Map(blueprint.rooms.map((r) => [r.id, r]));
+  const dockMarkerRoomIds = blueprint.rooms
+    .filter((r) => r.markers.includes("port.dock"))
+    .map((r) => r.id)
+    .sort(cmpOrdinal);
+
+  const extraDockMarkerRoomIds = audit.galleryRoomId
+    ? dockMarkerRoomIds.filter((id) => id !== audit.galleryRoomId)
+    : dockMarkerRoomIds.length > 1
+      ? dockMarkerRoomIds.slice(1)
+      : [];
+
+  const arrivalsRow = audit.roles.find((r) => r.role === "arrivals" && r.exists);
+  const arrivalsRoomId = arrivalsRow?.roomId ?? "";
+
+  const berthStartRoomId =
+    audit.galleryRoomId && roomById.has(audit.galleryRoomId)
+      ? audit.galleryRoomId
+      : dockMarkerRoomIds[0] ??
+        arrivalsRoomId ??
+        blueprint.rooms[0]?.id ??
+        "";
+  const berthRoom = berthStartRoomId ? (roomById.get(berthStartRoomId) ?? null) : null;
+  const distFromBerth = computeHopDistances(blueprint, berthStartRoomId);
+
+  let galleryReachableFromArrivals = true;
+  if (
+    audit.galleryRoomId &&
+    roomById.has(audit.galleryRoomId) &&
+    arrivalsRoomId &&
+    roomById.has(arrivalsRoomId) &&
+    audit.galleryRoomId !== arrivalsRoomId
+  ) {
+    const fromArrivals = computeReachableRooms(blueprint, arrivalsRoomId);
+    galleryReachableFromArrivals =
+      distFromBerth.has(arrivalsRoomId) && fromArrivals.has(audit.galleryRoomId);
+  }
+
+  const rolesSorted = [...audit.roles].sort((a, b) => cmpOrdinal(a.role, b.role));
+  const missingRoleNames: string[] = [];
+  const unreachableFromBerthRoles: string[] = [];
+  const roleCountByRoom = new Map<string, number>();
+
+  let maxHopsFromBerth = 0;
+  let farthestRole = "";
+  let sumHops = 0;
+  let reachablePublicCount = 0;
+  let crossDeckRoleCount = 0;
+
+  for (const r of rolesSorted) {
+    if (!r.exists) {
+      missingRoleNames.push(r.role);
+      continue;
+    }
+    roleCountByRoom.set(r.roomId, (roleCountByRoom.get(r.roomId) ?? 0) + 1);
+    if (berthRoom && r.deckIndex !== berthRoom.floorIndex) crossDeckRoleCount++;
+
+    if (!r.isStaffOnly) {
+      const hops = distFromBerth.get(r.roomId);
+      if (hops === undefined) {
+        unreachableFromBerthRoles.push(r.role);
+      } else {
+        sumHops += hops;
+        reachablePublicCount++;
+        if (hops > maxHopsFromBerth) {
+          maxHopsFromBerth = hops;
+          farthestRole = r.role;
+        }
+      }
+    }
+  }
+
+  const avgHopsFromBerth =
+    reachablePublicCount > 0 ? round1(sumHops / reachablePublicCount) : 0;
+
+  const sharedRoleRoomIds: string[] = [];
+  for (const [rid, cnt] of roleCountByRoom.entries()) {
+    if (cnt > 1) sharedRoleRoomIds.push(rid);
+  }
+  sharedRoleRoomIds.sort(cmpOrdinal);
+
+  const crossDeckDoorExitIds: string[] = [];
+  for (const ex of blueprint.exits) {
+    const fromRoom = roomById.get(stripPackPrefix(ex.from, blueprint.packId));
+    const toRoom = roomById.get(stripPackPrefix(ex.to, blueprint.packId));
+    if (!fromRoom || !toRoom || fromRoom.floorIndex === toRoom.floorIndex) continue;
+    const mode = (ex.portalMode || "door").trim().toLowerCase();
+    if (!VERTICAL_PORTAL_MODES.has(mode)) {
+      crossDeckDoorExitIds.push(ex.id);
+    }
+  }
+  crossDeckDoorExitIds.sort(cmpOrdinal);
+
+  let penalty = 0;
+  penalty += Math.min(54, audit.errorCount * 18);
+  penalty += Math.min(24, audit.warningCount * 8);
+  if (!galleryReachableFromArrivals) penalty += 14;
+  penalty += Math.min(16, extraDockMarkerRoomIds.length * 8);
+  penalty += Math.min(12, crossDeckDoorExitIds.length * 6);
+
+  const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
+  const readinessGrade = gradeForAccessScore(readinessScore);
+  const needsOptimization =
+    audit.errorCount > 0 ||
+    audit.warningCount > 0 ||
+    !galleryReachableFromArrivals ||
+    extraDockMarkerRoomIds.length > 0 ||
+    crossDeckDoorExitIds.length > 0;
+
+  return {
+    audit,
+    matchedPort: true,
+    berthStartRoomId,
+    dockMarkerRoomIds,
+    extraDockMarkerRoomIds,
+    galleryReachableFromArrivals,
+    missingRoleNames,
+    unreachableFromBerthRoles,
+    maxHopsFromBerth,
+    avgHopsFromBerth,
+    farthestRole,
+    crossDeckRoleCount,
+    sharedRoleRoomIds,
+    crossDeckDoorExitIds,
+    readinessScore,
+    readinessGrade,
+    needsOptimization,
+  };
+}
+
+export function optimizeStationPortAccess(
+  doc: JsonValue,
+  blueprint: StationBlueprint | null,
+  catalog: CatalogData | null,
+): StationPortAccessOptimizeResult {
+  const before = analyzeStationPortAccessReadiness(blueprint, catalog);
+  const noop = (summary: string): StationPortAccessOptimizeResult => ({
+    doc,
+    optimized: false,
+    baseBindingFixes: 0,
+    extraDockMarkersStripped: 0,
+    galleryLinksAdded: 0,
+    crossDeckPortalsFixed: 0,
+    totalFixes: 0,
+    scoreBefore: before.readinessScore,
+    scoreAfter: before.readinessScore,
+    summary,
+  });
+
+  if (!blueprint || !before.matchedPort || !before.needsOptimization) {
+    return noop("Station port roles, berth gallery access, and cross-deck portals are already optimal.");
+  }
+
+  // Stage 1: scaffold missing gallery/role rooms, tag dock marker, link unreachable public roles.
+  const baseRes = repairStationPortBindings(doc, blueprint, catalog);
+  const baseBindingFixes = baseRes.fixedCount;
+  const cloned = JSON.parse(
+    JSON.stringify(baseBindingFixes > 0 ? baseRes.doc : doc),
+  ) as Record<string, unknown>;
+  const entries = asRecord(cloned.entries);
+  if (!entries) return noop("Station document has no entries object.");
+
+  let extraDockMarkersStripped = 0;
+  let galleryLinksAdded = 0;
+  let crossDeckPortalsFixed = 0;
+
+  const midBp = extractStationBlueprint(cloned as JsonValue);
+  const mid = analyzeStationPortAccessReadiness(midBp, catalog);
+
+  // Stage 2: strip stray port.dock markers from non-gallery rooms.
+  for (const roomId of mid.extraDockMarkerRoomIds) {
+    const rEntry = asRecord(entries[roomId]);
+    const rDef = asRecord(rEntry?.def);
+    if (!rDef || !Array.isArray(rDef.markers)) continue;
+    const filtered = rDef.markers.filter((m) => String(m) !== "port.dock");
+    if (filtered.length !== rDef.markers.length) {
+      if (filtered.length === 0) delete rDef.markers;
+      else rDef.markers = filtered;
+      extraDockMarkersStripped++;
+    }
+  }
+
+  // Stage 3: connect isolated berth gallery to arrivals.
+  if (!mid.galleryReachableFromArrivals && midBp) {
+    const galleryId = mid.audit.galleryRoomId;
+    const arrivalsId = mid.audit.roles.find((r) => r.role === "arrivals" && r.exists)?.roomId ?? "";
+    const roomById = new Map(midBp.rooms.map((r) => [r.id, r]));
+    const gRoom = galleryId ? roomById.get(galleryId) : undefined;
+    const aRoom = arrivalsId ? roomById.get(arrivalsId) : undefined;
+    if (gRoom && aRoom && galleryId !== arrivalsId) {
+      let exitId = "exit.auto_berth_access";
+      let suffix = 2;
+      while (entries[exitId]) exitId = `exit.auto_berth_access_${suffix++}`;
+      const mode = gRoom.floorIndex !== aRoom.floorIndex ? "stair" : "door";
+      entries[exitId] = {
+        kind: "exit",
+        def: {
+          from: galleryId,
+          to: arrivalsId,
+          names: [`${aRoom.name};arrivals`, `${gRoom.name};berth`],
+          portal: { mode },
+        },
+      };
+      galleryLinksAdded++;
+    }
+  }
+
+  // Stage 4: upgrade cross-deck horizontal portals (door/gate/open) to canonical vertical "stair".
+  const preStage4Bp = extractStationBlueprint(cloned as JsonValue);
+  const preStage4 = analyzeStationPortAccessReadiness(preStage4Bp, catalog);
+  for (const exitId of preStage4.crossDeckDoorExitIds) {
+    const exEntry = asRecord(entries[exitId]);
+    const exDef = asRecord(exEntry?.def);
+    if (!exDef) continue;
+    const portal = asRecord(exDef.portal) ?? {};
+    portal.mode = "stair";
+    exDef.portal = portal;
+    crossDeckPortalsFixed++;
+  }
+
+  const totalFixes =
+    baseBindingFixes + extraDockMarkersStripped + galleryLinksAdded + crossDeckPortalsFixed;
+  if (totalFixes === 0) {
+    return noop("No automated station port access repairs were applicable.");
+  }
+
+  const afterBp = extractStationBlueprint(cloned as JsonValue);
+  const after = analyzeStationPortAccessReadiness(afterBp, catalog);
+  const parts: string[] = [];
+  if (baseBindingFixes > 0) parts.push(`${baseBindingFixes} role/dock binding(s) fixed`);
+  if (extraDockMarkersStripped > 0) parts.push(`${extraDockMarkersStripped} stray port.dock marker(s) stripped`);
+  if (galleryLinksAdded > 0) parts.push(`${galleryLinksAdded} berth access link(s) added`);
+  if (crossDeckPortalsFixed > 0) parts.push(`${crossDeckPortalsFixed} cross-deck portal(s) upgraded to stair`);
+
+  return {
+    doc: cloned as JsonValue,
+    optimized: true,
+    baseBindingFixes,
+    extraDockMarkersStripped,
+    galleryLinksAdded,
+    crossDeckPortalsFixed,
+    totalFixes,
+    scoreBefore: before.readinessScore,
+    scoreAfter: after.readinessScore,
+    summary: `Optimized port access (${totalFixes} fix(es): ${parts.join(", ")}) — port readiness ${before.readinessScore}% -> ${after.readinessScore}%.`,
+  };
 }

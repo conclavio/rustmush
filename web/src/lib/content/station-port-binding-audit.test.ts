@@ -3,7 +3,9 @@ import type { JsonValue } from "../proto";
 import { emptyCatalog } from "./store";
 import { extractStationBlueprint } from "./station-layout-editor";
 import {
+  analyzeStationPortAccessReadiness,
   auditStationPortBindings,
+  optimizeStationPortAccess,
   repairStationPortBindings,
 } from "./station-port-binding-audit";
 
@@ -209,5 +211,74 @@ describe("auditStationPortBindings & repairStationPortBindings", () => {
     expect(afterEmpty.errorCount).toBe(0);
     expect(afterEmpty.unreachableRoles).toBe(0);
     expect(afterEmpty.bindingScore).toBe(100);
+  });
+
+  it("detects shared role rooms, strips extra port.dock markers when no gallery is set, and optimizes idempotently", () => {
+    const cat = emptyCatalog();
+    cat.ports = [
+      {
+        id: "compact_port",
+        venue: "Compact Outpost",
+        location: "compact_outpost",
+        area: "neighborhood.compact_outpost",
+        gallery: "",
+        rooms: {
+          arrivals: "neighborhood.compact_outpost.room.hub",
+          exchange: "neighborhood.compact_outpost.room.hub",
+        },
+        orgs: [],
+        vendors: [],
+      },
+    ];
+    const doc: JsonValue = {
+      manifest: { id: "neighborhood.compact_outpost", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": {
+          kind: "structure",
+          def: { floors: [{ index: 1, name: "Deck 1", z_offset_m: 0, height_m: 4 }] },
+        },
+        "room.a_dock": {
+          kind: "room",
+          def: {
+            name: "Dock A",
+            markers: ["port.dock"],
+            surface: { floor: ["structure.hub", 1] },
+            footprint: { rect: [[0, 0], [15, 15]] },
+          },
+        },
+        "room.hub": {
+          kind: "room",
+          def: {
+            name: "Main Hub",
+            markers: ["port.dock"],
+            surface: { floor: ["structure.hub", 1] },
+            footprint: { rect: [[20, 0], [35, 15]] },
+          },
+        },
+        "exit.ab": {
+          kind: "exit",
+          def: { from: "room.a_dock", to: "room.hub", names: ["Hub;h", "Dock;d"] },
+        },
+      },
+    };
+    const bp = extractStationBlueprint(doc)!;
+    const before = analyzeStationPortAccessReadiness(bp, cat);
+    expect(before.sharedRoleRoomIds).toEqual(["room.hub"]);
+    expect(before.extraDockMarkerRoomIds).toEqual(["room.hub"]);
+    expect(before.needsOptimization).toBe(true);
+
+    const opt = optimizeStationPortAccess(doc, bp, cat);
+    expect(opt.optimized).toBe(true);
+    expect(opt.extraDockMarkersStripped).toBe(1);
+
+    const afterBp = extractStationBlueprint(opt.doc)!;
+    const after = analyzeStationPortAccessReadiness(afterBp, cat);
+    expect(after.extraDockMarkerRoomIds).toEqual([]);
+    expect(after.readinessScore).toBe(100);
+    expect(after.readinessGrade).toBe("A");
+
+    const second = optimizeStationPortAccess(opt.doc, afterBp, cat);
+    expect(second.optimized).toBe(false);
+    expect(second.doc).toBe(opt.doc);
   });
 });

@@ -2693,5 +2693,60 @@
       "resilienceGradeAfter": "A",
       "secondRunHealed": false
     }
+  },
+  "stationPortAccessReadinessAndOptimizer": {
+    "beforeOptimize": {
+      "errorCount": 3,
+      "warningCount": 0,
+      "missingRoles": 2,
+      "boundRoles": 2,
+      "dockMarkerRoomIds": [
+        "room.c03_arrivals"
+      ],
+      "extraDockMarkerRoomIds": [
+        "room.c03_arrivals"
+      ],
+      "berthStartRoomId": "room.c01_berth_gallery",
+      "galleryReachableFromArrivals": false,
+      "missingRoleNames": [
+        "exchange",
+        "spine"
+      ],
+      "unreachableFromBerthRoles": [
+        "arrivals",
+        "dockmaster"
+      ],
+      "maxHopsFromBerth": 0,
+      "avgHopsFromBerth": 0.0,
+      "farthestRole": "",
+      "crossDeckRoleCount": 1,
+      "crossDeckDoorExitIds": [
+        "exit.freight"
+      ],
+      "readinessScore": 18,
+      "readinessGrade": "F"
+    },
+    "afterOptimize": {
+      "baseBindingFixes": 3,
+      "extraDockMarkersStripped": 1,
+      "galleryLinksAdded": 1,
+      "crossDeckPortalsFixed": 2,
+      "totalFixes": 7,
+      "dockMarkerRoomIdsAfter": [
+        "room.c01_berth_gallery"
+      ],
+      "extraDockMarkerCountAfter": 0,
+      "galleryReachableFromArrivalsAfter": true,
+      "maxHopsFromBerthAfter": 2,
+      "avgHopsFromBerthAfter": 1.7,
+      "farthestRoleAfter": "dockmaster",
+      "crossDeckRoleCountAfter": 2,
+      "crossDeckDoorExitCountAfter": 0,
+      "errorCountAfter": 0,
+      "warningCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "readinessGradeAfter": "A",
+      "secondRunOptimized": false
+    }
   }
 }

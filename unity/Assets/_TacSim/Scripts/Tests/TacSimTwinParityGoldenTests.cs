@@ -4737,6 +4737,129 @@ namespace TacSim.Tests
                 TacSimShipInteriorAuditModel.HealInteriorFull(siHealedDoc, out var siHeal2);
                 Assert.AreEqual(siExpA.Bool("secondRunHealed", true), siHeal2.Healed);
             }
+
+            // Station Port-Binding & Berth Access Readiness Auditor + Cross-Deck Optimizer (engine #77)
+            {
+                var paSec = fx["stationPortAccessReadinessAndOptimizer"];
+                var paCat = ContentStudioCatalog.Empty();
+                var paPort = new StudioPortEntry
+                {
+                    Id = "ceres_port",
+                    Venue = "Ceres Freeport",
+                    Location = "ceres_freeport",
+                    Area = "neighborhood.ceres_freeport",
+                    Gallery = "neighborhood.ceres_freeport.room.c01_berth_gallery",
+                };
+                paPort.Rooms["arrivals"] = "neighborhood.ceres_freeport.room.c03_arrivals";
+                paPort.Rooms["exchange"] = "neighborhood.ceres_freeport.room.c07_exchange";
+                paPort.Rooms["dockmaster"] = "neighborhood.ceres_freeport.room.c14_dockmaster";
+                paPort.Rooms["spine"] = "neighborhood.ceres_freeport.room.c15_maintenance";
+                paPort.Vendors.Add("freeport_exchange");
+                paPort.Vendors.Add("occator");
+                paCat.Ports.Add(paPort);
+
+                var dirtyPortStation = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
+                    ""entries"": {
+                        ""structure.hub"": {
+                            ""kind"": ""structure"",
+                            ""def"": {
+                                ""name"": ""Ceres Hub"",
+                                ""floors"": [
+                                    { ""index"": 0, ""name"": ""Freight Deck"", ""z_offset_m"": 0, ""height_m"": 4 },
+                                    { ""index"": 1, ""name"": ""Public Deck"", ""z_offset_m"": 4, ""height_m"": 4 }
+                                ]
+                            }
+                        },
+                        ""room.c01_berth_gallery"": {
+                            ""kind"": ""room"",
+                            ""def"": {
+                                ""name"": ""Berth Gallery"", ""short_desc"": ""Gallery."", ""desc"": ""Berth gallery overlooking dock slips."",
+                                ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[0, 0], [20, 20]] }
+                            }
+                        },
+                        ""room.c03_arrivals"": {
+                            ""kind"": ""room"",
+                            ""def"": {
+                                ""name"": ""Arrivals"", ""short_desc"": ""Arrivals."", ""desc"": ""Main arrivals hall."",
+                                ""markers"": [""port.dock""],
+                                ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[25, 0], [45, 20]] }
+                            }
+                        },
+                        ""room.c14_dockmaster"": {
+                            ""kind"": ""room"",
+                            ""def"": {
+                                ""name"": ""Dockmaster Office"", ""short_desc"": ""Dockmaster."", ""desc"": ""Freight berth control office."",
+                                ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[25, 0], [45, 20]] }
+                            }
+                        },
+                        ""exit.freight"": {
+                            ""kind"": ""exit"",
+                            ""def"": {
+                                ""from"": ""room.c03_arrivals"", ""to"": ""room.c14_dockmaster"",
+                                ""names"": [""Freight <D>;down"", ""Arrivals <U>;up""],
+                                ""portal"": { ""mode"": ""door"" }
+                            }
+                        }
+                    }
+                }");
+
+                void AssertPaList(JsonNode arrNode, List<string> actual)
+                {
+                    var arr = arrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actual.Count);
+                    for (int i = 0; i < arr.Count; i++)
+                        Assert.AreEqual(arr[i].AsString(""), actual[i]);
+                }
+
+                var paBpBefore = TacSimStationLayoutModel.ParseBlueprint(dirtyPortStation);
+                var paBefore = TacSimStationPortBindingAuditModel.AnalyzeAccessReadiness(paBpBefore, paCat);
+                var paExpB = paSec["beforeOptimize"];
+                Assert.AreEqual(paExpB.Int("errorCount", -1), paBefore.Audit.ErrorCount);
+                Assert.AreEqual(paExpB.Int("warningCount", -1), paBefore.Audit.WarningCount);
+                Assert.AreEqual(paExpB.Int("missingRoles", -1), paBefore.Audit.MissingRoles);
+                Assert.AreEqual(paExpB.Int("boundRoles", -1), paBefore.Audit.BoundRoles);
+                AssertPaList(paExpB["dockMarkerRoomIds"], paBefore.DockMarkerRoomIds);
+                AssertPaList(paExpB["extraDockMarkerRoomIds"], paBefore.ExtraDockMarkerRoomIds);
+                Assert.AreEqual(paExpB.Str("berthStartRoomId", ""), paBefore.BerthStartRoomId);
+                Assert.AreEqual(paExpB.Bool("galleryReachableFromArrivals", true), paBefore.GalleryReachableFromArrivals);
+                AssertPaList(paExpB["missingRoleNames"], paBefore.MissingRoleNames);
+                AssertPaList(paExpB["unreachableFromBerthRoles"], paBefore.UnreachableFromBerthRoles);
+                Assert.AreEqual(paExpB.Int("maxHopsFromBerth", -1), paBefore.MaxHopsFromBerth);
+                Assert.AreEqual(paExpB.Double("avgHopsFromBerth", -1), paBefore.AvgHopsFromBerth, 0.01);
+                Assert.AreEqual(paExpB.Str("farthestRole", "x"), paBefore.FarthestRole);
+                Assert.AreEqual(paExpB.Int("crossDeckRoleCount", -1), paBefore.CrossDeckRoleCount);
+                AssertPaList(paExpB["crossDeckDoorExitIds"], paBefore.CrossDeckDoorExitIds);
+                Assert.AreEqual(paExpB.Int("readinessScore", -1), paBefore.ReadinessScore);
+                Assert.AreEqual(paExpB.Str("readinessGrade", ""), paBefore.ReadinessGrade);
+
+                var paOptDoc = TacSimStationPortBindingAuditModel.OptimizePortAccess(dirtyPortStation, paBpBefore, paCat, out var paOpt);
+                var paExpA = paSec["afterOptimize"];
+                Assert.IsTrue(paOpt.Optimized);
+                Assert.AreEqual(paExpA.Int("baseBindingFixes", -1), paOpt.BaseBindingFixes);
+                Assert.AreEqual(paExpA.Int("extraDockMarkersStripped", -1), paOpt.ExtraDockMarkersStripped);
+                Assert.AreEqual(paExpA.Int("galleryLinksAdded", -1), paOpt.GalleryLinksAdded);
+                Assert.AreEqual(paExpA.Int("crossDeckPortalsFixed", -1), paOpt.CrossDeckPortalsFixed);
+                Assert.AreEqual(paExpA.Int("totalFixes", -1), paOpt.TotalFixes);
+
+                var paBpAfter = TacSimStationLayoutModel.ParseBlueprint(paOptDoc);
+                var paAfter = TacSimStationPortBindingAuditModel.AnalyzeAccessReadiness(paBpAfter, paCat);
+                AssertPaList(paExpA["dockMarkerRoomIdsAfter"], paAfter.DockMarkerRoomIds);
+                Assert.AreEqual(paExpA.Int("extraDockMarkerCountAfter", -1), paAfter.ExtraDockMarkerRoomIds.Count);
+                Assert.AreEqual(paExpA.Bool("galleryReachableFromArrivalsAfter", false), paAfter.GalleryReachableFromArrivals);
+                Assert.AreEqual(paExpA.Int("maxHopsFromBerthAfter", -1), paAfter.MaxHopsFromBerth);
+                Assert.AreEqual(paExpA.Double("avgHopsFromBerthAfter", -1), paAfter.AvgHopsFromBerth, 0.01);
+                Assert.AreEqual(paExpA.Str("farthestRoleAfter", ""), paAfter.FarthestRole);
+                Assert.AreEqual(paExpA.Int("crossDeckRoleCountAfter", -1), paAfter.CrossDeckRoleCount);
+                Assert.AreEqual(paExpA.Int("crossDeckDoorExitCountAfter", -1), paAfter.CrossDeckDoorExitIds.Count);
+                Assert.AreEqual(paExpA.Int("errorCountAfter", -1), paAfter.Audit.ErrorCount);
+                Assert.AreEqual(paExpA.Int("warningCountAfter", -1), paAfter.Audit.WarningCount);
+                Assert.AreEqual(paExpA.Int("readinessScoreAfter", -1), paAfter.ReadinessScore);
+                Assert.AreEqual(paExpA.Str("readinessGradeAfter", ""), paAfter.ReadinessGrade);
+
+                TacSimStationPortBindingAuditModel.OptimizePortAccess(paOptDoc, paBpAfter, paCat, out var paOpt2);
+                Assert.AreEqual(paExpA.Bool("secondRunOptimized", true), paOpt2.Optimized);
+            }
         }
     }
 }

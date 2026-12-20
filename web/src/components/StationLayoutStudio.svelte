@@ -82,8 +82,10 @@
     type StationDetailReadinessReport,
   } from "$lib/content/station-detail-audit";
   import {
-    auditStationPortBindings,
+    analyzeStationPortAccessReadiness,
+    optimizeStationPortAccess,
     repairStationPortBindings,
+    type StationPortAccessReadinessReport,
     type StationPortBindingReport,
   } from "$lib/content/station-port-binding-audit";
 
@@ -183,9 +185,10 @@
     analyzeStationDetailReadiness(blueprint),
   );
   const detailAudit = $derived<StationDetailAuditReport>(detailReadiness.audit);
-  const portBindingAudit = $derived<StationPortBindingReport>(
-    auditStationPortBindings(blueprint, catalog),
+  const portAccessReadiness = $derived<StationPortAccessReadinessReport>(
+    analyzeStationPortAccessReadiness(blueprint, catalog),
   );
+  const portBindingAudit = $derived<StationPortBindingReport>(portAccessReadiness.audit);
   const overlays = $derived<StationOverlays | null>(
     blueprint ? buildStationOverlays(blueprint, catalog, castDoc, laneDoc) : null,
   );
@@ -1502,27 +1505,62 @@
           <strong>
             Port Role &amp; Berth Gallery Bindings: {portBindingAudit.matchedPortVenue} ({portBindingAudit.boundRoles}/{portBindingAudit.totalRoles} roles · {portBindingAudit.vendorCount} vendors · Dock {portBindingAudit.galleryHasDockMarker ? "tagged" : "missing"})
           </strong>
-          {#if portBindingAudit.findings.length > 0 && documentJson && blueprint}
-            <button
-              type="button"
-              class="walk-fix-btn"
-              onclick={() => {
-                if (!documentJson || !blueprint) return;
-                const { doc: fixed, fixedCount } = repairStationPortBindings(
-                  documentJson,
-                  blueprint,
-                  catalog,
-                );
-                if (fixedCount > 0) {
-                  onChange(fixed);
-                  onStatus?.(
-                    `Repaired ${fixedCount} port role / berth gallery binding(s) for ${portBindingAudit.matchedPortId}.`,
+          <div class="btn-row">
+            {#if portAccessReadiness.needsOptimization && documentJson && blueprint}
+              <button
+                type="button"
+                class="walk-fix-btn"
+                data-testid="station-optimize-port-access-btn"
+                onclick={() => {
+                  if (!documentJson || !blueprint) return;
+                  const res = optimizeStationPortAccess(documentJson, blueprint, catalog);
+                  if (res.optimized) {
+                    onChange(res.doc);
+                    onStatus?.(res.summary);
+                  }
+                }}
+              >
+                Optimize Port Access
+              </button>
+            {/if}
+            {#if portBindingAudit.findings.length > 0 && documentJson && blueprint}
+              <button
+                type="button"
+                class="walk-fix-btn"
+                onclick={() => {
+                  if (!documentJson || !blueprint) return;
+                  const { doc: fixed, fixedCount } = repairStationPortBindings(
+                    documentJson,
+                    blueprint,
+                    catalog,
                   );
-                }
-              }}
-            >
-              Repair Port Bindings ({portBindingAudit.findings.length})
-            </button>
+                  if (fixedCount > 0) {
+                    onChange(fixed);
+                    onStatus?.(
+                      `Repaired ${fixedCount} port role / berth gallery binding(s) for ${portBindingAudit.matchedPortId}.`,
+                    );
+                  }
+                }}
+              >
+                Repair Port Bindings ({portBindingAudit.findings.length})
+              </button>
+            {/if}
+          </div>
+        </div>
+        <div class="hint" data-testid="station-port-access-readiness-bar">
+          Port Access {portAccessReadiness.readinessGrade} ({portAccessReadiness.readinessScore}%) ·
+          Berth Hops: max {portAccessReadiness.maxHopsFromBerth} (avg {portAccessReadiness.avgHopsFromBerth})
+          {#if portAccessReadiness.farthestRole}
+            · Farthest: {portAccessReadiness.farthestRole}
+          {/if}
+          {#if !portAccessReadiness.galleryReachableFromArrivals}
+            · Gallery Disconnected
+          {/if}
+          {#if portAccessReadiness.extraDockMarkerRoomIds.length > 0}
+            · Extra Docks: {portAccessReadiness.extraDockMarkerRoomIds.join(", ")}
+          {/if}
+          {#if portAccessReadiness.crossDeckDoorExitIds.length > 0}
+            · Cross-Deck Doors: {portAccessReadiness.crossDeckDoorExitIds.length}
           {/if}
         </div>
         {#if portBindingAudit.findings.length === 0}

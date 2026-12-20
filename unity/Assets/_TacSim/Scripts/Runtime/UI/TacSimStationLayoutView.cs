@@ -75,6 +75,7 @@ namespace TacSim.UI
         public StudioStationDetailAuditReport LastDetailAuditReport { get; private set; }
         public TacSimStationDetailAuditModel.StudioStationDetailReadinessReport LastDetailReadinessReport { get; private set; }
         public StudioStationPortBindingReport LastPortBindingReport { get; private set; }
+        public TacSimStationPortBindingAuditModel.StudioStationPortAccessReadinessReport LastPortAccessReadiness { get; private set; }
         public bool OccupancyHeatmapMode { get; set; }
         public bool WalkabilityOverlayMode { get; set; }
         public bool HasFocusedInput =>
@@ -906,12 +907,13 @@ namespace TacSim.UI
             LastProseLintReport = TacSimStationProseLinterModel.LintStationProse(_blueprint);
             LastDetailReadinessReport = TacSimStationDetailAuditModel.AnalyzeReadiness(_blueprint);
             LastDetailAuditReport = LastDetailReadinessReport.Audit;
-            LastPortBindingReport = TacSimStationPortBindingAuditModel.Audit(_blueprint, _catalog);
+            LastPortAccessReadiness = TacSimStationPortBindingAuditModel.AnalyzeAccessReadiness(_blueprint, _catalog);
+            LastPortBindingReport = LastPortAccessReadiness.Audit;
             if (_diagText != null)
             {
                 if (LastOccupancyReport == null) LastOccupancyReport = TacSimStationOccupancyModel.Analyze(_blueprint, _catalog);
                 string portPart = !string.IsNullOrEmpty(LastPortBindingReport.MatchedPortId)
-                    ? $"  |  Port Roles {LastPortBindingReport.BindingScore}% ({LastPortBindingReport.BoundRoles}/{LastPortBindingReport.TotalRoles})"
+                    ? $"  |  Port Roles {LastPortBindingReport.BindingScore}% ({LastPortBindingReport.BoundRoles}/{LastPortBindingReport.TotalRoles}, Access {LastPortAccessReadiness.ReadinessGrade} {LastPortAccessReadiness.ReadinessScore}%, max {LastPortAccessReadiness.MaxHopsFromBerth} berth hops)"
                     : string.Empty;
                 string evacPart = $"  |  Evac {LastEvacuationReport.SafetyGrade} ({LastEvacuationReport.SafetyScore}%, max {LastEvacuationReport.MaxEvacuationS.ToString("0.#", CultureInfo.InvariantCulture)}s, {LastEvacuationReport.TrappedRoomIds.Count} trapped)";
                 string resiliencePart = $"  |  Resilience {LastStructuralResilience.ResilienceGrade} ({LastStructuralResilience.ResilienceScore}%, {LastStructuralResilience.ArticulationPoints.Count} chokes, {LastStructuralResilience.BridgeCorridors.Count} bridges)";
@@ -1003,6 +1005,20 @@ namespace TacSim.UI
             if (fixedCount > 0)
                 _onCommitDoc?.Invoke(updated, $"Repaired {fixedCount} port role / berth gallery binding(s).");
             return fixedCount;
+        }
+
+        public TacSimStationPortBindingAuditModel.StudioStationPortAccessOptimizeResult TriggerOptimizePortAccess()
+        {
+            if (_doc == null || _blueprint == null)
+            {
+                return new TacSimStationPortBindingAuditModel.StudioStationPortAccessOptimizeResult
+                {
+                    Summary = "No active station blueprint to optimize.",
+                };
+            }
+            var updated = TacSimStationPortBindingAuditModel.OptimizePortAccess(_doc, _blueprint, _catalog, out var res);
+            if (res.Optimized) _onCommitDoc?.Invoke(updated, res.Summary);
+            return res;
         }
 
         public StudioWingStampResult TriggerStampWing(string kind = "market_wing")
