@@ -31328,6 +31328,53 @@ namespace TacSim.UI
             plan.Rules.Add(new HullMassBudgetPartitionRuleRow { Id = "build_loss_scrap_recovery_rounding_and_yard_margin_basis", Label = "3% Assembly Loss, 60% Scrap Recovery, Conservative Rounding & 25% Yard Margin", ValueText = "30‰ (3%) build loss · 600‰ (60%) scrap alloys · repair rounds UP, scrap rounds DOWN · 68.75 cr/WU + 25% margin", Detail = "Yard bills add 30 permille (3%) assembly loss rounded up to whole tonnes with a 68.75 cr (6,875 minor) work-unit basis and 250 permille (25%) margin; repairs always round alloy/fitting draws UP while scrap and site remains recover 600 permille (60%) of structure rounded DOWN." });
             return plan;
         }
+
+        public static ClassCabTemplatesRulesPlan BuildClassCabTemplatesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ClassCabTemplatesRulesPlan
+            {
+                CabTemplatesVersion = 1,
+                KnownCabTemplatesCount = 2,
+                CabBerthsCount = 1,
+                AppliedPostBindingWithoutMovingMassBudget = true,
+                RefusesDoubleTemplatedOrSelfAuthoredDesigns = true,
+                Status = "class_cab_templates_rules_ready",
+                StatusLabel = "2 Cab Templates (Armor/Walker) · 1 Berth + Locker · Post-Bind Zero Drift · Strict Class Fence",
+                AdvisoryNote = "Digest-pinned cab templates (tacsim.cab_templates.v1: Armor cab and Walker cab, 1 berth + console + kit locker, no drive) attach post-binding without shifting DefinitionRefs or structural mass budgets, refusing duplicate, class-mismatched, or self-authored designs.",
+                CheckYardCommand = "+yard",
+                CheckBayShipCommand = "+bay ship",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new ClassCabTemplatesRuleRow { Id = "two_digest_pinned_class_cab_templates_armor_and_walker", Label = "2 Digest-Pinned Cab Templates (Armor Cab & Walker Cab — tacsim.cab_templates.v1)", ValueText = "Version 1 · 2 templates (Armor & Walker) · cab console + kit locker + 1 berth + no drive", Detail = "Simulator combat designs receive a yard-buildable, carrier-transportable cab (1 berth, console room, kit locker stowage, no drive) from 2 digest-pinned templates under tacsim.cab_templates.v1: Armor cab for tanks/heavy/scout and Walker cab for bipeds." });
+            plan.Rules.Add(new ClassCabTemplatesRuleRow { Id = "post_binding_application_preserves_refs_and_structural_mass", Label = "Applied Post-Binding & Post-Mass-Budget (Zero DefinitionRef or Tow Mass Drift)", ValueText = "Applied after bind() & mass budget · derived_mass rounds readout tonnes while physics keeps exact kg", Detail = "Templates attach strictly to the catalog's stored spec after unit binding and dry-mass budgeting finish, so neither DefinitionRef nor engine mass math (towing, bay load, or repair partition) ever shifts." });
+            plan.Rules.Add(new ClassCabTemplatesRuleRow { Id = "strict_class_match_single_template_and_exclusions", Label = "Class-Match Fence & Exclusions (No Drone/Carrier/Target/Station/Capital Templates)", ValueText = "Refuses duplicate templates, class mismatch, or self-authored logistics/interior blocks", Detail = "Drones, carriers, targets, relay stations, and capital hulls never take cab templates; parser and catalog build refuse any design named by two templates, mismatched by unit class, or already authoring its own logistics/interior block." });
+            return plan;
+        }
+
+        public static HitCurveResolutionTableRulesPlan BuildHitCurveResolutionTableRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HitCurveResolutionTableRulesPlan
+            {
+                ProbabilityPermilleUnit = 1000,
+                MaxHitCurvePoints = 32,
+                MaxHitCurveX = 1000000,
+                MaxErrorWeightPermille = 10000,
+                DefaultBeamAttenuationPermille = 1000,
+                ErrorTermWeightsCount = 5,
+                MonotoneByValidationAndClampedToMinMax = true,
+                IntegerArithmeticSharedWithCockpitOdds = true,
+                Status = "hit_curve_resolution_table_rules_ready",
+                StatusLabel = "32-Point Integer Permille Curve · 5 Error Weights (<= 10,000‰) · Monotone Validated · [p_min, p_max] Clamp",
+                AdvisoryNote = "Authored hit resolution uses pure integer permille interpolation over up to 32 validated monotone points (x <= 1,000,000, clamped to [p_min, p_max]) and 5 additive error weights (including 1,000‰ default beam attenuation), matching cockpit weapon odds identically.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckWorksCommand = "+works"
+            };
+            plan.Rules.Add(new HitCurveResolutionTableRuleRow { Id = "pure_integer_permille_hit_curve_shared_with_cockpit_weaponstatus", Label = "Pure Integer Permille Hit Curve (<= 32 Points, <= 1,000,000 X-Ratio)", ValueText = "Permille (1,000) unit · max 32 points · x = angular_size*1000/error (<= 1,000,000) · matches cockpit odds", Detail = "Combat hit resolution runs strictly in integer permille arithmetic across a linearly interpolated curve of up to 32 points (x ratio up to 1,000,000), guaranteeing the cockpit's weapon-status odds display renders the exact figure the combat draw tests." });
+            plan.Rules.Add(new HitCurveResolutionTableRuleRow { Id = "five_additive_error_cone_weights_and_default_beam_attenuation", Label = "5 Additive Error-Cone Weights (<= 10,000‰) & 1,000‰ Default Beam Attenuation", ValueText = "shooter_speed · target_lateral_speed · gunnery · sensor_condition · beam_attenuation (default 1,000‰)", Detail = "Five additive permille weights (each capped at 10,000) widen or narrow band dispersion from shooter motion, target lateral speed, gunnery rating, sensor condition, and beam-only ground attenuation (defaulting to 1,000 permille and omitted when default so stock digests remain stable)." });
+            plan.Rules.Add(new HitCurveResolutionTableRuleRow { Id = "monotone_by_validation_and_p_min_p_max_clamping", Label = "Validated Strictly-Increasing X, Non-Falling P & [p_min, p_max] Clamp", ValueText = "Strictly increasing x · non-falling p · clamped to [p_min, p_max] · optional component_effects override", Detail = "Load validation enforces strictly increasing x values and non-falling p probabilities with flat end clamping into [p_min, p_max], plus an optional component_effects override table skipped on stock packs." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -42910,5 +42957,56 @@ namespace TacSim.UI
         public string CheckYardCommand = "+yard";
         public string CheckWorksCommand = "+works";
         public string CheckSalvageCommand = "+salvage";
+    }
+
+    public sealed class ClassCabTemplatesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ClassCabTemplatesRulesPlan
+    {
+        public int CabTemplatesVersion = 1;
+        public int KnownCabTemplatesCount = 2;
+        public int CabBerthsCount = 1;
+        public bool AppliedPostBindingWithoutMovingMassBudget = true;
+        public bool RefusesDoubleTemplatedOrSelfAuthoredDesigns = true;
+        public List<ClassCabTemplatesRuleRow> Rules { get; } = new List<ClassCabTemplatesRuleRow>();
+        public string Status = "class_cab_templates_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckYardCommand = "+yard";
+        public string CheckBayShipCommand = "+bay ship";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class HitCurveResolutionTableRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HitCurveResolutionTableRulesPlan
+    {
+        public int ProbabilityPermilleUnit = 1000;
+        public int MaxHitCurvePoints = 32;
+        public int MaxHitCurveX = 1000000;
+        public int MaxErrorWeightPermille = 10000;
+        public int DefaultBeamAttenuationPermille = 1000;
+        public int ErrorTermWeightsCount = 5;
+        public bool MonotoneByValidationAndClampedToMinMax = true;
+        public bool IntegerArithmeticSharedWithCockpitOdds = true;
+        public List<HitCurveResolutionTableRuleRow> Rules { get; } = new List<HitCurveResolutionTableRuleRow>();
+        public string Status = "hit_curve_resolution_table_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckWorksCommand = "+works";
     }
 }

@@ -2373,6 +2373,15 @@ namespace TacSim.UI
         private Button _defMssSalvageBtn;
         public AuthoredUnitSpecSchemasRulesPlan LatestAuthoredUnitSpecSchemasRules { get; private set; }
         public HullMassBudgetPartitionRulesPlan LatestHullMassBudgetPartitionRules { get; private set; }
+        // Wave VW (PR 210 MILESTONE): Class Cab Templates + Integer Monotone Hit-Curve Resolution Table
+        private Button _defTplYardBtn;
+        private Button _defTplBayBtn;
+        private Button _defTplShipBtn;
+        private Button _defRslPlansBtn;
+        private Button _defRslMindsBtn;
+        private Button _defRslWorksBtn;
+        public ClassCabTemplatesRulesPlan LatestClassCabTemplatesRules { get; private set; }
+        public HitCurveResolutionTableRulesPlan LatestHitCurveResolutionTableRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4699,6 +4708,12 @@ namespace TacSim.UI
                 "def_mss_yard" => _defMssYardBtn,
                 "def_mss_works" => _defMssWorksBtn,
                 "def_mss_salvage" => _defMssSalvageBtn,
+                "def_tpl_yard" => _defTplYardBtn,
+                "def_tpl_bay" => _defTplBayBtn,
+                "def_tpl_ship" => _defTplShipBtn,
+                "def_rsl_plans" => _defRslPlansBtn,
+                "def_rsl_minds" => _defRslMindsBtn,
+                "def_rsl_works" => _defRslWorksBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7546,6 +7561,14 @@ namespace TacSim.UI
             _defMssYardBtn = null;
             _defMssWorksBtn = null;
             _defMssSalvageBtn = null;
+            LatestClassCabTemplatesRules = null;
+            LatestHitCurveResolutionTableRules = null;
+            _defTplYardBtn = null;
+            _defTplBayBtn = null;
+            _defTplShipBtn = null;
+            _defRslPlansBtn = null;
+            _defRslMindsBtn = null;
+            _defRslWorksBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13920,6 +13943,14 @@ namespace TacSim.UI
             _defMssYardBtn = null;
             _defMssWorksBtn = null;
             _defMssSalvageBtn = null;
+            LatestClassCabTemplatesRules = null;
+            LatestHitCurveResolutionTableRules = null;
+            _defTplYardBtn = null;
+            _defTplBayBtn = null;
+            _defTplShipBtn = null;
+            _defRslPlansBtn = null;
+            _defRslMindsBtn = null;
+            _defRslWorksBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22045,6 +22076,37 @@ namespace TacSim.UI
                 SetRect(_defMssWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _defMssSalvageBtn = CreateButton(msscVv.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mssSalvageCmdVv));
                 SetRect(_defMssSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VW (PR 210 MILESTONE): Class Cab Templates + Integer Monotone Hit-Curve Resolution Table
+                LatestClassCabTemplatesRules = TacSimEconomyParsers.BuildClassCabTemplatesRulesAdvisor(tradeForIndustry);
+                var tplVw = LatestClassCabTemplatesRules;
+                var tplcVw = CreateCardRow(_industryOrderCardsRoot, "ClassCabTemplatesCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var tpllVw = CreateText(tplcVw.transform, $"[CAB TEMPLATES: {tplVw.StatusLabel}] {tplVw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(tpllVw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string tplYardCmdVw = tplVw.CheckYardCommand;
+                string tplBayCmdVw = tplVw.CheckBayShipCommand;
+                string tplShipCmdVw = tplVw.CheckShipCommand;
+                _defTplYardBtn = CreateButton(tplcVw.transform, "YARD", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(tplYardCmdVw));
+                SetRect(_defTplYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defTplBayBtn = CreateButton(tplcVw.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tplBayCmdVw));
+                SetRect(_defTplBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defTplShipBtn = CreateButton(tplcVw.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tplShipCmdVw));
+                SetRect(_defTplShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHitCurveResolutionTableRules = TacSimEconomyParsers.BuildHitCurveResolutionTableRulesAdvisor(tradeForIndustry);
+                var rslVw = LatestHitCurveResolutionTableRules;
+                var rslcVw = CreateCardRow(_industryOrderCardsRoot, "HitCurveResolutionTableCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var rsllVw = CreateText(rslcVw.transform, $"[HIT CURVE: {rslVw.StatusLabel}] {rslVw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rsllVw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rslPlansCmdVw = rslVw.CheckSortiePlansCommand;
+                string rslMindsCmdVw = rslVw.CheckMindsCommand;
+                string rslWorksCmdVw = rslVw.CheckWorksCommand;
+                _defRslPlansBtn = CreateButton(rslcVw.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rslPlansCmdVw));
+                SetRect(_defRslPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defRslMindsBtn = CreateButton(rslcVw.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rslMindsCmdVw));
+                SetRect(_defRslMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defRslWorksBtn = CreateButton(rslcVw.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rslWorksCmdVw));
+                SetRect(_defRslWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

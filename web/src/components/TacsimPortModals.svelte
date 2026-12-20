@@ -516,6 +516,8 @@
     buildHullLogisticsInteriorBoundsRulesAdvisor,
     buildAuthoredUnitSpecSchemasRulesAdvisor,
     buildHullMassBudgetPartitionRulesAdvisor,
+    buildClassCabTemplatesRulesAdvisor,
+    buildHitCurveResolutionTableRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3976,6 +3978,12 @@
   );
   const liveHullMassBudgetPartitionRules = $derived(
     buildHullMassBudgetPartitionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveClassCabTemplatesRules = $derived(
+    buildClassCabTemplatesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHitCurveResolutionTableRules = $derived(
+    buildHitCurveResolutionTableRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21567,6 +21575,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHullMassBudgetPartitionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Class Cab Templates (Armor &amp; Walker) — Post-Bind Zero Drift</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveClassCabTemplatesRules.checkYardCommand)}>
+                      Shipyard
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveClassCabTemplatesRules.checkBayShipCommand)}>
+                      Ship Bay Fit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveClassCabTemplatesRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="class cab templates armor cab walker cab 1 berth console kit locker applied post binding without moving definition ref or mass budget rules">
+                  <div class="order-card-head">
+                    <strong>Class Cab Templates</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveClassCabTemplatesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveClassCabTemplatesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Integer Monotone Hit-Curve Resolution &amp; 5 Error Weights</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHitCurveResolutionTableRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHitCurveResolutionTableRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHitCurveResolutionTableRules.checkWorksCommand)}>
+                      Port Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="integer monotone hit curve resolution table 32 points 1000000 x ratio 5 additive error weights default beam attenuation and p min p max clamp rules">
+                  <div class="order-card-head">
+                    <strong>Hit-Curve Resolution</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHitCurveResolutionTableRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHitCurveResolutionTableRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
