@@ -73,6 +73,7 @@ namespace TacSim.UI
         public StudioStationOccupancyReport LastOccupancyReport { get; private set; }
         public StudioOccupancyRebalancePlan LastOccupancyRebalancePlan { get; private set; }
         public StudioStationDetailAuditReport LastDetailAuditReport { get; private set; }
+        public TacSimStationDetailAuditModel.StudioStationDetailReadinessReport LastDetailReadinessReport { get; private set; }
         public StudioStationPortBindingReport LastPortBindingReport { get; private set; }
         public bool OccupancyHeatmapMode { get; set; }
         public bool WalkabilityOverlayMode { get; set; }
@@ -219,6 +220,20 @@ namespace TacSim.UI
             if (seededRooms > 0)
                 _onCommitDoc?.Invoke(updated, $"Seeded {addedDetails} starter detail(s) across {seededRooms} room(s).");
             return seededRooms;
+        }
+
+        public TacSimStationDetailAuditModel.StudioStationDetailHealResult TriggerHealStationDetails()
+        {
+            if (_doc == null || _blueprint == null)
+            {
+                return new TacSimStationDetailAuditModel.StudioStationDetailHealResult
+                {
+                    Summary = "No active station blueprint to polish.",
+                };
+            }
+            var updated = TacSimStationDetailAuditModel.HealDetails(_doc, _blueprint, out var res);
+            if (res.Healed) _onCommitDoc?.Invoke(updated, res.Summary);
+            return res;
         }
 
         public Color GetTileColorForRoom(string roomId)
@@ -889,7 +904,8 @@ namespace TacSim.UI
             if (LastEvacuationReport == null) LastEvacuationReport = TacSimStationWalkabilityModel.AnalyzeEvacuation(_blueprint);
             if (LastStructuralResilience == null) LastStructuralResilience = TacSimStationWalkabilityModel.AnalyzeStructuralResilience(_blueprint);
             LastProseLintReport = TacSimStationProseLinterModel.LintStationProse(_blueprint);
-            LastDetailAuditReport = TacSimStationDetailAuditModel.Audit(_blueprint);
+            LastDetailReadinessReport = TacSimStationDetailAuditModel.AnalyzeReadiness(_blueprint);
+            LastDetailAuditReport = LastDetailReadinessReport.Audit;
             LastPortBindingReport = TacSimStationPortBindingAuditModel.Audit(_blueprint, _catalog);
             if (_diagText != null)
             {
@@ -899,7 +915,8 @@ namespace TacSim.UI
                     : string.Empty;
                 string evacPart = $"  |  Evac {LastEvacuationReport.SafetyGrade} ({LastEvacuationReport.SafetyScore}%, max {LastEvacuationReport.MaxEvacuationS.ToString("0.#", CultureInfo.InvariantCulture)}s, {LastEvacuationReport.TrappedRoomIds.Count} trapped)";
                 string resiliencePart = $"  |  Resilience {LastStructuralResilience.ResilienceGrade} ({LastStructuralResilience.ResilienceScore}%, {LastStructuralResilience.ArticulationPoints.Count} chokes, {LastStructuralResilience.BridgeCorridors.Count} bridges)";
-                string walkSummary = $"Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps){evacPart}{resiliencePart}  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  Details {LastDetailAuditReport.CoveragePct}% ({LastDetailAuditReport.TotalDetails} kw)  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts){portPart}";
+                string detailPart = $"Details {LastDetailAuditReport.CoveragePct}% ({LastDetailAuditReport.TotalDetails} kw, Grade {LastDetailReadinessReport.ReadinessGrade} {LastDetailReadinessReport.ReadinessScore}%, {LastDetailReadinessReport.UniquenessPct.ToString("0.#", CultureInfo.InvariantCulture)}% unique)";
+                string walkSummary = $"Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps){evacPart}{resiliencePart}  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  {detailPart}  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts){portPart}";
                 if (issues.Count == 0 && LastWalkabilityReport.WalkabilityScore >= 90)
                 {
                     _diagText.color = new Color(0.68f, 0.94f, 0.76f);

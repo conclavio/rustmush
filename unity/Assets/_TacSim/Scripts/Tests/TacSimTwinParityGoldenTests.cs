@@ -4497,6 +4497,132 @@ namespace TacSim.Tests
                 TacSimRelayCoverageAuditModel.HealCoverageDef(rcHealedDef, rcStations, out var rcHeal2);
                 Assert.AreEqual(rcExpA.Bool("secondRunHealed", true), rcHeal2.Healed);
             }
+
+            // Station Detail Richness Readiness Auditor & 1-Click Polish Healer (engine #75)
+            {
+                var sdSec = fx["stationDetailRichnessAndPolishHealer"];
+                string sdBoilerplate = "Heavy riveted steel bulkhead plate worn smooth by freight handlers.";
+                string sdLongManual = new string('m', 8220);
+                var dirtyDetailStation = JsonNode.Parse($@"{{
+                    ""manifest"": {{ ""id"": ""neighborhood.detail_golden"", ""version"": 1, ""kind"": ""neighborhood"" }},
+                    ""entries"": {{
+                        ""structure.hub"": {{
+                            ""kind"": ""structure"",
+                            ""def"": {{
+                                ""name"": ""Detail Hub"",
+                                ""floors"": [{{ ""index"": 0, ""name"": ""Main Deck"", ""z_offset_m"": 0, ""height_m"": 4.5 }}]
+                            }}
+                        }},
+                        ""room.a_dock"": {{
+                            ""kind"": ""room"",
+                            ""def"": {{
+                                ""name"": ""Berth Alpha"",
+                                ""kind"": ""docking"",
+                                ""short_desc"": """",
+                                ""desc"": """",
+                                ""surface"": {{ ""floor"": [""structure.hub"", 0] }},
+                                ""footprint"": {{ ""rect"": [[0, 0], [20, 20]] }},
+                                ""details"": {{}}
+                            }}
+                        }},
+                        ""room.b_concourse"": {{
+                            ""kind"": ""room"",
+                            ""def"": {{
+                                ""name"": ""Central Concourse"",
+                                ""kind"": ""exchange"",
+                                ""short_desc"": ""Main gallery"",
+                                ""desc"": ""Riveted trade concourse linking docks and shops."",
+                                ""surface"": {{ ""floor"": [""structure.hub"", 0] }},
+                                ""footprint"": {{ ""rect"": [[20, 0], [40, 20]] }},
+                                ""details"": {{
+                                    ""   "": ""Blank keyword entry."",
+                                    ""beacon"": ""Dim lamp"",
+                                    ""plaque"": ""{sdBoilerplate}"",
+                                    ""sign"": ""{sdBoilerplate}""
+                                }}
+                            }}
+                        }},
+                        ""room.c_ops"": {{
+                            ""kind"": ""room"",
+                            ""def"": {{
+                                ""name"": ""Ops Annex"",
+                                ""kind"": ""ops"",
+                                ""short_desc"": ""Control annex"",
+                                ""desc"": ""Compact telemetry gallery overseeing berth traffic."",
+                                ""surface"": {{ ""floor"": [""structure.hub"", 0] }},
+                                ""footprint"": {{ ""rect"": [[40, 0], [60, 20]] }},
+                                ""details"": {{
+                                    ""console"": ""{sdBoilerplate}"",
+                                    ""manual"": ""{sdLongManual}""
+                                }}
+                            }}
+                        }},
+                        ""item.stall"": {{
+                            ""kind"": ""item"",
+                            ""def"": {{
+                                ""name"": ""Cargo Desk"",
+                                ""desc"": ""Trade desk"",
+                                ""room"": ""room.a_dock""
+                            }}
+                        }}
+                    }}
+                }}");
+
+                var sdBpBefore = TacSimStationLayoutModel.ParseBlueprint(dirtyDetailStation);
+                var sdBefore = TacSimStationDetailAuditModel.AnalyzeReadiness(sdBpBefore);
+                var sdExpB = sdSec["beforeHeal"];
+                Assert.AreEqual(sdExpB.Int("totalRooms", -1), sdBefore.Audit.TotalRooms);
+                Assert.AreEqual(sdExpB.Int("richRoomCount", -1), sdBefore.RichRoomCount);
+                Assert.AreEqual(sdExpB.Int("standardRoomCount", -1), sdBefore.StandardRoomCount);
+                Assert.AreEqual(sdExpB.Int("sparseRoomCount", -1), sdBefore.SparseRoomCount);
+                Assert.AreEqual(sdExpB.Int("emptyRoomCount", -1), sdBefore.EmptyRoomCount);
+                Assert.AreEqual(sdExpB.Int("totalDetails", -1), sdBefore.Audit.TotalDetails);
+                Assert.AreEqual(sdExpB.Int("coveragePct", -1), sdBefore.Audit.CoveragePct);
+                Assert.AreEqual(sdExpB.Int("missingRoomProseCount", -1), sdBefore.MissingRoomProseCount);
+                Assert.AreEqual(sdExpB.Int("emptyKeywordCount", -1), sdBefore.EmptyKeywordCount);
+                Assert.AreEqual(sdExpB.Int("overflowDetailCount", -1), sdBefore.OverflowDetailCount);
+                Assert.AreEqual(sdExpB.Int("shortProseCount", -1), sdBefore.ShortProseCount);
+                Assert.AreEqual(sdExpB.Int("intraRoomDuplicateCount", -1), sdBefore.IntraRoomDuplicateCount);
+                Assert.AreEqual(sdExpB.Int("storefrontDetailGapCount", -1), sdBefore.StorefrontDetailGapCount);
+                Assert.AreEqual(sdExpB.Int("crossRoomDuplicateCount", -1), sdBefore.CrossRoomDuplicateCount);
+                var sdDupArr = sdExpB["crossRoomDuplicateRoomIds"].AsArray();
+                Assert.AreEqual(sdDupArr.Count, sdBefore.CrossRoomDuplicateRoomIds.Count);
+                for (int i = 0; i < sdDupArr.Count; i++)
+                    Assert.AreEqual(sdDupArr[i].AsString(""), sdBefore.CrossRoomDuplicateRoomIds[i]);
+                Assert.AreEqual(sdExpB.Int("uniqueDetailProseCount", -1), sdBefore.UniqueDetailProseCount);
+                Assert.AreEqual(sdExpB.Double("uniquenessPct", -1), sdBefore.UniquenessPct, 0.01);
+                Assert.AreEqual(sdExpB.Int("readinessScore", -1), sdBefore.ReadinessScore);
+                Assert.AreEqual(sdExpB.Str("readinessGrade", ""), sdBefore.ReadinessGrade);
+
+                var sdHealedDoc = TacSimStationDetailAuditModel.HealDetails(dirtyDetailStation, sdBpBefore, out var sdHeal);
+                var sdExpA = sdSec["afterHeal"];
+                Assert.IsTrue(sdHeal.Healed);
+                Assert.AreEqual(sdExpA.Int("roomsTouched", -1), sdHeal.RoomsTouched);
+                Assert.AreEqual(sdExpA.Int("roomProseFilled", -1), sdHeal.RoomProseFilled);
+                Assert.AreEqual(sdExpA.Int("blankKeywordsDropped", -1), sdHeal.BlankKeywordsDropped);
+                Assert.AreEqual(sdExpA.Int("shortDetailsExpanded", -1), sdHeal.ShortDetailsExpanded);
+                Assert.AreEqual(sdExpA.Int("longDetailsClamped", -1), sdHeal.LongDetailsClamped);
+                Assert.AreEqual(sdExpA.Int("duplicatesDifferentiated", -1), sdHeal.DuplicatesDifferentiated);
+                Assert.AreEqual(sdExpA.Int("emptyRoomsSeeded", -1), sdHeal.EmptyRoomsSeeded);
+                Assert.AreEqual(sdExpA.Int("detailsAdded", -1), sdHeal.DetailsAdded);
+                Assert.AreEqual(sdExpA.Int("totalFixes", -1), sdHeal.TotalFixes);
+
+                var sdBpAfter = TacSimStationLayoutModel.ParseBlueprint(sdHealedDoc);
+                var sdAfter = TacSimStationDetailAuditModel.AnalyzeReadiness(sdBpAfter);
+                Assert.AreEqual(sdExpA.Int("totalDetailsAfter", -1), sdAfter.Audit.TotalDetails);
+                Assert.AreEqual(sdExpA.Int("coveragePctAfter", -1), sdAfter.Audit.CoveragePct);
+                Assert.AreEqual(sdExpA.Double("uniquenessPctAfter", -1), sdAfter.UniquenessPct, 0.01);
+                Assert.AreEqual(sdExpA.Int("emptyRoomCountAfter", -1), sdAfter.EmptyRoomCount);
+                Assert.AreEqual(sdExpA.Int("findingCountAfter", -1), sdAfter.Audit.Findings.Count);
+                Assert.AreEqual(sdExpA.Int("crossRoomDuplicateCountAfter", -1), sdAfter.CrossRoomDuplicateCount);
+                string manualAfter = sdHealedDoc["entries"]["room.c_ops"]["def"]["details"].Str("manual", "");
+                Assert.AreEqual(sdExpA.Int("manualBytesAfter", -1), System.Text.Encoding.UTF8.GetByteCount(manualAfter));
+                Assert.AreEqual(sdExpA.Int("readinessScoreAfter", -1), sdAfter.ReadinessScore);
+                Assert.AreEqual(sdExpA.Str("readinessGradeAfter", ""), sdAfter.ReadinessGrade);
+
+                TacSimStationDetailAuditModel.HealDetails(sdHealedDoc, sdBpAfter, out var sdHeal2);
+                Assert.AreEqual(sdExpA.Bool("secondRunHealed", true), sdHeal2.Healed);
+            }
         }
     }
 }

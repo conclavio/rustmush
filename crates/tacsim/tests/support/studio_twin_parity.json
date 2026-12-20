@@ -2593,5 +2593,51 @@
       "readinessGradeAfter": "A",
       "secondRunHealed": false
     }
+  },
+  "stationDetailRichnessAndPolishHealer": {
+    "beforeHeal": {
+      "totalRooms": 3,
+      "richRoomCount": 1,
+      "standardRoomCount": 1,
+      "sparseRoomCount": 0,
+      "emptyRoomCount": 1,
+      "totalDetails": 6,
+      "coveragePct": 67,
+      "missingRoomProseCount": 1,
+      "emptyKeywordCount": 1,
+      "overflowDetailCount": 1,
+      "shortProseCount": 1,
+      "intraRoomDuplicateCount": 1,
+      "storefrontDetailGapCount": 1,
+      "crossRoomDuplicateCount": 1,
+      "crossRoomDuplicateRoomIds": [
+        "room.c_ops"
+      ],
+      "uniqueDetailProseCount": 4,
+      "uniquenessPct": 66.7,
+      "readinessScore": 39,
+      "readinessGrade": "F"
+    },
+    "afterHeal": {
+      "roomsTouched": 3,
+      "roomProseFilled": 2,
+      "blankKeywordsDropped": 1,
+      "shortDetailsExpanded": 1,
+      "longDetailsClamped": 1,
+      "duplicatesDifferentiated": 2,
+      "emptyRoomsSeeded": 1,
+      "detailsAdded": 2,
+      "totalFixes": 9,
+      "totalDetailsAfter": 7,
+      "coveragePctAfter": 100,
+      "uniquenessPctAfter": 100.0,
+      "emptyRoomCountAfter": 0,
+      "findingCountAfter": 0,
+      "crossRoomDuplicateCountAfter": 0,
+      "manualBytesAfter": 8192,
+      "readinessScoreAfter": 100,
+      "readinessGradeAfter": "A",
+      "secondRunHealed": false
+    }
   }
 }
