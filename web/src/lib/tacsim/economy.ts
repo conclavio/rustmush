@@ -49300,3 +49300,131 @@ export function buildHitCurveResolutionTableRulesAdvisor(
     checkWorksCommand: "+works",
   };
 }
+
+// ── Wave VX (PR 211): Authored Core Definitions + Compiled-In Content Catalog & Extension Tiers Rules ──
+
+export interface AuthoredCoreDefinitionsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface AuthoredCoreDefinitionsRulesPlan {
+  authoredCoreClassesCount: number;
+  profilePayloadKeysCount: number;
+  coreCellMaxOrdinal: number;
+  classZeroRefusedAtLoadAsNoCore: boolean;
+  governedDefaultsTrueWhenOmitted: boolean;
+  liveThinkReadsCoreClassCellNotPayload: boolean;
+  rules: AuthoredCoreDefinitionsRuleRow[];
+  status: "authored_core_definitions_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkMindsCommand: string;
+  checkBayShipCommand: string;
+}
+
+export function buildAuthoredCoreDefinitionsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): AuthoredCoreDefinitionsRulesPlan {
+  const rules: AuthoredCoreDefinitionsRuleRow[] = [
+    {
+      id: "authored_core_classes_one_two_three_only_and_class_zero_refusal",
+      label: "Authored Cores Strictly Class I / II / III (Class 0 Refused at Load as ROM-Only)",
+      valueText: "3 authored classes (I, II, III) · Class 0 refused at load · governed defaults true",
+      detail: "A core pack entry declares only a label, Compact class (I, II, or III—refusing Class 0 because an uncored hull runs ROM alone), and a governed bit defaulting to true, never duplicating class performance tables in content.",
+    },
+    {
+      id: "ten_key_tacsim_core_profile_payload_from_class_table",
+      label: "10-Key tacsim.core.profile Payload Written by Single profile_payload() Function",
+      valueText: "10 keys (class, governed, think_ms, ops, rows, odds_rows, slots, memory_keys, line_to, profiles)",
+      detail: "One profile_payload() helper stamps the exact 10-key tacsim.core.profile capability payload from ClassTable::STOCK for both bind() and hand-built fixtures so neither can disagree about core capabilities.",
+    },
+    {
+      id: "live_core_class_cell_0_to_3_and_arena_class_table_truth",
+      label: "Live core_class Cell (0–3) & Arena::classes Truth Across Degrade and Overrides",
+      valueText: "core_class cell 0..=3 born at fitted ordinal · live thinks read cell + Arena::classes",
+      detail: "While the fitting payload records original stats at bind(), live mind thinking reads the component's mutable core_class cell (0 to 3, degraded on damage) against Arena::classes, falling back to the payload class only if the cell is missing.",
+    },
+  ];
+  return {
+    authoredCoreClassesCount: 3,
+    profilePayloadKeysCount: 10,
+    coreCellMaxOrdinal: 3,
+    classZeroRefusedAtLoadAsNoCore: true,
+    governedDefaultsTrueWhenOmitted: true,
+    liveThinkReadsCoreClassCellNotPayload: true,
+    rules,
+    status: "authored_core_definitions_rules_ready",
+    statusLabel: "Classes I/II/III Only (0 Refused) · Governed Default · 10-Key Profile Payload · Live 0–3 Cell",
+    advisoryNote:
+      "Authored cores permit strictly Compact classes I, II, and III (refusing Class 0 as ROM-only, defaulting governed to true), stamp a single-source 10-key tacsim.core.profile payload at bind, and read the live 0–3 core_class cell against Arena::classes during combat.",
+    checkCoreCommand: "+core",
+    checkMindsCommand: "+minds",
+    checkBayShipCommand: "+bay ship",
+  };
+}
+
+export interface CompiledContentCatalogRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CompiledContentCatalogRulesPlan {
+  fieldedExtensionTablesCount: number;
+  compiledToolDocsCount: number;
+  unifiedLoaderWithIdVersionDedup: boolean;
+  builtInsStayOutOfOperatorPackLedger: boolean;
+  definitionPacksVerifiedOnlyNeverApplied: boolean;
+  rules: CompiledContentCatalogRuleRow[];
+  status: "compiled_content_catalog_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkShipCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildCompiledContentCatalogRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CompiledContentCatalogRulesPlan {
+  const rules: CompiledContentCatalogRuleRow[] = [
+    {
+      id: "unified_load_pack_pipeline_and_id_version_dedup",
+      label: "One load_pack Pipeline for Built-Ins & Operator Paths with (id, version) Dedup",
+      valueText: "Same wire, digest & bounds checks · built-ins skip operator ledger · deduplicated by (id, version)",
+      detail: "Compiled-in packs and operator pack_paths pass through the exact same load_pack validator into one Catalog::build; built-ins stay out of the operator's tacsim:pack: ledger (preserving bit-identical disabled state) and deduplicate cleanly by (id, version) if named explicitly.",
+    },
+    {
+      id: "definition_packs_never_applied_vs_boot_latch_seeds",
+      label: "Definition-Only Packs vs Ordered Boot-Latch Seed Packs (Proving Ground & Lane)",
+      valueText: "Rules packs verify & register only · atlas + arena + ceres_phobos lane apply through content latch",
+      detail: "Definition packs (ammunition, weapons, sensors, cores, plants, units, resolution) verify and register without creating world state, whereas region/arena seeds and the ceres_phobos lane apply in strict dependency order through mush_content's boot latch.",
+    },
+    {
+      id: "stock_game_vs_fielded_catalog_eleven_extension_tables",
+      label: "Stock build_game vs Fielded Catalog (11 Ordered Extension Tables + 3 Tool Docs)",
+      valueText: "11 extension tables (Laser..ECM/ECCM..Chassis..Ordnance..Drone..Dray..Vehicles) + 3 rig tool docs",
+      detail: "Production servers call Catalog::build_fielded, appending 11 ordered extension tables (Laser, Biped, Thermal, ECM, ECCM, Target, Chassis, Ordnance, Drone, Hauler Dray, and Dray-P/Prospector Vehicles) plus 3 compiled tool docs on top of the untouched stock build_game baseline.",
+    },
+  ];
+  return {
+    fieldedExtensionTablesCount: 11,
+    compiledToolDocsCount: 3,
+    unifiedLoaderWithIdVersionDedup: true,
+    builtInsStayOutOfOperatorPackLedger: true,
+    definitionPacksVerifiedOnlyNeverApplied: true,
+    rules,
+    status: "compiled_content_catalog_rules_ready",
+    statusLabel: "Single load_pack Pipeline · (id, version) Dedup · 11 Fielded Extension Tables + 3 Tool Docs",
+    advisoryNote:
+      "Compiled-in content and operator packs share one load_pack validator with (id, version) deduplication: definition packs register without mutating world state, boot seeds apply in strict latch order, and build_fielded layers 11 extension tables plus 3 rig tool docs over the stock game.",
+    checkMarketCommand: "+market",
+    checkShipCommand: "+ship",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}

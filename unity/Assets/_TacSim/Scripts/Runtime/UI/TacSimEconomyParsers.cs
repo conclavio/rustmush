@@ -31375,6 +31375,51 @@ namespace TacSim.UI
             plan.Rules.Add(new HitCurveResolutionTableRuleRow { Id = "monotone_by_validation_and_p_min_p_max_clamping", Label = "Validated Strictly-Increasing X, Non-Falling P & [p_min, p_max] Clamp", ValueText = "Strictly increasing x · non-falling p · clamped to [p_min, p_max] · optional component_effects override", Detail = "Load validation enforces strictly increasing x values and non-falling p probabilities with flat end clamping into [p_min, p_max], plus an optional component_effects override table skipped on stock packs." });
             return plan;
         }
+
+        public static AuthoredCoreDefinitionsRulesPlan BuildAuthoredCoreDefinitionsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new AuthoredCoreDefinitionsRulesPlan
+            {
+                AuthoredCoreClassesCount = 3,
+                ProfilePayloadKeysCount = 10,
+                CoreCellMaxOrdinal = 3,
+                ClassZeroRefusedAtLoadAsNoCore = true,
+                GovernedDefaultsTrueWhenOmitted = true,
+                LiveThinkReadsCoreClassCellNotPayload = true,
+                Status = "authored_core_definitions_rules_ready",
+                StatusLabel = "Classes I/II/III Only (0 Refused) · Governed Default · 10-Key Profile Payload · Live 0–3 Cell",
+                AdvisoryNote = "Authored cores permit strictly Compact classes I, II, and III (refusing Class 0 as ROM-only, defaulting governed to true), stamp a single-source 10-key tacsim.core.profile payload at bind, and read the live 0–3 core_class cell against Arena::classes during combat.",
+                CheckCoreCommand = "+core",
+                CheckMindsCommand = "+minds",
+                CheckBayShipCommand = "+bay ship"
+            };
+            plan.Rules.Add(new AuthoredCoreDefinitionsRuleRow { Id = "authored_core_classes_one_two_three_only_and_class_zero_refusal", Label = "Authored Cores Strictly Class I / II / III (Class 0 Refused at Load as ROM-Only)", ValueText = "3 authored classes (I, II, III) · Class 0 refused at load · governed defaults true", Detail = "A core pack entry declares only a label, Compact class (I, II, or III—refusing Class 0 because an uncored hull runs ROM alone), and a governed bit defaulting to true, never duplicating class performance tables in content." });
+            plan.Rules.Add(new AuthoredCoreDefinitionsRuleRow { Id = "ten_key_tacsim_core_profile_payload_from_class_table", Label = "10-Key tacsim.core.profile Payload Written by Single profile_payload() Function", ValueText = "10 keys (class, governed, think_ms, ops, rows, odds_rows, slots, memory_keys, line_to, profiles)", Detail = "One profile_payload() helper stamps the exact 10-key tacsim.core.profile capability payload from ClassTable::STOCK for both bind() and hand-built fixtures so neither can disagree about core capabilities." });
+            plan.Rules.Add(new AuthoredCoreDefinitionsRuleRow { Id = "live_core_class_cell_0_to_3_and_arena_class_table_truth", Label = "Live core_class Cell (0–3) & Arena::classes Truth Across Degrade and Overrides", ValueText = "core_class cell 0..=3 born at fitted ordinal · live thinks read cell + Arena::classes", Detail = "While the fitting payload records original stats at bind(), live mind thinking reads the component's mutable core_class cell (0 to 3, degraded on damage) against Arena::classes, falling back to the payload class only if the cell is missing." });
+            return plan;
+        }
+
+        public static CompiledContentCatalogRulesPlan BuildCompiledContentCatalogRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CompiledContentCatalogRulesPlan
+            {
+                FieldedExtensionTablesCount = 11,
+                CompiledToolDocsCount = 3,
+                UnifiedLoaderWithIdVersionDedup = true,
+                BuiltInsStayOutOfOperatorPackLedger = true,
+                DefinitionPacksVerifiedOnlyNeverApplied = true,
+                Status = "compiled_content_catalog_rules_ready",
+                StatusLabel = "Single load_pack Pipeline · (id, version) Dedup · 11 Fielded Extension Tables + 3 Tool Docs",
+                AdvisoryNote = "Compiled-in content and operator packs share one load_pack validator with (id, version) deduplication: definition packs register without mutating world state, boot seeds apply in strict latch order, and build_fielded layers 11 extension tables plus 3 rig tool docs over the stock game.",
+                CheckMarketCommand = "+market",
+                CheckShipCommand = "+ship",
+                CheckSortiePlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new CompiledContentCatalogRuleRow { Id = "unified_load_pack_pipeline_and_id_version_dedup", Label = "One load_pack Pipeline for Built-Ins & Operator Paths with (id, version) Dedup", ValueText = "Same wire, digest & bounds checks · built-ins skip operator ledger · deduplicated by (id, version)", Detail = "Compiled-in packs and operator pack_paths pass through the exact same load_pack validator into one Catalog::build; built-ins stay out of the operator's tacsim:pack: ledger (preserving bit-identical disabled state) and deduplicate cleanly by (id, version) if named explicitly." });
+            plan.Rules.Add(new CompiledContentCatalogRuleRow { Id = "definition_packs_never_applied_vs_boot_latch_seeds", Label = "Definition-Only Packs vs Ordered Boot-Latch Seed Packs (Proving Ground & Lane)", ValueText = "Rules packs verify & register only · atlas + arena + ceres_phobos lane apply through content latch", Detail = "Definition packs (ammunition, weapons, sensors, cores, plants, units, resolution) verify and register without creating world state, whereas region/arena seeds and the ceres_phobos lane apply in strict dependency order through mush_content's boot latch." });
+            plan.Rules.Add(new CompiledContentCatalogRuleRow { Id = "stock_game_vs_fielded_catalog_eleven_extension_tables", Label = "Stock build_game vs Fielded Catalog (11 Ordered Extension Tables + 3 Tool Docs)", ValueText = "11 extension tables (Laser..ECM/ECCM..Chassis..Ordnance..Drone..Dray..Vehicles) + 3 rig tool docs", Detail = "Production servers call Catalog::build_fielded, appending 11 ordered extension tables (Laser, Biped, Thermal, ECM, ECCM, Target, Chassis, Ordnance, Drone, Hauler Dray, and Dray-P/Prospector Vehicles) plus 3 compiled tool docs on top of the untouched stock build_game baseline." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -43008,5 +43053,54 @@ namespace TacSim.UI
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckMindsCommand = "+minds";
         public string CheckWorksCommand = "+works";
+    }
+
+    public sealed class AuthoredCoreDefinitionsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class AuthoredCoreDefinitionsRulesPlan
+    {
+        public int AuthoredCoreClassesCount = 3;
+        public int ProfilePayloadKeysCount = 10;
+        public int CoreCellMaxOrdinal = 3;
+        public bool ClassZeroRefusedAtLoadAsNoCore = true;
+        public bool GovernedDefaultsTrueWhenOmitted = true;
+        public bool LiveThinkReadsCoreClassCellNotPayload = true;
+        public List<AuthoredCoreDefinitionsRuleRow> Rules { get; } = new List<AuthoredCoreDefinitionsRuleRow>();
+        public string Status = "authored_core_definitions_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckMindsCommand = "+minds";
+        public string CheckBayShipCommand = "+bay ship";
+    }
+
+    public sealed class CompiledContentCatalogRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CompiledContentCatalogRulesPlan
+    {
+        public int FieldedExtensionTablesCount = 11;
+        public int CompiledToolDocsCount = 3;
+        public bool UnifiedLoaderWithIdVersionDedup = true;
+        public bool BuiltInsStayOutOfOperatorPackLedger = true;
+        public bool DefinitionPacksVerifiedOnlyNeverApplied = true;
+        public List<CompiledContentCatalogRuleRow> Rules { get; } = new List<CompiledContentCatalogRuleRow>();
+        public string Status = "compiled_content_catalog_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckShipCommand = "+ship";
+        public string CheckSortiePlansCommand = "+sortie/plans";
     }
 }
