@@ -9605,5 +9605,345 @@
       }
     },
     "expectedStabilize2Changed": false
+  },
+  "unitMatchupParityAndCounterTuner": {
+    "protoDoc": {
+      "manifest": {
+        "id": "tacsim.pack.proto_tank",
+        "version": 1,
+        "kind": "rules_definition"
+      },
+      "entries": {
+        "tacsim.unit.proto_tank": {
+          "kind": "unit",
+          "def": {
+            "label": "Proto Tank Mk0",
+            "class": "armour",
+            "sensor_height_cm": 210,
+            "heat_max": 24,
+            "heat_dissipation_per_s": 1,
+            "sections": [
+              {
+                "id": "hull",
+                "internals": 140,
+                "facets": [
+                  {
+                    "id": "front",
+                    "armor": 220
+                  },
+                  {
+                    "id": "left",
+                    "armor": 150
+                  },
+                  {
+                    "id": "right",
+                    "armor": 150
+                  },
+                  {
+                    "id": "rear",
+                    "armor": 90
+                  }
+                ],
+                "consequences": [
+                  {
+                    "kind": "destroy_unit"
+                  }
+                ]
+              }
+            ],
+            "components": [
+              {
+                "id": "main_gun",
+                "section": "hull",
+                "role": {
+                  "kind": "weapon",
+                  "weapon": "tacsim.weapon.laser_mk1"
+                }
+              },
+              {
+                "id": "coax",
+                "section": "hull",
+                "role": {
+                  "kind": "weapon",
+                  "weapon": "tacsim.weapon.cannon_105"
+                }
+              }
+            ],
+            "silhouettes": [
+              {
+                "band": "front",
+                "width_cm": 350,
+                "height_cm": 230
+              },
+              {
+                "band": "left",
+                "width_cm": 700,
+                "height_cm": 230
+              },
+              {
+                "band": "right",
+                "width_cm": 700,
+                "height_cm": 230
+              },
+              {
+                "band": "rear",
+                "width_cm": 350,
+                "height_cm": 230
+              }
+            ]
+          }
+        }
+      }
+    },
+    "parityTargetPreset": "heavy_mk1",
+    "expectedParityBefore": {
+      "leftUnitId": "tacsim.unit.proto_tank",
+      "rightUnitId": "preset.heavy_mk1",
+      "leftLabel": "Proto Tank Mk0",
+      "rightLabel": "Heavy Tank Mk1",
+      "rangeM": 1000,
+      "facet": "front",
+      "goalMode": "parity",
+      "targetSurvivalS": 25,
+      "verdict": "right_advantage",
+      "leftTtkS": 168.4,
+      "rightTtkS": 136.3,
+      "ttkRatio": 1.24,
+      "rangeBands": [
+        {
+          "rangeM": 500,
+          "bandLabel": "Close (500 m)",
+          "verdict": "right_advantage",
+          "leftTtkS": 102.6,
+          "rightTtkS": 61.2,
+          "ttkRatio": 1.68
+        },
+        {
+          "rangeM": 1000,
+          "bandLabel": "Mid (1000 m)",
+          "verdict": "right_advantage",
+          "leftTtkS": 168.4,
+          "rightTtkS": 136.3,
+          "ttkRatio": 1.24
+        },
+        {
+          "rangeM": 2000,
+          "bandLabel": "Long (2000 m)",
+          "verdict": "right_advantage",
+          "leftTtkS": 947.3,
+          "rightTtkS": 900,
+          "ttkRatio": 1.05
+        }
+      ],
+      "rangeBandsWon": 0,
+      "rangeBandsEven": 0,
+      "rangeBandsLost": 3,
+      "errorCount": 1,
+      "warnCount": 1,
+      "autoFixableCount": 2,
+      "matchupScore": 54,
+      "grade": "F",
+      "meetsGoal": false,
+      "findings": [
+        {
+          "code": "SEVERE_TTK_DEFICIT",
+          "severity": "error",
+          "autoFixable": true,
+          "message": "Proto Tank Mk0 trails parity vs Heavy Tank Mk1 (ratio 1.24 > 1.18: 168.4s vs 136.3s)."
+        },
+        {
+          "code": "THERMAL_OVERHEAT_BEFORE_KILL",
+          "severity": "warn",
+          "autoFixable": true,
+          "message": "Proto Tank Mk0 overheats in 8.0s before finishing Heavy Tank Mk1 (+3.0 heat/s)."
+        }
+      ],
+      "summary": "Grade F (54%): parity vs Heavy Tank Mk1 at 1000 m (front) | Bands 0W/0E/3L"
+    },
+    "expectedParityTune1": {
+      "changed": true,
+      "fixesApplied": 2,
+      "tunedThermal": true,
+      "tunedHullScale": true,
+      "hullScaleFactor": 1.24,
+      "heatDissipationBefore": 1,
+      "heatDissipationAfter": 5,
+      "afterReport": {
+        "leftUnitId": "tacsim.unit.proto_tank",
+        "rightUnitId": "preset.heavy_mk1",
+        "leftLabel": "Proto Tank Mk0",
+        "rightLabel": "Heavy Tank Mk1",
+        "rangeM": 1000,
+        "facet": "front",
+        "goalMode": "parity",
+        "targetSurvivalS": 25,
+        "verdict": "even",
+        "leftTtkS": 168.4,
+        "rightTtkS": 169.3,
+        "ttkRatio": 0.99,
+        "rangeBands": [
+          {
+            "rangeM": 500,
+            "bandLabel": "Close (500 m)",
+            "verdict": "right_advantage",
+            "leftTtkS": 102.6,
+            "rightTtkS": 76,
+            "ttkRatio": 1.35
+          },
+          {
+            "rangeM": 1000,
+            "bandLabel": "Mid (1000 m)",
+            "verdict": "even",
+            "leftTtkS": 168.4,
+            "rightTtkS": 169.3,
+            "ttkRatio": 0.99
+          },
+          {
+            "rangeM": 2000,
+            "bandLabel": "Long (2000 m)",
+            "verdict": "left_advantage",
+            "leftTtkS": 947.3,
+            "rightTtkS": 1117.5,
+            "ttkRatio": 0.85
+          }
+        ],
+        "rangeBandsWon": 1,
+        "rangeBandsEven": 1,
+        "rangeBandsLost": 1,
+        "errorCount": 0,
+        "warnCount": 0,
+        "autoFixableCount": 0,
+        "matchupScore": 100,
+        "grade": "A",
+        "meetsGoal": true,
+        "findings": [],
+        "summary": "Grade A (100%): parity vs Heavy Tank Mk1 at 1000 m (front) | Bands 1W/1E/1L"
+      }
+    },
+    "expectedParityTune2Changed": false,
+    "counterTargetPreset": "heavy_mk1",
+    "expectedCounterBefore": {
+      "leftUnitId": "tacsim.unit.proto_tank",
+      "rightUnitId": "preset.heavy_mk1",
+      "leftLabel": "Proto Tank Mk0",
+      "rightLabel": "Heavy Tank Mk1",
+      "rangeM": 1000,
+      "facet": "front",
+      "goalMode": "counter",
+      "targetSurvivalS": 25,
+      "verdict": "right_advantage",
+      "leftTtkS": 168.4,
+      "rightTtkS": 136.3,
+      "ttkRatio": 1.24,
+      "rangeBands": [
+        {
+          "rangeM": 500,
+          "bandLabel": "Close (500 m)",
+          "verdict": "right_advantage",
+          "leftTtkS": 102.6,
+          "rightTtkS": 61.2,
+          "ttkRatio": 1.68
+        },
+        {
+          "rangeM": 1000,
+          "bandLabel": "Mid (1000 m)",
+          "verdict": "right_advantage",
+          "leftTtkS": 168.4,
+          "rightTtkS": 136.3,
+          "ttkRatio": 1.24
+        },
+        {
+          "rangeM": 2000,
+          "bandLabel": "Long (2000 m)",
+          "verdict": "right_advantage",
+          "leftTtkS": 947.3,
+          "rightTtkS": 900,
+          "ttkRatio": 1.05
+        }
+      ],
+      "rangeBandsWon": 0,
+      "rangeBandsEven": 0,
+      "rangeBandsLost": 3,
+      "errorCount": 1,
+      "warnCount": 1,
+      "autoFixableCount": 2,
+      "matchupScore": 54,
+      "grade": "F",
+      "meetsGoal": false,
+      "findings": [
+        {
+          "code": "SEVERE_TTK_DEFICIT",
+          "severity": "error",
+          "autoFixable": true,
+          "message": "Proto Tank Mk0 fails counter goal vs Heavy Tank Mk1 (ratio 1.24 > 0.85: 168.4s vs 136.3s)."
+        },
+        {
+          "code": "THERMAL_OVERHEAT_BEFORE_KILL",
+          "severity": "warn",
+          "autoFixable": true,
+          "message": "Proto Tank Mk0 overheats in 8.0s before finishing Heavy Tank Mk1 (+3.0 heat/s)."
+        }
+      ],
+      "summary": "Grade F (54%): counter vs Heavy Tank Mk1 at 1000 m (front) | Bands 0W/0E/3L"
+    },
+    "expectedCounterTune1": {
+      "changed": true,
+      "fixesApplied": 2,
+      "tunedThermal": true,
+      "tunedHullScale": true,
+      "hullScaleFactor": 1.54,
+      "afterReport": {
+        "leftUnitId": "tacsim.unit.proto_tank",
+        "rightUnitId": "preset.heavy_mk1",
+        "leftLabel": "Proto Tank Mk0",
+        "rightLabel": "Heavy Tank Mk1",
+        "rangeM": 1000,
+        "facet": "front",
+        "goalMode": "counter",
+        "targetSurvivalS": 25,
+        "verdict": "left_advantage",
+        "leftTtkS": 168.4,
+        "rightTtkS": 210.2,
+        "ttkRatio": 0.8,
+        "rangeBands": [
+          {
+            "rangeM": 500,
+            "bandLabel": "Close (500 m)",
+            "verdict": "right_advantage",
+            "leftTtkS": 102.6,
+            "rightTtkS": 94.4,
+            "ttkRatio": 1.09
+          },
+          {
+            "rangeM": 1000,
+            "bandLabel": "Mid (1000 m)",
+            "verdict": "left_advantage",
+            "leftTtkS": 168.4,
+            "rightTtkS": 210.2,
+            "ttkRatio": 0.8
+          },
+          {
+            "rangeM": 2000,
+            "bandLabel": "Long (2000 m)",
+            "verdict": "left_advantage",
+            "leftTtkS": 947.3,
+            "rightTtkS": 1387.5,
+            "ttkRatio": 0.68
+          }
+        ],
+        "rangeBandsWon": 2,
+        "rangeBandsEven": 0,
+        "rangeBandsLost": 1,
+        "errorCount": 0,
+        "warnCount": 0,
+        "autoFixableCount": 0,
+        "matchupScore": 100,
+        "grade": "A",
+        "meetsGoal": true,
+        "findings": [],
+        "summary": "Grade A (100%): counter vs Heavy Tank Mk1 at 1000 m (front) | Bands 2W/0E/1L"
+      }
+    },
+    "expectedCounterTune2Changed": false
   }
 }

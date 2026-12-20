@@ -78,9 +78,12 @@
     type ShipMissionProfileId,
   } from "$lib/content/ship-logistics-rail-audit";
   import {
+    analyzeUnitMatchupParity,
+    autoTuneUnitDocForMatchup,
     compareUnits,
     formatUnitComparisonMarkdown,
     resolveComparisonOpponent,
+    type UnitMatchupGoalMode,
   } from "$lib/content/unit-compare";
   import {
     analyzeUnitReleaseGate,
@@ -137,6 +140,7 @@
   let compareTargetId = $state<string>("line_tank");
   let compareRangeM = $state<number>(1000);
   let compareFacet = $state<"front" | "side" | "rear">("front");
+  let compareGoalMode = $state<UnitMatchupGoalMode>("parity");
   let loadedTargetUnits = $state<Record<string, UnitShipModel>>({});
   let loadingTargetId = $state<string>("");
   let screenLasers = $state<number>(1);
@@ -207,6 +211,16 @@
       ? compareUnits(model, resolvedCompareOpponent.unit, {
           rangeM: compareRangeM,
           facet: compareFacet,
+          rightIsExact: resolvedCompareOpponent.isExact,
+        })
+      : null,
+  );
+  const matchupParity = $derived(
+    model
+      ? analyzeUnitMatchupParity(model, resolvedCompareOpponent.unit, {
+          rangeM: compareRangeM,
+          facet: compareFacet,
+          goalMode: compareGoalMode,
           rightIsExact: resolvedCompareOpponent.isExact,
         })
       : null,
@@ -1803,6 +1817,74 @@
               </div>
             </div>
 
+            {#if matchupParity}
+              <div
+                class="matchup-parity-card"
+                class:is-blocked={!matchupParity.meetsGoal}
+                data-testid="unit-matchup-parity"
+              >
+                <div class="matchup-parity-head">
+                  <span class="chip accent">
+                    Matchup Grade {matchupParity.grade} ({matchupParity.matchupScore}%)
+                  </span>
+                  <label class="field compact">
+                    <span>Goal</span>
+                    <select aria-label="Matchup goal mode" bind:value={compareGoalMode}>
+                      <option value="parity">Parity (even duel)</option>
+                      <option value="counter">Counter (win >=15% faster)</option>
+                      <option value="survivor">Survivor (>=25s)</option>
+                    </select>
+                  </label>
+                  <span class="matchup-summary">{matchupParity.summary}</span>
+                  {#if matchupParity.autoFixableCount > 0 && documentJson}
+                    <button
+                      type="button"
+                      class="primary-btn"
+                      data-testid="unit-matchup-autotune-btn"
+                      onclick={() => {
+                        if (!documentJson) return;
+                        const res = autoTuneUnitDocForMatchup(
+                          documentJson,
+                          resolvedCompareOpponent.unit,
+                          {
+                            rangeM: compareRangeM,
+                            facet: compareFacet,
+                            goalMode: compareGoalMode,
+                            rightIsExact: resolvedCompareOpponent.isExact,
+                          },
+                        );
+                        if (res.changed) {
+                          onChange(res.doc);
+                          onStatus?.(
+                            `Auto-tuned unit for ${compareGoalMode} vs ${resolvedCompareOpponent.unit.label} (${res.fixesApplied} fix(es), Grade ${res.afterReport.grade} ${res.afterReport.matchupScore}%).`,
+                          );
+                        }
+                      }}
+                    >
+                      Auto-Tune Matchup ({matchupParity.autoFixableCount})
+                    </button>
+                  {/if}
+                </div>
+                <div class="matchup-bands">
+                  {#each matchupParity.rangeBands as band (band.rangeM)}
+                    <span class="chip">
+                      {band.bandLabel}: <strong>{band.verdict}</strong>
+                      ({band.leftTtkS !== null ? `${band.leftTtkS.toFixed(1)}s` : "n/a"} vs {band.rightTtkS !== null ? `${band.rightTtkS.toFixed(1)}s` : "n/a"})
+                    </span>
+                  {/each}
+                </div>
+                {#if matchupParity.findings.length > 0}
+                  <ul class="matchup-findings">
+                    {#each matchupParity.findings as mf (mf.code)}
+                      <li class:is-err={mf.severity === "error"}>
+                        <strong>{mf.code}</strong>: {mf.message}
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              </div>
+            {/if}
+
             <table class="compare-table" data-testid="unit-compare-table">
               <thead>
                 <tr>
@@ -2273,5 +2355,44 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
+  }
+  .matchup-parity-card {
+    margin: 8px 0;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: rgba(16, 185, 129, 0.08);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .matchup-parity-card.is-blocked {
+    background: rgba(244, 63, 94, 0.08);
+    border-color: rgba(244, 63, 94, 0.4);
+  }
+  .matchup-parity-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .matchup-summary {
+    font-size: 11.5px;
+    color: #cbd5e1;
+    flex: 1;
+  }
+  .matchup-bands {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .matchup-findings {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 11px;
+    color: #fbbf24;
+  }
+  .matchup-findings li.is-err {
+    color: #fda4af;
   }
 </style>

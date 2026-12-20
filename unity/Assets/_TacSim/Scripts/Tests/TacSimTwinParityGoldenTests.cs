@@ -9188,6 +9188,71 @@ namespace TacSim.Tests
                 Assert.AreEqual(casAExp.Str("summary", ""), casStab1.AfterReport.Summary);
                 Assert.AreEqual(casSec.Bool("expectedStabilize2Changed", true), casStab2.Changed);
             }
+
+            // Combat Unit Matchup Parity Gate & 1-Click Counter-Tuner (engine #115)
+            {
+                var umpSec = fx["unitMatchupParityAndCounterTuner"];
+                var umpLeft = TacSimUnitDesignerModel.Parse(umpSec["protoDoc"]);
+                var umpParityOpp = TacSimUnitCompareModel.BuildBenchmarkUnit(umpSec.Str("parityTargetPreset", "heavy_mk1"));
+                var umpParityOpts = new TacSimUnitCompareModel.StudioUnitMatchupParityOptions
+                {
+                    RangeM = 1000.0,
+                    Facet = "front",
+                    GoalMode = "parity",
+                };
+                var umpPBefore = TacSimUnitCompareModel.AnalyzeMatchupParity(umpLeft, umpParityOpp, umpParityOpts);
+                var umpPBExp = umpSec["expectedParityBefore"];
+                Assert.AreEqual(umpPBExp.Str("verdict", ""), umpPBefore.Verdict);
+                Assert.AreEqual(umpPBExp.Double("leftTtkS", -1), umpPBefore.LeftTtkS.Value, 1e-6);
+                Assert.AreEqual(umpPBExp.Double("rightTtkS", -1), umpPBefore.RightTtkS.Value, 1e-6);
+                Assert.AreEqual(umpPBExp.Double("ttkRatio", -1), umpPBefore.TtkRatio.Value, 1e-6);
+                Assert.AreEqual(umpPBExp.Int("rangeBandsWon", -1), umpPBefore.RangeBandsWon);
+                Assert.AreEqual(umpPBExp.Int("rangeBandsEven", -1), umpPBefore.RangeBandsEven);
+                Assert.AreEqual(umpPBExp.Int("rangeBandsLost", -1), umpPBefore.RangeBandsLost);
+                Assert.AreEqual(umpPBExp.Int("errorCount", -1), umpPBefore.ErrorCount);
+                Assert.AreEqual(umpPBExp.Int("warnCount", -1), umpPBefore.WarnCount);
+                Assert.AreEqual(umpPBExp.Int("autoFixableCount", -1), umpPBefore.AutoFixableCount);
+                Assert.AreEqual(umpPBExp.Int("matchupScore", -1), umpPBefore.MatchupScore);
+                Assert.AreEqual(umpPBExp.Str("grade", ""), umpPBefore.Grade);
+                Assert.AreEqual(umpPBExp.Bool("meetsGoal", true), umpPBefore.MeetsGoal);
+                Assert.AreEqual(umpPBExp.Str("summary", ""), umpPBefore.Summary);
+
+                var umpPTExp = umpSec["expectedParityTune1"];
+                var umpPTune1 = TacSimUnitCompareModel.AutoTuneUnitDocForMatchup(umpSec["protoDoc"], umpParityOpp, umpParityOpts);
+                var umpPTune2 = TacSimUnitCompareModel.AutoTuneUnitDocForMatchup(umpPTune1.Doc, umpParityOpp, umpParityOpts);
+                Assert.AreEqual(umpPTExp.Bool("changed", false), umpPTune1.Changed);
+                Assert.AreEqual(umpPTExp.Int("fixesApplied", -1), umpPTune1.FixesApplied);
+                Assert.AreEqual(umpPTExp.Bool("tunedThermal", false), umpPTune1.TunedThermal);
+                Assert.AreEqual(umpPTExp.Bool("tunedHullScale", false), umpPTune1.TunedHullScale);
+                Assert.AreEqual(umpPTExp.Double("hullScaleFactor", -1), umpPTune1.HullScaleFactor, 1e-6);
+                Assert.AreEqual(umpPTExp.Int("heatDissipationBefore", -1), umpPTune1.HeatDissipationBefore.Value);
+                Assert.AreEqual(umpPTExp.Int("heatDissipationAfter", -1), umpPTune1.HeatDissipationAfter.Value);
+                Assert.AreEqual(umpPTExp["afterReport"].Int("matchupScore", -1), umpPTune1.AfterReport.MatchupScore);
+                Assert.AreEqual(umpPTExp["afterReport"].Str("grade", ""), umpPTune1.AfterReport.Grade);
+                Assert.AreEqual(umpPTExp["afterReport"].Bool("meetsGoal", false), umpPTune1.AfterReport.MeetsGoal);
+                Assert.AreEqual(umpPTExp["afterReport"].Str("summary", ""), umpPTune1.AfterReport.Summary);
+                Assert.AreEqual(umpSec.Bool("expectedParityTune2Changed", true), umpPTune2.Changed);
+
+                var umpCounterOpp = TacSimUnitCompareModel.BuildBenchmarkUnit(umpSec.Str("counterTargetPreset", "heavy_mk1"));
+                var umpCounterOpts = new TacSimUnitCompareModel.StudioUnitMatchupParityOptions
+                {
+                    RangeM = 1000.0,
+                    Facet = "front",
+                    GoalMode = "counter",
+                };
+                var umpCBefore = TacSimUnitCompareModel.AnalyzeMatchupParity(umpLeft, umpCounterOpp, umpCounterOpts);
+                Assert.AreEqual(umpSec["expectedCounterBefore"].Int("matchupScore", -1), umpCBefore.MatchupScore);
+                var umpCTExp = umpSec["expectedCounterTune1"];
+                var umpCTune1 = TacSimUnitCompareModel.AutoTuneUnitDocForMatchup(umpSec["protoDoc"], umpCounterOpp, umpCounterOpts);
+                var umpCTune2 = TacSimUnitCompareModel.AutoTuneUnitDocForMatchup(umpCTune1.Doc, umpCounterOpp, umpCounterOpts);
+                Assert.AreEqual(umpCTExp.Bool("changed", false), umpCTune1.Changed);
+                Assert.AreEqual(umpCTExp.Int("fixesApplied", -1), umpCTune1.FixesApplied);
+                Assert.AreEqual(umpCTExp.Double("hullScaleFactor", -1), umpCTune1.HullScaleFactor, 1e-6);
+                Assert.AreEqual(umpCTExp["afterReport"].Int("matchupScore", -1), umpCTune1.AfterReport.MatchupScore);
+                Assert.AreEqual(umpCTExp["afterReport"].Str("grade", ""), umpCTune1.AfterReport.Grade);
+                Assert.AreEqual(umpCTExp["afterReport"].Bool("meetsGoal", false), umpCTune1.AfterReport.MeetsGoal);
+                Assert.AreEqual(umpSec.Bool("expectedCounterTune2Changed", true), umpCTune2.Changed);
+            }
         }
     }
 }

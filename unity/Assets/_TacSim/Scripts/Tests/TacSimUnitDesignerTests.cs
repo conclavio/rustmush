@@ -352,5 +352,49 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void UnitDesignerView_MatchupParityAuditAndAutoTuneParityIdempotent()
+        {
+            var repoRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "..", ".."));
+            string tankPath = System.IO.Path.Combine(repoRoot, "crates", "tacsim", "content", "units", "line_tank.json");
+            if (!System.IO.File.Exists(tankPath))
+            {
+                repoRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+                tankPath = System.IO.Path.Combine(repoRoot, "crates", "tacsim", "content", "units", "line_tank.json");
+            }
+            Assert.IsTrue(System.IO.File.Exists(tankPath), $"Expected shipped unit at {tankPath}");
+            var tankDoc = JsonNode.Parse(System.IO.File.ReadAllText(tankPath));
+
+            var go = new GameObject("MatchupParityHost");
+            try
+            {
+                JsonNode latest = tankDoc;
+                var view = new TacSimUnitDesignerView(go.transform, null, (next, msg) => { latest = next; });
+                view.Refresh(tankDoc);
+                view.SetCompareTarget("heavy_mk1", 1000.0, "front");
+                view.SetCompareGoalMode("parity");
+
+                var before = view.RunMatchupParityAudit();
+                Assert.IsNotNull(before);
+                Assert.AreEqual(3, before.RangeBands.Count);
+                Assert.IsFalse(before.MeetsGoal);
+
+                var tune1 = view.TriggerAutoTuneForMatchup();
+                Assert.IsTrue(tune1.Changed);
+                Assert.IsTrue(tune1.AfterReport.MeetsGoal);
+                Assert.AreEqual("A", tune1.AfterReport.Grade);
+                Assert.AreEqual(100, tune1.AfterReport.MatchupScore);
+
+                var tune2 = view.TriggerAutoTuneForMatchup();
+                Assert.IsFalse(tune2.Changed);
+                Assert.AreEqual(0, tune2.FixesApplied);
+                Assert.IsNotNull(latest);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }

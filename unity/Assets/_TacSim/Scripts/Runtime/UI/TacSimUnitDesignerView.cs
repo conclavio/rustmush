@@ -61,6 +61,8 @@ namespace TacSim.UI
         public TacSimShipLogisticsRailAuditModel.StudioShipMissionEnvelopeReport LastMissionEnvelope { get; private set; }
         public TacSimShipLogisticsRailAuditModel.StudioShipFlightReadinessReport LastFlightReadiness { get; private set; }
         public StudioUnitReleaseGateReport LastReleaseGateReport { get; private set; }
+        public string CompareGoalMode { get; private set; } = "parity";
+        public TacSimUnitCompareModel.StudioUnitMatchupParityReport LastMatchupParity { get; private set; }
         public string SelectedSectionId { get; private set; } = string.Empty;
         public bool IsDriveBoostEnabled => _driveBoostBtn != null && _driveBoostBtn.interactable;
         public bool IsAddShipRoomEnabled => _addShipRoomBtn != null && _addShipRoomBtn.interactable;
@@ -159,6 +161,60 @@ namespace TacSim.UI
             return LastComparisonReport != null
                 ? TacSimUnitCompareModel.FormatMarkdown(LastComparisonReport)
                 : string.Empty;
+        }
+
+        public void SetCompareGoalMode(string goalMode)
+        {
+            CompareGoalMode = goalMode == "counter" || goalMode == "survivor" ? goalMode : "parity";
+            if (_model != null) RenderTelemetry();
+        }
+
+        public TacSimUnitCompareModel.StudioUnitMatchupParityReport RunMatchupParityAudit()
+        {
+            if (_model == null) return null;
+            string targetId = string.IsNullOrEmpty(CompareTargetId)
+                ? (_model.IsShip ? "corvette" : "line_tank")
+                : CompareTargetId;
+            var opponent = TacSimUnitCompareModel.ResolveOpponent(targetId, _fleetUnits, _loadedCompareTarget, out bool isExact);
+            LastMatchupParity = TacSimUnitCompareModel.AnalyzeMatchupParity(
+                _model,
+                opponent,
+                new TacSimUnitCompareModel.StudioUnitMatchupParityOptions
+                {
+                    RangeM = CompareRangeM,
+                    Facet = CompareFacet,
+                    GoalMode = CompareGoalMode,
+                    RightIsExact = isExact,
+                });
+            return LastMatchupParity;
+        }
+
+        public TacSimUnitCompareModel.StudioUnitMatchupAutoTuneResult TriggerAutoTuneForMatchup()
+        {
+            if (_doc == null || _model == null) return null;
+            string targetId = string.IsNullOrEmpty(CompareTargetId)
+                ? (_model.IsShip ? "corvette" : "line_tank")
+                : CompareTargetId;
+            var opponent = TacSimUnitCompareModel.ResolveOpponent(targetId, _fleetUnits, _loadedCompareTarget, out bool isExact);
+            var res = TacSimUnitCompareModel.AutoTuneUnitDocForMatchup(
+                _doc,
+                opponent,
+                new TacSimUnitCompareModel.StudioUnitMatchupParityOptions
+                {
+                    RangeM = CompareRangeM,
+                    Facet = CompareFacet,
+                    GoalMode = CompareGoalMode,
+                    RightIsExact = isExact,
+                });
+            LastMatchupParity = res.AfterReport;
+            if (res.Changed && res.Doc != null)
+            {
+                _doc = res.Doc;
+                _model = TacSimUnitDesignerModel.Parse(_doc);
+                _onCommitDoc?.Invoke(res.Doc, $"Auto-tuned unit for {CompareGoalMode} vs {opponent.Label} ({res.FixesApplied} fix(es), Grade {res.AfterReport.Grade} {res.AfterReport.MatchupScore}%).");
+                if (_model != null) RenderTelemetry();
+            }
+            return res;
         }
 
         public void Refresh(JsonNode doc, IReadOnlyList<StudioUnitCatalogEntry> fleetUnits = null)
@@ -690,12 +746,25 @@ namespace TacSim.UI
             {
                 var opponent = TacSimUnitCompareModel.ResolveOpponent(CompareTargetId, _fleetUnits, _loadedCompareTarget, out bool isExact);
                 LastComparisonReport = TacSimUnitCompareModel.Compare(_model, opponent, CompareRangeM, CompareFacet, isExact);
+                LastMatchupParity = TacSimUnitCompareModel.AnalyzeMatchupParity(
+                    _model,
+                    opponent,
+                    new TacSimUnitCompareModel.StudioUnitMatchupParityOptions
+                    {
+                        RangeM = CompareRangeM,
+                        Facet = CompareFacet,
+                        GoalMode = CompareGoalMode,
+                        RightIsExact = isExact,
+                    });
                 if (LastComparisonReport != null)
                     sb.AppendLine($"Compare vs {LastComparisonReport.RightLabel}: {LastComparisonReport.VerdictSummary}");
+                if (LastMatchupParity != null)
+                    sb.AppendLine($"Matchup Parity: {LastMatchupParity.Summary}");
             }
             else
             {
                 LastComparisonReport = null;
+                LastMatchupParity = null;
             }
             if (_telemetryText != null) _telemetryText.text = sb.ToString().TrimEnd();
 
