@@ -50378,3 +50378,137 @@ export function buildDiceExpressionRollRulesAdvisor(
     checkCrewCommand: "+sortie/crew",
   };
 }
+
+export interface ArenaSensorPerceptionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaSensorPerceptionRulesPlan {
+  passStepsCount: number;
+  fullSignaturePermille: number;
+  lightWoodsAttenuation: number;
+  heavyWoodsAttenuation: number;
+  noCrossObserverCache: boolean;
+  passiveOpticsWorkWithoutPower: boolean;
+  observerCenteredEcmWithPassiveEccmInverse: boolean;
+  rules: ArenaSensorPerceptionRuleRow[];
+  status: "arena_sensor_perception_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildArenaSensorPerceptionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaSensorPerceptionRulesPlan {
+  const rules: ArenaSensorPerceptionRuleRow[] = [
+    {
+      id: "five_step_sensor_pass_range_before_trace_no_cache",
+      label: "Five-Step Sensor Pass (Range Test Before LOS Trace · Zero Cross-Observer Cache)",
+      valueText: "5 steps · 1,000‰ full signature · Light woods 25 / Heavy 60 attenuation · Staggered by unit ID",
+      detail: "Each unit's staggered sensor pass runs five steps with zero cross-observer caching (preserving rate independence), checking integer range against terrain/thermal signature (up to 1,000‰) before walking line-of-sight traces (light woods 25, heavy woods 60 attenuation) to bound cell probes.",
+    },
+    {
+      id: "passive_optics_cold_reactor_and_continuous_mesh_share",
+      label: "Passive Optics Work Cold; Continuous Datalink & Close-Look Band Carryover",
+      valueText: "Cold hull still sees (wreck sees nothing) · Continuous classified share inside comms LOS · Stale reading kept",
+      detail: "Passive sights still observe when reactor power is offline (only wrecks stop observing); classified contacts fan out continuously to teammates inside share_range_cells with LOS, while close looks capture per-section damage bands that carry forward rather than vanishing when range opens.",
+    },
+    {
+      id: "observer_centered_ecm_bubbles_and_passive_eccm_inverse",
+      label: "Observer-Centered ECM Bubbles & Passive Power-Free ECCM Inverse Filter",
+      valueText: "Pods jam lookers inside radius · Switching EMCON off silences pod · Passive ECCM recovers up to 1,000‰",
+      detail: "Powered jamming pods degrade the attenuation budget and signature reach of every observer standing inside their radius (including the carrier unless EMCON is switched off), while an intact passive ECCM filter needs no power and inverts jamming strictly up to unjammed baseline.",
+    },
+  ];
+  return {
+    passStepsCount: 5,
+    fullSignaturePermille: 1000,
+    lightWoodsAttenuation: 25,
+    heavyWoodsAttenuation: 60,
+    noCrossObserverCache: true,
+    passiveOpticsWorkWithoutPower: true,
+    observerCenteredEcmWithPassiveEccmInverse: true,
+    rules,
+    status: "arena_sensor_perception_rules_ready",
+    statusLabel: "5-Step Pass · 1,000‰ Signature · Woods 25/60 · Cold Optics · Observer ECM / Passive ECCM",
+    advisoryNote:
+      "Arena perception runs a 5-step cache-free pass (range test before LOS trace; light/heavy woods 25/60 attenuation; cold optics work while wrecks see nothing), continuously shares classified contacts in comms LOS, and applies observer-centered ECM bubbles with a passive ECCM inverse capped at 1,000‰.",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface ArenaBoundedAstarPathfindingRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaBoundedAstarPathfindingRulesPlan {
+  maxBudgetCells: number;
+  diagonalNum: number;
+  diagonalDen: number;
+  pocketProbeCells: number;
+  neighborCount: number;
+  failureKindsCount: number;
+  generationStampedReusableScratch: boolean;
+  safeDiagonalShoulderMatchesMotion: boolean;
+  rules: ArenaBoundedAstarPathfindingRuleRow[];
+  status: "arena_bounded_astar_pathfinding_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+  checkGroundChartCommand: string;
+}
+
+export function buildArenaBoundedAstarPathfindingRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaBoundedAstarPathfindingRulesPlan {
+  const rules: ArenaBoundedAstarPathfindingRuleRow[] = [
+    {
+      id: "integer_octile_astar_181_128_diagonals_65536_budget",
+      label: "Integer Octile A* (181/128 Diagonals · 65,536-Cell Budget · Reusable Scratch)",
+      valueText: "65,536 cells (256x256) · 8 fixed neighbors · 181/128 diagonal ratio · Generation-stamped scratch",
+      detail: "Arena pathing searches up to 65,536 cells across eight deterministic neighbors (four orthogonals then four diagonals) using exact integer octile costs (181/128 diagonal ratio plus slope surcharges) over a generation-stamped reusable PathScratch buffer with zero per-query allocation.",
+    },
+    {
+      id: "safe_diagonal_shoulder_rule_matches_motion_crossings",
+      label: "Safe Diagonal Shoulder Rule Prevents Corner Cutting Across Cliffs",
+      valueText: "Refuses steep edges both ways & corners with both shoulders closed · Every found step is drivable",
+      detail: "Under a slope limit, path search rejects edges too steep in either direction and closes diagonals whose two shoulders are impassable or off-window, guaranteeing every planned step passes live motion crossing rules.",
+    },
+    {
+      id: "thousand_24_cell_goal_pocket_probe_and_three_failures",
+      label: "1,024-Cell Goal-Side Pocket Probe & Three Explicit Failure Outcomes",
+      valueText: "Pocket flood after 1,024 expansions (<= 1,024 cells) · Failures: OffGround, NoRoute, Budget",
+      detail: "Once a slope-limited search expands 1,024 cells without reaching the goal, it floods up to 1,024 cells from the goal side to detect sealed hollows early without wasting 50,000 expansions, reporting exact OffGround, NoRoute, or Budget outcomes.",
+    },
+  ];
+  return {
+    maxBudgetCells: 65536,
+    diagonalNum: 181,
+    diagonalDen: 128,
+    pocketProbeCells: 1024,
+    neighborCount: 8,
+    failureKindsCount: 3,
+    generationStampedReusableScratch: true,
+    safeDiagonalShoulderMatchesMotion: true,
+    rules,
+    status: "arena_bounded_astar_pathfinding_rules_ready",
+    statusLabel: "65,536-Cell A* · 181/128 Diagonals · Safe Shoulder Rule · 1,024-Cell Pocket Probe",
+    advisoryNote:
+      "Arena pathfinding runs deterministic integer octile A* up to 65,536 cells (181/128 diagonals, 8 fixed neighbors, generation-stamped reusable buffers), enforces safe diagonal shoulders matching live motion, and probes up to 1,024 goal-side cells to prove sealed NoRoute hollows early.",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+  };
+}

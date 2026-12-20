@@ -31768,6 +31768,55 @@ namespace TacSim.UI
             plan.Rules.Add(new DiceExpressionRollRuleRow { Id = "turn_gated_in_scenes_and_shared_seeded_rng_stream", Label = "Turn-Gated Inside Timestop Scenes & Shared Seeded RNG With NPC Checks", ValueText = "SceneClass::Turn gated · Broadcasts roll narration to room · Same seeded RNG as NPC check(rating)", Detail = "Inside a turn-based scene, rolling is gated to the roller's turn and emitted as room narration (falling back to actor notice if unlocated), drawing from the exact same seeded PilotSheetState RNG stream as NPC skill checks." });
             return plan;
         }
+
+        public static ArenaSensorPerceptionRulesPlan BuildArenaSensorPerceptionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaSensorPerceptionRulesPlan
+            {
+                PassStepsCount = 5,
+                FullSignaturePermille = 1000,
+                LightWoodsAttenuation = 25,
+                HeavyWoodsAttenuation = 60,
+                NoCrossObserverCache = true,
+                PassiveOpticsWorkWithoutPower = true,
+                ObserverCenteredEcmWithPassiveEccmInverse = true,
+                Status = "arena_sensor_perception_rules_ready",
+                StatusLabel = "5-Step Pass · 1,000‰ Signature · Woods 25/60 · Cold Optics · Observer ECM / Passive ECCM",
+                AdvisoryNote = "Arena perception runs a 5-step cache-free pass (range test before LOS trace; light/heavy woods 25/60 attenuation; cold optics work while wrecks see nothing), continuously shares classified contacts in comms LOS, and applies observer-centered ECM bubbles with a passive ECCM inverse capped at 1,000‰.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new ArenaSensorPerceptionRuleRow { Id = "five_step_sensor_pass_range_before_trace_no_cache", Label = "Five-Step Sensor Pass (Range Test Before LOS Trace · Zero Cross-Observer Cache)", ValueText = "5 steps · 1,000‰ full signature · Light woods 25 / Heavy 60 attenuation · Staggered by unit ID", Detail = "Each unit's staggered sensor pass runs five steps with zero cross-observer caching (preserving rate independence), checking integer range against terrain/thermal signature (up to 1,000‰) before walking line-of-sight traces (light woods 25, heavy woods 60 attenuation) to bound cell probes." });
+            plan.Rules.Add(new ArenaSensorPerceptionRuleRow { Id = "passive_optics_cold_reactor_and_continuous_mesh_share", Label = "Passive Optics Work Cold; Continuous Datalink & Close-Look Band Carryover", ValueText = "Cold hull still sees (wreck sees nothing) · Continuous classified share inside comms LOS · Stale reading kept", Detail = "Passive sights still observe when reactor power is offline (only wrecks stop observing); classified contacts fan out continuously to teammates inside share_range_cells with LOS, while close looks capture per-section damage bands that carry forward rather than vanishing when range opens." });
+            plan.Rules.Add(new ArenaSensorPerceptionRuleRow { Id = "observer_centered_ecm_bubbles_and_passive_eccm_inverse", Label = "Observer-Centered ECM Bubbles & Passive Power-Free ECCM Inverse Filter", ValueText = "Pods jam lookers inside radius · Switching EMCON off silences pod · Passive ECCM recovers up to 1,000‰", Detail = "Powered jamming pods degrade the attenuation budget and signature reach of every observer standing inside their radius (including the carrier unless EMCON is switched off), while an intact passive ECCM filter needs no power and inverts jamming strictly up to unjammed baseline." });
+            return plan;
+        }
+
+        public static ArenaBoundedAstarPathfindingRulesPlan BuildArenaBoundedAstarPathfindingRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaBoundedAstarPathfindingRulesPlan
+            {
+                MaxBudgetCells = 65536,
+                DiagonalNum = 181,
+                DiagonalDen = 128,
+                PocketProbeCells = 1024,
+                NeighborCount = 8,
+                FailureKindsCount = 3,
+                GenerationStampedReusableScratch = true,
+                SafeDiagonalShoulderMatchesMotion = true,
+                Status = "arena_bounded_astar_pathfinding_rules_ready",
+                StatusLabel = "65,536-Cell A* · 181/128 Diagonals · Safe Shoulder Rule · 1,024-Cell Pocket Probe",
+                AdvisoryNote = "Arena pathfinding runs deterministic integer octile A* up to 65,536 cells (181/128 diagonals, 8 fixed neighbors, generation-stamped reusable buffers), enforces safe diagonal shoulders matching live motion, and probes up to 1,024 goal-side cells to prove sealed NoRoute hollows early.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground"
+            };
+            plan.Rules.Add(new ArenaBoundedAstarPathfindingRuleRow { Id = "integer_octile_astar_181_128_diagonals_65536_budget", Label = "Integer Octile A* (181/128 Diagonals · 65,536-Cell Budget · Reusable Scratch)", ValueText = "65,536 cells (256x256) · 8 fixed neighbors · 181/128 diagonal ratio · Generation-stamped scratch", Detail = "Arena pathing searches up to 65,536 cells across eight deterministic neighbors (four orthogonals then four diagonals) using exact integer octile costs (181/128 diagonal ratio plus slope surcharges) over a generation-stamped reusable PathScratch buffer with zero per-query allocation." });
+            plan.Rules.Add(new ArenaBoundedAstarPathfindingRuleRow { Id = "safe_diagonal_shoulder_rule_matches_motion_crossings", Label = "Safe Diagonal Shoulder Rule Prevents Corner Cutting Across Cliffs", ValueText = "Refuses steep edges both ways & corners with both shoulders closed · Every found step is drivable", Detail = "Under a slope limit, path search rejects edges too steep in either direction and closes diagonals whose two shoulders are impassable or off-window, guaranteeing every planned step passes live motion crossing rules." });
+            plan.Rules.Add(new ArenaBoundedAstarPathfindingRuleRow { Id = "thousand_24_cell_goal_pocket_probe_and_three_failures", Label = "1,024-Cell Goal-Side Pocket Probe & Three Explicit Failure Outcomes", ValueText = "Pocket flood after 1,024 expansions (<= 1,024 cells) · Failures: OffGround, NoRoute, Budget", Detail = "Once a slope-limited search expands 1,024 cells without reaching the goal, it floods up to 1,024 cells from the goal side to detect sealed hollows early without wasting 50,000 expansions, reporting exact OffGround, NoRoute, or Budget outcomes." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -43826,5 +43875,58 @@ namespace TacSim.UI
         public string CheckQuestCommand = "+quest";
         public string CheckShipCommand = "+ship";
         public string CheckCrewCommand = "+sortie/crew";
+    }
+
+    public sealed class ArenaSensorPerceptionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaSensorPerceptionRulesPlan
+    {
+        public int PassStepsCount = 5;
+        public int FullSignaturePermille = 1000;
+        public int LightWoodsAttenuation = 25;
+        public int HeavyWoodsAttenuation = 60;
+        public bool NoCrossObserverCache = true;
+        public bool PassiveOpticsWorkWithoutPower = true;
+        public bool ObserverCenteredEcmWithPassiveEccmInverse = true;
+        public List<ArenaSensorPerceptionRuleRow> Rules { get; } = new List<ArenaSensorPerceptionRuleRow>();
+        public string Status = "arena_sensor_perception_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class ArenaBoundedAstarPathfindingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaBoundedAstarPathfindingRulesPlan
+    {
+        public int MaxBudgetCells = 65536;
+        public int DiagonalNum = 181;
+        public int DiagonalDen = 128;
+        public int PocketProbeCells = 1024;
+        public int NeighborCount = 8;
+        public int FailureKindsCount = 3;
+        public bool GenerationStampedReusableScratch = true;
+        public bool SafeDiagonalShoulderMatchesMotion = true;
+        public List<ArenaBoundedAstarPathfindingRuleRow> Rules { get; } = new List<ArenaBoundedAstarPathfindingRuleRow>();
+        public string Status = "arena_bounded_astar_pathfinding_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
     }
 }

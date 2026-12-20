@@ -534,6 +534,8 @@
     buildLunaStarRelayContentRulesAdvisor,
     buildPilotSheetSchemaRulesAdvisor,
     buildDiceExpressionRollRulesAdvisor,
+    buildArenaSensorPerceptionRulesAdvisor,
+    buildArenaBoundedAstarPathfindingRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4048,6 +4050,12 @@
   );
   const liveDiceExpressionRollRules = $derived(
     buildDiceExpressionRollRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaSensorPerceptionRules = $derived(
+    buildArenaSensorPerceptionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaBoundedAstarPathfindingRules = $derived(
+    buildArenaBoundedAstarPathfindingRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22071,6 +22079,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveDiceExpressionRollRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Arena 5-Step Sensor Perception, Datalink &amp; ECM/ECCM Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaSensorPerceptionRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaSensorPerceptionRules.checkTvCommand)}>
+                      Terrain Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaSensorPerceptionRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="arena 5 step sensor pass 1000 permille signature woods attenuation cold reactor optics continuous mesh share and observer centered ecm eccm rules">
+                  <div class="order-card-head">
+                    <strong>Sensor Perception</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaSensorPerceptionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaSensorPerceptionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Arena Bounded Integer A* Pathfinding &amp; 1,024-Cell Pocket Probe</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaBoundedAstarPathfindingRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaBoundedAstarPathfindingRules.checkTvCommand)}>
+                      Terrain Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaBoundedAstarPathfindingRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="arena bounded integer a star pathfinding 65536 cell budget 181 over 128 diagonals safe shoulder rule and 1024 cell goal pocket probe rules">
+                  <div class="order-card-head">
+                    <strong>Arena Pathfinding</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaBoundedAstarPathfindingRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaBoundedAstarPathfindingRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
