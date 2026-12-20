@@ -28392,3 +28392,288 @@ export function buildCabAndCoreSpecMatrixAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+// ── Wave QG: Space Ordnance Works Production & Reload Cost Estimator + Corridor Passenger Fare Negotiation & Follow-Up Directory ──
+
+interface SpaceOrdnanceWorksDef {
+  recipeId: string;
+  goodSlug: string;
+  label: string;
+  workUnits: number;
+  outputQty: number;
+  unitMassKg: number;
+  unitVolumeL: number;
+  referenceMinor: number;
+  drayReloadUnits: number;
+  corvetteReloadUnits: number;
+  halcyonReloadUnits: number;
+  tacticalRole: string;
+}
+
+/** Verbatim space munitions Works recipes (`recipes-v2.json`), refs (`goods.json`), and ship magazines (`fits.json`). */
+const WAVE_QG_SPACE_ORDNANCE: readonly SpaceOrdnanceWorksDef[] = [
+  {
+    recipeId: "pd_box",
+    goodSlug: "pd_box",
+    label: "Point-Defense Rotary Boxes (24x Batch)",
+    workUnits: 122,
+    outputQty: 24,
+    unitMassKg: 80,
+    unitVolumeL: 120,
+    referenceMinor: 25_000, // 250cr/box (500 rds)
+    drayReloadUnits: 8, // 2x 2,000 rds = 4,000 rds = 8 boxes
+    corvetteReloadUnits: 12, // 2x 3,000 rds = 6,000 rds = 12 boxes
+    halcyonReloadUnits: 32, // 4x 4,000 rds = 16,000 rds = 32 boxes
+    tacticalRole: "500 linked rotary rds/box (80 kg). Batch makes 24 boxes (1,920 kg) — 3 full Dray reloads.",
+  },
+  {
+    recipeId: "spinal_round",
+    goodSlug: "spinal_round",
+    label: "Spinal Gun Rounds (10x Batch)",
+    workUnits: 122,
+    outputQty: 10,
+    unitMassKg: 120,
+    unitVolumeL: 150,
+    referenceMinor: 60_000, // 600cr/rd
+    drayReloadUnits: 0,
+    corvetteReloadUnits: 24,
+    halcyonReloadUnits: 32,
+    tacticalRole: "145-dmg undodgeable-by-PD slug (120 kg). Batch makes 10 rounds; Corvette carries 24, Halcyon 32.",
+  },
+  {
+    recipeId: "torpedo",
+    goodSlug: "torpedo",
+    label: "Guided Space Torpedoes (2x Salvo)",
+    workUnits: 168,
+    outputQty: 2,
+    unitMassKg: 400,
+    unitVolumeL: 600,
+    referenceMinor: 400_000, // 4,000cr/rd
+    drayReloadUnits: 0,
+    corvetteReloadUnits: 8,
+    halcyonReloadUnits: 16,
+    tacticalRole: "180-dmg guided strike torpedo (400 kg / 600 L). Batch makes 2 (1 full salvo); 92.4% cheaper via Works.",
+  },
+];
+
+export interface SpaceOrdnanceWorksRow {
+  recipeId: string;
+  goodSlug: string;
+  label: string;
+  workUnits: number;
+  outputQty: number;
+  batchBomMinor: number;
+  craftedUnitMinor: number;
+  referenceUnitMinor: number;
+  batchRefValueMinor: number;
+  batchSavingsMinor: number;
+  savingsPct: number;
+  drayReloadUnits: number;
+  corvetteReloadUnits: number;
+  halcyonReloadUnits: number;
+  tacticalRole: string;
+  quoteCommand: string;
+}
+
+export interface SpaceOrdnanceWorksPlan {
+  alloysAskMinor: number;
+  carbonOreAskMinor: number;
+  volatilesAskMinor: number;
+  sharedBatchBomMinor: number;
+  drayFullPdVendorMinor: number;
+  drayFullPdCraftedMinor: number;
+  corvetteFullReloadVendorMinor: number;
+  corvetteFullReloadCraftedMinor: number;
+  rows: SpaceOrdnanceWorksRow[];
+  status: "works_ordnance_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  quotePdBoxCommand: string;
+  quoteTorpedoCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildSpaceOrdnanceWorksEstimator(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): SpaceOrdnanceWorksPlan {
+  const resolveAsk = (slug: string, fallback: number): number => {
+    let best: number | null = null;
+    for (const l of trade?.asks ?? []) {
+      if (l.unitPriceMinor <= 0 || l.quantity <= 0) continue;
+      if (l.goodId.replace(/^tacsim:/i, "").trim().toLowerCase() === slug) {
+        if (best === null || l.unitPriceMinor < best) best = l.unitPriceMinor;
+      }
+    }
+    return best ?? fallback;
+  };
+
+  const alloysAskMinor = resolveAsk("structural_alloys", 40_000);
+  const carbonOreAskMinor = resolveAsk("carbon_ore", 4_500);
+  const volatilesAskMinor = resolveAsk("volatiles", 16_000);
+  // Every space ordnance recipe uses 1 structural_alloys + 1 carbon_ore + 1 volatiles
+  const sharedBatchBomMinor = alloysAskMinor + carbonOreAskMinor + volatilesAskMinor; // 60,500 minor = 605cr
+
+  const rows: SpaceOrdnanceWorksRow[] = WAVE_QG_SPACE_ORDNANCE.map((o) => {
+    const batchRefValueMinor = o.referenceMinor * o.outputQty;
+    const batchSavingsMinor = batchRefValueMinor - sharedBatchBomMinor;
+    const craftedUnitMinor = Math.round(sharedBatchBomMinor / o.outputQty);
+    const savingsPct = Math.round((batchSavingsMinor * 100) / batchRefValueMinor);
+    return {
+      recipeId: o.recipeId,
+      goodSlug: o.goodSlug,
+      label: o.label,
+      workUnits: o.workUnits,
+      outputQty: o.outputQty,
+      batchBomMinor: sharedBatchBomMinor,
+      craftedUnitMinor,
+      referenceUnitMinor: o.referenceMinor,
+      batchRefValueMinor,
+      batchSavingsMinor,
+      savingsPct,
+      drayReloadUnits: o.drayReloadUnits,
+      corvetteReloadUnits: o.corvetteReloadUnits,
+      halcyonReloadUnits: o.halcyonReloadUnits,
+      tacticalRole: o.tacticalRole,
+      quoteCommand: `+works/quote ${o.recipeId}`,
+    };
+  });
+
+  const pdRow = rows[0]!;
+  const spinalRow = rows[1]!;
+  const torpRow = rows[2]!;
+  const drayFullPdVendorMinor = pdRow.drayReloadUnits * pdRow.referenceUnitMinor; // 8 * 25k = 200k (2,000cr)
+  const drayFullPdCraftedMinor = Math.round((pdRow.drayReloadUnits * sharedBatchBomMinor) / pdRow.outputQty); // 20,167 minor (~201.67cr)
+  const corvetteFullReloadVendorMinor =
+    pdRow.corvetteReloadUnits * pdRow.referenceUnitMinor +
+    spinalRow.corvetteReloadUnits * spinalRow.referenceUnitMinor +
+    torpRow.corvetteReloadUnits * torpRow.referenceUnitMinor; // 3k + 14.4k + 32k = 49,400cr
+  const corvetteFullReloadCraftedMinor =
+    Math.round((pdRow.corvetteReloadUnits * sharedBatchBomMinor) / pdRow.outputQty) +
+    Math.round((spinalRow.corvetteReloadUnits * sharedBatchBomMinor) / spinalRow.outputQty) +
+    Math.round((torpRow.corvetteReloadUnits * sharedBatchBomMinor) / torpRow.outputQty);
+
+  return {
+    alloysAskMinor,
+    carbonOreAskMinor,
+    volatilesAskMinor,
+    sharedBatchBomMinor,
+    drayFullPdVendorMinor,
+    drayFullPdCraftedMinor,
+    corvetteFullReloadVendorMinor,
+    corvetteFullReloadCraftedMinor,
+    rows,
+    status: "works_ordnance_ready",
+    statusLabel: `Works Saves ~90–92% · ${formatMinorCreditsCompact(sharedBatchBomMinor)} BOM`,
+    advisoryNote: `All 3 space ordnance batches share a ${formatMinorCreditsCompact(sharedBatchBomMinor)} BOM (1 alloy + 1 carbon_ore + 1 volatile): pd_box makes 24 boxes (${formatMinorCreditsCompact(pdRow.batchRefValueMinor)} ref, 3 full Dray reloads), spinal_round makes 10 (${formatMinorCreditsCompact(spinalRow.batchRefValueMinor)} ref), torpedo makes 2 (${formatMinorCreditsCompact(torpRow.batchRefValueMinor)} ref, ${torpRow.savingsPct}% savings). Dray full PD rearm: ${formatMinorCreditsCompact(drayFullPdVendorMinor)} vendor vs ${formatMinorCreditsCompact(drayFullPdCraftedMinor)} crafted.`,
+    quotePdBoxCommand: "+works/quote pd_box",
+    quoteTorpedoCommand: "+works/quote torpedo",
+    checkBayCommand: "+bay ship",
+  };
+}
+
+export interface CorridorPassengerOpportunityRow {
+  passengerId: string;
+  name: string;
+  originPortId: "ceres" | "stickney";
+  destinationPortId: "ceres" | "stickney";
+  loungeLocation: string;
+  openingFareMinor: number;
+  maxFareMinor: number;
+  provisionsCostMinor: number;
+  openingNetMarginMinor: number;
+  maxNetMarginMinor: number;
+  followUpQuestTitle: string;
+  followUpSummary: string;
+  isAtCurrentPort: boolean;
+}
+
+export interface CorridorPassengerDirectoryPlan {
+  localPortId: string;
+  provisionsAskMinor: number;
+  directTransitDays: number;
+  roundTripOpeningNetMinor: number;
+  roundTripMaxNetMinor: number;
+  localTraveler: CorridorPassengerOpportunityRow | null;
+  travelers: CorridorPassengerOpportunityRow[];
+  status: "local_traveler_available" | "remote_corridor_advisory";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPassageCommand: string;
+  checkQuestCommand: string;
+  planPassageLegCommand: string;
+}
+
+export function buildCorridorPassengerDirectoryAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): CorridorPassengerDirectoryPlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+
+  let provAsk = 1_000; // 10cr/crew-day fallback
+  for (const l of trade?.asks ?? []) {
+    if (l.unitPriceMinor <= 0 || l.quantity <= 0) continue;
+    if (l.goodId.replace(/^tacsim:/i, "").trim().toLowerCase() === "provisions") {
+      if (l.unitPriceMinor < provAsk) provAsk = l.unitPriceMinor;
+    }
+  }
+
+  const directTransitDays = 11;
+  const provCostMinor = directTransitDays * provAsk; // 11 * 1,000 = 11,000 minor (110cr)
+
+  const travelers: CorridorPassengerOpportunityRow[] = [
+    {
+      passengerId: "passenger.nadia",
+      name: "Nadia Okafor-Sato",
+      originPortId: "ceres",
+      destinationPortId: "stickney",
+      loungeLocation: "Ceres · Slack Line",
+      openingFareMinor: 30_000,
+      maxFareMinor: 50_000,
+      provisionsCostMinor: provCostMinor,
+      openingNetMarginMinor: 30_000 - provCostMinor,
+      maxNetMarginMinor: 50_000 - provCostMinor,
+      followUpQuestTitle: "See her safely there (Ma)",
+      followUpSummary: "Accept Ma's optional favor at Slack Line BEFORE delivering Nadia to Stickney for a one-time relationship bonus.",
+      isAtCurrentPort: localPortId === "ceres",
+    },
+    {
+      passengerId: "passenger.leila",
+      name: "Leila Mensah-Kovács",
+      originPortId: "stickney",
+      destinationPortId: "ceres",
+      loungeLocation: "Stickney · Shift Board",
+      openingFareMinor: 30_000,
+      maxFareMinor: 50_000,
+      provisionsCostMinor: provCostMinor,
+      openingNetMarginMinor: 30_000 - provCostMinor,
+      maxNetMarginMinor: 50_000 - provCostMinor,
+      followUpQuestTitle: "A second reading -> Trade or Survey branch",
+      followUpSummary: "Post-arrival at Ceres, inspect Exchange Hall sample tap, then choose either fittings trade OR surface scan/sounding.",
+      isAtCurrentPort: localPortId === "stickney",
+    },
+  ];
+
+  const localTraveler = travelers.find((t) => t.isAtCurrentPort) ?? null;
+  const roundTripOpeningNetMinor = travelers.reduce((sum, t) => sum + t.openingNetMarginMinor, 0);
+  const roundTripMaxNetMinor = travelers.reduce((sum, t) => sum + t.maxNetMarginMinor, 0);
+  const planPassageLegCommand = localPortId === "stickney" ? "+ship/plan ceres" : "+ship/plan stickney";
+
+  return {
+    localPortId,
+    provisionsAskMinor: provAsk,
+    directTransitDays,
+    roundTripOpeningNetMinor,
+    roundTripMaxNetMinor,
+    localTraveler,
+    travelers,
+    status: localTraveler ? "local_traveler_available" : "remote_corridor_advisory",
+    statusLabel: localTraveler
+      ? `${localTraveler.name} Here · ${formatMinorCreditsCompact(localTraveler.openingFareMinor)}–${formatMinorCreditsCompact(localTraveler.maxFareMinor)}`
+      : `2 Persistent Travelers · +${formatMinorCreditsCompact(roundTripMaxNetMinor)} RT Max`,
+    advisoryNote: localTraveler
+      ? `${localTraveler.name} (${localTraveler.loungeLocation} -> ${localTraveler.destinationPortId}): 300cr opening / 500cr max funded (${formatMinorCreditsCompact(localTraveler.openingNetMarginMinor)}–${formatMinorCreditsCompact(localTraveler.maxNetMarginMinor)} net after ${formatMinorCreditsCompact(provCostMinor)} 11d provisions). Follow-up: ${localTraveler.followUpQuestTitle}. Persistent traveler — negotiate & board before departure.`
+      : `Two persistent corridor travelers: Nadia Okafor-Sato (Ceres Slack Line -> Stickney, Ma's favor) & Leila Mensah-Kovács (Stickney Shift Board -> Ceres, Exchange sample tap + Trade/Survey branch). Both fund 300–500cr (${formatMinorCreditsCompact(roundTripOpeningNetMinor)}–${formatMinorCreditsCompact(roundTripMaxNetMinor)} RT net after provisions).`,
+    checkPassageCommand: "+passage",
+    checkQuestCommand: "+quest",
+    planPassageLegCommand,
+  };
+}

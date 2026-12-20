@@ -1059,6 +1059,15 @@ namespace TacSim.UI
         private Button _cabCoreBayBtn;
         public PowerPlantWorksEconomicsPlan LatestPowerPlantWorks { get; private set; }
         public CabAndCoreSpecMatrixPlan LatestCabAndCoreMatrix { get; private set; }
+        // Wave QG: Space Ordnance Works Production & Reload Estimator + Corridor Passenger Fare Negotiation & Follow-Up Directory
+        private Button _spaceOrdWorksPdBtn;
+        private Button _spaceOrdWorksTorpBtn;
+        private Button _spaceOrdWorksBayBtn;
+        private Button _passengerDirDeskBtn;
+        private Button _passengerDirQuestBtn;
+        private Button _passengerDirPlanBtn;
+        public SpaceOrdnanceWorksPlan LatestSpaceOrdnanceWorks { get; private set; }
+        public CorridorPassengerDirectoryPlan LatestCorridorPassengers { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2509,6 +2518,12 @@ namespace TacSim.UI
                 "cab_core_shop" => _cabCoreShopBtn,
                 "cab_core_minds" => _cabCoreMindsBtn,
                 "cab_core_bay" => _cabCoreBayBtn,
+                "space_ord_works_pd" => _spaceOrdWorksPdBtn,
+                "space_ord_works_torp" => _spaceOrdWorksTorpBtn,
+                "space_ord_works_bay" => _spaceOrdWorksBayBtn,
+                "passenger_dir_desk" => _passengerDirDeskBtn,
+                "passenger_dir_quest" => _passengerDirQuestBtn,
+                "passenger_dir_plan" => _passengerDirPlanBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4188,6 +4203,14 @@ namespace TacSim.UI
             _cabCoreShopBtn = null;
             _cabCoreMindsBtn = null;
             _cabCoreBayBtn = null;
+            LatestSpaceOrdnanceWorks = null;
+            LatestCorridorPassengers = null;
+            _spaceOrdWorksPdBtn = null;
+            _spaceOrdWorksTorpBtn = null;
+            _spaceOrdWorksBayBtn = null;
+            _passengerDirDeskBtn = null;
+            _passengerDirQuestBtn = null;
+            _passengerDirPlanBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9394,6 +9417,14 @@ namespace TacSim.UI
             _cabCoreShopBtn = null;
             _cabCoreMindsBtn = null;
             _cabCoreBayBtn = null;
+            LatestSpaceOrdnanceWorks = null;
+            LatestCorridorPassengers = null;
+            _spaceOrdWorksPdBtn = null;
+            _spaceOrdWorksTorpBtn = null;
+            _spaceOrdWorksBayBtn = null;
+            _passengerDirDeskBtn = null;
+            _passengerDirQuestBtn = null;
+            _passengerDirPlanBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13007,6 +13038,37 @@ namespace TacSim.UI
                 SetRect(_cabCoreMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _cabCoreBayBtn = CreateButton(ccmc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ccmBayCmd));
                 SetRect(_cabCoreBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QG: Space Ordnance Works Production & Reload Estimator + Corridor Passenger Fare Negotiation & Follow-Up Directory
+                LatestSpaceOrdnanceWorks = TacSimEconomyParsers.BuildSpaceOrdnanceWorksEstimator(tradeForIndustry);
+                var sow = LatestSpaceOrdnanceWorks;
+                var sowc = CreateCardRow(_industryOrderCardsRoot, "SpaceOrdnanceWorksCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var sowl = CreateText(sowc.transform, $"[SPACE ORD: {sow.StatusLabel}] {sow.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sowl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sowPdCmd = sow.QuotePdBoxCommand;
+                string sowTorpCmd = sow.QuoteTorpedoCommand;
+                string sowBayCmd = sow.CheckBayCommand;
+                _spaceOrdWorksPdBtn = CreateButton(sowc.transform, "PD BOX", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sowPdCmd));
+                SetRect(_spaceOrdWorksPdBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _spaceOrdWorksTorpBtn = CreateButton(sowc.transform, "TORP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sowTorpCmd));
+                SetRect(_spaceOrdWorksTorpBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _spaceOrdWorksBayBtn = CreateButton(sowc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sowBayCmd));
+                SetRect(_spaceOrdWorksBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCorridorPassengers = TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(tradeForIndustry);
+                var cpd = LatestCorridorPassengers;
+                var cpdc = CreateCardRow(_industryOrderCardsRoot, "CorridorPassengersCard", cpd.LocalTraveler != null ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var cpdl = CreateText(cpdc.transform, $"[PASSENGERS: {cpd.StatusLabel}] {cpd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cpdl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cpdDeskCmd = cpd.CheckPassageCommand;
+                string cpdQuestCmd = cpd.CheckQuestCommand;
+                string cpdPlanCmd = cpd.PlanPassageLegCommand;
+                _passengerDirDeskBtn = CreateButton(cpdc.transform, "PASSAGE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cpdDeskCmd));
+                SetRect(_passengerDirDeskBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _passengerDirQuestBtn = CreateButton(cpdc.transform, "QUESTS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cpdQuestCmd));
+                SetRect(_passengerDirQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _passengerDirPlanBtn = CreateButton(cpdc.transform, "PLAN", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cpdPlanCmd));
+                SetRect(_passengerDirPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
