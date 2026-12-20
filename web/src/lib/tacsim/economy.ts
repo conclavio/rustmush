@@ -35148,3 +35148,131 @@ export function buildCoopProceedsShareRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+// ── Wave RR (PR 101): Storefront Consumption Faucet + Passenger Purse & Bilateral Escrow Rules ──
+
+export interface NpcConsumptionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface NpcConsumptionAndExportFaucetPlan {
+  maxRecentActsRetained: number;
+  maxActsPerRowPerIcDay: number;
+  consumeIdMaxBytes: number;
+  shrinksStandingAskFirstForAskBackedGoods: boolean;
+  exportFaucetPaysOnlyAsGoodsConsumed: boolean;
+  auditTalliedInMatterCensus: boolean;
+  rules: NpcConsumptionRuleRow[];
+  status: "npc_consumption_faucet_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkProvisionsDepthCommand: string;
+}
+
+export function buildNpcConsumptionAndExportFaucetAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): NpcConsumptionAndExportFaucetPlan {
+  const rules: NpcConsumptionRuleRow[] = [
+    {
+      id: "daily_storefront_consumption",
+      label: "Daily House Storefront Consumption & 16-Act Audit Tail",
+      valueText: "Once per IC day per row · 16 recent acts retained · matter census ledger",
+      detail: "Port houses consume purchased goods (such as structural alloys, instrument boards, and Habitat provisions) once per IC day via tacsim_port_consume, keeping a 16-act durable audit tail counted in the matter census.",
+    },
+    {
+      id: "ask_backed_shrink_first",
+      label: "Ask-Backed Goods Shrink Standing Drawn Ask First",
+      valueText: "Lowers standing ask before debiting pool · zero drift false alarms",
+      detail: "When a house consumes a good it also sells (like Lunar Habitat Board provisions), the clerk first lowers the standing drawn ask on one fire and consumes the drawn units on a later fire so drift audits stay balanced.",
+    },
+    {
+      id: "export_faucet_conservation",
+      label: "Export Faucet Repays Strictly on Real Consumption",
+      valueText: "System tacsim.export pays up to export_major_per_ic_day · bids deliver funds",
+      detail: "The tacsim.export System faucet reimburses the house only for goods actually consumed up to its daily cap, so money enters the trade lane strictly as demand burns stock and reaches pilots through standing bids.",
+    },
+  ];
+  return {
+    maxRecentActsRetained: 16,
+    maxActsPerRowPerIcDay: 1,
+    consumeIdMaxBytes: 1024,
+    shrinksStandingAskFirstForAskBackedGoods: true,
+    exportFaucetPaysOnlyAsGoodsConsumed: true,
+    auditTalliedInMatterCensus: true,
+    rules,
+    status: "npc_consumption_faucet_ready",
+    statusLabel: "1 Act/IC Day · 16-Act Audit Tail · Ask Shrink First · Export Faucet on Burn",
+    advisoryNote:
+      "Port houses burn purchased goods once per IC day via tacsim_port_consume (16-act durable audit tail tallied in the matter census). Ask-backed goods like Habitat provisions shrink their standing drawn ask first, and the tacsim.export System faucet repays strictly on real consumption up to export_major_per_ic_day.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkProvisionsDepthCommand: "+market/depth tacsim:provisions",
+  };
+}
+
+export interface PassengerEscrowRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PassengerPurseAndEscrowPlan {
+  lifetimeFundingObligationsPerKey: number;
+  maxFundingCatchUpPeriods: number;
+  creditOverdraftForbidden: boolean;
+  exactBilateralEscrowOnArrival: boolean;
+  noModelActionMovesCreditsDirectly: boolean;
+  rules: PassengerEscrowRuleRow[];
+  status: "passenger_escrow_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPassageCommand: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildPassengerPurseAndEscrowAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PassengerPurseAndEscrowPlan {
+  const rules: PassengerEscrowRuleRow[] = [
+    {
+      id: "one_lifetime_purse_seed",
+      label: "One Lifetime Treasury Seed per Authored Traveler Key",
+      valueText: "1 RealUtc seed obligation · max catch-up 1 · never re-seeded from low balance",
+      detail: "Each authored traveler key receives a single lifetime RealUtc funding obligation from its origin port treasury (even after reuse), never re-seeded merely because balance ran low.",
+    },
+    {
+      id: "no_overdraft_finite_purse",
+      label: "Finite Passenger Purses with Overdraft Forbidden",
+      valueText: "Credit overdraft forbidden · no model action moves credits directly",
+      detail: "Passenger purses run strictly under forbidden credit overdraft with no approval delegation, and dialogue or model actions can never transfer credits directly outside the ruleset tick.",
+    },
+    {
+      id: "bilateral_fare_escrow",
+      label: "Exact Bilateral Fare Escrow Settled on Arrival",
+      valueText: "Signed quote token · exact escrow · paid on destination arrival",
+      detail: "Passage quotes lock exact fare funds into a bilateral escrow contract between passenger and captain, paying out cleanly on arrival at the agreed destination port.",
+    },
+  ];
+  return {
+    lifetimeFundingObligationsPerKey: 1,
+    maxFundingCatchUpPeriods: 1,
+    creditOverdraftForbidden: true,
+    exactBilateralEscrowOnArrival: true,
+    noModelActionMovesCreditsDirectly: true,
+    rules,
+    status: "passenger_escrow_rules_ready",
+    statusLabel: "1 Lifetime Treasury Seed · No Overdraft · Exact Bilateral Escrow on Arrival",
+    advisoryNote:
+      "Every authored traveler key receives at most 1 lifetime RealUtc funding obligation from its origin port treasury (max 1 catch-up period) into a finite purse with credit overdraft forbidden. No model action moves credits directly; passage fares settle solely through exact bilateral escrow contracts upon arrival.",
+    checkPassageCommand: "+passage",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+  };
+}

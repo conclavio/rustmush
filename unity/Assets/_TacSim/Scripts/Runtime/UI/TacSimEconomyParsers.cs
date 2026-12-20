@@ -26294,6 +26294,53 @@ namespace TacSim.UI
             plan.Rules.Add(new CoopProceedsRuleRow { Id = "charter_pilot_and_graduation", Label = "Chartered Pilot Exclusive, Graduation & Frozen Buyout", ValueText = "Pilot-only hold sales · Org ask refused · Graduated folds 0 · Buyout frozen", Detail = "Only the chartered pilot can sell or list cargo out of an enrolled hold (organization asks from a chartered hold are refused); graduated enrollments fold zero share while buyout remains frozen at buyout_minor." });
             return plan;
         }
+
+        // ── Wave RR (PR 101): Storefront Consumption Faucet + Passenger Purse & Bilateral Escrow Rules ──
+
+        public static NpcConsumptionAndExportFaucetPlan BuildNpcConsumptionAndExportFaucetAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new NpcConsumptionAndExportFaucetPlan
+            {
+                MaxRecentActsRetained = 16,
+                MaxActsPerRowPerIcDay = 1,
+                ConsumeIdMaxBytes = 1024,
+                ShrinksStandingAskFirstForAskBackedGoods = true,
+                ExportFaucetPaysOnlyAsGoodsConsumed = true,
+                AuditTalliedInMatterCensus = true,
+                Status = "npc_consumption_faucet_ready",
+                StatusLabel = "1 Act/IC Day · 16-Act Audit Tail · Ask Shrink First · Export Faucet on Burn",
+                AdvisoryNote = "Port houses burn purchased goods once per IC day via tacsim_port_consume (16-act durable audit tail tallied in the matter census). Ask-backed goods like Habitat provisions shrink their standing drawn ask first, and the tacsim.export System faucet repays strictly on real consumption up to export_major_per_ic_day.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckProvisionsDepthCommand = "+market/depth tacsim:provisions"
+            };
+            plan.Rules.Add(new NpcConsumptionRuleRow { Id = "daily_storefront_consumption", Label = "Daily House Storefront Consumption & 16-Act Audit Tail", ValueText = "Once per IC day per row · 16 recent acts retained · matter census ledger", Detail = "Port houses consume purchased goods (such as structural alloys, instrument boards, and Habitat provisions) once per IC day via tacsim_port_consume, keeping a 16-act durable audit tail counted in the matter census." });
+            plan.Rules.Add(new NpcConsumptionRuleRow { Id = "ask_backed_shrink_first", Label = "Ask-Backed Goods Shrink Standing Drawn Ask First", ValueText = "Lowers standing ask before debiting pool · zero drift false alarms", Detail = "When a house consumes a good it also sells (like Lunar Habitat Board provisions), the clerk first lowers the standing drawn ask on one fire and consumes the drawn units on a later fire so drift audits stay balanced." });
+            plan.Rules.Add(new NpcConsumptionRuleRow { Id = "export_faucet_conservation", Label = "Export Faucet Repays Strictly on Real Consumption", ValueText = "System tacsim.export pays up to export_major_per_ic_day · bids deliver funds", Detail = "The tacsim.export System faucet reimburses the house only for goods actually consumed up to its daily cap, so money enters the trade lane strictly as demand burns stock and reaches pilots through standing bids." });
+            return plan;
+        }
+
+        public static PassengerPurseAndEscrowPlan BuildPassengerPurseAndEscrowAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PassengerPurseAndEscrowPlan
+            {
+                LifetimeFundingObligationsPerKey = 1,
+                MaxFundingCatchUpPeriods = 1,
+                CreditOverdraftForbidden = true,
+                ExactBilateralEscrowOnArrival = true,
+                NoModelActionMovesCreditsDirectly = true,
+                Status = "passenger_escrow_rules_ready",
+                StatusLabel = "1 Lifetime Treasury Seed · No Overdraft · Exact Bilateral Escrow on Arrival",
+                AdvisoryNote = "Every authored traveler key receives at most 1 lifetime RealUtc funding obligation from its origin port treasury (max 1 catch-up period) into a finite purse with credit overdraft forbidden. No model action moves credits directly; passage fares settle solely through exact bilateral escrow contracts upon arrival.",
+                CheckPassageCommand = "+passage",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new PassengerEscrowRuleRow { Id = "one_lifetime_purse_seed", Label = "One Lifetime Treasury Seed per Authored Traveler Key", ValueText = "1 RealUtc seed obligation · max catch-up 1 · never re-seeded from low balance", Detail = "Each authored traveler key receives a single lifetime RealUtc funding obligation from its origin port treasury (even after reuse), never re-seeded merely because balance ran low." });
+            plan.Rules.Add(new PassengerEscrowRuleRow { Id = "no_overdraft_finite_purse", Label = "Finite Passenger Purses with Overdraft Forbidden", ValueText = "Credit overdraft forbidden · no model action moves credits directly", Detail = "Passenger purses run strictly under forbidden credit overdraft with no approval delegation, and dialogue or model actions can never transfer credits directly outside the ruleset tick." });
+            plan.Rules.Add(new PassengerEscrowRuleRow { Id = "bilateral_fare_escrow", Label = "Exact Bilateral Fare Escrow Settled on Arrival", ValueText = "Signed quote token · exact escrow · paid on destination arrival", Detail = "Passage quotes lock exact fare funds into a bilateral escrow contract between passenger and captain, paying out cleanly on arrival at the agreed destination port." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -32443,5 +32490,54 @@ namespace TacSim.UI
         public string CheckCoopCommand = "+coop";
         public string CheckMarketCommand = "+market";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class NpcConsumptionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class NpcConsumptionAndExportFaucetPlan
+    {
+        public int MaxRecentActsRetained = 16;
+        public int MaxActsPerRowPerIcDay = 1;
+        public int ConsumeIdMaxBytes = 1024;
+        public bool ShrinksStandingAskFirstForAskBackedGoods = true;
+        public bool ExportFaucetPaysOnlyAsGoodsConsumed = true;
+        public bool AuditTalliedInMatterCensus = true;
+        public List<NpcConsumptionRuleRow> Rules { get; } = new List<NpcConsumptionRuleRow>();
+        public string Status = "npc_consumption_faucet_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckProvisionsDepthCommand = "+market/depth tacsim:provisions";
+    }
+
+    public sealed class PassengerEscrowRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PassengerPurseAndEscrowPlan
+    {
+        public int LifetimeFundingObligationsPerKey = 1;
+        public int MaxFundingCatchUpPeriods = 1;
+        public bool CreditOverdraftForbidden = true;
+        public bool ExactBilateralEscrowOnArrival = true;
+        public bool NoModelActionMovesCreditsDirectly = true;
+        public List<PassengerEscrowRuleRow> Rules { get; } = new List<PassengerEscrowRuleRow>();
+        public string Status = "passenger_escrow_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPassageCommand = "+passage";
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
     }
 }

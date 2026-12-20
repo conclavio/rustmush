@@ -1392,6 +1392,15 @@ namespace TacSim.UI
         private Button _coopShareShipBtn;
         public PortIntakeDripAndHoldReleasePlan LatestPortIntakeDripAndHoldRelease { get; private set; }
         public CoopProceedsShareRulesPlan LatestCoopProceedsShareRules { get; private set; }
+        // Wave RR (PR 101): Storefront Consumption Faucet + Passenger Purse & Bilateral Escrow Rules
+        private Button _npcConsumeMarketBtn;
+        private Button _npcConsumeVendorsBtn;
+        private Button _npcConsumeProvBtn;
+        private Button _passEscrowPassageBtn;
+        private Button _passEscrowShipBtn;
+        private Button _passEscrowChartBtn;
+        public NpcConsumptionAndExportFaucetPlan LatestNpcConsumptionAndExportFaucet { get; private set; }
+        public PassengerPurseAndEscrowPlan LatestPassengerPurseAndEscrow { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3064,6 +3073,12 @@ namespace TacSim.UI
                 "coop_share_coop" => _coopShareCoopBtn,
                 "coop_share_market" => _coopShareMarketBtn,
                 "coop_share_ship" => _coopShareShipBtn,
+                "npc_consume_market" => _npcConsumeMarketBtn,
+                "npc_consume_vendors" => _npcConsumeVendorsBtn,
+                "npc_consume_prov" => _npcConsumeProvBtn,
+                "pass_escrow_passage" => _passEscrowPassageBtn,
+                "pass_escrow_ship" => _passEscrowShipBtn,
+                "pass_escrow_chart" => _passEscrowChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5039,6 +5054,14 @@ namespace TacSim.UI
             _coopShareCoopBtn = null;
             _coopShareMarketBtn = null;
             _coopShareShipBtn = null;
+            LatestNpcConsumptionAndExportFaucet = null;
+            LatestPassengerPurseAndEscrow = null;
+            _npcConsumeMarketBtn = null;
+            _npcConsumeVendorsBtn = null;
+            _npcConsumeProvBtn = null;
+            _passEscrowPassageBtn = null;
+            _passEscrowShipBtn = null;
+            _passEscrowChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10541,6 +10564,14 @@ namespace TacSim.UI
             _coopShareCoopBtn = null;
             _coopShareMarketBtn = null;
             _coopShareShipBtn = null;
+            LatestNpcConsumptionAndExportFaucet = null;
+            LatestPassengerPurseAndEscrow = null;
+            _npcConsumeMarketBtn = null;
+            _npcConsumeVendorsBtn = null;
+            _npcConsumeProvBtn = null;
+            _passEscrowPassageBtn = null;
+            _passEscrowShipBtn = null;
+            _passEscrowChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15301,6 +15332,37 @@ namespace TacSim.UI
                 SetRect(_coopShareMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _coopShareShipBtn = CreateButton(cpscRq.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cpsShipCmdRq));
                 SetRect(_coopShareShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RR (PR 101): Storefront Consumption Faucet + Passenger Purse & Bilateral Escrow Rules
+                LatestNpcConsumptionAndExportFaucet = TacSimEconomyParsers.BuildNpcConsumptionAndExportFaucetAdvisor(tradeForIndustry);
+                var ncfRr = LatestNpcConsumptionAndExportFaucet;
+                var ncfcRr = CreateCardRow(_industryOrderCardsRoot, "NpcConsumptionFaucetCard", new Color(0.16f, 0.24f, 0.20f, 0.96f), 40f);
+                var ncflRr = CreateText(ncfcRr.transform, $"[CONSUMPTION FAUCET: {ncfRr.StatusLabel}] {ncfRr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ncflRr.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ncfMarketCmdRr = ncfRr.CheckMarketCommand;
+                string ncfVendorsCmdRr = ncfRr.CheckVendorsCommand;
+                string ncfProvCmdRr = ncfRr.CheckProvisionsDepthCommand;
+                _npcConsumeMarketBtn = CreateButton(ncfcRr.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ncfMarketCmdRr));
+                SetRect(_npcConsumeMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _npcConsumeVendorsBtn = CreateButton(ncfcRr.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ncfVendorsCmdRr));
+                SetRect(_npcConsumeVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _npcConsumeProvBtn = CreateButton(ncfcRr.transform, "PROVISIONS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ncfProvCmdRr));
+                SetRect(_npcConsumeProvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPassengerPurseAndEscrow = TacSimEconomyParsers.BuildPassengerPurseAndEscrowAdvisor(tradeForIndustry);
+                var pfeRr = LatestPassengerPurseAndEscrow;
+                var pfecRr = CreateCardRow(_industryOrderCardsRoot, "PassengerPurseEscrowCard", new Color(0.20f, 0.18f, 0.28f, 0.96f), 40f);
+                var pfelRr = CreateText(pfecRr.transform, $"[PASSENGER ESCROW: {pfeRr.StatusLabel}] {pfeRr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pfelRr.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pfePassageCmdRr = pfeRr.CheckPassageCommand;
+                string pfeShipCmdRr = pfeRr.CheckShipCommand;
+                string pfeChartCmdRr = pfeRr.CheckChartCommand;
+                _passEscrowPassageBtn = CreateButton(pfecRr.transform, "PASSAGE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pfePassageCmdRr));
+                SetRect(_passEscrowPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _passEscrowShipBtn = CreateButton(pfecRr.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pfeShipCmdRr));
+                SetRect(_passEscrowShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _passEscrowChartBtn = CreateButton(pfecRr.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pfeChartCmdRr));
+                SetRect(_passEscrowChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
