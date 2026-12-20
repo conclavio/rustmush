@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFleetBalanceReport, exportFleetBalanceMarkdown } from "./fleet-balance";
+import { auditFleetRosterCoverage, buildFleetBalanceReport, exportFleetBalanceMarkdown } from "./fleet-balance";
 import { extractUnitShipModel } from "./unit-ship-editor";
 import type { UnitCatalogEntry } from "./store";
 
@@ -88,5 +88,21 @@ describe("fleet-balance", () => {
       null,
     );
     expect(tied.rows.map((r) => r.unitId)).toEqual(["tacsim.unit.a_twin", "tacsim.unit.z_twin"]);
+  });
+
+  it("audits 6-role campaign fleet coverage and identifies missing wizard archetypes and structural errors (PR 241)", () => {
+    const rep = buildFleetBalanceReport(CATALOG_UNITS, null);
+    const cov = auditFleetRosterCoverage(rep);
+    expect(cov.coveredRoleCount).toBe(2);
+    expect(cov.totalRoleCount).toBe(6);
+    expect(cov.roleCoveragePct).toBe(33);
+    expect(cov.readyForCampaign).toBe(false);
+    expect(cov.missingWizardArchetypes).toEqual([
+      "corvette",
+      "scout_recon",
+      "assault_biped",
+      "drone",
+    ]);
+    expect(cov.summary).toContain("2/6 roles (33%)");
   });
 });

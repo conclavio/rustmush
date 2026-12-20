@@ -517,6 +517,181 @@ namespace TacSim.UI
 
             return changedFields > 0 ? clone : doc;
         }
+
+        private static readonly (string roleId, string label, string wizardArchetype, Func<StudioFleetBalanceRow, bool> matcher)[] CanonicalFleetRoles =
+        {
+            ("bulk_freight", "Bulk Freighter", "bulk_hauler", r => r.IsShip && string.Equals(r.UnitClass, "hauler", StringComparison.OrdinalIgnoreCase)),
+            ("orbital_escort", "Orbital Escort", "corvette", r => r.IsShip && (string.Equals(r.UnitClass, "capital", StringComparison.OrdinalIgnoreCase) || (!string.Equals(r.UnitClass, "hauler", StringComparison.OrdinalIgnoreCase) && r.WeaponCount >= 2))),
+            ("heavy_armour", "Heavy Armour", "line_tank", r => !r.IsShip && string.Equals(r.UnitClass, "armour", StringComparison.OrdinalIgnoreCase) && r.TotalArmor >= 200),
+            ("light_recon", "Light Recon", "scout_recon", r => !r.IsShip && (string.Equals(r.UnitClass, "armour", StringComparison.OrdinalIgnoreCase) || string.Equals(r.UnitClass, "vehicle", StringComparison.OrdinalIgnoreCase)) && r.TotalArmor < 200 && r.WeaponCount >= 1),
+            ("assault_walker", "Assault Walker", "assault_biped", r => !r.IsShip && string.Equals(r.UnitClass, "walker", StringComparison.OrdinalIgnoreCase)),
+            ("autonomous_drone", "Autonomous Drone", "drone", r => !r.IsShip && string.Equals(r.UnitClass, "drone", StringComparison.OrdinalIgnoreCase)),
+        };
+
+        private static double Round1Away(double v) =>
+            v >= 0 ? Math.Floor(v * 10.0 + 0.5) / 10.0 : -Math.Floor(-v * 10.0 + 0.5) / 10.0;
+
+        private static string GradeFromCoverageScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        private static bool ContainsAnyIgnoreCase(string text, params string[] tokens)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            for (int i = 0; i < tokens.Length; i++)
+                if (text.IndexOf(tokens[i], StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        public static StudioFleetRosterCoverageReport AuditRosterCoverage(StudioFleetBalanceReport report)
+        {
+            var res = new StudioFleetRosterCoverageReport();
+            var rows = report != null ? new List<StudioFleetBalanceRow>(report.Rows) : new List<StudioFleetBalanceRow>();
+            rows.Sort((a, b) => string.CompareOrdinal(a.UnitId, b.UnitId));
+
+            for (int ri = 0; ri < CanonicalFleetRoles.Length; ri++)
+            {
+                var roleDef = CanonicalFleetRoles[ri];
+                var matched = new List<StudioFleetBalanceRow>();
+                for (int i = 0; i < rows.Count; i++)
+                    if (roleDef.matcher(rows[i])) matched.Add(rows[i]);
+
+                int ehpSum = 0;
+                double massSum = 0;
+                var rowOut = new StudioFleetRoleCoverageRow
+                {
+                    RoleId = roleDef.roleId,
+                    Label = roleDef.label,
+                    RecommendedWizardArchetype = roleDef.wizardArchetype,
+                    Covered = matched.Count > 0,
+                    UnitCount = matched.Count,
+                };
+                for (int i = 0; i < matched.Count; i++)
+                {
+                    rowOut.UnitIds.Add(matched[i].UnitId);
+                    ehpSum += matched[i].TotalEhp;
+                    massSum += matched[i].DryMassT;
+                }
+                rowOut.UnitIds.Sort(StringComparer.Ordinal);
+                rowOut.AvgEhp = matched.Count > 0 ? RoundIntAway((double)ehpSum / matched.Count) : 0;
+                rowOut.AvgMassT = matched.Count > 0 ? Round1Away(massSum / matched.Count) : 0;
+                res.Roles.Add(rowOut);
+
+                if (!rowOut.Covered)
+                {
+                    res.MissingWizardArchetypes.Add(roleDef.wizardArchetype);
+                    res.Findings.Add(new StudioFleetRosterCoverageFinding
+                    {
+                        Code = "MISSING_FLEET_ROLE",
+                        Severity = "warn",
+                        UnitId = string.Empty,
+                        RoleId = roleDef.roleId,
+                        RecommendedArchetype = roleDef.wizardArchetype,
+                        Message = $"Fleet roster lacks a {roleDef.label} design (scaffold via '{roleDef.wizardArchetype}' wizard preset).",
+                    });
+                }
+            }
+
+            int shipCount = 0;
+            double shipMassSum = 0;
+            int groundCount = 0;
+            int groundEhpSum = 0;
+            int totalEhp = 0;
+
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var r = rows[i];
+                totalEhp += r.TotalEhp;
+                if (r.IsShip)
+                {
+                    shipCount++;
+                    shipMassSum += r.DryMassT;
+                }
+                else
+                {
+                    groundCount++;
+                    groundEhpSum += r.TotalEhp;
+                }
+
+                bool isUtility = ContainsAnyIgnoreCase(r.UnitId, "target", "tender", "prospector", "wrecker", "crawler");
+                bool isRelay = ContainsAnyIgnoreCase(r.UnitId, "relay");
+
+                if (r.DryMassT <= 0)
+                {
+                    res.Findings.Add(new StudioFleetRosterCoverageFinding
+                    {
+                        Code = "ZERO_MASS_UNIT",
+                        Severity = "error",
+                        UnitId = r.UnitId,
+                        Message = $"Unit '{r.UnitId}' has non-positive dry mass ({r.DryMassT.ToString(System.Globalization.CultureInfo.InvariantCulture)} t).",
+                    });
+                }
+                if (!r.IsShip && r.WeaponCount == 0 && !isUtility)
+                {
+                    res.Findings.Add(new StudioFleetRosterCoverageFinding
+                    {
+                        Code = "UNARMED_COMBAT_UNIT",
+                        Severity = "error",
+                        UnitId = r.UnitId,
+                        Message = $"Combat unit '{r.UnitId}' has 0 mounted weapons.",
+                    });
+                }
+                if (r.IsShip && r.InteriorRoomCount == 0 && !isRelay)
+                {
+                    res.Findings.Add(new StudioFleetRosterCoverageFinding
+                    {
+                        Code = "SHIP_MISSING_INTERIOR",
+                        Severity = "error",
+                        UnitId = r.UnitId,
+                        Message = $"Spacecraft '{r.UnitId}' has 0 authored interior rooms.",
+                    });
+                }
+                if (!isUtility && r.TotalInternals > 0 && (r.ArmorInternalsRatio > 4.0 || r.ArmorInternalsRatio < 0.15))
+                {
+                    res.Findings.Add(new StudioFleetRosterCoverageFinding
+                    {
+                        Code = "EXTREME_ARMOR_RATIO",
+                        Severity = "warn",
+                        UnitId = r.UnitId,
+                        Message = $"Unit '{r.UnitId}' has extreme armor-to-internals ratio ({r.ArmorInternalsRatio.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}).",
+                    });
+                }
+            }
+
+            int coveredRoles = 0;
+            for (int i = 0; i < res.Roles.Count; i++)
+                if (res.Roles[i].Covered) coveredRoles++;
+
+            int errCount = 0;
+            int warnCount = 0;
+            for (int i = 0; i < res.Findings.Count; i++)
+            {
+                if (res.Findings[i].Severity == "error") errCount++;
+                else warnCount++;
+            }
+
+            res.TotalUnitCount = rows.Count;
+            res.ShipCount = shipCount;
+            res.GroundUnitCount = groundCount;
+            res.TotalFleetEhp = totalEhp;
+            res.AvgShipDryMassT = shipCount > 0 ? Round1Away(shipMassSum / shipCount) : 0;
+            res.AvgGroundEhp = groundCount > 0 ? RoundIntAway((double)groundEhpSum / groundCount) : 0;
+            res.CoveredRoleCount = coveredRoles;
+            res.TotalRoleCount = res.Roles.Count;
+            res.RoleCoveragePct = RoundIntAway(((double)coveredRoles / res.Roles.Count) * 100.0);
+            res.ErrorCount = errCount;
+            res.WarnCount = warnCount;
+            res.Score = Math.Max(0, Math.Min(100, 100 - errCount * 15 - warnCount * 8));
+            res.Grade = GradeFromCoverageScore(res.Score);
+            res.ReadyForCampaign = errCount == 0 && coveredRoles == res.Roles.Count;
+            res.Summary = $"Fleet Coverage {res.Grade} ({res.Score}%) \u00b7 {res.CoveredRoleCount}/{res.TotalRoleCount} roles ({res.RoleCoveragePct}%) \u00b7 {res.ShipCount} ships / {res.GroundUnitCount} ground \u00b7 {res.ErrorCount}e/{res.WarnCount}w";
+            return res;
+        }
     }
 
     public sealed class StudioFleetClassTierSummary
@@ -549,5 +724,49 @@ namespace TacSim.UI
         public int TotalOvertuned;
         public int TotalUndertuned;
         public int FleetBalanceScore = 100;
+    }
+
+    public sealed class StudioFleetRoleCoverageRow
+    {
+        public string RoleId = string.Empty;
+        public string Label = string.Empty;
+        public string RecommendedWizardArchetype = string.Empty;
+        public bool Covered;
+        public int UnitCount;
+        public readonly List<string> UnitIds = new List<string>();
+        public int AvgEhp;
+        public double AvgMassT;
+    }
+
+    public sealed class StudioFleetRosterCoverageFinding
+    {
+        public string Code = string.Empty;
+        public string Severity = "warn";
+        public string UnitId = string.Empty;
+        public string RoleId = string.Empty;
+        public string RecommendedArchetype = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioFleetRosterCoverageReport
+    {
+        public int TotalUnitCount;
+        public int ShipCount;
+        public int GroundUnitCount;
+        public int TotalFleetEhp;
+        public double AvgShipDryMassT;
+        public int AvgGroundEhp;
+        public int CoveredRoleCount;
+        public int TotalRoleCount = 6;
+        public int RoleCoveragePct;
+        public readonly List<string> MissingWizardArchetypes = new List<string>();
+        public readonly List<StudioFleetRoleCoverageRow> Roles = new List<StudioFleetRoleCoverageRow>();
+        public readonly List<StudioFleetRosterCoverageFinding> Findings = new List<StudioFleetRosterCoverageFinding>();
+        public int ErrorCount;
+        public int WarnCount;
+        public int Score = 100;
+        public string Grade = "A";
+        public bool ReadyForCampaign;
+        public string Summary = string.Empty;
     }
 }

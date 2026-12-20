@@ -9669,6 +9669,96 @@ namespace TacSim.Tests
                 Assert.AreEqual(pvBadExp.Bool("ok", false), pvBadBranch.Ok);
                 AssertPrReport(pvBadExp["verification"], pvBadBranch.Verification);
             }
+
+            // Fleet Roster Role Coverage & Missing-Archetype Gap Advisor (engine #123)
+            {
+                var fcSec = fx["fleetRosterCoverageAdvisor"];
+                List<StudioUnitCatalogEntry> ReadFleetUnits(JsonNode arrNode)
+                {
+                    var list = new List<StudioUnitCatalogEntry>();
+                    var arr = arrNode.AsArray();
+                    for (int fi = 0; fi < arr.Count; fi++)
+                    {
+                        var u = arr[fi];
+                        list.Add(new StudioUnitCatalogEntry
+                        {
+                            PackId = u.Str("pack_id", ""),
+                            RepoPath = u.Str("repo_path", ""),
+                            UnitId = u.Str("unit_id", ""),
+                            Label = u.Str("label", ""),
+                            UnitClass = u.Str("class", ""),
+                            IsShip = u.Bool("is_ship", false),
+                            TotalArmor = u.Int("total_armor", 0),
+                            TotalInternals = u.Int("total_internals", 0),
+                            SectionCount = u.Int("section_count", 0),
+                            WeaponCount = u.Int("weapon_count", 0),
+                            InteriorRoomCount = u.Int("interior_room_count", 0),
+                            DryMassT = u.Double("dry_mass_t", 0.0),
+                        });
+                    }
+                    return list;
+                }
+                void AssertFleetCoverage(JsonNode expC, StudioFleetRosterCoverageReport actC)
+                {
+                    Assert.AreEqual(expC.Int("totalUnitCount", -1), actC.TotalUnitCount);
+                    Assert.AreEqual(expC.Int("shipCount", -1), actC.ShipCount);
+                    Assert.AreEqual(expC.Int("groundUnitCount", -1), actC.GroundUnitCount);
+                    Assert.AreEqual(expC.Int("totalFleetEhp", -1), actC.TotalFleetEhp);
+                    Assert.AreEqual(expC.Double("avgShipDryMassT", -1.0), actC.AvgShipDryMassT, 0.001);
+                    Assert.AreEqual(expC.Int("avgGroundEhp", -1), actC.AvgGroundEhp);
+                    Assert.AreEqual(expC.Int("coveredRoleCount", -1), actC.CoveredRoleCount);
+                    Assert.AreEqual(expC.Int("totalRoleCount", -1), actC.TotalRoleCount);
+                    Assert.AreEqual(expC.Int("roleCoveragePct", -1), actC.RoleCoveragePct);
+                    Assert.AreEqual(expC.Int("errorCount", -1), actC.ErrorCount);
+                    Assert.AreEqual(expC.Int("warnCount", -1), actC.WarnCount);
+                    Assert.AreEqual(expC.Int("score", -1), actC.Score);
+                    Assert.AreEqual(expC.Str("grade", ""), actC.Grade);
+                    Assert.AreEqual(expC.Bool("readyForCampaign", false), actC.ReadyForCampaign);
+                    Assert.AreEqual(expC.Str("summary", ""), actC.Summary);
+
+                    var expMissing = expC["missingWizardArchetypes"].AsArray();
+                    Assert.AreEqual(expMissing.Count, actC.MissingWizardArchetypes.Count);
+                    for (int mi = 0; mi < expMissing.Count; mi++)
+                        Assert.AreEqual(expMissing[mi].AsString(""), actC.MissingWizardArchetypes[mi]);
+
+                    var expRoles = expC["roles"].AsArray();
+                    Assert.AreEqual(expRoles.Count, actC.Roles.Count);
+                    for (int ri = 0; ri < expRoles.Count; ri++)
+                    {
+                        var er = expRoles[ri];
+                        var ar = actC.Roles[ri];
+                        Assert.AreEqual(er.Str("roleId", ""), ar.RoleId);
+                        Assert.AreEqual(er.Str("label", ""), ar.Label);
+                        Assert.AreEqual(er.Str("recommendedWizardArchetype", ""), ar.RecommendedWizardArchetype);
+                        Assert.AreEqual(er.Bool("covered", false), ar.Covered);
+                        Assert.AreEqual(er.Int("unitCount", -1), ar.UnitCount);
+                        Assert.AreEqual(er.Int("avgEhp", -1), ar.AvgEhp);
+                        Assert.AreEqual(er.Double("avgMassT", -1.0), ar.AvgMassT, 0.001);
+                    }
+
+                    var expFindings = expC["findings"].AsArray();
+                    Assert.AreEqual(expFindings.Count, actC.Findings.Count);
+                    for (int fi = 0; fi < expFindings.Count; fi++)
+                    {
+                        var ef = expFindings[fi];
+                        var af = actC.Findings[fi];
+                        Assert.AreEqual(ef.Str("code", ""), af.Code);
+                        Assert.AreEqual(ef.Str("severity", ""), af.Severity);
+                        Assert.AreEqual(ef.Str("unitId", ""), af.UnitId);
+                        Assert.AreEqual(ef.Str("roleId", ""), af.RoleId);
+                        Assert.AreEqual(ef.Str("recommendedArchetype", ""), af.RecommendedArchetype);
+                        Assert.AreEqual(ef.Str("message", ""), af.Message);
+                    }
+                }
+
+                var fcComplete = TacSimFleetBalanceModel.AuditRosterCoverage(
+                    TacSimFleetBalanceModel.BuildReport(ReadFleetUnits(fcSec["completeUnits"]), null));
+                AssertFleetCoverage(fcSec["expectedComplete"], fcComplete);
+
+                var fcGapped = TacSimFleetBalanceModel.AuditRosterCoverage(
+                    TacSimFleetBalanceModel.BuildReport(ReadFleetUnits(fcSec["gappedUnits"]), null));
+                AssertFleetCoverage(fcSec["expectedGapped"], fcGapped);
+            }
         }
     }
 }

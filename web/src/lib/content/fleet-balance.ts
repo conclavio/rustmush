@@ -537,3 +537,278 @@ export function normalizeUnitToClassBudget(
     newTotalInternals,
   };
 }
+
+export type FleetRoleId =
+  | "bulk_freight"
+  | "orbital_escort"
+  | "heavy_armour"
+  | "light_recon"
+  | "assault_walker"
+  | "autonomous_drone";
+
+export type FleetCoverageFindingCode =
+  | "MISSING_FLEET_ROLE"
+  | "ZERO_MASS_UNIT"
+  | "UNARMED_COMBAT_UNIT"
+  | "SHIP_MISSING_INTERIOR"
+  | "EXTREME_ARMOR_RATIO";
+
+export interface FleetRoleCoverageRow {
+  roleId: FleetRoleId;
+  label: string;
+  recommendedWizardArchetype: string;
+  covered: boolean;
+  unitCount: number;
+  unitIds: string[];
+  avgEhp: number;
+  avgMassT: number;
+}
+
+export interface FleetRosterCoverageFinding {
+  code: FleetCoverageFindingCode;
+  severity: "error" | "warn";
+  unitId: string;
+  roleId: string;
+  recommendedArchetype: string;
+  message: string;
+}
+
+export interface FleetRosterCoverageReport {
+  totalUnitCount: number;
+  shipCount: number;
+  groundUnitCount: number;
+  totalFleetEhp: number;
+  avgShipDryMassT: number;
+  avgGroundEhp: number;
+  coveredRoleCount: number;
+  totalRoleCount: number;
+  roleCoveragePct: number;
+  missingWizardArchetypes: string[];
+  roles: FleetRoleCoverageRow[];
+  findings: FleetRosterCoverageFinding[];
+  errorCount: number;
+  warnCount: number;
+  score: number;
+  grade: "A" | "B" | "C" | "D" | "F";
+  readyForCampaign: boolean;
+  summary: string;
+}
+
+function cmpOrdinalFleet(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function round1AwayFleet(v: number): number {
+  return v >= 0 ? Math.floor(v * 10 + 0.5) / 10 : -Math.floor(-v * 10 + 0.5) / 10;
+}
+
+function gradeFromFleetScore(score: number): "A" | "B" | "C" | "D" | "F" {
+  if (score >= 90) return "A";
+  if (score >= 80) return "B";
+  if (score >= 70) return "C";
+  if (score >= 60) return "D";
+  return "F";
+}
+
+interface FleetRoleDef {
+  roleId: FleetRoleId;
+  label: string;
+  wizardArchetype: string;
+  matches: (r: FleetBalanceRow) => boolean;
+}
+
+const CANONICAL_FLEET_ROLES: ReadonlyArray<FleetRoleDef> = [
+  {
+    roleId: "bulk_freight",
+    label: "Bulk Freighter",
+    wizardArchetype: "bulk_hauler",
+    matches: (r) => r.isShip && r.unitClass.toLowerCase() === "hauler",
+  },
+  {
+    roleId: "orbital_escort",
+    label: "Orbital Escort",
+    wizardArchetype: "corvette",
+    matches: (r) =>
+      r.isShip &&
+      (r.unitClass.toLowerCase() === "capital" ||
+        (r.unitClass.toLowerCase() !== "hauler" && r.weaponCount >= 2)),
+  },
+  {
+    roleId: "heavy_armour",
+    label: "Heavy Armour",
+    wizardArchetype: "line_tank",
+    matches: (r) => !r.isShip && r.unitClass.toLowerCase() === "armour" && r.totalArmor >= 200,
+  },
+  {
+    roleId: "light_recon",
+    label: "Light Recon",
+    wizardArchetype: "scout_recon",
+    matches: (r) =>
+      !r.isShip &&
+      (r.unitClass.toLowerCase() === "armour" || r.unitClass.toLowerCase() === "vehicle") &&
+      r.totalArmor < 200 &&
+      r.weaponCount >= 1,
+  },
+  {
+    roleId: "assault_walker",
+    label: "Assault Walker",
+    wizardArchetype: "assault_biped",
+    matches: (r) => !r.isShip && r.unitClass.toLowerCase() === "walker",
+  },
+  {
+    roleId: "autonomous_drone",
+    label: "Autonomous Drone",
+    wizardArchetype: "drone",
+    matches: (r) => !r.isShip && r.unitClass.toLowerCase() === "drone",
+  },
+];
+
+const UTILITY_GROUND_UNIT_RE = /(target|tender|prospector|wrecker|crawler)/i;
+const RELAY_SHIP_RE = /relay/i;
+
+/**
+ * Audit campaign fleet roster coverage across the 6 canonical spacecraft and ground
+ * combat roles, flag missing wizard archetypes and structural hull/weapon anomalies,
+ * and score overall campaign fleet readiness.
+ */
+export function auditFleetRosterCoverage(
+  report: FleetBalanceReport,
+): FleetRosterCoverageReport {
+  const rows = [...report.rows].sort((a, b) => cmpOrdinalFleet(a.unitId, b.unitId));
+  const roles: FleetRoleCoverageRow[] = [];
+  const findings: FleetRosterCoverageFinding[] = [];
+  const missingWizardArchetypes: string[] = [];
+
+  for (const roleDef of CANONICAL_FLEET_ROLES) {
+    const matched = rows.filter(roleDef.matches);
+    const unitIds = matched.map((m) => m.unitId).sort(cmpOrdinalFleet);
+    const avgEhp =
+      matched.length > 0
+        ? roundIntAwayFleet(matched.reduce((s, m) => s + m.totalEhp, 0) / matched.length)
+        : 0;
+    const avgMassT =
+      matched.length > 0
+        ? round1AwayFleet(matched.reduce((s, m) => s + m.dryMassT, 0) / matched.length)
+        : 0;
+    const covered = matched.length > 0;
+    roles.push({
+      roleId: roleDef.roleId,
+      label: roleDef.label,
+      recommendedWizardArchetype: roleDef.wizardArchetype,
+      covered,
+      unitCount: matched.length,
+      unitIds,
+      avgEhp,
+      avgMassT,
+    });
+    if (!covered) {
+      missingWizardArchetypes.push(roleDef.wizardArchetype);
+      findings.push({
+        code: "MISSING_FLEET_ROLE",
+        severity: "warn",
+        unitId: "",
+        roleId: roleDef.roleId,
+        recommendedArchetype: roleDef.wizardArchetype,
+        message: `Fleet roster lacks a ${roleDef.label} design (scaffold via '${roleDef.wizardArchetype}' wizard preset).`,
+      });
+    }
+  }
+
+  let shipCount = 0;
+  let shipMassSum = 0;
+  let groundUnitCount = 0;
+  let groundEhpSum = 0;
+  let totalFleetEhp = 0;
+
+  for (const r of rows) {
+    totalFleetEhp += r.totalEhp;
+    if (r.isShip) {
+      shipCount += 1;
+      shipMassSum += r.dryMassT;
+    } else {
+      groundUnitCount += 1;
+      groundEhpSum += r.totalEhp;
+    }
+
+    const isUtilityGround = UTILITY_GROUND_UNIT_RE.test(r.unitId);
+    const isRelayShip = RELAY_SHIP_RE.test(r.unitId);
+
+    if (r.dryMassT <= 0) {
+      findings.push({
+        code: "ZERO_MASS_UNIT",
+        severity: "error",
+        unitId: r.unitId,
+        roleId: "",
+        recommendedArchetype: "",
+        message: `Unit '${r.unitId}' has non-positive dry mass (${r.dryMassT} t).`,
+      });
+    }
+    if (!r.isShip && r.weaponCount === 0 && !isUtilityGround) {
+      findings.push({
+        code: "UNARMED_COMBAT_UNIT",
+        severity: "error",
+        unitId: r.unitId,
+        roleId: "",
+        recommendedArchetype: "",
+        message: `Combat unit '${r.unitId}' has 0 mounted weapons.`,
+      });
+    }
+    if (r.isShip && r.interiorRoomCount === 0 && !isRelayShip) {
+      findings.push({
+        code: "SHIP_MISSING_INTERIOR",
+        severity: "error",
+        unitId: r.unitId,
+        roleId: "",
+        recommendedArchetype: "",
+        message: `Spacecraft '${r.unitId}' has 0 authored interior rooms.`,
+      });
+    }
+    if (
+      !isUtilityGround &&
+      r.totalInternals > 0 &&
+      (r.armorInternalsRatio > 4.0 || r.armorInternalsRatio < 0.15)
+    ) {
+      findings.push({
+        code: "EXTREME_ARMOR_RATIO",
+        severity: "warn",
+        unitId: r.unitId,
+        roleId: "",
+        recommendedArchetype: "",
+        message: `Unit '${r.unitId}' has extreme armor-to-internals ratio (${r.armorInternalsRatio.toFixed(2)}).`,
+      });
+    }
+  }
+
+  const coveredRoleCount = roles.filter((r) => r.covered).length;
+  const totalRoleCount = roles.length;
+  const roleCoveragePct = roundIntAwayFleet((coveredRoleCount / totalRoleCount) * 100);
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warnCount = findings.filter((f) => f.severity === "warn").length;
+  const score = Math.max(0, Math.min(100, 100 - errorCount * 15 - warnCount * 8));
+  const grade = gradeFromFleetScore(score);
+  const readyForCampaign = errorCount === 0 && coveredRoleCount === totalRoleCount;
+  const avgShipDryMassT = shipCount > 0 ? round1AwayFleet(shipMassSum / shipCount) : 0;
+  const avgGroundEhp = groundUnitCount > 0 ? roundIntAwayFleet(groundEhpSum / groundUnitCount) : 0;
+  const summary = `Fleet Coverage ${grade} (${score}%) · ${coveredRoleCount}/${totalRoleCount} roles (${roleCoveragePct}%) · ${shipCount} ships / ${groundUnitCount} ground · ${errorCount}e/${warnCount}w`;
+
+  return {
+    totalUnitCount: rows.length,
+    shipCount,
+    groundUnitCount,
+    totalFleetEhp,
+    avgShipDryMassT,
+    avgGroundEhp,
+    coveredRoleCount,
+    totalRoleCount,
+    roleCoveragePct,
+    missingWizardArchetypes,
+    roles,
+    findings,
+    errorCount,
+    warnCount,
+    score,
+    grade,
+    readyForCampaign,
+    summary,
+  };
+}

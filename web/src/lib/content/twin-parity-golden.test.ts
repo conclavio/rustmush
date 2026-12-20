@@ -94,6 +94,7 @@ import {
 } from "./encounter-studio";
 import {
   auditFleetClassTiers,
+  auditFleetRosterCoverage,
   buildFleetBalanceReport,
   normalizeUnitToClassBudget,
 } from "./fleet-balance";
@@ -10576,6 +10577,16 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(parseAndVerifyOfflinePrBundle(pvSec.badBranchBundleJson)).toEqual(
         pvSec.expectedBadBranchBundle,
       );
+    }
+
+    // Fleet Roster Role Coverage & Missing-Archetype Gap Advisor (engine #123)
+    {
+      const fcSec = FIXTURE.fleetRosterCoverageAdvisor;
+      const fcComplete = auditFleetRosterCoverage(buildFleetBalanceReport(fcSec.completeUnits, null));
+      expect(fcComplete).toEqual(fcSec.expectedComplete);
+
+      const fcGapped = auditFleetRosterCoverage(buildFleetBalanceReport(fcSec.gappedUnits, null));
+      expect(fcGapped).toEqual(fcSec.expectedGapped);
     }
   });
 });

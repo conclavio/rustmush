@@ -50,6 +50,7 @@ namespace TacSim.UI
         public StudioUnitComparisonReport LastComparisonReport { get; private set; }
         public StudioFleetBalanceReport LastFleetBalanceReport { get; private set; }
         public StudioFleetClassTierAuditReport LastClassTierAudit { get; private set; }
+        public StudioFleetRosterCoverageReport LastFleetCoverage { get; private set; }
         public UnitVulnerabilityReport LastVulnerabilityReport { get; private set; }
         public TacSimUnitVulnerabilityModel.UnitSurvivabilityProfile LastSurvivabilityProfile { get; private set; }
         public StudioShipInteriorAuditReport LastInteriorAudit { get; private set; }
@@ -707,7 +708,8 @@ namespace TacSim.UI
             sb.AppendLine($"Benchmark Matrix (6 hulls): {LastBenchmarkMatrix.WinRatePct}% ({LastBenchmarkMatrix.WinCount}W-{LastBenchmarkMatrix.DrawCount}D-{LastBenchmarkMatrix.LossCount}L, {LastBenchmarkMatrix.MetaVerdict})  |  Toughest: {LastBenchmarkMatrix.ToughestMatchupTargetId}");
             LastFleetBalanceReport = TacSimFleetBalanceModel.BuildReport(_fleetUnits, _model);
             LastClassTierAudit = TacSimFleetBalanceModel.AuditClassTiers(LastFleetBalanceReport);
-            sb.AppendLine($"Fleet Balance ({LastFleetBalanceReport.Rows.Count} units): {LastFleetBalanceReport.ActiveArmorPercentile}th class pct  |  Class median {LastFleetBalanceReport.ClassMedianArmor} ({LastFleetBalanceReport.ActiveVsClassMedianPct:+#;-#;0}%)  |  Tier {LastClassTierAudit.FleetBalanceScore}% ({LastClassTierAudit.ActiveVerdict})  |  Anomalies: {LastFleetBalanceReport.AnomalyCount}");
+            LastFleetCoverage = TacSimFleetBalanceModel.AuditRosterCoverage(LastFleetBalanceReport);
+            sb.AppendLine($"Fleet Balance ({LastFleetBalanceReport.Rows.Count} units): {LastFleetBalanceReport.ActiveArmorPercentile}th class pct  |  Class median {LastFleetBalanceReport.ClassMedianArmor} ({LastFleetBalanceReport.ActiveVsClassMedianPct:+#;-#;0}%)  |  Tier {LastClassTierAudit.FleetBalanceScore}% ({LastClassTierAudit.ActiveVerdict})  |  {LastFleetCoverage.Summary}");
             LastSurvivabilityProfile = TacSimUnitVulnerabilityModel.AnalyzeSurvivabilityProfile(_doc);
             LastVulnerabilityReport = LastSurvivabilityProfile?.Report;
             if (LastVulnerabilityReport != null && LastSurvivabilityProfile != null)
