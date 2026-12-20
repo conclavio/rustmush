@@ -1217,6 +1217,14 @@ namespace TacSim.Core
                    trimmed.StartsWith("(no work orders)", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("(more: @facility/", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("(more: @wo/", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("(more: @deposit/", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("(nothing here)", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("deposit#", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("claim#", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("grade band ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Extraction license ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("No extraction license ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("This server issues no extraction", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("wo#", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("{\"id\":", StringComparison.Ordinal) ||
                    trimmed.StartsWith("#", StringComparison.Ordinal);
@@ -1287,7 +1295,7 @@ namespace TacSim.Core
                 Arm("simHistory");
             else if (head == "+quest" || head.StartsWith("+quest/"))
                 Arm("quests");
-            else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@facility" || head.StartsWith("@facility/") || head == "@wo" || head.StartsWith("@wo/"))
+            else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@facility" || head.StartsWith("@facility/") || head == "@wo" || head.StartsWith("@wo/") || head == "@deposit" || head.StartsWith("@deposit/") || head == "@survey" || head == "@claim" || head.StartsWith("@claim/") || head == "@extract" || head.StartsWith("@extract/") || head == "@license" || head.StartsWith("@license/") || head == "@licence" || head.StartsWith("@licence/"))
                 Arm("tradeMarket");
             else if (head == "+ship" || head.StartsWith("+ship/"))
                 Arm("sailingOrders");

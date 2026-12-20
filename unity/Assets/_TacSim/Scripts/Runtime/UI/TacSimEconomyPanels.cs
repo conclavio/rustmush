@@ -388,6 +388,31 @@ namespace TacSim.UI
         public bool IsFacilityWorkOrderOpen => _facilityWoPanel != null && _facilityWoPanel.activeSelf;
         public int ParsedFacilityCount => LatestFacilityWorkOrders != null ? LatestFacilityWorkOrders.Facilities.Count : 0;
         public int ParsedWorkOrderCount => LatestFacilityWorkOrders != null ? LatestFacilityWorkOrders.WorkOrders.Count : 0;
+        // Wave OH: Ore Deposits, Surveys, Claim Trading & Collateral Pledging, Extraction & License Desk
+        private static readonly string[] ClaimEnforceActions = { "contest", "release", "suspend", "seize" };
+        private GameObject _extractionDeskPanel;
+        private InputField _extPlaceInput;
+        private InputField _extDepositInput;
+        private InputField _extEndpointInput;
+        private InputField _extClaimIdInput;
+        private InputField _extIssuerInput;
+        private InputField _extPrincipalInput;
+        private InputField _extContractInput;
+        private int _selectedClaimEnforceIndex;
+        private Button _extEnforceModeBtn;
+        private Text _extEnforceModeBtnLbl;
+        private Button _extStartBtn;
+        private Button _extCycleBtn;
+        private Button _extStopBtn;
+        private Button _extSurveyBtn;
+        private Button _extClaimTransferBtn;
+        private Button _extClaimPledgeBtn;
+        private Button _extClaimEnforceBtn;
+        public ParsedExtractionDesk LatestExtractionDesk { get; private set; } = new ParsedExtractionDesk();
+        public string ExtractionDeskSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsExtractionDeskOpen => _extractionDeskPanel != null && _extractionDeskPanel.activeSelf;
+        public int ParsedOreDepositCount => LatestExtractionDesk != null ? LatestExtractionDesk.Deposits.Count : 0;
+        public int ParsedIndustryClaimCount => LatestExtractionDesk != null ? LatestExtractionDesk.Claims.Count : 0;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1165,6 +1190,60 @@ namespace TacSim.UI
             if (_facilityWoPanel == null) return;
             _facilityWoPanel.SetActive(open);
             UpdateIndustryVerticalLayout();
+        }
+
+        public void SetExtractionDeskOpen(bool open)
+        {
+            if (_extractionDeskPanel == null) return;
+            _extractionDeskPanel.SetActive(open);
+            UpdateIndustryVerticalLayout();
+        }
+
+        public void SetExtractionDeskInputsForTests(
+            string depositId,
+            string endpointVaultId = "",
+            string claimId = "",
+            string principal = "",
+            string contractId = "",
+            string enforceAction = "contest",
+            string issuer = "",
+            string placeId = "")
+        {
+            if (_extPlaceInput != null) _extPlaceInput.text = placeId ?? string.Empty;
+            if (_extDepositInput != null) _extDepositInput.text = depositId ?? string.Empty;
+            if (_extEndpointInput != null) _extEndpointInput.text = endpointVaultId ?? string.Empty;
+            if (_extClaimIdInput != null) _extClaimIdInput.text = claimId ?? string.Empty;
+            if (_extIssuerInput != null) _extIssuerInput.text = issuer ?? string.Empty;
+            if (_extPrincipalInput != null) _extPrincipalInput.text = principal ?? string.Empty;
+            if (_extContractInput != null) _extContractInput.text = contractId ?? string.Empty;
+            for (int i = 0; i < ClaimEnforceActions.Length; i++)
+            {
+                if (string.Equals(ClaimEnforceActions[i], enforceAction, StringComparison.OrdinalIgnoreCase))
+                {
+                    _selectedClaimEnforceIndex = i;
+                    break;
+                }
+            }
+            if (_extEnforceModeBtnLbl != null)
+                _extEnforceModeBtnLbl.text = $"Act: {ClaimEnforceActions[_selectedClaimEnforceIndex]}";
+        }
+
+        public bool TriggerExtractionActionForTests(string action)
+        {
+            Button btn = (action ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "survey" => _extSurveyBtn,
+                "start" => _extStartBtn,
+                "cycle" => _extCycleBtn,
+                "stop" => _extStopBtn,
+                "claim_transfer" => _extClaimTransferBtn,
+                "claim_pledge" => _extClaimPledgeBtn,
+                "claim_enforce" => _extClaimEnforceBtn,
+                _ => null
+            };
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
         }
 
         public void SetFacilityTermsInputsForTests(string facilityId, bool ownerOnly, string marginPermille = "")
@@ -2074,7 +2153,14 @@ namespace TacSim.UI
             (_woSourceVaultInput != null && _woSourceVaultInput.isFocused) ||
             (_woDestVaultInput != null && _woDestVaultInput.isFocused) ||
             (_woBeneficiaryInput != null && _woBeneficiaryInput.isFocused) ||
-            (_woRestampPolicyInput != null && _woRestampPolicyInput.isFocused);
+            (_woRestampPolicyInput != null && _woRestampPolicyInput.isFocused) ||
+            (_extPlaceInput != null && _extPlaceInput.isFocused) ||
+            (_extDepositInput != null && _extDepositInput.isFocused) ||
+            (_extEndpointInput != null && _extEndpointInput.isFocused) ||
+            (_extClaimIdInput != null && _extClaimIdInput.isFocused) ||
+            (_extIssuerInput != null && _extIssuerInput.isFocused) ||
+            (_extPrincipalInput != null && _extPrincipalInput.isFocused) ||
+            (_extContractInput != null && _extContractInput.isFocused);
 
         public static bool IsValidHullDbref(string candidate)
         {
@@ -2210,6 +2296,18 @@ namespace TacSim.UI
             if (_treasuryDeskPanel != null) _treasuryDeskPanel.SetActive(false);
             if (_fleetCustodyPanel != null) _fleetCustodyPanel.SetActive(false);
             if (_facilityWoPanel != null) _facilityWoPanel.SetActive(false);
+            if (_extractionDeskPanel != null) _extractionDeskPanel.SetActive(false);
+            LatestExtractionDesk = new ParsedExtractionDesk();
+            ExtractionDeskSummarySnapshot = string.Empty;
+            _selectedClaimEnforceIndex = 0;
+            if (_extEnforceModeBtnLbl != null) _extEnforceModeBtnLbl.text = "Act: contest";
+            if (_extPlaceInput != null) _extPlaceInput.text = string.Empty;
+            if (_extDepositInput != null) _extDepositInput.text = string.Empty;
+            if (_extEndpointInput != null) _extEndpointInput.text = string.Empty;
+            if (_extClaimIdInput != null) _extClaimIdInput.text = string.Empty;
+            if (_extIssuerInput != null) _extIssuerInput.text = string.Empty;
+            if (_extPrincipalInput != null) _extPrincipalInput.text = string.Empty;
+            if (_extContractInput != null) _extContractInput.text = string.Empty;
             LatestFacilityWorkOrders = new ParsedFacilityWorkOrderDesk();
             FacilityWorkOrderSummarySnapshot = string.Empty;
             _facReclaimBtns.Clear();
@@ -2718,6 +2816,12 @@ namespace TacSim.UI
             if (_facilityWoPanel != null && _facilityWoPanel.activeSelf)
             {
                 var rt = _facilityWoPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
+                y -= 76f;
+            }
+            if (_extractionDeskPanel != null && _extractionDeskPanel.activeSelf)
+            {
+                var rt = _extractionDeskPanel.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
                 y -= 76f;
             }
@@ -4007,6 +4111,12 @@ namespace TacSim.UI
                 SetFacilityWorkOrderOpen(open);
                 if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatWorkOrderListCommand());
             });
+            CreateButton(topRow, "Deposits", new Color(0.18f, 0.42f, 0.40f), () =>
+            {
+                bool open = !IsExtractionDeskOpen;
+                SetExtractionDeskOpen(open);
+                if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatDepositListCommand());
+            });
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
             AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Refining, "Refining (5)");
@@ -4151,6 +4261,118 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
             });
             _facilityWoPanel.SetActive(false);
+
+            // Wave OH: Ore Deposits, Surveys, Claim Tenure & Collateral Pledging, Extraction & License Desk
+            _extractionDeskPanel = CreatePanel(IndustryTabBody.transform, "ExtractionDeskPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.04f, 0.13f, 0.18f, 0.96f));
+            var depRow = CreateRow(_extractionDeskPanel.transform, "ExtractionDepositRow", -32f, -4f);
+            CreateButton(depRow, "Deposits", new Color(0.18f, 0.38f, 0.50f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatDepositListCommand(_extPlaceInput != null ? _extPlaceInput.text : string.Empty)));
+            CreateButton(depRow, "License", new Color(0.22f, 0.34f, 0.48f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatLicenseShowCommand()));
+            _extPlaceInput = CreateMiniInput(depRow, "Place #", string.Empty);
+            _extDepositInput = CreateMiniInput(depRow, "deposit#", string.Empty);
+            _extEndpointInput = CreateMiniInput(depRow, "Vault #", string.Empty);
+            _extSurveyBtn = CreateButton(depRow, "Survey", new Color(0.16f, 0.46f, 0.40f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatDepositSurveyCommand(_extDepositInput != null ? _extDepositInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _extStartBtn = CreateButton(depRow, "Start Ext", new Color(0.14f, 0.50f, 0.36f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatExtractStartCommand(
+                    _extDepositInput != null ? _extDepositInput.text : string.Empty,
+                    _extEndpointInput != null ? _extEndpointInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _extCycleBtn = CreateButton(depRow, "Cycle", new Color(0.20f, 0.40f, 0.52f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatExtractCycleCommand(_extDepositInput != null ? _extDepositInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _extStopBtn = CreateButton(depRow, "Stop", new Color(0.50f, 0.22f, 0.20f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatExtractStopCommand(_extDepositInput != null ? _extDepositInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+
+            var clmRow = CreateRow(_extractionDeskPanel.transform, "ExtractionClaimRow", -66f, -36f);
+            _extClaimIdInput = CreateMiniInput(clmRow, "claim#", string.Empty);
+            _extIssuerInput = CreateMiniInput(clmRow, "Issuer", string.Empty);
+            _extPrincipalInput = CreateMiniInput(clmRow, "obj:/org:", string.Empty);
+            _extContractInput = CreateMiniInput(clmRow, "Contract #", string.Empty);
+            CreateButton(clmRow, "Show Clm", new Color(0.18f, 0.36f, 0.48f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatIndustryClaimShowCommand(_extClaimIdInput != null ? _extClaimIdInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _extClaimTransferBtn = CreateConfirmButton(
+                clmRow,
+                "ext_claim_transfer",
+                "Xfer Claim",
+                "CONFIRM XFER",
+                new Color(0.16f, 0.48f, 0.36f),
+                onFirstClickPreview: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatIndustryClaimTransferCommand(
+                        _extClaimIdInput != null ? _extClaimIdInput.text : string.Empty,
+                        _extPrincipalInput != null ? _extPrincipalInput.text : string.Empty);
+                    NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter claim#<16hex> and principal" : cmd);
+                },
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatIndustryClaimTransferCommand(
+                        _extClaimIdInput != null ? _extClaimIdInput.text : string.Empty,
+                        _extPrincipalInput != null ? _extPrincipalInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _extClaimPledgeBtn = CreateConfirmButton(
+                clmRow,
+                "ext_claim_pledge",
+                "Pledge",
+                "CONFIRM PLDG",
+                new Color(0.46f, 0.30f, 0.14f),
+                onFirstClickPreview: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatIndustryClaimPledgeCommand(
+                        _extClaimIdInput != null ? _extClaimIdInput.text : string.Empty,
+                        _extContractInput != null ? _extContractInput.text : string.Empty);
+                    NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter claim#<16hex> and contract #" : cmd);
+                },
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatIndustryClaimPledgeCommand(
+                        _extClaimIdInput != null ? _extClaimIdInput.text : string.Empty,
+                        _extContractInput != null ? _extContractInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _extEnforceModeBtn = CreateButton(clmRow, "Act: contest", new Color(0.32f, 0.26f, 0.44f), () =>
+            {
+                _selectedClaimEnforceIndex = (_selectedClaimEnforceIndex + 1) % ClaimEnforceActions.Length;
+                if (_extEnforceModeBtnLbl != null)
+                    _extEnforceModeBtnLbl.text = $"Act: {ClaimEnforceActions[_selectedClaimEnforceIndex]}";
+            });
+            _extEnforceModeBtnLbl = _extEnforceModeBtn.GetComponentInChildren<Text>();
+            _extClaimEnforceBtn = CreateConfirmButton(
+                clmRow,
+                "ext_claim_enforce",
+                "Apply Act",
+                "CONFIRM ACT",
+                new Color(0.54f, 0.20f, 0.22f),
+                onFirstClickPreview: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatIndustryClaimEnforceCommand(
+                        _extClaimIdInput != null ? _extClaimIdInput.text : string.Empty,
+                        ClaimEnforceActions[_selectedClaimEnforceIndex],
+                        _extContractInput != null ? _extContractInput.text : string.Empty);
+                    NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter claim#<16hex>" : cmd);
+                },
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatIndustryClaimEnforceCommand(
+                        _extClaimIdInput != null ? _extClaimIdInput.text : string.Empty,
+                        ClaimEnforceActions[_selectedClaimEnforceIndex],
+                        _extContractInput != null ? _extContractInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _extractionDeskPanel.SetActive(false);
 
             _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
             _industrySlotsLabel = CreateText(_industryOrderCardsPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.55f, 0.88f, 1f));
@@ -5908,6 +6130,7 @@ namespace TacSim.UI
             var commissioned = TacSimEconomyParsers.ParseLatestCommissionedHull(echoLines);
             var privateAsk = TacSimEconomyParsers.ParseLatestPrivateAskNotice(echoLines);
             var facWo = TacSimEconomyParsers.ParseFacilityWorkOrderLines(echoLines);
+            var extDesk = TacSimEconomyParsers.ParseExtractionDeskLines(echoLines);
             ParsedIndustryOrderCount = orders.Count;
             LatestBayReport = bay;
             LatestCoreDesk = core;
@@ -5916,6 +6139,8 @@ namespace TacSim.UI
             LatestPrivateAskNotice = privateAsk;
             LatestFacilityWorkOrders = facWo;
             FacilityWorkOrderSummarySnapshot = string.Empty;
+            LatestExtractionDesk = extDesk;
+            ExtractionDeskSummarySnapshot = string.Empty;
             _facReclaimBtns.Clear();
             _woSubmitBtns.Clear();
             _woDeliverBtns.Clear();
@@ -5951,7 +6176,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -6706,6 +6931,62 @@ namespace TacSim.UI
                         SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
                         _woCancelBtns[wid] = canBtn;
                     }
+                }
+            }
+
+            // Wave OH: Ore Deposits, Surveyed Bands, Claims & Extraction License cards
+            if (extDesk.HasData)
+            {
+                var extParts = new List<string>();
+                if (extDesk.Deposits.Count > 0) extParts.Add($"Deposits: {extDesk.Deposits.Count}");
+                if (extDesk.Claims.Count > 0) extParts.Add($"Claims: {extDesk.Claims.Count}");
+                if (!string.IsNullOrEmpty(extDesk.LicenseStatus)) extParts.Add(extDesk.LicenseStatus);
+                else if (!string.IsNullOrEmpty(extDesk.LatestNotice)) extParts.Add(extDesk.LatestNotice);
+                ExtractionDeskSummarySnapshot = string.Join(" | ", extParts);
+
+                if (!string.IsNullOrEmpty(extDesk.LicenseStatus))
+                {
+                    var licCard = CreateCardRow(_industryOrderCardsRoot, "ExtractionLicenseCard", new Color(0.08f, 0.24f, 0.30f, 0.95f), 34f);
+                    var licLbl = CreateText(licCard.transform, $"[EXTRACTION LICENSE] {extDesk.LicenseStatus}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.96f, 1f));
+                    SetRect(licLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+
+                for (int d = 0; d < extDesk.Deposits.Count; d++)
+                {
+                    var dep = extDesk.Deposits[d];
+                    string did = dep.Id;
+                    string bandTag = !string.IsNullOrEmpty(dep.GradeBand) || !string.IsNullOrEmpty(dep.ReserveBand)
+                        ? $" · Grade {dep.GradeBand} / Reserve {dep.ReserveBand}"
+                        : string.Empty;
+                    var dc = CreateCardRow(_industryOrderCardsRoot, $"DepositCard_{did}", new Color(0.08f, 0.26f, 0.24f, 0.95f), 40f);
+                    var dl = CreateText(dc.transform,
+                        $"[{did}] {dep.Commodity} @ #{dep.PlaceId}{bandTag}",
+                        10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(dl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-246f, -2f));
+                    var selBtn = CreateButton(dc.transform, "SEL", new Color(0.18f, 0.36f, 0.48f), () => { if (_extDepositInput != null) _extDepositInput.text = did; });
+                    SetRect(selBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-240f, 4f), new Vector2(-194f, -4f));
+                    var survBtn = CreateButton(dc.transform, "SURVEY", new Color(0.16f, 0.46f, 0.40f), () => _emitCommand?.Invoke(dep.SurveyCommand));
+                    SetRect(survBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-190f, 4f), new Vector2(-128f, -4f));
+                    var cycBtn = CreateButton(dc.transform, "CYCLE", new Color(0.18f, 0.40f, 0.52f), () => _emitCommand?.Invoke(dep.CycleCommand));
+                    SetRect(cycBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-124f, 4f), new Vector2(-66f, -4f));
+                    var stpBtn = CreateButton(dc.transform, "STOP", new Color(0.50f, 0.22f, 0.20f), () => _emitCommand?.Invoke(dep.StopCommand));
+                    SetRect(stpBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-62f, 4f), new Vector2(-6f, -4f));
+                }
+
+                for (int c = 0; c < extDesk.Claims.Count; c++)
+                {
+                    var cl = extDesk.Claims[c];
+                    string cid = cl.Id;
+                    string pldg = cl.IsPledged ? " [PLEDGED]" : string.Empty;
+                    var cc = CreateCardRow(_industryOrderCardsRoot, $"IndustryClaimCard_{cid}", cl.IsPledged ? new Color(0.30f, 0.20f, 0.10f, 0.95f) : new Color(0.10f, 0.20f, 0.32f, 0.95f), 40f);
+                    var clbl = CreateText(cc.transform,
+                        $"[{cid}] {cl.Subject} · issuer {cl.Issuer} · holder {cl.Holder} · prio {cl.Priority} [{cl.ContestState}]{pldg}",
+                        10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(clbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-132f, -2f));
+                    var selBtn = CreateButton(cc.transform, "SEL", new Color(0.18f, 0.36f, 0.48f), () => { if (_extClaimIdInput != null) _extClaimIdInput.text = cid; });
+                    SetRect(selBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-72f, -4f));
+                    var refBtn = CreateButton(cc.transform, "SHOW", new Color(0.20f, 0.38f, 0.50f), () => _emitCommand?.Invoke(cl.ShowCommand));
+                    SetRect(refBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-68f, 4f), new Vector2(-6f, -4f));
                 }
             }
 

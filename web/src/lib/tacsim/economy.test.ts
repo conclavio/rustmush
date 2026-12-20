@@ -56,6 +56,22 @@ import {
   formatWorkOrderSubmitCommand,
   normalizeWorkOrderId,
   parseFacilityWorkOrderLines,
+  foldExtractionDeskLines,
+  formatDepositListCommand,
+  formatDepositShowCommand,
+  formatDepositSurveyCommand,
+  formatExtractCycleCommand,
+  formatExtractStartCommand,
+  formatExtractStopCommand,
+  formatIndustryClaimEnforceCommand,
+  formatIndustryClaimFileCommand,
+  formatIndustryClaimPledgeCommand,
+  formatIndustryClaimShowCommand,
+  formatIndustryClaimTransferCommand,
+  formatLicenseShowCommand,
+  normalizeIndustryClaimId,
+  normalizeOreDepositId,
+  parseExtractionDeskLines,
   formatAccountListCommand,
   formatAccountShowCommand,
   formatContractActionCommand,
@@ -2070,5 +2086,76 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.workOrders[1]?.isReadyOrCompleted).toBe(true);
     expect(desk.workOrders[2]?.isInterrupted).toBe(true);
     expect(desk.workOrdersNextAfter).toBe("wo#000000000000000b");
+  });
+
+  it("Wave OH: formats @deposit, @survey, @claim, @extract, & @license commands and parses server replies", () => {
+    expect(normalizeOreDepositId("00000000000000f1")).toBe("deposit#00000000000000f1");
+    expect(normalizeIndustryClaimId("CLAIM#00000000000000C2")).toBe("claim#00000000000000c2");
+
+    expect(formatDepositListCommand()).toBe("@deposit/list");
+    expect(formatDepositListCommand("#305", "00000000000000f1")).toBe(
+      "@deposit/list #305=deposit#00000000000000f1",
+    );
+    expect(formatDepositShowCommand("00000000000000f1")).toBe("@deposit/show deposit#00000000000000f1");
+    expect(formatDepositSurveyCommand("deposit#00000000000000f1")).toBe("@survey deposit#00000000000000f1");
+    expect(formatLicenseShowCommand()).toBe("@license/show");
+    expect(formatLicenseShowCommand("org:3")).toBe("@license/show org:3");
+
+    expect(formatExtractStartCommand("00000000000000f1", "#12")).toBe(
+      "@extract/start deposit#00000000000000f1=12",
+    );
+    expect(formatExtractCycleCommand("deposit#00000000000000f1")).toBe(
+      "@extract/cycle deposit#00000000000000f1",
+    );
+    expect(formatExtractStopCommand("deposit#00000000000000f1")).toBe(
+      "@extract/stop deposit#00000000000000f1",
+    );
+
+    expect(formatIndustryClaimShowCommand("00000000000000c2")).toBe("@claim/show claim#00000000000000c2");
+    expect(
+      formatIndustryClaimFileCommand({
+        subject: "deposit#00000000000000f1",
+        issuer: "sys:ceres_registry",
+        holder: "org:3",
+        exclusivity: "exclusive",
+        priority: 2,
+        termSecs: 604800,
+        transferability: "transferable",
+      }),
+    ).toBe("@claim/file deposit#00000000000000f1=sys:ceres_registry/org:3/exclusive/2/604800/transferable");
+    expect(formatIndustryClaimTransferCommand("00000000000000c2", "obj:88")).toBe(
+      "@claim/transfer claim#00000000000000c2=obj:88",
+    );
+    expect(formatIndustryClaimPledgeCommand("claim#00000000000000c2", "#14")).toBe(
+      "@claim/pledge claim#00000000000000c2=14",
+    );
+    expect(formatIndustryClaimEnforceCommand("claim#00000000000000c2", "contest", "14")).toBe(
+      "@claim/contest claim#00000000000000c2=14",
+    );
+
+    const rawLines = [
+      "deposit#00000000000000f1 - metal_ore at #305",
+      "  grade band high | reserve band rich",
+      "(more: @deposit/list #305=deposit#00000000000000f1)",
+      "claim#00000000000000c2 - an ore body | issuer sys:ceres_registry | holder org:3 | priority 2 | uncontested",
+      "claim#00000000000000c2 is pledged.",
+      "Extraction license in tacsim:extract: Active.",
+    ];
+    let folded: string[] = [];
+    for (const line of rawLines) {
+      const next = foldExtractionDeskLines(folded, line);
+      expect(next).not.toBeNull();
+      folded = next!;
+    }
+    const desk = parseExtractionDeskLines(folded);
+    expect(desk.hasData).toBe(true);
+    expect(desk.deposits).toHaveLength(1);
+    expect(desk.deposits[0]?.gradeBand).toBe("high");
+    expect(desk.deposits[0]?.reserveBand).toBe("rich");
+    expect(desk.depositsNextAfter).toBe("deposit#00000000000000f1");
+    expect(desk.claims).toHaveLength(1);
+    expect(desk.claims[0]?.holder).toBe("org:3");
+    expect(desk.claims[0]?.isPledged).toBe(true);
+    expect(desk.licenseStatus).toBe("Extraction license in tacsim:extract: Active.");
   });
 });

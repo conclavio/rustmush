@@ -8826,3 +8826,354 @@ export function parseFacilityWorkOrderLines(
     hasData,
   };
 }
+
+// ---- Wave OH: Ore Deposits, Surveys, Claim Trading & Collateral Pledging, Extraction & License Desk ----
+
+const ORE_DEPOSIT_ID_RE = /^(?:deposit#)?([0-9a-f]{16})$/i;
+const INDUSTRY_CLAIM_ID_RE = /^(?:claim#)?([0-9a-f]{16})$/i;
+
+export type IndustryClaimExclusivity = "exclusive" | "shared";
+export type IndustryClaimTransferability = "transferable" | "bound";
+export type IndustryClaimEnforceAction = "contest" | "release" | "suspend" | "seize";
+
+export function normalizeOreDepositId(raw: string | null | undefined): string {
+  const m = ORE_DEPOSIT_ID_RE.exec((raw ?? "").trim());
+  return m && m[1] ? `deposit#${m[1].toLowerCase()}` : "";
+}
+
+export function normalizeIndustryClaimId(raw: string | null | undefined): string {
+  const m = INDUSTRY_CLAIM_ID_RE.exec((raw ?? "").trim());
+  return m && m[1] ? `claim#${m[1].toLowerCase()}` : "";
+}
+
+export function formatDepositListCommand(
+  placeId?: string | number | null,
+  afterDepositId?: string | null,
+): string {
+  const place = normalizeNumericIdToken(placeId);
+  const after = normalizeOreDepositId(afterDepositId);
+  if (place && after) return `@deposit/list #${place}=${after}`;
+  if (place) return `@deposit/list #${place}`;
+  if (after) return `@deposit/list =${after}`;
+  return "@deposit/list";
+}
+
+export function formatDepositShowCommand(depositId: string | null | undefined): string | null {
+  const id = normalizeOreDepositId(depositId);
+  return id ? `@deposit/show ${id}` : null;
+}
+
+export function formatDepositSurveyCommand(depositId: string | null | undefined): string | null {
+  const id = normalizeOreDepositId(depositId);
+  return id ? `@survey ${id}` : null;
+}
+
+export function formatLicenseShowCommand(principal?: string | null): string {
+  const p = (principal ?? "").trim();
+  return p && INDUSTRY_BENEFICIARY_RE.test(p) ? `@license/show ${p}` : "@license/show";
+}
+
+export function formatExtractStartCommand(
+  depositId: string | null | undefined,
+  endpointVaultId: string | number | null | undefined,
+): string | null {
+  const id = normalizeOreDepositId(depositId);
+  const ep = normalizeNumericIdToken(endpointVaultId);
+  if (!id || !ep) return null;
+  return `@extract/start ${id}=${ep}`;
+}
+
+export function formatExtractCycleCommand(depositId: string | null | undefined): string | null {
+  const id = normalizeOreDepositId(depositId);
+  return id ? `@extract/cycle ${id}` : null;
+}
+
+export function formatExtractStopCommand(depositId: string | null | undefined): string | null {
+  const id = normalizeOreDepositId(depositId);
+  return id ? `@extract/stop ${id}` : null;
+}
+
+export function formatIndustryClaimShowCommand(claimId: string | null | undefined): string | null {
+  const id = normalizeIndustryClaimId(claimId);
+  return id ? `@claim/show ${id}` : null;
+}
+
+export function formatIndustryClaimFileCommand(opts: {
+  subject: string;
+  issuer: string;
+  holder: string;
+  exclusivity: IndustryClaimExclusivity;
+  priority: number;
+  termSecs: number;
+  transferability: IndustryClaimTransferability;
+}): string | null {
+  const rawSub = (opts.subject ?? "").trim();
+  const depSub = normalizeOreDepositId(rawSub);
+  const placeNum = normalizeNumericIdToken(rawSub);
+  const subject = depSub || (placeNum ? `#${placeNum}` : "");
+  const issuer = (opts.issuer ?? "").trim();
+  const holder = (opts.holder ?? "").trim();
+  const prio = Number.isFinite(opts.priority) ? Math.trunc(opts.priority) : -1;
+  const term = Number.isFinite(opts.termSecs) ? Math.trunc(opts.termSecs) : 0;
+  if (
+    !subject ||
+    !INDUSTRY_BENEFICIARY_RE.test(issuer) ||
+    !INDUSTRY_BENEFICIARY_RE.test(holder) ||
+    (opts.exclusivity !== "exclusive" && opts.exclusivity !== "shared") ||
+    (opts.transferability !== "transferable" && opts.transferability !== "bound") ||
+    prio < 0 ||
+    term <= 0
+  ) {
+    return null;
+  }
+  return `@claim/file ${subject}=${issuer}/${holder}/${opts.exclusivity}/${prio}/${term}/${opts.transferability}`;
+}
+
+export function formatIndustryClaimTransferCommand(
+  claimId: string | null | undefined,
+  toPrincipal: string | null | undefined,
+): string | null {
+  const id = normalizeIndustryClaimId(claimId);
+  const to = (toPrincipal ?? "").trim();
+  if (!id || !INDUSTRY_BENEFICIARY_RE.test(to)) return null;
+  return `@claim/transfer ${id}=${to}`;
+}
+
+export function formatIndustryClaimPledgeCommand(
+  claimId: string | null | undefined,
+  contractId: string | number | null | undefined,
+): string | null {
+  const id = normalizeIndustryClaimId(claimId);
+  const con = normalizeNumericIdToken(contractId);
+  if (!id || !con) return null;
+  return `@claim/pledge ${id}=${con}`;
+}
+
+export function formatIndustryClaimEnforceCommand(
+  claimId: string | null | undefined,
+  action: IndustryClaimEnforceAction,
+  contractId?: string | number | null,
+): string | null {
+  const id = normalizeIndustryClaimId(claimId);
+  if (
+    !id ||
+    (action !== "contest" && action !== "release" && action !== "suspend" && action !== "seize")
+  ) {
+    return null;
+  }
+  const con = normalizeNumericIdToken(contractId);
+  return con ? `@claim/${action} ${id}=${con}` : `@claim/${action} ${id}`;
+}
+
+export interface ParsedOreDepositRow {
+  id: string;
+  commodity: string;
+  placeId: string;
+  gradeBand: string | null;
+  reserveBand: string | null;
+  showCommand: string;
+  surveyCommand: string;
+  cycleCommand: string;
+  stopCommand: string;
+}
+
+export interface ParsedIndustryClaimRow {
+  id: string;
+  subject: string;
+  issuer: string;
+  holder: string;
+  priority: number;
+  contestState: string;
+  isPledged: boolean;
+  showCommand: string;
+}
+
+export interface ParsedExtractionDesk {
+  deposits: ParsedOreDepositRow[];
+  depositsNextAfter: string | null;
+  claims: ParsedIndustryClaimRow[];
+  licenseStatus: string | null;
+  latestNotice: string | null;
+  hasData: boolean;
+}
+
+const DEPOSIT_ROW_RE = /^(deposit#[0-9a-f]{16})\s+-\s+(.+?)\s+at\s+#(\d+)$/i;
+const DEPOSIT_SURVEY_BAND_RE = /^grade\s+band\s+([^|]+?)\s*\|\s*reserve\s+band\s+(.+)$/i;
+const DEPOSIT_SURVEY_INLINE_RE =
+  /^(deposit#[0-9a-f]{16}):\s+grade\s+band\s+([^|]+?)\s*\|\s*reserve\s+band\s+(.+)$/i;
+const DEPOSIT_MORE_RE = /^\(more:\s+@deposit\/list\s+[^=]*=([^)\s]+)\)$/i;
+const CLAIM_SHOW_ROW_RE =
+  /^(claim#[0-9a-f]{16})\s+-\s+(.+?)\s*\|\s*issuer\s+([^|]+?)\s*\|\s*holder\s+([^|]+?)\s*\|\s*priority\s+(\d+)\s*\|\s*([a-z]+)$/i;
+const CLAIM_PLEDGED_RE = /^(claim#[0-9a-f]{16})\s+is\s+pledged\.?$/i;
+const LICENSE_STATUS_RE =
+  /^(?:Extraction\s+license\s+in\s+.+|No\s+extraction\s+license\s+stands\s+for\s+that\s+principal\.|This\s+server\s+issues\s+no\s+extraction\s+licenses\.)$/i;
+const EXTRACTION_NOTICE_RE =
+  /^(?:\(nothing here\)|\(you had already surveyed this body\)|No such ore body\.|No such claim\.|That claim is pledged as collateral)/i;
+
+export function isExtractionDeskLine(rawLine: string): boolean {
+  const s = (rawLine ?? "").trim();
+  if (!s) return false;
+  return (
+    DEPOSIT_ROW_RE.test(s) ||
+    DEPOSIT_SURVEY_BAND_RE.test(s) ||
+    DEPOSIT_SURVEY_INLINE_RE.test(s) ||
+    DEPOSIT_MORE_RE.test(s) ||
+    CLAIM_SHOW_ROW_RE.test(s) ||
+    CLAIM_PLEDGED_RE.test(s) ||
+    LICENSE_STATUS_RE.test(s) ||
+    EXTRACTION_NOTICE_RE.test(s)
+  );
+}
+
+export function foldExtractionDeskLines(
+  prev: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const s = (rawLine ?? "").trim();
+  if (!isExtractionDeskLine(s)) return null;
+  const next = prev.slice(-79);
+  next.push(s);
+  return next;
+}
+
+export function parseExtractionDeskLines(lines: readonly string[]): ParsedExtractionDesk {
+  const depById = new Map<string, ParsedOreDepositRow>();
+  const claimById = new Map<string, ParsedIndustryClaimRow>();
+  let activeDepositId: string | null = null;
+  let depositsNextAfter: string | null = null;
+  let licenseStatus: string | null = null;
+  let latestNotice: string | null = null;
+
+  for (const raw of lines) {
+    const s = (raw ?? "").trim();
+    if (!s) continue;
+
+    if (/^\(nothing here\)$/i.test(s)) {
+      depById.clear();
+      activeDepositId = null;
+      depositsNextAfter = null;
+      latestNotice = s;
+      continue;
+    }
+
+    if (LICENSE_STATUS_RE.test(s)) {
+      licenseStatus = s;
+      latestNotice = s;
+      continue;
+    }
+
+    const mMore = s.match(DEPOSIT_MORE_RE);
+    if (mMore) {
+      depositsNextAfter = mMore[1]!;
+      continue;
+    }
+
+    const mDep = s.match(DEPOSIT_ROW_RE);
+    if (mDep) {
+      const id = mDep[1]!.toLowerCase();
+      const prev = depById.get(id);
+      depById.set(id, {
+        id,
+        commodity: mDep[2]!.trim(),
+        placeId: mDep[3]!,
+        gradeBand: prev?.gradeBand ?? null,
+        reserveBand: prev?.reserveBand ?? null,
+        showCommand: `@deposit/show ${id}`,
+        surveyCommand: `@survey ${id}`,
+        cycleCommand: `@extract/cycle ${id}`,
+        stopCommand: `@extract/stop ${id}`,
+      });
+      activeDepositId = id;
+      continue;
+    }
+
+    const mInlineSurvey = s.match(DEPOSIT_SURVEY_INLINE_RE);
+    if (mInlineSurvey) {
+      const id = mInlineSurvey[1]!.toLowerCase();
+      const prev = depById.get(id);
+      depById.set(id, {
+        id,
+        commodity: prev?.commodity ?? "ore body",
+        placeId: prev?.placeId ?? "",
+        gradeBand: mInlineSurvey[2]!.trim(),
+        reserveBand: mInlineSurvey[3]!.trim(),
+        showCommand: `@deposit/show ${id}`,
+        surveyCommand: `@survey ${id}`,
+        cycleCommand: `@extract/cycle ${id}`,
+        stopCommand: `@extract/stop ${id}`,
+      });
+      activeDepositId = id;
+      continue;
+    }
+
+    const mBand = s.match(DEPOSIT_SURVEY_BAND_RE);
+    if (mBand && activeDepositId) {
+      const target = depById.get(activeDepositId);
+      if (target) {
+        target.gradeBand = mBand[1]!.trim();
+        target.reserveBand = mBand[2]!.trim();
+      }
+      continue;
+    }
+
+    const mClaim = s.match(CLAIM_SHOW_ROW_RE);
+    if (mClaim) {
+      const id = mClaim[1]!.toLowerCase();
+      const prev = claimById.get(id);
+      claimById.set(id, {
+        id,
+        subject: mClaim[2]!.trim(),
+        issuer: mClaim[3]!.trim(),
+        holder: mClaim[4]!.trim(),
+        priority: Number.parseInt(mClaim[5]!, 10) || 0,
+        contestState: mClaim[6]!.trim().toLowerCase(),
+        isPledged: prev?.isPledged ?? false,
+        showCommand: `@claim/show ${id}`,
+      });
+      continue;
+    }
+
+    const mPledge = s.match(CLAIM_PLEDGED_RE);
+    if (mPledge) {
+      const id = mPledge[1]!.toLowerCase();
+      const prev = claimById.get(id);
+      if (prev) {
+        prev.isPledged = true;
+      } else {
+        claimById.set(id, {
+          id,
+          subject: "an ore body",
+          issuer: "—",
+          holder: "—",
+          priority: 0,
+          contestState: "uncontested",
+          isPledged: true,
+          showCommand: `@claim/show ${id}`,
+        });
+      }
+      latestNotice = s;
+      continue;
+    }
+
+    if (EXTRACTION_NOTICE_RE.test(s)) {
+      latestNotice = s;
+    }
+  }
+
+  const deposits = [...depById.values()];
+  const claims = [...claimById.values()];
+  const hasData =
+    deposits.length > 0 ||
+    claims.length > 0 ||
+    licenseStatus !== null ||
+    latestNotice !== null;
+
+  return {
+    deposits,
+    depositsNextAfter,
+    claims,
+    licenseStatus,
+    latestNotice,
+    hasData,
+  };
+}

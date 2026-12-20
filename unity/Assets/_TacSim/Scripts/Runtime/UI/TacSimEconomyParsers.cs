@@ -7692,6 +7692,380 @@ namespace TacSim.UI
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
         }
+
+        // ── Wave OH: Ore Deposits, Surveys, Claim Trading & Collateral Pledging, Extraction & License Desk ──
+
+        private static readonly Regex RxOreDepositId = new Regex(
+            @"^(?:deposit#)?([0-9a-f]{16})$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxIndustryClaimId = new Regex(
+            @"^(?:claim#)?([0-9a-f]{16})$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxDepositRow = new Regex(
+            @"^(deposit#[0-9a-f]{16})\s+-\s+(.+?)\s+at\s+#(\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxDepositSurveyBand = new Regex(
+            @"^grade\s+band\s+([^|]+?)\s*\|\s*reserve\s+band\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxDepositSurveyInline = new Regex(
+            @"^(deposit#[0-9a-f]{16}):\s+grade\s+band\s+([^|]+?)\s*\|\s*reserve\s+band\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxDepositMore = new Regex(
+            @"^\(more:\s+@deposit/list\s+[^=]*=([^)\s]+)\)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxClaimShowRow = new Regex(
+            @"^(claim#[0-9a-f]{16})\s+-\s+(.+?)\s*\|\s*issuer\s+([^|]+?)\s*\|\s*holder\s+([^|]+?)\s*\|\s*priority\s+(\d+)\s*\|\s*([a-z]+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxClaimPledged = new Regex(
+            @"^(claim#[0-9a-f]{16})\s+is\s+pledged\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxLicenseStatus = new Regex(
+            @"^(?:Extraction\s+license\s+in\s+.+|No\s+extraction\s+license\s+stands\s+for\s+that\s+principal\.|This\s+server\s+issues\s+no\s+extraction\s+licenses\.)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxExtractionNotice = new Regex(
+            @"^(?:\(nothing here\)|\(you had already surveyed this body\)|No such ore body\.|No such claim\.|That claim is pledged as collateral)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static string NormalizeOreDepositId(string raw)
+        {
+            var m = RxOreDepositId.Match((raw ?? string.Empty).Trim());
+            return m.Success ? $"deposit#{m.Groups[1].Value.ToLowerInvariant()}" : string.Empty;
+        }
+
+        public static string NormalizeIndustryClaimId(string raw)
+        {
+            var m = RxIndustryClaimId.Match((raw ?? string.Empty).Trim());
+            return m.Success ? $"claim#{m.Groups[1].Value.ToLowerInvariant()}" : string.Empty;
+        }
+
+        public static string FormatDepositListCommand(string placeId = null, string afterDepositId = null)
+        {
+            string place = NormalizePositiveNumericId(placeId);
+            string after = NormalizeOreDepositId(afterDepositId);
+            if (!string.IsNullOrEmpty(place) && !string.IsNullOrEmpty(after))
+                return $"@deposit/list #{place}={after}";
+            if (!string.IsNullOrEmpty(place))
+                return $"@deposit/list #{place}";
+            if (!string.IsNullOrEmpty(after))
+                return $"@deposit/list ={after}";
+            return "@deposit/list";
+        }
+
+        public static string FormatDepositShowCommand(string depositId)
+        {
+            string id = NormalizeOreDepositId(depositId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@deposit/show {id}";
+        }
+
+        public static string FormatDepositSurveyCommand(string depositId)
+        {
+            string id = NormalizeOreDepositId(depositId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@survey {id}";
+        }
+
+        public static string FormatLicenseShowCommand(string principal = null)
+        {
+            string p = (principal ?? string.Empty).Trim();
+            return !string.IsNullOrEmpty(p) && RxIndustryBeneficiary.IsMatch(p) ? $"@license/show {p}" : "@license/show";
+        }
+
+        public static string FormatExtractStartCommand(string depositId, string endpointVaultId)
+        {
+            string id = NormalizeOreDepositId(depositId);
+            string ep = NormalizePositiveNumericId(endpointVaultId);
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(ep)) return string.Empty;
+            return $"@extract/start {id}={ep}";
+        }
+
+        public static string FormatExtractCycleCommand(string depositId)
+        {
+            string id = NormalizeOreDepositId(depositId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@extract/cycle {id}";
+        }
+
+        public static string FormatExtractStopCommand(string depositId)
+        {
+            string id = NormalizeOreDepositId(depositId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@extract/stop {id}";
+        }
+
+        public static string FormatIndustryClaimShowCommand(string claimId)
+        {
+            string id = NormalizeIndustryClaimId(claimId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@claim/show {id}";
+        }
+
+        public static string FormatIndustryClaimFileCommand(
+            string subjectRaw,
+            string issuer,
+            string holder,
+            string exclusivity,
+            int priority,
+            long termSecs,
+            string transferability)
+        {
+            string dep = NormalizeOreDepositId(subjectRaw);
+            string pl = NormalizePositiveNumericId(subjectRaw);
+            string subject = !string.IsNullOrEmpty(dep) ? dep : (!string.IsNullOrEmpty(pl) ? $"#{pl}" : string.Empty);
+            string iss = (issuer ?? string.Empty).Trim();
+            string hol = (holder ?? string.Empty).Trim();
+            string excl = (exclusivity ?? string.Empty).Trim().ToLowerInvariant();
+            string trans = (transferability ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(subject) ||
+                !RxIndustryBeneficiary.IsMatch(iss) ||
+                !RxIndustryBeneficiary.IsMatch(hol) ||
+                (excl != "exclusive" && excl != "shared") ||
+                (trans != "transferable" && trans != "bound") ||
+                priority < 0 ||
+                termSecs <= 0L)
+            {
+                return string.Empty;
+            }
+            return $"@claim/file {subject}={iss}/{hol}/{excl}/{priority.ToString(CultureInfo.InvariantCulture)}/{termSecs.ToString(CultureInfo.InvariantCulture)}/{trans}";
+        }
+
+        public static string FormatIndustryClaimTransferCommand(string claimId, string toPrincipal)
+        {
+            string id = NormalizeIndustryClaimId(claimId);
+            string to = (toPrincipal ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(id) || !RxIndustryBeneficiary.IsMatch(to)) return string.Empty;
+            return $"@claim/transfer {id}={to}";
+        }
+
+        public static string FormatIndustryClaimPledgeCommand(string claimId, string contractId)
+        {
+            string id = NormalizeIndustryClaimId(claimId);
+            string con = NormalizePositiveNumericId(contractId);
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(con)) return string.Empty;
+            return $"@claim/pledge {id}={con}";
+        }
+
+        public static string FormatIndustryClaimEnforceCommand(string claimId, string action, string contractId = null)
+        {
+            string id = NormalizeIndustryClaimId(claimId);
+            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(id) || (act != "contest" && act != "release" && act != "suspend" && act != "seize"))
+                return string.Empty;
+            string con = NormalizePositiveNumericId(contractId);
+            return string.IsNullOrEmpty(con) ? $"@claim/{act} {id}" : $"@claim/{act} {id}={con}";
+        }
+
+        public static bool IsExtractionDeskLine(string rawLine)
+        {
+            string s = TacSimEconomyPanels.StripRichTags(rawLine).Trim();
+            if (string.IsNullOrEmpty(s)) return false;
+            return RxDepositRow.IsMatch(s) ||
+                   RxDepositSurveyBand.IsMatch(s) ||
+                   RxDepositSurveyInline.IsMatch(s) ||
+                   RxDepositMore.IsMatch(s) ||
+                   RxClaimShowRow.IsMatch(s) ||
+                   RxClaimPledged.IsMatch(s) ||
+                   RxLicenseStatus.IsMatch(s) ||
+                   RxExtractionNotice.IsMatch(s);
+        }
+
+        public static ParsedExtractionDesk ParseExtractionDeskLines(IReadOnlyList<string> rawLines)
+        {
+            var desk = new ParsedExtractionDesk();
+            if (rawLines == null || rawLines.Count == 0) return desk;
+
+            var depMap = new Dictionary<string, ParsedOreDepositRow>(StringComparer.Ordinal);
+            var depOrder = new List<string>();
+            var claimMap = new Dictionary<string, ParsedIndustryClaimRow>(StringComparer.Ordinal);
+            var claimOrder = new List<string>();
+            string activeDepositId = string.Empty;
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string block = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(block)) continue;
+                string[] parts = block.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int p = 0; p < parts.Length; p++)
+                {
+                    string s = parts[p].Trim();
+                    if (string.IsNullOrEmpty(s)) continue;
+
+                    if (string.Equals(s, "(nothing here)", StringComparison.OrdinalIgnoreCase))
+                    {
+                        depMap.Clear();
+                        depOrder.Clear();
+                        activeDepositId = string.Empty;
+                        desk.DepositsNextAfter = string.Empty;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    if (RxLicenseStatus.IsMatch(s))
+                    {
+                        desk.LicenseStatus = s;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mMore = RxDepositMore.Match(s);
+                    if (mMore.Success)
+                    {
+                        desk.DepositsNextAfter = mMore.Groups[1].Value;
+                        continue;
+                    }
+
+                    var mDep = RxDepositRow.Match(s);
+                    if (mDep.Success)
+                    {
+                        string id = mDep.Groups[1].Value.ToLowerInvariant();
+                        depMap.TryGetValue(id, out var prev);
+                        if (prev == null) depOrder.Add(id);
+                        depMap[id] = new ParsedOreDepositRow
+                        {
+                            Id = id,
+                            Commodity = mDep.Groups[2].Value.Trim(),
+                            PlaceId = mDep.Groups[3].Value,
+                            GradeBand = prev != null ? prev.GradeBand : string.Empty,
+                            ReserveBand = prev != null ? prev.ReserveBand : string.Empty,
+                            ShowCommand = $"@deposit/show {id}",
+                            SurveyCommand = $"@survey {id}",
+                            CycleCommand = $"@extract/cycle {id}",
+                            StopCommand = $"@extract/stop {id}"
+                        };
+                        activeDepositId = id;
+                        continue;
+                    }
+
+                    var mInline = RxDepositSurveyInline.Match(s);
+                    if (mInline.Success)
+                    {
+                        string id = mInline.Groups[1].Value.ToLowerInvariant();
+                        depMap.TryGetValue(id, out var prev);
+                        if (prev == null) depOrder.Add(id);
+                        depMap[id] = new ParsedOreDepositRow
+                        {
+                            Id = id,
+                            Commodity = prev != null && !string.IsNullOrEmpty(prev.Commodity) ? prev.Commodity : "ore body",
+                            PlaceId = prev != null ? prev.PlaceId : string.Empty,
+                            GradeBand = mInline.Groups[2].Value.Trim(),
+                            ReserveBand = mInline.Groups[3].Value.Trim(),
+                            ShowCommand = $"@deposit/show {id}",
+                            SurveyCommand = $"@survey {id}",
+                            CycleCommand = $"@extract/cycle {id}",
+                            StopCommand = $"@extract/stop {id}"
+                        };
+                        activeDepositId = id;
+                        continue;
+                    }
+
+                    var mBand = RxDepositSurveyBand.Match(s);
+                    if (mBand.Success && !string.IsNullOrEmpty(activeDepositId) && depMap.TryGetValue(activeDepositId, out var target))
+                    {
+                        target.GradeBand = mBand.Groups[1].Value.Trim();
+                        target.ReserveBand = mBand.Groups[2].Value.Trim();
+                        continue;
+                    }
+
+                    var mClaim = RxClaimShowRow.Match(s);
+                    if (mClaim.Success)
+                    {
+                        string id = mClaim.Groups[1].Value.ToLowerInvariant();
+                        claimMap.TryGetValue(id, out var prev);
+                        if (prev == null) claimOrder.Add(id);
+                        int.TryParse(mClaim.Groups[5].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int prio);
+                        claimMap[id] = new ParsedIndustryClaimRow
+                        {
+                            Id = id,
+                            Subject = mClaim.Groups[2].Value.Trim(),
+                            Issuer = mClaim.Groups[3].Value.Trim(),
+                            Holder = mClaim.Groups[4].Value.Trim(),
+                            Priority = prio,
+                            ContestState = mClaim.Groups[6].Value.Trim().ToLowerInvariant(),
+                            IsPledged = prev != null && prev.IsPledged,
+                            ShowCommand = $"@claim/show {id}"
+                        };
+                        continue;
+                    }
+
+                    var mPledge = RxClaimPledged.Match(s);
+                    if (mPledge.Success)
+                    {
+                        string id = mPledge.Groups[1].Value.ToLowerInvariant();
+                        if (claimMap.TryGetValue(id, out var prev))
+                        {
+                            prev.IsPledged = true;
+                        }
+                        else
+                        {
+                            claimOrder.Add(id);
+                            claimMap[id] = new ParsedIndustryClaimRow
+                            {
+                                Id = id,
+                                Subject = "an ore body",
+                                Issuer = "—",
+                                Holder = "—",
+                                Priority = 0,
+                                ContestState = "uncontested",
+                                IsPledged = true,
+                                ShowCommand = $"@claim/show {id}"
+                            };
+                        }
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    if (RxExtractionNotice.IsMatch(s))
+                        desk.LatestNotice = s;
+                }
+            }
+
+            for (int i = 0; i < depOrder.Count; i++) desk.Deposits.Add(depMap[depOrder[i]]);
+            for (int i = 0; i < claimOrder.Count; i++) desk.Claims.Add(claimMap[claimOrder[i]]);
+            desk.HasData = desk.Deposits.Count > 0 ||
+                           desk.Claims.Count > 0 ||
+                           !string.IsNullOrEmpty(desk.LicenseStatus) ||
+                           !string.IsNullOrEmpty(desk.LatestNotice);
+            return desk;
+        }
+    }
+
+    public sealed class ParsedOreDepositRow
+    {
+        public string Id = string.Empty;
+        public string Commodity = string.Empty;
+        public string PlaceId = string.Empty;
+        public string GradeBand = string.Empty;
+        public string ReserveBand = string.Empty;
+        public string ShowCommand = string.Empty;
+        public string SurveyCommand = string.Empty;
+        public string CycleCommand = string.Empty;
+        public string StopCommand = string.Empty;
+    }
+
+    public sealed class ParsedIndustryClaimRow
+    {
+        public string Id = string.Empty;
+        public string Subject = string.Empty;
+        public string Issuer = string.Empty;
+        public string Holder = string.Empty;
+        public int Priority;
+        public string ContestState = string.Empty;
+        public bool IsPledged;
+        public string ShowCommand = string.Empty;
+    }
+
+    public sealed class ParsedExtractionDesk
+    {
+        public bool HasData;
+        public string DepositsNextAfter = string.Empty;
+        public string LicenseStatus = string.Empty;
+        public string LatestNotice = string.Empty;
+        public List<ParsedOreDepositRow> Deposits { get; } = new List<ParsedOreDepositRow>();
+        public List<ParsedIndustryClaimRow> Claims { get; } = new List<ParsedIndustryClaimRow>();
     }
 
     public sealed class ParsedIndustryFacilityRow

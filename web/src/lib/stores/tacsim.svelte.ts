@@ -46,6 +46,7 @@ import {
   foldTreasuryGovernanceLines,
   foldFleetCustodyLines,
   foldFacilityWorkOrderLines,
+  foldExtractionDeskLines,
   isValidHullDbref,
   SequentialBatchDispatcher,
 } from "../tacsim/economy";
@@ -223,6 +224,7 @@ export type PendingSysParserFamily =
   | "treasuryDesk"
   | "fleetCustody"
   | "facilityWorkOrders"
+  | "extractionDesk"
   | "personalMarket"
   | "inventoryLots"
   | "marketDirectory"
@@ -347,6 +349,21 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) {
     out.push("facilityWorkOrders");
   }
+  else if (
+    head === "@deposit" ||
+    head.startsWith("@deposit/") ||
+    head === "@survey" ||
+    head === "@claim" ||
+    head.startsWith("@claim/") ||
+    head === "@extract" ||
+    head.startsWith("@extract/") ||
+    head === "@license" ||
+    head.startsWith("@license/") ||
+    head === "@licence" ||
+    head.startsWith("@licence/")
+  ) {
+    out.push("extractionDesk");
+  }
   else if (head === "+bay" || head.startsWith("+bay/")) out.push("bayReport");
   else if (
     head === "+core" ||
@@ -455,6 +472,8 @@ export class TacsimPortStore {
   fleetCustodyLines = $state<string[]>([]);
   /** Wave OG: Latest `@facility` & `@wo` industrial work-order lines. */
   facilityWorkOrderLines = $state<string[]>([]);
+  /** Wave OH: Latest `@deposit`, `@survey`, `@claim`, `@extract`, & `@license` lines. */
+  extractionDeskLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
   batchReceiptSeq = $state(0);
@@ -749,6 +768,7 @@ export class TacsimPortStore {
     this.treasuryDeskLines = [];
     this.fleetCustodyLines = [];
     this.facilityWorkOrderLines = [];
+    this.extractionDeskLines = [];
     this.personalMarketLines = [];
     this.inventoryLotsLines = [];
     this.marketDirectoryLines = [];
@@ -1248,6 +1268,14 @@ export class TacsimPortStore {
       if (facWo !== null) {
         this.facilityWorkOrderLines = facWo;
         markConsumed(pFacWo);
+      }
+    }
+    const pExtract = this.#pendingQueryEntry("extractionDesk", now);
+    if (pExtract) {
+      const ext = foldExtractionDeskLines(this.extractionDeskLines, line);
+      if (ext !== null) {
+        this.extractionDeskLines = ext;
+        markConsumed(pExtract);
       }
     }
     const pPersonal = this.#pendingQueryEntry("personalMarket", now);

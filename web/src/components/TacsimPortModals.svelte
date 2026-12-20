@@ -132,6 +132,22 @@
     formatWorkOrderListCommand,
     formatWorkOrderRestampCommand,
     type FacilityCustomerPolicy,
+    parseExtractionDeskLines,
+    formatDepositListCommand,
+    formatDepositShowCommand,
+    formatDepositSurveyCommand,
+    formatExtractCycleCommand,
+    formatExtractStartCommand,
+    formatExtractStopCommand,
+    formatIndustryClaimEnforceCommand,
+    formatIndustryClaimFileCommand,
+    formatIndustryClaimPledgeCommand,
+    formatIndustryClaimShowCommand,
+    formatIndustryClaimTransferCommand,
+    formatLicenseShowCommand,
+    type IndustryClaimEnforceAction,
+    type IndustryClaimExclusivity,
+    type IndustryClaimTransferability,
     parseActiveContractsLines,
     parseActiveRosterLines,
     parseBayLines,
@@ -309,6 +325,21 @@
   let woBeneficiaryDraft = $state<string>("");
   let woRestampPolicyDraft = $state<string>("");
   let armedFacWoActionKey = $state<string | null>(null);
+  // Wave OH: Ore Deposits, Surveys, Claim Trading & Collateral Pledging, Extraction & License state
+  let extractionDeskOpen = $state<boolean>(false);
+  let depPlaceDraft = $state<string>("");
+  let depIdDraft = $state<string>("");
+  let extractEndpointDraft = $state<string>("");
+  let indClaimIdDraft = $state<string>("");
+  let indClaimPrincipalDraft = $state<string>("");
+  let indClaimContractDraft = $state<string>("");
+  let indClaimIssuerDraft = $state<string>("");
+  let indClaimExclDraft = $state<IndustryClaimExclusivity>("exclusive");
+  let indClaimPrioDraft = $state<number>(1);
+  let indClaimTermDraft = $state<number>(86400);
+  let indClaimTransDraft = $state<IndustryClaimTransferability>("transferable");
+  let indClaimEnforceDraft = $state<IndustryClaimEnforceAction>("contest");
+  let armedExtractActionKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -865,6 +896,41 @@
       return;
     }
     armedFacWoActionKey = null;
+    onCmd(cmd);
+  }
+  const parsedExtractionDesk = $derived(
+    parseExtractionDeskLines(app.tacsim.extractionDeskLines ?? []),
+  );
+  const extractStartPreviewCmd = $derived(
+    formatExtractStartCommand(depIdDraft, extractEndpointDraft),
+  );
+  const indClaimFilePreviewCmd = $derived(
+    formatIndustryClaimFileCommand({
+      subject: depIdDraft || depPlaceDraft,
+      issuer: indClaimIssuerDraft,
+      holder: indClaimPrincipalDraft,
+      exclusivity: indClaimExclDraft,
+      priority: indClaimPrioDraft,
+      termSecs: indClaimTermDraft,
+      transferability: indClaimTransDraft,
+    }),
+  );
+  const indClaimTransferPreviewCmd = $derived(
+    formatIndustryClaimTransferCommand(indClaimIdDraft, indClaimPrincipalDraft),
+  );
+  const indClaimPledgePreviewCmd = $derived(
+    formatIndustryClaimPledgeCommand(indClaimIdDraft, indClaimContractDraft),
+  );
+  const indClaimEnforcePreviewCmd = $derived(
+    formatIndustryClaimEnforceCommand(indClaimIdDraft, indClaimEnforceDraft, indClaimContractDraft),
+  );
+  function triggerArmedExtractAction(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedExtractActionKey !== key) {
+      armedExtractActionKey = key;
+      return;
+    }
+    armedExtractActionKey = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -6237,7 +6303,214 @@
               >
                 Work Orders
               </button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  extractionDeskOpen = true;
+                  runQuery(formatDepositListCommand());
+                }}
+              >
+                Ore Deposits
+              </button>
             </div>
+
+            {#if extractionDeskOpen || parsedExtractionDesk.hasData}
+              <section class="card-section bay-panel" aria-label="ore deposits claims extraction and license desk">
+                <div class="card-section-head">
+                  <h3>Ore Deposits, Claim Tenure &amp; Extraction (@deposit / @claim / @extract)</h3>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatDepositListCommand(depPlaceDraft))}>
+                      List Deposits
+                    </button>
+                    {#if parsedExtractionDesk.depositsNextAfter}
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => runQuery(formatDepositListCommand(depPlaceDraft, parsedExtractionDesk.depositsNextAfter))}
+                      >
+                        More Deposits
+                      </button>
+                    {/if}
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatLicenseShowCommand())}>
+                      License Standing
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => (extractionDeskOpen = false)}>Hide</button>
+                  </div>
+                </div>
+
+                {#if parsedExtractionDesk.licenseStatus}
+                  <div class="bay-alert muted"><strong>License:</strong> {parsedExtractionDesk.licenseStatus}</div>
+                {/if}
+                {#if parsedExtractionDesk.latestNotice && parsedExtractionDesk.latestNotice !== parsedExtractionDesk.licenseStatus}
+                  <div class="bay-alert muted">{parsedExtractionDesk.latestNotice}</div>
+                {/if}
+
+                <div class="act-row" aria-label="deposit survey and extraction controls">
+                  <input type="text" class="mini-input" placeholder="Place # (opt)" bind:value={depPlaceDraft} />
+                  <input type="text" class="mini-input" placeholder="deposit#<16hex>" bind:value={depIdDraft} />
+                  <input type="text" class="mini-input" placeholder="Endpoint Vault #" bind:value={extractEndpointDraft} />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={formatDepositShowCommand(depIdDraft) === null}
+                    onclick={() => {
+                      const c = formatDepositShowCommand(depIdDraft);
+                      if (c) runQuery(c);
+                    }}
+                  >
+                    Inspect Body
+                  </button>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={formatDepositSurveyCommand(depIdDraft) === null}
+                    onclick={() => {
+                      const c = formatDepositSurveyCommand(depIdDraft);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Survey Body
+                  </button>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={extractStartPreviewCmd === null}
+                    title={extractStartPreviewCmd ?? "Enter deposit#<16hex> and endpoint vault #"}
+                    onclick={() => extractStartPreviewCmd && onCmd(extractStartPreviewCmd)}
+                  >
+                    Start Extract
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={formatExtractCycleCommand(depIdDraft) === null}
+                    onclick={() => {
+                      const c = formatExtractCycleCommand(depIdDraft);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Cycle
+                  </button>
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    disabled={formatExtractStopCommand(depIdDraft) === null}
+                    onclick={() => {
+                      const c = formatExtractStopCommand(depIdDraft);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Stop
+                  </button>
+                </div>
+
+                {#if parsedExtractionDesk.deposits.length > 0}
+                  <div class="treasury-sublist" aria-label="surveyed ore deposits">
+                    {#each parsedExtractionDesk.deposits as d (d.id)}
+                      <div class="act-row">
+                        <span>
+                          <strong>{d.id}</strong> · {d.commodity}{#if d.placeId}{" "}@ #{d.placeId}{/if}
+                          {#if d.gradeBand || d.reserveBand}{" "}· Grade {d.gradeBand ?? "?"} / Reserve {d.reserveBand ?? "?"}{/if}
+                        </span>
+                        <button type="button" class="ghost sm" onclick={() => (depIdDraft = d.id)}>Select</button>
+                        <button type="button" class="ghost sm" onclick={() => runQuery(d.showCommand)}>Inspect</button>
+                        <button type="button" class="buybtn sm" onclick={() => onCmd(d.surveyCommand)}>Survey</button>
+                        <button type="button" class="ghost sm" onclick={() => onCmd(d.cycleCommand)}>Cycle</button>
+                        <button type="button" class="sellbtn sm" onclick={() => onCmd(d.stopCommand)}>Stop</button>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                <div class="act-row" aria-label="industry claim tenure and collateral controls">
+                  <input type="text" class="mini-input" placeholder="claim#<16hex>" bind:value={indClaimIdDraft} />
+                  <input type="text" class="mini-input" placeholder="Issuer (org:N/sys:...)" bind:value={indClaimIssuerDraft} />
+                  <input type="text" class="mini-input" placeholder="Holder/To (obj:N/org:N)" bind:value={indClaimPrincipalDraft} />
+                  <input type="text" class="mini-input" placeholder="Contract #" bind:value={indClaimContractDraft} />
+                  <select class="mini-input" aria-label="claim exclusivity" bind:value={indClaimExclDraft}>
+                    <option value="exclusive">Exclusive</option>
+                    <option value="shared">Shared</option>
+                  </select>
+                  <select class="mini-input" aria-label="claim transferability" bind:value={indClaimTransDraft}>
+                    <option value="transferable">Transferable</option>
+                    <option value="bound">Bound</option>
+                  </select>
+                  <select class="mini-input" aria-label="claim enforcement action" bind:value={indClaimEnforceDraft}>
+                    <option value="contest">Contest</option>
+                    <option value="release">Release</option>
+                    <option value="suspend">Suspend</option>
+                    <option value="seize">Seize</option>
+                  </select>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={formatIndustryClaimShowCommand(indClaimIdDraft) === null}
+                    onclick={() => {
+                      const c = formatIndustryClaimShowCommand(indClaimIdDraft);
+                      if (c) runQuery(c);
+                    }}
+                  >
+                    Show Claim
+                  </button>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    class:armed={armedExtractActionKey === "claim_file"}
+                    disabled={indClaimFilePreviewCmd === null}
+                    title={indClaimFilePreviewCmd ?? "Enter Deposit/Place, Issuer, and Holder"}
+                    onclick={() => triggerArmedExtractAction("claim_file", indClaimFilePreviewCmd)}
+                  >
+                    {armedExtractActionKey === "claim_file" ? "Confirm File" : "File Claim"}
+                  </button>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    class:armed={armedExtractActionKey === "claim_xfer"}
+                    disabled={indClaimTransferPreviewCmd === null}
+                    title={indClaimTransferPreviewCmd ?? "Enter claim#<16hex> and recipient principal (obj:N/org:N)"}
+                    onclick={() => triggerArmedExtractAction("claim_xfer", indClaimTransferPreviewCmd)}
+                  >
+                    {armedExtractActionKey === "claim_xfer" ? "Confirm Transfer" : "Transfer Claim"}
+                  </button>
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    class:armed={armedExtractActionKey === "claim_pledge"}
+                    disabled={indClaimPledgePreviewCmd === null}
+                    title={indClaimPledgePreviewCmd ?? "Enter claim#<16hex> and contract #"}
+                    onclick={() => triggerArmedExtractAction("claim_pledge", indClaimPledgePreviewCmd)}
+                  >
+                    {armedExtractActionKey === "claim_pledge" ? "Confirm Pledge" : "Pledge Collateral"}
+                  </button>
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    class:armed={armedExtractActionKey === "claim_enforce"}
+                    disabled={indClaimEnforcePreviewCmd === null}
+                    title={indClaimEnforcePreviewCmd ?? "Enter claim#<16hex>"}
+                    onclick={() => triggerArmedExtractAction("claim_enforce", indClaimEnforcePreviewCmd)}
+                  >
+                    {armedExtractActionKey === "claim_enforce" ? `Confirm ${indClaimEnforceDraft}` : `Apply ${indClaimEnforceDraft}`}
+                  </button>
+                </div>
+
+                {#if parsedExtractionDesk.claims.length > 0}
+                  <div class="treasury-sublist" aria-label="inspected ore claims">
+                    {#each parsedExtractionDesk.claims as cl (cl.id)}
+                      <div class="act-row">
+                        <span>
+                          <strong>{cl.id}</strong> · {cl.subject} · issuer {cl.issuer} · holder {cl.holder} · prio {cl.priority} · [{cl.contestState}]
+                          {#if cl.isPledged}{" "}<strong>[PLEDGED]</strong>{/if}
+                        </span>
+                        <button type="button" class="ghost sm" onclick={() => (indClaimIdDraft = cl.id)}>Select</button>
+                        <button type="button" class="ghost sm" onclick={() => runQuery(cl.showCommand)}>Refresh</button>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+              </section>
+            {/if}
 
             {#if facilityWoOpen || parsedFacilityWorkOrders.hasData}
               <section class="card-section bay-panel" aria-label="industrial facilities and custom work orders">
