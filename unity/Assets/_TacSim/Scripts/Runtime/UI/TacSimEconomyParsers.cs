@@ -13667,6 +13667,297 @@ namespace TacSim.UI
                 CheckDebtsCommand = arrears > 0L ? "+debts" : string.Empty
             };
         }
+
+        // ── Wave OW: Active Industry Order Queue Aggregator & Local Market-Making Spread Advisor ──
+
+        private static string FormatPlainCreditsMajor(long minor)
+        {
+            long safe = Math.Max(0L, minor);
+            long whole = safe / 100L;
+            long frac = safe % 100L;
+            return frac == 0L
+                ? whole.ToString(CultureInfo.InvariantCulture)
+                : $"{whole.ToString(CultureInfo.InvariantCulture)}.{frac:00}";
+        }
+
+        public static IndustryQueueTrackerPlan BuildIndustryQueueTracker(
+            IReadOnlyList<ParsedIndustryOrderCard> orders,
+            TacSimTradeAndShipState trade)
+        {
+            var stowed = CollectStowedQuantities(trade);
+            long creditsMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+
+            var plan = new IndustryQueueTrackerPlan
+            {
+                CreditsMinor = creditsMinor,
+                RefreshWorksCommand = "+works",
+                RefreshYardCommand = "+yard"
+            };
+
+            var neededByGood = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            if (orders != null)
+            {
+                for (int i = 0; i < orders.Count; i++)
+                {
+                    var ord = orders[i];
+                    if (ord == null || ord.Phase == IndustryOrderPhase.Closed) continue;
+                    plan.ActiveOrderCount++;
+                    if (ord.Phase == IndustryOrderPhase.Ready) plan.ReadyCount++;
+                    else if (ord.Phase == IndustryOrderPhase.NeedsBill) plan.NeedsBillCount++;
+                    else if (ord.Phase == IndustryOrderPhase.Running) plan.RunningCount++;
+                    else if (ord.Phase == IndustryOrderPhase.Queued) plan.QueuedCount++;
+
+                    int deliverableLines = 0;
+                    string firstDeliverCmd = string.Empty;
+                    string prefix = ord.IsYard ? "+yard" : "+works";
+
+                    if (ord.Phase == IndustryOrderPhase.NeedsBill && ord.Shortfalls != null)
+                    {
+                        for (int s = 0; s < ord.Shortfalls.Count; s++)
+                        {
+                            var sf = ord.Shortfalls[s];
+                            string slug = NormalizeGoodSlug(sf.GoodSlug);
+                            if (string.IsNullOrEmpty(slug) || sf.RequiredQty <= 0) continue;
+                            neededByGood.TryGetValue(slug, out int prev);
+                            neededByGood[slug] = prev + sf.RequiredQty;
+                            stowed.TryGetValue(slug, out int have);
+                            if (have > 0)
+                            {
+                                deliverableLines++;
+                                if (string.IsNullOrEmpty(firstDeliverCmd))
+                                    firstDeliverCmd = $"{prefix}/deliver {ord.OrderId}={slug} {Math.Min(have, sf.RequiredQty)}";
+                            }
+                        }
+                    }
+
+                    bool canDeliver = deliverableLines > 0;
+                    if (canDeliver) plan.DeliverableOrderCount++;
+                    string delivCmd = deliverableLines >= 2 ? $"{prefix}/deliver {ord.OrderId}=all" : firstDeliverCmd;
+
+                    plan.Orders.Add(new IndustryQueueOrderSummary
+                    {
+                        OrderId = ord.OrderId,
+                        IsYard = ord.IsYard,
+                        Recipe = ord.Recipe,
+                        Quantity = ord.Quantity,
+                        Phase = ord.Phase,
+                        CanDeliverFromHold = canDeliver,
+                        DeliverCommand = delivCmd,
+                        BuyCommand = ord.BuyCommand,
+                        CollectCommand = ord.CollectCommand
+                    });
+                }
+            }
+
+            IndustryQueueOrderSummary firstReady = plan.Orders.Find(o => o.Phase == IndustryOrderPhase.Ready && !string.IsNullOrEmpty(o.CollectCommand));
+            IndustryQueueOrderSummary firstDeliver = plan.Orders.Find(o => o.CanDeliverFromHold && !string.IsNullOrEmpty(o.DeliverCommand));
+            IndustryQueueOrderSummary firstBuy = plan.Orders.Find(o => o.Phase == IndustryOrderPhase.NeedsBill && !string.IsNullOrEmpty(o.BuyCommand));
+            if (firstReady != null)
+            {
+                plan.PriorityActionLabel = $"Collect #{firstReady.OrderId} ({firstReady.Recipe})";
+                plan.PriorityActionCommand = firstReady.CollectCommand;
+                plan.PriorityRequiresConfirm = false;
+            }
+            else if (firstDeliver != null)
+            {
+                plan.PriorityActionLabel = $"Deliver Held to #{firstDeliver.OrderId}";
+                plan.PriorityActionCommand = firstDeliver.DeliverCommand;
+                plan.PriorityRequiresConfirm = false;
+            }
+            else if (firstBuy != null)
+            {
+                plan.PriorityActionLabel = $"Buy Bill for #{firstBuy.OrderId}";
+                plan.PriorityActionCommand = firstBuy.BuyCommand;
+                plan.PriorityRequiresConfirm = true;
+            }
+
+            bool costKnown = true;
+            long costSum = 0L;
+            foreach (var kv in neededByGood)
+            {
+                string slug = kv.Key;
+                int totalNeeded = kv.Value;
+                stowed.TryGetValue(slug, out int haveQty);
+                int netShort = Math.Max(0, totalNeeded - haveQty);
+
+                var matchingAsks = new List<MarketListingRow>();
+                if (trade?.Listings != null)
+                {
+                    for (int li = 0; li < trade.Listings.Count; li++)
+                    {
+                        var row = trade.Listings[li];
+                        if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                        if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) == slug)
+                            matchingAsks.Add(row);
+                    }
+                }
+                matchingAsks.Sort((a, b) => a.UnitPriceMinor.CompareTo(b.UnitPriceMinor));
+                int localAvail = 0;
+                for (int ai = 0; ai < matchingAsks.Count; ai++) localAvail += matchingAsks[ai].Quantity;
+                MarketListingRow bestAsk = matchingAsks.Count > 0 ? matchingAsks[0] : null;
+                ulong? bestListingId = (bestAsk != null && bestAsk.ListingId > 0UL) ? (ulong?)bestAsk.ListingId : null;
+                long? bestAskUnit = bestAsk != null ? (long?)bestAsk.UnitPriceMinor : LowestLocalAskForGood(trade, slug);
+
+                long? estCost = 0L;
+                if (netShort > 0)
+                {
+                    if (matchingAsks.Count > 0)
+                    {
+                        int rem = netShort;
+                        long sum = 0L;
+                        for (int ai = 0; ai < matchingAsks.Count && rem > 0; ai++)
+                        {
+                            int take = Math.Min(rem, matchingAsks[ai].Quantity);
+                            sum += take * matchingAsks[ai].UnitPriceMinor;
+                            rem -= take;
+                        }
+                        if (rem > 0 && bestAsk != null) sum += rem * bestAsk.UnitPriceMinor;
+                        estCost = sum;
+                    }
+                    else if (bestAskUnit.HasValue)
+                    {
+                        estCost = bestAskUnit.Value * netShort;
+                    }
+                    else
+                    {
+                        estCost = null;
+                    }
+                }
+
+                if (!estCost.HasValue) costKnown = false;
+                else costSum += estCost.Value;
+
+                int qQty = (netShort > 0 && bestAsk != null) ? Math.Max(1, Math.Min(netShort, bestAsk.Quantity)) : 0;
+                string mqCmd = (bestListingId.HasValue && qQty > 0) ? $"+market/quote {bestListingId.Value}={qQty}" : string.Empty;
+
+                plan.ConsolidatedShortfalls.Add(new IndustryQueueMaterialShortfall
+                {
+                    GoodId = slug,
+                    TotalNeededQty = totalNeeded,
+                    StowedQty = haveQty,
+                    NetShortfallQty = netShort,
+                    BestAskListingId = bestListingId,
+                    BestAskUnitMinor = bestAskUnit,
+                    LocalAvailableQty = localAvail,
+                    EstimatedBuyCostMinor = estCost,
+                    QuoteQty = qQty,
+                    MarketQuoteCommand = mqCmd
+                });
+            }
+
+            plan.ConsolidatedShortfalls.Sort((a, b) =>
+            {
+                int cmp = b.NetShortfallQty.CompareTo(a.NetShortfallQty);
+                return cmp != 0 ? cmp : b.TotalNeededQty.CompareTo(a.TotalNeededQty);
+            });
+            plan.TotalEstimatedShortfallCostMinor = costKnown ? (long?)costSum : null;
+            plan.CreditShortfallMinor = plan.TotalEstimatedShortfallCostMinor.HasValue
+                ? Math.Max(0L, plan.TotalEstimatedShortfallCostMinor.Value - creditsMinor)
+                : 0L;
+            plan.Affordable = plan.TotalEstimatedShortfallCostMinor.HasValue && plan.CreditShortfallMinor == 0L;
+            return plan;
+        }
+
+        public static List<MarketMakerSpreadRow> BuildMarketMakerSpreadAdvisor(
+            TacSimTradeAndShipState trade,
+            int maxRows = 6)
+        {
+            var rows = new List<MarketMakerSpreadRow>();
+            if (trade?.Listings == null || trade.Listings.Count == 0) return rows;
+
+            var stowed = CollectStowedQuantities(trade);
+            long creditsMinor = Math.Max(0L, trade.CreditsMinor);
+            long maxKg = trade.HoldMassLimitKg > 0L ? trade.HoldMassLimitKg : (trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
+            long usedKg = trade.HoldMassKg > 0L ? trade.HoldMassKg : trade.HoldMassTonnes * 1000L;
+            int freeMassT = Math.Max(1, (int)(Math.Max(1000L, maxKg - usedKg) / 1000L));
+
+            var askByGood = new Dictionary<string, (long LowestMinor, int TotalQty, string Label)>(StringComparer.OrdinalIgnoreCase);
+            var bidByGood = new Dictionary<string, (long HighestMinor, int TotalQty, string Label)>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < trade.Listings.Count; i++)
+            {
+                var row = trade.Listings[i];
+                if (row == null || row.UnitPriceMinor <= 0L) continue;
+                string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
+                if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions") continue;
+                string label = !string.IsNullOrEmpty(row.ItemName) ? row.ItemName : slug.Replace('_', ' ');
+
+                if (!row.IsWantedBid)
+                {
+                    if (row.Quantity <= 0) continue;
+                    if (!askByGood.TryGetValue(slug, out var prev))
+                        askByGood[slug] = (row.UnitPriceMinor, row.Quantity, label);
+                    else
+                        askByGood[slug] = (Math.Min(prev.LowestMinor, row.UnitPriceMinor), prev.TotalQty + row.Quantity, prev.Label);
+                }
+                else if (row.IsFunded)
+                {
+                    int bq = Math.Max(1, row.Quantity);
+                    if (!bidByGood.TryGetValue(slug, out var prev))
+                        bidByGood[slug] = (row.UnitPriceMinor, bq, label);
+                    else
+                        bidByGood[slug] = (Math.Max(prev.HighestMinor, row.UnitPriceMinor), prev.TotalQty + bq, prev.Label);
+                }
+            }
+
+            foreach (var kv in askByGood)
+            {
+                string slug = kv.Key;
+                var ask = kv.Value;
+                if (!bidByGood.TryGetValue(slug, out var bid) || ask.LowestMinor <= bid.HighestMinor) continue;
+                long spread = ask.LowestMinor - bid.HighestMinor;
+                int spreadPct = (int)Math.Round(spread * 100.0 / Math.Max(1L, bid.HighestMinor));
+                long tick = spread >= 400L ? 100L : Math.Max(1L, spread / 4L);
+                long sugBid = bid.HighestMinor + tick;
+                long sugAsk = ask.LowestMinor - tick;
+                if (sugAsk <= sugBid) continue;
+
+                long flipMargin = sugAsk - sugBid;
+                int flipRoi = (int)Math.Round(flipMargin * 100.0 / Math.Max(1L, sugBid));
+                stowed.TryGetValue(slug, out int stowedQty);
+                int affordQty = creditsMinor > 0L ? Math.Max(1, (int)Math.Min(int.MaxValue, creditsMinor / sugBid)) : 10;
+                int recBidQty = Math.Max(1, Math.Min(25, Math.Min(freeMassT, affordQty)));
+                long estProfit = flipMargin * Math.Max(1, stowedQty > 0 ? stowedQty : recBidQty);
+
+                string tier = flipRoi >= 15 ? "wide" : (flipRoi >= 6 ? "moderate" : "tight");
+                string tierLabel = tier == "wide" ? "Wide Spread" : (tier == "moderate" ? "Moderate Spread" : "Tight Spread");
+
+                rows.Add(new MarketMakerSpreadRow
+                {
+                    GoodId = slug,
+                    Label = !string.IsNullOrEmpty(ask.Label) ? ask.Label : bid.Label,
+                    BestLocalBidMinor = bid.HighestMinor,
+                    LowestLocalAskMinor = ask.LowestMinor,
+                    LocalBidDepthQty = bid.TotalQty,
+                    LocalAskDepthQty = ask.TotalQty,
+                    SpreadMinor = spread,
+                    SpreadPct = spreadPct,
+                    SuggestedBidMinor = sugBid,
+                    SuggestedAskMinor = sugAsk,
+                    SuggestedBidCrText = FormatPlainCreditsMajor(sugBid),
+                    SuggestedAskCrText = FormatPlainCreditsMajor(sugAsk),
+                    NetFlipMarginMinor = flipMargin,
+                    NetFlipRoiPct = flipRoi,
+                    StowedQty = stowedQty,
+                    RecommendedBidQty = recBidQty,
+                    EstFlipProfitMinor = estProfit,
+                    Tier = tier,
+                    TierLabel = tierLabel,
+                    DepthCommand = $"+market/depth tacsim:{slug}",
+                    HistoryCommand = $"+market/history tacsim:{slug}"
+                });
+            }
+
+            rows.Sort((a, b) =>
+            {
+                int cmp = b.NetFlipRoiPct.CompareTo(a.NetFlipRoiPct);
+                return cmp != 0 ? cmp : b.EstFlipProfitMinor.CompareTo(a.EstFlipProfitMinor);
+            });
+            int limit = Math.Max(1, maxRows);
+            if (rows.Count > limit) rows.RemoveRange(limit, rows.Count - limit);
+            return rows;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -14746,6 +15037,79 @@ namespace TacSim.UI
         public string CheckLockerCommand = "+locker";
         public string OpenLockerCommand = string.Empty;
         public string CheckDebtsCommand = string.Empty;
+    }
+
+    public sealed class IndustryQueueMaterialShortfall
+    {
+        public string GoodId = string.Empty;
+        public int TotalNeededQty;
+        public int StowedQty;
+        public int NetShortfallQty;
+        public ulong? BestAskListingId;
+        public long? BestAskUnitMinor;
+        public int LocalAvailableQty;
+        public long? EstimatedBuyCostMinor;
+        public int QuoteQty;
+        public string MarketQuoteCommand = string.Empty;
+    }
+
+    public sealed class IndustryQueueOrderSummary
+    {
+        public string OrderId = string.Empty;
+        public bool IsYard;
+        public string Recipe = string.Empty;
+        public int Quantity = 1;
+        public IndustryOrderPhase Phase = IndustryOrderPhase.Queued;
+        public bool CanDeliverFromHold;
+        public string DeliverCommand = string.Empty;
+        public string BuyCommand = string.Empty;
+        public string CollectCommand = string.Empty;
+    }
+
+    public sealed class IndustryQueueTrackerPlan
+    {
+        public int ActiveOrderCount;
+        public int ReadyCount;
+        public int NeedsBillCount;
+        public int RunningCount;
+        public int QueuedCount;
+        public int DeliverableOrderCount;
+        public string PriorityActionLabel = string.Empty;
+        public string PriorityActionCommand = string.Empty;
+        public bool PriorityRequiresConfirm;
+        public long? TotalEstimatedShortfallCostMinor;
+        public long CreditsMinor;
+        public bool Affordable;
+        public long CreditShortfallMinor;
+        public string RefreshWorksCommand = "+works";
+        public string RefreshYardCommand = "+yard";
+        public List<IndustryQueueOrderSummary> Orders { get; } = new List<IndustryQueueOrderSummary>();
+        public List<IndustryQueueMaterialShortfall> ConsolidatedShortfalls { get; } = new List<IndustryQueueMaterialShortfall>();
+    }
+
+    public sealed class MarketMakerSpreadRow
+    {
+        public string GoodId = string.Empty;
+        public string Label = string.Empty;
+        public long BestLocalBidMinor;
+        public long LowestLocalAskMinor;
+        public int LocalBidDepthQty;
+        public int LocalAskDepthQty;
+        public long SpreadMinor;
+        public int SpreadPct;
+        public long SuggestedBidMinor;
+        public long SuggestedAskMinor;
+        public string SuggestedBidCrText = string.Empty;
+        public string SuggestedAskCrText = string.Empty;
+        public long NetFlipMarginMinor;
+        public int NetFlipRoiPct;
+        public int StowedQty;
+        public int RecommendedBidQty;
+        public long EstFlipProfitMinor;
+        public string Tier = "tight";
+        public string TierLabel = "Tight Spread";
+        public string DepthCommand = string.Empty;
+        public string HistoryCommand = string.Empty;
     }
 
     public sealed class ParsedOreDepositRow

@@ -713,6 +713,15 @@ namespace TacSim.UI
         private Button _lockerDebtsBtn;
         public CargoLiquidationPlan LatestCargoLiquidation { get; private set; }
         public LockerEconomicsAdvisor LatestLockerEconomics { get; private set; }
+        // Wave OW: Active Industry Order Queue Aggregator & Local Market-Making Spread Advisor
+        private Button _queueRefreshWorksBtn;
+        private Button _queueRefreshYardBtn;
+        private Button _queuePriorityActionBtn;
+        private readonly Dictionary<string, Button> _queueShortfallQuoteBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _mmSpreadDepthBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _mmSpreadHistoryBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        public IndustryQueueTrackerPlan LatestIndustryQueueTracker { get; private set; }
+        public List<MarketMakerSpreadRow> LatestMarketMakerSpreads { get; private set; } = new List<MarketMakerSpreadRow>();
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -1922,6 +1931,12 @@ namespace TacSim.UI
                 "locker_check" => _lockerCheckBtn,
                 "locker_open" => _lockerOpenBtn,
                 "locker_debts" => _lockerDebtsBtn,
+                "queue_refresh_works" => _queueRefreshWorksBtn,
+                "queue_refresh_yard" => _queueRefreshYardBtn,
+                "queue_priority_action" => _queuePriorityActionBtn,
+                "queue_shortfall_quote" => _queueShortfallQuoteBtns.TryGetValue(k, out var qsq) ? qsq : null,
+                "mm_depth" => _mmSpreadDepthBtns.TryGetValue(k, out var mmd) ? mmd : null,
+                "mm_history" => _mmSpreadHistoryBtns.TryGetValue(k, out var mmh) ? mmh : null,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3292,6 +3307,14 @@ namespace TacSim.UI
             _lockerCheckBtn = null;
             _lockerOpenBtn = null;
             _lockerDebtsBtn = null;
+            LatestIndustryQueueTracker = null;
+            LatestMarketMakerSpreads.Clear();
+            _queueRefreshWorksBtn = null;
+            _queueRefreshYardBtn = null;
+            _queuePriorityActionBtn = null;
+            _queueShortfallQuoteBtns.Clear();
+            _mmSpreadDepthBtns.Clear();
+            _mmSpreadHistoryBtns.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
             _opTermFieldIndex = 13;
@@ -8252,6 +8275,12 @@ namespace TacSim.UI
             _lockerCheckBtn = null;
             _lockerOpenBtn = null;
             _lockerDebtsBtn = null;
+            _queueRefreshWorksBtn = null;
+            _queueRefreshYardBtn = null;
+            _queuePriorityActionBtn = null;
+            _queueShortfallQuoteBtns.Clear();
+            _mmSpreadDepthBtns.Clear();
+            _mmSpreadHistoryBtns.Clear();
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -10171,6 +10200,69 @@ namespace TacSim.UI
                     string lDbCmd = lk.CheckDebtsCommand;
                     _lockerDebtsBtn = CreateButton(lkc.transform, "DEBTS", new Color(0.42f, 0.24f, 0.16f), () => _emitCommand?.Invoke(lDbCmd));
                     SetRect(_lockerDebtsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 4f), new Vector2(-6f, -4f));
+                }
+
+                // Wave OW: Active Works & Yard Queue Aggregator + Local Market-Making Spread Advisor
+                LatestIndustryQueueTracker = TacSimEconomyParsers.BuildIndustryQueueTracker(orders, tradeForIndustry);
+                var qt = LatestIndustryQueueTracker;
+                string qtCostTxt = (qt.ConsolidatedShortfalls.Count > 0 && qt.TotalEstimatedShortfallCostMinor.HasValue)
+                    ? $" · Shortfall {TacSimEconomyParsers.FormatMinorCreditsCompact(qt.TotalEstimatedShortfallCostMinor.Value)}" +
+                      (!qt.Affordable ? $" (short {TacSimEconomyParsers.FormatMinorCreditsCompact(qt.CreditShortfallMinor)})" : string.Empty)
+                    : string.Empty;
+                var qtc = CreateCardRow(_industryOrderCardsRoot, "IndustryQueueTrackerCard", qt.ReadyCount > 0 ? new Color(0.08f, 0.28f, 0.20f, 0.96f) : new Color(0.12f, 0.20f, 0.30f, 0.96f), 40f);
+                var qtl = CreateText(qtc.transform, $"[QUEUE {qt.ActiveOrderCount}] Ready {qt.ReadyCount} · Bill {qt.NeedsBillCount} · Run {qt.RunningCount} · Q {qt.QueuedCount}{qtCostTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(qtl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-334f, -2f));
+                string rwCmd = qt.RefreshWorksCommand;
+                string ryCmd = qt.RefreshYardCommand;
+                _queueRefreshWorksBtn = CreateButton(qtc.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rwCmd));
+                SetRect(_queueRefreshWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-328f, 4f), new Vector2(-254f, -4f));
+                _queueRefreshYardBtn = CreateButton(qtc.transform, "YARD", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ryCmd));
+                SetRect(_queueRefreshYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-248f, 4f), new Vector2(-178f, -4f));
+                if (!string.IsNullOrEmpty(qt.PriorityActionCommand))
+                {
+                    string paCmd = qt.PriorityActionCommand;
+                    string paLbl = qt.PriorityActionLabel;
+                    _queuePriorityActionBtn = qt.PriorityRequiresConfirm
+                        ? CreateConfirmButton(qtc.transform, "queue_priority_buy", paLbl, "CONFIRM", new Color(0.16f, 0.48f, 0.34f),
+                            () => NotifyIndustryConfirm(paCmd),
+                            () => _emitCommand?.Invoke(paCmd))
+                        : CreateButton(qtc.transform, paLbl, new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(paCmd));
+                    SetRect(_queuePriorityActionBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-172f, 4f), new Vector2(-6f, -4f));
+                }
+                for (int si = 0; si < qt.ConsolidatedShortfalls.Count; si++)
+                {
+                    var sf = qt.ConsolidatedShortfalls[si];
+                    if (sf.NetShortfallQty <= 0) continue;
+                    string sg = sf.GoodId;
+                    string cStr = sf.EstimatedBuyCostMinor.HasValue ? TacSimEconomyParsers.FormatMinorCreditsCompact(sf.EstimatedBuyCostMinor.Value) : "no asks";
+                    var sfc = CreateCardRow(_industryOrderCardsRoot, $"QueueShortfall_{sg}", new Color(0.18f, 0.17f, 0.24f, 0.94f), 30f);
+                    var sfl = CreateText(sfc.transform, $"  Queue Need {sf.GoodId}: {sf.StowedQty}/{sf.TotalNeededQty} stowed · Buy {sf.NetShortfallQty} ({cStr})", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(sfl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-126f, -2f));
+                    if (!string.IsNullOrEmpty(sf.MarketQuoteCommand))
+                    {
+                        string sqCmd = sf.MarketQuoteCommand;
+                        var sqBtn = CreateButton(sfc.transform, $"QUOTE x{sf.QuoteQty}", new Color(0.20f, 0.40f, 0.54f), () => _emitCommand?.Invoke(sqCmd));
+                        SetRect(sqBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 3f), new Vector2(-6f, -3f));
+                        _queueShortfallQuoteBtns[sg] = sqBtn;
+                    }
+                }
+
+                LatestMarketMakerSpreads = TacSimEconomyParsers.BuildMarketMakerSpreadAdvisor(tradeForIndustry, 6);
+                for (int mmi = 0; mmi < LatestMarketMakerSpreads.Count; mmi++)
+                {
+                    var mm = LatestMarketMakerSpreads[mmi];
+                    string mg = mm.GoodId;
+                    var mmc = CreateCardRow(_industryOrderCardsRoot, $"MarketMakerCard_{mg}", mm.Tier == "wide" ? new Color(0.08f, 0.26f, 0.24f, 0.95f) : new Color(0.12f, 0.18f, 0.26f, 0.95f), 36f);
+                    var mml = CreateText(mmc.transform, $"[{mm.TierLabel} · +{mm.NetFlipRoiPct}%] {mm.Label} · Inside Bid {mm.SuggestedBidCrText}cr / Ask {mm.SuggestedAskCrText}cr (+{TacSimEconomyParsers.FormatMinorCreditsCompact(mm.NetFlipMarginMinor)}/u)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(mml.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-188f, -2f));
+                    string dpCmd = mm.DepthCommand;
+                    string hsCmd = mm.HistoryCommand;
+                    var dpBtn = CreateButton(mmc.transform, "DEPTH", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(dpCmd));
+                    SetRect(dpBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-182f, 4f), new Vector2(-98f, -4f));
+                    _mmSpreadDepthBtns[mg] = dpBtn;
+                    var hsBtn = CreateButton(mmc.transform, "HISTORY", new Color(0.24f, 0.34f, 0.50f), () => _emitCommand?.Invoke(hsCmd));
+                    SetRect(hsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 4f), new Vector2(-6f, -4f));
+                    _mmSpreadHistoryBtns[mg] = hsBtn;
                 }
             }
 

@@ -311,7 +311,9 @@ import {
   buildBayStripVsRepairPlan,
   buildCargoLiquidationPlan,
   buildCoopBuyoutForecast,
+  buildIndustryQueueTracker,
   buildLockerEconomicsAdvisor,
+  buildMarketMakerSpreadAdvisor,
   buildMiningYieldAdvisor,
   buildMunitionsRestockPlan,
   buildOreHaulPipelinePlan,
@@ -3384,5 +3386,120 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     );
     expect(arrearsLk.status).toBe("arrears");
     expect(arrearsLk.checkDebtsCommand).toBe("+debts");
+  });
+
+  it("Wave OW: aggregates active Works/Yard order shortfalls and computes local market-making spreads", () => {
+    const orders: Parameters<typeof buildIndustryQueueTracker>[0] = [
+      {
+        orderId: "12",
+        facility: "works",
+        recipe: "mount_laser",
+        quantity: 1,
+        stateText: "needs bill",
+        phase: "needs_bill",
+        progressDone: null,
+        progressTotal: null,
+        buyCommand: "+works/buy 12",
+        collectCommand: "+works/collect 12",
+        cancelCommand: "+works/cancel 12",
+        shortfalls: [
+          { goodSlug: "structural_alloys", requiredQty: 2 },
+          { goodSlug: "industrial_parts", requiredQty: 2 },
+          { goodSlug: "instrument_boards", requiredQty: 1 },
+        ],
+      },
+      {
+        orderId: "14",
+        facility: "yard",
+        recipe: "tv_escort",
+        quantity: 1,
+        stateText: "needs bill",
+        phase: "needs_bill",
+        progressDone: null,
+        progressTotal: null,
+        buyCommand: "+yard/buy 14",
+        collectCommand: "+yard/collect 14",
+        cancelCommand: "+yard/cancel 14",
+        shortfalls: [
+          { goodSlug: "structural_alloys", requiredQty: 3 },
+          { goodSlug: "industrial_parts", requiredQty: 1 },
+        ],
+      },
+      {
+        orderId: "9",
+        facility: "works",
+        recipe: "metals",
+        quantity: 2,
+        stateText: "ready to collect",
+        phase: "ready",
+        progressDone: 4,
+        progressTotal: 4,
+        buyCommand: "+works/buy 9",
+        collectCommand: "+works/collect 9",
+        cancelCommand: "+works/cancel 9",
+        shortfalls: [],
+      },
+    ];
+
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 300_000,
+      asks: [
+        { listingId: 1201, goodId: "structural_alloys", itemName: "Structural Alloys", quantity: 10, unitPriceMinor: 40_000, funded: true },
+        { listingId: 1202, goodId: "industrial_parts", itemName: "Industrial Parts", quantity: 10, unitPriceMinor: 45_000, funded: true },
+        { listingId: 1203, goodId: "instrument_boards", itemName: "Instrument Boards", quantity: 5, unitPriceMinor: 110_000, funded: true },
+        { listingId: 1204, goodId: "metals", itemName: "Refined Metals", quantity: 50, unitPriceMinor: 26_000, funded: true },
+      ],
+      bids: [
+        { listingId: 1210, goodId: "instrument_boards", itemName: "Instrument Boards", quantity: 5, unitPriceMinor: 80_000, funded: true },
+        { listingId: 1211, goodId: "metals", itemName: "Refined Metals", quantity: 50, unitPriceMinor: 20_000, funded: true },
+      ],
+      stowage: {
+        cargoKg: 2_000,
+        cargoMaxKg: 100_000,
+        cargoLines: [
+          { good: "structural_alloys", qty: 2 },
+          { good: "industrial_parts", qty: 1 },
+        ],
+      },
+    };
+
+    const queue = buildIndustryQueueTracker(orders, trade);
+    expect(queue.activeOrderCount).toBe(3);
+    expect(queue.readyCount).toBe(1);
+    expect(queue.needsBillCount).toBe(2);
+    expect(queue.deliverableOrderCount).toBe(2);
+    // Priority action selects Collect #9 before Deliver or Buy
+    expect(queue.priorityActionCommand).toBe("+works/collect 9");
+    expect(queue.priorityRequiresConfirm).toBe(false);
+    // Order #12 has 2 deliverables (structural_alloys + industrial_parts) -> +works/deliver 12=all
+    expect(queue.orders.find((o) => o.orderId === "12")?.deliverCommand).toBe("+works/deliver 12=all");
+    // Consolidated shortfalls across #12 + #14:
+    // structural_alloys: need 5, stowed 2 -> net 3 @ 400cr = 1200cr
+    // industrial_parts: need 3, stowed 1 -> net 2 @ 450cr = 900cr
+    // instrument_boards: need 1, stowed 0 -> net 1 @ 1100cr = 1100cr
+    // Total = 3200cr > 3000cr credits -> short 200cr
+    expect(queue.totalEstimatedShortfallCostMinor).toBe(320_000);
+    expect(queue.affordable).toBe(false);
+    expect(queue.creditShortfallMinor).toBe(20_000);
+    const alloyQsf = queue.consolidatedShortfalls.find((s) => s.goodId === "structural_alloys");
+    expect(alloyQsf?.totalNeededQty).toBe(5);
+    expect(alloyQsf?.netShortfallQty).toBe(3);
+    expect(alloyQsf?.marketQuoteCommand).toBe("+market/quote 1201=3");
+
+    // Market-maker spreads:
+    // instrument_boards: bid 800cr / ask 1100cr -> inside bid 801cr / ask 1099cr (+298cr, 37% ROI -> wide!)
+    // metals: bid 200cr / ask 260cr -> inside bid 201cr / ask 259cr (+58cr, 29% ROI -> wide!)
+    const spreads = buildMarketMakerSpreadAdvisor(trade, 6);
+    expect(spreads).toHaveLength(2);
+    expect(spreads[0]?.goodId).toBe("instrument_boards");
+    expect(spreads[0]?.suggestedBidMinor).toBe(80_100);
+    expect(spreads[0]?.suggestedAskMinor).toBe(109_900);
+    expect(spreads[0]?.suggestedBidCrText).toBe("801");
+    expect(spreads[0]?.suggestedAskCrText).toBe("1099");
+    expect(spreads[0]?.tier).toBe("wide");
+    expect(spreads[0]?.depthCommand).toBe("+market/depth tacsim:instrument_boards");
+    expect(spreads[0]?.historyCommand).toBe("+market/history tacsim:instrument_boards");
   });
 });

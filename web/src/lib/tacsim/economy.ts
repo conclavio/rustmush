@@ -15950,3 +15950,355 @@ export function buildLockerEconomicsAdvisor(
     checkDebtsCommand: arrearsMinor > 0 ? "+debts" : null,
   };
 }
+
+// ── Wave OW: Active Industry Order Queue Aggregator & Local Market-Making Spread Advisor ──
+
+export interface IndustryQueueMaterialShortfall {
+  goodId: string;
+  totalNeededQty: number;
+  stowedQty: number;
+  netShortfallQty: number;
+  bestAskListingId: number | null;
+  bestAskUnitMinor: number | null;
+  localAvailableQty: number;
+  estimatedBuyCostMinor: number | null;
+  quoteQty: number;
+  marketQuoteCommand: string | null;
+}
+
+export interface IndustryQueueOrderSummary {
+  orderId: string;
+  facility: "works" | "yard";
+  recipe: string;
+  quantity: number;
+  phase: ParsedIndustryOrderCard["phase"];
+  canDeliverFromHold: boolean;
+  deliverCommand: string | null;
+  buyCommand: string;
+  collectCommand: string;
+}
+
+export interface IndustryQueueTrackerPlan {
+  activeOrderCount: number;
+  readyCount: number;
+  needsBillCount: number;
+  runningCount: number;
+  queuedCount: number;
+  deliverableOrderCount: number;
+  priorityActionLabel: string | null;
+  priorityActionCommand: string | null;
+  priorityRequiresConfirm: boolean;
+  totalEstimatedShortfallCostMinor: number | null;
+  creditsMinor: number;
+  affordable: boolean;
+  creditShortfallMinor: number;
+  orders: IndustryQueueOrderSummary[];
+  consolidatedShortfalls: IndustryQueueMaterialShortfall[];
+  refreshWorksCommand: string;
+  refreshYardCommand: string;
+}
+
+export function buildIndustryQueueTracker(
+  orders: readonly ParsedIndustryOrderCard[] | null | undefined,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): IndustryQueueTrackerPlan {
+  const stowed = collectStowedQuantities(trade);
+  const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const activeOrders = (orders ?? []).filter((o) => o.phase !== "closed");
+
+  let readyCount = 0;
+  let needsBillCount = 0;
+  let runningCount = 0;
+  let queuedCount = 0;
+  let deliverableOrderCount = 0;
+
+  let priorityActionLabel: string | null = null;
+  let priorityActionCommand: string | null = null;
+  let priorityRequiresConfirm = false;
+
+  const neededByGood = new Map<string, number>();
+  const orderSummaries: IndustryQueueOrderSummary[] = [];
+
+  for (const ord of activeOrders) {
+    if (ord.phase === "ready") readyCount += 1;
+    else if (ord.phase === "needs_bill") needsBillCount += 1;
+    else if (ord.phase === "running") runningCount += 1;
+    else if (ord.phase === "queued") queuedCount += 1;
+
+    let deliverableLines = 0;
+    let firstDeliverCmd: string | null = null;
+    const prefix = ord.facility === "yard" ? "+yard" : "+works";
+
+    if (ord.phase === "needs_bill") {
+      for (const sf of ord.shortfalls ?? []) {
+        const slug = normalizeGoodSlug(sf.goodSlug);
+        const req = Math.max(0, Math.trunc(sf.requiredQty || 0));
+        if (!slug || req <= 0) continue;
+        neededByGood.set(slug, (neededByGood.get(slug) ?? 0) + req);
+        const have = stowed.get(slug) ?? 0;
+        if (have > 0) {
+          deliverableLines += 1;
+          if (!firstDeliverCmd) {
+            firstDeliverCmd = `${prefix}/deliver ${ord.orderId}=${slug} ${Math.min(have, req)}`;
+          }
+        }
+      }
+    }
+
+    const canDeliverFromHold = deliverableLines > 0;
+    if (canDeliverFromHold) deliverableOrderCount += 1;
+    const deliverCommand =
+      deliverableLines >= 2 ? `${prefix}/deliver ${ord.orderId}=all` : firstDeliverCmd;
+
+    orderSummaries.push({
+      orderId: ord.orderId,
+      facility: ord.facility,
+      recipe: ord.recipe,
+      quantity: ord.quantity,
+      phase: ord.phase,
+      canDeliverFromHold,
+      deliverCommand,
+      buyCommand: ord.buyCommand,
+      collectCommand: ord.collectCommand,
+    });
+  }
+
+  // Pick single highest-leverage next action: Collect > Deliver from Hold > Buy Bill
+  const firstReady = orderSummaries.find((o) => o.phase === "ready" && o.collectCommand);
+  const firstDeliver = orderSummaries.find((o) => o.canDeliverFromHold && o.deliverCommand);
+  const firstBuy = orderSummaries.find((o) => o.phase === "needs_bill" && o.buyCommand);
+  if (firstReady) {
+    priorityActionLabel = `Collect #${firstReady.orderId} (${firstReady.recipe})`;
+    priorityActionCommand = firstReady.collectCommand;
+    priorityRequiresConfirm = false;
+  } else if (firstDeliver) {
+    priorityActionLabel = `Deliver Held to #${firstDeliver.orderId}`;
+    priorityActionCommand = firstDeliver.deliverCommand;
+    priorityRequiresConfirm = false;
+  } else if (firstBuy) {
+    priorityActionLabel = `Buy Bill for #${firstBuy.orderId}`;
+    priorityActionCommand = firstBuy.buyCommand;
+    priorityRequiresConfirm = true;
+  }
+
+  const consolidatedShortfalls: IndustryQueueMaterialShortfall[] = [];
+  let costKnown = true;
+  let costSum = 0;
+
+  for (const [slug, totalNeededQty] of neededByGood.entries()) {
+    const stowedQty = stowed.get(slug) ?? 0;
+    const netShortfallQty = Math.max(0, totalNeededQty - stowedQty);
+
+    const matchingAsks = (trade?.asks ?? [])
+      .filter((a) => normalizeGoodSlug(a.goodId) === slug && a.quantity > 0 && a.unitPriceMinor > 0)
+      .slice()
+      .sort((a, b) => a.unitPriceMinor - b.unitPriceMinor);
+    let localAvailableQty = 0;
+    for (const a of matchingAsks) localAvailableQty += Math.max(0, Math.trunc(a.quantity));
+    const bestAsk = matchingAsks[0] ?? null;
+    const bestAskListingId = bestAsk?.listingId && bestAsk.listingId > 0 ? bestAsk.listingId : null;
+    const bestAskUnitMinor = bestAsk ? bestAsk.unitPriceMinor : lowestLocalAskForGood(trade, slug);
+
+    let estimatedBuyCostMinor: number | null = 0;
+    if (netShortfallQty > 0) {
+      if (matchingAsks.length > 0) {
+        let rem = netShortfallQty;
+        let sum = 0;
+        for (const a of matchingAsks) {
+          const take = Math.min(rem, Math.max(0, Math.trunc(a.quantity)));
+          sum += take * a.unitPriceMinor;
+          rem -= take;
+          if (rem <= 0) break;
+        }
+        if (rem > 0 && bestAsk) sum += rem * bestAsk.unitPriceMinor;
+        estimatedBuyCostMinor = sum;
+      } else if (bestAskUnitMinor !== null) {
+        estimatedBuyCostMinor = bestAskUnitMinor * netShortfallQty;
+      } else {
+        estimatedBuyCostMinor = null;
+      }
+    }
+
+    if (estimatedBuyCostMinor === null) costKnown = false;
+    else costSum += estimatedBuyCostMinor;
+
+    const quoteQty =
+      netShortfallQty > 0 && bestAsk ? Math.max(1, Math.min(netShortfallQty, Math.trunc(bestAsk.quantity))) : 0;
+    const marketQuoteCommand =
+      bestAskListingId !== null && quoteQty > 0 ? `+market/quote ${bestAskListingId}=${quoteQty}` : null;
+
+    consolidatedShortfalls.push({
+      goodId: slug,
+      totalNeededQty,
+      stowedQty,
+      netShortfallQty,
+      bestAskListingId,
+      bestAskUnitMinor,
+      localAvailableQty,
+      estimatedBuyCostMinor,
+      quoteQty,
+      marketQuoteCommand,
+    });
+  }
+
+  consolidatedShortfalls.sort((a, b) => b.netShortfallQty - a.netShortfallQty || b.totalNeededQty - a.totalNeededQty);
+  const totalEstimatedShortfallCostMinor = costKnown ? costSum : null;
+  const creditShortfallMinor =
+    totalEstimatedShortfallCostMinor !== null
+      ? Math.max(0, totalEstimatedShortfallCostMinor - creditsMinor)
+      : 0;
+  const affordable = totalEstimatedShortfallCostMinor !== null && creditShortfallMinor === 0;
+
+  return {
+    activeOrderCount: activeOrders.length,
+    readyCount,
+    needsBillCount,
+    runningCount,
+    queuedCount,
+    deliverableOrderCount,
+    priorityActionLabel,
+    priorityActionCommand,
+    priorityRequiresConfirm,
+    totalEstimatedShortfallCostMinor,
+    creditsMinor,
+    affordable,
+    creditShortfallMinor,
+    orders: orderSummaries,
+    consolidatedShortfalls,
+    refreshWorksCommand: "+works",
+    refreshYardCommand: "+yard",
+  };
+}
+
+export type MarketMakerSpreadTier = "wide" | "moderate" | "tight";
+
+export interface MarketMakerSpreadRow {
+  goodId: string;
+  label: string;
+  bestLocalBidMinor: number;
+  lowestLocalAskMinor: number;
+  localBidDepthQty: number;
+  localAskDepthQty: number;
+  spreadMinor: number;
+  spreadPct: number;
+  suggestedBidMinor: number;
+  suggestedAskMinor: number;
+  suggestedBidCrText: string;
+  suggestedAskCrText: string;
+  netFlipMarginMinor: number;
+  netFlipRoiPct: number;
+  stowedQty: number;
+  recommendedBidQty: number;
+  estFlipProfitMinor: number;
+  tier: MarketMakerSpreadTier;
+  tierLabel: string;
+  depthCommand: string;
+  historyCommand: string;
+}
+
+function formatPlainCreditsMajor(minor: number): string {
+  const safe = Math.max(0, Math.trunc(minor));
+  const whole = Math.floor(safe / 100);
+  const frac = safe % 100;
+  return frac === 0 ? `${whole}` : `${whole}.${String(frac).padStart(2, "0")}`;
+}
+
+export function buildMarketMakerSpreadAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  maxRows = 6,
+): MarketMakerSpreadRow[] {
+  if (!trade?.asks?.length || !trade?.bids?.length) return [];
+
+  const stowed = collectStowedQuantities(trade);
+  const creditsMinor = Math.max(0, Math.trunc(trade.creditsMinor ?? 0));
+  const freeMassT = Math.max(
+    1,
+    Math.floor(Math.max(1_000, (trade.stowage?.cargoMaxKg ?? 100_000) - (trade.stowage?.cargoKg ?? 0)) / 1_000),
+  );
+
+  const askByGood = new Map<string, { lowestMinor: number; totalQty: number; label: string }>();
+  for (const a of trade.asks) {
+    const slug = normalizeGoodSlug(a.goodId);
+    if (!slug || slug === "propellant" || slug === "provisions" || a.quantity <= 0 || a.unitPriceMinor <= 0) continue;
+    const prev = askByGood.get(slug);
+    if (!prev) {
+      askByGood.set(slug, {
+        lowestMinor: a.unitPriceMinor,
+        totalQty: Math.trunc(a.quantity),
+        label: a.itemName || slug.replace(/_/g, " "),
+      });
+    } else {
+      prev.totalQty += Math.trunc(a.quantity);
+      if (a.unitPriceMinor < prev.lowestMinor) prev.lowestMinor = a.unitPriceMinor;
+    }
+  }
+
+  const bidByGood = new Map<string, { highestMinor: number; totalQty: number; label: string }>();
+  for (const b of trade.bids) {
+    if (b.funded === false) continue;
+    const slug = normalizeGoodSlug(b.goodId);
+    if (!slug || slug === "propellant" || slug === "provisions" || b.unitPriceMinor <= 0) continue;
+    const qty = Math.max(1, Math.trunc(b.quantity || 1));
+    const prev = bidByGood.get(slug);
+    if (!prev) {
+      bidByGood.set(slug, {
+        highestMinor: b.unitPriceMinor,
+        totalQty: qty,
+        label: b.itemName || slug.replace(/_/g, " "),
+      });
+    } else {
+      prev.totalQty += qty;
+      if (b.unitPriceMinor > prev.highestMinor) prev.highestMinor = b.unitPriceMinor;
+    }
+  }
+
+  const rows: MarketMakerSpreadRow[] = [];
+  for (const [slug, ask] of askByGood.entries()) {
+    const bid = bidByGood.get(slug);
+    if (!bid || ask.lowestMinor <= bid.highestMinor) continue;
+    const spreadMinor = ask.lowestMinor - bid.highestMinor;
+    const spreadPct = Math.round((spreadMinor * 100) / Math.max(1, bid.highestMinor));
+    const tickMinor = spreadMinor >= 400 ? 100 : Math.max(1, Math.floor(spreadMinor / 4));
+    const suggestedBidMinor = bid.highestMinor + tickMinor;
+    const suggestedAskMinor = ask.lowestMinor - tickMinor;
+    if (suggestedAskMinor <= suggestedBidMinor) continue;
+
+    const netFlipMarginMinor = suggestedAskMinor - suggestedBidMinor;
+    const netFlipRoiPct = Math.round((netFlipMarginMinor * 100) / Math.max(1, suggestedBidMinor));
+    const stowedQty = stowed.get(slug) ?? 0;
+    const affordQty = creditsMinor > 0 ? Math.max(1, Math.floor(creditsMinor / suggestedBidMinor)) : 10;
+    const recommendedBidQty = Math.max(1, Math.min(25, freeMassT, affordQty));
+    const estFlipProfitMinor = netFlipMarginMinor * Math.max(1, stowedQty > 0 ? stowedQty : recommendedBidQty);
+
+    const tier: MarketMakerSpreadTier =
+      netFlipRoiPct >= 15 ? "wide" : netFlipRoiPct >= 6 ? "moderate" : "tight";
+    const tierLabel = tier === "wide" ? "Wide Spread" : tier === "moderate" ? "Moderate Spread" : "Tight Spread";
+
+    rows.push({
+      goodId: slug,
+      label: ask.label || bid.label,
+      bestLocalBidMinor: bid.highestMinor,
+      lowestLocalAskMinor: ask.lowestMinor,
+      localBidDepthQty: bid.totalQty,
+      localAskDepthQty: ask.totalQty,
+      spreadMinor,
+      spreadPct,
+      suggestedBidMinor,
+      suggestedAskMinor,
+      suggestedBidCrText: formatPlainCreditsMajor(suggestedBidMinor),
+      suggestedAskCrText: formatPlainCreditsMajor(suggestedAskMinor),
+      netFlipMarginMinor,
+      netFlipRoiPct,
+      stowedQty,
+      recommendedBidQty,
+      estFlipProfitMinor,
+      tier,
+      tierLabel,
+      depthCommand: formatMarketDepthCommand(slug),
+      historyCommand: formatMarketHistoryCommand(slug),
+    });
+  }
+
+  rows.sort((a, b) => b.netFlipRoiPct - a.netFlipRoiPct || b.estFlipProfitMinor - a.estFlipProfitMinor);
+  return rows.slice(0, Math.max(1, maxRows));
+}
