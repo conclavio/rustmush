@@ -46,6 +46,7 @@ namespace TacSim.UI
         public StudioNpcPromptPreview LastNpcPromptPreview { get; private set; }
         public StudioNpcProbeResult LastNpcProbeResult { get; private set; }
         public StudioNpcDialogueBatteryReport LastNpcDialogueBattery { get; private set; }
+        public StudioCastPackDialogueQaReport LastCastDialogueQa { get; private set; }
         public StudioQuestPacingReport LastQuestPacingReport { get; private set; }
         public StudioQuestCampaignReport LastQuestCampaignReport { get; private set; }
         public StudioQuestIntegrityReport LastQuestIntegrityReport { get; private set; }
@@ -262,6 +263,22 @@ namespace TacSim.UI
             if (_doc == null || !_doc.IsObject) return null;
             var res = TacSimCastPackAuditModel.HealPackFull(_doc, _catalog, CastDailyTokenCap);
             if (res.Changed)
+                _onCommitDoc?.Invoke(res.Doc, res.Summary);
+            return res;
+        }
+
+        public StudioCastPackDialogueQaReport RunCastPackDialogueQa()
+        {
+            LastCastDialogueQa = TacSimNpcDialogueSimModel.RunCastPackDialogueQa(_doc);
+            return LastCastDialogueQa;
+        }
+
+        public StudioCastPackDialogueAutoGroundResult TriggerAutoGroundCastDialogue()
+        {
+            if (_doc == null || !_doc.IsObject) return null;
+            var res = TacSimNpcDialogueSimModel.AutoGroundCastPackDialogue(_doc);
+            LastCastDialogueQa = res.AfterReport;
+            if (res.Changed && res.Doc != null)
                 _onCommitDoc?.Invoke(res.Doc, res.Summary);
             return res;
         }
@@ -583,6 +600,7 @@ namespace TacSim.UI
             var tel = new StringBuilder();
             tel.AppendLine($"Rooms: {net.Clusters.Count}  |  Code-bound: {net.CodeBoundCount}  |  Shared Lore Tags: {net.LoreTagCounts.Count} ({net.TotalLoreLinks} links)");
             tel.AppendLine($"Token Budget: {LastCastBudgetReport.TotalDailyTokens}/{LastCastBudgetReport.DailyTokenCap} tok/day ({LastCastBudgetReport.BudgetUtilizationPct.ToString("0.#", CultureInfo.InvariantCulture)}%)  |  Fallbacks: {LastCastBudgetReport.FallbackCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%  |  Lore Coverage: {LastCastBudgetReport.LoreCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%");
+            LastCastDialogueQa = TacSimNpcDialogueSimModel.RunCastPackDialogueQa(_doc);
             if (active != null)
             {
                 var budgets = TacSimQuestNpcGraphModel.ComputeNpcByteBudgets(active);
