@@ -915,6 +915,15 @@ namespace TacSim.UI
         private Button _reachSpikePlanBtn;
         public PolityCustomsDutyPlan LatestPolityCustomsDuty { get; private set; }
         public EmergencyReachPremiumPlan LatestEmergencyReachPremium { get; private set; }
+        // Wave PQ: Vendor Mill Ore Intake Saturation Tracker + Space Hull Ordnance & Defensive Screen Readiness Planner
+        private Button _oreIntakeVendorsBtn;
+        private Button _oreIntakeDepthBtn;
+        private Button _oreIntakeRefineBtn;
+        private Button _spaceOrdBayBtn;
+        private Button _spaceOrdBuyBtn;
+        private Button _spaceOrdCraftBtn;
+        public VendorOreIntakeSaturationPlan LatestVendorOreIntake { get; private set; }
+        public SpaceOrdnanceReadinessPlan LatestSpaceOrdnanceReadiness { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2269,6 +2278,12 @@ namespace TacSim.UI
                 "reach_spike_chart" => _reachSpikeChartBtn,
                 "reach_spike_bulletin" => _reachSpikeBulletinBtn,
                 "reach_spike_plan" => _reachSpikePlanBtn,
+                "ore_intake_vendors" => _oreIntakeVendorsBtn,
+                "ore_intake_depth" => _oreIntakeDepthBtn,
+                "ore_intake_refine" => _oreIntakeRefineBtn,
+                "space_ord_bay" => _spaceOrdBayBtn,
+                "space_ord_buy" => _spaceOrdBuyBtn,
+                "space_ord_craft" => _spaceOrdCraftBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3820,6 +3835,14 @@ namespace TacSim.UI
             _reachSpikeChartBtn = null;
             _reachSpikeBulletinBtn = null;
             _reachSpikePlanBtn = null;
+            LatestVendorOreIntake = null;
+            LatestSpaceOrdnanceReadiness = null;
+            _oreIntakeVendorsBtn = null;
+            _oreIntakeDepthBtn = null;
+            _oreIntakeRefineBtn = null;
+            _spaceOrdBayBtn = null;
+            _spaceOrdBuyBtn = null;
+            _spaceOrdCraftBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8922,6 +8945,12 @@ namespace TacSim.UI
             _reachSpikeChartBtn = null;
             _reachSpikeBulletinBtn = null;
             _reachSpikePlanBtn = null;
+            _oreIntakeVendorsBtn = null;
+            _oreIntakeDepthBtn = null;
+            _oreIntakeRefineBtn = null;
+            _spaceOrdBayBtn = null;
+            _spaceOrdBuyBtn = null;
+            _spaceOrdCraftBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12012,6 +12041,46 @@ namespace TacSim.UI
                     _reachSpikePlanBtn = CreateButton(erpc.transform, "PLAN", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(erpPlanCmd));
                     SetRect(_reachSpikePlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
                 }
+
+                // Wave PQ: Vendor Mill Ore Intake Saturation Tracker + Space Hull Ordnance & Defensive Screen Readiness Planner
+                LatestVendorOreIntake = TacSimEconomyParsers.BuildVendorOreIntakeSaturationAdvisor(tradeForIndustry);
+                var voi = LatestVendorOreIntake;
+                var voic = CreateCardRow(_industryOrderCardsRoot, "VendorOreIntakeCard", voi.Status == "overflow_blocked" ? new Color(0.36f, 0.14f, 0.14f, 0.96f) : (voi.Status == "intake_tight" ? new Color(0.28f, 0.22f, 0.12f, 0.96f) : new Color(0.08f, 0.26f, 0.24f, 0.96f)), 40f);
+                var voil = CreateText(voic.transform, $"[ORE INTAKE: {voi.StatusLabel}] {voi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(voil.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-304f, -2f));
+                string voiVendCmd = voi.CheckVendorsCommand;
+                _oreIntakeVendorsBtn = CreateButton(voic.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(voiVendCmd));
+                SetRect(_oreIntakeVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-298f, 4f), new Vector2(-214f, -4f));
+                if (voi.TopAttentionRow != null)
+                {
+                    string voiDepCmd = voi.TopAttentionRow.DepthCommand;
+                    _oreIntakeDepthBtn = CreateButton(voic.transform, "DEPTH", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(voiDepCmd));
+                    SetRect(_oreIntakeDepthBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-120f, -4f));
+                    if (!string.IsNullOrEmpty(voi.TopAttentionRow.WorksQuoteCommand))
+                    {
+                        string voiRefCmd = voi.TopAttentionRow.WorksQuoteCommand;
+                        _oreIntakeRefineBtn = CreateButton(voic.transform, "REFINE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(voiRefCmd));
+                        SetRect(_oreIntakeRefineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                    }
+                }
+
+                LatestSpaceOrdnanceReadiness = TacSimEconomyParsers.BuildSpaceOrdnanceReadinessAdvisor(tradeForIndustry);
+                var sor = LatestSpaceOrdnanceReadiness;
+                var sorc = CreateCardRow(_industryOrderCardsRoot, "SpaceOrdnanceReadinessCard", sor.Status == "reload_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var sorl = CreateText(sorc.transform, $"[SPACE ORDNANCE: {sor.StatusLabel}] {sor.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sorl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-304f, -2f));
+                string sorBayCmd = sor.InspectBayCommand;
+                string sorCraftCmd = sor.TopCraftQuoteCommand;
+                _spaceOrdBayBtn = CreateButton(sorc.transform, "BAY SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sorBayCmd));
+                SetRect(_spaceOrdBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-298f, 4f), new Vector2(-214f, -4f));
+                if (!string.IsNullOrEmpty(sor.TopBuyPreviewCommand))
+                {
+                    string sorBuyCmd = sor.TopBuyPreviewCommand;
+                    _spaceOrdBuyBtn = CreateButton(sorc.transform, "BUY PREV", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sorBuyCmd));
+                    SetRect(_spaceOrdBuyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-118f, -4f));
+                }
+                _spaceOrdCraftBtn = CreateButton(sorc.transform, "WORKS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sorCraftCmd));
+                SetRect(_spaceOrdCraftBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -198,6 +198,8 @@ import {
   buildBidVsAskNetProceedsAdvisor,
   buildEmergencyReachPremiumAdvisor,
   buildPolityCustomsDutyAdvisor,
+  buildSpaceOrdnanceReadinessAdvisor,
+  buildVendorOreIntakeSaturationAdvisor,
   buildCarrierJourneyAdvisor,
   buildClaimWorkFloorReserveAdvisor,
   buildCommoditySpreadMatrixAdvisor,
@@ -4857,5 +4859,75 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(calm.status).toBe("calm_sky");
     expect(calm.checkChartCommand).toBe("+chart");
     expect(calm.refreshBulletinCommand).toBe("+market");
+  });
+
+  it("Wave PQ: tracks Ceres vendor ore intake saturation + overflow refining and plans space hull ordnance reloads + screen defense", () => {
+    const trade = {
+      venueId: "ceres",
+      hullClass: "dray_p",
+      creditsMinor: 900_000,
+      stowage: {
+        cargoLines: [
+          { good: "metal_ore", qty: 50 }, // exceeds live 20t intake -> +30t overflow!
+          { good: "pd_box", qty: 3 }, // Dray-P needs 8 pd_box -> missing 5!
+        ],
+      },
+      asks: [
+        { listingId: 1, goodId: "structural_alloys", unitPriceMinor: 40_000, quantity: 50 },
+        { listingId: 2, goodId: "carbon_ore", unitPriceMinor: 5_000, quantity: 50 },
+        { listingId: 3, goodId: "volatiles", unitPriceMinor: 10_000, quantity: 50 },
+        { listingId: 4, goodId: "pd_box", unitPriceMinor: 25_000, quantity: 50 },
+      ],
+      bids: [
+        { listingId: 10, goodId: "metal_ore", unitPriceMinor: 7_000, quantity: 20, funded: true },
+        { listingId: 11, goodId: "ice_ore", unitPriceMinor: 3_500, quantity: 200, funded: true },
+        { listingId: 12, goodId: "carbon_ore", unitPriceMinor: 5_000, quantity: 100, funded: true },
+        { listingId: 13, goodId: "strategic_ore", unitPriceMinor: 60_000, quantity: 2, funded: true }, // 17% of 12t cap -> tight!
+        { listingId: 14, goodId: "metals", unitPriceMinor: 22_000, quantity: 100, funded: true }, // 4/10 * 22k = 8,800/t ore > 7,000 raw bid
+      ],
+    };
+
+    // 1. Vendor Mill Ore Intake Saturation Tracker
+    const intake = buildVendorOreIntakeSaturationAdvisor(trade);
+    expect(intake.rows.length).toBe(4);
+    expect(intake.status).toBe("overflow_blocked");
+    expect(intake.overflowCount).toBe(1);
+    expect(intake.saturatedCount).toBe(1); // strategic_ore 2/12 = 17% < 25%
+    expect(intake.totalOverflowTonnes).toBe(30);
+    expect(intake.topAttentionRow?.oreSlug).toBe("metal_ore");
+    expect(intake.topAttentionRow?.dumpableNowQty).toBe(20);
+    expect(intake.topAttentionRow?.overflowQty).toBe(30);
+    expect(intake.topAttentionRow?.daysWaitForOverflow).toBe(1); // 30 / 40t/day = 1 day
+    expect(intake.topAttentionRow?.worksRefinedValuePerOreMinor).toBe(8_800);
+    expect(intake.topAttentionRow?.refinePremiumPerOreMinor).toBe(1_800);
+    expect(intake.topAttentionRow?.worksQuoteCommand).toBe("+works/quote metals");
+    expect(intake.checkVendorsCommand).toBe("+market/vendors");
+
+    // 2. Space Hull Ordnance & Defensive Screen Readiness Planner
+    const drayOrd = buildSpaceOrdnanceReadinessAdvisor(trade);
+    expect(drayOrd.fitId).toBe("dray_p");
+    expect(drayOrd.pdcRoundsCap).toBe(4_000);
+    expect(drayOrd.screenStopsLoneSalvoDefault).toBe(false);
+    expect(drayOrd.status).toBe("restock_needed");
+    expect(drayOrd.lines.length).toBe(1);
+    expect(drayOrd.lines[0]!.goodSlug).toBe("pd_box");
+    expect(drayOrd.lines[0]!.missingUnits).toBe(5);
+    expect(drayOrd.missingReloadBuyCostMinor).toBe(125_000); // 5 * 25,000
+    expect(drayOrd.lines[0]!.worksBatchInputMinor).toBe(55_000); // 40k + 5k + 10k
+    expect(drayOrd.lines[0]!.worksBatchMarketValueMinor).toBe(600_000); // 24 * 25k
+    expect(drayOrd.lines[0]!.worksBatchSavingsMinor).toBe(545_000);
+    expect(drayOrd.topBuyPreviewCommand).toBe("+market/buy pd_box 5");
+    expect(drayOrd.topCraftQuoteCommand).toBe("+works/quote pd_box");
+
+    // Corvette fit checks all 3 munitions (12 pd_box, 24 spinal_round, 8 torpedo) + warship screen
+    const corvOrd = buildSpaceOrdnanceReadinessAdvisor(trade, "corvette");
+    expect(corvOrd.fitId).toBe("corvette");
+    expect(corvOrd.screenStopsLoneSalvoDefault).toBe(true);
+    expect(corvOrd.lines.length).toBe(3);
+    // Full reload: 12*25k (300k) + 24*60k (1,440k) + 8*400k (3,200k) = 4,940,000
+    expect(corvOrd.fullReloadBuyCostMinor).toBe(4_940_000);
+    // Highest missing buy cost is torpedo (8 * 400k = 3,200k)
+    expect(corvOrd.topBuyPreviewCommand).toBe("+market/buy torpedo 8");
+    expect(corvOrd.topCraftQuoteCommand).toBe("+works/quote torpedo");
   });
 });
