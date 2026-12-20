@@ -17299,3 +17299,559 @@ export function buildSalvagePortfolioAdvisor(
     refreshForSaleCommand: "+salvage/forsale",
   };
 }
+
+// ── Wave PA: Multi-Port 3-Leg Triangle Trade Loop Finder & 24-Week Price History Mean-Reversion Advisor ──
+
+export interface TriangleTradeLoopRow {
+  id: string;
+  originPortId: string;
+  originPortName: string;
+  portBId: string;
+  portBName: string;
+  portCId: string;
+  portCName: string;
+  routeLabel: string;
+  leg1: RoundTripCircuitLeg;
+  leg2: RoundTripCircuitLeg | null;
+  leg3: RoundTripCircuitLeg | null;
+  loadedLegsCount: number;
+  totalIcDays: number;
+  estPropellantTonnes: number;
+  estProvisionsCrewDays: number;
+  operatingCostMinor: number;
+  grossLoopProfitMinor: number;
+  coopSharePermille: number;
+  coopShareDeductionMinor: number;
+  netTakeHomeMinor: number;
+  netMinorPerIcDay: number;
+  leg1QuoteCommand: string | null;
+  leg1PlotCommand: string | null;
+  leg1CorridorRulesCommand: string | null;
+}
+
+interface PortAskQuoteEntry {
+  askMinor: number;
+  askQty: number;
+  listingId: number | null;
+  label: string;
+  portName: string;
+}
+
+interface PortBidQuoteEntry {
+  bidMinor: number;
+  bidQty: number;
+  portName: string;
+}
+
+function pickBestTriangleLeg(
+  fromPortId: string,
+  fromPortName: string,
+  toPortId: string,
+  toPortName: string,
+  asksByPort: Map<string, Map<string, PortAskQuoteEntry>>,
+  bidsByPort: Map<string, Map<string, PortBidQuoteEntry>>,
+  massTonnes: number,
+  volLiters: number,
+  creditsMinor: number,
+): RoundTripCircuitLeg | null {
+  const fromAsks = asksByPort.get(fromPortId);
+  const toBids = bidsByPort.get(toPortId);
+  if (!fromAsks || !toBids) return null;
+
+  let best: RoundTripCircuitLeg | null = null;
+  for (const [slug, ask] of fromAsks.entries()) {
+    if (slug === "propellant" || slug === "provisions") continue;
+    const bid = toBids.get(slug);
+    if (!bid || bid.bidMinor <= ask.askMinor) continue;
+    const unitMargin = bid.bidMinor - ask.askMinor;
+    const bookCap = Math.min(ask.askQty, bid.bidQty > 0 ? bid.bidQty : ask.askQty);
+    const { qty, reason, volL } = clampLegQuantity(
+      slug,
+      ask.askMinor,
+      bookCap,
+      massTonnes,
+      volLiters,
+      creditsMinor,
+    );
+    const legGrossProfitMinor = unitMargin * qty;
+    if (!best || legGrossProfitMinor > best.legGrossProfitMinor) {
+      best = {
+        goodId: slug,
+        itemLabel: ask.label,
+        buyPortName: fromPortName,
+        sellPortName: toPortName,
+        buyUnitMinor: ask.askMinor,
+        sellUnitMinor: bid.bidMinor,
+        unitMarginMinor: unitMargin,
+        recommendedQty: qty,
+        limitReason: reason,
+        volumePerUnitL: volL,
+        legGrossProfitMinor,
+        buyListingId: ask.listingId,
+        marketQuoteCommand: ask.listingId !== null ? `+market/quote ${ask.listingId}=${qty}` : null,
+      };
+    }
+  }
+  return best;
+}
+
+export function buildTriangleTradeLoopPlan(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  coop?: ParsedCoopStatement | null,
+  crewCount = 1,
+  maxRows = 4,
+): TriangleTradeLoopRow[] {
+  if (!trade?.marketBulletins?.byGood) return [];
+  const originHub = normalizeCorridorHubId(trade.venueId || trade.portName) || "ceres";
+  const originPortName = trade.portName?.trim() || PREFLIGHT_DEST_LABELS[originHub] || originHub;
+  const creditsMinor = Math.max(0, Math.trunc(trade.creditsMinor ?? 0));
+  const safeCrew = Math.max(1, Math.min(16, Math.trunc(crewCount || 1)));
+
+  const freeKg = Math.max(
+    1_000,
+    Math.trunc((trade.stowage?.cargoMaxKg ?? 100_000) - (trade.stowage?.cargoKg ?? 0)),
+  );
+  const freeMassTonnes = Math.max(1, Math.floor(freeKg / 1_000));
+  const freeVolumeLiters = Math.max(
+    1_000,
+    Math.trunc((trade.stowage?.cargoMaxL ?? 120_000) - (trade.stowage?.cargoL ?? 0)),
+  );
+  const fullMassTonnes = Math.max(1, Math.floor((trade.stowage?.cargoMaxKg ?? 100_000) / 1_000));
+  const fullVolumeLiters = Math.max(1_000, Math.trunc(trade.stowage?.cargoMaxL ?? 120_000));
+
+  const propAskUnit = lowestLocalAskForGood(trade, "propellant") ?? DEFAULT_PROPELLANT_UNIT_MINOR;
+  const provAskUnit = lowestLocalAskForGood(trade, "provisions") ?? DEFAULT_PROVISIONS_UNIT_MINOR;
+  const activeSharePermille =
+    coop && coop.hasStatement && coop.charterStatus === "in_force" && coop.sharePermille > 0
+      ? coop.sharePermille
+      : 0;
+
+  const asksByPort = new Map<string, Map<string, PortAskQuoteEntry>>();
+  const bidsByPort = new Map<string, Map<string, PortBidQuoteEntry>>();
+  const portNames = new Map<string, string>();
+  portNames.set(originHub, originPortName);
+
+  const setAsk = (portId: string, slug: string, entry: PortAskQuoteEntry): void => {
+    let m = asksByPort.get(portId);
+    if (!m) {
+      m = new Map();
+      asksByPort.set(portId, m);
+    }
+    const prev = m.get(slug);
+    if (!prev || entry.askMinor < prev.askMinor || (entry.askMinor === prev.askMinor && entry.listingId !== null && prev.listingId === null)) {
+      m.set(slug, entry);
+    }
+  };
+  const setBid = (portId: string, slug: string, entry: PortBidQuoteEntry): void => {
+    let m = bidsByPort.get(portId);
+    if (!m) {
+      m = new Map();
+      bidsByPort.set(portId, m);
+    }
+    const prev = m.get(slug);
+    if (!prev || entry.bidMinor > prev.bidMinor) {
+      m.set(slug, entry);
+    }
+  };
+
+  for (const row of trade.asks ?? []) {
+    if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
+    const slug = normalizeGoodSlug(row.goodId || row.itemName);
+    if (!slug) continue;
+    setAsk(originHub, slug, {
+      askMinor: Math.trunc(row.unitPriceMinor),
+      askQty: Math.trunc(row.quantity),
+      listingId: typeof row.listingId === "number" && row.listingId > 0 ? Math.trunc(row.listingId) : null,
+      label: row.itemName?.trim() || slug.replace(/_/g, " "),
+      portName: originPortName,
+    });
+  }
+  for (const row of trade.bids ?? []) {
+    if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0 || row.funded === false) continue;
+    const slug = normalizeGoodSlug(row.goodId || row.itemName);
+    if (!slug) continue;
+    setBid(originHub, slug, {
+      bidMinor: Math.trunc(row.unitPriceMinor),
+      bidQty: Math.trunc(row.quantity),
+      portName: originPortName,
+    });
+  }
+
+  for (const [rawGood, quotes] of Object.entries(trade.marketBulletins.byGood)) {
+    const slug = normalizeGoodSlug(rawGood);
+    if (!slug || !Array.isArray(quotes)) continue;
+    const label = slug.replace(/_/g, " ");
+    for (const q of quotes) {
+      if (!q) continue;
+      const pHub = q.isCurrentPort
+        ? originHub
+        : normalizeCorridorHubId(q.portId || q.venue || q.portName);
+      if (!pHub) continue;
+      const pName = q.portName?.trim() || PREFLIGHT_DEST_LABELS[pHub] || pHub;
+      if (!portNames.has(pHub)) portNames.set(pHub, pName);
+      if (q.bestAskMinor !== null && q.bestAskMinor !== undefined && q.bestAskMinor > 0) {
+        setAsk(pHub, slug, {
+          askMinor: Math.trunc(q.bestAskMinor),
+          askQty: Math.max(1, Math.trunc(q.askQty ?? 50)),
+          listingId: null,
+          label,
+          portName: pName,
+        });
+      }
+      if (q.bestBidMinor !== null && q.bestBidMinor !== undefined && q.bestBidMinor > 0) {
+        setBid(pHub, slug, {
+          bidMinor: Math.trunc(q.bestBidMinor),
+          bidQty: Math.max(1, Math.trunc(q.bidQty ?? 50)),
+          portName: pName,
+        });
+      }
+    }
+  }
+
+  const remoteHubs = [...portNames.keys()].filter((h) => h !== originHub);
+  const loops: TriangleTradeLoopRow[] = [];
+
+  for (let bi = 0; bi < remoteHubs.length; bi++) {
+    const portB = remoteHubs[bi]!;
+    const portBName = portNames.get(portB) ?? portB;
+    const leg1 = pickBestTriangleLeg(
+      originHub,
+      originPortName,
+      portB,
+      portBName,
+      asksByPort,
+      bidsByPort,
+      freeMassTonnes,
+      freeVolumeLiters,
+      creditsMinor,
+    );
+    if (!leg1) continue;
+
+    for (let ci = 0; ci < remoteHubs.length; ci++) {
+      if (ci === bi) continue;
+      const portC = remoteHubs[ci]!;
+      const portCName = portNames.get(portC) ?? portC;
+
+      const cashAfterLeg1 = creditsMinor > 0 ? creditsMinor + leg1.legGrossProfitMinor : 0;
+      const leg2 = pickBestTriangleLeg(
+        portB,
+        portBName,
+        portC,
+        portCName,
+        asksByPort,
+        bidsByPort,
+        fullMassTonnes,
+        fullVolumeLiters,
+        cashAfterLeg1,
+      );
+      const cashAfterLeg2 = creditsMinor > 0 ? cashAfterLeg1 + (leg2?.legGrossProfitMinor ?? 0) : 0;
+      const leg3 = pickBestTriangleLeg(
+        portC,
+        portCName,
+        originHub,
+        originPortName,
+        asksByPort,
+        bidsByPort,
+        fullMassTonnes,
+        fullVolumeLiters,
+        cashAfterLeg2,
+      );
+
+      const loadedLegsCount = 1 + (leg2 ? 1 : 0) + (leg3 ? 1 : 0);
+      if (loadedLegsCount < 2) continue;
+
+      const p1 = estimateRoundTripFlightProfile(originHub, portB);
+      const p2 = estimateRoundTripFlightProfile(portB, portC);
+      const p3 = estimateRoundTripFlightProfile(portC, originHub);
+      const totalIcDays =
+        Math.max(1, Math.round(p1.roundTripDays / 2)) +
+        Math.max(1, Math.round(p2.roundTripDays / 2)) +
+        Math.max(1, Math.round(p3.roundTripDays / 2));
+      const estPropellantTonnes =
+        Math.max(1, Math.round(p1.propTonnes / 2)) +
+        Math.max(1, Math.round(p2.propTonnes / 2)) +
+        Math.max(1, Math.round(p3.propTonnes / 2));
+      const estProvisionsCrewDays = totalIcDays * safeCrew;
+      const operatingCostMinor =
+        estPropellantTonnes * propAskUnit + estProvisionsCrewDays * provAskUnit;
+
+      const grossLoopProfitMinor =
+        leg1.legGrossProfitMinor +
+        (leg2?.legGrossProfitMinor ?? 0) +
+        (leg3?.legGrossProfitMinor ?? 0);
+      const coopShareDeductionMinor =
+        activeSharePermille > 0 && grossLoopProfitMinor > 0
+          ? Math.round((grossLoopProfitMinor * activeSharePermille) / 1_000)
+          : 0;
+      const netTakeHomeMinor =
+        grossLoopProfitMinor - operatingCostMinor - coopShareDeductionMinor;
+      const netMinorPerIcDay = Math.round(netTakeHomeMinor / Math.max(1, totalIcDays));
+
+      const risk1 = resolveCorridorRisk(originHub, portB);
+      loops.push({
+        id: `${originHub}_${portB}_${portC}`,
+        originPortId: originHub,
+        originPortName,
+        portBId: portB,
+        portBName,
+        portCId: portC,
+        portCName,
+        routeLabel: `${originPortName} -> ${portBName} -> ${portCName} -> ${originPortName}`,
+        leg1,
+        leg2,
+        leg3,
+        loadedLegsCount,
+        totalIcDays,
+        estPropellantTonnes,
+        estProvisionsCrewDays,
+        operatingCostMinor,
+        grossLoopProfitMinor,
+        coopSharePermille: activeSharePermille,
+        coopShareDeductionMinor,
+        netTakeHomeMinor,
+        netMinorPerIcDay,
+        leg1QuoteCommand: leg1.marketQuoteCommand,
+        leg1PlotCommand: CORRIDOR_VENUE_WORD_SET.has(portB) ? `+ship/plan ${portB}` : null,
+        leg1CorridorRulesCommand: risk1.corridorId ? `@corridor/rules ${risk1.corridorId}` : null,
+      });
+    }
+  }
+
+  loops.sort((a, b) => {
+    if (b.netMinorPerIcDay !== a.netMinorPerIcDay) return b.netMinorPerIcDay - a.netMinorPerIcDay;
+    return b.netTakeHomeMinor - a.netTakeHomeMinor;
+  });
+  return loops.slice(0, Math.max(1, maxRows));
+}
+
+export type HistorySignalVerdict = "buy_dip" | "sell_peak" | "fair_band" | "no_history";
+
+export interface HistoryQuickScanGood {
+  goodId: string;
+  label: string;
+  historyCommand: string;
+}
+
+export interface HistoryPriceSignalPlan {
+  hasHistory: boolean;
+  goodId: string | null;
+  goodLabel: string;
+  sampledWeeks: number;
+  askAvgMinor: number | null;
+  bidAvgMinor: number | null;
+  liveAskMinor: number | null;
+  liveBidMinor: number | null;
+  liveAskVsAvgPct: number | null;
+  liveBidVsAvgPct: number | null;
+  askBandPositionPct: number | null;
+  stowedQty: number;
+  verdict: HistorySignalVerdict;
+  verdictLabel: string;
+  advisoryNote: string;
+  recommendedBuyQty: number;
+  buyDipQuoteCommand: string | null;
+  recommendedSellQty: number;
+  sellPeakCommand: string | null;
+  depthCommand: string | null;
+  refreshHistoryCommand: string | null;
+  quickScanGoods: HistoryQuickScanGood[];
+}
+
+export function buildHistoryPriceSignalAdvisor(
+  history: ParsedPriceHistory | null | undefined,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): HistoryPriceSignalPlan {
+  const quickScanGoods: HistoryQuickScanGood[] = [];
+  const seenScan = new Set<string>();
+  const addScan = (slug: string, label: string): void => {
+    if (!slug || seenScan.has(slug) || slug === "propellant" || slug === "provisions") return;
+    seenScan.add(slug);
+    quickScanGoods.push({
+      goodId: slug,
+      label: label || slug.replace(/_/g, " "),
+      historyCommand: `+market/history tacsim:${slug}`,
+    });
+  };
+  for (const row of trade?.asks ?? []) {
+    if (quickScanGoods.length >= 4) break;
+    const slug = normalizeGoodSlug(row.goodId || row.itemName);
+    addScan(slug, row.itemName?.trim() || slug.replace(/_/g, " "));
+  }
+  for (const slug of ["metals", "volatiles", "structural_alloys", "industrial_parts"]) {
+    if (quickScanGoods.length >= 4) break;
+    addScan(slug, slug.replace(/_/g, " "));
+  }
+
+  const rows = history?.rowsNewestFirst ?? [];
+  const hasHistory = Boolean(history?.goodLabel && rows.length >= 2);
+  if (!hasHistory || !history?.goodLabel) {
+    return {
+      hasHistory: false,
+      goodId: null,
+      goodLabel: "No History Loaded",
+      sampledWeeks: rows.length,
+      askAvgMinor: null,
+      bidAvgMinor: null,
+      liveAskMinor: null,
+      liveBidMinor: null,
+      liveAskVsAvgPct: null,
+      liveBidVsAvgPct: null,
+      askBandPositionPct: null,
+      stowedQty: 0,
+      verdict: "no_history",
+      verdictLabel: "Load History",
+      advisoryNote: "Pick a commodity below to compare live local prices against its 24-week house average.",
+      recommendedBuyQty: 0,
+      buyDipQuoteCommand: null,
+      recommendedSellQty: 0,
+      sellPeakCommand: null,
+      depthCommand: null,
+      refreshHistoryCommand: quickScanGoods[0]?.historyCommand ?? "+market/history tacsim:metals",
+      quickScanGoods,
+    };
+  }
+
+  const goodLabel = history.goodLabel.trim();
+  const goodId = normalizeGoodSlug(goodLabel);
+  const stowed = collectStowedQuantities(trade);
+  const stowedQty = stowed.get(goodId) ?? 0;
+
+  let liveAskMinor: number | null = null;
+  let liveAskListingId: number | null = null;
+  let liveAskQty = 0;
+  for (const row of trade?.asks ?? []) {
+    if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
+    if (normalizeGoodSlug(row.goodId || row.itemName) !== goodId) continue;
+    if (liveAskMinor === null || row.unitPriceMinor < liveAskMinor) {
+      liveAskMinor = Math.trunc(row.unitPriceMinor);
+      liveAskListingId = typeof row.listingId === "number" && row.listingId > 0 ? Math.trunc(row.listingId) : null;
+      liveAskQty = Math.trunc(row.quantity);
+    }
+  }
+
+  let liveBidMinor: number | null = null;
+  let liveBidListingId: number | null = null;
+  let liveBidQty = 0;
+  for (const row of trade?.bids ?? []) {
+    if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0 || row.funded === false) continue;
+    if (normalizeGoodSlug(row.goodId || row.itemName) !== goodId) continue;
+    if (liveBidMinor === null || row.unitPriceMinor > liveBidMinor) {
+      liveBidMinor = Math.trunc(row.unitPriceMinor);
+      liveBidListingId = typeof row.listingId === "number" && row.listingId > 0 ? Math.trunc(row.listingId) : null;
+      liveBidQty = Math.trunc(row.quantity);
+    }
+  }
+
+  const askAvgMinor =
+    history.askAvgMajor !== null && history.askAvgMajor > 0
+      ? Math.round(history.askAvgMajor * 100)
+      : null;
+  const bidAvgMinor =
+    history.bidAvgMajor !== null && history.bidAvgMajor > 0
+      ? Math.round(history.bidAvgMajor * 100)
+      : null;
+
+  const refAskMinor =
+    liveAskMinor ??
+    (rows[0]?.askMajor !== null && rows[0]?.askMajor !== undefined
+      ? Math.round(rows[0].askMajor * 100)
+      : null);
+  const refBidMinor =
+    liveBidMinor ??
+    (rows[0]?.bidMajor !== null && rows[0]?.bidMajor !== undefined
+      ? Math.round(rows[0].bidMajor * 100)
+      : null);
+
+  const liveAskVsAvgPct =
+    refAskMinor !== null && askAvgMinor !== null && askAvgMinor > 0
+      ? Math.round(((refAskMinor - askAvgMinor) * 100) / askAvgMinor)
+      : null;
+  const liveBidVsAvgPct =
+    refBidMinor !== null && bidAvgMinor !== null && bidAvgMinor > 0
+      ? Math.round(((refBidMinor - bidAvgMinor) * 100) / bidAvgMinor)
+      : null;
+
+  const validAsks = rows.map((r) => r.askMajor).filter((v): v is number => v !== null);
+  let askBandPositionPct: number | null = null;
+  if (validAsks.length >= 2 && refAskMinor !== null) {
+    const minAsk = Math.min(...validAsks) * 100;
+    const maxAsk = Math.max(...validAsks) * 100;
+    if (maxAsk > minAsk) {
+      askBandPositionPct = Math.max(0, Math.min(100, Math.round(((refAskMinor - minAsk) * 100) / (maxAsk - minAsk))));
+    } else {
+      askBandPositionPct = 50;
+    }
+  }
+
+  const freeMassT = Math.max(
+    1,
+    Math.floor(Math.max(1_000, Math.trunc((trade?.stowage?.cargoMaxKg ?? 100_000) - (trade?.stowage?.cargoKg ?? 0))) / 1_000),
+  );
+  const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const affordableBuy =
+    liveAskMinor !== null && liveAskMinor > 0 && creditsMinor > 0
+      ? Math.floor(creditsMinor / liveAskMinor)
+      : liveAskQty;
+  const recommendedBuyQty =
+    liveAskListingId !== null && liveAskQty > 0
+      ? Math.max(1, Math.min(10, liveAskQty, freeMassT, Math.max(1, affordableBuy)))
+      : 0;
+  const recommendedSellQty =
+    liveBidListingId !== null && liveBidQty > 0 && stowedQty > 0
+      ? Math.min(stowedQty, liveBidQty)
+      : 0;
+
+  const isBuyDip = liveAskVsAvgPct !== null && liveAskVsAvgPct <= -10;
+  const isSellPeak = liveBidVsAvgPct !== null && liveBidVsAvgPct >= 10;
+
+  let verdict: HistorySignalVerdict = "fair_band";
+  let verdictLabel = "Fair Band";
+  let advisoryNote = `${goodLabel} is trading within ±10% of its ${rows.length}w house average.`;
+
+  if (isSellPeak && (stowedQty > 0 || !isBuyDip || Math.abs(liveBidVsAvgPct!) > Math.abs(liveAskVsAvgPct!))) {
+    verdict = "sell_peak";
+    verdictLabel = `Sell Peak (+${liveBidVsAvgPct}%)`;
+    advisoryNote =
+      recommendedSellQty > 0
+        ? `Live bid sits +${liveBidVsAvgPct}% above ${rows.length}w avg — strong window to offload ${recommendedSellQty} stowed unit(s).`
+        : `Live bid sits +${liveBidVsAvgPct}% above ${rows.length}w avg — bring stock here to lock in elevated bids.`;
+  } else if (isBuyDip) {
+    verdict = "buy_dip";
+    verdictLabel = `Buy Dip (${liveAskVsAvgPct}%)`;
+    advisoryNote =
+      recommendedBuyQty > 0
+        ? `Live ask sits ${liveAskVsAvgPct}% below ${rows.length}w avg — accumulate up to ${recommendedBuyQty} unit(s) for mean reversion.`
+        : `Ask sits ${liveAskVsAvgPct}% below ${rows.length}w avg — check local depth to accumulate cheaply.`;
+  }
+
+  return {
+    hasHistory: true,
+    goodId,
+    goodLabel,
+    sampledWeeks: rows.length,
+    askAvgMinor,
+    bidAvgMinor,
+    liveAskMinor,
+    liveBidMinor,
+    liveAskVsAvgPct,
+    liveBidVsAvgPct,
+    askBandPositionPct,
+    stowedQty,
+    verdict,
+    verdictLabel,
+    advisoryNote,
+    recommendedBuyQty,
+    buyDipQuoteCommand:
+      liveAskListingId !== null && recommendedBuyQty > 0
+        ? `+market/quote ${liveAskListingId}=${recommendedBuyQty}`
+        : null,
+    recommendedSellQty,
+    sellPeakCommand:
+      liveBidListingId !== null && recommendedSellQty > 0
+        ? `+market/sell ${liveBidListingId}=${recommendedSellQty}`
+        : null,
+    depthCommand: `+market/depth tacsim:${goodId}`,
+    refreshHistoryCommand: `+market/history tacsim:${goodId}`,
+    quickScanGoods,
+  };
+}
