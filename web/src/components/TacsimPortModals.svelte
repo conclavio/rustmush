@@ -271,6 +271,7 @@
     buildBayRefitPartsPlan,
     buildBayStripVsRepairPlan,
     buildBayTriagePlan,
+    buildBidVsAskNetProceedsAdvisor,
     buildCargoLiquidationPlan,
     buildCarrierJourneyAdvisor,
     buildClaimWorkFloorReserveAdvisor,
@@ -305,6 +306,7 @@
     buildRefitCashflowSequencer,
     buildRelayManufacturingAdvisor,
     buildRigBatteryEndurancePlanner,
+    buildRigLeaseVsBuildAdvisor,
     buildRoundTripCircuitPlan,
     buildSalvagePortfolioAdvisor,
     buildSupplyChainBottleneckAdvisor,
@@ -2657,6 +2659,12 @@
   );
   const liveRelayManufacturing = $derived(
     buildRelayManufacturingAdvisor(app.tacsim.trade),
+  );
+  const liveRigLeaseVsBuild = $derived(
+    buildRigLeaseVsBuildAdvisor(app.tacsim.trade),
+  );
+  const liveBidVsAskProceeds = $derived(
+    buildBidVsAskNetProceedsAdvisor(app.tacsim.trade, parsedCoopStatement),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12262,6 +12270,55 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRelayManufacturing.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Rig Lease vs Shipyard Build Break-Even</h4>
+                  <div class="act-row">
+                    {#if liveRigLeaseVsBuild.prospectorRow}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveRigLeaseVsBuild.prospectorRow!.leasePreviewCommand)}>
+                        Preview Lease
+                      </button>
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveRigLeaseVsBuild.prospectorRow!.yardQuoteCommand)}>
+                        Quote Build
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="rig lease vs shipyard build break even advisor">
+                  <div class="order-card-head">
+                    <strong>Rig CapEx vs Lease</strong>
+                    <span class="badge" data-tone={liveRigLeaseVsBuild.status === "build_beats_lease" ? "ok" : "neutral"}>
+                      {liveRigLeaseVsBuild.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRigLeaseVsBuild.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Instant Bid vs Personal Ask Break-Even (5% Fee + Co-op)</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBidVsAskProceeds.checkMineCommand)}>
+                      My Listings
+                    </button>
+                    {#if liveBidVsAskProceeds.topPostAskRow}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveBidVsAskProceeds.topPostAskRow!.depthCommand)}>
+                        Depth ({liveBidVsAskProceeds.topPostAskRow.goodSlug})
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="instant bid vs personal ask net proceeds calculator">
+                  <div class="order-card-head">
+                    <strong>Sale Execution</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveBidVsAskProceeds.status === "post_ask_edge" ? "ok" : liveBidVsAskProceeds.status === "hit_bids" ? "warn" : "neutral"}
+                    >
+                      {liveBidVsAskProceeds.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBidVsAskProceeds.advisoryNote}</p>
                 </div>
               </section>
             {/if}

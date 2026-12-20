@@ -18638,6 +18638,300 @@ namespace TacSim.UI
                 AdvisoryNote = note
             };
         }
+
+        // ── Wave PO: Rig Lease vs Shipyard Build Break-Even Advisor & Instant Bid vs Personal Ask Net Proceeds Calculator ──
+
+        private static readonly (string HullId, string Label, string LeaseWord, long LeaseFeeMinor, long DepositMinor, int AlloysQty, int PartsQty)[] LeasableRigSpecs =
+        {
+            ("tv_prospector", "Prospector rig", "", 140000L, 500000L, 5, 2),
+            ("tv_tender", "Tender rig", "tender", 180000L, 700000L, 6, 2),
+            ("tv_wrecker", "Wrecker rig", "wrecker", 220000L, 900000L, 9, 3),
+            ("tv_escort", "Escort rig", "escort", 250000L, 1500000L, 3, 1)
+        };
+
+        public static RigLeaseVsBuildPlan BuildRigLeaseVsBuildAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RigLeaseVsBuildPlan
+            {
+                CashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L
+            };
+            long alloysPrice = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
+            long partsPrice = ResolveGoodAskMinorWithRef(trade, "industrial_parts");
+            long metalOrePrice = ResolveGoodAskMinorWithRef(trade, "metal_ore");
+            long carbonOrePrice = ResolveGoodAskMinorWithRef(trade, "carbon_ore");
+
+            RigLeaseVsBuildRow bestWin = null;
+            RigLeaseVsBuildRow prosp = null;
+
+            for (int i = 0; i < LeasableRigSpecs.Length; i++)
+            {
+                var sp = LeasableRigSpecs[i];
+                long upfront = sp.LeaseFeeMinor + sp.DepositMinor;
+                long finishedBom = sp.AlloysQty * alloysPrice + sp.PartsQty * partsPrice;
+                int fitBatches = (sp.PartsQty + 4) / 5;
+                int alloyBatches = (sp.AlloysQty + fitBatches * 5 + 3) / 4;
+                int metalsBatches = (alloyBatches * 5 + 3) / 4;
+                long rawSmelt = metalsBatches * 10L * metalOrePrice + fitBatches * carbonOrePrice;
+
+                int beFinished = Math.Max(1, (int)((finishedBom + sp.LeaseFeeMinor - 1L) / Math.Max(1L, sp.LeaseFeeMinor)));
+                int beRaw = Math.Max(1, (int)((rawSmelt + sp.LeaseFeeMinor - 1L) / Math.Max(1L, sp.LeaseFeeMinor)));
+                long cashSaved = upfront - finishedBom;
+
+                string verdict = "lease_faster";
+                string verdictLabel = $"Lease ({beFinished} terms BE)";
+                if (finishedBom < upfront)
+                {
+                    verdict = "build_cheaper_upfront";
+                    verdictLabel = $"Build Saves {FormatMinorCreditsCompact(cashSaved)} Cash";
+                }
+                else if (rawSmelt < upfront)
+                {
+                    verdict = "build_smelt_wins";
+                    verdictLabel = $"Smelt ({beRaw} term BE)";
+                }
+
+                var row = new RigLeaseVsBuildRow
+                {
+                    HullId = sp.HullId,
+                    Label = sp.Label,
+                    LeaseFeeMinor = sp.LeaseFeeMinor,
+                    DepositMinor = sp.DepositMinor,
+                    LeaseUpfrontCashMinor = upfront,
+                    BuildFinishedBomMinor = finishedBom,
+                    BuildRawOreSmeltMinor = rawSmelt,
+                    BreakEvenTermsFinished = beFinished,
+                    BreakEvenTermsRawSmelt = beRaw,
+                    UpfrontCashSavedByBuildingMinor = cashSaved,
+                    Verdict = verdict,
+                    VerdictLabel = verdictLabel,
+                    LeasePreviewCommand = string.IsNullOrEmpty(sp.LeaseWord) ? "+tv/lease" : $"+tv/lease {sp.LeaseWord}",
+                    YardQuoteCommand = $"+yard/quote {sp.HullId}"
+                };
+                plan.Rows.Add(row);
+                if (bestWin == null || row.UpfrontCashSavedByBuildingMinor > bestWin.UpfrontCashSavedByBuildingMinor) bestWin = row;
+                if (sp.HullId == "tv_prospector") prosp = row;
+            }
+
+            plan.BestBuildWin = bestWin;
+            plan.ProspectorRow = prosp;
+            bool buildBeats = bestWin != null && bestWin.UpfrontCashSavedByBuildingMinor > 0L;
+            plan.Status = buildBeats ? "build_beats_lease" : "lease_competitive";
+            plan.StatusLabel = (buildBeats && prosp != null)
+                ? $"Build Frees {FormatMinorCreditsCompact(prosp.UpfrontCashSavedByBuildingMinor)} Dep"
+                : "Lease Competitive";
+            plan.AdvisoryNote = (buildBeats && prosp != null && bestWin != null)
+                ? $"Building a {prosp.Label} ({FormatMinorCreditsCompact(prosp.BuildFinishedBomMinor)} BOM) takes less cash than leasing ({FormatMinorCreditsCompact(prosp.LeaseUpfrontCashMinor)} incl. 5,000cr deposit; {prosp.BreakEvenTermsFinished}-term fee payback); {bestWin.Label} frees {FormatMinorCreditsCompact(bestWin.UpfrontCashSavedByBuildingMinor)}."
+                : "Leasing preserves upfront cash over buying finished BOM at current exchange prices.";
+            return plan;
+        }
+
+        public const long MarketListingFeePermille = 10L;
+        public const long MarketSaleCutPermille = 30L;
+        public const long MarketLevyPermille = 10L;
+
+        private static long CalcNetBidProceedsMinor(long unitBidMinor, int qty, long refMinor, int coopSharePermille)
+        {
+            long gross = unitBidMinor * qty;
+            if (coopSharePermille <= 0 || unitBidMinor <= refMinor) return gross;
+            long marginTotal = (unitBidMinor - refMinor) * qty;
+            long share = (marginTotal * coopSharePermille) / 1000L;
+            return Math.Max(0L, gross - share);
+        }
+
+        private static long CalcNetPersonalAskProceedsMinor(long unitAskMinor, int qty, long refMinor, int coopSharePermille)
+        {
+            long gross = unitAskMinor * qty;
+            long listingFee = (gross * MarketListingFeePermille) / 1000L;
+            long saleCut = (gross * MarketSaleCutPermille) / 1000L;
+            long levy = (gross * MarketLevyPermille) / 1000L;
+            long coopShare = (coopSharePermille > 0 && unitAskMinor > refMinor)
+                ? ((unitAskMinor - refMinor) * qty * coopSharePermille) / 1000L
+                : 0L;
+            return Math.Max(0L, gross - listingFee - saleCut - levy - coopShare);
+        }
+
+        private static long SolveBreakEvenAskUnitMinor(long targetNetTotalMinor, int qty, long refMinor, int coopSharePermille)
+        {
+            if (targetNetTotalMinor <= 0L || qty <= 0) return 100L;
+            long lo = Math.Max(1L, targetNetTotalMinor / qty);
+            long hi = Math.Max(lo + 100L, ((targetNetTotalMinor * 2L) / qty) + 1000L);
+            while (CalcNetPersonalAskProceedsMinor(hi, qty, refMinor, coopSharePermille) < targetNetTotalMinor && hi < 1000000000L)
+                hi *= 2L;
+            while (lo < hi)
+            {
+                long mid = lo + ((hi - lo) / 2L);
+                if (CalcNetPersonalAskProceedsMinor(mid, qty, refMinor, coopSharePermille) >= targetNetTotalMinor)
+                    hi = mid;
+                else
+                    lo = mid + 1L;
+            }
+            return lo;
+        }
+
+        public static BidVsAskNetProceedsPlan BuildBidVsAskNetProceedsAdvisor(
+            TacSimTradeAndShipState trade,
+            ParsedCoopStatement coopStatement = null)
+        {
+            int sharePermille = (coopStatement != null && coopStatement.HasStatement &&
+                                 string.Equals(coopStatement.CharterStatus, "in_force", StringComparison.OrdinalIgnoreCase) &&
+                                 coopStatement.SharePermille > 0)
+                ? coopStatement.SharePermille
+                : 0;
+            var plan = new BidVsAskNetProceedsPlan { CoopSharePermille = sharePermille };
+
+            var held = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (!string.IsNullOrEmpty(s) && s != "propellant" && s != "provisions" && c.Quantity > 0)
+                        held[s] = held.TryGetValue(s, out int p) ? p + c.Quantity : c.Quantity;
+                }
+            }
+            if (trade?.PortLockerItems != null)
+            {
+                for (int i = 0; i < trade.PortLockerItems.Count; i++)
+                {
+                    var c = trade.PortLockerItems[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (!string.IsNullOrEmpty(s) && s != "propellant" && s != "provisions" && c.Quantity > 0)
+                        held[s] = held.TryGetValue(s, out int p) ? p + c.Quantity : c.Quantity;
+                }
+            }
+
+            var localBidMap = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            var localAskMap = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var l = trade.Listings[i];
+                    if (l.UnitPriceMinor <= 0L) continue;
+                    string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (string.IsNullOrEmpty(s)) continue;
+                    if (l.IsWantedBid && l.IsFunded)
+                    {
+                        if (!localBidMap.TryGetValue(s, out long pb) || l.UnitPriceMinor > pb) localBidMap[s] = l.UnitPriceMinor;
+                    }
+                    else if (!l.IsWantedBid && l.Quantity > 0)
+                    {
+                        if (!localAskMap.TryGetValue(s, out long pa) || l.UnitPriceMinor < pa) localAskMap[s] = l.UnitPriceMinor;
+                    }
+                }
+            }
+
+            int postWins = 0;
+            int hitBids = 0;
+            long totalExtra = 0L;
+
+            foreach (var kv in held)
+            {
+                string slug = kv.Key;
+                int qty = kv.Value;
+                long? localBid = localBidMap.TryGetValue(slug, out long lb) ? (long?)lb : null;
+                long? localAsk = localAskMap.TryGetValue(slug, out long la) ? (long?)la : null;
+                long refMinor = WavePLGoodRefMinor.TryGetValue(slug, out long rv) ? rv : 10000L;
+                long? sugAsk = localAsk.HasValue ? (long?)Math.Max(100L, localAsk.Value - 100L) : null;
+
+                if (!localBid.HasValue)
+                {
+                    long netAsk = sugAsk.HasValue ? CalcNetPersonalAskProceedsMinor(sugAsk.Value, qty, refMinor, sharePermille) : 0L;
+                    plan.Rows.Add(new BidVsAskNetProceedsRow
+                    {
+                        GoodSlug = slug,
+                        Quantity = qty,
+                        LocalBidUnitMinor = null,
+                        LocalAskUnitMinor = localAsk,
+                        SuggestedAskUnitMinor = sugAsk,
+                        NetBidTotalMinor = 0L,
+                        BreakEvenAskUnitMinor = 0L,
+                        NetSuggestedAskTotalMinor = netAsk,
+                        ExtraNetFromAskMinor = netAsk,
+                        Decision = "no_bid_post_ask",
+                        DecisionLabel = "Post Ask (No Bid)",
+                        DepthCommand = $"+market/depth tacsim:{slug}"
+                    });
+                    continue;
+                }
+
+                long netBid = CalcNetBidProceedsMinor(localBid.Value, qty, refMinor, sharePermille);
+                long beAsk = SolveBreakEvenAskUnitMinor(netBid, qty, refMinor, sharePermille);
+                long netSug = sugAsk.HasValue ? CalcNetPersonalAskProceedsMinor(sugAsk.Value, qty, refMinor, sharePermille) : 0L;
+                long extra = sugAsk.HasValue ? netSug - netBid : 0L;
+
+                string dec = "hit_bid_now";
+                string decLbl = "Hit Bid Now";
+                if (sugAsk.HasValue && extra > 0L)
+                {
+                    dec = "post_ask_wins";
+                    decLbl = $"Post Ask (+{FormatMinorCreditsCompact(extra)})";
+                    postWins++;
+                    totalExtra += extra;
+                }
+                else
+                {
+                    hitBids++;
+                }
+
+                plan.Rows.Add(new BidVsAskNetProceedsRow
+                {
+                    GoodSlug = slug,
+                    Quantity = qty,
+                    LocalBidUnitMinor = localBid,
+                    LocalAskUnitMinor = localAsk,
+                    SuggestedAskUnitMinor = sugAsk,
+                    NetBidTotalMinor = netBid,
+                    BreakEvenAskUnitMinor = beAsk,
+                    NetSuggestedAskTotalMinor = netSug,
+                    ExtraNetFromAskMinor = extra,
+                    Decision = dec,
+                    DecisionLabel = decLbl,
+                    DepthCommand = $"+market/depth tacsim:{slug}"
+                });
+            }
+
+            plan.Rows.Sort((a, b) =>
+            {
+                int cmp = b.ExtraNetFromAskMinor.CompareTo(a.ExtraNetFromAskMinor);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.GoodSlug, b.GoodSlug);
+            });
+
+            BidVsAskNetProceedsRow topPost = null;
+            for (int i = 0; i < plan.Rows.Count; i++)
+                if (plan.Rows[i].Decision == "post_ask_wins") { topPost = plan.Rows[i]; break; }
+
+            plan.PostAskWinsCount = postWins;
+            plan.HitBidNowCount = hitBids;
+            plan.TotalExtraGainFromPostingMinor = totalExtra;
+            plan.TopPostAskRow = topPost;
+
+            if (plan.Rows.Count == 0)
+            {
+                plan.Status = "no_inventory";
+                plan.StatusLabel = "No Trade Cargo";
+                plan.AdvisoryNote = "Load hold or locker cargo to compare instant Bid proceeds vs 5%-fee Personal Ask break-even pricing.";
+            }
+            else if (topPost != null)
+            {
+                plan.Status = "post_ask_edge";
+                plan.StatusLabel = $"Post Ask (+{FormatMinorCreditsCompact(totalExtra)})";
+                string coopTxt = sharePermille > 0 ? $" + {sharePermille / 10}% Co-op share" : string.Empty;
+                plan.AdvisoryNote = $"{postWins} lot(s) beat instant bids after 5% exchange fees{coopTxt}: undercut {topPost.GoodSlug} @ {FormatMinorCreditsCompact(topPost.SuggestedAskUnitMinor.Value)} (BE {FormatMinorCreditsCompact(topPost.BreakEvenAskUnitMinor)}).";
+            }
+            else
+            {
+                plan.Status = "hit_bids";
+                plan.StatusLabel = $"Hit Bid ({hitBids} lot(s))";
+                plan.AdvisoryNote = "Local spreads are too tight to recover the 5% personal listing/cut/levy fee — sell into standing Bids immediately.";
+            }
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -21103,5 +21397,66 @@ namespace TacSim.UI
         public string ListFacilitiesCommand = "@facility/list";
         public string ListWorkOrdersCommand = "@wo/list";
         public string RelayBlankDepthCommand = "+market/depth tacsim:relay_blank";
+    }
+
+    // Wave PO: Rig Lease vs Shipyard Build Break-Even Advisor & Instant Bid vs Personal Ask Net Proceeds Calculator DTOs
+
+    public sealed class RigLeaseVsBuildRow
+    {
+        public string HullId = string.Empty;
+        public string Label = string.Empty;
+        public long LeaseFeeMinor;
+        public long DepositMinor;
+        public long LeaseUpfrontCashMinor;
+        public long BuildFinishedBomMinor;
+        public long BuildRawOreSmeltMinor;
+        public int BreakEvenTermsFinished;
+        public int BreakEvenTermsRawSmelt;
+        public long UpfrontCashSavedByBuildingMinor;
+        public string Verdict = string.Empty;
+        public string VerdictLabel = string.Empty;
+        public string LeasePreviewCommand = string.Empty;
+        public string YardQuoteCommand = string.Empty;
+    }
+
+    public sealed class RigLeaseVsBuildPlan
+    {
+        public List<RigLeaseVsBuildRow> Rows { get; } = new List<RigLeaseVsBuildRow>();
+        public RigLeaseVsBuildRow BestBuildWin;
+        public RigLeaseVsBuildRow ProspectorRow;
+        public long CashMinor;
+        public string Status = "build_beats_lease";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+    }
+
+    public sealed class BidVsAskNetProceedsRow
+    {
+        public string GoodSlug = string.Empty;
+        public int Quantity;
+        public long? LocalBidUnitMinor;
+        public long? LocalAskUnitMinor;
+        public long? SuggestedAskUnitMinor;
+        public long NetBidTotalMinor;
+        public long BreakEvenAskUnitMinor;
+        public long NetSuggestedAskTotalMinor;
+        public long ExtraNetFromAskMinor;
+        public string Decision = string.Empty;
+        public string DecisionLabel = string.Empty;
+        public string DepthCommand = string.Empty;
+    }
+
+    public sealed class BidVsAskNetProceedsPlan
+    {
+        public List<BidVsAskNetProceedsRow> Rows { get; } = new List<BidVsAskNetProceedsRow>();
+        public int CoopSharePermille;
+        public int PostAskWinsCount;
+        public int HitBidNowCount;
+        public long TotalExtraGainFromPostingMinor;
+        public BidVsAskNetProceedsRow TopPostAskRow;
+        public string Status = "no_inventory";
+        public string StatusLabel = "No Trade Cargo";
+        public string AdvisoryNote = string.Empty;
+        public string CheckMineCommand = "+market/mine";
     }
 }

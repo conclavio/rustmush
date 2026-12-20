@@ -195,6 +195,7 @@ import {
   analyzeRefiningMargins,
   buildActiveContractPortfolioAdvisor,
   buildBayTriagePlan,
+  buildBidVsAskNetProceedsAdvisor,
   buildCarrierJourneyAdvisor,
   buildClaimWorkFloorReserveAdvisor,
   buildCommoditySpreadMatrixAdvisor,
@@ -216,6 +217,7 @@ import {
   buildRefitCashflowSequencer,
   buildRelayManufacturingAdvisor,
   buildRigBatteryEndurancePlanner,
+  buildRigLeaseVsBuildAdvisor,
   buildSupplyChainBottleneckAdvisor,
   buildTreasuryLiquidityAdvisor,
   buildTriangleTradeLoopPlan,
@@ -4693,5 +4695,62 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rel.status).toBe("ready_to_craft");
     expect(rel.listFacilitiesCommand).toBe("@facility/list");
     expect(rel.relayBlankDepthCommand).toBe("+market/depth tacsim:relay_blank");
+  });
+
+  it("Wave PO: compares rig lease deposits vs build BOM and computes exact 5%-fee + Co-op Bid vs Personal Ask break-even", () => {
+    const trade = {
+      venueId: "ceres",
+      creditsMinor: 700_000,
+      stowage: {
+        cargoLines: [
+          { good: "metals", qty: 10 }, // wide spread: bid 200cr, ask 240cr -> undercut 239cr beats 5% fee!
+          { good: "volatiles", qty: 10 }, // tight spread: bid 100cr, ask 104cr -> undercut 103cr loses after 5% fee -> hit bid!
+        ],
+      },
+      asks: [
+        { listingId: 1, goodId: "structural_alloys", unitPriceMinor: 45_000, quantity: 20 },
+        { listingId: 2, goodId: "industrial_parts", unitPriceMinor: 52_000, quantity: 20 },
+        { listingId: 3, goodId: "metals", unitPriceMinor: 24_000, quantity: 50 },
+        { listingId: 4, goodId: "volatiles", unitPriceMinor: 10_400, quantity: 50 },
+      ],
+      bids: [
+        { listingId: 5, goodId: "metals", unitPriceMinor: 20_000, quantity: 50, funded: true },
+        { listingId: 6, goodId: "volatiles", unitPriceMinor: 10_000, quantity: 50, funded: true },
+      ],
+    };
+
+    const leaseVsBuild = buildRigLeaseVsBuildAdvisor(trade);
+    expect(leaseVsBuild.rows.length).toBe(4);
+    expect(leaseVsBuild.status).toBe("build_beats_lease");
+    // Prospector: lease 140k + 500k deposit = 640k vs BOM 5*45k + 2*52k = 329k -> frees 311k cash!
+    expect(leaseVsBuild.prospectorRow?.leaseUpfrontCashMinor).toBe(640_000);
+    expect(leaseVsBuild.prospectorRow?.buildFinishedBomMinor).toBe(329_000);
+    expect(leaseVsBuild.prospectorRow?.upfrontCashSavedByBuildingMinor).toBe(311_000);
+    expect(leaseVsBuild.prospectorRow?.leasePreviewCommand).toBe("+tv/lease");
+    expect(leaseVsBuild.prospectorRow?.yardQuoteCommand).toBe("+yard/quote tv_prospector");
+    // Escort: lease 250k + 1.5M = 1.75M vs BOM 3*45k + 1*52k = 187k -> frees 1,563k cash!
+    expect(leaseVsBuild.bestBuildWin?.hullId).toBe("tv_escort");
+    expect(leaseVsBuild.bestBuildWin?.breakEvenTermsFinished).toBe(1);
+
+    // Bid vs Personal Ask with active 25% Co-op charter (metals ref 200cr, volatiles ref 100cr):
+    const coop = parseCoopStatementLines([
+      "The Slack Water (FPC-D-04-01).",
+      "Charter: in force.",
+      "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr.",
+    ]);
+    const bva = buildBidVsAskNetProceedsAdvisor(trade, coop);
+    expect(bva.coopSharePermille).toBe(250);
+    expect(bva.status).toBe("post_ask_edge");
+    expect(bva.postAskWinsCount).toBe(1);
+    expect(bva.hitBidNowCount).toBe(1);
+    expect(bva.topPostAskRow?.goodSlug).toBe("metals");
+    // metals @ bid 20,000 (== ref) -> netBidTotal = 200,000.
+    // undercut ask 23,900: gross 239,000 - 5% fees (2390+7170+2390=11,950) - 25% Co-op margin on 39,000 (9,750) = 217,300 (+17,300 gain!)
+    expect(bva.topPostAskRow?.netBidTotalMinor).toBe(200_000);
+    expect(bva.topPostAskRow?.netSuggestedAskTotalMinor).toBe(217_300);
+    expect(bva.topPostAskRow?.extraNetFromAskMinor).toBe(17_300);
+    const volRow = bva.rows.find((r) => r.goodSlug === "volatiles")!;
+    expect(volRow.decision).toBe("hit_bid_now");
+    expect(volRow.breakEvenAskUnitMinor).toBeGreaterThan(10_400);
   });
 });

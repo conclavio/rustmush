@@ -21692,3 +21692,366 @@ export function buildRelayManufacturingAdvisor(
     relayBlankDepthCommand: "+market/depth tacsim:relay_blank",
   };
 }
+
+// ── Wave PO: Rig Lease vs Shipyard Build Break-Even Advisor & Instant Bid vs Personal Ask Net Proceeds Calculator ──
+
+interface LeasableRigSpec {
+  hullId: string;
+  label: string;
+  leaseWord: string; // "" for prospector (`+tv/lease`), else `<word>`
+  leaseFeeMinor: number; // per 168-IC-day term (`ceres_phobos.json:2909-2922`)
+  depositMinor: number;
+  alloysQty: number; // `hulls-v2.json`
+  partsQty: number;
+}
+
+const LEASABLE_RIG_SPECS: readonly LeasableRigSpec[] = [
+  { hullId: "tv_prospector", label: "Prospector rig", leaseWord: "", leaseFeeMinor: 140_000, depositMinor: 500_000, alloysQty: 5, partsQty: 2 },
+  { hullId: "tv_tender", label: "Tender rig", leaseWord: "tender", leaseFeeMinor: 180_000, depositMinor: 700_000, alloysQty: 6, partsQty: 2 },
+  { hullId: "tv_wrecker", label: "Wrecker rig", leaseWord: "wrecker", leaseFeeMinor: 220_000, depositMinor: 900_000, alloysQty: 9, partsQty: 3 },
+  { hullId: "tv_escort", label: "Escort rig", leaseWord: "escort", leaseFeeMinor: 250_000, depositMinor: 1_500_000, alloysQty: 3, partsQty: 1 },
+];
+
+export type RigLeaseVsBuildVerdict = "build_cheaper_upfront" | "build_smelt_wins" | "lease_faster";
+
+export interface RigLeaseVsBuildRow {
+  hullId: string;
+  label: string;
+  leaseFeeMinor: number;
+  depositMinor: number;
+  leaseUpfrontCashMinor: number;
+  buildFinishedBomMinor: number;
+  buildRawOreSmeltMinor: number;
+  breakEvenTermsFinished: number;
+  breakEvenTermsRawSmelt: number;
+  upfrontCashSavedByBuildingMinor: number;
+  verdict: RigLeaseVsBuildVerdict;
+  verdictLabel: string;
+  leasePreviewCommand: string;
+  yardQuoteCommand: string;
+}
+
+export interface RigLeaseVsBuildPlan {
+  rows: RigLeaseVsBuildRow[];
+  bestBuildWin: RigLeaseVsBuildRow | null;
+  prospectorRow: RigLeaseVsBuildRow | null;
+  cashMinor: number;
+  status: "build_beats_lease" | "lease_competitive";
+  statusLabel: string;
+  advisoryNote: string;
+}
+
+export function buildRigLeaseVsBuildAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): RigLeaseVsBuildPlan {
+  const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const alloysPrice = resolveGoodAskMinorWithRef(trade, "structural_alloys");
+  const partsPrice = resolveGoodAskMinorWithRef(trade, "industrial_parts");
+  const metalOrePrice = resolveGoodAskMinorWithRef(trade, "metal_ore");
+  const carbonOrePrice = resolveGoodAskMinorWithRef(trade, "carbon_ore");
+
+  const rows: RigLeaseVsBuildRow[] = [];
+  for (const sp of LEASABLE_RIG_SPECS) {
+    const leaseUpfrontCashMinor = sp.leaseFeeMinor + sp.depositMinor;
+    const buildFinishedBomMinor = sp.alloysQty * alloysPrice + sp.partsQty * partsPrice;
+
+    const fitBatches = Math.ceil(sp.partsQty / 5);
+    const alloyBatches = Math.ceil((sp.alloysQty + fitBatches * 5) / 4);
+    const metalsBatches = Math.ceil((alloyBatches * 5) / 4);
+    const buildRawOreSmeltMinor =
+      metalsBatches * 10 * metalOrePrice + fitBatches * carbonOrePrice;
+
+    const breakEvenTermsFinished = Math.max(
+      1,
+      Math.ceil(buildFinishedBomMinor / Math.max(1, sp.leaseFeeMinor)),
+    );
+    const breakEvenTermsRawSmelt = Math.max(
+      1,
+      Math.ceil(buildRawOreSmeltMinor / Math.max(1, sp.leaseFeeMinor)),
+    );
+    const upfrontCashSavedByBuildingMinor = leaseUpfrontCashMinor - buildFinishedBomMinor;
+
+    let verdict: RigLeaseVsBuildVerdict = "lease_faster";
+    let verdictLabel = `Lease (${breakEvenTermsFinished} terms BE)`;
+    if (buildFinishedBomMinor < leaseUpfrontCashMinor) {
+      verdict = "build_cheaper_upfront";
+      verdictLabel = `Build Saves ${formatMinorCreditsCompact(upfrontCashSavedByBuildingMinor)} Cash`;
+    } else if (buildRawOreSmeltMinor < leaseUpfrontCashMinor) {
+      verdict = "build_smelt_wins";
+      verdictLabel = `Smelt (${breakEvenTermsRawSmelt} term BE)`;
+    }
+
+    rows.push({
+      hullId: sp.hullId,
+      label: sp.label,
+      leaseFeeMinor: sp.leaseFeeMinor,
+      depositMinor: sp.depositMinor,
+      leaseUpfrontCashMinor,
+      buildFinishedBomMinor,
+      buildRawOreSmeltMinor,
+      breakEvenTermsFinished,
+      breakEvenTermsRawSmelt,
+      upfrontCashSavedByBuildingMinor,
+      verdict,
+      verdictLabel,
+      leasePreviewCommand: sp.leaseWord ? `+tv/lease ${sp.leaseWord}` : "+tv/lease",
+      yardQuoteCommand: `+yard/quote ${sp.hullId}`,
+    });
+  }
+
+  const bestBuildWin =
+    rows.slice().sort((a, b) => b.upfrontCashSavedByBuildingMinor - a.upfrontCashSavedByBuildingMinor)[0] ?? null;
+  const prospectorRow = rows.find((r) => r.hullId === "tv_prospector") ?? null;
+  const buildBeats = Boolean(bestBuildWin && bestBuildWin.upfrontCashSavedByBuildingMinor > 0);
+
+  return {
+    rows,
+    bestBuildWin,
+    prospectorRow,
+    cashMinor,
+    status: buildBeats ? "build_beats_lease" : "lease_competitive",
+    statusLabel: buildBeats && prospectorRow
+      ? `Build Frees ${formatMinorCreditsCompact(prospectorRow.upfrontCashSavedByBuildingMinor)} Dep`
+      : "Lease Competitive",
+    advisoryNote:
+      buildBeats && prospectorRow && bestBuildWin
+        ? `Building a ${prospectorRow.label} (${formatMinorCreditsCompact(prospectorRow.buildFinishedBomMinor)} BOM) takes less cash than leasing (${formatMinorCreditsCompact(prospectorRow.leaseUpfrontCashMinor)} incl. 5,000cr deposit; ${prospectorRow.breakEvenTermsFinished}-term fee payback); ${bestBuildWin.label} frees ${formatMinorCreditsCompact(bestBuildWin.upfrontCashSavedByBuildingMinor)}.`
+        : "Leasing preserves upfront cash over buying finished BOM at current exchange prices.",
+  };
+}
+
+/** Verbatim server fee constants (`crates/mush-market/src/fees.rs:29-33`). */
+export const MARKET_LISTING_FEE_PERMILLE = 10;
+export const MARKET_SALE_CUT_PERMILLE = 30;
+export const MARKET_LEVY_PERMILLE = 10;
+
+export type BidVsAskDecision = "post_ask_wins" | "hit_bid_now" | "no_bid_post_ask";
+
+export interface BidVsAskNetProceedsRow {
+  goodSlug: string;
+  quantity: number;
+  localBidUnitMinor: number | null;
+  localAskUnitMinor: number | null;
+  suggestedAskUnitMinor: number | null;
+  netBidTotalMinor: number;
+  breakEvenAskUnitMinor: number;
+  netSuggestedAskTotalMinor: number;
+  extraNetFromAskMinor: number;
+  decision: BidVsAskDecision;
+  decisionLabel: string;
+  depthCommand: string;
+}
+
+export interface BidVsAskNetProceedsPlan {
+  rows: BidVsAskNetProceedsRow[];
+  coopSharePermille: number;
+  postAskWinsCount: number;
+  hitBidNowCount: number;
+  totalExtraGainFromPostingMinor: number;
+  topPostAskRow: BidVsAskNetProceedsRow | null;
+  status: "post_ask_edge" | "hit_bids" | "no_inventory";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMineCommand: string;
+}
+
+function calcNetBidProceedsMinor(
+  unitBidMinor: number,
+  qty: number,
+  refMinor: number,
+  coopSharePermille: number,
+): number {
+  const gross = unitBidMinor * qty;
+  if (coopSharePermille <= 0 || unitBidMinor <= refMinor) return gross;
+  const marginTotal = (unitBidMinor - refMinor) * qty;
+  const share = Math.floor((marginTotal * coopSharePermille) / 1000);
+  return Math.max(0, gross - share);
+}
+
+function calcNetPersonalAskProceedsMinor(
+  unitAskMinor: number,
+  qty: number,
+  refMinor: number,
+  coopSharePermille: number,
+): number {
+  const gross = unitAskMinor * qty;
+  const listingFee = Math.floor((gross * MARKET_LISTING_FEE_PERMILLE) / 1000);
+  const saleCut = Math.floor((gross * MARKET_SALE_CUT_PERMILLE) / 1000);
+  const levy = Math.floor((gross * MARKET_LEVY_PERMILLE) / 1000);
+  let coopShare = 0;
+  if (coopSharePermille > 0 && unitAskMinor > refMinor) {
+    coopShare = Math.floor(((unitAskMinor - refMinor) * qty * coopSharePermille) / 1000);
+  }
+  return Math.max(0, gross - listingFee - saleCut - levy - coopShare);
+}
+
+function solveBreakEvenAskUnitMinor(
+  targetNetTotalMinor: number,
+  qty: number,
+  refMinor: number,
+  coopSharePermille: number,
+): number {
+  if (targetNetTotalMinor <= 0 || qty <= 0) return 100;
+  let lo = Math.max(1, Math.floor(targetNetTotalMinor / qty));
+  let hi = Math.max(lo + 100, Math.ceil((targetNetTotalMinor * 2) / qty) + 1000);
+  while (calcNetPersonalAskProceedsMinor(hi, qty, refMinor, coopSharePermille) < targetNetTotalMinor) {
+    hi *= 2;
+    if (hi > 1_000_000_000) break;
+  }
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (calcNetPersonalAskProceedsMinor(mid, qty, refMinor, coopSharePermille) >= targetNetTotalMinor) {
+      hi = mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  return lo;
+}
+
+export function buildBidVsAskNetProceedsAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  coopStatement?: ParsedCoopStatement | null,
+): BidVsAskNetProceedsPlan {
+  const sharePermille =
+    coopStatement && coopStatement.hasStatement && coopStatement.charterStatus === "in_force" && coopStatement.sharePermille > 0
+      ? coopStatement.sharePermille
+      : 0;
+
+  const held = new Map<string, number>();
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (s && s !== "propellant" && s !== "provisions" && c.qty > 0) {
+      held.set(s, (held.get(s) ?? 0) + Math.trunc(c.qty));
+    }
+  }
+  for (const c of trade?.locker?.items ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (s && s !== "propellant" && s !== "provisions" && c.qty > 0) {
+      held.set(s, (held.get(s) ?? 0) + Math.trunc(c.qty));
+    }
+  }
+
+  const localBidMap = new Map<string, number>();
+  for (const b of trade?.bids ?? []) {
+    if (b.funded === false || b.unitPriceMinor <= 0) continue;
+    const s = (b.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (!s) continue;
+    if (!localBidMap.has(s) || b.unitPriceMinor > localBidMap.get(s)!) {
+      localBidMap.set(s, b.unitPriceMinor);
+    }
+  }
+  const localAskMap = new Map<string, number>();
+  for (const a of trade?.asks ?? []) {
+    if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
+    const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (!s) continue;
+    if (!localAskMap.has(s) || a.unitPriceMinor < localAskMap.get(s)!) {
+      localAskMap.set(s, a.unitPriceMinor);
+    }
+  }
+
+  const rows: BidVsAskNetProceedsRow[] = [];
+  let postAskWinsCount = 0;
+  let hitBidNowCount = 0;
+  let totalExtraGainFromPostingMinor = 0;
+
+  for (const [slug, qty] of held.entries()) {
+    const localBid = localBidMap.get(slug) ?? null;
+    const localAsk = localAskMap.get(slug) ?? null;
+    const refMinor = WAVE_PL_GOOD_REF_MINOR[slug] ?? 10_000;
+    const suggestedAsk = localAsk !== null ? Math.max(100, localAsk - 100) : null;
+
+    if (localBid === null) {
+      const netAsk = suggestedAsk !== null
+        ? calcNetPersonalAskProceedsMinor(suggestedAsk, qty, refMinor, sharePermille)
+        : 0;
+      rows.push({
+        goodSlug: slug,
+        quantity: qty,
+        localBidUnitMinor: null,
+        localAskUnitMinor: localAsk,
+        suggestedAskUnitMinor: suggestedAsk,
+        netBidTotalMinor: 0,
+        breakEvenAskUnitMinor: 0,
+        netSuggestedAskTotalMinor: netAsk,
+        extraNetFromAskMinor: netAsk,
+        decision: "no_bid_post_ask",
+        decisionLabel: "Post Ask (No Bid)",
+        depthCommand: `+market/depth tacsim:${slug}`,
+      });
+      continue;
+    }
+
+    const netBidTotal = calcNetBidProceedsMinor(localBid, qty, refMinor, sharePermille);
+    const breakEvenAsk = solveBreakEvenAskUnitMinor(netBidTotal, qty, refMinor, sharePermille);
+    const netSuggestedAsk =
+      suggestedAsk !== null
+        ? calcNetPersonalAskProceedsMinor(suggestedAsk, qty, refMinor, sharePermille)
+        : 0;
+    const extraNet = suggestedAsk !== null ? netSuggestedAsk - netBidTotal : 0;
+
+    let decision: BidVsAskDecision = "hit_bid_now";
+    let decisionLabel = "Hit Bid Now";
+    if (suggestedAsk !== null && extraNet > 0) {
+      decision = "post_ask_wins";
+      decisionLabel = `Post Ask (+${formatMinorCreditsCompact(extraNet)})`;
+      postAskWinsCount += 1;
+      totalExtraGainFromPostingMinor += extraNet;
+    } else {
+      hitBidNowCount += 1;
+    }
+
+    rows.push({
+      goodSlug: slug,
+      quantity: qty,
+      localBidUnitMinor: localBid,
+      localAskUnitMinor: localAsk,
+      suggestedAskUnitMinor: suggestedAsk,
+      netBidTotalMinor: netBidTotal,
+      breakEvenAskUnitMinor: breakEvenAsk,
+      netSuggestedAskTotalMinor: netSuggestedAsk,
+      extraNetFromAskMinor: extraNet,
+      decision,
+      decisionLabel,
+      depthCommand: `+market/depth tacsim:${slug}`,
+    });
+  }
+
+  rows.sort((a, b) => {
+    if (b.extraNetFromAskMinor !== a.extraNetFromAskMinor) {
+      return b.extraNetFromAskMinor - a.extraNetFromAskMinor;
+    }
+    return a.goodSlug.localeCompare(b.goodSlug);
+  });
+
+  const topPostAskRow = rows.find((r) => r.decision === "post_ask_wins") ?? null;
+  let status: BidVsAskNetProceedsPlan["status"] = "no_inventory";
+  let statusLabel = "No Trade Cargo";
+  let advisoryNote = "Load hold or locker cargo to compare instant Bid proceeds vs 5%-fee Personal Ask break-even pricing.";
+
+  if (rows.length > 0) {
+    if (topPostAskRow) {
+      status = "post_ask_edge";
+      statusLabel = `Post Ask (+${formatMinorCreditsCompact(totalExtraGainFromPostingMinor)})`;
+      advisoryNote = `${postAskWinsCount} lot(s) beat instant bids after 5% exchange fees${sharePermille > 0 ? ` + ${sharePermille / 10}% Co-op share` : ""}: undercut ${topPostAskRow.goodSlug} @ ${formatMinorCreditsCompact(topPostAskRow.suggestedAskUnitMinor!)} (BE ${formatMinorCreditsCompact(topPostAskRow.breakEvenAskUnitMinor)}).`;
+    } else {
+      status = "hit_bids";
+      statusLabel = `Hit Bid (${hitBidNowCount} lot(s))`;
+      advisoryNote = `Local spreads are too tight to recover the 5% personal listing/cut/levy fee — sell into standing Bids immediately.`;
+    }
+  }
+
+  return {
+    rows,
+    coopSharePermille: sharePermille,
+    postAskWinsCount,
+    hitBidNowCount,
+    totalExtraGainFromPostingMinor,
+    topPostAskRow,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkMineCommand: "+market/mine",
+  };
+}
