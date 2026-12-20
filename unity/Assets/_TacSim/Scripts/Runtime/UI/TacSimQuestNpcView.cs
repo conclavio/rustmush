@@ -50,6 +50,7 @@ namespace TacSim.UI
         public StudioQuestIntegrityReport LastQuestIntegrityReport { get; private set; }
         public StudioCastPackAuditReport LastCastPackAudit { get; private set; }
         public StudioCharterContractAuditReport LastCharterContractAudit { get; private set; }
+        public StudioCharterCoverageYieldReport LastCharterCoverageYield { get; private set; }
 
         public TacSimQuestNpcView(
             Transform parent,
@@ -78,6 +79,23 @@ namespace TacSim.UI
             var repaired = TacSimCharterContractAuditModel.Repair(_doc, out int fixedCount);
             if (fixedCount > 0)
                 _onCommitDoc?.Invoke(repaired, $"Repaired {fixedCount} crew/passenger contract issue(s).");
+        }
+
+        public int TriggerSeedMissingCharterCoverage()
+        {
+            if (_doc == null) return 0;
+            string defaultPort = _catalog != null && _catalog.Ports.Count > 0 ? _catalog.Ports[0].Id : "ceres";
+            var seeded = TacSimCharterContractAuditModel.SeedMissingCharterCoverage(
+                _doc,
+                out var crewDuties,
+                out var returnRoutes,
+                true,
+                true,
+                defaultPort);
+            int total = crewDuties.Count + returnRoutes.Count;
+            if (total > 0)
+                _onCommitDoc?.Invoke(seeded, $"Seeded {crewDuties.Count} crew duty(ies) and {returnRoutes.Count} return charter(s).");
+            return total;
         }
 
         public int TriggerRepairQuestIntegrity()
@@ -425,9 +443,10 @@ namespace TacSim.UI
             }
             _telemetryText.text = tel.ToString();
             LastCharterContractAudit = TacSimCharterContractAuditModel.Audit(_doc, _catalog != null ? _catalog.Ports : null);
+            LastCharterCoverageYield = TacSimCharterContractAuditModel.AnalyzeCoverageAndYield(_doc, _catalog != null ? _catalog.Ports : null);
             if (LastCharterContractAudit.CrewCount > 0 || LastCharterContractAudit.PassengerCount > 0)
             {
-                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}%): {LastCharterContractAudit.CrewCount} crew | {LastCharterContractAudit.PassengerCount} passengers | Funding {LastCharterContractAudit.TotalPassengerFundingCr} cr";
+                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Readiness {LastCharterCoverageYield.CharterReadinessScore}% {LastCharterCoverageYield.ReadinessGrade}): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
             }
 
             int count = Math.Min(dag.Nodes.Count, MaxGraphTiles);
@@ -518,9 +537,10 @@ namespace TacSim.UI
             }
             _telemetryText.text = tel.ToString();
             LastCharterContractAudit = TacSimCharterContractAuditModel.Audit(_doc, _catalog != null ? _catalog.Ports : null);
+            LastCharterCoverageYield = TacSimCharterContractAuditModel.AnalyzeCoverageAndYield(_doc, _catalog != null ? _catalog.Ports : null);
             if (LastCharterContractAudit.CrewCount > 0 || LastCharterContractAudit.PassengerCount > 0)
             {
-                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}%): {LastCharterContractAudit.CrewCount} crew | {LastCharterContractAudit.PassengerCount} passengers | Funding {LastCharterContractAudit.TotalPassengerFundingCr} cr";
+                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Readiness {LastCharterCoverageYield.CharterReadinessScore}% {LastCharterCoverageYield.ReadinessGrade}): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
             }
 
             int count = Math.Min(npcs.Count, MaxGraphTiles);

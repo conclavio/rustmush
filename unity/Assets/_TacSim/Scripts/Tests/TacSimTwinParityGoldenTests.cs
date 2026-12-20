@@ -3035,6 +3035,85 @@ namespace TacSim.Tests
                 AssertGate("raider_heavy", expA["heavyGate"]);
                 Assert.AreEqual(0, TacSimEncounterStudioModel.AuditRaiders(rcTunedDoc, null).Findings.Count);
             }
+
+            // Passenger Charter Route Yield, Corridor Symmetry & Crew Duty Coverage Matrix (engine #59)
+            {
+                var ccSec = fx["charterCoverageAndYield"];
+                var ccDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.charters.ceres_mix"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""npc.ilya"": { ""kind"": ""npc"", ""def"": { ""name"": ""Ilya Mendes"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c10_slack_line"", ""tier"": ""minor"", ""profile"": { ""command_refs"": [""+sortie""] } } },
+                        ""crew.ilya"": { ""kind"": ""crew_offer"", ""def"": { ""npc"": ""npc.ilya"", ""terms"": { ""schema"": 1, ""port"": ""ceres"", ""mission_scope"": ""subordinate_operator"", ""duties"": [""mining"", ""recovery""] } } },
+                        ""npc.nadia"": { ""kind"": ""npc"", ""def"": { ""name"": ""Nadia Okafor"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c10_slack_line"", ""tier"": ""minor"", ""profile"": { ""command_refs"": [""+passage""] } } },
+                        ""passenger.nadia"": { ""kind"": ""passenger"", ""def"": { ""npc"": ""npc.nadia"", ""origin"": ""ceres"", ""destination"": ""stickney"", ""opening_fare_minor"": 30000, ""max_fare_minor"": 50000, ""funding_minor"": 55000 } },
+                        ""npc.tomas"": { ""kind"": ""npc"", ""def"": { ""name"": ""Tomas Lind"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c10_slack_line"", ""tier"": ""minor"", ""profile"": { ""command_refs"": [""+passage""] } } },
+                        ""passenger.tomas"": { ""kind"": ""passenger"", ""def"": { ""npc"": ""npc.tomas"", ""origin"": ""ceres"", ""destination"": ""vesta"", ""opening_fare_minor"": 40000, ""max_fare_minor"": 55000, ""funding_minor"": 60000 } }
+                    }
+                }");
+                var expB = ccSec["beforeSeed"];
+                var ccBefore = TacSimCharterContractAuditModel.AnalyzeCoverageAndYield(ccDoc);
+                Assert.AreEqual(expB.Int("crewCount", -1), ccBefore.CrewCount);
+                Assert.AreEqual(expB.Int("passengerCount", -1), ccBefore.PassengerCount);
+                Assert.AreEqual(expB.Int("coveredDutyCount", -1), ccBefore.CoveredDutyCount);
+                Assert.AreEqual(expB.Int("dutyCoveragePct", -1), ccBefore.DutyCoveragePct);
+                var expMiss = expB["missingDuties"].AsArray();
+                Assert.AreEqual(expMiss.Count, ccBefore.MissingDuties.Count);
+                for (int i = 0; i < expMiss.Count; i++)
+                    Assert.AreEqual(expMiss[i].AsString(""), ccBefore.MissingDuties[i]);
+                Assert.AreEqual(expB.Int("distinctDirectedRouteCount", -1), ccBefore.DistinctDirectedRouteCount);
+                var expOutbound = expB["outboundOnlyRoutes"].AsArray();
+                Assert.AreEqual(expOutbound.Count, ccBefore.OutboundOnlyRoutes.Count);
+                for (int i = 0; i < expOutbound.Count; i++)
+                    Assert.AreEqual(expOutbound[i].AsString(""), ccBefore.OutboundOnlyRoutes[i]);
+                Assert.AreEqual(expB.Int("returnCoveragePct", -1), ccBefore.ReturnCoveragePct);
+                Assert.AreEqual(expB.Long("totalOpeningFarePoolCr", -1), ccBefore.TotalOpeningFarePoolCr);
+                Assert.AreEqual(expB.Long("totalMaxFarePoolCr", -1), ccBefore.TotalMaxFarePoolCr);
+                Assert.AreEqual(expB.Long("totalFundingPoolCr", -1), ccBefore.TotalFundingPoolCr);
+                Assert.AreEqual(expB.Long("avgOpeningFareCr", -1), ccBefore.AvgOpeningFareCr);
+                Assert.AreEqual(expB.Long("avgMaxFareCr", -1), ccBefore.AvgMaxFareCr);
+                Assert.AreEqual(expB.Double("avgHeadroomPct", -1), ccBefore.AvgHeadroomPct, 1e-6);
+                var nadia = ccBefore.Routes.Find(r => r.EntryId == "passenger.nadia");
+                Assert.AreEqual(expB.Long("nadiaHeadroomCr", -1), nadia.NegotiationHeadroomCr);
+                Assert.AreEqual(expB.Double("nadiaHeadroomPct", -1), nadia.HeadroomPct, 1e-6);
+                Assert.AreEqual(expB.Long("nadiaBufferCr", -1), nadia.BankrollBufferCr);
+                var tomas = ccBefore.Routes.Find(r => r.EntryId == "passenger.tomas");
+                Assert.AreEqual(expB.Long("tomasHeadroomCr", -1), tomas.NegotiationHeadroomCr);
+                Assert.AreEqual(expB.Double("tomasHeadroomPct", -1), tomas.HeadroomPct, 1e-6);
+                Assert.AreEqual(expB.Int("charterReadinessScore", -1), ccBefore.CharterReadinessScore);
+                Assert.AreEqual(expB.Str("readinessGrade", ""), ccBefore.ReadinessGrade);
+
+                var expA = ccSec["afterSeed"];
+                var ccSeededDoc = TacSimCharterContractAuditModel.SeedMissingCharterCoverage(
+                    ccDoc, out var seededCrew, out var seededReturns);
+                var expSC = expA["seededCrewDuties"].AsArray();
+                Assert.AreEqual(expSC.Count, seededCrew.Count);
+                for (int i = 0; i < expSC.Count; i++) Assert.AreEqual(expSC[i].AsString(""), seededCrew[i]);
+                var expSR = expA["seededReturnRoutes"].AsArray();
+                Assert.AreEqual(expSR.Count, seededReturns.Count);
+                for (int i = 0; i < expSR.Count; i++) Assert.AreEqual(expSR[i].AsString(""), seededReturns[i]);
+                Assert.AreEqual(expA.Int("totalSeeded", -1), seededCrew.Count + seededReturns.Count);
+
+                TacSimCharterContractAuditModel.SeedMissingCharterCoverage(
+                    ccSeededDoc, out var secondCrew, out var secondReturns);
+                Assert.AreEqual(expA.Int("secondSeedTotal", -1), secondCrew.Count + secondReturns.Count);
+
+                var ccAfter = TacSimCharterContractAuditModel.AnalyzeCoverageAndYield(ccSeededDoc);
+                Assert.AreEqual(expA.Int("crewCount", -1), ccAfter.CrewCount);
+                Assert.AreEqual(expA.Int("passengerCount", -1), ccAfter.PassengerCount);
+                Assert.AreEqual(expA.Int("coveredDutyCount", -1), ccAfter.CoveredDutyCount);
+                Assert.AreEqual(expA.Int("dutyCoveragePct", -1), ccAfter.DutyCoveragePct);
+                Assert.AreEqual(expA.Int("distinctDirectedRouteCount", -1), ccAfter.DistinctDirectedRouteCount);
+                Assert.AreEqual(expA.Int("returnCoveragePct", -1), ccAfter.ReturnCoveragePct);
+                Assert.AreEqual(expA.Long("totalOpeningFarePoolCr", -1), ccAfter.TotalOpeningFarePoolCr);
+                Assert.AreEqual(expA.Long("totalMaxFarePoolCr", -1), ccAfter.TotalMaxFarePoolCr);
+                Assert.AreEqual(expA.Long("totalFundingPoolCr", -1), ccAfter.TotalFundingPoolCr);
+                Assert.AreEqual(expA.Long("avgOpeningFareCr", -1), ccAfter.AvgOpeningFareCr);
+                Assert.AreEqual(expA.Long("avgMaxFareCr", -1), ccAfter.AvgMaxFareCr);
+                Assert.AreEqual(expA.Double("avgHeadroomPct", -1), ccAfter.AvgHeadroomPct, 1e-6);
+                Assert.AreEqual(expA.Int("charterReadinessScore", -1), ccAfter.CharterReadinessScore);
+                Assert.AreEqual(expA.Str("readinessGrade", ""), ccAfter.ReadinessGrade);
+                Assert.AreEqual(0, TacSimCharterContractAuditModel.Audit(ccSeededDoc).Findings.Count);
+            }
         }
     }
 }
