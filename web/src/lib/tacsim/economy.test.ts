@@ -195,7 +195,9 @@ import {
   buildBayTriagePlan,
   buildCoreUpgradePlanner,
   buildCrewPayrollBurnAdvisor,
+  buildFleetBayReadinessAdvisor,
   buildHistoryPriceSignalAdvisor,
+  buildMiningRigCyclePlanner,
   buildTriangleTradeLoopPlan,
   rankCorridorTradeOpportunities,
   formatAccountListCommand,
@@ -3909,5 +3911,85 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const tier3 = corePlan.tiers.find((t) => t.coreClass === "III");
     expect(tier3?.blockedByEndUser).toBe(true);
     expect(tier3?.buyConfirmCommand).toBeNull();
+  });
+
+  it("Wave PC: models Prospector hopper mass/volume constraints per ore and aggregates fleet custody + bay readiness", () => {
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 1_000_000,
+      bids: [
+        { listingId: 1801, goodId: "metal_ore", itemName: "Metal Ore", quantity: 200, unitPriceMinor: 6_000, funded: true },
+        { listingId: 1802, goodId: "carbon_ore", itemName: "Carbon Ore", quantity: 200, unitPriceMinor: 5_000, funded: true },
+        { listingId: 1803, goodId: "strategic_ore", itemName: "Strategic Ore", quantity: 100, unitPriceMinor: 25_000, funded: true },
+      ],
+      stowage: {
+        cargoKg: 0,
+        cargoMaxKg: 120_000, // 120t free hold
+        cargoL: 0,
+        cargoMaxL: 120_000, // 120,000 L free hold
+      },
+    };
+    const extDesk = parseExtractionDeskLines([
+      "deposit#0123456789abcdef - strategic_ore at #55",
+      "deposit#0123456789abcdef: grade band Rich | reserve band Large",
+    ]);
+    const autoDesk = parseAutonomyAndCaptivesLines([
+      "Rig 1 now holds GUARD.",
+      "Your order does not reach Rig 2: the relay to it is jammed. It still holds RETURN.",
+      "Occator offers rig 1 operational loans under the recorded agreement. Confirm with +tv/1/permissions go",
+    ]);
+
+    const rigPlan = buildMiningRigCyclePlanner(trade, extDesk, autoDesk);
+    expect(rigPlan.trackedRigCount).toBe(2);
+    expect(rigPlan.jammedRigCount).toBe(1);
+    expect(rigPlan.pendingLoanOfferCommand).toBe("+tv/1/permissions go");
+    expect(rigPlan.bestOreGood).toBe("strategic_ore");
+    expect(rigPlan.bestRigTripRevenueMinor).toBe(300_000); // 12t * 250cr
+
+    const carbon = rigPlan.ores.find((o) => o.oreGood === "carbon_ore");
+    expect(carbon?.rigHopperTonnes).toBe(11); // 13,200 L / 1,200 L/t = 11t volume-limited!
+    expect(carbon?.hopperConstraint).toBe("volume");
+    expect(carbon?.tripsToFillCarrier).toBe(10); // 100t carrier cap (120,000 L / 1,200) -> ceil(100/11) = 10 trips!
+
+    const strat = rigPlan.ores.find((o) => o.oreGood === "strategic_ore");
+    expect(strat?.rigHopperTonnes).toBe(12); // 12t mass-limited!
+    expect(strat?.hopperConstraint).toBe("mass");
+    expect(strat?.tripsToFillCarrier).toBe(10); // 120t / 12t = 10 trips!
+    expect(strat?.surveyCommand).toBe("@survey deposit#0123456789abcdef");
+    expect(strat?.cycleCommand).toBe("@extract/cycle deposit#0123456789abcdef");
+
+    const custodyDesk = parseFleetCustodyLines([
+      "#77 Phoenix — player [Active]",
+      "#88 Hauler B — player [Active] FROZEN",
+      "#501 Ceres Locker — owner player [Active]",
+    ]);
+    const bayReport = parseBayLines([
+      "Phoenix (#77) stands in a workshop.",
+      "Condition: damaged.",
+      "hull  damaged  300/400",
+      "      cannon_105  intact  10/40 rounds",
+      "armor hull  400.00cr  2h00",
+    ]);
+    const wrkDesk = parseWreckAndLedgerLines([
+      "Sentinel is sealed aboard the Phoenix under license 12, at Class II.",
+    ]);
+    const recDesk = parseRecoveryAndContactsLines([
+      "You hold loaner #605 on tier `Starter`, leased under contract #99.",
+    ]);
+
+    const readiness = buildFleetBayReadinessAdvisor(custodyDesk, bayReport, wrkDesk, recDesk, "#77");
+    expect(readiness.totalAssets).toBe(2);
+    expect(readiness.frozenAssetCount).toBe(1);
+    expect(readiness.activeVaultCount).toBe(1);
+    expect(readiness.hullDamaged).toBe(true);
+    expect(readiness.ordnanceShort).toBe(true);
+    expect(readiness.shipMindSealed).toBe(true);
+    expect(readiness.activeRecoveryLoanerId).toBe("605");
+    expect(readiness.verdict).toBe("asset_frozen");
+    expect(readiness.readinessScorePct).toBe(0);
+    expect(readiness.unsealMindConfirmCommand).toBe("+ship/mind off go");
+    expect(readiness.returnLoanerCommand).toBe("@recovery/return");
+    expect(readiness.rearmBayCommand).toBe("+bay/order #77=rearm");
   });
 });

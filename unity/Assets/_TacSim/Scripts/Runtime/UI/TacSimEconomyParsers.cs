@@ -15601,6 +15601,207 @@ namespace TacSim.UI
             plan.ApplyEndUserRequiresConfirm = applyConfirm;
             return plan;
         }
+
+        // ── Wave PC: Ground Mining Prospector Hopper Cycle Planner & Fleet Custody / Bay Readiness Advisor ──
+
+        public const int ProspectorHopperMaxKg = 12000;
+        public const int ProspectorHopperMaxL = 13200;
+
+        public static MiningRigCyclePlannerPlan BuildMiningRigCyclePlanner(
+            TacSimTradeAndShipState trade,
+            ParsedExtractionDesk extractionDesk = null,
+            ParsedAutonomyAndCaptivesDesk autonomyDesk = null)
+        {
+            long maxKg = (trade != null && trade.HoldMassLimitKg > 0L)
+                ? trade.HoldMassLimitKg
+                : (trade != null && trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
+            long usedKg = (trade != null && trade.HoldMassKg > 0L)
+                ? trade.HoldMassKg
+                : (trade != null ? trade.HoldMassTonnes * 1000L : 0L);
+            int freeMassT = Math.Max(1, (int)(Math.Max(1000L, maxKg - usedKg) / 1000L));
+
+            long maxVolL = (trade != null && trade.HoldVolumeLimitL > 0L)
+                ? trade.HoldVolumeLimitL
+                : (trade != null && trade.HoldVolumeLimitM3 > 0f ? (long)Math.Round(trade.HoldVolumeLimitM3 * 1000f) : 120000L);
+            long usedVolL = (trade != null && trade.HoldVolumeL > 0L)
+                ? trade.HoldVolumeL
+                : (trade != null ? (long)Math.Round(trade.HoldVolumeM3 * 1000f) : 0L);
+            long freeVolL = Math.Max(1000L, maxVolL - usedVolL);
+
+            var plan = new MiningRigCyclePlannerPlan
+            {
+                CarrierFreeMassTonnes = freeMassT,
+                CarrierFreeVolumeL = freeVolL
+            };
+
+            var deposits = extractionDesk?.Deposits;
+            for (int i = 0; i < ShippedMiningOres.Length; i++)
+            {
+                var spec = ShippedMiningOres[i];
+                int byMass = ProspectorHopperMaxKg / 1000;
+                int byVol = ProspectorHopperMaxL / Math.Max(1, spec.VolumeLPerTonne);
+                int hopperT = Math.Max(1, Math.Min(byMass, byVol));
+                string constraint = byVol < byMass ? "volume" : "mass";
+                string constraintLbl = constraint == "volume" ? "Volume 13.2m3" : "Mass 12t";
+
+                bool hasLive = TryBestBidQuoteForGood(trade, spec.OreGood, out long liveBidUnit, out _);
+                long bidUnit = hasLive ? liveBidUnit : spec.ReferenceMinor;
+
+                int carrierByVol = (int)Math.Min(int.MaxValue, freeVolL / Math.Max(1, spec.VolumeLPerTonne));
+                int carrierCapT = Math.Max(1, Math.Min(freeMassT, carrierByVol));
+                int trips = Math.Max(1, (carrierCapT + hopperT - 1) / hopperT);
+                long tripRev = hopperT * bidUnit;
+                long fillRev = carrierCapT * bidUnit;
+
+                ParsedOreDepositRow matchDep = null;
+                if (deposits != null)
+                {
+                    for (int d = 0; d < deposits.Count; d++)
+                    {
+                        if (NormalizeGoodSlug(deposits[d].Commodity) == spec.OreGood)
+                        {
+                            matchDep = deposits[d];
+                            break;
+                        }
+                    }
+                }
+
+                plan.Ores.Add(new MiningRigOreCycleRow
+                {
+                    OreGood = spec.OreGood,
+                    Label = spec.Label,
+                    VolumeLPerTonne = spec.VolumeLPerTonne,
+                    RigHopperTonnes = hopperT,
+                    HopperConstraint = constraint,
+                    HopperConstraintLabel = constraintLbl,
+                    LiveBidUnitMinor = bidUnit,
+                    IsLiveQuote = hasLive,
+                    RigTripRevenueMinor = tripRev,
+                    CarrierCapacityTonnes = carrierCapT,
+                    TripsToFillCarrier = trips,
+                    CarrierFillRevenueMinor = fillRev,
+                    MatchingDepositId = matchDep != null ? matchDep.Id : string.Empty,
+                    SurveyCommand = matchDep != null ? $"@survey {matchDep.Id}" : string.Empty,
+                    CycleCommand = matchDep != null ? $"@extract/cycle {matchDep.Id}" : string.Empty
+                });
+            }
+
+            plan.Ores.Sort((a, b) =>
+            {
+                int rCmp = b.RigTripRevenueMinor.CompareTo(a.RigTripRevenueMinor);
+                return rCmp != 0 ? rCmp : b.CarrierFillRevenueMinor.CompareTo(a.CarrierFillRevenueMinor);
+            });
+
+            if (autonomyDesk != null)
+            {
+                plan.TrackedRigCount = autonomyDesk.RigPostures.Count;
+                for (int i = 0; i < autonomyDesk.RigPostures.Count; i++)
+                    if (autonomyDesk.RigPostures[i].Delivery == "jammed") plan.JammedRigCount++;
+                for (int i = 0; i < autonomyDesk.RigLoans.Count; i++)
+                    if (autonomyDesk.RigLoans[i].Allowed) plan.ActiveRigLoanCount++;
+                if (autonomyDesk.PendingLoanOffer != null)
+                    plan.PendingLoanOfferCommand = autonomyDesk.PendingLoanOffer.AcceptCommand;
+            }
+
+            if (plan.Ores.Count > 0)
+            {
+                plan.BestOreGood = plan.Ores[0].OreGood;
+                plan.BestOreLabel = plan.Ores[0].Label;
+                plan.BestRigTripRevenueMinor = plan.Ores[0].RigTripRevenueMinor;
+            }
+            return plan;
+        }
+
+        public static FleetBayReadinessPlan BuildFleetBayReadinessAdvisor(
+            ParsedFleetCustodyDesk custodyDesk,
+            ParsedBayReport bayReport,
+            ParsedWreckAndLedgerDesk wreckDesk,
+            ParsedRecoveryAndContactsDesk recoveryDesk,
+            string fallbackHullRef = "ship")
+        {
+            string hullRef = (bayReport != null && !string.IsNullOrEmpty(bayReport.HullRef))
+                ? bayReport.HullRef
+                : (!string.IsNullOrWhiteSpace(fallbackHullRef) ? fallbackHullRef.Trim() : "ship");
+
+            int totalAssets = 0;
+            int frozenAssets = 0;
+            int activeVaults = 0;
+            int activeGrants = 0;
+            if (custodyDesk != null)
+            {
+                totalAssets = custodyDesk.Assets.Count;
+                for (int i = 0; i < custodyDesk.Assets.Count; i++)
+                    if (custodyDesk.Assets[i].Frozen) frozenAssets++;
+                for (int i = 0; i < custodyDesk.Vaults.Count; i++)
+                    if (custodyDesk.Vaults[i].IsActive) activeVaults++;
+                for (int i = 0; i < custodyDesk.UnitGrants.Count; i++)
+                    if (custodyDesk.UnitGrants[i].IsActive) activeGrants++;
+            }
+
+            bool bayInspected = bayReport != null && bayReport.HasReport;
+            bool hullDamaged = bayReport != null && bayReport.HasReport && bayReport.HasDamage;
+            bool ordnanceShort = bayReport != null && bayReport.HasReport && bayReport.HasShortAmmo;
+            int pendingJobs = bayReport != null ? bayReport.QuotedJobs.Count : 0;
+
+            var shipMind = wreckDesk?.ShipMind;
+            bool mindSealed = shipMind != null && shipMind.RefitBlocked;
+            string mindSummary = (shipMind != null && shipMind.State != "unknown" && !string.IsNullOrEmpty(shipMind.SummaryText))
+                ? shipMind.SummaryText
+                : "Mind berth not checked";
+
+            string loanerId = (recoveryDesk?.ActiveLoaner != null) ? recoveryDesk.ActiveLoaner.LoanerId : string.Empty;
+
+            var plan = new FleetBayReadinessPlan
+            {
+                HullRef = hullRef,
+                TotalAssets = totalAssets,
+                FrozenAssetCount = frozenAssets,
+                ActiveVaultCount = activeVaults,
+                ActiveGrantCount = activeGrants,
+                BayInspected = bayInspected,
+                HullDamaged = hullDamaged,
+                OrdnanceShort = ordnanceShort,
+                PendingBayJobCount = pendingJobs,
+                ShipMindSealed = mindSealed,
+                ShipMindSummary = mindSummary,
+                ActiveRecoveryLoanerId = loanerId,
+                InspectBayCommand = $"+bay {hullRef}",
+                UnsealMindPreviewCommand = mindSealed ? "+ship/mind off" : string.Empty,
+                UnsealMindConfirmCommand = mindSealed ? "+ship/mind off go" : string.Empty,
+                ReturnLoanerCommand = !string.IsNullOrEmpty(loanerId) ? "@recovery/return" : string.Empty,
+                RearmBayCommand = ordnanceShort ? $"+bay/order {hullRef}=rearm" : string.Empty
+            };
+
+            int score = 100;
+            if (frozenAssets > 0) { score -= 20; plan.Blockers.Add($"{frozenAssets} frozen fleet asset(s)"); }
+            if (mindSealed) { score -= 25; plan.Blockers.Add("Ship mind sealed (blocks hull refit)"); }
+            if (!string.IsNullOrEmpty(loanerId)) { score -= 20; plan.Blockers.Add($"Active recovery loaner #{loanerId} (blocks fleet assignment)"); }
+            if (hullDamaged) { score -= 35; plan.Blockers.Add("Hull/system battle damage in bay"); }
+            if (ordnanceShort) { score -= 20; plan.Blockers.Add("Bay ordnance magazines below full load"); }
+            plan.ReadinessScorePct = Math.Max(0, Math.Min(100, score));
+
+            if (frozenAssets > 0)
+            {
+                plan.Verdict = "asset_frozen";
+                plan.VerdictLabel = "Asset Frozen";
+            }
+            else if (mindSealed || !string.IsNullOrEmpty(loanerId))
+            {
+                plan.Verdict = "refit_locked";
+                plan.VerdictLabel = "Refit / Loaner Lock";
+            }
+            else if (hullDamaged || ordnanceShort)
+            {
+                plan.Verdict = "needs_maintenance";
+                plan.VerdictLabel = "Bay Work Needed";
+            }
+            else
+            {
+                plan.Verdict = "fleet_ready";
+                plan.VerdictLabel = "Fleet Ready";
+            }
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -17094,6 +17295,69 @@ namespace TacSim.UI
         public string ApplyEndUserCommand = string.Empty;
         public bool ApplyEndUserRequiresConfirm;
         public List<CoreUpgradeTierRow> Tiers { get; } = new List<CoreUpgradeTierRow>();
+    }
+
+    public sealed class MiningRigOreCycleRow
+    {
+        public string OreGood = string.Empty;
+        public string Label = string.Empty;
+        public int VolumeLPerTonne;
+        public int RigHopperTonnes;
+        public string HopperConstraint = "mass";
+        public string HopperConstraintLabel = "Mass 12t";
+        public long LiveBidUnitMinor;
+        public bool IsLiveQuote;
+        public long RigTripRevenueMinor;
+        public int CarrierCapacityTonnes;
+        public int TripsToFillCarrier;
+        public long CarrierFillRevenueMinor;
+        public string MatchingDepositId = string.Empty;
+        public string SurveyCommand = string.Empty;
+        public string CycleCommand = string.Empty;
+    }
+
+    public sealed class MiningRigCyclePlannerPlan
+    {
+        public int CarrierFreeMassTonnes;
+        public long CarrierFreeVolumeL;
+        public int TrackedRigCount;
+        public int JammedRigCount;
+        public int ActiveRigLoanCount;
+        public string PendingLoanOfferCommand = string.Empty;
+        public string BestOreGood = string.Empty;
+        public string BestOreLabel = string.Empty;
+        public long BestRigTripRevenueMinor;
+        public string BayAccessOutCommand = "+tv/bay out";
+        public string RefreshDepositsCommand = "@deposit/list";
+        public string RefreshClaimsCommand = "+claim/list";
+        public List<MiningRigOreCycleRow> Ores { get; } = new List<MiningRigOreCycleRow>();
+    }
+
+    public sealed class FleetBayReadinessPlan
+    {
+        public string HullRef = string.Empty;
+        public int TotalAssets;
+        public int FrozenAssetCount;
+        public int ActiveVaultCount;
+        public int ActiveGrantCount;
+        public bool BayInspected;
+        public bool HullDamaged;
+        public bool OrdnanceShort;
+        public int PendingBayJobCount;
+        public bool ShipMindSealed;
+        public string ShipMindSummary = string.Empty;
+        public string ActiveRecoveryLoanerId = string.Empty;
+        public int ReadinessScorePct = 100;
+        public string Verdict = "fleet_ready";
+        public string VerdictLabel = "Fleet Ready";
+        public string RefreshAssetsCommand = "@asset/list";
+        public string InspectBayCommand = string.Empty;
+        public string CheckMindCommand = "+ship/mind";
+        public string UnsealMindPreviewCommand = string.Empty;
+        public string UnsealMindConfirmCommand = string.Empty;
+        public string ReturnLoanerCommand = string.Empty;
+        public string RearmBayCommand = string.Empty;
+        public List<string> Blockers { get; } = new List<string>();
     }
 
     public sealed class ParsedOreDepositRow
