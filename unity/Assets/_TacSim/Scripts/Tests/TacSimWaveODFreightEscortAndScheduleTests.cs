@@ -1,0 +1,96 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using TacSim.UI;
+using UnityEngine;
+
+namespace TacSim.Tests
+{
+    public sealed class TacSimWaveODFreightEscortAndScheduleTests
+    {
+        [Test]
+        public void Parsers_FormatDeclaredValueOrgHauls_ThreeModeEscorts_AndScheduledDepartures()
+        {
+            Assert.AreEqual(100000L, TacSimEconomyParsers.ComputeDeclaredHaulBondMinor(4000));
+            Assert.AreEqual(
+                "+haul/post 12 metals to=stickney fee=340 value=4000 as=house_kestrel into=freeport_guild",
+                TacSimEconomyParsers.FormatHaulPostCommand(12, "metals", "stickney", 340, false, 4000, "house_kestrel", "freeport_guild"));
+            Assert.AreEqual(
+                "+haul/post 12 metals to=stickney fee=340 value=4000 as=house_kestrel go",
+                TacSimEconomyParsers.FormatHaulPostCommand(12, "metals", "stickney", 340, true, 4000, "house_kestrel"));
+            // `into=` is ignored unless `as=` is provided (matching `haul.rs`).
+            Assert.AreEqual(
+                "+haul/post 10 volatiles to=ceres fee=200 go",
+                TacSimEconomyParsers.FormatHaulPostCommand(10, "volatiles", "ceres", 200, true, 0, "", "freeport_guild"));
+            Assert.AreEqual(
+                "+haul/accept #42 as=house_kestrel go",
+                TacSimEconomyParsers.FormatHaulAcceptCommand("42", true, "house_kestrel"));
+
+            // 3-mode escort composer: passage, field, and haul convoy
+            Assert.AreEqual(
+                "+escort/post #99 to=stickney fee=500 as=house_kestrel",
+                TacSimEconomyParsers.FormatEscortPostByModeCommand("passage", "#99", "stickney", "occator", "", 500, false, "house_kestrel"));
+            Assert.AreEqual(
+                "+escort/post #99 field=occator fee=450 go",
+                TacSimEconomyParsers.FormatEscortPostByModeCommand("field", "#99", "stickney", "occator", "", 450, true));
+            Assert.AreEqual(
+                "+escort/post haul=#77 fee=600 as=house_kestrel go",
+                TacSimEconomyParsers.FormatEscortPostByModeCommand("haul", "", "stickney", "occator", "#77", 600, true, "house_kestrel"));
+            Assert.AreEqual(
+                string.Empty,
+                TacSimEconomyParsers.FormatEscortPostByModeCommand("haul", "", "stickney", "occator", "invalid", 600, true));
+            Assert.AreEqual(
+                "+escort/accept #77 with=#108 as=house_kestrel go",
+                TacSimEconomyParsers.FormatEscortAcceptCommand("77", "#108", true, "house_kestrel"));
+
+            // Scheduled sailing departures
+            Assert.IsTrue(TacSimEconomyParsers.TryNormalizeDepartAtToken("daily 08:30", out string dailyAt));
+            Assert.AreEqual("daily 08:30", dailyAt);
+            Assert.IsFalse(TacSimEconomyParsers.TryNormalizeDepartAtToken("25:00", out _));
+            Assert.IsTrue(TacSimEconomyParsers.TryNormalizeDepartUntilToken("+4h", out string untilTok));
+            Assert.AreEqual("+4h", untilTok);
+            Assert.IsFalse(TacSimEconomyParsers.TryNormalizeDepartUntilToken("+30h", out _));
+
+            Assert.AreEqual(
+                "+ship/order depart stickney at=+1h until=+4h via=kirkwood throttle=500",
+                TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "stickney", viaKirkwood: true, departAt: "+1h", departUntil: "+4h", throttlePermille: 500));
+            Assert.AreEqual(
+                "+ship/order depart ceres at=daily 20:00",
+                TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "ceres", departAt: "daily 20:00", throttlePermille: 1000));
+            Assert.AreEqual(
+                string.Empty,
+                TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "ceres", throttlePermille: 100));
+        }
+
+        [Test]
+        public void EconomyPanels_AndHudController_DispatchWaveODHaulEscortAndScheduledDepartCommands()
+        {
+            var root = new GameObject("WaveODHudTestRoot");
+            try
+            {
+                var hud = root.AddComponent<TacSimHudController>();
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += cmd => sent.Add(cmd);
+                hud.BuildHud();
+
+                // 1. Haul with custom declared value & org vault posting (`as=` / `into=`)
+                hud.EconomyPanels.SetHaulOptionsForTests(4000, "house_kestrel", "freeport_guild");
+                Assert.IsTrue(hud.EconomyPanels.TriggerPostHaulWaveODForTests(commit: false));
+                Assert.IsTrue(sent[sent.Count - 1].Contains("value=4000 as=house_kestrel into=freeport_guild"), sent[sent.Count - 1]);
+
+                // 2. Freight convoy escort bound to haul job #77 (requires no active ship hull)
+                hud.EconomyPanels.SetEscortModeForTests("haul", haulJobId: "77", asOrg: "house_kestrel");
+                Assert.IsTrue(hud.EconomyPanels.TriggerPostEscortWaveODForTests(commit: true));
+                Assert.AreEqual("+escort/post haul=#77 fee=250 as=house_kestrel go", sent[sent.Count - 1]);
+
+                // 3. Scheduled departure leg in Sailing Plan builder
+                hud.SetSailingDepartLegForTests("stickney", "+1h", "+4h", throttlePermille: 500, viaKirkwood: true);
+                Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
+                Assert.IsTrue(sent.Contains("+ship/order depart stickney at=+1h until=+4h via=kirkwood throttle=500"), string.Join(" | ", sent));
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+    }
+}

@@ -855,20 +855,69 @@ export function parseMarketDepthLines(rawLines: readonly string[]): ParsedMarket
   return book;
 }
 
+export interface HaulPostOptions {
+  /** Declared cargo value in whole credits (`value=<cr>`), driving the 25% hauler bond. */
+  valueCredits?: number | null;
+  /** Organization token (`as=<org>`) posting from an org port vault and org treasury. */
+  asOrg?: string | null;
+  /** Destination recipient organization vault (`into=<org>`), valid only alongside `as=<org>`. */
+  intoOrg?: string | null;
+}
+
+/** Sanitizes a single safe slug/token for `as=`, `into=`, or `field=` options. */
+function sanitizeEconomyOptionToken(raw: string | null | undefined): string {
+  const clean = (raw ?? "").trim();
+  return /^[A-Za-z0-9_.-]+$/.test(clean) ? clean : "";
+}
+
+/** Computes the 25% hauler bond (in minor centicredits) for a declared whole-credit haul value. */
+export function computeDeclaredHaulBondMinor(valueCredits: number): number {
+  if (!Number.isFinite(valueCredits) || valueCredits <= 0) return 0;
+  return Math.round(Math.trunc(valueCredits) * 100 * 0.25);
+}
+
 export function formatHaulPostCommand(
   qty: number,
   goodCode: string,
   destPort: string,
   feeCredits: number,
   commit = true,
+  options?: HaulPostOptions,
 ): string {
   const q = Math.max(1, Math.trunc(qty));
   const g = goodCode.trim() || "volatiles";
   const p = destPort.trim() || "stickney";
   const f = Math.max(1, Math.trunc(feeCredits));
-  return commit
-    ? `+haul/post ${q} ${g} to=${p} fee=${f} go`
-    : `+haul/post ${q} ${g} to=${p} fee=${f}`;
+  let cmd = `+haul/post ${q} ${g} to=${p} fee=${f}`;
+  const declared =
+    typeof options?.valueCredits === "number" && Number.isFinite(options.valueCredits)
+      ? Math.trunc(options.valueCredits)
+      : 0;
+  if (declared > 0) {
+    cmd += ` value=${declared}`;
+  }
+  const asOrg = sanitizeEconomyOptionToken(options?.asOrg);
+  if (asOrg) {
+    cmd += ` as=${asOrg}`;
+    const intoOrg = sanitizeEconomyOptionToken(options?.intoOrg);
+    if (intoOrg) {
+      cmd += ` into=${intoOrg}`;
+    }
+  }
+  return commit ? `${cmd} go` : cmd;
+}
+
+/** Wave OD: Formats `+haul/accept #<job> [as=<org>] [go]`. */
+export function formatHaulAcceptCommand(
+  jobId: string | number | null | undefined,
+  commit = true,
+  asOrg?: string | null,
+): string | null {
+  const digits = String(jobId ?? "").trim().replace(/^#/, "");
+  if (!/^\d+$/.test(digits) || Number(digits) <= 0) return null;
+  const org = sanitizeEconomyOptionToken(asOrg);
+  const tail = org ? ` as=${org}` : "";
+  return commit ? `+haul/accept #${digits}${tail} go` : `+haul/accept #${digits}${tail}`;
 }
 
 export const SURVEY_OFFERS: readonly { id: string; label: string }[] = [
@@ -890,6 +939,33 @@ export function formatSurveyAcceptCommand(surveyId: string, commit = true): stri
 }
 
 /**
+ * Wave OD: Surface mining sites with a field pad accepted by `+escort/post <hull> field=<site>`
+ * (verified against `crates/tacsim/content/lane/ceres_phobos.json`).
+ */
+export const ESCORT_FIELD_SITES: readonly { id: string; label: string }[] = [
+  { id: "commons", label: "Freeport Commons (commons)" },
+  { id: "kerwan", label: "Kerwan Floor (kerwan)" },
+  { id: "ahuna", label: "Ahuna Flank (ahuna)" },
+  { id: "juling", label: "Juling Shadow (juling)" },
+  { id: "occator", label: "Occator Rim (occator)" },
+  { id: "rheasilvia", label: "Rheasilvia Commons (rheasilvia)" },
+  { id: "urvara", label: "Urvara Reach (urvara)" },
+];
+
+export type EscortPostMode = "passage" | "haul" | "field";
+
+export interface EscortPostDraft {
+  mode: EscortPostMode;
+  hullDbref?: string | null;
+  destPort?: string | null;
+  fieldSite?: string | null;
+  haulJobId?: string | number | null;
+  feeCredits: number;
+  asOrg?: string | null;
+  commit?: boolean;
+}
+
+/**
  * `+escort/post` takes the hull as one word, its dbref (`#123`): never a name
  * or `ship` (48e L8, clients:G4; `tacsim::services::escort::hull_word`).
  * Returns `null` when `hullDbref` is not a dbref, so the caller disables the
@@ -900,14 +976,66 @@ export function formatEscortPostCommand(
   destPort: string,
   feeCredits: number,
   commit = true,
+  asOrg?: string | null,
 ): string | null {
+  return formatEscortPostByModeCommand({
+    mode: "passage",
+    hullDbref,
+    destPort,
+    feeCredits,
+    asOrg,
+    commit,
+  });
+}
+
+/**
+ * Wave OD: Formats all 3 server-verified `+escort/post` modes:
+ * - `passage`: `+escort/post #<hull> to=<port> fee=<cr> [as=<org>] [go]`
+ * - `field`:   `+escort/post #<hull> field=<site> fee=<cr> [as=<org>] [go]`
+ * - `haul`:    `+escort/post haul=#<job> fee=<cr> [as=<org>] [go]`
+ */
+export function formatEscortPostByModeCommand(draft: EscortPostDraft): string | null {
+  const f = Math.trunc(draft.feeCredits);
+  if (!Number.isFinite(f) || f <= 0) return null;
+  const org = sanitizeEconomyOptionToken(draft.asOrg);
+  const orgTok = org ? ` as=${org}` : "";
+  const goTok = draft.commit !== false ? " go" : "";
+
+  if (draft.mode === "haul") {
+    const digits = String(draft.haulJobId ?? "").trim().replace(/^#/, "");
+    if (!/^\d+$/.test(digits) || Number(digits) <= 0) return null;
+    return `+escort/post haul=#${digits} fee=${f}${orgTok}${goTok}`;
+  }
+
+  const h = (draft.hullDbref ?? "").trim();
+  if (!isValidHullDbref(h)) return null;
+
+  if (draft.mode === "field") {
+    const site = sanitizeEconomyOptionToken(draft.fieldSite).toLowerCase();
+    if (!site) return null;
+    return `+escort/post ${h} field=${site} fee=${f}${orgTok}${goTok}`;
+  }
+
+  const p = (draft.destPort ?? "").trim() || "stickney";
+  return `+escort/post ${h} to=${p} fee=${f}${orgTok}${goTok}`;
+}
+
+/** Wave OD: Formats `+escort/accept #<job> with=#<hull> [as=<org>] [go]`. */
+export function formatEscortAcceptCommand(
+  jobId: string | number | null | undefined,
+  hullDbref: string | null | undefined,
+  commit = true,
+  asOrg?: string | null,
+): string | null {
+  const digits = String(jobId ?? "").trim().replace(/^#/, "");
+  if (!/^\d+$/.test(digits) || Number(digits) <= 0) return null;
   const h = (hullDbref ?? "").trim();
   if (!isValidHullDbref(h)) return null;
-  const p = destPort.trim() || "stickney";
-  const f = Math.max(1, Math.trunc(feeCredits));
+  const org = sanitizeEconomyOptionToken(asOrg);
+  const orgTok = org ? ` as=${org}` : "";
   return commit
-    ? `+escort/post ${h} to=${p} fee=${f} go`
-    : `+escort/post ${h} to=${p} fee=${f}`;
+    ? `+escort/accept #${digits} with=${h}${orgTok} go`
+    : `+escort/accept #${digits} with=${h}${orgTok}`;
 }
 
 // ---- Wave B (P0): Interactive Jobs, Industry, Debts & Graphical Chart Parsers ----
@@ -4069,6 +4197,84 @@ export type SailingOrderLegAction = "buy" | "sell" | "depart" | "stop" | "await"
 export type SailingOrderQtyMode = "count" | "all" | "fill";
 export type SailingOrderShortPolicy = "partial" | "skip" | "hold" | "";
 
+export const MIN_DEPART_THROTTLE_PERMILLE = 250;
+export const MAX_DEPART_THROTTLE_PERMILLE = 1000;
+
+export const DEPART_AT_PRESETS: readonly { value: string; label: string }[] = [
+  { value: "", label: "Now (Immediate)" },
+  { value: "+15m", label: "In +15m" },
+  { value: "+1h", label: "In +1h" },
+  { value: "+4h", label: "In +4h" },
+  { value: "daily 08:00", label: "Daily 08:00 UTC" },
+  { value: "daily 20:00", label: "Daily 20:00 UTC" },
+];
+
+export const DEPART_UNTIL_PRESETS: readonly { value: string; label: string }[] = [
+  { value: "", label: "No expiry" },
+  { value: "+1h", label: "Window +1h" },
+  { value: "+4h", label: "Window +4h" },
+  { value: "+12h", label: "Window +12h" },
+  { value: "+24h", label: "Window +24h" },
+];
+
+export const DEPART_THROTTLE_PRESETS: readonly { permille: number; label: string }[] = [
+  { permille: 1000, label: "100% Full (1000‰)" },
+  { permille: 750, label: "75% Brisk (750‰)" },
+  { permille: 500, label: "50% Eco (500‰)" },
+  { permille: 250, label: "25% Min-Fuel (250‰)" },
+];
+
+/**
+ * Wave OD: Validates a `+ship/order depart ... at=...` schedule expression against
+ * `crates/tacsim/src/port/orders.rs` (`now`, `HH:MM`, `daily HH:MM`, `+Nh`, `+Nm`).
+ * Returns `""` when empty/`now`, normalized token when valid, or `null` when invalid.
+ */
+export function normalizeDepartAtToken(raw: string | null | undefined): string | null {
+  const s = (raw ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!s || s === "now") return "";
+  const rel = s.match(/^\+([1-9]\d*)([hm])$/);
+  if (rel) {
+    const n = Number(rel[1]);
+    const unit = rel[2];
+    if ((unit === "h" && n >= 1 && n <= 24) || (unit === "m" && n >= 1 && n <= 1440)) {
+      return `+${n}${unit}`;
+    }
+    return null;
+  }
+  const daily = s.match(/^daily\s+(\d{2}):(\d{2})$/);
+  if (daily) {
+    const hh = Number(daily[1]);
+    const mm = Number(daily[2]);
+    if (hh <= 23 && mm <= 59) return `daily ${daily[1]}:${daily[2]}`;
+    return null;
+  }
+  const hhmm = s.match(/^(\d{2}):(\d{2})$/);
+  if (hhmm) {
+    const hh = Number(hhmm[1]);
+    const mm = Number(hhmm[2]);
+    if (hh <= 23 && mm <= 59) return `${hhmm[1]}:${hhmm[2]}`;
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Wave OD: Validates a `+ship/order depart ... until=+Nh|+Nm` departure window (`<= 24h`).
+ * Returns `""` when empty, normalized token when valid, or `null` when invalid.
+ */
+export function normalizeDepartUntilToken(raw: string | null | undefined): string | null {
+  const s = (raw ?? "").trim().toLowerCase();
+  if (!s) return "";
+  const rel = s.match(/^\+([1-9]\d*)([hm])$/);
+  if (!rel) return null;
+  const n = Number(rel[1]);
+  const unit = rel[2];
+  if ((unit === "h" && n >= 1 && n <= 24) || (unit === "m" && n >= 1 && n <= 1440)) {
+    return `+${n}${unit}`;
+  }
+  return null;
+}
+
 export interface SailingOrderLegDraft {
   action: SailingOrderLegAction;
   goodSlug?: string;
@@ -4078,13 +4284,19 @@ export interface SailingOrderLegDraft {
   shortPolicy?: SailingOrderShortPolicy;
   destPortId?: string;
   viaKirkwood?: boolean;
+  /** Wave OD: Scheduled earliest departure (`now`, `HH:MM`, `daily HH:MM`, `+Nh`, `+Nm`). */
+  departAt?: string | null;
+  /** Wave OD: Maximum departure window (`+Nh` / `+Nm`, <= 24h). */
+  departUntil?: string | null;
+  /** Wave OD: Passage drive throttle in permille (`250..=1000`; omitted at full `1000`). */
+  throttlePermille?: number | null;
   awaitRigSlot?: number | null;
   awaitUntilIcHours?: number | null;
 }
 
 /**
- * Wave I / NT: Formats a canonical `+ship/order` leg matching `crates/tacsim/src/port/orders.rs`
- * (`buy`, `sell`, `depart`, `stop`, and `await tv [<slot>|all] [until=<N>h]`).
+ * Wave I / NT / OD: Formats a canonical `+ship/order` leg matching `crates/tacsim/src/port/orders.rs`
+ * (`buy`, `sell`, `depart` with `at=`/`until=`/`via=`/`throttle=`, `stop`, and `await tv`).
  */
 export function formatSailingOrderLegCommand(draft: SailingOrderLegDraft): string | null {
   if (draft.action === "stop") return "+ship/order stop";
@@ -4108,7 +4320,27 @@ export function formatSailingOrderLegCommand(draft: SailingOrderLegDraft): strin
   if (draft.action === "depart") {
     const port = (draft.destPortId ?? "").trim().toLowerCase();
     if (!port) return null;
-    return draft.viaKirkwood ? `+ship/order depart ${port} via=kirkwood` : `+ship/order depart ${port}`;
+    const atTok = normalizeDepartAtToken(draft.departAt);
+    if (atTok === null) return null;
+    const untilTok = normalizeDepartUntilToken(draft.departUntil);
+    if (untilTok === null) return null;
+    let cmd = `+ship/order depart ${port}`;
+    if (atTok) cmd += ` at=${atTok}`;
+    if (untilTok) cmd += ` until=${untilTok}`;
+    if (draft.viaKirkwood) cmd += " via=kirkwood";
+    if (
+      typeof draft.throttlePermille === "number" &&
+      Number.isFinite(draft.throttlePermille)
+    ) {
+      const th = Math.trunc(draft.throttlePermille);
+      if (th < MIN_DEPART_THROTTLE_PERMILLE || th > MAX_DEPART_THROTTLE_PERMILLE) {
+        return null;
+      }
+      if (th < MAX_DEPART_THROTTLE_PERMILLE) {
+        cmd += ` throttle=${th}`;
+      }
+    }
+    return cmd;
   }
   const good = (draft.goodSlug ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
   if (!good) return null;

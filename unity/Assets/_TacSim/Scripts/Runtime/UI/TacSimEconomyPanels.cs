@@ -447,6 +447,85 @@ namespace TacSim.UI
         private InputField _surveyIdInput;
         private InputField _haulQtyInput;
         private InputField _haulFeeInput;
+        private InputField _haulDeclaredValueInput;
+        private InputField _haulAsOrgInput;
+        private InputField _haulIntoOrgInput;
+        private int _escortModeIndex;
+        private int _escortFieldSiteIndex;
+        private Text _escortModeBtnLabel;
+        private Text _escortFieldBtnLabel;
+        private static readonly string[] EscortPostModes = { "passage", "haul", "field" };
+        public string SelectedEscortMode => EscortPostModes[Mathf.Clamp(_escortModeIndex, 0, EscortPostModes.Length - 1)];
+        public string SelectedEscortFieldSite => TacSimEconomyParsers.EscortFieldSites[Mathf.Clamp(_escortFieldSiteIndex, 0, TacSimEconomyParsers.EscortFieldSites.Length - 1)];
+        public void SetHaulOptionsForTests(int declaredValueCredits, string asOrg = "", string intoOrg = "")
+        {
+            if (_haulDeclaredValueInput != null)
+                _haulDeclaredValueInput.text = declaredValueCredits > 0 ? declaredValueCredits.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
+            if (_haulAsOrgInput != null)
+                _haulAsOrgInput.text = asOrg ?? string.Empty;
+            if (_haulIntoOrgInput != null)
+                _haulIntoOrgInput.text = intoOrg ?? string.Empty;
+        }
+        public void SetEscortModeForTests(string mode, string fieldSite = "", string haulJobId = "", string asOrg = "")
+        {
+            string m = (mode ?? "passage").Trim().ToLowerInvariant();
+            int idx = Array.IndexOf(EscortPostModes, m);
+            _escortModeIndex = idx >= 0 ? idx : 0;
+            if (!string.IsNullOrWhiteSpace(fieldSite))
+            {
+                int fIdx = Array.IndexOf(TacSimEconomyParsers.EscortFieldSites, fieldSite.Trim().ToLowerInvariant());
+                if (fIdx >= 0) _escortFieldSiteIndex = fIdx;
+            }
+            if (!string.IsNullOrWhiteSpace(haulJobId) && _jobIdInput != null)
+                _jobIdInput.text = haulJobId.Trim();
+            if (asOrg != null && _haulAsOrgInput != null)
+                _haulAsOrgInput.text = asOrg.Trim();
+            RefreshEscortModeLabels();
+        }
+        private void RefreshEscortModeLabels()
+        {
+            if (_escortModeBtnLabel != null)
+            {
+                string m = SelectedEscortMode;
+                _escortModeBtnLabel.text = m == "haul" ? "Escort: Haul" : (m == "field" ? "Escort: Field" : "Escort: Port");
+            }
+            if (_escortFieldBtnLabel != null)
+                _escortFieldBtnLabel.text = $"Site: {SelectedEscortFieldSite}";
+        }
+        private int ResolveHaulDeclaredValueCredits()
+        {
+            if (_haulDeclaredValueInput != null && int.TryParse((_haulDeclaredValueInput.text ?? string.Empty).Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int v) && v > 0)
+                return v;
+            return 0;
+        }
+        public bool TriggerPostHaulWaveODForTests(bool commit)
+        {
+            string asOrg = _haulAsOrgInput != null ? _haulAsOrgInput.text.Trim() : string.Empty;
+            if (string.IsNullOrEmpty(asOrg) && _hasLatestHaulReadiness && !_latestHaulReadiness.IsReady)
+                return false;
+            string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
+            int qty = ResolveHaulQuantity();
+            int fee = ResolveHaulOrEscortFee(250);
+            int declared = ResolveHaulDeclaredValueCredits();
+            string intoOrg = _haulIntoOrgInput != null ? _haulIntoOrgInput.text.Trim() : string.Empty;
+            string cmd = TacSimEconomyParsers.FormatHaulPostCommand(qty, SelectedHaulGood, dest, fee, commit, declared, asOrg, intoOrg);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _emitCommand?.Invoke(cmd);
+            return true;
+        }
+        public bool TriggerPostEscortWaveODForTests(bool commit)
+        {
+            string mode = SelectedEscortMode;
+            string hull = ResolveEscortHullDbref();
+            string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
+            int fee = ResolveHaulOrEscortFee(300);
+            string haulJob = _jobIdInput != null ? _jobIdInput.text.Trim() : string.Empty;
+            string asOrg = _haulAsOrgInput != null ? _haulAsOrgInput.text.Trim() : string.Empty;
+            string cmd = TacSimEconomyParsers.FormatEscortPostByModeCommand(mode, hull, dest, SelectedEscortFieldSite, haulJob, fee, commit, asOrg);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _emitCommand?.Invoke(cmd);
+            return true;
+        }
         private InputField _workOrderIdInput;
         private InputField _bayHullInput;
         private InputField _debtIdInput;
@@ -3019,6 +3098,21 @@ namespace TacSim.UI
             _haulQtyInput.onValueChanged.AddListener(_ => RefreshJobsHaulReadiness());
             _haulFeeInput = CreateMiniInput(paramsRow, "Fee cr", "250");
             _haulFeeInput.onValueChanged.AddListener(_ => RefreshJobsHaulReadiness());
+            _haulDeclaredValueInput = CreateMiniInput(paramsRow, "Value cr", string.Empty);
+            _haulAsOrgInput = CreateMiniInput(paramsRow, "As org", string.Empty);
+            _haulIntoOrgInput = CreateMiniInput(paramsRow, "Into org", string.Empty);
+            var escortModeBtn = CreateButton(paramsRow, "Escort: Port", new Color(0.36f, 0.24f, 0.20f), () =>
+            {
+                _escortModeIndex = (_escortModeIndex + 1) % EscortPostModes.Length;
+                RefreshEscortModeLabels();
+            });
+            _escortModeBtnLabel = escortModeBtn.GetComponentInChildren<Text>();
+            var escortFieldBtn = CreateButton(paramsRow, $"Site: {SelectedEscortFieldSite}", new Color(0.24f, 0.30f, 0.42f), () =>
+            {
+                _escortFieldSiteIndex = (_escortFieldSiteIndex + 1) % TacSimEconomyParsers.EscortFieldSites.Length;
+                RefreshEscortModeLabels();
+            });
+            _escortFieldBtnLabel = escortFieldBtn.GetComponentInChildren<Text>();
 
             var actRow = CreateRow(JobsTabBody.transform, "JobsActRow", -126f, -88f);
             CreateConfirmButton(
@@ -3053,30 +3147,20 @@ namespace TacSim.UI
                 new Color(0.22f, 0.42f, 0.48f),
                 onFirstClickPreview: () =>
                 {
-                    if (_hasLatestHaulReadiness && !_latestHaulReadiness.IsReady)
+                    if (!TriggerPostHaulWaveODForTests(commit: false))
                     {
                         DisarmConfirm();
                         if (_jobsOutputText != null)
                             _jobsOutputText.text = $"<color=#FFAA55>Cannot post haul: {MushProtocol.EscapeUnityRichText(_latestHaulReadiness.StatusText)}</color>";
-                        return;
                     }
-                    string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
-                    int qty = ResolveHaulQuantity();
-                    int fee = ResolveHaulOrEscortFee(250);
-                    _emitCommand?.Invoke($"+haul/post {qty} {SelectedHaulGood} to={dest} fee={fee}");
                 },
                 onConfirmed: () =>
                 {
-                    if (_hasLatestHaulReadiness && !_latestHaulReadiness.IsReady)
+                    if (!TriggerPostHaulWaveODForTests(commit: true))
                     {
                         if (_jobsOutputText != null)
                             _jobsOutputText.text = $"<color=#FFAA55>Cannot post haul: {MushProtocol.EscapeUnityRichText(_latestHaulReadiness.StatusText)}</color>";
-                        return;
                     }
-                    string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
-                    int qty = ResolveHaulQuantity();
-                    int fee = ResolveHaulOrEscortFee(250);
-                    _emitCommand?.Invoke($"+haul/post {qty} {SelectedHaulGood} to={dest} fee={fee} go");
                 });
             CreateConfirmButton(
                 actRow,
@@ -3086,30 +3170,24 @@ namespace TacSim.UI
                 new Color(0.46f, 0.26f, 0.20f),
                 onFirstClickPreview: () =>
                 {
-                    string hull = ResolveEscortHullDbref();
-                    if (string.IsNullOrEmpty(hull))
+                    if (!TriggerPostEscortWaveODForTests(commit: false))
                     {
                         DisarmConfirm();
                         if (_jobsOutputText != null)
-                            _jobsOutputText.text = "<color=#FFAA55>Cannot post escort: no active vessel detected. Refresh vessel status while docked first.</color>";
-                        return;
+                            _jobsOutputText.text = SelectedEscortMode == "haul"
+                                ? "<color=#FFAA55>Cannot post haul escort: enter a valid haul Job # first.</color>"
+                                : "<color=#FFAA55>Cannot post escort: no active vessel detected. Refresh vessel status while docked first.</color>";
                     }
-                    string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
-                    int fee = ResolveHaulOrEscortFee(300);
-                    _emitCommand?.Invoke($"+escort/post {hull} to={dest} fee={fee}");
                 },
                 onConfirmed: () =>
                 {
-                    string hull = ResolveEscortHullDbref();
-                    if (string.IsNullOrEmpty(hull))
+                    if (!TriggerPostEscortWaveODForTests(commit: true))
                     {
                         if (_jobsOutputText != null)
-                            _jobsOutputText.text = "<color=#FFAA55>Cannot post escort: no active vessel detected.</color>";
-                        return;
+                            _jobsOutputText.text = SelectedEscortMode == "haul"
+                                ? "<color=#FFAA55>Cannot post haul escort: enter a valid haul Job # first.</color>"
+                                : "<color=#FFAA55>Cannot post escort: no active vessel detected.</color>";
                     }
-                    string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
-                    int fee = ResolveHaulOrEscortFee(300);
-                    _emitCommand?.Invoke($"+escort/post {hull} to={dest} fee={fee} go");
                 });
             CreateButton(actRow, "My Crew", new Color(0.22f, 0.32f, 0.44f), () => _emitCommand?.Invoke("+sortie/contract"));
 

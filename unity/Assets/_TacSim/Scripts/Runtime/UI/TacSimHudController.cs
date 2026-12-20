@@ -930,6 +930,12 @@ namespace TacSim.UI
         private string _sailingLegSavedAwaitHoursText = string.Empty;
         private int _sailingAwaitRigSlot;
         private int _sailingAwaitUntilHours;
+        private int _sailingDepartAtIndex;
+        private int _sailingDepartThrottleIndex;
+        private string _sailingDepartAtCustom = string.Empty;
+        private string _sailingDepartUntilCustom = string.Empty;
+        private string _sailingDepartDestOverride = string.Empty;
+        private bool _sailingDepartViaOverride;
         private int _sailingLegGoodIndex;
         private string _sailingLegQtyMode = "count";
         private int _sailingLegClampQty;
@@ -1039,6 +1045,25 @@ namespace TacSim.UI
                 _sailingLegQtyInput.text = _sailingAwaitUntilHours > 0
                     ? _sailingAwaitUntilHours.ToString(CultureInfo.InvariantCulture)
                     : string.Empty;
+            RefreshSailingLegPreview();
+        }
+        public void SetSailingDepartLegForTests(
+            string destPort,
+            string departAt = "",
+            string departUntil = "",
+            int throttlePermille = TacSimEconomyParsers.MaxDepartThrottlePermille,
+            bool viaKirkwood = false)
+        {
+            _sailingLegAction = "depart";
+            _sailingLegIsBuy = false;
+            _sailingDepartDestOverride = (destPort ?? string.Empty).Trim().ToLowerInvariant();
+            _sailingDepartAtCustom = (departAt ?? string.Empty).Trim();
+            _sailingDepartUntilCustom = (departUntil ?? string.Empty).Trim();
+            _sailingDepartViaOverride = viaKirkwood;
+            int tIdx = Array.IndexOf(TacSimEconomyParsers.DepartThrottlePresets, throttlePermille);
+            _sailingDepartThrottleIndex = tIdx >= 0 ? tIdx : 0;
+            if (_sailingLegQtyInput != null) _sailingLegQtyInput.text = _sailingDepartAtCustom;
+            if (_sailingLegLimitInput != null) _sailingLegLimitInput.text = _sailingDepartUntilCustom;
             RefreshSailingLegPreview();
         }
         public void SetSailingLegDraftForTests(bool isBuy, string goodSlug, int qty, string qtyMode = "count", int priceLimitMajor = 0)
@@ -2940,10 +2965,18 @@ namespace TacSim.UI
                 {
                     if (_sailingLegQtyInput != null)
                     {
-                        _sailingLegSavedAwaitHoursText = _sailingLegQtyInput.text;
+                        if (_sailingLegAction == "await")
+                            _sailingLegSavedAwaitHoursText = _sailingLegQtyInput.text;
+                        else if (_sailingLegAction == "depart")
+                            _sailingDepartAtCustom = _sailingLegQtyInput.text;
                         _sailingLegQtyInput.text = string.IsNullOrWhiteSpace(_sailingLegSavedQtyText)
                             ? "10"
                             : _sailingLegSavedQtyText;
+                    }
+                    if (_sailingLegLimitInput != null && _sailingLegAction == "depart")
+                    {
+                        _sailingDepartUntilCustom = _sailingLegLimitInput.text;
+                        _sailingLegLimitInput.text = string.Empty;
                     }
                     _sailingLegAction = "buy";
                     _sailingLegIsBuy = true;
@@ -2957,6 +2990,12 @@ namespace TacSim.UI
                 if (_sailingLegAction == "await")
                 {
                     _sailingAwaitRigSlot = (_sailingAwaitRigSlot + 1) % (TacSimEconomyParsers.MaxBayRigSlots + 1);
+                }
+                else if (_sailingLegAction == "depart")
+                {
+                    _sailingDepartAtIndex = (_sailingDepartAtIndex + 1) % TacSimEconomyParsers.DepartAtPresets.Length;
+                    _sailingDepartAtCustom = TacSimEconomyParsers.DepartAtPresets[_sailingDepartAtIndex];
+                    if (_sailingLegQtyInput != null) _sailingLegQtyInput.text = _sailingDepartAtCustom;
                 }
                 else
                 {
@@ -2983,6 +3022,10 @@ namespace TacSim.UI
                         _sailingLegQtyInput.text = _sailingLegSavedAwaitHoursText;
                     }
                 }
+                else if (_sailingLegAction == "depart")
+                {
+                    _sailingDepartThrottleIndex = (_sailingDepartThrottleIndex + 1) % TacSimEconomyParsers.DepartThrottlePresets.Length;
+                }
                 else
                 {
                     string g = SailingLegGoods[_sailingLegGoodIndex];
@@ -3002,6 +3045,39 @@ namespace TacSim.UI
             _sailingLegLimitInput.onValueChanged.AddListener(_ => RefreshSailingLegPreview());
             _sailingLegQueueBtn = CreateButton(row3.transform, "+ Queue Leg", new Color(0.14f, 0.54f, 0.38f), () => TriggerQueueCustomSailingLegForTests());
             _sailingLegQueueBtnLbl = _sailingLegQueueBtn.GetComponentInChildren<Text>();
+            CreateButton(row3.transform, "Sched Depart", new Color(0.16f, 0.42f, 0.48f), () =>
+            {
+                if (_sailingLegAction != "depart")
+                {
+                    if (_sailingLegQtyInput != null)
+                    {
+                        if (_sailingLegAction == "await")
+                            _sailingLegSavedAwaitHoursText = _sailingLegQtyInput.text;
+                        else
+                            _sailingLegSavedQtyText = _sailingLegQtyInput.text;
+                    }
+                    _sailingLegAction = "depart";
+                    _sailingLegIsBuy = false;
+                    if (_sailingLegQtyInput != null) _sailingLegQtyInput.text = _sailingDepartAtCustom;
+                    if (_sailingLegLimitInput != null) _sailingLegLimitInput.text = _sailingDepartUntilCustom;
+                }
+                else
+                {
+                    if (_sailingLegQtyInput != null)
+                    {
+                        _sailingDepartAtCustom = _sailingLegQtyInput.text;
+                        _sailingLegQtyInput.text = string.IsNullOrWhiteSpace(_sailingLegSavedQtyText) ? "10" : _sailingLegSavedQtyText;
+                    }
+                    if (_sailingLegLimitInput != null)
+                    {
+                        _sailingDepartUntilCustom = _sailingLegLimitInput.text;
+                        _sailingLegLimitInput.text = string.Empty;
+                    }
+                    _sailingLegAction = "buy";
+                    _sailingLegIsBuy = true;
+                }
+                RefreshSailingLegPreview();
+            });
 
             _sailingLegPreviewStrip = CreatePanel(_sailingTabBody.transform, "OrderLegPreviewStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -212f), new Vector2(0f, -180f), new Color(0.05f, 0.14f, 0.22f, 0.96f));
             _sailingLegPreviewRect = _sailingLegPreviewStrip.GetComponent<RectTransform>();
@@ -9855,6 +9931,55 @@ namespace TacSim.UI
         private void RefreshSailingLegPreview()
         {
             bool queueFull = IsSailingPlanQueueFull;
+            if (_sailingLegAction == "depart")
+            {
+                string destPort = !string.IsNullOrEmpty(_sailingDepartDestOverride)
+                    ? _sailingDepartDestOverride
+                    : (_boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.SelectedDestinationPort)
+                        ? _boundTradeState.SelectedDestinationPort
+                        : "stickney");
+                string atTok = _sailingLegQtyInput != null && !string.IsNullOrWhiteSpace(_sailingLegQtyInput.text)
+                    ? _sailingLegQtyInput.text.Trim()
+                    : _sailingDepartAtCustom;
+                string untilTok = _sailingLegLimitInput != null && !string.IsNullOrWhiteSpace(_sailingLegLimitInput.text)
+                    ? _sailingLegLimitInput.text.Trim()
+                    : _sailingDepartUntilCustom;
+                int th = TacSimEconomyParsers.DepartThrottlePresets[Mathf.Clamp(_sailingDepartThrottleIndex, 0, TacSimEconomyParsers.DepartThrottlePresets.Length - 1)];
+                bool viaK = _sailingDepartViaOverride || (_boundTradeState != null && _boundTradeState.PreferViaKirkwood);
+                if (_sailingLegActionBtnLbl != null)
+                    _sailingLegActionBtnLbl.text = "LEG: DEPART";
+                if (_sailingLegGoodBtnLbl != null)
+                    _sailingLegGoodBtnLbl.text = string.IsNullOrEmpty(atTok) ? "At: Now" : $"At: {atTok}";
+                if (_sailingLegQtyModeBtnLbl != null)
+                    _sailingLegQtyModeBtnLbl.text = $"Thr: {th / 10}%";
+                _sailingLegPreviewCmd = TacSimEconomyParsers.FormatSailingOrderLegCommand(
+                    "depart",
+                    destPortId: destPort,
+                    viaKirkwood: viaK,
+                    departAt: atTok,
+                    departUntil: untilTok,
+                    throttlePermille: th);
+                _sailingLegClampQty = 0;
+                if (_sailingLegQueueBtn != null) _sailingLegQueueBtn.interactable = !queueFull && !string.IsNullOrEmpty(_sailingLegPreviewCmd);
+                if (_sailingLegQueueBtnLbl != null)
+                    _sailingLegQueueBtnLbl.text = queueFull ? $"QUEUE FULL ({ActiveSailingOrderCount}/{ParsedSailingPlan.MaxOrders})" : "+ Queue Leg";
+                if (_sailingLegPreviewStrip != null && _sailingLegPreviewLabel != null)
+                {
+                    bool invalid = string.IsNullOrEmpty(_sailingLegPreviewCmd);
+                    string departTag = queueFull
+                        ? "<color=#FFAA55><b>[QUEUE FULL]</b></color>"
+                        : (invalid ? "<color=#FF7766><b>[INVALID SCHEDULE]</b></color>" : "<color=#55EECC><b>[SCHEDULED DEPART]</b></color>");
+                    _sailingLegPreviewLabel.text = invalid
+                        ? $"{departTag} Check at= (now|HH:MM|daily HH:MM|+Nh|+Nm) and until= (+Nh|+Nm <= 24h)"
+                        : $"{departTag} {MushProtocol.EscapeUnityRichText(_sailingLegPreviewCmd)}";
+                    SetRect(_sailingLegPreviewLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-12f, -2f));
+                    if (_sailingLegPreviewBg != null)
+                        _sailingLegPreviewBg.color = (queueFull || invalid) ? new Color(0.24f, 0.13f, 0.08f, 0.96f) : new Color(0.05f, 0.16f, 0.22f, 0.96f);
+                    if (_sailingLegClampBtn != null) _sailingLegClampBtn.gameObject.SetActive(false);
+                    _sailingLegPreviewStrip.SetActive(true);
+                }
+                return;
+            }
             if (_sailingLegAction == "await")
             {
                 int untilH = _sailingAwaitUntilHours;

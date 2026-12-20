@@ -2430,9 +2430,225 @@ namespace TacSim.UI
             return view;
         }
 
+        public const int MinDepartThrottlePermille = 250;
+        public const int MaxDepartThrottlePermille = 1000;
+
+        public static readonly string[] EscortFieldSites =
+        {
+            "commons", "kerwan", "ahuna", "juling", "occator", "rheasilvia", "urvara"
+        };
+
+        public static readonly string[] DepartAtPresets =
+        {
+            "", "+15m", "+1h", "+4h", "daily 08:00", "daily 20:00"
+        };
+
+        public static readonly string[] DepartUntilPresets =
+        {
+            "", "+1h", "+4h", "+12h", "+24h"
+        };
+
+        public static readonly int[] DepartThrottlePresets =
+        {
+            1000, 750, 500, 250
+        };
+
+        private static readonly Regex RxSafeEconomyOptToken = new Regex(
+            @"^[A-Za-z0-9_.-]+$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxDepartRelWindow = new Regex(
+            @"^\+([1-9]\d*)([hm])$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxDepartDailyClock = new Regex(
+            @"^daily\s+(\d{2}):(\d{2})$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxDepartClock = new Regex(
+            @"^(\d{2}):(\d{2})$",
+            RegexOptions.Compiled);
+
+        private static string SanitizeEconomyOptionToken(string raw)
+        {
+            string clean = (raw ?? string.Empty).Trim();
+            return RxSafeEconomyOptToken.IsMatch(clean) ? clean : string.Empty;
+        }
+
+        public static long ComputeDeclaredHaulBondMinor(int valueCredits)
+        {
+            if (valueCredits <= 0) return 0L;
+            return (long)Math.Round(valueCredits * 100.0 * 0.25, MidpointRounding.AwayFromZero);
+        }
+
         /// <summary>
-        /// Wave I / NT: Formats a canonical `+ship/order` leg matching `crates/tacsim/src/port/orders.rs`
-        /// (`buy`, `sell`, `depart`, `stop`, and `await tv [&lt;slot&gt;|all] [until=&lt;N&gt;h]`).
+        /// Wave OD: Formats `+haul/post &lt;qty&gt; &lt;good&gt; to=&lt;port&gt; fee=&lt;cr&gt; [value=&lt;cr&gt;] [as=&lt;org&gt; [into=&lt;org&gt;]] [go]`.
+        /// </summary>
+        public static string FormatHaulPostCommand(
+            int qty,
+            string goodCode,
+            string destPort,
+            int feeCredits,
+            bool commit = true,
+            int valueCredits = 0,
+            string asOrg = null,
+            string intoOrg = null)
+        {
+            int q = Math.Max(1, qty);
+            string g = string.IsNullOrWhiteSpace(goodCode) ? "volatiles" : goodCode.Trim();
+            string p = string.IsNullOrWhiteSpace(destPort) ? "stickney" : destPort.Trim();
+            int f = Math.Max(1, feeCredits);
+            var sb = new System.Text.StringBuilder(96);
+            sb.Append("+haul/post ").Append(q).Append(' ').Append(g).Append(" to=").Append(p).Append(" fee=").Append(f);
+            if (valueCredits > 0)
+                sb.Append(" value=").Append(valueCredits);
+            string org = SanitizeEconomyOptionToken(asOrg);
+            if (!string.IsNullOrEmpty(org))
+            {
+                sb.Append(" as=").Append(org);
+                string into = SanitizeEconomyOptionToken(intoOrg);
+                if (!string.IsNullOrEmpty(into))
+                    sb.Append(" into=").Append(into);
+            }
+            if (commit) sb.Append(" go");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Wave OD: Formats `+haul/accept #&lt;job&gt; [as=&lt;org&gt;] [go]`.
+        /// </summary>
+        public static string FormatHaulAcceptCommand(string jobId, bool commit = true, string asOrg = null)
+        {
+            string digits = (jobId ?? string.Empty).Trim().TrimStart('#');
+            if (!int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int id) || id <= 0)
+                return string.Empty;
+            string org = SanitizeEconomyOptionToken(asOrg);
+            string orgTok = string.IsNullOrEmpty(org) ? string.Empty : $" as={org}";
+            return commit ? $"+haul/accept #{id}{orgTok} go" : $"+haul/accept #{id}{orgTok}";
+        }
+
+        /// <summary>
+        /// Wave OD: Formats all 3 server-verified `+escort/post` modes (`passage`, `field`, `haul`).
+        /// </summary>
+        public static string FormatEscortPostByModeCommand(
+            string mode,
+            string hullDbref,
+            string destPort,
+            string fieldSite,
+            string haulJobId,
+            int feeCredits,
+            bool commit = true,
+            string asOrg = null)
+        {
+            if (feeCredits <= 0) return string.Empty;
+            string m = (mode ?? "passage").Trim().ToLowerInvariant();
+            string org = SanitizeEconomyOptionToken(asOrg);
+            string orgTok = string.IsNullOrEmpty(org) ? string.Empty : $" as={org}";
+            string goTok = commit ? " go" : string.Empty;
+
+            if (m == "haul")
+            {
+                string digits = (haulJobId ?? string.Empty).Trim().TrimStart('#');
+                if (!int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int id) || id <= 0)
+                    return string.Empty;
+                return $"+escort/post haul=#{id} fee={feeCredits}{orgTok}{goTok}";
+            }
+
+            string h = (hullDbref ?? string.Empty).Trim();
+            if (!Regex.IsMatch(h, @"^#\d+$")) return string.Empty;
+
+            if (m == "field")
+            {
+                string site = SanitizeEconomyOptionToken(fieldSite).ToLowerInvariant();
+                if (string.IsNullOrEmpty(site)) return string.Empty;
+                return $"+escort/post {h} field={site} fee={feeCredits}{orgTok}{goTok}";
+            }
+
+            string p = string.IsNullOrWhiteSpace(destPort) ? "stickney" : destPort.Trim();
+            return $"+escort/post {h} to={p} fee={feeCredits}{orgTok}{goTok}";
+        }
+
+        /// <summary>
+        /// Wave OD: Formats `+escort/accept #&lt;job&gt; with=#&lt;hull&gt; [as=&lt;org&gt;] [go]`.
+        /// </summary>
+        public static string FormatEscortAcceptCommand(string jobId, string hullDbref, bool commit = true, string asOrg = null)
+        {
+            string digits = (jobId ?? string.Empty).Trim().TrimStart('#');
+            if (!int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int id) || id <= 0)
+                return string.Empty;
+            string h = (hullDbref ?? string.Empty).Trim();
+            if (!Regex.IsMatch(h, @"^#\d+$")) return string.Empty;
+            string org = SanitizeEconomyOptionToken(asOrg);
+            string orgTok = string.IsNullOrEmpty(org) ? string.Empty : $" as={org}";
+            return commit
+                ? $"+escort/accept #{id} with={h}{orgTok} go"
+                : $"+escort/accept #{id} with={h}{orgTok}";
+        }
+
+        public static bool TryNormalizeDepartAtToken(string raw, out string normalized)
+        {
+            normalized = string.Empty;
+            string s = Regex.Replace((raw ?? string.Empty).Trim().ToLowerInvariant(), @"\s+", " ");
+            if (string.IsNullOrEmpty(s) || s == "now") return true;
+            var mRel = RxDepartRelWindow.Match(s);
+            if (mRel.Success)
+            {
+                int n = int.Parse(mRel.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                string unit = mRel.Groups[2].Value;
+                if ((unit == "h" && n >= 1 && n <= 24) || (unit == "m" && n >= 1 && n <= 1440))
+                {
+                    normalized = $"+{n}{unit}";
+                    return true;
+                }
+                return false;
+            }
+            var mDaily = RxDepartDailyClock.Match(s);
+            if (mDaily.Success)
+            {
+                int hh = int.Parse(mDaily.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                int mm = int.Parse(mDaily.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+                if (hh <= 23 && mm <= 59)
+                {
+                    normalized = $"daily {mDaily.Groups[1].Value}:{mDaily.Groups[2].Value}";
+                    return true;
+                }
+                return false;
+            }
+            var mClock = RxDepartClock.Match(s);
+            if (mClock.Success)
+            {
+                int hh = int.Parse(mClock.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                int mm = int.Parse(mClock.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+                if (hh <= 23 && mm <= 59)
+                {
+                    normalized = $"{mClock.Groups[1].Value}:{mClock.Groups[2].Value}";
+                    return true;
+                }
+                return false;
+            }
+            return false;
+        }
+
+        public static bool TryNormalizeDepartUntilToken(string raw, out string normalized)
+        {
+            normalized = string.Empty;
+            string s = (raw ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(s)) return true;
+            var mRel = RxDepartRelWindow.Match(s);
+            if (!mRel.Success) return false;
+            int n = int.Parse(mRel.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            string unit = mRel.Groups[2].Value;
+            if ((unit == "h" && n >= 1 && n <= 24) || (unit == "m" && n >= 1 && n <= 1440))
+            {
+                normalized = $"+{n}{unit}";
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Wave I / NT / OD: Formats a canonical `+ship/order` leg matching `crates/tacsim/src/port/orders.rs`
+        /// (`buy`, `sell`, `depart` with `at=`/`until=`/`via=`/`throttle=`, `stop`, and `await tv`).
         /// </summary>
         public static string FormatSailingOrderLegCommand(
             string action,
@@ -2444,7 +2660,10 @@ namespace TacSim.UI
             string destPortId = null,
             bool viaKirkwood = false,
             int awaitRigSlot = 0,
-            int awaitUntilIcHours = 0)
+            int awaitUntilIcHours = 0,
+            string departAt = null,
+            string departUntil = null,
+            int throttlePermille = MaxDepartThrottlePermille)
         {
             string act = (action ?? string.Empty).Trim().ToLowerInvariant();
             if (act == "stop") return "+ship/order stop";
@@ -2462,7 +2681,17 @@ namespace TacSim.UI
             {
                 string port = (destPortId ?? string.Empty).Trim().ToLowerInvariant();
                 if (string.IsNullOrEmpty(port)) return string.Empty;
-                return viaKirkwood ? $"+ship/order depart {port} via=kirkwood" : $"+ship/order depart {port}";
+                if (!TryNormalizeDepartAtToken(departAt, out string atTok)) return string.Empty;
+                if (!TryNormalizeDepartUntilToken(departUntil, out string untilTok)) return string.Empty;
+                if (throttlePermille < MinDepartThrottlePermille || throttlePermille > MaxDepartThrottlePermille)
+                    return string.Empty;
+                var dsb = new System.Text.StringBuilder(72);
+                dsb.Append("+ship/order depart ").Append(port);
+                if (!string.IsNullOrEmpty(atTok)) dsb.Append(" at=").Append(atTok);
+                if (!string.IsNullOrEmpty(untilTok)) dsb.Append(" until=").Append(untilTok);
+                if (viaKirkwood) dsb.Append(" via=kirkwood");
+                if (throttlePermille < MaxDepartThrottlePermille) dsb.Append(" throttle=").Append(throttlePermille);
+                return dsb.ToString();
             }
             if (act != "buy" && act != "sell") return string.Empty;
 

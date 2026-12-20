@@ -48,12 +48,17 @@
     buildYardFundCommand,
     buildYardOrderCommand,
     CORE_CATALOGUE_TIERS,
+    computeDeclaredHaulBondMinor,
+    DEPART_AT_PRESETS,
+    DEPART_THROTTLE_PRESETS,
+    DEPART_UNTIL_PRESETS,
+    ESCORT_FIELD_SITES,
     evaluateAndRankJobBoardCards,
     evaluateCoopDrydockReadiness,
     formatCoreOfferCommand,
     formatCoreOfferWithdrawCommand,
     formatCoreSellCommand,
-    formatEscortPostCommand,
+    formatEscortPostByModeCommand,
     formatHaulPostCommand,
     formatInvCrystallizeCommand,
     formatInvDissolveCommand,
@@ -81,6 +86,7 @@
     formatSalvageReportCommand,
     formatSalvageRetrieveCommand,
     formatSurveyAcceptCommand,
+    type EscortPostMode,
     type SailingOrderLegAction,
     type SailingOrderQtyMode,
     type SailingOrderShortPolicy,
@@ -225,6 +231,13 @@
   let surveyIdDraft = $state<string>(SURVEY_OFFERS[0]!.id);
   let haulQtyDraft = $state<number>(10);
   let haulFeeDraft = $state<number>(250);
+  let haulDeclaredValueDraft = $state<string>("");
+  let haulAsOrgDraft = $state<string>("");
+  let haulIntoOrgDraft = $state<string>("");
+  let escortModeDraft = $state<EscortPostMode>("passage");
+  let escortFieldSiteDraft = $state<string>(ESCORT_FIELD_SITES[0]!.id);
+  let escortHaulJobDraft = $state<string>("");
+  let escortAsOrgDraft = $state<string>("");
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -267,6 +280,9 @@
   let legShortPolicyDraft = $state<SailingOrderShortPolicy>("partial");
   let legAwaitRigSlotDraft = $state<number>(0);
   let legAwaitUntilHoursDraft = $state<string | number>("");
+  let legDepartAtDraft = $state<string>("");
+  let legDepartUntilDraft = $state<string>("");
+  let legDepartThrottleDraft = $state<number>(1000);
   let confirmClearPlanArmed = $state<boolean>(false);
   let armedIndustryCancelKey = $state<string | null>(null);
   let worksCategoryFilter = $state<"all" | "refining" | "munitions" | "parts" | "modules" | "ready">("all");
@@ -711,19 +727,70 @@
       shortPolicy: legShortPolicyDraft,
       destPortId: app.tacsim.selectedDestination,
       viaKirkwood: effectiveSailViaKirkwood,
+      departAt: legDepartAtDraft,
+      departUntil: legDepartUntilDraft,
+      throttlePermille: legDepartThrottleDraft,
       awaitRigSlot: legAwaitRigSlotDraft,
       awaitUntilIcHours:
         Number.isFinite(parsedAwaitHours) && parsedAwaitHours > 0 ? parsedAwaitHours : null,
     });
   });
   const escortHullRef = $derived(app.tacsim.activeHullRef);
-  const escortPostLine = $derived(
-    formatEscortPostCommand(
-      escortHullRef,
+  const haulDeclaredValueNum = $derived.by(() => {
+    const parsed = Number.parseInt(String(haulDeclaredValueDraft ?? "").trim(), 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  });
+  const haulCustomBondMinor = $derived(
+    haulDeclaredValueNum !== null ? computeDeclaredHaulBondMinor(haulDeclaredValueNum) : 0,
+  );
+  const haulPostOptions = $derived({
+    valueCredits: haulDeclaredValueNum,
+    asOrg: haulAsOrgDraft,
+    intoOrg: haulIntoOrgDraft,
+  });
+  const haulPostPreviewLine = $derived(
+    formatHaulPostCommand(
+      haulQtyDraft,
+      historyGood,
+      app.tacsim.selectedDestination,
+      haulFeeDraft,
+      false,
+      haulPostOptions,
+    ),
+  );
+  const haulPostCommitLine = $derived(
+    formatHaulPostCommand(
+      haulQtyDraft,
+      historyGood,
       app.tacsim.selectedDestination,
       haulFeeDraft,
       true,
+      haulPostOptions,
     ),
+  );
+  const escortPostPreviewLine = $derived(
+    formatEscortPostByModeCommand({
+      mode: escortModeDraft,
+      hullDbref: escortHullRef,
+      destPort: app.tacsim.selectedDestination,
+      fieldSite: escortFieldSiteDraft,
+      haulJobId: escortHaulJobDraft,
+      feeCredits: haulFeeDraft,
+      asOrg: escortAsOrgDraft,
+      commit: false,
+    }),
+  );
+  const escortPostLine = $derived(
+    formatEscortPostByModeCommand({
+      mode: escortModeDraft,
+      hullDbref: escortHullRef,
+      destPort: app.tacsim.selectedDestination,
+      fieldSite: escortFieldSiteDraft,
+      haulJobId: escortHaulJobDraft,
+      feeCredits: haulFeeDraft,
+      asOrg: escortAsOrgDraft,
+      commit: true,
+    }),
   );
 
   const modal = $derived(app.tacsim.activeModal);
@@ -829,6 +896,10 @@
       st,
       app.tacsim.goodsById,
     ),
+  );
+  const haulPostCanSubmit = $derived(
+    Boolean(haulAsOrgDraft.trim()) ||
+      Boolean(haulPostReadiness !== null && haulPostReadiness.isReady),
   );
   const sailingLegPreview = $derived.by(() => {
     if (legActionDraft !== "buy" && legActionDraft !== "sell") return null;
@@ -5605,42 +5676,127 @@
                     bind:value={haulFeeDraft}
                     min="1"
                   />
+                  <input
+                    type="number"
+                    class="mini-input"
+                    aria-label="haul declared value credits"
+                    bind:value={haulDeclaredValueDraft}
+                    min="1"
+                    placeholder="Value cr (opt)"
+                  />
+                  <input
+                    type="text"
+                    class="mini-input"
+                    aria-label="haul post as organization"
+                    bind:value={haulAsOrgDraft}
+                    placeholder="As org (opt)"
+                  />
+                  {#if haulAsOrgDraft.trim().length > 0}
+                    <input
+                      type="text"
+                      class="mini-input"
+                      aria-label="haul destination recipient organization"
+                      bind:value={haulIntoOrgDraft}
+                      placeholder="Into org (opt)"
+                    />
+                  {/if}
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!haulPostCanSubmit}
+                    title={haulPostPreviewLine}
+                    onclick={() => {
+                      if (!haulPostCanSubmit) return;
+                      onCmd(haulPostPreviewLine);
+                    }}
+                  >
+                    Preview Haul
+                  </button>
                   <button
                     type="button"
                     class="buybtn"
-                    disabled={haulPostReadiness === null || !haulPostReadiness.isReady}
-                    title={haulPostReadiness === null
-                      ? "Enter a positive haul quantity and fee to post"
-                      : !haulPostReadiness.isReady
-                        ? haulPostReadiness.statusText
-                        : "Post a shipper haulage contract from your Port Locker"}
+                    disabled={!haulPostCanSubmit}
+                    title={!haulPostCanSubmit
+                      ? (haulPostReadiness?.statusText ?? "Enter a positive haul quantity and fee to post")
+                      : haulPostCommitLine}
                     onclick={() => {
-                      if (haulPostReadiness === null || !haulPostReadiness.isReady) return;
-                      onCmd(
-                        formatHaulPostCommand(
-                          haulQtyDraft,
-                          historyGood,
-                          app.tacsim.selectedDestination,
-                          haulFeeDraft,
-                          true,
-                        ),
-                      );
+                      if (!haulPostCanSubmit) return;
+                      onCmd(haulPostCommitLine);
                     }}
                   >
                     Post Haul ({historyGood} → {app.tacsim.selectedDestination})
+                  </button>
+                </div>
+                {#if haulCustomBondMinor > 0}
+                  <div class="act-row muted" role="status" aria-label="custom declared haul bond">
+                    Declared Value: {haulDeclaredValueNum}cr · 25% Hauler Bond: {formatMinorCredits(haulCustomBondMinor)}
+                  </div>
+                {/if}
+                <div class="act-row" role="group" aria-label="3-mode escort contract composer">
+                  <select
+                    class="mini-select"
+                    aria-label="escort contract mode"
+                    bind:value={escortModeDraft}
+                  >
+                    <option value="passage">Escort: Passage (to=port)</option>
+                    <option value="haul">Escort: Haul Convoy (haul=#job)</option>
+                    <option value="field">Escort: Surface Field (field=site)</option>
+                  </select>
+                  {#if escortModeDraft === "haul"}
+                    <input
+                      type="text"
+                      class="mini-input"
+                      aria-label="escort haul job id"
+                      bind:value={escortHaulJobDraft}
+                      placeholder="Haul #id (e.g. 42)"
+                    />
+                  {:else if escortModeDraft === "field"}
+                    <select
+                      class="mini-select"
+                      aria-label="escort surface field site"
+                      bind:value={escortFieldSiteDraft}
+                    >
+                      {#each ESCORT_FIELD_SITES as site (site.id)}
+                        <option value={site.id}>{site.label}</option>
+                      {/each}
+                    </select>
+                  {/if}
+                  <input
+                    type="text"
+                    class="mini-input"
+                    aria-label="escort post as organization"
+                    bind:value={escortAsOrgDraft}
+                    placeholder="Escort as org (opt)"
+                  />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={escortPostPreviewLine === null}
+                    title={escortPostPreviewLine ?? "Provide valid hull or haul job id to preview"}
+                    onclick={() => {
+                      if (escortPostPreviewLine !== null) onCmd(escortPostPreviewLine);
+                    }}
+                  >
+                    Preview Escort
                   </button>
                   <button
                     type="button"
                     class="sellbtn"
                     disabled={escortPostLine === null}
                     title={escortPostLine === null
-                      ? "No active ship docked here — board or refresh vessel status first."
-                      : "Post a convoy escort contract for your ship"}
+                      ? (escortModeDraft === "haul"
+                          ? "Enter a positive haul job ID (#id) to bind a freight convoy escort."
+                          : "No active ship docked here — board or refresh vessel status first.")
+                      : escortPostLine}
                     onclick={() => {
                       if (escortPostLine !== null) onCmd(escortPostLine);
                     }}
                   >
-                    Post Escort ({activeCharterHullName || escortHullRef || "no ship"} → {app.tacsim.selectedDestination})
+                    Post Escort ({escortModeDraft === "haul"
+                      ? `haul #${escortHaulJobDraft.replace(/^#/, "") || "?"}`
+                      : escortModeDraft === "field"
+                        ? `${activeCharterHullName || escortHullRef || "no ship"} @ ${escortFieldSiteDraft}`
+                        : `${activeCharterHullName || escortHullRef || "no ship"} → ${app.tacsim.selectedDestination}`})
                   </button>
                 </div>
                 {#if haulPostReadiness}
@@ -8176,6 +8332,40 @@
                     <span class="muted">
                       Destination: <strong>{app.tacsim.selectedDestination}</strong>{#if effectiveSailViaKirkwood}{" "}(via Kirkwood){/if}
                     </span>
+                    <select
+                      class="mini-select"
+                      aria-label="depart schedule at preset"
+                      bind:value={legDepartAtDraft}
+                    >
+                      {#each DEPART_AT_PRESETS as p (p.value)}
+                        <option value={p.value}>{p.label}</option>
+                      {/each}
+                    </select>
+                    <input
+                      type="text"
+                      class="mini-input"
+                      aria-label="depart schedule custom at"
+                      bind:value={legDepartAtDraft}
+                      placeholder="at= HH:MM | +Nh"
+                    />
+                    <select
+                      class="mini-select"
+                      aria-label="depart window until preset"
+                      bind:value={legDepartUntilDraft}
+                    >
+                      {#each DEPART_UNTIL_PRESETS as p (p.value)}
+                        <option value={p.value}>{p.label}</option>
+                      {/each}
+                    </select>
+                    <select
+                      class="mini-select"
+                      aria-label="depart cruise throttle"
+                      bind:value={legDepartThrottleDraft}
+                    >
+                      {#each DEPART_THROTTLE_PRESETS as p (p.permille)}
+                        <option value={p.permille}>{p.label}</option>
+                      {/each}
+                    </select>
                   {:else if legActionDraft === "await"}
                     <select
                       class="mini-select"
