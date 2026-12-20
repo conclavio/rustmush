@@ -2202,6 +2202,15 @@ namespace TacSim.UI
         private Button _skySemSurveyBtn;
         public SixDofDockingGatesRulesPlan LatestSixDofDockingGatesRules { get; private set; }
         public UnifiedSkySeamRulesPlan LatestUnifiedSkySeamRules { get; private set; }
+        // Wave VD (PR 191): Atomic Departure Burn + Crew Daily Wages & Board
+        private Button _prtBrnShipBtn;
+        private Button _prtBrnChartBtn;
+        private Button _prtBrnMarketBtn;
+        private Button _crwWgeCrewBtn;
+        private Button _crwWgeCreditBtn;
+        private Button _crwWgePlansBtn;
+        public AtomicDepartureBurnRulesPlan LatestAtomicDepartureBurnRules { get; private set; }
+        public CrewDailyWagesRulesPlan LatestCrewDailyWagesRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4414,6 +4423,12 @@ namespace TacSim.UI
                 "sky_sem_chart" => _skySemChartBtn,
                 "sky_sem_ship" => _skySemShipBtn,
                 "sky_sem_survey" => _skySemSurveyBtn,
+                "prt_brn_ship" => _prtBrnShipBtn,
+                "prt_brn_chart" => _prtBrnChartBtn,
+                "prt_brn_market" => _prtBrnMarketBtn,
+                "crw_wge_crew" => _crwWgeCrewBtn,
+                "crw_wge_credit" => _crwWgeCreditBtn,
+                "crw_wge_plans" => _crwWgePlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7109,6 +7124,14 @@ namespace TacSim.UI
             _skySemChartBtn = null;
             _skySemShipBtn = null;
             _skySemSurveyBtn = null;
+            LatestAtomicDepartureBurnRules = null;
+            LatestCrewDailyWagesRules = null;
+            _prtBrnShipBtn = null;
+            _prtBrnChartBtn = null;
+            _prtBrnMarketBtn = null;
+            _crwWgeCrewBtn = null;
+            _crwWgeCreditBtn = null;
+            _crwWgePlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13331,6 +13354,14 @@ namespace TacSim.UI
             _skySemChartBtn = null;
             _skySemShipBtn = null;
             _skySemSurveyBtn = null;
+            LatestAtomicDepartureBurnRules = null;
+            LatestCrewDailyWagesRules = null;
+            _prtBrnShipBtn = null;
+            _prtBrnChartBtn = null;
+            _prtBrnMarketBtn = null;
+            _crwWgeCrewBtn = null;
+            _crwWgeCreditBtn = null;
+            _crwWgePlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20867,6 +20898,37 @@ namespace TacSim.UI
                 SetRect(_skySemShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _skySemSurveyBtn = CreateButton(skycVc.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(skySurveyCmdVc));
                 SetRect(_skySemSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VD (PR 191): Atomic Departure Burn + Crew Daily Wages & Board
+                LatestAtomicDepartureBurnRules = TacSimEconomyParsers.BuildAtomicDepartureBurnRulesAdvisor(tradeForIndustry);
+                var brnVd = LatestAtomicDepartureBurnRules;
+                var brncVd = CreateCardRow(_industryOrderCardsRoot, "AtomicDepartureBurnCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var brnlVd = CreateText(brncVd.transform, $"[DEPART BURN: {brnVd.StatusLabel}] {brnVd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(brnlVd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string brnShipCmdVd = brnVd.CheckShipCommand;
+                string brnChartCmdVd = brnVd.CheckChartCommand;
+                string brnMarketCmdVd = brnVd.CheckMarketCommand;
+                _prtBrnShipBtn = CreateButton(brncVd.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(brnShipCmdVd));
+                SetRect(_prtBrnShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtBrnChartBtn = CreateButton(brncVd.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(brnChartCmdVd));
+                SetRect(_prtBrnChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtBrnMarketBtn = CreateButton(brncVd.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(brnMarketCmdVd));
+                SetRect(_prtBrnMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCrewDailyWagesRules = TacSimEconomyParsers.BuildCrewDailyWagesRulesAdvisor(tradeForIndustry);
+                var wgeVd = LatestCrewDailyWagesRules;
+                var wgecVd = CreateCardRow(_industryOrderCardsRoot, "CrewDailyWagesCard", new Color(0.18f, 0.24f, 0.22f, 0.96f), 40f);
+                var wgelVd = CreateText(wgecVd.transform, $"[CREW WAGES: {wgeVd.StatusLabel}] {wgeVd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wgelVd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wgeCrewCmdVd = wgeVd.CheckSortieCrewCommand;
+                string wgeCreditCmdVd = wgeVd.CheckCreditCommand;
+                string wgePlansCmdVd = wgeVd.CheckSortiePlansCommand;
+                _crwWgeCrewBtn = CreateButton(wgecVd.transform, "CREW", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wgeCrewCmdVd));
+                SetRect(_crwWgeCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _crwWgeCreditBtn = CreateButton(wgecVd.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wgeCreditCmdVd));
+                SetRect(_crwWgeCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _crwWgePlansBtn = CreateButton(wgecVd.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wgePlansCmdVd));
+                SetRect(_crwWgePlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
