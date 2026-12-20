@@ -23627,6 +23627,173 @@ namespace TacSim.UI
             plan.CoreTiers.Add(new ComputeCoreSpecTierRow { CoreClass = "III", Label = "Command Core (Class III)", ThinkIntervalMs = 250, OpsPerThink = 4500, ContactRows = 24, OddsRows = 8, ConditionSlots = 6, MemoryKeys = 128, ChassisExamples = "Mk1 Heavy Tank (mounted under hull armor)" });
             return plan;
         }
+
+        // ── Wave QG: Space Ordnance Works Production & Reload Cost Estimator + Corridor Passenger Fare Negotiation & Follow-Up Directory ──
+
+        private static readonly (string RecipeId, string GoodSlug, string Label, int WorkUnits, int OutputQty, int UnitMassKg, int UnitVolumeL, long ReferenceMinor, int DrayReload, int CorvetteReload, int HalcyonReload, string TacticalRole)[] WaveQGSpaceOrdnance =
+        {
+            ("pd_box", "pd_box", "Point-Defense Rotary Boxes (24x Batch)", 122, 24, 80, 120, 25000L, 8, 12, 32, "500 linked rotary rds/box (80 kg). Batch makes 24 boxes (1,920 kg) — 3 full Dray reloads."),
+            ("spinal_round", "spinal_round", "Spinal Gun Rounds (10x Batch)", 122, 10, 120, 150, 60000L, 0, 24, 32, "145-dmg undodgeable-by-PD slug (120 kg). Batch makes 10 rounds; Corvette carries 24, Halcyon 32."),
+            ("torpedo", "torpedo", "Guided Space Torpedoes (2x Salvo)", 168, 2, 400, 600, 400000L, 0, 8, 16, "180-dmg guided strike torpedo (400 kg / 600 L). Batch makes 2 (1 full salvo); 92.4% cheaper via Works.")
+        };
+
+        public static SpaceOrdnanceWorksPlan BuildSpaceOrdnanceWorksEstimator(TacSimTradeAndShipState trade)
+        {
+            long ResolveAsk(string slug, long fallback)
+            {
+                long? best = null;
+                if (trade?.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                        if (NormalizeGoodSlug(l.GoodCode) == slug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
+                    }
+                }
+                return best ?? fallback;
+            }
+
+            long alloysAsk = ResolveAsk("structural_alloys", 40000L);
+            long carbonAsk = ResolveAsk("carbon_ore", 4500L);
+            long volatilesAsk = ResolveAsk("volatiles", 16000L);
+            long sharedBom = alloysAsk + carbonAsk + volatilesAsk;
+
+            var plan = new SpaceOrdnanceWorksPlan
+            {
+                AlloysAskMinor = alloysAsk,
+                CarbonOreAskMinor = carbonAsk,
+                VolatilesAskMinor = volatilesAsk,
+                SharedBatchBomMinor = sharedBom,
+                Status = "works_ordnance_ready",
+                StatusLabel = $"Works Saves ~90–92% · {FormatMinorCreditsCompact(sharedBom)} BOM",
+                QuotePdBoxCommand = "+works/quote pd_box",
+                QuoteTorpedoCommand = "+works/quote torpedo",
+                CheckBayCommand = "+bay ship"
+            };
+
+            for (int i = 0; i < WaveQGSpaceOrdnance.Length; i++)
+            {
+                var o = WaveQGSpaceOrdnance[i];
+                long batchRef = o.ReferenceMinor * o.OutputQty;
+                long savings = batchRef - sharedBom;
+                long craftedUnit = (long)Math.Round(sharedBom / (double)o.OutputQty);
+                int savingsPct = (int)Math.Round(savings * 100.0 / batchRef);
+                plan.Rows.Add(new SpaceOrdnanceWorksRow
+                {
+                    RecipeId = o.RecipeId,
+                    GoodSlug = o.GoodSlug,
+                    Label = o.Label,
+                    WorkUnits = o.WorkUnits,
+                    OutputQty = o.OutputQty,
+                    BatchBomMinor = sharedBom,
+                    CraftedUnitMinor = craftedUnit,
+                    ReferenceUnitMinor = o.ReferenceMinor,
+                    BatchRefValueMinor = batchRef,
+                    BatchSavingsMinor = savings,
+                    SavingsPct = savingsPct,
+                    DrayReloadUnits = o.DrayReload,
+                    CorvetteReloadUnits = o.CorvetteReload,
+                    HalcyonReloadUnits = o.HalcyonReload,
+                    TacticalRole = o.TacticalRole,
+                    QuoteCommand = $"+works/quote {o.RecipeId}"
+                });
+            }
+
+            var pdRow = plan.Rows[0];
+            var spRow = plan.Rows[1];
+            var tpRow = plan.Rows[2];
+            plan.DrayFullPdVendorMinor = pdRow.DrayReloadUnits * pdRow.ReferenceUnitMinor;
+            plan.DrayFullPdCraftedMinor = (long)Math.Round(pdRow.DrayReloadUnits * (double)sharedBom / pdRow.OutputQty);
+            plan.CorvetteFullReloadVendorMinor =
+                pdRow.CorvetteReloadUnits * pdRow.ReferenceUnitMinor +
+                spRow.CorvetteReloadUnits * spRow.ReferenceUnitMinor +
+                tpRow.CorvetteReloadUnits * tpRow.ReferenceUnitMinor;
+            plan.CorvetteFullReloadCraftedMinor =
+                (long)Math.Round(pdRow.CorvetteReloadUnits * (double)sharedBom / pdRow.OutputQty) +
+                (long)Math.Round(spRow.CorvetteReloadUnits * (double)sharedBom / spRow.OutputQty) +
+                (long)Math.Round(tpRow.CorvetteReloadUnits * (double)sharedBom / tpRow.OutputQty);
+
+            plan.AdvisoryNote = $"All 3 space ordnance batches share a {FormatMinorCreditsCompact(sharedBom)} BOM (1 alloy + 1 carbon_ore + 1 volatile): pd_box makes 24 boxes ({FormatMinorCreditsCompact(pdRow.BatchRefValueMinor)} ref, 3 full Dray reloads), spinal_round makes 10 ({FormatMinorCreditsCompact(spRow.BatchRefValueMinor)} ref), torpedo makes 2 ({FormatMinorCreditsCompact(tpRow.BatchRefValueMinor)} ref, {tpRow.SavingsPct}% savings). Dray full PD rearm: {FormatMinorCreditsCompact(plan.DrayFullPdVendorMinor)} vendor vs {FormatMinorCreditsCompact(plan.DrayFullPdCraftedMinor)} crafted.";
+            return plan;
+        }
+
+        public static CorridorPassengerDirectoryPlan BuildCorridorPassengerDirectoryAdvisor(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            long provAsk = 1000L;
+            if (trade?.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var l = trade.Listings[i];
+                    if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                    if (NormalizeGoodSlug(l.GoodCode) == "provisions" && l.UnitPriceMinor < provAsk) provAsk = l.UnitPriceMinor;
+                }
+            }
+
+            const int directDays = 11;
+            long provCost = directDays * provAsk;
+            var nadia = new CorridorPassengerOpportunityRow
+            {
+                PassengerId = "passenger.nadia",
+                Name = "Nadia Okafor-Sato",
+                OriginPortId = "ceres",
+                DestinationPortId = "stickney",
+                LoungeLocation = "Ceres · Slack Line",
+                OpeningFareMinor = 30000L,
+                MaxFareMinor = 50000L,
+                ProvisionsCostMinor = provCost,
+                OpeningNetMarginMinor = 30000L - provCost,
+                MaxNetMarginMinor = 50000L - provCost,
+                FollowUpQuestTitle = "See her safely there (Ma)",
+                FollowUpSummary = "Accept Ma's optional favor at Slack Line BEFORE delivering Nadia to Stickney for a one-time relationship bonus.",
+                IsAtCurrentPort = localPortId == "ceres"
+            };
+            var leila = new CorridorPassengerOpportunityRow
+            {
+                PassengerId = "passenger.leila",
+                Name = "Leila Mensah-Kovács",
+                OriginPortId = "stickney",
+                DestinationPortId = "ceres",
+                LoungeLocation = "Stickney · Shift Board",
+                OpeningFareMinor = 30000L,
+                MaxFareMinor = 50000L,
+                ProvisionsCostMinor = provCost,
+                OpeningNetMarginMinor = 30000L - provCost,
+                MaxNetMarginMinor = 50000L - provCost,
+                FollowUpQuestTitle = "A second reading -> Trade or Survey branch",
+                FollowUpSummary = "Post-arrival at Ceres, inspect Exchange Hall sample tap, then choose either fittings trade OR surface scan/sounding.",
+                IsAtCurrentPort = localPortId == "stickney"
+            };
+
+            CorridorPassengerOpportunityRow localTrav = nadia.IsAtCurrentPort ? nadia : (leila.IsAtCurrentPort ? leila : null);
+            long rtOpen = nadia.OpeningNetMarginMinor + leila.OpeningNetMarginMinor;
+            long rtMax = nadia.MaxNetMarginMinor + leila.MaxNetMarginMinor;
+
+            var plan = new CorridorPassengerDirectoryPlan
+            {
+                LocalPortId = localPortId,
+                ProvisionsAskMinor = provAsk,
+                DirectTransitDays = directDays,
+                RoundTripOpeningNetMinor = rtOpen,
+                RoundTripMaxNetMinor = rtMax,
+                LocalTraveler = localTrav,
+                Status = localTrav != null ? "local_traveler_available" : "remote_corridor_advisory",
+                StatusLabel = localTrav != null
+                    ? $"{localTrav.Name} Here · {FormatMinorCreditsCompact(localTrav.OpeningFareMinor)}–{FormatMinorCreditsCompact(localTrav.MaxFareMinor)}"
+                    : $"2 Persistent Travelers · +{FormatMinorCreditsCompact(rtMax)} RT Max",
+                AdvisoryNote = localTrav != null
+                    ? $"{localTrav.Name} ({localTrav.LoungeLocation} -> {localTrav.DestinationPortId}): 300cr opening / 500cr max funded ({FormatMinorCreditsCompact(localTrav.OpeningNetMarginMinor)}–{FormatMinorCreditsCompact(localTrav.MaxNetMarginMinor)} net after {FormatMinorCreditsCompact(provCost)} 11d provisions). Follow-up: {localTrav.FollowUpQuestTitle}. Persistent traveler — negotiate & board before departure."
+                    : $"Two persistent corridor travelers: Nadia Okafor-Sato (Ceres Slack Line -> Stickney, Ma's favor) & Leila Mensah-Kovács (Stickney Shift Board -> Ceres, Exchange sample tap + Trade/Survey branch). Both fund 300–500cr ({FormatMinorCreditsCompact(rtOpen)}–{FormatMinorCreditsCompact(rtMax)} RT net after provisions).",
+                CheckPassageCommand = "+passage",
+                CheckQuestCommand = "+quest",
+                PlanPassageLegCommand = localPortId == "stickney" ? "+ship/plan ceres" : "+ship/plan stickney"
+            };
+            plan.Travelers.Add(nadia);
+            plan.Travelers.Add(leila);
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -27432,5 +27599,79 @@ namespace TacSim.UI
         public string CheckCoreCommand = "+core";
         public string CheckMindsCommand = "+minds";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    // Wave QG: Space Ordnance Works Production & Reload Cost Estimator + Corridor Passenger Fare Negotiation & Follow-Up Directory DTOs
+    public sealed class SpaceOrdnanceWorksRow
+    {
+        public string RecipeId = string.Empty;
+        public string GoodSlug = string.Empty;
+        public string Label = string.Empty;
+        public int WorkUnits;
+        public int OutputQty;
+        public long BatchBomMinor;
+        public long CraftedUnitMinor;
+        public long ReferenceUnitMinor;
+        public long BatchRefValueMinor;
+        public long BatchSavingsMinor;
+        public int SavingsPct;
+        public int DrayReloadUnits;
+        public int CorvetteReloadUnits;
+        public int HalcyonReloadUnits;
+        public string TacticalRole = string.Empty;
+        public string QuoteCommand = string.Empty;
+    }
+
+    public sealed class SpaceOrdnanceWorksPlan
+    {
+        public long AlloysAskMinor;
+        public long CarbonOreAskMinor;
+        public long VolatilesAskMinor;
+        public long SharedBatchBomMinor;
+        public long DrayFullPdVendorMinor;
+        public long DrayFullPdCraftedMinor;
+        public long CorvetteFullReloadVendorMinor;
+        public long CorvetteFullReloadCraftedMinor;
+        public List<SpaceOrdnanceWorksRow> Rows { get; } = new List<SpaceOrdnanceWorksRow>();
+        public string Status = "works_ordnance_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string QuotePdBoxCommand = "+works/quote pd_box";
+        public string QuoteTorpedoCommand = "+works/quote torpedo";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class CorridorPassengerOpportunityRow
+    {
+        public string PassengerId = string.Empty;
+        public string Name = string.Empty;
+        public string OriginPortId = string.Empty;
+        public string DestinationPortId = string.Empty;
+        public string LoungeLocation = string.Empty;
+        public long OpeningFareMinor;
+        public long MaxFareMinor;
+        public long ProvisionsCostMinor;
+        public long OpeningNetMarginMinor;
+        public long MaxNetMarginMinor;
+        public string FollowUpQuestTitle = string.Empty;
+        public string FollowUpSummary = string.Empty;
+        public bool IsAtCurrentPort;
+    }
+
+    public sealed class CorridorPassengerDirectoryPlan
+    {
+        public string LocalPortId = string.Empty;
+        public long ProvisionsAskMinor;
+        public int DirectTransitDays = 11;
+        public long RoundTripOpeningNetMinor;
+        public long RoundTripMaxNetMinor;
+        public CorridorPassengerOpportunityRow LocalTraveler;
+        public List<CorridorPassengerOpportunityRow> Travelers { get; } = new List<CorridorPassengerOpportunityRow>();
+        public string Status = "remote_corridor_advisory";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPassageCommand = "+passage";
+        public string CheckQuestCommand = "+quest";
+        public string PlanPassageLegCommand = "+ship/plan stickney";
     }
 }

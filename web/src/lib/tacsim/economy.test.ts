@@ -208,6 +208,7 @@ import {
   buildCabAndCoreSpecMatrixAdvisor,
   buildCoopDormancyAndReleaseGuard,
   buildCoreDrillAndMastEnergyPlanner,
+  buildCorridorPassengerDirectoryAdvisor,
   buildGovernedCoreDieChainAdvisor,
   buildGroundMunitionsRefitAdvisor,
   buildGroundWeaponMountCraftAdvisor,
@@ -228,6 +229,7 @@ import {
   buildSortieCrewAndSupportAdvisor,
   buildSpaceInterdictionThreatAdvisor,
   buildSpaceOrdnanceReadinessAdvisor,
+  buildSpaceOrdnanceWorksEstimator,
   buildSurfaceMiningSiteDirectoryAdvisor,
   buildVendorOreIntakeSaturationAdvisor,
   buildCarrierJourneyAdvisor,
@@ -5778,5 +5780,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(matrix.checkCoreCommand).toBe("+core");
     expect(matrix.checkMindsCommand).toBe("+minds");
     expect(matrix.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave QG: estimates space ordnance Works reload savings and tracks corridor passenger fare margins & follow-ups", () => {
+    // 1. Space Ordnance Works Production & Reload Cost Estimator
+    const ord = buildSpaceOrdnanceWorksEstimator({ venueId: "ceres" });
+    expect(ord.rows).toHaveLength(3);
+    expect(ord.sharedBatchBomMinor).toBe(60_500); // 400 + 45 + 160 = 605cr
+    expect(ord.drayFullPdVendorMinor).toBe(200_000); // 8 * 250cr = 2,000cr
+    expect(ord.drayFullPdCraftedMinor).toBe(20_167); // ~201.67cr
+    expect(ord.corvetteFullReloadVendorMinor).toBe(4_940_000); // 3k + 14.4k + 32k = 49,400cr
+    const torp = ord.rows.find((r) => r.recipeId === "torpedo")!;
+    expect(torp.batchRefValueMinor).toBe(800_000); // 2 * 4,000cr = 8,000cr
+    expect(torp.savingsPct).toBe(92); // 92.4% -> 92
+    expect(ord.quotePdBoxCommand).toBe("+works/quote pd_box");
+    expect(ord.quoteTorpedoCommand).toBe("+works/quote torpedo");
+    expect(ord.checkBayCommand).toBe("+bay ship");
+
+    // 2. Corridor Passenger Fare Negotiation & Follow-Up Directory
+    const atCeres = buildCorridorPassengerDirectoryAdvisor({ venueId: "ceres" });
+    expect(atCeres.status).toBe("local_traveler_available");
+    expect(atCeres.localTraveler?.name).toBe("Nadia Okafor-Sato");
+    expect(atCeres.localTraveler?.openingNetMarginMinor).toBe(19_000); // 300 - 110 = 190cr
+    expect(atCeres.localTraveler?.maxNetMarginMinor).toBe(39_000); // 500 - 110 = 390cr
+    expect(atCeres.roundTripMaxNetMinor).toBe(78_000); // 780cr round-trip max net
+    expect(atCeres.checkPassageCommand).toBe("+passage");
+    expect(atCeres.checkQuestCommand).toBe("+quest");
+    expect(atCeres.planPassageLegCommand).toBe("+ship/plan stickney");
+
+    const atStickney = buildCorridorPassengerDirectoryAdvisor({ venueId: "stickney" });
+    expect(atStickney.localTraveler?.name).toBe("Leila Mensah-Kovács");
+    expect(atStickney.planPassageLegCommand).toBe("+ship/plan ceres");
   });
 });

@@ -282,6 +282,7 @@
     buildCoopDormancyAndReleaseGuard,
     buildCoreDrillAndMastEnergyPlanner,
     buildCoreUpgradePlanner,
+    buildCorridorPassengerDirectoryAdvisor,
     buildCrewPayrollBurnAdvisor,
     buildDebtSolvencyPlan,
     buildFacilityWorkOrderRouter,
@@ -338,6 +339,7 @@
     buildSortieCrewAndSupportAdvisor,
     buildSpaceInterdictionThreatAdvisor,
     buildSpaceOrdnanceReadinessAdvisor,
+    buildSpaceOrdnanceWorksEstimator,
     buildSupplyChainBottleneckAdvisor,
     buildSurfaceMiningSiteDirectoryAdvisor,
     buildSurfaceRaiderThreatAdvisor,
@@ -2808,6 +2810,12 @@
   );
   const liveCabAndCoreMatrix = $derived(
     buildCabAndCoreSpecMatrixAdvisor(app.tacsim.trade),
+  );
+  const liveSpaceOrdnanceWorks = $derived(
+    buildSpaceOrdnanceWorksEstimator(app.tacsim.trade),
+  );
+  const liveCorridorPassengers = $derived(
+    buildCorridorPassengerDirectoryAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13391,6 +13399,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCabAndCoreMatrix.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Space Ordnance Works Production &amp; Reload Estimator</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceOrdnanceWorks.quotePdBoxCommand)}>
+                      Quote PD Boxes
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceOrdnanceWorks.quoteTorpedoCommand)}>
+                      Quote Torpedoes
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceOrdnanceWorks.checkBayCommand)}>
+                      Check Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="space ordnance works production and reload cost estimator">
+                  <div class="order-card-head">
+                    <strong>Space Ordnance Works</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSpaceOrdnanceWorks.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceOrdnanceWorks.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Corridor Passenger Fares &amp; Follow-Up Directory</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCorridorPassengers.checkPassageCommand)}>
+                      Passage Desk
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCorridorPassengers.checkQuestCommand)}>
+                      Quest Log
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCorridorPassengers.planPassageLegCommand)}>
+                      Plan Leg
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="corridor passenger fares and follow-up opportunity directory">
+                  <div class="order-card-head">
+                    <strong>Passenger Opportunities</strong>
+                    <span class="badge" data-tone={liveCorridorPassengers.localTraveler ? "ok" : "warn"}>
+                      {liveCorridorPassengers.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCorridorPassengers.advisoryNote}</p>
                 </div>
               </section>
             {/if}
