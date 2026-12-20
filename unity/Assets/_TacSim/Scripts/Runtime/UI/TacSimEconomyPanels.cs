@@ -433,6 +433,32 @@ namespace TacSim.UI
         public int ParsedWreckSiteCount => LatestWreckAndLedger != null ? LatestWreckAndLedger.WreckSites.Count : 0;
         public int ParsedInvReservationCount => LatestWreckAndLedger != null ? LatestWreckAndLedger.Reservations.Count : 0;
         public bool IsShipMindRefitBlocked => LatestWreckAndLedger != null && LatestWreckAndLedger.ShipMind != null && LatestWreckAndLedger.ShipMind.RefitBlocked;
+        // Wave OJ: Ship & Rig Autonomy Posture, Mind-Guided Launch, Rig Cab Boarding, Permissions & Captives
+        private GameObject _autonomyCaptivesPanel;
+        private int _autonomyRigSlot = 1;
+        private Text _autonomyRigSlotBtnLbl;
+        private InputField _autonomyLaunchMindInput;
+        private InputField _autonomyLaunchOrgInput;
+        private Button _autonomyShipReturnBtn;
+        private Button _autonomyShipGuardBtn;
+        private Button _autonomyShipHoldBtn;
+        private Button _autonomyRigGuardBtn;
+        private Button _autonomyLaunchMindBtn;
+        private Button _autonomyPermsReadBtn;
+        private Button _autonomyBayInBtn;
+        private Button _autonomyBoardRigBtn;
+        private Button _autonomyLeaveRigBtn;
+        private Button _autonomyCaptivesBtn;
+        private readonly Dictionary<string, Button> _captiveReleaseBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private Button _cabFocusBtn;
+        private Button _cabHandoffBtn;
+        private Button _acceptRigLoansBtn;
+        public ParsedAutonomyAndCaptivesDesk LatestAutonomyDesk { get; private set; } = new ParsedAutonomyAndCaptivesDesk();
+        public string AutonomySummarySnapshot { get; private set; } = string.Empty;
+        public bool IsAutonomyAndCaptivesOpen => _autonomyCaptivesPanel != null && _autonomyCaptivesPanel.activeSelf;
+        public int ParsedRigLoanCount => LatestAutonomyDesk != null ? LatestAutonomyDesk.RigLoans.Count : 0;
+        public int ParsedCaptiveCount => LatestAutonomyDesk != null ? LatestAutonomyDesk.Captives.Count : 0;
+        public bool HasActiveCabConsole => LatestAutonomyDesk != null && LatestAutonomyDesk.ActiveCabConsole != null;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1224,6 +1250,52 @@ namespace TacSim.UI
             if (_wreckLedgerPanel == null) return;
             _wreckLedgerPanel.SetActive(open);
             UpdateIndustryVerticalLayout();
+        }
+
+        public void SetAutonomyAndCaptivesOpen(bool open)
+        {
+            if (_autonomyCaptivesPanel == null) return;
+            _autonomyCaptivesPanel.SetActive(open);
+            UpdateIndustryVerticalLayout();
+        }
+
+        public void SetAutonomyInputsForTests(int rigSlot = 1, string launchMind = "", string launchOrg = "")
+        {
+            _autonomyRigSlot = Mathf.Clamp(rigSlot, 1, 4);
+            if (_autonomyRigSlotBtnLbl != null) _autonomyRigSlotBtnLbl.text = $"Rig {_autonomyRigSlot}";
+            if (_autonomyLaunchMindInput != null) _autonomyLaunchMindInput.text = launchMind ?? string.Empty;
+            if (_autonomyLaunchOrgInput != null) _autonomyLaunchOrgInput.text = launchOrg ?? string.Empty;
+        }
+
+        public bool TriggerAutonomyActionForTests(string action, string key = "")
+        {
+            Button btn = null;
+            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
+            if (act == "release_captive" && !string.IsNullOrEmpty(key))
+                _captiveReleaseBtns.TryGetValue(key.Trim().TrimStart('#'), out btn);
+            else
+            {
+                btn = act switch
+                {
+                    "ship_return" => _autonomyShipReturnBtn,
+                    "ship_guard" => _autonomyShipGuardBtn,
+                    "ship_hold" => _autonomyShipHoldBtn,
+                    "rig_guard" => _autonomyRigGuardBtn,
+                    "launch_mind" => _autonomyLaunchMindBtn,
+                    "perms_read" => _autonomyPermsReadBtn,
+                    "accept_loans" => _acceptRigLoansBtn,
+                    "bay_in" => _autonomyBayInBtn,
+                    "board_rig" => _autonomyBoardRigBtn,
+                    "leave_rig" => _autonomyLeaveRigBtn,
+                    "cab_focus" => _cabFocusBtn,
+                    "cab_handoff" => _cabHandoffBtn,
+                    "captives" => _autonomyCaptivesBtn,
+                    _ => null
+                };
+            }
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
         }
 
         public void SetWreckAndShipMindInputsForTests(
@@ -2379,6 +2451,17 @@ namespace TacSim.UI
             if (_facilityWoPanel != null) _facilityWoPanel.SetActive(false);
             if (_extractionDeskPanel != null) _extractionDeskPanel.SetActive(false);
             if (_wreckLedgerPanel != null) _wreckLedgerPanel.SetActive(false);
+            if (_autonomyCaptivesPanel != null) _autonomyCaptivesPanel.SetActive(false);
+            LatestAutonomyDesk = new ParsedAutonomyAndCaptivesDesk();
+            AutonomySummarySnapshot = string.Empty;
+            _autonomyRigSlot = 1;
+            if (_autonomyRigSlotBtnLbl != null) _autonomyRigSlotBtnLbl.text = "Rig 1";
+            if (_autonomyLaunchMindInput != null) _autonomyLaunchMindInput.text = string.Empty;
+            if (_autonomyLaunchOrgInput != null) _autonomyLaunchOrgInput.text = string.Empty;
+            _captiveReleaseBtns.Clear();
+            _cabFocusBtn = null;
+            _cabHandoffBtn = null;
+            _acceptRigLoansBtn = null;
             LatestWreckAndLedger = new ParsedWreckAndLedgerDesk();
             WreckAndLedgerSummarySnapshot = string.Empty;
             if (_wreckIdInput != null) _wreckIdInput.text = string.Empty;
@@ -2919,6 +3002,12 @@ namespace TacSim.UI
             if (_wreckLedgerPanel != null && _wreckLedgerPanel.activeSelf)
             {
                 var rt = _wreckLedgerPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
+                y -= 76f;
+            }
+            if (_autonomyCaptivesPanel != null && _autonomyCaptivesPanel.activeSelf)
+            {
+                var rt = _autonomyCaptivesPanel.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
                 y -= 76f;
             }
@@ -4220,6 +4309,12 @@ namespace TacSim.UI
                 SetWreckAndLedgerOpen(open);
                 if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatShipMindStatusCommand());
             });
+            CreateButton(topRow, "Autonomy", new Color(0.20f, 0.38f, 0.50f), () =>
+            {
+                bool open = !IsAutonomyAndCaptivesOpen;
+                SetAutonomyAndCaptivesOpen(open);
+                if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatShipPostureCommand());
+            });
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
             AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Refining, "Refining (5)");
@@ -4562,6 +4657,72 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
                 });
             _wreckLedgerPanel.SetActive(false);
+
+            // Wave OJ: Ship & Rig Autonomy Posture, Mind-Guided Launch, Rig Cab Boarding, Permissions & Captives
+            _autonomyCaptivesPanel = CreatePanel(IndustryTabBody.transform, "AutonomyAndCaptivesPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.05f, 0.13f, 0.22f, 0.96f));
+            var postRow = CreateRow(_autonomyCaptivesPanel.transform, "AutonomyPostureRow", -32f, -4f);
+            CreateButton(postRow, "Ship Posture", new Color(0.20f, 0.34f, 0.52f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatShipPostureCommand()));
+            _autonomyShipReturnBtn = CreateButton(postRow, "RET", new Color(0.16f, 0.42f, 0.36f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatShipPostureCommand("return")));
+            _autonomyShipGuardBtn = CreateButton(postRow, "GRD", new Color(0.22f, 0.38f, 0.54f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatShipPostureCommand("guard")));
+            _autonomyShipHoldBtn = CreateButton(postRow, "HLD", new Color(0.46f, 0.34f, 0.16f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatShipPostureCommand("hold")));
+            var slotCycleBtn = CreateButton(postRow, "Rig 1", new Color(0.26f, 0.30f, 0.44f), () =>
+            {
+                _autonomyRigSlot = (_autonomyRigSlot % 4) + 1;
+                if (_autonomyRigSlotBtnLbl != null) _autonomyRigSlotBtnLbl.text = $"Rig {_autonomyRigSlot}";
+            });
+            _autonomyRigSlotBtnLbl = slotCycleBtn.GetComponentInChildren<Text>();
+            _autonomyRigGuardBtn = CreateButton(postRow, "Rig GRD", new Color(0.20f, 0.40f, 0.50f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatTvPostureCommand(_autonomyRigSlot, "guard");
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _autonomyPermsReadBtn = CreateButton(postRow, "Perms", new Color(0.24f, 0.36f, 0.48f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatTvPermissionsCommand(_autonomyRigSlot, commit: false);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _autonomyCaptivesBtn = CreateButton(postRow, "Captives", new Color(0.38f, 0.24f, 0.38f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatShipCaptivesCommand()));
+
+            var cabRow = CreateRow(_autonomyCaptivesPanel.transform, "RigCabAndMindRow", -66f, -36f);
+            _autonomyBayInBtn = CreateButton(cabRow, "Bay In", new Color(0.18f, 0.38f, 0.44f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatTvBayAccessCommand(true)));
+            CreateButton(cabRow, "Bay Out", new Color(0.22f, 0.34f, 0.42f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatTvBayAccessCommand(false)));
+            _autonomyBoardRigBtn = CreateButton(cabRow, "Board", new Color(0.16f, 0.44f, 0.40f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatTvBoardCommand(_autonomyRigSlot);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _autonomyLeaveRigBtn = CreateButton(cabRow, "Leave", new Color(0.42f, 0.28f, 0.18f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatTvLeaveCommand(_autonomyRigSlot);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _autonomyLaunchMindInput = CreateMiniInput(cabRow, "Mind", string.Empty);
+            _autonomyLaunchOrgInput = CreateMiniInput(cabRow, "Org", string.Empty);
+            _autonomyLaunchMindBtn = CreateConfirmButton(
+                cabRow,
+                "tv_launch_mind",
+                "Launch Mind",
+                "CONFIRM GO",
+                new Color(0.14f, 0.48f, 0.36f),
+                onFirstClickPreview: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatTvLaunchMindCommand(
+                        _autonomyRigSlot,
+                        _autonomyLaunchMindInput != null ? _autonomyLaunchMindInput.text : string.Empty,
+                        _autonomyLaunchOrgInput != null ? _autonomyLaunchOrgInput.text : string.Empty,
+                        commit: false);
+                    NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter filed:<lic> or draft:<name>" : cmd);
+                },
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatTvLaunchMindCommand(
+                        _autonomyRigSlot,
+                        _autonomyLaunchMindInput != null ? _autonomyLaunchMindInput.text : string.Empty,
+                        _autonomyLaunchOrgInput != null ? _autonomyLaunchOrgInput.text : string.Empty,
+                        commit: true);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _autonomyCaptivesPanel.SetActive(false);
 
             _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
             _industrySlotsLabel = CreateText(_industryOrderCardsPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.55f, 0.88f, 1f));
@@ -6321,6 +6482,7 @@ namespace TacSim.UI
             var facWo = TacSimEconomyParsers.ParseFacilityWorkOrderLines(echoLines);
             var extDesk = TacSimEconomyParsers.ParseExtractionDeskLines(echoLines);
             var wrkDesk = TacSimEconomyParsers.ParseWreckAndLedgerLines(echoLines);
+            var autoDesk = TacSimEconomyParsers.ParseAutonomyAndCaptivesLines(echoLines);
             ParsedIndustryOrderCount = orders.Count;
             LatestBayReport = bay;
             LatestCoreDesk = core;
@@ -6333,6 +6495,12 @@ namespace TacSim.UI
             ExtractionDeskSummarySnapshot = string.Empty;
             LatestWreckAndLedger = wrkDesk;
             WreckAndLedgerSummarySnapshot = string.Empty;
+            LatestAutonomyDesk = autoDesk;
+            AutonomySummarySnapshot = string.Empty;
+            _captiveReleaseBtns.Clear();
+            _cabFocusBtn = null;
+            _cabHandoffBtn = null;
+            _acceptRigLoansBtn = null;
             _facReclaimBtns.Clear();
             _woSubmitBtns.Clear();
             _woDeliverBtns.Clear();
@@ -6368,7 +6536,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -7233,6 +7401,94 @@ namespace TacSim.UI
                     var rc = CreateCardRow(_industryOrderCardsRoot, $"InvReservationCard_{r}", new Color(0.10f, 0.18f, 0.28f, 0.94f), 34f);
                     var rl = CreateText(rc.transform, $"[RESERVE] {res.Commodity} · {res.Amount} x {res.ReservationHex} [{res.State}]", 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.88f, 0.96f, 1f));
                     SetRect(rl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+            }
+
+            // Wave OJ: Autonomy Posture, Rig Cab Console Handoff, Occator Operational Loans & Captives cards
+            if (autoDesk.HasData)
+            {
+                var auParts = new List<string>();
+                if (!string.IsNullOrEmpty(autoDesk.ShipPosture)) auParts.Add($"Ship: {autoDesk.ShipPosture}");
+                if (autoDesk.RigPostures.Count > 0) auParts.Add($"Rigs: {autoDesk.RigPostures.Count}");
+                if (autoDesk.RigLoans.Count > 0) auParts.Add($"Loans: {autoDesk.RigLoans.Count}");
+                if (autoDesk.Captives.Count > 0) auParts.Add($"Captives: {autoDesk.Captives.Count}");
+                else if (autoDesk.CaptivesEmpty) auParts.Add("Captives: 0");
+                AutonomySummarySnapshot = string.Join(" | ", auParts);
+
+                if (!string.IsNullOrEmpty(autoDesk.ShipPosture))
+                {
+                    var spCard = CreateCardRow(_industryOrderCardsRoot, "ShipPostureCard", new Color(0.08f, 0.22f, 0.30f, 0.95f), 34f);
+                    string unitTag = !string.IsNullOrEmpty(autoDesk.ShipUnitName) ? $" ({autoDesk.ShipUnitName})" : string.Empty;
+                    var spLbl = CreateText(spCard.transform, $"[POSTURE] Ship{unitTag}: {autoDesk.ShipPosture}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(spLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+
+                for (int rp = 0; rp < autoDesk.RigPostures.Count; rp++)
+                {
+                    var row = autoDesk.RigPostures[rp];
+                    Color bg = row.Delivery == "jammed" ? new Color(0.36f, 0.14f, 0.14f, 0.95f) : new Color(0.09f, 0.20f, 0.28f, 0.94f);
+                    var card = CreateCardRow(_industryOrderCardsRoot, $"RigPostureCard_{row.Slot}", bg, 34f);
+                    var lbl = CreateText(card.transform, $"[RIG {row.Slot} POSTURE] {row.Posture} [{row.Delivery}]", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+
+                if (autoDesk.ActiveCabConsole != null)
+                {
+                    var cab = autoDesk.ActiveCabConsole;
+                    var cabCard = CreateCardRow(_industryOrderCardsRoot, "RigCabConsoleCard", new Color(0.10f, 0.28f, 0.24f, 0.95f), 38f);
+                    var cabLbl = CreateText(cabCard.transform, $"[CAB] Rig {cab.Slot} {cab.Station} (#{cab.UnitId})", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(cabLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-190f, -2f));
+                    _cabFocusBtn = CreateButton(cabCard.transform, "FOCUS", new Color(0.18f, 0.38f, 0.50f), () => _emitCommand?.Invoke(cab.FocusCommand));
+                    SetRect(_cabFocusBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-184f, 4f), new Vector2(-104f, -4f));
+                    _cabHandoffBtn = CreateButton(cabCard.transform, "CONTROL", new Color(0.14f, 0.50f, 0.36f), () => _emitCommand?.Invoke(cab.HandoffCommand));
+                    SetRect(_cabHandoffBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 4f), new Vector2(-6f, -4f));
+                }
+
+                if (autoDesk.PendingLoanOffer != null)
+                {
+                    var offer = autoDesk.PendingLoanOffer;
+                    var offerCard = CreateCardRow(_industryOrderCardsRoot, $"RigLoanOfferCard_{offer.Slot}", new Color(0.24f, 0.22f, 0.10f, 0.95f), 38f);
+                    var offerLbl = CreateText(offerCard.transform, $"[OCCATOR LOANS] Rig {offer.Slot} operational loan agreement ready", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(offerLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-124f, -2f));
+                    _acceptRigLoansBtn = CreateConfirmButton(
+                        offerCard.transform,
+                        $"accept_rig_loans_{offer.Slot}",
+                        "ACCEPT",
+                        "CONFIRM",
+                        new Color(0.16f, 0.48f, 0.34f),
+                        onFirstClickPreview: () => NotifyIndustryConfirm(offer.AcceptCommand),
+                        onConfirmed: () => _emitCommand?.Invoke(offer.AcceptCommand));
+                    SetRect(_acceptRigLoansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 4f), new Vector2(-6f, -4f));
+                }
+
+                for (int rl = 0; rl < autoDesk.RigLoans.Count; rl++)
+                {
+                    var loan = autoDesk.RigLoans[rl];
+                    var lc = CreateCardRow(_industryOrderCardsRoot, $"RigLoanCard_{loan.Slot}_{loan.GrantId}", new Color(0.10f, 0.19f, 0.29f, 0.94f), 34f);
+                    string stateTxt = loan.Allowed ? "allowed now" : "inactive";
+                    string delTxt = loan.Delegable ? "delegable" : "no onward delegation";
+                    var ll = CreateText(lc.transform, $"[LOAN #{loan.GrantId}] Rig {loan.Slot} · {loan.Capability} · {stateTxt} · {delTxt}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(ll.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+
+                for (int ci = 0; ci < autoDesk.Captives.Count; ci++)
+                {
+                    var cap = autoDesk.Captives[ci];
+                    string cid = cap.Id;
+                    string relCmd = cap.ReleaseCommand;
+                    var cc = CreateCardRow(_industryOrderCardsRoot, $"CaptiveCard_{cid}", new Color(0.28f, 0.14f, 0.24f, 0.95f), 38f);
+                    var cl = CreateText(cc.transform, $"[CAPTIVE] {cap.Name} (#{cid}) · {cap.Carrier} · {cap.Condition} · {cap.HoursHeld} IC h", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(cl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-114f, -2f));
+                    var relBtn = CreateConfirmButton(
+                        cc.transform,
+                        $"release_captive_{cid}",
+                        "RELEASE",
+                        "CONFIRM",
+                        new Color(0.56f, 0.20f, 0.22f),
+                        onFirstClickPreview: () => NotifyIndustryConfirm(relCmd),
+                        onConfirmed: () => _emitCommand?.Invoke(relCmd));
+                    SetRect(relBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
+                    _captiveReleaseBtns[cid] = relBtn;
                 }
             }
 

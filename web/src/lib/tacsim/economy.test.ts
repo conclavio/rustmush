@@ -82,6 +82,19 @@ import {
   formatShipMindUnsealCommand,
   normalizeInventoryLotId,
   parseWreckAndLedgerLines,
+  foldAutonomyAndCaptivesLines,
+  formatShipCaptivesCommand,
+  formatShipPostureCommand,
+  formatShipReleaseCaptiveCommand,
+  formatStationFocusCommand,
+  formatStationHandoffCommand,
+  formatTvBayAccessCommand,
+  formatTvBoardCommand,
+  formatTvLaunchMindCommand,
+  formatTvLeaveCommand,
+  formatTvPermissionsCommand,
+  formatTvPostureCommand,
+  parseAutonomyAndCaptivesLines,
   formatAccountListCommand,
   formatAccountShowCommand,
   formatContractActionCommand,
@@ -2224,5 +2237,77 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.shipMind.refitBlocked).toBe(true);
     expect(desk.shipMind.licenseId).toBe("21");
     expect(desk.shipMind.coreClass).toBe("II");
+  });
+
+  it("Wave OJ: formats ship/rig posture, mind-guided launch, cab/permissions & captives commands and parses server replies", () => {
+    expect(formatShipPostureCommand()).toBe("+ship/posture");
+    expect(formatShipPostureCommand("guard")).toBe("+ship/posture guard");
+    expect(formatTvPostureCommand(2)).toBe("+tv/2 posture");
+    expect(formatTvPostureCommand(2, "hold")).toBe("+tv/2 posture hold");
+    expect(formatTvPostureCommand(5, "hold")).toBeNull();
+
+    expect(formatTvLaunchMindCommand(1, "42", "house_kestrel", false)).toBe(
+      "+tv/1/launch mind=filed:42 org=house_kestrel",
+    );
+    expect(formatTvLaunchMindCommand(1, "draft:Escort_v2", null, true)).toBe(
+      "+tv/1/launch mind=draft:Escort_v2 go",
+    );
+    expect(formatTvLaunchMindCommand(1, "bad mind", null, true)).toBeNull();
+
+    expect(formatTvPermissionsCommand(1, false)).toBe("+tv/1/permissions");
+    expect(formatTvPermissionsCommand(1, true)).toBe("+tv/1/permissions go");
+    expect(formatTvBayAccessCommand("in")).toBe("+tv/bay in");
+    expect(formatTvBayAccessCommand("out")).toBe("+tv/bay out");
+    expect(formatTvBoardCommand(2)).toBe("+tv/2 board");
+    expect(formatTvLeaveCommand(2)).toBe("+tv/2 leave");
+    expect(formatShipCaptivesCommand()).toBe("+ship/captives");
+    expect(formatShipReleaseCaptiveCommand("905")).toBe("+ship/release #905");
+    expect(formatStationFocusCommand("88", "helm")).toBe("+focus #88/helm");
+    expect(formatStationHandoffCommand("88", "helm")).toBe("@station/handoff #88/helm");
+
+    const rawLines = [
+      "M/V Kestrel now holds GUARD.",
+      "Your order reaches Rig 1 over the relay: it now holds HOLD.",
+      "Your order does not reach Rig 2: the relay to it is jammed. It still holds RETURN.",
+      "Occator offers rig 1 operational loans while this exact lease is active: operate/crew and command with onward delegation; deploy and recover/load without it. No title or refit right and no additional charge. To request the agreement, type: +tv/1/permissions go",
+      "Rig 1 loan 701: unit.operate_crew allowed now; delegable within this lease.",
+      "Rig 1 loan 702: unit.deploy inactive; no onward delegation.",
+      "You are at rig 1's helm console. Choose +focus #88/helm then @station/handoff #88/helm to request control.",
+      "Vex Orlov (#905): held aboard the M/V Kestrel, injured, for 14 IC h.",
+    ];
+    let folded: string[] = [];
+    for (const line of rawLines) {
+      const next = foldAutonomyAndCaptivesLines(folded, line);
+      expect(next).not.toBeNull();
+      folded = next!;
+    }
+    const desk = parseAutonomyAndCaptivesLines(folded);
+    expect(desk.hasData).toBe(true);
+    expect(desk.shipPosture.unitName).toBe("M/V Kestrel");
+    expect(desk.shipPosture.posture).toBe("GUARD");
+    expect(desk.rigPostures).toHaveLength(2);
+    expect(desk.rigPostures[0]?.delivery).toBe("relayed");
+    expect(desk.rigPostures[0]?.posture).toBe("HOLD");
+    expect(desk.rigPostures[1]?.delivery).toBe("jammed");
+    expect(desk.rigPostures[1]?.posture).toBe("RETURN");
+    expect(desk.rigLoans).toHaveLength(2);
+    expect(desk.rigLoans[0]?.allowed).toBe(true);
+    expect(desk.rigLoans[0]?.delegable).toBe(true);
+    expect(desk.rigLoans[1]?.allowed).toBe(false);
+    expect(desk.pendingLoanOffer).toBeNull(); // Cleared once Rig 1 loans arrived
+    expect(desk.activeCabConsole?.focusCommand).toBe("+focus #88/helm");
+    expect(desk.activeCabConsole?.handoffCommand).toBe("@station/handoff #88/helm");
+    expect(desk.captives).toHaveLength(1);
+    expect(desk.captives[0]?.condition).toBe("injured");
+    expect(desk.captives[0]?.releaseCommand).toBe("+ship/release #905");
+
+    // Stepping into bay clears activeCabConsole and releasing removes captive
+    const afterLeave = foldAutonomyAndCaptivesLines(
+      foldAutonomyAndCaptivesLines(folded, "You step into the vehicle bay and give back your rig billet.")!,
+      "You release Vex Orlov.",
+    )!;
+    const afterDesk = parseAutonomyAndCaptivesLines(afterLeave);
+    expect(afterDesk.activeCabConsole).toBeNull();
+    expect(afterDesk.captives).toHaveLength(0);
   });
 });

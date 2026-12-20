@@ -9629,3 +9629,446 @@ export function parseWreckAndLedgerLines(lines: readonly string[]): ParsedWreckA
     hasData,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Wave OJ: Ship & Rig Autonomy Posture (+ship/posture, +tv/<n> posture),
+// Mind-Guided Rig Launch (+tv/<n>/launch mind=<spec> [org=<org>] [go]),
+// Internal Bay Hatch & Rig Cab Boarding (+tv/bay, +tv/<n> board|leave,
+// +focus, @station/handoff), Occator Operational Loan Permissions
+// (+tv/<n>/permissions [go]), and Ship Captives Desk (+ship/captives,
+// +ship/release <who>).
+// ---------------------------------------------------------------------------
+
+export type AutonomyPostureWord = "return" | "guard" | "hold";
+export type AutonomyPostureLabel = "RETURN" | "GUARD" | "HOLD";
+
+export function normalizeAutonomyPostureWord(raw: string | null | undefined): AutonomyPostureWord | null {
+  const s = (raw ?? "").trim().toLowerCase();
+  if (s === "return" || s === "guard" || s === "hold") return s;
+  return null;
+}
+
+function normalizeTvSlot(slot: number): number | null {
+  if (!Number.isFinite(slot)) return null;
+  const n = Math.trunc(slot);
+  return n >= 1 && n <= 4 ? n : null;
+}
+
+export function formatShipPostureCommand(posture?: AutonomyPostureWord | string | null): string {
+  const word = normalizeAutonomyPostureWord(posture);
+  return word ? `+ship/posture ${word}` : "+ship/posture";
+}
+
+export function formatTvPostureCommand(
+  slot: number,
+  posture?: AutonomyPostureWord | string | null,
+): string | null {
+  const n = normalizeTvSlot(slot);
+  if (n === null) return null;
+  const word = normalizeAutonomyPostureWord(posture);
+  return word ? `+tv/${n} posture ${word}` : `+tv/${n} posture`;
+}
+
+export function formatTvLaunchMindCommand(
+  slot: number,
+  mindSpec: string,
+  orgName?: string | null,
+  commit = false,
+): string | null {
+  const n = normalizeTvSlot(slot);
+  if (n === null) return null;
+  const rawMind = (mindSpec ?? "").trim();
+  if (!rawMind || /[\r\n\s=]/.test(rawMind)) return null;
+  let mindToken: string;
+  if (/^(?:filed|draft):/i.test(rawMind)) {
+    const colon = rawMind.indexOf(":");
+    const prefix = rawMind.slice(0, colon).toLowerCase();
+    const val = rawMind.slice(colon + 1);
+    if (!val || /[\r\n\s=]/.test(val)) return null;
+    if (prefix === "filed" && !/^[A-Za-z0-9._-]+$/.test(val)) return null;
+    mindToken = `${prefix}:${val}`;
+  } else if (/^\d+$/.test(rawMind)) {
+    mindToken = `filed:${rawMind}`;
+  } else if (/^[A-Za-z0-9._-]+$/.test(rawMind)) {
+    mindToken = `draft:${rawMind}`;
+  } else {
+    return null;
+  }
+  const cleanOrg = (orgName ?? "").trim();
+  if (cleanOrg && /[\r\n\s=]/.test(cleanOrg)) return null;
+  const parts = [`+tv/${n}/launch`, `mind=${mindToken}`];
+  if (cleanOrg) parts.push(`org=${cleanOrg}`);
+  if (commit) parts.push("go");
+  return parts.join(" ");
+}
+
+export function formatTvPermissionsCommand(slot: number, commit = false): string | null {
+  const n = normalizeTvSlot(slot);
+  if (n === null) return null;
+  return commit ? `+tv/${n}/permissions go` : `+tv/${n}/permissions`;
+}
+
+export function formatTvBayAccessCommand(direction: "in" | "out"): string {
+  return direction === "out" ? "+tv/bay out" : "+tv/bay in";
+}
+
+export function formatTvBoardCommand(slot: number): string | null {
+  const n = normalizeTvSlot(slot);
+  return n === null ? null : `+tv/${n} board`;
+}
+
+export function formatTvLeaveCommand(slot: number): string | null {
+  const n = normalizeTvSlot(slot);
+  return n === null ? null : `+tv/${n} leave`;
+}
+
+export function formatShipCaptivesCommand(): string {
+  return "+ship/captives";
+}
+
+export function formatShipReleaseCaptiveCommand(target: string): string | null {
+  const clean = (target ?? "").trim();
+  if (!clean || /[\r\n]/.test(clean)) return null;
+  const mId = clean.match(/^#?(\d+)$/);
+  if (mId) return `+ship/release #${mId[1]}`;
+  if (!/^[A-Za-z0-9._ -]{1,48}$/.test(clean)) return null;
+  return `+ship/release ${clean}`;
+}
+
+export function formatStationFocusCommand(unitId: string, station: string): string | null {
+  const mId = (unitId ?? "").trim().match(/^#?(\d+)$/);
+  const st = (station ?? "").trim();
+  if (!mId || !st || !/^[A-Za-z0-9_.-]{1,32}$/.test(st)) return null;
+  return `+focus #${mId[1]}/${st}`;
+}
+
+export function formatStationHandoffCommand(unitId: string, station: string): string | null {
+  const mId = (unitId ?? "").trim().match(/^#?(\d+)$/);
+  const st = (station ?? "").trim();
+  if (!mId || !st || !/^[A-Za-z0-9_.-]{1,32}$/.test(st)) return null;
+  return `@station/handoff #${mId[1]}/${st}`;
+}
+
+export interface ParsedShipPostureState {
+  unitName: string | null;
+  posture: AutonomyPostureLabel | null;
+  statusText: string | null;
+}
+
+export interface ParsedRigPostureRow {
+  slot: number;
+  posture: AutonomyPostureLabel;
+  delivery: "direct" | "kept" | "relayed" | "jammed";
+  statusText: string;
+}
+
+export interface ParsedRigLoanRow {
+  slot: number;
+  grantId: string;
+  capability: string;
+  allowed: boolean;
+  delegable: boolean;
+  rawLine: string;
+}
+
+export interface ParsedPendingRigLoanOffer {
+  slot: number;
+  acceptCommand: string;
+  text: string;
+}
+
+export interface ParsedRigCabConsole {
+  slot: number;
+  station: string;
+  unitId: string;
+  focusCommand: string;
+  handoffCommand: string;
+}
+
+export interface ParsedShipCaptiveRow {
+  name: string;
+  id: string;
+  carrier: string;
+  condition: "fit" | "injured" | "incapacitated";
+  hoursHeld: number;
+  releaseCommand: string;
+}
+
+export interface ParsedAutonomyAndCaptivesDesk {
+  shipPosture: ParsedShipPostureState;
+  rigPostures: ParsedRigPostureRow[];
+  rigLoans: ParsedRigLoanRow[];
+  pendingLoanOffer: ParsedPendingRigLoanOffer | null;
+  activeCabConsole: ParsedRigCabConsole | null;
+  bayAccessNotice: string | null;
+  captives: ParsedShipCaptiveRow[];
+  captivesEmpty: boolean;
+  latestNotice: string | null;
+  hasData: boolean;
+}
+
+const AUTONOMY_RIG_HOLD_RE = /^Rig\s+(\d+)\s+(holds|now holds|already holds)\s+(RETURN|GUARD|HOLD)\.$/i;
+const AUTONOMY_RIG_RELAYED_RE =
+  /^Your order reaches Rig\s+(\d+)\s+over the relay:\s+it now holds\s+(RETURN|GUARD|HOLD)\.$/i;
+const AUTONOMY_RIG_JAMMED_RE =
+  /^Your order does not reach Rig\s+(\d+):\s+the relay to it is jammed\.\s+It still holds\s+(RETURN|GUARD|HOLD)\.$/i;
+const AUTONOMY_SHIP_HOLD_RE = /^(.+?)\s+(holds|now holds|already holds)\s+(RETURN|GUARD|HOLD)\.$/i;
+const AUTONOMY_SHIP_STATUS_LINE_RE = /^Posture:\s+(RETURN|GUARD|HOLD)\./i;
+const AUTONOMY_RIG_LOAN_RE =
+  /^Rig\s+(\d+)\s+loan\s+(\d+):\s+([A-Za-z0-9_./-]+)\s+(allowed now|inactive);\s+(delegable within this lease|no onward delegation)\.$/i;
+const AUTONOMY_RIG_LOAN_OFFER_RE =
+  /^Occator offers rig\s+(\d+)\s+operational loans\b.*?\+tv\/(\d+)\/permissions\s+go$/i;
+const AUTONOMY_RIG_CAB_RE =
+  /^You are at rig\s+(\d+)'s\s+([A-Za-z0-9_.-]+)\s+console\.\s+Choose\s+\+focus\s+#(\d+)\/([A-Za-z0-9_.-]+)\s+then\s+@station\/handoff\s+#(\d+)\/([A-Za-z0-9_.-]+)/i;
+const AUTONOMY_BAY_ACCESS_RE =
+  /^(?:Carrier #\d+ internal bay access:|Control release requested\.|You step into the vehicle bay and give back your rig billet\.)/i;
+const AUTONOMY_CAPTIVE_ROW_RE =
+  /^(.+?)\s+\(#(\d+)\):\s+held aboard the\s+(.+?),\s+(fit|injured|incapacitated),\s+for\s+(\d+)\s+IC h\.$/i;
+const AUTONOMY_NO_CAPTIVES_RE = /^You hold nobody aboard\.$/i;
+const AUTONOMY_RELEASED_RE = /^You release\s+(.+?)\.$/i;
+const AUTONOMY_NOTICE_RE =
+  /^(?:A posture is an order|A posture is RETURN|A crew sets its rig's posture|Your order does not reach|You hold nobody aboard|You release |.+? has no way off this ground|The recorded equipment agreement is unchanged|The existing equipment loan needs lender review|Current OperateCrew permission is required|Stand in the carrier's actual vehicle bay|Use \+tv\/|You are not inside that rig|The unit still has an open flight|Release the existing helm billet|Board your carrier first|Carrier has no vehicle bay|Vehicle bay access unavailable|Control release requested|You step into the vehicle bay|Carrier #\d+ internal bay access:)/i;
+
+export function foldAutonomyAndCaptivesLines(
+  existing: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const s = (rawLine ?? "").trim();
+  if (!s) return null;
+  const recognized =
+    AUTONOMY_RIG_HOLD_RE.test(s) ||
+    AUTONOMY_RIG_RELAYED_RE.test(s) ||
+    AUTONOMY_RIG_JAMMED_RE.test(s) ||
+    AUTONOMY_SHIP_HOLD_RE.test(s) ||
+    AUTONOMY_SHIP_STATUS_LINE_RE.test(s) ||
+    AUTONOMY_RIG_LOAN_RE.test(s) ||
+    AUTONOMY_RIG_LOAN_OFFER_RE.test(s) ||
+    AUTONOMY_RIG_CAB_RE.test(s) ||
+    AUTONOMY_BAY_ACCESS_RE.test(s) ||
+    AUTONOMY_CAPTIVE_ROW_RE.test(s) ||
+    AUTONOMY_NO_CAPTIVES_RE.test(s) ||
+    AUTONOMY_RELEASED_RE.test(s) ||
+    AUTONOMY_NOTICE_RE.test(s);
+  if (!recognized) return null;
+  if (AUTONOMY_NO_CAPTIVES_RE.test(s)) {
+    const filtered = existing.filter(
+      (line) => !AUTONOMY_CAPTIVE_ROW_RE.test(line.trim()) && !AUTONOMY_NO_CAPTIVES_RE.test(line.trim()),
+    );
+    return [...filtered.slice(-79), s];
+  }
+  const mCaptive = s.match(AUTONOMY_CAPTIVE_ROW_RE);
+  if (mCaptive) {
+    const filtered = existing.filter(
+      (line) =>
+        !AUTONOMY_NO_CAPTIVES_RE.test(line.trim()) &&
+        !(AUTONOMY_CAPTIVE_ROW_RE.test(line.trim()) && line.includes(`(#${mCaptive[2]})`)),
+    );
+    return [...filtered.slice(-79), s];
+  }
+  const mLoan = s.match(AUTONOMY_RIG_LOAN_RE);
+  if (mLoan) {
+    const prefix = `Rig ${mLoan[1]} loan ${mLoan[2]}:`;
+    const filtered = existing.filter((line) => !line.trim().startsWith(prefix));
+    return [...filtered.slice(-79), s];
+  }
+  return [...existing.slice(-79), s];
+}
+
+export function parseAutonomyAndCaptivesLines(
+  lines: readonly string[],
+): ParsedAutonomyAndCaptivesDesk {
+  let shipPosture: ParsedShipPostureState = {
+    unitName: null,
+    posture: null,
+    statusText: null,
+  };
+  const rigPostureMap = new Map<number, ParsedRigPostureRow>();
+  const rigLoanMap = new Map<string, ParsedRigLoanRow>();
+  let pendingLoanOffer: ParsedPendingRigLoanOffer | null = null;
+  let activeCabConsole: ParsedRigCabConsole | null = null;
+  let bayAccessNotice: string | null = null;
+  const captiveMap = new Map<string, ParsedShipCaptiveRow>();
+  let captivesEmpty = false;
+  let latestNotice: string | null = null;
+
+  for (const raw of lines) {
+    const s = (raw ?? "").trim();
+    if (!s) continue;
+
+    const mRigHold = s.match(AUTONOMY_RIG_HOLD_RE);
+    if (mRigHold) {
+      const slot = Number.parseInt(mRigHold[1]!, 10);
+      const verb = mRigHold[2]!.toLowerCase();
+      const posture = mRigHold[3]!.toUpperCase() as AutonomyPostureLabel;
+      rigPostureMap.set(slot, {
+        slot,
+        posture,
+        delivery: verb === "already holds" ? "kept" : "direct",
+        statusText: s,
+      });
+      continue;
+    }
+    const mRigRelayed = s.match(AUTONOMY_RIG_RELAYED_RE);
+    if (mRigRelayed) {
+      const slot = Number.parseInt(mRigRelayed[1]!, 10);
+      const posture = mRigRelayed[2]!.toUpperCase() as AutonomyPostureLabel;
+      rigPostureMap.set(slot, {
+        slot,
+        posture,
+        delivery: "relayed",
+        statusText: s,
+      });
+      latestNotice = s;
+      continue;
+    }
+    const mRigJammed = s.match(AUTONOMY_RIG_JAMMED_RE);
+    if (mRigJammed) {
+      const slot = Number.parseInt(mRigJammed[1]!, 10);
+      const posture = mRigJammed[2]!.toUpperCase() as AutonomyPostureLabel;
+      rigPostureMap.set(slot, {
+        slot,
+        posture,
+        delivery: "jammed",
+        statusText: s,
+      });
+      latestNotice = s;
+      continue;
+    }
+    const mShipStatus = s.match(AUTONOMY_SHIP_STATUS_LINE_RE);
+    if (mShipStatus) {
+      const posture = mShipStatus[1]!.toUpperCase() as AutonomyPostureLabel;
+      shipPosture = {
+        unitName: shipPosture.unitName,
+        posture,
+        statusText: s,
+      };
+      continue;
+    }
+    const mShipHold = s.match(AUTONOMY_SHIP_HOLD_RE);
+    if (mShipHold && !/^Rig\s+\d+$/i.test(mShipHold[1]!.trim())) {
+      const posture = mShipHold[3]!.toUpperCase() as AutonomyPostureLabel;
+      shipPosture = {
+        unitName: mShipHold[1]!.trim(),
+        posture,
+        statusText: s,
+      };
+      continue;
+    }
+
+    const mLoan = s.match(AUTONOMY_RIG_LOAN_RE);
+    if (mLoan) {
+      const slot = Number.parseInt(mLoan[1]!, 10);
+      const grantId = mLoan[2]!;
+      rigLoanMap.set(`${slot}:${grantId}`, {
+        slot,
+        grantId,
+        capability: mLoan[3]!,
+        allowed: mLoan[4]!.toLowerCase() === "allowed now",
+        delegable: mLoan[5]!.toLowerCase().startsWith("delegable"),
+        rawLine: s,
+      });
+      if (pendingLoanOffer && pendingLoanOffer.slot === slot) {
+        pendingLoanOffer = null;
+      }
+      continue;
+    }
+    const mLoanOffer = s.match(AUTONOMY_RIG_LOAN_OFFER_RE);
+    if (mLoanOffer) {
+      const slot = Number.parseInt(mLoanOffer[2]!, 10);
+      pendingLoanOffer = {
+        slot,
+        acceptCommand: `+tv/${slot}/permissions go`,
+        text: s,
+      };
+      latestNotice = s;
+      continue;
+    }
+
+    const mCab = s.match(AUTONOMY_RIG_CAB_RE);
+    if (mCab) {
+      const slot = Number.parseInt(mCab[1]!, 10);
+      const unitId = mCab[3]!;
+      const station = mCab[4]!;
+      activeCabConsole = {
+        slot,
+        station,
+        unitId,
+        focusCommand: `+focus #${unitId}/${station}`,
+        handoffCommand: `@station/handoff #${unitId}/${station}`,
+      };
+      bayAccessNotice = s;
+      continue;
+    }
+    if (AUTONOMY_BAY_ACCESS_RE.test(s)) {
+      bayAccessNotice = s;
+      if (/^You step into the vehicle bay and give back your rig billet\.$/i.test(s)) {
+        activeCabConsole = null;
+      }
+      latestNotice = s;
+      continue;
+    }
+
+    const mCaptive = s.match(AUTONOMY_CAPTIVE_ROW_RE);
+    if (mCaptive) {
+      const id = mCaptive[2]!;
+      captivesEmpty = false;
+      captiveMap.set(id, {
+        name: mCaptive[1]!.trim(),
+        id,
+        carrier: mCaptive[3]!.trim(),
+        condition: mCaptive[4]!.toLowerCase() as "fit" | "injured" | "incapacitated",
+        hoursHeld: Number.parseInt(mCaptive[5]!, 10),
+        releaseCommand: `+ship/release #${id}`,
+      });
+      continue;
+    }
+    if (AUTONOMY_NO_CAPTIVES_RE.test(s)) {
+      captiveMap.clear();
+      captivesEmpty = true;
+      continue;
+    }
+    const mReleased = s.match(AUTONOMY_RELEASED_RE);
+    if (mReleased) {
+      const releasedName = mReleased[1]!.trim().toLowerCase();
+      for (const [cid, row] of captiveMap.entries()) {
+        if (row.name.toLowerCase() === releasedName) {
+          captiveMap.delete(cid);
+        }
+      }
+      latestNotice = s;
+      continue;
+    }
+    if (AUTONOMY_NOTICE_RE.test(s)) {
+      latestNotice = s;
+    }
+  }
+
+  const rigPostures = [...rigPostureMap.values()].sort((a, b) => a.slot - b.slot);
+  const rigLoans = [...rigLoanMap.values()].sort(
+    (a, b) => a.slot - b.slot || Number(a.grantId) - Number(b.grantId),
+  );
+  const captives = [...captiveMap.values()].sort((a, b) => Number(a.id) - Number(b.id));
+  const hasData =
+    shipPosture.posture !== null ||
+    rigPostures.length > 0 ||
+    rigLoans.length > 0 ||
+    pendingLoanOffer !== null ||
+    activeCabConsole !== null ||
+    bayAccessNotice !== null ||
+    captives.length > 0 ||
+    captivesEmpty ||
+    latestNotice !== null;
+
+  return {
+    shipPosture,
+    rigPostures,
+    rigLoans,
+    pendingLoanOffer,
+    activeCabConsole,
+    bayAccessNotice,
+    captives,
+    captivesEmpty,
+    latestNotice,
+    hasData,
+  };
+}

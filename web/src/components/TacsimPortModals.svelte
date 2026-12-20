@@ -156,6 +156,17 @@
     formatShipMindSealCommand,
     formatShipMindStatusCommand,
     formatShipMindUnsealCommand,
+    formatShipCaptivesCommand,
+    formatShipPostureCommand,
+    formatShipReleaseCaptiveCommand,
+    formatTvBayAccessCommand,
+    formatTvBoardCommand,
+    formatTvLaunchMindCommand,
+    formatTvLeaveCommand,
+    formatTvPermissionsCommand,
+    formatTvPostureCommand,
+    parseAutonomyAndCaptivesLines,
+    type AutonomyPostureWord,
     parseActiveContractsLines,
     parseActiveRosterLines,
     parseBayLines,
@@ -358,6 +369,12 @@
   let shipMindLicDraft = $state<string>("");
   let shipMindOrgDraft = $state<string>("");
   let armedWreckMindActionKey = $state<string | null>(null);
+  // Wave OJ: Ship & Rig Autonomy Posture, Mind-Guided Launch, Rig Cab & Permissions, and Ship Captives
+  let autonomyCaptivesOpen = $state<boolean>(false);
+  let autonomyRigSlotDraft = $state<number>(1);
+  let autonomyLaunchMindDraft = $state<string>("");
+  let autonomyLaunchOrgDraft = $state<string>("");
+  let armedAutonomyActionKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -982,6 +999,24 @@
       return;
     }
     armedWreckMindActionKey = null;
+    onCmd(cmd);
+  }
+  const parsedAutonomyDesk = $derived(
+    parseAutonomyAndCaptivesLines(app.tacsim.autonomyAndCaptivesLines ?? []),
+  );
+  const autonomyLaunchPreviewCmd = $derived(
+    formatTvLaunchMindCommand(autonomyRigSlotDraft, autonomyLaunchMindDraft, autonomyLaunchOrgDraft, false),
+  );
+  const autonomyLaunchCommitCmd = $derived(
+    formatTvLaunchMindCommand(autonomyRigSlotDraft, autonomyLaunchMindDraft, autonomyLaunchOrgDraft, true),
+  );
+  function triggerArmedAutonomyAction(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedAutonomyActionKey !== key) {
+      armedAutonomyActionKey = key;
+      return;
+    }
+    armedAutonomyActionKey = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -6374,6 +6409,16 @@
               >
                 Ship Mind &amp; Wrecks
               </button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  autonomyCaptivesOpen = true;
+                  runQuery(formatShipPostureCommand());
+                }}
+              >
+                Autonomy &amp; Captives
+              </button>
             </div>
 
             {#if wreckLedgerOpen || parsedWreckAndLedger.hasData}
@@ -6555,6 +6600,239 @@
                       </div>
                     {/each}
                   </div>
+                {/if}
+              </section>
+            {/if}
+
+            {#if autonomyCaptivesOpen || parsedAutonomyDesk.hasData}
+              <section class="card-section bay-panel" aria-label="ship and rig autonomy posture cab boarding permissions and captives">
+                <div class="card-section-head">
+                  <h3>Autonomy Posture, Rig Cab, Permissions &amp; Captives (+ship/posture · +tv · +ship/captives)</h3>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatShipPostureCommand())}>
+                      Ship Posture
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        const c = formatTvPostureCommand(autonomyRigSlotDraft);
+                        if (c) runQuery(c);
+                      }}
+                    >
+                      Rig {autonomyRigSlotDraft} Posture
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        const c = formatTvPermissionsCommand(autonomyRigSlotDraft, false);
+                        if (c) runQuery(c);
+                      }}
+                    >
+                      Rig {autonomyRigSlotDraft} Perms
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatShipCaptivesCommand())}>
+                      Captives
+                    </button>
+                  </div>
+                </div>
+
+                {#if parsedAutonomyDesk.latestNotice}
+                  <div class="bay-alert muted">{parsedAutonomyDesk.latestNotice}</div>
+                {/if}
+
+                <div class="act-row" aria-label="ship offline posture controls">
+                  <span>
+                    <strong>Ship Offline Posture:</strong>
+                    {parsedAutonomyDesk.shipPosture.posture
+                      ? ` ${parsedAutonomyDesk.shipPosture.posture}${parsedAutonomyDesk.shipPosture.unitName ? ` (${parsedAutonomyDesk.shipPosture.unitName})` : ""}`
+                      : " unread"}
+                  </span>
+                  {#each ["return", "guard", "hold"] as AutonomyPostureWord[] as word (word)}
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      class:active={parsedAutonomyDesk.shipPosture.posture === word.toUpperCase()}
+                      onclick={() => onCmd(formatShipPostureCommand(word))}
+                    >
+                      {word.toUpperCase()}
+                    </button>
+                  {/each}
+                </div>
+
+                <div class="act-row" aria-label="rig slot posture bay hatch and cab boarding controls">
+                  <select class="mini-input" aria-label="rig slot" bind:value={autonomyRigSlotDraft}>
+                    <option value={1}>Rig 1</option>
+                    <option value={2}>Rig 2</option>
+                    <option value={3}>Rig 3</option>
+                    <option value={4}>Rig 4</option>
+                  </select>
+                  {#each ["return", "guard", "hold"] as AutonomyPostureWord[] as word (word)}
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        const c = formatTvPostureCommand(autonomyRigSlotDraft, word);
+                        if (c) onCmd(c);
+                      }}
+                    >
+                      Rig {word.toUpperCase()}
+                    </button>
+                  {/each}
+                  <button type="button" class="ghost sm" onclick={() => onCmd(formatTvBayAccessCommand("in"))}>
+                    Enter Bay
+                  </button>
+                  <button type="button" class="ghost sm" onclick={() => onCmd(formatTvBayAccessCommand("out"))}>
+                    To Hold
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    onclick={() => {
+                      const c = formatTvBoardCommand(autonomyRigSlotDraft);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Board Rig {autonomyRigSlotDraft}
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    onclick={() => {
+                      const c = formatTvLeaveCommand(autonomyRigSlotDraft);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Leave Rig {autonomyRigSlotDraft}
+                  </button>
+                </div>
+
+                {#if parsedAutonomyDesk.rigPostures.length > 0}
+                  <div class="treasury-sublist" aria-label="rig autonomy postures">
+                    {#each parsedAutonomyDesk.rigPostures as rp (rp.slot)}
+                      <div class="act-row">
+                        <span>
+                          <strong>Rig {rp.slot}:</strong> {rp.posture} · [{rp.delivery}]
+                        </span>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                <div class="act-row" aria-label="mind guided rig launch controls">
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Mind (filed:<lic> or draft:<name>)"
+                    bind:value={autonomyLaunchMindDraft}
+                  />
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Org (opt)"
+                    bind:value={autonomyLaunchOrgDraft}
+                  />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!autonomyLaunchPreviewCmd}
+                    onclick={() => {
+                      if (autonomyLaunchPreviewCmd) runQuery(autonomyLaunchPreviewCmd);
+                    }}
+                  >
+                    Preview Launch
+                  </button>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!autonomyLaunchCommitCmd}
+                    onclick={() => triggerArmedAutonomyAction(`launch:${autonomyRigSlotDraft}`, autonomyLaunchCommitCmd)}
+                  >
+                    {armedAutonomyActionKey === `launch:${autonomyRigSlotDraft}`
+                      ? `Confirm Launch Rig ${autonomyRigSlotDraft}`
+                      : `Launch Rig ${autonomyRigSlotDraft} w/ Mind`}
+                  </button>
+                </div>
+
+                {#if parsedAutonomyDesk.activeCabConsole}
+                  <div class="bay-alert" aria-label="active rig cab console handoff">
+                    <strong>Rig {parsedAutonomyDesk.activeCabConsole.slot} {parsedAutonomyDesk.activeCabConsole.station} Console (#{parsedAutonomyDesk.activeCabConsole.unitId}):</strong>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => onCmd(parsedAutonomyDesk.activeCabConsole!.focusCommand)}
+                    >
+                      Focus Console
+                    </button>
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      onclick={() => onCmd(parsedAutonomyDesk.activeCabConsole!.handoffCommand)}
+                    >
+                      Request Control
+                    </button>
+                  </div>
+                {/if}
+
+                {#if parsedAutonomyDesk.pendingLoanOffer}
+                  <div class="bay-alert" aria-label="occator operational loan offer">
+                    <span>{parsedAutonomyDesk.pendingLoanOffer.text}</span>
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      onclick={() =>
+                        triggerArmedAutonomyAction(
+                          `perms:${parsedAutonomyDesk.pendingLoanOffer!.slot}`,
+                          parsedAutonomyDesk.pendingLoanOffer!.acceptCommand,
+                        )}
+                    >
+                      {armedAutonomyActionKey === `perms:${parsedAutonomyDesk.pendingLoanOffer.slot}`
+                        ? `Confirm Rig ${parsedAutonomyDesk.pendingLoanOffer.slot} Loans`
+                        : `Accept Rig ${parsedAutonomyDesk.pendingLoanOffer.slot} Loans`}
+                    </button>
+                  </div>
+                {/if}
+
+                {#if parsedAutonomyDesk.rigLoans.length > 0}
+                  <div class="treasury-sublist" aria-label="occator rig operational loans">
+                    {#each parsedAutonomyDesk.rigLoans as loan (`${loan.slot}:${loan.grantId}`)}
+                      <div class="act-row">
+                        <span>
+                          <strong>Rig {loan.slot} Loan #{loan.grantId}:</strong> {loan.capability} ·
+                          {loan.allowed ? "allowed now" : "inactive"} ·
+                          {loan.delegable ? "delegable" : "no onward delegation"}
+                        </span>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                {#if parsedAutonomyDesk.captives.length > 0}
+                  <div class="treasury-sublist" aria-label="ship captives roster">
+                    {#each parsedAutonomyDesk.captives as cap (cap.id)}
+                      <div class="act-row">
+                        <span>
+                          <strong>{cap.name} (#{cap.id})</strong> · aboard {cap.carrier} · {cap.condition} · {cap.hoursHeld} IC h
+                        </span>
+                        <button
+                          type="button"
+                          class="sellbtn sm"
+                          onclick={() =>
+                            triggerArmedAutonomyAction(
+                              `release:${cap.id}`,
+                              formatShipReleaseCaptiveCommand(cap.id),
+                            )}
+                        >
+                          {armedAutonomyActionKey === `release:${cap.id}`
+                            ? `Confirm Release ${cap.name}`
+                            : "Release"}
+                        </button>
+                      </div>
+                    {/each}
+                  </div>
+                {:else if parsedAutonomyDesk.captivesEmpty}
+                  <div class="muted">You hold nobody aboard.</div>
                 {/if}
               </section>
             {/if}

@@ -48,6 +48,7 @@ import {
   foldFacilityWorkOrderLines,
   foldExtractionDeskLines,
   foldWreckAndLedgerLines,
+  foldAutonomyAndCaptivesLines,
   isValidHullDbref,
   SequentialBatchDispatcher,
 } from "../tacsim/economy";
@@ -227,6 +228,7 @@ export type PendingSysParserFamily =
   | "facilityWorkOrders"
   | "extractionDesk"
   | "wreckAndLedger"
+  | "autonomyAndCaptives"
   | "personalMarket"
   | "inventoryLots"
   | "marketDirectory"
@@ -300,7 +302,10 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "+ship/hold" ||
     head === "+ship/undock" ||
     head === "+ship/lift"
-  ) out.push("sailingOrders");
+  ) {
+    out.push("sailingOrders");
+    if (head === "+ship") out.push("autonomyAndCaptives");
+  }
   else if (head === "+coop" || head.startsWith("+coop/")) out.push("coopStatement");
   else if (head === "+sortie/crew") out.push("jobBoard", "sortieBoard");
   else if (head === "+sortie/condition" || head === "+sortie/extract") out.push("pilotCondition");
@@ -375,6 +380,16 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) {
     out.push("wreckAndLedger");
   }
+  else if (
+    head === "+ship/posture" ||
+    head === "+ship/captives" ||
+    head === "+ship/release" ||
+    head === "@station/handoff" ||
+    head === "@station/release" ||
+    head === "@station/cancel"
+  ) {
+    out.push("autonomyAndCaptives");
+  }
   else if (head === "+bay" || head.startsWith("+bay/")) {
     out.push("bayReport");
     out.push("wreckAndLedger");
@@ -408,7 +423,10 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+intercept" || head.startsWith("+intercept/") || head === "+seat" || head.startsWith("+seat/") || head === "+orders" || head.startsWith("+orders/") || head === "+order" || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
   else if (head === "+scene" || head.startsWith("+scene/") || head === "+recap" || head.startsWith("+recap/") || head === "+intel" || head.startsWith("+intel/") || head === "+npc" || head.startsWith("+npc/") || head === "+timestop" || head.startsWith("+timestop/")) out.push("sceneAndNpcIntel");
   else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/") || head === "+muster" || head.startsWith("+muster/")) out.push("relayFoundryAndMuster");
-  else if (head === "+field" || head.startsWith("+field/") || head === "+tv" || head.startsWith("+tv/")) out.push("fieldAndRigs");
+  else if (head === "+field" || head.startsWith("+field/") || head === "+tv" || head.startsWith("+tv/")) {
+    out.push("fieldAndRigs");
+    if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
+  }
   else if (head === "+build" || head.startsWith("+build/")) out.push("worldgenBuilder");
   else if (head === "sim" && /^sim\s+history\b/i.test(trimmed)) out.push("simHistory");
   return out;
@@ -490,6 +508,8 @@ export class TacsimPortStore {
   extractionDeskLines = $state<string[]>([]);
   /** Wave OI: Latest `@salvage/*`, `@inv/show|reservations`, & `+ship/mind` lines. */
   wreckAndLedgerLines = $state<string[]>([]);
+  /** Wave OJ: Latest `+ship/posture`, `+ship/captives|release`, & `+tv/*` posture/cab/permissions lines. */
+  autonomyAndCaptivesLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
   batchReceiptSeq = $state(0);
@@ -786,6 +806,7 @@ export class TacsimPortStore {
     this.facilityWorkOrderLines = [];
     this.extractionDeskLines = [];
     this.wreckAndLedgerLines = [];
+    this.autonomyAndCaptivesLines = [];
     this.personalMarketLines = [];
     this.inventoryLotsLines = [];
     this.marketDirectoryLines = [];
@@ -1301,6 +1322,14 @@ export class TacsimPortStore {
       if (wl !== null) {
         this.wreckAndLedgerLines = wl;
         markConsumed(pWreckLedger);
+      }
+    }
+    const pAutonomy = this.#pendingQueryEntry("autonomyAndCaptives", now);
+    if (pAutonomy) {
+      const au = foldAutonomyAndCaptivesLines(this.autonomyAndCaptivesLines, line);
+      if (au !== null) {
+        this.autonomyAndCaptivesLines = au;
+        markConsumed(pAutonomy);
       }
     }
     const pPersonal = this.#pendingQueryEntry("personalMarket", now);
