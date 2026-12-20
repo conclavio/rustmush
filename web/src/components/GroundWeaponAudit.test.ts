@@ -122,4 +122,73 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
     expect(healed.entries["tacsim.weapon.laser_over"].def.heat_per_shot).toBe(30);
     expect(healed.manifest.requires).toEqual([{ id: "tacsim.pack.laser_charge", version: 1 }]);
   });
+
+  it("renders Multi-Pack Weapon Matrix across active + staged ground weapons and exports Markdown", async () => {
+    const cannonDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.cannon_105", version: 1, requires: [{ id: "tacsim.pack.he_105", version: 1 }] },
+      entries: {
+        "tacsim.weapon.cannon_105": {
+          kind: "weapon",
+          def: {
+            label: "105 mm cannon",
+            delivery: "direct",
+            bands: [{ max_range_cm: 300000, dispersion_mrad: 6 }],
+            cycle_ms: 15000,
+            ammunition: "tacsim.ammunition.he_105",
+            burst_rounds: 1,
+            muzzle_speed_cms: 100000,
+            heat_per_shot: 0,
+          },
+        },
+      },
+    };
+    const laserDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.laser_mk1", version: 1, requires: [{ id: "tacsim.pack.laser_charge", version: 1 }] },
+      entries: {
+        "tacsim.weapon.laser_mk1": {
+          kind: "weapon",
+          def: {
+            label: "Mk1 pulse laser",
+            delivery: "beam",
+            bands: [{ max_range_cm: 240000, dispersion_mrad: 5 }],
+            cycle_ms: 5000,
+            ammunition: "tacsim.ammunition.laser_charge",
+            burst_rounds: 1,
+            muzzle_speed_cms: 0,
+            heat_per_shot: 20,
+          },
+        },
+      },
+    };
+
+    render(CatalogStudio, {
+      props: {
+        documentJson: cannonDoc,
+        stagedFiles: [
+          {
+            id: "tacsim.pack.laser_mk1",
+            repoPath: "weapons/laser_mk1.json",
+            baselineDoc: null,
+            currentDoc: laserDoc,
+            checked: true,
+            digest: null,
+            refusals: [],
+            cascade: false,
+            latchedVersion: null,
+            preserveHistorical: false,
+          },
+        ],
+        onChange: vi.fn(),
+      },
+    });
+
+    const bar = screen.getByTestId("catalog-weapon-arsenal-bar");
+    expect(bar.textContent).toContain("Multi-Pack Weapon Matrix:");
+    expect(bar.textContent).toContain("2 weapon(s) in 2 pack(s)");
+    expect(bar.textContent).toContain("1 direct / 1 beam");
+    expect(bar.textContent).toContain("Ranges 2/3");
+
+    await fireEvent.click(screen.getByTestId("copy-weapon-arsenal-md-btn"));
+    expect(screen.getByTestId("weapon-arsenal-copy-note").textContent).toContain("Arsenal Matrix (.md)");
+  });
 });

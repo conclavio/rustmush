@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "$lib/proto";
 import {
   analyzeGroundWeaponPackReadiness,
+  auditCatalogWeaponArsenal,
   auditGroundWeaponDef,
   healGroundWeaponPack,
+  isGroundWeaponPackDoc,
   normalizeGroundWeaponBounds,
 } from "./ground-weapon-audit";
 
@@ -240,5 +244,44 @@ describe("auditGroundWeaponDef & normalizeGroundWeaponBounds", () => {
     expect(after.grade).toBe("A");
     expect(after.readyForRelease).toBe(true);
     expect(healGroundWeaponPack(healed.doc).changed).toBe(false);
+  });
+
+  it("audits all 5 shipped TacSim ground weapon packs at Grade A 100% across all 3 range brackets and both delivery types", () => {
+    const weaponsDir = path.resolve(process.cwd(), "../crates/tacsim/content/weapons");
+    const files = ["mg_coax.json", "autocannon_30.json", "laser_mk1.json", "cannon_105.json", "missile_lr.json"];
+    const packs = files.map((file) => ({
+      packId: `weapons/${file}`,
+      doc: JSON.parse(readFileSync(path.join(weaponsDir, file), "utf8")) as JsonValue,
+    }));
+
+    expect(packs.every((p) => isGroundWeaponPackDoc(p.doc))).toBe(true);
+    const arsenal = auditCatalogWeaponArsenal(packs);
+    expect(arsenal.totalPacks).toBe(5);
+    expect(arsenal.readyPackCount).toBe(5);
+    expect(arsenal.totalWeapons).toBe(5);
+    expect(arsenal.directCount).toBe(4);
+    expect(arsenal.beamCount).toBe(1);
+    expect(arsenal.thermalSustainableCount).toBe(4);
+    expect(arsenal.thermalLimitedCount).toBe(1);
+    expect(arsenal.coveredRangeBrackets).toEqual(["close", "medium", "long"]);
+    expect(arsenal.missingRangeBrackets).toEqual([]);
+    expect(arsenal.distinctAmmunitionIds).toHaveLength(5);
+    expect(arsenal.minArsenalRangeM).toBe(1200);
+    expect(arsenal.maxArsenalRangeM).toBe(3000);
+    expect(arsenal.errorCount).toBe(0);
+    expect(arsenal.warningCount).toBe(0);
+    expect(arsenal.arsenalScore).toBe(100);
+    expect(arsenal.grade).toBe("A");
+    expect(arsenal.markdownReport).toContain("## Ground Weapon Arsenal Balance & Range-Band Matrix");
+    expect(arsenal.markdownReport).toContain("tacsim.weapon.laser_mk1");
+  });
+
+  it("reports EMPTY_WEAPON_ARSENAL Grade F (0%) when no weapon packs are supplied", () => {
+    const empty = auditCatalogWeaponArsenal([{ packId: "other.json", doc: { manifest: { id: "x" }, entries: {} } }]);
+    expect(empty.totalWeapons).toBe(0);
+    expect(empty.arsenalScore).toBe(0);
+    expect(empty.grade).toBe("F");
+    expect(empty.errorCount).toBe(1);
+    expect(empty.findings[0]?.code).toBe("EMPTY_WEAPON_ARSENAL");
   });
 });

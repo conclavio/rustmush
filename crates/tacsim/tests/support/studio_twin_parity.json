@@ -21891,5 +21891,554 @@
       "summary": "PR Wave Plan Grade C (64%) · 4 file(s) -> 2 wave(s) (2 parallel, 0 stacked) · 1/2 ready · 1e/2w",
       "markdownPlan": "## Dependency-Safe Multi-PR Workspace Wave Plan\n\n- **Score:** Grade C (64%) — 1 error(s), 2 warning(s)\n- **Budget:** max 2 file(s)/wave · max 512 KB/wave · base `main` · splitByDomain=true\n- **Waves:** 4 file(s) (676 B) -> 2 wave(s) (2 parallel, 0 stacked · max depth 0) · 1/2 ready\n- **Atomic Guards:** 0 mind triad(s) kept atomic · 1 dependency cycle group(s)\n\n### PR Wave Schedule\n\n| Wave | Branch | Base | Domains | Files | Size | Depends On | Status |\n| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :---: |\n| 1 | `content/wave-1-quest` | `main` | quest | 3 | 615 B | none | Blocked |\n| 2 | `content/wave-2-unit` | `main` | unit | 1 | 61 B | none | Ready |\n\n### Wave File Breakdown\n\n- **Wave 1 (`content/wave-1-quest` -> `main`):** feat(content): wave 1 — quest (3 files)\n  - `quests/cycle_a.json`\n  - `quests/cycle_b.json`\n  - `quests/cycle_c.json`\n- **Wave 2 (`content/wave-2-unit` -> `main`):** feat(content): wave 2 — unit (tacsim.unit.scout_v2)\n  - `units/scout_v2.json`\n\n### Findings\n\n- **[ERROR / REFUSED_FILES_BLOCKING_WAVE]** Wave 1 (content/wave-1-quest) contains 1 refused file(s): pack.cycle_a.\n- **[WARNING / DEPENDENCY_CYCLE_GROUPED]** Wave 1 (content/wave-1-quest) keeps a circular requires cycle atomic in a single PR.\n- **[WARNING / OVERSIZED_ATOMIC_GROUP]** Wave 1 (content/wave-1-quest) exceeds wave cap (3/2 files, 615 B/512 KB) due to an atomic group."
     }
+  },
+  "catalogWeaponArsenalMatrix": {
+    "balancedArsenal": [
+      {
+        "packId": "weapons/mg_coax.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.mg_coax",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "33eeb12f95eabe3a15e57825dca7296bfec1b515924f9682538a56c75af73e6b",
+            "requires": [
+              {
+                "id": "tacsim.pack.ball_762",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.weapon.mg_coax": {
+              "kind": "weapon",
+              "def": {
+                "label": "coaxial machine gun",
+                "delivery": "direct",
+                "mount": {
+                  "section": "turret",
+                  "facet": "front"
+                },
+                "bands": [
+                  {
+                    "max_range_cm": 60000,
+                    "dispersion_mrad": 8
+                  },
+                  {
+                    "max_range_cm": 120000,
+                    "dispersion_mrad": 16
+                  }
+                ],
+                "cycle_ms": 5000,
+                "ammunition": "tacsim.ammunition.ball_762",
+                "burst_rounds": 10,
+                "muzzle_speed_cms": 85000,
+                "heat_per_shot": 0,
+                "note": "Doc 49 unit CC.2's cycle (Q-49-3): a burst of ten every 5,000 ms, at the floor every mount a player or a mind fires is held to, so the shipped content proves the floor is reachable and not merely asserted. A 600-round belt (Q-49-22) is sixty bursts, five minutes of fire. 1.2 km is inside visual detection at 60 cells (600 m) plus signature, so the coaxial gun is for a contact already classified."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "weapons/autocannon_30.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.autocannon_30",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "86b3b99ca90ba8e216b13d172cf40eda2af650aa93d803e9bbcf9fb30e719fa7",
+            "requires": [
+              {
+                "id": "tacsim.pack.ap_30",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.weapon.autocannon_30": {
+              "kind": "weapon",
+              "def": {
+                "label": "30 mm autocannon",
+                "delivery": "direct",
+                "mount": {
+                  "section": "turret",
+                  "facet": "front"
+                },
+                "bands": [
+                  {
+                    "max_range_cm": 100000,
+                    "dispersion_mrad": 4
+                  },
+                  {
+                    "max_range_cm": 200000,
+                    "dispersion_mrad": 8
+                  }
+                ],
+                "cycle_ms": 10000,
+                "ammunition": "tacsim.ammunition.ap_30",
+                "burst_rounds": 3,
+                "muzzle_speed_cms": 105000,
+                "heat_per_shot": 0,
+                "note": "Doc 49 unit CC.2's cycle (Q-49-3): a pull of three rounds every 10,000 ms; with the 120-round load (Q-49-22) that is forty pulls, about six and a half minutes of fire. Each round of a pull is its own draw, so what lands is a count and not all or nothing. The bands and the muzzle speed are 16b cut AE.2's: 1 km and 2 km, both past any sight on this map, and 1,050 m/s."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "weapons/laser_mk1.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.laser_mk1",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "a253135fc2be2a4b68be2a53e364497275d4ef308b6c73b4da9518fe4c997f39",
+            "requires": [
+              {
+                "id": "tacsim.pack.laser_charge",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.weapon.laser_mk1": {
+              "kind": "weapon",
+              "def": {
+                "label": "Mk1 pulse laser",
+                "delivery": "beam",
+                "mount": {
+                  "section": "turret",
+                  "facet": "front"
+                },
+                "bands": [
+                  {
+                    "max_range_cm": 120000,
+                    "dispersion_mrad": 2
+                  },
+                  {
+                    "max_range_cm": 240000,
+                    "dispersion_mrad": 5
+                  }
+                ],
+                "cycle_ms": 5000,
+                "ammunition": "tacsim.ammunition.laser_charge",
+                "burst_rounds": 1,
+                "muzzle_speed_cms": 0,
+                "heat_per_shot": 20,
+                "note": "Doc 49 unit CC.2's cycle (Q-49-19): one charge every 5,000 ms, the floor every mount a player or a mind fires is held to. The rest is cut X.1's. muzzle_speed_cms is 0 because a beam arrives at once: the loader refuses any other value for a beam, and the arena schedules its impact at now. Its reach is 1.2 km in the inner band and 2.4 km outside, against the 105's 1.5 km and 3 km. Heat is its limit (doc 49 unit CC.3, Q-49-28): 20 a pulse against a 60 ceiling, and a pulse that would carry the platform past the ceiling is refused, so sustained fire locks out now and then."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "weapons/cannon_105.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.cannon_105",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "c089f8032ac2faab8718c94afb3b765ebc208a4f70ba0aa214d15cf7b8a2e171",
+            "requires": [
+              {
+                "id": "tacsim.pack.he_105",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.weapon.cannon_105": {
+              "kind": "weapon",
+              "def": {
+                "label": "105 mm cannon",
+                "delivery": "direct",
+                "mount": {
+                  "section": "turret",
+                  "facet": "front"
+                },
+                "bands": [
+                  {
+                    "max_range_cm": 150000,
+                    "dispersion_mrad": 3
+                  },
+                  {
+                    "max_range_cm": 300000,
+                    "dispersion_mrad": 6
+                  }
+                ],
+                "cycle_ms": 15000,
+                "ammunition": "tacsim.ammunition.he_105",
+                "burst_rounds": 1,
+                "muzzle_speed_cms": 100000,
+                "heat_per_shot": 0,
+                "note": "Doc 49 unit CC.2's cycle (Q-49-3): one round every 15,000 ms, thirty Engaged pulses between rounds, the main decision of a duel; with the 24-round load (Q-49-22) that is six minutes of fire. The bands and the muzzle speed are cut C's: 3 km, longer than the 2.56 km arena's diagonal, so range never ends an engagement on this map, with the inner band at 1.5 km; and 1 km/s, so a shot across the whole arena is about 2.5 s in flight."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "weapons/missile_lr.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.missile_lr",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "d72a77bd5049f2f1a0221d37170a83f56e80cb2d3691c9e23b5f0a226491ea3e",
+            "requires": [
+              {
+                "id": "tacsim.pack.missile_round",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.weapon.missile_lr": {
+              "kind": "weapon",
+              "def": {
+                "label": "missile rack",
+                "delivery": "direct",
+                "mount": {
+                  "section": "turret",
+                  "facet": "front"
+                },
+                "bands": [
+                  {
+                    "max_range_cm": 60000,
+                    "dispersion_mrad": 12
+                  },
+                  {
+                    "max_range_cm": 300000,
+                    "dispersion_mrad": 2
+                  }
+                ],
+                "cycle_ms": 30000,
+                "ammunition": "tacsim.ammunition.missile_round",
+                "burst_rounds": 1,
+                "muzzle_speed_cms": 25000,
+                "heat_per_shot": 0,
+                "note": "Doc 49 unit CC.2's cycle (Q-49-3): one round every 30,000 ms; with the load of four (Q-49-22) that is two minutes of fire. The rest is 16b cut AE.2's. 250 m/s: a shot at the edge of a sight, 600 m, is 2.4 s in the air, and one on a teammate's plot at 900 m 3.6 s. The impact re-validates within one cell of where the target was, so a machine on the move (a stock tank on the grass makes 2.8 cells in 2.4 s) walks out from under it, and one that has stopped (a machine holding a square, a range target, a hulk) takes 350. The round is traced from where it was fired, so the shooter may move once it is away. Inside 600 m the cone is 12 mrad, because a rack does not aim the way a gun does; the 2 mrad band past it is a shared plot's. The outer edge is the cannon's 3 km on purpose: tempo.alert_range_cm is derived from the longest reach fielded."
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedBalanced": {
+      "totalPacks": 5,
+      "readyPackCount": 5,
+      "blockedPackCount": 0,
+      "totalWeapons": 5,
+      "directCount": 4,
+      "beamCount": 1,
+      "thermalSustainableCount": 4,
+      "thermalLimitedCount": 1,
+      "rangeBracketCounts": {
+        "close": 1,
+        "medium": 2,
+        "long": 2
+      },
+      "coveredRangeBrackets": [
+        "close",
+        "medium",
+        "long"
+      ],
+      "missingRangeBrackets": [],
+      "distinctAmmunitionIds": [
+        "tacsim.ammunition.ap_30",
+        "tacsim.ammunition.ball_762",
+        "tacsim.ammunition.he_105",
+        "tacsim.ammunition.laser_charge",
+        "tacsim.ammunition.missile_round"
+      ],
+      "minArsenalRangeM": 1200,
+      "maxArsenalRangeM": 3000,
+      "averageHealthScore": 100,
+      "errorCount": 0,
+      "warningCount": 0,
+      "arsenalScore": 100,
+      "grade": "A",
+      "weapons": [
+        {
+          "packId": "weapons/autocannon_30.json",
+          "entryId": "tacsim.weapon.autocannon_30",
+          "label": "30 mm autocannon",
+          "delivery": "direct",
+          "rangeBracket": "medium",
+          "maxRangeM": 2000,
+          "cycleMs": 10000,
+          "roundsPerMinute": 18,
+          "heatPerMinute": 0,
+          "thermalSustainable": true,
+          "ammunition": "tacsim.ammunition.ap_30",
+          "healthScore": 100,
+          "packReadinessScore": 100,
+          "packReady": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "weapons/cannon_105.json",
+          "entryId": "tacsim.weapon.cannon_105",
+          "label": "105 mm cannon",
+          "delivery": "direct",
+          "rangeBracket": "long",
+          "maxRangeM": 3000,
+          "cycleMs": 15000,
+          "roundsPerMinute": 4,
+          "heatPerMinute": 0,
+          "thermalSustainable": true,
+          "ammunition": "tacsim.ammunition.he_105",
+          "healthScore": 100,
+          "packReadinessScore": 100,
+          "packReady": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "weapons/laser_mk1.json",
+          "entryId": "tacsim.weapon.laser_mk1",
+          "label": "Mk1 pulse laser",
+          "delivery": "beam",
+          "rangeBracket": "medium",
+          "maxRangeM": 2400,
+          "cycleMs": 5000,
+          "roundsPerMinute": 12,
+          "heatPerMinute": 240,
+          "thermalSustainable": false,
+          "ammunition": "tacsim.ammunition.laser_charge",
+          "healthScore": 100,
+          "packReadinessScore": 100,
+          "packReady": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "weapons/mg_coax.json",
+          "entryId": "tacsim.weapon.mg_coax",
+          "label": "coaxial machine gun",
+          "delivery": "direct",
+          "rangeBracket": "close",
+          "maxRangeM": 1200,
+          "cycleMs": 5000,
+          "roundsPerMinute": 120,
+          "heatPerMinute": 0,
+          "thermalSustainable": true,
+          "ammunition": "tacsim.ammunition.ball_762",
+          "healthScore": 100,
+          "packReadinessScore": 100,
+          "packReady": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "weapons/missile_lr.json",
+          "entryId": "tacsim.weapon.missile_lr",
+          "label": "missile rack",
+          "delivery": "direct",
+          "rangeBracket": "long",
+          "maxRangeM": 3000,
+          "cycleMs": 30000,
+          "roundsPerMinute": 2,
+          "heatPerMinute": 0,
+          "thermalSustainable": true,
+          "ammunition": "tacsim.ammunition.missile_round",
+          "healthScore": 100,
+          "packReadinessScore": 100,
+          "packReady": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "findings": [],
+      "summary": "Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w",
+      "markdownReport": "## Ground Weapon Arsenal Balance & Range-Band Matrix\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Arsenal:** 5 weapon(s) across 5 pack(s) (5/5 release-ready) · avg health 100%\n- **Delivery & Thermal:** 4 direct / 1 beam · 4 thermally sustained / 1 heat-limited\n- **Range Coverage:** 3/3 (close, medium, long) · span 1200–3000 m\n- **Ammunition Lines:** 5 (tacsim.ammunition.ap_30, tacsim.ammunition.ball_762, tacsim.ammunition.he_105, tacsim.ammunition.laser_charge, tacsim.ammunition.missile_round)\n\n### Weapon Matrix (Weakest First)\n\n| Weapon | Delivery | Bracket | Max Range | Cycle | Thermal | Ammo | Health |\n| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :---: |\n| `tacsim.weapon.autocannon_30` (30 mm autocannon) | direct | medium | 2000 m | 10000 ms | Sustained | tacsim.ammunition.ap_30 | 100% |\n| `tacsim.weapon.cannon_105` (105 mm cannon) | direct | long | 3000 m | 15000 ms | Sustained | tacsim.ammunition.he_105 | 100% |\n| `tacsim.weapon.laser_mk1` (Mk1 pulse laser) | beam | medium | 2400 m | 5000 ms | Heat-limited | tacsim.ammunition.laser_charge | 100% |\n| `tacsim.weapon.mg_coax` (coaxial machine gun) | direct | close | 1200 m | 5000 ms | Sustained | tacsim.ammunition.ball_762 | 100% |\n| `tacsim.weapon.missile_lr` (missile rack) | direct | long | 3000 m | 30000 ms | Sustained | tacsim.ammunition.missile_round | 100% |"
+    },
+    "degradedArsenal": [
+      {
+        "packId": "weapons/beam_hot_a.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.beam_hot_a",
+            "version": 1,
+            "kind": "rules_definition",
+            "requires": []
+          },
+          "entries": {
+            "tacsim.weapon.hot_beam": {
+              "kind": "weapon",
+              "def": {
+                "label": "Hot Beam",
+                "delivery": "beam",
+                "bands": [
+                  {
+                    "max_range_cm": 200000,
+                    "dispersion_mrad": 3
+                  }
+                ],
+                "cycle_ms": 2000,
+                "ammunition": "tacsim.ammunition.laser_charge",
+                "burst_rounds": 1,
+                "muzzle_speed_cms": 50000,
+                "heat_per_shot": 25
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "weapons/beam_hot_b.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.beam_hot_b",
+            "version": 1,
+            "kind": "rules_definition",
+            "requires": [
+              {
+                "id": "tacsim.pack.laser_charge",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.weapon.hot_beam": {
+              "kind": "weapon",
+              "def": {
+                "label": "Hot Beam",
+                "delivery": "beam",
+                "bands": [
+                  {
+                    "max_range_cm": 220000,
+                    "dispersion_mrad": 4
+                  }
+                ],
+                "cycle_ms": 5000,
+                "ammunition": "tacsim.ammunition.laser_charge",
+                "burst_rounds": 1,
+                "muzzle_speed_cms": 0,
+                "heat_per_shot": 20
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedDegraded": {
+      "totalPacks": 2,
+      "readyPackCount": 1,
+      "blockedPackCount": 1,
+      "totalWeapons": 2,
+      "directCount": 0,
+      "beamCount": 2,
+      "thermalSustainableCount": 0,
+      "thermalLimitedCount": 2,
+      "rangeBracketCounts": {
+        "close": 0,
+        "medium": 2,
+        "long": 0
+      },
+      "coveredRangeBrackets": [
+        "medium"
+      ],
+      "missingRangeBrackets": [
+        "close",
+        "long"
+      ],
+      "distinctAmmunitionIds": [
+        "tacsim.ammunition.laser_charge"
+      ],
+      "minArsenalRangeM": 2000,
+      "maxArsenalRangeM": 2200,
+      "averageHealthScore": 82,
+      "errorCount": 2,
+      "warningCount": 5,
+      "arsenalScore": 34,
+      "grade": "F",
+      "weapons": [
+        {
+          "packId": "weapons/beam_hot_a.json",
+          "entryId": "tacsim.weapon.hot_beam",
+          "label": "Hot Beam",
+          "delivery": "beam",
+          "rangeBracket": "medium",
+          "maxRangeM": 2000,
+          "cycleMs": 2000,
+          "roundsPerMinute": 30,
+          "heatPerMinute": 750,
+          "thermalSustainable": false,
+          "ammunition": "tacsim.ammunition.laser_charge",
+          "healthScore": 64,
+          "packReadinessScore": 62,
+          "packReady": false,
+          "errorCount": 2,
+          "warningCount": 0
+        },
+        {
+          "packId": "weapons/beam_hot_b.json",
+          "entryId": "tacsim.weapon.hot_beam",
+          "label": "Hot Beam",
+          "delivery": "beam",
+          "rangeBracket": "medium",
+          "maxRangeM": 2200,
+          "cycleMs": 5000,
+          "roundsPerMinute": 12,
+          "heatPerMinute": 240,
+          "thermalSustainable": false,
+          "ammunition": "tacsim.ammunition.laser_charge",
+          "healthScore": 100,
+          "packReadinessScore": 100,
+          "packReady": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "WEAPON_PACK_NOT_READY",
+          "targetId": "weapons/beam_hot_a.json",
+          "message": "Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w)."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_WEAPON_ID",
+          "targetId": "tacsim.weapon.hot_beam",
+          "message": "Duplicate weapon entry 'tacsim.weapon.hot_beam' declared across packs: weapons/beam_hot_a.json, weapons/beam_hot_b.json."
+        },
+        {
+          "severity": "warning",
+          "code": "DUPLICATE_WEAPON_LABEL",
+          "targetId": "tacsim.weapon.hot_beam",
+          "message": "Duplicate weapon label 'Hot Beam' shared by: tacsim.weapon.hot_beam, tacsim.weapon.hot_beam."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_RANGE_BRACKET",
+          "targetId": "close",
+          "message": "Ground weapon arsenal has zero 'close' range-bracket weapons."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_RANGE_BRACKET",
+          "targetId": "long",
+          "message": "Ground weapon arsenal has zero 'long' range-bracket weapons."
+        },
+        {
+          "severity": "warning",
+          "code": "SINGLE_DELIVERY_ARSENAL",
+          "targetId": "arsenal",
+          "message": "Ground weapon arsenal fields only 'beam' delivery mounts; add a 'direct' weapon for tactical diversity."
+        },
+        {
+          "severity": "warning",
+          "code": "NO_THERMALLY_SUSTAINABLE_WEAPON",
+          "targetId": "arsenal",
+          "message": "Every ground weapon in the arsenal is heat-limited; include at least one thermally sustainable mount."
+        }
+      ],
+      "summary": "Weapon Arsenal Grade F (34%) · 2 weapon(s) in 2 pack(s) · 0 direct / 2 beam · 1/3 ranges · 1 ammo · 2e/5w",
+      "markdownReport": "## Ground Weapon Arsenal Balance & Range-Band Matrix\n\n- **Score:** Grade F (34%) — 2 error(s), 5 warning(s)\n- **Arsenal:** 2 weapon(s) across 2 pack(s) (1/2 release-ready) · avg health 82%\n- **Delivery & Thermal:** 0 direct / 2 beam · 0 thermally sustained / 2 heat-limited\n- **Range Coverage:** 1/3 (medium) · span 2000–2200 m\n- **Ammunition Lines:** 1 (tacsim.ammunition.laser_charge)\n\n### Weapon Matrix (Weakest First)\n\n| Weapon | Delivery | Bracket | Max Range | Cycle | Thermal | Ammo | Health |\n| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :---: |\n| `tacsim.weapon.hot_beam` (Hot Beam) | beam | medium | 2000 m | 2000 ms | Heat-limited | tacsim.ammunition.laser_charge | 64% |\n| `tacsim.weapon.hot_beam` (Hot Beam) | beam | medium | 2200 m | 5000 ms | Heat-limited | tacsim.ammunition.laser_charge | 100% |\n\n### Findings\n\n- **[ERROR / WEAPON_PACK_NOT_READY]** Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w).\n- **[ERROR / DUPLICATE_WEAPON_ID]** Duplicate weapon entry 'tacsim.weapon.hot_beam' declared across packs: weapons/beam_hot_a.json, weapons/beam_hot_b.json.\n- **[WARNING / DUPLICATE_WEAPON_LABEL]** Duplicate weapon label 'Hot Beam' shared by: tacsim.weapon.hot_beam, tacsim.weapon.hot_beam.\n- **[WARNING / MISSING_RANGE_BRACKET]** Ground weapon arsenal has zero 'close' range-bracket weapons.\n- **[WARNING / MISSING_RANGE_BRACKET]** Ground weapon arsenal has zero 'long' range-bracket weapons.\n- **[WARNING / SINGLE_DELIVERY_ARSENAL]** Ground weapon arsenal fields only 'beam' delivery mounts; add a 'direct' weapon for tactical diversity.\n- **[WARNING / NO_THERMALLY_SUSTAINABLE_WEAPON]** Every ground weapon in the arsenal is heat-limited; include at least one thermally sustainable mount."
+    }
   }
 }

@@ -131,9 +131,12 @@
     simulateSensorDetectionEnvelope,
   } from "$lib/content/sensor-ew-matrix";
   import {
+    type GroundWeaponCatalogPackInput,
     analyzeGroundWeaponPackReadiness,
+    auditCatalogWeaponArsenal,
     auditGroundWeaponDef,
     healGroundWeaponPack,
+    isGroundWeaponPackDoc,
     normalizeGroundWeaponBounds,
   } from "$lib/content/ground-weapon-audit";
   import {
@@ -207,6 +210,44 @@
   let shipyardStdSlipways = $state<number>(2);
   let shipyardHeavySlipways = $state<number>(1);
   let hardwareFabUtilPct = $state<number>(100);
+  let weaponArsenalCopyNote = $state<string>("");
+
+  const catalogWeaponArsenal = $derived.by(() => {
+    const packs: GroundWeaponCatalogPackInput[] = [];
+    let activeManifestId = "";
+    if (documentJson && isGroundWeaponPackDoc(documentJson)) {
+      const m = (documentJson as Record<string, unknown>).manifest;
+      if (m && typeof m === "object" && !Array.isArray(m)) {
+        activeManifestId = String((m as Record<string, unknown>).id ?? "").trim();
+      }
+      packs.push({ packId: activeManifestId || "active_weapons", doc: documentJson });
+    }
+    let skippedSelf = false;
+    for (const sf of stagedFiles) {
+      if (!sf.currentDoc || !isGroundWeaponPackDoc(sf.currentDoc)) continue;
+      if (sf.currentDoc === documentJson) continue;
+      if (!skippedSelf && activeManifestId && sf.id === activeManifestId) {
+        skippedSelf = true;
+        continue;
+      }
+      packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
+    }
+    return packs.length > 0 ? auditCatalogWeaponArsenal(packs) : null;
+  });
+
+  async function copyWeaponArsenalMarkdown(): Promise<void> {
+    if (!catalogWeaponArsenal) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(catalogWeaponArsenal.markdownReport);
+        weaponArsenalCopyNote = "Copied Arsenal Matrix (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    weaponArsenalCopyNote = "Generated Arsenal Matrix (.md)";
+  }
 
   function commitBoundedInt(
     raw: string,
@@ -810,6 +851,27 @@
                     >
                       Heal Weapon Arsenal ({weaponPackReadiness.autoFixableCount})
                     </button>
+                  {/if}
+                </div>
+              {/if}
+              {#if catalogWeaponArsenal}
+                <div class="calc-head" data-testid="catalog-weapon-arsenal-bar">
+                  <span>
+                    <strong>
+                      Multi-Pack Weapon Matrix: Grade {catalogWeaponArsenal.grade} ({catalogWeaponArsenal.arsenalScore}%)
+                    </strong>
+                    · {catalogWeaponArsenal.totalWeapons} weapon(s) in {catalogWeaponArsenal.totalPacks} pack(s) · {catalogWeaponArsenal.directCount} direct / {catalogWeaponArsenal.beamCount} beam · Ranges {catalogWeaponArsenal.coveredRangeBrackets.length}/3 · {catalogWeaponArsenal.distinctAmmunitionIds.length} ammo
+                  </span>
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    data-testid="copy-weapon-arsenal-md-btn"
+                    onclick={copyWeaponArsenalMarkdown}
+                  >
+                    Copy Arsenal Matrix (.md)
+                  </button>
+                  {#if weaponArsenalCopyNote}
+                    <span data-testid="weapon-arsenal-copy-note">{weaponArsenalCopyNote}</span>
                   {/if}
                 </div>
               {/if}

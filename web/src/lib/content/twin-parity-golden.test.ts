@@ -119,6 +119,7 @@ import {
 } from "./global-search";
 import {
   analyzeGroundWeaponPackReadiness,
+  auditCatalogWeaponArsenal,
   healGroundWeaponPack,
 } from "./ground-weapon-audit";
 import {
@@ -11264,6 +11265,13 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(
         planWorkspacePrWaves(wpwSec.cyclicRefusedOversizedFiles, { maxFilesPerWave: 2, splitByDomain: true }),
       ).toEqual(wpwSec.expectedCyclic);
+    }
+
+    // Multi-Pack Ground Weapon Arsenal Balance, Thermal Envelope & Range-Band Coverage Matrix (engine #149)
+    {
+      const gwaSec = FIXTURE.catalogWeaponArsenalMatrix;
+      expect(auditCatalogWeaponArsenal(gwaSec.balancedArsenal)).toEqual(gwaSec.expectedBalanced);
+      expect(auditCatalogWeaponArsenal(gwaSec.degradedArsenal)).toEqual(gwaSec.expectedDegraded);
     }
   });
 });
