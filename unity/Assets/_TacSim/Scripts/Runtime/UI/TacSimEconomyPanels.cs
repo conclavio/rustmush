@@ -1905,6 +1905,15 @@ namespace TacSim.UI
         private Button _corClsBayBtn;
         public TargetConditionScanRulesPlan LatestTargetConditionScanRules { get; private set; }
         public CoreClassHierarchyRulesPlan LatestCoreClassHierarchyRules { get; private set; }
+        // Wave TW (PR 158): Player-to-Player Hull Sale & State Digest + Owned-Hull Provenance & Org Helm
+        private Button _hulSalMarketBtn;
+        private Button _hulSalShipBtn;
+        private Button _hulSalCoreBtn;
+        private Button _ownPrvShipBtn;
+        private Button _ownPrvYardBtn;
+        private Button _ownPrvCoopBtn;
+        public PlayerHullSaleRulesPlan LatestPlayerHullSaleRules { get; private set; }
+        public OwnedHullProvenanceRulesPlan LatestOwnedHullProvenanceRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3919,6 +3928,12 @@ namespace TacSim.UI
                 "cor_cls_core" => _corClsCoreBtn,
                 "cor_cls_minds" => _corClsMindsBtn,
                 "cor_cls_bay" => _corClsBayBtn,
+                "hul_sal_market" => _hulSalMarketBtn,
+                "hul_sal_ship" => _hulSalShipBtn,
+                "hul_sal_core" => _hulSalCoreBtn,
+                "own_prv_ship" => _ownPrvShipBtn,
+                "own_prv_yard" => _ownPrvYardBtn,
+                "own_prv_coop" => _ownPrvCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6350,6 +6365,14 @@ namespace TacSim.UI
             _corClsCoreBtn = null;
             _corClsMindsBtn = null;
             _corClsBayBtn = null;
+            LatestPlayerHullSaleRules = null;
+            LatestOwnedHullProvenanceRules = null;
+            _hulSalMarketBtn = null;
+            _hulSalShipBtn = null;
+            _hulSalCoreBtn = null;
+            _ownPrvShipBtn = null;
+            _ownPrvYardBtn = null;
+            _ownPrvCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12308,6 +12331,14 @@ namespace TacSim.UI
             _corClsCoreBtn = null;
             _corClsMindsBtn = null;
             _corClsBayBtn = null;
+            LatestPlayerHullSaleRules = null;
+            LatestOwnedHullProvenanceRules = null;
+            _hulSalMarketBtn = null;
+            _hulSalShipBtn = null;
+            _hulSalCoreBtn = null;
+            _ownPrvShipBtn = null;
+            _ownPrvYardBtn = null;
+            _ownPrvCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18831,6 +18862,36 @@ namespace TacSim.UI
                 SetRect(_corClsMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _corClsBayBtn = CreateButton(corcTv.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(corBayCmdTv));
                 SetRect(_corClsBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPlayerHullSaleRules = TacSimEconomyParsers.BuildPlayerHullSaleRulesAdvisor(tradeForIndustry);
+                var salTw = LatestPlayerHullSaleRules;
+                var salcTw = CreateCardRow(_industryOrderCardsRoot, "PlayerHullSaleCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var sallTw = CreateText(salcTw.transform, $"[HULL SALE: {salTw.StatusLabel}] {salTw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sallTw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string salMarketCmdTw = salTw.CheckMarketCommand;
+                string salShipCmdTw = salTw.CheckShipCommand;
+                string salCoreCmdTw = salTw.CheckCoreCommand;
+                _hulSalMarketBtn = CreateButton(salcTw.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(salMarketCmdTw));
+                SetRect(_hulSalMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _hulSalShipBtn = CreateButton(salcTw.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(salShipCmdTw));
+                SetRect(_hulSalShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _hulSalCoreBtn = CreateButton(salcTw.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(salCoreCmdTw));
+                SetRect(_hulSalCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestOwnedHullProvenanceRules = TacSimEconomyParsers.BuildOwnedHullProvenanceRulesAdvisor(tradeForIndustry);
+                var ownTw = LatestOwnedHullProvenanceRules;
+                var owncTw = CreateCardRow(_industryOrderCardsRoot, "OwnedHullProvenanceCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var ownlTw = CreateText(owncTw.transform, $"[OWNED HULL: {ownTw.StatusLabel}] {ownTw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ownlTw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ownShipCmdTw = ownTw.CheckShipCommand;
+                string ownYardCmdTw = ownTw.CheckYardCommand;
+                string ownCoopCmdTw = ownTw.CheckCoopCommand;
+                _ownPrvShipBtn = CreateButton(owncTw.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ownShipCmdTw));
+                SetRect(_ownPrvShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ownPrvYardBtn = CreateButton(owncTw.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ownYardCmdTw));
+                SetRect(_ownPrvYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ownPrvCoopBtn = CreateButton(owncTw.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ownCoopCmdTw));
+                SetRect(_ownPrvCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -412,6 +412,8 @@
     buildMindParameterSchemaRulesAdvisor,
     buildTargetConditionScanRulesAdvisor,
     buildCoreClassHierarchyRulesAdvisor,
+    buildPlayerHullSaleRulesAdvisor,
+    buildOwnedHullProvenanceRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3560,6 +3562,12 @@
   );
   const liveCoreClassHierarchyRules = $derived(
     buildCoreClassHierarchyRulesAdvisor(app.tacsim.trade),
+  );
+  const livePlayerHullSaleRules = $derived(
+    buildPlayerHullSaleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveOwnedHullProvenanceRules = $derived(
+    buildOwnedHullProvenanceRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18655,6 +18663,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCoreClassHierarchyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Player-to-Player Hull Sale, State Digest &amp; Hold Re-Home</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePlayerHullSaleRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePlayerHullSaleRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePlayerHullSaleRules.checkCoreCommand)}>
+                      Cores
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="player hull sale tacsim hulls local clean admission state digest and atomic hold rehome rules">
+                  <div class="order-card-head">
+                    <strong>Player Hull Sale &amp; State Digest</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePlayerHullSaleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePlayerHullSaleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Owned-Hull Register, Provenance &amp; Org unit.deploy Helm</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOwnedHullProvenanceRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOwnedHullProvenanceRules.checkYardCommand)}>
+                      Shipyard
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOwnedHullProvenanceRules.checkCoopCommand)}>
+                      Co-op Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="owned hull register sixteen provenance parts separate pool and org unit deploy single flyer rules">
+                  <div class="order-card-head">
+                    <strong>Owned-Hull Provenance &amp; Org Helm</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOwnedHullProvenanceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOwnedHullProvenanceRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -28942,6 +28942,50 @@ namespace TacSim.UI
             plan.Rules.Add(new CoreClassHierarchyRuleRow { Id = "min_rated_core_mind_class_and_no_core_detachment_orders", Label = "Effective Mind Class = min(rated, core) & Zero Command Authority on Any Core", ValueText = "mind_class = min(rated, core) · Standard Doctrine rated I · even Class III never issues orders", Detail = "A running mind thinks at the lesser of its rated class and the fitted core's live class (Standard Doctrine runs at class I on any I+ core), and no compute core of any class—including a Class III command core—can issue detachment orders." });
             return plan;
         }
+
+        public static PlayerHullSaleRulesPlan BuildPlayerHullSaleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PlayerHullSaleRulesPlan
+            {
+                HullCatalogPack = "tacsim.hulls",
+                CoredHullRoutedToPrivateCoreOffer = true,
+                LocalDockedEmptyHoldAndNoOccupantsRequired = true,
+                StateDigestBlocksPostQuoteStripOrFit = true,
+                HoldVaultRehomedToBuyerAtomically = true,
+                Status = "player_hull_sale_rules_ready",
+                StatusLabel = "tacsim.hulls · Local Docked + Clean Hold · Cored -> +core/offer · State Digest · Atomic Hold Re-Home",
+                AdvisoryNote = "Player-to-player ship sales (tacsim.hulls) require the hull docked locally with empty cargo, no leased rigs, no workshop bay hold, and zero occupants (routing cored hulls to private +core/offer), pin installed parts via state_digest against bait-and-strip, and re-home the hold vault atomically on settlement.",
+                CheckMarketCommand = "+market",
+                CheckShipCommand = "+ship",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new PlayerHullSaleRuleRow { Id = "local_docked_clean_hull_admission_and_cored_routing", Label = "Local Docked Clean-Hull Admission & Cored Hulls Routed to +core/offer", ValueText = "Pack tacsim.hulls · local venue docked · empty cargo · no rig/occupants/bay work · cored -> +core/offer", Detail = "Open player-to-player hull sales (tacsim.hulls non-stackable assets) require the ship docked at the asking venue, clear of workshop bay, leased rigs, cargo (fuel and stores transfer with her), and occupants; any hull with a fitted governed core sells only via private +core/offer." });
+            plan.Rules.Add(new PlayerHullSaleRuleRow { Id = "state_digest_locks_schema_sections_and_installed_parts", Label = "Asset State Digest Locks Installed Parts Against Post-Quote Strip or Fit", ValueText = "Hashes schema + sections + installed parts/conditions · post-quote change lapses quote or refunds sale", Detail = "Every hull sale pins a state_digest over schema, sections, installed components, conditions, and titled assets (ignoring volatile cells), so any post-quote strip, scrap, or fit flips market.asset.state false and lapses or refunds the sale." });
+            plan.Rules.Add(new PlayerHullSaleRuleRow { Id = "atomic_settlement_hold_vault_rehome_and_offline_acceptance", Label = "Standing Seller Acceptance & Atomic Hold Vault Re-Home on Settlement", ValueText = "Settles with seller offline · seller-owned hold vault re-homed to buyer in same settlement batch", Detail = "A live listing carries the seller's standing acceptance so sales settle even while the seller is offline, and HullSaleObserver re-homes the seller-owned hold vault to the new title holder in the same settlement batch." });
+            return plan;
+        }
+
+        public static OwnedHullProvenanceRulesPlan BuildOwnedHullProvenanceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new OwnedHullProvenanceRulesPlan
+            {
+                MaxProvenanceParts = 16,
+                SeparateFromProgramSeedPool = true,
+                ProvenancePinsDesignDigestKitAndPartLots = true,
+                OrgDeployGrantEnablesNonOfficerHelm = true,
+                SingleOrgFlyerAtATime = true,
+                Status = "owned_hull_provenance_rules_ready",
+                StatusLabel = "Max 16 Provenance Parts · Separate Register · Design/Kit Digest · unit.deploy & 1 Org Flyer",
+                AdvisoryNote = "Yard-built ships and rigs live in a separate tacsim:owned_hull register (isolated from the Co-op program pool) backed by tacsim:hull_provenance records pinning design digest, kit lot, and up to 16 part lots, while organization ships admit acts_for officers or unit.deploy holders one flyer at a time.",
+                CheckShipCommand = "+ship",
+                CheckYardCommand = "+yard",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new OwnedHullProvenanceRuleRow { Id = "separate_owned_hull_register_preserving_program_seed_pool", Label = "Separate Owned-Hull Register Preserves Co-op Seed Pool & Fails Closed", ValueText = "tacsim:owned_hull:{hull} (Ship or Rig row) · isolated from program pool · unreadable fails closed", Detail = "Yard-commissioned ships and rigs register under tacsim:owned_hull:{hull} with their lay-up row, mark, and home port—never mixing into the Co-op program seed pool—and any unreadable register document fails closed until repaired." });
+            plan.Rules.Add(new OwnedHullProvenanceRuleRow { Id = "immutable_hull_provenance_up_to_sixteen_part_lots", Label = "Commission Provenance Record Pins Design Digest, Kit & Up to 16 Part Lots", ValueText = "tacsim:hull_provenance:{order} · MAX_PROVENANCE_PARTS = 16 · anchors claims, resale & scrap", Detail = "Every commissioned hull writes tacsim:hull_provenance:{order} pinning the yard facility, design pack digest, kit lot, up to 16 fitted part lots, and IC timestamp as the authoritative provenance read by later salvage claims, resales, and scrapping." });
+            plan.Rules.Add(new OwnedHullProvenanceRuleRow { Id = "org_unit_deploy_grant_and_single_org_flyer_helm_gate", Label = "Organization Helm Access via Officer or unit.deploy Grant — 1 Active Flyer", ValueText = "Title owner, acts_for officer, or unit.deploy grant holder · single org flyer at a time", Detail = "Taking an organization's owned hull to space admits officers who act for the org or non-officer members holding a unit.deploy grant on the title scope, serialized so only one member flies the organization's ship at a time." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -37930,5 +37974,53 @@ namespace TacSim.UI
         public string CheckCoreCommand = "+core";
         public string CheckMindsCommand = "+minds";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class PlayerHullSaleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PlayerHullSaleRulesPlan
+    {
+        public string HullCatalogPack = "tacsim.hulls";
+        public bool CoredHullRoutedToPrivateCoreOffer = true;
+        public bool LocalDockedEmptyHoldAndNoOccupantsRequired = true;
+        public bool StateDigestBlocksPostQuoteStripOrFit = true;
+        public bool HoldVaultRehomedToBuyerAtomically = true;
+        public List<PlayerHullSaleRuleRow> Rules { get; } = new List<PlayerHullSaleRuleRow>();
+        public string Status = "player_hull_sale_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckShipCommand = "+ship";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class OwnedHullProvenanceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class OwnedHullProvenanceRulesPlan
+    {
+        public int MaxProvenanceParts = 16;
+        public bool SeparateFromProgramSeedPool = true;
+        public bool ProvenancePinsDesignDigestKitAndPartLots = true;
+        public bool OrgDeployGrantEnablesNonOfficerHelm = true;
+        public bool SingleOrgFlyerAtATime = true;
+        public List<OwnedHullProvenanceRuleRow> Rules { get; } = new List<OwnedHullProvenanceRuleRow>();
+        public string Status = "owned_hull_provenance_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckYardCommand = "+yard";
+        public string CheckCoopCommand = "+coop";
     }
 }

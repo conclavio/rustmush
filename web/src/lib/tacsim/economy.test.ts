@@ -337,6 +337,8 @@ import {
   buildMindParameterSchemaRulesAdvisor,
   buildTargetConditionScanRulesAdvisor,
   buildCoreClassHierarchyRulesAdvisor,
+  buildPlayerHullSaleRulesAdvisor,
+  buildOwnedHullProvenanceRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9112,5 +9114,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cor.checkCoreCommand).toBe("+core");
     expect(cor.checkMindsCommand).toBe("+minds");
     expect(cor.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave TW: computes player-to-player hull sale gates and owned-hull provenance rules", () => {
+    // 1. Player-to-Player Hull Sale, State Digest & Hold Re-Home
+    const sal = buildPlayerHullSaleRulesAdvisor({});
+    expect(sal.status).toBe("player_hull_sale_rules_ready");
+    expect(sal.hullCatalogPack).toBe("tacsim.hulls");
+    expect(sal.coredHullRoutedToPrivateCoreOffer).toBe(true);
+    expect(sal.localDockedEmptyHoldAndNoOccupantsRequired).toBe(true);
+    expect(sal.stateDigestBlocksPostQuoteStripOrFit).toBe(true);
+    expect(sal.holdVaultRehomedToBuyerAtomically).toBe(true);
+    expect(sal.rules).toHaveLength(3);
+    expect(sal.checkMarketCommand).toBe("+market");
+    expect(sal.checkShipCommand).toBe("+ship");
+    expect(sal.checkCoreCommand).toBe("+core");
+
+    // 2. Owned-Hull Register, Provenance & Org unit.deploy Helm
+    const own = buildOwnedHullProvenanceRulesAdvisor({});
+    expect(own.status).toBe("owned_hull_provenance_rules_ready");
+    expect(own.maxProvenanceParts).toBe(16);
+    expect(own.separateFromProgramSeedPool).toBe(true);
+    expect(own.provenancePinsDesignDigestKitAndPartLots).toBe(true);
+    expect(own.orgDeployGrantEnablesNonOfficerHelm).toBe(true);
+    expect(own.singleOrgFlyerAtATime).toBe(true);
+    expect(own.rules).toHaveLength(3);
+    expect(own.checkShipCommand).toBe("+ship");
+    expect(own.checkYardCommand).toBe("+yard");
+    expect(own.checkCoopCommand).toBe("+coop");
   });
 });
