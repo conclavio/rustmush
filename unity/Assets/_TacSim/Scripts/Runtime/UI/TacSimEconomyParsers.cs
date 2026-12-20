@@ -27021,6 +27021,50 @@ namespace TacSim.UI
             plan.Rules.Add(new PublicTrafficRuleRow { Id = "self_only_credit_wallet", Label = "Anywhere Self-Only +credit Wallet (Posted, Held & Available)", ValueText = "3 balances (posted/held/available) · reads anywhere · no existence oracle", Detail = "The +credit wallet reads your own lowest-ID active unscoped tacsim.credit account from any room (Limbo, station, or hull) showing posted, held, and available credits—taking zero arguments so it can never probe other accounts." });
             return plan;
         }
+
+        public static HullDesignBillRulesPlan BuildHullDesignBillRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HullDesignBillRulesPlan
+            {
+                WorkUnitsPerYardDay = 24,
+                DeclaredWastePermille = 30,
+                TonnesPerYardDay = 20,
+                MinYardDays = 2,
+                StockCoreBilledAsPartModule = true,
+                DerivedFromCatalogNeverDrifts = true,
+                Status = "hull_design_bill_ready",
+                StatusLabel = "24 WU/Day · 30‰ Waste · 1 Day/20 t (Min 2d) · Stock Core as Part Module",
+                AdvisoryNote = "Hull build bills derive directly from the catalog hull table: 24 work units per yard day at 1 day per 20 tonnes (2-day minimum), adding 30‰ declared fabrication waste rounded up onto alloys and fittings shares. Stock cores bill as 1 core module part good outside the monthly die quota without creating a separate core title.",
+                CheckYardCommand = "+yard",
+                CheckWorksCommand = "+works",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new HullDesignBillRuleRow { Id = "catalog_derived_waste_bill", Label = "Catalog-Derived Build Bill & 30‰ Fabrication Waste", ValueText = "Derived from hull specs · 30‰ waste rounded up on alloys & fittings", Detail = "Every shipyard bill computes directly from hull catalog mass and parts lists so bills never drift from specs; 30‰ fabrication loss rounds up across alloys and fittings, balancing waste_kg = inputs - dry mass." });
+            plan.Rules.Add(new HullDesignBillRuleRow { Id = "yard_work_unit_schedule", Label = "Yard Duration Floor & Work-Unit Conversion", ValueText = "24 work units/day · 1 day per 20 t dry mass · 2-day minimum", Detail = "Slipway labor scales at 1 yard day per 20 tonnes of dry hull mass with a 2-day floor and converts at 24 slot work units per day, while discrete hull parts deliver in unit lots." });
+            plan.Rules.Add(new HullDesignBillRuleRow { Id = "stock_core_part_module", Label = "Stock Core Billed as Part Module Outside Die Quota", ValueText = "1 core part good · no die drawn · no separate core title born", Detail = "Designs carrying a stock compute core bill a single tacsim.part.core.<name> module good instead of drawing from the monthly die quota, avoiding extra core title registration." });
+            return plan;
+        }
+
+        public static DepartureBurnBundleRulesPlan BuildDepartureBurnBundleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new DepartureBurnBundleRulesPlan
+            {
+                PropellantKgPerUnit = 1000,
+                RecomputesPayloadAndBurnServerSide = true,
+                ClientCannotInjectPassageSeconds = true,
+                MatterDebitedBeforeTicketInsert = true,
+                Status = "departure_burn_bundle_ready",
+                StatusLabel = "1,000 kg/Unit Propellant · Server-Recomputed Burn · Atomic Matter-First Ticket",
+                AdvisoryNote = "Departure clearance recomputes live hold payload, propellant burn (in 1,000 kg tonnes), and crew provisions server-side from the filed passage plan—blocking client-supplied transit times, overloaded hulls, short tanks, or digest mismatches. Propellant and provisions debit atomically before inserting the transit ticket.",
+                CheckShipCommand = "+ship",
+                CheckShipPlanCommand = "+ship/plan ceres",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new DepartureBurnRuleRow { Id = "server_side_burn_recompute", Label = "Server-Recomputed Payload, Burn & Crew Provisions", ValueText = "1,000 kg per propellant unit · live hold mass · digest checked", Detail = "Departure clearance tallies every cargo hold lot live on the server, rounds reaction mass to whole 1,000 kg units from the burn table, and refuses overloaded hulls, short tanks, short lockers, or stale quote digests." });
+            plan.Rules.Add(new DepartureBurnRuleRow { Id = "client_cannot_inject_passage", Label = "Signed Pending Voyage — No Client Transit Injection", ValueText = "Submission names only quote seq · drive-less rigs carry no drive", Detail = "The signed clearance offer carries the pending voyage as a server-authenticated fixed parameter so submissions cannot forge passage duration, while drive-less surface rigs cannot file an interplanetary passage." });
+            plan.Rules.Add(new DepartureBurnRuleRow { Id = "atomic_matter_first_ticket", Label = "Atomic Matter-First Debit Before Transit Ticket Insert", ValueText = "Debits tank & locker first · inserts transit ticket in one bundle", Detail = "Reaction mass and provisions debit through delegated inventory families inside the same atomic bundle that issues the transit ticket, guaranteeing no hull can depart without paying its full fuel and stores burn." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -33926,6 +33970,54 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckCreditCommand = "+credit";
         public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class HullDesignBillRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HullDesignBillRulesPlan
+    {
+        public int WorkUnitsPerYardDay = 24;
+        public int DeclaredWastePermille = 30;
+        public int TonnesPerYardDay = 20;
+        public int MinYardDays = 2;
+        public bool StockCoreBilledAsPartModule = true;
+        public bool DerivedFromCatalogNeverDrifts = true;
+        public List<HullDesignBillRuleRow> Rules { get; } = new List<HullDesignBillRuleRow>();
+        public string Status = "hull_design_bill_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckYardCommand = "+yard";
+        public string CheckWorksCommand = "+works";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class DepartureBurnRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class DepartureBurnBundleRulesPlan
+    {
+        public int PropellantKgPerUnit = 1000;
+        public bool RecomputesPayloadAndBurnServerSide = true;
+        public bool ClientCannotInjectPassageSeconds = true;
+        public bool MatterDebitedBeforeTicketInsert = true;
+        public List<DepartureBurnRuleRow> Rules { get; } = new List<DepartureBurnRuleRow>();
+        public string Status = "departure_burn_bundle_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckShipPlanCommand = "+ship/plan ceres";
         public string CheckChartCommand = "+chart";
     }
 }

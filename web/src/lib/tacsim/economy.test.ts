@@ -233,6 +233,8 @@ import {
   buildCoopDormancyRecallAdvisor,
   buildCoopDrayRefitGateAdvisor,
   buildCrewWagesAndSynodicReachAdvisor,
+  buildDepartureBurnBundleRulesAdvisor,
+  buildHullDesignBillRulesAdvisor,
   buildCustomsTransitAndSeizedAuctionAdvisor,
   buildEjectionMedicalAndBlackBoxAdvisor,
   buildEscortContractPresenceAndGraceAdvisor,
@@ -7786,5 +7788,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(pub.checkCreditCommand).toBe("+credit");
     expect(pub.checkShipCommand).toBe("+ship");
     expect(pub.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave SG: computes hull design bill derivation and departure burn atomic matter-first rules", () => {
+    // 1. Hull Design Bill Derivation, 30‰ Waste & Stock Core Module
+    const bill = buildHullDesignBillRulesAdvisor({});
+    expect(bill.status).toBe("hull_design_bill_ready");
+    expect(bill.workUnitsPerYardDay).toBe(24);
+    expect(bill.declaredWastePermille).toBe(30);
+    expect(bill.tonnesPerYardDay).toBe(20);
+    expect(bill.minYardDays).toBe(2);
+    expect(bill.stockCoreBilledAsPartModule).toBe(true);
+    expect(bill.derivedFromCatalogNeverDrifts).toBe(true);
+    expect(bill.rules).toHaveLength(3);
+    expect(bill.checkYardCommand).toBe("+yard");
+    expect(bill.checkWorksCommand).toBe("+works");
+    expect(bill.checkMarketCommand).toBe("+market");
+
+    // 2. Departure Burn Atomic Matter-First Bundle Rules
+    const burn = buildDepartureBurnBundleRulesAdvisor({});
+    expect(burn.status).toBe("departure_burn_bundle_ready");
+    expect(burn.propellantKgPerUnit).toBe(1000);
+    expect(burn.recomputesPayloadAndBurnServerSide).toBe(true);
+    expect(burn.clientCannotInjectPassageSeconds).toBe(true);
+    expect(burn.matterDebitedBeforeTicketInsert).toBe(true);
+    expect(burn.rules).toHaveLength(3);
+    expect(burn.checkShipCommand).toBe("+ship");
+    expect(burn.checkShipPlanCommand).toBe("+ship/plan ceres");
+    expect(burn.checkChartCommand).toBe("+chart");
   });
 });

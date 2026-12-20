@@ -1527,6 +1527,15 @@ namespace TacSim.UI
         private Button _publicTrafficChartBtn;
         public ShipRoomGaugesRulesPlan LatestShipRoomGaugesRules { get; private set; }
         public PublicTrafficAndWalletRulesPlan LatestPublicTrafficAndWalletRules { get; private set; }
+        // Wave SG (PR 116): Hull Design Bill Derivation & 30‰ Waste + Departure Burn Atomic Matter-First Bundle
+        private Button _designBillYardBtn;
+        private Button _designBillWorksBtn;
+        private Button _designBillMarketBtn;
+        private Button _burnBundleShipBtn;
+        private Button _burnBundlePlanBtn;
+        private Button _burnBundleChartBtn;
+        public HullDesignBillRulesPlan LatestHullDesignBillRules { get; private set; }
+        public DepartureBurnBundleRulesPlan LatestDepartureBurnBundleRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3289,6 +3298,12 @@ namespace TacSim.UI
                 "public_traffic_credit" => _publicTrafficCreditBtn,
                 "public_traffic_ship" => _publicTrafficShipBtn,
                 "public_traffic_chart" => _publicTrafficChartBtn,
+                "design_bill_yard" => _designBillYardBtn,
+                "design_bill_works" => _designBillWorksBtn,
+                "design_bill_market" => _designBillMarketBtn,
+                "burn_bundle_ship" => _burnBundleShipBtn,
+                "burn_bundle_plan" => _burnBundlePlanBtn,
+                "burn_bundle_chart" => _burnBundleChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5384,6 +5399,14 @@ namespace TacSim.UI
             _publicTrafficCreditBtn = null;
             _publicTrafficShipBtn = null;
             _publicTrafficChartBtn = null;
+            LatestHullDesignBillRules = null;
+            LatestDepartureBurnBundleRules = null;
+            _designBillYardBtn = null;
+            _designBillWorksBtn = null;
+            _designBillMarketBtn = null;
+            _burnBundleShipBtn = null;
+            _burnBundlePlanBtn = null;
+            _burnBundleChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11006,6 +11029,14 @@ namespace TacSim.UI
             _publicTrafficCreditBtn = null;
             _publicTrafficShipBtn = null;
             _publicTrafficChartBtn = null;
+            LatestHullDesignBillRules = null;
+            LatestDepartureBurnBundleRules = null;
+            _designBillYardBtn = null;
+            _designBillWorksBtn = null;
+            _designBillMarketBtn = null;
+            _burnBundleShipBtn = null;
+            _burnBundlePlanBtn = null;
+            _burnBundleChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16231,6 +16262,37 @@ namespace TacSim.UI
                 SetRect(_publicTrafficShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _publicTrafficChartBtn = CreateButton(ptwcSf.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ptwChartCmdSf));
                 SetRect(_publicTrafficChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SG (PR 116): Hull Design Bill Derivation & 30‰ Waste + Departure Burn Atomic Matter-First Bundle
+                LatestHullDesignBillRules = TacSimEconomyParsers.BuildHullDesignBillRulesAdvisor(tradeForIndustry);
+                var hdbSg = LatestHullDesignBillRules;
+                var hdbcSg = CreateCardRow(_industryOrderCardsRoot, "HullDesignBillCard", new Color(0.18f, 0.24f, 0.20f, 0.96f), 40f);
+                var hdblSg = CreateText(hdbcSg.transform, $"[DESIGN BILL: {hdbSg.StatusLabel}] {hdbSg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hdblSg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hdbYardCmdSg = hdbSg.CheckYardCommand;
+                string hdbWorksCmdSg = hdbSg.CheckWorksCommand;
+                string hdbMarketCmdSg = hdbSg.CheckMarketCommand;
+                _designBillYardBtn = CreateButton(hdbcSg.transform, "YARD", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hdbYardCmdSg));
+                SetRect(_designBillYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _designBillWorksBtn = CreateButton(hdbcSg.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hdbWorksCmdSg));
+                SetRect(_designBillWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _designBillMarketBtn = CreateButton(hdbcSg.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hdbMarketCmdSg));
+                SetRect(_designBillMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestDepartureBurnBundleRules = TacSimEconomyParsers.BuildDepartureBurnBundleRulesAdvisor(tradeForIndustry);
+                var dbbSg = LatestDepartureBurnBundleRules;
+                var dbbcSg = CreateCardRow(_industryOrderCardsRoot, "DepartureBurnBundleCard", new Color(0.24f, 0.18f, 0.24f, 0.96f), 40f);
+                var dbblSg = CreateText(dbbcSg.transform, $"[DEPARTURE BURN: {dbbSg.StatusLabel}] {dbbSg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(dbblSg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string dbbShipCmdSg = dbbSg.CheckShipCommand;
+                string dbbPlanCmdSg = dbbSg.CheckShipPlanCommand;
+                string dbbChartCmdSg = dbbSg.CheckChartCommand;
+                _burnBundleShipBtn = CreateButton(dbbcSg.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(dbbShipCmdSg));
+                SetRect(_burnBundleShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _burnBundlePlanBtn = CreateButton(dbbcSg.transform, "PLAN CERES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dbbPlanCmdSg));
+                SetRect(_burnBundlePlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _burnBundleChartBtn = CreateButton(dbbcSg.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dbbChartCmdSg));
+                SetRect(_burnBundleChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
