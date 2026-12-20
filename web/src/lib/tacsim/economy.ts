@@ -39966,3 +39966,129 @@ export function buildHorizonPyramidRulesAdvisor(
     checkMindsCommand: "+minds",
   };
 }
+
+// ── Wave TC (PR 138): Dual-Measure Stowage Capacity Function + Bounded Mind Memory & Class Retention ──
+
+export interface StowageDualCapacityRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface StowageDualCapacityRulesPlan {
+  holdLimitedMeasuresCount: number;
+  admissionOutcomesCount: number;
+  massAndPackedVolumeNeverCollapsed: boolean;
+  volumeDisplayTruncatesNeverRoundsUp: boolean;
+  checkedU64ArithmeticNoFloatDrift: boolean;
+  rules: StowageDualCapacityRuleRow[];
+  status: "stowage_dual_capacity_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildStowageDualCapacityRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): StowageDualCapacityRulesPlan {
+  const rules: StowageDualCapacityRuleRow[] = [
+    {
+      id: "mass_and_packed_volume_separate",
+      label: "Separate Mass (kg) & Packed Volume (m³) — Never Collapsed Into One Fullness",
+      valueText: "2 hold measures (si.mass_kg & si.volume_l) · tanks track mass only · mass ordered before volume",
+      detail: "Cargo holds enforce mass (si.mass_kg) and packed volume (si.volume_l) independently while ground tank stowage limits mass alone; mass-bound and cube-out packed-volume refusals stay strictly distinct so nothing collapses them into a single fullness ratio.",
+    },
+    {
+      id: "tristate_admission_and_exact_fit_count",
+      label: "Tri-State Admission (Admitted / Refused / Error) & Exact Fit Reporting",
+      valueText: "3 distinct outcomes · reports exact fits count & remaining room per measure · checked u64",
+      detail: "Every stowage check returns Admitted, Refused (naming every exceeded measure, remaining room, and exact units that still fit), or Error (unknown good, wrong stowage tag, missing measure, or u64 overflow) using pure checked integer math.",
+    },
+    {
+      id: "truncating_packed_volume_display",
+      label: "Truncating Packed-Volume Display (m³) — Never Rounds Up Over True Room",
+      valueText: "format_m3 truncates down · player text says packed volume or m³",
+      detail: "Displayed cubic meters truncate rather than round up so players never read false headroom on tight cube-out cargo runs.",
+    },
+  ];
+  return {
+    holdLimitedMeasuresCount: 2,
+    admissionOutcomesCount: 3,
+    massAndPackedVolumeNeverCollapsed: true,
+    volumeDisplayTruncatesNeverRoundsUp: true,
+    checkedU64ArithmeticNoFloatDrift: true,
+    rules,
+    status: "stowage_dual_capacity_rules_ready",
+    statusLabel: "Mass (kg) vs Packed Volume (m³) Separate · Tri-State Admission · Truncated Display",
+    advisoryNote:
+      "Ship stowage tracks mass (si.mass_kg) and packed volume (si.volume_l) separately with pure checked u64 arithmetic (mass ordered before volume, never collapsed into one fullness). Tri-state admission distinguishes normal capacity refusals (with exact fit counts and room) from malformed errors, and m³ readouts always truncate downward.",
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+    checkBayCommand: "+bay ship",
+  };
+}
+
+export interface MindMemoryBoundRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindMemoryBoundRulesPlan {
+  rigRecordMemoryMaxKiB: number;
+  boundedBeforeAllocation: boolean;
+  neverRunMindIsEmptyNotJsonBraces: boolean;
+  degradedMindLawfullyRetainsEarlierKeys: boolean;
+  nonCanonicalMemoryRejected: boolean;
+  rules: MindMemoryBoundRuleRow[];
+  status: "mind_memory_bound_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildMindMemoryBoundRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindMemoryBoundRulesPlan {
+  const rules: MindMemoryBoundRuleRow[] = [
+    {
+      id: "pre_allocation_canonical_byte_bound",
+      label: "Bounded Before Allocation & 256 KiB Canonical Text Record Cap",
+      valueText: "Checked before Vec allocation · rig record max 256 KiB canonical JSON text (~1/3 snapshot bytes)",
+      detail: "Snapshot and epoch decoders enforce the maximum-class byte ceiling before allocating memory buffers, storing carried rig mind memory as compact canonical JSON text inside the 256 KiB record family cap (~1/3 the size of raw byte arrays).",
+    },
+    {
+      id: "degraded_mind_retains_sealed_class_keys",
+      label: "Damaged/Dropped Minds Lawfully Retain Keys From Earlier Sealed Class",
+      valueText: "Checked against max keys reachable from immutable sealed class · battle damage never invalidates memory",
+      detail: "Arena validation caps each unit's live and pending mind memory against the largest key limit reachable at or below its immutable sealed class, so a core degraded in combat lawfully keeps keys written while operating at its higher class.",
+    },
+    {
+      id: "empty_initial_memory_and_strict_canonical_check",
+      label: "Empty Initial Memory Vector & Strict Canonical / Absent-Unit Rejection",
+      valueText: "Never-run mind = empty bytes (never '{}') · noncanonical or orphan memory refused",
+      detail: "An unrun mind stores an empty byte vector rather than encoded braces, and any noncanonical payload or memory entry referencing an absent hull fails arena snapshot admission cleanly.",
+    },
+  ];
+  return {
+    rigRecordMemoryMaxKiB: 256,
+    boundedBeforeAllocation: true,
+    neverRunMindIsEmptyNotJsonBraces: true,
+    degradedMindLawfullyRetainsEarlierKeys: true,
+    nonCanonicalMemoryRejected: true,
+    rules,
+    status: "mind_memory_bound_rules_ready",
+    statusLabel: "Pre-Alloc Bounded · 256 KiB Text Record · Degraded Core Keeps Keys · Strict Canonical",
+    advisoryNote:
+      "Mind memory decoding enforces byte limits before allocation (carrying compact canonical JSON text inside the 256 KiB rig record cap), keeps never-run memory strictly empty rather than '{}', rejects noncanonical or orphan records, and allows combat-degraded cores to retain keys lawfully written under their immutable sealed class.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkTvCommand: "+tv",
+  };
+}

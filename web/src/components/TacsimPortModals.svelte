@@ -372,6 +372,8 @@
     buildPortSecurityOffenseRulesAdvisor,
     buildSiteAddressGeometryRulesAdvisor,
     buildHorizonPyramidRulesAdvisor,
+    buildStowageDualCapacityRulesAdvisor,
+    buildMindMemoryBoundRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3400,6 +3402,12 @@
   );
   const liveHorizonPyramidRules = $derived(
     buildHorizonPyramidRulesAdvisor(app.tacsim.trade),
+  );
+  const liveStowageDualCapacityRules = $derived(
+    buildStowageDualCapacityRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindMemoryBoundRules = $derived(
+    buildMindMemoryBoundRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17535,6 +17543,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHorizonPyramidRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Dual-Measure Stowage Capacity (Mass vs Packed Volume) Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveStowageDualCapacityRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStowageDualCapacityRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStowageDualCapacityRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="dual measure stowage capacity mass versus packed volume">
+                  <div class="order-card-head">
+                    <strong>Stowage Mass vs Packed Volume</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveStowageDualCapacityRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveStowageDualCapacityRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Bounded Mind Memory Decoding &amp; Degraded-Class Key Retention</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindMemoryBoundRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindMemoryBoundRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindMemoryBoundRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="bounded mind memory decoding and degraded class key retention">
+                  <div class="order-card-head">
+                    <strong>Mind Memory Bounds &amp; Retention</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindMemoryBoundRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindMemoryBoundRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

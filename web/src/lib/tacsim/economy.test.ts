@@ -297,6 +297,8 @@ import {
   buildPortSecurityOffenseRulesAdvisor,
   buildSiteAddressGeometryRulesAdvisor,
   buildHorizonPyramidRulesAdvisor,
+  buildStowageDualCapacityRulesAdvisor,
+  buildMindMemoryBoundRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8501,5 +8503,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(hor.checkGroundChartCommand).toBe("+chart/ground");
     expect(hor.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(hor.checkMindsCommand).toBe("+minds");
+  });
+
+  it("Wave TC: computes dual-measure stowage capacity rules and bounded mind memory retention rules", () => {
+    // 1. Dual-Measure Stowage Capacity Function (Mass vs Packed Volume)
+    const cap = buildStowageDualCapacityRulesAdvisor({});
+    expect(cap.status).toBe("stowage_dual_capacity_rules_ready");
+    expect(cap.holdLimitedMeasuresCount).toBe(2);
+    expect(cap.admissionOutcomesCount).toBe(3);
+    expect(cap.massAndPackedVolumeNeverCollapsed).toBe(true);
+    expect(cap.volumeDisplayTruncatesNeverRoundsUp).toBe(true);
+    expect(cap.checkedU64ArithmeticNoFloatDrift).toBe(true);
+    expect(cap.rules).toHaveLength(3);
+    expect(cap.checkShipCommand).toBe("+ship");
+    expect(cap.checkMarketCommand).toBe("+market");
+    expect(cap.checkBayCommand).toBe("+bay ship");
+
+    // 2. Bounded Mind Memory Decoding & Degraded-Class Key Retention
+    const mem = buildMindMemoryBoundRulesAdvisor({});
+    expect(mem.status).toBe("mind_memory_bound_rules_ready");
+    expect(mem.rigRecordMemoryMaxKiB).toBe(256);
+    expect(mem.boundedBeforeAllocation).toBe(true);
+    expect(mem.neverRunMindIsEmptyNotJsonBraces).toBe(true);
+    expect(mem.degradedMindLawfullyRetainsEarlierKeys).toBe(true);
+    expect(mem.nonCanonicalMemoryRejected).toBe(true);
+    expect(mem.rules).toHaveLength(3);
+    expect(mem.checkMindsCommand).toBe("+minds");
+    expect(mem.checkCoreCommand).toBe("+core");
+    expect(mem.checkTvCommand).toBe("+tv");
   });
 });

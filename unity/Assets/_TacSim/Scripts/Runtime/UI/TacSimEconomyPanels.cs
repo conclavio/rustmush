@@ -1725,6 +1725,15 @@ namespace TacSim.UI
         private Button _horPyrMindsBtn;
         public SiteAddressGeometryRulesPlan LatestSiteAddressGeometryRules { get; private set; }
         public HorizonPyramidRulesPlan LatestHorizonPyramidRules { get; private set; }
+        // Wave TC (PR 138): Dual-Measure Stowage Capacity Function + Bounded Mind Memory & Class Retention
+        private Button _capDualShipBtn;
+        private Button _capDualMarketBtn;
+        private Button _capDualBayBtn;
+        private Button _memBndMindsBtn;
+        private Button _memBndCoreBtn;
+        private Button _memBndTvBtn;
+        public StowageDualCapacityRulesPlan LatestStowageDualCapacityRules { get; private set; }
+        public MindMemoryBoundRulesPlan LatestMindMemoryBoundRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3619,6 +3628,12 @@ namespace TacSim.UI
                 "hor_pyr_chart" => _horPyrChartBtn,
                 "hor_pyr_plans" => _horPyrPlansBtn,
                 "hor_pyr_minds" => _horPyrMindsBtn,
+                "cap_dual_ship" => _capDualShipBtn,
+                "cap_dual_market" => _capDualMarketBtn,
+                "cap_dual_bay" => _capDualBayBtn,
+                "mem_bnd_minds" => _memBndMindsBtn,
+                "mem_bnd_core" => _memBndCoreBtn,
+                "mem_bnd_tv" => _memBndTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5890,6 +5905,14 @@ namespace TacSim.UI
             _horPyrChartBtn = null;
             _horPyrPlansBtn = null;
             _horPyrMindsBtn = null;
+            LatestStowageDualCapacityRules = null;
+            LatestMindMemoryBoundRules = null;
+            _capDualShipBtn = null;
+            _capDualMarketBtn = null;
+            _capDualBayBtn = null;
+            _memBndMindsBtn = null;
+            _memBndCoreBtn = null;
+            _memBndTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11688,6 +11711,14 @@ namespace TacSim.UI
             _horPyrChartBtn = null;
             _horPyrPlansBtn = null;
             _horPyrMindsBtn = null;
+            LatestStowageDualCapacityRules = null;
+            LatestMindMemoryBoundRules = null;
+            _capDualShipBtn = null;
+            _capDualMarketBtn = null;
+            _capDualBayBtn = null;
+            _memBndMindsBtn = null;
+            _memBndCoreBtn = null;
+            _memBndTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17595,6 +17626,37 @@ namespace TacSim.UI
                 SetRect(_horPyrPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _horPyrMindsBtn = CreateButton(hprcTb.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hprMindsCmdTb));
                 SetRect(_horPyrMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TC (PR 138): Dual-Measure Stowage Capacity Function + Bounded Mind Memory & Class Retention
+                LatestStowageDualCapacityRules = TacSimEconomyParsers.BuildStowageDualCapacityRulesAdvisor(tradeForIndustry);
+                var sdcTc = LatestStowageDualCapacityRules;
+                var sdccTc = CreateCardRow(_industryOrderCardsRoot, "StowageDualCapacityCard", new Color(0.22f, 0.22f, 0.16f, 0.96f), 40f);
+                var sdclTc = CreateText(sdccTc.transform, $"[STOWAGE CAP: {sdcTc.StatusLabel}] {sdcTc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sdclTc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sdcShipCmdTc = sdcTc.CheckShipCommand;
+                string sdcMarketCmdTc = sdcTc.CheckMarketCommand;
+                string sdcBayCmdTc = sdcTc.CheckBayCommand;
+                _capDualShipBtn = CreateButton(sdccTc.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sdcShipCmdTc));
+                SetRect(_capDualShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _capDualMarketBtn = CreateButton(sdccTc.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sdcMarketCmdTc));
+                SetRect(_capDualMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _capDualBayBtn = CreateButton(sdccTc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sdcBayCmdTc));
+                SetRect(_capDualBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMindMemoryBoundRules = TacSimEconomyParsers.BuildMindMemoryBoundRulesAdvisor(tradeForIndustry);
+                var mmbTc = LatestMindMemoryBoundRules;
+                var mmbcTc = CreateCardRow(_industryOrderCardsRoot, "MindMemoryBoundCard", new Color(0.18f, 0.18f, 0.26f, 0.96f), 40f);
+                var mmblTc = CreateText(mmbcTc.transform, $"[MIND MEMORY: {mmbTc.StatusLabel}] {mmbTc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mmblTc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mmbMindsCmdTc = mmbTc.CheckMindsCommand;
+                string mmbCoreCmdTc = mmbTc.CheckCoreCommand;
+                string mmbTvCmdTc = mmbTc.CheckTvCommand;
+                _memBndMindsBtn = CreateButton(mmbcTc.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mmbMindsCmdTc));
+                SetRect(_memBndMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _memBndCoreBtn = CreateButton(mmbcTc.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mmbCoreCmdTc));
+                SetRect(_memBndCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _memBndTvBtn = CreateButton(mmbcTc.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mmbTvCmdTc));
+                SetRect(_memBndTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

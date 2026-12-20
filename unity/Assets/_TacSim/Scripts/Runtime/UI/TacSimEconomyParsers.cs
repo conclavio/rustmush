@@ -28044,6 +28044,50 @@ namespace TacSim.UI
             plan.Rules.Add(new HorizonPyramidRuleRow { Id = "directional_los_zero_cross_observer_cache", Label = "Directional Line of Sight — Zero Cross-Observer Result Caching", ValueText = "Pure terrain fold only · no lines, contacts, or observer answers cached · unhashed derived index", Detail = "The horizon index caches only immutable terrain cells and never stores observed lines, contacts, or viewer answers, preserving strict directional line-of-sight independence across all observers and leaving deterministic state hashes unchanged." });
             return plan;
         }
+
+        public static StowageDualCapacityRulesPlan BuildStowageDualCapacityRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new StowageDualCapacityRulesPlan
+            {
+                HoldLimitedMeasuresCount = 2,
+                AdmissionOutcomesCount = 3,
+                MassAndPackedVolumeNeverCollapsed = true,
+                VolumeDisplayTruncatesNeverRoundsUp = true,
+                CheckedU64ArithmeticNoFloatDrift = true,
+                Status = "stowage_dual_capacity_rules_ready",
+                StatusLabel = "Mass (kg) vs Packed Volume (m³) Separate · Tri-State Admission · Truncated Display",
+                AdvisoryNote = "Ship stowage tracks mass (si.mass_kg) and packed volume (si.volume_l) separately with pure checked u64 arithmetic (mass ordered before volume, never collapsed into one fullness). Tri-state admission distinguishes normal capacity refusals (with exact fit counts and room) from malformed errors, and m³ readouts always truncate downward.",
+                CheckShipCommand = "+ship",
+                CheckMarketCommand = "+market",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new StowageDualCapacityRuleRow { Id = "mass_and_packed_volume_separate", Label = "Separate Mass (kg) & Packed Volume (m³) — Never Collapsed Into One Fullness", ValueText = "2 hold measures (si.mass_kg & si.volume_l) · tanks track mass only · mass ordered before volume", Detail = "Cargo holds enforce mass (si.mass_kg) and packed volume (si.volume_l) independently while ground tank stowage limits mass alone; mass-bound and cube-out packed-volume refusals stay strictly distinct so nothing collapses them into a single fullness ratio." });
+            plan.Rules.Add(new StowageDualCapacityRuleRow { Id = "tristate_admission_and_exact_fit_count", Label = "Tri-State Admission (Admitted / Refused / Error) & Exact Fit Reporting", ValueText = "3 distinct outcomes · reports exact fits count & remaining room per measure · checked u64", Detail = "Every stowage check returns Admitted, Refused (naming every exceeded measure, remaining room, and exact units that still fit), or Error (unknown good, wrong stowage tag, missing measure, or u64 overflow) using pure checked integer math." });
+            plan.Rules.Add(new StowageDualCapacityRuleRow { Id = "truncating_packed_volume_display", Label = "Truncating Packed-Volume Display (m³) — Never Rounds Up Over True Room", ValueText = "format_m3 truncates down · player text says packed volume or m³", Detail = "Displayed cubic meters truncate rather than round up so players never read false headroom on tight cube-out cargo runs." });
+            return plan;
+        }
+
+        public static MindMemoryBoundRulesPlan BuildMindMemoryBoundRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindMemoryBoundRulesPlan
+            {
+                RigRecordMemoryMaxKiB = 256,
+                BoundedBeforeAllocation = true,
+                NeverRunMindIsEmptyNotJsonBraces = true,
+                DegradedMindLawfullyRetainsEarlierKeys = true,
+                NonCanonicalMemoryRejected = true,
+                Status = "mind_memory_bound_rules_ready",
+                StatusLabel = "Pre-Alloc Bounded · 256 KiB Text Record · Degraded Core Keeps Keys · Strict Canonical",
+                AdvisoryNote = "Mind memory decoding enforces byte limits before allocation (carrying compact canonical JSON text inside the 256 KiB rig record cap), keeps never-run memory strictly empty rather than '{}', rejects noncanonical or orphan records, and allows combat-degraded cores to retain keys lawfully written under their immutable sealed class.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new MindMemoryBoundRuleRow { Id = "pre_allocation_canonical_byte_bound", Label = "Bounded Before Allocation & 256 KiB Canonical Text Record Cap", ValueText = "Checked before Vec allocation · rig record max 256 KiB canonical JSON text (~1/3 snapshot bytes)", Detail = "Snapshot and epoch decoders enforce the maximum-class byte ceiling before allocating memory buffers, storing carried rig mind memory as compact canonical JSON text inside the 256 KiB record family cap (~1/3 the size of raw byte arrays)." });
+            plan.Rules.Add(new MindMemoryBoundRuleRow { Id = "degraded_mind_retains_sealed_class_keys", Label = "Damaged/Dropped Minds Lawfully Retain Keys From Earlier Sealed Class", ValueText = "Checked against max keys reachable from immutable sealed class · battle damage never invalidates memory", Detail = "Arena validation caps each unit's live and pending mind memory against the largest key limit reachable at or below its immutable sealed class, so a core degraded in combat lawfully keeps keys written while operating at its higher class." });
+            plan.Rules.Add(new MindMemoryBoundRuleRow { Id = "empty_initial_memory_and_strict_canonical_check", Label = "Empty Initial Memory Vector & Strict Canonical / Absent-Unit Rejection", ValueText = "Never-run mind = empty bytes (never '{}') · noncanonical or orphan memory refused", Detail = "An unrun mind stores an empty byte vector rather than encoded braces, and any noncanonical payload or memory entry referencing an absent hull fails arena snapshot admission cleanly." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -36061,5 +36105,53 @@ namespace TacSim.UI
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class StowageDualCapacityRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class StowageDualCapacityRulesPlan
+    {
+        public int HoldLimitedMeasuresCount = 2;
+        public int AdmissionOutcomesCount = 3;
+        public bool MassAndPackedVolumeNeverCollapsed = true;
+        public bool VolumeDisplayTruncatesNeverRoundsUp = true;
+        public bool CheckedU64ArithmeticNoFloatDrift = true;
+        public List<StowageDualCapacityRuleRow> Rules { get; } = new List<StowageDualCapacityRuleRow>();
+        public string Status = "stowage_dual_capacity_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckMarketCommand = "+market";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class MindMemoryBoundRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindMemoryBoundRulesPlan
+    {
+        public int RigRecordMemoryMaxKiB = 256;
+        public bool BoundedBeforeAllocation = true;
+        public bool NeverRunMindIsEmptyNotJsonBraces = true;
+        public bool DegradedMindLawfullyRetainsEarlierKeys = true;
+        public bool NonCanonicalMemoryRejected = true;
+        public List<MindMemoryBoundRuleRow> Rules { get; } = new List<MindMemoryBoundRuleRow>();
+        public string Status = "mind_memory_bound_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckTvCommand = "+tv";
     }
 }
