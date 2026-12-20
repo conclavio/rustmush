@@ -85,8 +85,10 @@ import {
   normalizeUnitToClassBudget,
 } from "./fleet-balance";
 import {
+  analyzeGoodsCatalogReadiness,
   analyzeGoodsValueChain,
   auditGoodsCatalog,
+  healGoodsCatalogFull,
   normalizeGoodsPriceTiers,
   planMixedHoldCargo,
   stampGoodPreset,
@@ -7864,6 +7866,109 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(arAfter.grade).toBe(arSec.afterHeal.gradeAfter);
       expect(arAfter.readyForRelease).toBe(arSec.afterHeal.readyForReleaseAfter);
       expect(healArenaFull(arHeal.doc).changed).toBe(arSec.afterHeal.secondRunChanged);
+    }
+
+    // Unified Goods Catalog Economy, Measures & Value-Chain Readiness Scorecard & Full Healer (engine #94)
+    {
+      const gcrSec = FIXTURE.goodsCatalogReadinessAndHealer;
+      const gcrDoc: JsonValue = {
+        version: 10,
+        measures: [{ id: "si.mass_kg", unit: "kg", word: "mass" }],
+        goods: [
+          {
+            id: "metal_ore",
+            label: "Metal Ore",
+            family: "metals",
+            class: "trade",
+            ledger_unit: "t",
+            quote_unit: "t",
+            stowage: "stow.ore",
+            measures: { "si.mass_kg": 1000, "si.volume_l": 500 },
+            reference_major: 70,
+          },
+          {
+            id: "metals",
+            label: "Metal Concentrate",
+            family: "metals",
+            class: "trade",
+            ledger_unit: "t",
+            quote_unit: "t",
+            stowage: "stow.bulk",
+            measures: { "si.mass_kg": 1000, "si.volume_l": 400 },
+            reference_major: 50,
+          },
+          {
+            id: "osmium_brick",
+            label: "Osmium Brick",
+            family: "alloys",
+            class: "trade",
+            ledger_unit: "t",
+            quote_unit: "t",
+            stowage: "stow.bulk",
+            measures: { "si.mass_kg": 1000, "si.volume_l": 20 },
+            reference_major: 5000,
+          },
+          {
+            id: "",
+            label: "Bad Cargo",
+            family: "parts",
+            class: "trade",
+            ledger_unit: "t",
+            quote_unit: "t",
+            stowage: "crate",
+            measures: { "si.mass_kg": 0, "si.volume_l": -10 },
+            reference_major: 0,
+          },
+        ],
+      };
+
+      const gcrBefore = analyzeGoodsCatalogReadiness(gcrDoc);
+      expect(gcrBefore.isGoodsTable).toBe(gcrSec.beforeHeal.isGoodsTable);
+      expect(gcrBefore.totalGoods).toBe(gcrSec.beforeHeal.totalGoods);
+      expect(gcrBefore.hasRequiredMeasures).toBe(gcrSec.beforeHeal.hasRequiredMeasures);
+      expect(gcrBefore.hasPropellant).toBe(gcrSec.beforeHeal.hasPropellant);
+      expect(gcrBefore.hasProvisions).toBe(gcrSec.beforeHeal.hasProvisions);
+      expect(gcrBefore.totalErrors).toBe(gcrSec.beforeHeal.totalErrors);
+      expect(gcrBefore.totalWarnings).toBe(gcrSec.beforeHeal.totalWarnings);
+      expect(gcrBefore.autoFixableCount).toBe(gcrSec.beforeHeal.autoFixableCount);
+      expect(gcrBefore.manualActionCount).toBe(gcrSec.beforeHeal.manualActionCount);
+      expect(gcrBefore.readinessScore).toBe(gcrSec.beforeHeal.readinessScore);
+      expect(gcrBefore.grade).toBe(gcrSec.beforeHeal.grade);
+      expect(gcrBefore.readyForRelease).toBe(gcrSec.beforeHeal.readyForRelease);
+
+      const gcrHeal = healGoodsCatalogFull(gcrDoc);
+      expect(gcrHeal.changed).toBe(gcrSec.afterHeal.changed);
+      expect(gcrHeal.synthesizedMeasuresAndConsumables).toBe(gcrSec.afterHeal.synthesizedMeasuresAndConsumables);
+      expect(gcrHeal.repairedMeasuresAndIds).toBe(gcrSec.afterHeal.repairedMeasuresAndIds);
+      expect(gcrHeal.clampedExtremeDensities).toBe(gcrSec.afterHeal.clampedExtremeDensities);
+      expect(gcrHeal.normalizedPriceTiers).toBe(gcrSec.afterHeal.normalizedPriceTiers);
+      expect(gcrHeal.totalActions).toBe(gcrSec.afterHeal.totalActions);
+
+      const gcrAfter = gcrHeal.afterReadiness;
+      expect(gcrAfter.totalGoods).toBe(gcrSec.afterHeal.totalGoodsAfter);
+      expect(gcrAfter.hasRequiredMeasures).toBe(gcrSec.afterHeal.hasRequiredMeasuresAfter);
+      expect(gcrAfter.hasPropellant).toBe(gcrSec.afterHeal.hasPropellantAfter);
+      expect(gcrAfter.hasProvisions).toBe(gcrSec.afterHeal.hasProvisionsAfter);
+      expect(gcrAfter.economyScore).toBe(gcrSec.afterHeal.economyScoreAfter);
+      expect(gcrAfter.valueChainScore).toBe(gcrSec.afterHeal.valueChainScoreAfter);
+      expect(gcrAfter.totalErrors).toBe(gcrSec.afterHeal.totalErrorsAfter);
+      expect(gcrAfter.totalWarnings).toBe(gcrSec.afterHeal.totalWarningsAfter);
+      expect(gcrAfter.autoFixableCount).toBe(gcrSec.afterHeal.autoFixableCountAfter);
+      expect(gcrAfter.readinessScore).toBe(gcrSec.afterHeal.readinessScoreAfter);
+      expect(gcrAfter.grade).toBe(gcrSec.afterHeal.gradeAfter);
+      expect(gcrAfter.readyForRelease).toBe(gcrSec.afterHeal.readyForReleaseAfter);
+
+      const gcrGoodsAfter = (
+        gcrHeal.doc as {
+          goods: Array<{ id: string; reference_major: number; measures: Record<string, number> }>;
+        }
+      ).goods;
+      const gcrOsmium = gcrGoodsAfter.find((g) => g.id === "osmium_brick")!;
+      const gcrMetals = gcrGoodsAfter.find((g) => g.id === "metals")!;
+      expect(gcrOsmium.measures["si.volume_l"]).toBe(gcrSec.afterHeal.osmiumVolAfter);
+      expect(gcrOsmium.reference_major).toBe(gcrSec.afterHeal.osmiumPriceAfter);
+      expect(gcrMetals.reference_major).toBe(gcrSec.afterHeal.metalsPriceAfter);
+      expect(healGoodsCatalogFull(gcrHeal.doc).changed).toBe(gcrSec.afterHeal.secondRunChanged);
     }
   });
 });

@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -59,6 +60,35 @@ namespace TacSim.Tests
             Assert.AreEqual("stow.bulk", after.StowageBuckets[0].Stowage);
             Assert.AreSame(fixedDoc, TacSimGoodsAuditModel.RepairInvalidMeasures(fixedDoc, out int noopFixes));
             Assert.AreEqual(0, noopFixes);
+        }
+
+        [Test]
+        public void GoodsCatalogReadinessAndFullHealer_BootstrapsEmptyCatalogAndHealsThroughView()
+        {
+            JsonNode committed = null;
+            var host = new GameObject("HostGoodsFull");
+            var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+
+            var emptyCatalog = JsonNode.Parse(@"{ ""version"": 10, ""measures"": [], ""goods"": [] }");
+            view.Refresh(emptyCatalog, string.Empty, ContentStudioCatalog.Empty());
+            Assert.IsNotNull(view.LastGoodsCatalogReadiness);
+            Assert.IsTrue(view.LastGoodsCatalogReadiness.IsGoodsTable);
+            Assert.AreEqual(5, view.LastGoodsCatalogReadiness.TotalErrors);
+            Assert.IsFalse(view.LastGoodsCatalogReadiness.ReadyForRelease);
+
+            var heal = view.TriggerHealGoodsCatalogFull();
+            Assert.IsNotNull(heal);
+            Assert.IsTrue(heal.Changed);
+            Assert.AreEqual(7, heal.SynthesizedMeasuresAndConsumables);
+            Assert.IsNotNull(committed);
+
+            view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
+            Assert.AreEqual(100, view.LastGoodsCatalogReadiness.ReadinessScore);
+            Assert.AreEqual("A", view.LastGoodsCatalogReadiness.Grade);
+            Assert.IsTrue(view.LastGoodsCatalogReadiness.ReadyForRelease);
+            Assert.IsFalse(view.TriggerHealGoodsCatalogFull().Changed);
+
+            Object.DestroyImmediate(host);
         }
     }
 }

@@ -86,4 +86,35 @@ describe("CatalogStudio Goods Catalog Density & Economy Audit", () => {
     expect(getByTestId("goods-value-chain-panel").textContent).toContain("Grade A (100%)");
     expect(queryByTestId("goods-normalize-tiers-btn")).toBeNull();
   });
+
+  it("renders unified Goods Catalog Readiness bar and heals missing consumables, broken measures, and value chain in one click", async () => {
+    let goodsDoc: JsonValue = GOODS_DOC_WITH_BROKEN;
+    const { getByTestId, queryByTestId, rerender } = render(CatalogStudio, {
+      props: {
+        documentJson: goodsDoc,
+        catalog: null,
+        onChange: (next: JsonValue) => {
+          goodsDoc = next;
+        },
+      },
+    });
+
+    const barBefore = getByTestId("goods-catalog-readiness-bar");
+    expect(barBefore.textContent).toContain("Goods Catalog Readiness:");
+    expect(barBefore.textContent).not.toContain("Grade A (100%)");
+
+    await fireEvent.click(getByTestId("goods-heal-full-btn"));
+    await rerender({
+      documentJson: goodsDoc,
+      catalog: null,
+      onChange: (next: JsonValue) => {
+        goodsDoc = next;
+      },
+    });
+
+    const barAfter = getByTestId("goods-catalog-readiness-bar");
+    expect(barAfter.textContent).toContain("Grade A (100%)");
+    expect(barAfter.textContent).toContain("4 goods");
+    expect(queryByTestId("goods-heal-full-btn")).toBeNull();
+  });
 });

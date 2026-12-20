@@ -3,8 +3,10 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
+  analyzeGoodsCatalogReadiness,
   analyzeGoodsValueChain,
   auditGoodsCatalog,
+  healGoodsCatalogFull,
   normalizeGoodsPriceTiers,
   repairInvalidGoodMeasures,
 } from "./goods-catalog-audit";
@@ -102,5 +104,32 @@ describe("goods-catalog-audit", () => {
     expect(rep.valueChainScore).toBe(100);
     expect(rep.valueChainGrade).toBe("A");
     expect(normalizeGoodsPriceTiers(shipped).adjustedCount).toBe(0);
+
+    const ready = analyzeGoodsCatalogReadiness(shipped);
+    expect(ready.isGoodsTable).toBe(true);
+    expect(ready.hasRequiredMeasures).toBe(true);
+    expect(ready.hasPropellant).toBe(true);
+    expect(ready.hasProvisions).toBe(true);
+    expect(ready.totalErrors).toBe(0);
+    expect(ready.totalWarnings).toBe(0);
+    expect(ready.readinessScore).toBe(100);
+    expect(ready.grade).toBe("A");
+    expect(ready.readyForRelease).toBe(true);
+    expect(healGoodsCatalogFull(shipped).changed).toBe(false);
+  });
+
+  it("bootstraps an empty goods table with measures, starter cargo, and voyage consumables to 100% Grade A", () => {
+    const emptyGoods: JsonValue = { version: 10, measures: [], goods: [] };
+    const before = analyzeGoodsCatalogReadiness(emptyGoods);
+    expect(before.totalErrors).toBe(5);
+    expect(before.readyForRelease).toBe(false);
+
+    const healed = healGoodsCatalogFull(emptyGoods);
+    expect(healed.changed).toBe(true);
+    expect(healed.synthesizedMeasuresAndConsumables).toBe(7); // 2 measures + 3 starter goods + propellant + provisions
+    expect(healed.afterReadiness.readinessScore).toBe(100);
+    expect(healed.afterReadiness.grade).toBe("A");
+    expect(healed.afterReadiness.readyForRelease).toBe(true);
+    expect(healGoodsCatalogFull(healed.doc).changed).toBe(false);
   });
 });

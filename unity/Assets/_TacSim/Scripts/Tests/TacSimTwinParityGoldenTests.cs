@@ -6777,6 +6777,72 @@ namespace TacSim.Tests
                 Assert.AreEqual(arA.Bool("readyForReleaseAfter", false), arAfter.ReadyForRelease);
                 Assert.AreEqual(arA.Bool("secondRunChanged", true), TacSimArenaRouteAuditModel.HealArenaFull(arHeal.Doc).Changed);
             }
+
+            // Unified Goods Catalog Economy, Measures & Value-Chain Readiness Scorecard & Full Healer (engine #94)
+            {
+                var gcrSec = fx["goodsCatalogReadinessAndHealer"];
+                var gcrDoc = JsonNode.Parse(@"{
+                    ""version"": 10,
+                    ""measures"": [{ ""id"": ""si.mass_kg"", ""unit"": ""kg"", ""word"": ""mass"" }],
+                    ""goods"": [
+                        { ""id"": ""metal_ore"", ""label"": ""Metal Ore"", ""family"": ""metals"", ""class"": ""trade"", ""ledger_unit"": ""t"", ""quote_unit"": ""t"", ""stowage"": ""stow.ore"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 500 }, ""reference_major"": 70 },
+                        { ""id"": ""metals"", ""label"": ""Metal Concentrate"", ""family"": ""metals"", ""class"": ""trade"", ""ledger_unit"": ""t"", ""quote_unit"": ""t"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 }, ""reference_major"": 50 },
+                        { ""id"": ""osmium_brick"", ""label"": ""Osmium Brick"", ""family"": ""alloys"", ""class"": ""trade"", ""ledger_unit"": ""t"", ""quote_unit"": ""t"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 20 }, ""reference_major"": 5000 },
+                        { ""id"": """", ""label"": ""Bad Cargo"", ""family"": ""parts"", ""class"": ""trade"", ""ledger_unit"": ""t"", ""quote_unit"": ""t"", ""stowage"": ""crate"", ""measures"": { ""si.mass_kg"": 0, ""si.volume_l"": -10 }, ""reference_major"": 0 }
+                    ]
+                }");
+
+                var gcrB = gcrSec["beforeHeal"];
+                var gcrBefore = TacSimGoodsAuditModel.AnalyzeCatalogReadiness(gcrDoc);
+                Assert.AreEqual(gcrB.Bool("isGoodsTable", false), gcrBefore.IsGoodsTable);
+                Assert.AreEqual(gcrB.Int("totalGoods", -1), gcrBefore.TotalGoods);
+                Assert.AreEqual(gcrB.Bool("hasRequiredMeasures", true), gcrBefore.HasRequiredMeasures);
+                Assert.AreEqual(gcrB.Bool("hasPropellant", true), gcrBefore.HasPropellant);
+                Assert.AreEqual(gcrB.Bool("hasProvisions", true), gcrBefore.HasProvisions);
+                Assert.AreEqual(gcrB.Int("totalErrors", -1), gcrBefore.TotalErrors);
+                Assert.AreEqual(gcrB.Int("totalWarnings", -1), gcrBefore.TotalWarnings);
+                Assert.AreEqual(gcrB.Int("autoFixableCount", -1), gcrBefore.AutoFixableCount);
+                Assert.AreEqual(gcrB.Int("manualActionCount", -1), gcrBefore.ManualActionCount);
+                Assert.AreEqual(gcrB.Int("readinessScore", -1), gcrBefore.ReadinessScore);
+                Assert.AreEqual(gcrB.Str("grade", ""), gcrBefore.Grade);
+                Assert.AreEqual(gcrB.Bool("readyForRelease", true), gcrBefore.ReadyForRelease);
+
+                var gcrA = gcrSec["afterHeal"];
+                var gcrHeal = TacSimGoodsAuditModel.HealCatalogFull(gcrDoc);
+                Assert.AreEqual(gcrA.Bool("changed", false), gcrHeal.Changed);
+                Assert.AreEqual(gcrA.Int("synthesizedMeasuresAndConsumables", -1), gcrHeal.SynthesizedMeasuresAndConsumables);
+                Assert.AreEqual(gcrA.Int("repairedMeasuresAndIds", -1), gcrHeal.RepairedMeasuresAndIds);
+                Assert.AreEqual(gcrA.Int("clampedExtremeDensities", -1), gcrHeal.ClampedExtremeDensities);
+                Assert.AreEqual(gcrA.Int("normalizedPriceTiers", -1), gcrHeal.NormalizedPriceTiers);
+                Assert.AreEqual(gcrA.Int("totalActions", -1), gcrHeal.TotalActions);
+
+                var gcrAfter = gcrHeal.AfterReadiness;
+                Assert.AreEqual(gcrA.Int("totalGoodsAfter", -1), gcrAfter.TotalGoods);
+                Assert.AreEqual(gcrA.Bool("hasRequiredMeasuresAfter", false), gcrAfter.HasRequiredMeasures);
+                Assert.AreEqual(gcrA.Bool("hasPropellantAfter", false), gcrAfter.HasPropellant);
+                Assert.AreEqual(gcrA.Bool("hasProvisionsAfter", false), gcrAfter.HasProvisions);
+                Assert.AreEqual(gcrA.Int("economyScoreAfter", -1), gcrAfter.EconomyScore);
+                Assert.AreEqual(gcrA.Int("valueChainScoreAfter", -1), gcrAfter.ValueChainScore);
+                Assert.AreEqual(gcrA.Int("totalErrorsAfter", -1), gcrAfter.TotalErrors);
+                Assert.AreEqual(gcrA.Int("totalWarningsAfter", -1), gcrAfter.TotalWarnings);
+                Assert.AreEqual(gcrA.Int("autoFixableCountAfter", -1), gcrAfter.AutoFixableCount);
+                Assert.AreEqual(gcrA.Int("readinessScoreAfter", -1), gcrAfter.ReadinessScore);
+                Assert.AreEqual(gcrA.Str("gradeAfter", ""), gcrAfter.Grade);
+                Assert.AreEqual(gcrA.Bool("readyForReleaseAfter", false), gcrAfter.ReadyForRelease);
+
+                JsonNode gcrOsmium = null, gcrMetals = null;
+                foreach (var item in gcrHeal.Doc["goods"].AsArray())
+                {
+                    if (item.Str("id", "") == "osmium_brick") gcrOsmium = item;
+                    else if (item.Str("id", "") == "metals") gcrMetals = item;
+                }
+                Assert.IsNotNull(gcrOsmium);
+                Assert.IsNotNull(gcrMetals);
+                Assert.AreEqual(gcrA.Int("osmiumVolAfter", -1), gcrOsmium["measures"].Int("si.volume_l", -1));
+                Assert.AreEqual(gcrA.Int("osmiumPriceAfter", -1), gcrOsmium.Int("reference_major", -1));
+                Assert.AreEqual(gcrA.Int("metalsPriceAfter", -1), gcrMetals.Int("reference_major", -1));
+                Assert.AreEqual(gcrA.Bool("secondRunChanged", true), TacSimGoodsAuditModel.HealCatalogFull(gcrHeal.Doc).Changed);
+            }
         }
     }
 }

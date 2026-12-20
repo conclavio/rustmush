@@ -3784,5 +3784,45 @@
       "readyForReleaseAfter": true,
       "secondRunChanged": false
     }
+  },
+  "goodsCatalogReadinessAndHealer": {
+    "beforeHeal": {
+      "isGoodsTable": true,
+      "totalGoods": 4,
+      "hasRequiredMeasures": false,
+      "hasPropellant": false,
+      "hasProvisions": false,
+      "totalErrors": 7,
+      "totalWarnings": 3,
+      "autoFixableCount": 10,
+      "manualActionCount": 0,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "afterHeal": {
+      "changed": true,
+      "synthesizedMeasuresAndConsumables": 3,
+      "repairedMeasuresAndIds": 5,
+      "clampedExtremeDensities": 1,
+      "normalizedPriceTiers": 2,
+      "totalActions": 11,
+      "totalGoodsAfter": 6,
+      "hasRequiredMeasuresAfter": true,
+      "hasPropellantAfter": true,
+      "hasProvisionsAfter": true,
+      "economyScoreAfter": 100,
+      "valueChainScoreAfter": 100,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "osmiumVolAfter": 50,
+      "osmiumPriceAfter": 2500,
+      "metalsPriceAfter": 200,
+      "secondRunChanged": false
+    }
   }
 }
