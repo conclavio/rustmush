@@ -92,11 +92,13 @@ import {
 } from "./ground-weapon-audit";
 import {
   analyzeGovernedHardware,
+  analyzeGovernedHardwarePackReadiness,
   analyzeHardwareRecipe,
   analyzeRelayNetwork,
   applyGovernedHardwarePreset,
   applyHardwareRecipePreset,
   hardenRelayRedundancy,
+  healGovernedHardwarePack,
   simulateGovernedFabMonth,
   simulateRelayFailover,
 } from "./hardware-relay-studio";
@@ -7200,6 +7202,113 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(obhEntries.rogue_moon!.def.period_days).toBe(obhSec.afterHeal.rogueMoonPeriodAfter);
       expect(obhEntries.sub_moon!.def.parent).toBe(obhSec.afterHeal.subMoonParentAfter);
       expect(healOuterBodiesPack(obhHeal.doc).totalChanges).toBe(obhSec.afterHeal.secondRunTotalChanges);
+    }
+
+    // Governed Hardware Pack Compliance Readiness Scorecard & 5-Stage Healer (engine #89)
+    {
+      const ghpSec = FIXTURE.governedHardwarePackReadinessAndHealer;
+      const ghpGoods: GoodCatalogEntry[] = [
+        { id: "instrument_boards", label: "Instrument Boards", family: "electronics", class: "manufactured", ledger_unit: "unit", quote_unit: "unit", stowage: "stow.general", measures: { "si.mass_kg": 10 }, reference_major: 500 },
+        { id: "strategic_ore", label: "Strategic Ore", family: "strategic_ore", class: "raw", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: { "si.mass_kg": 1000 }, reference_major: 200 },
+      ];
+      const ghpDoc: JsonValue = {
+        manifest: { id: "tacsim.pack.governed_hardware", version: 1, kind: "rules_definition" },
+        entries: {
+          "tacsim.hardware.catalogue": {
+            kind: "hardware_catalogue",
+            def: {
+              format: 1,
+              instrument: "tacsim.credit",
+              scale: 2,
+              tank: "",
+              tank_minor: 0,
+              core_minor: [50000, 40000, 30000],
+              integration_permille: 1500,
+              fitting_minor: 5000,
+              ungovern_minor: 0,
+              monthly_dies: [0, 8, 16],
+              die_chain: [
+                [
+                  { good: "tacsim.electronics", units: 1 },
+                  { good: "bogus_chip", units: 2 },
+                ],
+                [
+                  { good: "strategic_ore", units: 2 },
+                  { good: "instrument_boards", units: 2 },
+                ],
+                [],
+              ],
+            },
+          },
+          core_weird: {
+            kind: "hardware_recipe",
+            def: {
+              format: 1,
+              label: "",
+              process: "overclock",
+              work_units: [8, 4, 0],
+            },
+          },
+        },
+      };
+
+      const ghpBefore = analyzeGovernedHardwarePackReadiness(ghpDoc, ghpGoods);
+      expect(ghpBefore.isGovernedHardwarePack).toBe(ghpSec.beforeHeal.isGovernedHardwarePack);
+      expect(ghpBefore.catalogueCount).toBe(ghpSec.beforeHeal.catalogueCount);
+      expect(ghpBefore.recipeCount).toBe(ghpSec.beforeHeal.recipeCount);
+      expect(ghpBefore.coveredProcesses).toEqual(ghpSec.beforeHeal.coveredProcesses);
+      expect(ghpBefore.missingProcesses).toEqual(ghpSec.beforeHeal.missingProcesses);
+      expect(ghpBefore.duplicateProcesses).toEqual(ghpSec.beforeHeal.duplicateProcesses);
+      expect(ghpBefore.catalogueWarningCount).toBe(ghpSec.beforeHeal.catalogueWarningCount);
+      expect(ghpBefore.recipeWarningCount).toBe(ghpSec.beforeHeal.recipeWarningCount);
+      expect(ghpBefore.emptyDieChainTierCount).toBe(ghpSec.beforeHeal.emptyDieChainTierCount);
+      expect(ghpBefore.unknownDieChainGoodCount).toBe(ghpSec.beforeHeal.unknownDieChainGoodCount);
+      expect(ghpBefore.totalErrors).toBe(ghpSec.beforeHeal.totalErrors);
+      expect(ghpBefore.totalWarnings).toBe(ghpSec.beforeHeal.totalWarnings);
+      expect(ghpBefore.autoFixableCount).toBe(ghpSec.beforeHeal.autoFixableCount);
+      expect(ghpBefore.readinessScore).toBe(ghpSec.beforeHeal.readinessScore);
+      expect(ghpBefore.grade).toBe(ghpSec.beforeHeal.grade);
+      expect(ghpBefore.readyForRelease).toBe(ghpSec.beforeHeal.readyForRelease);
+
+      const ghpHeal = healGovernedHardwarePack(ghpDoc, ghpGoods);
+      expect(ghpHeal.changed).toBe(ghpSec.afterHeal.changed);
+      expect(ghpHeal.synthesizedCatalogue).toBe(ghpSec.afterHeal.synthesizedCatalogue);
+      expect(ghpHeal.repairedCatalogues).toBe(ghpSec.afterHeal.repairedCatalogues);
+      expect(ghpHeal.seededDieChainTiers).toBe(ghpSec.afterHeal.seededDieChainTiers);
+      expect(ghpHeal.repairedRecipes).toBe(ghpSec.afterHeal.repairedRecipes);
+      expect(ghpHeal.synthesizedRecipes).toBe(ghpSec.afterHeal.synthesizedRecipes);
+      expect(ghpHeal.totalActions).toBe(ghpSec.afterHeal.totalActions);
+
+      const ghpAfter = ghpHeal.afterReadiness;
+      expect(ghpAfter.catalogueCount).toBe(ghpSec.afterHeal.catalogueCountAfter);
+      expect(ghpAfter.recipeCount).toBe(ghpSec.afterHeal.recipeCountAfter);
+      expect(ghpAfter.coveredProcesses).toEqual(ghpSec.afterHeal.coveredProcessesAfter);
+      expect(ghpAfter.missingProcesses).toEqual(ghpSec.afterHeal.missingProcessesAfter);
+      expect(ghpAfter.duplicateProcesses).toEqual(ghpSec.afterHeal.duplicateProcessesAfter);
+      expect(ghpAfter.emptyDieChainTierCount).toBe(ghpSec.afterHeal.emptyDieChainTierCountAfter);
+      expect(ghpAfter.unknownDieChainGoodCount).toBe(ghpSec.afterHeal.unknownDieChainGoodCountAfter);
+      expect(ghpAfter.totalMonthlyDies).toBe(ghpSec.afterHeal.totalMonthlyDiesAfter);
+      expect(ghpAfter.totalErrors).toBe(ghpSec.afterHeal.totalErrorsAfter);
+      expect(ghpAfter.totalWarnings).toBe(ghpSec.afterHeal.totalWarningsAfter);
+      expect(ghpAfter.autoFixableCount).toBe(ghpSec.afterHeal.autoFixableCountAfter);
+      expect(ghpAfter.readinessScore).toBe(ghpSec.afterHeal.readinessScoreAfter);
+      expect(ghpAfter.grade).toBe(ghpSec.afterHeal.gradeAfter);
+      expect(ghpAfter.readyForRelease).toBe(ghpSec.afterHeal.readyForReleaseAfter);
+
+      const ghpCatDef = (
+        ghpHeal.doc as {
+          entries: {
+            "tacsim.hardware.catalogue": {
+              def: { core_minor: number[]; monthly_dies: number[] };
+            };
+          };
+        }
+      ).entries["tacsim.hardware.catalogue"].def;
+      expect(ghpCatDef.core_minor).toEqual(ghpSec.afterHeal.coreMinorAfter);
+      expect(ghpCatDef.monthly_dies).toEqual(ghpSec.afterHeal.monthlyDiesAfter);
+      expect(healGovernedHardwarePack(ghpHeal.doc, ghpGoods).changed).toBe(
+        ghpSec.afterHeal.secondRunChanged,
+      );
     }
   });
 });

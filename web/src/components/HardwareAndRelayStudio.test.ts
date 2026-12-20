@@ -116,4 +116,65 @@ describe("Hardware Governance & Entanglement Relay Studios", () => {
     expect(screen.getByText(/Total Capacity: 16 u\/s/i)).toBeTruthy();
     expect(screen.getByText(/single point of failure/i)).toBeTruthy();
   });
+
+  it("displays Governed Hardware Readiness scorecard and heals missing governance recipes in 1 click", async () => {
+    const catalog = emptyCatalog();
+    catalog.goods = [
+      { id: "instrument_boards", label: "Instrument Boards", family: null, class: "manufactured", ledger_unit: "unit", quote_unit: "unit", stowage: "stow.general", measures: {}, reference_major: 500 },
+      { id: "strategic_ore", label: "Strategic Ore", family: null, class: "raw", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 200 },
+    ];
+    let latestDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.governed_hardware", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.hardware.catalogue": {
+          kind: "hardware_catalogue",
+          def: {
+            tank: "tacsim.unit.line_tank",
+            scale: 2,
+            tank_minor: 10_000_000,
+            core_minor: [300_000, 800_000, 2_500_000],
+            integration_permille: 100,
+            fitting_minor: 10_000,
+            ungovern_minor: 10_000,
+            monthly_dies: [64, 16, 4],
+            die_chain: [
+              [{ good: "instrument_boards", units: 1 }],
+              [{ good: "instrument_boards", units: 2 }],
+              [{ good: "instrument_boards", units: 4 }],
+            ],
+          },
+        },
+        core_integrate: {
+          kind: "hardware_recipe",
+          def: { label: "Certified integration", process: "integrate", work_units: [24, 48, 96] },
+        },
+      },
+    };
+
+    const { getByTestId, queryByTestId, rerender } = render(CatalogStudio, {
+      props: {
+        documentJson: latestDoc,
+        catalog,
+        onChange: (next: JsonValue) => {
+          latestDoc = next;
+        },
+      },
+    });
+
+    const barBefore = getByTestId("governed-hardware-readiness-bar");
+    expect(barBefore.textContent).toContain("1/3 governance processes");
+    await fireEvent.click(getByTestId("governed-hardware-heal-btn"));
+
+    await rerender({
+      documentJson: latestDoc,
+      catalog,
+      onChange: (next: JsonValue) => {
+        latestDoc = next;
+      },
+    });
+    const barAfter = getByTestId("governed-hardware-readiness-bar");
+    expect(barAfter.textContent).toContain("Grade A (100%)");
+    expect(barAfter.textContent).toContain("3/3 governance processes");
+    expect(queryByTestId("governed-hardware-heal-btn")).toBeNull();
+  });
 });

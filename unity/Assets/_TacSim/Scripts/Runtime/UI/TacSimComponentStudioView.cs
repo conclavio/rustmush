@@ -96,6 +96,7 @@ namespace TacSim.UI
         public TacSimMindScriptModel.StudioMindCallGraphAuditReport LastMindCallGraphAudit { get; private set; }
         public StudioGovernedHardwareReport LastHardwareReport { get; private set; }
         public TacSimHardwareRelayModel.StudioGovernedFabMonthReport LastGovernedFabMonth { get; private set; }
+        public TacSimHardwareRelayModel.StudioGovernedHardwarePackReadinessReport LastGovernedHardwareReadiness { get; private set; }
         public int HardwareFabUtilPct { get; private set; } = 100;
         public StudioHardwareRecipeReport LastHardwareRecipeReport { get; private set; }
         public StudioRaidersReport LastRaidersReport { get; private set; }
@@ -677,11 +678,13 @@ namespace TacSim.UI
             {
                 var hw = TacSimHardwareRelayModel.AnalyzeGovernedHardware(def, _catalog.Goods);
                 var fab = TacSimHardwareRelayModel.SimulateGovernedFabMonth(def, _catalog.Goods, HardwareFabUtilPct);
+                var hwReady = TacSimHardwareRelayModel.AnalyzePackReadiness(_doc, _catalog.Goods);
                 LastHardwareReport = hw;
                 LastGovernedFabMonth = fab;
+                LastGovernedHardwareReadiness = hwReady;
                 _telemetryText.text =
                     $"Tank: {hw.TankUnitId} ({hw.TankPriceCr:0} cr)  |  Fit: {hw.FittingFeeCr:0} cr  |  Ungovern: {hw.UngovernFeeCr:0} cr  |  Markup: {hw.IntegrationPermille} permille\n" +
-                    $"Monthly Fab ({fab.UtilizationPct}%): {fab.TotalDiesProduced} dies ({fab.FullLancesOutfitted} lances)  |  Gross {fab.GrossRevenueCr:0} cr  |  Net {fab.NetFabProfitCr:0} cr ({fab.BlendedMarginPct:0.#}%)";
+                    $"Monthly Fab ({fab.UtilizationPct}%): {fab.TotalDiesProduced} dies ({fab.FullLancesOutfitted} lances)  |  Gross {fab.GrossRevenueCr:0} cr  |  Net {fab.NetFabProfitCr:0} cr ({fab.BlendedMarginPct:0.#}%)  |  Pack Readiness: Grade {hwReady.Grade} ({hwReady.ReadinessScore}%, {hwReady.CoveredProcesses.Count}/3 processes)";
                 _chartTitleText.text = "GOVERNED CORE CLASS ECONOMICS (CLASSES I-III)";
                 double maxPrice = 1.0;
                 for (int i = 0; i < hw.Tiers.Count; i++)
@@ -697,8 +700,10 @@ namespace TacSim.UI
             else if (kind == "hardware_recipe")
             {
                 var hr = TacSimHardwareRelayModel.AnalyzeHardwareRecipe(def);
+                var hwReady = TacSimHardwareRelayModel.AnalyzePackReadiness(_doc, _catalog.Goods);
                 LastHardwareRecipeReport = hr;
-                _telemetryText.text = $"Process: {hr.Process}  |  Work Units: {hr.WorkUnits[0]} / {hr.WorkUnits[1]} / {hr.WorkUnits[2]}  |  Scaling: 1x / {hr.ScaleClass2:0.##}x / {hr.ScaleClass3:0.##}x";
+                LastGovernedHardwareReadiness = hwReady;
+                _telemetryText.text = $"Process: {hr.Process}  |  Work Units: {hr.WorkUnits[0]} / {hr.WorkUnits[1]} / {hr.WorkUnits[2]}  |  Scaling: 1x / {hr.ScaleClass2:0.##}x / {hr.ScaleClass3:0.##}x  |  Pack Readiness: Grade {hwReady.Grade} ({hwReady.ReadinessScore}%, {hwReady.CoveredProcesses.Count}/3 processes)";
                 _chartTitleText.text = "HARDWARE RECIPE WORK-UNIT SCHEDULE";
                 double maxW = Math.Max(1.0, Math.Max(hr.WorkUnits[0], Math.Max(hr.WorkUnits[1], hr.WorkUnits[2])));
                 for (int i = 0; i < 3; i++)
@@ -1782,6 +1787,15 @@ namespace TacSim.UI
             var next = TacSimHardwareRelayModel.RepairGovernedHardware(_doc, _entryId, _catalog?.Goods, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} governed hardware field(s) on {_entryId}.");
             return fixedCount;
+        }
+
+        public TacSimHardwareRelayModel.StudioGovernedHardwarePackHealResult TriggerHealGovernedHardwarePack()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
+            var res = TacSimHardwareRelayModel.HealPack(_doc, _catalog?.Goods);
+            if (res != null && res.Changed)
+                _onCommitDoc?.Invoke(res.Doc, $"Healed governed hardware pack ({res.TotalActions} action(s): Grade {res.BeforeReadiness.Grade} -> {res.AfterReadiness.Grade}).");
+            return res;
         }
 
         public int TriggerRepairSpaceFit()
