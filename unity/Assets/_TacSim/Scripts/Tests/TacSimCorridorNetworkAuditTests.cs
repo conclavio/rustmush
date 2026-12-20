@@ -126,5 +126,62 @@ namespace TacSim.Tests
             Assert.That(edgeRep.Findings.Exists(f => f.Code == "UNASSIGNED_VENDOR_ORG" && f.EntryId == "p_a"), Is.True);
             Assert.That(edgeRep.AsymmetricPairs.Count, Is.EqualTo(0));
         }
+
+        [Test]
+        public void CorridorView_ServiceReadinessAndOneClickHealer_WorksEndToEnd()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.lane.view_heal"", ""version"": 1 },
+                ""entries"": {
+                    ""ceres_freeport"": { ""kind"": ""location"", ""def"": { ""label"": ""Ceres"", ""body"": ""ceres"" } },
+                    ""vesta_station"": { ""kind"": ""location"", ""def"": { ""label"": ""Vesta"", ""body"": ""vesta"" } },
+                    ""ceres_port"": {
+                        ""kind"": ""port"",
+                        ""def"": {
+                            ""location"": ""ceres_freeport"", ""venue"": ""Ceres"",
+                            ""orgs"": [{ ""id"": ""ex"", ""name"": ""Exchange"", ""capital_major"": 250000 }],
+                            ""vendors"": [{ ""org"": ""ex"", ""asks"": [{ ""good"": ""propellant"", ""price_major"": 45 }, { ""good"": ""provisions"", ""price_major"": 12 }], ""bids"": [] }]
+                        }
+                    },
+                    ""vesta_port"": {
+                        ""kind"": ""port"",
+                        ""def"": { ""location"": ""vesta_station"", ""venue"": ""Vesta"", ""orgs"": [], ""vendors"": [] }
+                    },
+                    ""ceres_vesta"": {
+                        ""kind"": ""route"",
+                        ""def"": { ""from"": ""ceres_freeport"", ""to"": ""vesta_station"", ""legs"": [{ ""to"": ""vesta_station"", ""base_s"": 50000 }], ""propellant"": 20 }
+                    }
+                }
+            }");
+
+            var go = new UnityEngine.GameObject("CorridorServiceHealTestRoot");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimCorridorView(go.transform, null, (next, _) => committed = next, _ => { }, () => { });
+                view.Refresh(doc, "ceres_port", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastServiceReadiness);
+                Assert.AreEqual(1, view.LastServiceReadiness.OneWayLegs.Count);
+                Assert.AreEqual(1, view.LastServiceReadiness.ThinCapitalHubs.Count);
+                Assert.That(view.TelemetryText, Does.Contain("Service Readiness:"));
+
+                var res = view.TriggerHealCorridorServices();
+                Assert.IsTrue(res.Healed);
+                Assert.AreEqual(1, res.ReturnRoutesAdded);
+                Assert.AreEqual(2, res.EssentialSuppliesAdded);
+                Assert.AreEqual(1, res.HubsRecapitalized);
+                Assert.AreEqual(100, res.ScoreAfter);
+                Assert.IsNotNull(committed);
+
+                view.Refresh(committed, "ceres_port", ContentStudioCatalog.Empty());
+                Assert.AreEqual(100, view.LastServiceReadiness.ReadinessScore);
+                Assert.AreEqual("A", view.LastServiceReadiness.ReadinessGrade);
+                Assert.IsFalse(view.TriggerHealCorridorServices().Healed);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }

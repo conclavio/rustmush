@@ -3,6 +3,7 @@
 // TacSimContentStudioModal's Corridor tab (Content Studio PR 8).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using TacSim.Core;
 using UnityEngine;
@@ -64,6 +65,7 @@ namespace TacSim.UI
         public StudioCorridorVoyageReport LastVoyageReport { get; private set; }
         public StudioCorridorTradeLoopReport LastTradeLoopReport { get; private set; }
         public StudioCorridorNetworkAuditReport LastNetworkAudit { get; private set; }
+        public TacSimCorridorNetworkAuditModel.StudioCorridorServiceReadinessReport LastServiceReadiness { get; private set; }
         public StudioRegionBiomeAuditReport LastRegionBiomeAudit { get; private set; }
         public StudioOuterExpeditionPlan LastOuterMiningCircuit { get; private set; }
 
@@ -221,6 +223,19 @@ namespace TacSim.UI
             var next = TacSimCorridorNetworkAuditModel.SymmetrizeAsymmetricRoutes(_doc, out int fixedCount);
             if (fixedCount > 0)
                 _onCommitDoc?.Invoke(next, $"Symmetrized {fixedCount} asymmetric corridor route pair(s).");
+        }
+
+        public TacSimCorridorNetworkAuditModel.StudioCorridorServiceHealResult TriggerHealCorridorServices()
+        {
+            if (_doc == null) return new TacSimCorridorNetworkAuditModel.StudioCorridorServiceHealResult();
+            var next = TacSimCorridorNetworkAuditModel.HealNetworkServices(_doc, out var res);
+            if (res.Healed)
+            {
+                _onCommitDoc?.Invoke(
+                    next,
+                    $"Healed corridor services (+{res.ReturnRoutesAdded} return route(s), +{res.EssentialSuppliesAdded} essential supply line(s), {res.HubsRecapitalized} hub(s) recapitalized, {res.AsymmetricFixed} route pair(s) symmetrized).");
+            }
+            return res;
         }
 
         private bool TryResolveSelectedPortDef(out string portId, out JsonNode portDef)
@@ -406,8 +421,10 @@ namespace TacSim.UI
 
             _headerText.text = $"Solar Corridor Ports & Routes  ({hubs} hubs, {sites} mining sites, {map.Routes.Count} routes)";
             LastNetworkAudit = TacSimCorridorNetworkAuditModel.Audit(_doc);
+            LastServiceReadiness = TacSimCorridorNetworkAuditModel.AnalyzeServiceReadiness(_doc);
             var tel = new StringBuilder();
             tel.AppendLine($"Trade Hubs: {hubs}  |  Surface Mining Sites: {sites}  |  Orbital Routes: {map.Routes.Count}  |  Org Capital: {LastNetworkAudit.TotalCorridorCapitalCr} cr  |  Reachable: {LastNetworkAudit.ReachablePortCount}/{LastNetworkAudit.PortCount}");
+            tel.AppendLine($"Service Readiness: Grade {LastServiceReadiness.ReadinessGrade} ({LastServiceReadiness.ReadinessScore}%)  |  Fuel {LastServiceReadiness.FuelCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%  |  Provisions {LastServiceReadiness.ProvisionsCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%  |  Symmetry {LastServiceReadiness.RouteSymmetryPct.ToString("0.#", CultureInfo.InvariantCulture)}% ({LastServiceReadiness.OneWayLegs.Count} one-way)");
             int shownRoutes = Math.Min(3, map.Routes.Count);
             for (int i = 0; i < shownRoutes; i++)
             {

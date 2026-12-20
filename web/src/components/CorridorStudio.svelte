@@ -48,7 +48,9 @@
     computeCorridorArbitrage,
   } from "$lib/content/corridor-arbitrage";
   import {
+    analyzeCorridorServiceReadiness,
     auditCorridorNetwork,
+    healCorridorNetworkServices,
     symmetrizeAsymmetricRoutes,
   } from "$lib/content/corridor-network-audit";
   import {
@@ -113,6 +115,9 @@
   );
   const networkAudit = $derived(
     hasCorridorNetwork ? auditCorridorNetwork(documentJson) : null,
+  );
+  const serviceReadiness = $derived(
+    hasCorridorNetwork ? analyzeCorridorServiceReadiness(documentJson) : null,
   );
 
   const filteredEntries = $derived<CorridorEntrySummary[]>(
@@ -498,6 +503,20 @@
         <strong>
           Corridor Connectivity &amp; Market Liquidity Audit ({networkAudit.reachablePortCount}/{networkAudit.portCount} reachable · {networkAudit.totalCorridorCapitalCr.toLocaleString()} cr org capital)
         </strong>
+        {#if serviceReadiness?.needsHealing && documentJson}
+          <button
+            type="button"
+            class="mini-btn"
+            data-testid="corridor-heal-services-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              const res = healCorridorNetworkServices(documentJson);
+              if (res.healed) onChange(res.doc);
+            }}
+          >
+            Heal Services &amp; Return Routes
+          </button>
+        {/if}
         {#if networkAudit.asymmetricPairs.length > 0 && documentJson}
           <button
             type="button"
@@ -512,6 +531,11 @@
           </button>
         {/if}
       </div>
+      {#if serviceReadiness}
+        <div class="vis-hint" data-testid="corridor-service-readiness">
+          Service Readiness: Grade {serviceReadiness.readinessGrade} ({serviceReadiness.readinessScore}%) · Fuel {serviceReadiness.fuelCoveragePct}% · Provisions {serviceReadiness.provisionsCoveragePct}% · Return Symmetry {serviceReadiness.routeSymmetryPct}% ({serviceReadiness.oneWayLegs.length} one-way leg{serviceReadiness.oneWayLegs.length === 1 ? "" : "s"}, {serviceReadiness.thinCapitalHubs.length} thin hub{serviceReadiness.thinCapitalHubs.length === 1 ? "" : "s"})
+        </div>
+      {/if}
       <div class="vis-hint">
         Anchor: {networkAudit.anchorLocationId ?? "none"} · {networkAudit.stronglyConnected ? "Strongly connected" : "Graph gaps detected"} · {networkAudit.totalVendors} vendors ({networkAudit.totalAsks} asks / {networkAudit.totalBids} bids) · {networkAudit.errorCount} errors, {networkAudit.warnCount} warnings
       </div>

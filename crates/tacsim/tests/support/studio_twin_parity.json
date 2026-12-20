@@ -2263,5 +2263,42 @@
       "holdOutlierCountAfter": 0,
       "valueChainScoreAfter": 100
     }
+  },
+  "corridorEssentialServicesAndReturnHealer": {
+    "beforeHeal": {
+      "hubCount": 3,
+      "siteCount": 1,
+      "routeCount": 5,
+      "uniqueUndirectedPairs": 3,
+      "bidirectionalPairs": 2,
+      "oneWayCount": 1,
+      "hubsMissingPropellant": ["phobos_port", "vesta_port"],
+      "hubsMissingProvisions": ["phobos_port", "vesta_port"],
+      "thinCapitalHubs": ["phobos_port", "vesta_port"],
+      "asymmetricPairCount": 1,
+      "networkErrorCount": 1,
+      "fuelCoveragePct": 33.3,
+      "provisionsCoveragePct": 33.3,
+      "routeSymmetryPct": 66.7,
+      "readinessScore": 21,
+      "readinessGrade": "F"
+    },
+    "afterHeal": {
+      "asymmetricFixed": 1,
+      "returnRoutesAdded": 1,
+      "essentialSuppliesAdded": 4,
+      "hubsRecapitalized": 2,
+      "routeCount": 6,
+      "bidirectionalPairs": 3,
+      "routeSymmetryPct": 100.0,
+      "fuelCoveragePct": 100.0,
+      "provisionsCoveragePct": 100.0,
+      "networkErrorCount": 0,
+      "stronglyConnected": true,
+      "totalCorridorCapitalCr": 400000,
+      "readinessScore": 100,
+      "readinessGrade": "A",
+      "secondRunHealed": false
+    }
   }
 }
