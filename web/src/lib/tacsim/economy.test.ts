@@ -345,6 +345,8 @@ import {
   buildGroundReplayTapeBoundsRulesAdvisor,
   buildHullBlackBoxLedgerRulesAdvisor,
   buildFieldAdmissionAbsentRulesAdvisor,
+  buildFieldDemotionVoidRulesAdvisor,
+  buildFieldEjectionCaptureRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9232,5 +9234,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(adm.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(adm.checkTvCommand).toBe("+tv");
     expect(adm.checkGroundChartCommand).toBe("+chart/ground");
+  });
+
+  it("Wave UA: computes field demotion IC void rules and cockpit ejection capture draw rules", () => {
+    // 1. Field Demotion Condition Return, Remains & IC Void Snapshot Rule
+    const cls = buildFieldDemotionVoidRulesAdvisor({});
+    expect(cls.status).toBe("field_demotion_void_rules_ready");
+    expect(cls.usesIcConditionPlanNeverOocDiff).toBe(true);
+    expect(cls.irrecoverableRigDropsRemainsCarrierStaysWreck).toBe(true);
+    expect(cls.voidEndReturnsLastWorldSnapshotZeroStandingWrite).toBe(true);
+    expect(cls.friendlyFireStandingVoidableByShooterLeader).toBe(true);
+    expect(cls.absentOwnersNotifiedAndMailedOnLoss).toBe(true);
+    expect(cls.rules).toHaveLength(3);
+    expect(cls.checkTvCommand).toBe("+tv");
+    expect(cls.checkSalvageCommand).toBe("+salvage");
+    expect(cls.checkSortiePlansCommand).toBe("+sortie/plans");
+
+    // 2. Doomed-Unit Cockpit Ejection & Deterministic Capture Draw
+    const ejc = buildFieldEjectionCaptureRulesAdvisor({});
+    expect(ejc.status).toBe("field_ejection_capture_rules_ready");
+    expect(ejc.seatedInsideCockpitRequiredRemoteRefused).toBe(true);
+    expect(ejc.doomedRequiresUnableToReturnOrDamagedControl).toBe(true);
+    expect(ejc.deterministicFnv1aCaptureDrawOverCarrierHolder).toBe(true);
+    expect(ejc.releasesSeatImmediatelyAndHoldsBodyInCockpitUntilPickup).toBe(true);
+    expect(ejc.restartDropsRamPendingRequestCleanly).toBe(true);
+    expect(ejc.rules).toHaveLength(3);
+    expect(ejc.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(ejc.checkSortieCrewCommand).toBe("+sortie/crew");
+    expect(ejc.checkShipCommand).toBe("+ship");
   });
 });

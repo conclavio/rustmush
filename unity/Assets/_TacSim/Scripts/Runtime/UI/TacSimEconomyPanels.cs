@@ -1941,6 +1941,15 @@ namespace TacSim.UI
         private Button _fldAdmChartBtn;
         public HullBlackBoxLedgerRulesPlan LatestHullBlackBoxLedgerRules { get; private set; }
         public FieldAdmissionAbsentRulesPlan LatestFieldAdmissionAbsentRules { get; private set; }
+        // Wave UA (PR 162): Field Demotion & IC Void Snapshot + Cockpit Ejection & Deterministic Capture Draw
+        private Button _fldClsTvBtn;
+        private Button _fldClsSalvageBtn;
+        private Button _fldClsPlansBtn;
+        private Button _fldEjcPlansBtn;
+        private Button _fldEjcCrewBtn;
+        private Button _fldEjcShipBtn;
+        public FieldDemotionVoidRulesPlan LatestFieldDemotionVoidRules { get; private set; }
+        public FieldEjectionCaptureRulesPlan LatestFieldEjectionCaptureRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3979,6 +3988,12 @@ namespace TacSim.UI
                 "fld_adm_plans" => _fldAdmPlansBtn,
                 "fld_adm_tv" => _fldAdmTvBtn,
                 "fld_adm_chart" => _fldAdmChartBtn,
+                "fld_cls_tv" => _fldClsTvBtn,
+                "fld_cls_salvage" => _fldClsSalvageBtn,
+                "fld_cls_plans" => _fldClsPlansBtn,
+                "fld_ejc_plans" => _fldEjcPlansBtn,
+                "fld_ejc_crew" => _fldEjcCrewBtn,
+                "fld_ejc_ship" => _fldEjcShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6442,6 +6457,14 @@ namespace TacSim.UI
             _fldAdmPlansBtn = null;
             _fldAdmTvBtn = null;
             _fldAdmChartBtn = null;
+            LatestFieldDemotionVoidRules = null;
+            LatestFieldEjectionCaptureRules = null;
+            _fldClsTvBtn = null;
+            _fldClsSalvageBtn = null;
+            _fldClsPlansBtn = null;
+            _fldEjcPlansBtn = null;
+            _fldEjcCrewBtn = null;
+            _fldEjcShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12432,6 +12455,14 @@ namespace TacSim.UI
             _fldAdmPlansBtn = null;
             _fldAdmTvBtn = null;
             _fldAdmChartBtn = null;
+            LatestFieldDemotionVoidRules = null;
+            LatestFieldEjectionCaptureRules = null;
+            _fldClsTvBtn = null;
+            _fldClsSalvageBtn = null;
+            _fldClsPlansBtn = null;
+            _fldEjcPlansBtn = null;
+            _fldEjcCrewBtn = null;
+            _fldEjcShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19075,6 +19106,36 @@ namespace TacSim.UI
                 SetRect(_fldAdmTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _fldAdmChartBtn = CreateButton(admcTz.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(admChartCmdTz));
                 SetRect(_fldAdmChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestFieldDemotionVoidRules = TacSimEconomyParsers.BuildFieldDemotionVoidRulesAdvisor(tradeForIndustry);
+                var clsUa = LatestFieldDemotionVoidRules;
+                var clscUa = CreateCardRow(_industryOrderCardsRoot, "FieldDemotionVoidCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var clslUa = CreateText(clscUa.transform, $"[FIELD DEMOTE: {clsUa.StatusLabel}] {clsUa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(clslUa.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string clsTvCmdUa = clsUa.CheckTvCommand;
+                string clsSalvageCmdUa = clsUa.CheckSalvageCommand;
+                string clsPlansCmdUa = clsUa.CheckSortiePlansCommand;
+                _fldClsTvBtn = CreateButton(clscUa.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(clsTvCmdUa));
+                SetRect(_fldClsTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fldClsSalvageBtn = CreateButton(clscUa.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(clsSalvageCmdUa));
+                SetRect(_fldClsSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fldClsPlansBtn = CreateButton(clscUa.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(clsPlansCmdUa));
+                SetRect(_fldClsPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestFieldEjectionCaptureRules = TacSimEconomyParsers.BuildFieldEjectionCaptureRulesAdvisor(tradeForIndustry);
+                var ejcUa = LatestFieldEjectionCaptureRules;
+                var ejccUa = CreateCardRow(_industryOrderCardsRoot, "FieldEjectionCaptureCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var ejclUa = CreateText(ejccUa.transform, $"[FIELD EJECT: {ejcUa.StatusLabel}] {ejcUa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ejclUa.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ejcPlansCmdUa = ejcUa.CheckSortiePlansCommand;
+                string ejcCrewCmdUa = ejcUa.CheckSortieCrewCommand;
+                string ejcShipCmdUa = ejcUa.CheckShipCommand;
+                _fldEjcPlansBtn = CreateButton(ejccUa.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ejcPlansCmdUa));
+                SetRect(_fldEjcPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fldEjcCrewBtn = CreateButton(ejccUa.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ejcCrewCmdUa));
+                SetRect(_fldEjcCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fldEjcShipBtn = CreateButton(ejccUa.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ejcShipCmdUa));
+                SetRect(_fldEjcShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
