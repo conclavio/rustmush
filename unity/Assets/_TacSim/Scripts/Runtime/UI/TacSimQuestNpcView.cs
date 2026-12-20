@@ -46,6 +46,7 @@ namespace TacSim.UI
         public StudioNpcProbeResult LastNpcProbeResult { get; private set; }
         public StudioNpcDialogueBatteryReport LastNpcDialogueBattery { get; private set; }
         public StudioQuestPacingReport LastQuestPacingReport { get; private set; }
+        public StudioQuestCampaignReport LastQuestCampaignReport { get; private set; }
         public StudioQuestIntegrityReport LastQuestIntegrityReport { get; private set; }
         public StudioCastPackAuditReport LastCastPackAudit { get; private set; }
         public StudioCharterContractAuditReport LastCharterContractAudit { get; private set; }
@@ -89,6 +90,15 @@ namespace TacSim.UI
             if (fixedCount > 0)
                 _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active), $"Healed {fixedCount} integrity issue(s) on {active.EntryId}.");
             return fixedCount;
+        }
+
+        public int TriggerQualifyBarePrerequisites()
+        {
+            if (_doc == null || !_doc.IsObject) return 0;
+            var updated = TacSimNpcDialogueSimModel.QualifyBareQuestPrerequisites(_doc, _packId, out int count);
+            if (count > 0)
+                _onCommitDoc?.Invoke(updated, $"Qualified {count} bare quest prerequisite(s) with '{_packId}/' prefix.");
+            return count;
         }
 
         public bool TriggerAddQuestFromTemplate(string templateId, bool chainFromSelected = false)
@@ -398,6 +408,7 @@ namespace TacSim.UI
             var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
             var dag = TacSimQuestNpcGraphModel.BuildQuestDagLayout(_packId, quests, _catalog);
             LastQuestIntegrityReport = TacSimQuestIntegrityModel.AuditPack(quests, _catalog, _packId);
+            LastQuestCampaignReport = TacSimNpcDialogueSimModel.SimulateQuestCampaign(_packId, quests);
             var active = FindQuest(quests, _selectedEntryId);
             if (active != null) _selectedEntryId = active.EntryId;
 
@@ -406,6 +417,7 @@ namespace TacSim.UI
             tel.AppendLine(dag.Warnings.Count == 0
                 ? $"Graph Valid  |  Max Chain Depth: {dag.MaxRank + 1}  |  Cross-pack pins: {CountCrossPack(dag.Edges)}"
                 : $"Warnings ({dag.Warnings.Count}): {dag.Warnings[0]}");
+            tel.AppendLine($"Campaign {LastQuestCampaignReport.CampaignHealthScore}%  |  Effective ~{LastQuestCampaignReport.EffectiveCampaignMinutes:0.#} min  |  Critical Path: {LastQuestCampaignReport.MaxChainDepth} quests ({LastQuestCampaignReport.CriticalPathMinutes:0.#} min)");
             if (active != null)
             {
                 LastQuestPacingReport = TacSimNpcDialogueSimModel.AnalyzeQuestPacing(active);

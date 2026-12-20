@@ -76,6 +76,45 @@ namespace TacSim.UI
         public readonly List<string> Warnings = new List<string>();
     }
 
+    public sealed class StudioQuestCampaignNodeReport
+    {
+        public string EntryId = string.Empty;
+        public string Title = string.Empty;
+        public string Npc = string.Empty;
+        public string ChoiceGroup = string.Empty;
+        public string ChoicePath = string.Empty;
+        public int ChainDepth;
+        public double EstimatedMinutes;
+        public double CumulativeMinutes;
+        public int PacingScore;
+        public string DominantActivity = "social";
+        public bool UnqualifiedPrerequisite;
+    }
+
+    public sealed class StudioQuestCampaignReport
+    {
+        public int TotalQuests;
+        public int RootQuestCount;
+        public int MaxChainDepth;
+        public readonly List<string> CriticalPathQuestIds = new List<string>();
+        public double CriticalPathMinutes;
+        public double TotalPackMinutes;
+        public double EffectiveCampaignMinutes;
+        public int ChoiceGroupCount;
+        public int MaxQuestsPerGiver;
+        public string BusiestGiverNpc = string.Empty;
+        public int AveragePacingScore;
+        public bool HasCycle;
+        public readonly List<string> UnqualifiedPrereqIds = new List<string>();
+        public int TradeCheckpoints;
+        public int ExplorationCheckpoints;
+        public int CombatOpsCheckpoints;
+        public int SocialCheckpoints;
+        public int CampaignHealthScore = 100;
+        public readonly List<StudioQuestCampaignNodeReport> Nodes = new List<StudioQuestCampaignNodeReport>();
+        public readonly List<string> Warnings = new List<string>();
+    }
+
     /// <summary>
     /// Pure C# parity NPC Dialogue Prompt Assembler, Token Budget &amp; Interface Auditor,
     /// Deterministic Player Probe Simulator, and Quest Pacing Estimator
@@ -648,6 +687,295 @@ namespace TacSim.UI
             int penalty = res.Warnings.Count * 16 + (quest.Checkpoints.Count == 0 ? 40 : 0);
             res.PacingScore = Math.Max(0, Math.Min(100, 100 - penalty));
             return res;
+        }
+
+        private static string ClassifyObjectiveActivity(string kind)
+        {
+            switch (kind)
+            {
+                case "trade":
+                case "market_purchase":
+                case "market_sale":
+                case "passenger":
+                case "paid_passage":
+                    return "trade";
+                case "survey":
+                case "survey_commission":
+                case "surface_mine":
+                    return "exploration";
+                case "ship_refit":
+                    return "combat_ops";
+                default:
+                    return "social";
+            }
+        }
+
+        private sealed class ChainTraceResult
+        {
+            public int Depth;
+            public double Minutes;
+            public readonly List<string> Path = new List<string>();
+        }
+
+        public static StudioQuestCampaignReport SimulateQuestCampaign(
+            string packId,
+            IReadOnlyList<StudioQuestModel> quests)
+        {
+            var report = new StudioQuestCampaignReport();
+            if (quests == null || quests.Count == 0) return report;
+
+            string normPack = (packId ?? string.Empty).Trim();
+            var byId = new Dictionary<string, StudioQuestModel>(StringComparer.Ordinal);
+            var pacingById = new Dictionary<string, StudioQuestPacingReport>(StringComparer.Ordinal);
+            for (int i = 0; i < quests.Count; i++)
+            {
+                var q = quests[i];
+                byId[q.EntryId] = q;
+                pacingById[q.EntryId] = AnalyzeQuestPacing(q);
+            }
+
+            var parentOf = new Dictionary<string, string>(StringComparer.Ordinal);
+            var unqualifiedSet = new HashSet<string>(StringComparer.Ordinal);
+            var giverCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            for (int i = 0; i < quests.Count; i++)
+            {
+                var q = quests[i];
+                string giver = (q.Npc ?? string.Empty).Trim();
+                if (!string.IsNullOrEmpty(giver))
+                    giverCounts[giver] = giverCounts.TryGetValue(giver, out int c) ? c + 1 : 1;
+
+                if (string.Equals(q.PrerequisiteKind, "completed", StringComparison.Ordinal))
+                {
+                    string pre = (q.PrerequisiteQuest ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(pre))
+                    {
+                        int slash = pre.IndexOf('/');
+                        if (slash < 0)
+                        {
+                            report.UnqualifiedPrereqIds.Add(q.EntryId);
+                            unqualifiedSet.Add(q.EntryId);
+                            if (byId.ContainsKey(pre)) parentOf[q.EntryId] = pre;
+                        }
+                        else
+                        {
+                            string pPack = pre.Substring(0, slash);
+                            string pEntry = pre.Substring(slash + 1);
+                            if ((string.IsNullOrEmpty(normPack) || string.Equals(pPack, normPack, StringComparison.Ordinal)) &&
+                                byId.ContainsKey(pEntry))
+                            {
+                                parentOf[q.EntryId] = pEntry;
+                            }
+                        }
+                    }
+                }
+            }
+
+            var memo = new Dictionary<string, ChainTraceResult>(StringComparer.Ordinal);
+            ChainTraceResult TraceChain(string id, HashSet<string> visiting)
+            {
+                if (memo.TryGetValue(id, out var cached)) return cached;
+                double ownMin = pacingById.TryGetValue(id, out var pr) ? pr.EstimatedMinutes : 0.0;
+                if (visiting.Contains(id))
+                {
+                    report.HasCycle = true;
+                    var cyc = new ChainTraceResult { Depth = 1, Minutes = ownMin };
+                    cyc.Path.Add(id);
+                    return cyc;
+                }
+                if (!parentOf.TryGetValue(id, out string parent))
+                {
+                    var root = new ChainTraceResult { Depth = 1, Minutes = ownMin };
+                    root.Path.Add(id);
+                    memo[id] = root;
+                    return root;
+                }
+                visiting.Add(id);
+                var pRes = TraceChain(parent, visiting);
+                visiting.Remove(id);
+                if (pRes.Path.Contains(id))
+                {
+                    report.HasCycle = true;
+                    var cyc = new ChainTraceResult { Depth = 1, Minutes = ownMin };
+                    cyc.Path.Add(id);
+                    memo[id] = cyc;
+                    return cyc;
+                }
+                var res = new ChainTraceResult
+                {
+                    Depth = pRes.Depth + 1,
+                    Minutes = Math.Round(pRes.Minutes + ownMin, 1, MidpointRounding.AwayFromZero),
+                };
+                res.Path.AddRange(pRes.Path);
+                res.Path.Add(id);
+                memo[id] = res;
+                return res;
+            }
+
+            var choiceGroupMax = new Dictionary<string, double>(StringComparer.Ordinal);
+            double ungroupedMinutes = 0.0;
+            double totalMinutesRaw = 0.0;
+            int sumPacing = 0;
+
+            double bestCritMin = -1.0;
+            int bestCritDepth = -1;
+            string bestCritId = string.Empty;
+
+            for (int i = 0; i < quests.Count; i++)
+            {
+                var q = quests[i];
+                var pacing = pacingById[q.EntryId];
+                var chain = TraceChain(q.EntryId, new HashSet<string>(StringComparer.Ordinal));
+                if (!parentOf.ContainsKey(q.EntryId)) report.RootQuestCount++;
+
+                int qTrade = 0, qExplore = 0, qOps = 0, qSocial = 0;
+                for (int c = 0; c < q.Checkpoints.Count; c++)
+                {
+                    string kind = q.Checkpoints[c].Objective != null ? q.Checkpoints[c].Objective.Kind : "observation";
+                    string bucket = ClassifyObjectiveActivity(kind);
+                    if (bucket == "trade") { qTrade++; report.TradeCheckpoints++; }
+                    else if (bucket == "exploration") { qExplore++; report.ExplorationCheckpoints++; }
+                    else if (bucket == "combat_ops") { qOps++; report.CombatOpsCheckpoints++; }
+                    else { qSocial++; report.SocialCheckpoints++; }
+                }
+
+                string dominant = "social";
+                int bestCnt = -1;
+                if (qTrade > bestCnt) { bestCnt = qTrade; dominant = "trade"; }
+                if (qExplore > bestCnt) { bestCnt = qExplore; dominant = "exploration"; }
+                if (qOps > bestCnt) { bestCnt = qOps; dominant = "combat_ops"; }
+                if (qSocial > bestCnt) { dominant = "social"; }
+                if (q.Checkpoints.Count == 0) dominant = "social";
+
+                totalMinutesRaw += pacing.EstimatedMinutes;
+                sumPacing += pacing.PacingScore;
+
+                string cg = (q.ChoiceGroup ?? string.Empty).Trim();
+                if (!string.IsNullOrEmpty(cg))
+                {
+                    if (!choiceGroupMax.TryGetValue(cg, out double prev) || pacing.EstimatedMinutes > prev)
+                        choiceGroupMax[cg] = pacing.EstimatedMinutes;
+                }
+                else
+                {
+                    ungroupedMinutes += pacing.EstimatedMinutes;
+                }
+
+                if (chain.Minutes > bestCritMin ||
+                    (chain.Minutes == bestCritMin && chain.Depth > bestCritDepth) ||
+                    (chain.Minutes == bestCritMin && chain.Depth == bestCritDepth &&
+                     (string.IsNullOrEmpty(bestCritId) || string.CompareOrdinal(q.EntryId, bestCritId) < 0)))
+                {
+                    bestCritMin = chain.Minutes;
+                    bestCritDepth = chain.Depth;
+                    bestCritId = q.EntryId;
+                    report.CriticalPathQuestIds.Clear();
+                    report.CriticalPathQuestIds.AddRange(chain.Path);
+                }
+
+                if (chain.Depth > report.MaxChainDepth) report.MaxChainDepth = chain.Depth;
+
+                report.Nodes.Add(new StudioQuestCampaignNodeReport
+                {
+                    EntryId = q.EntryId,
+                    Title = q.Title,
+                    Npc = q.Npc,
+                    ChoiceGroup = cg,
+                    ChoicePath = (q.ChoicePath ?? string.Empty).Trim(),
+                    ChainDepth = chain.Depth,
+                    EstimatedMinutes = pacing.EstimatedMinutes,
+                    CumulativeMinutes = chain.Minutes,
+                    PacingScore = pacing.PacingScore,
+                    DominantActivity = dominant,
+                    UnqualifiedPrerequisite = unqualifiedSet.Contains(q.EntryId),
+                });
+            }
+
+            double effRaw = ungroupedMinutes;
+            foreach (double bm in choiceGroupMax.Values) effRaw += bm;
+
+            foreach (var kv in giverCounts)
+            {
+                if (kv.Value > report.MaxQuestsPerGiver ||
+                    (kv.Value == report.MaxQuestsPerGiver &&
+                     (string.IsNullOrEmpty(report.BusiestGiverNpc) || string.CompareOrdinal(kv.Key, report.BusiestGiverNpc) < 0)))
+                {
+                    report.MaxQuestsPerGiver = kv.Value;
+                    report.BusiestGiverNpc = kv.Key;
+                }
+            }
+
+            report.TotalQuests = quests.Count;
+            report.CriticalPathMinutes = Math.Round(Math.Max(0.0, bestCritMin), 1, MidpointRounding.AwayFromZero);
+            report.TotalPackMinutes = Math.Round(totalMinutesRaw, 1, MidpointRounding.AwayFromZero);
+            report.EffectiveCampaignMinutes = Math.Round(effRaw, 1, MidpointRounding.AwayFromZero);
+            report.ChoiceGroupCount = choiceGroupMax.Count;
+            report.AveragePacingScore = (int)Math.Round(sumPacing / (double)quests.Count, MidpointRounding.AwayFromZero);
+
+            int activeBuckets =
+                (report.TradeCheckpoints > 0 ? 1 : 0) +
+                (report.ExplorationCheckpoints > 0 ? 1 : 0) +
+                (report.CombatOpsCheckpoints > 0 ? 1 : 0) +
+                (report.SocialCheckpoints > 0 ? 1 : 0);
+
+            int health = 100;
+            if (report.HasCycle)
+            {
+                health -= 20;
+                report.Warnings.Add("Prerequisite cycle detected in campaign progression graph.");
+            }
+            if (report.UnqualifiedPrereqIds.Count > 0)
+            {
+                health -= 15;
+                report.Warnings.Add($"{report.UnqualifiedPrereqIds.Count} quest(s) use unqualified bare prerequisite IDs (must use pack_id/entry_id).");
+            }
+            if (report.MaxQuestsPerGiver > 8)
+            {
+                health -= 15;
+                report.Warnings.Add($"Giver '{report.BusiestGiverNpc}' exceeds the 8-quest NPC cap ({report.MaxQuestsPerGiver} quests).");
+            }
+            if (quests.Count >= 3 && activeBuckets < 2)
+            {
+                health -= 10;
+                report.Warnings.Add($"Campaign uses only one activity type across {quests.Count} quests; mix trade, exploration, and social objectives.");
+            }
+            if (report.AveragePacingScore < 80)
+            {
+                health -= 10;
+                report.Warnings.Add($"Average quest pacing score is {report.AveragePacingScore}% (target >= 80%).");
+            }
+
+            report.CampaignHealthScore = Math.Max(0, health);
+            return report;
+        }
+
+        public static JsonNode QualifyBareQuestPrerequisites(JsonNode doc, string packId, out int qualifiedCount)
+        {
+            qualifiedCount = 0;
+            if (doc == null || !doc.IsObject) return doc;
+            var cloned = doc.Clone();
+            string resolvedPack = !string.IsNullOrWhiteSpace(packId)
+                ? packId.Trim()
+                : (cloned["manifest"].IsObject ? cloned["manifest"].Str("id", string.Empty).Trim() : string.Empty);
+            if (string.IsNullOrEmpty(resolvedPack) || !cloned["entries"].IsObject) return doc;
+
+            foreach (var kv in cloned["entries"].AsObject())
+            {
+                var entry = kv.Value;
+                if (entry == null || !entry.IsObject || !string.Equals(entry.Str("kind", ""), "quest", StringComparison.Ordinal))
+                    continue;
+                var def = entry["def"];
+                if (def == null || !def.IsObject || !def["prerequisite"].IsObject) continue;
+                var comp = def["prerequisite"]["completed"];
+                if (comp == null || !comp.IsObject || comp["quest"].Kind != JsonKind.String) continue;
+                string raw = comp.Str("quest", string.Empty).Trim();
+                if (!string.IsNullOrEmpty(raw) && raw.IndexOf('/') < 0)
+                {
+                    comp["quest"] = JsonNode.FromString(resolvedPack + "/" + raw);
+                    qualifiedCount++;
+                }
+            }
+            return qualifiedCount > 0 ? cloned : doc;
         }
 
         private static double ObjectiveMinutes(string kind)

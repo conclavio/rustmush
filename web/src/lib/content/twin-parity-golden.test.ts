@@ -95,9 +95,11 @@ import {
   analyzeQuestPacing,
   assembleNpcPromptPreview,
   createNpcFromRolePreset,
+  qualifyBareQuestPrerequisites,
   runNpcDialogueBattery,
+  simulateQuestCampaign,
 } from "./npc-dialogue-sim";
-import { createQuestFromTemplate } from "./quest-editor";
+import { createQuestFromTemplate, extractQuestModels } from "./quest-editor";
 import { auditQuestPack } from "./quest-integrity-audit";
 import {
   auditOuterBodiesPack,
@@ -2355,5 +2357,104 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(impAfter.readiness.verdict).toBe(prImpSec.afterRemediation.readinessVerdict);
     expect(impAfter.readiness.score).toBe(prImpSec.afterRemediation.readinessScore);
     expect(impAfter.readiness.historicalSnapshotCount).toBe(prImpSec.afterRemediation.historicalSnapshotCount);
+
+    // Quest Pack Campaign Progression & Playtime Simulator + Bare Prereq Qualifier (engine #47)
+    const qcSec = FIXTURE.questCampaignProgressionSim;
+    const campaignDoc: JsonValue = {
+      manifest: { id: "tacsim.quests.ceres_arc", version: 1, kind: "quests" },
+      entries: {
+        "quest.intro": {
+          kind: "quest",
+          def: {
+            npc: "npc.oduya",
+            npc_pack: "neighborhood.ceres_freeport",
+            title: "Freeport Orientation",
+            destination: "ceres",
+            introduction: "Walk the concourse and inspect the registry board.",
+            completion: "Well done.",
+            checkpoints: [
+              { id: "s1", title: "Registry", room_pack: "neighborhood.ceres_freeport", room_entry: "room.c05_registry", detail: "board", instructions: "Inspect the board." },
+              { id: "s2", title: "Harbor Master", room_pack: "neighborhood.ceres_freeport", room_entry: "room.c04_concourse", instructions: "Meet the harbor master.", objective: { kind: "contact", npc_pack: "neighborhood.ceres_freeport", npc: "npc.oduya" } },
+            ],
+          },
+        },
+        "quest.trade_branch": {
+          kind: "quest",
+          def: {
+            npc: "npc.akintola",
+            npc_pack: "neighborhood.ceres_freeport",
+            prerequisite: { completed: { quest: "quest.intro" } },
+            choice: { group: "career", path: "hauler" },
+            title: "Stickney Cargo Run",
+            destination: "stickney",
+            introduction: "Haul parts to Stickney.",
+            completion: "Ledger cleared.",
+            checkpoints: [
+              { id: "t1", title: "Load Parts", room_pack: "neighborhood.ceres_freeport", room_entry: "room.c06_exchange", instructions: "Buy parts.", objective: { kind: "trade", origin: "ceres", destination: "stickney", commodity: "industrial_parts", quantity: 2 } },
+              { id: "t2", title: "Sell Parts", room_pack: "neighborhood.stickney_yards", room_entry: "room.s02_market", instructions: "Sell at Stickney.", objective: { kind: "market_sale", market: "stickney", commodity: "industrial_parts", quantity: 2 } },
+            ],
+          },
+        },
+        "quest.survey_branch": {
+          kind: "quest",
+          def: {
+            npc: "npc.oduya",
+            npc_pack: "neighborhood.ceres_freeport",
+            prerequisite: { completed: { quest: "tacsim.quests.ceres_arc/quest.intro" } },
+            choice: { group: "career", path: "prospector" },
+            title: "Belt Ore Survey",
+            destination: "ceres",
+            introduction: "Survey and extract belt ore.",
+            completion: "Core samples logged.",
+            checkpoints: [
+              { id: "e1", title: "Scan", room_pack: "neighborhood.ceres_freeport", room_entry: "room.c05_registry", instructions: "Scan asteroid.", objective: { kind: "survey", mode: "scan" } },
+              { id: "e2", title: "Mine", room_pack: "neighborhood.ceres_freeport", room_entry: "room.c05_registry", instructions: "Mine ore.", objective: { kind: "surface_mine", commodity: "ore", quantity: 2 } },
+            ],
+          },
+        },
+        "quest.finale": {
+          kind: "quest",
+          def: {
+            npc: "npc.oduya",
+            npc_pack: "neighborhood.ceres_freeport",
+            prerequisite: { completed: { quest: "quest.survey_branch" } },
+            title: "Refit For Escort",
+            destination: "ceres",
+            introduction: "Refit your hull for escort duty.",
+            completion: "Ready for launch.",
+            checkpoints: [
+              { id: "f1", title: "Refit", room_pack: "neighborhood.ceres_freeport", room_entry: "room.c01_berth", instructions: "Refit ship.", objective: { kind: "ship_refit", unit: "tacsim.unit.corvette" } },
+            ],
+          },
+        },
+      },
+    };
+    const campBefore = simulateQuestCampaign("tacsim.quests.ceres_arc", extractQuestModels(campaignDoc));
+    expect(campBefore.totalQuests).toBe(qcSec.beforeQualify.totalQuests);
+    expect(campBefore.rootQuestCount).toBe(qcSec.beforeQualify.rootQuestCount);
+    expect(campBefore.maxChainDepth).toBe(qcSec.beforeQualify.maxChainDepth);
+    expect(campBefore.criticalPathQuestIds).toEqual(qcSec.beforeQualify.criticalPathQuestIds);
+    expect(campBefore.criticalPathMinutes).toBe(qcSec.beforeQualify.criticalPathMinutes);
+    expect(campBefore.totalPackMinutes).toBe(qcSec.beforeQualify.totalPackMinutes);
+    expect(campBefore.effectiveCampaignMinutes).toBe(qcSec.beforeQualify.effectiveCampaignMinutes);
+    expect(campBefore.choiceGroupCount).toBe(qcSec.beforeQualify.choiceGroupCount);
+    expect(campBefore.maxQuestsPerGiver).toBe(qcSec.beforeQualify.maxQuestsPerGiver);
+    expect(campBefore.busiestGiverNpc).toBe(qcSec.beforeQualify.busiestGiverNpc);
+    expect(campBefore.averagePacingScore).toBe(qcSec.beforeQualify.averagePacingScore);
+    expect(campBefore.hasCycle).toBe(qcSec.beforeQualify.hasCycle);
+    expect(campBefore.unqualifiedPrereqIds).toHaveLength(qcSec.beforeQualify.unqualifiedCount);
+    expect(campBefore.activityMix.trade).toBe(qcSec.beforeQualify.tradeCheckpoints);
+    expect(campBefore.activityMix.exploration).toBe(qcSec.beforeQualify.explorationCheckpoints);
+    expect(campBefore.activityMix.combatOps).toBe(qcSec.beforeQualify.combatOpsCheckpoints);
+    expect(campBefore.activityMix.social).toBe(qcSec.beforeQualify.socialCheckpoints);
+    expect(campBefore.campaignHealthScore).toBe(qcSec.beforeQualify.campaignHealthScore);
+
+    const qualRes = qualifyBareQuestPrerequisites(campaignDoc, "tacsim.quests.ceres_arc");
+    expect(qualRes.qualifiedCount).toBe(qcSec.afterQualify.qualifiedCount);
+    const campAfter = simulateQuestCampaign("tacsim.quests.ceres_arc", extractQuestModels(qualRes.doc));
+    expect(campAfter.unqualifiedPrereqIds).toHaveLength(qcSec.afterQualify.unqualifiedCount);
+    expect(campAfter.campaignHealthScore).toBe(qcSec.afterQualify.campaignHealthScore);
+    expect(campAfter.criticalPathMinutes).toBe(qcSec.afterQualify.criticalPathMinutes);
+    expect(campAfter.effectiveCampaignMinutes).toBe(qcSec.afterQualify.effectiveCampaignMinutes);
   });
 });
