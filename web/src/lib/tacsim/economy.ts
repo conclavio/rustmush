@@ -32279,3 +32279,136 @@ export function buildHouseMindEnvelopesCatalog(
     checkBayCommand: "+bay ship",
   };
 }
+
+// ── Wave QX: Ground Weapons Cycle-Floor & Heat Lockout Matrix + Malapert Relay Trunk Network Coverage Atlas ──
+
+export interface GroundWeaponCycleRow {
+  readonly weaponId: string;
+  readonly label: string;
+  readonly delivery: "direct" | "beam";
+  readonly cycleMs: number;
+  readonly burstRounds: number;
+  readonly muzzleSpeedMs: number;
+  readonly heatPerShot: number;
+  readonly innerRangeM: number;
+  readonly innerDispMrad: number;
+  readonly outerRangeM: number;
+  readonly outerDispMrad: number;
+  readonly tacticalNote: string;
+}
+
+export interface GroundWeaponCycleMatrixPlan {
+  readonly weaponCount: number;
+  readonly minCycleFloorMs: number;
+  readonly laserHeatPerShot: number;
+  readonly laserHeatCeiling: number;
+  readonly laserShotsBeforeLockout: number;
+  readonly missileSpeedMs: number;
+  readonly missileInnerDispMrad: number;
+  readonly missileOuterDispMrad: number;
+  readonly weapons: readonly GroundWeaponCycleRow[];
+  readonly status: "weapon_cycle_matrix_ready";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkBayCommand: string;
+  readonly checkMarketCommand: string;
+  readonly quoteHe105Command: string;
+}
+
+export function buildGroundWeaponCycleAndHeatMatrix(
+  _trade?: TradeAnalyzerSnapshotLike | null,
+): GroundWeaponCycleMatrixPlan {
+  const weapons: readonly GroundWeaponCycleRow[] = [
+    { weaponId: "cannon_105", label: "105 mm Cannon", delivery: "direct", cycleMs: 15000, burstRounds: 1, muzzleSpeedMs: 1000, heatPerShot: 0, innerRangeM: 1500, innerDispMrad: 3, outerRangeM: 3000, outerDispMrad: 6, tacticalNote: "15 s cycle, 1 km/s shell, 0 heat; 24 rounds = 6 min of main-gun fire." },
+    { weaponId: "laser_mk1", label: "Mk1 Pulse Laser", delivery: "beam", cycleMs: 5000, burstRounds: 1, muzzleSpeedMs: 0, heatPerShot: 20, innerRangeM: 1200, innerDispMrad: 2, outerRangeM: 2400, outerDispMrad: 5, tacticalNote: "5 s floor, instant beam hit; 20 heat/shot vs 60 ceiling locks out after 3 rapid pulses." },
+    { weaponId: "autocannon_30", label: "30 mm Autocannon", delivery: "direct", cycleMs: 10000, burstRounds: 3, muzzleSpeedMs: 1050, heatPerShot: 0, innerRangeM: 1000, innerDispMrad: 4, outerRangeM: 2000, outerDispMrad: 8, tacticalNote: "10 s cycle, 3 independent hit draws per pull; 120 rounds = 40 pulls (6.5 min)." },
+    { weaponId: "mg_coax", label: "Coaxial Machine Gun", delivery: "direct", cycleMs: 5000, burstRounds: 10, muzzleSpeedMs: 850, heatPerShot: 0, innerRangeM: 600, innerDispMrad: 8, outerRangeM: 1200, outerDispMrad: 16, tacticalNote: "5 s cycle, 10 rounds/burst; 600-round belt = 60 bursts inside visual range." },
+    { weaponId: "missile_lr", label: "Long-Range Missile Rack", delivery: "direct", cycleMs: 30000, burstRounds: 1, muzzleSpeedMs: 250, heatPerShot: 0, innerRangeM: 600, innerDispMrad: 12, outerRangeM: 3000, outerDispMrad: 2, tacticalNote: "30 s cycle, slow 250 m/s (2.4 s @ 600 m); inverted 12 mrad close vs 2 mrad standoff on stopped targets (350 dmg)." },
+  ];
+
+  return {
+    weaponCount: weapons.length,
+    minCycleFloorMs: 5000,
+    laserHeatPerShot: 20,
+    laserHeatCeiling: 60,
+    laserShotsBeforeLockout: 3,
+    missileSpeedMs: 250,
+    missileInnerDispMrad: 12,
+    missileOuterDispMrad: 2,
+    weapons,
+    status: "weapon_cycle_matrix_ready",
+    statusLabel: "5 Ground Weapons · 5 s Cycle Floor · Laser 3-Shot Heat Lockout",
+    advisoryNote:
+      "Ground weapon cadence spans 5 s floor (Mk1 Laser instant beam 20 heat/shot vs 60 ceiling = 3-shot heat lockout; Coax MG 10-rd bursts) to 10 s (30 mm 3-rd pulls), 15 s (105 mm 1 km/s, 3 km reach), and 30 s (LR Missile 250 m/s: moving tanks walk out, stationary targets take 350 dmg; inverted 12 mrad <= 600 m vs 2 mrad past 600 m).",
+    checkBayCommand: "+bay ship",
+    checkMarketCommand: "+market",
+    quoteHe105Command: "+works/quote he_105",
+  };
+}
+
+export interface RelayTrunkNodeRow {
+  readonly nodeId: string;
+  readonly label: string;
+  readonly coveredRoomCount: number;
+  readonly trunkPairId: string | null;
+  readonly capacityUnitsPerSec: number;
+  readonly coverageNote: string;
+}
+
+export interface RelayTrunkCoveragePlan {
+  readonly localPortId: string;
+  readonly fixedTrunkPairCount: number;
+  readonly fixedNodeCount: number;
+  readonly totalCoveredRooms: number;
+  readonly trunkUnitsPerIcSec: number;
+  readonly trunkBytesPerIcSec: number;
+  readonly blankWorkUnits: number;
+  readonly privatePairWorkUnits: number;
+  readonly isLocalPortCovered: boolean;
+  readonly nodes: readonly RelayTrunkNodeRow[];
+  readonly status: "covered_by_fixed_trunk" | "dark_port_private_relay_needed";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkRelayPairCommand: string;
+  readonly checkRelayFleetCommand: string;
+  readonly checkChartCommand: string;
+}
+
+export function buildRelayTrunkCoverageAtlas(
+  trade?: TradeAnalyzerSnapshotLike | null,
+): RelayTrunkCoveragePlan {
+  const localPortId = normalizeCorridorHubId(trade?.venueId || trade?.portName || "ceres") || "ceres";
+  const isLocalPortCovered = localPortId !== "titan" && localPortId !== "isidis";
+
+  const nodes: readonly RelayTrunkNodeRow[] = [
+    { nodeId: "phobos", label: "Phobos Relay Endpoint", coveredRoomCount: 25, trunkPairId: "luna_phobos", capacityUnitsPerSec: 8, coverageNote: "Covers both Stickney Yards (12 rooms) and Voltaire Anchorage on Deimos (11 rooms) plus Phobos Exchange (2)." },
+    { nodeId: "malapert", label: "Malapert Relay Endpoint (Hub)", coveredRoomCount: 15, trunkPairId: null, capacityUnitsPerSec: 32, coverageNote: "Central lunar hub for all 4 fixed trunks; covers Aitken Highport (12 rooms) and Malapert Exchange (3)." },
+    { nodeId: "ceres", label: "Ceres Relay Endpoint", coveredRoomCount: 13, trunkPairId: "luna_ceres", capacityUnitsPerSec: 8, coverageNote: "Maintained at room.c15_maintenance; covers all 13 Ceres Freeport concourse and authority rooms." },
+    { nodeId: "kirkwood", label: "Kirkwood Relay Endpoint", coveredRoomCount: 2, trunkPairId: "luna_kirkwood", capacityUnitsPerSec: 8, coverageNote: "Covers Kirkwood Depot counter and relay rooms for mid-belt transit messages." },
+    { nodeId: "mercury", label: "Mercury Relay Endpoint", coveredRoomCount: 2, trunkPairId: "luna_mercury", capacityUnitsPerSec: 8, coverageNote: "Covers Mercury Relay counter and relay rooms." },
+  ];
+
+  const totalCoveredRooms = nodes.reduce((s, n) => s + n.coveredRoomCount, 0); // 57
+  return {
+    localPortId,
+    fixedTrunkPairCount: 4,
+    fixedNodeCount: nodes.length,
+    totalCoveredRooms,
+    trunkUnitsPerIcSec: 8,
+    trunkBytesPerIcSec: 1024,
+    blankWorkUnits: 48,
+    privatePairWorkUnits: 120,
+    isLocalPortCovered,
+    nodes,
+    status: isLocalPortCovered ? "covered_by_fixed_trunk" : "dark_port_private_relay_needed",
+    statusLabel: isLocalPortCovered
+      ? "Fixed Malapert Trunk Live · 4 Pairs / 57 Rooms (8 u/s = 1,024 B/s)"
+      : "Dark Port (Zero Fixed Trunk) · Private Entangled Pair Required",
+    advisoryNote: isLocalPortCovered
+      ? "Malapert Exchange runs 4 hub-and-spoke trunk pairs from Luna (luna_ceres, luna_phobos, luna_kirkwood, luna_mercury) at 8 u/s (1,024 B/s) across 57 rooms — note Phobos covers both Stickney and Deimos. Titan and Isidis are dark ports requiring a private relay pair (48 WU blank + 120 WU pair)."
+      : "Ligeia Terminal (Titan) and Isidis Concession (Mars) have zero fixed Malapert trunk coverage! Manufacture a private entangled pair at Luna (relay_blank 48 WU: 2 alloys + 1 board; private_pair 120 WU: 1 blank + 2 boards) for instant outer-system links.",
+    checkRelayPairCommand: "+relaypair",
+    checkRelayFleetCommand: "+relayfleet",
+    checkChartCommand: "+chart",
+  };
+}

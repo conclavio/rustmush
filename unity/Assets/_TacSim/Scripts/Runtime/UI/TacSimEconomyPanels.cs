@@ -1212,6 +1212,15 @@ namespace TacSim.UI
         private Button _houseMindBayBtn;
         public WorkshopLaborTariffPlan LatestWorkshopLaborTariff { get; private set; }
         public HouseMindEnvelopesPlan LatestHouseMindEnvelopes { get; private set; }
+        // Wave QX: Ground Weapons Cycle-Floor & Heat Lockout Matrix + Malapert Relay Trunk Network Coverage Atlas
+        private Button _groundWeaponBayBtn;
+        private Button _groundWeaponMarketBtn;
+        private Button _groundWeaponHe105Btn;
+        private Button _relayTrunkPairBtn;
+        private Button _relayTrunkFleetBtn;
+        private Button _relayTrunkChartBtn;
+        public GroundWeaponCycleMatrixPlan LatestGroundWeaponCycle { get; private set; }
+        public RelayTrunkCoveragePlan LatestRelayTrunkCoverage { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2764,6 +2773,12 @@ namespace TacSim.UI
                 "house_mind_minds" => _houseMindMindsBtn,
                 "house_mind_core" => _houseMindCoreBtn,
                 "house_mind_bay" => _houseMindBayBtn,
+                "ground_weapon_bay" => _groundWeaponBayBtn,
+                "ground_weapon_market" => _groundWeaponMarketBtn,
+                "ground_weapon_he105" => _groundWeaponHe105Btn,
+                "relay_trunk_pair" => _relayTrunkPairBtn,
+                "relay_trunk_fleet" => _relayTrunkFleetBtn,
+                "relay_trunk_chart" => _relayTrunkChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4579,6 +4594,14 @@ namespace TacSim.UI
             _houseMindMindsBtn = null;
             _houseMindCoreBtn = null;
             _houseMindBayBtn = null;
+            LatestGroundWeaponCycle = null;
+            LatestRelayTrunkCoverage = null;
+            _groundWeaponBayBtn = null;
+            _groundWeaponMarketBtn = null;
+            _groundWeaponHe105Btn = null;
+            _relayTrunkPairBtn = null;
+            _relayTrunkFleetBtn = null;
+            _relayTrunkChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9921,6 +9944,14 @@ namespace TacSim.UI
             _houseMindMindsBtn = null;
             _houseMindCoreBtn = null;
             _houseMindBayBtn = null;
+            LatestGroundWeaponCycle = null;
+            LatestRelayTrunkCoverage = null;
+            _groundWeaponBayBtn = null;
+            _groundWeaponMarketBtn = null;
+            _groundWeaponHe105Btn = null;
+            _relayTrunkPairBtn = null;
+            _relayTrunkFleetBtn = null;
+            _relayTrunkChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14061,6 +14092,37 @@ namespace TacSim.UI
                 SetRect(_houseMindCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _houseMindBayBtn = CreateButton(hmecQw.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hmeBayCmdQw));
                 SetRect(_houseMindBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QX: Ground Weapons Cycle-Floor & Heat Lockout Matrix + Malapert Relay Trunk Network Coverage Atlas
+                LatestGroundWeaponCycle = TacSimEconomyParsers.BuildGroundWeaponCycleAndHeatMatrix(tradeForIndustry);
+                var gwcQx = LatestGroundWeaponCycle;
+                var gwccQx = CreateCardRow(_industryOrderCardsRoot, "GroundWeaponCycleCard", new Color(0.24f, 0.16f, 0.22f, 0.96f), 40f);
+                var gwclQx = CreateText(gwccQx.transform, $"[GROUND WEAPONS: {gwcQx.StatusLabel}] {gwcQx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(gwclQx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string gwcBayCmdQx = gwcQx.CheckBayCommand;
+                string gwcMarketCmdQx = gwcQx.CheckMarketCommand;
+                string gwcHe105CmdQx = gwcQx.QuoteHe105Command;
+                _groundWeaponBayBtn = CreateButton(gwccQx.transform, "SHIP BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(gwcBayCmdQx));
+                SetRect(_groundWeaponBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _groundWeaponMarketBtn = CreateButton(gwccQx.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gwcMarketCmdQx));
+                SetRect(_groundWeaponMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _groundWeaponHe105Btn = CreateButton(gwccQx.transform, "HE 105", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gwcHe105CmdQx));
+                SetRect(_groundWeaponHe105Btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRelayTrunkCoverage = TacSimEconomyParsers.BuildRelayTrunkCoverageAtlas(tradeForIndustry);
+                var rntQx = LatestRelayTrunkCoverage;
+                var rntcQx = CreateCardRow(_industryOrderCardsRoot, "RelayTrunkCoverageCard", rntQx.Status == "dark_port_private_relay_needed" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var rntlQx = CreateText(rntcQx.transform, $"[RELAY TRUNKS: {rntQx.StatusLabel}] {rntQx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rntlQx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rntPairCmdQx = rntQx.CheckRelayPairCommand;
+                string rntFleetCmdQx = rntQx.CheckRelayFleetCommand;
+                string rntChartCmdQx = rntQx.CheckChartCommand;
+                _relayTrunkPairBtn = CreateButton(rntcQx.transform, "RELAY PAIR", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rntPairCmdQx));
+                SetRect(_relayTrunkPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _relayTrunkFleetBtn = CreateButton(rntcQx.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rntFleetCmdQx));
+                SetRect(_relayTrunkFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _relayTrunkChartBtn = CreateButton(rntcQx.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rntChartCmdQx));
+                SetRect(_relayTrunkChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
