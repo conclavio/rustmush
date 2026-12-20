@@ -933,6 +933,15 @@ namespace TacSim.UI
         private Button _plantCoreQuoteBtn;
         public OrbitalClusterMiningPlan LatestOrbitalClusterMining { get; private set; }
         public RefitPlantAndCoreBudgetPlan LatestRefitPlantAndCore { get; private set; }
+        // Wave PS: NPC Hauler Competition Radar + Facility Ownership Upkeep & Mothball Reserve Calculator
+        private Button _haulerRadarMarketBtn;
+        private Button _haulerRadarChartBtn;
+        private Button _haulerRadarPlanBtn;
+        private Button _facUpkeepListBtn;
+        private Button _facUpkeepOrdersBtn;
+        private Button _facUpkeepAccountsBtn;
+        public NpcHaulerCompetitionPlan LatestNpcHaulerCompetition { get; private set; }
+        public FacilityUpkeepOwnershipPlan LatestFacilityUpkeepOwnership { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2299,6 +2308,12 @@ namespace TacSim.UI
                 "plant_core_shop" => _plantCoreShopBtn,
                 "plant_core_bay" => _plantCoreBayBtn,
                 "plant_core_quote" => _plantCoreQuoteBtn,
+                "hauler_radar_market" => _haulerRadarMarketBtn,
+                "hauler_radar_chart" => _haulerRadarChartBtn,
+                "hauler_radar_plan" => _haulerRadarPlanBtn,
+                "fac_upkeep_list" => _facUpkeepListBtn,
+                "fac_upkeep_orders" => _facUpkeepOrdersBtn,
+                "fac_upkeep_accounts" => _facUpkeepAccountsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3866,6 +3881,14 @@ namespace TacSim.UI
             _plantCoreShopBtn = null;
             _plantCoreBayBtn = null;
             _plantCoreQuoteBtn = null;
+            LatestNpcHaulerCompetition = null;
+            LatestFacilityUpkeepOwnership = null;
+            _haulerRadarMarketBtn = null;
+            _haulerRadarChartBtn = null;
+            _haulerRadarPlanBtn = null;
+            _facUpkeepListBtn = null;
+            _facUpkeepOrdersBtn = null;
+            _facUpkeepAccountsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8980,6 +9003,12 @@ namespace TacSim.UI
             _plantCoreShopBtn = null;
             _plantCoreBayBtn = null;
             _plantCoreQuoteBtn = null;
+            _haulerRadarMarketBtn = null;
+            _haulerRadarChartBtn = null;
+            _haulerRadarPlanBtn = null;
+            _facUpkeepListBtn = null;
+            _facUpkeepOrdersBtn = null;
+            _facUpkeepAccountsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12141,6 +12170,40 @@ namespace TacSim.UI
                 SetRect(_plantCoreBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 4f), new Vector2(-112f, -4f));
                 _plantCoreQuoteBtn = CreateButton(pcrc.transform, "QUOTE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pcrQuoteCmd));
                 SetRect(_plantCoreQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-106f, 4f), new Vector2(-6f, -4f));
+
+                // Wave PS: NPC Hauler Competition Radar + Facility Ownership Upkeep & Mothball Reserve Calculator
+                LatestNpcHaulerCompetition = TacSimEconomyParsers.BuildNpcHaulerCompetitionAdvisor(tradeForIndustry);
+                var nhc = LatestNpcHaulerCompetition;
+                var nhcc = CreateCardRow(_industryOrderCardsRoot, "NpcHaulerCompetitionCard", nhc.Status == "player_niche_open" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (nhc.Status == "npc_front_run_alert" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f)), 40f);
+                var nhcl = CreateText(nhcc.transform, $"[HAULER RADAR: {nhc.StatusLabel}] {nhc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(nhcl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-304f, -2f));
+                string nhcMktCmd = nhc.RefreshMarketCommand;
+                string nhcChCmd = nhc.CheckChartCommand;
+                _haulerRadarMarketBtn = CreateButton(nhcc.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(nhcMktCmd));
+                SetRect(_haulerRadarMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-298f, 4f), new Vector2(-214f, -4f));
+                _haulerRadarChartBtn = CreateButton(nhcc.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(nhcChCmd));
+                SetRect(_haulerRadarChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-124f, -4f));
+                if (!string.IsNullOrEmpty(nhc.TopPlanCommand))
+                {
+                    string nhcPlanCmd = nhc.TopPlanCommand;
+                    _haulerRadarPlanBtn = CreateButton(nhcc.transform, "PLAN", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(nhcPlanCmd));
+                    SetRect(_haulerRadarPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 4f), new Vector2(-6f, -4f));
+                }
+
+                LatestFacilityUpkeepOwnership = TacSimEconomyParsers.BuildFacilityUpkeepOwnershipAdvisor(tradeForIndustry);
+                var fuo = LatestFacilityUpkeepOwnership;
+                var fuoc = CreateCardRow(_industryOrderCardsRoot, "FacilityUpkeepOwnershipCard", fuo.Status == "reserve_funded" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var fuol = CreateText(fuoc.transform, $"[FACILITY BURN: {fuo.StatusLabel}] {fuo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(fuol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-304f, -2f));
+                string fuoFacCmd = fuo.ListFacilitiesCommand;
+                string fuoWoCmd = fuo.ListWorkOrdersCommand;
+                string fuoAccCmd = fuo.ListAccountsCommand;
+                _facUpkeepListBtn = CreateButton(fuoc.transform, "FACILITY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fuoFacCmd));
+                SetRect(_facUpkeepListBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-298f, 4f), new Vector2(-208f, -4f));
+                _facUpkeepOrdersBtn = CreateButton(fuoc.transform, "ORDERS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fuoWoCmd));
+                SetRect(_facUpkeepOrdersBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-202f, 4f), new Vector2(-114f, -4f));
+                _facUpkeepAccountsBtn = CreateButton(fuoc.transform, "ACCOUNTS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(fuoAccCmd));
+                SetRect(_facUpkeepAccountsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

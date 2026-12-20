@@ -197,6 +197,8 @@ import {
   buildBayTriagePlan,
   buildBidVsAskNetProceedsAdvisor,
   buildEmergencyReachPremiumAdvisor,
+  buildFacilityUpkeepOwnershipAdvisor,
+  buildNpcHaulerCompetitionAdvisor,
   buildOrbitalClusterMiningPlanner,
   buildPolityCustomsDutyAdvisor,
   buildRefitPlantAndCoreBudgetAdvisor,
@@ -4990,5 +4992,58 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(plants.topPlantCraftRow?.savingsPerWuMinor).toBe(40_916);
     expect(plants.coreShopCommand).toBe("+core");
     expect(plants.topPlantQuoteCommand).toBe("+works/quote plant_light");
+  });
+
+  it("Wave PS: detects Vesta NPC hauler contested lanes vs player-only niches and computes exact facility daily upkeep + 7d reopen reserves", () => {
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 120_000, // 1,200cr covers Workshop (860.09cr 7d idle reserve) and Refinery (1,073.59cr) -> 2/5 facilities
+      asks: [
+        { listingId: 1, goodId: "volatiles", unitPriceMinor: 10_000, quantity: 100 },
+        { listingId: 2, goodId: "metals", unitPriceMinor: 20_000, quantity: 100 },
+      ],
+      bids: [],
+      marketBulletins: {
+        byGood: {
+          volatiles: [
+            { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: null, bidQty: 0, bestAskMinor: 10_000, askQty: 100, isCurrentPort: true },
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 12_500, bidQty: 80, bestAskMinor: null, askQty: 0, isCurrentPort: false },
+          ],
+          metals: [
+            { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: null, bidQty: 0, bestAskMinor: 20_000, askQty: 100, isCurrentPort: true },
+            { venue: "luna", portId: "luna", portName: "Luna Port", bestBidMinor: 24_000, bidQty: 60, bestAskMinor: null, askQty: 0, isCurrentPort: false },
+          ],
+        },
+      },
+    };
+
+    // 1. NPC Hauler Competition Radar
+    const radar = buildNpcHaulerCompetitionAdvisor(trade);
+    expect(radar.rows.length).toBe(2);
+    expect(radar.status).toBe("npc_front_run_alert");
+    expect(radar.npcContestedCount).toBe(1);
+    expect(radar.playerUncontestedCount).toBe(1);
+    expect(radar.topContestedRow?.goodSlug).toBe("volatiles");
+    expect(radar.topContestedRow?.grossMarginPermille).toBe(250);
+    expect(radar.topContestedRow?.lotProfitMinor).toBe(100_000); // 40 * 2,500
+    expect(radar.topUncontestedRow?.goodSlug).toBe("metals");
+    expect(radar.topUncontestedRow?.lotProfitMinor).toBe(160_000); // 40 * 4,000
+    expect(radar.topPlanCommand).toBe("+ship/plan luna");
+
+    // 2. Facility Ownership Daily Upkeep & 7d Reopen Reserve Calculator
+    const upkeep = buildFacilityUpkeepOwnershipAdvisor(trade);
+    expect(upkeep.rows.length).toBe(5);
+    expect(upkeep.status).toBe("reserve_funded");
+    expect(upkeep.lowestUpkeepFacility?.facilityId).toBe("workshop");
+    // Exact crates/mush-industry/src/cost.rs math for Occator Workshop:
+    // writeOff=20,548 + upkeep=12,329 + payroll=90,000 = 122,877; idle 10% = 12,287; 7d reopen = 86,009
+    expect(upkeep.lowestUpkeepFacility?.dailyCostMinor).toBe(122_877);
+    expect(upkeep.lowestUpkeepFacility?.idleDailyCostMinor).toBe(12_287);
+    expect(upkeep.lowestUpkeepFacility?.reopenReserve7dMinor).toBe(86_009);
+    expect(upkeep.cashCoversReopenCount).toBe(3); // workshop (86,009) + refinery (93,681) + works (118,517) <= 120,000; yard & recovery > 120,000
+    expect(upkeep.listFacilitiesCommand).toBe("@facility/list");
+    expect(upkeep.listWorkOrdersCommand).toBe("@wo/list");
+    expect(upkeep.listAccountsCommand).toBe("@account/list");
   });
 });
