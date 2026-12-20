@@ -3,8 +3,16 @@
 // script under a fresh slug with remapped manifest IDs, collision-free entry keys,
 // deep internal reference rewriting, and reset version/digest (Content Studio PR 15 & PR 67).
 import type { JsonValue } from "../proto";
-import { newPackRegistrationSnippet, type StudioSubTab } from "./store";
+import { newPackRegistrationSnippet, type CatalogData, type StudioSubTab } from "./store";
 import { sanitizeSlug, type WizardResult } from "./studio-wizards";
+import type { StagedWorkspaceFile } from "./workspace-pr";
+import {
+  analyzeWorkspaceQualityRollup,
+  healWorkspaceStagedPacks,
+  type WorkspaceQualityDomain,
+  type WorkspaceQualityGrade,
+  type WorkspaceQualityRollupReport,
+} from "./workspace-quality-rollup";
 
 const ZERO_DIGEST = "0".repeat(64);
 
@@ -406,5 +414,464 @@ export function cloneDocumentWithNewSlug(
     },
     companions: [],
     summary: `Cloned ${cleanRepo} -> ${newRepoPath} (${newId})${remapSuffix} and staged into Workspace.`,
+  };
+}
+
+export type CloneVerificationFindingCode =
+  | "CLONE_PACK_ID_COLLISION"
+  | "CLONE_ENTRY_ID_COLLISION"
+  | "CLONE_OLD_SLUG_LEAK"
+  | "CLONE_QUALITY_ERROR"
+  | "CLONE_QUALITY_WARNING";
+
+export interface CloneVerificationFinding {
+  severity: "error" | "warning";
+  code: CloneVerificationFindingCode;
+  target: string;
+  autoFixable: boolean;
+  message: string;
+}
+
+export interface CloneVerificationReport {
+  sourceId: string;
+  targetId: string;
+  targetRepoPath: string;
+  oldSlug: string;
+  newSlug: string;
+  domain: WorkspaceQualityDomain;
+  packIdCollision: boolean;
+  collidingEntryIds: string[];
+  leakedSlugPaths: string[];
+  qualityScore: number;
+  qualityGrade: WorkspaceQualityGrade;
+  qualityErrorCount: number;
+  qualityWarningCount: number;
+  qualityAutoFixableCount: number;
+  errorCount: number;
+  warningCount: number;
+  autoFixableCount: number;
+  integrityScore: number;
+  grade: WorkspaceQualityGrade;
+  readyToStage: boolean;
+  findings: CloneVerificationFinding[];
+  rollup: WorkspaceQualityRollupReport;
+  summary: string;
+}
+
+export interface VerifiedCloneResult {
+  result: WizardResult;
+  beforeVerification: CloneVerificationReport;
+  afterVerification: CloneVerificationReport;
+  scrubbedSlugLeaks: number;
+  remappedCollisions: number;
+  domainHealActions: number;
+  totalFixes: number;
+  summary: string;
+}
+
+const SCRUB_DEF_FIELDS = ["area", "body", "location", "region", "station", "venue"] as const;
+const COLLISION_REMAP_PREFIXES = [
+  "tacsim.ammunition.",
+  "tacsim.space_mount.",
+  "tacsim.weapon.",
+  "tacsim.sensor.",
+  "tacsim.plant.",
+  "tacsim.arena.",
+  "tacsim.quest.",
+  "tacsim.unit.",
+  "tacsim.tool.",
+  "structure.",
+  "locality.",
+  "region.",
+  "route.",
+  "relay.",
+  "quest.",
+  "room.",
+  "site.",
+  "lore.",
+  "port.",
+  "item.",
+  "npc.",
+] as const;
+
+function cmpOrdinalClone(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function gradeForCloneScore(score: number): WorkspaceQualityGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+function extractOldSlug(originalId: string, originalRepoPath: string): string {
+  const cleanRepo = normalizeContentRepoPath(originalRepoPath);
+  const slash = cleanRepo.lastIndexOf("/");
+  let stem = slash >= 0 ? cleanRepo.slice(slash + 1) : cleanRepo;
+  const low = stem.toLowerCase();
+  if (low.endsWith(".envelope.json")) stem = stem.slice(0, -".envelope.json".length);
+  else if (low.endsWith(".manifest.json")) stem = stem.slice(0, -".manifest.json".length);
+  else if (low.endsWith(".draft.json")) stem = stem.slice(0, -".draft.json".length);
+  else if (low.endsWith(".json")) stem = stem.slice(0, -".json".length);
+  else if (low.endsWith(".rhai")) stem = stem.slice(0, -".rhai".length);
+  if (stem.startsWith("neighborhood.")) stem = stem.slice("neighborhood.".length);
+  else if (stem.startsWith("region.")) stem = stem.slice("region.".length);
+  if (stem.trim()) return stem.trim();
+
+  let id = (originalId ?? "").trim();
+  for (const pfx of [
+    "neighborhood.",
+    "region.",
+    "tacsim.passengers.",
+    "tacsim.quests.",
+    "tacsim.pack.",
+    "tacsim.cast.",
+    "tacsim.crew.",
+    "tacsim.tool.",
+  ]) {
+    if (id.startsWith(pfx)) {
+      id = id.slice(pfx.length);
+      break;
+    }
+  }
+  return id;
+}
+
+/**
+ * Audit a cloned Content Studio pack for pack-ID collisions, entry-ID collisions
+ * with the source pack, leaked old-slug identifiers, and all 31 domain quality gates
+ * before staging it into the Workspace (Engine #109).
+ */
+export function verifyClonedPack(
+  sourceDoc: JsonValue,
+  originalId: string,
+  originalRepoPath: string,
+  cloneResult: WizardResult,
+  catalog: CatalogData | null = null,
+  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath">> = [],
+): CloneVerificationReport {
+  const targetId = cloneResult.primary.id;
+  const targetRepoPath = normalizeContentRepoPath(cloneResult.primary.repoPath);
+  const oldSlug = extractOldSlug(originalId, originalRepoPath);
+  const newSlug = extractOldSlug(targetId, targetRepoPath);
+
+  const existingIds = new Set<string>();
+  const existingPaths = new Set<string>();
+  for (const p of catalog?.packs ?? []) {
+    if (p.id) existingIds.add(p.id);
+    if (p.repo_path) existingPaths.add(normalizeContentRepoPath(p.repo_path).toLowerCase());
+  }
+  for (const f of stagedFiles) {
+    if (f.id) existingIds.add(f.id);
+    if (f.repoPath) existingPaths.add(normalizeContentRepoPath(f.repoPath).toLowerCase());
+  }
+  const packIdCollision =
+    existingIds.has(targetId) || existingPaths.has(targetRepoPath.toLowerCase());
+
+  const sourceEntries =
+    isRecord(sourceDoc) && isRecord(sourceDoc.entries) ? sourceDoc.entries : null;
+  const clonedDoc = cloneResult.primary.doc;
+  const clonedEntries =
+    isRecord(clonedDoc) && isRecord(clonedDoc.entries) ? clonedDoc.entries : null;
+
+  const collidingEntryIds: string[] = [];
+  if (sourceEntries && clonedEntries && targetId !== originalId) {
+    for (const k of Object.keys(clonedEntries).sort(cmpOrdinalClone)) {
+      if (k === "neighborhood") continue;
+      if (Object.prototype.hasOwnProperty.call(sourceEntries, k)) {
+        collidingEntryIds.push(k);
+      }
+    }
+  }
+
+  const leakedSlugPaths: string[] = [];
+  if (oldSlug.length >= 3 && oldSlug !== newSlug) {
+    if (isRecord(clonedDoc) && isRecord(clonedDoc.manifest) && Array.isArray(clonedDoc.manifest.requires)) {
+      const reqs = clonedDoc.manifest.requires
+        .filter((x): x is string => typeof x === "string")
+        .sort(cmpOrdinalClone);
+      for (const req of reqs) {
+        if (req.includes(oldSlug)) leakedSlugPaths.push(`requires:${req}`);
+      }
+    }
+    if (clonedEntries) {
+      for (const k of Object.keys(clonedEntries).sort(cmpOrdinalClone)) {
+        if (k !== "neighborhood" && k.includes(oldSlug)) {
+          leakedSlugPaths.push(`entry:${k}`);
+        }
+        const raw = clonedEntries[k];
+        if (!isRecord(raw) || !isRecord(raw.def)) continue;
+        for (const field of SCRUB_DEF_FIELDS) {
+          const v = raw.def[field];
+          if (typeof v === "string" && v.includes(oldSlug)) {
+            leakedSlugPaths.push(`def:${k}.${field}`);
+          }
+        }
+      }
+    }
+  }
+
+  const rollup = analyzeWorkspaceQualityRollup(
+    [
+      {
+        id: targetId,
+        repoPath: targetRepoPath,
+        currentDoc: clonedDoc,
+      },
+    ],
+    catalog,
+  );
+  const row = rollup.rows[0];
+  const domain: WorkspaceQualityDomain = row?.domain ?? "unsupported";
+  const qualityScore = rollup.overallScore;
+  const qualityGrade = rollup.overallGrade;
+  const qualityErrorCount = rollup.totalErrors;
+  const qualityWarningCount = rollup.totalWarnings;
+  const qualityAutoFixableCount = rollup.totalAutoFixable;
+
+  const findings: CloneVerificationFinding[] = [];
+  if (packIdCollision) {
+    findings.push({
+      severity: "error",
+      code: "CLONE_PACK_ID_COLLISION",
+      target: targetId,
+      autoFixable: false,
+      message: `Target pack '${targetId}' (${targetRepoPath}) already exists in catalog or workspace.`,
+    });
+  }
+  for (const cid of collidingEntryIds) {
+    findings.push({
+      severity: "error",
+      code: "CLONE_ENTRY_ID_COLLISION",
+      target: cid,
+      autoFixable: true,
+      message: `Cloned entry '${cid}' collides with source pack '${originalId}'.`,
+    });
+  }
+  for (const lp of leakedSlugPaths) {
+    findings.push({
+      severity: "warning",
+      code: "CLONE_OLD_SLUG_LEAK",
+      target: lp,
+      autoFixable: true,
+      message: `Cloned pack still references source slug '${oldSlug}' at ${lp}.`,
+    });
+  }
+  if (qualityErrorCount > 0) {
+    findings.push({
+      severity: "error",
+      code: "CLONE_QUALITY_ERROR",
+      target: targetId,
+      autoFixable: qualityAutoFixableCount > 0,
+      message: row?.nextAction || `Cloned ${domain} pack has ${qualityErrorCount} quality error(s).`,
+    });
+  } else if (qualityWarningCount > 0) {
+    findings.push({
+      severity: "warning",
+      code: "CLONE_QUALITY_WARNING",
+      target: targetId,
+      autoFixable: qualityAutoFixableCount > 0,
+      message: row?.nextAction || `Cloned ${domain} pack has ${qualityWarningCount} quality warning(s).`,
+    });
+  }
+
+  findings.sort(
+    (a, b) =>
+      (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) ||
+      cmpOrdinalClone(a.code, b.code) ||
+      cmpOrdinalClone(a.target, b.target),
+  );
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity === "warning").length;
+  const autoFixableCount = findings.filter((f) => f.autoFixable).length;
+
+  const rawIntegrity =
+    qualityScore -
+    (packIdCollision ? 40 : 0) -
+    Math.min(30, collidingEntryIds.length * 10) -
+    Math.min(20, leakedSlugPaths.length * 5);
+  const clamped = Math.max(0, Math.min(100, rawIntegrity));
+  const integrityScore = errorCount > 0 ? Math.min(clamped, 74) : clamped;
+  const grade = gradeForCloneScore(integrityScore);
+  const readyToStage = errorCount === 0;
+
+  return {
+    sourceId: originalId,
+    targetId,
+    targetRepoPath,
+    oldSlug,
+    newSlug,
+    domain,
+    packIdCollision,
+    collidingEntryIds,
+    leakedSlugPaths,
+    qualityScore,
+    qualityGrade,
+    qualityErrorCount,
+    qualityWarningCount,
+    qualityAutoFixableCount,
+    errorCount,
+    warningCount,
+    autoFixableCount,
+    integrityScore,
+    grade,
+    readyToStage,
+    findings,
+    rollup,
+    summary: `Clone Grade ${grade} ${integrityScore}% (${domain} · ${errorCount} err · ${warningCount} warn · ${leakedSlugPaths.length} slug leak(s) · ${collidingEntryIds.length} collision(s))`,
+  };
+}
+
+function remapCollidingEntryKey(key: string, newSlug: string): string {
+  for (const pfx of COLLISION_REMAP_PREFIXES) {
+    if (key.startsWith(pfx)) {
+      const rest = key.slice(pfx.length);
+      if (rest.startsWith(`${newSlug}_`)) return key;
+      return `${pfx}${newSlug}_${rest}`;
+    }
+  }
+  return key.startsWith(`${newSlug}_`) ? key : `${newSlug}_${key}`;
+}
+
+/**
+ * Deep-clone a document under a fresh slug, scrub any leaked old-slug identifiers
+ * and colliding source entry keys across internal references, and auto-heal across
+ * all 31 Content Studio domains (Engine #109).
+ */
+export function cloneAndHealDocumentWithNewSlug(
+  sourceDoc: JsonValue,
+  originalId: string,
+  originalRepoPath: string,
+  rawNewSlug: string,
+  rawNewLabel?: string,
+  catalog: CatalogData | null = null,
+  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath">> = [],
+): VerifiedCloneResult {
+  const baseClone = cloneDocumentWithNewSlug(
+    sourceDoc,
+    originalId,
+    originalRepoPath,
+    rawNewSlug,
+    rawNewLabel,
+  );
+  const beforeVerification = verifyClonedPack(
+    sourceDoc,
+    originalId,
+    originalRepoPath,
+    baseClone,
+    catalog,
+    stagedFiles,
+  );
+
+  const oldSlug = beforeVerification.oldSlug;
+  const newSlug = beforeVerification.newSlug;
+  let workingDoc: unknown = JSON.parse(JSON.stringify(baseClone.primary.doc));
+  let scrubbedSlugLeaks = 0;
+  let remappedCollisions = 0;
+
+  // Stage 1: Scrub leaked oldSlug occurrences in entry keys and def identifier fields
+  if (oldSlug.length >= 3 && oldSlug !== newSlug && isRecord(workingDoc) && isRecord(workingDoc.entries)) {
+    const leakKeys = Object.keys(workingDoc.entries)
+      .filter((k) => k !== "neighborhood" && k.includes(oldSlug))
+      .sort(cmpOrdinalClone);
+    for (const oldKey of leakKeys) {
+      if (!isRecord(workingDoc) || !isRecord(workingDoc.entries) || !(oldKey in workingDoc.entries)) {
+        continue;
+      }
+      const nextKey = oldKey.split(oldSlug).join(newSlug);
+      if (nextKey !== oldKey && !(nextKey in workingDoc.entries)) {
+        workingDoc = replaceStringPrefixDeep(workingDoc, oldKey, nextKey);
+        scrubbedSlugLeaks += 1;
+      }
+    }
+    if (isRecord(workingDoc) && isRecord(workingDoc.entries)) {
+      for (const k of Object.keys(workingDoc.entries).sort(cmpOrdinalClone)) {
+        const raw = workingDoc.entries[k];
+        if (!isRecord(raw) || !isRecord(raw.def)) continue;
+        for (const field of SCRUB_DEF_FIELDS) {
+          const v = raw.def[field];
+          if (typeof v === "string" && v.includes(oldSlug)) {
+            raw.def[field] = v.split(oldSlug).join(newSlug);
+            scrubbedSlugLeaks += 1;
+          }
+        }
+      }
+    }
+  }
+
+  // Stage 2: Remap any entry keys that still collide verbatim with sourceDoc.entries
+  const sourceEntries =
+    isRecord(sourceDoc) && isRecord(sourceDoc.entries) ? sourceDoc.entries : null;
+  if (
+    sourceEntries &&
+    beforeVerification.targetId !== originalId &&
+    isRecord(workingDoc) &&
+    isRecord(workingDoc.entries)
+  ) {
+    const colliding = Object.keys(workingDoc.entries)
+      .filter((k) => k !== "neighborhood" && Object.prototype.hasOwnProperty.call(sourceEntries, k))
+      .sort(cmpOrdinalClone);
+    for (const oldKey of colliding) {
+      if (!isRecord(workingDoc) || !isRecord(workingDoc.entries) || !(oldKey in workingDoc.entries)) {
+        continue;
+      }
+      const nextKey = remapCollidingEntryKey(oldKey, newSlug);
+      if (nextKey !== oldKey && !(nextKey in workingDoc.entries)) {
+        workingDoc = replaceStringPrefixDeep(workingDoc, oldKey, nextKey);
+        remappedCollisions += 1;
+      }
+    }
+  }
+
+  // Stage 3: Run 31-domain workspace quality healer on the scrubbed clone
+  const healRes = healWorkspaceStagedPacks(
+    [
+      {
+        id: baseClone.primary.id,
+        repoPath: baseClone.primary.repoPath,
+        currentDoc: workingDoc as JsonValue,
+      },
+    ],
+    catalog,
+  );
+  const domainHealActions = healRes.totalActions;
+  const finalDoc: JsonValue =
+    healRes.healedFiles.length > 0 ? healRes.healedFiles[0]!.nextDoc : (workingDoc as JsonValue);
+
+  const totalFixes = scrubbedSlugLeaks + remappedCollisions + domainHealActions;
+  const nextResult: WizardResult = {
+    ...baseClone,
+    primary: {
+      ...baseClone.primary,
+      doc: finalDoc,
+    },
+  };
+  const afterVerification = verifyClonedPack(
+    sourceDoc,
+    originalId,
+    originalRepoPath,
+    nextResult,
+    catalog,
+    stagedFiles,
+  );
+
+  const summary =
+    totalFixes > 0
+      ? `Cloned & healed ${normalizeContentRepoPath(originalRepoPath)} -> ${baseClone.primary.repoPath} (${totalFixes} fix(es): ${scrubbedSlugLeaks} slug leak, ${remappedCollisions} collision, ${domainHealActions} domain heal · Grade ${beforeVerification.grade} ${beforeVerification.integrityScore}% -> Grade ${afterVerification.grade} ${afterVerification.integrityScore}%).`
+      : `Cloned & verified ${normalizeContentRepoPath(originalRepoPath)} -> ${baseClone.primary.repoPath} (Grade ${afterVerification.grade} ${afterVerification.integrityScore}%, 0 fixes needed).`;
+  nextResult.summary = summary;
+
+  return {
+    result: nextResult,
+    beforeVerification,
+    afterVerification,
+    scrubbedSlugLeaks,
+    remappedCollisions,
+    domainHealActions,
+    totalFixes,
+    summary,
   };
 }

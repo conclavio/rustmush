@@ -483,5 +483,472 @@ namespace TacSim.UI
             if (originalId.StartsWith("tacsim.quests.", StringComparison.Ordinal)) return "tacsim.quests." + slug;
             return "tacsim.pack." + slug;
         }
+
+        private static readonly string[] ScrubDefFields =
+            { "area", "body", "location", "region", "station", "venue" };
+
+        private static readonly string[] CollisionRemapPrefixes =
+        {
+            "tacsim.ammunition.",
+            "tacsim.space_mount.",
+            "tacsim.weapon.",
+            "tacsim.sensor.",
+            "tacsim.plant.",
+            "tacsim.arena.",
+            "tacsim.quest.",
+            "tacsim.unit.",
+            "tacsim.tool.",
+            "structure.",
+            "locality.",
+            "region.",
+            "route.",
+            "relay.",
+            "quest.",
+            "room.",
+            "site.",
+            "lore.",
+            "port.",
+            "item.",
+            "npc.",
+        };
+
+        private static string GradeForCloneScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        private static string ExtractOldSlug(string originalId, string originalRepoPath)
+        {
+            string cleanRepo = NormalizeContentRepoPath(originalRepoPath);
+            int slash = cleanRepo.LastIndexOf('/');
+            string stem = slash >= 0 ? cleanRepo.Substring(slash + 1) : cleanRepo;
+            string low = stem.ToLowerInvariant();
+            if (low.EndsWith(".envelope.json", StringComparison.Ordinal)) stem = stem.Substring(0, stem.Length - ".envelope.json".Length);
+            else if (low.EndsWith(".manifest.json", StringComparison.Ordinal)) stem = stem.Substring(0, stem.Length - ".manifest.json".Length);
+            else if (low.EndsWith(".draft.json", StringComparison.Ordinal)) stem = stem.Substring(0, stem.Length - ".draft.json".Length);
+            else if (low.EndsWith(".json", StringComparison.Ordinal)) stem = stem.Substring(0, stem.Length - ".json".Length);
+            else if (low.EndsWith(".rhai", StringComparison.Ordinal)) stem = stem.Substring(0, stem.Length - ".rhai".Length);
+            if (stem.StartsWith("neighborhood.", StringComparison.Ordinal)) stem = stem.Substring("neighborhood.".Length);
+            else if (stem.StartsWith("region.", StringComparison.Ordinal)) stem = stem.Substring("region.".Length);
+            if (!string.IsNullOrWhiteSpace(stem)) return stem.Trim();
+
+            string id = (originalId ?? string.Empty).Trim();
+            string[] prefixes =
+            {
+                "neighborhood.", "region.", "tacsim.passengers.", "tacsim.quests.",
+                "tacsim.pack.", "tacsim.cast.", "tacsim.crew.", "tacsim.tool.",
+            };
+            for (int i = 0; i < prefixes.Length; i++)
+            {
+                if (id.StartsWith(prefixes[i], StringComparison.Ordinal))
+                {
+                    id = id.Substring(prefixes[i].Length);
+                    break;
+                }
+            }
+            return id;
+        }
+
+        private static string RemapCollidingEntryKey(string key, string newSlug)
+        {
+            for (int i = 0; i < CollisionRemapPrefixes.Length; i++)
+            {
+                string pfx = CollisionRemapPrefixes[i];
+                if (key.StartsWith(pfx, StringComparison.Ordinal))
+                {
+                    string rest = key.Substring(pfx.Length);
+                    if (rest.StartsWith(newSlug + "_", StringComparison.Ordinal)) return key;
+                    return pfx + newSlug + "_" + rest;
+                }
+            }
+            return key.StartsWith(newSlug + "_", StringComparison.Ordinal) ? key : newSlug + "_" + key;
+        }
+
+        public static StudioCloneVerificationReport VerifyClonedPack(
+            JsonNode sourceDoc,
+            string originalId,
+            string originalRepoPath,
+            WizardResult cloneResult,
+            ContentStudioCatalog catalog = null,
+            IReadOnlyList<StagedContentFile> stagedFiles = null)
+        {
+            string targetId = cloneResult != null && cloneResult.Primary != null ? cloneResult.Primary.Id : string.Empty;
+            string targetRepoPath = NormalizeContentRepoPath(cloneResult != null && cloneResult.Primary != null ? cloneResult.Primary.RepoPath : string.Empty);
+            string oldSlug = ExtractOldSlug(originalId, originalRepoPath);
+            string newSlug = ExtractOldSlug(targetId, targetRepoPath);
+
+            var existingIds = new HashSet<string>(StringComparer.Ordinal);
+            var existingPaths = new HashSet<string>(StringComparer.Ordinal);
+            if (catalog != null && catalog.Packs != null)
+            {
+                for (int i = 0; i < catalog.Packs.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(catalog.Packs[i].Id)) existingIds.Add(catalog.Packs[i].Id);
+                    if (!string.IsNullOrEmpty(catalog.Packs[i].RepoPath))
+                        existingPaths.Add(NormalizeContentRepoPath(catalog.Packs[i].RepoPath).ToLowerInvariant());
+                }
+            }
+            if (stagedFiles != null)
+            {
+                for (int i = 0; i < stagedFiles.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(stagedFiles[i].Id)) existingIds.Add(stagedFiles[i].Id);
+                    if (!string.IsNullOrEmpty(stagedFiles[i].RepoPath))
+                        existingPaths.Add(NormalizeContentRepoPath(stagedFiles[i].RepoPath).ToLowerInvariant());
+                }
+            }
+            bool packIdCollision = existingIds.Contains(targetId) || existingPaths.Contains(targetRepoPath.ToLowerInvariant());
+
+            var sourceEntries = sourceDoc != null && sourceDoc.IsObject && sourceDoc["entries"].IsObject
+                ? sourceDoc["entries"].AsObject()
+                : null;
+            var clonedDoc = cloneResult != null && cloneResult.Primary != null ? cloneResult.Primary.Doc : null;
+            var clonedEntries = clonedDoc != null && clonedDoc.IsObject && clonedDoc["entries"].IsObject
+                ? clonedDoc["entries"].AsObject()
+                : null;
+
+            var rep = new StudioCloneVerificationReport
+            {
+                SourceId = originalId ?? string.Empty,
+                TargetId = targetId,
+                TargetRepoPath = targetRepoPath,
+                OldSlug = oldSlug,
+                NewSlug = newSlug,
+                PackIdCollision = packIdCollision,
+            };
+
+            if (sourceEntries != null && clonedEntries != null && !string.Equals(targetId, originalId, StringComparison.Ordinal))
+            {
+                var keys = new List<string>(clonedEntries.Keys);
+                keys.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < keys.Count; i++)
+                {
+                    string k = keys[i];
+                    if (k == "neighborhood") continue;
+                    if (sourceEntries.ContainsKey(k)) rep.CollidingEntryIds.Add(k);
+                }
+            }
+
+            if (oldSlug.Length >= 3 && !string.Equals(oldSlug, newSlug, StringComparison.Ordinal))
+            {
+                if (clonedDoc != null && clonedDoc.IsObject && clonedDoc["manifest"].IsObject && clonedDoc["manifest"]["requires"].IsArray)
+                {
+                    var reqs = new List<string>();
+                    var arr = clonedDoc["manifest"]["requires"].AsArray();
+                    for (int i = 0; i < arr.Count; i++)
+                    {
+                        if (arr[i].Kind == JsonKind.String) reqs.Add(arr[i].AsString(string.Empty));
+                    }
+                    reqs.Sort(StringComparer.Ordinal);
+                    for (int i = 0; i < reqs.Count; i++)
+                        if (reqs[i].Contains(oldSlug)) rep.LeakedSlugPaths.Add("requires:" + reqs[i]);
+                }
+                if (clonedEntries != null)
+                {
+                    var keys = new List<string>(clonedEntries.Keys);
+                    keys.Sort(StringComparer.Ordinal);
+                    for (int i = 0; i < keys.Count; i++)
+                    {
+                        string k = keys[i];
+                        if (k != "neighborhood" && k.Contains(oldSlug))
+                            rep.LeakedSlugPaths.Add("entry:" + k);
+                        var raw = clonedEntries[k];
+                        if (raw == null || !raw.IsObject || !raw["def"].IsObject) continue;
+                        var def = raw["def"];
+                        for (int fi = 0; fi < ScrubDefFields.Length; fi++)
+                        {
+                            string fld = ScrubDefFields[fi];
+                            if (def.ContainsKey(fld) && def[fld].Kind == JsonKind.String && def[fld].AsString(string.Empty).Contains(oldSlug))
+                                rep.LeakedSlugPaths.Add($"def:{k}.{fld}");
+                        }
+                    }
+                }
+            }
+
+            var rollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(
+                new List<StagedContentFile>
+                {
+                    new StagedContentFile
+                    {
+                        Id = targetId,
+                        RepoPath = targetRepoPath,
+                        CurrentDoc = clonedDoc,
+                    },
+                },
+                catalog);
+            var row = rollup.Rows.Count > 0 ? rollup.Rows[0] : null;
+            rep.Rollup = rollup;
+            rep.Domain = row != null ? row.Domain : "unsupported";
+            rep.QualityScore = rollup.OverallScore;
+            rep.QualityGrade = rollup.OverallGrade;
+            rep.QualityErrorCount = rollup.TotalErrors;
+            rep.QualityWarningCount = rollup.TotalWarnings;
+            rep.QualityAutoFixableCount = rollup.TotalAutoFixable;
+
+            if (packIdCollision)
+            {
+                rep.Findings.Add(new StudioCloneVerificationFinding
+                {
+                    Severity = "error",
+                    Code = "CLONE_PACK_ID_COLLISION",
+                    Target = targetId,
+                    AutoFixable = false,
+                    Message = $"Target pack '{targetId}' ({targetRepoPath}) already exists in catalog or workspace.",
+                });
+            }
+            for (int i = 0; i < rep.CollidingEntryIds.Count; i++)
+            {
+                string cid = rep.CollidingEntryIds[i];
+                rep.Findings.Add(new StudioCloneVerificationFinding
+                {
+                    Severity = "error",
+                    Code = "CLONE_ENTRY_ID_COLLISION",
+                    Target = cid,
+                    AutoFixable = true,
+                    Message = $"Cloned entry '{cid}' collides with source pack '{originalId}'.",
+                });
+            }
+            for (int i = 0; i < rep.LeakedSlugPaths.Count; i++)
+            {
+                string lp = rep.LeakedSlugPaths[i];
+                rep.Findings.Add(new StudioCloneVerificationFinding
+                {
+                    Severity = "warning",
+                    Code = "CLONE_OLD_SLUG_LEAK",
+                    Target = lp,
+                    AutoFixable = true,
+                    Message = $"Cloned pack still references source slug '{oldSlug}' at {lp}.",
+                });
+            }
+            if (rep.QualityErrorCount > 0)
+            {
+                rep.Findings.Add(new StudioCloneVerificationFinding
+                {
+                    Severity = "error",
+                    Code = "CLONE_QUALITY_ERROR",
+                    Target = targetId,
+                    AutoFixable = rep.QualityAutoFixableCount > 0,
+                    Message = (row != null && !string.IsNullOrEmpty(row.NextAction))
+                        ? row.NextAction
+                        : $"Cloned {rep.Domain} pack has {rep.QualityErrorCount} quality error(s).",
+                });
+            }
+            else if (rep.QualityWarningCount > 0)
+            {
+                rep.Findings.Add(new StudioCloneVerificationFinding
+                {
+                    Severity = "warning",
+                    Code = "CLONE_QUALITY_WARNING",
+                    Target = targetId,
+                    AutoFixable = rep.QualityAutoFixableCount > 0,
+                    Message = (row != null && !string.IsNullOrEmpty(row.NextAction))
+                        ? row.NextAction
+                        : $"Cloned {rep.Domain} pack has {rep.QualityWarningCount} quality warning(s).",
+                });
+            }
+
+            rep.Findings.Sort((a, b) =>
+            {
+                int sev = (a.Severity == "error" ? 0 : 1).CompareTo(b.Severity == "error" ? 0 : 1);
+                if (sev != 0) return sev;
+                int c = string.CompareOrdinal(a.Code, b.Code);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.Target, b.Target);
+            });
+
+            int errs = 0, warns = 0, autoFix = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].Severity == "error") errs++; else warns++;
+                if (rep.Findings[i].AutoFixable) autoFix++;
+            }
+            rep.ErrorCount = errs;
+            rep.WarningCount = warns;
+            rep.AutoFixableCount = autoFix;
+
+            int rawIntegrity = rep.QualityScore
+                - (packIdCollision ? 40 : 0)
+                - Math.Min(30, rep.CollidingEntryIds.Count * 10)
+                - Math.Min(20, rep.LeakedSlugPaths.Count * 5);
+            int clamped = Math.Max(0, Math.Min(100, rawIntegrity));
+            rep.IntegrityScore = errs > 0 ? Math.Min(clamped, 74) : clamped;
+            rep.Grade = GradeForCloneScore(rep.IntegrityScore);
+            rep.ReadyToStage = errs == 0;
+            rep.Summary = $"Clone Grade {rep.Grade} {rep.IntegrityScore}% ({rep.Domain} · {errs} err · {warns} warn · {rep.LeakedSlugPaths.Count} slug leak(s) · {rep.CollidingEntryIds.Count} collision(s))";
+            return rep;
+        }
+
+        public static StudioVerifiedCloneResult CloneAndHealDocumentWithNewSlug(
+            JsonNode sourceDoc,
+            string originalId,
+            string originalRepoPath,
+            string rawNewSlug,
+            string rawNewLabel = "",
+            ContentStudioCatalog catalog = null,
+            IReadOnlyList<StagedContentFile> stagedFiles = null)
+        {
+            var baseClone = CloneDocumentWithNewSlug(sourceDoc, originalId, originalRepoPath, rawNewSlug, rawNewLabel);
+            var beforeVer = VerifyClonedPack(sourceDoc, originalId, originalRepoPath, baseClone, catalog, stagedFiles);
+
+            string oldSlug = beforeVer.OldSlug;
+            string newSlug = beforeVer.NewSlug;
+            var workingDoc = baseClone.Primary.Doc != null ? baseClone.Primary.Doc.Clone() : JsonNode.NewObject();
+            int scrubbedSlugLeaks = 0;
+            int remappedCollisions = 0;
+
+            if (oldSlug.Length >= 3 && !string.Equals(oldSlug, newSlug, StringComparison.Ordinal) &&
+                workingDoc.IsObject && workingDoc["entries"].IsObject)
+            {
+                var leakKeys = new List<string>();
+                foreach (var kv in workingDoc["entries"].AsObject())
+                    if (kv.Key != "neighborhood" && kv.Key.Contains(oldSlug)) leakKeys.Add(kv.Key);
+                leakKeys.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < leakKeys.Count; i++)
+                {
+                    string oldKey = leakKeys[i];
+                    if (!workingDoc["entries"].ContainsKey(oldKey)) continue;
+                    string nextKey = oldKey.Replace(oldSlug, newSlug);
+                    if (!string.Equals(nextKey, oldKey, StringComparison.Ordinal) && !workingDoc["entries"].ContainsKey(nextKey))
+                    {
+                        workingDoc = ReplaceStringPrefixDeep(workingDoc, oldKey, nextKey);
+                        scrubbedSlugLeaks++;
+                    }
+                }
+                if (workingDoc.IsObject && workingDoc["entries"].IsObject)
+                {
+                    var keys = new List<string>(workingDoc["entries"].AsObject().Keys);
+                    keys.Sort(StringComparer.Ordinal);
+                    for (int i = 0; i < keys.Count; i++)
+                    {
+                        var raw = workingDoc["entries"][keys[i]];
+                        if (raw == null || !raw.IsObject || !raw["def"].IsObject) continue;
+                        var def = raw["def"];
+                        for (int fi = 0; fi < ScrubDefFields.Length; fi++)
+                        {
+                            string fld = ScrubDefFields[fi];
+                            if (def.ContainsKey(fld) && def[fld].Kind == JsonKind.String)
+                            {
+                                string v = def[fld].AsString(string.Empty);
+                                if (v.Contains(oldSlug))
+                                {
+                                    def[fld] = JsonNode.FromString(v.Replace(oldSlug, newSlug));
+                                    scrubbedSlugLeaks++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            var sourceEntries = sourceDoc != null && sourceDoc.IsObject && sourceDoc["entries"].IsObject
+                ? sourceDoc["entries"].AsObject()
+                : null;
+            if (sourceEntries != null &&
+                !string.Equals(beforeVer.TargetId, originalId, StringComparison.Ordinal) &&
+                workingDoc.IsObject && workingDoc["entries"].IsObject)
+            {
+                var colliding = new List<string>();
+                foreach (var kv in workingDoc["entries"].AsObject())
+                    if (kv.Key != "neighborhood" && sourceEntries.ContainsKey(kv.Key)) colliding.Add(kv.Key);
+                colliding.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < colliding.Count; i++)
+                {
+                    string oldKey = colliding[i];
+                    if (!workingDoc["entries"].ContainsKey(oldKey)) continue;
+                    string nextKey = RemapCollidingEntryKey(oldKey, newSlug);
+                    if (!string.Equals(nextKey, oldKey, StringComparison.Ordinal) && !workingDoc["entries"].ContainsKey(nextKey))
+                    {
+                        workingDoc = ReplaceStringPrefixDeep(workingDoc, oldKey, nextKey);
+                        remappedCollisions++;
+                    }
+                }
+            }
+
+            var healRes = TacSimWorkspaceQualityRollupModel.HealStagedPacks(
+                new List<StagedContentFile>
+                {
+                    new StagedContentFile
+                    {
+                        Id = baseClone.Primary.Id,
+                        RepoPath = baseClone.Primary.RepoPath,
+                        CurrentDoc = workingDoc,
+                    },
+                },
+                catalog);
+            int domainHealActions = healRes.TotalActions;
+            var finalDoc = healRes.HealedFiles.Count > 0 ? healRes.HealedFiles[0].NextDoc : workingDoc;
+
+            int totalFixes = scrubbedSlugLeaks + remappedCollisions + domainHealActions;
+            baseClone.Primary.Doc = finalDoc;
+            var afterVer = VerifyClonedPack(sourceDoc, originalId, originalRepoPath, baseClone, catalog, stagedFiles);
+            string summary = totalFixes > 0
+                ? $"Cloned & healed {NormalizeContentRepoPath(originalRepoPath)} -> {baseClone.Primary.RepoPath} ({totalFixes} fix(es): {scrubbedSlugLeaks} slug leak, {remappedCollisions} collision, {domainHealActions} domain heal · Grade {beforeVer.Grade} {beforeVer.IntegrityScore}% -> Grade {afterVer.Grade} {afterVer.IntegrityScore}%)."
+                : $"Cloned & verified {NormalizeContentRepoPath(originalRepoPath)} -> {baseClone.Primary.RepoPath} (Grade {afterVer.Grade} {afterVer.IntegrityScore}%, 0 fixes needed).";
+            baseClone.Summary = summary;
+
+            return new StudioVerifiedCloneResult
+            {
+                Result = baseClone,
+                BeforeVerification = beforeVer,
+                AfterVerification = afterVer,
+                ScrubbedSlugLeaks = scrubbedSlugLeaks,
+                RemappedCollisions = remappedCollisions,
+                DomainHealActions = domainHealActions,
+                TotalFixes = totalFixes,
+                Summary = summary,
+            };
+        }
+    }
+
+    public sealed class StudioCloneVerificationFinding
+    {
+        public string Severity = "error";
+        public string Code = string.Empty;
+        public string Target = string.Empty;
+        public bool AutoFixable;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioCloneVerificationReport
+    {
+        public string SourceId = string.Empty;
+        public string TargetId = string.Empty;
+        public string TargetRepoPath = string.Empty;
+        public string OldSlug = string.Empty;
+        public string NewSlug = string.Empty;
+        public string Domain = "unsupported";
+        public bool PackIdCollision;
+        public readonly List<string> CollidingEntryIds = new List<string>();
+        public readonly List<string> LeakedSlugPaths = new List<string>();
+        public int QualityScore = 100;
+        public string QualityGrade = "A";
+        public int QualityErrorCount;
+        public int QualityWarningCount;
+        public int QualityAutoFixableCount;
+        public int ErrorCount;
+        public int WarningCount;
+        public int AutoFixableCount;
+        public int IntegrityScore = 100;
+        public string Grade = "A";
+        public bool ReadyToStage = true;
+        public readonly List<StudioCloneVerificationFinding> Findings = new List<StudioCloneVerificationFinding>();
+        public StudioWorkspaceQualityRollupReport Rollup = new StudioWorkspaceQualityRollupReport();
+        public string Summary = string.Empty;
+    }
+
+    public sealed class StudioVerifiedCloneResult
+    {
+        public WizardResult Result;
+        public StudioCloneVerificationReport BeforeVerification;
+        public StudioCloneVerificationReport AfterVerification;
+        public int ScrubbedSlugLeaks;
+        public int RemappedCollisions;
+        public int DomainHealActions;
+        public int TotalFixes;
+        public string Summary = string.Empty;
     }
 }

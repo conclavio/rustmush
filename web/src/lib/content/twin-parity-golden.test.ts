@@ -215,6 +215,11 @@ import {
   suggestPrMetadata,
 } from "./pr-readiness";
 import {
+  cloneAndHealDocumentWithNewSlug,
+  cloneDocumentWithNewSlug,
+  verifyClonedPack,
+} from "./pack-cloner";
+import {
   healPackReleaseGraph,
   planPackReleaseWaves,
 } from "./pack-dependency-dag";
@@ -9942,6 +9947,75 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       });
       const lccFix2 = executeLiveStudioOneClickFix(null, lccAfterStaged);
       expect(lccFix2.applied).toBe(lccSec.expectedFix2Applied);
+    }
+
+    // Pack Cloner Post-Clone Verification, Slug-Leak Scrubber & Auto-Heal (engine #109)
+    {
+      const pcvSec = FIXTURE.packClonerVerificationAndAutoHeal;
+      const pcvSt = cloneAndHealDocumentWithNewSlug(
+        pcvSec.srcStationDoc,
+        "neighborhood.ceres_dock",
+        "atlas/neighborhood.ceres_dock.json",
+        "pallas_dock",
+        "Pallas Dock",
+        null,
+        [],
+      );
+      expect(pcvSt.beforeVerification.grade).toBe(pcvSec.expectedStation.before.grade);
+      expect(pcvSt.beforeVerification.integrityScore).toBe(pcvSec.expectedStation.before.integrityScore);
+      expect(pcvSt.beforeVerification.collidingEntryIds).toEqual(pcvSec.expectedStation.before.collidingEntryIds);
+      expect(pcvSt.beforeVerification.leakedSlugPaths).toEqual(pcvSec.expectedStation.before.leakedSlugPaths);
+      expect(pcvSt.afterVerification.grade).toBe(pcvSec.expectedStation.after.grade);
+      expect(pcvSt.afterVerification.integrityScore).toBe(pcvSec.expectedStation.after.integrityScore);
+      expect(pcvSt.afterVerification.collidingEntryIds).toEqual(pcvSec.expectedStation.after.collidingEntryIds);
+      expect(pcvSt.afterVerification.leakedSlugPaths).toEqual(pcvSec.expectedStation.after.leakedSlugPaths);
+      expect(pcvSt.afterVerification.readyToStage).toBe(pcvSec.expectedStation.after.readyToStage);
+      expect(pcvSt.scrubbedSlugLeaks).toBe(pcvSec.expectedStation.scrubbedSlugLeaks);
+      expect(pcvSt.remappedCollisions).toBe(pcvSec.expectedStation.remappedCollisions);
+      expect(pcvSt.domainHealActions).toBe(pcvSec.expectedStation.domainHealActions);
+      expect(pcvSt.totalFixes).toBe(pcvSec.expectedStation.totalFixes);
+      expect(pcvSt.summary).toBe(pcvSec.expectedStation.summary);
+
+      const pcvReg = cloneAndHealDocumentWithNewSlug(
+        pcvSec.brokenRegionDoc,
+        "region.old_crater",
+        "atlas/region.old_crater.json",
+        "juno_crater",
+        "",
+        null,
+        [],
+      );
+      expect(pcvReg.beforeVerification.grade).toBe(pcvSec.expectedRegion.before.grade);
+      expect(pcvReg.beforeVerification.integrityScore).toBe(pcvSec.expectedRegion.before.integrityScore);
+      expect(pcvReg.afterVerification.grade).toBe(pcvSec.expectedRegion.after.grade);
+      expect(pcvReg.afterVerification.integrityScore).toBe(pcvSec.expectedRegion.after.integrityScore);
+      expect(pcvReg.afterVerification.readyToStage).toBe(pcvSec.expectedRegion.after.readyToStage);
+      expect(pcvReg.scrubbedSlugLeaks).toBe(pcvSec.expectedRegion.scrubbedSlugLeaks);
+      expect(pcvReg.remappedCollisions).toBe(pcvSec.expectedRegion.remappedCollisions);
+      expect(pcvReg.domainHealActions).toBe(pcvSec.expectedRegion.domainHealActions);
+      expect(pcvReg.totalFixes).toBe(pcvSec.expectedRegion.totalFixes);
+      expect(pcvReg.summary).toBe(pcvSec.expectedRegion.summary);
+
+      const pcvColDraft = cloneDocumentWithNewSlug(
+        pcvSec.brokenRegionDoc,
+        "region.old_crater",
+        "atlas/region.old_crater.json",
+        "juno_crater",
+        "Juno Crater",
+      );
+      const pcvColVer = verifyClonedPack(
+        pcvSec.brokenRegionDoc,
+        "region.old_crater",
+        "atlas/region.old_crater.json",
+        pcvColDraft,
+        null,
+        [{ id: "region.juno_crater", repoPath: "atlas/region.juno_crater.json" }],
+      );
+      expect(pcvColVer.packIdCollision).toBe(pcvSec.expectedCollision.packIdCollision);
+      expect(pcvColVer.readyToStage).toBe(pcvSec.expectedCollision.readyToStage);
+      expect(pcvColVer.grade).toBe(pcvSec.expectedCollision.grade);
+      expect(pcvColVer.integrityScore).toBe(pcvSec.expectedCollision.integrityScore);
+      expect(pcvColVer.summary).toBe(pcvSec.expectedCollision.summary);
     }
   });
 });

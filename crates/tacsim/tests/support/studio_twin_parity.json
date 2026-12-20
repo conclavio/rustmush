@@ -7572,5 +7572,576 @@
       "summary": "Command Center fixed 3 file(s) (9 domain heal + 1 cross-pack sync): Grade C 69% -> Grade A 100%."
     },
     "expectedFix2Applied": false
+  },
+  "packClonerVerificationAndAutoHeal": {
+    "srcStationDoc": {
+      "manifest": {
+        "id": "neighborhood.ceres_dock",
+        "version": 1,
+        "kind": "neighborhood",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "requires": [
+          {
+            "id": "region.ceres_freeport",
+            "version": 1
+          }
+        ]
+      },
+      "entries": {
+        "neighborhood": {
+          "kind": "neighborhood",
+          "def": {
+            "name": "Ceres Dock",
+            "locality": "locality.ceres_freeport",
+            "region": "region.ceres_freeport",
+            "setting": "station",
+            "representation": "authored",
+            "resolution_cm": 100,
+            "footprint": [
+              [
+                90,
+                90
+              ],
+              [
+                215,
+                90
+              ],
+              [
+                215,
+                135
+              ],
+              [
+                90,
+                135
+              ]
+            ],
+            "hydration": {
+              "enabled": false,
+              "max_player_sites": 0
+            },
+            "room_budget": {
+              "target": 5,
+              "maximum": 9
+            }
+          }
+        },
+        "site.main": {
+          "kind": "site",
+          "def": {
+            "name": "Ceres Dock",
+            "site_kind": "site.transit",
+            "footprint": [
+              [
+                90,
+                90
+              ],
+              [
+                215,
+                90
+              ],
+              [
+                215,
+                135
+              ],
+              [
+                90,
+                135
+              ]
+            ]
+          }
+        },
+        "structure.ceres_dock_hub": {
+          "kind": "structure",
+          "def": {
+            "site": "site.main",
+            "footprint": [
+              [
+                90,
+                90
+              ],
+              [
+                215,
+                90
+              ],
+              [
+                215,
+                135
+              ],
+              [
+                90,
+                135
+              ]
+            ],
+            "floors": [
+              {
+                "index": 0,
+                "name": "Docking Concourse",
+                "z_offset_m": 0,
+                "height_m": 4.5
+              },
+              {
+                "index": 1,
+                "name": "Public Exchange Deck",
+                "z_offset_m": 5,
+                "height_m": 4.5
+              }
+            ]
+          }
+        },
+        "room.ceres_dock_berth": {
+          "kind": "room",
+          "def": {
+            "name": "Ceres Dock Berth",
+            "kind": "circulation",
+            "site": "site.main",
+            "access": "public",
+            "surface": {
+              "floor": [
+                "structure.ceres_dock_hub",
+                0
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  100,
+                  100
+                ],
+                [
+                  135,
+                  125
+                ]
+              ]
+            },
+            "short_desc": "Ceres Dock Berth aboard Ceres Dock.",
+            "desc": "Ceres Dock Berth occupies Docking Concourse of Ceres Dock. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+            "details": {
+              "berth manifest": "Stamped cargo chits, seal indicators, and berth clearance slips posted beside the Ceres Dock lock."
+            },
+            "markers": [
+              "port.dock"
+            ]
+          }
+        },
+        "room.ceres_dock_concourse": {
+          "kind": "room",
+          "def": {
+            "name": "Ceres Dock Concourse",
+            "kind": "circulation",
+            "site": "site.main",
+            "access": "public",
+            "surface": {
+              "floor": [
+                "structure.ceres_dock_hub",
+                0
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  135,
+                  100
+                ],
+                [
+                  170,
+                  125
+                ]
+              ]
+            },
+            "short_desc": "Ceres Dock Concourse aboard Ceres Dock.",
+            "desc": "Ceres Dock Concourse occupies Docking Concourse of Ceres Dock. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+            "details": {
+              "status board": "Backlit transit schedule and corridor arrival board bolted along the central bulkhead of Ceres Dock."
+            }
+          }
+        },
+        "exit.ceres_dock_berth_to_concourse": {
+          "kind": "exit",
+          "def": {
+            "from": "room.ceres_dock_berth",
+            "to": "room.ceres_dock_concourse",
+            "names": [
+              "East <E>;e;east",
+              "West <W>;w;west"
+            ],
+            "portal": {
+              "mode": "door"
+            }
+          }
+        },
+        "room.ceres_dock_exchange": {
+          "kind": "room",
+          "def": {
+            "name": "Ceres Dock Storefront",
+            "kind": "indoor",
+            "site": "site.main",
+            "access": "public",
+            "surface": {
+              "floor": [
+                "structure.ceres_dock_hub",
+                0
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  170,
+                  100
+                ],
+                [
+                  205,
+                  125
+                ]
+              ]
+            },
+            "short_desc": "Ceres Dock Storefront aboard Ceres Dock.",
+            "desc": "Ceres Dock Storefront occupies Docking Concourse of Ceres Dock. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+            "details": {
+              "trade counter": "Brass-edged ledger counter and spot commodity ticker serving active brokers at Ceres Dock."
+            }
+          }
+        },
+        "exit.ceres_dock_concourse_to_exchange": {
+          "kind": "exit",
+          "def": {
+            "from": "room.ceres_dock_concourse",
+            "to": "room.ceres_dock_exchange",
+            "names": [
+              "East <E>;e;east",
+              "West <W>;w;west"
+            ],
+            "portal": {
+              "mode": "door"
+            }
+          }
+        },
+        "room.ceres_dock_gallery": {
+          "kind": "room",
+          "def": {
+            "name": "Upper Gallery",
+            "kind": "circulation",
+            "site": "site.main",
+            "access": "public",
+            "surface": {
+              "floor": [
+                "structure.ceres_dock_hub",
+                1
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  135,
+                  100
+                ],
+                [
+                  170,
+                  125
+                ]
+              ]
+            },
+            "short_desc": "Upper Gallery aboard Ceres Dock.",
+            "desc": "Upper Gallery occupies Public Exchange Deck of Ceres Dock. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+            "details": {
+              "deck directory": "Riveted wayfinding plaque listing upper-deck corridors, lift shafts, and emergency bulkhead seals for Ceres Dock."
+            }
+          }
+        },
+        "room.ceres_dock_registry": {
+          "kind": "room",
+          "def": {
+            "name": "Registry & Dispatch",
+            "kind": "indoor",
+            "site": "site.main",
+            "access": "public",
+            "surface": {
+              "floor": [
+                "structure.ceres_dock_hub",
+                1
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  170,
+                  100
+                ],
+                [
+                  205,
+                  125
+                ]
+              ]
+            },
+            "short_desc": "Registry & Dispatch aboard Ceres Dock.",
+            "desc": "Registry & Dispatch occupies Public Exchange Deck of Ceres Dock. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+            "details": {
+              "registry terminal": "Sealed charter printer and customs clearance ledger bolted to the Ceres Dock dispatch counter."
+            }
+          }
+        },
+        "exit.ceres_dock_gallery_to_registry": {
+          "kind": "exit",
+          "def": {
+            "from": "room.ceres_dock_gallery",
+            "to": "room.ceres_dock_registry",
+            "names": [
+              "East <E>;e;east",
+              "West <W>;w;west"
+            ],
+            "portal": {
+              "mode": "door"
+            }
+          }
+        },
+        "exit.lift_0_to_1": {
+          "kind": "exit",
+          "def": {
+            "from": "room.ceres_dock_concourse",
+            "to": "room.ceres_dock_gallery",
+            "names": [
+              "Upper Deck <U>;u;up;lift",
+              "Lower Deck <D>;d;down;lift"
+            ],
+            "portal": {
+              "mode": "lift",
+              "dz_m": 5,
+              "at": [
+                [
+                  152.5,
+                  112.5,
+                  0
+                ],
+                [
+                  152.5,
+                  112.5,
+                  5
+                ]
+              ]
+            }
+          }
+        },
+        "item.ceres_dock_manifold": {
+          "kind": "item",
+          "def": {
+            "name": "Ceres Dock Exchange Manifold",
+            "room": "room.ceres_dock_exchange",
+            "desc": "Public trade terminal and manifest printer serving Ceres Dock."
+          }
+        }
+      }
+    },
+    "brokenRegionDoc": {
+      "manifest": {
+        "id": "region.old_crater",
+        "kind": "atlas_region",
+        "version": 1,
+        "requires": []
+      },
+      "entries": {
+        "region.old_crater": {
+          "kind": "region",
+          "def": {
+            "name": "",
+            "kind": "surface",
+            "body": "old_crater",
+            "extent": [
+              [
+                0,
+                0
+              ],
+              [
+                400,
+                400
+              ]
+            ],
+            "ground_resolution_cm": 1000,
+            "background": {
+              "surface": "regolith",
+              "mix": [],
+              "relief_cm": 0,
+              "relief_period_cm": 1000,
+              "seed": 2350
+            },
+            "theme": {
+              "name": "",
+              "banned": [],
+              "pov_rules": ""
+            }
+          }
+        },
+        "locality.base_pad": {
+          "kind": "locality",
+          "def": {
+            "name": "Base Pad",
+            "kind": "port",
+            "region": "region.old_crater",
+            "footprint": [
+              [
+                10,
+                10
+              ],
+              [
+                80,
+                10
+              ],
+              [
+                80,
+                80
+              ],
+              [
+                10,
+                80
+              ]
+            ]
+          }
+        }
+      }
+    },
+    "expectedStation": {
+      "before": {
+        "sourceId": "neighborhood.ceres_dock",
+        "targetId": "neighborhood.pallas_dock",
+        "targetRepoPath": "atlas/neighborhood.pallas_dock.json",
+        "oldSlug": "ceres_dock",
+        "newSlug": "pallas_dock",
+        "domain": "station",
+        "packIdCollision": false,
+        "collidingEntryIds": [
+          "exit.ceres_dock_berth_to_concourse",
+          "exit.ceres_dock_concourse_to_exchange",
+          "exit.ceres_dock_gallery_to_registry",
+          "exit.lift_0_to_1",
+          "item.ceres_dock_manifold",
+          "room.ceres_dock_berth",
+          "room.ceres_dock_concourse",
+          "room.ceres_dock_exchange",
+          "room.ceres_dock_gallery",
+          "room.ceres_dock_registry",
+          "site.main",
+          "structure.ceres_dock_hub"
+        ],
+        "leakedSlugPaths": [
+          "entry:exit.ceres_dock_berth_to_concourse",
+          "entry:exit.ceres_dock_concourse_to_exchange",
+          "entry:exit.ceres_dock_gallery_to_registry",
+          "entry:item.ceres_dock_manifold",
+          "entry:room.ceres_dock_berth",
+          "entry:room.ceres_dock_concourse",
+          "entry:room.ceres_dock_exchange",
+          "entry:room.ceres_dock_gallery",
+          "entry:room.ceres_dock_registry",
+          "entry:structure.ceres_dock_hub"
+        ],
+        "qualityScore": 100,
+        "qualityGrade": "A",
+        "errorCount": 12,
+        "warningCount": 10,
+        "autoFixableCount": 22,
+        "integrityScore": 50,
+        "grade": "D",
+        "readyToStage": false,
+        "summary": "Clone Grade D 50% (station · 12 err · 10 warn · 10 slug leak(s) · 12 collision(s))"
+      },
+      "after": {
+        "sourceId": "neighborhood.ceres_dock",
+        "targetId": "neighborhood.pallas_dock",
+        "targetRepoPath": "atlas/neighborhood.pallas_dock.json",
+        "oldSlug": "ceres_dock",
+        "newSlug": "pallas_dock",
+        "domain": "station",
+        "packIdCollision": false,
+        "collidingEntryIds": [],
+        "leakedSlugPaths": [],
+        "qualityScore": 100,
+        "qualityGrade": "A",
+        "errorCount": 0,
+        "warningCount": 0,
+        "autoFixableCount": 0,
+        "integrityScore": 100,
+        "grade": "A",
+        "readyToStage": true,
+        "summary": "Clone Grade A 100% (station · 0 err · 0 warn · 0 slug leak(s) · 0 collision(s))"
+      },
+      "scrubbedSlugLeaks": 10,
+      "remappedCollisions": 2,
+      "domainHealActions": 0,
+      "totalFixes": 12,
+      "summary": "Cloned & healed atlas/neighborhood.ceres_dock.json -> atlas/neighborhood.pallas_dock.json (12 fix(es): 10 slug leak, 2 collision, 0 domain heal · Grade D 50% -> Grade A 100%)."
+    },
+    "expectedRegion": {
+      "before": {
+        "sourceId": "region.old_crater",
+        "targetId": "region.juno_crater",
+        "targetRepoPath": "atlas/region.juno_crater.json",
+        "oldSlug": "old_crater",
+        "newSlug": "juno_crater",
+        "domain": "region",
+        "packIdCollision": false,
+        "collidingEntryIds": [
+          "locality.base_pad"
+        ],
+        "leakedSlugPaths": [
+          "def:region.juno_crater.body"
+        ],
+        "qualityScore": 72,
+        "qualityGrade": "C",
+        "errorCount": 2,
+        "warningCount": 1,
+        "autoFixableCount": 3,
+        "integrityScore": 57,
+        "grade": "D",
+        "readyToStage": false,
+        "summary": "Clone Grade D 57% (region · 2 err · 1 warn · 1 slug leak(s) · 1 collision(s))"
+      },
+      "after": {
+        "sourceId": "region.old_crater",
+        "targetId": "region.juno_crater",
+        "targetRepoPath": "atlas/region.juno_crater.json",
+        "oldSlug": "old_crater",
+        "newSlug": "juno_crater",
+        "domain": "region",
+        "packIdCollision": false,
+        "collidingEntryIds": [],
+        "leakedSlugPaths": [],
+        "qualityScore": 100,
+        "qualityGrade": "A",
+        "errorCount": 0,
+        "warningCount": 0,
+        "autoFixableCount": 0,
+        "integrityScore": 100,
+        "grade": "A",
+        "readyToStage": true,
+        "summary": "Clone Grade A 100% (region · 0 err · 0 warn · 0 slug leak(s) · 0 collision(s))"
+      },
+      "scrubbedSlugLeaks": 1,
+      "remappedCollisions": 1,
+      "domainHealActions": 2,
+      "totalFixes": 4,
+      "summary": "Cloned & healed atlas/region.old_crater.json -> atlas/region.juno_crater.json (4 fix(es): 1 slug leak, 1 collision, 2 domain heal · Grade D 57% -> Grade A 100%)."
+    },
+    "expectedCollision": {
+      "sourceId": "region.old_crater",
+      "targetId": "region.juno_crater",
+      "targetRepoPath": "atlas/region.juno_crater.json",
+      "oldSlug": "old_crater",
+      "newSlug": "juno_crater",
+      "domain": "region",
+      "packIdCollision": true,
+      "collidingEntryIds": [
+        "locality.base_pad"
+      ],
+      "leakedSlugPaths": [
+        "def:region.juno_crater.body"
+      ],
+      "qualityScore": 92,
+      "qualityGrade": "A",
+      "errorCount": 2,
+      "warningCount": 2,
+      "autoFixableCount": 3,
+      "integrityScore": 37,
+      "grade": "F",
+      "readyToStage": false,
+      "summary": "Clone Grade F 37% (region · 2 err · 2 warn · 1 slug leak(s) · 1 collision(s))"
+    }
   }
 }
