@@ -20,6 +20,7 @@ import {
   creditsToMinorInt,
   ESCORT_FIELD_SITES,
   evaluateAndRankJobBoardCards,
+  evaluateCoopDrydockReadiness,
   foldTreasuryGovernanceLines,
   foldFleetCustodyLines,
   formatAssetAssignCommand,
@@ -194,11 +195,13 @@ import {
   analyzeRefiningMargins,
   buildActiveContractPortfolioAdvisor,
   buildBayTriagePlan,
+  buildCarrierJourneyAdvisor,
   buildCoreUpgradePlanner,
   buildCrewPayrollBurnAdvisor,
   buildFieldRepairBalePlanner,
   buildFleetBayReadinessAdvisor,
   buildHistoryPriceSignalAdvisor,
+  buildHullVariantRefitAdvisor,
   buildMindLicenseEconomicsAdvisor,
   buildMiningRigCyclePlanner,
   buildPersonalOrderBookAdvisor,
@@ -4163,5 +4166,65 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wrkPlan.inspectDestPoolCommand).toBe("@inv/show 501");
     expect(wrkPlan.topWreckListLotsCommand).toBe("@inv/lots 810");
     expect(wrkPlan.refreshWrecksCommand).toBe("@salvage/status");
+  });
+
+  it("Wave PG: evaluates Dray <-> Prospector variant refit gates/ROI and carrier journey departure preflight", () => {
+    const drydock = evaluateCoopDrydockReadiness({
+      hullClass: "dray",
+      hullUnit: "tacsim.unit.dray",
+      hullDocked: true,
+      voyageUnderWay: false,
+      cargoKg: 0,
+      provisionsCrewDays: 0,
+      bayReport: null,
+    });
+    const mockMining = {
+      bestOreGood: "strategic_ore",
+      bestOreLabel: "Strategic Ore",
+      bestFullHoldRevenueMinor: 3_000_000, // 30,000cr mining hold
+      totalStowedOreValueMinor: 0,
+      claimsUrgency: { totalClaims: 0, renewalReadyCount: 0, workFloorRemainingTonnes: 0, topClaimSite: null, topClaimBlock: null, topClaimWorkedPct: 0, topClaimPlotCommand: null, topClaimRenewCommand: null },
+      ores: [],
+      refreshClaimsCommand: "+claim/list",
+    };
+    const refitPlan = buildHullVariantRefitAdvisor(drydock, mockMining, [], "#77");
+    expect(refitPlan.currentVariant).toBe("standard");
+    expect(refitPlan.allDrydockChecksGreen).toBe(true);
+    expect(refitPlan.recommendedVariant).toBe("prospector");
+    expect(refitPlan.canRefitProspector).toBe(true);
+    expect(refitPlan.refitProspectorCommand).toBe("+coop/refit prospector");
+    expect(refitPlan.refitStandardCommand).toBeNull();
+
+    const journeyDesk = parseJourneyAndMindWorkshopLines([
+      "Planned journey #44 for Phoenix on route `ceres_stickney` — planned, leg 0/2.",
+      "leg 1 -> Kirkwood (1800s, IC 10000)",
+      "leg 2 -> Stickney (2400s, IC 12400)",
+      "Nothing was written. @journey/depart #44=ceres_stickney commits it.",
+    ]);
+    const readyPreflight = buildVoyagePreflightChecklist(
+      { venueId: "ceres", stowage: { propellantKg: 80_000, provisionsCrewDays: 120 } },
+      "stickney",
+      null,
+      1,
+      true,
+      "#77",
+    );
+    const jReady = buildCarrierJourneyAdvisor(journeyDesk, readyPreflight);
+    expect(jReady.hasPlannedJourney).toBe(true);
+    expect(jReady.remainingLegs).toBe(2);
+    expect(jReady.remainingTransitSeconds).toBe(4200);
+    expect(jReady.status).toBe("planned_ready");
+    expect(jReady.commitDepartCommand).toBe("@journey/depart #44=ceres_stickney");
+
+    const shortPreflight = buildVoyagePreflightChecklist(
+      { venueId: "ceres", stowage: { propellantKg: 5_000, provisionsCrewDays: 5 } },
+      "stickney",
+      null,
+      1,
+      true,
+      "#77",
+    );
+    const jWarn = buildCarrierJourneyAdvisor(journeyDesk, shortPreflight);
+    expect(jWarn.status).toBe("planned_preflight_warn");
   });
 });

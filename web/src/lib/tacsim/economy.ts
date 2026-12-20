@@ -19063,3 +19063,195 @@ export function buildWreckRecoveryLogisticsAdvisor(
     sites,
   };
 }
+
+// ── Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor ──
+
+export type HullVariantRefitRecommendation = "prospector" | "standard" | "keep";
+
+export interface HullVariantRefitAdvisorPlan {
+  hullRef: string;
+  currentVariant: CoopDrydockReadiness["currentVariant"];
+  allDrydockChecksGreen: boolean;
+  passedCheckCount: number;
+  totalCheckCount: number;
+  failedCheckLabels: string[];
+  bestMiningHoldRevenueMinor: number;
+  bestFreightLoopNetMinor: number;
+  recommendedVariant: HullVariantRefitRecommendation;
+  recommendationLabel: string;
+  advisoryNote: string;
+  canRefitProspector: boolean;
+  canRefitStandard: boolean;
+  refitProspectorCommand: string | null;
+  refitStandardCommand: string | null;
+  inspectBayCommand: string;
+}
+
+export function buildHullVariantRefitAdvisor(
+  drydock: CoopDrydockReadiness | null | undefined,
+  miningYield?: MiningYieldAdvisorPlan | null,
+  circuits?: readonly RoundTripCircuitRow[] | null,
+  fallbackHullRef = "ship",
+): HullVariantRefitAdvisorPlan {
+  const hullRef = (fallbackHullRef ?? "").trim() || "ship";
+  const currentVariant = drydock?.currentVariant ?? "unknown";
+  const checks = drydock?.checks ?? [];
+  const failedCheckLabels = checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.detail}`);
+  const passedCheckCount = checks.length - failedCheckLabels.length;
+  const allDrydockChecksGreen = Boolean(drydock?.allChecksGreen);
+
+  const bestMiningHoldRevenueMinor = Math.max(0, Math.trunc(miningYield?.bestFullHoldRevenueMinor ?? 0));
+  let bestFreightLoopNetMinor = 0;
+  for (const c of circuits ?? []) {
+    if (c.netTakeHomeMinor > bestFreightLoopNetMinor) bestFreightLoopNetMinor = c.netTakeHomeMinor;
+  }
+
+  let recommendedVariant: HullVariantRefitRecommendation = "keep";
+  let recommendationLabel = "Keep Current Hull";
+  if (currentVariant === "standard" || currentVariant === "prospector" || currentVariant === "unknown") {
+    if (bestMiningHoldRevenueMinor > bestFreightLoopNetMinor && bestMiningHoldRevenueMinor > 0) {
+      recommendedVariant = "prospector";
+      recommendationLabel =
+        currentVariant === "prospector" ? "Optimal: Prospector" : "Switch to Prospector";
+    } else if (bestFreightLoopNetMinor > 0) {
+      recommendedVariant = "standard";
+      recommendationLabel =
+        currentVariant === "standard" ? "Optimal: Standard Dray" : "Switch to Standard Dray";
+    }
+  } else {
+    recommendationLabel = "Non-Dray Hull";
+  }
+
+  const canRefitProspector = Boolean(drydock?.canRefitProspector);
+  const canRefitStandard = Boolean(drydock?.canRefitStandard);
+
+  let advisoryNote =
+    failedCheckLabels.length > 0
+      ? `Drydock blocked (${failedCheckLabels.length} gate(s)): ${failedCheckLabels[0]}.`
+      : `All ${checks.length} drydock gates green — ready for permanent Dray / Dray-P re-dressing.`;
+  if (currentVariant === "other") {
+    advisoryNote = "Co-op drydock re-dressing applies to Dray and Prospector Dray hulls.";
+  }
+
+  return {
+    hullRef,
+    currentVariant,
+    allDrydockChecksGreen,
+    passedCheckCount,
+    totalCheckCount: checks.length,
+    failedCheckLabels,
+    bestMiningHoldRevenueMinor,
+    bestFreightLoopNetMinor,
+    recommendedVariant,
+    recommendationLabel,
+    advisoryNote,
+    canRefitProspector,
+    canRefitStandard,
+    refitProspectorCommand: canRefitProspector ? "+coop/refit prospector" : null,
+    refitStandardCommand: canRefitStandard ? "+coop/refit standard" : null,
+    inspectBayCommand: `+bay ${hullRef}`,
+  };
+}
+
+export type CarrierJourneyReadinessStatus =
+  | "anomaly"
+  | "planned_preflight_warn"
+  | "planned_ready"
+  | "en_route"
+  | "idle";
+
+export interface CarrierJourneyAdvisorPlan {
+  activeJourneyCount: number;
+  hasPlannedJourney: boolean;
+  hasAnomaly: boolean;
+  anomalyText: string | null;
+  currentCarrier: string | null;
+  routeId: string | null;
+  destination: string | null;
+  cursorLeg: number;
+  totalLegs: number;
+  remainingLegs: number;
+  remainingTransitSeconds: number;
+  preflightReady: boolean;
+  status: CarrierJourneyReadinessStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  refreshJourneysCommand: string;
+  showTopJourneyCommand: string | null;
+  commitDepartCommand: string | null;
+}
+
+export function buildCarrierJourneyAdvisor(
+  journeyDesk: ParsedJourneyAndMindWorkshopDesk | null | undefined,
+  preflight?: VoyagePreflightChecklist | null,
+): CarrierJourneyAdvisorPlan {
+  const journeys = journeyDesk?.journeys ?? [];
+  const detail = journeyDesk?.journeyDetail ?? null;
+  const preflightReady = !preflight || preflight.status === "ready";
+
+  const hasPlannedJourney = Boolean(detail?.isPlanned);
+  const anomalyText = detail?.anomaly?.trim() || null;
+  const hasAnomaly = Boolean(anomalyText);
+  const currentCarrier = detail?.carrier || journeys[0]?.carrier || null;
+  const routeId = detail?.routeId || journeys[0]?.routeId || null;
+  const destination = detail?.destination ?? null;
+  const cursorLeg = detail?.cursor ?? journeys[0]?.cursor ?? 0;
+  const totalLegs = detail?.totalLegs ?? journeys[0]?.totalLegs ?? 0;
+  const remainingLegs = Math.max(0, totalLegs - cursorLeg);
+
+  let remainingTransitSeconds = 0;
+  if (detail?.legs?.length) {
+    for (const leg of detail.legs) {
+      if (!leg.completed && leg.secs > 0) remainingTransitSeconds += leg.secs;
+    }
+  }
+
+  const commitDepartCommand = detail?.commitDepartCommand ?? null;
+  const showTopJourneyCommand =
+    journeys[0]?.showCommand || (currentCarrier ? `@journey/show ${currentCarrier}` : null);
+
+  let status: CarrierJourneyReadinessStatus = "idle";
+  let statusLabel = "No Active Journey";
+  let advisoryNote = "Run @journey to check carrier transit schedules or plot a multi-leg departure.";
+
+  if (hasAnomaly) {
+    status = "anomaly";
+    statusLabel = "Journey Anomaly";
+    advisoryNote = `Active journey anomaly reported: ${anomalyText}.`;
+  } else if (hasPlannedJourney && commitDepartCommand) {
+    if (!preflightReady) {
+      status = "planned_preflight_warn";
+      statusLabel = "Planned — Check Supplies";
+      advisoryNote = `Planned route ${routeId || ""} (${remainingLegs} leg(s)) ready to commit, but preflight flags: ${preflight?.statusLabel}.`;
+    } else {
+      status = "planned_ready";
+      statusLabel = "Planned — Ready to Depart";
+      advisoryNote = `Planned route ${routeId || ""} (${remainingLegs} leg(s), ~${Math.round(remainingTransitSeconds / 60)}m real) cleared for departure.`;
+    }
+  } else if (journeys.length > 0 || (detail && !detail.isPlanned)) {
+    status = "en_route";
+    statusLabel = `In Transit (${cursorLeg}/${totalLegs})`;
+    advisoryNote = `${currentCarrier || "Carrier"} on ${routeId || "route"} — ${remainingLegs} leg(s) remaining (~${Math.round(remainingTransitSeconds / 60)}m).`;
+  }
+
+  return {
+    activeJourneyCount: journeys.length,
+    hasPlannedJourney,
+    hasAnomaly,
+    anomalyText,
+    currentCarrier,
+    routeId,
+    destination,
+    cursorLeg,
+    totalLegs,
+    remainingLegs,
+    remainingTransitSeconds,
+    preflightReady,
+    status,
+    statusLabel,
+    advisoryNote,
+    refreshJourneysCommand: "@journey",
+    showTopJourneyCommand,
+    commitDepartCommand,
+  };
+}
