@@ -5460,6 +5460,129 @@ namespace TacSim.Tests
                 Assert.AreEqual(gwA.Int("autoFixableCountAfter", -1), gwAfter.AutoFixableCount);
                 Assert.AreEqual(gwA.Bool("secondRunChanged", true), TacSimGroundWeaponAuditModel.HealPack(gwHeal.Doc).Changed);
             }
+
+            // Space Fit Fleet Readiness Scorecard & 1-Click 6-Stage Pack Healer (engine #83)
+            {
+                var sfpSec = fx["spaceFitFleetReadinessAndPackHealer"];
+                void AssertSfpList(JsonNode arrNode, List<string> actual)
+                {
+                    var expected = arrNode.AsArray();
+                    Assert.IsNotNull(expected);
+                    Assert.AreEqual(expected.Count, actual.Count);
+                    for (int i = 0; i < expected.Count; i++)
+                        Assert.AreEqual(expected[i].AsString(), actual[i]);
+                }
+
+                var sfpUnits = new List<StudioUnitCatalogEntry>
+                {
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.dray", Label = "Dray-class bulk hauler", UnitClass = "hauler", IsShip = true },
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.corvette", Label = "Republic Customs corvette", UnitClass = "capital", IsShip = true },
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.frigate_mk1", Label = "Frontier Frigate Mk1", UnitClass = "capital", IsShip = true },
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.tycho_lifter", Label = "Tycho heavy lifter", UnitClass = "hauler", IsShip = true },
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank", Label = "Line tank", UnitClass = "armour", IsShip = false },
+                };
+
+                var sfpDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.space_fits"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
+                    ""entries"": {
+                        ""tacsim.space_fit.corvette"": {
+                            ""kind"": ""space_fit"",
+                            ""def"": {
+                                ""label"": ""Broken Corvette"",
+                                ""unit"": ""tacsim.unit.ghost_hull"",
+                                ""decoys"": 0,
+                                ""rcs"": {
+                                    ""trans_dv_mmps_per_frame"": 40,
+                                    ""attitude_rate_mdeg_s_per_frame"": 200,
+                                    ""roll_rate_mdeg_s_per_frame"": 240,
+                                    ""damp_trans_mmps_per_frame"": 4,
+                                    ""damp_attitude_mdeg_s_per_frame"": 100,
+                                    ""damp_roll_mdeg_s_per_frame"": 120
+                                },
+                                ""mounts"": [
+                                    { ""id"": ""laser_1"", ""mount"": ""tacsim.space_mount.old_beam"", ""modes"": [""offence"", ""defence""], ""mode"": ""offence"" },
+                                    { ""id"": ""torp_bow"", ""mount"": ""tacsim.space_mount.twin_tubes"", ""magazine"": 0 },
+                                    { ""id"": ""rail_spinal"", ""mount"": ""tacsim.space_mount.spinal_gun"", ""magazine"": 24 }
+                                ]
+                            }
+                        },
+                        ""tacsim.space_fit.dray"": {
+                            ""kind"": ""space_fit"",
+                            ""def"": {
+                                ""label"": ""Dray bulk hauler"",
+                                ""unit"": ""tacsim.unit.dray"",
+                                ""decoys"": 4,
+                                ""rcs"": {
+                                    ""trans_dv_mmps_per_frame"": 30,
+                                    ""attitude_rate_mdeg_s_per_frame"": 180,
+                                    ""roll_rate_mdeg_s_per_frame"": 240,
+                                    ""damp_trans_mmps_per_frame"": 15,
+                                    ""damp_attitude_mdeg_s_per_frame"": 90,
+                                    ""damp_roll_mdeg_s_per_frame"": 120
+                                },
+                                ""mounts"": [
+                                    { ""id"": ""pdc_dorsal"", ""mount"": ""tacsim.space_mount.legacy_pd"", ""magazine"": 2000 }
+                                ]
+                            }
+                        }
+                    }
+                }");
+
+                var sfpB = sfpSec["beforeHeal"];
+                var sfpBefore = TacSimSpaceFitAuditModel.AnalyzePackReadiness(sfpDoc, sfpUnits);
+                Assert.AreEqual(sfpB.Bool("isSpaceFitPack", false), sfpBefore.IsSpaceFitPack);
+                Assert.AreEqual(sfpB.Int("fitCount", -1), sfpBefore.FitCount);
+                Assert.AreEqual(sfpB.Int("warshipCount", -1), sfpBefore.WarshipCount);
+                Assert.AreEqual(sfpB.Int("haulerCount", -1), sfpBefore.HaulerCount);
+                Assert.AreEqual(sfpB.Int("unscreenedCount", -1), sfpBefore.UnscreenedCount);
+                AssertSfpList(sfpB["unscreenedFitIds"], sfpBefore.UnscreenedFitIds);
+                AssertSfpList(sfpB["unbalancedRcsFitIds"], sfpBefore.UnbalancedRcsFitIds);
+                Assert.AreEqual(sfpB.Int("unknownMountRefCount", -1), sfpBefore.UnknownMountRefCount);
+                AssertSfpList(sfpB["unknownMountFitIds"], sfpBefore.UnknownMountFitIds);
+                AssertSfpList(sfpB["unknownUnitRefFitIds"], sfpBefore.UnknownUnitRefFitIds);
+                Assert.AreEqual(sfpB.Bool("missingSpaceMountsRequire", false), sfpBefore.MissingSpaceMountsRequire);
+                Assert.AreEqual(sfpB.Int("eligibleShipUnitCount", -1), sfpBefore.EligibleShipUnitCount);
+                Assert.AreEqual(sfpB.Int("coveredShipUnitCount", -1), sfpBefore.CoveredShipUnitCount);
+                AssertSfpList(sfpB["uncoveredShipUnitIds"], sfpBefore.UncoveredShipUnitIds);
+                Assert.AreEqual(sfpB.Int("fleetCoveragePct", -1), sfpBefore.FleetCoveragePct);
+                Assert.AreEqual(sfpB.Int("totalErrors", -1), sfpBefore.TotalErrors);
+                Assert.AreEqual(sfpB.Int("totalWarnings", -1), sfpBefore.TotalWarnings);
+                Assert.AreEqual(sfpB.Int("autoFixableCount", -1), sfpBefore.AutoFixableCount);
+                Assert.AreEqual(sfpB.Int("readinessScore", -1), sfpBefore.ReadinessScore);
+                Assert.AreEqual(sfpB.Str("grade", ""), sfpBefore.Grade);
+                Assert.AreEqual(sfpB.Bool("readyForRelease", true), sfpBefore.ReadyForRelease);
+
+                var sfpA = sfpSec["afterHeal"];
+                var sfpHeal = TacSimSpaceFitAuditModel.HealPack(sfpDoc, sfpUnits);
+                Assert.AreEqual(sfpA.Bool("changed", false), sfpHeal.Changed);
+                Assert.AreEqual(sfpA.Int("repairedMountRefs", -1), sfpHeal.RepairedMountRefs);
+                Assert.AreEqual(sfpA.Int("repairedUnitRefs", -1), sfpHeal.RepairedUnitRefs);
+                Assert.AreEqual(sfpA.Int("repairedFitFields", -1), sfpHeal.RepairedFitFields);
+                Assert.AreEqual(sfpA.Int("screenedHulls", -1), sfpHeal.ScreenedHulls);
+                Assert.AreEqual(sfpA.Int("synthesizedFits", -1), sfpHeal.SynthesizedFits);
+                Assert.AreEqual(sfpA.Int("pinnedManifestRequires", -1), sfpHeal.PinnedManifestRequires);
+                Assert.AreEqual(sfpA.Int("totalActions", -1), sfpHeal.TotalActions);
+
+                var sfpCorvDef = sfpHeal.Doc["entries"]["tacsim.space_fit.corvette"]["def"];
+                Assert.AreEqual(sfpA.Str("corvetteUnitAfter", ""), sfpCorvDef.Str("unit", ""));
+                Assert.AreEqual(sfpA.Str("corvetteLaserModeAfter", ""), sfpCorvDef["mounts"][0].Str("mode", ""));
+                Assert.AreEqual(sfpA.Int("drayMountCountAfter", -1), sfpHeal.Doc["entries"]["tacsim.space_fit.dray"]["def"]["mounts"].AsArray().Count);
+                Assert.AreEqual(sfpA.Str("frigateLabelAfter", ""), sfpHeal.Doc["entries"]["tacsim.space_fit.frigate_mk1"]["def"].Str("label", ""));
+
+                var sfpAfter = TacSimSpaceFitAuditModel.AnalyzePackReadiness(sfpHeal.Doc, sfpUnits);
+                Assert.AreEqual(sfpA.Int("fitCountAfter", -1), sfpAfter.FitCount);
+                Assert.AreEqual(sfpA.Int("warshipCountAfter", -1), sfpAfter.WarshipCount);
+                Assert.AreEqual(sfpA.Int("haulerCountAfter", -1), sfpAfter.HaulerCount);
+                Assert.AreEqual(sfpA.Int("unscreenedCountAfter", -1), sfpAfter.UnscreenedCount);
+                Assert.AreEqual(sfpA.Int("fleetCoveragePctAfter", -1), sfpAfter.FleetCoveragePct);
+                Assert.AreEqual(sfpA.Int("totalErrorsAfter", -1), sfpAfter.TotalErrors);
+                Assert.AreEqual(sfpA.Int("totalWarningsAfter", -1), sfpAfter.TotalWarnings);
+                Assert.AreEqual(sfpA.Int("readinessScoreAfter", -1), sfpAfter.ReadinessScore);
+                Assert.AreEqual(sfpA.Str("gradeAfter", ""), sfpAfter.Grade);
+                Assert.AreEqual(sfpA.Bool("readyForReleaseAfter", false), sfpAfter.ReadyForRelease);
+                Assert.AreEqual(sfpA.Int("autoFixableCountAfter", -1), sfpAfter.AutoFixableCount);
+                Assert.AreEqual(sfpA.Bool("secondRunChanged", true), TacSimSpaceFitAuditModel.HealPack(sfpHeal.Doc, sfpUnits).Changed);
+            }
         }
     }
 }

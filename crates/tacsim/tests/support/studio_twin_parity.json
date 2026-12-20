@@ -3066,5 +3066,69 @@
       "autoFixableCountAfter": 0,
       "secondRunChanged": false
     }
+  },
+  "spaceFitFleetReadinessAndPackHealer": {
+    "beforeHeal": {
+      "isSpaceFitPack": true,
+      "fitCount": 2,
+      "warshipCount": 0,
+      "haulerCount": 0,
+      "unscreenedCount": 2,
+      "unscreenedFitIds": [
+        "tacsim.space_fit.corvette",
+        "tacsim.space_fit.dray"
+      ],
+      "unbalancedRcsFitIds": [
+        "tacsim.space_fit.corvette"
+      ],
+      "unknownMountRefCount": 2,
+      "unknownMountFitIds": [
+        "tacsim.space_fit.corvette",
+        "tacsim.space_fit.dray"
+      ],
+      "unknownUnitRefFitIds": [
+        "tacsim.space_fit.corvette"
+      ],
+      "missingSpaceMountsRequire": true,
+      "eligibleShipUnitCount": 3,
+      "coveredShipUnitCount": 1,
+      "uncoveredShipUnitIds": [
+        "tacsim.unit.corvette",
+        "tacsim.unit.frigate_mk1"
+      ],
+      "fleetCoveragePct": 33,
+      "totalErrors": 4,
+      "totalWarnings": 7,
+      "autoFixableCount": 11,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "afterHeal": {
+      "changed": true,
+      "repairedMountRefs": 2,
+      "repairedUnitRefs": 1,
+      "repairedFitFields": 3,
+      "screenedHulls": 2,
+      "synthesizedFits": 1,
+      "pinnedManifestRequires": 1,
+      "totalActions": 10,
+      "fitCountAfter": 3,
+      "warshipCountAfter": 1,
+      "haulerCountAfter": 2,
+      "unscreenedCountAfter": 0,
+      "fleetCoveragePctAfter": 100,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "corvetteUnitAfter": "tacsim.unit.corvette",
+      "corvetteLaserModeAfter": "defence",
+      "drayMountCountAfter": 2,
+      "frigateLabelAfter": "Frontier Frigate Mk1",
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "autoFixableCountAfter": 0,
+      "secondRunChanged": false
+    }
   }
 }

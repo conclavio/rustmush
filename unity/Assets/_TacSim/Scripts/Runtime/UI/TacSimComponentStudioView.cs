@@ -61,6 +61,7 @@ namespace TacSim.UI
         public int ShipyardStandardSlipways { get; private set; } = 2;
         public int ShipyardHeavySlipways { get; private set; } = 1;
         public StudioSpaceFitAuditReport LastSpaceFitAudit { get; private set; }
+        public TacSimSpaceFitAuditModel.StudioSpaceFitPackReadinessReport LastSpaceFitPackReadiness { get; private set; }
         public TacSimSpaceFitAuditModel.StudioSalvoInterceptionReport LastSalvoInterception { get; private set; }
         public int SalvoSimIncomingCount { get; private set; } = 2;
         public bool SalvoSimUseDecoy { get; private set; }
@@ -592,10 +593,12 @@ namespace TacSim.UI
                 int mCount = mounts != null ? mounts.Count : 0;
                 var fitAudit = TacSimSpaceFitAuditModel.Analyze(def);
                 LastSpaceFitAudit = fitAudit;
+                var packReadiness = TacSimSpaceFitAuditModel.AnalyzePackReadiness(_doc, _catalog?.Units);
+                LastSpaceFitPackReadiness = packReadiness;
                 var salvoSim = TacSimSpaceFitAuditModel.SimulateSalvoInterception(def, SalvoSimIncomingCount, SalvoSimUseDecoy);
                 LastSalvoInterception = salvoSim;
                 _telemetryText.text =
-                    $"Hull: {def.Str("unit", "unknown")}  |  Model: {def.Str("pixel_model", "none")}  |  Decoys: {def.Int("decoys", 0)}  |  Hardpoints: {mCount}\n" +
+                    $"Hull: {def.Str("unit", "unknown")}  |  Model: {def.Str("pixel_model", "none")}  |  Decoys: {def.Int("decoys", 0)}  |  Hardpoints: {mCount}  |  Fleet Readiness: Grade {packReadiness.Grade} ({packReadiness.ReadinessScore}%) ({packReadiness.FleetCoveragePct}% cov)\n" +
                     $"Screen: {fitAudit.ScreenRating} ({fitAudit.ScreenCapacity:0.#} torp/salvo)  |  RCS Damp: {fitAudit.TransDampPct}%/{fitAudit.AttitudeDampPct}%/{fitAudit.RollDampPct}%  |  Readiness {fitAudit.ReadinessScore}%  |  Salvo ({salvoSim.IncomingTorpedoes}t): {salvoSim.Leakers} leaker(s) ({salvoSim.Verdict})";
                 _chartTitleText.text = "SPACE FIT HARDPOINT LOADOUT";
                 if (mounts != null)
@@ -607,7 +610,9 @@ namespace TacSim.UI
                         bars.Add((m.Str("id", $"m{i}"), 0.75f, $"{m.Str("mount", string.Empty)} ({mag})", new Color(0.32f, 0.68f, 0.88f)));
                     }
                 }
-                _detailText.text = def.Str("note", "Add hardpoints or tune decoy countermeasures below.");
+                _detailText.text = !string.IsNullOrEmpty(packReadiness.NextPriorityAction)
+                    ? $"{packReadiness.NextPriorityAction} | {def.Str("note", string.Empty)}"
+                    : def.Str("note", "Add hardpoints or tune decoy countermeasures below.");
                 SetActionLabels("Add PD", "Add Laser", "Decoys +2", "Decoys -1");
             }
             else if (kind == "recipe")
@@ -1747,6 +1752,14 @@ namespace TacSim.UI
             var next = TacSimSpaceFitAuditModel.RepairSpaceFit(_doc, _entryId, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Healed {fixedCount} space fit issue(s) on {_entryId}.");
             return fixedCount;
+        }
+
+        public TacSimSpaceFitAuditModel.StudioSpaceFitPackHealResult TriggerHealSpaceFitPack()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
+            var res = TacSimSpaceFitAuditModel.HealPack(_doc, _catalog?.Units);
+            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
+            return res;
         }
 
         public void TriggerNormalizeGroundWeaponBounds()

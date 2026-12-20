@@ -1,10 +1,16 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   analyzeSpaceFit,
+  analyzeSpaceFitPackReadiness,
   balanceSpaceFitRcsDamping,
   flipDualModeLaserPosture,
+  healSpaceFitPack,
+  isSpaceFitEligibleShipUnit,
   repairSpaceFit,
+  type SpaceFitUnitRef,
 } from "./space-fit-audit";
 
 const SAMPLE_SPACE_FITS: JsonValue = {
@@ -149,5 +155,94 @@ describe("space-fit-audit", () => {
     expect(rep.rcsBalanced).toBe(true);
     expect(rep.findings).toEqual([]);
     expect(rep.readinessScore).toBe(100);
+  });
+
+  it("scores the real shipped space/fits.json at 100% Grade A against shipped ship units", () => {
+    const shippedPath = path.resolve(
+      __dirname,
+      "../../../../crates/tacsim/content/space/fits.json",
+    );
+    const shippedDoc = JSON.parse(readFileSync(shippedPath, "utf-8")) as JsonValue;
+    const shippedUnits: SpaceFitUnitRef[] = [
+      { unit_id: "tacsim.unit.dray", label: "Dray-class bulk hauler", class: "hauler", is_ship: true },
+      { unit_id: "tacsim.unit.dray_p", label: "Dray-P prospecting hauler", class: "hauler", is_ship: true },
+      { unit_id: "tacsim.unit.corvette", label: "Corvette-class customs patrol cutter", class: "capital", is_ship: true },
+      { unit_id: "tacsim.unit.raider_heavy", label: "Belt raider", class: "capital", is_ship: true },
+      { unit_id: "tacsim.unit.halcyon", label: "Halcyon-class relief cruiser", class: "capital", is_ship: true },
+      { unit_id: "tacsim.unit.tycho_lifter", label: "Tycho heavy lifter", class: "hauler", is_ship: true },
+      { unit_id: "tacsim.unit.line_tank", label: "Line tank", class: "armour", is_ship: false },
+    ];
+
+    expect(isSpaceFitEligibleShipUnit(shippedUnits[5]!)).toBe(false);
+    const rep = analyzeSpaceFitPackReadiness(shippedDoc, shippedUnits);
+    expect(rep.isSpaceFitPack).toBe(true);
+    expect(rep.fitCount).toBe(6);
+    expect(rep.warshipCount).toBe(4);
+    expect(rep.haulerCount).toBe(2);
+    expect(rep.unscreenedCount).toBe(0);
+    expect(rep.eligibleShipUnitCount).toBe(5);
+    expect(rep.coveredShipUnitCount).toBe(5);
+    expect(rep.fleetCoveragePct).toBe(100);
+    expect(rep.missingSpaceMountsRequire).toBe(false);
+    expect(rep.totalErrors).toBe(0);
+    expect(rep.totalWarnings).toBe(0);
+    expect(rep.readinessScore).toBe(100);
+    expect(rep.grade).toBe("A");
+    expect(rep.readyForRelease).toBe(true);
+    expect(rep.autoFixableCount).toBe(0);
+    expect(healSpaceFitPack(shippedDoc, shippedUnits).changed).toBe(false);
+  });
+
+  it("synthesizes fits from an empty space_fits pack, respects custom knownMountIds, and heals idempotently", () => {
+    const emptyPack: JsonValue = {
+      manifest: { id: "tacsim.pack.space_fits", version: 1, kind: "rules_definition", requires: [] },
+      entries: {},
+    };
+    const fleet: SpaceFitUnitRef[] = [
+      { unit_id: "tacsim.unit.dray", label: "Dray", class: "hauler", is_ship: true },
+      { unit_id: "tacsim.unit.cruiser_mk2", label: "Cruiser Mk2", class: "capital", is_ship: true },
+    ];
+
+    const before = analyzeSpaceFitPackReadiness(emptyPack, fleet);
+    expect(before.fitCount).toBe(0);
+    expect(before.readinessScore).toBe(0);
+    expect(before.grade).toBe("F");
+    expect(before.uncoveredShipUnitIds).toEqual(["tacsim.unit.cruiser_mk2", "tacsim.unit.dray"]);
+    expect(before.autoFixableCount).toBe(2);
+
+    const heal = healSpaceFitPack(emptyPack, fleet);
+    expect(heal.changed).toBe(true);
+    expect(heal.synthesizedFits).toBe(2);
+    expect(heal.pinnedManifestRequires).toBe(1);
+    expect(heal.scoreAfter).toBe(100);
+    expect(heal.gradeAfter).toBe("A");
+    expect(healSpaceFitPack(heal.doc, fleet).changed).toBe(false);
+
+    // Custom mount ID accepted when supplied in knownMountIds
+    const customDoc: JsonValue = {
+      manifest: {
+        id: "tacsim.pack.space_fits",
+        version: 1,
+        requires: [{ id: "tacsim.pack.space_mounts", version: 1 }],
+      },
+      entries: {
+        "tacsim.space_fit.custom": {
+          kind: "space_fit",
+          def: {
+            label: "Custom Escort",
+            unit: "tacsim.unit.dray",
+            decoys: 4,
+            mounts: [
+              { id: "laser_custom", mount: "mod.space_mount.heavy_laser", modes: ["defence"], mode: "defence" },
+            ],
+          },
+        },
+      },
+    };
+    expect(analyzeSpaceFitPackReadiness(customDoc, []).unknownMountRefCount).toBe(1);
+    const withCustom = analyzeSpaceFitPackReadiness(customDoc, [], ["mod.space_mount.heavy_laser"]);
+    expect(withCustom.unknownMountRefCount).toBe(0);
+    expect(withCustom.readinessScore).toBe(100);
+    expect(withCustom.readyForRelease).toBe(true);
   });
 });
