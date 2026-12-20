@@ -692,6 +692,18 @@ namespace TacSim.UI
         private readonly Dictionary<string, Button> _refitPartCraftBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         public BayStripVsRepairPlan LatestBayStripVsRepairPlan { get; private set; }
         public List<BayRefitPartRow> LatestBayRefitParts { get; private set; } = new List<BayRefitPartRow>();
+        // Wave OU: Mining Haul & Deposit Yield Advisor + Bay Ordnance & Munitions Restock Planner
+        private Button _miningClaimsRefreshBtn;
+        private Button _miningClaimPlotBtn;
+        private Button _miningClaimRenewBtn;
+        private readonly Dictionary<string, Button> _miningOreSurveyBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _miningOreCycleBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _miningOreSmeltBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private Button _munitionsBayRearmBtn;
+        private readonly Dictionary<string, Button> _munitionsBuyBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _munitionsCraftBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        public MiningYieldAdvisorPlan LatestMiningYieldAdvisor { get; private set; }
+        public MunitionsRestockPlan LatestMunitionsRestock { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -1886,6 +1898,15 @@ namespace TacSim.UI
                 "refit_fit" => _refitPartFitBtns.TryGetValue(k, out var rff) ? rff : null,
                 "refit_buy" => _refitPartBuyBtns.TryGetValue(k, out var rfb) ? rfb : null,
                 "refit_craft" => _refitPartCraftBtns.TryGetValue(k, out var rfc) ? rfc : null,
+                "mining_claims_refresh" => _miningClaimsRefreshBtn,
+                "mining_claim_plot" => _miningClaimPlotBtn,
+                "mining_claim_renew" => _miningClaimRenewBtn,
+                "mining_ore_survey" => _miningOreSurveyBtns.TryGetValue(k, out var mos) ? mos : null,
+                "mining_ore_cycle" => _miningOreCycleBtns.TryGetValue(k, out var moc) ? moc : null,
+                "mining_ore_smelt" => _miningOreSmeltBtns.TryGetValue(k, out var mom) ? mom : null,
+                "munitions_rearm" => _munitionsBayRearmBtn,
+                "munitions_buy" => _munitionsBuyBtns.TryGetValue(k, out var mub) ? mub : null,
+                "munitions_craft" => _munitionsCraftBtns.TryGetValue(k, out var muc) ? muc : null,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3237,6 +3258,17 @@ namespace TacSim.UI
             _refitPartFitBtns.Clear();
             _refitPartBuyBtns.Clear();
             _refitPartCraftBtns.Clear();
+            LatestMiningYieldAdvisor = null;
+            LatestMunitionsRestock = null;
+            _miningClaimsRefreshBtn = null;
+            _miningClaimPlotBtn = null;
+            _miningClaimRenewBtn = null;
+            _miningOreSurveyBtns.Clear();
+            _miningOreCycleBtns.Clear();
+            _miningOreSmeltBtns.Clear();
+            _munitionsBayRearmBtn = null;
+            _munitionsBuyBtns.Clear();
+            _munitionsCraftBtns.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
             _opTermFieldIndex = 13;
@@ -8182,6 +8214,15 @@ namespace TacSim.UI
             _refitPartFitBtns.Clear();
             _refitPartBuyBtns.Clear();
             _refitPartCraftBtns.Clear();
+            _miningClaimsRefreshBtn = null;
+            _miningClaimPlotBtn = null;
+            _miningClaimRenewBtn = null;
+            _miningOreSurveyBtns.Clear();
+            _miningOreCycleBtns.Clear();
+            _miningOreSmeltBtns.Clear();
+            _munitionsBayRearmBtn = null;
+            _munitionsBuyBtns.Clear();
+            _munitionsCraftBtns.Clear();
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -9947,6 +9988,96 @@ namespace TacSim.UI
                     var cBtn = CreateButton(rpc.transform, "CRAFT Q", new Color(0.26f, 0.34f, 0.52f), () => _emitCommand?.Invoke(wqCmd));
                     SetRect(cBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 4f), new Vector2(-6f, -4f));
                     _refitPartCraftBtns[pid] = cBtn;
+                }
+
+                // Wave OU: Mining Haul & Deposit Yield Advisor + Bay Ordnance & Munitions Restock Planner
+                ParsedClaimsPortfolio parsedClaims = (tradeForIndustry.MiningClaimLines != null && tradeForIndustry.MiningClaimLines.Count > 0)
+                    ? TacSimClaimsParsers.ParseClaimsAndRegistryLines(tradeForIndustry.MiningClaimLines)
+                    : null;
+                LatestMiningYieldAdvisor = TacSimEconomyParsers.BuildMiningYieldAdvisor(tradeForIndustry, extDesk, parsedClaims);
+                var mHead = CreateCardRow(_industryOrderCardsRoot, "MiningYieldAdvisorHead", new Color(0.10f, 0.22f, 0.26f, 0.96f), 36f);
+                string clTxt = LatestMiningYieldAdvisor.ClaimsUrgency.TotalClaims > 0
+                    ? $" · Claims: {LatestMiningYieldAdvisor.ClaimsUrgency.TotalClaims} ({LatestMiningYieldAdvisor.ClaimsUrgency.WorkFloorRemainingTonnes}t floor rem, {LatestMiningYieldAdvisor.ClaimsUrgency.RenewalReadyCount} renew-ready)"
+                    : string.Empty;
+                var mhLbl = CreateText(mHead.transform, $"[MINING YIELD] Top Ore: {LatestMiningYieldAdvisor.BestOreLabel} ({TacSimEconomyParsers.FormatMinorCreditsCompact(LatestMiningYieldAdvisor.BestFullHoldRevenueMinor)}/hold){clTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mhLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rcCmd = LatestMiningYieldAdvisor.RefreshClaimsCommand;
+                _miningClaimsRefreshBtn = CreateButton(mHead.transform, "CLAIMS", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(rcCmd));
+                SetRect(_miningClaimsRefreshBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-214f, -4f));
+                if (!string.IsNullOrEmpty(LatestMiningYieldAdvisor.ClaimsUrgency.TopClaimPlotCommand))
+                {
+                    string pltCmd = LatestMiningYieldAdvisor.ClaimsUrgency.TopClaimPlotCommand;
+                    _miningClaimPlotBtn = CreateButton(mHead.transform, "PLOT CLAIM", new Color(0.20f, 0.42f, 0.48f), () => _emitCommand?.Invoke(pltCmd));
+                    SetRect(_miningClaimPlotBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-108f, -4f));
+                }
+                if (!string.IsNullOrEmpty(LatestMiningYieldAdvisor.ClaimsUrgency.TopClaimRenewCommand))
+                {
+                    string renCmd = LatestMiningYieldAdvisor.ClaimsUrgency.TopClaimRenewCommand;
+                    _miningClaimRenewBtn = CreateButton(mHead.transform, "RENEW", new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(renCmd));
+                    SetRect(_miningClaimRenewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-102f, 4f), new Vector2(-6f, -4f));
+                }
+
+                for (int oi = 0; oi < LatestMiningYieldAdvisor.Ores.Count; oi++)
+                {
+                    var ore = LatestMiningYieldAdvisor.Ores[oi];
+                    string og = ore.OreGood;
+                    string mode = ore.RecommendRefine ? "Refine Hold" : "Sell Raw";
+                    string depTxt = ore.MatchingDepositCount > 0 ? $" · {ore.MatchingDepositCount} dep ({ore.TopDepositGradeBand})" : string.Empty;
+                    var oc = CreateCardRow(_industryOrderCardsRoot, $"MiningOreYield_{og}", ore.StowedTonnes > 0 ? new Color(0.08f, 0.26f, 0.22f, 0.95f) : new Color(0.12f, 0.18f, 0.26f, 0.95f), 36f);
+                    var ol = CreateText(oc.transform, $"[{mode}] {ore.Label}: {TacSimEconomyParsers.FormatMinorCreditsCompact(ore.BestFullHoldValueMinor)}/hold (max {ore.MaxFullHoldTonnes}t) · Stowed {ore.StowedTonnes}t{depTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(ol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-276f, -2f));
+                    if (!string.IsNullOrEmpty(ore.SurveyCommand))
+                    {
+                        string svCmd = ore.SurveyCommand;
+                        var svBtn = CreateButton(oc.transform, "SURVEY", new Color(0.20f, 0.38f, 0.52f), () => _emitCommand?.Invoke(svCmd));
+                        SetRect(svBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-270f, 4f), new Vector2(-186f, -4f));
+                        _miningOreSurveyBtns[og] = svBtn;
+                    }
+                    if (!string.IsNullOrEmpty(ore.CycleCommand))
+                    {
+                        string cyCmd = ore.CycleCommand;
+                        var cyBtn = CreateButton(oc.transform, "CYCLE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cyCmd));
+                        SetRect(cyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 4f), new Vector2(-100f, -4f));
+                        _miningOreCycleBtns[og] = cyBtn;
+                    }
+                    if (!string.IsNullOrEmpty(ore.WorksQuoteCommand))
+                    {
+                        string smCmd = ore.WorksQuoteCommand;
+                        var smBtn = CreateButton(oc.transform, "SMELT Q", new Color(0.26f, 0.34f, 0.52f), () => _emitCommand?.Invoke(smCmd));
+                        SetRect(smBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-94f, 4f), new Vector2(-6f, -4f));
+                        _miningOreSmeltBtns[og] = smBtn;
+                    }
+                }
+
+                LatestMunitionsRestock = TacSimEconomyParsers.BuildMunitionsRestockPlan(tradeForIndustry, bay, refitHull);
+                if (!string.IsNullOrEmpty(LatestMunitionsRestock.BayRearmCommand))
+                {
+                    var mrHead = CreateCardRow(_industryOrderCardsRoot, "MunitionsBayRearmCard", new Color(0.28f, 0.22f, 0.10f, 0.96f), 36f);
+                    var mrLbl = CreateText(mrHead.transform, $"[ORDNANCE RESTOCK] Bay magazines short ({LatestMunitionsRestock.TotalShortfallUnits} shortfall units, est. {TacSimEconomyParsers.FormatMinorCreditsCompact(LatestMunitionsRestock.TotalEstimatedBuyCostMinor)})", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(mrLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-132f, -2f));
+                    string rearmCmd = LatestMunitionsRestock.BayRearmCommand;
+                    _munitionsBayRearmBtn = CreateButton(mrHead.transform, "BAY REARM", new Color(0.16f, 0.50f, 0.34f), () => _emitCommand?.Invoke(rearmCmd));
+                    SetRect(_munitionsBayRearmBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
+                }
+                for (int mi = 0; mi < LatestMunitionsRestock.Rows.Count; mi++)
+                {
+                    var mun = LatestMunitionsRestock.Rows[mi];
+                    string mg = mun.GoodId;
+                    string needTxt = mun.UnitsNeededForBay > 0 ? $" · Bay needs {mun.UnitsNeededForBay} ({mun.MissingRoundsInBay} rds)" : string.Empty;
+                    var mc = CreateCardRow(_industryOrderCardsRoot, $"MunitionsRow_{mg}", mun.ShortfallUnits > 0 ? new Color(0.28f, 0.18f, 0.14f, 0.95f) : new Color(0.10f, 0.18f, 0.26f, 0.95f), 36f);
+                    var ml = CreateText(mc.transform, $"[{mun.VerdictLabel}] {mun.Label}{needTxt} · Stowed {mun.StowedUnits} · Works {mun.WorksOutputUnitsTotal} ({mun.WorksWorkUnits}WU)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(ml.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-206f, -2f));
+                    if (!string.IsNullOrEmpty(mun.MarketQuoteCommand))
+                    {
+                        string mbCmd = mun.MarketQuoteCommand;
+                        var mbBtn = CreateButton(mc.transform, "BUY Q", new Color(0.20f, 0.40f, 0.54f), () => _emitCommand?.Invoke(mbCmd));
+                        SetRect(mbBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-200f, 4f), new Vector2(-108f, -4f));
+                        _munitionsBuyBtns[mg] = mbBtn;
+                    }
+                    string mwCmd = mun.WorksQuoteCommand;
+                    var mwBtn = CreateButton(mc.transform, $"CRAFT x{mun.WorksBatchesNeeded}", new Color(0.26f, 0.34f, 0.52f), () => _emitCommand?.Invoke(mwCmd));
+                    SetRect(mwBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-102f, 4f), new Vector2(-6f, -4f));
+                    _munitionsCraftBtns[mg] = mwBtn;
                 }
             }
 

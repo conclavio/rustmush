@@ -310,9 +310,13 @@ import {
   buildBayRefitPartsPlan,
   buildBayStripVsRepairPlan,
   buildCoopBuyoutForecast,
+  buildMiningYieldAdvisor,
+  buildMunitionsRestockPlan,
   buildOreHaulPipelinePlan,
   buildRecipeProcurementPlan,
   buildRoundTripCircuitPlan,
+  SHIPPED_MINING_ORES,
+  SHIPPED_MUNITIONS,
   SHIPPED_REFIT_PARTS,
   parseRecipeInputsSummary,
   rankProcurementReadyRecipes,
@@ -3199,5 +3203,98 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     ]);
     const lightPlan = buildBayStripVsRepairPlan(lightBay, trade, "#88");
     expect(lightPlan.verdict).toBe("repair");
+  });
+
+  it("Wave OU: computes mining full-hold ore yield rankings, claim urgency, and Bay munitions restock plans", () => {
+    expect(SHIPPED_MINING_ORES.length).toBe(4);
+    expect(SHIPPED_MUNITIONS.length).toBe(7);
+    for (const mun of SHIPPED_MUNITIONS) {
+      expect(WORKS_RECIPES.some((r) => r.id === mun.worksRecipeId), mun.goodId).toBe(true);
+    }
+
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 2_000_000,
+      asks: [
+        { listingId: 1001, goodId: "ammo_he_105", itemName: "105 mm HE rounds", quantity: 100, unitPriceMinor: 15_000, funded: true },
+        { listingId: 1002, goodId: "ammo_ball_762", itemName: "7.62 mm ball, boxed", quantity: 50, unitPriceMinor: 2_500, funded: true },
+        { listingId: 1003, goodId: "structural_alloys", itemName: "Structural Alloys", quantity: 50, unitPriceMinor: 40_000, funded: true },
+        { listingId: 1004, goodId: "carbon_ore", itemName: "Carbon Ore", quantity: 50, unitPriceMinor: 5_000, funded: true },
+        { listingId: 1005, goodId: "volatiles", itemName: "Water Ice", quantity: 50, unitPriceMinor: 10_000, funded: true },
+      ],
+      bids: [
+        { goodId: "metal_ore", itemName: "Metal Ore", quantity: 200, unitPriceMinor: 7_000, funded: true },
+        { goodId: "metals", itemName: "Refined Metals", quantity: 200, unitPriceMinor: 22_000, funded: true },
+        { goodId: "strategic_ore", itemName: "Strategic Ore", quantity: 100, unitPriceMinor: 60_000, funded: true },
+      ],
+      stowage: {
+        cargoKg: 20_000,
+        cargoMaxKg: 100_000,
+        cargoL: 10_000,
+        cargoMaxL: 120_000,
+        cargoLines: [
+          { good: "metal_ore", qty: 20 },
+          { good: "ammo_he_105", qty: 10 },
+          { good: "ammo_ball_762", qty: 5 },
+        ],
+      },
+    };
+
+    const extDesk = parseExtractionDeskLines([
+      "deposit#0123456789abcdef - metal_ore at #42",
+      "deposit#0123456789abcdef: grade band rich | reserve band deep",
+    ]);
+    const claims = parseMiningClaimsLines([
+      "Your claims (2 of 4):",
+      "kerwan block A: term to day 90; worked 20 of 20 t.",
+      "kerwan block B: term to day 95; worked 5 of 20 t.",
+    ]);
+
+    const mining = buildMiningYieldAdvisor(trade, extDesk, claims);
+    expect(mining.ores).toHaveLength(4);
+    expect(mining.bestOreGood).toBe("strategic_ore"); // 100t * 600cr = 60,000cr/hold
+    expect(mining.bestFullHoldRevenueMinor).toBe(6_000_000);
+    const metalOre = mining.ores.find((o) => o.oreGood === "metal_ore");
+    expect(metalOre?.recommendRefine).toBe(true); // 100t -> 40t metals @ 220cr = 8,800cr vs 7,000cr raw
+    expect(metalOre?.fullHoldRefinedValueMinor).toBe(880_000);
+    expect(metalOre?.stowedTonnes).toBe(20);
+    expect(metalOre?.matchingDepositCount).toBe(1);
+    expect(metalOre?.topDepositGradeBand).toBe("rich");
+    expect(metalOre?.surveyCommand).toBe("@survey deposit#0123456789abcdef");
+    expect(metalOre?.cycleCommand).toBe("@extract/cycle deposit#0123456789abcdef");
+    expect(metalOre?.worksQuoteCommand).toBe("+works/quote metals 2");
+    expect(mining.claimsUrgency.totalClaims).toBe(2);
+    expect(mining.claimsUrgency.renewalReadyCount).toBe(1);
+    expect(mining.claimsUrgency.workFloorRemainingTonnes).toBe(15);
+    expect(mining.refreshClaimsCommand).toBe("+claim/list");
+
+    const bayReport = parseBayLines([
+      "Vanguard (#88) stands in a workshop.",
+      "Condition: damaged.",
+      "hull  intact  400/400",
+      "      cannon_105  intact  15/40 rounds",
+      "      coax_mg  intact  1250/2000 rounds",
+    ]);
+    const munPlan = buildMunitionsRestockPlan(trade, bayReport, "#88");
+    expect(munPlan.hasAnyBayAmmoShortage).toBe(true);
+    expect(munPlan.bayRearmCommand).toBe("+bay/order #88=rearm");
+
+    // 105mm: missing 25 rounds (1 rd/unit) -> needs 25, stowed 10 -> shortfall 15
+    const he105 = munPlan.rows.find((r) => r.goodId === "ammo_he_105");
+    expect(he105?.missingRoundsInBay).toBe(25);
+    expect(he105?.unitsNeededForBay).toBe(25);
+    expect(he105?.stowedUnits).toBe(10);
+    expect(he105?.shortfallUnits).toBe(15);
+    expect(he105?.verdict).toBe("craft_cheaper"); // 1 batch (40 rounds) costs 550cr inputs vs 40*150cr=6000cr ask
+    expect(he105?.marketQuoteCommand).toBe("+market/quote 1001=15");
+    expect(he105?.worksQuoteCommand).toBe("+works/quote he_105");
+
+    // 7.62mm ball: missing 750 rounds (100 rds/box) -> ceil(750/100) = 8 boxes needed, stowed 5 -> shortfall 3
+    const ball762 = munPlan.rows.find((r) => r.goodId === "ammo_ball_762");
+    expect(ball762?.missingRoundsInBay).toBe(750);
+    expect(ball762?.unitsNeededForBay).toBe(8);
+    expect(ball762?.shortfallUnits).toBe(3);
+    expect(ball762?.marketQuoteCommand).toBe("+market/quote 1002=3");
   });
 });
