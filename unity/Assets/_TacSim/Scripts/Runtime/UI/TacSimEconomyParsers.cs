@@ -13958,6 +13958,255 @@ namespace TacSim.UI
             if (rows.Count > limit) rows.RemoveRange(limit, rows.Count - limit);
             return rows;
         }
+
+        // ── Wave OX: Voyage Pre-Flight Fuel/Provisions Readiness Checklist & Debt Solvency Paydown Planner ──
+
+        private static readonly Dictionary<string, string> PreflightDestLabels =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "ceres", "Ceres Freeport" },
+                { "stickney", "Stickney Yards" },
+                { "luna", "Luna Aitken" },
+                { "deimos", "Deimos Voltaire" },
+                { "titan", "Titan Ligeia" },
+                { "rheasilvia", "Vesta Rheasilvia" },
+                { "commons", "Freeport Commons" },
+                { "occator", "Occator Rim" },
+                { "isidis", "Isidis Drop" }
+            };
+
+        public static VoyagePreflightChecklist BuildVoyagePreflightChecklist(
+            TacSimTradeAndShipState trade,
+            string destPortId,
+            ParsedBayReport bay = null,
+            int crewCount = 1,
+            bool roundTripReserve = true,
+            string fallbackHullRef = null)
+        {
+            string originHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(trade?.ActiveVenue) ? trade.ActiveVenue : trade?.ShipDockedPort);
+            if (string.IsNullOrEmpty(originHub)) originHub = "ceres";
+            string rawDest = NormalizeCorridorHubId(destPortId);
+            string destHub = (!string.IsNullOrEmpty(rawDest) && rawDest != originHub)
+                ? rawDest
+                : (originHub == "ceres" ? "stickney" : "ceres");
+            string destName = PreflightDestLabels.TryGetValue(destHub, out string lbl) ? lbl : destHub;
+            int safeCrew = Math.Max(1, Math.Min(16, crewCount));
+            long creditsMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+
+            var profile = EstimateRoundTripFlightProfile(originHub, destHub);
+            int estDays = roundTripReserve ? profile.RoundTripDays : Math.Max(1, (profile.RoundTripDays + 1) / 2);
+            int reqProp = roundTripReserve ? profile.PropTonnes : Math.Max(1, (profile.PropTonnes + 1) / 2);
+            int reqProv = estDays * safeCrew;
+
+            int haveProp = trade != null ? Math.Max(0, trade.TankTonnes) : 0;
+            int maxProp = (trade != null && trade.TankLimitTonnes > 0) ? trade.TankLimitTonnes : 80;
+            int missProp = Math.Max(0, reqProp - haveProp);
+
+            int haveProv = trade != null ? Math.Max(0, trade.StoresCrewDays) : 0;
+            int maxProv = (trade != null && trade.StoresLimitCrewDays > 0) ? trade.StoresLimitCrewDays : 120;
+            int missProv = Math.Max(0, reqProv - haveProv);
+
+            MarketListingRow FindBestAsk(string slug)
+            {
+                MarketListingRow best = null;
+                if (trade?.Listings == null) return null;
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var r = trade.Listings[i];
+                    if (r == null || r.IsWantedBid || r.Quantity <= 0 || r.UnitPriceMinor <= 0L) continue;
+                    if (NormalizeGoodSlug(!string.IsNullOrEmpty(r.GoodCode) ? r.GoodCode : r.ItemName) != slug) continue;
+                    if (best == null || r.UnitPriceMinor < best.UnitPriceMinor) best = r;
+                }
+                return best;
+            }
+
+            var propAsk = FindBestAsk("propellant");
+            long propUnit = propAsk != null ? propAsk.UnitPriceMinor : DefaultPropellantUnitMinor;
+            long propCost = missProp * propUnit;
+            ulong? propListingId = (propAsk != null && propAsk.ListingId > 0UL) ? (ulong?)propAsk.ListingId : null;
+            int propQuoteQty = (missProp > 0 && propAsk != null) ? Math.Max(1, Math.Min(missProp, propAsk.Quantity)) : 0;
+            string propQuoteCmd = (propListingId.HasValue && propQuoteQty > 0) ? $"+market/quote {propListingId.Value}={propQuoteQty}" : string.Empty;
+
+            var provAsk = FindBestAsk("provisions");
+            long provUnit = provAsk != null ? provAsk.UnitPriceMinor : DefaultProvisionsUnitMinor;
+            long provCost = missProv * provUnit;
+            ulong? provListingId = (provAsk != null && provAsk.ListingId > 0UL) ? (ulong?)provAsk.ListingId : null;
+            int provQuoteQty = (missProv > 0 && provAsk != null) ? Math.Max(1, Math.Min(missProv, provAsk.Quantity)) : 0;
+            string provQuoteCmd = (provListingId.HasValue && provQuoteQty > 0) ? $"+market/quote {provListingId.Value}={provQuoteQty}" : string.Empty;
+
+            long totalTopUp = propCost + provCost;
+            long creditShort = Math.Max(0L, totalTopUp - creditsMinor);
+            bool affordable = creditShort == 0L;
+
+            bool hullDamaged = bay != null && bay.HasReport && bay.HasDamage;
+            bool ordnanceShort = bay != null && bay.HasReport && bay.HasShortAmmo;
+            string hullRef = !string.IsNullOrEmpty(bay?.HullRef) ? bay.HullRef : (fallbackHullRef ?? string.Empty);
+
+            string status = "ready";
+            string statusLabel = "Cleared to Depart";
+            if (totalTopUp > 0L && !affordable)
+            {
+                status = "short_credits";
+                statusLabel = "Short Credits";
+            }
+            else if (missProp > 0 || missProv > 0)
+            {
+                status = "needs_supplies";
+                statusLabel = "Top Up Supplies";
+            }
+            else if (hullDamaged || ordnanceShort)
+            {
+                status = "needs_repair";
+                statusLabel = "Repair Recommended";
+            }
+
+            return new VoyagePreflightChecklist
+            {
+                OriginPortId = originHub,
+                DestPortId = destHub,
+                DestPortName = destName,
+                RoundTripReserve = roundTripReserve,
+                CrewCount = safeCrew,
+                EstTransitDays = estDays,
+                HavePropellantTonnes = haveProp,
+                MaxPropellantTonnes = maxProp,
+                RequiredPropellantTonnes = reqProp,
+                MissingPropellantTonnes = missProp,
+                PropellantAskListingId = propListingId,
+                PropellantTopUpCostMinor = propCost,
+                PropellantQuoteCommand = propQuoteCmd,
+                HaveProvisionsDays = haveProv,
+                MaxProvisionsDays = maxProv,
+                RequiredProvisionsDays = reqProv,
+                MissingProvisionsDays = missProv,
+                ProvisionsAskListingId = provListingId,
+                ProvisionsTopUpCostMinor = provCost,
+                ProvisionsQuoteCommand = provQuoteCmd,
+                TotalTopUpCostMinor = totalTopUp,
+                CreditsMinor = creditsMinor,
+                Affordable = affordable,
+                CreditShortfallMinor = creditShort,
+                HullDamaged = hullDamaged,
+                OrdnanceShort = ordnanceShort,
+                Status = status,
+                StatusLabel = statusLabel,
+                PlotRouteCommand = CorridorVenueWordSet.Contains(destHub) ? $"+ship/plan {destHub}" : string.Empty,
+                InspectBayCommand = (hullDamaged && !string.IsNullOrEmpty(hullRef)) ? $"+bay {hullRef}" : string.Empty,
+                RearmBayCommand = (ordnanceShort && !string.IsNullOrEmpty(hullRef)) ? $"+bay/order {hullRef}=rearm" : string.Empty
+            };
+        }
+
+        public static DebtSolvencyPlan BuildDebtSolvencyPlan(
+            IReadOnlyList<ParsedDebtCard> debts,
+            TacSimTradeAndShipState trade,
+            IReadOnlyList<RoundTripCircuitRow> circuits = null)
+        {
+            long creditsMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+            long lockerArrears = (trade != null && trade.PortLockerOpen) ? Math.Max(0L, trade.PortLockerArrearsMinor) : 0L;
+
+            var plan = new DebtSolvencyPlan
+            {
+                LockerArrearsMinor = lockerArrears,
+                CreditsMinor = creditsMinor,
+                RefreshDebtsCommand = "+debts"
+            };
+
+            long totalDebt = 0L;
+            int delCount = 0;
+            long delTotal = 0L;
+
+            if (debts != null)
+            {
+                for (int i = 0; i < debts.Count; i++)
+                {
+                    var d = debts[i];
+                    if (d == null) continue;
+                    long amt = ParseBayQuoteCreditsMinor(d.AmountText);
+                    totalDebt += amt;
+                    if (d.IsDelinquent)
+                    {
+                        delCount++;
+                        delTotal += amt;
+                    }
+                    plan.OrderedDebts.Add(new DebtPaydownItem
+                    {
+                        Id = d.Id,
+                        Creditor = d.Creditor,
+                        AmountText = d.AmountText,
+                        AmountMinor = amt,
+                        Delinquent = d.IsDelinquent,
+                        AffordableNow = creditsMinor >= amt,
+                        PayCommand = d.PayCommand
+                    });
+                }
+            }
+
+            plan.OrderedDebts.Sort((a, b) =>
+            {
+                if (a.Delinquent != b.Delinquent) return a.Delinquent ? -1 : 1;
+                return a.AmountMinor.CompareTo(b.AmountMinor);
+            });
+
+            long totalOblig = totalDebt + lockerArrears;
+            bool canClearDel = creditsMinor >= delTotal;
+            bool canClearAll = creditsMinor >= totalOblig;
+            long shortToFree = Math.Max(0L, totalOblig - creditsMinor);
+            long postCash = Math.Max(0L, creditsMinor - totalOblig);
+
+            RoundTripCircuitRow top = (circuits != null && circuits.Count > 0 && circuits[0].NetTakeHomeMinor > 0L) ? circuits[0] : null;
+            int? trips = null;
+            int? estDays = null;
+            if (totalOblig > 0L)
+            {
+                if (shortToFree == 0L)
+                {
+                    trips = 0;
+                    estDays = 0;
+                }
+                else if (top != null && top.NetTakeHomeMinor > 0L)
+                {
+                    trips = (int)((shortToFree + top.NetTakeHomeMinor - 1L) / top.NetTakeHomeMinor);
+                    estDays = trips.Value * top.RoundTripIcDays;
+                }
+            }
+
+            string status = "debt_free";
+            string statusLabel = "Debt Free";
+            if (totalOblig > 0L)
+            {
+                if (delCount > 0 && !canClearDel)
+                {
+                    status = "delinquent_urgent";
+                    statusLabel = "Delinquent Hold Risk";
+                }
+                else if (canClearAll)
+                {
+                    status = "clearable_now";
+                    statusLabel = "Clearable Now";
+                }
+                else
+                {
+                    status = "servicing";
+                    statusLabel = "Servicing Debt";
+                }
+            }
+
+            plan.DebtCount = plan.OrderedDebts.Count;
+            plan.DelinquentCount = delCount;
+            plan.TotalDebtMinor = totalDebt;
+            plan.DelinquentTotalMinor = delTotal;
+            plan.TotalObligationsMinor = totalOblig;
+            plan.CanClearDelinquentNow = canClearDel;
+            plan.CanClearAllNow = canClearAll;
+            plan.ShortfallToDebtFreeMinor = shortToFree;
+            plan.PostClearanceCashMinor = postCash;
+            plan.TripsToDebtFree = trips;
+            plan.EstIcDaysToDebtFree = estDays;
+            plan.Status = status;
+            plan.StatusLabel = statusLabel;
+            plan.PriorityDebt = plan.OrderedDebts.Count > 0 ? plan.OrderedDebts[0] : null;
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -15110,6 +15359,74 @@ namespace TacSim.UI
         public string TierLabel = "Tight Spread";
         public string DepthCommand = string.Empty;
         public string HistoryCommand = string.Empty;
+    }
+
+    public sealed class VoyagePreflightChecklist
+    {
+        public string OriginPortId = string.Empty;
+        public string DestPortId = string.Empty;
+        public string DestPortName = string.Empty;
+        public bool RoundTripReserve = true;
+        public int CrewCount = 1;
+        public int EstTransitDays;
+        public int HavePropellantTonnes;
+        public int MaxPropellantTonnes = 80;
+        public int RequiredPropellantTonnes;
+        public int MissingPropellantTonnes;
+        public ulong? PropellantAskListingId;
+        public long PropellantTopUpCostMinor;
+        public string PropellantQuoteCommand = string.Empty;
+        public int HaveProvisionsDays;
+        public int MaxProvisionsDays = 120;
+        public int RequiredProvisionsDays;
+        public int MissingProvisionsDays;
+        public ulong? ProvisionsAskListingId;
+        public long ProvisionsTopUpCostMinor;
+        public string ProvisionsQuoteCommand = string.Empty;
+        public long TotalTopUpCostMinor;
+        public long CreditsMinor;
+        public bool Affordable;
+        public long CreditShortfallMinor;
+        public bool HullDamaged;
+        public bool OrdnanceShort;
+        public string Status = "ready";
+        public string StatusLabel = "Cleared to Depart";
+        public string PlotRouteCommand = string.Empty;
+        public string InspectBayCommand = string.Empty;
+        public string RearmBayCommand = string.Empty;
+    }
+
+    public sealed class DebtPaydownItem
+    {
+        public string Id = string.Empty;
+        public string Creditor = string.Empty;
+        public string AmountText = string.Empty;
+        public long AmountMinor;
+        public bool Delinquent;
+        public bool AffordableNow;
+        public string PayCommand = string.Empty;
+    }
+
+    public sealed class DebtSolvencyPlan
+    {
+        public int DebtCount;
+        public int DelinquentCount;
+        public long TotalDebtMinor;
+        public long DelinquentTotalMinor;
+        public long LockerArrearsMinor;
+        public long TotalObligationsMinor;
+        public long CreditsMinor;
+        public bool CanClearDelinquentNow;
+        public bool CanClearAllNow;
+        public long ShortfallToDebtFreeMinor;
+        public long PostClearanceCashMinor;
+        public int? TripsToDebtFree;
+        public int? EstIcDaysToDebtFree;
+        public string Status = "debt_free";
+        public string StatusLabel = "Debt Free";
+        public DebtPaydownItem PriorityDebt;
+        public string RefreshDebtsCommand = "+debts";
+        public List<DebtPaydownItem> OrderedDebts { get; } = new List<DebtPaydownItem>();
     }
 
     public sealed class ParsedOreDepositRow

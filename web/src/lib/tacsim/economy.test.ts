@@ -311,6 +311,7 @@ import {
   buildBayStripVsRepairPlan,
   buildCargoLiquidationPlan,
   buildCoopBuyoutForecast,
+  buildDebtSolvencyPlan,
   buildIndustryQueueTracker,
   buildLockerEconomicsAdvisor,
   buildMarketMakerSpreadAdvisor,
@@ -319,6 +320,7 @@ import {
   buildOreHaulPipelinePlan,
   buildRecipeProcurementPlan,
   buildRoundTripCircuitPlan,
+  buildVoyagePreflightChecklist,
   SHIPPED_MINING_ORES,
   SHIPPED_MUNITIONS,
   SHIPPED_REFIT_PARTS,
@@ -3501,5 +3503,105 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(spreads[0]?.tier).toBe("wide");
     expect(spreads[0]?.depthCommand).toBe("+market/depth tacsim:instrument_boards");
     expect(spreads[0]?.historyCommand).toBe("+market/history tacsim:instrument_boards");
+  });
+
+  it("Wave OX: computes voyage pre-flight supply readiness and delinquent-first debt solvency paydown plan", () => {
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 250_000, // 2,500cr
+      asks: [
+        { listingId: 1301, goodId: "propellant", itemName: "Reaction Mass", quantity: 100, unitPriceMinor: 4_000, funded: true },
+        { listingId: 1302, goodId: "provisions", itemName: "Crew Provisions", quantity: 200, unitPriceMinor: 1_000, funded: true },
+      ],
+      stowage: {
+        propellantKg: 10_000, // 10t on board
+        propellantMaxKg: 80_000,
+        provisionsCrewDays: 20, // 20d on board
+        provisionsMaxCrewDays: 120,
+      },
+      locker: {
+        open: true,
+        arrearsMinor: 10_000, // 100cr locker arrears
+      },
+    };
+
+    const bayReport = parseBayLines([
+      "Phoenix (#77) stands in a workshop.",
+      "Condition: damaged.",
+      "hull  damaged  300/400",
+      "      cannon_105  intact  10/40 rounds",
+      "armor hull  400.00cr  2h00",
+    ]);
+
+    // Ceres <-> Stickney round-trip = 24t fuel, 24d * 2 crew = 48d stores
+    // Missing: 14t fuel (@40cr = 560cr), 28d stores (@10cr = 280cr) -> total 840cr <= 2500cr!
+    const preflight = buildVoyagePreflightChecklist(trade, "stickney", bayReport, 2, true, "#77");
+    expect(preflight.status).toBe("needs_supplies");
+    expect(preflight.missingPropellantTonnes).toBe(14);
+    expect(preflight.missingProvisionsDays).toBe(28);
+    expect(preflight.totalTopUpCostMinor).toBe(84_000);
+    expect(preflight.affordable).toBe(true);
+    expect(preflight.propellantQuoteCommand).toBe("+market/quote 1301=14");
+    expect(preflight.provisionsQuoteCommand).toBe("+market/quote 1302=28");
+    expect(preflight.hullDamaged).toBe(true);
+    expect(preflight.ordnanceShort).toBe(true);
+    expect(preflight.inspectBayCommand).toBe("+bay #77");
+    expect(preflight.rearmBayCommand).toBe("+bay/order #77=rearm");
+    expect(preflight.plotRouteCommand).toBe("+ship/plan stickney");
+
+    // Fully fueled + provisioned but hull damaged -> needs_repair
+    const fueled = buildVoyagePreflightChecklist(
+      { ...trade, stowage: { ...trade.stowage, propellantKg: 40_000, provisionsCrewDays: 60 } },
+      "stickney",
+      bayReport,
+      2,
+      true,
+      "#77",
+    );
+    expect(fueled.status).toBe("needs_repair");
+
+    // Debt solvency plan: delinquent debt #42 (3,000cr) + normal debt #19 (1,000cr) + 100cr locker arrears = 4,100cr total vs 2,500cr cash -> delinquent_urgent!
+    const debts = [
+      { id: "19", amountText: "1,000.00cr", creditor: "Ceres Port", state: "due" as const, payCommand: "+debts/pay 19" },
+      { id: "42", amountText: "3,000.00cr", creditor: "Co-op Trust", state: "delinquent" as const, payCommand: "+debts/pay 42" },
+    ];
+    const mockCircuit = {
+      id: "ceres_stickney",
+      originPortId: "ceres",
+      originPortName: "Ceres Freeport",
+      destPortId: "stickney",
+      destPortName: "Stickney Yards",
+      corridorId: "ceres_stickney",
+      riskTier: "high" as const,
+      hazardHint: "hazard 4",
+      roundTripIcDays: 24,
+      estPropellantTonnes: 24,
+      estProvisionsCrewDays: 48,
+      propellantCostMinor: 96_000,
+      provisionsCostMinor: 48_000,
+      operatingCostMinor: 144_000,
+      outbound: { goodId: "metals", itemLabel: "Metals", buyPortName: "Ceres", sellPortName: "Stickney", buyUnitMinor: 15_000, sellUnitMinor: 23_000, unitMarginMinor: 8_000, recommendedQty: 100, limitReason: "mass" as const, volumePerUnitL: 400, legGrossProfitMinor: 800_000, buyListingId: null, marketQuoteCommand: null },
+      backhaul: null,
+      grossLoopProfitMinor: 800_000,
+      coopSharePermille: 0,
+      coopShareDeductionMinor: 0,
+      netTakeHomeMinor: 80_000, // 800cr/trip
+      netMinorPerIcDay: 3_333,
+      plotRouteCommand: "+ship/plan stickney",
+      inspectCorridorCommand: "@corridor/rules ceres_stickney",
+    };
+
+    const solvency = buildDebtSolvencyPlan(debts, trade, [mockCircuit]);
+    expect(solvency.status).toBe("delinquent_urgent");
+    expect(solvency.delinquentCount).toBe(1);
+    expect(solvency.totalObligationsMinor).toBe(410_000);
+    expect(solvency.shortfallToDebtFreeMinor).toBe(160_000);
+    // Delinquent #42 MUST sort first!
+    expect(solvency.priorityDebt?.id).toBe("42");
+    expect(solvency.priorityDebt?.payCommand).toBe("+debts/pay 42");
+    // 160,000 / 80,000 = 2 trips * 24d = 48 IC days
+    expect(solvency.tripsToDebtFree).toBe(2);
+    expect(solvency.estIcDaysToDebtFree).toBe(48);
   });
 });
