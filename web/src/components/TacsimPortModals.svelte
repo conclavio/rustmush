@@ -448,6 +448,8 @@
     buildFieldDemotionStandingVoidRulesAdvisor,
     buildFieldRecoveryExitStepsRulesAdvisor,
     buildFieldPostureSyncRulesAdvisor,
+    buildFieldOwnSensorTestimonyRulesAdvisor,
+    buildMindVerifiedResimulationRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3704,6 +3706,12 @@
   );
   const liveFieldPostureSyncRules = $derived(
     buildFieldPostureSyncRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFieldOwnSensorTestimonyRules = $derived(
+    buildFieldOwnSensorTestimonyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindVerifiedResimulationRules = $derived(
+    buildMindVerifiedResimulationRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19663,6 +19671,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldPostureSyncRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Field Own-Sensor Contact Testimony &amp; Admission Attribution</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldOwnSensorTestimonyRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldOwnSensorTestimonyRules.checkTvCommand)}>
+                      Rigs &amp; Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldOwnSensorTestimonyRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="field own sensor contact testimony classify draw required mesh blips excluded admission pilot attribution and per chunk persistence rules">
+                  <div class="order-card-head">
+                    <strong>Own-Sensor Contact Testimony</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFieldOwnSensorTestimonyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldOwnSensorTestimonyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Verified Private Mind Replay, EngineStamp Lock &amp; Settled Fork</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindVerifiedResimulationRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindVerifiedResimulationRules.checkCoreCommand)}>
+                      Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindVerifiedResimulationRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="verified private mind replay five part engine stamp complete chunk continuity artifact digest hermetic recomputation and settled barrier fork rules">
+                  <div class="order-card-head">
+                    <strong>Verified Private Replay &amp; Fork</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindVerifiedResimulationRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindVerifiedResimulationRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

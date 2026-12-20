@@ -44736,3 +44736,127 @@ export function buildFieldPostureSyncRulesAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+export interface FieldOwnSensorTestimonyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FieldOwnSensorTestimonyRulesPlan {
+  requiresOwnSensorClassifyDrawLabel: boolean;
+  meshSharesAndDetectedBlipsEarnNothing: boolean;
+  creditsAdmissionPilotElsePartyLeader: boolean;
+  midFieldBoarderEarnsFromNextAdmission: boolean;
+  persistsPerChunkLosingAtMostUnshippedTail: boolean;
+  rules: FieldOwnSensorTestimonyRuleRow[];
+  status: "field_own_sensor_testimony_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildFieldOwnSensorTestimonyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FieldOwnSensorTestimonyRulesPlan {
+  const rules: FieldOwnSensorTestimonyRuleRow[] = [
+    {
+      id: "own_sensor_classify_draw_provenance_excludes_mesh_and_blips",
+      label: "Own-Sensor classify:<viewer>:<target> Draw Required — Mesh Shares & Blips Excluded",
+      valueText: "Only Classified events with classify:<viewer>:<target>:<pass_seq> draw count · mesh/Detected = 0",
+      detail: "A field contact earns testimony strictly when the hull's own sensor pass wrote a Classified line carrying its own classify:<viewer>:<target>:<pass_seq> draw; comms-mesh shares carry no draw and Detected blips never qualify.",
+    },
+    {
+      id: "admission_pilot_else_party_leader_warrant_attribution",
+      label: "Credits Admission Pilot Else Party Leader — Mid-Field Boarders Wait for Next Admission",
+      valueText: "Author = FieldUnit::pilot at admission else party leader · leaderless pilotless units earn for nobody",
+      detail: "Because the ledger records no mid-field seat swaps, testimony credits the pilot seated at admission (or the party leader as warrant principal when unpiloted); a pilot boarding mid-field begins earning from the next admission.",
+    },
+    {
+      id: "per_chunk_earned_ring_persistence_bounds_void_loss",
+      label: "Per-Chunk EarnedRecord Persistence Loses at Most the Unshipped Log Tail on Void",
+      valueText: "Parsed once per field.<site>.<ordinal>.<segment> chunk · written in chunk bundle · restored on boot",
+      detail: "Each field log chunk updates changed authors' EarnedRecord rings immediately inside the chunk's write bundle so a field void loses at most the unshipped tail and boot restores every persisted contact ring.",
+    },
+  ];
+  return {
+    requiresOwnSensorClassifyDrawLabel: true,
+    meshSharesAndDetectedBlipsEarnNothing: true,
+    creditsAdmissionPilotElsePartyLeader: true,
+    midFieldBoarderEarnsFromNextAdmission: true,
+    persistsPerChunkLosingAtMostUnshippedTail: true,
+    rules,
+    status: "field_own_sensor_testimony_rules_ready",
+    statusLabel: "Own-Sensor Draw Only · Mesh/Blips = 0 · Admission Pilot/Leader Credit · Per-Chunk Persistence",
+    advisoryNote:
+      "Field contact testimony credits only own-sensor Classified lines carrying a classify:<viewer>:<target>:<pass_seq> draw (never mesh shares or Detected blips), attributes contacts to the admission pilot or party leader, and persists changed EarnedRecord rings per log chunk.",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+    checkMindsCommand: "+minds",
+  };
+}
+
+export interface MindVerifiedResimulationRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindVerifiedResimulationRulesPlan {
+  engineStampComponentsCount: number;
+  artifactHashDomain: string;
+  rejectsExtraTailChunksAndEngineDrift: boolean;
+  hidesArenaDuringPartialPulseAndForksSettledOnly: boolean;
+  neverTouchesLiveWorldProviderHullOrLlm: boolean;
+  rules: MindVerifiedResimulationRuleRow[];
+  status: "mind_verified_resimulation_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildMindVerifiedResimulationRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindVerifiedResimulationRulesPlan {
+  const rules: MindVerifiedResimulationRuleRow[] = [
+    {
+      id: "five_component_engine_stamp_complete_chunks_and_precompile_verify",
+      label: "5-Field EngineStamp, Complete Chunk Continuity & Pre-Step Source Compilation",
+      valueText: "Locks engine, ABI, snapshot, physics & standard digests · rejects gaps, extra tail chunks & drift",
+      detail: "VerifiedTape::verify locks all 5 EngineStamp identities, requires TapeStatus::Complete within MAX_CHUNKS and byte bounds (rejecting gaps and extra tail chunks), computes tacsim-tape-artifact-v1, and compiles every sealed source before any step or think executes.",
+    },
+    {
+      id: "private_hermetic_recomputation_zero_live_world_or_llm_access",
+      label: "Hermetic Private Recomputation — Zero Live World, Provider, Hull, or LLM Access",
+      valueText: "Sealed runners recompute every output · yields between barriers · bench/proving own CPU quotas",
+      detail: "Private replay recomputes every mind output solely from frozen headers and sealed runners between recorded application barriers, never reaching a live world, action provider, live hull, or external LLM.",
+    },
+    {
+      id: "settled_barrier_arena_access_and_unpaid_catchup_free_forking",
+      label: "Arena Hidden Mid-Pulse & Settled-Barrier Forks Never Run Unpaid Catchup",
+      valueText: "arena() returns None while pulse active · fork_settled() copies frozen state at settled barriers only",
+      detail: "ReplaySession refuses exposing the arena while any pulse is partially applied, and fork_settled() clones frozen state strictly at complete application barriers without running unpaid catchup.",
+    },
+  ];
+  return {
+    engineStampComponentsCount: 5,
+    artifactHashDomain: "tacsim-tape-artifact-v1",
+    rejectsExtraTailChunksAndEngineDrift: true,
+    hidesArenaDuringPartialPulseAndForksSettledOnly: true,
+    neverTouchesLiveWorldProviderHullOrLlm: true,
+    rules,
+    status: "mind_verified_resimulation_rules_ready",
+    statusLabel: "5-Part EngineStamp · Zero Tail/Drift · tacsim-tape-artifact-v1 · Hermetic Replay · Settled-Only Fork",
+    advisoryNote:
+      "Verified private mind replay validates a 5-component EngineStamp (engine, ABI, snapshot, physics, standard), rejects incomplete or extra-tail tapes, hashes marks under tacsim-tape-artifact-v1, recomputes hermetically with zero live world/LLM reach, and exposes arenas or forks strictly at settled barriers.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
