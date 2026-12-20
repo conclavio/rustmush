@@ -2412,5 +2412,47 @@
       "releaseReadinessGrade": "A",
       "secondRunHealed": false
     }
+  },
+  "unitSurvivabilityAndVulnerabilityHealer": {
+    "beforeHeal": {
+      "presentStandardBandCount": 3,
+      "missingStandardBands": [
+        "right",
+        "top"
+      ],
+      "unnormalizedBandCount": 1,
+      "brokenRefCount": 4,
+      "zeroArmorExposureCount": 1,
+      "hasKillCondition": false,
+      "bilateralLeftRightDeltaArmor": 0.0,
+      "avgWeightedEffectiveArmor": 154.7,
+      "avgWeightedEffectiveHp": 301.9,
+      "integrityErrorCount": 4,
+      "integrityWarningCount": 4,
+      "survivabilityScore": 22,
+      "survivabilityGrade": "F"
+    },
+    "afterHeal": {
+      "struckThroughFixed": 1,
+      "consequencesFixed": 2,
+      "killConditionAdded": 1,
+      "unknownFacetRefsRemoved": 1,
+      "missingBandsAdded": 2,
+      "bandsNormalized": 1,
+      "totalFixes": 8,
+      "presentStandardBandCount": 5,
+      "brokenRefCount": 0,
+      "unnormalizedBandCount": 0,
+      "zeroArmorExposureCount": 0,
+      "hasKillCondition": true,
+      "bilateralLeftRightDeltaArmor": 0.0,
+      "avgWeightedEffectiveArmor": 161.6,
+      "avgWeightedEffectiveHp": 319.1,
+      "maxCatastrophicExposurePct": 59.0,
+      "highestRiskBand": "top",
+      "survivabilityScore": 100,
+      "survivabilityGrade": "A",
+      "secondRunHealed": false
+    }
   }
 }

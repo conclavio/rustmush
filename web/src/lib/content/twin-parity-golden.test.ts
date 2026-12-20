@@ -248,6 +248,10 @@ import {
   type UnitShipModel,
 } from "./unit-ship-editor";
 import {
+  analyzeUnitSurvivabilityProfile,
+  healUnitVulnerabilityIntegrity,
+} from "./unit-vulnerability";
+import {
   analyzeWeaponThermalEnvelope,
   autoTuneWeaponThermalEnvelope,
   compareWeaponDefs,
@@ -4759,6 +4763,151 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(healPackReleaseGraph(healedStaged, catPacks, true).healed).toBe(
         prwSec.afterHeal.secondRunHealed,
       );
+    }
+
+    // Unit Directional Survivability Profile & 1-Click Vulnerability Integrity Healer (engine #71)
+    {
+      const uvSec = FIXTURE.unitSurvivabilityAndVulnerabilityHealer;
+      const brokenIfvDoc: JsonValue = {
+        manifest: { id: "tacsim.pack.broken_ifv", version: 1, kind: "rules_definition" },
+        entries: {
+          "tacsim.unit.broken_ifv": {
+            kind: "unit",
+            def: {
+              label: "Broken IFV",
+              class: "armour",
+              sections: [
+                {
+                  id: "hull",
+                  facets: [
+                    { id: "front", armor: 300 },
+                    { id: "left", armor: 200 },
+                    { id: "right", armor: 200 },
+                    { id: "rear", armor: 120 },
+                    { id: "top", armor: 80 },
+                  ],
+                  internals: 200,
+                  consequences: [],
+                },
+                {
+                  id: "turret",
+                  facets: [
+                    { id: "front", armor: 260 },
+                    { id: "left", armor: 180 },
+                    { id: "right", armor: 180 },
+                    { id: "rear", armor: 100 },
+                    { id: "top", armor: 80 },
+                  ],
+                  internals: 140,
+                  consequences: [{ kind: "remove_weapons", section: "ghost_turret" }],
+                },
+                {
+                  id: "left_track",
+                  facets: [{ id: "left", armor: 100 }],
+                  internals: 80,
+                  consequences: [
+                    {
+                      kind: "disable_motion_when_all_of",
+                      sections: ["left_track", "missing_track"],
+                    },
+                  ],
+                },
+                {
+                  id: "right_track",
+                  facets: [{ id: "right", armor: 100 }],
+                  internals: 80,
+                  consequences: [
+                    {
+                      kind: "disable_motion_when_all_of",
+                      sections: ["left_track", "right_track"],
+                    },
+                  ],
+                },
+                {
+                  id: "engine",
+                  facets: [],
+                  internals: 100,
+                  consequences: [{ kind: "disable_motion" }],
+                  struck_through: { section: "hull", facet: "bad_facet" },
+                },
+              ],
+              components: [],
+              facets: [
+                {
+                  band: "front",
+                  sections: [
+                    { section: "hull", weight: 60 },
+                    { section: "turret", weight: 60 },
+                    { section: "phantom", weight: 20 },
+                  ],
+                },
+                {
+                  band: "left",
+                  sections: [
+                    { section: "hull", weight: 40 },
+                    { section: "left_track", weight: 30 },
+                    { section: "turret", weight: 30 },
+                  ],
+                },
+                {
+                  band: "rear",
+                  sections: [
+                    { section: "hull", weight: 50 },
+                    { section: "engine", weight: 50 },
+                  ],
+                },
+              ],
+              silhouettes: [
+                { band: "front", width_cm: 350, height_cm: 240 },
+                { band: "left", width_cm: 650, height_cm: 240 },
+                { band: "right", width_cm: 650, height_cm: 240 },
+                { band: "rear", width_cm: 350, height_cm: 240 },
+                { band: "top", width_cm: 650, height_cm: 350 },
+              ],
+            },
+          },
+        },
+      };
+
+      const uvBefore = analyzeUnitSurvivabilityProfile(brokenIfvDoc)!;
+      expect(uvBefore.presentStandardBandCount).toBe(uvSec.beforeHeal.presentStandardBandCount);
+      expect(uvBefore.missingStandardBands).toEqual(uvSec.beforeHeal.missingStandardBands);
+      expect(uvBefore.unnormalizedBandCount).toBe(uvSec.beforeHeal.unnormalizedBandCount);
+      expect(uvBefore.brokenRefCount).toBe(uvSec.beforeHeal.brokenRefCount);
+      expect(uvBefore.zeroArmorExposureCount).toBe(uvSec.beforeHeal.zeroArmorExposureCount);
+      expect(uvBefore.hasKillCondition).toBe(uvSec.beforeHeal.hasKillCondition);
+      expect(uvBefore.bilateralLeftRightDeltaArmor).toBe(uvSec.beforeHeal.bilateralLeftRightDeltaArmor);
+      expect(uvBefore.avgWeightedEffectiveArmor).toBe(uvSec.beforeHeal.avgWeightedEffectiveArmor);
+      expect(uvBefore.avgWeightedEffectiveHp).toBe(uvSec.beforeHeal.avgWeightedEffectiveHp);
+      expect(uvBefore.integrityErrorCount).toBe(uvSec.beforeHeal.integrityErrorCount);
+      expect(uvBefore.integrityWarningCount).toBe(uvSec.beforeHeal.integrityWarningCount);
+      expect(uvBefore.survivabilityScore).toBe(uvSec.beforeHeal.survivabilityScore);
+      expect(uvBefore.survivabilityGrade).toBe(uvSec.beforeHeal.survivabilityGrade);
+
+      const uvHeal = healUnitVulnerabilityIntegrity(brokenIfvDoc);
+      expect(uvHeal.healed).toBe(true);
+      expect(uvHeal.struckThroughFixed).toBe(uvSec.afterHeal.struckThroughFixed);
+      expect(uvHeal.consequencesFixed).toBe(uvSec.afterHeal.consequencesFixed);
+      expect(uvHeal.killConditionAdded).toBe(uvSec.afterHeal.killConditionAdded);
+      expect(uvHeal.unknownFacetRefsRemoved).toBe(uvSec.afterHeal.unknownFacetRefsRemoved);
+      expect(uvHeal.missingBandsAdded).toBe(uvSec.afterHeal.missingBandsAdded);
+      expect(uvHeal.bandsNormalized).toBe(uvSec.afterHeal.bandsNormalized);
+      expect(uvHeal.totalFixes).toBe(uvSec.afterHeal.totalFixes);
+
+      const uvAfter = analyzeUnitSurvivabilityProfile(uvHeal.doc)!;
+      expect(uvAfter.presentStandardBandCount).toBe(uvSec.afterHeal.presentStandardBandCount);
+      expect(uvAfter.brokenRefCount).toBe(uvSec.afterHeal.brokenRefCount);
+      expect(uvAfter.unnormalizedBandCount).toBe(uvSec.afterHeal.unnormalizedBandCount);
+      expect(uvAfter.zeroArmorExposureCount).toBe(uvSec.afterHeal.zeroArmorExposureCount);
+      expect(uvAfter.hasKillCondition).toBe(uvSec.afterHeal.hasKillCondition);
+      expect(uvAfter.bilateralLeftRightDeltaArmor).toBe(uvSec.afterHeal.bilateralLeftRightDeltaArmor);
+      expect(uvAfter.avgWeightedEffectiveArmor).toBe(uvSec.afterHeal.avgWeightedEffectiveArmor);
+      expect(uvAfter.avgWeightedEffectiveHp).toBe(uvSec.afterHeal.avgWeightedEffectiveHp);
+      expect(uvAfter.maxCatastrophicExposurePct).toBe(uvSec.afterHeal.maxCatastrophicExposurePct);
+      expect(uvAfter.highestRiskBand).toBe(uvSec.afterHeal.highestRiskBand);
+      expect(uvAfter.survivabilityScore).toBe(uvSec.afterHeal.survivabilityScore);
+      expect(uvAfter.survivabilityGrade).toBe(uvSec.afterHeal.survivabilityGrade);
+      expect(healUnitVulnerabilityIntegrity(uvHeal.doc).healed).toBe(uvSec.afterHeal.secondRunHealed);
     }
   });
 });

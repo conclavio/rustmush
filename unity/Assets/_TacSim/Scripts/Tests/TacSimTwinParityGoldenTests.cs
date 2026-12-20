@@ -4099,6 +4099,90 @@ namespace TacSim.Tests
                 TacSimPackDependencyDagModel.HealReleaseGraph(ws, catPacks, out var healRes2, true);
                 Assert.AreEqual(expA.Bool("secondRunHealed", true), healRes2.Healed);
             }
+
+            // Unit Directional Survivability Profile & 1-Click Vulnerability Integrity Healer (engine #71)
+            {
+                var uvSec = fx["unitSurvivabilityAndVulnerabilityHealer"];
+                var brokenIfvDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.broken_ifv"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.unit.broken_ifv"": {
+                            ""kind"": ""unit"",
+                            ""def"": {
+                                ""label"": ""Broken IFV"",
+                                ""class"": ""armour"",
+                                ""sections"": [
+                                    { ""id"": ""hull"", ""facets"": [{ ""id"": ""front"", ""armor"": 300 }, { ""id"": ""left"", ""armor"": 200 }, { ""id"": ""right"", ""armor"": 200 }, { ""id"": ""rear"", ""armor"": 120 }, { ""id"": ""top"", ""armor"": 80 }], ""internals"": 200, ""consequences"": [] },
+                                    { ""id"": ""turret"", ""facets"": [{ ""id"": ""front"", ""armor"": 260 }, { ""id"": ""left"", ""armor"": 180 }, { ""id"": ""right"", ""armor"": 180 }, { ""id"": ""rear"", ""armor"": 100 }, { ""id"": ""top"", ""armor"": 80 }], ""internals"": 140, ""consequences"": [{ ""kind"": ""remove_weapons"", ""section"": ""ghost_turret"" }] },
+                                    { ""id"": ""left_track"", ""facets"": [{ ""id"": ""left"", ""armor"": 100 }], ""internals"": 80, ""consequences"": [{ ""kind"": ""disable_motion_when_all_of"", ""sections"": [""left_track"", ""missing_track""] }] },
+                                    { ""id"": ""right_track"", ""facets"": [{ ""id"": ""right"", ""armor"": 100 }], ""internals"": 80, ""consequences"": [{ ""kind"": ""disable_motion_when_all_of"", ""sections"": [""left_track"", ""right_track""] }] },
+                                    { ""id"": ""engine"", ""facets"": [], ""internals"": 100, ""consequences"": [{ ""kind"": ""disable_motion"" }], ""struck_through"": { ""section"": ""hull"", ""facet"": ""bad_facet"" } }
+                                ],
+                                ""components"": [],
+                                ""facets"": [
+                                    { ""band"": ""front"", ""sections"": [{ ""section"": ""hull"", ""weight"": 60 }, { ""section"": ""turret"", ""weight"": 60 }, { ""section"": ""phantom"", ""weight"": 20 }] },
+                                    { ""band"": ""left"", ""sections"": [{ ""section"": ""hull"", ""weight"": 40 }, { ""section"": ""left_track"", ""weight"": 30 }, { ""section"": ""turret"", ""weight"": 30 }] },
+                                    { ""band"": ""rear"", ""sections"": [{ ""section"": ""hull"", ""weight"": 50 }, { ""section"": ""engine"", ""weight"": 50 }] }
+                                ],
+                                ""silhouettes"": [
+                                    { ""band"": ""front"", ""width_cm"": 350, ""height_cm"": 240 },
+                                    { ""band"": ""left"", ""width_cm"": 650, ""height_cm"": 240 },
+                                    { ""band"": ""right"", ""width_cm"": 650, ""height_cm"": 240 },
+                                    { ""band"": ""rear"", ""width_cm"": 350, ""height_cm"": 240 },
+                                    { ""band"": ""top"", ""width_cm"": 650, ""height_cm"": 350 }
+                                ]
+                            }
+                        }
+                    }
+                }");
+
+                var uvBefore = TacSimUnitVulnerabilityModel.AnalyzeSurvivabilityProfile(brokenIfvDoc);
+                var expB = uvSec["beforeHeal"];
+                Assert.AreEqual(expB.Int("presentStandardBandCount", -1), uvBefore.PresentStandardBandCount);
+                var missArr = expB["missingStandardBands"].AsArray();
+                Assert.AreEqual(missArr.Count, uvBefore.MissingStandardBands.Count);
+                for (int i = 0; i < missArr.Count; i++)
+                    Assert.AreEqual(missArr[i].AsString(""), uvBefore.MissingStandardBands[i]);
+                Assert.AreEqual(expB.Int("unnormalizedBandCount", -1), uvBefore.UnnormalizedBandCount);
+                Assert.AreEqual(expB.Int("brokenRefCount", -1), uvBefore.BrokenRefCount);
+                Assert.AreEqual(expB.Int("zeroArmorExposureCount", -1), uvBefore.ZeroArmorExposureCount);
+                Assert.AreEqual(expB.Bool("hasKillCondition", true), uvBefore.HasKillCondition);
+                Assert.AreEqual(expB.Double("bilateralLeftRightDeltaArmor", -1), uvBefore.BilateralLeftRightDeltaArmor, 0.01);
+                Assert.AreEqual(expB.Double("avgWeightedEffectiveArmor", -1), uvBefore.AvgWeightedEffectiveArmor, 0.01);
+                Assert.AreEqual(expB.Double("avgWeightedEffectiveHp", -1), uvBefore.AvgWeightedEffectiveHp, 0.01);
+                Assert.AreEqual(expB.Int("integrityErrorCount", -1), uvBefore.IntegrityErrorCount);
+                Assert.AreEqual(expB.Int("integrityWarningCount", -1), uvBefore.IntegrityWarningCount);
+                Assert.AreEqual(expB.Int("survivabilityScore", -1), uvBefore.SurvivabilityScore);
+                Assert.AreEqual(expB.Str("survivabilityGrade", ""), uvBefore.SurvivabilityGrade);
+
+                var uvHealedDoc = TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(brokenIfvDoc, out var uvHeal);
+                var expA = uvSec["afterHeal"];
+                Assert.IsTrue(uvHeal.Healed);
+                Assert.AreEqual(expA.Int("struckThroughFixed", -1), uvHeal.StruckThroughFixed);
+                Assert.AreEqual(expA.Int("consequencesFixed", -1), uvHeal.ConsequencesFixed);
+                Assert.AreEqual(expA.Int("killConditionAdded", -1), uvHeal.KillConditionAdded);
+                Assert.AreEqual(expA.Int("unknownFacetRefsRemoved", -1), uvHeal.UnknownFacetRefsRemoved);
+                Assert.AreEqual(expA.Int("missingBandsAdded", -1), uvHeal.MissingBandsAdded);
+                Assert.AreEqual(expA.Int("bandsNormalized", -1), uvHeal.BandsNormalized);
+                Assert.AreEqual(expA.Int("totalFixes", -1), uvHeal.TotalFixes);
+
+                var uvAfter = TacSimUnitVulnerabilityModel.AnalyzeSurvivabilityProfile(uvHealedDoc);
+                Assert.AreEqual(expA.Int("presentStandardBandCount", -1), uvAfter.PresentStandardBandCount);
+                Assert.AreEqual(expA.Int("brokenRefCount", -1), uvAfter.BrokenRefCount);
+                Assert.AreEqual(expA.Int("unnormalizedBandCount", -1), uvAfter.UnnormalizedBandCount);
+                Assert.AreEqual(expA.Int("zeroArmorExposureCount", -1), uvAfter.ZeroArmorExposureCount);
+                Assert.AreEqual(expA.Bool("hasKillCondition", false), uvAfter.HasKillCondition);
+                Assert.AreEqual(expA.Double("bilateralLeftRightDeltaArmor", -1), uvAfter.BilateralLeftRightDeltaArmor, 0.01);
+                Assert.AreEqual(expA.Double("avgWeightedEffectiveArmor", -1), uvAfter.AvgWeightedEffectiveArmor, 0.01);
+                Assert.AreEqual(expA.Double("avgWeightedEffectiveHp", -1), uvAfter.AvgWeightedEffectiveHp, 0.01);
+                Assert.AreEqual(expA.Double("maxCatastrophicExposurePct", -1), uvAfter.MaxCatastrophicExposurePct, 0.01);
+                Assert.AreEqual(expA.Str("highestRiskBand", ""), uvAfter.HighestRiskBand);
+                Assert.AreEqual(expA.Int("survivabilityScore", -1), uvAfter.SurvivabilityScore);
+                Assert.AreEqual(expA.Str("survivabilityGrade", ""), uvAfter.SurvivabilityGrade);
+
+                TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(uvHealedDoc, out var uvHeal2);
+                Assert.AreEqual(expA.Bool("secondRunHealed", true), uvHeal2.Healed);
+            }
         }
     }
 }
