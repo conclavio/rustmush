@@ -875,6 +875,30 @@ namespace TacSim.UI
             return null;
         }
 
+        public StudioCloneVerificationReport LastCloneVerification { get; private set; }
+
+        public StudioCloneVerificationReport PreviewActiveCloneVerification(
+            string newSlug,
+            string newLabel = "",
+            bool autoHeal = true)
+        {
+            if (ActiveDocument == null || string.IsNullOrWhiteSpace(newSlug)) return null;
+            var staged = Workspace != null ? Workspace.GetAllFiles() : null;
+            if (autoHeal)
+            {
+                LastCloneVerification = TacSimPackClonerModel.CloneAndHealDocumentWithNewSlug(
+                    ActiveDocument, SelectedDocumentId, SelectedRepoPath, newSlug, newLabel, Catalog, staged).AfterVerification;
+            }
+            else
+            {
+                var raw = TacSimPackClonerModel.CloneDocumentWithNewSlug(
+                    ActiveDocument, SelectedDocumentId, SelectedRepoPath, newSlug, newLabel);
+                LastCloneVerification = TacSimPackClonerModel.VerifyClonedPack(
+                    ActiveDocument, SelectedDocumentId, SelectedRepoPath, raw, Catalog, staged);
+            }
+            return LastCloneVerification;
+        }
+
         public bool CloneActiveDocument(string newSlug, string newLabel = "")
         {
             if (ActiveDocument == null || string.IsNullOrWhiteSpace(newSlug)) return false;
@@ -885,6 +909,26 @@ namespace TacSim.UI
                 newSlug,
                 newLabel);
             return ApplyWizardResult(res, allowPatchExisting: false);
+        }
+
+        public StudioVerifiedCloneResult CloneAndHealActiveDocument(string newSlug, string newLabel = "")
+        {
+            if (ActiveDocument == null || string.IsNullOrWhiteSpace(newSlug)) return null;
+            var staged = Workspace != null ? Workspace.GetAllFiles() : null;
+            var verified = TacSimPackClonerModel.CloneAndHealDocumentWithNewSlug(
+                ActiveDocument,
+                SelectedDocumentId,
+                SelectedRepoPath,
+                newSlug,
+                newLabel,
+                Catalog,
+                staged);
+            LastCloneVerification = verified.AfterVerification;
+            if (!verified.AfterVerification.PackIdCollision)
+            {
+                ApplyWizardResult(verified.Result, allowPatchExisting: false);
+            }
+            return verified;
         }
 
         public string BuildWorkspacePrMarkdownSummary()

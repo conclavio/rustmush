@@ -8780,6 +8780,77 @@ namespace TacSim.Tests
                 var lccFix2 = TacSimStudioHealthDashboardModel.ExecuteLiveOneClickFix(null, lccAfterStaged);
                 Assert.AreEqual(lccSec.Bool("expectedFix2Applied", true), lccFix2.Applied);
             }
+
+            // Pack Cloner Post-Clone Verification, Slug-Leak Scrubber & Auto-Heal (engine #109)
+            {
+                var pcvSec = fx["packClonerVerificationAndAutoHeal"];
+                var pcvStExp = pcvSec["expectedStation"];
+                var pcvSt = TacSimPackClonerModel.CloneAndHealDocumentWithNewSlug(
+                    pcvSec["srcStationDoc"],
+                    "neighborhood.ceres_dock",
+                    "atlas/neighborhood.ceres_dock.json",
+                    "pallas_dock",
+                    "Pallas Dock",
+                    null,
+                    null);
+                Assert.AreEqual(pcvStExp["before"].Str("grade", ""), pcvSt.BeforeVerification.Grade);
+                Assert.AreEqual(pcvStExp["before"].Int("integrityScore", -1), pcvSt.BeforeVerification.IntegrityScore);
+                Assert.AreEqual(pcvStExp["before"]["collidingEntryIds"].AsArray().Count, pcvSt.BeforeVerification.CollidingEntryIds.Count);
+                Assert.AreEqual(pcvStExp["before"]["leakedSlugPaths"].AsArray().Count, pcvSt.BeforeVerification.LeakedSlugPaths.Count);
+                Assert.AreEqual(pcvStExp["after"].Str("grade", ""), pcvSt.AfterVerification.Grade);
+                Assert.AreEqual(pcvStExp["after"].Int("integrityScore", -1), pcvSt.AfterVerification.IntegrityScore);
+                Assert.AreEqual(pcvStExp["after"]["collidingEntryIds"].AsArray().Count, pcvSt.AfterVerification.CollidingEntryIds.Count);
+                Assert.AreEqual(pcvStExp["after"]["leakedSlugPaths"].AsArray().Count, pcvSt.AfterVerification.LeakedSlugPaths.Count);
+                Assert.AreEqual(pcvStExp["after"].Bool("readyToStage", false), pcvSt.AfterVerification.ReadyToStage);
+                Assert.AreEqual(pcvStExp.Int("scrubbedSlugLeaks", -1), pcvSt.ScrubbedSlugLeaks);
+                Assert.AreEqual(pcvStExp.Int("remappedCollisions", -1), pcvSt.RemappedCollisions);
+                Assert.AreEqual(pcvStExp.Int("domainHealActions", -1), pcvSt.DomainHealActions);
+                Assert.AreEqual(pcvStExp.Int("totalFixes", -1), pcvSt.TotalFixes);
+                Assert.AreEqual(pcvStExp.Str("summary", ""), pcvSt.Summary);
+
+                var pcvRegExp = pcvSec["expectedRegion"];
+                var pcvReg = TacSimPackClonerModel.CloneAndHealDocumentWithNewSlug(
+                    pcvSec["brokenRegionDoc"],
+                    "region.old_crater",
+                    "atlas/region.old_crater.json",
+                    "juno_crater",
+                    "",
+                    null,
+                    null);
+                Assert.AreEqual(pcvRegExp["before"].Str("grade", ""), pcvReg.BeforeVerification.Grade);
+                Assert.AreEqual(pcvRegExp["before"].Int("integrityScore", -1), pcvReg.BeforeVerification.IntegrityScore);
+                Assert.AreEqual(pcvRegExp["after"].Str("grade", ""), pcvReg.AfterVerification.Grade);
+                Assert.AreEqual(pcvRegExp["after"].Int("integrityScore", -1), pcvReg.AfterVerification.IntegrityScore);
+                Assert.AreEqual(pcvRegExp["after"].Bool("readyToStage", false), pcvReg.AfterVerification.ReadyToStage);
+                Assert.AreEqual(pcvRegExp.Int("scrubbedSlugLeaks", -1), pcvReg.ScrubbedSlugLeaks);
+                Assert.AreEqual(pcvRegExp.Int("remappedCollisions", -1), pcvReg.RemappedCollisions);
+                Assert.AreEqual(pcvRegExp.Int("domainHealActions", -1), pcvReg.DomainHealActions);
+                Assert.AreEqual(pcvRegExp.Int("totalFixes", -1), pcvReg.TotalFixes);
+                Assert.AreEqual(pcvRegExp.Str("summary", ""), pcvReg.Summary);
+
+                var pcvColExp = pcvSec["expectedCollision"];
+                var pcvColDraft = TacSimPackClonerModel.CloneDocumentWithNewSlug(
+                    pcvSec["brokenRegionDoc"],
+                    "region.old_crater",
+                    "atlas/region.old_crater.json",
+                    "juno_crater",
+                    "Juno Crater");
+                var pcvColVer = TacSimPackClonerModel.VerifyClonedPack(
+                    pcvSec["brokenRegionDoc"],
+                    "region.old_crater",
+                    "atlas/region.old_crater.json",
+                    pcvColDraft,
+                    null,
+                    new List<StagedContentFile>
+                    {
+                        new StagedContentFile { Id = "region.juno_crater", RepoPath = "atlas/region.juno_crater.json" },
+                    });
+                Assert.AreEqual(pcvColExp.Bool("packIdCollision", false), pcvColVer.PackIdCollision);
+                Assert.AreEqual(pcvColExp.Bool("readyToStage", true), pcvColVer.ReadyToStage);
+                Assert.AreEqual(pcvColExp.Str("grade", ""), pcvColVer.Grade);
+                Assert.AreEqual(pcvColExp.Int("integrityScore", -1), pcvColVer.IntegrityScore);
+                Assert.AreEqual(pcvColExp.Str("summary", ""), pcvColVer.Summary);
+            }
         }
     }
 }

@@ -184,6 +184,37 @@ namespace TacSim.Tests
             var upperRhai = TacSimPackClonerModel.PreviewCloneTarget("minds/SCOUT.RHAI", "minds/SCOUT.RHAI", "escort_v2");
             Assert.AreEqual("minds/escort_v2.rhai", upperRhai.NewRepoPath);
             Assert.AreEqual("minds/escort_v2.rhai", upperRhai.NewId);
+
+            // PR 227: Post-clone verification, slug-leak scrubber, collision remapper, and 31-domain heal
+            var brokenRegDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""region.old_crater"", ""kind"": ""atlas_region"", ""version"": 1, ""requires"": [] },
+                ""entries"": {
+                    ""region.old_crater"": {
+                        ""kind"": ""region"",
+                        ""def"": {
+                            ""name"": """",
+                            ""kind"": ""surface"",
+                            ""body"": ""old_crater"",
+                            ""extent"": [[0, 0], [400, 400]],
+                            ""ground_resolution_cm"": 1000,
+                            ""background"": { ""surface"": ""regolith"", ""mix"": [], ""relief_cm"": 0, ""relief_period_cm"": 1000, ""seed"": 2350 },
+                            ""theme"": { ""name"": """", ""banned"": [], ""pov_rules"": """" }
+                        }
+                    },
+                    ""locality.base_pad"": {
+                        ""kind"": ""locality"",
+                        ""def"": { ""name"": ""Base Pad"", ""kind"": ""port"", ""region"": ""region.old_crater"", ""footprint"": [[10, 10], [80, 10], [80, 80], [10, 80]] }
+                    }
+                }
+            }");
+            var verifiedReg = TacSimPackClonerModel.CloneAndHealDocumentWithNewSlug(
+                brokenRegDoc, "region.old_crater", "atlas/region.old_crater.json", "juno_crater", "", null, null);
+            Assert.AreEqual("A", verifiedReg.AfterVerification.Grade);
+            Assert.AreEqual(100, verifiedReg.AfterVerification.IntegrityScore);
+            Assert.AreEqual(0, verifiedReg.AfterVerification.CollidingEntryIds.Count);
+            Assert.AreEqual(0, verifiedReg.AfterVerification.LeakedSlugPaths.Count);
+            Assert.IsTrue(verifiedReg.AfterVerification.ReadyToStage);
+            Assert.Greater(verifiedReg.TotalFixes, 0);
         }
 
         [Test]

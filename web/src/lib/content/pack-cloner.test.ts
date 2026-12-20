@@ -1,5 +1,12 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { cloneDocumentWithNewSlug, previewCloneTarget } from "./pack-cloner";
+import {
+  cloneAndHealDocumentWithNewSlug,
+  cloneDocumentWithNewSlug,
+  previewCloneTarget,
+  verifyClonedPack,
+} from "./pack-cloner";
 
 describe("pack-cloner", () => {
   it("clones a unit pack with remapped manifest id, unit entry key, label, and reset version/digest", () => {
@@ -231,5 +238,39 @@ describe("pack-cloner", () => {
     const upperRhai = previewCloneTarget("minds/SCOUT.RHAI", "minds/SCOUT.RHAI", "escort_v2");
     expect(upperRhai.newRepoPath).toBe("minds/escort_v2.rhai");
     expect(upperRhai.newId).toBe("minds/escort_v2.rhai");
+  });
+
+  it("scrubs all colliding rooms and slug leaks when cloning shipped Ceres Freeport to Grade A (PR 227)", () => {
+    const ceresPath = path.resolve(
+      process.cwd(),
+      "../crates/tacsim/content/atlas/neighborhood.ceres_freeport.json",
+    );
+    const ceresDoc = JSON.parse(readFileSync(ceresPath, "utf8"));
+    const verified = cloneAndHealDocumentWithNewSlug(
+      ceresDoc,
+      "neighborhood.ceres_freeport",
+      "atlas/neighborhood.ceres_freeport.json",
+      "vesta_freeport",
+      "Vesta Freeport",
+    );
+    expect(verified.beforeVerification.collidingEntryIds.length).toBeGreaterThan(20);
+    expect(verified.afterVerification.collidingEntryIds).toHaveLength(0);
+    expect(verified.afterVerification.leakedSlugPaths).toHaveLength(0);
+    expect(verified.afterVerification.errorCount).toBe(0);
+    expect(verified.afterVerification.grade).toBe("A");
+    expect(verified.afterVerification.readyToStage).toBe(true);
+    expect(verified.totalFixes).toBeGreaterThan(20);
+
+    // Pack-ID collision guard catches duplicate staged pack
+    const dupCheck = verifyClonedPack(
+      ceresDoc,
+      "neighborhood.ceres_freeport",
+      "atlas/neighborhood.ceres_freeport.json",
+      verified.result,
+      null,
+      [{ id: "neighborhood.vesta_freeport", repoPath: "atlas/neighborhood.vesta_freeport.json" }],
+    );
+    expect(dupCheck.packIdCollision).toBe(true);
+    expect(dupCheck.readyToStage).toBe(false);
   });
 });

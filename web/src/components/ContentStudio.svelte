@@ -24,7 +24,12 @@
     buildStorefrontBundleDraft,
     type StorefrontBundleSpec,
   } from "$lib/content/storefront-bundle";
-  import { cloneDocumentWithNewSlug, previewCloneTarget } from "$lib/content/pack-cloner";
+  import {
+    cloneAndHealDocumentWithNewSlug,
+    cloneDocumentWithNewSlug,
+    previewCloneTarget,
+    verifyClonedPack,
+  } from "$lib/content/pack-cloner";
   import {
     ContentWorkspace,
     formatStagedFileContent,
@@ -83,11 +88,38 @@
   let showCloneBar = $state<boolean>(false);
   let cloneSlug = $state<string>("");
   let cloneLabel = $state<string>("");
+  let cloneAutoHeal = $state<boolean>(true);
   const clonePreview = $derived(
     showCloneBar && cloneSlug.trim().length > 0 && selectedPackId
       ? previewCloneTarget(selectedPackId, repoPath, cloneSlug)
       : null,
   );
+  const cloneVerification = $derived.by(() => {
+    if (!showCloneBar || !documentJson || !selectedPackId || !cloneSlug.trim()) return null;
+    try {
+      if (cloneAutoHeal) {
+        return cloneAndHealDocumentWithNewSlug(
+          documentJson,
+          selectedPackId,
+          repoPath,
+          cloneSlug,
+          cloneLabel,
+          catalog,
+          stagedFiles,
+        ).afterVerification;
+      }
+      const draft = cloneDocumentWithNewSlug(
+        documentJson,
+        selectedPackId,
+        repoPath,
+        cloneSlug,
+        cloneLabel,
+      );
+      return verifyClonedPack(documentJson, selectedPackId, repoPath, draft, catalog, stagedFiles);
+    } catch {
+      return null;
+    }
+  });
 
   const WORKSPACE_AUTOSAVE_KEY = "rustmush.content_studio.workspace_autosave.v1";
   const WORKSPACE_SNAPSHOT_KEY = "rustmush.content_studio.workspace_snapshot.v1";
@@ -249,13 +281,23 @@
       errorMessage = "Enter a target slug to clone this document.";
       return;
     }
-    const res = cloneDocumentWithNewSlug(
-      documentJson,
-      selectedPackId,
-      repoPath,
-      slug,
-      cloneLabel,
-    );
+    const res = cloneAutoHeal
+      ? cloneAndHealDocumentWithNewSlug(
+          documentJson,
+          selectedPackId,
+          repoPath,
+          slug,
+          cloneLabel,
+          catalog,
+          stagedFiles,
+        ).result
+      : cloneDocumentWithNewSlug(
+          documentJson,
+          selectedPackId,
+          repoPath,
+          slug,
+          cloneLabel,
+        );
     if (handleWizardGenerate(res)) {
       showCloneBar = false;
       cloneSlug = "";
@@ -1092,12 +1134,26 @@
         placeholder="Optional display label"
         bind:value={cloneLabel}
       />
-      <button type="button" class="primary" onclick={submitCloneActive}>
+      <label class="muted">
+        <input type="checkbox" bind:checked={cloneAutoHeal} />
+        Auto-scrub &amp; heal
+      </label>
+      <button
+        type="button"
+        class="primary"
+        disabled={cloneVerification?.packIdCollision === true}
+        onclick={submitCloneActive}
+      >
         Stage Cloned File
       </button>
       {#if clonePreview}
         <span class="muted">
           Target: <code>{clonePreview.newRepoPath}</code> (<code>{clonePreview.newId}</code>)
+        </span>
+      {/if}
+      {#if cloneVerification}
+        <span class="muted" data-testid="clone-verification-preview">
+          {cloneVerification.summary}
         </span>
       {/if}
     </div>
