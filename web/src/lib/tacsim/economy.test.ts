@@ -223,9 +223,11 @@ import {
   buildHouseMindProvingPlanner,
   buildHullArmorConsequenceMatrix,
   buildInterplanetaryCorridorMatrixPlanner,
+  buildGroundFleetMobilityMatrix,
   buildLineTankVariantRefitAdvisor,
   buildMiningSiteTenureAtlas,
   buildOuterSystemArbitragePlanner,
+  buildOuterSystemBodiesAtlas,
   buildPicketAndProvingScenariosAdvisor,
   buildPortMillThroughputAtlas,
   buildPortOrgLiquidityAtlas,
@@ -6404,5 +6406,43 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(pickets.checkChartCommand).toBe("+chart");
     expect(pickets.checkShipCommand).toBe("+ship");
     expect(pickets.checkMindsCommand).toBe("+minds");
+  });
+
+  it("Wave QU: maps 11 outer-system bodies with 50 mg vs 500 mg landing ceilings and compares 12 ground chassis speeds/stowage", () => {
+    // 1. Outer Solar System Bodies & Frontier Belt Gravity Atlas
+    const drayOuter = buildOuterSystemBodiesAtlas({ ship: { hullClass: "dray" } });
+    expect(drayOuter.status).toBe("clusters_only_ceiling");
+    expect(drayOuter.totalBodyCount).toBe(11);
+    expect(drayOuter.clusterCount).toBe(4);
+    expect(drayOuter.outerMoonCount).toBe(5);
+    expect(drayOuter.iceGiantCount).toBe(2);
+    expect(drayOuter.drayLandableCount).toBe(4);
+    expect(drayOuter.corvetteLandableCount).toBe(9);
+    expect(drayOuter.currentHullLandableCount).toBe(4);
+    expect(drayOuter.bodies.find((b) => b.id === "io")?.surfaceMg).toBe(180);
+    expect(drayOuter.bodies.find((b) => b.id === "triton")?.surfaceMg).toBe(78);
+    expect(drayOuter.bodies.find((b) => b.id === "neptune")?.surfaceMg).toBe(1115);
+    expect(drayOuter.checkChartCommand).toBe("+chart");
+    expect(drayOuter.checkShipCommand).toBe("+ship");
+    expect(drayOuter.checkSurveyCommand).toBe("+survey");
+
+    const corvOuter = buildOuterSystemBodiesAtlas({ hullClass: "corvette" });
+    expect(corvOuter.status).toBe("outer_moons_landable");
+    expect(corvOuter.currentHullLandableCount).toBe(9);
+
+    // 2. Ground Vehicle Fleet Mobility & Stowage Matrix
+    const fleet = buildGroundFleetMobilityMatrix({});
+    expect(fleet.status).toBe("ground_fleet_matrix_ready");
+    expect(fleet.chassisCount).toBe(12);
+    expect(fleet.fastestUnitId).toBe("scout_mk1");
+    expect(fleet.fastestSpeedMs).toBe(30.0);
+    expect(fleet.walkerCount).toBe(2);
+    expect(fleet.escortToProspectorSpeedRatio).toBe(5);
+    expect(fleet.prospectorHopperKg).toBe(12000);
+    expect(fleet.prospectorHopperL).toBe(13200);
+    expect(fleet.chassis.find((c) => c.unitId === "tycho_crawler")?.maxSpeedMs).toBe(2.0);
+    expect(fleet.checkTvCommand).toBe("+tv");
+    expect(fleet.checkGroundChartCommand).toBe("+chart/ground");
+    expect(fleet.checkBayCommand).toBe("+bay ship");
   });
 });
