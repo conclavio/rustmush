@@ -25,6 +25,7 @@
     fullRepoPath,
     runContentPrPreflight,
     submitContentPr,
+    verifyPrFilePayloads,
   } from "$lib/content/workspace-pr";
   import {
     buildPrMarkdownSummary,
@@ -488,6 +489,15 @@
   });
   const canOpenPr = $derived(!busy && prBlockReason === null);
   const newPackSnippets = $derived(buildNewPackRegistrationSummary(stagedFiles));
+  const prPayloadAudit = $derived.by(() =>
+    stagedFiles.length > 0
+      ? verifyPrFilePayloads(buildStagedPrFiles(stagedFiles), {
+          allowlist: repoStatus?.allowlist,
+          maxFileBytes: repoStatus?.max_file_bytes,
+          maxPrFiles: repoStatus?.max_pr_files,
+        })
+      : null,
+  );
   const filteredStagedFiles = $derived.by(() =>
     filterStagedFiles(stagedFiles, stagedFilterQuery, stagedStatusFilter),
   );
@@ -880,6 +890,24 @@
           {#each breakingChangeAudit.hazards.slice(0, 5) as hz, idx (`${hz.code}-${hz.fileId}-${hz.path}-${idx}`)}
             <li>
               <strong>[{hz.severity}] {hz.code}</strong>: {hz.message}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
+  {/if}
+
+  {#if prPayloadAudit}
+    <div class="batch-box" data-testid="pr-payload-verifier">
+      <div class="ws-toolbar">
+        <strong>Source-Tree PR Payload Gate:</strong>
+        <span>{prPayloadAudit.summary}</span>
+      </div>
+      {#if prPayloadAudit.findings.length > 0}
+        <ul class="sem-hazard-list">
+          {#each prPayloadAudit.findings.slice(0, 5) as pf, idx (`${pf.code}-${pf.path}-${idx}`)}
+            <li>
+              <strong>[{pf.severity}] {pf.code}</strong>: {pf.message}
             </li>
           {/each}
         </ul>

@@ -897,3 +897,525 @@ export async function runContentPrPreflight(
     };
   }
 }
+
+export type PrPayloadFindingCode =
+  | "EMPTY_PAYLOAD"
+  | "FILE_COUNT_OVER_BUDGET"
+  | "TOTAL_BUNDLE_SIZE_OVER_BUDGET"
+  | "PATH_TRAVERSAL_OR_UNSAFE"
+  | "UNNORMALIZED_PATH"
+  | "PATH_OUTSIDE_ALLOWLIST"
+  | "UNSUPPORTED_EXTENSION"
+  | "DUPLICATE_FILE_PATH"
+  | "EMPTY_FILE_CONTENT"
+  | "FILE_SIZE_OVER_BUDGET"
+  | "INVALID_JSON_SYNTAX"
+  | "MISSING_MANIFEST_ID"
+  | "UNSIGNED_PLACEHOLDER_DIGEST"
+  | "CRLF_LINE_ENDINGS"
+  | "MISSING_TRAILING_NEWLINE"
+  | "INVALID_BUNDLE_ENVELOPE"
+  | "NONSTANDARD_BRANCH_PREFIX";
+
+export interface PrPayloadFinding {
+  code: PrPayloadFindingCode;
+  severity: "error" | "warn";
+  autoFixable: boolean;
+  path: string;
+  message: string;
+}
+
+export interface PrPayloadVerificationOptions {
+  allowlist?: ReadonlyArray<string>;
+  maxFileBytes?: number;
+  maxPrFiles?: number;
+  maxTotalBytes?: number;
+}
+
+export interface PrPayloadVerificationReport {
+  fileCount: number;
+  totalBytes: number;
+  duplicatePathCount: number;
+  errorCount: number;
+  warnCount: number;
+  autoFixableCount: number;
+  score: number;
+  grade: "A" | "B" | "C" | "D" | "F";
+  readyToSubmit: boolean;
+  bundleFingerprintHex: string;
+  findings: PrPayloadFinding[];
+  summary: string;
+}
+
+export interface OfflinePrBundleVerificationResult {
+  ok: boolean;
+  schema: number;
+  branch: string;
+  baseBranch: string;
+  title: string;
+  verification: PrPayloadVerificationReport;
+}
+
+export interface PrPayloadSanitizeResult {
+  files: Array<{ path: string; content: string }>;
+  changed: boolean;
+  fixesApplied: number;
+  normalizedPaths: number;
+  dedupedFiles: number;
+  normalizedLineEndings: number;
+  addedTrailingNewlines: number;
+  beforeReport: PrPayloadVerificationReport;
+  afterReport: PrPayloadVerificationReport;
+}
+
+const DEFAULT_PR_ALLOWLIST = [
+  "crates/tacsim/content/",
+  "crates/mush-pixel/looks/",
+] as const;
+
+const ZERO_DIGEST_64 = "0".repeat(64);
+const UTF8_PR_ENCODER = new TextEncoder();
+
+function utf8BytesPr(text: string): Uint8Array {
+  return UTF8_PR_ENCODER.encode(text);
+}
+
+function fnv1a32PrHex(text: string): string {
+  const bytes = utf8BytesPr(text);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) {
+    hash ^= bytes[i]!;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+function cmpOrdinalPr(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function gradeFromPrScore(score: number): "A" | "B" | "C" | "D" | "F" {
+  if (score >= 90) return "A";
+  if (score >= 80) return "B";
+  if (score >= 70) return "C";
+  if (score >= 60) return "D";
+  return "F";
+}
+
+function hasUnsafePathTraversal(rawPath: string): boolean {
+  if (!rawPath || !rawPath.trim()) return true;
+  if (rawPath.includes("\0")) return true;
+  const parts = rawPath.replace(/\\/g, "/").split("/");
+  for (const part of parts) {
+    if (part === ".." || part === ".") return true;
+  }
+  return false;
+}
+
+function normalizeCandidatePrPath(rawPath: string): string {
+  return rawPath.trim().replace(/\\/g, "/").replace(/^\/+/, "");
+}
+
+function buildPrPayloadReportFromFindings(
+  files: ReadonlyArray<{ path: string; content: string }>,
+  totalBytes: number,
+  duplicatePathCount: number,
+  findings: PrPayloadFinding[],
+): PrPayloadVerificationReport {
+  const fpRows = files
+    .map((f) => ({
+      path: normalizeCandidatePrPath(f.path),
+      fp: fnv1a32PrHex(f.content),
+    }))
+    .sort((a, b) => cmpOrdinalPr(a.path, b.path) || cmpOrdinalPr(a.fp, b.fp));
+  const bundleFingerprintHex =
+    fpRows.length === 0
+      ? "00000000"
+      : fnv1a32PrHex(fpRows.map((r) => `${r.path}=${r.fp}`).join("\n"));
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warnCount = findings.filter((f) => f.severity === "warn").length;
+  const autoFixableCount = findings.filter((f) => f.autoFixable).length;
+  const score = Math.max(0, Math.min(100, 100 - errorCount * 20 - warnCount * 6));
+  const grade = gradeFromPrScore(score);
+  const readyToSubmit = errorCount === 0 && files.length > 0;
+  const fileCount = files.length;
+  const summary = `PR Payload ${grade} (${score}%) · ${fileCount} ${fileCount === 1 ? "file" : "files"} · ${totalBytes} B · ${errorCount}e/${warnCount}w · fp ${bundleFingerprintHex}`;
+
+  return {
+    fileCount,
+    totalBytes,
+    duplicatePathCount,
+    errorCount,
+    warnCount,
+    autoFixableCount,
+    score,
+    grade,
+    readyToSubmit,
+    bundleFingerprintHex,
+    findings,
+    summary,
+  };
+}
+
+/**
+ * Verify a list of source-tree PR file payloads against path-traversal guards,
+ * content allowlist prefixes, allowed extensions (`.json`/`.rhai`), duplicate path
+ * collisions, file & total byte budgets, JSON syntax, manifest ID/digest hygiene,
+ * and LF/trailing-newline formatting.
+ */
+export function verifyPrFilePayloads(
+  files: ReadonlyArray<{ path: string; content: string }>,
+  options?: PrPayloadVerificationOptions,
+): PrPayloadVerificationReport {
+  const allowlist =
+    options?.allowlist && options.allowlist.length > 0
+      ? options.allowlist.map((p) => p.trim().replace(/\\/g, "/")).filter(Boolean)
+      : [...DEFAULT_PR_ALLOWLIST];
+  const maxFileBytes =
+    options?.maxFileBytes !== undefined && Number.isFinite(options.maxFileBytes) && options.maxFileBytes > 0
+      ? Math.trunc(options.maxFileBytes)
+      : 1_048_576;
+  const maxPrFiles =
+    options?.maxPrFiles !== undefined && Number.isFinite(options.maxPrFiles) && options.maxPrFiles > 0
+      ? Math.trunc(options.maxPrFiles)
+      : 32;
+  const maxTotalBytes =
+    options?.maxTotalBytes !== undefined && Number.isFinite(options.maxTotalBytes) && options.maxTotalBytes > 0
+      ? Math.trunc(options.maxTotalBytes)
+      : 4_194_304;
+
+  const findings: PrPayloadFinding[] = [];
+  let totalBytes = 0;
+  let duplicatePathCount = 0;
+  const seenPaths = new Set<string>();
+
+  if (files.length === 0) {
+    findings.push({
+      code: "EMPTY_PAYLOAD",
+      severity: "error",
+      autoFixable: false,
+      path: "",
+      message: "PR payload contains 0 files.",
+    });
+  } else if (files.length > maxPrFiles) {
+    findings.push({
+      code: "FILE_COUNT_OVER_BUDGET",
+      severity: "error",
+      autoFixable: false,
+      path: "",
+      message: `PR payload has ${files.length} files (limit ${maxPrFiles}).`,
+    });
+  }
+
+  for (const f of files) {
+    const rawPath = f.path ?? "";
+    const content = f.content ?? "";
+    const byteLen = utf8BytesPr(content).length;
+    totalBytes += byteLen;
+
+    const unsafe = hasUnsafePathTraversal(rawPath);
+    const normPath = normalizeCandidatePrPath(rawPath);
+
+    if (unsafe) {
+      findings.push({
+        code: "PATH_TRAVERSAL_OR_UNSAFE",
+        severity: "error",
+        autoFixable: false,
+        path: rawPath,
+        message: `Refused unsafe path '${rawPath}' (empty, NUL byte, or traversal segment).`,
+      });
+    } else {
+      if (rawPath !== normPath) {
+        findings.push({
+          code: "UNNORMALIZED_PATH",
+          severity: "warn",
+          autoFixable: true,
+          path: rawPath,
+          message: `Path '${rawPath}' should use forward slashes without leading '/'.`,
+        });
+      }
+      if (!allowlist.some((prefix) => normPath.startsWith(prefix))) {
+        findings.push({
+          code: "PATH_OUTSIDE_ALLOWLIST",
+          severity: "error",
+          autoFixable: false,
+          path: normPath,
+          message: `Path '${normPath}' is outside allowed content roots.`,
+        });
+      }
+      const lower = normPath.toLowerCase();
+      if (!lower.endsWith(".json") && !lower.endsWith(".rhai")) {
+        findings.push({
+          code: "UNSUPPORTED_EXTENSION",
+          severity: "error",
+          autoFixable: false,
+          path: normPath,
+          message: `Path '${normPath}' must end with .json or .rhai.`,
+        });
+      }
+      if (seenPaths.has(normPath)) {
+        duplicatePathCount += 1;
+        findings.push({
+          code: "DUPLICATE_FILE_PATH",
+          severity: "error",
+          autoFixable: true,
+          path: normPath,
+          message: `Duplicate file entry for '${normPath}' in the same PR payload.`,
+        });
+      } else {
+        seenPaths.add(normPath);
+      }
+    }
+
+    if (byteLen === 0 || content.trim().length === 0) {
+      findings.push({
+        code: "EMPTY_FILE_CONTENT",
+        severity: "error",
+        autoFixable: false,
+        path: normPath || rawPath,
+        message: `File '${normPath || rawPath}' has empty content.`,
+      });
+    } else {
+      if (byteLen > maxFileBytes) {
+        findings.push({
+          code: "FILE_SIZE_OVER_BUDGET",
+          severity: "error",
+          autoFixable: false,
+          path: normPath || rawPath,
+          message: `File '${normPath || rawPath}' is ${byteLen} bytes (limit ${maxFileBytes} bytes).`,
+        });
+      }
+      if (content.includes("\r")) {
+        findings.push({
+          code: "CRLF_LINE_ENDINGS",
+          severity: "warn",
+          autoFixable: true,
+          path: normPath || rawPath,
+          message: `File '${normPath || rawPath}' contains CR/CRLF line endings (expected LF).`,
+        });
+      }
+      if (!content.endsWith("\n")) {
+        findings.push({
+          code: "MISSING_TRAILING_NEWLINE",
+          severity: "warn",
+          autoFixable: true,
+          path: normPath || rawPath,
+          message: `File '${normPath || rawPath}' is missing a trailing LF newline.`,
+        });
+      }
+      if (normPath.toLowerCase().endsWith(".json")) {
+        try {
+          const parsed = JSON.parse(content) as unknown;
+          if (
+            parsed &&
+            typeof parsed === "object" &&
+            !Array.isArray(parsed) &&
+            normPath.startsWith("crates/tacsim/content/")
+          ) {
+            const root = parsed as Record<string, unknown>;
+            if (root.manifest && typeof root.manifest === "object" && !Array.isArray(root.manifest)) {
+              const man = root.manifest as Record<string, unknown>;
+              if (typeof man.id !== "string" || !man.id.trim()) {
+                findings.push({
+                  code: "MISSING_MANIFEST_ID",
+                  severity: "error",
+                  autoFixable: false,
+                  path: normPath,
+                  message: `Pack '${normPath}' has a manifest without a non-empty string id.`,
+                });
+              }
+              if (man.digest === ZERO_DIGEST_64) {
+                findings.push({
+                  code: "UNSIGNED_PLACEHOLDER_DIGEST",
+                  severity: "warn",
+                  autoFixable: false,
+                  path: normPath,
+                  message: `Pack '${normPath}' still carries an unsigned 64-zero placeholder digest.`,
+                });
+              }
+            }
+          }
+        } catch {
+          findings.push({
+            code: "INVALID_JSON_SYNTAX",
+            severity: "error",
+            autoFixable: false,
+            path: normPath,
+            message: `File '${normPath}' is not valid JSON.`,
+          });
+        }
+      }
+    }
+  }
+
+  if (totalBytes > maxTotalBytes) {
+    findings.push({
+      code: "TOTAL_BUNDLE_SIZE_OVER_BUDGET",
+      severity: "error",
+      autoFixable: false,
+      path: "",
+      message: `Combined PR payload is ${totalBytes} bytes (limit ${maxTotalBytes} bytes).`,
+    });
+  }
+
+  return buildPrPayloadReportFromFindings(files, totalBytes, duplicatePathCount, findings);
+}
+
+/**
+ * Parse and verify an offline `content-studio-pr-bundle.json` envelope string
+ * (schema version, branch prefix hygiene, per-file payload checks, and bundle fingerprint).
+ */
+export function parseAndVerifyOfflinePrBundle(
+  rawBundleJson: string,
+  options?: PrPayloadVerificationOptions,
+): OfflinePrBundleVerificationResult {
+  const invalid = (msg: string): OfflinePrBundleVerificationResult => {
+    const findings: PrPayloadFinding[] = [
+      {
+        code: "INVALID_BUNDLE_ENVELOPE",
+        severity: "error",
+        autoFixable: false,
+        path: "",
+        message: msg,
+      },
+    ];
+    return {
+      ok: false,
+      schema: 0,
+      branch: "",
+      baseBranch: "",
+      title: "",
+      verification: buildPrPayloadReportFromFindings([], 0, 0, findings),
+    };
+  };
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawBundleJson);
+  } catch {
+    return invalid("Offline PR bundle is not valid JSON.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return invalid("Offline PR bundle root must be a JSON object.");
+  }
+  const obj = parsed as Record<string, unknown>;
+  const schema = typeof obj.schema === "number" && Number.isFinite(obj.schema) ? Math.trunc(obj.schema) : 0;
+  if (schema !== 1) {
+    return invalid(`Unsupported offline PR bundle schema '${schema}' (expected 1).`);
+  }
+  if (!Array.isArray(obj.files)) {
+    return invalid("Offline PR bundle is missing a 'files' array.");
+  }
+
+  const branch = typeof obj.branch === "string" ? obj.branch.trim() : "";
+  const baseBranch = typeof obj.base_branch === "string" ? obj.base_branch.trim() : "";
+  const title = typeof obj.title === "string" ? obj.title.trim() : "";
+
+  const files: Array<{ path: string; content: string }> = [];
+  for (const item of obj.files) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return invalid("Offline PR bundle 'files' entries must be { path, content } objects.");
+    }
+    const rec = item as Record<string, unknown>;
+    files.push({
+      path: typeof rec.path === "string" ? rec.path : "",
+      content: typeof rec.content === "string" ? rec.content : "",
+    });
+  }
+
+  const baseVer = verifyPrFilePayloads(files, options);
+  const findings = [...baseVer.findings];
+  if (!branch.startsWith("content-studio/")) {
+    findings.push({
+      code: "NONSTANDARD_BRANCH_PREFIX",
+      severity: "warn",
+      autoFixable: false,
+      path: "",
+      message: `Bundle branch '${branch || "(empty)"}' should use the 'content-studio/' prefix.`,
+    });
+  }
+
+  const verification = buildPrPayloadReportFromFindings(
+    files,
+    baseVer.totalBytes,
+    baseVer.duplicatePathCount,
+    findings,
+  );
+  return {
+    ok: verification.readyToSubmit,
+    schema,
+    branch,
+    baseBranch,
+    title,
+    verification,
+  };
+}
+
+/**
+ * Strictly idempotent 1-click PR payload sanitizer: normalizes non-traversal path
+ * separators/leading slashes, deduplicates duplicate paths (keeping latest), converts
+ * CR/CRLF to LF, and ensures trailing LF newlines on non-empty files.
+ */
+export function sanitizePrFilePayloads(
+  files: ReadonlyArray<{ path: string; content: string }>,
+  options?: PrPayloadVerificationOptions,
+): PrPayloadSanitizeResult {
+  const beforeReport = verifyPrFilePayloads(files, options);
+  let normalizedPaths = 0;
+  let dedupedFiles = 0;
+  let normalizedLineEndings = 0;
+  let addedTrailingNewlines = 0;
+
+  const staged: Array<{ path: string; content: string }> = [];
+  const indexByNorm = new Map<string, number>();
+
+  for (const f of files) {
+    const rawPath = f.path ?? "";
+    let nextPath = rawPath;
+    const unsafe = hasUnsafePathTraversal(rawPath);
+    if (!unsafe) {
+      const norm = normalizeCandidatePrPath(rawPath);
+      if (norm !== rawPath) {
+        normalizedPaths += 1;
+        nextPath = norm;
+      }
+    }
+
+    let nextContent = f.content ?? "";
+    if (nextContent.includes("\r")) {
+      nextContent = nextContent.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+      normalizedLineEndings += 1;
+    }
+    if (nextContent.length > 0 && nextContent.trim().length > 0 && !nextContent.endsWith("\n")) {
+      nextContent = `${nextContent}\n`;
+      addedTrailingNewlines += 1;
+    }
+
+    if (!unsafe) {
+      const existingIdx = indexByNorm.get(nextPath);
+      if (existingIdx !== undefined) {
+        staged[existingIdx] = { path: nextPath, content: nextContent };
+        dedupedFiles += 1;
+        continue;
+      }
+      indexByNorm.set(nextPath, staged.length);
+    }
+    staged.push({ path: nextPath, content: nextContent });
+  }
+
+  const fixesApplied =
+    normalizedPaths + dedupedFiles + normalizedLineEndings + addedTrailingNewlines;
+  const afterReport = verifyPrFilePayloads(staged, options);
+  return {
+    files: staged,
+    changed: fixesApplied > 0,
+    fixesApplied,
+    normalizedPaths,
+    dedupedFiles,
+    normalizedLineEndings,
+    addedTrailingNewlines,
+    beforeReport,
+    afterReport,
+  };
+}

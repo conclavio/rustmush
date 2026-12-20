@@ -9,7 +9,10 @@ import {
   formatBaselineForHash,
   formatStagedFileContent,
   fullRepoPath,
+  parseAndVerifyOfflinePrBundle,
+  sanitizePrFilePayloads,
   submitContentPr,
+  verifyPrFilePayloads,
 } from "./workspace-pr";
 
 describe("Content Studio multi-file workspace & PR coordinator", () => {
@@ -292,5 +295,46 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(ws2.importSnapshotJson(unitySnap)).toEqual({ ok: true, count: 1 });
     expect(ws2.get("tacsim.pack.dray")?.baselineDoc).toEqual({ label: "Dray" });
     expect(ws2.get("tacsim.pack.dray")?.preserveHistorical).toBe(true);
+  });
+
+  it("verifies PR file payloads, detects security/syntax violations, sanitizes idempotently, and verifies offline PR bundles (PR 240)", () => {
+    const signedDoc = JSON.stringify(
+      { manifest: { id: "tacsim.pack.test", version: 1, digest: "a".repeat(64) }, entries: {} },
+      null,
+      2,
+    ) + "\n";
+
+    const unsafe = verifyPrFilePayloads([
+      { path: "crates/tacsim/content/../evil.json", content: "{}\n" },
+      { path: "outside/hack.json", content: "{}\n" },
+      { path: "crates/tacsim/content/units/bad.json", content: "{ not json\n" },
+    ]);
+    expect(unsafe.readyToSubmit).toBe(false);
+    expect(unsafe.findings.map((f) => f.code)).toEqual([
+      "PATH_TRAVERSAL_OR_UNSAFE",
+      "PATH_OUTSIDE_ALLOWLIST",
+      "INVALID_JSON_SYNTAX",
+    ]);
+
+    const san1 = sanitizePrFilePayloads([
+      { path: "/crates\\tacsim\\content\\minds\\a.rhai", content: "let x = 1;\r\n" },
+      { path: "crates/tacsim/content/minds/a.rhai", content: "let x = 2;\r\nreturn x;" },
+    ]);
+    expect(san1.changed).toBe(true);
+    expect(san1.files).toHaveLength(1);
+    expect(san1.files[0]?.path).toBe("crates/tacsim/content/minds/a.rhai");
+    expect(san1.afterReport.grade).toBe("A");
+    expect(san1.afterReport.score).toBe(100);
+    expect(sanitizePrFilePayloads(san1.files).changed).toBe(false);
+
+    const bundle = buildOfflinePrBundle(
+      [{ path: "crates/tacsim/content/units/test.json", content: signedDoc }],
+      { branchSlug: "test-edit", title: "Test", body: "Body", baseBranch: "main" },
+    );
+    const verified = parseAndVerifyOfflinePrBundle(bundle.bundleJson);
+    expect(verified.ok).toBe(true);
+    expect(verified.verification.grade).toBe("A");
+    expect(verified.verification.score).toBe(100);
+    expect(verified.verification.bundleFingerprintHex).toMatch(/^[0-9a-f]{8}$/);
   });
 });

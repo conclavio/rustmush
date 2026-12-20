@@ -9596,6 +9596,79 @@ namespace TacSim.Tests
                     }
                 }
             }
+
+            // Source-Tree PR Payload & Offline Patch Bundle Verifier + Sanitizer (engine #122)
+            {
+                var pvSec = fx["prPayloadBundleVerifier"];
+                List<PrPayloadFileEntry> ReadPrFiles(JsonNode arrNode)
+                {
+                    var outList = new List<PrPayloadFileEntry>();
+                    var arr = arrNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        outList.Add(new PrPayloadFileEntry
+                        {
+                            Path = arr[pi].Str("path", ""),
+                            Content = arr[pi].Str("content", ""),
+                        });
+                    }
+                    return outList;
+                }
+                void AssertPrReport(JsonNode expR, PrPayloadVerificationReport actR)
+                {
+                    Assert.AreEqual(expR.Int("fileCount", -1), actR.FileCount);
+                    Assert.AreEqual(expR.Int("totalBytes", -1), actR.TotalBytes);
+                    Assert.AreEqual(expR.Int("duplicatePathCount", -1), actR.DuplicatePathCount);
+                    Assert.AreEqual(expR.Int("errorCount", -1), actR.ErrorCount);
+                    Assert.AreEqual(expR.Int("warnCount", -1), actR.WarnCount);
+                    Assert.AreEqual(expR.Int("autoFixableCount", -1), actR.AutoFixableCount);
+                    Assert.AreEqual(expR.Int("score", -1), actR.Score);
+                    Assert.AreEqual(expR.Str("grade", ""), actR.Grade);
+                    Assert.AreEqual(expR.Bool("readyToSubmit", false), actR.ReadyToSubmit);
+                    Assert.AreEqual(expR.Str("bundleFingerprintHex", ""), actR.BundleFingerprintHex);
+                    Assert.AreEqual(expR.Str("summary", ""), actR.Summary);
+                    var expF = expR["findings"].AsArray();
+                    Assert.AreEqual(expF.Count, actR.Findings.Count);
+                    for (int fi = 0; fi < expF.Count; fi++)
+                    {
+                        Assert.AreEqual(expF[fi].Str("code", ""), actR.Findings[fi].Code);
+                        Assert.AreEqual(expF[fi].Str("severity", ""), actR.Findings[fi].Severity);
+                        Assert.AreEqual(expF[fi].Bool("autoFixable", false), actR.Findings[fi].AutoFixable);
+                        Assert.AreEqual(expF[fi].Str("path", ""), actR.Findings[fi].Path);
+                        Assert.AreEqual(expF[fi].Str("message", ""), actR.Findings[fi].Message);
+                    }
+                }
+
+                var pvUnsafe = TacSimContentPrCoordinator.VerifyPrFilePayloads(ReadPrFiles(pvSec["unsafeFiles"]));
+                AssertPrReport(pvSec["expectedUnsafeReport"], pvUnsafe);
+
+                var pvSan1 = TacSimContentPrCoordinator.SanitizePrFilePayloads(ReadPrFiles(pvSec["fixableFiles"]));
+                var pvSanExp = pvSec["expectedSanitize1"];
+                Assert.AreEqual(pvSanExp.Bool("changed", false), pvSan1.Changed);
+                Assert.AreEqual(pvSanExp.Int("fixesApplied", -1), pvSan1.FixesApplied);
+                Assert.AreEqual(pvSanExp.Int("normalizedPaths", -1), pvSan1.NormalizedPaths);
+                Assert.AreEqual(pvSanExp.Int("dedupedFiles", -1), pvSan1.DedupedFiles);
+                Assert.AreEqual(pvSanExp.Int("normalizedLineEndings", -1), pvSan1.NormalizedLineEndings);
+                Assert.AreEqual(pvSanExp.Int("addedTrailingNewlines", -1), pvSan1.AddedTrailingNewlines);
+                AssertPrReport(pvSanExp["beforeReport"], pvSan1.BeforeReport);
+                AssertPrReport(pvSanExp["afterReport"], pvSan1.AfterReport);
+                var pvSan2 = TacSimContentPrCoordinator.SanitizePrFilePayloads(pvSan1.Files);
+                Assert.AreEqual(pvSec.Bool("expectedSanitize2Changed", true), pvSan2.Changed);
+
+                var pvClean = TacSimContentPrCoordinator.ParseAndVerifyOfflinePrBundle(pvSec.Str("cleanBundleJson", ""));
+                var pvCleanExp = pvSec["expectedCleanBundle"];
+                Assert.AreEqual(pvCleanExp.Bool("ok", false), pvClean.Ok);
+                Assert.AreEqual(pvCleanExp.Int("schema", -1), pvClean.Schema);
+                Assert.AreEqual(pvCleanExp.Str("branch", ""), pvClean.Branch);
+                Assert.AreEqual(pvCleanExp.Str("baseBranch", ""), pvClean.BaseBranch);
+                Assert.AreEqual(pvCleanExp.Str("title", ""), pvClean.Title);
+                AssertPrReport(pvCleanExp["verification"], pvClean.Verification);
+
+                var pvBadBranch = TacSimContentPrCoordinator.ParseAndVerifyOfflinePrBundle(pvSec.Str("badBranchBundleJson", ""));
+                var pvBadExp = pvSec["expectedBadBranchBundle"];
+                Assert.AreEqual(pvBadExp.Bool("ok", false), pvBadBranch.Ok);
+                AssertPrReport(pvBadExp["verification"], pvBadBranch.Verification);
+            }
         }
     }
 }

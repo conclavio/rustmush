@@ -421,7 +421,14 @@ import {
   healWorkshopTariffCompliance,
   type WorkshopTariffPresetId,
 } from "./workshop-cab-audit";
-import { filterUnifiedDiffLines, type DiffLine, type StagedWorkspaceFile } from "./workspace-pr";
+import {
+  filterUnifiedDiffLines,
+  parseAndVerifyOfflinePrBundle,
+  sanitizePrFilePayloads,
+  verifyPrFilePayloads,
+  type DiffLine,
+  type StagedWorkspaceFile,
+} from "./workspace-pr";
 
 const FIXTURE_PATH = path.resolve(
   __dirname,
@@ -10542,6 +10549,33 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         stagedPackIds: iwSec.vacantCase.stagedPackIds,
       });
       expect(iwVacant).toEqual(iwSec.vacantCase.expected);
+    }
+
+    // Source-Tree PR Payload & Offline Patch Bundle Verifier + Sanitizer (engine #122)
+    {
+      const pvSec = FIXTURE.prPayloadBundleVerifier;
+      const pvUnsafe = verifyPrFilePayloads(pvSec.unsafeFiles);
+      expect(pvUnsafe).toEqual(pvSec.expectedUnsafeReport);
+
+      const pvSan1 = sanitizePrFilePayloads(pvSec.fixableFiles);
+      const pvSan2 = sanitizePrFilePayloads(pvSan1.files);
+      expect({
+        changed: pvSan1.changed,
+        fixesApplied: pvSan1.fixesApplied,
+        normalizedPaths: pvSan1.normalizedPaths,
+        dedupedFiles: pvSan1.dedupedFiles,
+        normalizedLineEndings: pvSan1.normalizedLineEndings,
+        addedTrailingNewlines: pvSan1.addedTrailingNewlines,
+        files: pvSan1.files,
+        beforeReport: pvSan1.beforeReport,
+        afterReport: pvSan1.afterReport,
+      }).toEqual(pvSec.expectedSanitize1);
+      expect(pvSan2.changed).toBe(pvSec.expectedSanitize2Changed);
+
+      expect(parseAndVerifyOfflinePrBundle(pvSec.cleanBundleJson)).toEqual(pvSec.expectedCleanBundle);
+      expect(parseAndVerifyOfflinePrBundle(pvSec.badBranchBundleJson)).toEqual(
+        pvSec.expectedBadBranchBundle,
+      );
     }
   });
 });

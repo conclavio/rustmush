@@ -174,6 +174,60 @@ namespace TacSim.UI
         }
     }
 
+    public sealed class PrPayloadFileEntry
+    {
+        public string Path = string.Empty;
+        public string Content = string.Empty;
+    }
+
+    public sealed class PrPayloadFinding
+    {
+        public string Code = string.Empty;
+        public string Severity = "error";
+        public bool AutoFixable;
+        public string Path = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class PrPayloadVerificationReport
+    {
+        public int FileCount;
+        public int TotalBytes;
+        public int DuplicatePathCount;
+        public int ErrorCount;
+        public int WarnCount;
+        public int AutoFixableCount;
+        public int Score = 100;
+        public string Grade = "A";
+        public bool ReadyToSubmit;
+        public string BundleFingerprintHex = "00000000";
+        public readonly List<PrPayloadFinding> Findings = new List<PrPayloadFinding>();
+        public string Summary = string.Empty;
+    }
+
+    public sealed class OfflinePrBundleVerificationResult
+    {
+        public bool Ok;
+        public int Schema;
+        public string Branch = string.Empty;
+        public string BaseBranch = string.Empty;
+        public string Title = string.Empty;
+        public PrPayloadVerificationReport Verification;
+    }
+
+    public sealed class PrPayloadSanitizeResult
+    {
+        public readonly List<PrPayloadFileEntry> Files = new List<PrPayloadFileEntry>();
+        public bool Changed;
+        public int FixesApplied;
+        public int NormalizedPaths;
+        public int DedupedFiles;
+        public int NormalizedLineEndings;
+        public int AddedTrailingNewlines;
+        public PrPayloadVerificationReport BeforeReport;
+        public PrPayloadVerificationReport AfterReport;
+    }
+
     public static class TacSimContentPrCoordinator
     {
         private static readonly HttpClient SharedHttp = new HttpClient
@@ -802,6 +856,536 @@ namespace TacSim.UI
             if (norm.EndsWith("\n", StringComparison.Ordinal))
                 norm = norm.Substring(0, norm.Length - 1);
             return norm.Length == 0 ? Array.Empty<string>() : norm.Split('\n');
+        }
+
+        private static readonly string[] DefaultPrAllowlist =
+        {
+            "crates/tacsim/content/",
+            "crates/mush-pixel/looks/",
+        };
+
+        private static readonly string ZeroDigest64 = new string('0', 64);
+
+        private static string Fnv1a32PrHex(string text)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(text ?? string.Empty);
+            uint hash = 0x811c9dc5u;
+            for (int i = 0; i < bytes.Length; i++)
+            {
+                hash ^= bytes[i];
+                unchecked { hash *= 0x01000193u; }
+            }
+            return hash.ToString("x8");
+        }
+
+        private static string GradeFromPrScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        private static bool HasUnsafePathTraversal(string rawPath)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath)) return true;
+            if (rawPath.IndexOf('\0') >= 0) return true;
+            string[] parts = rawPath.Replace('\\', '/').Split('/');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (parts[i] == ".." || parts[i] == ".") return true;
+            }
+            return false;
+        }
+
+        private static string NormalizeCandidatePrPath(string rawPath)
+        {
+            return (rawPath ?? string.Empty).Trim().Replace('\\', '/').TrimStart('/');
+        }
+
+        private static PrPayloadVerificationReport BuildPrPayloadReportFromFindings(
+            IReadOnlyList<PrPayloadFileEntry> files,
+            int totalBytes,
+            int duplicatePathCount,
+            List<PrPayloadFinding> findings)
+        {
+            var fpRows = new List<(string path, string fp)>();
+            if (files != null)
+            {
+                for (int i = 0; i < files.Count; i++)
+                {
+                    var f = files[i];
+                    fpRows.Add((NormalizeCandidatePrPath(f?.Path ?? string.Empty), Fnv1a32PrHex(f?.Content ?? string.Empty)));
+                }
+            }
+            fpRows.Sort((a, b) =>
+            {
+                int cmp = string.CompareOrdinal(a.path, b.path);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.fp, b.fp);
+            });
+            string bundleFp;
+            if (fpRows.Count == 0)
+            {
+                bundleFp = "00000000";
+            }
+            else
+            {
+                var sb = new StringBuilder();
+                for (int i = 0; i < fpRows.Count; i++)
+                {
+                    if (i > 0) sb.Append('\n');
+                    sb.Append(fpRows[i].path).Append('=').Append(fpRows[i].fp);
+                }
+                bundleFp = Fnv1a32PrHex(sb.ToString());
+            }
+
+            int errCount = 0;
+            int warnCount = 0;
+            int fixCount = 0;
+            for (int i = 0; i < findings.Count; i++)
+            {
+                if (findings[i].Severity == "error") errCount++;
+                else warnCount++;
+                if (findings[i].AutoFixable) fixCount++;
+            }
+
+            int fileCount = files != null ? files.Count : 0;
+            int score = Math.Max(0, Math.Min(100, 100 - errCount * 20 - warnCount * 6));
+            string grade = GradeFromPrScore(score);
+            bool ready = errCount == 0 && fileCount > 0;
+            string summary = $"PR Payload {grade} ({score}%) \u00b7 {fileCount} {(fileCount == 1 ? "file" : "files")} \u00b7 {totalBytes} B \u00b7 {errCount}e/{warnCount}w \u00b7 fp {bundleFp}";
+
+            var rep = new PrPayloadVerificationReport
+            {
+                FileCount = fileCount,
+                TotalBytes = totalBytes,
+                DuplicatePathCount = duplicatePathCount,
+                ErrorCount = errCount,
+                WarnCount = warnCount,
+                AutoFixableCount = fixCount,
+                Score = score,
+                Grade = grade,
+                ReadyToSubmit = ready,
+                BundleFingerprintHex = bundleFp,
+                Summary = summary,
+            };
+            rep.Findings.AddRange(findings);
+            return rep;
+        }
+
+        public static PrPayloadVerificationReport VerifyPrFilePayloads(
+            IReadOnlyList<PrPayloadFileEntry> files,
+            IReadOnlyList<string> allowlist = null,
+            int maxFileBytes = 1048576,
+            int maxPrFiles = 32,
+            int maxTotalBytes = 4194304)
+        {
+            var effectiveAllow = new List<string>();
+            if (allowlist != null)
+            {
+                for (int i = 0; i < allowlist.Count; i++)
+                {
+                    string a = (allowlist[i] ?? string.Empty).Trim().Replace('\\', '/');
+                    if (!string.IsNullOrEmpty(a)) effectiveAllow.Add(a);
+                }
+            }
+            if (effectiveAllow.Count == 0) effectiveAllow.AddRange(DefaultPrAllowlist);
+            int fileCap = maxFileBytes > 0 ? maxFileBytes : 1048576;
+            int countCap = maxPrFiles > 0 ? maxPrFiles : 32;
+            int totalCap = maxTotalBytes > 0 ? maxTotalBytes : 4194304;
+
+            var list = files ?? Array.Empty<PrPayloadFileEntry>();
+            var findings = new List<PrPayloadFinding>();
+            int totalBytes = 0;
+            int dupCount = 0;
+            var seenPaths = new HashSet<string>(StringComparer.Ordinal);
+
+            if (list.Count == 0)
+            {
+                findings.Add(new PrPayloadFinding
+                {
+                    Code = "EMPTY_PAYLOAD",
+                    Severity = "error",
+                    AutoFixable = false,
+                    Path = string.Empty,
+                    Message = "PR payload contains 0 files.",
+                });
+            }
+            else if (list.Count > countCap)
+            {
+                findings.Add(new PrPayloadFinding
+                {
+                    Code = "FILE_COUNT_OVER_BUDGET",
+                    Severity = "error",
+                    AutoFixable = false,
+                    Path = string.Empty,
+                    Message = $"PR payload has {list.Count} files (limit {countCap}).",
+                });
+            }
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                string rawPath = list[i]?.Path ?? string.Empty;
+                string content = list[i]?.Content ?? string.Empty;
+                int byteLen = Encoding.UTF8.GetByteCount(content);
+                totalBytes += byteLen;
+
+                bool unsafePath = HasUnsafePathTraversal(rawPath);
+                string normPath = NormalizeCandidatePrPath(rawPath);
+
+                if (unsafePath)
+                {
+                    findings.Add(new PrPayloadFinding
+                    {
+                        Code = "PATH_TRAVERSAL_OR_UNSAFE",
+                        Severity = "error",
+                        AutoFixable = false,
+                        Path = rawPath,
+                        Message = $"Refused unsafe path '{rawPath}' (empty, NUL byte, or traversal segment).",
+                    });
+                }
+                else
+                {
+                    if (!string.Equals(rawPath, normPath, StringComparison.Ordinal))
+                    {
+                        findings.Add(new PrPayloadFinding
+                        {
+                            Code = "UNNORMALIZED_PATH",
+                            Severity = "warn",
+                            AutoFixable = true,
+                            Path = rawPath,
+                            Message = $"Path '{rawPath}' should use forward slashes without leading '/'.",
+                        });
+                    }
+                    bool inAllow = false;
+                    for (int a = 0; a < effectiveAllow.Count; a++)
+                    {
+                        if (normPath.StartsWith(effectiveAllow[a], StringComparison.Ordinal))
+                        {
+                            inAllow = true;
+                            break;
+                        }
+                    }
+                    if (!inAllow)
+                    {
+                        findings.Add(new PrPayloadFinding
+                        {
+                            Code = "PATH_OUTSIDE_ALLOWLIST",
+                            Severity = "error",
+                            AutoFixable = false,
+                            Path = normPath,
+                            Message = $"Path '{normPath}' is outside allowed content roots.",
+                        });
+                    }
+                    if (!normPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase) &&
+                        !normPath.EndsWith(".rhai", StringComparison.OrdinalIgnoreCase))
+                    {
+                        findings.Add(new PrPayloadFinding
+                        {
+                            Code = "UNSUPPORTED_EXTENSION",
+                            Severity = "error",
+                            AutoFixable = false,
+                            Path = normPath,
+                            Message = $"Path '{normPath}' must end with .json or .rhai.",
+                        });
+                    }
+                    if (!seenPaths.Add(normPath))
+                    {
+                        dupCount++;
+                        findings.Add(new PrPayloadFinding
+                        {
+                            Code = "DUPLICATE_FILE_PATH",
+                            Severity = "error",
+                            AutoFixable = true,
+                            Path = normPath,
+                            Message = $"Duplicate file entry for '{normPath}' in the same PR payload.",
+                        });
+                    }
+                }
+
+                string reportPath = !string.IsNullOrEmpty(normPath) ? normPath : rawPath;
+                if (byteLen == 0 || string.IsNullOrWhiteSpace(content))
+                {
+                    findings.Add(new PrPayloadFinding
+                    {
+                        Code = "EMPTY_FILE_CONTENT",
+                        Severity = "error",
+                        AutoFixable = false,
+                        Path = reportPath,
+                        Message = $"File '{reportPath}' has empty content.",
+                    });
+                }
+                else
+                {
+                    if (byteLen > fileCap)
+                    {
+                        findings.Add(new PrPayloadFinding
+                        {
+                            Code = "FILE_SIZE_OVER_BUDGET",
+                            Severity = "error",
+                            AutoFixable = false,
+                            Path = reportPath,
+                            Message = $"File '{reportPath}' is {byteLen} bytes (limit {fileCap} bytes).",
+                        });
+                    }
+                    if (content.IndexOf('\r') >= 0)
+                    {
+                        findings.Add(new PrPayloadFinding
+                        {
+                            Code = "CRLF_LINE_ENDINGS",
+                            Severity = "warn",
+                            AutoFixable = true,
+                            Path = reportPath,
+                            Message = $"File '{reportPath}' contains CR/CRLF line endings (expected LF).",
+                        });
+                    }
+                    if (!content.EndsWith("\n", StringComparison.Ordinal))
+                    {
+                        findings.Add(new PrPayloadFinding
+                        {
+                            Code = "MISSING_TRAILING_NEWLINE",
+                            Severity = "warn",
+                            AutoFixable = true,
+                            Path = reportPath,
+                            Message = $"File '{reportPath}' is missing a trailing LF newline.",
+                        });
+                    }
+                    if (normPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        JsonNode parsed = null;
+                        bool parseOk = false;
+                        try
+                        {
+                            parsed = JsonNode.Parse(content);
+                            parseOk = parsed != null;
+                        }
+                        catch
+                        {
+                            parseOk = false;
+                        }
+                        if (!parseOk)
+                        {
+                            findings.Add(new PrPayloadFinding
+                            {
+                                Code = "INVALID_JSON_SYNTAX",
+                                Severity = "error",
+                                AutoFixable = false,
+                                Path = normPath,
+                                Message = $"File '{normPath}' is not valid JSON.",
+                            });
+                        }
+                        else if (parsed.IsObject && normPath.StartsWith("crates/tacsim/content/", StringComparison.Ordinal))
+                        {
+                            var man = parsed["manifest"];
+                            if (man != null && man.IsObject)
+                            {
+                                string manId = man.Str("id", string.Empty).Trim();
+                                if (string.IsNullOrEmpty(manId))
+                                {
+                                    findings.Add(new PrPayloadFinding
+                                    {
+                                        Code = "MISSING_MANIFEST_ID",
+                                        Severity = "error",
+                                        AutoFixable = false,
+                                        Path = normPath,
+                                        Message = $"Pack '{normPath}' has a manifest without a non-empty string id.",
+                                    });
+                                }
+                                if (string.Equals(man.Str("digest", string.Empty), ZeroDigest64, StringComparison.Ordinal))
+                                {
+                                    findings.Add(new PrPayloadFinding
+                                    {
+                                        Code = "UNSIGNED_PLACEHOLDER_DIGEST",
+                                        Severity = "warn",
+                                        AutoFixable = false,
+                                        Path = normPath,
+                                        Message = $"Pack '{normPath}' still carries an unsigned 64-zero placeholder digest.",
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (totalBytes > totalCap)
+            {
+                findings.Add(new PrPayloadFinding
+                {
+                    Code = "TOTAL_BUNDLE_SIZE_OVER_BUDGET",
+                    Severity = "error",
+                    AutoFixable = false,
+                    Path = string.Empty,
+                    Message = $"Combined PR payload is {totalBytes} bytes (limit {totalCap} bytes).",
+                });
+            }
+
+            return BuildPrPayloadReportFromFindings(list, totalBytes, dupCount, findings);
+        }
+
+        public static OfflinePrBundleVerificationResult ParseAndVerifyOfflinePrBundle(
+            string rawBundleJson,
+            IReadOnlyList<string> allowlist = null,
+            int maxFileBytes = 1048576,
+            int maxPrFiles = 32,
+            int maxTotalBytes = 4194304)
+        {
+            OfflinePrBundleVerificationResult MakeInvalid(string msg)
+            {
+                var f = new List<PrPayloadFinding>
+                {
+                    new PrPayloadFinding
+                    {
+                        Code = "INVALID_BUNDLE_ENVELOPE",
+                        Severity = "error",
+                        AutoFixable = false,
+                        Path = string.Empty,
+                        Message = msg,
+                    },
+                };
+                return new OfflinePrBundleVerificationResult
+                {
+                    Ok = false,
+                    Schema = 0,
+                    Verification = BuildPrPayloadReportFromFindings(Array.Empty<PrPayloadFileEntry>(), 0, 0, f),
+                };
+            }
+
+            JsonNode parsed;
+            try
+            {
+                parsed = JsonNode.Parse(rawBundleJson ?? string.Empty);
+            }
+            catch
+            {
+                return MakeInvalid("Offline PR bundle is not valid JSON.");
+            }
+            if (parsed == null || !parsed.IsObject)
+                return MakeInvalid("Offline PR bundle root must be a JSON object.");
+
+            int schema = parsed.Int("schema", 0);
+            if (schema != 1)
+                return MakeInvalid($"Unsupported offline PR bundle schema '{schema}' (expected 1).");
+
+            var filesNode = parsed["files"];
+            if (filesNode == null || !filesNode.IsArray)
+                return MakeInvalid("Offline PR bundle is missing a 'files' array.");
+
+            string branch = parsed.Str("branch", string.Empty).Trim();
+            string baseBranch = parsed.Str("base_branch", string.Empty).Trim();
+            string title = parsed.Str("title", string.Empty).Trim();
+
+            var filesArr = filesNode.AsArray();
+            var files = new List<PrPayloadFileEntry>(filesArr.Count);
+            for (int i = 0; i < filesArr.Count; i++)
+            {
+                var item = filesArr[i];
+                if (item == null || !item.IsObject)
+                    return MakeInvalid("Offline PR bundle 'files' entries must be { path, content } objects.");
+                files.Add(new PrPayloadFileEntry
+                {
+                    Path = item.Str("path", string.Empty),
+                    Content = item.Str("content", string.Empty),
+                });
+            }
+
+            var baseVer = VerifyPrFilePayloads(files, allowlist, maxFileBytes, maxPrFiles, maxTotalBytes);
+            var findings = new List<PrPayloadFinding>(baseVer.Findings);
+            if (!branch.StartsWith("content-studio/", StringComparison.Ordinal))
+            {
+                findings.Add(new PrPayloadFinding
+                {
+                    Code = "NONSTANDARD_BRANCH_PREFIX",
+                    Severity = "warn",
+                    AutoFixable = false,
+                    Path = string.Empty,
+                    Message = $"Bundle branch '{(string.IsNullOrEmpty(branch) ? "(empty)" : branch)}' should use the 'content-studio/' prefix.",
+                });
+            }
+
+            var ver = BuildPrPayloadReportFromFindings(files, baseVer.TotalBytes, baseVer.DuplicatePathCount, findings);
+            return new OfflinePrBundleVerificationResult
+            {
+                Ok = ver.ReadyToSubmit,
+                Schema = schema,
+                Branch = branch,
+                BaseBranch = baseBranch,
+                Title = title,
+                Verification = ver,
+            };
+        }
+
+        public static PrPayloadSanitizeResult SanitizePrFilePayloads(
+            IReadOnlyList<PrPayloadFileEntry> files,
+            IReadOnlyList<string> allowlist = null,
+            int maxFileBytes = 1048576,
+            int maxPrFiles = 32,
+            int maxTotalBytes = 4194304)
+        {
+            var list = files ?? Array.Empty<PrPayloadFileEntry>();
+            var beforeReport = VerifyPrFilePayloads(list, allowlist, maxFileBytes, maxPrFiles, maxTotalBytes);
+            int normPaths = 0;
+            int deduped = 0;
+            int normEol = 0;
+            int addedNl = 0;
+
+            var staged = new List<PrPayloadFileEntry>();
+            var indexByNorm = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                string rawPath = list[i]?.Path ?? string.Empty;
+                string nextPath = rawPath;
+                bool unsafePath = HasUnsafePathTraversal(rawPath);
+                if (!unsafePath)
+                {
+                    string norm = NormalizeCandidatePrPath(rawPath);
+                    if (!string.Equals(norm, rawPath, StringComparison.Ordinal))
+                    {
+                        normPaths++;
+                        nextPath = norm;
+                    }
+                }
+
+                string nextContent = list[i]?.Content ?? string.Empty;
+                if (nextContent.IndexOf('\r') >= 0)
+                {
+                    nextContent = nextContent.Replace("\r\n", "\n").Replace("\r", "\n");
+                    normEol++;
+                }
+                if (nextContent.Length > 0 && !string.IsNullOrWhiteSpace(nextContent) && !nextContent.EndsWith("\n", StringComparison.Ordinal))
+                {
+                    nextContent += "\n";
+                    addedNl++;
+                }
+
+                if (!unsafePath && indexByNorm.TryGetValue(nextPath, out int existingIdx))
+                {
+                    staged[existingIdx] = new PrPayloadFileEntry { Path = nextPath, Content = nextContent };
+                    deduped++;
+                    continue;
+                }
+                if (!unsafePath)
+                    indexByNorm[nextPath] = staged.Count;
+                staged.Add(new PrPayloadFileEntry { Path = nextPath, Content = nextContent });
+            }
+
+            int fixes = normPaths + deduped + normEol + addedNl;
+            var afterReport = VerifyPrFilePayloads(staged, allowlist, maxFileBytes, maxPrFiles, maxTotalBytes);
+            var res = new PrPayloadSanitizeResult
+            {
+                Changed = fixes > 0,
+                FixesApplied = fixes,
+                NormalizedPaths = normPaths,
+                DedupedFiles = deduped,
+                NormalizedLineEndings = normEol,
+                AddedTrailingNewlines = addedNl,
+                BeforeReport = beforeReport,
+                AfterReport = afterReport,
+            };
+            res.Files.AddRange(staged);
+            return res;
         }
     }
 }

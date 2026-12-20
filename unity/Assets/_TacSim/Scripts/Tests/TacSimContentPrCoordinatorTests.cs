@@ -278,5 +278,41 @@ namespace TacSim.Tests
             Assert.IsTrue(ws2.ImportSnapshotJson(snap, out int restoredCount, out _));
             Assert.AreEqual(2, restoredCount);
         }
+
+        [Test]
+        public void PrPayloadVerifier_DetectsUnsafePathsSanitizesIdempotentlyAndVerifiesOfflineBundles()
+        {
+            var unsafeRep = TacSimContentPrCoordinator.VerifyPrFilePayloads(new[]
+            {
+                new PrPayloadFileEntry { Path = "crates/tacsim/content/../evil.json", Content = "{}\n" },
+                new PrPayloadFileEntry { Path = "outside/hack.json", Content = "{}\n" },
+                new PrPayloadFileEntry { Path = "crates/tacsim/content/units/bad.json", Content = "{ bad\n" },
+            });
+            Assert.IsFalse(unsafeRep.ReadyToSubmit);
+            Assert.AreEqual(3, unsafeRep.ErrorCount);
+            Assert.AreEqual("PATH_TRAVERSAL_OR_UNSAFE", unsafeRep.Findings[0].Code);
+            Assert.AreEqual("PATH_OUTSIDE_ALLOWLIST", unsafeRep.Findings[1].Code);
+            Assert.AreEqual("INVALID_JSON_SYNTAX", unsafeRep.Findings[2].Code);
+
+            var san1 = TacSimContentPrCoordinator.SanitizePrFilePayloads(new[]
+            {
+                new PrPayloadFileEntry { Path = "/crates\\tacsim\\content\\minds\\a.rhai", Content = "let x = 1;\r\n" },
+                new PrPayloadFileEntry { Path = "crates/tacsim/content/minds/a.rhai", Content = "let x = 2;\r\nreturn x;" },
+            });
+            Assert.IsTrue(san1.Changed);
+            Assert.AreEqual(1, san1.Files.Count);
+            Assert.AreEqual("crates/tacsim/content/minds/a.rhai", san1.Files[0].Path);
+            Assert.AreEqual("A", san1.AfterReport.Grade);
+            Assert.AreEqual(100, san1.AfterReport.Score);
+            Assert.IsFalse(TacSimContentPrCoordinator.SanitizePrFilePayloads(san1.Files).Changed);
+
+            string signedJson = "{\n  \"manifest\": {\n    \"id\": \"tacsim.pack.test\",\n    \"version\": 1,\n    \"digest\": \"" + new string('a', 64) + "\"\n  },\n  \"entries\": {}\n}\n";
+            var bundleJson = "{\"schema\":1,\"branch\":\"content-studio/test-edit\",\"base_branch\":\"main\",\"title\":\"Test\",\"files\":[{\"path\":\"crates/tacsim/content/units/test.json\",\"content\":" + JsonNode.FromString(signedJson).ToJson() + "}]}";
+            var parsed = TacSimContentPrCoordinator.ParseAndVerifyOfflinePrBundle(bundleJson);
+            Assert.IsTrue(parsed.Ok);
+            Assert.AreEqual("A", parsed.Verification.Grade);
+            Assert.AreEqual(100, parsed.Verification.Score);
+            Assert.AreEqual(8, parsed.Verification.BundleFingerprintHex.Length);
+        }
     }
 }

@@ -11411,5 +11411,260 @@
         "summary": "Live context: 3 jumps (room + port + unit) · 1 staged · 3 quick-create"
       }
     }
+  },
+  "prPayloadBundleVerifier": {
+    "unsafeFiles": [
+      {
+        "path": "crates/tacsim/content/../secret.json",
+        "content": "{}\n"
+      },
+      {
+        "path": "docs/notes.json",
+        "content": "{}\n"
+      },
+      {
+        "path": "crates/tacsim/content/notes/readme.txt",
+        "content": "hello\n"
+      },
+      {
+        "path": "crates/tacsim/content/units/broken.json",
+        "content": "{ broken\n"
+      },
+      {
+        "path": "crates/tacsim/content/units/no_id.json",
+        "content": "{\n  \"manifest\": {\n    \"id\": \"   \",\n    \"version\": 1,\n    \"kind\": \"rules_definition\",\n    \"digest\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n    \"requires\": []\n  },\n  \"entries\": {}\n}\n"
+      },
+      {
+        "path": "crates/tacsim/content/units/unsigned.json",
+        "content": "{\n  \"manifest\": {\n    \"id\": \"tacsim.pack.beta\",\n    \"version\": 1,\n    \"kind\": \"rules_definition\",\n    \"digest\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n    \"requires\": []\n  },\n  \"entries\": {}\n}\n"
+      }
+    ],
+    "expectedUnsafeReport": {
+      "fileCount": 6,
+      "totalBytes": 452,
+      "duplicatePathCount": 0,
+      "errorCount": 5,
+      "warnCount": 1,
+      "autoFixableCount": 0,
+      "score": 0,
+      "grade": "F",
+      "readyToSubmit": false,
+      "bundleFingerprintHex": "8dcdc4a5",
+      "findings": [
+        {
+          "code": "PATH_TRAVERSAL_OR_UNSAFE",
+          "severity": "error",
+          "autoFixable": false,
+          "path": "crates/tacsim/content/../secret.json",
+          "message": "Refused unsafe path 'crates/tacsim/content/../secret.json' (empty, NUL byte, or traversal segment)."
+        },
+        {
+          "code": "PATH_OUTSIDE_ALLOWLIST",
+          "severity": "error",
+          "autoFixable": false,
+          "path": "docs/notes.json",
+          "message": "Path 'docs/notes.json' is outside allowed content roots."
+        },
+        {
+          "code": "UNSUPPORTED_EXTENSION",
+          "severity": "error",
+          "autoFixable": false,
+          "path": "crates/tacsim/content/notes/readme.txt",
+          "message": "Path 'crates/tacsim/content/notes/readme.txt' must end with .json or .rhai."
+        },
+        {
+          "code": "INVALID_JSON_SYNTAX",
+          "severity": "error",
+          "autoFixable": false,
+          "path": "crates/tacsim/content/units/broken.json",
+          "message": "File 'crates/tacsim/content/units/broken.json' is not valid JSON."
+        },
+        {
+          "code": "MISSING_MANIFEST_ID",
+          "severity": "error",
+          "autoFixable": false,
+          "path": "crates/tacsim/content/units/no_id.json",
+          "message": "Pack 'crates/tacsim/content/units/no_id.json' has a manifest without a non-empty string id."
+        },
+        {
+          "code": "UNSIGNED_PLACEHOLDER_DIGEST",
+          "severity": "warn",
+          "autoFixable": false,
+          "path": "crates/tacsim/content/units/unsigned.json",
+          "message": "Pack 'crates/tacsim/content/units/unsigned.json' still carries an unsigned 64-zero placeholder digest."
+        }
+      ],
+      "summary": "PR Payload F (0%) · 6 files · 452 B · 5e/1w · fp 8dcdc4a5"
+    },
+    "fixableFiles": [
+      {
+        "path": "/crates\\tacsim\\content\\minds\\scout.rhai",
+        "content": "let x = 1;\r\nlet y = 2;"
+      },
+      {
+        "path": "crates/tacsim/content/minds/scout.rhai",
+        "content": "let x = 2;\r\nreturn x;"
+      },
+      {
+        "path": "/crates/tacsim/content/units/alpha.json",
+        "content": "{\n  \"manifest\": {\n    \"id\": \"tacsim.pack.alpha\",\n    \"version\": 1,\n    \"kind\": \"rules_definition\",\n    \"digest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n    \"requires\": []\n  },\n  \"entries\": {}\n}"
+      }
+    ],
+    "expectedSanitize1": {
+      "changed": true,
+      "fixesApplied": 8,
+      "normalizedPaths": 2,
+      "dedupedFiles": 1,
+      "normalizedLineEndings": 2,
+      "addedTrailingNewlines": 3,
+      "files": [
+        {
+          "path": "crates/tacsim/content/minds/scout.rhai",
+          "content": "let x = 2;\nreturn x;\n"
+        },
+        {
+          "path": "crates/tacsim/content/units/alpha.json",
+          "content": "{\n  \"manifest\": {\n    \"id\": \"tacsim.pack.alpha\",\n    \"version\": 1,\n    \"kind\": \"rules_definition\",\n    \"digest\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n    \"requires\": []\n  },\n  \"entries\": {}\n}\n"
+        }
+      ],
+      "beforeReport": {
+        "fileCount": 3,
+        "totalBytes": 265,
+        "duplicatePathCount": 1,
+        "errorCount": 1,
+        "warnCount": 7,
+        "autoFixableCount": 8,
+        "score": 38,
+        "grade": "F",
+        "readyToSubmit": false,
+        "bundleFingerprintHex": "310e9596",
+        "findings": [
+          {
+            "code": "UNNORMALIZED_PATH",
+            "severity": "warn",
+            "autoFixable": true,
+            "path": "/crates\\tacsim\\content\\minds\\scout.rhai",
+            "message": "Path '/crates\\tacsim\\content\\minds\\scout.rhai' should use forward slashes without leading '/'."
+          },
+          {
+            "code": "CRLF_LINE_ENDINGS",
+            "severity": "warn",
+            "autoFixable": true,
+            "path": "crates/tacsim/content/minds/scout.rhai",
+            "message": "File 'crates/tacsim/content/minds/scout.rhai' contains CR/CRLF line endings (expected LF)."
+          },
+          {
+            "code": "MISSING_TRAILING_NEWLINE",
+            "severity": "warn",
+            "autoFixable": true,
+            "path": "crates/tacsim/content/minds/scout.rhai",
+            "message": "File 'crates/tacsim/content/minds/scout.rhai' is missing a trailing LF newline."
+          },
+          {
+            "code": "DUPLICATE_FILE_PATH",
+            "severity": "error",
+            "autoFixable": true,
+            "path": "crates/tacsim/content/minds/scout.rhai",
+            "message": "Duplicate file entry for 'crates/tacsim/content/minds/scout.rhai' in the same PR payload."
+          },
+          {
+            "code": "CRLF_LINE_ENDINGS",
+            "severity": "warn",
+            "autoFixable": true,
+            "path": "crates/tacsim/content/minds/scout.rhai",
+            "message": "File 'crates/tacsim/content/minds/scout.rhai' contains CR/CRLF line endings (expected LF)."
+          },
+          {
+            "code": "MISSING_TRAILING_NEWLINE",
+            "severity": "warn",
+            "autoFixable": true,
+            "path": "crates/tacsim/content/minds/scout.rhai",
+            "message": "File 'crates/tacsim/content/minds/scout.rhai' is missing a trailing LF newline."
+          },
+          {
+            "code": "UNNORMALIZED_PATH",
+            "severity": "warn",
+            "autoFixable": true,
+            "path": "/crates/tacsim/content/units/alpha.json",
+            "message": "Path '/crates/tacsim/content/units/alpha.json' should use forward slashes without leading '/'."
+          },
+          {
+            "code": "MISSING_TRAILING_NEWLINE",
+            "severity": "warn",
+            "autoFixable": true,
+            "path": "crates/tacsim/content/units/alpha.json",
+            "message": "File 'crates/tacsim/content/units/alpha.json' is missing a trailing LF newline."
+          }
+        ],
+        "summary": "PR Payload F (38%) · 3 files · 265 B · 1e/7w · fp 310e9596"
+      },
+      "afterReport": {
+        "fileCount": 2,
+        "totalBytes": 244,
+        "duplicatePathCount": 0,
+        "errorCount": 0,
+        "warnCount": 0,
+        "autoFixableCount": 0,
+        "score": 100,
+        "grade": "A",
+        "readyToSubmit": true,
+        "bundleFingerprintHex": "5891ccd9",
+        "findings": [],
+        "summary": "PR Payload A (100%) · 2 files · 244 B · 0e/0w · fp 5891ccd9"
+      }
+    },
+    "expectedSanitize2Changed": false,
+    "cleanBundleJson": "{\n  \"schema\": 1,\n  \"branch\": \"content-studio/alpha-update\",\n  \"base_branch\": \"main\",\n  \"title\": \"feat(content): alpha update\",\n  \"body\": \"Signed update\",\n  \"files\": [\n    {\n      \"path\": \"crates/tacsim/content/units/alpha.json\",\n      \"content\": \"{\\n  \\\"manifest\\\": {\\n    \\\"id\\\": \\\"tacsim.pack.alpha\\\",\\n    \\\"version\\\": 1,\\n    \\\"kind\\\": \\\"rules_definition\\\",\\n    \\\"digest\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n    \\\"requires\\\": []\\n  },\\n  \\\"entries\\\": {}\\n}\\n\"\n    },\n    {\n      \"path\": \"crates/tacsim/content/minds/scout.rhai\",\n      \"content\": \"let x = 2;\\nreturn x;\\n\"\n    }\n  ]\n}\n",
+    "expectedCleanBundle": {
+      "ok": true,
+      "schema": 1,
+      "branch": "content-studio/alpha-update",
+      "baseBranch": "main",
+      "title": "feat(content): alpha update",
+      "verification": {
+        "fileCount": 2,
+        "totalBytes": 244,
+        "duplicatePathCount": 0,
+        "errorCount": 0,
+        "warnCount": 0,
+        "autoFixableCount": 0,
+        "score": 100,
+        "grade": "A",
+        "readyToSubmit": true,
+        "bundleFingerprintHex": "5891ccd9",
+        "findings": [],
+        "summary": "PR Payload A (100%) · 2 files · 244 B · 0e/0w · fp 5891ccd9"
+      }
+    },
+    "badBranchBundleJson": "{\"schema\":1,\"branch\":\"custom/no-prefix\",\"base_branch\":\"main\",\"title\":\"Custom branch test\",\"files\":[{\"path\":\"crates/tacsim/content/units/alpha.json\",\"content\":\"{\\n  \\\"manifest\\\": {\\n    \\\"id\\\": \\\"tacsim.pack.alpha\\\",\\n    \\\"version\\\": 1,\\n    \\\"kind\\\": \\\"rules_definition\\\",\\n    \\\"digest\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n    \\\"requires\\\": []\\n  },\\n  \\\"entries\\\": {}\\n}\\n\"}]}",
+    "expectedBadBranchBundle": {
+      "ok": true,
+      "schema": 1,
+      "branch": "custom/no-prefix",
+      "baseBranch": "main",
+      "title": "Custom branch test",
+      "verification": {
+        "fileCount": 1,
+        "totalBytes": 223,
+        "duplicatePathCount": 0,
+        "errorCount": 0,
+        "warnCount": 1,
+        "autoFixableCount": 0,
+        "score": 94,
+        "grade": "A",
+        "readyToSubmit": true,
+        "bundleFingerprintHex": "f59e5ac5",
+        "findings": [
+          {
+            "code": "NONSTANDARD_BRANCH_PREFIX",
+            "severity": "warn",
+            "autoFixable": false,
+            "path": "",
+            "message": "Bundle branch 'custom/no-prefix' should use the 'content-studio/' prefix."
+          }
+        ],
+        "summary": "PR Payload A (94%) · 1 file · 223 B · 0e/1w · fp f59e5ac5"
+      }
+    }
   }
 }
