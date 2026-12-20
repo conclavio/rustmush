@@ -1,6 +1,7 @@
 // Station Room Detail (`atlas:detail:<kw>`) Coverage Auditor & 1-Click Starter
-// Detail Seeder (Content Studio PR 42).
+// Detail Seeder (Content Studio PR 42) + Multi-Station Catalog Atmosphere Benchmark (PR 251).
 import type { JsonValue } from "../proto";
+import type { CatalogData } from "./store";
 import {
   extractStationBlueprint,
   MAX_ATLAS_TEXT_BYTES,
@@ -708,5 +709,270 @@ export function healStationDetails(
     scoreBefore: before.readinessScore,
     scoreAfter: after.readinessScore,
     summary: `Polished station details (${totalFixes} fix(es) across ${roomsTouched} room(s): ${parts.join(", ")}) — detail readiness ${before.readinessScore}% -> ${after.readinessScore}%.`,
+  };
+}
+
+export type StationAtmosphereTier = "flagship" | "solid" | "sparse" | "hollow";
+
+export interface StationAtmosphereRow {
+  packId: string;
+  stationName: string;
+  category: string;
+  roomCount: number;
+  roomsWithDetails: number;
+  emptyRoomCount: number;
+  richRoomCount: number;
+  totalDetailKeywords: number;
+  avgDetailsPerRoom: number;
+  detailCoveragePct: number;
+  npcCount: number;
+  storefrontCount: number;
+  hasDockMarker: boolean;
+  atmosphereScore: number;
+  grade: StationDetailGrade;
+  tier: StationAtmosphereTier;
+  priorityAction: string;
+}
+
+export interface CatalogStationAtmosphereBenchmark {
+  totalStations: number;
+  totalRooms: number;
+  totalDetailKeywords: number;
+  totalEmptyRooms: number;
+  flagshipCount: number;
+  solidCount: number;
+  sparseCount: number;
+  hollowCount: number;
+  meanAtmosphereScore: number;
+  overallGrade: StationDetailGrade;
+  overallDetailCoveragePct: number;
+  topStationPackId: string;
+  weakestStationPackId: string;
+  stations: StationAtmosphereRow[];
+  summary: string;
+  markdown: string;
+}
+
+function isDockArrivalMarker(marker: string): boolean {
+  const norm = marker.trim().toLowerCase();
+  return (
+    norm === "port.dock" ||
+    norm === "dock" ||
+    norm === "docking" ||
+    norm === "berth" ||
+    norm === "airlock" ||
+    norm.endsWith(".dock") ||
+    norm.endsWith(".berth") ||
+    norm.endsWith(".airlock")
+  );
+}
+
+function atmosphereTierForScore(score: number): StationAtmosphereTier {
+  if (score >= 85) return "flagship";
+  if (score >= 65) return "solid";
+  if (score >= 40) return "sparse";
+  return "hollow";
+}
+
+/**
+ * Benchmark atmospheric examine-detail density, rich-room ratio, docking markers,
+ * storefront presence, and station cast liveliness across every station in the catalog.
+ */
+export function auditCatalogStationAtmosphere(
+  catalog: CatalogData | null | undefined,
+): CatalogStationAtmosphereBenchmark {
+  const catalogStations = catalog?.stations ?? [];
+  const catalogNpcs = catalog?.npcs ?? [];
+
+  const npcCountByPack = new Map<string, number>();
+  for (const npc of catalogNpcs) {
+    const pk = (npc.room_pack ?? "").trim();
+    if (!pk) continue;
+    npcCountByPack.set(pk, (npcCountByPack.get(pk) ?? 0) + 1);
+  }
+
+  const rows: StationAtmosphereRow[] = [];
+  let totalRooms = 0;
+  let totalRoomsWithDetails = 0;
+  let totalDetailKeywords = 0;
+  let totalEmptyRooms = 0;
+  let flagshipCount = 0;
+  let solidCount = 0;
+  let sparseCount = 0;
+  let hollowCount = 0;
+  let scoreSum = 0;
+
+  for (const st of catalogStations) {
+    const packId = (st.pack_id ?? "").trim();
+    const stationName = (st.name ?? "").trim() || packId;
+    const category = (st.category ?? "").trim() || "station";
+    const rooms = st.rooms ?? [];
+    const roomCount = rooms.length;
+    let roomsWithDetails = 0;
+    let richRoomCount = 0;
+    let stDetailKeywords = 0;
+    let hasDockMarker = false;
+
+    for (const rm of rooms) {
+      const detCount = (rm.details ?? []).length;
+      stDetailKeywords += detCount;
+      if (detCount > 0) roomsWithDetails++;
+      if (detCount >= 3) richRoomCount++;
+      if (!hasDockMarker && rm.markers) {
+        for (const m of rm.markers) {
+          if (isDockArrivalMarker(m)) {
+            hasDockMarker = true;
+            break;
+          }
+        }
+      }
+    }
+
+    const emptyRoomCount = roomCount - roomsWithDetails;
+    const npcCount = npcCountByPack.get(packId) ?? 0;
+    const storefrontCount = (st.items ?? []).length;
+
+    let detailCoveragePct = 0;
+    let avgDetailsPerRoom = 0;
+    let atmosphereScore = 0;
+
+    if (roomCount > 0) {
+      detailCoveragePct = Math.round((roomsWithDetails * 100) / roomCount);
+      avgDetailsPerRoom = round1(stDetailKeywords / roomCount);
+      const coveragePts = Math.round((roomsWithDetails * 55) / roomCount);
+      const depthRatio = Math.min(2.5, stDetailKeywords / roomCount);
+      const depthPts = Math.min(25, Math.round(depthRatio * 10));
+      const livingPts =
+        (npcCount > 0 ? 10 : 0) +
+        (hasDockMarker ? 5 : 0) +
+        (richRoomCount > 0 ? 5 : 0);
+      atmosphereScore = Math.max(0, Math.min(100, coveragePts + depthPts + livingPts));
+    }
+
+    const grade = gradeForScore(atmosphereScore);
+    const tier = atmosphereTierForScore(atmosphereScore);
+    if (tier === "flagship") flagshipCount++;
+    else if (tier === "solid") solidCount++;
+    else if (tier === "sparse") sparseCount++;
+    else hollowCount++;
+
+    let priorityAction: string;
+    if (roomCount === 0) {
+      priorityAction = "Add rooms and floorplan layout";
+    } else if (emptyRoomCount > 0) {
+      priorityAction = `Seed examine details in ${emptyRoomCount} empty room(s)`;
+    } else if (npcCount === 0) {
+      priorityAction = "Assign station cast NPCs";
+    } else if (!hasDockMarker) {
+      priorityAction = "Mark a docking or airlock arrival room";
+    } else if (richRoomCount === 0) {
+      priorityAction = "Enrich a hub room to 3+ examine details";
+    } else {
+      priorityAction = "Atmosphere benchmark met";
+    }
+
+    totalRooms += roomCount;
+    totalRoomsWithDetails += roomsWithDetails;
+    totalDetailKeywords += stDetailKeywords;
+    totalEmptyRooms += emptyRoomCount;
+    scoreSum += atmosphereScore;
+
+    rows.push({
+      packId,
+      stationName,
+      category,
+      roomCount,
+      roomsWithDetails,
+      emptyRoomCount,
+      richRoomCount,
+      totalDetailKeywords: stDetailKeywords,
+      avgDetailsPerRoom,
+      detailCoveragePct,
+      npcCount,
+      storefrontCount,
+      hasDockMarker,
+      atmosphereScore,
+      grade,
+      tier,
+      priorityAction,
+    });
+  }
+
+  // Sort weakest first so authors see highest-priority stations at the top.
+  rows.sort((a, b) => {
+    if (a.atmosphereScore !== b.atmosphereScore) {
+      return a.atmosphereScore - b.atmosphereScore;
+    }
+    if (a.emptyRoomCount !== b.emptyRoomCount) {
+      return b.emptyRoomCount - a.emptyRoomCount;
+    }
+    return cmpOrdinal(a.packId, b.packId);
+  });
+
+  const totalStations = rows.length;
+  const meanAtmosphereScore =
+    totalStations > 0 ? Math.round(scoreSum / totalStations) : 100;
+  const overallGrade = gradeForScore(meanAtmosphereScore);
+  const overallDetailCoveragePct =
+    totalRooms > 0 ? Math.round((totalRoomsWithDetails * 100) / totalRooms) : 100;
+
+  let topStationPackId = "";
+  let topRow: StationAtmosphereRow | null = null;
+  for (const row of rows) {
+    if (
+      !topRow ||
+      row.atmosphereScore > topRow.atmosphereScore ||
+      (row.atmosphereScore === topRow.atmosphereScore &&
+        row.totalDetailKeywords > topRow.totalDetailKeywords) ||
+      (row.atmosphereScore === topRow.atmosphereScore &&
+        row.totalDetailKeywords === topRow.totalDetailKeywords &&
+        cmpOrdinal(row.packId, topRow.packId) < 0)
+    ) {
+      topRow = row;
+    }
+  }
+  if (topRow) topStationPackId = topRow.packId;
+  const weakestStationPackId = rows[0]?.packId ?? "";
+
+  const summary =
+    totalStations === 0
+      ? "No stations in catalog to benchmark."
+      : `Catalog Station Atmosphere ${overallGrade} (${meanAtmosphereScore}%): ${totalStations} station(s) (${flagshipCount} flagship / ${solidCount} solid / ${sparseCount} sparse / ${hollowCount} hollow) · ${totalDetailKeywords} examine kw across ${totalRooms} room(s) (${totalEmptyRooms} empty).`;
+
+  const mdLines: string[] = [
+    "### Catalog Station Atmosphere Benchmark",
+    "",
+    summary,
+  ];
+  if (rows.length > 0) {
+    mdLines.push(
+      "",
+      "| Station | Category | Score | Tier | Rooms (Empty) | Details (Avg) | Cast | Next Action |",
+      "| --- | --- | ---: | --- | ---: | ---: | ---: | --- |",
+    );
+    for (const row of rows) {
+      mdLines.push(
+        `| ${row.packId} | ${row.category} | ${row.atmosphereScore}% (${row.grade}) | ${row.tier} | ${row.roomCount} (${row.emptyRoomCount}) | ${row.totalDetailKeywords} (${row.avgDetailsPerRoom.toFixed(1)}) | ${row.npcCount} | ${row.priorityAction} |`,
+      );
+    }
+  }
+
+  return {
+    totalStations,
+    totalRooms,
+    totalDetailKeywords,
+    totalEmptyRooms,
+    flagshipCount,
+    solidCount,
+    sparseCount,
+    hollowCount,
+    meanAtmosphereScore,
+    overallGrade,
+    overallDetailCoveragePct,
+    topStationPackId,
+    weakestStationPackId,
+    stations: rows,
+    summary,
+    markdown: mdLines.join("\n"),
   };
 }

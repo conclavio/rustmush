@@ -154,5 +154,58 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void StationLayoutView_PopulatesCatalogAtmosphereBenchmark()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""structure.port"": { ""kind"": ""structure"", ""def"": { ""name"": ""Ceres"", ""floors"": [{ ""index"": 1, ""name"": ""Deck 1"", ""z_offset_m"": 0, ""height_m"": 4 }] } },
+                    ""room.c01"": {
+                        ""kind"": ""room"",
+                        ""def"": {
+                            ""name"": ""Berth 1"", ""short_desc"": ""Berth"", ""desc"": ""Docking berth."",
+                            ""kind"": ""docking"", ""access"": ""public"", ""structure"": ""structure.port"", ""floor"": 1, ""rect"": [0, 0, 20, 20],
+                            ""markers"": [""port.dock""],
+                            ""details"": { ""d1"": ""First rich detail prose string."", ""d2"": ""Second rich detail prose string."", ""d3"": ""Third rich detail prose string."" }
+                        }
+                    }
+                }
+            }");
+
+            var cat = ContentStudioCatalog.Empty();
+            var s1 = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Name = "Ceres Freeport", Category = "station" };
+            var r1 = new StudioRoomEntry { Id = "room.c01", Name = "Berth 1" };
+            r1.Markers.Add("port.dock");
+            r1.Details.AddRange(new[] { "d1", "d2", "d3" });
+            s1.Rooms.Add(r1);
+            cat.Stations.Add(s1);
+
+            var s2 = new StudioStationEntry { PackId = "neighborhood.empty_depot", Name = "Empty Depot", Category = "surface_site" };
+            s2.Rooms.Add(new StudioRoomEntry { Id = "room.r1", Name = "Pad" });
+            cat.Stations.Add(s2);
+
+            cat.Npcs.Add(new StudioNpcCatalogEntry { PackId = "tacsim.cast.ceres", EntryId = "npc.kessler", Name = "Kessler", RoomPack = "neighborhood.ceres_freeport", Room = "room.c01" });
+
+            var host = new GameObject("CatalogAtmosBenchHost");
+            try
+            {
+                var view = new TacSimStationLayoutView(host.transform, null, null, null);
+                view.Refresh(doc, cat);
+                Assert.IsNotNull(view.LastCatalogAtmosphereBenchmark);
+                Assert.AreEqual(2, view.LastCatalogAtmosphereBenchmark.TotalStations);
+                Assert.AreEqual(1, view.LastCatalogAtmosphereBenchmark.FlagshipCount);
+                Assert.AreEqual(1, view.LastCatalogAtmosphereBenchmark.HollowCount);
+                Assert.AreEqual(50, view.LastCatalogAtmosphereBenchmark.MeanAtmosphereScore);
+                Assert.AreEqual("D", view.LastCatalogAtmosphereBenchmark.OverallGrade);
+                Assert.AreEqual("neighborhood.ceres_freeport", view.LastCatalogAtmosphereBenchmark.TopStationPackId);
+                Assert.AreEqual("neighborhood.empty_depot", view.LastCatalogAtmosphereBenchmark.WeakestStationPackId);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

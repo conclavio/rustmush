@@ -74,6 +74,7 @@ namespace TacSim.UI
         public StudioOccupancyRebalancePlan LastOccupancyRebalancePlan { get; private set; }
         public StudioStationDetailAuditReport LastDetailAuditReport { get; private set; }
         public TacSimStationDetailAuditModel.StudioStationDetailReadinessReport LastDetailReadinessReport { get; private set; }
+        public TacSimStationDetailAuditModel.StudioCatalogStationAtmosphereBenchmark LastCatalogAtmosphereBenchmark { get; private set; }
         public StudioStationPortBindingReport LastPortBindingReport { get; private set; }
         public TacSimStationPortBindingAuditModel.StudioStationPortAccessReadinessReport LastPortAccessReadiness { get; private set; }
         public StudioStationReleaseGateReport LastReleaseGateReport { get; private set; }
@@ -113,6 +114,7 @@ namespace TacSim.UI
             _catalog = catalog;
             _blueprint = TacSimStationLayoutModel.ParseBlueprint(doc);
             LastGeometryAudit = _blueprint != null ? TacSimStationAutoLayoutModel.AuditFloorplanGeometry(doc) : null;
+            LastCatalogAtmosphereBenchmark = _catalog != null ? TacSimStationDetailAuditModel.AuditCatalogAtmosphere(_catalog) : null;
             if (_blueprint == null)
             {
                 if (_headerText != null) _headerText.text = "Select a station neighborhood pack to visualize its decks.";
@@ -910,6 +912,7 @@ namespace TacSim.UI
             LastProseLintReport = TacSimStationProseLinterModel.LintStationProse(_blueprint);
             LastDetailReadinessReport = TacSimStationDetailAuditModel.AnalyzeReadiness(_blueprint);
             LastDetailAuditReport = LastDetailReadinessReport.Audit;
+            LastCatalogAtmosphereBenchmark = _catalog != null ? TacSimStationDetailAuditModel.AuditCatalogAtmosphere(_catalog) : null;
             LastPortAccessReadiness = TacSimStationPortBindingAuditModel.AnalyzeAccessReadiness(_blueprint, _catalog);
             LastPortBindingReport = LastPortAccessReadiness.Audit;
             LastReleaseGateReport = _doc != null ? TacSimStationReleaseGateModel.AnalyzeReleaseGate(_doc, _catalog) : null;
@@ -925,7 +928,10 @@ namespace TacSim.UI
                 string evacPart = $"  |  Evac {LastEvacuationReport.SafetyGrade} ({LastEvacuationReport.SafetyScore}%, max {LastEvacuationReport.MaxEvacuationS.ToString("0.#", CultureInfo.InvariantCulture)}s, {LastEvacuationReport.TrappedRoomIds.Count} trapped)";
                 string resiliencePart = $"  |  Resilience {LastStructuralResilience.ResilienceGrade} ({LastStructuralResilience.ResilienceScore}%, {LastStructuralResilience.ArticulationPoints.Count} chokes, {LastStructuralResilience.BridgeCorridors.Count} bridges)";
                 string detailPart = $"Details {LastDetailAuditReport.CoveragePct}% ({LastDetailAuditReport.TotalDetails} kw, Grade {LastDetailReadinessReport.ReadinessGrade} {LastDetailReadinessReport.ReadinessScore}%, {LastDetailReadinessReport.UniquenessPct.ToString("0.#", CultureInfo.InvariantCulture)}% unique)";
-                string walkSummary = $"{gatePart}Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps){evacPart}{resiliencePart}  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  {detailPart}  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts){portPart}";
+                string catAtmosPart = LastCatalogAtmosphereBenchmark != null && LastCatalogAtmosphereBenchmark.TotalStations > 0
+                    ? $"  |  Catalog Atmosphere {LastCatalogAtmosphereBenchmark.OverallGrade} ({LastCatalogAtmosphereBenchmark.MeanAtmosphereScore}%, {LastCatalogAtmosphereBenchmark.FlagshipCount}/{LastCatalogAtmosphereBenchmark.TotalStations} flagship)"
+                    : string.Empty;
+                string walkSummary = $"{gatePart}Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps){evacPart}{resiliencePart}  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  {detailPart}{catAtmosPart}  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts){portPart}";
                 if (issues.Count == 0 && LastWalkabilityReport.WalkabilityScore >= 90)
                 {
                     _diagText.color = new Color(0.68f, 0.94f, 0.76f);

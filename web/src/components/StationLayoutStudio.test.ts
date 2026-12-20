@@ -865,4 +865,80 @@ describe("StationLayoutStudio component", () => {
     expect(getByTestId("station-geometry-pill").textContent).toContain("Geo A (100%)");
     expect(queryByTestId("station-geometry-repair-btn")).toBeNull();
   });
+
+  it("renders Catalog Station Atmosphere benchmark strip inside the Examine Details drawer", async () => {
+    const doc = makeStationDoc() as JsonValue;
+    const catalog = {
+      packs: [],
+      ports: [],
+      quests: [],
+      units: [],
+      looks: [],
+      models: [],
+      goods: [],
+      interfaces: [],
+      command_refs: [],
+      lore_pools: [],
+      space_clusters: [],
+      outer_bodies: [],
+      stations: [
+        {
+          pack_id: "neighborhood.ceres_freeport",
+          name: "Ceres Freeport",
+          category: "station",
+          version: 4,
+          latched_version: 4,
+          items: [],
+          rooms: [
+            { id: "room.c01", name: "Berth", zone: "docks", tags: [], markers: ["port.dock"], details: ["d1", "d2", "d3"] },
+          ],
+        },
+        {
+          pack_id: "neighborhood.empty_depot",
+          name: "Empty Depot",
+          category: "surface_site",
+          version: 1,
+          latched_version: null,
+          items: [],
+          rooms: [
+            { id: "room.r1", name: "Pad", zone: "surface", tags: [], markers: [], details: [] },
+          ],
+        },
+      ],
+      npcs: [
+        {
+          pack_id: "tacsim.cast.ceres",
+          entry_id: "npc.kessler",
+          name: "Kessler",
+          room_pack: "neighborhood.ceres_freeport",
+          room: "room.c01",
+          tier: "minor",
+          role: "station",
+          interfaces: [],
+          command_refs: [],
+          tags: [],
+          quest_count: 0,
+          code_bound: false,
+          code_bindings: [],
+          latched: false,
+        },
+      ],
+    };
+
+    const { getByRole, getByTestId } = render(StationLayoutStudio, {
+      props: {
+        documentJson: doc,
+        catalog: catalog as never,
+        rpc: null,
+        onChange: vi.fn(),
+      },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /Details /i }));
+    const atmosBar = getByTestId("catalog-station-atmosphere-bar");
+    expect(atmosBar.textContent).toContain("Catalog Atmosphere D (50%)");
+    expect(atmosBar.textContent).toContain("1 flagship / 0 solid / 0 sparse / 1 hollow");
+    expect(atmosBar.textContent).toContain("Top: neighborhood.ceres_freeport");
+    expect(atmosBar.textContent).toContain("Needs polish: neighborhood.empty_depot");
+  });
 });

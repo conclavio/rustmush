@@ -10362,6 +10362,58 @@ namespace TacSim.Tests
                     });
                 AssertVfbBatch(vfbSec["expectedDupAndCollision"], vfbDup);
             }
+
+            // Multi-Station Catalog Atmosphere & Sensory Depth Benchmark (engine #133)
+            {
+                var csaSec = fx["catalogStationAtmosphereBenchmark"];
+                void AssertCsaBenchmark(JsonNode expCsa, TacSimStationDetailAuditModel.StudioCatalogStationAtmosphereBenchmark actCsa)
+                {
+                    Assert.AreEqual(expCsa.Int("totalStations", -1), actCsa.TotalStations);
+                    Assert.AreEqual(expCsa.Int("totalRooms", -1), actCsa.TotalRooms);
+                    Assert.AreEqual(expCsa.Int("totalDetailKeywords", -1), actCsa.TotalDetailKeywords);
+                    Assert.AreEqual(expCsa.Int("totalEmptyRooms", -1), actCsa.TotalEmptyRooms);
+                    Assert.AreEqual(expCsa.Int("flagshipCount", -1), actCsa.FlagshipCount);
+                    Assert.AreEqual(expCsa.Int("solidCount", -1), actCsa.SolidCount);
+                    Assert.AreEqual(expCsa.Int("sparseCount", -1), actCsa.SparseCount);
+                    Assert.AreEqual(expCsa.Int("hollowCount", -1), actCsa.HollowCount);
+                    Assert.AreEqual(expCsa.Int("meanAtmosphereScore", -1), actCsa.MeanAtmosphereScore);
+                    Assert.AreEqual(expCsa.Str("overallGrade", ""), actCsa.OverallGrade);
+                    Assert.AreEqual(expCsa.Int("overallDetailCoveragePct", -1), actCsa.OverallDetailCoveragePct);
+                    Assert.AreEqual(expCsa.Str("topStationPackId", ""), actCsa.TopStationPackId);
+                    Assert.AreEqual(expCsa.Str("weakestStationPackId", ""), actCsa.WeakestStationPackId);
+                    Assert.AreEqual(expCsa.Str("summary", ""), actCsa.Summary);
+                    Assert.AreEqual(expCsa.Str("markdown", ""), actCsa.Markdown);
+
+                    var expRows = expCsa["stations"].AsArray();
+                    Assert.AreEqual(expRows.Count, actCsa.Stations.Count);
+                    for (int si = 0; si < expRows.Count; si++)
+                    {
+                        var er = expRows[si];
+                        var ar = actCsa.Stations[si];
+                        Assert.AreEqual(er.Str("packId", ""), ar.PackId);
+                        Assert.AreEqual(er.Str("stationName", ""), ar.StationName);
+                        Assert.AreEqual(er.Str("category", ""), ar.Category);
+                        Assert.AreEqual(er.Int("roomCount", -1), ar.RoomCount);
+                        Assert.AreEqual(er.Int("roomsWithDetails", -1), ar.RoomsWithDetails);
+                        Assert.AreEqual(er.Int("emptyRoomCount", -1), ar.EmptyRoomCount);
+                        Assert.AreEqual(er.Int("richRoomCount", -1), ar.RichRoomCount);
+                        Assert.AreEqual(er.Int("totalDetailKeywords", -1), ar.TotalDetailKeywords);
+                        Assert.AreEqual(er.Double("avgDetailsPerRoom", -1), ar.AvgDetailsPerRoom, 1e-6);
+                        Assert.AreEqual(er.Int("detailCoveragePct", -1), ar.DetailCoveragePct);
+                        Assert.AreEqual(er.Int("npcCount", -1), ar.NpcCount);
+                        Assert.AreEqual(er.Int("storefrontCount", -1), ar.StorefrontCount);
+                        Assert.AreEqual(er.Bool("hasDockMarker", false), ar.HasDockMarker);
+                        Assert.AreEqual(er.Int("atmosphereScore", -1), ar.AtmosphereScore);
+                        Assert.AreEqual(er.Str("grade", ""), ar.Grade);
+                        Assert.AreEqual(er.Str("tier", ""), ar.Tier);
+                        Assert.AreEqual(er.Str("priorityAction", ""), ar.PriorityAction);
+                    }
+                }
+
+                var csaMixedCat = ContentStudioCatalog.Parse(csaSec["mixedCatalog"]);
+                AssertCsaBenchmark(csaSec["expectedMixed"], TacSimStationDetailAuditModel.AuditCatalogAtmosphere(csaMixedCat));
+                AssertCsaBenchmark(csaSec["expectedEmpty"], TacSimStationDetailAuditModel.AuditCatalogAtmosphere(ContentStudioCatalog.Empty()));
+            }
         }
     }
 }
