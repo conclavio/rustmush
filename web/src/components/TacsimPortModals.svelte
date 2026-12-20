@@ -302,6 +302,7 @@
     buildGroundAmmoKillMatrix,
     buildGroundMunitionsRefitAdvisor,
     buildGroundWeaponMountCraftAdvisor,
+    buildArenaWreckCoverSlopeHeatAdvisor,
     buildBerthLockerAndImportDutyAdvisor,
     buildBuyoutAndHullResaleGateAdvisor,
     buildCoopDormancyRecallAdvisor,
@@ -310,6 +311,7 @@
     buildEscortContractPresenceAndGraceAdvisor,
     buildFacilitySaleEligibilityAdvisor,
     buildFacilityUpkeepAndMothballAdvisor,
+    buildFieldTenderSupportAdvisor,
     buildGeologyLatticeAndClaimRulesAdvisor,
     buildHaulContractBondAndCustodyAdvisor,
     buildHeavyRecoveryFleetAdvisor,
@@ -3032,6 +3034,12 @@
   );
   const liveSailingOrdersQueue = $derived(
     buildSailingOrdersQueueRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFieldTenderSupport = $derived(
+    buildFieldTenderSupportAdvisor(app.tacsim.trade),
+  );
+  const liveArenaWreckCoverSlope = $derived(
+    buildArenaWreckCoverSlopeHeatAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14959,6 +14967,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSailingOrdersQueue.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Field Tender On-Site Repair, Unjam &amp; Rearm Support Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldTenderSupport.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldTenderSupport.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldTenderSupport.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="field tender on-site repair unjam and rearm support rules">
+                  <div class="order-card-head">
+                    <strong>Field Tender Logistics &amp; Bale</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFieldTenderSupport.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldTenderSupport.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Arena Wreck Cover, Symmetric Slope &amp; Thermal Dissipation</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaWreckCoverSlope.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaWreckCoverSlope.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaWreckCoverSlope.checkPlansCommand)}>
+                      Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="arena wreck cover symmetric slope and thermal dissipation">
+                  <div class="order-card-head">
+                    <strong>Ground Arena Cover, Slope &amp; Heat</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaWreckCoverSlope.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaWreckCoverSlope.advisoryNote}</p>
                 </div>
               </section>
             {/if}

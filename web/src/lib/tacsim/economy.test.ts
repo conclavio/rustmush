@@ -227,6 +227,7 @@ import {
   buildGroundFleetMobilityMatrix,
   buildGroundWeaponCycleAndHeatMatrix,
   buildHouseMindEnvelopesCatalog,
+  buildArenaWreckCoverSlopeHeatAdvisor,
   buildBerthLockerAndImportDutyAdvisor,
   buildBuyoutAndHullResaleGateAdvisor,
   buildCoopDormancyRecallAdvisor,
@@ -235,6 +236,7 @@ import {
   buildEscortContractPresenceAndGraceAdvisor,
   buildFacilitySaleEligibilityAdvisor,
   buildFacilityUpkeepAndMothballAdvisor,
+  buildFieldTenderSupportAdvisor,
   buildGeologyLatticeAndClaimRulesAdvisor,
   buildHaulContractBondAndCustodyAdvisor,
   buildHullScrapAndStripRecoveryAdvisor,
@@ -6967,5 +6969,41 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(queue.checkShipCommand).toBe("+ship");
     expect(queue.checkChartCommand).toBe("+chart");
     expect(queue.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave RI: computes field tender 3x support/bale rules and arena wreck cover, slope, and heat dissipation rules", () => {
+    // 1. Field Tender On-Site Repair, Unjam & Rearm Support Rules
+    const tender = buildFieldTenderSupportAdvisor({});
+    expect(tender.status).toBe("field_tender_rules_ready");
+    expect(tender.workshopTimeFactor).toBe(1);
+    expect(tender.carrierBayTimeFactor).toBe(2);
+    expect(tender.tenderTimeFactor).toBe(3);
+    expect(tender.tendReachCells).toBe(1);
+    expect(tender.baleOpenTonnesPerLine).toBe(1);
+    expect(tender.tendVerbCount).toBe(4);
+    expect(tender.chargesCreditsForTend).toBe(false);
+    expect(tender.pausesOnPromotedField).toBe(true);
+    expect(tender.allowsTendingInTow).toBe(false);
+    expect(tender.rules).toHaveLength(3);
+    expect(tender.checkTvCommand).toBe("+tv");
+    expect(tender.checkBayCommand).toBe("+bay ship");
+    expect(tender.checkMarketCommand).toBe("+market");
+
+    // 2. Arena Wreck Cover, Symmetric Slope & Thermal Dissipation
+    const arena = buildArenaWreckCoverSlopeHeatAdvisor({});
+    expect(arena.status).toBe("arena_physics_rules_ready");
+    expect(arena.arenaCellEdgeM).toBe(10);
+    expect(arena.substepMaxMs).toBe(250);
+    expect(arena.diagonalRunPermille).toBe(1410);
+    expect(arena.heatCarryMilliScale).toBe(1000);
+    expect(arena.wreckReadsAsWall).toBe(true);
+    expect(arena.slopeRefusalSymmetric).toBe(true);
+    expect(arena.uphillSurchargeOnly).toBe(true);
+    expect(arena.damagedPlantScalesHeatCeiling).toBe(true);
+    expect(arena.refusesShotBeforeCrossingCeiling).toBe(true);
+    expect(arena.rules).toHaveLength(3);
+    expect(arena.checkGroundChartCommand).toBe("+chart/ground");
+    expect(arena.checkCrewCommand).toBe("+sortie/crew");
+    expect(arena.checkPlansCommand).toBe("+sortie/plans");
   });
 });

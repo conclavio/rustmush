@@ -33896,3 +33896,145 @@ export function buildSailingOrdersQueueRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+// ── Wave RI: Field Tender Support Rules + Arena Wreck Cover, Symmetric Slope & Thermal Dissipation ──
+
+export interface FieldTenderRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FieldTenderSupportPlan {
+  workshopTimeFactor: number;
+  carrierBayTimeFactor: number;
+  tenderTimeFactor: number;
+  tendReachCells: number;
+  baleOpenTonnesPerLine: number;
+  tendVerbCount: number;
+  chargesCreditsForTend: boolean;
+  pausesOnPromotedField: boolean;
+  allowsTendingInTow: boolean;
+  rules: FieldTenderRuleRow[];
+  status: "field_tender_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkBayCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildFieldTenderSupportAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FieldTenderSupportPlan {
+  const rules: FieldTenderRuleRow[] = [
+    {
+      id: "time_factor_scale",
+      label: "3-Tier Facility Repair Time Scale",
+      valueText: "Workshop 1x · Carrier Bay 2x · Field Tender 3x",
+      detail: "Field tender unjam, structural stabilization, and rearm actions run at 3x workshop base duration (carrier bay runs at 2x) with zero credit fee—drawing strictly from onboard stores and bale.",
+    },
+    {
+      id: "bale_and_stores",
+      label: "Bale Opening & Whole-Unit Rearm Draw",
+      valueText: "1 t alloys + 1 t fittings bale · whole ammo rounds",
+      detail: "Open the tender bale before launch (debits 1 tonne structural_alloys and 1 tonne industrial_parts into kg bale) to fuel unjam and stabilization; rearm draws whole munitions units from stores.",
+    },
+    {
+      id: "reach_field_pause",
+      label: "1-Cell Reach, Field Pause & Tow Exclusion",
+      valueText: "1 cell (incl. diag) · pauses on combat field · never in tow",
+      detail: "Tender must stand within 1 cell of a grounded unit not carried in tow; active jobs pause cleanly if combat opens over the site and resume once settled.",
+    },
+  ];
+  return {
+    workshopTimeFactor: 1,
+    carrierBayTimeFactor: 2,
+    tenderTimeFactor: 3,
+    tendReachCells: 1,
+    baleOpenTonnesPerLine: 1,
+    tendVerbCount: 4,
+    chargesCreditsForTend: false,
+    pausesOnPromotedField: true,
+    allowsTendingInTow: false,
+    rules,
+    status: "field_tender_rules_ready",
+    statusLabel: "3x Workshop Time · 0 cr Fee (Stores/Bale Only) · 1-Cell Reach · Field-Pause Safe",
+    advisoryNote:
+      "Support tenders perform on-site unjam, stabilize, and rearm within 1 cell at 3x workshop duration (vs 2x in carrier bay) with zero credit fee—consuming kg from an opened bale (1 t structural_alloys + 1 t industrial_parts) and whole munitions units from stores. Tenders never work on towed hulls, cannot drive while tending, and pause/resume cleanly if a combat field opens over the site.",
+    checkTvCommand: "+tv",
+    checkBayCommand: "+bay ship",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface ArenaPhysicsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaWreckCoverSlopeHeatPlan {
+  arenaCellEdgeM: number;
+  substepMaxMs: number;
+  diagonalRunPermille: number;
+  heatCarryMilliScale: number;
+  wreckReadsAsWall: boolean;
+  slopeRefusalSymmetric: boolean;
+  uphillSurchargeOnly: boolean;
+  damagedPlantScalesHeatCeiling: boolean;
+  refusesShotBeforeCrossingCeiling: boolean;
+  rules: ArenaPhysicsRuleRow[];
+  status: "arena_physics_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildArenaWreckCoverSlopeHeatAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaWreckCoverSlopeHeatPlan {
+  const rules: ArenaPhysicsRuleRow[] = [
+    {
+      id: "wreck_wall_cover",
+      label: "Destroyed Wrecks Block Both Fire & Sensors",
+      valueText: "Full Wall cover & opacity · endpoints excluded",
+      detail: "Every wreck cell acts as opaque Wall cover in both fire traces and sensor sightlines (leaving shooter and target endpoint cells untouched so firing at a wreck still resolves normally).",
+    },
+    {
+      id: "symmetric_slope_limit",
+      label: "Symmetric Slope Limit & Uphill-Only Surcharge",
+      valueText: "Steepness > limit refused both ways · uphill cost x (100+grade)/100",
+      detail: "Across 10 m cells (141% diagonal run), locomotion slope caps refuse both climbing and descending bluffs to prevent one-way traps, while movement cost surcharge applies uphill only.",
+    },
+    {
+      id: "milli_heat_dissipation",
+      label: "Tempo-Independent Cooling & Pre-Overheat Shot Guard",
+      valueText: "1,000 milli-heat carry · 250 ms substeps · damaged plant scales cap",
+      detail: "Cooling carries thousandths across 250 ms substeps so heat shed is identical across tempos; firing refuses any shot that would push heat over ceiling, and a damaged plant lowers both ceiling and cooling.",
+    },
+  ];
+  return {
+    arenaCellEdgeM: 10,
+    substepMaxMs: 250,
+    diagonalRunPermille: 1410,
+    heatCarryMilliScale: 1000,
+    wreckReadsAsWall: true,
+    slopeRefusalSymmetric: true,
+    uphillSurchargeOnly: true,
+    damagedPlantScalesHeatCeiling: true,
+    refusesShotBeforeCrossingCeiling: true,
+    rules,
+    status: "arena_physics_rules_ready",
+    statusLabel: "Wrecks = Wall Cover/LoS · Symmetric Slope Cap · Pre-Ceiling Heat Lock",
+    advisoryNote:
+      "In 10 m-cell ground arenas (250 ms substeps, 141% diagonal run), wrecks act as full opaque Wall cover in both fire and sensor traces (excluding line endpoints). Locomotion slope limits apply symmetrically uphill and downhill (preventing one-way bluffs) while cost surcharge is uphill-only; thermal cooling carries 1,000 milli-units for tempo invariance, shots that would exceed ceiling are refused beforehand, and damaged plants scale both heat cap and cooling.",
+    checkGroundChartCommand: "+chart/ground",
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+  };
+}

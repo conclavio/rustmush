@@ -25819,6 +25819,60 @@ namespace TacSim.UI
             plan.Rules.Add(new SailingOrdersRuleRow { Id = "depart_crew_auth", Label = "Passenger Manifest Cap & Signatory Binding", ValueText = "Max 15 depart passengers · author-bound executor", Detail = "Automated depart orders carry up to 15 listed passengers; edits bump revision without writing log lines and the executor acts only while the author's charter stands." });
             return plan;
         }
+
+        // ── Wave RI: Field Tender Support Rules + Arena Wreck Cover, Symmetric Slope & Thermal Dissipation ──
+
+        public static FieldTenderSupportPlan BuildFieldTenderSupportAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FieldTenderSupportPlan
+            {
+                WorkshopTimeFactor = 1,
+                CarrierBayTimeFactor = 2,
+                TenderTimeFactor = 3,
+                TendReachCells = 1,
+                BaleOpenTonnesPerLine = 1,
+                TendVerbCount = 4,
+                ChargesCreditsForTend = false,
+                PausesOnPromotedField = true,
+                AllowsTendingInTow = false,
+                Status = "field_tender_rules_ready",
+                StatusLabel = "3x Workshop Time · 0 cr Fee (Stores/Bale Only) · 1-Cell Reach · Field-Pause Safe",
+                AdvisoryNote = "Support tenders perform on-site unjam, stabilize, and rearm within 1 cell at 3x workshop duration (vs 2x in carrier bay) with zero credit fee—consuming kg from an opened bale (1 t structural_alloys + 1 t industrial_parts) and whole munitions units from stores. Tenders never work on towed hulls, cannot drive while tending, and pause/resume cleanly if a combat field opens over the site.",
+                CheckTvCommand = "+tv",
+                CheckBayCommand = "+bay ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new FieldTenderRuleRow { Id = "time_factor_scale", Label = "3-Tier Facility Repair Time Scale", ValueText = "Workshop 1x · Carrier Bay 2x · Field Tender 3x", Detail = "Field tender unjam, structural stabilization, and rearm actions run at 3x workshop base duration (carrier bay runs at 2x) with zero credit fee—drawing strictly from onboard stores and bale." });
+            plan.Rules.Add(new FieldTenderRuleRow { Id = "bale_and_stores", Label = "Bale Opening & Whole-Unit Rearm Draw", ValueText = "1 t alloys + 1 t fittings bale · whole ammo rounds", Detail = "Open the tender bale before launch (debits 1 tonne structural_alloys and 1 tonne industrial_parts into kg bale) to fuel unjam and stabilization; rearm draws whole munitions units from stores." });
+            plan.Rules.Add(new FieldTenderRuleRow { Id = "reach_field_pause", Label = "1-Cell Reach, Field Pause & Tow Exclusion", ValueText = "1 cell (incl. diag) · pauses on combat field · never in tow", Detail = "Tender must stand within 1 cell of a grounded unit not carried in tow; active jobs pause cleanly if combat opens over the site and resume once settled." });
+            return plan;
+        }
+
+        public static ArenaWreckCoverSlopeHeatPlan BuildArenaWreckCoverSlopeHeatAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaWreckCoverSlopeHeatPlan
+            {
+                ArenaCellEdgeM = 10,
+                SubstepMaxMs = 250,
+                DiagonalRunPermille = 1410,
+                HeatCarryMilliScale = 1000,
+                WreckReadsAsWall = true,
+                SlopeRefusalSymmetric = true,
+                UphillSurchargeOnly = true,
+                DamagedPlantScalesHeatCeiling = true,
+                RefusesShotBeforeCrossingCeiling = true,
+                Status = "arena_physics_rules_ready",
+                StatusLabel = "Wrecks = Wall Cover/LoS · Symmetric Slope Cap · Pre-Ceiling Heat Lock",
+                AdvisoryNote = "In 10 m-cell ground arenas (250 ms substeps, 141% diagonal run), wrecks act as full opaque Wall cover in both fire and sensor traces (excluding line endpoints). Locomotion slope limits apply symmetrically uphill and downhill (preventing one-way bluffs) while cost surcharge is uphill-only; thermal cooling carries 1,000 milli-units for tempo invariance, shots that would exceed ceiling are refused beforehand, and damaged plants scale both heat cap and cooling.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new ArenaPhysicsRuleRow { Id = "wreck_wall_cover", Label = "Destroyed Wrecks Block Both Fire & Sensors", ValueText = "Full Wall cover & opacity · endpoints excluded", Detail = "Every wreck cell acts as opaque Wall cover in both fire traces and sensor sightlines (leaving shooter and target endpoint cells untouched so firing at a wreck still resolves normally)." });
+            plan.Rules.Add(new ArenaPhysicsRuleRow { Id = "symmetric_slope_limit", Label = "Symmetric Slope Limit & Uphill-Only Surcharge", ValueText = "Steepness > limit refused both ways · uphill cost x (100+grade)/100", Detail = "Across 10 m cells (141% diagonal run), locomotion slope caps refuse both climbing and descending bluffs to prevent one-way traps, while movement cost surcharge applies uphill only." });
+            plan.Rules.Add(new ArenaPhysicsRuleRow { Id = "milli_heat_dissipation", Label = "Tempo-Independent Cooling & Pre-Overheat Shot Guard", ValueText = "1,000 milli-heat carry · 250 ms substeps · damaged plant scales cap", Detail = "Cooling carries thousandths across 250 ms substeps so heat shed is identical across tempos; firing refuses any shot that would push heat over ceiling, and a damaged plant lowers both ceiling and cooling." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -31476,5 +31530,61 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class FieldTenderRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FieldTenderSupportPlan
+    {
+        public int WorkshopTimeFactor = 1;
+        public int CarrierBayTimeFactor = 2;
+        public int TenderTimeFactor = 3;
+        public int TendReachCells = 1;
+        public int BaleOpenTonnesPerLine = 1;
+        public int TendVerbCount = 4;
+        public bool ChargesCreditsForTend;
+        public bool PausesOnPromotedField = true;
+        public bool AllowsTendingInTow;
+        public List<FieldTenderRuleRow> Rules { get; } = new List<FieldTenderRuleRow>();
+        public string Status = "field_tender_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class ArenaPhysicsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaWreckCoverSlopeHeatPlan
+    {
+        public int ArenaCellEdgeM = 10;
+        public int SubstepMaxMs = 250;
+        public int DiagonalRunPermille = 1410;
+        public int HeatCarryMilliScale = 1000;
+        public bool WreckReadsAsWall = true;
+        public bool SlopeRefusalSymmetric = true;
+        public bool UphillSurchargeOnly = true;
+        public bool DamagedPlantScalesHeatCeiling = true;
+        public bool RefusesShotBeforeCrossingCeiling = true;
+        public List<ArenaPhysicsRuleRow> Rules { get; } = new List<ArenaPhysicsRuleRow>();
+        public string Status = "arena_physics_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
     }
 }
