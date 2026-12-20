@@ -1,0 +1,171 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.UI;
+
+namespace TacSim.Tests
+{
+    public class TacSimWorkspaceQualityRollupTests
+    {
+        private static List<StagedContentFile> MakeMixedBrokenWorkspace()
+        {
+            return new List<StagedContentFile>
+            {
+                new StagedContentFile
+                {
+                    Id = "neighborhood.broken_hub",
+                    RepoPath = "atlas/neighborhood.broken_hub.json",
+                    CurrentDoc = JsonNode.Parse(@"{
+                        ""manifest"": { ""id"": ""neighborhood.broken_hub"", ""version"": 1, ""kind"": ""neighborhood"" },
+                        ""entries"": {
+                            ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Broken Hub"", ""region"": ""sol"", ""setting"": ""station"" } },
+                            ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""name"": ""Hub"", ""floors"": [{ ""index"": 0, ""name"": ""Deck 0"", ""z_offset_m"": 0, ""height_m"": 4.5 }] } },
+                            ""room.dock"": {
+                                ""kind"": ""room"",
+                                ""def"": {
+                                    ""name"": ""Main Dock"", ""short_desc"": """",
+                                    ""desc"": ""You see warp hulls landing on gravity plating."",
+                                    ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] },
+                                    ""footprint"": { ""rect"": [[0, 0], [20, 20]] }, ""markers"": [""port.dock""], ""details"": {}
+                                }
+                            },
+                            ""room.orphan"": {
+                                ""kind"": ""room"",
+                                ""def"": {
+                                    ""name"": ""Orphan Vault"", ""short_desc"": ""Vault."", ""desc"": ""Short."",
+                                    ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] },
+                                    ""footprint"": { ""rect"": [[40, 0], [60, 20]] }, ""details"": {}
+                                }
+                            }
+                        }
+                    }"),
+                },
+                new StagedContentFile
+                {
+                    Id = "tacsim.goods.table",
+                    RepoPath = "market/goods.json",
+                    CurrentDoc = JsonNode.Parse(@"{
+                        ""version"": 10, ""measures"": [],
+                        ""goods"": [{
+                            ""id"": ""metals"", ""label"": ""Metals"", ""family"": ""metals"", ""class"": ""trade"",
+                            ""ledger_unit"": ""t"", ""quote_unit"": ""t"", ""stowage"": ""stow.bulk"",
+                            ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 }, ""reference_major"": 0
+                        }]
+                    }"),
+                },
+                new StagedContentFile
+                {
+                    Id = "tacsim.market.workshop_tariff",
+                    RepoPath = "market/workshop_tariff.json",
+                    CurrentDoc = JsonNode.Parse(@"{
+                        ""version"": 99,
+                        ""tariff"": {
+                            ""cost_per_structural_point_repair"": 0,
+                            ""duration_ic_per_structural_point_repair"": 36,
+                            ""base_cost_reconstruct_section"": 80000,
+                            ""base_duration_ic_reconstruct_section"": 28800,
+                            ""cost_repair_component"": 20000,
+                            ""duration_ic_repair_component"": 7200,
+                            ""labor_cost_replace_component"": 40000,
+                            ""duration_ic_replace_component"": 14400,
+                            ""cost_per_ammo_round"": 25,
+                            ""duration_ic_rearm_component"": 1800,
+                            ""min_multiplier_permille"": 2500,
+                            ""max_multiplier_permille"": 500
+                        }
+                    }"),
+                },
+                new StagedContentFile
+                {
+                    Id = "tacsim.relays.service",
+                    RepoPath = "relays/service-v1.json",
+                    CurrentDoc = JsonNode.Parse(@"{
+                        ""policy"": {
+                            ""version"": 1, ""bytes_per_unit"": 128, ""short_message_bytes"": 64,
+                            ""burst_units"": 1, ""standard_delay_s"": 600, ""deferred_min_s"": 300,
+                            ""window_period_s"": 86400, ""window_start_s"": 0, ""window_duration_s"": 3600, ""aging_s"": 0
+                        },
+                        ""scandal_title"": """", ""scandal_summary"": """",
+                        ""retail"": { ""version"": 1, ""standard_minor"": 500, ""priority_minor"": 100, ""quote_secs"": 0, ""reservation_secs"": 60 },
+                        ""billing"": {
+                            ""tariff"": { ""version"": 1, ""period_secs"": 86400, ""standard_minor"": 5000, ""priority_minor"": 2000, ""sovereign_minor"": 1000, ""quote_secs"": 0 },
+                            ""governments"": []
+                        }
+                    }"),
+                },
+                new StagedContentFile
+                {
+                    Id = "minds/patrol.rhai",
+                    RepoPath = "minds/patrol.rhai",
+                    CurrentDoc = JsonNode.Parse(@"{ ""kind"": ""mind_script"", ""source"": ""fn think() {}\n"" }"),
+                },
+            };
+        }
+
+        [Test]
+        public void DetectsAllSupportedPackDomainsAndUnsupportedScripts()
+        {
+            Assert.AreEqual("station", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""room.a"":{""kind"":""room"",""def"":{}}}}"), "atlas/neighborhood.x.json"));
+            Assert.AreEqual("corridor", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""p1"":{""kind"":""port"",""def"":{}}}}"), "lane/ceres.json"));
+            Assert.AreEqual("goods", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""version"":10,""goods"":[]}"), "goods/table.json"));
+            Assert.AreEqual("industry", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""r1"":{""kind"":""recipe"",""def"":{}}}}"), "industry/recipes.json"));
+            Assert.AreEqual("hull_layup", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""h1"":{""kind"":""hull_layup"",""def"":{}}}}"), "industry/hulls.json"));
+            Assert.AreEqual("charter", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""c1"":{""kind"":""crew_contract"",""def"":{}}}}"), "charters/crew.json"));
+            Assert.AreEqual("relay_service", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""policy"":{},""billing"":{}}"), "relays/service-v1.json"));
+            Assert.AreEqual("proving_conduct", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""cases"":[],""escort_cases"":[]}"), "proving/conduct.json"));
+            Assert.AreEqual("arena", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""a1"":{""kind"":""arena"",""def"":{}}}}"), "arenas/basin.json"));
+            Assert.AreEqual("outer_bodies", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""bodies"":[]}"), "space/outer_bodies.json"));
+            Assert.AreEqual("ground_weapon", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""w1"":{""kind"":""weapon"",""def"":{}}}}"), "weapons/guns.json"));
+            Assert.AreEqual("space_mount", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""m1"":{""kind"":""space_mount"",""def"":{}}}}"), "space/mounts.json"));
+            Assert.AreEqual("sensor_ew", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""s1"":{""kind"":""sensor"",""def"":{}}}}"), "sensors/ew.json"));
+            Assert.AreEqual("ballistics_power", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""c1"":{""kind"":""core"",""def"":{}}}}"), "cores/pack.json"));
+            Assert.AreEqual("workshop_tariff", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""tariff"":{}}"), "market/workshop_tariff.json"));
+            Assert.AreEqual("cab_templates", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""templates"":{}}"), "workshop/cab_templates.json"));
+            Assert.AreEqual("unsupported", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""kind"":""mind_script"",""source"":""""}"), "minds/patrol.rhai"));
+        }
+
+        [Test]
+        public void AggregatesRollupAndHealsAllStagedPacksIdempotently()
+        {
+            var files = MakeMixedBrokenWorkspace();
+            var before = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, null);
+            Assert.AreEqual(5, before.TotalFiles);
+            Assert.AreEqual(4, before.AuditedFiles);
+            Assert.AreEqual(1, before.UnsupportedFiles);
+            Assert.AreEqual(4, before.BlockedFiles);
+            Assert.AreEqual(0, before.PassingFiles);
+            Assert.AreEqual(4, before.HealableFiles);
+            Assert.IsFalse(before.ReadyForRelease);
+            Assert.That(before.MarkdownSummary, Does.Contain("## Workspace Content Quality Rollup"));
+
+            var healed = TacSimWorkspaceQualityRollupModel.HealStagedPacks(files, null);
+            Assert.IsTrue(healed.Healed);
+            Assert.AreEqual(4, healed.HealedFilesCount);
+            Assert.Greater(healed.TotalActions, 10);
+            Assert.AreEqual(0, healed.ReportAfter.BlockedFiles);
+            Assert.AreEqual(4, healed.ReportAfter.PassingFiles);
+            Assert.AreEqual(0, healed.ReportAfter.TotalErrors);
+            Assert.IsTrue(healed.ReportAfter.ReadyForRelease);
+            Assert.AreEqual("A", healed.ReportAfter.OverallGrade);
+            Assert.GreaterOrEqual(healed.ReportAfter.OverallScore, 90);
+
+            var updatedById = new Dictionary<string, JsonNode>();
+            for (int i = 0; i < healed.HealedFiles.Count; i++)
+                updatedById[healed.HealedFiles[i].Id] = healed.HealedFiles[i].NextDoc;
+            var nextFiles = new List<StagedContentFile>();
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                nextFiles.Add(new StagedContentFile
+                {
+                    Id = f.Id,
+                    RepoPath = f.RepoPath,
+                    CurrentDoc = updatedById.TryGetValue(f.Id, out var nd) ? nd : f.CurrentDoc,
+                });
+            }
+            var second = TacSimWorkspaceQualityRollupModel.HealStagedPacks(nextFiles, null);
+            Assert.IsFalse(second.Healed);
+            Assert.AreEqual(0, second.TotalActions);
+        }
+    }
+}

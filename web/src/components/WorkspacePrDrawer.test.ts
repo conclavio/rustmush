@@ -482,4 +482,98 @@ describe("WorkspacePrDrawer component", () => {
     const syncedUpdates = onApplyBatchEdits.mock.calls[0]![0] as Array<{ id: string }>;
     expect(syncedUpdates.map((u) => u.id)).toEqual(["tacsim.pack.scout_new"]);
   });
+
+  it("renders Workspace Content Quality Rollup pill/drawer and heals all broken staged packs in one click", async () => {
+    const onApplyBatchEdits = vi.fn();
+    const stagedFiles: Array<import("$lib/content/workspace-pr").StagedWorkspaceFile> = [
+      {
+        id: "neighborhood.broken_hub",
+        repoPath: "atlas/neighborhood.broken_hub.json",
+        baselineDoc: null,
+        currentDoc: {
+          manifest: { id: "neighborhood.broken_hub", version: 1, kind: "neighborhood" },
+          entries: {
+            neighborhood: { kind: "neighborhood", def: { name: "Broken Hub", region: "sol", setting: "station" } },
+            "structure.hub": {
+              kind: "structure",
+              def: { name: "Hub", floors: [{ index: 0, name: "Deck 0", z_offset_m: 0, height_m: 4.5 }] },
+            },
+            "room.dock": {
+              kind: "room",
+              def: {
+                name: "Main Dock",
+                short_desc: "",
+                desc: "You see warp hulls landing on gravity plating.",
+                kind: "indoor",
+                surface: { floor: ["structure.hub", 0] },
+                footprint: { rect: [[0, 0], [20, 20]] },
+                markers: ["port.dock"],
+                details: {},
+              },
+            },
+          },
+        },
+        checked: false,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+      {
+        id: "tacsim.market.workshop_tariff",
+        repoPath: "market/workshop_tariff.json",
+        baselineDoc: null,
+        currentDoc: {
+          version: 99,
+          tariff: {
+            cost_per_structural_point_repair: 0,
+            duration_ic_per_structural_point_repair: 36,
+            base_cost_reconstruct_section: 80000,
+            base_duration_ic_reconstruct_section: 28800,
+            cost_repair_component: 20000,
+            duration_ic_repair_component: 7200,
+            labor_cost_replace_component: 40000,
+            duration_ic_replace_component: 14400,
+            cost_per_ammo_round: 25,
+            duration_ic_rearm_component: 1800,
+            min_multiplier_permille: 2500,
+            max_multiplier_permille: 500,
+          },
+        },
+        checked: false,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+    ];
+
+    const { getByTestId } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles,
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile: vi.fn(),
+        onToggleHistorical: vi.fn(),
+        onApplyBatchEdits,
+      },
+    });
+
+    const pill = getByTestId("workspace-quality-pill");
+    expect(pill.textContent).toContain("0/2 ready");
+    await fireEvent.click(pill);
+    const drawer = getByTestId("workspace-quality-drawer");
+    expect(drawer.textContent).toContain("Content Quality Rollup:");
+    expect(drawer.textContent).toContain("2 Blocked");
+
+    await fireEvent.click(getByTestId("workspace-heal-all-btn"));
+    expect(onApplyBatchEdits).toHaveBeenCalledTimes(1);
+    const updates = onApplyBatchEdits.mock.calls[0]![0] as Array<{ id: string }>;
+    expect(updates.map((u) => u.id)).toEqual([
+      "neighborhood.broken_hub",
+      "tacsim.market.workshop_tariff",
+    ]);
+  });
 });

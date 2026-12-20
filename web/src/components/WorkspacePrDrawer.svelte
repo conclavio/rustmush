@@ -40,6 +40,10 @@
   } from "$lib/content/pr-readiness";
   import { syncStagedRequiresVersions } from "$lib/content/pack-dependency-dag";
   import {
+    analyzeWorkspaceQualityRollup,
+    healWorkspaceStagedPacks,
+  } from "$lib/content/workspace-quality-rollup";
+  import {
     BATCH_BUNDLE_PRESETS,
     BATCH_DELTA_PRESETS,
     BATCH_MACRO_OPTIONS,
@@ -49,12 +53,13 @@
     previewBatchBundle,
     previewBatchMacro,
   } from "$lib/content/batch-rebalance";
-  import type { PackSummary } from "$lib/content/store";
+  import type { CatalogData, PackSummary } from "$lib/content/store";
   import PackDependencyDagPanel from "./PackDependencyDagPanel.svelte";
   import type { JsonValue } from "$lib/proto";
 
   let {
     stagedFiles,
+    catalog = null,
     preferredSelectedId = "",
     catalogPacks = [],
     codeBoundIds = [],
@@ -73,6 +78,7 @@
     onError,
   }: {
     stagedFiles: StagedWorkspaceFile[];
+    catalog?: CatalogData | null;
     preferredSelectedId?: string;
     catalogPacks?: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">>;
     codeBoundIds?: ReadonlyArray<string>;
@@ -99,6 +105,23 @@
 
   let showBatchTools = $state<boolean>(false);
   let showDependencyDag = $state<boolean>(false);
+  let showQualityRollup = $state<boolean>(false);
+  const qualityRollup = $derived(analyzeWorkspaceQualityRollup(stagedFiles, catalog));
+
+  function applyWorkspaceQualityHeal(): void {
+    if (!onApplyBatchEdits || stagedFiles.length === 0) return;
+    const res = healWorkspaceStagedPacks(stagedFiles, catalog);
+    if (!res.healed) {
+      localNotice = res.summary;
+      return;
+    }
+    onApplyBatchEdits(
+      res.healedFiles.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
+      res.summary,
+    );
+    localNotice = res.summary;
+    onStatus?.(res.summary);
+  }
   let batchMacroKind = $state<BatchMacroKind>("scale_goods_prices");
   let batchDeltaPct = $state<number>(10);
   let batchFilterText = $state<string>("");
@@ -621,6 +644,25 @@
       >
         {showDependencyDag ? "Hide Dependency Graph" : "Dependency Graph"}
       </button>
+      {#if stagedFiles.length > 0}
+        <button
+          type="button"
+          data-testid="workspace-quality-pill"
+          onclick={() => (showQualityRollup = !showQualityRollup)}
+        >
+          Quality {qualityRollup.overallGrade} ({qualityRollup.overallScore}% · {qualityRollup.passingFiles}/{qualityRollup.auditedFiles} ready)
+        </button>
+        {#if qualityRollup.healableFiles > 0 && onApplyBatchEdits}
+          <button
+            type="button"
+            class="primary-btn"
+            data-testid="workspace-heal-all-btn"
+            onclick={applyWorkspaceQualityHeal}
+          >
+            Heal All Packs ({qualityRollup.healableFiles})
+          </button>
+        {/if}
+      {/if}
       {#if onExportSnapshot}
         <button type="button" disabled={stagedFiles.length === 0} onclick={onExportSnapshot}>
           Save Snapshot
@@ -650,6 +692,52 @@
   {/if}
   {#if localNotice}
     <div class="ws-banner ok">{localNotice}</div>
+  {/if}
+
+  {#if showQualityRollup && stagedFiles.length > 0}
+    <div class="batch-box" data-testid="workspace-quality-drawer" aria-label="Cross-workspace multi-pack content quality rollup">
+      <div class="ws-toolbar">
+        <strong>
+          Content Quality Rollup: Grade {qualityRollup.overallGrade} ({qualityRollup.overallScore}% · {qualityRollup.readyForRelease ? "Ready for PR" : `${qualityRollup.blockedFiles} Blocked`}) · {qualityRollup.auditedFiles} audited · {qualityRollup.totalErrors} err · {qualityRollup.totalWarnings} warn
+        </strong>
+        <div class="ws-actions">
+          {#if qualityRollup.healableFiles > 0 && onApplyBatchEdits}
+            <button
+              type="button"
+              class="primary-btn"
+              data-testid="workspace-drawer-heal-all-btn"
+              onclick={applyWorkspaceQualityHeal}
+            >
+              Heal All Staged Packs ({qualityRollup.healableFiles})
+            </button>
+          {/if}
+          <button
+            type="button"
+            onclick={() =>
+              void copyTextToClipboard(
+                qualityRollup.markdownSummary,
+                "Copied Workspace Content Quality Rollup markdown to clipboard.",
+              )}
+          >
+            Copy Quality Summary
+          </button>
+        </div>
+      </div>
+      <div class="batch-preview-list">
+        {#each qualityRollup.rows as row (row.id)}
+          <div class="batch-preview-row" data-testid={`workspace-quality-row-${row.id}`}>
+            <button type="button" onclick={() => onSelectFile(row.id)}>
+              {row.id}
+            </button>
+            <span>[{row.domain}]</span>
+            <strong>Grade {row.grade} ({row.readinessScore}%)</strong>
+            <span>{row.supported ? (row.readyForRelease ? "Ready" : "Blocked") : "Generic"}</span>
+            <span>{row.errorCount}e / {row.warningCount}w</span>
+            <span>{row.nextAction}</span>
+          </div>
+        {/each}
+      </div>
+    </div>
   {/if}
 
   {#if showDependencyDag && stagedFiles.length > 0}
