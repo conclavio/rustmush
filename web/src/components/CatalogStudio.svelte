@@ -46,9 +46,9 @@
   } from "$lib/content/supply-chain-graph";
   import {
     INDUSTRY_RECIPE_PRESETS,
-    analyzeSupplyChainBottlenecks,
-    auditIndustryPack,
+    analyzeIndustryPackReadiness,
     autoBalanceAllRecipeWorkUnits,
+    healIndustryPackFull,
     rebalanceRecipeWorkUnits,
     repairIndustryPack,
     stampIndustryRecipePreset,
@@ -2621,11 +2621,33 @@
                   {/if}
                 </div>
               {/if}
-              {@const indAudit = auditIndustryPack(documentJson, goodsCatalog)}
-              {@const chainFlow = analyzeSupplyChainBottlenecks(documentJson)}
+              {@const indReadiness = analyzeIndustryPackReadiness(documentJson, goodsCatalog)}
+              {@const indAudit = indReadiness.audit}
+              {@const chainFlow = indReadiness.bottlenecks}
               {@const activeRecNode = supplyGraph?.recipes.find((r) => r.id === activeRuleEntry.id) ?? null}
               {@const activePrimaryOut = activeRecNode?.outputs[0]?.commodity ?? ""}
               {@const activeBom = supplyGraph && activePrimaryOut ? expandSupplyChainBom(supplyGraph, activePrimaryOut, 1) : null}
+              <div class="readiness-strip" data-testid="industry-readiness-bar">
+                <span>
+                  Industry Readiness:
+                  <strong>Grade {indReadiness.grade} ({indReadiness.readinessScore}%)</strong>
+                  · {indReadiness.recipeCount} recipes · {indReadiness.facilityCount} facilities · depth {indReadiness.maxChainDepth} · {indReadiness.totalErrors} err / {indReadiness.totalWarnings} warn
+                </span>
+                {#if documentJson && indReadiness.autoFixableCount > 0}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    data-testid="industry-heal-full-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const res = healIndustryPackFull(documentJson, goodsCatalog, 120, 25);
+                      if (res.changed) onChange(res.doc);
+                    }}
+                  >
+                    Heal Industry Pack ({indReadiness.autoFixableCount})
+                  </button>
+                {/if}
+              </div>
               <div class="calc-box" aria-label="Industry facility and margin balance audit">
                 <div class="calc-head">
                   <strong>
@@ -2741,14 +2763,16 @@
                     {/each}
                   </div>
                 {/if}
-                {#if indAudit.findings.length > 0}
+                {#if indReadiness.findings.length > 0}
                   <div class="ind-findings">
-                    {#each indAudit.findings.slice(0, 8) as finding, idx (idx)}
+                    {#each indReadiness.findings.slice(0, 8) as finding, idx (idx)}
                       <button
                         type="button"
                         class="ind-find-btn"
                         class:err={finding.severity === "error"}
-                        onclick={() => (selectedId = finding.recipeId)}
+                        onclick={() => {
+                          if (finding.recipeId) selectedId = finding.recipeId;
+                        }}
                       >
                         [{finding.code}] {finding.message}
                       </button>

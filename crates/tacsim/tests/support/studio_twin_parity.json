@@ -3824,5 +3824,76 @@
       "metalsPriceAfter": 200,
       "secondRunChanged": false
     }
+  },
+  "industrySupplyChainReadinessAndHealer": {
+    "brokenBefore": {
+      "recipeCount": 4,
+      "facilityCount": 3,
+      "bottleneckCount": 2,
+      "underwaterCount": 1,
+      "outlierCount": 1,
+      "totalErrors": 4,
+      "totalWarnings": 7,
+      "autoFixableCount": 9,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "brokenAfter": {
+      "changed": true,
+      "stampedStarterChain": false,
+      "seededRecipesCount": 0,
+      "structuralFixCount": 3,
+      "schemaFixCount": 5,
+      "underwaterFixedCount": 1,
+      "convergenceFixCount": 1,
+      "totalFixes": 10,
+      "recipeCountAfter": 4,
+      "facilityCountAfter": 2,
+      "edgeCountAfter": 9,
+      "intermediateCountAfter": 1,
+      "bottleneckCountAfter": 0,
+      "underwaterCountAfter": 0,
+      "outlierCountAfter": 0,
+      "maxChainDepthAfter": 1,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "underwaterOutUnitsAfter": 11,
+      "underwaterWorkUnitsAfter": 10,
+      "exploitWorkUnitsAfter": 16,
+      "secondRunChanged": false
+    },
+    "emptyBefore": {
+      "recipeCount": 0,
+      "totalErrors": 1,
+      "totalWarnings": 0,
+      "autoFixableCount": 1,
+      "readinessScore": 85,
+      "grade": "B",
+      "readyForRelease": false
+    },
+    "emptyAfter": {
+      "changed": true,
+      "stampedStarterChain": true,
+      "seededRecipesCount": 2,
+      "totalFixes": 2,
+      "recipeCountAfter": 2,
+      "maxChainDepthAfter": 2,
+      "bottleneckCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunChanged": false
+    },
+    "cyclePack": {
+      "bomCycleCommodities": ["metals", "structural_alloys"],
+      "totalErrors": 2,
+      "autoFixableCount": 0,
+      "readyForRelease": false
+    }
   }
 }

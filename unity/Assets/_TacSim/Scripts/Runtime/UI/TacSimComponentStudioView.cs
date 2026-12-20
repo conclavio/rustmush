@@ -55,6 +55,7 @@ namespace TacSim.UI
         public StudioSupplyChainBomReport LastSupplyChainBom { get; private set; }
         public StudioIndustryAuditReport LastIndustryAudit { get; private set; }
         public TacSimIndustryAuditModel.StudioSupplyBottleneckReport LastSupplyBottlenecks { get; private set; }
+        public TacSimIndustryAuditModel.StudioIndustryPackReadinessReport LastIndustryPackReadiness { get; private set; }
         public StudioHullLayupAuditReport LastHullLayupAudit { get; private set; }
         public TacSimHullLayupAuditModel.StudioHullLayupReadinessReport LastHullLayupReadiness { get; private set; }
         public TacSimHullLayupAuditModel.StudioShipyardQueueReport LastShipyardQueue { get; private set; }
@@ -497,7 +498,20 @@ namespace TacSim.UI
                     break;
                 }
             }
-            if (entry == null || !entry.IsObject) return;
+            if (entry == null || !entry.IsObject)
+            {
+                string manifestId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", string.Empty) : string.Empty;
+                if (manifestId.IndexOf("industry", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    manifestId.IndexOf("recipe", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    manifestId.IndexOf("manufacture", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    LastIndustryPackReadiness = TacSimIndustryAuditModel.AnalyzePackReadiness(_doc, _catalog?.Goods);
+                    LastIndustryAudit = LastIndustryPackReadiness.Audit;
+                    LastSupplyChainGraph = LastIndustryPackReadiness.Supply;
+                    LastSupplyBottlenecks = LastIndustryPackReadiness.Bottlenecks;
+                }
+                return;
+            }
 
             string kind = entry.Str("kind", "entry");
             var def = entry["def"];
@@ -654,15 +668,17 @@ namespace TacSim.UI
                     var l = econ.Inputs[i];
                     bars.Add(($"In: {l.Commodity}", (float)Math.Min(1.0, l.LineTotalCr / maxVal), $"{l.Units:0.#} x {l.UnitPriceCr:0.#} = {l.LineTotalCr:0.#} cr", new Color(0.45f, 0.54f, 0.68f)));
                 }
-                var supply = TacSimSupplyChainModel.Build(_doc, _catalog.Goods);
+                var indReadiness = TacSimIndustryAuditModel.AnalyzePackReadiness(_doc, _catalog.Goods);
+                LastIndustryPackReadiness = indReadiness;
+                var supply = indReadiness.Supply;
                 LastSupplyChainGraph = supply;
                 string primaryOut = econ.Outputs.Count > 0 ? econ.Outputs[0].Commodity : string.Empty;
                 LastSupplyChainBom = !string.IsNullOrEmpty(primaryOut)
                     ? TacSimSupplyChainModel.ExpandBom(supply, primaryOut, 1.0)
                     : null;
-                var indAudit = TacSimIndustryAuditModel.Audit(_doc, _catalog.Goods);
+                var indAudit = indReadiness.Audit;
                 LastIndustryAudit = indAudit;
-                var bottlenecks = TacSimIndustryAuditModel.AnalyzeSupplyChainBottlenecks(_doc);
+                var bottlenecks = indReadiness.Bottlenecks;
                 LastSupplyBottlenecks = bottlenecks;
                 var hullReadiness = TacSimHullLayupAuditModel.AnalyzeReadiness(
                     _doc, _catalog.Units, _catalog.Goods, ShipyardStandardSlipways, ShipyardHeavySlipways);
@@ -671,7 +687,7 @@ namespace TacSim.UI
                 LastHullLayupAudit = hullAudit;
                 var yardQueue = hullAudit.IsHullPack ? hullReadiness.Queue : null;
                 LastShipyardQueue = yardQueue;
-                string supplyLine = $"Supply-Chain DAG: {supply.Recipes.Count} recipes, {supply.Commodities.Count} commodities, {supply.EdgeCount} edges, Avg Margin {supply.AverageMarginPct:0.#}%, Underwater: {supply.UnderwaterRecipeIds.Count}\nFacility Audit: Balance {indAudit.BalanceScore}% ({indAudit.Facilities.Count} facilities, Median {indAudit.MedianCrPerHour:0.#} cr/hr, Outliers: {indAudit.OutlierCount})  |  Chain Flow: {bottlenecks.BalancedChainScore}% ({bottlenecks.BottleneckCount} bottleneck(s))";
+                string supplyLine = $"Industry Readiness: Grade {indReadiness.Grade} ({indReadiness.ReadinessScore}%, depth {indReadiness.MaxChainDepth}, {indReadiness.AutoFixableCount} fixable)  |  Supply-Chain DAG: {supply.Recipes.Count} recipes, {supply.Commodities.Count} commodities, {supply.EdgeCount} edges, Avg Margin {supply.AverageMarginPct:0.#}%, Underwater: {supply.UnderwaterRecipeIds.Count}\nFacility Audit: Balance {indAudit.BalanceScore}% ({indAudit.Facilities.Count} facilities, Median {indAudit.MedianCrPerHour:0.#} cr/hr, Outliers: {indAudit.OutlierCount})  |  Chain Flow: {bottlenecks.BalancedChainScore}% ({bottlenecks.BottleneckCount} bottleneck(s))";
                 if (hullAudit.IsHullPack && yardQueue != null)
                     supplyLine += $"\nShipyard Fleet Readiness: Grade {hullReadiness.Grade} ({hullReadiness.ReadinessScore}%) | Coverage: {hullReadiness.FleetCoveragePct}% | Parity: {hullAudit.HealthScore}% ({hullAudit.HullCount} hulls: {hullAudit.LightHullCount} light / {hullAudit.HeavyHullCount} heavy, {hullAudit.TotalSlipwayHours}h slipway, {hullAudit.ErrorCount} err / {hullAudit.WarningCount} warn) | Queue ({yardQueue.StandardSlipways}s/{yardQueue.HeavySlipways}h): {yardQueue.FleetMakespanDays:0.#}d ({yardQueue.BottleneckTier})";
                 _detailText.text = econ.UnknownCommodities.Count > 0
@@ -1811,6 +1827,21 @@ namespace TacSim.UI
             var next = TacSimIndustryAuditModel.RepairIndustryPack(_doc, _catalog?.Goods, out int fixedCount, targetCrPerHour);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Healed {fixedCount} industry recipe issue(s).");
             return fixedCount;
+        }
+
+        public TacSimIndustryAuditModel.StudioIndustryPackFullHealResult TriggerHealIndustryPackFull(
+            double targetCrPerHour = 120.0,
+            double targetMarginPct = 25.0)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
+            var res = TacSimIndustryAuditModel.HealPackFull(_doc, _catalog?.Goods, targetCrPerHour, targetMarginPct);
+            if (res.Changed)
+            {
+                _onCommitDoc?.Invoke(
+                    res.Doc,
+                    $"Healed industry pack ({res.TotalFixes} fix(es): Grade {res.BeforeGrade} {res.BeforeScore}% -> Grade {res.AfterGrade} {res.AfterScore}%).");
+            }
+            return res;
         }
 
         public string TriggerStampIndustryRecipePreset(string presetId)

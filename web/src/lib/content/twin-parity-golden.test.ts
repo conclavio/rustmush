@@ -118,9 +118,11 @@ import {
   stampHullLayupPreset,
 } from "./hull-layup-audit";
 import {
+  analyzeIndustryPackReadiness,
   analyzeSupplyChainBottlenecks,
   auditIndustryPack,
   autoBalanceAllRecipeWorkUnits,
+  healIndustryPackFull,
   stampIndustryRecipePreset,
   type IndustryRecipePresetId,
 } from "./industry-facility-audit";
@@ -7969,6 +7971,174 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(gcrOsmium.reference_major).toBe(gcrSec.afterHeal.osmiumPriceAfter);
       expect(gcrMetals.reference_major).toBe(gcrSec.afterHeal.metalsPriceAfter);
       expect(healGoodsCatalogFull(gcrHeal.doc).changed).toBe(gcrSec.afterHeal.secondRunChanged);
+    }
+
+    // Unified Industry Facility & Supply-Chain Readiness Scorecard & 4-Stage Healer (engine #95)
+    {
+      const iscSec = FIXTURE.industrySupplyChainReadinessAndHealer;
+      const iscGoods: GoodCatalogEntry[] = [
+        { id: "metal_ore", label: "Metal Ore", family: "ore", class: "raw", ledger_unit: "t", quote_unit: "t", stowage: "stow.ore", measures: {}, reference_major: 70 },
+        { id: "metals", label: "Metals", family: "metals", class: "refined", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 200 },
+        { id: "carbon_ore", label: "Carbon Ore", family: "ore", class: "raw", ledger_unit: "t", quote_unit: "t", stowage: "stow.ore", measures: {}, reference_major: 50 },
+        { id: "structural_alloys", label: "Structural Alloys", family: "metals", class: "refined", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 400 },
+        { id: "industrial_parts", label: "Industrial Parts", family: "manufactured", class: "finished", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 400 },
+      ];
+      const iscBrokenDoc: JsonValue = {
+        manifest: { id: "tacsim.industry.broken_golden", version: 1, kind: "rules_definition" },
+        entries: {
+          empty_io_job: {
+            kind: "recipe",
+            def: { label: "Empty Job", output_lots: "bogus", requires: [], work_units: 0, inputs: [], outputs: [] },
+          },
+          self_loop_job: {
+            kind: "recipe",
+            def: {
+              label: "Self Loop",
+              requires: ["tacsim.works"],
+              work_units: 4,
+              inputs: [
+                { commodity: "carbon_ore", units: 0 },
+                { commodity: "carbon_ore", units: 2 },
+              ],
+              outputs: [
+                { commodity: "carbon_ore", units: 1 },
+                { commodity: "structural_alloys", units: 3 },
+              ],
+            },
+          },
+          underwater_job: {
+            kind: "recipe",
+            def: {
+              label: "Underwater Fittings",
+              requires: ["tacsim.works"],
+              work_units: 1,
+              inputs: [
+                { commodity: "structural_alloys", units: 8 },
+                { commodity: "carbon_ore", units: 1 },
+              ],
+              outputs: [{ commodity: "industrial_parts", units: 5 }],
+            },
+          },
+          exploit_job: {
+            kind: "recipe",
+            def: {
+              label: "Exploit Print",
+              requires: ["tacsim.yard"],
+              work_units: 1,
+              inputs: [{ commodity: "metal_ore", units: 1 }],
+              outputs: [{ commodity: "industrial_parts", units: 5 }],
+            },
+          },
+        },
+      };
+
+      const iscBefore = analyzeIndustryPackReadiness(iscBrokenDoc, iscGoods);
+      expect(iscBefore.recipeCount).toBe(iscSec.brokenBefore.recipeCount);
+      expect(iscBefore.facilityCount).toBe(iscSec.brokenBefore.facilityCount);
+      expect(iscBefore.bottleneckCount).toBe(iscSec.brokenBefore.bottleneckCount);
+      expect(iscBefore.underwaterCount).toBe(iscSec.brokenBefore.underwaterCount);
+      expect(iscBefore.outlierCount).toBe(iscSec.brokenBefore.outlierCount);
+      expect(iscBefore.totalErrors).toBe(iscSec.brokenBefore.totalErrors);
+      expect(iscBefore.totalWarnings).toBe(iscSec.brokenBefore.totalWarnings);
+      expect(iscBefore.autoFixableCount).toBe(iscSec.brokenBefore.autoFixableCount);
+      expect(iscBefore.readinessScore).toBe(iscSec.brokenBefore.readinessScore);
+      expect(iscBefore.grade).toBe(iscSec.brokenBefore.grade);
+      expect(iscBefore.readyForRelease).toBe(iscSec.brokenBefore.readyForRelease);
+
+      const iscHeal = healIndustryPackFull(iscBrokenDoc, iscGoods, 120, 25);
+      expect(iscHeal.changed).toBe(iscSec.brokenAfter.changed);
+      expect(iscHeal.stampedStarterChain).toBe(iscSec.brokenAfter.stampedStarterChain);
+      expect(iscHeal.seededRecipesCount).toBe(iscSec.brokenAfter.seededRecipesCount);
+      expect(iscHeal.structuralFixCount).toBe(iscSec.brokenAfter.structuralFixCount);
+      expect(iscHeal.schemaFixCount).toBe(iscSec.brokenAfter.schemaFixCount);
+      expect(iscHeal.underwaterFixedCount).toBe(iscSec.brokenAfter.underwaterFixedCount);
+      expect(iscHeal.convergenceFixCount).toBe(iscSec.brokenAfter.convergenceFixCount);
+      expect(iscHeal.totalFixes).toBe(iscSec.brokenAfter.totalFixes);
+
+      const iscAfter = analyzeIndustryPackReadiness(iscHeal.doc, iscGoods);
+      expect(iscAfter.recipeCount).toBe(iscSec.brokenAfter.recipeCountAfter);
+      expect(iscAfter.facilityCount).toBe(iscSec.brokenAfter.facilityCountAfter);
+      expect(iscAfter.edgeCount).toBe(iscSec.brokenAfter.edgeCountAfter);
+      expect(iscAfter.intermediateCount).toBe(iscSec.brokenAfter.intermediateCountAfter);
+      expect(iscAfter.bottleneckCount).toBe(iscSec.brokenAfter.bottleneckCountAfter);
+      expect(iscAfter.underwaterCount).toBe(iscSec.brokenAfter.underwaterCountAfter);
+      expect(iscAfter.outlierCount).toBe(iscSec.brokenAfter.outlierCountAfter);
+      expect(iscAfter.maxChainDepth).toBe(iscSec.brokenAfter.maxChainDepthAfter);
+      expect(iscAfter.totalErrors).toBe(iscSec.brokenAfter.totalErrorsAfter);
+      expect(iscAfter.totalWarnings).toBe(iscSec.brokenAfter.totalWarningsAfter);
+      expect(iscAfter.autoFixableCount).toBe(iscSec.brokenAfter.autoFixableCountAfter);
+      expect(iscAfter.readinessScore).toBe(iscSec.brokenAfter.readinessScoreAfter);
+      expect(iscAfter.grade).toBe(iscSec.brokenAfter.gradeAfter);
+      expect(iscAfter.readyForRelease).toBe(iscSec.brokenAfter.readyForReleaseAfter);
+      const iscHealedEntries = (
+        iscHeal.doc as {
+          entries: Record<string, { def: { work_units: number; outputs: Array<{ units: number }> } }>;
+        }
+      ).entries;
+      expect(iscHealedEntries.underwater_job?.def.outputs[0]?.units).toBe(iscSec.brokenAfter.underwaterOutUnitsAfter);
+      expect(iscHealedEntries.underwater_job?.def.work_units).toBe(iscSec.brokenAfter.underwaterWorkUnitsAfter);
+      expect(iscHealedEntries.exploit_job?.def.work_units).toBe(iscSec.brokenAfter.exploitWorkUnitsAfter);
+      expect(healIndustryPackFull(iscHeal.doc, iscGoods, 120, 25).changed).toBe(iscSec.brokenAfter.secondRunChanged);
+
+      // Empty pack bootstrap
+      const iscEmptyDoc: JsonValue = {
+        manifest: { id: "tacsim.industry.empty", version: 1, kind: "rules_definition" },
+        entries: {},
+      };
+      const iscEB = analyzeIndustryPackReadiness(iscEmptyDoc, iscGoods);
+      expect(iscEB.recipeCount).toBe(iscSec.emptyBefore.recipeCount);
+      expect(iscEB.totalErrors).toBe(iscSec.emptyBefore.totalErrors);
+      expect(iscEB.totalWarnings).toBe(iscSec.emptyBefore.totalWarnings);
+      expect(iscEB.autoFixableCount).toBe(iscSec.emptyBefore.autoFixableCount);
+      expect(iscEB.readinessScore).toBe(iscSec.emptyBefore.readinessScore);
+      expect(iscEB.grade).toBe(iscSec.emptyBefore.grade);
+      expect(iscEB.readyForRelease).toBe(iscSec.emptyBefore.readyForRelease);
+
+      const iscEH = healIndustryPackFull(iscEmptyDoc, iscGoods, 120, 25);
+      expect(iscEH.changed).toBe(iscSec.emptyAfter.changed);
+      expect(iscEH.stampedStarterChain).toBe(iscSec.emptyAfter.stampedStarterChain);
+      expect(iscEH.seededRecipesCount).toBe(iscSec.emptyAfter.seededRecipesCount);
+      expect(iscEH.totalFixes).toBe(iscSec.emptyAfter.totalFixes);
+      const iscEA = analyzeIndustryPackReadiness(iscEH.doc, iscGoods);
+      expect(iscEA.recipeCount).toBe(iscSec.emptyAfter.recipeCountAfter);
+      expect(iscEA.maxChainDepth).toBe(iscSec.emptyAfter.maxChainDepthAfter);
+      expect(iscEA.bottleneckCount).toBe(iscSec.emptyAfter.bottleneckCountAfter);
+      expect(iscEA.readinessScore).toBe(iscSec.emptyAfter.readinessScoreAfter);
+      expect(iscEA.grade).toBe(iscSec.emptyAfter.gradeAfter);
+      expect(iscEA.readyForRelease).toBe(iscSec.emptyAfter.readyForReleaseAfter);
+      expect(healIndustryPackFull(iscEH.doc, iscGoods, 120, 25).changed).toBe(iscSec.emptyAfter.secondRunChanged);
+
+      // Multi-hop BOM cycle detection
+      const iscCycleDoc: JsonValue = {
+        manifest: { id: "tacsim.industry.cycle", version: 1, kind: "rules_definition" },
+        entries: {
+          step_a: {
+            kind: "recipe",
+            def: {
+              label: "Step A",
+              requires: ["tacsim.works"],
+              work_units: 4,
+              inputs: [{ commodity: "metals", units: 1 }],
+              outputs: [{ commodity: "structural_alloys", units: 1 }],
+            },
+          },
+          step_b: {
+            kind: "recipe",
+            def: {
+              label: "Step B",
+              requires: ["tacsim.works"],
+              work_units: 4,
+              inputs: [{ commodity: "structural_alloys", units: 1 }],
+              outputs: [{ commodity: "metals", units: 2 }],
+            },
+          },
+        },
+      };
+      const iscCycleRep = analyzeIndustryPackReadiness(iscCycleDoc, iscGoods);
+      expect(iscCycleRep.bomCycleCommodities).toEqual(iscSec.cyclePack.bomCycleCommodities);
+      expect(iscCycleRep.totalErrors).toBe(iscSec.cyclePack.totalErrors);
+      expect(iscCycleRep.autoFixableCount).toBe(iscSec.cyclePack.autoFixableCount);
+      expect(iscCycleRep.readyForRelease).toBe(iscSec.cyclePack.readyForRelease);
     }
   });
 });
