@@ -8449,3 +8449,380 @@ export function parseFleetCustodyLines(lines: readonly string[]): ParsedFleetCus
     hasData,
   };
 }
+
+// ---- Wave OG: Industrial Facility Management & Custom Work-Order Workbench ----
+
+export type FacilityCustomerPolicy = "public" | "owner";
+
+const CANONICAL_INDUSTRY_SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+const WORK_ORDER_ID_RE = /^(?:wo#)?([0-9a-f]{16})$/i;
+const INDUSTRY_BENEFICIARY_RE = /^(?:obj:[1-9]\d*|org:[1-9]\d*|sys:[A-Za-z0-9_.-]+)$/;
+
+export function normalizeWorkOrderId(raw: string | null | undefined): string {
+  const m = WORK_ORDER_ID_RE.exec((raw ?? "").trim());
+  return m && m[1] ? `wo#${m[1].toLowerCase()}` : "";
+}
+
+export function formatFacilityListCommand(afterId?: string | number | null): string {
+  const after = normalizeNumericIdToken(afterId);
+  return after ? `@facility/list =${after}` : "@facility/list";
+}
+
+export function formatFacilityShowCommand(facilityId: string | number | null | undefined): string | null {
+  // Server `cmd_facility` parses bare `u32` (no `#` prefix).
+  const id = normalizeNumericIdToken(facilityId);
+  return id ? `@facility/show ${id}` : null;
+}
+
+export function formatFacilityTermsCommand(
+  facilityId: string | number | null | undefined,
+  customers: FacilityCustomerPolicy,
+  marginPermille?: number | null,
+): string | null {
+  const id = normalizeNumericIdToken(facilityId);
+  if (!id || (customers !== "public" && customers !== "owner")) return null;
+  if (typeof marginPermille === "number" && Number.isFinite(marginPermille) && marginPermille >= 0) {
+    const clamped = Math.max(0, Math.min(10000, Math.trunc(marginPermille)));
+    return `@facility/terms ${id}=${customers} margin=${clamped}`;
+  }
+  return `@facility/terms ${id}=${customers}`;
+}
+
+export function formatWorkOrderListCommand(afterCursor?: string | null): string {
+  const cur = (afterCursor ?? "").trim();
+  if (!cur) return "@wo/list";
+  const wo = normalizeWorkOrderId(cur);
+  return wo ? `@wo/list =${wo}` : `@wo/list =${cur.replace(/\s+/g, "")}`;
+}
+
+export function formatWorkOrderShowCommand(orderId: string | null | undefined): string | null {
+  const id = normalizeWorkOrderId(orderId);
+  return id ? `@wo/show ${id}` : null;
+}
+
+export function formatWorkOrderQuoteCommand(orderId: string | null | undefined): string | null {
+  const id = normalizeWorkOrderId(orderId);
+  return id ? `@wo/quote ${id}` : null;
+}
+
+export function formatWorkOrderDraftCommand(opts: {
+  pack: string;
+  recipe: string;
+  version?: number | null;
+  facilityId: string | number | null | undefined;
+  quantity: number;
+  accountId: string | number | null | undefined;
+  sourceVaultId?: string | number | null;
+  destVaultId: string | number | null | undefined;
+  beneficiary?: string | null;
+}): string | null {
+  const pack = (opts.pack ?? "").trim();
+  const recipe = (opts.recipe ?? "").trim();
+  const fac = normalizeNumericIdToken(opts.facilityId);
+  const acct = normalizeNumericIdToken(opts.accountId);
+  const dest = normalizeNumericIdToken(opts.destVaultId);
+  const qty = Number.isFinite(opts.quantity) ? Math.trunc(opts.quantity) : 0;
+  const ver =
+    typeof opts.version === "number" && Number.isFinite(opts.version) && Math.trunc(opts.version) > 0
+      ? Math.trunc(opts.version)
+      : 1;
+  if (
+    !CANONICAL_INDUSTRY_SLUG_RE.test(pack) ||
+    !CANONICAL_INDUSTRY_SLUG_RE.test(recipe) ||
+    !fac ||
+    !acct ||
+    !dest ||
+    qty <= 0
+  ) {
+    return null;
+  }
+  const srcRaw = String(opts.sourceVaultId ?? "").trim().replace(/^#/, "");
+  const src = /^\d+$/.test(srcRaw) ? srcRaw : "0";
+  let cmd = `@wo/draft ${pack}/${recipe}/${ver}=${fac} ${qty} ${acct} ${src} ${dest}`;
+  const ben = (opts.beneficiary ?? "").trim();
+  if (ben && INDUSTRY_BENEFICIARY_RE.test(ben)) {
+    cmd += ` ${ben}`;
+  }
+  return cmd;
+}
+
+export function formatWorkOrderSubmitCommand(orderId: string | null | undefined): string | null {
+  const id = normalizeWorkOrderId(orderId);
+  return id ? `@wo/submit ${id}` : null;
+}
+
+export function formatWorkOrderDeliverCommand(orderId: string | null | undefined): string | null {
+  const id = normalizeWorkOrderId(orderId);
+  return id ? `@wo/deliver ${id}` : null;
+}
+
+export function formatWorkOrderCancelCommand(orderId: string | null | undefined): string | null {
+  const id = normalizeWorkOrderId(orderId);
+  return id ? `@wo/cancel ${id}` : null;
+}
+
+export function formatWorkOrderRestampCommand(
+  orderId: string | null | undefined,
+  policy: string | null | undefined,
+): string | null {
+  const id = normalizeWorkOrderId(orderId);
+  const pol = (policy ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 64);
+  if (!id || !pol) return null;
+  return `@wo/restamp ${id}=${pol}`;
+}
+
+export function formatWorkOrderReclaimCommand(facilityId: string | number | null | undefined): string | null {
+  const id = normalizeNumericIdToken(facilityId);
+  return id ? `@wo/reclaim ${id}` : null;
+}
+
+export interface ParsedIndustryFacilityRow {
+  id: string;
+  maxSlots: number;
+  availableSlots: number;
+  owner: string | null;
+  capabilities: string[];
+  customersText: string | null;
+  marginPermille: number | null;
+  showCommand: string;
+  reclaimCommand: string;
+}
+
+export interface ParsedWorkOrderRow {
+  id: string;
+  state: string;
+  facilityId: string | null;
+  quantity: number | null;
+  quoteSummary: string | null;
+  isDraft: boolean;
+  isInterrupted: boolean;
+  isReadyOrCompleted: boolean;
+  isTerminal: boolean;
+  showCommand: string;
+  quoteCommand: string;
+  submitCommand: string;
+  deliverCommand: string;
+  cancelCommand: string;
+}
+
+export interface ParsedFacilityWorkOrderDesk {
+  facilities: ParsedIndustryFacilityRow[];
+  facilitiesNextAfter: string | null;
+  workOrders: ParsedWorkOrderRow[];
+  workOrdersNextAfter: string | null;
+  latestNotice: string | null;
+  hasData: boolean;
+}
+
+const FACILITY_SHOW_RE =
+  /^Facility\s+#(\d+):\s+(\d+)\s+slots\s+\((\d+)\s+available\),\s+owner\s+([^,]+),\s+capabilities\s+\[([^\]]*)\]$/i;
+const FACILITY_LIST_RE = /^Facility\s+#(\d+):\s+(\d+)\s+slots\s+\((\d+)\s+available\)$/i;
+const FACILITY_TERMS_RE =
+  /^Facility\s+#(\d+):\s+customers\s+(public|owner)(?:,\s+margin\s+(\d+)\s+per\s+mille)?;\s+policy\s+revision\s+(\d+)\.?$/i;
+const FACILITY_MORE_RE = /^\(more:\s+@facility\/list\s+=(\d+)\)$/i;
+const WO_SHOW_RE = /^(wo#[0-9a-f]{16}):\s+(.+?)\s+at\s+facility\s+#(\d+),\s+quantity\s+(\d+)\.?$/i;
+const WO_QUOTE_RE = /^(wo#[0-9a-f]{16}):\s+((?:fee|price)\s+.+?\s+work\s+units)\.?$/i;
+const WO_LIST_RE = /^(wo#[0-9a-f]{16}):\s+([A-Za-z][^\r\n]*)$/;
+const WO_MORE_RE = /^\(more:\s+@wo\/list\s+=([^)\s]+)\)$/i;
+const FACILITY_WO_NOTICE_RE =
+  /^(?:\(no facilities\)|\(no work orders\)|No such facility\.|No such work order\.|Facility #\d+\s+re-assigned)/i;
+
+export function isFacilityWorkOrderLine(rawLine: string): boolean {
+  const s = (rawLine ?? "").trim();
+  if (!s) return false;
+  return (
+    FACILITY_SHOW_RE.test(s) ||
+    FACILITY_LIST_RE.test(s) ||
+    FACILITY_TERMS_RE.test(s) ||
+    FACILITY_MORE_RE.test(s) ||
+    WO_SHOW_RE.test(s) ||
+    WO_QUOTE_RE.test(s) ||
+    WO_LIST_RE.test(s) ||
+    WO_MORE_RE.test(s) ||
+    FACILITY_WO_NOTICE_RE.test(s)
+  );
+}
+
+export function foldFacilityWorkOrderLines(
+  prev: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const s = (rawLine ?? "").trim();
+  if (!isFacilityWorkOrderLine(s)) return null;
+  const next = prev.slice(-79);
+  next.push(s);
+  return next;
+}
+
+function makeWorkOrderRow(
+  id: string,
+  state: string,
+  prev?: ParsedWorkOrderRow,
+): ParsedWorkOrderRow {
+  const cleanState = state.trim();
+  const low = cleanState.toLowerCase();
+  const isDraft = low === "draft";
+  const isInterrupted = low.startsWith("interrupted");
+  const isTerminal = low.startsWith("delivered") || low.startsWith("cancelled") || low.startsWith("canceled") || low.startsWith("expired");
+  const isReadyOrCompleted = low.startsWith("completed") || low.startsWith("ready") || low.startsWith("running");
+  return {
+    id,
+    state: cleanState,
+    facilityId: prev?.facilityId ?? null,
+    quantity: prev?.quantity ?? null,
+    quoteSummary: prev?.quoteSummary ?? null,
+    isDraft,
+    isInterrupted,
+    isReadyOrCompleted,
+    isTerminal,
+    showCommand: `@wo/show ${id}`,
+    quoteCommand: `@wo/quote ${id}`,
+    submitCommand: `@wo/submit ${id}`,
+    deliverCommand: `@wo/deliver ${id}`,
+    cancelCommand: `@wo/cancel ${id}`,
+  };
+}
+
+export function parseFacilityWorkOrderLines(
+  lines: readonly string[],
+): ParsedFacilityWorkOrderDesk {
+  const facById = new Map<string, ParsedIndustryFacilityRow>();
+  const woById = new Map<string, ParsedWorkOrderRow>();
+  let facilitiesNextAfter: string | null = null;
+  let workOrdersNextAfter: string | null = null;
+  let latestNotice: string | null = null;
+
+  for (const raw of lines) {
+    const s = (raw ?? "").trim();
+    if (!s) continue;
+
+    if (/^\(no facilities\)$/i.test(s)) {
+      facById.clear();
+      facilitiesNextAfter = null;
+      latestNotice = s;
+      continue;
+    }
+    if (/^\(no work orders\)$/i.test(s)) {
+      woById.clear();
+      workOrdersNextAfter = null;
+      latestNotice = s;
+      continue;
+    }
+
+    const mFacMore = s.match(FACILITY_MORE_RE);
+    if (mFacMore) {
+      facilitiesNextAfter = mFacMore[1]!;
+      continue;
+    }
+
+    const mWoMore = s.match(WO_MORE_RE);
+    if (mWoMore) {
+      workOrdersNextAfter = mWoMore[1]!;
+      continue;
+    }
+
+    const mFacShow = s.match(FACILITY_SHOW_RE);
+    if (mFacShow) {
+      const id = mFacShow[1]!;
+      const prev = facById.get(id);
+      const caps = mFacShow[5]!
+        .split(",")
+        .map((c) => c.trim())
+        .filter((c) => c.length > 0);
+      facById.set(id, {
+        id,
+        maxSlots: Number.parseInt(mFacShow[2]!, 10) || 0,
+        availableSlots: Number.parseInt(mFacShow[3]!, 10) || 0,
+        owner: mFacShow[4]!.trim(),
+        capabilities: caps,
+        customersText: prev?.customersText ?? null,
+        marginPermille: prev?.marginPermille ?? null,
+        showCommand: `@facility/show ${id}`,
+        reclaimCommand: `@wo/reclaim ${id}`,
+      });
+      continue;
+    }
+
+    const mFacList = s.match(FACILITY_LIST_RE);
+    if (mFacList) {
+      const id = mFacList[1]!;
+      const prev = facById.get(id);
+      facById.set(id, {
+        id,
+        maxSlots: Number.parseInt(mFacList[2]!, 10) || 0,
+        availableSlots: Number.parseInt(mFacList[3]!, 10) || 0,
+        owner: prev?.owner ?? null,
+        capabilities: prev?.capabilities ?? [],
+        customersText: prev?.customersText ?? null,
+        marginPermille: prev?.marginPermille ?? null,
+        showCommand: `@facility/show ${id}`,
+        reclaimCommand: `@wo/reclaim ${id}`,
+      });
+      continue;
+    }
+
+    const mFacTerms = s.match(FACILITY_TERMS_RE);
+    if (mFacTerms) {
+      const id = mFacTerms[1]!;
+      const prev = facById.get(id);
+      const margin = mFacTerms[3] ? Number.parseInt(mFacTerms[3], 10) : prev?.marginPermille ?? null;
+      facById.set(id, {
+        id,
+        maxSlots: prev?.maxSlots ?? 0,
+        availableSlots: prev?.availableSlots ?? 0,
+        owner: prev?.owner ?? null,
+        capabilities: prev?.capabilities ?? [],
+        customersText: mFacTerms[2]!.toLowerCase(),
+        marginPermille: margin,
+        showCommand: `@facility/show ${id}`,
+        reclaimCommand: `@wo/reclaim ${id}`,
+      });
+      latestNotice = s;
+      continue;
+    }
+
+    const mWoShow = s.match(WO_SHOW_RE);
+    if (mWoShow) {
+      const id = mWoShow[1]!.toLowerCase();
+      const row = makeWorkOrderRow(id, mWoShow[2]!, woById.get(id));
+      row.facilityId = mWoShow[3]!;
+      row.quantity = Number.parseInt(mWoShow[4]!, 10) || 0;
+      woById.set(id, row);
+      continue;
+    }
+
+    const mWoQuote = s.match(WO_QUOTE_RE);
+    if (mWoQuote) {
+      const id = mWoQuote[1]!.toLowerCase();
+      const prev = woById.get(id);
+      const row = makeWorkOrderRow(id, prev?.state ?? "Draft", prev);
+      row.quoteSummary = mWoQuote[2]!.trim();
+      woById.set(id, row);
+      continue;
+    }
+
+    const mWoList = s.match(WO_LIST_RE);
+    if (mWoList) {
+      const id = mWoList[1]!.toLowerCase();
+      woById.set(id, makeWorkOrderRow(id, mWoList[2]!, woById.get(id)));
+      continue;
+    }
+
+    if (FACILITY_WO_NOTICE_RE.test(s)) {
+      latestNotice = s;
+    }
+  }
+
+  const facilities = [...facById.values()];
+  const workOrders = [...woById.values()];
+  const hasData = facilities.length > 0 || workOrders.length > 0 || latestNotice !== null;
+
+  return {
+    facilities,
+    facilitiesNextAfter,
+    workOrders,
+    workOrdersNextAfter,
+    latestNotice,
+    hasData,
+  };
+}

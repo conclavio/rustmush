@@ -360,6 +360,34 @@ namespace TacSim.UI
         public int ParsedFleetAssetCount => LatestFleetCustody != null ? LatestFleetCustody.Assets.Count : 0;
         public int ParsedFleetVaultCount => LatestFleetCustody != null ? LatestFleetCustody.Vaults.Count : 0;
         public int ParsedUnitGrantCount => LatestFleetCustody != null ? LatestFleetCustody.UnitGrants.Count : 0;
+        // Wave OG: Industrial Facility Management & Custom Work-Order Workbench (`@facility/*`, `@wo/*`)
+        private GameObject _facilityWoPanel;
+        private InputField _facTermsIdInput;
+        private InputField _facTermsMarginInput;
+        private bool _facTermsOwnerOnly;
+        private Button _facTermsCustBtn;
+        private Text _facTermsCustBtnLbl;
+        private Button _facTermsSubmitBtn;
+        private InputField _woPackInput;
+        private InputField _woRecipeInput;
+        private InputField _woFacilityInput;
+        private InputField _woQtyInput;
+        private InputField _woAccountInput;
+        private InputField _woSourceVaultInput;
+        private InputField _woDestVaultInput;
+        private InputField _woBeneficiaryInput;
+        private InputField _woRestampPolicyInput;
+        private Button _woDraftSubmitBtn;
+        private readonly Dictionary<string, Button> _facReclaimBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _woSubmitBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _woDeliverBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _woRestampBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _woCancelBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        public ParsedFacilityWorkOrderDesk LatestFacilityWorkOrders { get; private set; } = new ParsedFacilityWorkOrderDesk();
+        public string FacilityWorkOrderSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsFacilityWorkOrderOpen => _facilityWoPanel != null && _facilityWoPanel.activeSelf;
+        public int ParsedFacilityCount => LatestFacilityWorkOrders != null ? LatestFacilityWorkOrders.Facilities.Count : 0;
+        public int ParsedWorkOrderCount => LatestFacilityWorkOrders != null ? LatestFacilityWorkOrders.WorkOrders.Count : 0;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1130,6 +1158,74 @@ namespace TacSim.UI
             if (_fleetCustodyPanel == null) return;
             _fleetCustodyPanel.SetActive(open);
             UpdateHistoryVerticalLayout();
+        }
+
+        public void SetFacilityWorkOrderOpen(bool open)
+        {
+            if (_facilityWoPanel == null) return;
+            _facilityWoPanel.SetActive(open);
+            UpdateIndustryVerticalLayout();
+        }
+
+        public void SetFacilityTermsInputsForTests(string facilityId, bool ownerOnly, string marginPermille = "")
+        {
+            if (_facTermsIdInput != null) _facTermsIdInput.text = facilityId ?? string.Empty;
+            _facTermsOwnerOnly = ownerOnly;
+            if (_facTermsCustBtnLbl != null) _facTermsCustBtnLbl.text = _facTermsOwnerOnly ? "Cust: Owner" : "Cust: Public";
+            if (_facTermsMarginInput != null) _facTermsMarginInput.text = marginPermille ?? string.Empty;
+        }
+
+        public void SetWorkOrderDraftInputsForTests(
+            string pack,
+            string recipe,
+            string facilityId,
+            string qty,
+            string accountId,
+            string sourceVault,
+            string destVault,
+            string beneficiary = "",
+            string restampPolicy = "")
+        {
+            if (_woPackInput != null) _woPackInput.text = pack ?? string.Empty;
+            if (_woRecipeInput != null) _woRecipeInput.text = recipe ?? string.Empty;
+            if (_woFacilityInput != null) _woFacilityInput.text = facilityId ?? string.Empty;
+            if (_woQtyInput != null) _woQtyInput.text = qty ?? string.Empty;
+            if (_woAccountInput != null) _woAccountInput.text = accountId ?? string.Empty;
+            if (_woSourceVaultInput != null) _woSourceVaultInput.text = sourceVault ?? string.Empty;
+            if (_woDestVaultInput != null) _woDestVaultInput.text = destVault ?? string.Empty;
+            if (_woBeneficiaryInput != null) _woBeneficiaryInput.text = beneficiary ?? string.Empty;
+            if (_woRestampPolicyInput != null) _woRestampPolicyInput.text = restampPolicy ?? string.Empty;
+        }
+
+        public bool TriggerFacilityTermsSubmitForTests()
+        {
+            if (_facTermsSubmitBtn == null || !_facTermsSubmitBtn.interactable) return false;
+            _facTermsSubmitBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerWorkOrderDraftForTests()
+        {
+            if (_woDraftSubmitBtn == null || !_woDraftSubmitBtn.interactable) return false;
+            _woDraftSubmitBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool ClickFacilityOrWoCardButtonForTests(string kind, string id)
+        {
+            Dictionary<string, Button> dict = (kind ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "reclaim" => _facReclaimBtns,
+                "submit" => _woSubmitBtns,
+                "deliver" => _woDeliverBtns,
+                "restamp" => _woRestampBtns,
+                "cancel" => _woCancelBtns,
+                _ => null
+            };
+            if (dict == null || !dict.TryGetValue(id ?? string.Empty, out var btn) || btn == null || !btn.interactable)
+                return false;
+            btn.onClick.Invoke();
+            return true;
         }
 
         public void SetFleetCustodyInputsForTests(
@@ -1967,7 +2063,18 @@ namespace TacSim.UI
             (_custodyUpkeepInput != null && _custodyUpkeepInput.isFocused) ||
             (_custodyVaultInput != null && _custodyVaultInput.isFocused) ||
             (_grantUnitInput != null && _grantUnitInput.isFocused) ||
-            (_grantCharInput != null && _grantCharInput.isFocused);
+            (_grantCharInput != null && _grantCharInput.isFocused) ||
+            (_facTermsIdInput != null && _facTermsIdInput.isFocused) ||
+            (_facTermsMarginInput != null && _facTermsMarginInput.isFocused) ||
+            (_woPackInput != null && _woPackInput.isFocused) ||
+            (_woRecipeInput != null && _woRecipeInput.isFocused) ||
+            (_woFacilityInput != null && _woFacilityInput.isFocused) ||
+            (_woQtyInput != null && _woQtyInput.isFocused) ||
+            (_woAccountInput != null && _woAccountInput.isFocused) ||
+            (_woSourceVaultInput != null && _woSourceVaultInput.isFocused) ||
+            (_woDestVaultInput != null && _woDestVaultInput.isFocused) ||
+            (_woBeneficiaryInput != null && _woBeneficiaryInput.isFocused) ||
+            (_woRestampPolicyInput != null && _woRestampPolicyInput.isFocused);
 
         public static bool IsValidHullDbref(string candidate)
         {
@@ -2102,6 +2209,27 @@ namespace TacSim.UI
             if (_lotInspectorPanel != null) _lotInspectorPanel.SetActive(false);
             if (_treasuryDeskPanel != null) _treasuryDeskPanel.SetActive(false);
             if (_fleetCustodyPanel != null) _fleetCustodyPanel.SetActive(false);
+            if (_facilityWoPanel != null) _facilityWoPanel.SetActive(false);
+            LatestFacilityWorkOrders = new ParsedFacilityWorkOrderDesk();
+            FacilityWorkOrderSummarySnapshot = string.Empty;
+            _facReclaimBtns.Clear();
+            _woSubmitBtns.Clear();
+            _woDeliverBtns.Clear();
+            _woRestampBtns.Clear();
+            _woCancelBtns.Clear();
+            _facTermsOwnerOnly = false;
+            if (_facTermsCustBtnLbl != null) _facTermsCustBtnLbl.text = "Cust: Public";
+            if (_facTermsIdInput != null) _facTermsIdInput.text = string.Empty;
+            if (_facTermsMarginInput != null) _facTermsMarginInput.text = string.Empty;
+            if (_woPackInput != null) _woPackInput.text = "tacsim.industry";
+            if (_woRecipeInput != null) _woRecipeInput.text = "refine_metals";
+            if (_woFacilityInput != null) _woFacilityInput.text = string.Empty;
+            if (_woQtyInput != null) _woQtyInput.text = "1";
+            if (_woAccountInput != null) _woAccountInput.text = string.Empty;
+            if (_woSourceVaultInput != null) _woSourceVaultInput.text = "0";
+            if (_woDestVaultInput != null) _woDestVaultInput.text = string.Empty;
+            if (_woBeneficiaryInput != null) _woBeneficiaryInput.text = string.Empty;
+            if (_woRestampPolicyInput != null) _woRestampPolicyInput.text = string.Empty;
             LatestFleetCustody = new ParsedFleetCustodyDesk();
             FleetCustodySummarySnapshot = string.Empty;
             _custodyVaultCloseBtns.Clear();
@@ -2586,6 +2714,12 @@ namespace TacSim.UI
                 var rt = _industryQuestBanner.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
                 y -= 42f;
+            }
+            if (_facilityWoPanel != null && _facilityWoPanel.activeSelf)
+            {
+                var rt = _facilityWoPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
+                y -= 76f;
             }
             if (_industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf)
             {
@@ -3862,7 +3996,17 @@ namespace TacSim.UI
             CreateButton(topRow, "Core Shop", new Color(0.32f, 0.26f, 0.48f), () => _emitCommand?.Invoke("+core"));
             CreateButton(topRow, "Core Offers", new Color(0.28f, 0.24f, 0.44f), () => _emitCommand?.Invoke("+core/offers"));
             CreateButton(topRow, "End-User", new Color(0.34f, 0.22f, 0.46f), () => _emitCommand?.Invoke("+enduser/show"));
-            CreateButton(topRow, "Facilities", new Color(0.22f, 0.32f, 0.42f), () => _emitCommand?.Invoke("@facility/list"));
+            CreateButton(topRow, "Facilities", new Color(0.22f, 0.32f, 0.42f), () =>
+            {
+                SetFacilityWorkOrderOpen(true);
+                _emitCommand?.Invoke(TacSimEconomyParsers.FormatFacilityListCommand());
+            });
+            CreateButton(topRow, "Work Orders", new Color(0.20f, 0.36f, 0.50f), () =>
+            {
+                bool open = !IsFacilityWorkOrderOpen;
+                SetFacilityWorkOrderOpen(open);
+                if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatWorkOrderListCommand());
+            });
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
             AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Refining, "Refining (5)");
@@ -3942,6 +4086,71 @@ namespace TacSim.UI
             SetRect(iqBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-8f, -4f));
             _industryQuestBtnLabel = iqBtn.GetComponentInChildren<Text>();
             _industryQuestBanner.SetActive(false);
+
+            // Wave OG: Facility Terms & Custom Work-Order (`@facility/*`, `@wo/*`) Workbench
+            _facilityWoPanel = CreatePanel(IndustryTabBody.transform, "FacilityWorkOrderPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.04f, 0.12f, 0.20f, 0.96f));
+            var facRow = CreateRow(_facilityWoPanel.transform, "FacilityTermsRow", -32f, -4f);
+            CreateButton(facRow, "List Fac", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatFacilityListCommand()));
+            CreateButton(facRow, "List WOs", new Color(0.20f, 0.38f, 0.52f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatWorkOrderListCommand()));
+            _facTermsIdInput = CreateMiniInput(facRow, "Fac #", string.Empty);
+            _facTermsCustBtn = CreateButton(facRow, "Cust: Public", new Color(0.18f, 0.40f, 0.44f), () =>
+            {
+                _facTermsOwnerOnly = !_facTermsOwnerOnly;
+                if (_facTermsCustBtnLbl != null) _facTermsCustBtnLbl.text = _facTermsOwnerOnly ? "Cust: Owner" : "Cust: Public";
+            });
+            _facTermsCustBtnLbl = _facTermsCustBtn.GetComponentInChildren<Text>();
+            _facTermsMarginInput = CreateMiniInput(facRow, "Margin ‰", string.Empty);
+            _facTermsSubmitBtn = CreateConfirmButton(
+                facRow,
+                "fac_terms_set",
+                "Set Terms",
+                "CONFIRM TERMS",
+                new Color(0.16f, 0.50f, 0.38f),
+                onFirstClickPreview: () =>
+                {
+                    int? margin = _facTermsMarginInput != null && int.TryParse(_facTermsMarginInput.text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int m) && m >= 0 ? m : (int?)null;
+                    string cmd = TacSimEconomyParsers.FormatFacilityTermsCommand(
+                        _facTermsIdInput != null ? _facTermsIdInput.text : string.Empty,
+                        _facTermsOwnerOnly ? "owner" : "public",
+                        margin);
+                    NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter valid Facility #" : cmd);
+                },
+                onConfirmed: () =>
+                {
+                    int? margin = _facTermsMarginInput != null && int.TryParse(_facTermsMarginInput.text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int m) && m >= 0 ? m : (int?)null;
+                    string cmd = TacSimEconomyParsers.FormatFacilityTermsCommand(
+                        _facTermsIdInput != null ? _facTermsIdInput.text : string.Empty,
+                        _facTermsOwnerOnly ? "owner" : "public",
+                        margin);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _woRestampPolicyInput = CreateMiniInput(facRow, "Restamp Pol", string.Empty);
+
+            var woDraftRow = CreateRow(_facilityWoPanel.transform, "WorkOrderDraftRow", -66f, -36f);
+            _woPackInput = CreateMiniInput(woDraftRow, "Pack", "tacsim.industry");
+            _woRecipeInput = CreateMiniInput(woDraftRow, "Recipe", "refine_metals");
+            _woFacilityInput = CreateMiniInput(woDraftRow, "Fac #", string.Empty);
+            _woQtyInput = CreateMiniInput(woDraftRow, "Qty", "1");
+            _woAccountInput = CreateMiniInput(woDraftRow, "Acct #", string.Empty);
+            _woSourceVaultInput = CreateMiniInput(woDraftRow, "Src V", "0");
+            _woDestVaultInput = CreateMiniInput(woDraftRow, "Dst V", string.Empty);
+            _woBeneficiaryInput = CreateMiniInput(woDraftRow, "Ben (opt)", string.Empty);
+            _woDraftSubmitBtn = CreateButton(woDraftRow, "Draft WO", new Color(0.16f, 0.48f, 0.38f), () =>
+            {
+                int qty = _woQtyInput != null && int.TryParse(_woQtyInput.text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int q) ? q : 0;
+                string cmd = TacSimEconomyParsers.FormatWorkOrderDraftCommand(
+                    _woPackInput != null ? _woPackInput.text : string.Empty,
+                    _woRecipeInput != null ? _woRecipeInput.text : string.Empty,
+                    1,
+                    _woFacilityInput != null ? _woFacilityInput.text : string.Empty,
+                    qty,
+                    _woAccountInput != null ? _woAccountInput.text : string.Empty,
+                    _woSourceVaultInput != null ? _woSourceVaultInput.text : "0",
+                    _woDestVaultInput != null ? _woDestVaultInput.text : string.Empty,
+                    _woBeneficiaryInput != null ? _woBeneficiaryInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _facilityWoPanel.SetActive(false);
 
             _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
             _industrySlotsLabel = CreateText(_industryOrderCardsPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.55f, 0.88f, 1f));
@@ -5698,12 +5907,20 @@ namespace TacSim.UI
             var latestQuote = TacSimEconomyParsers.ParseLatestIndustryQuote(echoLines);
             var commissioned = TacSimEconomyParsers.ParseLatestCommissionedHull(echoLines);
             var privateAsk = TacSimEconomyParsers.ParseLatestPrivateAskNotice(echoLines);
+            var facWo = TacSimEconomyParsers.ParseFacilityWorkOrderLines(echoLines);
             ParsedIndustryOrderCount = orders.Count;
             LatestBayReport = bay;
             LatestCoreDesk = core;
             LatestIndustryQuote = latestQuote;
             LatestCommissionedHull = commissioned;
             LatestPrivateAskNotice = privateAsk;
+            LatestFacilityWorkOrders = facWo;
+            FacilityWorkOrderSummarySnapshot = string.Empty;
+            _facReclaimBtns.Clear();
+            _woSubmitBtns.Clear();
+            _woDeliverBtns.Clear();
+            _woRestampBtns.Clear();
+            _woCancelBtns.Clear();
             _bomBookQuotedBtn = null;
             _stowCommissionedBtn = null;
             _takePrivateAskBtn = null;
@@ -5734,7 +5951,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -6377,6 +6594,121 @@ namespace TacSim.UI
                     }
                 }
             }
+            // Wave OG: Production Facilities & Custom Work-Order (`@facility/*`, `@wo/*`) cards
+            if (facWo.HasData)
+            {
+                var fwParts = new List<string>();
+                if (facWo.Facilities.Count > 0) fwParts.Add($"Facilities: {facWo.Facilities.Count}");
+                if (facWo.WorkOrders.Count > 0) fwParts.Add($"WorkOrders: {facWo.WorkOrders.Count}");
+                if (!string.IsNullOrEmpty(facWo.LatestNotice)) fwParts.Add(facWo.LatestNotice);
+                FacilityWorkOrderSummarySnapshot = string.Join(" | ", fwParts);
+
+                for (int f = 0; f < facWo.Facilities.Count; f++)
+                {
+                    var fac = facWo.Facilities[f];
+                    string fid = fac.Id;
+                    string ownerTag = !string.IsNullOrEmpty(fac.Owner) ? $" · owner {fac.Owner}" : string.Empty;
+                    string capsTag = fac.Capabilities.Count > 0 ? $" · [{string.Join(", ", fac.Capabilities)}]" : string.Empty;
+                    string termsTag = !string.IsNullOrEmpty(fac.CustomersText)
+                        ? (fac.MarginPermille.HasValue ? $" · {fac.CustomersText} ({fac.MarginPermille.Value}‰)" : $" · {fac.CustomersText}")
+                        : string.Empty;
+                    var fc = CreateCardRow(_industryOrderCardsRoot, $"FacilityCard_{fid}", new Color(0.08f, 0.22f, 0.30f, 0.95f), 40f);
+                    var fl = CreateText(fc.transform,
+                        $"[FACILITY #{fid}] {fac.AvailableSlots}/{fac.MaxSlots} free{ownerTag}{capsTag}{termsTag}",
+                        10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(fl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-224f, -2f));
+                    var selBtn = CreateButton(fc.transform, "SELECT", new Color(0.18f, 0.36f, 0.50f), () =>
+                    {
+                        if (_facTermsIdInput != null) _facTermsIdInput.text = fid;
+                        if (_woFacilityInput != null) _woFacilityInput.text = fid;
+                    });
+                    SetRect(selBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-218f, 4f), new Vector2(-160f, -4f));
+                    var showBtn = CreateButton(fc.transform, "SHOW", new Color(0.16f, 0.40f, 0.48f), () => _emitCommand?.Invoke(fac.ShowCommand));
+                    SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-156f, 4f), new Vector2(-102f, -4f));
+                    var recBtn = CreateConfirmButton(
+                        fc.transform,
+                        $"fac_reclaim_{fid}",
+                        "RECLAIM",
+                        "CONFIRM REC",
+                        new Color(0.52f, 0.24f, 0.16f),
+                        onFirstClickPreview: () => NotifyIndustryConfirm(fac.ReclaimCommand),
+                        onConfirmed: () => _emitCommand?.Invoke(fac.ReclaimCommand));
+                    SetRect(recBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 4f), new Vector2(-6f, -4f));
+                    _facReclaimBtns[fid] = recBtn;
+                }
+
+                for (int w = 0; w < facWo.WorkOrders.Count; w++)
+                {
+                    var wo = facWo.WorkOrders[w];
+                    string wid = wo.Id;
+                    string detailTag = (!string.IsNullOrEmpty(wo.FacilityId) ? $" @ Fac #{wo.FacilityId}" : string.Empty)
+                        + (wo.Quantity.HasValue ? $" · qty {wo.Quantity.Value}" : string.Empty)
+                        + (!string.IsNullOrEmpty(wo.QuoteSummary) ? $" · {wo.QuoteSummary}" : string.Empty);
+                    var wc = CreateCardRow(_industryOrderCardsRoot, $"WorkOrderCard_{wid}", wo.IsReadyOrCompleted ? new Color(0.08f, 0.28f, 0.22f, 0.95f) : new Color(0.10f, 0.19f, 0.30f, 0.95f), 40f);
+                    var wl = CreateText(wc.transform,
+                        $"[{wid}] {wo.State}{detailTag}",
+                        10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(wl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-316f, -2f));
+                    var showBtn = CreateButton(wc.transform, "SHOW", new Color(0.18f, 0.36f, 0.48f), () => _emitCommand?.Invoke(wo.ShowCommand));
+                    SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-310f, 4f), new Vector2(-262f, -4f));
+                    var qBtn = CreateButton(wc.transform, "QUOTE", new Color(0.22f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wo.QuoteCommand));
+                    SetRect(qBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-258f, 4f), new Vector2(-202f, -4f));
+                    if (wo.IsDraft)
+                    {
+                        var subBtn = CreateConfirmButton(
+                            wc.transform,
+                            $"wo_sub_{wid}",
+                            "SUBMIT",
+                            "CONFIRM SUB",
+                            new Color(0.14f, 0.52f, 0.36f),
+                            onFirstClickPreview: () => NotifyIndustryConfirm(wo.SubmitCommand),
+                            onConfirmed: () => _emitCommand?.Invoke(wo.SubmitCommand));
+                        SetRect(subBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 4f), new Vector2(-130f, -4f));
+                        _woSubmitBtns[wid] = subBtn;
+                    }
+                    else if (wo.IsReadyOrCompleted)
+                    {
+                        var delBtn = CreateButton(wc.transform, "DELIVER", new Color(0.14f, 0.54f, 0.38f), () => _emitCommand?.Invoke(wo.DeliverCommand));
+                        SetRect(delBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 4f), new Vector2(-130f, -4f));
+                        _woDeliverBtns[wid] = delBtn;
+                    }
+                    else if (wo.IsInterrupted)
+                    {
+                        var rstBtn = CreateConfirmButton(
+                            wc.transform,
+                            $"wo_rest_{wid}",
+                            "RESTAMP",
+                            "CONFIRM RST",
+                            new Color(0.46f, 0.32f, 0.14f),
+                            onFirstClickPreview: () =>
+                            {
+                                string cmd = TacSimEconomyParsers.FormatWorkOrderRestampCommand(wid, _woRestampPolicyInput != null ? _woRestampPolicyInput.text : string.Empty);
+                                NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter Restamp Policy first" : cmd);
+                            },
+                            onConfirmed: () =>
+                            {
+                                string cmd = TacSimEconomyParsers.FormatWorkOrderRestampCommand(wid, _woRestampPolicyInput != null ? _woRestampPolicyInput.text : string.Empty);
+                                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                            });
+                        SetRect(rstBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 4f), new Vector2(-130f, -4f));
+                        _woRestampBtns[wid] = rstBtn;
+                    }
+                    if (!wo.IsTerminal)
+                    {
+                        var canBtn = CreateConfirmButton(
+                            wc.transform,
+                            $"wo_can_{wid}",
+                            "CANCEL",
+                            "CONFIRM CAN",
+                            new Color(0.54f, 0.20f, 0.22f),
+                            onFirstClickPreview: () => NotifyIndustryConfirm(wo.CancelCommand),
+                            onConfirmed: () => _emitCommand?.Invoke(wo.CancelCommand));
+                        SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
+                        _woCancelBtns[wid] = canBtn;
+                    }
+                }
+            }
+
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
         }
 
