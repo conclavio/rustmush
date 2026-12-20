@@ -1149,6 +1149,15 @@ namespace TacSim.UI
         private Button _arenaAtlasCoreBtn;
         public TychoRecoveryAndRelayRiskPlan LatestTychoRecoveryRisk { get; private set; }
         public ArenaMobilityAndObjectivePlan LatestArenaMobilityAtlas { get; private set; }
+        // Wave QQ: Malapert Exchange Relay Service Tariff & SLA Analyzer + Occator Rig Lease Pool & Port Facility Capex Atlas
+        private Button _relaySlaPairBtn;
+        private Button _relaySlaFleetBtn;
+        private Button _relaySlaChartBtn;
+        private Button _rigLeaseCapexTvBtn;
+        private Button _rigLeaseCapexBayBtn;
+        private Button _rigLeaseCapexCoopBtn;
+        public RelayServiceTariffAndSlaPlan LatestRelayServiceSla { get; private set; }
+        public RigLeasePoolAndFacilityCapexPlan LatestRigLeaseCapex { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2659,6 +2668,12 @@ namespace TacSim.UI
                 "arena_atlas_bay" => _arenaAtlasBayBtn,
                 "arena_atlas_minds" => _arenaAtlasMindsBtn,
                 "arena_atlas_core" => _arenaAtlasCoreBtn,
+                "relay_sla_pair" => _relaySlaPairBtn,
+                "relay_sla_fleet" => _relaySlaFleetBtn,
+                "relay_sla_chart" => _relaySlaChartBtn,
+                "rig_lease_capex_tv" => _rigLeaseCapexTvBtn,
+                "rig_lease_capex_bay" => _rigLeaseCapexBayBtn,
+                "rig_lease_capex_coop" => _rigLeaseCapexCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4418,6 +4433,14 @@ namespace TacSim.UI
             _arenaAtlasBayBtn = null;
             _arenaAtlasMindsBtn = null;
             _arenaAtlasCoreBtn = null;
+            LatestRelayServiceSla = null;
+            LatestRigLeaseCapex = null;
+            _relaySlaPairBtn = null;
+            _relaySlaFleetBtn = null;
+            _relaySlaChartBtn = null;
+            _rigLeaseCapexTvBtn = null;
+            _rigLeaseCapexBayBtn = null;
+            _rigLeaseCapexCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9704,6 +9727,14 @@ namespace TacSim.UI
             _arenaAtlasBayBtn = null;
             _arenaAtlasMindsBtn = null;
             _arenaAtlasCoreBtn = null;
+            LatestRelayServiceSla = null;
+            LatestRigLeaseCapex = null;
+            _relaySlaPairBtn = null;
+            _relaySlaFleetBtn = null;
+            _relaySlaChartBtn = null;
+            _rigLeaseCapexTvBtn = null;
+            _rigLeaseCapexBayBtn = null;
+            _rigLeaseCapexCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13627,6 +13658,37 @@ namespace TacSim.UI
                 SetRect(_arenaAtlasMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _arenaAtlasCoreBtn = CreateButton(amacQp.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(amaCoreCmd));
                 SetRect(_arenaAtlasCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QQ: Malapert Exchange Relay Service Tariff & SLA Analyzer + Occator Rig Lease Pool & Port Facility Capex Atlas
+                LatestRelayServiceSla = TacSimEconomyParsers.BuildRelayServiceTariffAndSlaAdvisor(tradeForIndustry);
+                var rstQq = LatestRelayServiceSla;
+                var rstcQq = CreateCardRow(_industryOrderCardsRoot, "RelayServiceSlaCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var rstlQq = CreateText(rstcQq.transform, $"[RELAY SLA: {rstQq.StatusLabel}] {rstQq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rstlQq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rstPairCmdQq = rstQq.CheckRelayPairCommand;
+                string rstFleetCmdQq = rstQq.CheckRelayFleetCommand;
+                string rstChartCmdQq = rstQq.CheckChartCommand;
+                _relaySlaPairBtn = CreateButton(rstcQq.transform, "PAIRS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rstPairCmdQq));
+                SetRect(_relaySlaPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _relaySlaFleetBtn = CreateButton(rstcQq.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rstFleetCmdQq));
+                SetRect(_relaySlaFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _relaySlaChartBtn = CreateButton(rstcQq.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rstChartCmdQq));
+                SetRect(_relaySlaChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRigLeaseCapex = TacSimEconomyParsers.BuildRigLeasePoolAndFacilityCapexAdvisor(tradeForIndustry);
+                var rlcQq = LatestRigLeaseCapex;
+                var rlccQq = CreateCardRow(_industryOrderCardsRoot, "RigLeaseCapexCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var rlclQq = CreateText(rlccQq.transform, $"[RIG POOL: {rlcQq.StatusLabel}] {rlcQq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rlclQq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rlcTvCmdQq = rlcQq.CheckTvCommand;
+                string rlcBayCmdQq = rlcQq.QuoteBayCommand;
+                string rlcCoopCmdQq = rlcQq.CheckCoopCommand;
+                _rigLeaseCapexTvBtn = CreateButton(rlccQq.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rlcTvCmdQq));
+                SetRect(_rigLeaseCapexTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rigLeaseCapexBayBtn = CreateButton(rlccQq.transform, "BAY QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlcBayCmdQq));
+                SetRect(_rigLeaseCapexBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rigLeaseCapexCoopBtn = CreateButton(rlccQq.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlcCoopCmdQq));
+                SetRect(_rigLeaseCapexCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

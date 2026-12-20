@@ -31104,3 +31104,194 @@ export function buildArenaMobilityAndObjectiveAtlas(
     checkCoreCommand: "+core",
   };
 }
+
+// ── Wave QQ: Malapert Exchange Relay Service Tariff & SLA Analyzer + Occator Rig Lease Pool & Port Facility Capex Atlas ──
+
+export interface RelayCharterGovernmentRow {
+  portId: string;
+  institutionId: string;
+  governmentLabel: string;
+}
+
+export interface RelayServiceTariffAndSlaPlan {
+  bytesPerUnit: number;
+  shortMessageBytes: number;
+  burstUnits: number;
+  standardDelaySeconds: number;
+  deferredMinSeconds: number;
+  dailyWindowDurationSeconds: number;
+  agingSeconds: number;
+  retailStandardMinor: number;
+  retailPriorityMinor: number;
+  quoteWindowSeconds: number;
+  reservationSeconds: number;
+  dailyTariffStandardMinor: number;
+  dailyTariffPriorityMinor: number;
+  dailyTariffSovereignMinor: number;
+  governments: RelayCharterGovernmentRow[];
+  status: "relay_sla_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayPairCommand: string;
+  checkRelayFleetCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildRelayServiceTariffAndSlaAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): RelayServiceTariffAndSlaPlan {
+  const governments: RelayCharterGovernmentRow[] = [
+    { portId: "luna_port", institutionId: "orbital_access", governmentLabel: "Concord" },
+    { portId: "deimos_port", institutionId: "strategic_reserve", governmentLabel: "Republic" },
+    { portId: "ceres_port", institutionId: "freeport_registry", governmentLabel: "Ceres Freeport" },
+    { portId: "titan_port", institutionId: "titan_concession", governmentLabel: "Saturn Charter" },
+  ];
+
+  return {
+    bytesPerUnit: 128,
+    shortMessageBytes: 1024,
+    burstUnits: 8,
+    standardDelaySeconds: 60,
+    deferredMinSeconds: 7200,
+    dailyWindowDurationSeconds: 3600,
+    agingSeconds: 300,
+    retailStandardMinor: 100, // 1.00 cr
+    retailPriorityMinor: 500, // 5.00 cr
+    quoteWindowSeconds: 600,
+    reservationSeconds: 86400,
+    dailyTariffStandardMinor: 2500, // 25 cr/d
+    dailyTariffPriorityMinor: 10000, // 100 cr/d
+    dailyTariffSovereignMinor: 50000, // 500 cr/d
+    governments,
+    status: "relay_sla_ready",
+    statusLabel: "Relay SLA · 1cr Std (60s) / 5cr Prio · 25/100/500cr/d Tariffs",
+    advisoryNote:
+      "Malapert Exchange relay policy (128 B/unit, 1,024 B short burst = 8 units): retail messages cost 1cr Standard (60s delay; 2h deferred min; 5m aging) or 5cr Priority (10m quote, 24h reserve). Institutional daily channels bill 25cr Standard, 100cr Priority, or 500cr Sovereign across 4 chartering polities (Concord, Republic, Ceres Freeport, Saturn Charter).",
+    checkRelayPairCommand: "+relaypair",
+    checkRelayFleetCommand: "+relayfleet",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface OccatorRigLeaseRow {
+  designWord: string;
+  label: string;
+  poolCount: number;
+  registryPrefix: string;
+  leaseFeeMinor: number;
+  depositMinor: number;
+  totalUpfrontMinor: number;
+  termIcDays: number;
+  requiresEscortGate: boolean;
+}
+
+export interface PortFacilityCapexRow {
+  facilityId: string;
+  portId: string;
+  label: string;
+  capitalMajor: number;
+  lifetimeYears: number;
+  upkeepPermille: number;
+  staffCount: number;
+  marginPermille: number;
+  slotsOrBerths: number;
+  multiplierPermille: number;
+}
+
+export interface RigLeasePoolAndFacilityCapexPlan {
+  totalRigPoolCount: number;
+  escortPlusWreckerUpfrontMinor: number;
+  escortPlusWreckerDepositMinor: number;
+  ceresWorkshopMultiplierPermille: number;
+  stickneyWorkshopMultiplierPermille: number;
+  stickneyWorkshopDiscountPct: number;
+  refineryMarginPermille: number;
+  rigLeases: OccatorRigLeaseRow[];
+  facilities: PortFacilityCapexRow[];
+  status: "lease_and_capex_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  quoteBayCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildRigLeasePoolAndFacilityCapexAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): RigLeasePoolAndFacilityCapexPlan {
+  const rigLeases: OccatorRigLeaseRow[] = [
+    {
+      designWord: "prospector",
+      label: "TV Prospector",
+      poolCount: 8,
+      registryPrefix: "OWP-TV-",
+      leaseFeeMinor: 140_000, // 1,400 cr
+      depositMinor: 500_000, // 5,000 cr
+      totalUpfrontMinor: 640_000, // 6,400 cr
+      termIcDays: 168,
+      requiresEscortGate: false,
+    },
+    {
+      designWord: "tender",
+      label: "TV Tender",
+      poolCount: 2,
+      registryPrefix: "OWP-TD-",
+      leaseFeeMinor: 180_000, // 1,800 cr
+      depositMinor: 700_000, // 7,000 cr
+      totalUpfrontMinor: 880_000, // 8,800 cr
+      termIcDays: 168,
+      requiresEscortGate: false,
+    },
+    {
+      designWord: "wrecker",
+      label: "TV Wrecker",
+      poolCount: 2,
+      registryPrefix: "OWP-WR-",
+      leaseFeeMinor: 220_000, // 2,200 cr
+      depositMinor: 900_000, // 9,000 cr
+      totalUpfrontMinor: 1_120_000, // 11,200 cr
+      termIcDays: 168,
+      requiresEscortGate: false,
+    },
+    {
+      designWord: "escort",
+      label: "TV Escort (Gated)",
+      poolCount: 2,
+      registryPrefix: "OWP-ES-",
+      leaseFeeMinor: 250_000, // 2,500 cr
+      depositMinor: 1_500_000, // 15,000 cr
+      totalUpfrontMinor: 1_750_000, // 17,500 cr
+      termIcDays: 168,
+      requiresEscortGate: true,
+    },
+  ];
+
+  const facilities: PortFacilityCapexRow[] = [
+    { facilityId: "ceres_workshop", portId: "ceres", label: "Ceres Workshop (Occator)", capitalMajor: 1_500_000, lifetimeYears: 20, upkeepPermille: 30, staffCount: 6, marginPermille: 250, slotsOrBerths: 2, multiplierPermille: 1200 },
+    { facilityId: "stickney_workshop", portId: "stickney", label: "Stickney Workshop (Yards)", capitalMajor: 1_500_000, lifetimeYears: 20, upkeepPermille: 30, staffCount: 6, marginPermille: 250, slotsOrBerths: 4, multiplierPermille: 1000 },
+    { facilityId: "ceres_refinery", portId: "ceres", label: "Ceres Refinery (Occator)", capitalMajor: 3_000_000, lifetimeYears: 30, upkeepPermille: 20, staffCount: 6, marginPermille: 0, slotsOrBerths: 1, multiplierPermille: 1000 },
+    { facilityId: "stickney_refinery", portId: "stickney", label: "Stickney Refinery (Kasei)", capitalMajor: 6_000_000, lifetimeYears: 30, upkeepPermille: 20, staffCount: 10, marginPermille: 0, slotsOrBerths: 1, multiplierPermille: 1000 },
+    { facilityId: "ceres_yard", portId: "ceres", label: "Ceres Light Yard", capitalMajor: 5_000_000, lifetimeYears: 30, upkeepPermille: 20, staffCount: 8, marginPermille: 250, slotsOrBerths: 2, multiplierPermille: 1000 },
+    { facilityId: "stickney_yard", portId: "stickney", label: "Stickney Heavy Yard", capitalMajor: 10_000_000, lifetimeYears: 30, upkeepPermille: 20, staffCount: 12, marginPermille: 250, slotsOrBerths: 2, multiplierPermille: 1000 },
+    { facilityId: "ceres_recovery", portId: "ceres", label: "Tycho Mutual Recovery", capitalMajor: 4_000_000, lifetimeYears: 15, upkeepPermille: 40, staffCount: 6, marginPermille: 250, slotsOrBerths: 1, multiplierPermille: 1000 },
+  ];
+
+  return {
+    totalRigPoolCount: 14, // 8 + 2 + 2 + 2
+    escortPlusWreckerUpfrontMinor: 2_870_000, // 17,500 + 11,200 = 28,700 cr
+    escortPlusWreckerDepositMinor: 2_400_000, // 15,000 + 9,000 = 24,000 cr refundable
+    ceresWorkshopMultiplierPermille: 1200,
+    stickneyWorkshopMultiplierPermille: 1000,
+    stickneyWorkshopDiscountPct: 17, // (1200 - 1000) / 1200 = 16.67% -> 17%
+    refineryMarginPermille: 0, // at-cost smelting!
+    rigLeases,
+    facilities,
+    status: "lease_and_capex_ready",
+    statusLabel: "14 Occator Rigs (168d) · Stickney Bay -17% · Refineries 0% Margin",
+    advisoryNote:
+      "Occator Vehicle Shed (168d term, 14 rigs): Prospector x8 (1.4k+5k dep), Tender x2 (1.8k+7k), Wrecker x2 (2.2k+9k), Escort x2 gated (2.5k+15k) — Escort+Wrecker takes 28.7k upfront (24k refundable). Port facilities: Stickney Workshop runs 1.0x / 4 berths vs Ceres 1.2x / 2 berths (save 17% on big refits!), while BOTH refineries smelt at 0% margin!",
+    checkTvCommand: "+tv",
+    quoteBayCommand: "+bay/quote ship",
+    checkCoopCommand: "+coop",
+  };
+}
