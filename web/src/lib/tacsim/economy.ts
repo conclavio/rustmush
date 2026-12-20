@@ -10072,3 +10072,468 @@ export function parseAutonomyAndCaptivesLines(
     hasData,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Wave OK: Corridor Hazard, Interdiction & Domain Promotion Atlas
+// (`@corridor/show|rules|domain <route>`), Direct Physical Asset Custody Sale
+// (`+market/sell <obj>=<vendor>`), and World Time Rate & Public Rules Pack
+// Inspector (`@tacsim/time show`, `@tacsim/pack list|show`).
+// ---------------------------------------------------------------------------
+
+export interface ShippedCorridorPreset {
+  id: string;
+  label: string;
+  hazardHint: string;
+}
+
+export const SHIPPED_CORRIDOR_PRESETS: readonly ShippedCorridorPreset[] = [
+  { id: "ceres_stickney", label: "Ceres -> Stickney (via Kirkwood)", hazardHint: "hazard 4 / interdict 3" },
+  { id: "ceres_stickney_direct", label: "Ceres -> Stickney (Direct)", hazardHint: "direct" },
+  { id: "stickney_ceres", label: "Stickney -> Ceres (via Kirkwood)", hazardHint: "2 legs" },
+  { id: "ceres_aitken", label: "Ceres -> Aitken", hazardHint: "lunar" },
+  { id: "aitken_voltaire", label: "Aitken -> Voltaire", hazardHint: "deimos" },
+  { id: "aitken_ligeia", label: "Aitken -> Ligeia", hazardHint: "titan" },
+  { id: "stickney_isidis", label: "Stickney -> Isidis", hazardHint: "mars drop" },
+  { id: "ceres_rheasilvia", label: "Ceres -> Rheasilvia", hazardHint: "vesta" },
+  { id: "ceres_commons", label: "Ceres -> Freeport Commons", hazardHint: "surface pad" },
+  { id: "ceres_occator", label: "Ceres -> Occator Rim", hazardHint: "surface pad" },
+];
+
+const CORRIDOR_ROUTE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,63}$/;
+const PACK_ID_REF_RE = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,63}$/;
+const CUSTODY_OBJ_NAME_RE = /^[A-Za-z0-9#][A-Za-z0-9_ .:#-]{0,47}$/;
+const VENDOR_NAME_RE = /^[A-Za-z0-9#][A-Za-z0-9_ .:#-]{0,47}$/;
+
+export function formatCorridorShowCommand(routeId: string): string | null {
+  const clean = (routeId ?? "").trim();
+  if (!clean || !CORRIDOR_ROUTE_ID_RE.test(clean)) return null;
+  return `@corridor/show ${clean}`;
+}
+
+export function formatCorridorRulesCommand(routeId: string): string | null {
+  const clean = (routeId ?? "").trim();
+  if (!clean || !CORRIDOR_ROUTE_ID_RE.test(clean)) return null;
+  return `@corridor/rules ${clean}`;
+}
+
+export function formatCorridorDomainCommand(routeId: string): string | null {
+  const clean = (routeId ?? "").trim();
+  if (!clean || !CORRIDOR_ROUTE_ID_RE.test(clean)) return null;
+  return `@corridor/domain ${clean}`;
+}
+
+/**
+ * Direct physical asset custody sale (`+market/sell <obj>=<vendor>`).
+ * Rejects bare digits on LHS so it never collides with numeric listing-id bid sales
+ * (`+market/sell <listing>=<qty>`): objects passed as digits are prefixed with `#`.
+ */
+export function formatVendorCustodySellCommand(objectRef: string, vendorRef: string): string | null {
+  const rawObj = (objectRef ?? "").trim();
+  const rawVendor = (vendorRef ?? "").trim();
+  if (!rawObj || !rawVendor || /[\r\n=]/.test(rawObj) || /[\r\n=]/.test(rawVendor)) return null;
+  if (!CUSTODY_OBJ_NAME_RE.test(rawObj) || !VENDOR_NAME_RE.test(rawVendor)) return null;
+  const objToken = /^\d+$/.test(rawObj) ? `#${rawObj}` : rawObj;
+  return `+market/sell ${objToken}=${rawVendor}`;
+}
+
+export function formatWorldTimeShowCommand(): string {
+  return "@tacsim/time show";
+}
+
+export function formatRulesPackListCommand(): string {
+  return "@tacsim/pack list";
+}
+
+export function formatRulesPackShowCommand(
+  packRef: string,
+  cursor?: string | null,
+): string | null {
+  const clean = (packRef ?? "").trim();
+  if (!clean || !PACK_ID_REF_RE.test(clean)) return null;
+  const cur = (cursor ?? "").trim();
+  if (cur && !PACK_ID_REF_RE.test(cur)) return null;
+  return cur ? `@tacsim/pack show ${clean} ${cur}` : `@tacsim/pack show ${clean}`;
+}
+
+export interface ParsedCorridorLegInfo {
+  legNumber: number;
+  toPlaceId: string | null;
+  unladenSeconds: number | null;
+  bodySpanText: string | null;
+  hazard: number | null;
+  interdiction: number | null;
+  raisesInterception: boolean;
+  domainStatus: "promotes" | "host_uninterdicted" | "no_domain" | null;
+  domainNote: string | null;
+}
+
+export interface ParsedVendorCustodyOffer {
+  contractId: string;
+  acceptCommand: string;
+  showCommand: string;
+  summaryText: string;
+}
+
+export interface ParsedWorldTimePolicyRow {
+  subsystem: string;
+  policy: string;
+}
+
+export interface ParsedWorldTimeSnapshot {
+  generation: number | null;
+  icSecondsPerRealSecond: number | null;
+  icAnchor: string | null;
+  frozenText: string | null;
+  policies: ParsedWorldTimePolicyRow[];
+  summaryText: string | null;
+}
+
+export interface ParsedRulesPackSummary {
+  packRef: string;
+  kind: string;
+  entryCount: number;
+  digestShort: string;
+  showCommand: string;
+}
+
+export interface ParsedCorridorAtlasAndClockDesk {
+  corridorId: string | null;
+  fromPlaceId: string | null;
+  toPlaceId: string | null;
+  legCount: number;
+  driveClass: string | null;
+  propellant: number | null;
+  controller: string | null;
+  directChordText: string | null;
+  interdictedVerdict: "interdicted" | "clear" | null;
+  legs: ParsedCorridorLegInfo[];
+  vendorCustodyOffer: ParsedVendorCustodyOffer | null;
+  worldTime: ParsedWorldTimeSnapshot;
+  packs: ParsedRulesPackSummary[];
+  packShowHeader: string | null;
+  packEntries: string[];
+  packNextShowCommand: string | null;
+  latestNotice: string | null;
+  hasData: boolean;
+}
+
+const CORRIDOR_SHOW_HEAD_RE =
+  /^Corridor\s+([A-Za-z0-9_.:@-]+):\s+#(\d+)\s+->\s+#(\d+),\s+(\d+)\s+legs,\s+drive class\s+([^,]+),\s+propellant\s+(\d+)\.\s+Held by\s+(.+?)\.$/i;
+const CORRIDOR_CHORD_RE = /^direct chord at the epoch:\s+(.+)$/i;
+const CORRIDOR_SHOW_LEG_RE =
+  /^leg\s+(\d+):\s+->\s+#(\d+)\s+\((\d+)s\s+unladen\)(?:;\s+(.+?)\.?)?$/i;
+const CORRIDOR_RULES_HEAD_RE =
+  /^Corridor\s+([A-Za-z0-9_.:@-]+):\s+(interdicted|no leg is interdicted)\.$/i;
+const CORRIDOR_RULES_LEG_RE =
+  /^leg\s+(\d+):\s+hazard\s+(\d+),\s+interdiction\s+(\d+)(\s+[—-]\s+crossing this boundary raises an interception)?$/i;
+const CORRIDOR_DOMAIN_HEAD_RE = /^Corridor\s+([A-Za-z0-9_.:@-]+):\s+(\d+)\s+legs\.$/i;
+const CORRIDOR_DOMAIN_LEG_RE =
+  /^leg\s+(\d+):\s+#(\d+)\s+(is a domain host; an interception here can promote|is a domain host, but this leg is not interdicted; nothing promotes here|hosts no domain; an interception here raises nothing)$/i;
+const VENDOR_CUSTODY_OFFER_RE =
+  /^Offered\.\s+Contract\s+#(\d+)\s+already holds the vendor's payment\b.*@contract\/accept\s+#(\d+)/i;
+const WORLD_TIME_HEAD_RE =
+  /^World time:\s+generation\s+(\d+),\s+(\d+)\s+IC seconds per real second\s+\(anchored at IC\s+(-?\d+)\)\.$/i;
+const WORLD_TIME_FROZEN_RE = /^status:\s+(frozen at IC\s+.+)$/i;
+const WORLD_TIME_POLICY_RE = /^(journeys|production|fronts|domains):\s+(.+)$/i;
+const PACK_LIST_ROW_RE =
+  /^([A-Za-z0-9_.:-]+@\d+)\s+\[([^\]]+)\]\s+(\d+)\s+entries,\s+digest\s+([0-9a-f]+)$/i;
+const PACK_SHOW_HEAD_RE = /^([A-Za-z0-9_.:-]+@\d+)\s+\[([^\]]+)\]$/i;
+const PACK_SHOW_ENTRY_RE = /^([A-Za-z0-9_.:-]+)\s+\(([^)]+)\)\s+(.+)$/;
+const PACK_SHOW_MORE_RE = /^\((\d+)\s+more entries;\s+(@tacsim\/pack show\s+[^)]+)\)$/i;
+const CORRIDOR_CLOCK_NOTICE_RE =
+  /^(?:No such corridor\.|No packs are loaded\.|No such pack\.|This world has no time generation\.|No such asset\.|No such vendor\.|TacSim is not enabled on this server\.|Offered\.\s+Contract\s+#\d+)/i;
+
+export function foldCorridorAtlasAndClockLines(
+  existing: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const s = (rawLine ?? "").trim();
+  if (!s) return null;
+  const recognized =
+    CORRIDOR_SHOW_HEAD_RE.test(s) ||
+    CORRIDOR_CHORD_RE.test(s) ||
+    CORRIDOR_SHOW_LEG_RE.test(s) ||
+    CORRIDOR_RULES_HEAD_RE.test(s) ||
+    CORRIDOR_RULES_LEG_RE.test(s) ||
+    CORRIDOR_DOMAIN_HEAD_RE.test(s) ||
+    CORRIDOR_DOMAIN_LEG_RE.test(s) ||
+    VENDOR_CUSTODY_OFFER_RE.test(s) ||
+    WORLD_TIME_HEAD_RE.test(s) ||
+    WORLD_TIME_FROZEN_RE.test(s) ||
+    WORLD_TIME_POLICY_RE.test(s) ||
+    PACK_LIST_ROW_RE.test(s) ||
+    PACK_SHOW_HEAD_RE.test(s) ||
+    PACK_SHOW_ENTRY_RE.test(s) ||
+    PACK_SHOW_MORE_RE.test(s) ||
+    /^digest\s+[0-9a-f]{16,}$/i.test(s) ||
+    /^requires\s+/i.test(s) ||
+    CORRIDOR_CLOCK_NOTICE_RE.test(s);
+  if (!recognized) return null;
+  if (CORRIDOR_SHOW_HEAD_RE.test(s)) {
+    const m = s.match(CORRIDOR_SHOW_HEAD_RE);
+    const nextId = m?.[1]?.toLowerCase() ?? "";
+    const filtered = existing.filter((line) => {
+      const t = line.trim();
+      if (CORRIDOR_SHOW_HEAD_RE.test(t)) {
+        return (t.match(CORRIDOR_SHOW_HEAD_RE)?.[1]?.toLowerCase() ?? "") === nextId;
+      }
+      if (CORRIDOR_RULES_HEAD_RE.test(t)) {
+        return (t.match(CORRIDOR_RULES_HEAD_RE)?.[1]?.toLowerCase() ?? "") === nextId;
+      }
+      if (CORRIDOR_DOMAIN_HEAD_RE.test(t)) {
+        return (t.match(CORRIDOR_DOMAIN_HEAD_RE)?.[1]?.toLowerCase() ?? "") === nextId;
+      }
+      return !(
+        CORRIDOR_CHORD_RE.test(t) ||
+        CORRIDOR_SHOW_LEG_RE.test(t) ||
+        CORRIDOR_RULES_LEG_RE.test(t) ||
+        CORRIDOR_DOMAIN_LEG_RE.test(t)
+      );
+    });
+    return [...filtered.slice(-95), s];
+  }
+  return [...existing.slice(-95), s];
+}
+
+export function parseCorridorAtlasAndClockLines(
+  lines: readonly string[],
+): ParsedCorridorAtlasAndClockDesk {
+  let corridorId: string | null = null;
+  let fromPlaceId: string | null = null;
+  let toPlaceId: string | null = null;
+  let legCount = 0;
+  let driveClass: string | null = null;
+  let propellant: number | null = null;
+  let controller: string | null = null;
+  let directChordText: string | null = null;
+  let interdictedVerdict: "interdicted" | "clear" | null = null;
+  const legMap = new Map<number, ParsedCorridorLegInfo>();
+  let vendorCustodyOffer: ParsedVendorCustodyOffer | null = null;
+  const worldTime: ParsedWorldTimeSnapshot = {
+    generation: null,
+    icSecondsPerRealSecond: null,
+    icAnchor: null,
+    frozenText: null,
+    policies: [],
+    summaryText: null,
+  };
+  const policyMap = new Map<string, string>();
+  const packMap = new Map<string, ParsedRulesPackSummary>();
+  let packShowHeader: string | null = null;
+  const packEntries: string[] = [];
+  let packNextShowCommand: string | null = null;
+  let latestNotice: string | null = null;
+
+  const ensureLeg = (n: number): ParsedCorridorLegInfo => {
+    let cur = legMap.get(n);
+    if (!cur) {
+      cur = {
+        legNumber: n,
+        toPlaceId: null,
+        unladenSeconds: null,
+        bodySpanText: null,
+        hazard: null,
+        interdiction: null,
+        raisesInterception: false,
+        domainStatus: null,
+        domainNote: null,
+      };
+      legMap.set(n, cur);
+    }
+    return cur;
+  };
+
+  for (const raw of lines) {
+    const s = (raw ?? "").trim();
+    if (!s) continue;
+
+    const mShowHead = s.match(CORRIDOR_SHOW_HEAD_RE);
+    if (mShowHead) {
+      const nextCid = mShowHead[1]!;
+      if (corridorId && corridorId.toLowerCase() !== nextCid.toLowerCase()) {
+        legMap.clear();
+        directChordText = null;
+        interdictedVerdict = null;
+      }
+      corridorId = nextCid;
+      fromPlaceId = mShowHead[2]!;
+      toPlaceId = mShowHead[3]!;
+      legCount = Number.parseInt(mShowHead[4]!, 10);
+      driveClass = mShowHead[5]!.trim();
+      propellant = Number.parseInt(mShowHead[6]!, 10);
+      controller = mShowHead[7]!.trim();
+      continue;
+    }
+
+    const mChord = s.match(CORRIDOR_CHORD_RE);
+    if (mChord) {
+      directChordText = mChord[1]!.trim();
+      continue;
+    }
+
+    const mShowLeg = s.match(CORRIDOR_SHOW_LEG_RE);
+    if (mShowLeg) {
+      const leg = ensureLeg(Number.parseInt(mShowLeg[1]!, 10));
+      leg.toPlaceId = mShowLeg[2]!;
+      leg.unladenSeconds = Number.parseInt(mShowLeg[3]!, 10);
+      if (mShowLeg[4]) leg.bodySpanText = mShowLeg[4].trim();
+      continue;
+    }
+
+    const mRulesHead = s.match(CORRIDOR_RULES_HEAD_RE);
+    if (mRulesHead) {
+      const nextCid = mRulesHead[1]!;
+      if (corridorId && corridorId.toLowerCase() !== nextCid.toLowerCase()) {
+        legMap.clear();
+        directChordText = null;
+        fromPlaceId = null;
+        toPlaceId = null;
+      }
+      corridorId = nextCid;
+      interdictedVerdict =
+        mRulesHead[2]!.toLowerCase() === "interdicted" ? "interdicted" : "clear";
+      continue;
+    }
+
+    const mRulesLeg = s.match(CORRIDOR_RULES_LEG_RE);
+    if (mRulesLeg) {
+      const leg = ensureLeg(Number.parseInt(mRulesLeg[1]!, 10));
+      leg.hazard = Number.parseInt(mRulesLeg[2]!, 10);
+      leg.interdiction = Number.parseInt(mRulesLeg[3]!, 10);
+      leg.raisesInterception = Boolean(mRulesLeg[4]);
+      continue;
+    }
+
+    const mDomHead = s.match(CORRIDOR_DOMAIN_HEAD_RE);
+    if (mDomHead) {
+      const nextCid = mDomHead[1]!;
+      if (corridorId && corridorId.toLowerCase() !== nextCid.toLowerCase()) {
+        legMap.clear();
+        directChordText = null;
+        interdictedVerdict = null;
+      }
+      corridorId = nextCid;
+      legCount = Number.parseInt(mDomHead[2]!, 10);
+      continue;
+    }
+
+    const mDomLeg = s.match(CORRIDOR_DOMAIN_LEG_RE);
+    if (mDomLeg) {
+      const leg = ensureLeg(Number.parseInt(mDomLeg[1]!, 10));
+      leg.toPlaceId = mDomLeg[2]!;
+      const note = mDomLeg[3]!;
+      leg.domainNote = note;
+      if (note.toLowerCase().includes("can promote")) leg.domainStatus = "promotes";
+      else if (note.toLowerCase().includes("not interdicted")) leg.domainStatus = "host_uninterdicted";
+      else leg.domainStatus = "no_domain";
+      continue;
+    }
+
+    const mCustody = s.match(VENDOR_CUSTODY_OFFER_RE);
+    if (mCustody) {
+      const cid = mCustody[1]!;
+      vendorCustodyOffer = {
+        contractId: cid,
+        acceptCommand: `@contract/accept #${cid}`,
+        showCommand: `@contract/show #${cid}`,
+        summaryText: s,
+      };
+      latestNotice = s;
+      continue;
+    }
+
+    const mTime = s.match(WORLD_TIME_HEAD_RE);
+    if (mTime) {
+      worldTime.generation = Number.parseInt(mTime[1]!, 10);
+      worldTime.icSecondsPerRealSecond = Number.parseInt(mTime[2]!, 10);
+      worldTime.icAnchor = mTime[3]!;
+      worldTime.frozenText = null;
+      worldTime.summaryText = `Gen ${worldTime.generation} · ${worldTime.icSecondsPerRealSecond}× IC rate`;
+      continue;
+    }
+
+    const mFrozen = s.match(WORLD_TIME_FROZEN_RE);
+    if (mFrozen) {
+      worldTime.frozenText = mFrozen[1]!.trim();
+      continue;
+    }
+
+    const mPol = s.match(WORLD_TIME_POLICY_RE);
+    if (mPol) {
+      policyMap.set(mPol[1]!.toLowerCase(), mPol[2]!.trim());
+      continue;
+    }
+
+    const mPackRow = s.match(PACK_LIST_ROW_RE);
+    if (mPackRow) {
+      const ref = mPackRow[1]!;
+      packMap.set(ref, {
+        packRef: ref,
+        kind: mPackRow[2]!.trim(),
+        entryCount: Number.parseInt(mPackRow[3]!, 10),
+        digestShort: mPackRow[4]!,
+        showCommand: `@tacsim/pack show ${ref}`,
+      });
+      continue;
+    }
+
+    const mPackShowHead = s.match(PACK_SHOW_HEAD_RE);
+    if (mPackShowHead) {
+      packShowHeader = `${mPackShowHead[1]} [${mPackShowHead[2]}]`;
+      packEntries.length = 0;
+      packNextShowCommand = null;
+      continue;
+    }
+
+    const mPackMore = s.match(PACK_SHOW_MORE_RE);
+    if (mPackMore) {
+      packNextShowCommand = mPackMore[2]!.trim();
+      continue;
+    }
+
+    if (packShowHeader && PACK_SHOW_ENTRY_RE.test(s)) {
+      if (packEntries.length < 32) packEntries.push(s);
+      continue;
+    }
+
+    if (CORRIDOR_CLOCK_NOTICE_RE.test(s)) {
+      latestNotice = s;
+    }
+  }
+
+  worldTime.policies = [...policyMap.entries()].map(([subsystem, policy]) => ({
+    subsystem,
+    policy,
+  }));
+  const legs = [...legMap.values()].sort((a, b) => a.legNumber - b.legNumber);
+  const packs = [...packMap.values()];
+  const hasData =
+    corridorId !== null ||
+    legs.length > 0 ||
+    vendorCustodyOffer !== null ||
+    worldTime.generation !== null ||
+    packs.length > 0 ||
+    packShowHeader !== null ||
+    latestNotice !== null;
+
+  return {
+    corridorId,
+    fromPlaceId,
+    toPlaceId,
+    legCount: legCount || legs.length,
+    driveClass,
+    propellant,
+    controller,
+    directChordText,
+    interdictedVerdict,
+    legs,
+    vendorCustodyOffer,
+    worldTime,
+    packs,
+    packShowHeader,
+    packEntries,
+    packNextShowCommand,
+    latestNotice,
+    hasData,
+  };
+}

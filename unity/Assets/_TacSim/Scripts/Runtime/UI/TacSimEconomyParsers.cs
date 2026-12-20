@@ -8798,6 +8798,371 @@ namespace TacSim.UI
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
         }
+
+        // ── Wave OK: Corridor Hazard Atlas, Direct Physical Asset Vendor Custody Sale & World Clock / Pack Inspector ──
+
+        public static readonly string[] ShippedCorridorPresetIds = new[]
+        {
+            "ceres_stickney",
+            "ceres_stickney_direct",
+            "stickney_ceres",
+            "ceres_aitken",
+            "aitken_voltaire",
+            "aitken_ligeia",
+            "stickney_isidis",
+            "ceres_rheasilvia",
+            "ceres_commons",
+            "ceres_occator"
+        };
+
+        private static readonly Regex RxCorridorRouteId = new Regex(
+            @"^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,63}$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxCustodyObjectOrVendor = new Regex(
+            @"^[A-Za-z0-9#][A-Za-z0-9_ .:#-]{0,47}$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxCorridorShowHead = new Regex(
+            @"^Corridor\s+([A-Za-z0-9_.:@-]+):\s+#(\d+)\s+->\s+#(\d+),\s+(\d+)\s+legs,\s+drive class\s+([^,]+),\s+propellant\s+(\d+)\.\s+Held by\s+(.+?)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCorridorChord = new Regex(
+            @"^direct chord at the epoch:\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCorridorShowLeg = new Regex(
+            @"^leg\s+(\d+):\s+->\s+#(\d+)\s+\((\d+)s\s+unladen\)(?:;\s+(.+?)\.?)?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCorridorRulesHead = new Regex(
+            @"^Corridor\s+([A-Za-z0-9_.:@-]+):\s+(interdicted|no leg is interdicted)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCorridorRulesLeg = new Regex(
+            @"^leg\s+(\d+):\s+hazard\s+(\d+),\s+interdiction\s+(\d+)(\s+[—-]\s+crossing this boundary raises an interception)?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCorridorDomainHead = new Regex(
+            @"^Corridor\s+([A-Za-z0-9_.:@-]+):\s+(\d+)\s+legs\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCorridorDomainLeg = new Regex(
+            @"^leg\s+(\d+):\s+#(\d+)\s+(is a domain host; an interception here can promote|is a domain host, but this leg is not interdicted; nothing promotes here|hosts no domain; an interception here raises nothing)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxVendorCustodyOffer = new Regex(
+            @"^Offered\.\s+Contract\s+#(\d+)\s+already holds the vendor's payment\b.*@contract/accept\s+#(\d+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxWorldTimeHead = new Regex(
+            @"^World time:\s+generation\s+(\d+),\s+(\d+)\s+IC seconds per real second\s+\(anchored at IC\s+(-?\d+)\)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxWorldTimeFrozen = new Regex(
+            @"^status:\s+(frozen at IC\s+.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxWorldTimePolicy = new Regex(
+            @"^(journeys|production|fronts|domains):\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxPackListRow = new Regex(
+            @"^([A-Za-z0-9_.:-]+@\d+)\s+\[([^\]]+)\]\s+(\d+)\s+entries,\s+digest\s+([0-9a-f]+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxPackShowHead = new Regex(
+            @"^([A-Za-z0-9_.:-]+@\d+)\s+\[([^\]]+)\]$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxPackShowEntry = new Regex(
+            @"^([A-Za-z0-9_.:-]+)\s+\(([^)]+)\)\s+(.+)$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxPackShowMore = new Regex(
+            @"^\((\d+)\s+more entries;\s+(@tacsim/pack show\s+[^)]+)\)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCorridorClockNotice = new Regex(
+            @"^(?:No such corridor\.|No packs are loaded\.|No such pack\.|This world has no time generation\.|No such asset\.|No such vendor\.|TacSim is not enabled on this server\.|Offered\.\s+Contract\s+#\d+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static string FormatCorridorShowCommand(string routeId)
+        {
+            string clean = (routeId ?? string.Empty).Trim();
+            return RxCorridorRouteId.IsMatch(clean) ? $"@corridor/show {clean}" : string.Empty;
+        }
+
+        public static string FormatCorridorRulesCommand(string routeId)
+        {
+            string clean = (routeId ?? string.Empty).Trim();
+            return RxCorridorRouteId.IsMatch(clean) ? $"@corridor/rules {clean}" : string.Empty;
+        }
+
+        public static string FormatCorridorDomainCommand(string routeId)
+        {
+            string clean = (routeId ?? string.Empty).Trim();
+            return RxCorridorRouteId.IsMatch(clean) ? $"@corridor/domain {clean}" : string.Empty;
+        }
+
+        public static string FormatVendorCustodySellCommand(string objectRef, string vendorRef)
+        {
+            string obj = (objectRef ?? string.Empty).Trim();
+            string vendor = (vendorRef ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(obj) || string.IsNullOrEmpty(vendor) ||
+                obj.IndexOfAny(new[] { '\r', '\n', '=' }) >= 0 ||
+                vendor.IndexOfAny(new[] { '\r', '\n', '=' }) >= 0)
+                return string.Empty;
+            if (!RxCustodyObjectOrVendor.IsMatch(obj) || !RxCustodyObjectOrVendor.IsMatch(vendor))
+                return string.Empty;
+            string objToken = Regex.IsMatch(obj, @"^\d+$") ? $"#{obj}" : obj;
+            return $"+market/sell {objToken}={vendor}";
+        }
+
+        public static string FormatWorldTimeShowCommand() => "@tacsim/time show";
+
+        public static string FormatRulesPackListCommand() => "@tacsim/pack list";
+
+        public static string FormatRulesPackShowCommand(string packRef, string cursor = null)
+        {
+            string clean = (packRef ?? string.Empty).Trim();
+            if (!RxCorridorRouteId.IsMatch(clean)) return string.Empty;
+            string cur = (cursor ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(cur) && !RxCorridorRouteId.IsMatch(cur)) return string.Empty;
+            return string.IsNullOrEmpty(cur) ? $"@tacsim/pack show {clean}" : $"@tacsim/pack show {clean} {cur}";
+        }
+
+        public static ParsedCorridorAtlasAndClockDesk ParseCorridorAtlasAndClockLines(IEnumerable<string> lines)
+        {
+            var desk = new ParsedCorridorAtlasAndClockDesk();
+            if (lines == null) return desk;
+
+            var legMap = new Dictionary<int, ParsedCorridorLegInfo>();
+            var policyMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var packMap = new Dictionary<string, ParsedRulesPackSummary>(StringComparer.Ordinal);
+            var packOrder = new List<string>();
+
+            ParsedCorridorLegInfo EnsureLeg(int n)
+            {
+                if (!legMap.TryGetValue(n, out var leg))
+                {
+                    leg = new ParsedCorridorLegInfo { LegNumber = n };
+                    legMap[n] = leg;
+                }
+                return leg;
+            }
+
+            foreach (string rawLine in lines)
+            {
+                if (string.IsNullOrWhiteSpace(rawLine)) continue;
+                string[] parts = rawLine.Replace("\r", string.Empty).Split('\n');
+                for (int p = 0; p < parts.Length; p++)
+                {
+                    string s = TacSimEconomyPanels.StripRichTags(parts[p]).Trim();
+                    if (string.IsNullOrEmpty(s)) continue;
+
+                    var mShowHead = RxCorridorShowHead.Match(s);
+                    if (mShowHead.Success)
+                    {
+                        string nextCid = mShowHead.Groups[1].Value;
+                        if (!string.IsNullOrEmpty(desk.CorridorId) &&
+                            !string.Equals(desk.CorridorId, nextCid, StringComparison.OrdinalIgnoreCase))
+                        {
+                            legMap.Clear();
+                            desk.DirectChordText = string.Empty;
+                            desk.InterdictedVerdict = string.Empty;
+                        }
+                        desk.CorridorId = nextCid;
+                        desk.FromPlaceId = mShowHead.Groups[2].Value;
+                        desk.ToPlaceId = mShowHead.Groups[3].Value;
+                        int.TryParse(mShowHead.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out desk.LegCount);
+                        desk.DriveClass = mShowHead.Groups[5].Value.Trim();
+                        int.TryParse(mShowHead.Groups[6].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out desk.Propellant);
+                        desk.Controller = mShowHead.Groups[7].Value.Trim();
+                        continue;
+                    }
+
+                    var mChord = RxCorridorChord.Match(s);
+                    if (mChord.Success)
+                    {
+                        desk.DirectChordText = mChord.Groups[1].Value.Trim();
+                        continue;
+                    }
+
+                    var mShowLeg = RxCorridorShowLeg.Match(s);
+                    if (mShowLeg.Success && int.TryParse(mShowLeg.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int slNum))
+                    {
+                        var leg = EnsureLeg(slNum);
+                        leg.ToPlaceId = mShowLeg.Groups[2].Value;
+                        if (int.TryParse(mShowLeg.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int secs))
+                            leg.UnladenSeconds = secs;
+                        if (mShowLeg.Groups[4].Success) leg.BodySpanText = mShowLeg.Groups[4].Value.Trim();
+                        continue;
+                    }
+
+                    var mRulesHead = RxCorridorRulesHead.Match(s);
+                    if (mRulesHead.Success)
+                    {
+                        string nextCid = mRulesHead.Groups[1].Value;
+                        if (!string.IsNullOrEmpty(desk.CorridorId) &&
+                            !string.Equals(desk.CorridorId, nextCid, StringComparison.OrdinalIgnoreCase))
+                        {
+                            legMap.Clear();
+                            desk.DirectChordText = string.Empty;
+                        }
+                        desk.CorridorId = nextCid;
+                        desk.InterdictedVerdict = string.Equals(mRulesHead.Groups[2].Value, "interdicted", StringComparison.OrdinalIgnoreCase)
+                            ? "interdicted"
+                            : "clear";
+                        continue;
+                    }
+
+                    var mRulesLeg = RxCorridorRulesLeg.Match(s);
+                    if (mRulesLeg.Success && int.TryParse(mRulesLeg.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rlNum))
+                    {
+                        var leg = EnsureLeg(rlNum);
+                        if (int.TryParse(mRulesLeg.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int h))
+                            leg.Hazard = h;
+                        if (int.TryParse(mRulesLeg.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int inter))
+                            leg.Interdiction = inter;
+                        leg.RaisesInterception = mRulesLeg.Groups[4].Success && !string.IsNullOrEmpty(mRulesLeg.Groups[4].Value);
+                        continue;
+                    }
+
+                    var mDomHead = RxCorridorDomainHead.Match(s);
+                    if (mDomHead.Success)
+                    {
+                        string nextCid = mDomHead.Groups[1].Value;
+                        if (!string.IsNullOrEmpty(desk.CorridorId) &&
+                            !string.Equals(desk.CorridorId, nextCid, StringComparison.OrdinalIgnoreCase))
+                        {
+                            legMap.Clear();
+                            desk.DirectChordText = string.Empty;
+                            desk.InterdictedVerdict = string.Empty;
+                        }
+                        desk.CorridorId = nextCid;
+                        int.TryParse(mDomHead.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out desk.LegCount);
+                        continue;
+                    }
+
+                    var mDomLeg = RxCorridorDomainLeg.Match(s);
+                    if (mDomLeg.Success && int.TryParse(mDomLeg.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int dlNum))
+                    {
+                        var leg = EnsureLeg(dlNum);
+                        leg.ToPlaceId = mDomLeg.Groups[2].Value;
+                        string note = mDomLeg.Groups[3].Value;
+                        leg.DomainNote = note;
+                        if (note.IndexOf("can promote", StringComparison.OrdinalIgnoreCase) >= 0) leg.DomainStatus = "promotes";
+                        else if (note.IndexOf("not interdicted", StringComparison.OrdinalIgnoreCase) >= 0) leg.DomainStatus = "host_uninterdicted";
+                        else leg.DomainStatus = "no_domain";
+                        continue;
+                    }
+
+                    var mCustody = RxVendorCustodyOffer.Match(s);
+                    if (mCustody.Success)
+                    {
+                        string cid = mCustody.Groups[1].Value;
+                        desk.VendorCustodyOffer = new ParsedVendorCustodyOffer
+                        {
+                            ContractId = cid,
+                            AcceptCommand = $"@contract/accept #{cid}",
+                            ShowCommand = $"@contract/show #{cid}",
+                            SummaryText = s
+                        };
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mTime = RxWorldTimeHead.Match(s);
+                    if (mTime.Success)
+                    {
+                        int.TryParse(mTime.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out desk.WorldTimeGeneration);
+                        int.TryParse(mTime.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out desk.WorldTimeRate);
+                        desk.WorldTimeAnchor = mTime.Groups[3].Value;
+                        desk.WorldTimeFrozenText = string.Empty;
+                        desk.HasWorldTime = true;
+                        desk.WorldTimeSummaryText = $"Gen {desk.WorldTimeGeneration} · {desk.WorldTimeRate}x IC rate";
+                        continue;
+                    }
+
+                    var mFrozen = RxWorldTimeFrozen.Match(s);
+                    if (mFrozen.Success)
+                    {
+                        desk.WorldTimeFrozenText = mFrozen.Groups[1].Value.Trim();
+                        continue;
+                    }
+
+                    var mPol = RxWorldTimePolicy.Match(s);
+                    if (mPol.Success)
+                    {
+                        policyMap[mPol.Groups[1].Value.ToLowerInvariant()] = mPol.Groups[2].Value.Trim();
+                        continue;
+                    }
+
+                    var mPackRow = RxPackListRow.Match(s);
+                    if (mPackRow.Success)
+                    {
+                        string pref = mPackRow.Groups[1].Value;
+                        int.TryParse(mPackRow.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ec);
+                        if (!packMap.ContainsKey(pref)) packOrder.Add(pref);
+                        packMap[pref] = new ParsedRulesPackSummary
+                        {
+                            PackRef = pref,
+                            Kind = mPackRow.Groups[2].Value.Trim(),
+                            EntryCount = ec,
+                            DigestShort = mPackRow.Groups[4].Value,
+                            ShowCommand = $"@tacsim/pack show {pref}"
+                        };
+                        continue;
+                    }
+
+                    var mPackShowHead = RxPackShowHead.Match(s);
+                    if (mPackShowHead.Success)
+                    {
+                        desk.PackShowHeader = $"{mPackShowHead.Groups[1].Value} [{mPackShowHead.Groups[2].Value}]";
+                        desk.PackEntries.Clear();
+                        desk.PackNextShowCommand = string.Empty;
+                        continue;
+                    }
+
+                    var mPackMore = RxPackShowMore.Match(s);
+                    if (mPackMore.Success)
+                    {
+                        desk.PackNextShowCommand = mPackMore.Groups[2].Value.Trim();
+                        continue;
+                    }
+
+                    if (!string.IsNullOrEmpty(desk.PackShowHeader) && RxPackShowEntry.IsMatch(s))
+                    {
+                        if (desk.PackEntries.Count < 32) desk.PackEntries.Add(s);
+                        continue;
+                    }
+
+                    if (RxCorridorClockNotice.IsMatch(s))
+                        desk.LatestNotice = s;
+                }
+            }
+
+            var legsSorted = new List<ParsedCorridorLegInfo>(legMap.Values);
+            legsSorted.Sort((a, b) => a.LegNumber.CompareTo(b.LegNumber));
+            desk.Legs.AddRange(legsSorted);
+            if (desk.LegCount == 0) desk.LegCount = desk.Legs.Count;
+
+            foreach (var kv in policyMap)
+                desk.WorldTimePolicies.Add($"{kv.Key}: {kv.Value}");
+
+            for (int i = 0; i < packOrder.Count; i++)
+                desk.Packs.Add(packMap[packOrder[i]]);
+
+            desk.HasData = !string.IsNullOrEmpty(desk.CorridorId) ||
+                           desk.Legs.Count > 0 ||
+                           desk.VendorCustodyOffer != null ||
+                           desk.HasWorldTime ||
+                           desk.Packs.Count > 0 ||
+                           !string.IsNullOrEmpty(desk.PackShowHeader) ||
+                           !string.IsNullOrEmpty(desk.LatestNotice);
+            return desk;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -8910,6 +9275,64 @@ namespace TacSim.UI
         public List<ParsedRigPostureRow> RigPostures { get; } = new List<ParsedRigPostureRow>();
         public List<ParsedRigLoanRow> RigLoans { get; } = new List<ParsedRigLoanRow>();
         public List<ParsedShipCaptiveRow> Captives { get; } = new List<ParsedShipCaptiveRow>();
+    }
+
+    public sealed class ParsedCorridorLegInfo
+    {
+        public int LegNumber;
+        public string ToPlaceId = string.Empty;
+        public int UnladenSeconds = -1;
+        public string BodySpanText = string.Empty;
+        public int Hazard = -1;
+        public int Interdiction = -1;
+        public bool RaisesInterception;
+        public string DomainStatus = string.Empty;
+        public string DomainNote = string.Empty;
+    }
+
+    public sealed class ParsedVendorCustodyOffer
+    {
+        public string ContractId = string.Empty;
+        public string AcceptCommand = string.Empty;
+        public string ShowCommand = string.Empty;
+        public string SummaryText = string.Empty;
+    }
+
+    public sealed class ParsedRulesPackSummary
+    {
+        public string PackRef = string.Empty;
+        public string Kind = string.Empty;
+        public int EntryCount;
+        public string DigestShort = string.Empty;
+        public string ShowCommand = string.Empty;
+    }
+
+    public sealed class ParsedCorridorAtlasAndClockDesk
+    {
+        public bool HasData;
+        public string CorridorId = string.Empty;
+        public string FromPlaceId = string.Empty;
+        public string ToPlaceId = string.Empty;
+        public int LegCount;
+        public string DriveClass = string.Empty;
+        public int Propellant;
+        public string Controller = string.Empty;
+        public string DirectChordText = string.Empty;
+        public string InterdictedVerdict = string.Empty;
+        public ParsedVendorCustodyOffer VendorCustodyOffer;
+        public bool HasWorldTime;
+        public int WorldTimeGeneration;
+        public int WorldTimeRate;
+        public string WorldTimeAnchor = string.Empty;
+        public string WorldTimeFrozenText = string.Empty;
+        public string WorldTimeSummaryText = string.Empty;
+        public string PackShowHeader = string.Empty;
+        public string PackNextShowCommand = string.Empty;
+        public string LatestNotice = string.Empty;
+        public List<ParsedCorridorLegInfo> Legs { get; } = new List<ParsedCorridorLegInfo>();
+        public List<string> WorldTimePolicies { get; } = new List<string>();
+        public List<ParsedRulesPackSummary> Packs { get; } = new List<ParsedRulesPackSummary>();
+        public List<string> PackEntries { get; } = new List<string>();
     }
 
     public sealed class ParsedOreDepositRow

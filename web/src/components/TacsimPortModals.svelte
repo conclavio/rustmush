@@ -167,6 +167,15 @@
     formatTvPostureCommand,
     parseAutonomyAndCaptivesLines,
     type AutonomyPostureWord,
+    formatCorridorDomainCommand,
+    formatCorridorRulesCommand,
+    formatCorridorShowCommand,
+    formatRulesPackListCommand,
+    formatRulesPackShowCommand,
+    formatVendorCustodySellCommand,
+    formatWorldTimeShowCommand,
+    parseCorridorAtlasAndClockLines,
+    SHIPPED_CORRIDOR_PRESETS,
     parseActiveContractsLines,
     parseActiveRosterLines,
     parseBayLines,
@@ -375,6 +384,13 @@
   let autonomyLaunchMindDraft = $state<string>("");
   let autonomyLaunchOrgDraft = $state<string>("");
   let armedAutonomyActionKey = $state<string | null>(null);
+  // Wave OK: Corridor Hazard Atlas, Vendor Custody Asset Sale, and World Time / Rules Pack Inspector
+  let corridorAtlasOpen = $state<boolean>(false);
+  let corridorRouteDraft = $state<string>("ceres_stickney");
+  let custodySellObjDraft = $state<string>("");
+  let custodySellVendorDraft = $state<string>("");
+  let rulesPackRefDraft = $state<string>("");
+  let armedCorridorActionKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1017,6 +1033,21 @@
       return;
     }
     armedAutonomyActionKey = null;
+    onCmd(cmd);
+  }
+  const parsedCorridorAtlas = $derived(
+    parseCorridorAtlasAndClockLines(app.tacsim.corridorAtlasLines ?? []),
+  );
+  const vendorCustodySellPreviewCmd = $derived(
+    formatVendorCustodySellCommand(custodySellObjDraft, custodySellVendorDraft),
+  );
+  function triggerArmedCorridorAction(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedCorridorActionKey !== key) {
+      armedCorridorActionKey = key;
+      return;
+    }
+    armedCorridorActionKey = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -6419,6 +6450,17 @@
               >
                 Autonomy &amp; Captives
               </button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  corridorAtlasOpen = true;
+                  const c = formatCorridorRulesCommand(corridorRouteDraft);
+                  if (c) runQuery(c);
+                }}
+              >
+                Corridor Atlas &amp; Clock
+              </button>
             </div>
 
             {#if wreckLedgerOpen || parsedWreckAndLedger.hasData}
@@ -6833,6 +6875,234 @@
                   </div>
                 {:else if parsedAutonomyDesk.captivesEmpty}
                   <div class="muted">You hold nobody aboard.</div>
+                {/if}
+              </section>
+            {/if}
+
+            {#if corridorAtlasOpen || parsedCorridorAtlas.hasData}
+              <section class="card-section bay-panel" aria-label="corridor hazard atlas vendor custody sale and world clock">
+                <div class="card-section-head">
+                  <h3>Corridor Hazard Atlas, Vendor Custody Sale &amp; World Clock (@corridor · +market/sell · @tacsim)</h3>
+                  <div class="act-row">
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        const c = formatCorridorShowCommand(corridorRouteDraft);
+                        if (c) runQuery(c);
+                      }}
+                    >
+                      Show Route
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        const c = formatCorridorRulesCommand(corridorRouteDraft);
+                        if (c) runQuery(c);
+                      }}
+                    >
+                      Hazard &amp; Interdiction
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        const c = formatCorridorDomainCommand(corridorRouteDraft);
+                        if (c) runQuery(c);
+                      }}
+                    >
+                      Domain Hosts
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatWorldTimeShowCommand())}>
+                      World Clock
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatRulesPackListCommand())}>
+                      Rules Packs
+                    </button>
+                  </div>
+                </div>
+
+                {#if parsedCorridorAtlas.latestNotice}
+                  <div class="bay-alert muted">{parsedCorridorAtlas.latestNotice}</div>
+                {/if}
+
+                <div class="act-row" aria-label="corridor route selector">
+                  <select class="mini-input" aria-label="shipped corridor preset" bind:value={corridorRouteDraft}>
+                    {#each SHIPPED_CORRIDOR_PRESETS as preset (preset.id)}
+                      <option value={preset.id}>{preset.label} ({preset.hazardHint})</option>
+                    {/each}
+                  </select>
+                  <input
+                    type="text"
+                    class="mini-input"
+                    aria-label="custom corridor id"
+                    placeholder="Route id"
+                    bind:value={corridorRouteDraft}
+                  />
+                </div>
+
+                {#if parsedCorridorAtlas.corridorId}
+                  <div class="bay-alert" class:warn-txt={parsedCorridorAtlas.interdictedVerdict === "interdicted"}>
+                    <strong>Corridor {parsedCorridorAtlas.corridorId}</strong>
+                    {#if parsedCorridorAtlas.fromPlaceId && parsedCorridorAtlas.toPlaceId}
+                      {" "}· #{parsedCorridorAtlas.fromPlaceId} &rarr; #{parsedCorridorAtlas.toPlaceId} ({parsedCorridorAtlas.legCount} leg(s))
+                    {/if}
+                    {#if parsedCorridorAtlas.controller}
+                      {" "}· Held by {parsedCorridorAtlas.controller}
+                    {/if}
+                    {#if parsedCorridorAtlas.interdictedVerdict === "interdicted"}
+                      {" "}· <strong>INTERDICTED</strong>
+                    {:else if parsedCorridorAtlas.interdictedVerdict === "clear"}
+                      {" "}· Clear (no interdicted legs)
+                    {/if}
+                    {#if parsedCorridorAtlas.directChordText}
+                      <div class="muted">{parsedCorridorAtlas.directChordText}</div>
+                    {/if}
+                  </div>
+                {/if}
+
+                {#if parsedCorridorAtlas.legs.length > 0}
+                  <div class="treasury-sublist" aria-label="corridor legs">
+                    {#each parsedCorridorAtlas.legs as leg (leg.legNumber)}
+                      <div class="act-row">
+                        <span class:warn-txt={leg.raisesInterception || leg.domainStatus === "promotes"}>
+                          <strong>Leg {leg.legNumber}</strong>
+                          {#if leg.toPlaceId}{" "}&rarr; #{leg.toPlaceId}{/if}
+                          {#if leg.unladenSeconds !== null}{" "}({leg.unladenSeconds}s unladen){/if}
+                          {#if leg.hazard !== null}{" "}· Hazard {leg.hazard} / Interdict {leg.interdiction ?? 0}{/if}
+                          {#if leg.raisesInterception}{" "}· <strong>INTERCEPTION RISK</strong>{/if}
+                          {#if leg.domainNote}{" "}· {leg.domainNote}{/if}
+                        </span>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                <div class="act-row" aria-label="direct physical asset vendor custody sale">
+                  <input
+                    type="text"
+                    class="mini-input"
+                    aria-label="carried asset object ref"
+                    placeholder="Asset #id or name"
+                    bind:value={custodySellObjDraft}
+                  />
+                  <input
+                    type="text"
+                    class="mini-input"
+                    aria-label="port vendor name or id"
+                    placeholder="Vendor name or #id"
+                    bind:value={custodySellVendorDraft}
+                  />
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    disabled={!vendorCustodySellPreviewCmd}
+                    onclick={() => triggerArmedCorridorAction("custody_sell", vendorCustodySellPreviewCmd)}
+                  >
+                    {armedCorridorActionKey === "custody_sell"
+                      ? "Confirm Offer Custody"
+                      : "Offer Custody Sale"}
+                  </button>
+                </div>
+
+                {#if parsedCorridorAtlas.vendorCustodyOffer}
+                  <div class="bay-alert" aria-label="escrowed vendor custody offer">
+                    <strong>Escrowed Vendor Contract #{parsedCorridorAtlas.vendorCustodyOffer.contractId}:</strong>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => runQuery(parsedCorridorAtlas.vendorCustodyOffer!.showCommand)}
+                    >
+                      Inspect Contract
+                    </button>
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      onclick={() =>
+                        triggerArmedCorridorAction(
+                          `accept_custody:${parsedCorridorAtlas.vendorCustodyOffer!.contractId}`,
+                          parsedCorridorAtlas.vendorCustodyOffer!.acceptCommand,
+                        )}
+                    >
+                      {armedCorridorActionKey === `accept_custody:${parsedCorridorAtlas.vendorCustodyOffer.contractId}`
+                        ? `Confirm Accept #${parsedCorridorAtlas.vendorCustodyOffer.contractId}`
+                        : `Accept #${parsedCorridorAtlas.vendorCustodyOffer.contractId}`}
+                    </button>
+                  </div>
+                {/if}
+
+                {#if parsedCorridorAtlas.worldTime.summaryText}
+                  <div class="bay-alert" aria-label="world time generation readout">
+                    <strong>World Time:</strong> {parsedCorridorAtlas.worldTime.summaryText}
+                    {#if parsedCorridorAtlas.worldTime.frozenText}
+                      {" "}· <strong class="warn">{parsedCorridorAtlas.worldTime.frozenText}</strong>
+                    {/if}
+                    {#if parsedCorridorAtlas.worldTime.policies.length > 0}
+                      <div class="muted">
+                        {parsedCorridorAtlas.worldTime.policies.map((p) => `${p.subsystem}: ${p.policy}`).join(" · ")}
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
+
+                <div class="act-row" aria-label="public rules pack inspector">
+                  <input
+                    type="text"
+                    class="mini-input"
+                    aria-label="rules pack id"
+                    placeholder="Pack id[@ver]"
+                    bind:value={rulesPackRefDraft}
+                  />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatRulesPackShowCommand(rulesPackRefDraft)}
+                    onclick={() => {
+                      const c = formatRulesPackShowCommand(rulesPackRefDraft);
+                      if (c) runQuery(c);
+                    }}
+                  >
+                    Inspect Pack
+                  </button>
+                  {#if parsedCorridorAtlas.packNextShowCommand}
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => runQuery(parsedCorridorAtlas.packNextShowCommand!)}
+                    >
+                      Next Pack Page
+                    </button>
+                  {/if}
+                </div>
+
+                {#if parsedCorridorAtlas.packs.length > 0}
+                  <div class="treasury-sublist" aria-label="loaded public rules packs">
+                    {#each parsedCorridorAtlas.packs as pk (pk.packRef)}
+                      <div class="act-row">
+                        <span><strong>{pk.packRef}</strong> [{pk.kind}] · {pk.entryCount} entries · {pk.digestShort}</span>
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          onclick={() => {
+                            rulesPackRefDraft = pk.packRef;
+                            runQuery(pk.showCommand);
+                          }}
+                        >
+                          Show
+                        </button>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                {#if parsedCorridorAtlas.packShowHeader}
+                  <div class="treasury-sublist" aria-label="inspected rules pack entries">
+                    <div class="muted"><strong>{parsedCorridorAtlas.packShowHeader}</strong> ({parsedCorridorAtlas.packEntries.length} shown)</div>
+                    {#each parsedCorridorAtlas.packEntries as ent, i (i)}
+                      <div class="muted">{ent}</div>
+                    {/each}
+                  </div>
                 {/if}
               </section>
             {/if}

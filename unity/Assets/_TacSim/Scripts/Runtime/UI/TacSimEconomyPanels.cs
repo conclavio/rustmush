@@ -459,6 +459,29 @@ namespace TacSim.UI
         public int ParsedRigLoanCount => LatestAutonomyDesk != null ? LatestAutonomyDesk.RigLoans.Count : 0;
         public int ParsedCaptiveCount => LatestAutonomyDesk != null ? LatestAutonomyDesk.Captives.Count : 0;
         public bool HasActiveCabConsole => LatestAutonomyDesk != null && LatestAutonomyDesk.ActiveCabConsole != null;
+        // Wave OK: Corridor Hazard Atlas, Direct Physical Asset Vendor Custody Sale & World Clock / Pack Inspector
+        private GameObject _corridorAtlasPanel;
+        private int _corridorPresetIndex;
+        private InputField _corridorRouteInput;
+        private InputField _custodySellObjInput;
+        private InputField _custodySellVendorInput;
+        private InputField _rulesPackRefInput;
+        private Button _corridorShowBtn;
+        private Button _corridorRulesBtn;
+        private Button _corridorDomainBtn;
+        private Button _worldTimeBtn;
+        private Button _rulesPackListBtn;
+        private Button _rulesPackShowBtn;
+        private Button _vendorCustodySellBtn;
+        private Button _acceptVendorCustodyBtn;
+        private Button _inspectVendorCustodyBtn;
+        private Button _rulesPackNextPageBtn;
+        public ParsedCorridorAtlasAndClockDesk LatestCorridorAtlas { get; private set; } = new ParsedCorridorAtlasAndClockDesk();
+        public string CorridorAtlasSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsCorridorAtlasOpen => _corridorAtlasPanel != null && _corridorAtlasPanel.activeSelf;
+        public bool IsInspectedCorridorInterdicted => LatestCorridorAtlas != null && LatestCorridorAtlas.InterdictedVerdict == "interdicted";
+        public bool HasPendingVendorCustodyOffer => LatestCorridorAtlas != null && LatestCorridorAtlas.VendorCustodyOffer != null;
+        public int ParsedRulesPackCount => LatestCorridorAtlas != null ? LatestCorridorAtlas.Packs.Count : 0;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1257,6 +1280,46 @@ namespace TacSim.UI
             if (_autonomyCaptivesPanel == null) return;
             _autonomyCaptivesPanel.SetActive(open);
             UpdateIndustryVerticalLayout();
+        }
+
+        public void SetCorridorAtlasOpen(bool open)
+        {
+            if (_corridorAtlasPanel == null) return;
+            _corridorAtlasPanel.SetActive(open);
+            UpdateIndustryVerticalLayout();
+        }
+
+        public void SetCorridorAtlasInputsForTests(
+            string routeId = "ceres_stickney",
+            string custodyObj = "",
+            string custodyVendor = "",
+            string packRef = "")
+        {
+            if (_corridorRouteInput != null) _corridorRouteInput.text = routeId ?? string.Empty;
+            if (_custodySellObjInput != null) _custodySellObjInput.text = custodyObj ?? string.Empty;
+            if (_custodySellVendorInput != null) _custodySellVendorInput.text = custodyVendor ?? string.Empty;
+            if (_rulesPackRefInput != null) _rulesPackRefInput.text = packRef ?? string.Empty;
+        }
+
+        public bool TriggerCorridorAtlasActionForTests(string action)
+        {
+            Button btn = (action ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "show" => _corridorShowBtn,
+                "rules" => _corridorRulesBtn,
+                "domain" => _corridorDomainBtn,
+                "time" => _worldTimeBtn,
+                "pack_list" => _rulesPackListBtn,
+                "pack_show" => _rulesPackShowBtn,
+                "pack_next" => _rulesPackNextPageBtn,
+                "custody_sell" => _vendorCustodySellBtn,
+                "accept_custody" => _acceptVendorCustodyBtn,
+                "inspect_custody" => _inspectVendorCustodyBtn,
+                _ => null
+            };
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
         }
 
         public void SetAutonomyInputsForTests(int rigSlot = 1, string launchMind = "", string launchOrg = "")
@@ -2452,6 +2515,17 @@ namespace TacSim.UI
             if (_extractionDeskPanel != null) _extractionDeskPanel.SetActive(false);
             if (_wreckLedgerPanel != null) _wreckLedgerPanel.SetActive(false);
             if (_autonomyCaptivesPanel != null) _autonomyCaptivesPanel.SetActive(false);
+            if (_corridorAtlasPanel != null) _corridorAtlasPanel.SetActive(false);
+            LatestCorridorAtlas = new ParsedCorridorAtlasAndClockDesk();
+            CorridorAtlasSummarySnapshot = string.Empty;
+            _corridorPresetIndex = 0;
+            if (_corridorRouteInput != null) _corridorRouteInput.text = "ceres_stickney";
+            if (_custodySellObjInput != null) _custodySellObjInput.text = string.Empty;
+            if (_custodySellVendorInput != null) _custodySellVendorInput.text = string.Empty;
+            if (_rulesPackRefInput != null) _rulesPackRefInput.text = string.Empty;
+            _acceptVendorCustodyBtn = null;
+            _inspectVendorCustodyBtn = null;
+            _rulesPackNextPageBtn = null;
             LatestAutonomyDesk = new ParsedAutonomyAndCaptivesDesk();
             AutonomySummarySnapshot = string.Empty;
             _autonomyRigSlot = 1;
@@ -3008,6 +3082,12 @@ namespace TacSim.UI
             if (_autonomyCaptivesPanel != null && _autonomyCaptivesPanel.activeSelf)
             {
                 var rt = _autonomyCaptivesPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
+                y -= 76f;
+            }
+            if (_corridorAtlasPanel != null && _corridorAtlasPanel.activeSelf)
+            {
+                var rt = _corridorAtlasPanel.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
                 y -= 76f;
             }
@@ -4315,6 +4395,19 @@ namespace TacSim.UI
                 SetAutonomyAndCaptivesOpen(open);
                 if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatShipPostureCommand());
             });
+            CreateButton(topRow, "Atlas/Clock", new Color(0.26f, 0.34f, 0.52f), () =>
+            {
+                bool open = !IsCorridorAtlasOpen;
+                SetCorridorAtlasOpen(open);
+                if (open)
+                {
+                    string route = _corridorRouteInput != null && !string.IsNullOrWhiteSpace(_corridorRouteInput.text)
+                        ? _corridorRouteInput.text.Trim()
+                        : "ceres_stickney";
+                    string cmd = TacSimEconomyParsers.FormatCorridorRulesCommand(route);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                }
+            });
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
             AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Refining, "Refining (5)");
@@ -4723,6 +4816,65 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
                 });
             _autonomyCaptivesPanel.SetActive(false);
+
+            // Wave OK: Corridor Hazard Atlas, Direct Physical Asset Vendor Custody Sale & World Clock / Pack Inspector
+            _corridorAtlasPanel = CreatePanel(IndustryTabBody.transform, "CorridorAtlasAndClockPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.06f, 0.12f, 0.23f, 0.96f));
+            var corRow = CreateRow(_corridorAtlasPanel.transform, "CorridorAtlasRow", -32f, -4f);
+            CreateButton(corRow, "Cycle Route", new Color(0.24f, 0.30f, 0.46f), () =>
+            {
+                _corridorPresetIndex = (_corridorPresetIndex + 1) % TacSimEconomyParsers.ShippedCorridorPresetIds.Length;
+                if (_corridorRouteInput != null)
+                    _corridorRouteInput.text = TacSimEconomyParsers.ShippedCorridorPresetIds[_corridorPresetIndex];
+            });
+            _corridorRouteInput = CreateMiniInput(corRow, "Route", "ceres_stickney");
+            _corridorShowBtn = CreateButton(corRow, "Show", new Color(0.18f, 0.36f, 0.50f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatCorridorShowCommand(_corridorRouteInput != null ? _corridorRouteInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _corridorRulesBtn = CreateButton(corRow, "Hazard", new Color(0.46f, 0.28f, 0.16f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatCorridorRulesCommand(_corridorRouteInput != null ? _corridorRouteInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _corridorDomainBtn = CreateButton(corRow, "Domains", new Color(0.28f, 0.26f, 0.48f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatCorridorDomainCommand(_corridorRouteInput != null ? _corridorRouteInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _worldTimeBtn = CreateButton(corRow, "Clock", new Color(0.16f, 0.42f, 0.40f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatWorldTimeShowCommand()));
+            _rulesPackListBtn = CreateButton(corRow, "Packs", new Color(0.20f, 0.36f, 0.46f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatRulesPackListCommand()));
+
+            var custRow = CreateRow(_corridorAtlasPanel.transform, "VendorCustodyAndPackRow", -66f, -36f);
+            _custodySellObjInput = CreateMiniInput(custRow, "Asset #", string.Empty);
+            _custodySellVendorInput = CreateMiniInput(custRow, "Vendor", string.Empty);
+            _vendorCustodySellBtn = CreateConfirmButton(
+                custRow,
+                "vendor_custody_sell",
+                "Sell Custody",
+                "CONFIRM SELL",
+                new Color(0.50f, 0.24f, 0.18f),
+                onFirstClickPreview: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatVendorCustodySellCommand(
+                        _custodySellObjInput != null ? _custodySellObjInput.text : string.Empty,
+                        _custodySellVendorInput != null ? _custodySellVendorInput.text : string.Empty);
+                    NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter Asset #id/name and Vendor" : cmd);
+                },
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatVendorCustodySellCommand(
+                        _custodySellObjInput != null ? _custodySellObjInput.text : string.Empty,
+                        _custodySellVendorInput != null ? _custodySellVendorInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _rulesPackRefInput = CreateMiniInput(custRow, "Pack@v", string.Empty);
+            _rulesPackShowBtn = CreateButton(custRow, "Show Pack", new Color(0.22f, 0.38f, 0.48f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatRulesPackShowCommand(_rulesPackRefInput != null ? _rulesPackRefInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _corridorAtlasPanel.SetActive(false);
 
             _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
             _industrySlotsLabel = CreateText(_industryOrderCardsPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.55f, 0.88f, 1f));
@@ -6483,6 +6635,7 @@ namespace TacSim.UI
             var extDesk = TacSimEconomyParsers.ParseExtractionDeskLines(echoLines);
             var wrkDesk = TacSimEconomyParsers.ParseWreckAndLedgerLines(echoLines);
             var autoDesk = TacSimEconomyParsers.ParseAutonomyAndCaptivesLines(echoLines);
+            var corridorDesk = TacSimEconomyParsers.ParseCorridorAtlasAndClockLines(echoLines);
             ParsedIndustryOrderCount = orders.Count;
             LatestBayReport = bay;
             LatestCoreDesk = core;
@@ -6497,6 +6650,11 @@ namespace TacSim.UI
             WreckAndLedgerSummarySnapshot = string.Empty;
             LatestAutonomyDesk = autoDesk;
             AutonomySummarySnapshot = string.Empty;
+            LatestCorridorAtlas = corridorDesk;
+            CorridorAtlasSummarySnapshot = string.Empty;
+            _acceptVendorCustodyBtn = null;
+            _inspectVendorCustodyBtn = null;
+            _rulesPackNextPageBtn = null;
             _captiveReleaseBtns.Clear();
             _cabFocusBtn = null;
             _cabHandoffBtn = null;
@@ -6536,7 +6694,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData && !corridorDesk.HasData)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -7489,6 +7647,79 @@ namespace TacSim.UI
                         onConfirmed: () => _emitCommand?.Invoke(relCmd));
                     SetRect(relBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
                     _captiveReleaseBtns[cid] = relBtn;
+                }
+            }
+
+            // Wave OK: Corridor Hazard Atlas, Vendor Custody Sale Contract & World Time / Rules Packs cards
+            if (corridorDesk.HasData)
+            {
+                var caParts = new List<string>();
+                if (!string.IsNullOrEmpty(corridorDesk.CorridorId))
+                {
+                    string verdict = corridorDesk.InterdictedVerdict == "interdicted" ? "INTERDICTED" :
+                        (corridorDesk.InterdictedVerdict == "clear" ? "CLEAR" : $"{corridorDesk.LegCount} leg(s)");
+                    caParts.Add($"Corridor {corridorDesk.CorridorId} ({verdict})");
+                }
+                if (corridorDesk.VendorCustodyOffer != null) caParts.Add($"Custody Contract #{corridorDesk.VendorCustodyOffer.ContractId}");
+                if (corridorDesk.HasWorldTime) caParts.Add(corridorDesk.WorldTimeSummaryText);
+                if (corridorDesk.Packs.Count > 0) caParts.Add($"Packs: {corridorDesk.Packs.Count}");
+                CorridorAtlasSummarySnapshot = string.Join(" | ", caParts);
+
+                if (!string.IsNullOrEmpty(corridorDesk.CorridorId))
+                {
+                    bool interdicted = corridorDesk.InterdictedVerdict == "interdicted";
+                    var headCard = CreateCardRow(_industryOrderCardsRoot, "CorridorAtlasHeadCard", interdicted ? new Color(0.36f, 0.14f, 0.12f, 0.95f) : new Color(0.08f, 0.22f, 0.30f, 0.95f), 36f);
+                    string vTag = interdicted ? " [INTERDICTED]" : (corridorDesk.InterdictedVerdict == "clear" ? " [CLEAR]" : string.Empty);
+                    var headLbl = CreateText(headCard.transform, $"[CORRIDOR{vTag}] {corridorDesk.CorridorId} · {corridorDesk.LegCount} leg(s) · {corridorDesk.Controller}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(headLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+
+                for (int li = 0; li < corridorDesk.Legs.Count; li++)
+                {
+                    var leg = corridorDesk.Legs[li];
+                    bool risky = leg.RaisesInterception || leg.DomainStatus == "promotes";
+                    var lc = CreateCardRow(_industryOrderCardsRoot, $"CorridorLegCard_{leg.LegNumber}", risky ? new Color(0.32f, 0.16f, 0.12f, 0.94f) : new Color(0.10f, 0.19f, 0.28f, 0.94f), 34f);
+                    string hazTxt = leg.Hazard >= 0 ? $" · Haz {leg.Hazard}/Int {leg.Interdiction}" : string.Empty;
+                    string domTxt = !string.IsNullOrEmpty(leg.DomainNote) ? $" · {leg.DomainNote}" : string.Empty;
+                    var ll = CreateText(lc.transform, $"[LEG {leg.LegNumber}] -> #{leg.ToPlaceId}{hazTxt}{domTxt}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(ll.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+
+                if (corridorDesk.VendorCustodyOffer != null)
+                {
+                    var offer = corridorDesk.VendorCustodyOffer;
+                    var oc = CreateCardRow(_industryOrderCardsRoot, $"VendorCustodyOfferCard_{offer.ContractId}", new Color(0.18f, 0.26f, 0.14f, 0.95f), 38f);
+                    var ol = CreateText(oc.transform, $"[CUSTODY OFFER] Contract #{offer.ContractId} payment escrowed", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(ol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-194f, -2f));
+                    _inspectVendorCustodyBtn = CreateButton(oc.transform, "SHOW", new Color(0.20f, 0.36f, 0.48f), () => _emitCommand?.Invoke(offer.ShowCommand));
+                    SetRect(_inspectVendorCustodyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 4f), new Vector2(-114f, -4f));
+                    _acceptVendorCustodyBtn = CreateConfirmButton(
+                        oc.transform,
+                        $"accept_vendor_custody_{offer.ContractId}",
+                        "ACCEPT",
+                        "CONFIRM",
+                        new Color(0.14f, 0.50f, 0.34f),
+                        onFirstClickPreview: () => NotifyIndustryConfirm(offer.AcceptCommand),
+                        onConfirmed: () => _emitCommand?.Invoke(offer.AcceptCommand));
+                    SetRect(_acceptVendorCustodyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
+                }
+
+                if (corridorDesk.HasWorldTime)
+                {
+                    var tc = CreateCardRow(_industryOrderCardsRoot, "WorldTimeClockCard", !string.IsNullOrEmpty(corridorDesk.WorldTimeFrozenText) ? new Color(0.32f, 0.18f, 0.12f, 0.95f) : new Color(0.08f, 0.24f, 0.28f, 0.95f), 34f);
+                    string fTag = !string.IsNullOrEmpty(corridorDesk.WorldTimeFrozenText) ? $" · {corridorDesk.WorldTimeFrozenText}" : string.Empty;
+                    var tl = CreateText(tc.transform, $"[WORLD CLOCK] {corridorDesk.WorldTimeSummaryText}{fTag}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(tl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+
+                if (!string.IsNullOrEmpty(corridorDesk.PackNextShowCommand))
+                {
+                    string nextPackCmd = corridorDesk.PackNextShowCommand;
+                    var pc = CreateCardRow(_industryOrderCardsRoot, "RulesPackNextCard", new Color(0.12f, 0.20f, 0.32f, 0.94f), 36f);
+                    var pl = CreateText(pc.transform, $"[PACK] {corridorDesk.PackShowHeader} ({corridorDesk.PackEntries.Count} entries shown)", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(pl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-118f, -2f));
+                    _rulesPackNextPageBtn = CreateButton(pc.transform, "NEXT PAGE", new Color(0.20f, 0.38f, 0.50f), () => _emitCommand?.Invoke(nextPackCmd));
+                    SetRect(_rulesPackNextPageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 4f), new Vector2(-6f, -4f));
                 }
             }
 
