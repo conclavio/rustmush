@@ -44240,3 +44240,127 @@ export function buildUnderwritingConductQualificationRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+export interface RelayCommerceReservationRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RelayCommerceReservationRulesPlan {
+  reservationPurpose: string;
+  operatingAccountName: string;
+  terminalHoldRetentionRealDays: number;
+  capturesAtFirstTransmissionOrReleasesUnconsumed: boolean;
+  bootRefusesOrphanReservationsAndSecondCapitalization: boolean;
+  rules: RelayCommerceReservationRuleRow[];
+  status: "relay_commerce_reservation_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayFleetCommand: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildRelayCommerceReservationRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RelayCommerceReservationRulesPlan {
+  const rules: RelayCommerceReservationRuleRow[] = [
+    {
+      id: "protected_relay_message_reservation_on_active_credit_account",
+      label: "Protected relay.message Hold Placed Only on Issuer's Active Credit Account",
+      valueText: "Purpose relay.message · actor == quote issuer · active non-system credit account · zero impersonation",
+      detail: "Relay message quotes place an engine-protected reservation (relay.message) solely from an active non-system credit account viewable by the quote's own issuer, naming the Exchange operator organization (Malapert Exchange/operating) as beneficiary.",
+    },
+    {
+      id: "first_transmission_capture_or_unconsumed_release_with_seven_day_hold_gc",
+      label: "Captures on First Transmission or Releases Unconsumed — 7-Day Hold GC Safe",
+      valueText: "HoldOp::Capture at first Exchange transmission · HoldOp::Release if unused · 7-day hold projection GC",
+      detail: "Settlement captures the exact reserved amount at first Exchange transmission or releases it cleanly when unconsumed (supporting dual-control approval retries); terminal hold projections garbage-collect after 7 real days without ever invalidating committed transport receipts.",
+    },
+    {
+      id: "reverse_boot_audit_blocks_orphans_drift_and_second_capitalization",
+      label: "Reverse Boot Audit Blocks Orphan Holds, Settlement Drift & Second Capitalization",
+      valueText: "Audits all relay.message holds <= MAX_PURCHASES · pins payee account · never re-capitalizes on loss",
+      detail: "At startup, relay commerce reverse-audits every live relay.message reservation against MAX_PURCHASES and committed purchase records, verifies Malapert Exchange/operating account identity and journal settlement parity, and refuses boot rather than authoring a second capitalization.",
+    },
+  ];
+  return {
+    reservationPurpose: "relay.message",
+    operatingAccountName: "Malapert Exchange/operating",
+    terminalHoldRetentionRealDays: 7,
+    capturesAtFirstTransmissionOrReleasesUnconsumed: true,
+    bootRefusesOrphanReservationsAndSecondCapitalization: true,
+    rules,
+    status: "relay_commerce_reservation_rules_ready",
+    statusLabel: "relay.message Hold · First-TX Capture/Release · 7d GC Safe · Reverse Boot Audit · Zero Re-Cap",
+    advisoryNote:
+      "Relay message commerce (relay.message) places protected non-impersonable holds on the issuer's active credit account payable to Malapert Exchange/operating, captures on first Exchange transmission or releases unconsumed (safe past 7-day hold GC), and reverse-audits orphans and account identity at boot.",
+    checkRelayFleetCommand: "+relayfleet",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface RelayFoundryBlanksRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RelayFoundryBlanksRulesPlan {
+  manufacturePackVersion: number;
+  initialStaffStockBlanks: number;
+  defaultInstallablePrivatePairs: number;
+  nodesConsumedPerPrivatePair: number;
+  dismountedFleetPairRetainsOriginalCradles: boolean;
+  rules: RelayFoundryBlanksRuleRow[];
+  status: "relay_foundry_blanks_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayPairCommand: string;
+  checkRelayStockCommand: string;
+  checkRelayFleetCommand: string;
+}
+
+export function buildRelayFoundryBlanksRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RelayFoundryBlanksRulesPlan {
+  const rules: RelayFoundryBlanksRuleRow[] = [
+    {
+      id: "manufacture_pack_v2_staff_stock_blanks_and_blank_receipt_pool",
+      label: "Manufacture Pack v2 — 8 Initial Staff Stock Blanks & Conserved Blank Pool",
+      valueText: "tacsim.relay.manufacture v2 · STOCK_BLANKS = 8 (+relaypair/stock) · private_pair & relay_blank recipes",
+      detail: "Lunar relay fabrication pins tacsim.relay.manufacture v2 (requiring relay.entanglement knowhow), seeding the foundry pool with 8 initial blanks via +relaypair/stock and crediting additional relay_blank lots one-for-one with zero duplicate lot consumption.",
+    },
+    {
+      id: "registry_node_budget_caps_private_pairs_at_two_nodes_each",
+      label: "Registry Node Cap Bounds Issued Blanks & Fabricated Pairs (13 Default Private Pairs)",
+      valueText: "2 registry nodes per private pair · 13 installable beside 5-node public star · hard blank/pair refusal",
+      detail: "Every private relay pair consumes 2 relay registry nodes (yielding 13 installable private pairs alongside the public star's 5 nodes); both blank issuance and pair claims refuse once the live registry node/pair budget is reached.",
+    },
+    {
+      id: "physical_halves_cradle_retention_and_ram_proposal_safety",
+      label: "Conserved Pair Halves, Dismounted Cradle Retention & Loss-Free RAM Proposals",
+      valueText: "2 titled cargo halves per pair · removed Fleet pairs keep cradles for remount · RAM proposals safe",
+      detail: "Each fabricated pair mints two unique physical cargo halves tracked through title and installation; removed Fleet pairs retain their original dismounted cradles for checked remounting, and losing a RAM-only offer proposal never loses inputs or completed fabrications.",
+    },
+  ];
+  return {
+    manufacturePackVersion: 2,
+    initialStaffStockBlanks: 8,
+    defaultInstallablePrivatePairs: 13,
+    nodesConsumedPerPrivatePair: 2,
+    dismountedFleetPairRetainsOriginalCradles: true,
+    rules,
+    status: "relay_foundry_blanks_rules_ready",
+    statusLabel: "Pack v2 · 8 Stock Blanks · 2 Nodes/Pair (13 Private Cap) · Conserved Halves · Fleet Cradle Retention",
+    advisoryNote:
+      "The lunar relay foundry (tacsim.relay.manufacture v2) starts from 8 stock blanks (+relaypair/stock), caps issued blanks and fabricated pairs at 2 registry nodes per pair (13 private pairs beside the 5-node public star), conserves unique lot receipts and titled pair halves, and retains dismounted Fleet cradles for checked remounting.",
+    checkRelayPairCommand: "+relaypair",
+    checkRelayStockCommand: "+relaypair/stock",
+    checkRelayFleetCommand: "+relayfleet",
+  };
+}
