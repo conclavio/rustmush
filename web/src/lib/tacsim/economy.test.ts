@@ -208,8 +208,10 @@ import {
   buildGroundMunitionsRefitAdvisor,
   buildPolityCustomsDutyAdvisor,
   buildPortServicesAndReleaseFeeAdvisor,
+  buildProcessMillFeedstockAdvisor,
   buildRefitPlantAndCoreBudgetAdvisor,
   buildRelayServiceTariffAdvisor,
+  buildSensorEwRefitAdvisor,
   buildSortieCrewAndSupportAdvisor,
   buildSpaceOrdnanceReadinessAdvisor,
   buildSurfaceMiningSiteDirectoryAdvisor,
@@ -5369,5 +5371,57 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     ]);
     const owned = buildCoopDormancyAndReleaseGuard({ venueId: "stickney" }, graduatedCoop, null);
     expect(owned.status).toBe("graduated_or_owned");
+  });
+
+  it("Wave PY: ranks multi-port process mill feedstock spreads and compares sensor/EW refit pod Works BOM vs buyback", () => {
+    // 1. Multi-Port Process Mill Feedstock Arbitrage
+    const stowedOre = buildProcessMillFeedstockAdvisor({
+      venueId: "ceres",
+      stowage: { cargoLines: [{ good: "strategic_ore", qty: 10 }] },
+    });
+    expect(stowedOre.rows).toHaveLength(7);
+    expect(stowedOre.status).toBe("stowed_mill_match");
+    // Stickney Yards pays 700cr/t (70k minor) > Luna 650cr/t -> 700k minor total!
+    expect(stowedOre.matchedStowedRow?.portId).toBe("stickney");
+    expect(stowedOre.matchedStowedRow?.effectiveBidMinor).toBe(70_000);
+    expect(stowedOre.matchedStowedRow?.stowedRevenueMinor).toBe(700_000);
+    expect(stowedOre.planBestMillCommand).toBe("+ship/plan stickney");
+    expect(stowedOre.checkDepthCommand).toBe("+market/depth tacsim:strategic_ore");
+    expect(stowedOre.checkMarketCommand).toBe("+market");
+
+    // Empty hold -> ranks by daily spread (Stickney volatiles 40t/d * 100cr = 400k/d > Stickney metals 40t/d * 80cr = 320k/d)
+    const emptyHold = buildProcessMillFeedstockAdvisor({ venueId: "ceres" });
+    expect(emptyHold.status).toBe("mill_arbitrage_open");
+    expect(emptyHold.topArbitrageRow.id).toBe("stickney_volatiles");
+    expect(emptyHold.topArbitrageRow.dailySpreadValueMinor).toBe(400_000);
+
+    // 2. Sensor & EW Refit Pod Comparison
+    const ewPlan = buildSensorEwRefitAdvisor({
+      venueId: "ceres",
+      asks: [
+        { listingId: 1, goodId: "strategic_ore", unitPriceMinor: 60_000, quantity: 10 },
+        { listingId: 2, goodId: "instrument_boards", unitPriceMinor: 90_000, quantity: 10 },
+        { listingId: 3, goodId: "industrial_parts", unitPriceMinor: 40_000, quantity: 10 },
+      ],
+    });
+    expect(ewPlan.rows).toHaveLength(4);
+    // pod_ecm BOM = 3*60k + 2*90k + 2*40k = 440,000 minor for 10 pods (44k/pod) vs 14,400cr buyback (14.4M minor/10)!
+    expect(ewPlan.topCraftPod.worksRecipeId).toBe("pod_ecm");
+    expect(ewPlan.topCraftPod.batchBomMinor).toBe(440_000);
+    expect(ewPlan.topCraftPod.unitCraftBomMinor).toBe(44_000);
+    expect(ewPlan.topCraftPod.batchBuybackMarginMinor).toBe(13_960_000);
+    expect(ewPlan.status).toBe("works_pod_margin");
+    expect(ewPlan.quoteTopPodCommand).toBe("+works/quote pod_ecm");
+    expect(ewPlan.checkBayCommand).toBe("+bay ship");
+    expect(ewPlan.checkVendorsCommand).toBe("+market/vendors");
+
+    // Stowed ECM pod flags 14,400cr buyback liquidation value
+    const stowedPod = buildSensorEwRefitAdvisor({
+      venueId: "ceres",
+      stowage: { cargoLines: [{ good: "tacsim.part.sensor.ecm_mk1", qty: 2 }] },
+    });
+    expect(stowedPod.status).toBe("stowed_pods_liquidate");
+    expect(stowedPod.totalStowedPods).toBe(2);
+    expect(stowedPod.stowedBuybackValueMinor).toBe(2_880_000);
   });
 });

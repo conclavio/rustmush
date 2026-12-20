@@ -314,6 +314,7 @@
     buildPersonalOrderBookAdvisor,
     buildPolityCustomsDutyAdvisor,
     buildPortServicesAndReleaseFeeAdvisor,
+    buildProcessMillFeedstockAdvisor,
     buildRecipeProcurementPlan,
     buildRefitCashflowSequencer,
     buildRefitPlantAndCoreBudgetAdvisor,
@@ -323,6 +324,7 @@
     buildRigLeaseVsBuildAdvisor,
     buildRoundTripCircuitPlan,
     buildSalvagePortfolioAdvisor,
+    buildSensorEwRefitAdvisor,
     buildSortieCrewAndSupportAdvisor,
     buildSpaceOrdnanceReadinessAdvisor,
     buildSupplyChainBottleneckAdvisor,
@@ -2744,6 +2746,12 @@
   );
   const liveCoopDormancyGuard = $derived(
     buildCoopDormancyAndReleaseGuard(app.tacsim.trade, parsedCoopStatement, parsedBayReport),
+  );
+  const liveProcessMillFeedstock = $derived(
+    buildProcessMillFeedstockAdvisor(app.tacsim.trade),
+  );
+  const liveSensorEwRefit = $derived(
+    buildSensorEwRefitAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12911,6 +12919,62 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCoopDormancyGuard.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Multi-Port Process Mill Feedstock Arbitrage</h4>
+                  <div class="act-row">
+                    {#if liveProcessMillFeedstock.planBestMillCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveProcessMillFeedstock.planBestMillCommand)}>
+                        Plan Mill Run
+                      </button>
+                    {/if}
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveProcessMillFeedstock.checkDepthCommand)}>
+                      Feedstock Depth
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveProcessMillFeedstock.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="multi-port process mill feedstock arbitrage advisor">
+                  <div class="order-card-head">
+                    <strong>Process Mill Arbitrage</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveProcessMillFeedstock.status === "stowed_mill_match" ? "ok" : "neutral"}
+                    >
+                      {liveProcessMillFeedstock.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveProcessMillFeedstock.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Sensor &amp; EW Refit Pod Comparison</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSensorEwRefit.quoteTopPodCommand)}>
+                      Quote Top Pod
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSensorEwRefit.checkBayCommand)}>
+                      Inspect Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSensorEwRefit.checkVendorsCommand)}>
+                      Buyback Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="sensor and ew refit pod comparison advisor">
+                  <div class="order-card-head">
+                    <strong>Sensor &amp; EW Pods</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveSensorEwRefit.status === "stowed_pods_liquidate" ? "ok" : "warn"}
+                    >
+                      {liveSensorEwRefit.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSensorEwRefit.advisoryNote}</p>
                 </div>
               </section>
             {/if}

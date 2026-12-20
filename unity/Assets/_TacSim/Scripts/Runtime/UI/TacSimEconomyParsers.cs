@@ -21783,6 +21783,355 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave PY: Multi-Port Refinery & Process Mill Feedstock Arbitrage + Sensor & EW Refit Pod Comparison Advisor ──
+
+        private readonly struct ProcessMillFeedstockSpec
+        {
+            public readonly string Id;
+            public readonly string PortId;
+            public readonly string PortName;
+            public readonly string OrgName;
+            public readonly string FeedstockSlug;
+            public readonly string OutputSummary;
+            public readonly long AuthoredBidMinor;
+            public readonly int IntakeCap;
+            public readonly int RefreshPerIcDay;
+            public readonly long CheapestSourceAskMinor;
+
+            public ProcessMillFeedstockSpec(
+                string id, string portId, string portName, string orgName, string feedstockSlug,
+                string outputSummary, long authoredBidMinor, int intakeCap, int refreshPerIcDay, long cheapestSourceAskMinor)
+            {
+                Id = id;
+                PortId = portId;
+                PortName = portName;
+                OrgName = orgName;
+                FeedstockSlug = feedstockSlug;
+                OutputSummary = outputSummary;
+                AuthoredBidMinor = authoredBidMinor;
+                IntakeCap = intakeCap;
+                RefreshPerIcDay = refreshPerIcDay;
+                CheapestSourceAskMinor = cheapestSourceAskMinor;
+            }
+        }
+
+        private static readonly ProcessMillFeedstockSpec[] WavePYProcessMills =
+        {
+            new ProcessMillFeedstockSpec("stickney_strategic", "stickney", "Stickney Yards", "Stickney Yards", "strategic_ore", "Yard heavy refit & parts mill (+100cr vs Ceres)", 70000L, 12, 2, 60000L),
+            new ProcessMillFeedstockSpec("luna_strategic", "luna", "Aitken Highport", "Crisium Instruments", "strategic_ore", "1 strategic_ore + 2 metals -> 2 instrument_boards", 65000L, 12, 2, 60000L),
+            new ProcessMillFeedstockSpec("stickney_metals", "stickney", "Stickney Yards", "Kasei Metals", "metals", "5 metals -> 4 structural_alloys refinery (40t/d)", 28000L, 4000, 40, 20000L),
+            new ProcessMillFeedstockSpec("luna_metals", "luna", "Aitken Highport", "Crisium Instruments", "metals", "Co-feeds instrument_boards process mill (8t/d)", 26000L, 40, 8, 20000L),
+            new ProcessMillFeedstockSpec("stickney_volatiles", "stickney", "Stickney Yards", "Kasei Metals", "volatiles", "Mars refinery volatiles sink (9,600t cap)", 20000L, 9600, 40, 10000L),
+            new ProcessMillFeedstockSpec("luna_carbon_feedstock", "luna", "Aitken Highport", "Lunar Habitat Board", "carbon_feedstock", "5 volatiles + 1 carbon_feedstock -> 1,000 provisions", 38000L, 300, 1, 25000L),
+            new ProcessMillFeedstockSpec("titan_carbon_ore", "titan", "Ligeia Terminal", "Titan Concession", "carbon_ore", "5 carbon_ore -> 4 carbon_feedstock mill (+5cr vs Ceres)", 5500L, 120, 20, 5000L)
+        };
+
+        public static ProcessMillFeedstockPlan BuildProcessMillFeedstockAdvisor(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            var stowed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && q > 0)
+                        stowed[s] = stowed.TryGetValue(s, out int prev) ? prev + q : q;
+                }
+            }
+            if (trade?.PortLockerItems != null)
+            {
+                for (int i = 0; i < trade.PortLockerItems.Count; i++)
+                {
+                    var c = trade.PortLockerItems[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && q > 0)
+                        stowed[s] = stowed.TryGetValue(s, out int prev) ? prev + q : q;
+                }
+            }
+
+            long ResolvePortBid(string portId, string goodSlug, long fallbackBid)
+            {
+                var quotes = trade != null ? trade.GetBulletinQuotesForGood(goodSlug) : null;
+                if (quotes != null)
+                {
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var q = quotes[i];
+                        string pid = NormalizeSpreadPortKey(q.PortId, q.PortName);
+                        if (string.Equals(pid, portId, StringComparison.OrdinalIgnoreCase) && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L)
+                            return q.BestBidMinor.Value;
+                    }
+                }
+                return fallbackBid;
+            }
+
+            long ResolveBestAsk(string goodSlug, long fallbackAsk)
+            {
+                long? best = null;
+                if (trade?.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                        string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                        if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                        if (s == goodSlug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
+                    }
+                }
+                var quotes = trade != null ? trade.GetBulletinQuotesForGood(goodSlug) : null;
+                if (quotes != null)
+                {
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var q = quotes[i];
+                        if (q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L && (!best.HasValue || q.BestAskMinor.Value < best.Value))
+                            best = q.BestAskMinor.Value;
+                    }
+                }
+                return best ?? fallbackAsk;
+            }
+
+            var plan = new ProcessMillFeedstockPlan();
+            for (int i = 0; i < WavePYProcessMills.Length; i++)
+            {
+                var m = WavePYProcessMills[i];
+                long effBid = ResolvePortBid(m.PortId, m.FeedstockSlug, m.AuthoredBidMinor);
+                long srcAsk = ResolveBestAsk(m.FeedstockSlug, m.CheapestSourceAskMinor);
+                long spread = effBid - srcAsk;
+                long dailyVal = spread > 0L ? spread * m.RefreshPerIcDay : 0L;
+                int qty = stowed.TryGetValue(m.FeedstockSlug, out int hq) ? hq : 0;
+                bool canPlan = !string.Equals(m.PortId, localPortId, StringComparison.OrdinalIgnoreCase) &&
+                    CorridorVenueWordSet.Contains(m.PortId);
+
+                plan.Rows.Add(new ProcessMillFeedstockRow
+                {
+                    Id = m.Id,
+                    PortId = m.PortId,
+                    PortName = m.PortName,
+                    OrgName = m.OrgName,
+                    FeedstockSlug = m.FeedstockSlug,
+                    OutputSummary = m.OutputSummary,
+                    EffectiveBidMinor = effBid,
+                    SourceAskMinor = srcAsk,
+                    UnitSpreadMinor = spread,
+                    IntakeCap = m.IntakeCap,
+                    RefreshPerIcDay = m.RefreshPerIcDay,
+                    DailySpreadValueMinor = dailyVal,
+                    StowedQty = qty,
+                    StowedRevenueMinor = qty * effBid,
+                    PlanCommand = canPlan ? $"+ship/plan {m.PortId}" : string.Empty
+                });
+            }
+
+            plan.Rows.Sort((a, b) =>
+            {
+                int cmp = b.DailySpreadValueMinor.CompareTo(a.DailySpreadValueMinor);
+                if (cmp != 0) return cmp;
+                cmp = b.UnitSpreadMinor.CompareTo(a.UnitSpreadMinor);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.Id, b.Id);
+            });
+
+            var top = plan.Rows[0];
+            ProcessMillFeedstockRow matched = null;
+            for (int i = 0; i < plan.Rows.Count; i++)
+            {
+                var r = plan.Rows[i];
+                if (r.StowedQty <= 0) continue;
+                if (matched == null || r.StowedRevenueMinor > matched.StowedRevenueMinor ||
+                    (r.StowedRevenueMinor == matched.StowedRevenueMinor && r.EffectiveBidMinor > matched.EffectiveBidMinor))
+                {
+                    matched = r;
+                }
+            }
+
+            var target = matched ?? top;
+            plan.TopArbitrageRow = top;
+            plan.MatchedStowedRow = matched;
+            plan.PlanBestMillCommand = target.PlanCommand;
+            plan.CheckDepthCommand = $"+market/depth tacsim:{target.FeedstockSlug}";
+
+            if (matched != null)
+            {
+                plan.Status = "stowed_mill_match";
+                plan.StatusLabel = $"Stowed Mill Match ({FormatMinorCreditsCompact(matched.StowedRevenueMinor)})";
+                plan.AdvisoryNote = $"Your {matched.StowedQty}t {matched.FeedstockSlug} fetches {FormatMinorCreditsCompact(matched.EffectiveBidMinor)}/t ({FormatMinorCreditsCompact(matched.StowedRevenueMinor)} total) at {matched.OrgName} ({matched.PortName}: {matched.OutputSummary}).";
+            }
+            else
+            {
+                plan.Status = "mill_arbitrage_open";
+                plan.StatusLabel = $"Top Mill +{FormatMinorCreditsCompact(Math.Max(0L, top.UnitSpreadMinor))}/t";
+                plan.AdvisoryNote = $"Top outer-port mill spread: {top.FeedstockSlug} to {top.OrgName} ({top.PortName}) @ {FormatMinorCreditsCompact(top.EffectiveBidMinor)}/t (+{FormatMinorCreditsCompact(Math.Max(0L, top.UnitSpreadMinor))}/t, {top.RefreshPerIcDay}t/d intake). Stickney also pays 700cr/t for strategic_ore (+100cr vs Ceres).";
+            }
+
+            return plan;
+        }
+
+        private readonly struct SensorEwPodSpec
+        {
+            public readonly string PartId;
+            public readonly string ShortId;
+            public readonly string Label;
+            public readonly string WorksRecipeId;
+            public readonly int BatchOutputUnits;
+            public readonly int WorkUnits;
+            public readonly int StrategicOreQty;
+            public readonly int BoardsQty;
+            public readonly int PartsQty;
+            public readonly long RefMinor;
+            public readonly long VendorBuybackMinor;
+            public readonly int MassKg;
+            public readonly int VolumeL;
+            public readonly string TacticalSummary;
+
+            public SensorEwPodSpec(
+                string partId, string shortId, string label, string worksRecipeId,
+                int batchOutputUnits, int workUnits, int strategicOreQty, int boardsQty, int partsQty,
+                long refMinor, long vendorBuybackMinor, int massKg, int volumeL, string tacticalSummary)
+            {
+                PartId = partId;
+                ShortId = shortId;
+                Label = label;
+                WorksRecipeId = worksRecipeId;
+                BatchOutputUnits = batchOutputUnits;
+                WorkUnits = workUnits;
+                StrategicOreQty = strategicOreQty;
+                BoardsQty = boardsQty;
+                PartsQty = partsQty;
+                RefMinor = refMinor;
+                VendorBuybackMinor = vendorBuybackMinor;
+                MassKg = massKg;
+                VolumeL = volumeL;
+                TacticalSummary = tacticalSummary;
+            }
+        }
+
+        private static readonly SensorEwPodSpec[] WavePYSensorEwPods =
+        {
+            new SensorEwPodSpec("tacsim.part.sensor.visual_mk1", "visual_mk1", "Mk1 Visual Sight", "sight_visual", 10, 60, 2, 1, 3, 900000L, 540000L, 90, 180, "600m range, 40 atten, 3s classify; 500‰ heavy woods sig"),
+            new SensorEwPodSpec("tacsim.part.sensor.thermal_mk1", "thermal_mk1", "Mk1 Thermal Sight", "sight_thermal", 10, 120, 3, 2, 3, 1800000L, 1080000L, 130, 260, "450m range, 30 atten, 5s classify; 880‰ heavy woods (sees through foliage)"),
+            new SensorEwPodSpec("tacsim.part.sensor.ecm_mk1", "ecm_mk1", "Mk1 ECM Jamming Pod", "pod_ecm", 10, 120, 3, 2, 2, 2400000L, 1440000L, 160, 320, "60m bubble, -25 atten, 150‰ sig clamp (540m visual cut to 81m)"),
+            new SensorEwPodSpec("tacsim.part.sensor.eccm_mk1", "eccm_mk1", "Mk1 ECCM Filter Pod", "pod_eccm", 10, 120, 3, 2, 2, 2000000L, 1200000L, 120, 240, "+25 atten recovery (negates 1 ECM pod), +75‰ sig recovery (81m -> 121m)")
+        };
+
+        public static SensorEwRefitPlan BuildSensorEwRefitAdvisor(TacSimTradeAndShipState trade)
+        {
+            var stowed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && q > 0)
+                        stowed[s] = stowed.TryGetValue(s, out int prev) ? prev + q : q;
+                }
+            }
+            if (trade?.PortLockerItems != null)
+            {
+                for (int i = 0; i < trade.PortLockerItems.Count; i++)
+                {
+                    var c = trade.PortLockerItems[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && q > 0)
+                        stowed[s] = stowed.TryGetValue(s, out int prev) ? prev + q : q;
+                }
+            }
+
+            long ResolveInputAsk(string slug, long fallback)
+            {
+                long? best = null;
+                if (trade?.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                        string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                        if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                        if (s == slug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
+                    }
+                }
+                return best ?? fallback;
+            }
+
+            long stratAsk = ResolveInputAsk("strategic_ore", 60000L);
+            long boardsAsk = ResolveInputAsk("instrument_boards", 90000L);
+            long partsAsk = ResolveInputAsk("industrial_parts", 40000L);
+
+            var plan = new SensorEwRefitPlan();
+            int totalStowed = 0;
+            long stowedValue = 0L;
+
+            for (int i = 0; i < WavePYSensorEwPods.Length; i++)
+            {
+                var p = WavePYSensorEwPods[i];
+                long batchBom = p.StrategicOreQty * stratAsk + p.BoardsQty * boardsAsk + p.PartsQty * partsAsk;
+                long unitBom = (batchBom + p.BatchOutputUnits - 1L) / p.BatchOutputUnits;
+                long margin = p.VendorBuybackMinor * p.BatchOutputUnits - batchBom;
+                int qty = stowed.TryGetValue(p.PartId, out int hq) ? hq : 0;
+                totalStowed += qty;
+                stowedValue += qty * p.VendorBuybackMinor;
+
+                plan.Rows.Add(new SensorEwPodRow
+                {
+                    PartId = p.PartId,
+                    ShortId = p.ShortId,
+                    Label = p.Label,
+                    WorksRecipeId = p.WorksRecipeId,
+                    BatchOutputUnits = p.BatchOutputUnits,
+                    WorkUnits = p.WorkUnits,
+                    BatchBomMinor = batchBom,
+                    UnitCraftBomMinor = unitBom,
+                    RefMinor = p.RefMinor,
+                    VendorBuybackMinor = p.VendorBuybackMinor,
+                    BatchBuybackMarginMinor = margin,
+                    MassKg = p.MassKg,
+                    VolumeL = p.VolumeL,
+                    StowedQty = qty,
+                    TacticalSummary = p.TacticalSummary
+                });
+            }
+
+            var sorted = new List<SensorEwPodRow>(plan.Rows);
+            sorted.Sort((a, b) =>
+            {
+                int cmp = b.BatchBuybackMarginMinor.CompareTo(a.BatchBuybackMarginMinor);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.ShortId, b.ShortId);
+            });
+            var topPod = sorted[0];
+
+            plan.TopCraftPod = topPod;
+            plan.TotalStowedPods = totalStowed;
+            plan.StowedBuybackValueMinor = stowedValue;
+            plan.QuoteTopPodCommand = $"+works/quote {topPod.WorksRecipeId}";
+
+            if (totalStowed > 0)
+            {
+                plan.Status = "stowed_pods_liquidate";
+                plan.StatusLabel = $"{totalStowed} Pod(s) Stowed ({FormatMinorCreditsCompact(stowedValue)})";
+                plan.AdvisoryNote = $"You hold {totalStowed} sensor/EW pod(s) worth {FormatMinorCreditsCompact(stowedValue)} at 60% vendor buyback (Occator/Stickney Yards accept 1/IC day, cap 4 per part) or fit via +bay ship.";
+            }
+            else
+            {
+                plan.Status = "works_pod_margin";
+                plan.StatusLabel = $"{topPod.Label}: {FormatMinorCreditsCompact(topPod.UnitCraftBomMinor)}/Pod BOM";
+                plan.AdvisoryNote = $"Works batch {topPod.WorksRecipeId} yields 10x {topPod.Label} for {FormatMinorCreditsCompact(topPod.BatchBomMinor)} BOM ({FormatMinorCreditsCompact(topPod.UnitCraftBomMinor)}/pod vs {FormatMinorCreditsCompact(topPod.VendorBuybackMinor)} vendor buyback, {FormatMinorCreditsCompact(topPod.RefMinor)} ref). ECM cuts visual 540m -> 81m; ECCM restores 121m.";
+            }
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -24986,5 +25335,73 @@ namespace TacSim.UI
         public string CheckCoopCommand = "+coop";
         public string CheckOrdersCommand = "+ship/orders";
         public string PlanCeresCommand = string.Empty;
+    }
+
+    // Wave PY: Multi-Port Refinery & Process Mill Feedstock Arbitrage + Sensor & EW Refit Pod Comparison Advisor DTOs
+
+    public sealed class ProcessMillFeedstockRow
+    {
+        public string Id = string.Empty;
+        public string PortId = string.Empty;
+        public string PortName = string.Empty;
+        public string OrgName = string.Empty;
+        public string FeedstockSlug = string.Empty;
+        public string OutputSummary = string.Empty;
+        public long EffectiveBidMinor;
+        public long SourceAskMinor;
+        public long UnitSpreadMinor;
+        public int IntakeCap;
+        public int RefreshPerIcDay;
+        public long DailySpreadValueMinor;
+        public int StowedQty;
+        public long StowedRevenueMinor;
+        public string PlanCommand = string.Empty;
+    }
+
+    public sealed class ProcessMillFeedstockPlan
+    {
+        public List<ProcessMillFeedstockRow> Rows { get; } = new List<ProcessMillFeedstockRow>();
+        public ProcessMillFeedstockRow TopArbitrageRow;
+        public ProcessMillFeedstockRow MatchedStowedRow;
+        public string Status = "mill_arbitrage_open";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string PlanBestMillCommand = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckDepthCommand = "+market/depth tacsim:volatiles";
+    }
+
+    public sealed class SensorEwPodRow
+    {
+        public string PartId = string.Empty;
+        public string ShortId = string.Empty;
+        public string Label = string.Empty;
+        public string WorksRecipeId = string.Empty;
+        public int BatchOutputUnits;
+        public int WorkUnits;
+        public long BatchBomMinor;
+        public long UnitCraftBomMinor;
+        public long RefMinor;
+        public long VendorBuybackMinor;
+        public long BatchBuybackMarginMinor;
+        public int MassKg;
+        public int VolumeL;
+        public int StowedQty;
+        public string TacticalSummary = string.Empty;
+    }
+
+    public sealed class SensorEwRefitPlan
+    {
+        public List<SensorEwPodRow> Rows { get; } = new List<SensorEwPodRow>();
+        public SensorEwPodRow TopCraftPod;
+        public int TotalStowedPods;
+        public long StowedBuybackValueMinor;
+        public int VendorDailyBuybackCapPerPod = 4;
+        public string Status = "works_pod_margin";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string QuoteTopPodCommand = "+works/quote pod_ecm";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckVendorsCommand = "+market/vendors";
     }
 }
