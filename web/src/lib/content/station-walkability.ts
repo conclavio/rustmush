@@ -1113,3 +1113,425 @@ export function addEmergencyBulkheadEscape(
     toEgressId: bestEgressId,
   };
 }
+
+export interface StationArticulationPoint {
+  roomId: string;
+  name: string;
+  floorIndex: number;
+  isolatedCount: number;
+  isolatedRoomIds: string[];
+  safeSideCount: number;
+}
+
+export interface StationBridgeCorridor {
+  exitId: string;
+  fromRoomId: string;
+  toRoomId: string;
+  isolatedCount: number;
+  isolatedRoomIds: string[];
+}
+
+export interface StationBypassRecommendation {
+  fromRoomId: string;
+  toRoomId: string;
+  targetChokeId: string;
+  isolatedCount: number;
+  sameDeck: boolean;
+  distanceM: number;
+}
+
+export interface StationStructuralResilienceReport {
+  egressRoomIds: string[];
+  publicRoomCount: number;
+  reachablePublicCount: number;
+  singleEgressRisk: boolean;
+  articulationPoints: StationArticulationPoint[];
+  bridgeCorridors: StationBridgeCorridor[];
+  vulnerableRoomIds: string[];
+  redundantRoomCount: number;
+  redundancyPct: number;
+  resilienceScore: number;
+  resilienceGrade: StationEvacuationGrade;
+  recommendedBypass: StationBypassRecommendation | null;
+}
+
+function pickBestBypassCandidate(
+  isolatedIds: readonly string[],
+  safeIds: readonly string[],
+  targetChokeId: string,
+  publicRoomMap: Map<string, StationRoomNode>,
+  adj: Map<string, Set<string>>,
+  skipExistingEdge: boolean,
+): StationBypassRecommendation | null {
+  let bestU = "";
+  let bestW = "";
+  let bestSameDeck = false;
+  let bestDistM = Number.POSITIVE_INFINITY;
+
+  for (const u of isolatedIds) {
+    const ru = publicRoomMap.get(u);
+    if (!ru) continue;
+    const ux = (ru.rect[0] + ru.rect[2]) / 2;
+    const uy = (ru.rect[1] + ru.rect[3]) / 2;
+    const adjU = adj.get(u);
+    for (const w of safeIds) {
+      if (u === w) continue;
+      if (skipExistingEdge && adjU && adjU.has(w)) continue;
+      const rw = publicRoomMap.get(w);
+      if (!rw) continue;
+      const sameDeck = ru.floorIndex === rw.floorIndex;
+      const wx = (rw.rect[0] + rw.rect[2]) / 2;
+      const wy = (rw.rect[1] + rw.rect[3]) / 2;
+      const distM = roundAwayFromZeroWalk(Math.hypot(wx - ux, wy - uy) * 10) / 10;
+      const better =
+        !bestU ||
+        (sameDeck && !bestSameDeck) ||
+        (sameDeck === bestSameDeck &&
+          (distM < bestDistM - 1e-6 ||
+            (Math.abs(distM - bestDistM) <= 1e-6 &&
+              (compareOrdinalWalk(u, bestU) < 0 ||
+                (u === bestU && compareOrdinalWalk(w, bestW) < 0)))));
+      if (better) {
+        bestU = u;
+        bestW = w;
+        bestSameDeck = sameDeck;
+        bestDistM = distM;
+      }
+    }
+  }
+
+  if (!bestU || !bestW) return null;
+  return {
+    fromRoomId: bestU,
+    toRoomId: bestW,
+    targetChokeId,
+    isolatedCount: isolatedIds.length,
+    sameDeck: bestSameDeck,
+    distanceM: bestDistM,
+  };
+}
+
+/**
+ * Structural 2-connectivity fault-tolerance auditor: simulates sealing every public
+ * room bulkhead (articulation points / cut-vertices) and every single-passage corridor
+ * (bridge cut-edges) to measure how many rooms lose access to egress, plus computes
+ * the optimal redundant bypass corridor to eliminate the highest-impact single point of failure.
+ */
+export function analyzeStationStructuralResilience(
+  blueprint: StationBlueprint | null,
+): StationStructuralResilienceReport {
+  const empty: StationStructuralResilienceReport = {
+    egressRoomIds: [],
+    publicRoomCount: 0,
+    reachablePublicCount: 0,
+    singleEgressRisk: false,
+    articulationPoints: [],
+    bridgeCorridors: [],
+    vulnerableRoomIds: [],
+    redundantRoomCount: 0,
+    redundancyPct: 100,
+    resilienceScore: 100,
+    resilienceGrade: "A",
+    recommendedBypass: null,
+  };
+  if (!blueprint || blueprint.rooms.length === 0) return empty;
+
+  const allRoomSet = new Set<string>();
+  const publicRooms: StationRoomNode[] = [];
+  const publicRoomMap = new Map<string, StationRoomNode>();
+  for (const r of blueprint.rooms) {
+    allRoomSet.add(r.id);
+    if (r.access !== "restricted") {
+      publicRooms.push(r);
+      publicRoomMap.set(r.id, r);
+    }
+  }
+  if (publicRooms.length === 0) return empty;
+  publicRooms.sort((a, b) => compareOrdinalWalk(a.id, b.id));
+  const publicRoomSet = new Set<string>(publicRooms.map((r) => r.id));
+
+  const egressRoomIds = publicRooms
+    .filter((r) => isEgressRoom(r))
+    .map((r) => r.id);
+  if (egressRoomIds.length === 0) {
+    const defStart = resolveDefaultStartRoom(blueprint);
+    if (defStart && publicRoomSet.has(defStart)) {
+      egressRoomIds.push(defStart);
+    } else {
+      egressRoomIds.push(publicRooms[0]!.id);
+    }
+  }
+  const egressSet = new Set<string>(egressRoomIds);
+  const singleEgressRisk = publicRooms.length > 1 && egressRoomIds.length <= 1;
+
+  const adj = new Map<string, Set<string>>();
+  for (const r of publicRooms) adj.set(r.id, new Set<string>());
+
+  const edgeMap = new Map<string, { a: string; b: string; exitId: string; count: number }>();
+  for (const ex of blueprint.exits) {
+    if (ex.lock && ex.lock.trim().length > 0) continue;
+    const f = normalizeRoomRef(ex.from, allRoomSet, blueprint.packId);
+    const t = normalizeRoomRef(ex.to, allRoomSet, blueprint.packId);
+    if (!f || !t || f === t || !publicRoomSet.has(f) || !publicRoomSet.has(t)) continue;
+    const a = compareOrdinalWalk(f, t) < 0 ? f : t;
+    const b = compareOrdinalWalk(f, t) < 0 ? t : f;
+    const key = `${a}|${b}`;
+    const prev = edgeMap.get(key);
+    if (prev) {
+      prev.count += 1;
+    } else {
+      edgeMap.set(key, { a, b, exitId: ex.id, count: 1 });
+    }
+    adj.get(a)!.add(b);
+    adj.get(b)!.add(a);
+  }
+
+  const bfsReachable = (
+    seeds: readonly string[],
+    skipRoomId: string,
+    skipEdgeKey: string,
+  ): Set<string> => {
+    const visited = new Set<string>();
+    const q: string[] = [];
+    for (const s of seeds) {
+      if (s === skipRoomId || !publicRoomSet.has(s) || visited.has(s)) continue;
+      visited.add(s);
+      q.push(s);
+    }
+    let head = 0;
+    while (head < q.length) {
+      const cur = q[head++]!;
+      const nbrs = adj.get(cur);
+      if (!nbrs) continue;
+      for (const nxt of nbrs) {
+        if (nxt === skipRoomId || visited.has(nxt)) continue;
+        if (skipEdgeKey) {
+          const ea = compareOrdinalWalk(cur, nxt) < 0 ? cur : nxt;
+          const eb = compareOrdinalWalk(cur, nxt) < 0 ? nxt : cur;
+          if (`${ea}|${eb}` === skipEdgeKey) continue;
+        }
+        visited.add(nxt);
+        q.push(nxt);
+      }
+    }
+    return visited;
+  };
+
+  const baselineReachable = bfsReachable(egressRoomIds, "", "");
+  const baselineList = publicRooms
+    .map((r) => r.id)
+    .filter((id) => baselineReachable.has(id));
+
+  const articulationPoints: StationArticulationPoint[] = [];
+  for (const rid of baselineList) {
+    if (egressRoomIds.length <= 1 && egressSet.has(rid)) continue;
+    const seeds = egressRoomIds.filter((e) => e !== rid);
+    const reached = bfsReachable(seeds, rid, "");
+    const isolatedRoomIds = baselineList.filter((u) => u !== rid && !reached.has(u));
+    if (isolatedRoomIds.length > 0) {
+      const rm = publicRoomMap.get(rid)!;
+      articulationPoints.push({
+        roomId: rid,
+        name: rm.name,
+        floorIndex: rm.floorIndex,
+        isolatedCount: isolatedRoomIds.length,
+        isolatedRoomIds,
+        safeSideCount: reached.size,
+      });
+    }
+  }
+  articulationPoints.sort(
+    (a, b) => b.isolatedCount - a.isolatedCount || compareOrdinalWalk(a.roomId, b.roomId),
+  );
+
+  const uniqueEdges = [...edgeMap.values()].sort(
+    (x, y) =>
+      compareOrdinalWalk(x.exitId, y.exitId) ||
+      compareOrdinalWalk(x.a, y.a) ||
+      compareOrdinalWalk(x.b, y.b),
+  );
+  const bridgeCorridors: StationBridgeCorridor[] = [];
+  for (const edge of uniqueEdges) {
+    if (edge.count > 1) continue;
+    if (!baselineReachable.has(edge.a) || !baselineReachable.has(edge.b)) continue;
+    const edgeKey = `${edge.a}|${edge.b}`;
+    const reached = bfsReachable(egressRoomIds, "", edgeKey);
+    const isolatedRoomIds = baselineList.filter((u) => !reached.has(u));
+    if (isolatedRoomIds.length > 0) {
+      bridgeCorridors.push({
+        exitId: edge.exitId,
+        fromRoomId: edge.a,
+        toRoomId: edge.b,
+        isolatedCount: isolatedRoomIds.length,
+        isolatedRoomIds,
+      });
+    }
+  }
+  bridgeCorridors.sort(
+    (a, b) => b.isolatedCount - a.isolatedCount || compareOrdinalWalk(a.exitId, b.exitId),
+  );
+
+  const vulnerableSet = new Set<string>();
+  for (const ap of articulationPoints) {
+    for (const id of ap.isolatedRoomIds) vulnerableSet.add(id);
+  }
+  for (const br of bridgeCorridors) {
+    for (const id of br.isolatedRoomIds) vulnerableSet.add(id);
+  }
+  const vulnerableRoomIds = [...vulnerableSet].sort(compareOrdinalWalk);
+
+  const nonEgressReachableCount = baselineList.filter((id) => !egressSet.has(id)).length;
+  const redundantRoomCount = baselineList.filter(
+    (id) => !egressSet.has(id) && !vulnerableSet.has(id),
+  ).length;
+  const redundancyPct =
+    nonEgressReachableCount > 0
+      ? roundAwayFromZeroWalk((redundantRoomCount / nonEgressReachableCount) * 1000) / 10
+      : 100;
+
+  let recommendedBypass: StationBypassRecommendation | null = null;
+  if (articulationPoints.length > 0) {
+    const ap = articulationPoints[0]!;
+    const isoSet = new Set(ap.isolatedRoomIds);
+    const safeIds = baselineList.filter((id) => id !== ap.roomId && !isoSet.has(id));
+    recommendedBypass = pickBestBypassCandidate(
+      ap.isolatedRoomIds,
+      safeIds,
+      ap.roomId,
+      publicRoomMap,
+      adj,
+      true,
+    );
+  }
+  if (!recommendedBypass && bridgeCorridors.length > 0) {
+    const br = bridgeCorridors[0]!;
+    const isoSet = new Set(br.isolatedRoomIds);
+    const safeIds = baselineList.filter((id) => !isoSet.has(id));
+    recommendedBypass =
+      pickBestBypassCandidate(br.isolatedRoomIds, safeIds, br.exitId, publicRoomMap, adj, true) ??
+      pickBestBypassCandidate(br.isolatedRoomIds, safeIds, br.exitId, publicRoomMap, adj, false);
+  }
+
+  const penalty =
+    Math.min(40, articulationPoints.length * 14) +
+    Math.min(30, bridgeCorridors.length * 8) +
+    (singleEgressRisk ? 10 : 0);
+  const resilienceScore = Math.max(0, Math.min(100, 100 - penalty));
+  const resilienceGrade: StationEvacuationGrade =
+    resilienceScore >= 90
+      ? "A"
+      : resilienceScore >= 75
+        ? "B"
+        : resilienceScore >= 60
+          ? "C"
+          : resilienceScore >= 40
+            ? "D"
+            : "F";
+
+  return {
+    egressRoomIds,
+    publicRoomCount: publicRooms.length,
+    reachablePublicCount: baselineList.length,
+    singleEgressRisk,
+    articulationPoints,
+    bridgeCorridors,
+    vulnerableRoomIds,
+    redundantRoomCount,
+    redundancyPct,
+    resilienceScore,
+    resilienceGrade,
+    recommendedBypass,
+  };
+}
+
+/**
+ * 1-click structural resilience fix: wires a bidirectional service bypass corridor
+ * around the worst articulation choke room (or bridge corridor) to establish 2-connected
+ * bulkhead fault tolerance.
+ */
+export function linkRedundantBypassCorridor(
+  doc: JsonValue,
+  targetChokeRoomId?: string,
+): {
+  doc: JsonValue;
+  exitId: string;
+  fromRoomId: string;
+  toRoomId: string;
+  bypassedChokeId: string;
+} {
+  const bp = extractStationBlueprint(doc);
+  if (!bp) {
+    return { doc, exitId: "", fromRoomId: "", toRoomId: "", bypassedChokeId: "" };
+  }
+  const rep = analyzeStationStructuralResilience(bp);
+  let rec = rep.recommendedBypass;
+
+  if (targetChokeRoomId && targetChokeRoomId.trim()) {
+    const ap = rep.articulationPoints.find((p) => p.roomId === targetChokeRoomId.trim());
+    if (ap) {
+      const publicRoomMap = new Map<string, StationRoomNode>();
+      const allRoomSet = new Set<string>();
+      for (const r of bp.rooms) {
+        allRoomSet.add(r.id);
+        if (r.access !== "restricted") publicRoomMap.set(r.id, r);
+      }
+      const adj = new Map<string, Set<string>>();
+      for (const id of publicRoomMap.keys()) adj.set(id, new Set<string>());
+      for (const ex of bp.exits) {
+        if (ex.lock && ex.lock.trim().length > 0) continue;
+        const f = normalizeRoomRef(ex.from, allRoomSet, bp.packId);
+        const t = normalizeRoomRef(ex.to, allRoomSet, bp.packId);
+        if (!f || !t || f === t || !publicRoomMap.has(f) || !publicRoomMap.has(t)) continue;
+        adj.get(f)!.add(t);
+        adj.get(t)!.add(f);
+      }
+      const isoSet = new Set(ap.isolatedRoomIds);
+      const safeVisited = new Set<string>();
+      const sq: string[] = [];
+      for (const eid of rep.egressRoomIds) {
+        if (eid === ap.roomId || !publicRoomMap.has(eid) || safeVisited.has(eid)) continue;
+        safeVisited.add(eid);
+        sq.push(eid);
+      }
+      for (let h = 0; h < sq.length; h++) {
+        const cur = sq[h]!;
+        for (const nxt of adj.get(cur) ?? []) {
+          if (nxt === ap.roomId || safeVisited.has(nxt)) continue;
+          safeVisited.add(nxt);
+          sq.push(nxt);
+        }
+      }
+      const safeIds = [...safeVisited]
+        .filter((id) => !isoSet.has(id))
+        .sort(compareOrdinalWalk);
+      const specific = pickBestBypassCandidate(
+        ap.isolatedRoomIds,
+        safeIds,
+        ap.roomId,
+        publicRoomMap,
+        adj,
+        true,
+      );
+      if (specific) rec = specific;
+    }
+  }
+
+  if (!rec) {
+    return { doc, exitId: "", fromRoomId: "", toRoomId: "", bypassedChokeId: "" };
+  }
+
+  const res = addStationExit(doc, {
+    from: rec.fromRoomId,
+    to: rec.toRoomId,
+    forwardName: "bypass corridor;bypass;service",
+    reverseName: "bypass corridor;bypass;back",
+    mode: "door",
+  });
+  return {
+    doc: res.doc,
+    exitId: res.exitId,
+    fromRoomId: rec.fromRoomId,
+    toRoomId: rec.toRoomId,
+    bypassedChokeId: rec.targetChokeId,
+  };
+}

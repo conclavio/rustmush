@@ -3381,6 +3381,132 @@ namespace TacSim.Tests
                 Assert.AreEqual(expR.Int("maxCallDepth", -1), cgRec.MaxCallDepth);
                 Assert.AreEqual(expR.Int("qualityScore", -1), cgRec.QualityScore);
             }
+
+            // Station Structural Resilience (Articulation Chokes, Bridge Corridors & 1-Click Bypass Linker, engine #64)
+            {
+                var srSec = fx["stationStructuralResilienceAndBypass"];
+                var spineDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""neighborhood.resilience_test"", ""version"": 1, ""kind"": ""neighborhood"" },
+                    ""entries"": {
+                        ""structure.hub"": {
+                            ""kind"": ""structure"",
+                            ""def"": {
+                                ""name"": ""Spine Hub"",
+                                ""floors"": [
+                                    { ""index"": 0, ""name"": ""Dock Deck"", ""z_offset_m"": 0, ""height_m"": 4.5 },
+                                    { ""index"": 1, ""name"": ""Ops Deck"", ""z_offset_m"": 4.5, ""height_m"": 4.5 }
+                                ]
+                            }
+                        },
+                        ""room.airlock"": { ""kind"": ""room"", ""def"": { ""name"": ""Docking Airlock"", ""kind"": ""indoor"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[0, 0], [10, 10]] } } },
+                        ""room.concourse"": { ""kind"": ""room"", ""def"": { ""name"": ""Central Concourse"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[20, 0], [30, 10]] } } },
+                        ""room.market"": { ""kind"": ""room"", ""def"": { ""name"": ""Market Hall"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[40, 0], [50, 10]] } } },
+                        ""room.clinic"": { ""kind"": ""room"", ""def"": { ""name"": ""Med Bay"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[40, 20], [50, 30]] } } },
+                        ""room.reactor"": { ""kind"": ""room"", ""def"": { ""name"": ""Reactor Bay"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[60, 0], [70, 10]] } } },
+                        ""room.ops"": { ""kind"": ""room"", ""def"": { ""name"": ""Operations Deck"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[20, 0], [30, 10]] } } },
+                        ""exit.e1"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.airlock"", ""to"": ""room.concourse"", ""names"": [""east"", ""west""], ""portal"": { ""mode"": ""door"" } } },
+                        ""exit.e2"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.concourse"", ""to"": ""room.market"", ""names"": [""east"", ""west""], ""portal"": { ""mode"": ""door"" } } },
+                        ""exit.e3"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.market"", ""to"": ""room.clinic"", ""names"": [""north"", ""south""], ""portal"": { ""mode"": ""door"" } } },
+                        ""exit.e4"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.market"", ""to"": ""room.reactor"", ""names"": [""east"", ""west""], ""portal"": { ""mode"": ""door"" } } },
+                        ""exit.e5"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.concourse"", ""to"": ""room.ops"", ""names"": [""up"", ""down""], ""portal"": { ""mode"": ""stair"" } } }
+                    }
+                }");
+
+                var srBefore = TacSimStationWalkabilityModel.AnalyzeStructuralResilience(TacSimStationLayoutModel.ParseBlueprint(spineDoc));
+                var expB = srSec["beforeBypass"];
+                Assert.AreEqual(expB.Int("publicRoomCount", -1), srBefore.PublicRoomCount);
+                Assert.AreEqual(expB.Int("reachablePublicCount", -1), srBefore.ReachablePublicCount);
+                Assert.AreEqual(expB.Bool("singleEgressRisk", false), srBefore.SingleEgressRisk);
+                var expApIds = expB["articulationRoomIds"].AsArray();
+                Assert.AreEqual(expApIds.Count, srBefore.ArticulationPoints.Count);
+                for (int i = 0; i < expApIds.Count; i++)
+                {
+                    Assert.AreEqual(expApIds[i].AsString(""), srBefore.ArticulationPoints[i].RoomId);
+                    Assert.AreEqual(expB["articulationIsolatedCounts"].AsArray()[i].AsInt(-1), srBefore.ArticulationPoints[i].IsolatedCount);
+                }
+                var expBrIds = expB["bridgeExitIds"].AsArray();
+                Assert.AreEqual(expBrIds.Count, srBefore.BridgeCorridors.Count);
+                for (int i = 0; i < expBrIds.Count; i++)
+                    Assert.AreEqual(expBrIds[i].AsString(""), srBefore.BridgeCorridors[i].ExitId);
+                Assert.AreEqual(expB.Int("vulnerableRoomCount", -1), srBefore.VulnerableRoomIds.Count);
+                Assert.AreEqual(expB.Int("redundantRoomCount", -1), srBefore.RedundantRoomCount);
+                Assert.AreEqual(expB.Double("redundancyPct", -1), srBefore.RedundancyPct, 0.01);
+                Assert.AreEqual(expB.Int("resilienceScore", -1), srBefore.ResilienceScore);
+                Assert.AreEqual(expB.Str("resilienceGrade", ""), srBefore.ResilienceGrade);
+                Assert.IsNotNull(srBefore.RecommendedBypass);
+                Assert.AreEqual(expB.Str("recFromRoomId", ""), srBefore.RecommendedBypass.FromRoomId);
+                Assert.AreEqual(expB.Str("recToRoomId", ""), srBefore.RecommendedBypass.ToRoomId);
+                Assert.AreEqual(expB.Str("recTargetChokeId", ""), srBefore.RecommendedBypass.TargetChokeId);
+                Assert.AreEqual(expB.Bool("recSameDeck", false), srBefore.RecommendedBypass.SameDeck);
+                Assert.AreEqual(expB.Double("recDistanceM", -1), srBefore.RecommendedBypass.DistanceM, 0.01);
+
+                var bp1Doc = TacSimStationWalkabilityModel.LinkRedundantBypassCorridor(
+                    spineDoc, out string bp1Exit, out string bp1From, out string bp1To, out string bp1Choke);
+                Assert.IsFalse(string.IsNullOrEmpty(bp1Exit));
+                Assert.AreEqual(expB.Str("recFromRoomId", ""), bp1From);
+                Assert.AreEqual(expB.Str("recToRoomId", ""), bp1To);
+                Assert.AreEqual(expB.Str("recTargetChokeId", ""), bp1Choke);
+
+                var srAfter1 = TacSimStationWalkabilityModel.AnalyzeStructuralResilience(TacSimStationLayoutModel.ParseBlueprint(bp1Doc));
+                var expA1 = srSec["afterFirstBypass"];
+                var expAp1 = expA1["articulationRoomIds"].AsArray();
+                Assert.AreEqual(expAp1.Count, srAfter1.ArticulationPoints.Count);
+                for (int i = 0; i < expAp1.Count; i++)
+                {
+                    Assert.AreEqual(expAp1[i].AsString(""), srAfter1.ArticulationPoints[i].RoomId);
+                    Assert.AreEqual(expA1["articulationIsolatedCounts"].AsArray()[i].AsInt(-1), srAfter1.ArticulationPoints[i].IsolatedCount);
+                }
+                var expBr1 = expA1["bridgeExitIds"].AsArray();
+                Assert.AreEqual(expBr1.Count, srAfter1.BridgeCorridors.Count);
+                for (int i = 0; i < expBr1.Count; i++)
+                    Assert.AreEqual(expBr1[i].AsString(""), srAfter1.BridgeCorridors[i].ExitId);
+                Assert.AreEqual(expA1.Int("redundantRoomCount", -1), srAfter1.RedundantRoomCount);
+                Assert.AreEqual(expA1.Double("redundancyPct", -1), srAfter1.RedundancyPct, 0.01);
+                Assert.AreEqual(expA1.Int("resilienceScore", -1), srAfter1.ResilienceScore);
+                Assert.AreEqual(expA1.Str("resilienceGrade", ""), srAfter1.ResilienceGrade);
+                Assert.IsNotNull(srAfter1.RecommendedBypass);
+                Assert.AreEqual(expA1.Str("nextRecFromRoomId", ""), srAfter1.RecommendedBypass.FromRoomId);
+                Assert.AreEqual(expA1.Str("nextRecToRoomId", ""), srAfter1.RecommendedBypass.ToRoomId);
+                Assert.AreEqual(expA1.Str("nextRecTargetChokeId", ""), srAfter1.RecommendedBypass.TargetChokeId);
+                Assert.AreEqual(expA1.Double("nextRecDistanceM", -1), srAfter1.RecommendedBypass.DistanceM, 0.01);
+
+                var bp2Doc = TacSimStationWalkabilityModel.LinkRedundantBypassCorridor(
+                    bp1Doc, out string bp2Exit, out _, out _, out _);
+                Assert.IsFalse(string.IsNullOrEmpty(bp2Exit));
+                var srAfter2 = TacSimStationWalkabilityModel.AnalyzeStructuralResilience(TacSimStationLayoutModel.ParseBlueprint(bp2Doc));
+                var expA2 = srSec["afterSecondBypass"];
+                Assert.AreEqual(expA2.Int("articulationCount", -1), srAfter2.ArticulationPoints.Count);
+                Assert.AreEqual(expA2.Int("bridgeCount", -1), srAfter2.BridgeCorridors.Count);
+                Assert.AreEqual(expA2.Int("redundantRoomCount", -1), srAfter2.RedundantRoomCount);
+                Assert.AreEqual(expA2.Double("redundancyPct", -1), srAfter2.RedundancyPct, 0.01);
+                Assert.AreEqual(expA2.Int("resilienceScore", -1), srAfter2.ResilienceScore);
+                Assert.AreEqual(expA2.Str("resilienceGrade", ""), srAfter2.ResilienceGrade);
+
+                var ringDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""neighborhood.ring_hub"", ""version"": 1, ""kind"": ""neighborhood"" },
+                    ""entries"": {
+                        ""structure.ring"": { ""kind"": ""structure"", ""def"": { ""name"": ""Ring"", ""floors"": [{ ""index"": 0, ""name"": ""Main"", ""z_offset_m"": 0, ""height_m"": 4 }] } },
+                        ""room.airlock_a"": { ""kind"": ""room"", ""def"": { ""name"": ""Airlock A"", ""kind"": ""indoor"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""structure.ring"", 0] }, ""footprint"": { ""rect"": [[0, 0], [10, 10]] } } },
+                        ""room.airlock_b"": { ""kind"": ""room"", ""def"": { ""name"": ""Airlock B"", ""kind"": ""indoor"", ""markers"": [""airlock""], ""surface"": { ""floor"": [""structure.ring"", 0] }, ""footprint"": { ""rect"": [[20, 20], [30, 30]] } } },
+                        ""room.hall_n"": { ""kind"": ""room"", ""def"": { ""name"": ""North Hall"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.ring"", 0] }, ""footprint"": { ""rect"": [[20, 0], [30, 10]] } } },
+                        ""room.hall_s"": { ""kind"": ""room"", ""def"": { ""name"": ""South Hall"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.ring"", 0] }, ""footprint"": { ""rect"": [[0, 20], [10, 30]] } } },
+                        ""exit.r1"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.airlock_a"", ""to"": ""room.hall_n"", ""names"": [""e"", ""w""] } },
+                        ""exit.r2"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.hall_n"", ""to"": ""room.airlock_b"", ""names"": [""s"", ""n""] } },
+                        ""exit.r3"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.airlock_b"", ""to"": ""room.hall_s"", ""names"": [""w"", ""e""] } },
+                        ""exit.r4"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.hall_s"", ""to"": ""room.airlock_a"", ""names"": [""n"", ""s""] } }
+                    }
+                }");
+                var srRing = TacSimStationWalkabilityModel.AnalyzeStructuralResilience(TacSimStationLayoutModel.ParseBlueprint(ringDoc));
+                var expRing = srSec["dualEgressRing"];
+                Assert.AreEqual(expRing.Bool("singleEgressRisk", true), srRing.SingleEgressRisk);
+                Assert.AreEqual(expRing.Int("articulationCount", -1), srRing.ArticulationPoints.Count);
+                Assert.AreEqual(expRing.Int("bridgeCount", -1), srRing.BridgeCorridors.Count);
+                Assert.AreEqual(expRing.Int("redundantRoomCount", -1), srRing.RedundantRoomCount);
+                Assert.AreEqual(expRing.Double("redundancyPct", -1), srRing.RedundancyPct, 0.01);
+                Assert.AreEqual(expRing.Int("resilienceScore", -1), srRing.ResilienceScore);
+                Assert.AreEqual(expRing.Str("resilienceGrade", ""), srRing.ResilienceGrade);
+                Assert.IsNull(srRing.RecommendedBypass);
+            }
         }
     }
 }

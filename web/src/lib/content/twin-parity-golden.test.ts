@@ -212,8 +212,10 @@ import { autoSanitizeStationProse, lintStationProse } from "./station-prose-lint
 import {
   addEmergencyBulkheadEscape,
   analyzeStationEvacuation,
+  analyzeStationStructuralResilience,
   extractMultiDeckStack,
   findShortestRoomPath,
+  linkRedundantBypassCorridor,
 } from "./station-walkability";
 import { buildBenchmarkComparisonUnit, compareUnits } from "./unit-compare";
 import {
@@ -3977,6 +3979,108 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(cgRec.hasRecursion).toBe(cgSec.recursionCase.hasRecursion);
       expect(cgRec.maxCallDepth).toBe(cgSec.recursionCase.maxCallDepth);
       expect(cgRec.qualityScore).toBe(cgSec.recursionCase.qualityScore);
+    }
+
+    // Station Structural Resilience (Articulation Chokes, Bridge Corridors & 1-Click Bypass Linker, engine #64)
+    {
+      const srSec = FIXTURE.stationStructuralResilienceAndBypass;
+      const spineDoc: JsonValue = {
+        manifest: { id: "neighborhood.resilience_test", version: 1, kind: "neighborhood" },
+        entries: {
+          "structure.hub": {
+            kind: "structure",
+            def: {
+              name: "Spine Hub",
+              floors: [
+                { index: 0, name: "Dock Deck", z_offset_m: 0, height_m: 4.5 },
+                { index: 1, name: "Ops Deck", z_offset_m: 4.5, height_m: 4.5 },
+              ],
+            },
+          },
+          "room.airlock": { kind: "room", def: { name: "Docking Airlock", kind: "indoor", markers: ["port.dock"], surface: { floor: ["structure.hub", 0] }, footprint: { rect: [[0, 0], [10, 10]] } } },
+          "room.concourse": { kind: "room", def: { name: "Central Concourse", kind: "indoor", surface: { floor: ["structure.hub", 0] }, footprint: { rect: [[20, 0], [30, 10]] } } },
+          "room.market": { kind: "room", def: { name: "Market Hall", kind: "indoor", surface: { floor: ["structure.hub", 0] }, footprint: { rect: [[40, 0], [50, 10]] } } },
+          "room.clinic": { kind: "room", def: { name: "Med Bay", kind: "indoor", surface: { floor: ["structure.hub", 0] }, footprint: { rect: [[40, 20], [50, 30]] } } },
+          "room.reactor": { kind: "room", def: { name: "Reactor Bay", kind: "indoor", surface: { floor: ["structure.hub", 0] }, footprint: { rect: [[60, 0], [70, 10]] } } },
+          "room.ops": { kind: "room", def: { name: "Operations Deck", kind: "indoor", surface: { floor: ["structure.hub", 1] }, footprint: { rect: [[20, 0], [30, 10]] } } },
+          "exit.e1": { kind: "exit", def: { from: "room.airlock", to: "room.concourse", names: ["east", "west"], portal: { mode: "door" } } },
+          "exit.e2": { kind: "exit", def: { from: "room.concourse", to: "room.market", names: ["east", "west"], portal: { mode: "door" } } },
+          "exit.e3": { kind: "exit", def: { from: "room.market", to: "room.clinic", names: ["north", "south"], portal: { mode: "door" } } },
+          "exit.e4": { kind: "exit", def: { from: "room.market", to: "room.reactor", names: ["east", "west"], portal: { mode: "door" } } },
+          "exit.e5": { kind: "exit", def: { from: "room.concourse", to: "room.ops", names: ["up", "down"], portal: { mode: "stair" } } },
+        },
+      };
+
+      const srBefore = analyzeStationStructuralResilience(extractStationBlueprint(spineDoc));
+      expect(srBefore.publicRoomCount).toBe(srSec.beforeBypass.publicRoomCount);
+      expect(srBefore.reachablePublicCount).toBe(srSec.beforeBypass.reachablePublicCount);
+      expect(srBefore.singleEgressRisk).toBe(srSec.beforeBypass.singleEgressRisk);
+      expect(srBefore.articulationPoints.map((p) => p.roomId)).toEqual(srSec.beforeBypass.articulationRoomIds);
+      expect(srBefore.articulationPoints.map((p) => p.isolatedCount)).toEqual(srSec.beforeBypass.articulationIsolatedCounts);
+      expect(srBefore.bridgeCorridors.map((b) => b.exitId)).toEqual(srSec.beforeBypass.bridgeExitIds);
+      expect(srBefore.vulnerableRoomIds).toHaveLength(srSec.beforeBypass.vulnerableRoomCount);
+      expect(srBefore.redundantRoomCount).toBe(srSec.beforeBypass.redundantRoomCount);
+      expect(srBefore.redundancyPct).toBe(srSec.beforeBypass.redundancyPct);
+      expect(srBefore.resilienceScore).toBe(srSec.beforeBypass.resilienceScore);
+      expect(srBefore.resilienceGrade).toBe(srSec.beforeBypass.resilienceGrade);
+      expect(srBefore.recommendedBypass?.fromRoomId).toBe(srSec.beforeBypass.recFromRoomId);
+      expect(srBefore.recommendedBypass?.toRoomId).toBe(srSec.beforeBypass.recToRoomId);
+      expect(srBefore.recommendedBypass?.targetChokeId).toBe(srSec.beforeBypass.recTargetChokeId);
+      expect(srBefore.recommendedBypass?.sameDeck).toBe(srSec.beforeBypass.recSameDeck);
+      expect(srBefore.recommendedBypass?.distanceM).toBe(srSec.beforeBypass.recDistanceM);
+
+      const bp1 = linkRedundantBypassCorridor(spineDoc);
+      expect(bp1.exitId.length).toBeGreaterThan(0);
+      expect(bp1.fromRoomId).toBe(srSec.beforeBypass.recFromRoomId);
+      expect(bp1.toRoomId).toBe(srSec.beforeBypass.recToRoomId);
+      expect(bp1.bypassedChokeId).toBe(srSec.beforeBypass.recTargetChokeId);
+
+      const srAfter1 = analyzeStationStructuralResilience(extractStationBlueprint(bp1.doc));
+      expect(srAfter1.articulationPoints.map((p) => p.roomId)).toEqual(srSec.afterFirstBypass.articulationRoomIds);
+      expect(srAfter1.articulationPoints.map((p) => p.isolatedCount)).toEqual(srSec.afterFirstBypass.articulationIsolatedCounts);
+      expect(srAfter1.bridgeCorridors.map((b) => b.exitId)).toEqual(srSec.afterFirstBypass.bridgeExitIds);
+      expect(srAfter1.redundantRoomCount).toBe(srSec.afterFirstBypass.redundantRoomCount);
+      expect(srAfter1.redundancyPct).toBe(srSec.afterFirstBypass.redundancyPct);
+      expect(srAfter1.resilienceScore).toBe(srSec.afterFirstBypass.resilienceScore);
+      expect(srAfter1.resilienceGrade).toBe(srSec.afterFirstBypass.resilienceGrade);
+      expect(srAfter1.recommendedBypass?.fromRoomId).toBe(srSec.afterFirstBypass.nextRecFromRoomId);
+      expect(srAfter1.recommendedBypass?.toRoomId).toBe(srSec.afterFirstBypass.nextRecToRoomId);
+      expect(srAfter1.recommendedBypass?.targetChokeId).toBe(srSec.afterFirstBypass.nextRecTargetChokeId);
+      expect(srAfter1.recommendedBypass?.distanceM).toBe(srSec.afterFirstBypass.nextRecDistanceM);
+
+      const bp2 = linkRedundantBypassCorridor(bp1.doc);
+      expect(bp2.exitId.length).toBeGreaterThan(0);
+      const srAfter2 = analyzeStationStructuralResilience(extractStationBlueprint(bp2.doc));
+      expect(srAfter2.articulationPoints).toHaveLength(srSec.afterSecondBypass.articulationCount);
+      expect(srAfter2.bridgeCorridors).toHaveLength(srSec.afterSecondBypass.bridgeCount);
+      expect(srAfter2.redundantRoomCount).toBe(srSec.afterSecondBypass.redundantRoomCount);
+      expect(srAfter2.redundancyPct).toBe(srSec.afterSecondBypass.redundancyPct);
+      expect(srAfter2.resilienceScore).toBe(srSec.afterSecondBypass.resilienceScore);
+      expect(srAfter2.resilienceGrade).toBe(srSec.afterSecondBypass.resilienceGrade);
+
+      const ringDoc: JsonValue = {
+        manifest: { id: "neighborhood.ring_hub", version: 1, kind: "neighborhood" },
+        entries: {
+          "structure.ring": { kind: "structure", def: { name: "Ring", floors: [{ index: 0, name: "Main", z_offset_m: 0, height_m: 4 }] } },
+          "room.airlock_a": { kind: "room", def: { name: "Airlock A", kind: "indoor", markers: ["port.dock"], surface: { floor: ["structure.ring", 0] }, footprint: { rect: [[0, 0], [10, 10]] } } },
+          "room.airlock_b": { kind: "room", def: { name: "Airlock B", kind: "indoor", markers: ["airlock"], surface: { floor: ["structure.ring", 0] }, footprint: { rect: [[20, 20], [30, 30]] } } },
+          "room.hall_n": { kind: "room", def: { name: "North Hall", kind: "indoor", surface: { floor: ["structure.ring", 0] }, footprint: { rect: [[20, 0], [30, 10]] } } },
+          "room.hall_s": { kind: "room", def: { name: "South Hall", kind: "indoor", surface: { floor: ["structure.ring", 0] }, footprint: { rect: [[0, 20], [10, 30]] } } },
+          "exit.r1": { kind: "exit", def: { from: "room.airlock_a", to: "room.hall_n", names: ["e", "w"] } },
+          "exit.r2": { kind: "exit", def: { from: "room.hall_n", to: "room.airlock_b", names: ["s", "n"] } },
+          "exit.r3": { kind: "exit", def: { from: "room.airlock_b", to: "room.hall_s", names: ["w", "e"] } },
+          "exit.r4": { kind: "exit", def: { from: "room.hall_s", to: "room.airlock_a", names: ["n", "s"] } },
+        },
+      };
+      const srRing = analyzeStationStructuralResilience(extractStationBlueprint(ringDoc));
+      expect(srRing.singleEgressRisk).toBe(srSec.dualEgressRing.singleEgressRisk);
+      expect(srRing.articulationPoints).toHaveLength(srSec.dualEgressRing.articulationCount);
+      expect(srRing.bridgeCorridors).toHaveLength(srSec.dualEgressRing.bridgeCount);
+      expect(srRing.redundantRoomCount).toBe(srSec.dualEgressRing.redundantRoomCount);
+      expect(srRing.redundancyPct).toBe(srSec.dualEgressRing.redundancyPct);
+      expect(srRing.resilienceScore).toBe(srSec.dualEgressRing.resilienceScore);
+      expect(srRing.resilienceGrade).toBe(srSec.dualEgressRing.resilienceGrade);
+      expect(srRing.recommendedBypass).toBeNull();
     }
   });
 });

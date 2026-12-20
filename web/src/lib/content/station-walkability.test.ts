@@ -3,8 +3,10 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
+  analyzeStationStructuralResilience,
   analyzeStationWalkability,
   findShortestRoomPath,
+  linkRedundantBypassCorridor,
   repairAllWalkabilityIssues,
   repairMissingReturnExit,
 } from "./station-walkability";
@@ -253,5 +255,45 @@ describe("station-walkability", () => {
     const afterExits = Object.values(repaired.entries).filter((e) => e.kind === "exit").length;
     expect(afterExits).toBe(beforeExits);
     expect(repaired.entries["exit.concourse_to_trap"]!.def.names).toEqual(["up", "down"]);
+  });
+
+  it("audits structural articulation chokes, parallel bridge immunity, targeted bypass linking, and shipped ceres_freeport resilience", () => {
+    const twoRoomLeaf: JsonValue = {
+      manifest: { id: "neighborhood.leaf", version: 1, kind: "neighborhood" },
+      entries: {
+        "struct.main": { kind: "structure", def: { floors: [{ index: 0, name: "Main", z_offset_m: 0, height_m: 4 }] } },
+        "room.dock": { kind: "room", def: { name: "Dock", markers: ["port.dock"], surface: { floor: ["struct.main", 0] }, footprint: { rect: [[0, 0], [10, 10]] } } },
+        "room.hall": { kind: "room", def: { name: "Hall", surface: { floor: ["struct.main", 0] }, footprint: { rect: [[20, 0], [30, 10]] } } },
+        "exit.e1": { kind: "exit", def: { from: "room.dock", to: "room.hall", names: ["e", "w"] } },
+      },
+    };
+    const leafBefore = analyzeStationStructuralResilience(extractStationBlueprint(twoRoomLeaf));
+    expect(leafBefore.articulationPoints).toHaveLength(0);
+    expect(leafBefore.bridgeCorridors).toHaveLength(1);
+    expect(leafBefore.recommendedBypass?.fromRoomId).toBe("room.hall");
+    expect(leafBefore.recommendedBypass?.toRoomId).toBe("room.dock");
+
+    // Wiring a parallel bypass corridor removes the single-door bridge
+    const leafAfterRes = linkRedundantBypassCorridor(twoRoomLeaf);
+    expect(leafAfterRes.exitId.length).toBeGreaterThan(0);
+    const leafAfter = analyzeStationStructuralResilience(extractStationBlueprint(leafAfterRes.doc));
+    expect(leafAfter.bridgeCorridors).toHaveLength(0);
+    expect(leafAfter.redundancyPct).toBe(100);
+
+    // Shipped Ceres Freeport runs cleanly and improves redundancy when a bypass corridor is wired
+    const ceresPath = path.resolve(
+      process.cwd(),
+      "../crates/tacsim/content/atlas/neighborhood.ceres_freeport.json",
+    );
+    const ceresDoc = JSON.parse(fs.readFileSync(ceresPath, "utf-8")) as JsonValue;
+    const ceresRes = analyzeStationStructuralResilience(extractStationBlueprint(ceresDoc));
+    expect(ceresRes.publicRoomCount).toBeGreaterThan(5);
+    expect(ceresRes.reachablePublicCount).toBe(ceresRes.publicRoomCount);
+    if (ceresRes.recommendedBypass) {
+      const linked = linkRedundantBypassCorridor(ceresDoc, ceresRes.articulationPoints[0]?.roomId);
+      expect(linked.exitId.length).toBeGreaterThan(0);
+      const afterCeres = analyzeStationStructuralResilience(extractStationBlueprint(linked.doc));
+      expect(afterCeres.resilienceScore).toBeGreaterThanOrEqual(ceresRes.resilienceScore);
+    }
   });
 });

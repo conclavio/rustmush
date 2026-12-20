@@ -1096,5 +1096,447 @@ namespace TacSim.UI
                 forwardName: "emergency hatch;hatch;evac",
                 reverseName: "emergency hatch;hatch;back");
         }
+
+        public sealed class StudioStationArticulationPoint
+        {
+            public string RoomId = string.Empty;
+            public string Name = string.Empty;
+            public int FloorIndex;
+            public int IsolatedCount;
+            public readonly List<string> IsolatedRoomIds = new List<string>();
+            public int SafeSideCount;
+        }
+
+        public sealed class StudioStationBridgeCorridor
+        {
+            public string ExitId = string.Empty;
+            public string FromRoomId = string.Empty;
+            public string ToRoomId = string.Empty;
+            public int IsolatedCount;
+            public readonly List<string> IsolatedRoomIds = new List<string>();
+        }
+
+        public sealed class StudioStationBypassRecommendation
+        {
+            public string FromRoomId = string.Empty;
+            public string ToRoomId = string.Empty;
+            public string TargetChokeId = string.Empty;
+            public int IsolatedCount;
+            public bool SameDeck;
+            public double DistanceM;
+        }
+
+        public sealed class StudioStationStructuralResilienceReport
+        {
+            public readonly List<string> EgressRoomIds = new List<string>();
+            public int PublicRoomCount;
+            public int ReachablePublicCount;
+            public bool SingleEgressRisk;
+            public readonly List<StudioStationArticulationPoint> ArticulationPoints = new List<StudioStationArticulationPoint>();
+            public readonly List<StudioStationBridgeCorridor> BridgeCorridors = new List<StudioStationBridgeCorridor>();
+            public readonly List<string> VulnerableRoomIds = new List<string>();
+            public int RedundantRoomCount;
+            public double RedundancyPct = 100.0;
+            public int ResilienceScore = 100;
+            public string ResilienceGrade = "A";
+            public StudioStationBypassRecommendation RecommendedBypass;
+        }
+
+        private sealed class UndirectedEdgeBucket
+        {
+            public string A;
+            public string B;
+            public string ExitId;
+            public int Count;
+        }
+
+        private static StudioStationBypassRecommendation PickBestBypassCandidate(
+            List<string> isolatedIds,
+            List<string> safeIds,
+            string targetChokeId,
+            Dictionary<string, StationRoomInfo> publicRoomMap,
+            Dictionary<string, HashSet<string>> adj,
+            bool skipExistingEdge)
+        {
+            string bestU = string.Empty;
+            string bestW = string.Empty;
+            bool bestSameDeck = false;
+            double bestDistM = double.PositiveInfinity;
+
+            for (int i = 0; i < isolatedIds.Count; i++)
+            {
+                string u = isolatedIds[i];
+                if (!publicRoomMap.TryGetValue(u, out var ru)) continue;
+                double ux = (ru.X0 + ru.X1) * 0.5;
+                double uy = (ru.Y0 + ru.Y1) * 0.5;
+                adj.TryGetValue(u, out var adjU);
+
+                for (int j = 0; j < safeIds.Count; j++)
+                {
+                    string w = safeIds[j];
+                    if (string.Equals(u, w, StringComparison.Ordinal)) continue;
+                    if (skipExistingEdge && adjU != null && adjU.Contains(w)) continue;
+                    if (!publicRoomMap.TryGetValue(w, out var rw)) continue;
+                    bool sameDeck = ru.FloorIndex == rw.FloorIndex;
+                    double wx = (rw.X0 + rw.X1) * 0.5;
+                    double wy = (rw.Y0 + rw.Y1) * 0.5;
+                    double distM = Math.Round(
+                        Math.Sqrt((wx - ux) * (wx - ux) + (wy - uy) * (wy - uy)),
+                        1,
+                        MidpointRounding.AwayFromZero);
+
+                    bool better =
+                        string.IsNullOrEmpty(bestU) ||
+                        (sameDeck && !bestSameDeck) ||
+                        (sameDeck == bestSameDeck &&
+                            (distM < bestDistM - 1e-6 ||
+                                (Math.Abs(distM - bestDistM) <= 1e-6 &&
+                                    (string.CompareOrdinal(u, bestU) < 0 ||
+                                        (string.Equals(u, bestU, StringComparison.Ordinal) && string.CompareOrdinal(w, bestW) < 0)))));
+                    if (better)
+                    {
+                        bestU = u;
+                        bestW = w;
+                        bestSameDeck = sameDeck;
+                        bestDistM = distM;
+                    }
+                }
+            }
+
+            if (string.IsNullOrEmpty(bestU) || string.IsNullOrEmpty(bestW)) return null;
+            return new StudioStationBypassRecommendation
+            {
+                FromRoomId = bestU,
+                ToRoomId = bestW,
+                TargetChokeId = targetChokeId ?? string.Empty,
+                IsolatedCount = isolatedIds.Count,
+                SameDeck = bestSameDeck,
+                DistanceM = bestDistM,
+            };
+        }
+
+        public static StudioStationStructuralResilienceReport AnalyzeStructuralResilience(StationBlueprint blueprint)
+        {
+            var rep = new StudioStationStructuralResilienceReport();
+            if (blueprint == null || blueprint.Rooms.Count == 0) return rep;
+
+            var allRoomSet = new HashSet<string>(StringComparer.Ordinal);
+            var publicRooms = new List<StationRoomInfo>();
+            var publicRoomMap = new Dictionary<string, StationRoomInfo>(StringComparer.Ordinal);
+            for (int i = 0; i < blueprint.Rooms.Count; i++)
+            {
+                var r = blueprint.Rooms[i];
+                allRoomSet.Add(r.Id);
+                if (!string.Equals(r.Access, "restricted", StringComparison.Ordinal))
+                {
+                    publicRooms.Add(r);
+                    publicRoomMap[r.Id] = r;
+                }
+            }
+            if (publicRooms.Count == 0) return rep;
+            publicRooms.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            var publicRoomSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < publicRooms.Count; i++) publicRoomSet.Add(publicRooms[i].Id);
+
+            for (int i = 0; i < publicRooms.Count; i++)
+            {
+                if (IsEgressRoom(publicRooms[i])) rep.EgressRoomIds.Add(publicRooms[i].Id);
+            }
+            if (rep.EgressRoomIds.Count == 0)
+            {
+                string defStart = ResolveDefaultStartRoom(blueprint);
+                if (!string.IsNullOrEmpty(defStart) && publicRoomSet.Contains(defStart))
+                    rep.EgressRoomIds.Add(defStart);
+                else
+                    rep.EgressRoomIds.Add(publicRooms[0].Id);
+            }
+            var egressSet = new HashSet<string>(rep.EgressRoomIds, StringComparer.Ordinal);
+            rep.PublicRoomCount = publicRooms.Count;
+            rep.SingleEgressRisk = publicRooms.Count > 1 && rep.EgressRoomIds.Count <= 1;
+
+            var adj = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < publicRooms.Count; i++)
+                adj[publicRooms[i].Id] = new HashSet<string>(StringComparer.Ordinal);
+
+            var edgeMap = new Dictionary<string, UndirectedEdgeBucket>(StringComparer.Ordinal);
+            for (int i = 0; i < blueprint.Exits.Count; i++)
+            {
+                var ex = blueprint.Exits[i];
+                if (!string.IsNullOrWhiteSpace(ex.Lock)) continue;
+                string f = NormalizeRoomRef(ex.From, allRoomSet, blueprint.PackId);
+                string t = NormalizeRoomRef(ex.To, allRoomSet, blueprint.PackId);
+                if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || string.Equals(f, t, StringComparison.Ordinal)) continue;
+                if (!publicRoomSet.Contains(f) || !publicRoomSet.Contains(t)) continue;
+                string a = string.CompareOrdinal(f, t) < 0 ? f : t;
+                string b = string.CompareOrdinal(f, t) < 0 ? t : f;
+                string key = a + "|" + b;
+                if (edgeMap.TryGetValue(key, out var bucket))
+                    bucket.Count++;
+                else
+                    edgeMap[key] = new UndirectedEdgeBucket { A = a, B = b, ExitId = ex.Id, Count = 1 };
+                adj[a].Add(b);
+                adj[b].Add(a);
+            }
+
+            HashSet<string> BfsReachable(List<string> seeds, string skipRoomId, string skipEdgeKey)
+            {
+                var visited = new HashSet<string>(StringComparer.Ordinal);
+                var q = new Queue<string>();
+                for (int i = 0; i < seeds.Count; i++)
+                {
+                    string s = seeds[i];
+                    if (string.Equals(s, skipRoomId, StringComparison.Ordinal) || !publicRoomSet.Contains(s)) continue;
+                    if (visited.Add(s)) q.Enqueue(s);
+                }
+                while (q.Count > 0)
+                {
+                    string cur = q.Dequeue();
+                    if (!adj.TryGetValue(cur, out var nbrs)) continue;
+                    foreach (var nxt in nbrs)
+                    {
+                        if (string.Equals(nxt, skipRoomId, StringComparison.Ordinal) || visited.Contains(nxt)) continue;
+                        if (!string.IsNullOrEmpty(skipEdgeKey))
+                        {
+                            string ea = string.CompareOrdinal(cur, nxt) < 0 ? cur : nxt;
+                            string eb = string.CompareOrdinal(cur, nxt) < 0 ? nxt : cur;
+                            if (string.Equals(ea + "|" + eb, skipEdgeKey, StringComparison.Ordinal)) continue;
+                        }
+                        visited.Add(nxt);
+                        q.Enqueue(nxt);
+                    }
+                }
+                return visited;
+            }
+
+            var baselineReachable = BfsReachable(rep.EgressRoomIds, string.Empty, string.Empty);
+            var baselineList = new List<string>();
+            for (int i = 0; i < publicRooms.Count; i++)
+                if (baselineReachable.Contains(publicRooms[i].Id)) baselineList.Add(publicRooms[i].Id);
+            rep.ReachablePublicCount = baselineList.Count;
+
+            for (int i = 0; i < baselineList.Count; i++)
+            {
+                string rid = baselineList[i];
+                if (rep.EgressRoomIds.Count <= 1 && egressSet.Contains(rid)) continue;
+                var seeds = new List<string>();
+                for (int j = 0; j < rep.EgressRoomIds.Count; j++)
+                    if (!string.Equals(rep.EgressRoomIds[j], rid, StringComparison.Ordinal)) seeds.Add(rep.EgressRoomIds[j]);
+                var reached = BfsReachable(seeds, rid, string.Empty);
+                var iso = new List<string>();
+                for (int j = 0; j < baselineList.Count; j++)
+                {
+                    string u = baselineList[j];
+                    if (!string.Equals(u, rid, StringComparison.Ordinal) && !reached.Contains(u)) iso.Add(u);
+                }
+                if (iso.Count > 0)
+                {
+                    var rm = publicRoomMap[rid];
+                    var ap = new StudioStationArticulationPoint
+                    {
+                        RoomId = rid,
+                        Name = rm.Name,
+                        FloorIndex = rm.FloorIndex,
+                        IsolatedCount = iso.Count,
+                        SafeSideCount = reached.Count,
+                    };
+                    ap.IsolatedRoomIds.AddRange(iso);
+                    rep.ArticulationPoints.Add(ap);
+                }
+            }
+            rep.ArticulationPoints.Sort((x, y) =>
+            {
+                int c = y.IsolatedCount.CompareTo(x.IsolatedCount);
+                return c != 0 ? c : string.CompareOrdinal(x.RoomId, y.RoomId);
+            });
+
+            var uniqueEdges = new List<UndirectedEdgeBucket>(edgeMap.Values);
+            uniqueEdges.Sort((x, y) =>
+            {
+                int c = string.CompareOrdinal(x.ExitId, y.ExitId);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(x.A, y.A);
+                return c != 0 ? c : string.CompareOrdinal(x.B, y.B);
+            });
+            for (int i = 0; i < uniqueEdges.Count; i++)
+            {
+                var edge = uniqueEdges[i];
+                if (edge.Count > 1) continue;
+                if (!baselineReachable.Contains(edge.A) || !baselineReachable.Contains(edge.B)) continue;
+                string edgeKey = edge.A + "|" + edge.B;
+                var reached = BfsReachable(rep.EgressRoomIds, string.Empty, edgeKey);
+                var iso = new List<string>();
+                for (int j = 0; j < baselineList.Count; j++)
+                    if (!reached.Contains(baselineList[j])) iso.Add(baselineList[j]);
+                if (iso.Count > 0)
+                {
+                    var br = new StudioStationBridgeCorridor
+                    {
+                        ExitId = edge.ExitId,
+                        FromRoomId = edge.A,
+                        ToRoomId = edge.B,
+                        IsolatedCount = iso.Count,
+                    };
+                    br.IsolatedRoomIds.AddRange(iso);
+                    rep.BridgeCorridors.Add(br);
+                }
+            }
+            rep.BridgeCorridors.Sort((x, y) =>
+            {
+                int c = y.IsolatedCount.CompareTo(x.IsolatedCount);
+                return c != 0 ? c : string.CompareOrdinal(x.ExitId, y.ExitId);
+            });
+
+            var vulnerableSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < rep.ArticulationPoints.Count; i++)
+                for (int j = 0; j < rep.ArticulationPoints[i].IsolatedRoomIds.Count; j++)
+                    vulnerableSet.Add(rep.ArticulationPoints[i].IsolatedRoomIds[j]);
+            for (int i = 0; i < rep.BridgeCorridors.Count; i++)
+                for (int j = 0; j < rep.BridgeCorridors[i].IsolatedRoomIds.Count; j++)
+                    vulnerableSet.Add(rep.BridgeCorridors[i].IsolatedRoomIds[j]);
+            rep.VulnerableRoomIds.AddRange(vulnerableSet);
+            rep.VulnerableRoomIds.Sort(StringComparer.Ordinal);
+
+            int nonEgressReachable = 0;
+            int redundantCount = 0;
+            for (int i = 0; i < baselineList.Count; i++)
+            {
+                string id = baselineList[i];
+                if (egressSet.Contains(id)) continue;
+                nonEgressReachable++;
+                if (!vulnerableSet.Contains(id)) redundantCount++;
+            }
+            rep.RedundantRoomCount = redundantCount;
+            rep.RedundancyPct = nonEgressReachable > 0
+                ? Math.Round((redundantCount / (double)nonEgressReachable) * 100.0, 1, MidpointRounding.AwayFromZero)
+                : 100.0;
+
+            if (rep.ArticulationPoints.Count > 0)
+            {
+                var ap = rep.ArticulationPoints[0];
+                var isoSet = new HashSet<string>(ap.IsolatedRoomIds, StringComparer.Ordinal);
+                var safeIds = new List<string>();
+                for (int i = 0; i < baselineList.Count; i++)
+                {
+                    string id = baselineList[i];
+                    if (!string.Equals(id, ap.RoomId, StringComparison.Ordinal) && !isoSet.Contains(id))
+                        safeIds.Add(id);
+                }
+                rep.RecommendedBypass = PickBestBypassCandidate(ap.IsolatedRoomIds, safeIds, ap.RoomId, publicRoomMap, adj, true);
+            }
+            if (rep.RecommendedBypass == null && rep.BridgeCorridors.Count > 0)
+            {
+                var br = rep.BridgeCorridors[0];
+                var isoSet = new HashSet<string>(br.IsolatedRoomIds, StringComparer.Ordinal);
+                var safeIds = new List<string>();
+                for (int i = 0; i < baselineList.Count; i++)
+                    if (!isoSet.Contains(baselineList[i])) safeIds.Add(baselineList[i]);
+                rep.RecommendedBypass =
+                    PickBestBypassCandidate(br.IsolatedRoomIds, safeIds, br.ExitId, publicRoomMap, adj, true) ??
+                    PickBestBypassCandidate(br.IsolatedRoomIds, safeIds, br.ExitId, publicRoomMap, adj, false);
+            }
+
+            int penalty =
+                Math.Min(40, rep.ArticulationPoints.Count * 14) +
+                Math.Min(30, rep.BridgeCorridors.Count * 8) +
+                (rep.SingleEgressRisk ? 10 : 0);
+            rep.ResilienceScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            rep.ResilienceGrade = rep.ResilienceScore >= 90 ? "A" : rep.ResilienceScore >= 75 ? "B" : rep.ResilienceScore >= 60 ? "C" : rep.ResilienceScore >= 40 ? "D" : "F";
+            return rep;
+        }
+
+        public static JsonNode LinkRedundantBypassCorridor(
+            JsonNode doc,
+            out string createdExitId,
+            out string fromRoomId,
+            out string toRoomId,
+            out string bypassedChokeId,
+            string targetChokeRoomId = "")
+        {
+            createdExitId = string.Empty;
+            fromRoomId = string.Empty;
+            toRoomId = string.Empty;
+            bypassedChokeId = string.Empty;
+            var bp = TacSimStationLayoutModel.ParseBlueprint(doc);
+            if (bp == null) return doc;
+            var rep = AnalyzeStructuralResilience(bp);
+            var rec = rep.RecommendedBypass;
+
+            if (!string.IsNullOrWhiteSpace(targetChokeRoomId))
+            {
+                string trimmed = targetChokeRoomId.Trim();
+                StudioStationArticulationPoint targetAp = null;
+                for (int i = 0; i < rep.ArticulationPoints.Count; i++)
+                {
+                    if (string.Equals(rep.ArticulationPoints[i].RoomId, trimmed, StringComparison.Ordinal))
+                    {
+                        targetAp = rep.ArticulationPoints[i];
+                        break;
+                    }
+                }
+                if (targetAp != null)
+                {
+                    var allRoomSet = new HashSet<string>(StringComparer.Ordinal);
+                    var publicRoomMap = new Dictionary<string, StationRoomInfo>(StringComparer.Ordinal);
+                    for (int i = 0; i < bp.Rooms.Count; i++)
+                    {
+                        var r = bp.Rooms[i];
+                        allRoomSet.Add(r.Id);
+                        if (!string.Equals(r.Access, "restricted", StringComparison.Ordinal))
+                            publicRoomMap[r.Id] = r;
+                    }
+                    var adj = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                    foreach (var id in publicRoomMap.Keys) adj[id] = new HashSet<string>(StringComparer.Ordinal);
+                    for (int i = 0; i < bp.Exits.Count; i++)
+                    {
+                        var ex = bp.Exits[i];
+                        if (!string.IsNullOrWhiteSpace(ex.Lock)) continue;
+                        string f = NormalizeRoomRef(ex.From, allRoomSet, bp.PackId);
+                        string t = NormalizeRoomRef(ex.To, allRoomSet, bp.PackId);
+                        if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || string.Equals(f, t, StringComparison.Ordinal)) continue;
+                        if (!publicRoomMap.ContainsKey(f) || !publicRoomMap.ContainsKey(t)) continue;
+                        adj[f].Add(t);
+                        adj[t].Add(f);
+                    }
+                    var isoSet = new HashSet<string>(targetAp.IsolatedRoomIds, StringComparer.Ordinal);
+                    var safeVisited = new HashSet<string>(StringComparer.Ordinal);
+                    var sq = new Queue<string>();
+                    for (int i = 0; i < rep.EgressRoomIds.Count; i++)
+                    {
+                        string eid = rep.EgressRoomIds[i];
+                        if (string.Equals(eid, targetAp.RoomId, StringComparison.Ordinal) || !publicRoomMap.ContainsKey(eid)) continue;
+                        if (safeVisited.Add(eid)) sq.Enqueue(eid);
+                    }
+                    while (sq.Count > 0)
+                    {
+                        string cur = sq.Dequeue();
+                        if (!adj.TryGetValue(cur, out var nbrs)) continue;
+                        foreach (var nxt in nbrs)
+                        {
+                            if (string.Equals(nxt, targetAp.RoomId, StringComparison.Ordinal)) continue;
+                            if (safeVisited.Add(nxt)) sq.Enqueue(nxt);
+                        }
+                    }
+                    var safeIds = new List<string>();
+                    foreach (var id in safeVisited)
+                        if (!isoSet.Contains(id)) safeIds.Add(id);
+                    safeIds.Sort(StringComparer.Ordinal);
+                    var specific = PickBestBypassCandidate(targetAp.IsolatedRoomIds, safeIds, targetAp.RoomId, publicRoomMap, adj, true);
+                    if (specific != null) rec = specific;
+                }
+            }
+
+            if (rec == null) return doc;
+            fromRoomId = rec.FromRoomId;
+            toRoomId = rec.ToRoomId;
+            bypassedChokeId = rec.TargetChokeId;
+            return TacSimStationLayoutModel.AddExit(
+                doc,
+                rec.FromRoomId,
+                rec.ToRoomId,
+                out createdExitId,
+                mode: "door",
+                forwardName: "bypass corridor;bypass;service",
+                reverseName: "bypass corridor;bypass;back");
+        }
     }
 }

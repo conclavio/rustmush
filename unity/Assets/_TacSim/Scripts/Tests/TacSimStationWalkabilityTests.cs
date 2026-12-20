@@ -183,5 +183,53 @@ namespace TacSim.Tests
             Assert.AreEqual(2, TacSimStationLayoutModel.ParseBlueprint(upgraded).Exits.Count);
             Assert.AreEqual("south", upgraded["entries"]["exit.oneway"]["def"]["names"][1].AsString(string.Empty));
         }
+
+        [Test]
+        public void StationLayoutView_StructuralResilienceAndBypassLinker_WorksEndToEnd()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.resilience_view"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""name"": ""Hub"", ""floors"": [{ ""index"": 0, ""name"": ""Main"", ""z_offset_m"": 0, ""height_m"": 4 }] } },
+                    ""room.dock"": { ""kind"": ""room"", ""def"": { ""name"": ""Dock"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[0, 0], [10, 10]] } } },
+                    ""room.mid"": { ""kind"": ""room"", ""def"": { ""name"": ""Mid Concourse"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[20, 0], [30, 10]] } } },
+                    ""room.wing"": { ""kind"": ""room"", ""def"": { ""name"": ""East Wing"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[40, 0], [50, 10]] } } },
+                    ""exit.e1"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.dock"", ""to"": ""room.mid"", ""names"": [""east"", ""west""] } },
+                    ""exit.e2"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.mid"", ""to"": ""room.wing"", ""names"": [""east"", ""west""] } }
+                }
+            }");
+
+            var go = new UnityEngine.GameObject("StationResilienceTestRoot");
+            try
+            {
+                JsonNode committed = null;
+                string commitMsg = string.Empty;
+                var view = new TacSimStationLayoutView(
+                    go.transform,
+                    null,
+                    (next, msg) => { committed = next; commitMsg = msg; },
+                    _ => { });
+
+                view.Refresh(doc, ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastStructuralResilience);
+                Assert.AreEqual(1, view.LastStructuralResilience.ArticulationPoints.Count);
+                Assert.AreEqual("room.mid", view.LastStructuralResilience.ArticulationPoints[0].RoomId);
+                Assert.AreEqual(2, view.LastStructuralResilience.BridgeCorridors.Count);
+
+                string exitId = view.TriggerLinkRedundantBypassCorridor();
+                Assert.IsFalse(string.IsNullOrEmpty(exitId));
+                Assert.IsNotNull(committed);
+                Assert.That(commitMsg, Does.Contain("Linked bypass corridor"));
+
+                view.Refresh(committed, ContentStudioCatalog.Empty());
+                Assert.AreEqual(0, view.LastStructuralResilience.ArticulationPoints.Count);
+                Assert.AreEqual(0, view.LastStructuralResilience.BridgeCorridors.Count);
+                Assert.AreEqual(100.0, view.LastStructuralResilience.RedundancyPct, 0.01);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }
