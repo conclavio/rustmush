@@ -40746,3 +40746,127 @@ export function buildBenchInputTapeRulesAdvisor(
     checkCoreCommand: "+core",
   };
 }
+
+// ── Wave TI (PR 144): Running-Field Unit Join & Atomic Swap + Label-Keyed Deterministic Arena RNG ──
+
+export interface RunningFieldJoinRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RunningFieldJoinRulesPlan {
+  icHostFieldsOnlyNoOocJoin: boolean;
+  refusesSquadsAndSourcelessScriptedMinds: boolean;
+  occupiedCellSpreadsNearestChebyshevRing: boolean;
+  allOrNothingCopySwapOnRefusal: boolean;
+  preservesExistingUnitCallsigns: boolean;
+  rules: RunningFieldJoinRuleRow[];
+  status: "running_field_join_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkSortieCrewCommand: string;
+  checkGroundChartCommand: string;
+}
+
+export function buildRunningFieldJoinRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RunningFieldJoinRulesPlan {
+  const rules: RunningFieldJoinRuleRow[] = [
+    {
+      id: "ic_host_fields_only_and_ramp_home_zone",
+      label: "Host-Ended IC Fields Only (No OOC/Squad Joins) & Mid-Field Carrier Ramp Zone",
+      valueText: "EndCondition::Host IC fields only · refuses OOC matches, squads & sourceless scripted minds",
+      detail: "Mid-battle joins run at the head of the next pulse exclusively on host-ended IC fields (so OOC practice hashes never see late joins), admitting carrier ramp home zones before arriving hulls and refusing squads or scripted seals missing retained source.",
+    },
+    {
+      id: "chebyshev_ring_spread_and_stable_callsigns",
+      label: "Nearest Chebyshev Ring Cell Placement & Non-Shifting Unit Callsigns",
+      valueText: "Occupied pad cell spreads nearest ring row-major · keyed letter preserves all existing callsigns",
+      detail: "An arriving unit takes its authored pose or falls back to the nearest free passable cell within spread (Chebyshev ring order, row-major), drawing an unused letter from its party via keyed mix so existing units keep their callsigns.",
+    },
+    {
+      id: "transactional_copy_swap_and_stagger_grid",
+      label: "All-or-Nothing Arena Copy-Swap & Staggered First Sensor/Think Slot",
+      valueText: "Built on cloned arena then swapped whole · refusal leaves live field untouched · journals mind_sealed",
+      detail: "Each join validates and installs runners on a cloned arena copy before swapping whole — leaving the live field bit-identical on any failure — schedules first sensor pass and think on the stagger grid, and journals mind_sealed.",
+    },
+  ];
+  return {
+    icHostFieldsOnlyNoOocJoin: true,
+    refusesSquadsAndSourcelessScriptedMinds: true,
+    occupiedCellSpreadsNearestChebyshevRing: true,
+    allOrNothingCopySwapOnRefusal: true,
+    preservesExistingUnitCallsigns: true,
+    rules,
+    status: "running_field_join_rules_ready",
+    statusLabel: "IC Fields Only · Chebyshev Ring Spread · Stable Callsigns · Atomic Copy-Swap",
+    advisoryNote:
+      "Carriers settling on an active combat site join the running IC field atomically at the next pulse head via all-or-nothing copy-swap (refusing OOC matches, squads, and sourceless scripted minds), placing units on the nearest free Chebyshev ring cell with non-shifting callsigns and carrier ramp home zones.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkSortieCrewCommand: "+sortie/crew",
+    checkGroundChartCommand: "+chart/ground",
+  };
+}
+
+export interface LabelKeyedRngRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface LabelKeyedRngRulesPlan {
+  pinnedDrawLabelKindsCount: number;
+  noStreamStateAddingDrawNeverShiftsOthers: boolean;
+  impactRevalidationReusesSameHitDraw: boolean;
+  platformAndPulseCountIndependent: boolean;
+  rules: LabelKeyedRngRuleRow[];
+  status: "label_keyed_rng_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkSortiePlansCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildLabelKeyedRngRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): LabelKeyedRngRulesPlan {
+  const rules: LabelKeyedRngRuleRow[] = [
+    {
+      id: "seven_pinned_enumerated_draw_labels",
+      label: "7 Contract-Pinned Draw Label Kinds (hit, facet, burst, classify, contact, mind, component)",
+      valueText: "7 pinned labels · contract test guards any new label · keyed hash draw(match_seed, label)",
+      detail: "Every combat random draw hashes the match seed with one of 7 contract-pinned enumerated labels (hit, facet, burst, classify, contact, mind, component), so adding any eighth draw reason requires an explicit reviewed contract diff.",
+    },
+    {
+      id: "zero_stream_state_and_impact_hit_reuse",
+      label: "Zero Generator Stream State — Adding a Draw Never Shifts Any Other Roll",
+      valueText: "No shared RNG stream · impact facet re-validation reuses exact same hit draw",
+      detail: "Because there is no mutable RNG stream position, a new mind rand(k) or sensor classification draw never shifts weapon hit or burst rolls, and impact re-validation when a target rotates facets cleanly reuses the shot's exact original hit draw.",
+    },
+    {
+      id: "cross_platform_and_tempo_independent_mix",
+      label: "Exact Replay Parity Across Platforms, Compilers & Adaptive Combat Tempos",
+      valueText: "Explicit FNV-based mix (never std::DefaultHasher) · independent of pulse count",
+      detail: "Using an explicit in-tree deterministic mix rather than platform-dependent library hashers guarantees identical rolls across operating systems, compiler versions, and adaptive tempo pulse counts.",
+    },
+  ];
+  return {
+    pinnedDrawLabelKindsCount: 7,
+    noStreamStateAddingDrawNeverShiftsOthers: true,
+    impactRevalidationReusesSameHitDraw: true,
+    platformAndPulseCountIndependent: true,
+    rules,
+    status: "label_keyed_rng_rules_ready",
+    statusLabel: "7 Pinned Draw Labels · Zero Stream State · Same Hit Draw at Impact · Tempo-Independent",
+    advisoryNote:
+      "Arena randomness uses stateless label-keyed hashes over 7 contract-pinned DrawLabel kinds (hit, facet, burst, classify, contact, mind, component) with zero shared stream state: extra draws never shift other rolls, impact re-validation reuses the shot's exact hit draw, and values stay bit-identical across platforms and tempos.",
+    checkMindsCommand: "+minds",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkCoreCommand: "+core",
+  };
+}

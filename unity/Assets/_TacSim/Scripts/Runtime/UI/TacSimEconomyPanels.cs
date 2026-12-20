@@ -1779,6 +1779,15 @@ namespace TacSim.UI
         private Button _inTapeCoreBtn;
         public SurfaceRaidDirectorRulesPlan LatestSurfaceRaidDirectorRules { get; private set; }
         public BenchInputTapeRulesPlan LatestBenchInputTapeRules { get; private set; }
+        // Wave TI (PR 144): Running-Field Unit Join & Atomic Swap + Label-Keyed Deterministic Arena RNG
+        private Button _fldJoinPlansBtn;
+        private Button _fldJoinCrewBtn;
+        private Button _fldJoinChartBtn;
+        private Button _arRngMindsBtn;
+        private Button _arRngPlansBtn;
+        private Button _arRngCoreBtn;
+        public RunningFieldJoinRulesPlan LatestRunningFieldJoinRules { get; private set; }
+        public LabelKeyedRngRulesPlan LatestLabelKeyedRngRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3709,6 +3718,12 @@ namespace TacSim.UI
                 "in_tape_minds" => _inTapeMindsBtn,
                 "in_tape_plans" => _inTapePlansBtn,
                 "in_tape_core" => _inTapeCoreBtn,
+                "fld_join_plans" => _fldJoinPlansBtn,
+                "fld_join_crew" => _fldJoinCrewBtn,
+                "fld_join_chart" => _fldJoinChartBtn,
+                "ar_rng_minds" => _arRngMindsBtn,
+                "ar_rng_plans" => _arRngPlansBtn,
+                "ar_rng_core" => _arRngCoreBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6028,6 +6043,14 @@ namespace TacSim.UI
             _inTapeMindsBtn = null;
             _inTapePlansBtn = null;
             _inTapeCoreBtn = null;
+            LatestRunningFieldJoinRules = null;
+            LatestLabelKeyedRngRules = null;
+            _fldJoinPlansBtn = null;
+            _fldJoinCrewBtn = null;
+            _fldJoinChartBtn = null;
+            _arRngMindsBtn = null;
+            _arRngPlansBtn = null;
+            _arRngCoreBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11874,6 +11897,14 @@ namespace TacSim.UI
             _inTapeMindsBtn = null;
             _inTapePlansBtn = null;
             _inTapeCoreBtn = null;
+            LatestRunningFieldJoinRules = null;
+            LatestLabelKeyedRngRules = null;
+            _fldJoinPlansBtn = null;
+            _fldJoinCrewBtn = null;
+            _fldJoinChartBtn = null;
+            _arRngMindsBtn = null;
+            _arRngPlansBtn = null;
+            _arRngCoreBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17967,6 +17998,37 @@ namespace TacSim.UI
                 SetRect(_inTapePlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _inTapeCoreBtn = CreateButton(bitcTh.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bitCoreCmdTh));
                 SetRect(_inTapeCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TI (PR 144): Running-Field Unit Join & Atomic Swap + Label-Keyed Deterministic Arena RNG
+                LatestRunningFieldJoinRules = TacSimEconomyParsers.BuildRunningFieldJoinRulesAdvisor(tradeForIndustry);
+                var rfjTi = LatestRunningFieldJoinRules;
+                var rfjcTi = CreateCardRow(_industryOrderCardsRoot, "RunningFieldJoinCard", new Color(0.16f, 0.24f, 0.20f, 0.96f), 40f);
+                var rfjlTi = CreateText(rfjcTi.transform, $"[FIELD JOIN: {rfjTi.StatusLabel}] {rfjTi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rfjlTi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rfjPlansCmdTi = rfjTi.CheckSortiePlansCommand;
+                string rfjCrewCmdTi = rfjTi.CheckSortieCrewCommand;
+                string rfjChartCmdTi = rfjTi.CheckGroundChartCommand;
+                _fldJoinPlansBtn = CreateButton(rfjcTi.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rfjPlansCmdTi));
+                SetRect(_fldJoinPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fldJoinCrewBtn = CreateButton(rfjcTi.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rfjCrewCmdTi));
+                SetRect(_fldJoinCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fldJoinChartBtn = CreateButton(rfjcTi.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rfjChartCmdTi));
+                SetRect(_fldJoinChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestLabelKeyedRngRules = TacSimEconomyParsers.BuildLabelKeyedRngRulesAdvisor(tradeForIndustry);
+                var lkrTi = LatestLabelKeyedRngRules;
+                var lkrcTi = CreateCardRow(_industryOrderCardsRoot, "LabelKeyedRngCard", new Color(0.20f, 0.18f, 0.26f, 0.96f), 40f);
+                var lkrlTi = CreateText(lkrcTi.transform, $"[COMBAT RNG: {lkrTi.StatusLabel}] {lkrTi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(lkrlTi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string lkrMindsCmdTi = lkrTi.CheckMindsCommand;
+                string lkrPlansCmdTi = lkrTi.CheckSortiePlansCommand;
+                string lkrCoreCmdTi = lkrTi.CheckCoreCommand;
+                _arRngMindsBtn = CreateButton(lkrcTi.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(lkrMindsCmdTi));
+                SetRect(_arRngMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arRngPlansBtn = CreateButton(lkrcTi.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lkrPlansCmdTi));
+                SetRect(_arRngPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arRngCoreBtn = CreateButton(lkrcTi.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lkrCoreCmdTi));
+                SetRect(_arRngCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

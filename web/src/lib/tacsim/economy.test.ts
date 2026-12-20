@@ -309,6 +309,8 @@ import {
   buildArenaTempoClockRulesAdvisor,
   buildSurfaceRaidDirectorRulesAdvisor,
   buildBenchInputTapeRulesAdvisor,
+  buildRunningFieldJoinRulesAdvisor,
+  buildLabelKeyedRngRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8693,5 +8695,32 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(tape.checkMindsCommand).toBe("+minds");
     expect(tape.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(tape.checkCoreCommand).toBe("+core");
+  });
+
+  it("Wave TI: computes running-field unit join rules and label-keyed deterministic arena RNG rules", () => {
+    // 1. Running-Field Unit Join, Chebyshev Ring Placement & Atomic Copy-Swap
+    const join = buildRunningFieldJoinRulesAdvisor({});
+    expect(join.status).toBe("running_field_join_rules_ready");
+    expect(join.icHostFieldsOnlyNoOocJoin).toBe(true);
+    expect(join.refusesSquadsAndSourcelessScriptedMinds).toBe(true);
+    expect(join.occupiedCellSpreadsNearestChebyshevRing).toBe(true);
+    expect(join.allOrNothingCopySwapOnRefusal).toBe(true);
+    expect(join.preservesExistingUnitCallsigns).toBe(true);
+    expect(join.rules).toHaveLength(3);
+    expect(join.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(join.checkSortieCrewCommand).toBe("+sortie/crew");
+    expect(join.checkGroundChartCommand).toBe("+chart/ground");
+
+    // 2. Label-Keyed Deterministic Arena RNG & 7 Pinned Draw Labels
+    const rng = buildLabelKeyedRngRulesAdvisor({});
+    expect(rng.status).toBe("label_keyed_rng_rules_ready");
+    expect(rng.pinnedDrawLabelKindsCount).toBe(7);
+    expect(rng.noStreamStateAddingDrawNeverShiftsOthers).toBe(true);
+    expect(rng.impactRevalidationReusesSameHitDraw).toBe(true);
+    expect(rng.platformAndPulseCountIndependent).toBe(true);
+    expect(rng.rules).toHaveLength(3);
+    expect(rng.checkMindsCommand).toBe("+minds");
+    expect(rng.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(rng.checkCoreCommand).toBe("+core");
   });
 });

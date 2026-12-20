@@ -28320,6 +28320,49 @@ namespace TacSim.UI
             plan.Rules.Add(new BenchInputTapeRuleRow { Id = "true_mind_reexecution_and_unhashed_cursor", Label = "Never Replays Mind Outputs as Inputs & Observational TapeCursor Excluded From Hash", ValueText = "Minds truly re-execute on replay · pool settlements form barriers · cursor excluded from state_hash", Detail = "No recorded mind output is ever fed back as an input during replay — minds deterministically re-execute against coalesced inputs and pool barriers — while the compact TapeCursor binding chunk digests stays strictly observational outside state_hash." });
             return plan;
         }
+
+        public static RunningFieldJoinRulesPlan BuildRunningFieldJoinRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RunningFieldJoinRulesPlan
+            {
+                IcHostFieldsOnlyNoOocJoin = true,
+                RefusesSquadsAndSourcelessScriptedMinds = true,
+                OccupiedCellSpreadsNearestChebyshevRing = true,
+                AllOrNothingCopySwapOnRefusal = true,
+                PreservesExistingUnitCallsigns = true,
+                Status = "running_field_join_rules_ready",
+                StatusLabel = "IC Fields Only · Chebyshev Ring Spread · Stable Callsigns · Atomic Copy-Swap",
+                AdvisoryNote = "Carriers settling on an active combat site join the running IC field atomically at the next pulse head via all-or-nothing copy-swap (refusing OOC matches, squads, and sourceless scripted minds), placing units on the nearest free Chebyshev ring cell with non-shifting callsigns and carrier ramp home zones.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckSortieCrewCommand = "+sortie/crew",
+                CheckGroundChartCommand = "+chart/ground"
+            };
+            plan.Rules.Add(new RunningFieldJoinRuleRow { Id = "ic_host_fields_only_and_ramp_home_zone", Label = "Host-Ended IC Fields Only (No OOC/Squad Joins) & Mid-Field Carrier Ramp Zone", ValueText = "EndCondition::Host IC fields only · refuses OOC matches, squads & sourceless scripted minds", Detail = "Mid-battle joins run at the head of the next pulse exclusively on host-ended IC fields (so OOC practice hashes never see late joins), admitting carrier ramp home zones before arriving hulls and refusing squads or scripted seals missing retained source." });
+            plan.Rules.Add(new RunningFieldJoinRuleRow { Id = "chebyshev_ring_spread_and_stable_callsigns", Label = "Nearest Chebyshev Ring Cell Placement & Non-Shifting Unit Callsigns", ValueText = "Occupied pad cell spreads nearest ring row-major · keyed letter preserves all existing callsigns", Detail = "An arriving unit takes its authored pose or falls back to the nearest free passable cell within spread (Chebyshev ring order, row-major), drawing an unused letter from its party via keyed mix so existing units keep their callsigns." });
+            plan.Rules.Add(new RunningFieldJoinRuleRow { Id = "transactional_copy_swap_and_stagger_grid", Label = "All-or-Nothing Arena Copy-Swap & Staggered First Sensor/Think Slot", ValueText = "Built on cloned arena then swapped whole · refusal leaves live field untouched · journals mind_sealed", Detail = "Each join validates and installs runners on a cloned arena copy before swapping whole — leaving the live field bit-identical on any failure — schedules first sensor pass and think on the stagger grid, and journals mind_sealed." });
+            return plan;
+        }
+
+        public static LabelKeyedRngRulesPlan BuildLabelKeyedRngRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new LabelKeyedRngRulesPlan
+            {
+                PinnedDrawLabelKindsCount = 7,
+                NoStreamStateAddingDrawNeverShiftsOthers = true,
+                ImpactRevalidationReusesSameHitDraw = true,
+                PlatformAndPulseCountIndependent = true,
+                Status = "label_keyed_rng_rules_ready",
+                StatusLabel = "7 Pinned Draw Labels · Zero Stream State · Same Hit Draw at Impact · Tempo-Independent",
+                AdvisoryNote = "Arena randomness uses stateless label-keyed hashes over 7 contract-pinned DrawLabel kinds (hit, facet, burst, classify, contact, mind, component) with zero shared stream state: extra draws never shift other rolls, impact re-validation reuses the shot's exact hit draw, and values stay bit-identical across platforms and tempos.",
+                CheckMindsCommand = "+minds",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new LabelKeyedRngRuleRow { Id = "seven_pinned_enumerated_draw_labels", Label = "7 Contract-Pinned Draw Label Kinds (hit, facet, burst, classify, contact, mind, component)", ValueText = "7 pinned labels · contract test guards any new label · keyed hash draw(match_seed, label)", Detail = "Every combat random draw hashes the match seed with one of 7 contract-pinned enumerated labels (hit, facet, burst, classify, contact, mind, component), so adding any eighth draw reason requires an explicit reviewed contract diff." });
+            plan.Rules.Add(new LabelKeyedRngRuleRow { Id = "zero_stream_state_and_impact_hit_reuse", Label = "Zero Generator Stream State — Adding a Draw Never Shifts Any Other Roll", ValueText = "No shared RNG stream · impact facet re-validation reuses exact same hit draw", Detail = "Because there is no mutable RNG stream position, a new mind rand(k) or sensor classification draw never shifts weapon hit or burst rolls, and impact re-validation when a target rotates facets cleanly reuses the shot's exact original hit draw." });
+            plan.Rules.Add(new LabelKeyedRngRuleRow { Id = "cross_platform_and_tempo_independent_mix", Label = "Exact Replay Parity Across Platforms, Compilers & Adaptive Combat Tempos", ValueText = "Explicit FNV-based mix (never std::DefaultHasher) · independent of pulse count", Detail = "Using an explicit in-tree deterministic mix rather than platform-dependent library hashers guarantees identical rolls across operating systems, compiler versions, and adaptive tempo pulse counts." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -36632,6 +36675,53 @@ namespace TacSim.UI
         public bool TapeCursorExcludedFromStateHash = true;
         public List<BenchInputTapeRuleRow> Rules { get; } = new List<BenchInputTapeRuleRow>();
         public string Status = "bench_input_tape_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class RunningFieldJoinRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RunningFieldJoinRulesPlan
+    {
+        public bool IcHostFieldsOnlyNoOocJoin = true;
+        public bool RefusesSquadsAndSourcelessScriptedMinds = true;
+        public bool OccupiedCellSpreadsNearestChebyshevRing = true;
+        public bool AllOrNothingCopySwapOnRefusal = true;
+        public bool PreservesExistingUnitCallsigns = true;
+        public List<RunningFieldJoinRuleRow> Rules { get; } = new List<RunningFieldJoinRuleRow>();
+        public string Status = "running_field_join_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckSortieCrewCommand = "+sortie/crew";
+        public string CheckGroundChartCommand = "+chart/ground";
+    }
+
+    public sealed class LabelKeyedRngRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class LabelKeyedRngRulesPlan
+    {
+        public int PinnedDrawLabelKindsCount = 7;
+        public bool NoStreamStateAddingDrawNeverShiftsOthers = true;
+        public bool ImpactRevalidationReusesSameHitDraw = true;
+        public bool PlatformAndPulseCountIndependent = true;
+        public List<LabelKeyedRngRuleRow> Rules { get; } = new List<LabelKeyedRngRuleRow>();
+        public string Status = "label_keyed_rng_rules_ready";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckMindsCommand = "+minds";
