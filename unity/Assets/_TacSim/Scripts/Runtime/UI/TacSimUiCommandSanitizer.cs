@@ -144,6 +144,16 @@ namespace TacSim.UI
                 case "+sortie/history":
                 case "+sortie/command-grants":
                 case "@station/show":
+                case "@journey":
+                case "@journey/show":
+                case "@journey/plan":
+                case "@mind/list":
+                case "@mind/info":
+                case "@mind/check":
+                case "@mind/doctrine":
+                case "@mind/proves":
+                case "@mind/proving":
+                case "@mind/report":
                     return true;
                 case "+haul":
                 case "+escort":

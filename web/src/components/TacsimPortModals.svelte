@@ -209,6 +209,38 @@
     formatStationsListCommand,
     parseSortiePlanningAndStationLines,
     type SortieDutyWord,
+    MIND_DOCTRINE_PRESETS,
+    MIND_LAUNCH_RECIPES,
+    MIND_PROVING_SCENARIOS,
+    formatJourneyDepartCommand,
+    formatJourneyListCommand,
+    formatJourneyPlanCommand,
+    formatJourneyShowCommand,
+    formatMindCancelCommand,
+    formatMindCheckCommand,
+    formatMindClaimCommand,
+    formatMindDoctrineCommand,
+    formatMindFileCommand,
+    formatMindForgetCommand,
+    formatMindInfoCommand,
+    formatMindLaunchCommand,
+    formatMindListCommand,
+    formatMindLocalcopyCommand,
+    formatMindNewCommand,
+    formatMindProveCommand,
+    formatMindProvesCommand,
+    formatMindProvingCommand,
+    formatMindPruneCommand,
+    formatMindRateCommand,
+    formatMindRemoveCommand,
+    formatMindRenameCommand,
+    formatMindReportCommand,
+    formatMindSaveCommand,
+    formatMindUpdateCommand,
+    formatMindWithdrawCommand,
+    parseJourneyAndMindWorkshopLines,
+    type MindLaunchRecipe,
+    type MindProvingScenario,
     parseActiveContractsLines,
     parseActiveRosterLines,
     parseBayLines,
@@ -447,6 +479,27 @@
   let sortieOpRefDraft = $state<string>("");
   let sortieOpSlotDraft = $state<number>(1);
   let armedSortiePlanKey = $state<string | null>(null);
+  // Wave ON: Carrier Journeys & Mind Workshop / Registry Filing / Proving / Doctrine Desk
+  let journeyWorkshopOpen = $state<boolean>(false);
+  let journeyCarrierDraft = $state<string>("");
+  let journeyRouteDraft = $state<string>("ceres_stickney");
+  let journeyLegsDraft = $state<string>("");
+  let mindDraftName = $state<string>("");
+  let mindSourceRefDraft = $state<string>("Standard");
+  let mindTargetNameDraft = $state<string>("");
+  let mindSaveNoteDraft = $state<string>("checkpoint");
+  let mindRevDraft = $state<string>("1");
+  let mindCharterDraft = $state<string>("");
+  let mindFiledIdDraft = $state<string>("");
+  let mindLaunchRecipeDraft = $state<MindLaunchRecipe>("meridiani");
+  let mindClaimHullsDraft = $state<string>("");
+  let mindClaimTextDraft = $state<string>("");
+  let mindProveOpponentDraft = $state<string>("Standard/Line");
+  let mindProveGamesDraft = $state<number>(30);
+  let mindProveScenarioDraft = $state<MindProvingScenario>("MUSTER");
+  let mindProveSizeDraft = $state<number>(1);
+  let mindProveSeedDraft = $state<string>("");
+  let armedJourneyMindKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1153,6 +1206,39 @@
       return;
     }
     armedSortiePlanKey = null;
+    onCmd(cmd);
+  }
+  const parsedJourneyWorkshop = $derived(
+    parseJourneyAndMindWorkshopLines(app.tacsim.journeyWorkshopLines ?? []),
+  );
+  const effectiveJourneyCarrier = $derived(
+    journeyCarrierDraft.trim() ||
+      parsedJourneyWorkshop.journeyDetail?.carrier ||
+      parsedJourneyWorkshop.journeys[0]?.carrier ||
+      app.tacsim.ambient?.ownHullName ||
+      app.tacsim.trade.hullName ||
+      "",
+  );
+  const effectiveMindDraft = $derived(
+    mindDraftName.trim() ||
+      parsedJourneyWorkshop.draftInfo?.name ||
+      parsedJourneyWorkshop.draftNames[0] ||
+      "",
+  );
+  const effectiveMindRev = $derived(
+    mindRevDraft.trim() ||
+      (parsedJourneyWorkshop.draftInfo?.revision &&
+      parsedJourneyWorkshop.draftInfo.revision !== "unsaved"
+        ? parsedJourneyWorkshop.draftInfo.revision
+        : "1"),
+  );
+  function triggerArmedJourneyMindAction(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedJourneyMindKey !== key) {
+      armedJourneyMindKey = key;
+      return;
+    }
+    armedJourneyMindKey = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -6586,6 +6672,18 @@
               >
                 Sortie Plans &amp; Stations
               </button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  journeyWorkshopOpen = true;
+                  runQuery(formatJourneyListCommand());
+                  runQuery(formatMindListCommand());
+                  runQuery(formatMindProvesCommand());
+                }}
+              >
+                Journeys &amp; Mind Bench
+              </button>
             </div>
 
             {#if wreckLedgerOpen || parsedWreckAndLedger.hasData}
@@ -7981,6 +8079,619 @@
                     {armedSortiePlanKey === `op_end:${effectiveSortieOpRef}` ? "Confirm End Op" : "End Op"}
                   </button>
                 </div>
+              </section>
+            {/if}
+
+            {#if journeyWorkshopOpen || parsedJourneyWorkshop.hasData}
+              <section class="card-section bay-panel" aria-label="carrier journeys and mind workshop desk">
+                <div class="card-section-head">
+                  <h3>Carrier Journeys &amp; Mind Workshop (@journey · @mind)</h3>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatJourneyListCommand())}>
+                      List Journeys
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatMindListCommand())}>
+                      Mind Library
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatMindProvesCommand())}>
+                      Proving Runs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatMindDoctrineCommand())}>
+                      Doctrine Library
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => (journeyWorkshopOpen = false)}>Hide</button>
+                  </div>
+                </div>
+
+                {#if parsedJourneyWorkshop.latestNotice}
+                  <div class="bay-alert muted">{parsedJourneyWorkshop.latestNotice}</div>
+                {/if}
+
+                <div class="act-row" aria-label="carrier journey planner controls">
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Carrier (#id or name)"
+                    bind:value={journeyCarrierDraft}
+                  />
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Route id (e.g. ceres_stickney)"
+                    bind:value={journeyRouteDraft}
+                  />
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Legs: place[:secs] ..."
+                    bind:value={journeyLegsDraft}
+                  />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatJourneyShowCommand(effectiveJourneyCarrier)}
+                    onclick={() => {
+                      const c = formatJourneyShowCommand(effectiveJourneyCarrier);
+                      if (c) runQuery(c);
+                    }}
+                  >
+                    Inspect Journey
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatJourneyPlanCommand(effectiveJourneyCarrier, journeyRouteDraft, journeyLegsDraft)}
+                    onclick={() => {
+                      const c = formatJourneyPlanCommand(
+                        effectiveJourneyCarrier,
+                        journeyRouteDraft,
+                        journeyLegsDraft,
+                      );
+                      if (c) runQuery(c);
+                    }}
+                  >
+                    Dry-Run Plan
+                  </button>
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    disabled={!formatJourneyDepartCommand(effectiveJourneyCarrier, journeyRouteDraft, journeyLegsDraft)}
+                    onclick={() =>
+                      triggerArmedJourneyMindAction(
+                        `j_depart:${effectiveJourneyCarrier}:${journeyRouteDraft}`,
+                        formatJourneyDepartCommand(
+                          effectiveJourneyCarrier,
+                          journeyRouteDraft,
+                          journeyLegsDraft,
+                        ),
+                      )}
+                  >
+                    {armedJourneyMindKey === `j_depart:${effectiveJourneyCarrier}:${journeyRouteDraft}`
+                      ? "Confirm Depart"
+                      : "Depart Carrier"}
+                  </button>
+                </div>
+
+                {#if parsedJourneyWorkshop.journeys.length > 0}
+                  <div class="order-cards" aria-label="active carrier journeys">
+                    {#each parsedJourneyWorkshop.journeys as j (`j-${j.id}`)}
+                      <div class="order-card">
+                        <div class="order-card-head">
+                          <strong>#{j.id} {j.carrier}</strong>
+                          <span class="badge">{j.state}</span>
+                          <span class="muted">route `{j.routeId}` · leg {j.cursor}/{j.totalLegs}</span>
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => {
+                              journeyCarrierDraft = j.carrier;
+                              runQuery(j.showCommand);
+                            }}
+                          >
+                            Show Legs
+                          </button>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {:else if parsedJourneyWorkshop.journeysEmpty}
+                  <p class="muted">No carrier journeys currently visible.</p>
+                {/if}
+
+                {#if parsedJourneyWorkshop.journeyDetail}
+                  {@const jd = parsedJourneyWorkshop.journeyDetail}
+                  <div class="order-card" aria-label="carrier journey detail">
+                    <div class="order-card-head">
+                      <strong>
+                        {jd.isPlanned ? "Planned Dry-Run" : `Carrier Journey #${jd.id}`}: {jd.carrier}
+                      </strong>
+                      <span class="badge">{jd.state}</span>
+                      <span class="muted">route `{jd.routeId}` · leg {jd.cursor}/{jd.totalLegs}</span>
+                      {#if jd.commitDepartCommand}
+                        <button
+                          type="button"
+                          class="buybtn sm"
+                          onclick={() =>
+                            triggerArmedJourneyMindAction(
+                              `j_commit:${jd.carrier}:${jd.routeId}`,
+                              jd.commitDepartCommand,
+                            )}
+                        >
+                          {armedJourneyMindKey === `j_commit:${jd.carrier}:${jd.routeId}`
+                            ? "Confirm Planned Departure"
+                            : "Commit Planned Departure"}
+                        </button>
+                      {/if}
+                    </div>
+                    {#if jd.destination}
+                      <div class="muted">Destination: {jd.destination}</div>
+                    {/if}
+                    {#if jd.anomaly}
+                      <div class="bay-alert warn"><strong>ANOMALY:</strong> {jd.anomaly}</div>
+                    {/if}
+                    {#if jd.legs.length > 0}
+                      <div class="act-row">
+                        {#each jd.legs as leg (`leg-${leg.index}`)}
+                          <span class="badge" data-tone={leg.completed ? "ok" : "neutral"}>
+                            {leg.completed ? "✓" : "•"} Leg {leg.index} → {leg.place} ({leg.secs}s, IC {leg.dueIc})
+                          </span>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
+
+                <div class="card-section-head" style="margin-top: 0.6rem;">
+                  <h4>Mind Drafts, Registry Rating &amp; Filing (@mind/list · /rate · /file · /claim)</h4>
+                </div>
+
+                {#if parsedJourneyWorkshop.draftNames.length > 0}
+                  <div class="act-row" aria-label="authored mind drafts">
+                    <span class="muted">Drafts:</span>
+                    {#each parsedJourneyWorkshop.draftNames as name (`draft-${name}`)}
+                      <button
+                        type="button"
+                        class="qchip"
+                        class:on={effectiveMindDraft === name}
+                        onclick={() => {
+                          mindDraftName = name;
+                          const c = formatMindInfoCommand(name);
+                          if (c) runQuery(c);
+                        }}
+                      >
+                        {name}
+                      </button>
+                    {/each}
+                  </div>
+                {:else if parsedJourneyWorkshop.draftsEmpty}
+                  <p class="muted">No authored mind drafts in your library yet.</p>
+                {/if}
+
+                {#if parsedJourneyWorkshop.draftInfo}
+                  {@const di = parsedJourneyWorkshop.draftInfo}
+                  <div class="bay-alert muted">
+                    <strong>{di.name}</strong> · {di.bytes} B · Class {di.declaredClass} · Edit {di.edit} · Rev{" "}
+                    <strong>{di.revision}</strong> · {di.namedVersions} named versions
+                  </div>
+                {/if}
+
+                {#if parsedJourneyWorkshop.pendingReserveFileCommand}
+                  <div class="bay-alert warn">
+                    <strong>Charter Shell Reserved:</strong> Complete filing once confirmation settles.
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      onclick={() =>
+                        triggerArmedJourneyMindAction(
+                          "mind_file_resume",
+                          parsedJourneyWorkshop.pendingReserveFileCommand,
+                        )}
+                    >
+                      {armedJourneyMindKey === "mind_file_resume"
+                        ? "Confirm Complete Filing"
+                        : `Complete Filing (${parsedJourneyWorkshop.pendingReserveFileCommand})`}
+                    </button>
+                  </div>
+                {/if}
+
+                <div class="act-row" aria-label="mind draft lifecycle controls">
+                  <input type="text" class="mini-input" placeholder="Draft name" bind:value={mindDraftName} />
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Source (Standard or owned)"
+                    bind:value={mindSourceRefDraft}
+                  />
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Target / Rename name"
+                    bind:value={mindTargetNameDraft}
+                  />
+                  <input type="text" class="mini-input" placeholder="Save note" bind:value={mindSaveNoteDraft} />
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!formatMindNewCommand(mindDraftName, mindSourceRefDraft)}
+                    onclick={() => {
+                      const c = formatMindNewCommand(mindDraftName, mindSourceRefDraft);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    New Draft
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatMindInfoCommand(effectiveMindDraft)}
+                    onclick={() => {
+                      const c = formatMindInfoCommand(effectiveMindDraft);
+                      if (c) runQuery(c);
+                    }}
+                  >
+                    Info
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatMindCheckCommand(effectiveMindDraft)}
+                    onclick={() => {
+                      const c = formatMindCheckCommand(effectiveMindDraft);
+                      if (c) runQuery(c);
+                    }}
+                  >
+                    Check
+                  </button>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!formatMindSaveCommand(effectiveMindDraft, mindSaveNoteDraft)}
+                    onclick={() => {
+                      const c = formatMindSaveCommand(effectiveMindDraft, mindSaveNoteDraft);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Save Rev
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatMindLocalcopyCommand(effectiveMindDraft, mindTargetNameDraft)}
+                    onclick={() => {
+                      const c = formatMindLocalcopyCommand(effectiveMindDraft, mindTargetNameDraft);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Copy Draft
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatMindRenameCommand(effectiveMindDraft, mindTargetNameDraft)}
+                    onclick={() => {
+                      const c = formatMindRenameCommand(effectiveMindDraft, mindTargetNameDraft);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Rename
+                  </button>
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    disabled={!formatMindRemoveCommand(effectiveMindDraft)}
+                    onclick={() =>
+                      triggerArmedJourneyMindAction(
+                        `mind_rm:${effectiveMindDraft}`,
+                        formatMindRemoveCommand(effectiveMindDraft),
+                      )}
+                  >
+                    {armedJourneyMindKey === `mind_rm:${effectiveMindDraft}` ? "Confirm Remove" : "Remove"}
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    onclick={() => triggerArmedJourneyMindAction("mind_prune", formatMindPruneCommand(64))}
+                  >
+                    {armedJourneyMindKey === "mind_prune" ? "Confirm Prune (64)" : "Prune Old Revs"}
+                  </button>
+                </div>
+
+                <div class="act-row" aria-label="mind launch recipe and registry filing controls">
+                  <select class="mini-input" aria-label="launch recipe" bind:value={mindLaunchRecipeDraft}>
+                    {#each MIND_LAUNCH_RECIPES as r (r.id)}
+                      <option value={r.id}>Launch: {r.label}</option>
+                    {/each}
+                  </select>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatMindLaunchCommand(mindLaunchRecipeDraft, mindDraftName)}
+                    onclick={() => {
+                      const c = formatMindLaunchCommand(mindLaunchRecipeDraft, mindDraftName);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Import Launch Draft
+                  </button>
+                  <input type="text" class="mini-input" placeholder="Rev #" bind:value={mindRevDraft} />
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Charter name (opt)"
+                    bind:value={mindCharterDraft}
+                  />
+                  <input type="text" class="mini-input" placeholder="Filed #" bind:value={mindFiledIdDraft} />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatMindRateCommand(effectiveMindDraft, effectiveMindRev)}
+                    onclick={() => {
+                      const c = formatMindRateCommand(effectiveMindDraft, effectiveMindRev);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Rate @{effectiveMindRev}
+                  </button>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft)}
+                    onclick={() =>
+                      triggerArmedJourneyMindAction(
+                        `mind_file:${effectiveMindDraft}:${effectiveMindRev}`,
+                        formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft),
+                      )}
+                  >
+                    {armedJourneyMindKey === `mind_file:${effectiveMindDraft}:${effectiveMindRev}`
+                      ? "Confirm File Revision"
+                      : "File Revision"}
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev)}
+                    onclick={() =>
+                      triggerArmedJourneyMindAction(
+                        `mind_upd:${mindFiledIdDraft}`,
+                        formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev),
+                      )}
+                  >
+                    {armedJourneyMindKey === `mind_upd:${mindFiledIdDraft}` ? "Confirm Update Line" : "Update Filed"}
+                  </button>
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    disabled={!formatMindWithdrawCommand(mindFiledIdDraft)}
+                    onclick={() =>
+                      triggerArmedJourneyMindAction(
+                        `mind_wd:${mindFiledIdDraft}`,
+                        formatMindWithdrawCommand(mindFiledIdDraft),
+                      )}
+                  >
+                    {armedJourneyMindKey === `mind_wd:${mindFiledIdDraft}` ? "Confirm Withdraw" : "Withdraw Filed"}
+                  </button>
+                </div>
+
+                <div class="act-row" aria-label="registry quirk claim testimony">
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Earned hulls (#77 #91)"
+                    bind:value={mindClaimHullsDraft}
+                  />
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Registry testimony text"
+                    bind:value={mindClaimTextDraft}
+                  />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatMindClaimCommand(mindClaimHullsDraft, mindClaimTextDraft)}
+                    onclick={() =>
+                      triggerArmedJourneyMindAction(
+                        `mind_claim:${mindClaimHullsDraft}`,
+                        formatMindClaimCommand(mindClaimHullsDraft, mindClaimTextDraft),
+                      )}
+                  >
+                    {armedJourneyMindKey === `mind_claim:${mindClaimHullsDraft}`
+                      ? "Confirm File Quirk Claim"
+                      : "File Quirk Claim"}
+                  </button>
+                </div>
+
+                {#if parsedJourneyWorkshop.checkReports.length > 0}
+                  <div class="order-cards" aria-label="mind check reports">
+                    {#each parsedJourneyWorkshop.checkReports as rep, idx (`chk-${idx}`)}
+                      <div class="order-card">
+                        <div class="order-card-head">
+                          <strong>{rep.picture}</strong>
+                          <span class="badge">{rep.armed ? "Armed" : "Unarmed"}</span>
+                          <span class="muted">
+                            ops {rep.ops} · fees {rep.fees} · {rep.intents} intents · fault: {rep.fault}
+                          </span>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                <div class="card-section-head" style="margin-top: 0.6rem;">
+                  <h4>Private Proving Bench (@mind/prove · /proves · /report)</h4>
+                </div>
+                <div class="act-row" aria-label="proving run builder">
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Opponent (Standard/Line or mirror)"
+                    bind:value={mindProveOpponentDraft}
+                  />
+                  <input
+                    type="number"
+                    class="mini-input"
+                    min="10"
+                    max="100"
+                    step="2"
+                    aria-label="proving games count"
+                    bind:value={mindProveGamesDraft}
+                  />
+                  <select class="mini-input" aria-label="proving scenario" bind:value={mindProveScenarioDraft}>
+                    {#each MIND_PROVING_SCENARIOS as sc (sc)}
+                      <option value={sc}>{sc}</option>
+                    {/each}
+                  </select>
+                  <input
+                    type="number"
+                    class="mini-input"
+                    min="1"
+                    max="6"
+                    aria-label="proving team size"
+                    bind:value={mindProveSizeDraft}
+                  />
+                  <input type="text" class="mini-input" placeholder="Seed (opt)" bind:value={mindProveSeedDraft} />
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!formatMindProveCommand(
+                      effectiveMindDraft,
+                      mindProveOpponentDraft,
+                      mindProveGamesDraft,
+                      mindProveScenarioDraft,
+                      mindProveSizeDraft,
+                      mindProveSeedDraft,
+                    )}
+                    onclick={() =>
+                      triggerArmedJourneyMindAction(
+                        `prove:${effectiveMindDraft}:${mindProveOpponentDraft}`,
+                        formatMindProveCommand(
+                          effectiveMindDraft,
+                          mindProveOpponentDraft,
+                          mindProveGamesDraft,
+                          mindProveScenarioDraft,
+                          mindProveSizeDraft,
+                          mindProveSeedDraft,
+                        ),
+                      )}
+                  >
+                    {armedJourneyMindKey === `prove:${effectiveMindDraft}:${mindProveOpponentDraft}`
+                      ? "Confirm Queue Proving"
+                      : "Queue Proving Run"}
+                  </button>
+                </div>
+
+                {#if parsedJourneyWorkshop.provingRuns.length > 0}
+                  <div class="order-cards" aria-label="retained proving runs">
+                    {#each parsedJourneyWorkshop.provingRuns as run (`run-${run.id}`)}
+                      <div class="order-card">
+                        <div class="order-card-head">
+                          <strong>Run #{run.id}</strong>
+                          <span class="badge">{run.status}</span>
+                          <span class="muted">{run.games} games · {run.unitMinutes} unit-min</span>
+                          <button type="button" class="ghost sm" onclick={() => runQuery(run.provingCommand)}>
+                            Status
+                          </button>
+                          {#if run.reportCommand}
+                            <button type="button" class="buybtn sm" onclick={() => runQuery(run.reportCommand!)}>
+                              Report
+                            </button>
+                          {/if}
+                          {#if run.cancelCommand}
+                            <button
+                              type="button"
+                              class="sellbtn sm"
+                              onclick={() =>
+                                triggerArmedJourneyMindAction(`run_cancel:${run.id}`, run.cancelCommand)}
+                            >
+                              {armedJourneyMindKey === `run_cancel:${run.id}` ? "Confirm Cancel" : "Cancel"}
+                            </button>
+                          {/if}
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() =>
+                              triggerArmedJourneyMindAction(`run_forget:${run.id}`, run.forgetCommand)}
+                          >
+                            {armedJourneyMindKey === `run_forget:${run.id}` ? "Confirm Forget" : "Forget"}
+                          </button>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {:else if parsedJourneyWorkshop.provingRunsEmpty}
+                  <p class="muted">No retained proving runs.</p>
+                {/if}
+
+                {#if parsedJourneyWorkshop.provingReport}
+                  {@const pr = parsedJourneyWorkshop.provingReport}
+                  <div class="order-card" aria-label="proving run report">
+                    <div class="order-card-head">
+                      <strong>Run #{pr.runId} Report</strong>
+                      <span class="badge">Page {pr.page}/{pr.totalPages}</span>
+                      {#if pr.prevCommand}
+                        <button type="button" class="ghost sm" onclick={() => runQuery(pr.prevCommand!)}>
+                          Prev Page
+                        </button>
+                      {/if}
+                      {#if pr.nextCommand}
+                        <button type="button" class="ghost sm" onclick={() => runQuery(pr.nextCommand!)}>
+                          Next Page
+                        </button>
+                      {/if}
+                    </div>
+                    {#each pr.lines as rline, rIdx (`rl-${rIdx}`)}
+                      <div class="muted">{rline}</div>
+                    {/each}
+                  </div>
+                {/if}
+
+                <div class="card-section-head" style="margin-top: 0.6rem;">
+                  <h4>Stickney Teaching Library (@mind/doctrine)</h4>
+                </div>
+                <div class="act-row" aria-label="doctrine teaching presets">
+                  <button type="button" class="ghost sm" onclick={() => runQuery(formatMindDoctrineCommand())}>
+                    All Presets
+                  </button>
+                  {#each MIND_DOCTRINE_PRESETS as preset (preset)}
+                    <button
+                      type="button"
+                      class="qchip"
+                      class:on={parsedJourneyWorkshop.doctrinePage?.preset === preset}
+                      onclick={() => runQuery(formatMindDoctrineCommand(preset))}
+                    >
+                      {preset}
+                    </button>
+                  {/each}
+                </div>
+
+                {#if parsedJourneyWorkshop.doctrinePage}
+                  {@const dp = parsedJourneyWorkshop.doctrinePage}
+                  <div class="order-card" aria-label="doctrine teaching page">
+                    <div class="order-card-head">
+                      <strong>Standard Doctrine / {dp.preset}</strong>
+                    </div>
+                    {#if dp.summary}
+                      <div>{dp.summary}</div>
+                    {/if}
+                    {#each dp.cardLines as cline, cIdx (`dl-${cIdx}`)}
+                      <div class="muted">{cline}</div>
+                    {/each}
+                  </div>
+                {:else if parsedJourneyWorkshop.doctrineLessons.length > 0}
+                  <div class="order-cards" aria-label="doctrine library index">
+                    {#each parsedJourneyWorkshop.doctrineLessons as dl (dl.preset)}
+                      <div class="order-card">
+                        <div class="order-card-head">
+                          <strong>{dl.preset}</strong>
+                          <span class="muted">{dl.summary}</span>
+                          <button type="button" class="ghost sm" onclick={() => runQuery(dl.readCommand)}>
+                            Read Card
+                          </button>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
               </section>
             {/if}
 

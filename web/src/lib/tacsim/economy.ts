@@ -11668,3 +11668,807 @@ export function parseSortiePlanningAndStationLines(
     hasData,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Wave ON: Carrier Journeys (@journey/*) & Mind Workshop / Proving / Doctrine (@mind/*)
+// ---------------------------------------------------------------------------
+
+export type MindDoctrinePreset =
+  | "Line"
+  | "Sentry"
+  | "Sniper"
+  | "Skirmisher"
+  | "Hunter"
+  | "Rearguard";
+
+export const MIND_DOCTRINE_PRESETS: readonly MindDoctrinePreset[] = [
+  "Line",
+  "Sentry",
+  "Sniper",
+  "Skirmisher",
+  "Hunter",
+  "Rearguard",
+];
+
+export type MindLaunchRecipe = "meridiani" | "coprates" | "safe_conduct";
+
+export const MIND_LAUNCH_RECIPES: readonly { id: MindLaunchRecipe; label: string }[] = [
+  { id: "meridiani", label: "Meridiani" },
+  { id: "coprates", label: "Coprates" },
+  { id: "safe_conduct", label: "Safe Conduct" },
+];
+
+export type MindProvingScenario = "DUEL" | "MUSTER" | "HOLD";
+
+export const MIND_PROVING_SCENARIOS: readonly MindProvingScenario[] = [
+  "DUEL",
+  "MUSTER",
+  "HOLD",
+];
+
+export interface ParsedCarrierJourneyRow {
+  id: string;
+  carrier: string;
+  routeId: string;
+  state: string;
+  cursor: number;
+  totalLegs: number;
+  showCommand: string;
+}
+
+export interface ParsedCarrierJourneyLeg {
+  index: number;
+  completed: boolean;
+  place: string;
+  secs: number;
+  dueIc: string;
+}
+
+export interface ParsedCarrierJourneyDetail {
+  isPlanned: boolean;
+  id: string;
+  carrier: string;
+  routeId: string;
+  state: string;
+  cursor: number;
+  totalLegs: number;
+  legs: ParsedCarrierJourneyLeg[];
+  destination: string | null;
+  anomaly: string | null;
+  commitDepartCommand: string | null;
+}
+
+export interface ParsedMindDraftInfo {
+  name: string;
+  bytes: number;
+  declaredClass: string;
+  edit: number;
+  revision: string;
+  namedVersions: number;
+}
+
+export interface ParsedMindCheckReport {
+  picture: string;
+  armed: boolean;
+  ops: number;
+  fees: number;
+  intents: number;
+  fault: string;
+}
+
+export interface ParsedMindProvingRun {
+  id: string;
+  status: string;
+  games: number;
+  unitMinutes: string;
+  isDetailed: boolean;
+  provingCommand: string;
+  reportCommand: string | null;
+  cancelCommand: string | null;
+  forgetCommand: string;
+}
+
+export interface ParsedMindProvingReport {
+  runId: string;
+  page: number;
+  totalPages: number;
+  lines: string[];
+  prevCommand: string | null;
+  nextCommand: string | null;
+}
+
+export interface ParsedMindDoctrineLesson {
+  preset: string;
+  summary: string;
+  readCommand: string;
+}
+
+export interface ParsedMindDoctrinePage {
+  preset: string;
+  summary: string | null;
+  cardLines: string[];
+}
+
+export interface ParsedJourneyAndMindWorkshopDesk {
+  journeys: ParsedCarrierJourneyRow[];
+  journeysEmpty: boolean;
+  journeyDetail: ParsedCarrierJourneyDetail | null;
+  draftNames: string[];
+  draftsEmpty: boolean;
+  draftInfo: ParsedMindDraftInfo | null;
+  checkReports: ParsedMindCheckReport[];
+  pendingReserveFileCommand: string | null;
+  provingRuns: ParsedMindProvingRun[];
+  provingRunsEmpty: boolean;
+  provingReport: ParsedMindProvingReport | null;
+  doctrineLessons: ParsedMindDoctrineLesson[];
+  doctrinePage: ParsedMindDoctrinePage | null;
+  latestNotice: string | null;
+  hasData: boolean;
+}
+
+function cleanSingleLineToken(raw: string | null | undefined, maxLen = 80): string {
+  return (raw ?? "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function cleanPositiveIntStr(raw: string | number | null | undefined): string | null {
+  const s = String(raw ?? "").trim().replace(/^#/, "");
+  if (!/^[1-9]\d*$/.test(s)) return null;
+  return s;
+}
+
+function quoteMindProveRef(raw: string): string | null {
+  const clean = cleanSingleLineToken(raw, 120);
+  if (!clean) return null;
+  if (/\s|"|\\/.test(clean)) return JSON.stringify(clean);
+  return clean;
+}
+
+export function formatJourneyListCommand(): string {
+  return "@journey";
+}
+
+export function formatJourneyShowCommand(carrier: string): string | null {
+  const clean = cleanSingleLineToken(carrier, 64);
+  if (!clean || /[=]/.test(clean)) return null;
+  return `@journey/show ${clean}`;
+}
+
+export function formatJourneyPlanCommand(
+  carrier: string,
+  routeId: string,
+  legsSpec: string,
+): string | null {
+  const c = cleanSingleLineToken(carrier, 64);
+  const r = cleanSingleLineToken(routeId, 64);
+  const l = cleanSingleLineToken(legsSpec, 160);
+  if (!c || !r || !l || /[=]/.test(c) || /\s/.test(r)) return null;
+  return `@journey/plan ${c}=${r} ${l}`;
+}
+
+export function formatJourneyDepartCommand(
+  carrier: string,
+  routeId: string,
+  legsSpec: string,
+): string | null {
+  const c = cleanSingleLineToken(carrier, 64);
+  const r = cleanSingleLineToken(routeId, 64);
+  const l = cleanSingleLineToken(legsSpec, 160);
+  if (!c || !r || !l || /[=]/.test(c) || /\s/.test(r)) return null;
+  return `@journey/depart ${c}=${r} ${l}`;
+}
+
+export function formatMindListCommand(): string {
+  return "@mind/list";
+}
+
+export function formatMindInfoCommand(name: string): string | null {
+  const clean = cleanSingleLineToken(name, 64);
+  if (!clean || /[=@/]/.test(clean)) return null;
+  return `@mind/info ${clean}`;
+}
+
+export function formatMindNewCommand(name: string, fromRef?: string | null): string | null {
+  const n = cleanSingleLineToken(name, 64);
+  if (!n || /[=@/]/.test(n)) return null;
+  const f = cleanSingleLineToken(fromRef, 80);
+  if (!f || /[=]/.test(f)) return `@mind/new ${n}`;
+  return `@mind/new ${n} FROM ${f}`;
+}
+
+export function formatMindLocalcopyCommand(fromRef: string, newName: string): string | null {
+  const src = cleanSingleLineToken(fromRef, 80);
+  const dst = cleanSingleLineToken(newName, 64);
+  if (!src || !dst || /[=]/.test(src) || /[=@/]/.test(dst)) return null;
+  return `@mind/localcopy ${src}=${dst}`;
+}
+
+export function formatMindRenameCommand(name: string, newName: string): string | null {
+  const src = cleanSingleLineToken(name, 64);
+  const dst = cleanSingleLineToken(newName, 64);
+  if (!src || !dst || /[=@/]/.test(src) || /[=@/]/.test(dst)) return null;
+  return `@mind/rename ${src}=${dst}`;
+}
+
+export function formatMindRemoveCommand(name: string): string | null {
+  const n = cleanSingleLineToken(name, 64);
+  if (!n || /[=@/]/.test(n)) return null;
+  return `@mind/remove ${n}`;
+}
+
+export function formatMindCheckCommand(name: string): string | null {
+  const n = cleanSingleLineToken(name, 64);
+  if (!n || /[=@/]/.test(n)) return null;
+  return `@mind/check ${n}`;
+}
+
+export function formatMindSaveCommand(name: string, note: string): string | null {
+  const n = cleanSingleLineToken(name, 64);
+  const msg = cleanSingleLineToken(note, 120);
+  if (!n || !msg || /[=]/.test(n)) return null;
+  return `@mind/save ${n}=${msg}`;
+}
+
+export function formatMindPruneCommand(limit?: number | string | null): string {
+  const n = Number.parseInt(String(limit ?? "").trim(), 10);
+  if (!Number.isFinite(n)) return "@mind/prune";
+  const clamped = Math.max(1, Math.min(128, Math.trunc(n)));
+  return `@mind/prune ${clamped}`;
+}
+
+export function formatMindLaunchCommand(recipe: MindLaunchRecipe, name: string): string | null {
+  const n = cleanSingleLineToken(name, 64);
+  if (!n || /[=@/]/.test(n)) return null;
+  return `@mind/launch ${recipe}=${n}`;
+}
+
+export function formatMindRateCommand(name: string, rev: string | number): string | null {
+  const n = cleanSingleLineToken(name, 64);
+  const r = cleanSingleLineToken(String(rev ?? ""), 32);
+  if (!n || !r || /[=@/]/.test(n) || /[\s=@/]/.test(r)) return null;
+  return `@mind/rate ${n}@${r}`;
+}
+
+export function formatMindFileCommand(
+  name: string,
+  rev: string | number,
+  charterName?: string | null,
+): string | null {
+  const n = cleanSingleLineToken(name, 64);
+  const r = cleanSingleLineToken(String(rev ?? ""), 32);
+  if (!n || !r || /[=@/]/.test(n) || /[\s=@/]/.test(r)) return null;
+  const ch = cleanSingleLineToken(charterName, 80);
+  return ch ? `@mind/file ${n}@${r}=${ch}` : `@mind/file ${n}@${r}`;
+}
+
+export function formatMindUpdateCommand(
+  filedId: string | number,
+  name: string,
+  rev: string | number,
+): string | null {
+  const f = cleanPositiveIntStr(filedId);
+  const n = cleanSingleLineToken(name, 64);
+  const r = cleanSingleLineToken(String(rev ?? ""), 32);
+  if (!f || !n || !r || /[=@/]/.test(n) || /[\s=@/]/.test(r)) return null;
+  return `@mind/update ${f} ${n}@${r}`;
+}
+
+export function formatMindWithdrawCommand(filedId: string | number): string | null {
+  const f = cleanPositiveIntStr(filedId);
+  return f ? `@mind/withdraw ${f}` : null;
+}
+
+export function formatMindClaimCommand(hullsRaw: string, testimony: string): string | null {
+  const parts = (hullsRaw ?? "")
+    .split(/[\s,]+/)
+    .map((tok) => tok.trim().replace(/^#/, ""))
+    .filter((tok) => tok.length > 0);
+  const uniqueIds: string[] = [];
+  for (const part of parts) {
+    if (!/^[1-9]\d*$/.test(part)) return null;
+    if (!uniqueIds.includes(part)) uniqueIds.push(part);
+  }
+  const said = cleanSingleLineToken(testimony, 240);
+  if (uniqueIds.length === 0 || uniqueIds.length > 8 || !said) return null;
+  return `@mind/claim ${uniqueIds.map((id) => `#${id}`).join(" ")} ${said}`;
+}
+
+export function formatMindDoctrineCommand(preset?: string | null): string {
+  const p = cleanSingleLineToken(preset, 24);
+  const match = MIND_DOCTRINE_PRESETS.find((x) => x.toLowerCase() === p.toLowerCase());
+  return match ? `@mind/doctrine ${match}` : "@mind/doctrine";
+}
+
+export function formatMindProvesCommand(): string {
+  return "@mind/proves";
+}
+
+export function formatMindProvingCommand(runId: string | number): string | null {
+  const id = cleanPositiveIntStr(runId);
+  return id ? `@mind/proving ${id}` : null;
+}
+
+export function formatMindReportCommand(
+  runId: string | number,
+  page?: number | null,
+): string | null {
+  const id = cleanPositiveIntStr(runId);
+  if (!id) return null;
+  if (page !== undefined && page !== null && Number.isFinite(page)) {
+    const p = Math.max(1, Math.trunc(page));
+    return `@mind/report ${id} ${p}`;
+  }
+  return `@mind/report ${id}`;
+}
+
+export function formatMindProveCommand(
+  candidate: string,
+  opponent: string,
+  games = 30,
+  scenario: MindProvingScenario = "MUSTER",
+  teamSize = 1,
+  seed?: string | null,
+): string | null {
+  const left = quoteMindProveRef(candidate);
+  const right = quoteMindProveRef(opponent);
+  if (!left || !right) return null;
+  let g = Math.max(10, Math.min(100, Math.trunc(Number.isFinite(games) ? games : 30)));
+  if (g % 2 !== 0) g = Math.min(100, g + 1);
+  const sz = Math.max(1, Math.min(6, Math.trunc(Number.isFinite(teamSize) ? teamSize : 1)));
+  const seedStr = (seed ?? "").trim();
+  if (seedStr) {
+    if (!/^\d{1,20}$/.test(seedStr)) return null;
+    return `@mind/prove ${left} VS ${right} ${g} ${scenario} ${sz}v${sz} SEED ${seedStr}`;
+  }
+  return `@mind/prove ${left} VS ${right} ${g} ${scenario} ${sz}v${sz}`;
+}
+
+export function formatMindCancelCommand(runId: string | number): string | null {
+  const id = cleanPositiveIntStr(runId);
+  return id ? `@mind/cancel ${id}` : null;
+}
+
+export function formatMindForgetCommand(runId: string | number): string | null {
+  const id = cleanPositiveIntStr(runId);
+  return id ? `@mind/forget ${id}` : null;
+}
+
+const JOURNEY_LIST_ROW_RE =
+  /^#(\d+)\s+(.+?)\s+on\s+`([^`]+)`\s+[—-]\s+(.+?),\s+leg\s+(\d+)\/(\d+)\.?$/i;
+const JOURNEY_DETAIL_HEAD_RE =
+  /^(Carrier|Planned)\s+journey\s+#(\d+)\s+for\s+(.+?)\s+on\s+route\s+`([^`]+)`\s+[—-]\s+(.+?),\s+leg\s+(\d+)\/(\d+)\.?$/i;
+const JOURNEY_LEG_ROW_RE =
+  /^(\*)?\s*leg\s+(\d+)\s*(?:→|->)\s*(.+?)\s+\((\d+)s,\s+IC\s+([^)]+)\)$/i;
+const JOURNEY_DEST_RE = /^destination:\s+(.+)$/i;
+const JOURNEY_ANOMALY_RE = /^ANOMALY:\s+(.+)$/i;
+const JOURNEY_COMMIT_HINT_RE = /^Nothing was written\.\s+(@journey\/depart\s+#\d+=\S.+?)\s+commits it\.$/i;
+const JOURNEY_DEPART_RECEIPT_RE =
+  /^.+?\s+departs on journey\s+#\d+:\s+\d+\s+leg\(s\),\s+\d+\s+record\(s\)\s+aboard,\s+due at IC\s+.+\.$/i;
+
+const MIND_INFO_RE =
+  /^([^:\r\n]+?):\s+(\d+)\s+bytes;\s+class\s+([^;]+);\s+edit\s+(\d+);\s+revision\s+([^;]+);\s+(\d+)\s+named versions\.$/i;
+const MIND_CHECK_REPORT_RE =
+  /^(\S+)\s+(armed|unarmed):\s+ops\s+(\d+);\s+fees\s+(\d+);\s+(\d+)\s+intents;\s+fault\s+(.+?)\.?$/i;
+const MIND_RESERVE_FILE_RE =
+  /^Reserving a charter for this filing first\. Once that is confirmed, type\s+(@mind\/file\s+.+?)\s+again\.$/i;
+const MIND_PROVE_RUN_RE =
+  /^Run\s+(\d+):\s+([A-Za-z0-9_-]+);\s+(\d+)\s+(paired\s+)?games;\s+([0-9.]+)\s+unit-minutes(?:\s+charged)?\.$/i;
+const MIND_REPORT_HEAD_RE = /^Run\s+(\d+)\s+report,\s+page\s+(\d+)\/(\d+)\.$/i;
+const MIND_DOCTRINE_PAGE_HEAD_RE =
+  /^Stickney teaching library:\s+Standard Doctrine\s+\/\s+(Line|Sentry|Sniper|Skirmisher|Hunter|Rearguard)$/i;
+const MIND_DOCTRINE_LESSON_RE =
+  /^(Line|Sentry|Sniper|Skirmisher|Hunter|Rearguard):\s+(.+)$/i;
+const MIND_LIST_LINE_RE =
+  /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}(?:\s+[A-Za-z0-9_-]{1,32})?(?:,\s*[A-Za-z0-9][A-Za-z0-9_-]{0,47}(?:\s+[A-Za-z0-9_-]{1,32})?)*$/;
+
+const JOURNEY_MIND_NOTICE_RE =
+  /^(?:No carrier journeys\.|No journey\.|Carrier journeys:|No authored minds\.|Mind draft created\.|Owned draft copied\.|Working library entry removed\.|Draft removal requested\.|Library lifecycle change saved\.|Pruned \d+ unreferenced owned revisions|Launch draft imported\.|Authoring job \d+ queued\.|Reserving a charter for this filing first\.|Filing .+? as .+\.|Filing .+? on the line of filed mind \d+\.|Withdrawing filed revision \d+\.|Your claim is filed\.|The Registry is already working|The owned Registry computation is unavailable\.|You have no saved revision |.+? has no finished Registry rating\.|You own no filed mind \d+\.|No retained proving runs\.|Proving preparation queued\.|Cancellation recorded;|Proving run forgotten\.|Stickney teaching library: Standard Doctrine|Six free public pages\.|Each page reads this server's configured card\.|Current configured card, armed example:|\[inert\] fields are stored|To select in the lobby:|This page only reads teaching content|Use @mind\/doctrine )/i;
+
+function isInsideOpenReportOrDoctrine(prev: readonly string[]): "report" | "doctrine" | null {
+  for (let i = prev.length - 1; i >= 0; i -= 1) {
+    const line = (prev[i] ?? "").trim();
+    if (!line) continue;
+    if (/^This page only reads teaching content/i.test(line)) return null;
+    if (MIND_DOCTRINE_PAGE_HEAD_RE.test(line)) {
+      return prev.length - 1 - i < 40 ? "doctrine" : null;
+    }
+    if (MIND_REPORT_HEAD_RE.test(line)) {
+      return prev.length - 1 - i < 15 ? "report" : null;
+    }
+    if (
+      JOURNEY_DETAIL_HEAD_RE.test(line) ||
+      MIND_PROVE_RUN_RE.test(line) ||
+      MIND_INFO_RE.test(line) ||
+      /^Carrier journeys:$/i.test(line) ||
+      /^Stickney teaching library: Standard Doctrine$/i.test(line)
+    ) {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function foldJourneyAndMindWorkshopLines(
+  prev: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const s = (rawLine ?? "").trim();
+  if (!s) return null;
+
+  const isKnownStructured =
+    JOURNEY_LIST_ROW_RE.test(s) ||
+    JOURNEY_DETAIL_HEAD_RE.test(s) ||
+    JOURNEY_LEG_ROW_RE.test(s) ||
+    JOURNEY_DEST_RE.test(s) ||
+    JOURNEY_ANOMALY_RE.test(s) ||
+    JOURNEY_COMMIT_HINT_RE.test(s) ||
+    JOURNEY_DEPART_RECEIPT_RE.test(s) ||
+    MIND_INFO_RE.test(s) ||
+    MIND_CHECK_REPORT_RE.test(s) ||
+    MIND_RESERVE_FILE_RE.test(s) ||
+    MIND_PROVE_RUN_RE.test(s) ||
+    MIND_REPORT_HEAD_RE.test(s) ||
+    MIND_DOCTRINE_PAGE_HEAD_RE.test(s) ||
+    MIND_DOCTRINE_LESSON_RE.test(s) ||
+    JOURNEY_MIND_NOTICE_RE.test(s);
+
+  const openBlock = isInsideOpenReportOrDoctrine(prev);
+  const looksLikeDraftList =
+    !isKnownStructured &&
+    openBlock === null &&
+    MIND_LIST_LINE_RE.test(s) &&
+    !/^(?:Queued|Done|OK|Yes|No|None)$/i.test(s);
+
+  if (!isKnownStructured && !looksLikeDraftList && openBlock === null) return null;
+
+  const next = prev.slice(-119);
+  next.push(rawLine);
+  return next;
+}
+
+export function parseJourneyAndMindWorkshopLines(
+  lines: readonly string[],
+): ParsedJourneyAndMindWorkshopDesk {
+  const journeyMap = new Map<string, ParsedCarrierJourneyRow>();
+  let journeysEmpty = false;
+  let journeyDetail: ParsedCarrierJourneyDetail | null = null;
+  let draftNames: string[] = [];
+  let draftsEmpty = false;
+  let draftInfo: ParsedMindDraftInfo | null = null;
+  const checkReports: ParsedMindCheckReport[] = [];
+  let pendingReserveFileCommand: string | null = null;
+  const runMap = new Map<string, ParsedMindProvingRun>();
+  let provingRunsEmpty = false;
+  let provingReport: ParsedMindProvingReport | null = null;
+  let activeReportLinesRemaining = 0;
+  const doctrineMap = new Map<string, ParsedMindDoctrineLesson>();
+  let doctrinePage: ParsedMindDoctrinePage | null = null;
+  let inDoctrinePage = false;
+  let inDoctrineCard = false;
+  let latestNotice: string | null = null;
+
+  for (const raw of lines) {
+    const s = (raw ?? "").trim();
+    if (!s) continue;
+
+    if (/^No carrier journeys\.$/i.test(s)) {
+      journeyMap.clear();
+      journeysEmpty = true;
+      latestNotice = s;
+      activeReportLinesRemaining = 0;
+      inDoctrinePage = false;
+      continue;
+    }
+    if (/^No journey\.$/i.test(s)) {
+      journeyDetail = null;
+      latestNotice = s;
+      activeReportLinesRemaining = 0;
+      inDoctrinePage = false;
+      continue;
+    }
+    if (/^Carrier journeys:$/i.test(s)) {
+      journeyMap.clear();
+      journeysEmpty = false;
+      activeReportLinesRemaining = 0;
+      inDoctrinePage = false;
+      continue;
+    }
+
+    const mJRow = s.match(JOURNEY_LIST_ROW_RE);
+    if (mJRow) {
+      journeysEmpty = false;
+      activeReportLinesRemaining = 0;
+      inDoctrinePage = false;
+      const carrier = mJRow[2]!.trim();
+      const id = mJRow[1]!;
+      journeyMap.set(id, {
+        id,
+        carrier,
+        routeId: mJRow[3]!.trim(),
+        state: mJRow[4]!.trim(),
+        cursor: Number.parseInt(mJRow[5]!, 10) || 0,
+        totalLegs: Number.parseInt(mJRow[6]!, 10) || 0,
+        showCommand: `@journey/show ${carrier}`,
+      });
+      continue;
+    }
+
+    const mJDet = s.match(JOURNEY_DETAIL_HEAD_RE);
+    if (mJDet) {
+      activeReportLinesRemaining = 0;
+      inDoctrinePage = false;
+      journeyDetail = {
+        isPlanned: mJDet[1]!.toLowerCase() === "planned",
+        id: mJDet[2]!,
+        carrier: mJDet[3]!.trim(),
+        routeId: mJDet[4]!.trim(),
+        state: mJDet[5]!.trim(),
+        cursor: Number.parseInt(mJDet[6]!, 10) || 0,
+        totalLegs: Number.parseInt(mJDet[7]!, 10) || 0,
+        legs: [],
+        destination: null,
+        anomaly: null,
+        commitDepartCommand: null,
+      };
+      continue;
+    }
+
+    const mJLeg = s.match(JOURNEY_LEG_ROW_RE);
+    if (mJLeg && journeyDetail) {
+      journeyDetail.legs.push({
+        completed: Boolean(mJLeg[1]),
+        index: Number.parseInt(mJLeg[2]!, 10) || journeyDetail.legs.length + 1,
+        place: mJLeg[3]!.trim(),
+        secs: Number.parseInt(mJLeg[4]!, 10) || 0,
+        dueIc: mJLeg[5]!.trim(),
+      });
+      continue;
+    }
+
+    const mJDest = s.match(JOURNEY_DEST_RE);
+    if (mJDest && journeyDetail) {
+      journeyDetail.destination = mJDest[1]!.trim();
+      continue;
+    }
+
+    const mJAnom = s.match(JOURNEY_ANOMALY_RE);
+    if (mJAnom && journeyDetail) {
+      journeyDetail.anomaly = mJAnom[1]!.trim();
+      continue;
+    }
+
+    const mJCommit = s.match(JOURNEY_COMMIT_HINT_RE);
+    if (mJCommit) {
+      if (journeyDetail) journeyDetail.commitDepartCommand = mJCommit[1]!.trim();
+      latestNotice = s;
+      continue;
+    }
+
+    if (JOURNEY_DEPART_RECEIPT_RE.test(s)) {
+      latestNotice = s;
+      if (journeyDetail?.isPlanned) journeyDetail.commitDepartCommand = null;
+      continue;
+    }
+
+    if (/^No authored minds\.$/i.test(s)) {
+      draftNames = [];
+      draftsEmpty = true;
+      latestNotice = s;
+      activeReportLinesRemaining = 0;
+      inDoctrinePage = false;
+      continue;
+    }
+
+    const mInfo = s.match(MIND_INFO_RE);
+    if (mInfo) {
+      activeReportLinesRemaining = 0;
+      inDoctrinePage = false;
+      draftsEmpty = false;
+      const name = mInfo[1]!.trim();
+      draftInfo = {
+        name,
+        bytes: Number.parseInt(mInfo[2]!, 10) || 0,
+        declaredClass: mInfo[3]!.trim(),
+        edit: Number.parseInt(mInfo[4]!, 10) || 0,
+        revision: mInfo[5]!.trim(),
+        namedVersions: Number.parseInt(mInfo[6]!, 10) || 0,
+      };
+      if (!draftNames.includes(name)) draftNames = [...draftNames, name];
+      continue;
+    }
+
+    const mCheck = s.match(MIND_CHECK_REPORT_RE);
+    if (mCheck) {
+      activeReportLinesRemaining = 0;
+      inDoctrinePage = false;
+      checkReports.push({
+        picture: mCheck[1]!,
+        armed: mCheck[2]!.toLowerCase() === "armed",
+        ops: Number.parseInt(mCheck[3]!, 10) || 0,
+        fees: Number.parseInt(mCheck[4]!, 10) || 0,
+        intents: Number.parseInt(mCheck[5]!, 10) || 0,
+        fault: mCheck[6]!.trim(),
+      });
+      continue;
+    }
+
+    const mResFile = s.match(MIND_RESERVE_FILE_RE);
+    if (mResFile) {
+      pendingReserveFileCommand = mResFile[1]!.trim();
+      latestNotice = s;
+      continue;
+    }
+
+    if (/^Filing .+? as .+\.$/i.test(s)) {
+      pendingReserveFileCommand = null;
+      latestNotice = s;
+      continue;
+    }
+
+    if (/^No retained proving runs\.$/i.test(s)) {
+      runMap.clear();
+      provingRunsEmpty = true;
+      latestNotice = s;
+      activeReportLinesRemaining = 0;
+      inDoctrinePage = false;
+      continue;
+    }
+
+    const mRun = s.match(MIND_PROVE_RUN_RE);
+    if (mRun) {
+      provingRunsEmpty = false;
+      activeReportLinesRemaining = 0;
+      inDoctrinePage = false;
+      const id = mRun[1]!;
+      const status = mRun[2]!;
+      const isComplete = /^complete$/i.test(status);
+      const isTerminal = /^(?:complete|failed|canceled|cancelled)$/i.test(status);
+      runMap.set(id, {
+        id,
+        status,
+        games: Number.parseInt(mRun[3]!, 10) || 0,
+        unitMinutes: mRun[5]!,
+        isDetailed: Boolean(mRun[4]),
+        provingCommand: `@mind/proving ${id}`,
+        reportCommand: isComplete ? `@mind/report ${id}` : null,
+        cancelCommand: isTerminal ? null : `@mind/cancel ${id}`,
+        forgetCommand: `@mind/forget ${id}`,
+      });
+      continue;
+    }
+
+    const mRepHead = s.match(MIND_REPORT_HEAD_RE);
+    if (mRepHead) {
+      inDoctrinePage = false;
+      const runId = mRepHead[1]!;
+      const page = Number.parseInt(mRepHead[2]!, 10) || 1;
+      const totalPages = Number.parseInt(mRepHead[3]!, 10) || 1;
+      provingReport = {
+        runId,
+        page,
+        totalPages,
+        lines: [],
+        prevCommand: page > 1 ? `@mind/report ${runId} ${page - 1}` : null,
+        nextCommand: page < totalPages ? `@mind/report ${runId} ${page + 1}` : null,
+      };
+      activeReportLinesRemaining = 15;
+      continue;
+    }
+
+    const mDocPage = s.match(MIND_DOCTRINE_PAGE_HEAD_RE);
+    if (mDocPage) {
+      activeReportLinesRemaining = 0;
+      inDoctrinePage = true;
+      inDoctrineCard = false;
+      doctrinePage = {
+        preset: mDocPage[1]!,
+        summary: null,
+        cardLines: [],
+      };
+      continue;
+    }
+
+    if (/^Stickney teaching library:\s+Standard Doctrine$/i.test(s)) {
+      activeReportLinesRemaining = 0;
+      inDoctrinePage = false;
+      inDoctrineCard = false;
+      continue;
+    }
+
+    if (inDoctrinePage && doctrinePage) {
+      if (/^This page only reads teaching content/i.test(s)) {
+        inDoctrinePage = false;
+        inDoctrineCard = false;
+        continue;
+      }
+      if (/^Current configured card, armed example:/i.test(s)) {
+        inDoctrineCard = true;
+        continue;
+      }
+      if (!inDoctrineCard && doctrinePage.summary === null) {
+        doctrinePage.summary = s;
+        continue;
+      }
+      if (!/^(\[inert\] fields are stored|To select in the lobby:)/i.test(s)) {
+        doctrinePage.cardLines.push(s);
+      }
+      continue;
+    }
+
+    const mDocLesson = s.match(MIND_DOCTRINE_LESSON_RE);
+    if (mDocLesson) {
+      activeReportLinesRemaining = 0;
+      const preset = mDocLesson[1]!;
+      doctrineMap.set(preset.toLowerCase(), {
+        preset,
+        summary: mDocLesson[2]!.trim(),
+        readCommand: `@mind/doctrine ${preset}`,
+      });
+      continue;
+    }
+
+    if (activeReportLinesRemaining > 0 && provingReport && !JOURNEY_MIND_NOTICE_RE.test(s)) {
+      provingReport.lines.push(s);
+      activeReportLinesRemaining -= 1;
+      continue;
+    }
+
+    if (JOURNEY_MIND_NOTICE_RE.test(s)) {
+      activeReportLinesRemaining = 0;
+      latestNotice = s;
+      continue;
+    }
+
+    if (MIND_LIST_LINE_RE.test(s)) {
+      const parsed = s
+        .split(",")
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0);
+      if (parsed.length > 0) {
+        draftNames = parsed;
+        draftsEmpty = false;
+      }
+    }
+  }
+
+  const journeys = [...journeyMap.values()];
+  const provingRuns = [...runMap.values()];
+  const doctrineLessons = [...doctrineMap.values()];
+  const hasData =
+    journeys.length > 0 ||
+    journeysEmpty ||
+    journeyDetail !== null ||
+    draftNames.length > 0 ||
+    draftsEmpty ||
+    draftInfo !== null ||
+    checkReports.length > 0 ||
+    pendingReserveFileCommand !== null ||
+    provingRuns.length > 0 ||
+    provingRunsEmpty ||
+    provingReport !== null ||
+    doctrineLessons.length > 0 ||
+    doctrinePage !== null ||
+    latestNotice !== null;
+
+  return {
+    journeys,
+    journeysEmpty,
+    journeyDetail,
+    draftNames,
+    draftsEmpty,
+    draftInfo,
+    checkReports,
+    pendingReserveFileCommand,
+    provingRuns,
+    provingRunsEmpty,
+    provingReport,
+    doctrineLessons,
+    doctrinePage,
+    latestNotice,
+    hasData,
+  };
+}

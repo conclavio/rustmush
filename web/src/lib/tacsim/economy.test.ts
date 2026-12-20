@@ -138,6 +138,34 @@ import {
   formatStationShowCommand,
   formatStationsListCommand,
   parseSortiePlanningAndStationLines,
+  foldJourneyAndMindWorkshopLines,
+  formatJourneyDepartCommand,
+  formatJourneyListCommand,
+  formatJourneyPlanCommand,
+  formatJourneyShowCommand,
+  formatMindCancelCommand,
+  formatMindCheckCommand,
+  formatMindClaimCommand,
+  formatMindDoctrineCommand,
+  formatMindFileCommand,
+  formatMindForgetCommand,
+  formatMindInfoCommand,
+  formatMindLaunchCommand,
+  formatMindListCommand,
+  formatMindLocalcopyCommand,
+  formatMindNewCommand,
+  formatMindProveCommand,
+  formatMindProvesCommand,
+  formatMindProvingCommand,
+  formatMindPruneCommand,
+  formatMindRateCommand,
+  formatMindRemoveCommand,
+  formatMindRenameCommand,
+  formatMindReportCommand,
+  formatMindSaveCommand,
+  formatMindUpdateCommand,
+  formatMindWithdrawCommand,
+  parseJourneyAndMindWorkshopLines,
   formatAccountListCommand,
   formatAccountShowCommand,
   formatContractActionCommand,
@@ -2570,5 +2598,101 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.billets[0]?.releaseCommand).toBe("@station/release #88/helm");
     expect(desk.drivingUnitId).toBe("88");
     expect(desk.drivingStation).toBe("helm");
+  });
+
+  it("Wave ON: formats @journey/* & @mind/* workshop/proving/doctrine commands and parses server replies", () => {
+    expect(formatJourneyListCommand()).toBe("@journey");
+    expect(formatJourneyShowCommand("#77")).toBe("@journey/show #77");
+    expect(formatJourneyPlanCommand("#77", "ceres_stickney", "stickney:3600")).toBe(
+      "@journey/plan #77=ceres_stickney stickney:3600",
+    );
+    expect(formatJourneyDepartCommand("#77", "ceres_stickney", "stickney:3600")).toBe(
+      "@journey/depart #77=ceres_stickney stickney:3600",
+    );
+    expect(formatMindListCommand()).toBe("@mind/list");
+    expect(formatMindInfoCommand("scout")).toBe("@mind/info scout");
+    expect(formatMindNewCommand("scout", "Standard")).toBe("@mind/new scout FROM Standard");
+    expect(formatMindLocalcopyCommand("scout@2", "scout-v2")).toBe("@mind/localcopy scout@2=scout-v2");
+    expect(formatMindRenameCommand("scout", "scout-mk2")).toBe("@mind/rename scout=scout-mk2");
+    expect(formatMindRemoveCommand("scout")).toBe("@mind/remove scout");
+    expect(formatMindCheckCommand("scout")).toBe("@mind/check scout");
+    expect(formatMindSaveCommand("scout", "tuned firing odds")).toBe("@mind/save scout=tuned firing odds");
+    expect(formatMindPruneCommand(200)).toBe("@mind/prune 128");
+    expect(formatMindLaunchCommand("meridiani", "merid-1")).toBe("@mind/launch meridiani=merid-1");
+    expect(formatMindRateCommand("scout", 4)).toBe("@mind/rate scout@4");
+    expect(formatMindFileCommand("scout", 4, "Belt Scout")).toBe("@mind/file scout@4=Belt Scout");
+    expect(formatMindUpdateCommand("12", "scout", 5)).toBe("@mind/update 12 scout@5");
+    expect(formatMindWithdrawCommand("12")).toBe("@mind/withdraw 12");
+    expect(formatMindClaimCommand("77, #91, 77", "Matches my Line quirk")).toBe(
+      "@mind/claim #77 #91 Matches my Line quirk",
+    );
+    expect(formatMindDoctrineCommand("hunter")).toBe("@mind/doctrine Hunter");
+    expect(formatMindDoctrineCommand()).toBe("@mind/doctrine");
+    expect(formatMindProvesCommand()).toBe("@mind/proves");
+    expect(formatMindProvingCommand(9)).toBe("@mind/proving 9");
+    expect(formatMindReportCommand(9, 2)).toBe("@mind/report 9 2");
+    expect(formatMindProveCommand("my scout@2", "Standard/Hunter", 31, "HOLD", 3, "42")).toBe(
+      '@mind/prove "my scout@2" VS Standard/Hunter 32 HOLD 3v3 SEED 42',
+    );
+    expect(formatMindCancelCommand(9)).toBe("@mind/cancel 9");
+    expect(formatMindForgetCommand(9)).toBe("@mind/forget 9");
+
+    const rawLines = [
+      "Carrier journeys:",
+      "  #4 Phoenix on `ceres_stickney` — Cruising, leg 1/2",
+      "Planned journey #0 for Phoenix on route `ceres_stickney` — Cruising, leg 0/2.",
+      "  * leg 1 → Kirkwood Relay (1200s, IC 51200)",
+      "    leg 2 → Stickney Dock (2400s, IC 53600)",
+      "  destination: Stickney Dock (#88)",
+      "  ANOMALY: Gravity well shear",
+      "Nothing was written. @journey/depart #77=ceres_stickney stickney:3600 commits it.",
+      "scout, patrol-v2",
+      "scout: 1842 bytes; class II; edit 5; revision 4; 2 named versions.",
+      "Muster armed: ops 420; fees 12; 3 intents; fault none.",
+      "Reserving a charter for this filing first. Once that is confirmed, type @mind/file scout@4=Belt Scout again.",
+      "Run 9: Complete; 30 games; 4.250 unit-minutes.",
+      "Run 9 report, page 1/2.",
+      "Win rate: 63.3% (19-11)",
+      "Stickney teaching library: Standard Doctrine",
+      "  Hunter: Pairs its range band with a short hunting delay and permissive firing odds.",
+      "Stickney teaching library: Standard Doctrine / Hunter",
+      "Pairs its range band with a short hunting delay and permissive firing odds.",
+      "Current configured card, armed example:",
+      "range_band = close [inert]",
+      "This page only reads teaching content; it does not change your choice, draft or running sortie.",
+    ];
+    let folded: string[] = [];
+    for (const line of rawLines) {
+      const next = foldJourneyAndMindWorkshopLines(folded, line);
+      expect(next).not.toBeNull();
+      folded = next!;
+    }
+    expect(foldJourneyAndMindWorkshopLines(folded, "Random chatter in room.")).toBeNull();
+
+    const desk = parseJourneyAndMindWorkshopLines(folded);
+    expect(desk.hasData).toBe(true);
+    expect(desk.journeys).toHaveLength(1);
+    expect(desk.journeys[0]?.routeId).toBe("ceres_stickney");
+    expect(desk.journeyDetail?.isPlanned).toBe(true);
+    expect(desk.journeyDetail?.legs).toHaveLength(2);
+    expect(desk.journeyDetail?.legs[0]?.completed).toBe(true);
+    expect(desk.journeyDetail?.anomaly).toBe("Gravity well shear");
+    expect(desk.journeyDetail?.commitDepartCommand).toBe(
+      "@journey/depart #77=ceres_stickney stickney:3600",
+    );
+    expect(desk.draftNames).toEqual(["scout", "patrol-v2"]);
+    expect(desk.draftInfo?.revision).toBe("4");
+    expect(desk.checkReports).toHaveLength(1);
+    expect(desk.checkReports[0]?.ops).toBe(420);
+    expect(desk.pendingReserveFileCommand).toBe("@mind/file scout@4=Belt Scout");
+    expect(desk.provingRuns).toHaveLength(1);
+    expect(desk.provingRuns[0]?.reportCommand).toBe("@mind/report 9");
+    expect(desk.provingRuns[0]?.cancelCommand).toBeNull();
+    expect(desk.provingReport?.page).toBe(1);
+    expect(desk.provingReport?.nextCommand).toBe("@mind/report 9 2");
+    expect(desk.provingReport?.lines).toContain("Win rate: 63.3% (19-11)");
+    expect(desk.doctrineLessons).toHaveLength(1);
+    expect(desk.doctrinePage?.preset).toBe("Hunter");
+    expect(desk.doctrinePage?.cardLines).toContain("range_band = close [inert]");
   });
 });

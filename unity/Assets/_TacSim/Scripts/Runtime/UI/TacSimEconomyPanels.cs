@@ -545,6 +545,52 @@ namespace TacSim.UI
         public bool HasSortieConsentFences => LatestSortiePlanning != null && !string.IsNullOrEmpty(LatestSortiePlanning.AcceptFenceCommand);
         public int ParsedSortieDraftCount => LatestSortiePlanning != null ? LatestSortiePlanning.Drafts.Count : 0;
         public int ParsedStationBilletCount => LatestSortiePlanning != null ? LatestSortiePlanning.Billets.Count : 0;
+        // Wave ON: Carrier Journeys & Mind Workshop / Registry Filing / Proving / Doctrine Desk
+        private GameObject _journeyMindPanel;
+        private InputField _journeyCarrierInput;
+        private InputField _journeyRouteInput;
+        private InputField _journeyLegsInput;
+        private InputField _mindDraftInput;
+        private InputField _mindSourceInput;
+        private InputField _mindRevInput;
+        private InputField _mindCharterInput;
+        private InputField _mindFiledInput;
+        private InputField _mindOpponentInput;
+        private InputField _mindClaimHullsInput;
+        private InputField _mindClaimTextInput;
+        private int _mindProveScenarioIndex = 1; // MUSTER
+        private int _mindProveGames = 30;
+        private int _mindProveTeamSize = 1;
+        private int _mindDoctrineIndex;
+        private Text _mindProveScenarioBtnLbl;
+        private Text _mindDoctrineBtnLbl;
+        private Button _journeyListBtn;
+        private Button _journeyPlanBtn;
+        private Button _journeyDepartBtn;
+        private Button _journeyCommitPlannedBtn;
+        private Button _mindWorkshopListBtn;
+        private Button _mindNewBtn;
+        private Button _mindCheckBtn;
+        private Button _mindSaveBtn;
+        private Button _mindRateBtn;
+        private Button _mindFileBtn;
+        private Button _mindCompleteReserveFileBtn;
+        private Button _mindUpdateBtn;
+        private Button _mindWithdrawBtn;
+        private Button _mindClaimBtn;
+        private Button _mindProveBtn;
+        private Button _mindDoctrineReadBtn;
+        private Button _mindProvingReportNextBtn;
+        private readonly Dictionary<string, Button> _mindProvingCancelBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _mindProvingForgetBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        public ParsedJourneyAndMindWorkshopDesk LatestJourneyWorkshop { get; private set; } = new ParsedJourneyAndMindWorkshopDesk();
+        public string JourneyWorkshopSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsJourneyWorkshopOpen => _journeyMindPanel != null && _journeyMindPanel.activeSelf;
+        public int ParsedJourneyCount => LatestJourneyWorkshop != null ? LatestJourneyWorkshop.Journeys.Count : 0;
+        public int ParsedMindDraftCount => LatestJourneyWorkshop != null ? LatestJourneyWorkshop.DraftNames.Count : 0;
+        public int ParsedMindProvingRunCount => LatestJourneyWorkshop != null ? LatestJourneyWorkshop.ProvingRuns.Count : 0;
+        public bool HasPendingReserveFile => LatestJourneyWorkshop != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.PendingReserveFileCommand);
+        public bool HasPlannedJourneyCommit => LatestJourneyWorkshop?.JourneyDetail != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.JourneyDetail.CommitDepartCommand);
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1424,6 +1470,115 @@ namespace TacSim.UI
             if (LatestSortiePlanning?.ActiveRoster != null)
                 return $"{LatestSortiePlanning.ActiveRoster.DraftId}:{LatestSortiePlanning.ActiveRoster.ActivationRev}";
             return string.Empty;
+        }
+
+        public void SetJourneyWorkshopOpen(bool open)
+        {
+            if (_journeyMindPanel == null) return;
+            _journeyMindPanel.SetActive(open);
+            UpdateIndustryVerticalLayout();
+        }
+
+        public void SetJourneyWorkshopInputsForTests(
+            string carrier = "",
+            string routeId = "ceres_stickney",
+            string legsSpec = "",
+            string draftName = "",
+            string sourceRef = "Standard",
+            string rev = "1",
+            string charterName = "",
+            string filedId = "",
+            string opponent = "Standard/Line",
+            int proveGames = 30,
+            int proveScenarioIndex = 1,
+            int proveTeamSize = 1,
+            int doctrineIndex = 0,
+            string claimHulls = "",
+            string claimText = "")
+        {
+            if (_journeyCarrierInput != null) _journeyCarrierInput.text = carrier ?? string.Empty;
+            if (_journeyRouteInput != null) _journeyRouteInput.text = routeId ?? string.Empty;
+            if (_journeyLegsInput != null) _journeyLegsInput.text = legsSpec ?? string.Empty;
+            if (_mindDraftInput != null) _mindDraftInput.text = draftName ?? string.Empty;
+            if (_mindSourceInput != null) _mindSourceInput.text = sourceRef ?? string.Empty;
+            if (_mindRevInput != null) _mindRevInput.text = rev ?? string.Empty;
+            if (_mindCharterInput != null) _mindCharterInput.text = charterName ?? string.Empty;
+            if (_mindFiledInput != null) _mindFiledInput.text = filedId ?? string.Empty;
+            if (_mindOpponentInput != null) _mindOpponentInput.text = opponent ?? string.Empty;
+            if (_mindClaimHullsInput != null) _mindClaimHullsInput.text = claimHulls ?? string.Empty;
+            if (_mindClaimTextInput != null) _mindClaimTextInput.text = claimText ?? string.Empty;
+            _mindProveGames = Mathf.Clamp(proveGames, 10, 100);
+            _mindProveScenarioIndex = Mathf.Clamp(proveScenarioIndex, 0, TacSimEconomyParsers.MindProvingScenarios.Length - 1);
+            _mindProveTeamSize = Mathf.Clamp(proveTeamSize, 1, 6);
+            if (_mindProveScenarioBtnLbl != null)
+                _mindProveScenarioBtnLbl.text = $"{TacSimEconomyParsers.MindProvingScenarios[_mindProveScenarioIndex]} {_mindProveTeamSize}v{_mindProveTeamSize}";
+            _mindDoctrineIndex = Mathf.Clamp(doctrineIndex, 0, TacSimEconomyParsers.MindDoctrinePresets.Length - 1);
+            if (_mindDoctrineBtnLbl != null)
+                _mindDoctrineBtnLbl.text = $"Doc: {TacSimEconomyParsers.MindDoctrinePresets[_mindDoctrineIndex]}";
+        }
+
+        public bool TriggerJourneyWorkshopActionForTests(string action, string runId = "")
+        {
+            string key = (action ?? string.Empty).Trim().ToLowerInvariant();
+            Button btn = key switch
+            {
+                "journey_list" => _journeyListBtn,
+                "journey_plan" => _journeyPlanBtn,
+                "journey_depart" => _journeyDepartBtn,
+                "journey_commit_planned" => _journeyCommitPlannedBtn,
+                "mind_list" => _mindWorkshopListBtn,
+                "mind_new" => _mindNewBtn,
+                "mind_check" => _mindCheckBtn,
+                "mind_save" => _mindSaveBtn,
+                "mind_rate" => _mindRateBtn,
+                "mind_file" => _mindFileBtn,
+                "mind_complete_reserve_file" => _mindCompleteReserveFileBtn,
+                "mind_update" => _mindUpdateBtn,
+                "mind_withdraw" => _mindWithdrawBtn,
+                "mind_claim" => _mindClaimBtn,
+                "mind_prove" => _mindProveBtn,
+                "mind_doctrine" => _mindDoctrineReadBtn,
+                "report_next" => _mindProvingReportNextBtn,
+                "run_cancel" => _mindProvingCancelBtns.TryGetValue(runId ?? string.Empty, out var cb) ? cb : null,
+                "run_forget" => _mindProvingForgetBtns.TryGetValue(runId ?? string.Empty, out var fb) ? fb : null,
+                _ => null
+            };
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        private string ResolveEffectiveJourneyCarrier()
+        {
+            if (_journeyCarrierInput != null && !string.IsNullOrWhiteSpace(_journeyCarrierInput.text))
+                return _journeyCarrierInput.text.Trim();
+            if (LatestJourneyWorkshop?.JourneyDetail != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.JourneyDetail.Carrier))
+                return LatestJourneyWorkshop.JourneyDetail.Carrier;
+            if (LatestJourneyWorkshop != null && LatestJourneyWorkshop.Journeys.Count > 0)
+                return LatestJourneyWorkshop.Journeys[0].Carrier;
+            return string.Empty;
+        }
+
+        private string ResolveEffectiveMindDraft()
+        {
+            if (_mindDraftInput != null && !string.IsNullOrWhiteSpace(_mindDraftInput.text))
+                return _mindDraftInput.text.Trim();
+            if (LatestJourneyWorkshop?.DraftInfo != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.DraftInfo.Name))
+                return LatestJourneyWorkshop.DraftInfo.Name;
+            if (LatestJourneyWorkshop != null && LatestJourneyWorkshop.DraftNames.Count > 0)
+                return LatestJourneyWorkshop.DraftNames[0];
+            return string.Empty;
+        }
+
+        private string ResolveEffectiveMindRev()
+        {
+            if (_mindRevInput != null && !string.IsNullOrWhiteSpace(_mindRevInput.text))
+                return _mindRevInput.text.Trim();
+            if (LatestJourneyWorkshop?.DraftInfo != null &&
+                !string.IsNullOrEmpty(LatestJourneyWorkshop.DraftInfo.Revision) &&
+                !string.Equals(LatestJourneyWorkshop.DraftInfo.Revision, "unsaved", StringComparison.OrdinalIgnoreCase))
+                return LatestJourneyWorkshop.DraftInfo.Revision;
+            return "1";
         }
 
         public void SetMindMarketInputsForTests(
@@ -2725,6 +2880,31 @@ namespace TacSim.UI
             _sortieRosterDeactivateBtn = null;
             _stationDrivingReleaseBtn = null;
             _stationDrivingCancelBtn = null;
+            if (_journeyMindPanel != null) _journeyMindPanel.SetActive(false);
+            LatestJourneyWorkshop = new ParsedJourneyAndMindWorkshopDesk();
+            JourneyWorkshopSummarySnapshot = string.Empty;
+            _mindProveScenarioIndex = 1;
+            _mindProveGames = 30;
+            _mindProveTeamSize = 1;
+            _mindDoctrineIndex = 0;
+            if (_mindProveScenarioBtnLbl != null) _mindProveScenarioBtnLbl.text = "MUSTER 1v1";
+            if (_mindDoctrineBtnLbl != null) _mindDoctrineBtnLbl.text = "Doc: Line";
+            if (_journeyCarrierInput != null) _journeyCarrierInput.text = string.Empty;
+            if (_journeyRouteInput != null) _journeyRouteInput.text = "ceres_stickney";
+            if (_journeyLegsInput != null) _journeyLegsInput.text = string.Empty;
+            if (_mindDraftInput != null) _mindDraftInput.text = string.Empty;
+            if (_mindSourceInput != null) _mindSourceInput.text = "Standard";
+            if (_mindRevInput != null) _mindRevInput.text = "1";
+            if (_mindCharterInput != null) _mindCharterInput.text = string.Empty;
+            if (_mindFiledInput != null) _mindFiledInput.text = string.Empty;
+            if (_mindOpponentInput != null) _mindOpponentInput.text = "Standard/Line";
+            if (_mindClaimHullsInput != null) _mindClaimHullsInput.text = string.Empty;
+            if (_mindClaimTextInput != null) _mindClaimTextInput.text = string.Empty;
+            _journeyCommitPlannedBtn = null;
+            _mindCompleteReserveFileBtn = null;
+            _mindProvingReportNextBtn = null;
+            _mindProvingCancelBtns.Clear();
+            _mindProvingForgetBtns.Clear();
             LatestMindMarket = new ParsedMindMarketDesk();
             MindMarketSummarySnapshot = string.Empty;
             _mindTradeKindIndex = 0;
@@ -3330,6 +3510,12 @@ namespace TacSim.UI
                 var rt = _sortiePlanningPanel.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
                 y -= 76f;
+            }
+            if (_journeyMindPanel != null && _journeyMindPanel.activeSelf)
+            {
+                var rt = _journeyMindPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 104f), new Vector2(0f, y));
+                y -= 108f;
             }
             if (_industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf)
             {
@@ -4660,6 +4846,17 @@ namespace TacSim.UI
                 SetSortiePlanningOpen(open);
                 if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatSortiePlansCommand());
             });
+            CreateButton(topRow, "Journeys/Mind", new Color(0.24f, 0.32f, 0.52f), () =>
+            {
+                bool open = !IsJourneyWorkshopOpen;
+                SetJourneyWorkshopOpen(open);
+                if (open)
+                {
+                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatJourneyListCommand());
+                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindListCommand());
+                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindProvesCommand());
+                }
+            });
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
             AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Refining, "Refining (5)");
@@ -5327,6 +5524,186 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
                 });
             _sortiePlanningPanel.SetActive(false);
+
+            // Wave ON: Carrier Journeys & Mind Workshop / Registry Filing / Proving / Doctrine Desk
+            _journeyMindPanel = CreatePanel(IndustryTabBody.transform, "JourneyAndMindWorkshopPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -236f), new Vector2(0f, -132f), new Color(0.06f, 0.12f, 0.22f, 0.96f));
+            var jmRow1 = CreateRow(_journeyMindPanel.transform, "JourneyControlRow", -32f, -4f);
+            _journeyListBtn = CreateButton(jmRow1, "Journeys", new Color(0.18f, 0.36f, 0.48f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatJourneyListCommand()));
+            _journeyCarrierInput = CreateMiniInput(jmRow1, "Carrier #", string.Empty);
+            _journeyRouteInput = CreateMiniInput(jmRow1, "Route id", "ceres_stickney");
+            _journeyLegsInput = CreateMiniInput(jmRow1, "Legs spec", string.Empty);
+            CreateButton(jmRow1, "Show", new Color(0.16f, 0.38f, 0.46f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatJourneyShowCommand(ResolveEffectiveJourneyCarrier());
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _journeyPlanBtn = CreateButton(jmRow1, "Dry-Run", new Color(0.20f, 0.40f, 0.50f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatJourneyPlanCommand(
+                    ResolveEffectiveJourneyCarrier(),
+                    _journeyRouteInput != null ? _journeyRouteInput.text : string.Empty,
+                    _journeyLegsInput != null ? _journeyLegsInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _journeyDepartBtn = CreateConfirmButton(
+                jmRow1,
+                "journey_depart",
+                "Depart",
+                "CONFIRM GO",
+                new Color(0.52f, 0.22f, 0.20f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatJourneyDepartCommand(
+                    ResolveEffectiveJourneyCarrier(),
+                    _journeyRouteInput != null ? _journeyRouteInput.text : string.Empty,
+                    _journeyLegsInput != null ? _journeyLegsInput.text : string.Empty)),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatJourneyDepartCommand(
+                        ResolveEffectiveJourneyCarrier(),
+                        _journeyRouteInput != null ? _journeyRouteInput.text : string.Empty,
+                        _journeyLegsInput != null ? _journeyLegsInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+
+            var jmRow2 = CreateRow(_journeyMindPanel.transform, "MindWorkshopRow", -66f, -36f);
+            _mindWorkshopListBtn = CreateButton(jmRow2, "Library", new Color(0.22f, 0.32f, 0.52f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindListCommand()));
+            _mindDraftInput = CreateMiniInput(jmRow2, "Draft", string.Empty);
+            _mindSourceInput = CreateMiniInput(jmRow2, "From", "Standard");
+            _mindRevInput = CreateMiniInput(jmRow2, "Rev", "1");
+            _mindCharterInput = CreateMiniInput(jmRow2, "Charter", string.Empty);
+            _mindFiledInput = CreateMiniInput(jmRow2, "Filed #", string.Empty);
+            _mindNewBtn = CreateButton(jmRow2, "New", new Color(0.16f, 0.44f, 0.36f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatMindNewCommand(
+                    _mindDraftInput != null ? _mindDraftInput.text : string.Empty,
+                    _mindSourceInput != null ? _mindSourceInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _mindCheckBtn = CreateButton(jmRow2, "Check", new Color(0.18f, 0.38f, 0.48f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatMindCheckCommand(ResolveEffectiveMindDraft());
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _mindSaveBtn = CreateButton(jmRow2, "Save", new Color(0.16f, 0.46f, 0.38f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatMindSaveCommand(ResolveEffectiveMindDraft(), "checkpoint");
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _mindRateBtn = CreateButton(jmRow2, "Rate", new Color(0.26f, 0.34f, 0.52f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatMindRateCommand(ResolveEffectiveMindDraft(), ResolveEffectiveMindRev());
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _mindFileBtn = CreateConfirmButton(
+                jmRow2,
+                "mind_file_rev",
+                "File",
+                "CONFIRM FILE",
+                new Color(0.18f, 0.46f, 0.34f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatMindFileCommand(
+                    ResolveEffectiveMindDraft(),
+                    ResolveEffectiveMindRev(),
+                    _mindCharterInput != null ? _mindCharterInput.text : string.Empty)),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatMindFileCommand(
+                        ResolveEffectiveMindDraft(),
+                        ResolveEffectiveMindRev(),
+                        _mindCharterInput != null ? _mindCharterInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _mindUpdateBtn = CreateConfirmButton(
+                jmRow2,
+                "mind_update_filed",
+                "Update",
+                "CONFIRM UPD",
+                new Color(0.24f, 0.40f, 0.50f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatMindUpdateCommand(
+                    _mindFiledInput != null ? _mindFiledInput.text : string.Empty,
+                    ResolveEffectiveMindDraft(),
+                    ResolveEffectiveMindRev())),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatMindUpdateCommand(
+                        _mindFiledInput != null ? _mindFiledInput.text : string.Empty,
+                        ResolveEffectiveMindDraft(),
+                        ResolveEffectiveMindRev());
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _mindWithdrawBtn = CreateConfirmButton(
+                jmRow2,
+                "mind_withdraw_filed",
+                "Withdraw",
+                "CONFIRM WD",
+                new Color(0.52f, 0.20f, 0.22f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatMindWithdrawCommand(
+                    _mindFiledInput != null ? _mindFiledInput.text : string.Empty)),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatMindWithdrawCommand(_mindFiledInput != null ? _mindFiledInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+
+            var jmRow3 = CreateRow(_journeyMindPanel.transform, "MindProveDoctrineRow", -100f, -70f);
+            _mindOpponentInput = CreateMiniInput(jmRow3, "Opponent", "Standard/Line");
+            var scenBtn = CreateButton(jmRow3, "MUSTER 1v1", new Color(0.22f, 0.34f, 0.48f), () =>
+            {
+                _mindProveScenarioIndex = (_mindProveScenarioIndex + 1) % TacSimEconomyParsers.MindProvingScenarios.Length;
+                if (_mindProveScenarioBtnLbl != null)
+                    _mindProveScenarioBtnLbl.text = $"{TacSimEconomyParsers.MindProvingScenarios[_mindProveScenarioIndex]} {_mindProveTeamSize}v{_mindProveTeamSize}";
+            });
+            _mindProveScenarioBtnLbl = scenBtn.GetComponentInChildren<Text>();
+            _mindProveBtn = CreateConfirmButton(
+                jmRow3,
+                "mind_prove_run",
+                "Prove",
+                "CONFIRM RUN",
+                new Color(0.16f, 0.46f, 0.40f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatMindProveCommand(
+                    ResolveEffectiveMindDraft(),
+                    _mindOpponentInput != null ? _mindOpponentInput.text : "Standard/Line",
+                    _mindProveGames,
+                    TacSimEconomyParsers.MindProvingScenarios[_mindProveScenarioIndex],
+                    _mindProveTeamSize)),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatMindProveCommand(
+                        ResolveEffectiveMindDraft(),
+                        _mindOpponentInput != null ? _mindOpponentInput.text : "Standard/Line",
+                        _mindProveGames,
+                        TacSimEconomyParsers.MindProvingScenarios[_mindProveScenarioIndex],
+                        _mindProveTeamSize);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _mindClaimHullsInput = CreateMiniInput(jmRow3, "Hulls #77", string.Empty);
+            _mindClaimTextInput = CreateMiniInput(jmRow3, "Claim text", string.Empty);
+            _mindClaimBtn = CreateConfirmButton(
+                jmRow3,
+                "mind_quirk_claim",
+                "Claim",
+                "CONFIRM CLM",
+                new Color(0.36f, 0.28f, 0.48f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatMindClaimCommand(
+                    _mindClaimHullsInput != null ? _mindClaimHullsInput.text : string.Empty,
+                    _mindClaimTextInput != null ? _mindClaimTextInput.text : string.Empty)),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatMindClaimCommand(
+                        _mindClaimHullsInput != null ? _mindClaimHullsInput.text : string.Empty,
+                        _mindClaimTextInput != null ? _mindClaimTextInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            var docCycBtn = CreateButton(jmRow3, "Doc: Line", new Color(0.24f, 0.30f, 0.46f), () =>
+            {
+                _mindDoctrineIndex = (_mindDoctrineIndex + 1) % TacSimEconomyParsers.MindDoctrinePresets.Length;
+                if (_mindDoctrineBtnLbl != null)
+                    _mindDoctrineBtnLbl.text = $"Doc: {TacSimEconomyParsers.MindDoctrinePresets[_mindDoctrineIndex]}";
+            });
+            _mindDoctrineBtnLbl = docCycBtn.GetComponentInChildren<Text>();
+            _mindDoctrineReadBtn = CreateButton(jmRow3, "Read Doc", new Color(0.20f, 0.36f, 0.50f), () =>
+            {
+                _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindDoctrineCommand(TacSimEconomyParsers.MindDoctrinePresets[_mindDoctrineIndex]));
+            });
+            _journeyMindPanel.SetActive(false);
 
             _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
             _industrySlotsLabel = CreateText(_industryOrderCardsPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.55f, 0.88f, 1f));
@@ -7090,6 +7467,7 @@ namespace TacSim.UI
             var corridorDesk = TacSimEconomyParsers.ParseCorridorAtlasAndClockLines(echoLines);
             var mindMktDesk = TacSimEconomyParsers.ParseMindMarketLines(echoLines);
             var sortiePlanDesk = TacSimEconomyParsers.ParseSortiePlanningAndStationLines(echoLines);
+            var journeyMindDesk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(echoLines);
             ParsedIndustryOrderCount = orders.Count;
             LatestBayReport = bay;
             LatestCoreDesk = core;
@@ -7110,6 +7488,13 @@ namespace TacSim.UI
             MindMarketSummarySnapshot = string.Empty;
             LatestSortiePlanning = sortiePlanDesk;
             SortiePlanningSummarySnapshot = string.Empty;
+            LatestJourneyWorkshop = journeyMindDesk;
+            JourneyWorkshopSummarySnapshot = string.Empty;
+            _journeyCommitPlannedBtn = null;
+            _mindCompleteReserveFileBtn = null;
+            _mindProvingReportNextBtn = null;
+            _mindProvingCancelBtns.Clear();
+            _mindProvingForgetBtns.Clear();
             _sortieConsentAcceptBtn = null;
             _sortieConsentReadyBtn = null;
             _sortieConsentDeclineBtn = null;
@@ -7164,7 +7549,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData && !corridorDesk.HasData && !mindMktDesk.HasData && !sortiePlanDesk.HasData)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData && !corridorDesk.HasData && !mindMktDesk.HasData && !sortiePlanDesk.HasData && !journeyMindDesk.HasData)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -8355,6 +8740,101 @@ namespace TacSim.UI
                             if (!string.IsNullOrEmpty(canCmd)) _emitCommand?.Invoke(canCmd);
                         });
                         SetRect(_stationDrivingCancelBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 4f), new Vector2(-6f, -4f));
+                    }
+                }
+            }
+
+            // Wave ON: Carrier Journeys & Mind Workshop / Proving / Doctrine cards
+            if (journeyMindDesk.HasData)
+            {
+                var jmParts = new List<string>();
+                if (journeyMindDesk.Journeys.Count > 0) jmParts.Add($"Journeys: {journeyMindDesk.Journeys.Count}");
+                if (journeyMindDesk.JourneyDetail != null) jmParts.Add($"{(journeyMindDesk.JourneyDetail.IsPlanned ? "Plan" : "Journey")}: {journeyMindDesk.JourneyDetail.Carrier}");
+                if (journeyMindDesk.DraftNames.Count > 0) jmParts.Add($"Drafts: {journeyMindDesk.DraftNames.Count}");
+                if (journeyMindDesk.ProvingRuns.Count > 0) jmParts.Add($"Runs: {journeyMindDesk.ProvingRuns.Count}");
+                if (journeyMindDesk.DoctrinePage != null) jmParts.Add($"Doctrine: {journeyMindDesk.DoctrinePage.Preset}");
+                JourneyWorkshopSummarySnapshot = string.Join(" | ", jmParts);
+
+                if (journeyMindDesk.JourneyDetail != null)
+                {
+                    var jd = journeyMindDesk.JourneyDetail;
+                    string tag = jd.IsPlanned ? "PLANNED DRY-RUN" : $"JOURNEY #{jd.Id}";
+                    string anom = !string.IsNullOrEmpty(jd.Anomaly) ? $" · ANOMALY: {jd.Anomaly}" : string.Empty;
+                    var jdc = CreateCardRow(_industryOrderCardsRoot, $"JourneyDetailCard_{jd.Id}", !string.IsNullOrEmpty(jd.Anomaly) ? new Color(0.36f, 0.16f, 0.14f, 0.96f) : new Color(0.08f, 0.22f, 0.34f, 0.96f), 40f);
+                    var jdl = CreateText(jdc.transform, $"[{tag}] {jd.Carrier} on `{jd.RouteId}` · {jd.State} ({jd.Cursor}/{jd.TotalLegs} legs){anom}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(jdl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-132f, -2f));
+                    if (!string.IsNullOrEmpty(jd.CommitDepartCommand))
+                    {
+                        string commitCmd = jd.CommitDepartCommand;
+                        _journeyCommitPlannedBtn = CreateConfirmButton(jdc.transform, "journey_commit_plan", "COMMIT GO", "CONFIRM", new Color(0.14f, 0.48f, 0.34f),
+                            () => NotifyIndustryConfirm(commitCmd),
+                            () => _emitCommand?.Invoke(commitCmd));
+                        SetRect(_journeyCommitPlannedBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(journeyMindDesk.PendingReserveFileCommand))
+                {
+                    string fileCmd = journeyMindDesk.PendingReserveFileCommand;
+                    var rfc = CreateCardRow(_industryOrderCardsRoot, "MindReserveFileCard", new Color(0.30f, 0.24f, 0.10f, 0.96f), 38f);
+                    var rfl = CreateText(rfc.transform, $"[CHARTER RESERVED] Complete filing: {fileCmd}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(rfl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-132f, -2f));
+                    _mindCompleteReserveFileBtn = CreateConfirmButton(rfc.transform, "mind_complete_file", "FILE NOW", "CONFIRM", new Color(0.16f, 0.48f, 0.34f),
+                        () => NotifyIndustryConfirm(fileCmd),
+                        () => _emitCommand?.Invoke(fileCmd));
+                    SetRect(_mindCompleteReserveFileBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
+                }
+
+                if (journeyMindDesk.DraftInfo != null)
+                {
+                    var di = journeyMindDesk.DraftInfo;
+                    var dic = CreateCardRow(_industryOrderCardsRoot, $"MindDraftInfoCard_{di.Name}", new Color(0.12f, 0.20f, 0.34f, 0.95f), 36f);
+                    var dil = CreateText(dic.transform, $"[MIND DRAFT] {di.Name} · {di.Bytes} B · Class {di.DeclaredClass} · Edit {di.Edit} · Rev {di.Revision} · {di.NamedVersions} named", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(dil.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+
+                for (int ri = 0; ri < journeyMindDesk.ProvingRuns.Count; ri++)
+                {
+                    var run = journeyMindDesk.ProvingRuns[ri];
+                    string rid = run.Id;
+                    var rc = CreateCardRow(_industryOrderCardsRoot, $"ProvingRunCard_{rid}", new Color(0.10f, 0.20f, 0.30f, 0.95f), 38f);
+                    var rl = CreateText(rc.transform, $"[PROVE #{rid}] {run.Status} · {run.Games} games · {run.UnitMinutes} unit-min", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(rl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-260f, -2f));
+                    if (!string.IsNullOrEmpty(run.ReportCommand))
+                    {
+                        string repCmd = run.ReportCommand;
+                        var repBtn = CreateButton(rc.transform, "REPORT", new Color(0.16f, 0.44f, 0.38f), () => _emitCommand?.Invoke(repCmd));
+                        SetRect(repBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-254f, 4f), new Vector2(-180f, -4f));
+                    }
+                    if (!string.IsNullOrEmpty(run.CancelCommand))
+                    {
+                        string canCmd = run.CancelCommand;
+                        var canBtn = CreateConfirmButton(rc.transform, $"prove_can_{rid}", "CANCEL", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
+                            () => NotifyIndustryConfirm(canCmd),
+                            () => _emitCommand?.Invoke(canCmd));
+                        SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-174f, 4f), new Vector2(-94f, -4f));
+                        _mindProvingCancelBtns[rid] = canBtn;
+                    }
+                    string fgtCmd = run.ForgetCommand;
+                    var fgtBtn = CreateConfirmButton(rc.transform, $"prove_fgt_{rid}", "FORGET", "CONFIRM", new Color(0.32f, 0.24f, 0.38f),
+                        () => NotifyIndustryConfirm(fgtCmd),
+                        () => _emitCommand?.Invoke(fgtCmd));
+                    SetRect(fgtBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 4f), new Vector2(-6f, -4f));
+                    _mindProvingForgetBtns[rid] = fgtBtn;
+                }
+
+                if (journeyMindDesk.ProvingReport != null)
+                {
+                    var pr = journeyMindDesk.ProvingReport;
+                    var prc = CreateCardRow(_industryOrderCardsRoot, $"ProvingReportCard_{pr.RunId}_{pr.Page}", new Color(0.10f, 0.24f, 0.26f, 0.95f), 38f);
+                    string preview = pr.Lines.Count > 0 ? pr.Lines[0] : "(empty page)";
+                    var prl = CreateText(prc.transform, $"[REPORT #{pr.RunId} P{pr.Page}/{pr.TotalPages}] {preview}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(prl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-106f, -2f));
+                    if (!string.IsNullOrEmpty(pr.NextCommand))
+                    {
+                        string nextCmd = pr.NextCommand;
+                        _mindProvingReportNextBtn = CreateButton(prc.transform, "NEXT P", new Color(0.18f, 0.38f, 0.50f), () => _emitCommand?.Invoke(nextCmd));
+                        SetRect(_mindProvingReportNextBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 4f), new Vector2(-6f, -4f));
                     }
                 }
             }
