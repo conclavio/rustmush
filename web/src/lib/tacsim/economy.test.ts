@@ -307,8 +307,10 @@ import {
   buildWorksQuoteCommand,
   buildYardFundCommand,
   buildYardOrderCommand,
+  buildCoopBuyoutForecast,
   buildOreHaulPipelinePlan,
   buildRecipeProcurementPlan,
+  buildRoundTripCircuitPlan,
   parseRecipeInputsSummary,
   rankProcurementReadyRecipes,
   foldIndustryOrderLines,
@@ -3017,5 +3019,93 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ranked[0]?.recipeId).toBe("mount_mg");
     expect(ranked[0]?.allStowed).toBe(true);
     expect(ranked[0]?.readinessPct).toBe(100);
+  });
+
+  it("Wave OS: computes volume-clamped round-trip net profit circuits and Co-op buyout progress forecast", () => {
+    const coop = parseCoopStatementLines([
+      "Statement: the Phoenix (CR-77), First Captain program.",
+      "Terms: stake 5,000.00cr; 250‰ of trading margin; buyout 50,000.00cr.",
+      "Sales: 4; margin 8,000.00cr; Co-op share paid 2,000.00cr.",
+      "Cash: 20,000.00cr available; the buyout is 50,000.00cr.",
+      "Charter: in force.",
+    ]);
+    expect(coop.hasStatement).toBe(true);
+    expect(coop.sharePermille).toBe(250);
+    expect(coop.buyoutMinor).toBe(5_000_000);
+
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 2_000_000, // 20,000cr
+      asks: [
+        { listingId: 701, goodId: "metals", itemName: "Refined Metals", quantity: 120, unitPriceMinor: 15_000, funded: true },
+        { listingId: 702, goodId: "propellant", itemName: "Reaction Mass", quantity: 100, unitPriceMinor: 4_000, funded: true },
+        { listingId: 703, goodId: "provisions", itemName: "Crew Provisions", quantity: 200, unitPriceMinor: 1_000, funded: true },
+      ],
+      bids: [
+        { goodId: "industrial_parts", itemName: "Yard Fittings", quantity: 100, unitPriceMinor: 48_000, funded: true },
+      ],
+      stowage: {
+        cargoKg: 0,
+        cargoMaxKg: 100_000, // 100 t mass limit
+        cargoL: 0,
+        cargoMaxL: 120_000, // 120,000 L volume limit
+      },
+      marketBulletins: {
+        byGood: {
+          metals: [
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 23_000, bidQty: 120, bestAskMinor: null, askQty: 0, isCurrentPort: false },
+          ],
+          industrial_parts: [
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: null, bidQty: 0, bestAskMinor: 38_000, askQty: 100, isCurrentPort: false },
+          ],
+        },
+      },
+    };
+
+    const circuits = buildRoundTripCircuitPlan(trade, coop, 2, 5);
+    expect(circuits).toHaveLength(1);
+    const c = circuits[0]!;
+    expect(c.destPortId).toBe("stickney");
+    expect(c.corridorId).toBe("ceres_stickney");
+    expect(c.riskTier).toBe("high");
+    // Outbound metals: 100t mass-limited (100 * 400L = 40,000L <= 120,000L; 20,000cr / 150cr = 133t)
+    expect(c.outbound.recommendedQty).toBe(100);
+    expect(c.outbound.limitReason).toBe("mass");
+    expect(c.outbound.legGrossProfitMinor).toBe(800_000); // 100 * 80cr
+    expect(c.outbound.marketQuoteCommand).toBe("+market/quote 701=100");
+    // Backhaul industrial_parts: 2,300 L/t -> cubes out at floor(120,000 / 2,300) = 52t!
+    expect(c.backhaul).not.toBeNull();
+    expect(c.backhaul?.recommendedQty).toBe(52);
+    expect(c.backhaul?.limitReason).toBe("volume");
+    expect(c.backhaul?.legGrossProfitMinor).toBe(520_000); // 52 * 100cr
+    // Gross loop = 1,320,000 (13,200cr)
+    // Operating (ceres<->stickney 24d, 24t prop, 2 crew): 24*4000 (96,000) + 48*1000 (48,000) = 144,000 (1,440cr)
+    // Co-op share (250‰ of 1,320,000) = 330,000 (3,300cr)
+    // Net take-home = 1,320,000 - 144,000 - 330,000 = 846,000 (8,460cr)
+    expect(c.grossLoopProfitMinor).toBe(1_320_000);
+    expect(c.operatingCostMinor).toBe(144_000);
+    expect(c.coopShareDeductionMinor).toBe(330_000);
+    expect(c.netTakeHomeMinor).toBe(846_000);
+    expect(c.plotRouteCommand).toBe("+ship/plan stickney");
+    expect(c.inspectCorridorCommand).toBe("@corridor/rules ceres_stickney");
+
+    // Buyout forecaster: shortfall = 50,000cr - 20,000cr = 30,000cr (3,000,000 minor)
+    // ceil(3,000,000 / 846,000) = 4 trips * 24d = 96 IC days
+    const forecast = buildCoopBuyoutForecast(coop, trade, circuits);
+    expect(forecast.hasCharter).toBe(true);
+    expect(forecast.progressPct).toBe(40);
+    expect(forecast.remainingShortfallMinor).toBe(3_000_000);
+    expect(forecast.readyForBuyout).toBe(false);
+    expect(forecast.tripsToBuyout).toBe(4);
+    expect(forecast.estIcDaysToBuyout).toBe(96);
+    expect(forecast.buyoutCommand).toBeNull();
+
+    // Once captain has 50,000cr+, buyout becomes ready and emits +coop/buyout
+    const readyForecast = buildCoopBuyoutForecast(coop, { ...trade, creditsMinor: 5_200_000 }, circuits);
+    expect(readyForecast.readyForBuyout).toBe(true);
+    expect(readyForecast.tripsToBuyout).toBe(0);
+    expect(readyForecast.estIcDaysToBuyout).toBe(0);
+    expect(readyForecast.buyoutCommand).toBe("+coop/buyout");
   });
 });
