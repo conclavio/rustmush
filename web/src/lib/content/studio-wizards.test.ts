@@ -3,15 +3,19 @@ import {
   buildNewComponentDraft,
   buildNewCorridorDraft,
   buildNewLookDraft,
+  buildNewQuestPackDraft,
   buildNewStationDraft,
   buildNewUnitDraft,
   previewWizardDraftQuality,
   sanitizeSlug,
   type ComponentArchetype,
   type CorridorArchetype,
+  type QuestPackArchetype,
   type StationArchetype,
   type UnitArchetype,
 } from "./studio-wizards";
+import { extractQuestModels } from "./quest-editor";
+import { analyzeQuestPackCampaignReadiness, auditQuestPack } from "./quest-integrity-audit";
 import { auditCorridorArbitrageStability } from "./corridor-arbitrage";
 import { analyzeCorridorServiceReadiness, auditCorridorNetwork } from "./corridor-network-audit";
 import { auditLookUnitBinding, parseUnitLook, validateUnitLook } from "./look-editor";
@@ -341,5 +345,46 @@ describe("studio-wizards", () => {
     expect(noSiteNet.siteCount).toBe(0);
     expect(noSiteNet.routeCount).toBe(2);
     expect(noSiteNet.stronglyConnected).toBe(true);
+  });
+
+  it("generates engine-valid Quest Packs scoring Grade A 100% across integrity, campaign readiness, and pre-stage gates (PR 238)", () => {
+    const archetypes: QuestPackArchetype[] = [
+      "station_onboarding",
+      "trade_delivery",
+      "branching_choice_arc",
+    ];
+    for (const archetype of archetypes) {
+      const draft = buildNewQuestPackDraft({
+        slug: `arc_${archetype}`,
+        label: `Arc ${archetype}`,
+        archetype,
+        destination: archetype === "trade_delivery" ? "stickney" : "ceres",
+      });
+      expect(draft.primary.id).toBe(`tacsim.quests.arc_${archetype}`);
+      expect(draft.primary.repoPath).toBe(`quests/arc_${archetype}.json`);
+      expect(draft.primary.tab).toBe("quests");
+
+      const preview = previewWizardDraftQuality(draft, null);
+      expect(preview.readyToStage).toBe(true);
+      expect(preview.rollup.overallGrade).toBe("A");
+      expect(preview.rollup.overallScore).toBe(100);
+
+      const quests = extractQuestModels(draft.primary.doc);
+      expect(quests.length).toBe(archetype === "branching_choice_arc" ? 3 : 2);
+      const audit = auditQuestPack(quests, null, draft.primary.id);
+      expect(audit.packScore).toBe(100);
+      expect(audit.errorCount).toBe(0);
+      expect(audit.warningCount).toBe(0);
+
+      const campaign = analyzeQuestPackCampaignReadiness(quests, null, draft.primary.id);
+      expect(campaign.campaignReadinessScore).toBe(100);
+      expect(campaign.campaignReadinessGrade).toBe("A");
+      expect(campaign.needsHealing).toBe(false);
+      if (archetype === "branching_choice_arc") {
+        expect(audit.choiceGroups).toHaveLength(1);
+        expect(audit.choiceGroups[0]?.balanced).toBe(true);
+        expect(campaign.choiceQuestCount).toBe(2);
+      }
+    }
   });
 });

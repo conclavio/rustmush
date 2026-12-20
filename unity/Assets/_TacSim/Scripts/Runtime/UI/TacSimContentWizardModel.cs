@@ -1430,6 +1430,299 @@ namespace TacSim.UI
             return res;
         }
 
+        public static WizardResult BuildNewQuestPackDraft(
+            string rawSlug,
+            string rawLabel,
+            string archetype = "station_onboarding",
+            string rawStationPackId = null,
+            string rawRoomEntry = null,
+            string rawGiverNpc = null,
+            string rawGiverNpcPack = null,
+            string rawDestination = null)
+        {
+            string slug = SanitizeSlug(rawSlug, "freeport_dispatch");
+            string label = string.IsNullOrWhiteSpace(rawLabel) ? "Freeport Dispatch" : rawLabel.Trim();
+            string arch = archetype == "trade_delivery" || archetype == "branching_choice_arc"
+                ? archetype
+                : "station_onboarding";
+            string stationPackId = string.IsNullOrWhiteSpace(rawStationPackId)
+                ? "neighborhood.ceres_freeport"
+                : rawStationPackId.Trim();
+            string roomEntry = string.IsNullOrWhiteSpace(rawRoomEntry)
+                ? "room.c07_exchange"
+                : rawRoomEntry.Trim();
+            string giverNpc = string.IsNullOrWhiteSpace(rawGiverNpc)
+                ? "npc.petrossian"
+                : rawGiverNpc.Trim();
+            string giverNpcPack = string.IsNullOrWhiteSpace(rawGiverNpcPack)
+                ? stationPackId
+                : rawGiverNpcPack.Trim();
+            string destination = string.IsNullOrWhiteSpace(rawDestination)
+                ? "ceres"
+                : rawDestination.Trim();
+            string tradeOrigin = string.Equals(destination, "stickney", StringComparison.OrdinalIgnoreCase)
+                ? "ceres"
+                : "stickney";
+
+            string packId = "tacsim.quests." + slug;
+            string repoPath = "quests/" + slug + ".json";
+            string[] requiresIds = giverNpcPack != stationPackId
+                ? new[] { stationPackId, giverNpcPack }
+                : new[] { stationPackId };
+
+            var entries = JsonNode.NewObject();
+            string briefProse;
+            int questCount = 2;
+
+            JsonNode MakeQuestDef(
+                string prereqQuestQualified,
+                string choiceGroup,
+                string choicePath,
+                string title,
+                string introduction,
+                string completion,
+                JsonNode checkpoints)
+            {
+                var def = JsonNode.NewObject();
+                def["npc"] = JsonNode.FromString(giverNpc);
+                def["npc_pack"] = JsonNode.FromString(giverNpcPack);
+                if (string.IsNullOrEmpty(prereqQuestQualified))
+                {
+                    def["prerequisite"] = JsonNode.FromString("open");
+                }
+                else
+                {
+                    var completed = JsonNode.NewObject();
+                    completed["quest"] = JsonNode.FromString(prereqQuestQualified);
+                    var pre = JsonNode.NewObject();
+                    pre["completed"] = completed;
+                    def["prerequisite"] = pre;
+                }
+                if (!string.IsNullOrEmpty(choiceGroup))
+                {
+                    var ch = JsonNode.NewObject();
+                    ch["group"] = JsonNode.FromString(choiceGroup);
+                    ch["path"] = JsonNode.FromString(choicePath);
+                    def["choice"] = ch;
+                }
+                def["title"] = JsonNode.FromString(title);
+                def["introduction"] = JsonNode.FromString(introduction);
+                def["destination"] = JsonNode.FromString(destination);
+                def["checkpoints"] = checkpoints;
+                def["completion"] = JsonNode.FromString(completion);
+                return WrapEntry("quest", def);
+            }
+
+            JsonNode MakeCheckpoint(string id, string title, string instructions, string detail, JsonNode objective)
+            {
+                var cp = JsonNode.NewObject();
+                cp["id"] = JsonNode.FromString(id);
+                cp["title"] = JsonNode.FromString(title);
+                cp["room_pack"] = JsonNode.FromString(stationPackId);
+                cp["room_entry"] = JsonNode.FromString(roomEntry);
+                if (!string.IsNullOrEmpty(detail))
+                {
+                    cp["detail"] = JsonNode.FromString(detail);
+                }
+                cp["instructions"] = JsonNode.FromString(instructions);
+                if (objective != null)
+                {
+                    cp["objective"] = objective;
+                }
+                return cp;
+            }
+
+            JsonNode MakeTradeObj()
+            {
+                var o = JsonNode.NewObject();
+                o["kind"] = JsonNode.FromString("trade");
+                o["origin"] = JsonNode.FromString(tradeOrigin);
+                o["destination"] = JsonNode.FromString(destination);
+                o["commodity"] = JsonNode.FromString("industrial_parts");
+                o["quantity"] = JsonNode.FromLong(1);
+                return o;
+            }
+
+            JsonNode MakeSurveyObj(string mode)
+            {
+                var o = JsonNode.NewObject();
+                o["kind"] = JsonNode.FromString("survey");
+                o["mode"] = JsonNode.FromString(mode);
+                return o;
+            }
+
+            JsonNode MakeCoopObj()
+            {
+                var o = JsonNode.NewObject();
+                o["kind"] = JsonNode.FromString("coop_enrolment");
+                return o;
+            }
+
+            if (arch == "station_onboarding")
+            {
+                string q1 = $"quest.{slug}_arrival";
+                string q2 = $"quest.{slug}_credentials";
+                briefProse = $"{label} offers a two-step station orientation: checking the concourse notice board and confirming cooperative enrollment.";
+
+                var cps1 = JsonNode.NewArray();
+                cps1.Add(MakeCheckpoint(
+                    "check_board",
+                    "Inspect the posted dock notice board",
+                    "Visit the station concourse, inspect the posted notice board, and report back to record your orientation.",
+                    "notice_board",
+                    null));
+                entries[q1] = MakeQuestDef(
+                    null,
+                    null,
+                    null,
+                    $"{label}: Port Orientation",
+                    $"Welcome aboard for {label}. Stop by the station notice board to review posted dock schedules, then check back in at the desk.",
+                    "Orientation confirmed. You now know where port advisories and berthing notices are posted.",
+                    cps1);
+
+                var cps2 = JsonNode.NewArray();
+                cps2.Add(MakeCheckpoint(
+                    "confirm_coop",
+                    "Confirm cooperative enrollment status",
+                    "Review the cooperative charter terms at the desk and verify your enrollment to close out the dossier.",
+                    null,
+                    MakeCoopObj()));
+                entries[q2] = MakeQuestDef(
+                    $"{packId}/{q1}",
+                    null,
+                    null,
+                    $"{label}: Cooperative Papers",
+                    $"Once oriented for {label}, review the cooperative charter terms and confirm your enrollment at the desk if it fits your plans.",
+                    "Cooperative credentials verified and logged for station dispatch.",
+                    cps2);
+            }
+            else if (arch == "trade_delivery")
+            {
+                string q1 = $"quest.{slug}_dispatch";
+                string q2 = $"quest.{slug}_survey";
+                briefProse = $"{label} pairs an optional fittings freight run with follow-up orbital survey readings.";
+
+                var cps1 = JsonNode.NewArray();
+                cps1.Add(MakeCheckpoint(
+                    "deliver_parts",
+                    $"Deliver industrial parts from {tradeOrigin} to {destination}",
+                    $"Buy at least one tonne of industrial parts at {tradeOrigin}, sail to {destination}, sell into a live bid, and report back.",
+                    null,
+                    MakeTradeObj()));
+                entries[q1] = MakeQuestDef(
+                    null,
+                    null,
+                    null,
+                    $"{label}: Fittings Consignment",
+                    $"For {label}, pick up a tonne of industrial parts at {tradeOrigin} and settle a live delivery at {destination}.",
+                    "Consignment delivery verified on the port manifest and logged cleanly.",
+                    cps1);
+
+                var cps2 = JsonNode.NewArray();
+                cps2.Add(MakeCheckpoint(
+                    "site_scan",
+                    "Complete a broad surface scan",
+                    "Run a surface scan on an active claims site and log the receipt at the exchange desk.",
+                    null,
+                    MakeSurveyObj("scan")));
+                cps2.Add(MakeCheckpoint(
+                    "site_sound",
+                    "Complete a close surface sounding",
+                    "Follow the scan with a surface sounding on the same or another site, then return to close out the survey.",
+                    null,
+                    MakeSurveyObj("sound")));
+                entries[q2] = MakeQuestDef(
+                    $"{packId}/{q1}",
+                    null,
+                    null,
+                    $"{label}: Surface Readings",
+                    $"With the freight leg settled for {label}, gather both a broad surface scan and a close sounding on an active site.",
+                    "Both surface scan and sounding receipts verified without disclosing private chart data.",
+                    cps2);
+            }
+            else
+            {
+                questCount = 3;
+                string qRoot = $"quest.{slug}_briefing";
+                string qTrade = $"quest.{slug}_trade_branch";
+                string qSurvey = $"quest.{slug}_survey_branch";
+                string choiceGroup = $"tacsim.{slug}_branch";
+                briefProse = $"{label} begins with an open briefing and branches into two mutually exclusive contracts: commercial freight or field survey.";
+
+                var cpsRoot = JsonNode.NewArray();
+                cpsRoot.Add(MakeCheckpoint(
+                    "review_brief",
+                    "Review posted operations notice",
+                    "Inspect the operations notice board at the exchange and return to pick your follow-up assignment.",
+                    "notice_board",
+                    null));
+                entries[qRoot] = MakeQuestDef(
+                    null,
+                    null,
+                    null,
+                    $"{label}: Operations Briefing",
+                    $"Check the station manifest board for {label} before choosing either the freight contract or the survey assignment.",
+                    "Briefing logged. Both the commercial freight path and the survey path are now open.",
+                    cpsRoot);
+
+                var cpsTrade = JsonNode.NewArray();
+                cpsTrade.Add(MakeCheckpoint(
+                    "branch_trade",
+                    $"Complete {tradeOrigin}-to-{destination} freight delivery",
+                    $"Purchase industrial parts at {tradeOrigin}, sell them at {destination}, and return to confirm settlement.",
+                    null,
+                    MakeTradeObj()));
+                entries[qTrade] = MakeQuestDef(
+                    $"{packId}/{qRoot}",
+                    choiceGroup,
+                    "trade",
+                    $"{label}: Commercial Freight Path",
+                    $"Choose the freight track for {label} to haul industrial parts from {tradeOrigin} into {destination}. Selecting this branch closes the survey alternative.",
+                    "Commercial freight branch completed and credited to your station record.",
+                    cpsTrade);
+
+                var cpsSurvey = JsonNode.NewArray();
+                cpsSurvey.Add(MakeCheckpoint(
+                    "branch_scan",
+                    "Log a fresh surface scan",
+                    "Complete a surface scan at an active site and check in at the exchange desk.",
+                    null,
+                    MakeSurveyObj("scan")));
+                cpsSurvey.Add(MakeCheckpoint(
+                    "branch_sound",
+                    "Log a matching surface sounding",
+                    "Complete a surface sounding and return to finalize the field survey branch.",
+                    null,
+                    MakeSurveyObj("sound")));
+                entries[qSurvey] = MakeQuestDef(
+                    $"{packId}/{qRoot}",
+                    choiceGroup,
+                    "survey",
+                    $"{label}: Field Survey Path",
+                    $"Choose the instrument track for {label} to log a fresh scan and sounding on an active site. Selecting this branch closes the freight alternative.",
+                    "Field survey branch completed and verified at the exchange desk.",
+                    cpsSurvey);
+            }
+
+            var doc = BuildPackEnvelope(packId, "campaign_seed", entries, requiresIds);
+            var brief = JsonNode.NewObject();
+            brief["prose"] = JsonNode.FromString(briefProse);
+            doc["brief"] = brief;
+
+            return new WizardResult
+            {
+                Primary = new WizardGeneratedFile
+                {
+                    Id = packId,
+                    RepoPath = repoPath,
+                    Tab = ContentStudioTab.Quests,
+                    Doc = doc,
+                    RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
+                },
+                Summary = $"Generated {arch} quest pack {label} ({repoPath}, {questCount} quests).",
+            };
+        }
+
         private static JsonNode MakeInteriorExit(string from, string to, string[] names)
         {
             var e = JsonNode.NewObject();

@@ -7,12 +7,14 @@
     buildNewComponentDraft,
     buildNewCorridorDraft,
     buildNewLookDraft,
+    buildNewQuestPackDraft,
     buildNewStationDraft,
     buildNewUnitDraft,
     previewWizardDraftQuality,
     sanitizeSlug,
     type ComponentArchetype,
     type CorridorArchetype,
+    type QuestPackArchetype,
     type StationArchetype,
     type UnitArchetype,
     type WizardResult,
@@ -28,7 +30,14 @@
   import type { CatalogData } from "$lib/content/store";
   import { fullRepoPath, type StagedWorkspaceFile } from "$lib/content/workspace-pr";
 
-  export type WizardDomain = "station" | "unit" | "look" | "component" | "storefront" | "corridor";
+  export type WizardDomain =
+    | "station"
+    | "unit"
+    | "look"
+    | "component"
+    | "storefront"
+    | "corridor"
+    | "quest";
 
   interface GoodDraftRow {
     id: number;
@@ -89,6 +98,14 @@
   let corridorTerminusName = $state<string>("Pallas Terminus");
   let corridorIncludeMiningSite = $state<boolean>(true);
 
+  // Quest Pack fields
+  let questArchetype = $state<QuestPackArchetype>("station_onboarding");
+  let questStationPackId = $state<string>("neighborhood.ceres_freeport");
+  let questRoomEntry = $state<string>("room.c07_exchange");
+  let questGiverNpc = $state<string>("npc.petrossian");
+  let questGiverNpcPack = $state<string>("neighborhood.ceres_freeport");
+  let questDestination = $state<string>("ceres");
+
   // Unit Look fields
   let lookUnitId = $state<string>("tacsim.unit.vanguard_tank");
   let lookShortCode = $state<string>("VGD");
@@ -130,6 +147,10 @@
   const portChoices = $derived(catalog?.ports ?? []);
   const goodChoices = $derived(catalog?.goods ?? []);
   const unitChoices = $derived(catalog?.units ?? []);
+  const npcChoices = $derived(catalog?.npcs ?? []);
+  const matchedQuestStation = $derived(
+    stationChoices.find((s) => s.packId === questStationPackId.trim()) ?? null,
+  );
 
   function buildStorefrontSpec(): StorefrontBundleSpec {
     const goods: StorefrontGoodSpec[] = sfGoods.map((row) => ({
@@ -200,7 +221,9 @@
               ? "belt_factor"
               : domain === "corridor"
                 ? "vesta_ceres_spur"
-                : "custom_component",
+                : domain === "quest"
+                  ? "freeport_dispatch"
+                  : "custom_component",
     );
     if (domain === "station") {
       const files = [
@@ -256,6 +279,15 @@
           id: `tacsim.lane.${clean}`,
           repoPath: `lane/${clean}.json`,
           exists: isExisting(`tacsim.lane.${clean}`, `lane/${clean}.json`),
+        },
+      ];
+    }
+    if (domain === "quest") {
+      return [
+        {
+          id: `tacsim.quests.${clean}`,
+          repoPath: `quests/${clean}.json`,
+          exists: isExisting(`tacsim.quests.${clean}`, `quests/${clean}.json`),
         },
       ];
     }
@@ -326,6 +358,17 @@
           originName: corridorOriginName,
           terminusName: corridorTerminusName,
           includeMiningSite: corridorIncludeMiningSite,
+        });
+      } else if (domain === "quest") {
+        result = buildNewQuestPackDraft({
+          slug,
+          label: title,
+          archetype: questArchetype,
+          stationPackId: questStationPackId,
+          roomEntry: questRoomEntry,
+          giverNpc: questGiverNpc,
+          giverNpcPack: questGiverNpcPack,
+          destination: questDestination,
         });
       } else {
         result = buildNewComponentDraft({
@@ -435,6 +478,17 @@
       corridorTerminusName = "Pallas Terminus";
       corridorArchetype = "belt_trade_spur";
       corridorIncludeMiningSite = true;
+    } else if (next === "quest") {
+      slug = "freeport_dispatch";
+      title = "Freeport Dispatch";
+      questArchetype = "station_onboarding";
+      const firstStation = stationChoices[0];
+      questStationPackId = firstStation?.packId ?? "neighborhood.ceres_freeport";
+      questRoomEntry = firstStation?.rooms[0]?.id ?? "room.c07_exchange";
+      const questGiver = npcChoices.find((n) => n.interfaces.includes("quest")) ?? npcChoices[0];
+      questGiverNpc = questGiver?.entry_id ?? "npc.petrossian";
+      questGiverNpcPack = questGiver?.room_pack || questStationPackId;
+      questDestination = "ceres";
     } else {
       slug = "rail_75";
       title = "75 mm railgun";
@@ -509,6 +563,19 @@
           includeMiningSite: corridorIncludeMiningSite,
         }),
       );
+    } else if (domain === "quest") {
+      onGenerate(
+        buildNewQuestPackDraft({
+          slug,
+          label: title,
+          archetype: questArchetype,
+          stationPackId: questStationPackId,
+          roomEntry: questRoomEntry,
+          giverNpc: questGiverNpc,
+          giverNpcPack: questGiverNpcPack,
+          destination: questDestination,
+        }),
+      );
     } else {
       onGenerate(
         buildNewComponentDraft({
@@ -575,6 +642,14 @@
       onclick={() => switchDomain("corridor")}
     >
       New Solar Corridor
+    </button>
+    <button
+      type="button"
+      class="pill"
+      class:active={domain === "quest"}
+      onclick={() => switchDomain("quest")}
+    >
+      New Quest Pack
     </button>
   </div>
 
@@ -836,6 +911,48 @@
       <label class="checkbox-row">
         <input type="checkbox" bind:checked={corridorIncludeMiningSite} />
         <span>Include 16-block orbital mining claims site (A–D commons, E–P open)</span>
+      </label>
+    {:else if domain === "quest"}
+      <label class="field-label">
+        <span>Quest Arc Archetype</span>
+        <select bind:value={questArchetype}>
+          <option value="station_onboarding">Station Onboarding Chain (2 quests)</option>
+          <option value="trade_delivery">Trade &amp; Survey Chain (2 quests)</option>
+          <option value="branching_choice_arc">Branching Choice Arc (3 quests, 2 branches)</option>
+        </select>
+      </label>
+      <label class="field-label">
+        <span>Station Pack ID</span>
+        <input type="text" list="wiz-quest-station-packs" bind:value={questStationPackId} />
+      </label>
+      <datalist id="wiz-quest-station-packs">
+        {#each stationChoices as st (st.packId)}
+          <option value={st.packId}>{st.name}</option>
+        {/each}
+      </datalist>
+      <label class="field-label">
+        <span>Checkpoint Room ID</span>
+        <input type="text" list="wiz-quest-rooms" bind:value={questRoomEntry} />
+      </label>
+      <datalist id="wiz-quest-rooms">
+        {#if matchedQuestStation}
+          {#each matchedQuestStation.rooms as rm (rm.id)}
+            <option value={rm.id}>{rm.name}</option>
+          {/each}
+        {/if}
+      </datalist>
+      <label class="field-label">
+        <span>Giver NPC Entry ID</span>
+        <input type="text" list="wiz-quest-npcs" bind:value={questGiverNpc} />
+      </label>
+      <datalist id="wiz-quest-npcs">
+        {#each npcChoices as npc (npc.entry_id)}
+          <option value={npc.entry_id}>{npc.name}</option>
+        {/each}
+      </datalist>
+      <label class="field-label">
+        <span>Destination Tag</span>
+        <input type="text" bind:value={questDestination} />
       </label>
     {:else}
       <label class="field-label">

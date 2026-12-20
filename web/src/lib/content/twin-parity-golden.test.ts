@@ -259,9 +259,11 @@ import {
 } from "./region-biome-audit";
 import {
   buildNewCorridorDraft,
+  buildNewQuestPackDraft,
   buildNewStationDraft,
   previewWizardDraftQuality,
   type CorridorArchetype,
+  type QuestPackArchetype,
 } from "./studio-wizards";
 import {
   analyzeRelayCoverageReadiness,
@@ -10473,6 +10475,54 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           arbitrageMaxMarginPctObserved: arb.maxMarginPctObserved,
           arbitrageFindingCount: arb.findings.length,
           arbitrageSummary: arb.summary,
+        }).toEqual(tc.expected);
+      }
+    }
+
+    // Visual Quest Pack & Multi-Step Mission Chain Creation Wizard (engine #120)
+    {
+      const qwSec = FIXTURE.questPackCreationWizard;
+      for (const tc of qwSec.cases as Array<{
+        name: string;
+        opts: {
+          slug: string;
+          label: string;
+          archetype: QuestPackArchetype;
+          stationPackId?: string;
+          roomEntry?: string;
+          giverNpc?: string;
+          giverNpcPack?: string;
+          destination?: string;
+        };
+        expected: Record<string, unknown>;
+      }>) {
+        const draft = buildNewQuestPackDraft(tc.opts);
+        const preview = previewWizardDraftQuality(draft, null);
+        const quests = extractQuestModels(draft.primary.doc);
+        const audit = auditQuestPack(quests, null, draft.primary.id);
+        const campaign = analyzeQuestPackCampaignReadiness(quests, null, draft.primary.id);
+        expect({
+          id: draft.primary.id,
+          repoPath: draft.primary.repoPath,
+          summary: draft.summary,
+          questCount: quests.length,
+          previewReadyToStage: preview.readyToStage,
+          previewOverallScore: preview.rollup.overallScore,
+          previewOverallGrade: preview.rollup.overallGrade,
+          previewSummary: preview.summary,
+          auditPackScore: audit.packScore,
+          auditErrorCount: audit.errorCount,
+          auditWarningCount: audit.warningCount,
+          choiceGroupCount: audit.choiceGroups.length,
+          allChoiceGroupsBalanced: audit.choiceGroups.every((g) => g.balanced),
+          rootQuestCount: campaign.rootQuestCount,
+          chainedQuestCount: campaign.chainedQuestCount,
+          choiceQuestCount: campaign.choiceQuestCount,
+          totalCheckpoints: campaign.totalCheckpoints,
+          distinctObjectiveKinds: campaign.distinctObjectiveKinds,
+          campaignReadinessScore: campaign.campaignReadinessScore,
+          campaignReadinessGrade: campaign.campaignReadinessGrade,
+          needsHealing: campaign.needsHealing,
         }).toEqual(tc.expected);
       }
     }

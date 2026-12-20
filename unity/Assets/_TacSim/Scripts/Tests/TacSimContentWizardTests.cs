@@ -194,6 +194,11 @@ namespace TacSim.Tests
             Assert.AreEqual("tacsim.lane.vesta_pallas_spur", modal.SelectedDocumentId);
             Assert.AreEqual(8, modal.Workspace.Count);
 
+            modal.CreateNewQuestPackFromWizard("freeport_dispatch", "Freeport Dispatch", "branching_choice_arc");
+            Assert.AreEqual(ContentStudioTab.Quests, modal.ActiveTab);
+            Assert.AreEqual("tacsim.quests.freeport_dispatch", modal.SelectedDocumentId);
+            Assert.AreEqual(9, modal.Workspace.Count);
+
             UnityEngine.Object.DestroyImmediate(go);
         }
 
@@ -267,6 +272,42 @@ namespace TacSim.Tests
                 Assert.AreEqual("A", arb.Grade);
                 Assert.AreEqual(4, arb.ProfitableCommodityCount);
                 Assert.AreEqual(0, arb.Findings.Count);
+            }
+        }
+
+        [Test]
+        public void QuestPackWizard_GeneratesBalancedGradeAQuestChainsAcrossAllArchetypes()
+        {
+            string[] archetypes = { "station_onboarding", "trade_delivery", "branching_choice_arc" };
+            for (int i = 0; i < archetypes.Length; i++)
+            {
+                string arch = archetypes[i];
+                var draft = TacSimContentWizardModel.BuildNewQuestPackDraft(
+                    "arc_" + arch,
+                    "Arc " + arch,
+                    arch,
+                    rawDestination: arch == "trade_delivery" ? "stickney" : "ceres");
+                Assert.AreEqual("tacsim.quests.arc_" + arch, draft.Primary.Id);
+                Assert.AreEqual("quests/arc_" + arch + ".json", draft.Primary.RepoPath);
+                Assert.AreEqual(ContentStudioTab.Quests, draft.Primary.Tab);
+
+                var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
+                Assert.IsTrue(prev.ReadyToStage);
+                Assert.AreEqual("A", prev.Rollup.OverallGrade);
+                Assert.AreEqual(100, prev.Rollup.OverallScore);
+
+                var quests = TacSimContentStudioModel.ExtractQuestModels(draft.Primary.Doc);
+                Assert.AreEqual(arch == "branching_choice_arc" ? 3 : 2, quests.Count);
+
+                var audit = TacSimQuestIntegrityModel.AuditPack(quests, null, draft.Primary.Id);
+                Assert.AreEqual(100, audit.PackScore);
+                Assert.AreEqual(0, audit.ErrorCount);
+                Assert.AreEqual(0, audit.WarningCount);
+
+                var camp = TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(quests, null, draft.Primary.Id);
+                Assert.AreEqual(100, camp.CampaignReadinessScore);
+                Assert.AreEqual("A", camp.CampaignReadinessGrade);
+                Assert.IsFalse(camp.NeedsHealing);
             }
         }
     }
