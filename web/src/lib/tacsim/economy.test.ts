@@ -249,6 +249,7 @@ import {
   buildOccatorSurveyBoardTermsAdvisor,
   buildOwnStockMillCadenceAdvisor,
   buildPassagePlannerPhysicsAdvisor,
+  buildPortFacilityCapabilitiesAdvisor,
   buildPortLawAndSecurityJurisdictionAdvisor,
   buildProspectingLicenseGraceAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -275,6 +276,7 @@ import {
   buildSurfaceReadingFootingAdvisor,
   buildSurfaceTowAndSalvageCustodyAdvisor,
   buildTychoUnderwritingTermsAdvisor,
+  buildWorksOrderContractRulesAdvisor,
   buildYardCommissionPipelineAdvisor,
   buildLineTankVariantRefitAdvisor,
   buildMasterGoodsDensityAndStowageTable,
@@ -7570,5 +7572,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(picket.checkChartCommand).toBe("+chart");
     expect(picket.checkShipCommand).toBe("+ship");
     expect(picket.checkStrategicOreCommand).toBe("+market/depth tacsim:strategic_ore");
+  });
+
+  it("Wave RZ: computes works/yard contract limits and port facility capability rules", () => {
+    // 1. Works & Yard Order Contracts, Storage Grace & Cancel Cutoff
+    const works = buildWorksOrderContractRulesAdvisor({});
+    expect(works.status).toBe("works_contract_ready");
+    expect(works.maxOpenContractsPerActor).toBe(16);
+    expect(works.maxBillLines).toBe(10);
+    expect(works.maxMoveLots).toBe(32);
+    expect(works.storageGraceIcDays).toBe(28);
+    expect(works.cancelCutoffPct).toBe(50);
+    expect(works.bookingFeeSlotDays).toBe(1);
+    expect(works.supportsBatchDeliverAll).toBe(true);
+    expect(works.rules).toHaveLength(3);
+    expect(works.checkWorksCommand).toBe("+works");
+    expect(works.checkYardCommand).toBe("+yard");
+    expect(works.checkMarketCommand).toBe("+market");
+
+    // 2. Port Industrial Plant Ownership, Refinery Mill & Heavy Yard Capabilities
+    const fac = buildPortFacilityCapabilitiesAdvisor({});
+    expect(fac.status).toBe("yard_plant_ready");
+    expect(fac.facilityBlockTypesCount).toBe(3);
+    expect(fac.refineryBookableSlots).toBe(1);
+    expect(fac.ceresBuildsLightHullsOnly).toBe(true);
+    expect(fac.stickneyHoldsHeavyYardCapability).toBe(true);
+    expect(fac.ownerHeldSalePreservesBuyerTerms).toBe(true);
+    expect(fac.rules).toHaveLength(3);
+    expect(fac.checkYardCommand).toBe("+yard");
+    expect(fac.checkWorksCommand).toBe("+works");
+    expect(fac.checkShipCommand).toBe("+ship");
   });
 });

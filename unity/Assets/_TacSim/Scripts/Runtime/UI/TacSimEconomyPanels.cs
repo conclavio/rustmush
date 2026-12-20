@@ -1464,6 +1464,15 @@ namespace TacSim.UI
         private Button _kirkwoodPicketOreBtn;
         public SpaceAsteroidMiningRulesPlan LatestSpaceAsteroidMiningRules { get; private set; }
         public KirkwoodPicketTriadRulesPlan LatestKirkwoodPicketTriadRules { get; private set; }
+        // Wave RZ (PR 109): Works & Yard Order Contracts + Port Facility Ownership & Heavy Yard Capabilities
+        private Button _worksOrderWorksBtn;
+        private Button _worksOrderYardBtn;
+        private Button _worksOrderMarketBtn;
+        private Button _yardFacilityYardBtn;
+        private Button _yardFacilityWorksBtn;
+        private Button _yardFacilityShipBtn;
+        public WorksOrderContractRulesPlan LatestWorksOrderContractRules { get; private set; }
+        public PortFacilityCapabilitiesPlan LatestPortFacilityCapabilities { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3184,6 +3193,12 @@ namespace TacSim.UI
                 "kirkwood_picket_chart" => _kirkwoodPicketChartBtn,
                 "kirkwood_picket_ship" => _kirkwoodPicketShipBtn,
                 "kirkwood_picket_ore" => _kirkwoodPicketOreBtn,
+                "works_order_works" => _worksOrderWorksBtn,
+                "works_order_yard" => _worksOrderYardBtn,
+                "works_order_market" => _worksOrderMarketBtn,
+                "yard_facility_yard" => _yardFacilityYardBtn,
+                "yard_facility_works" => _yardFacilityWorksBtn,
+                "yard_facility_ship" => _yardFacilityShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5223,6 +5238,14 @@ namespace TacSim.UI
             _kirkwoodPicketChartBtn = null;
             _kirkwoodPicketShipBtn = null;
             _kirkwoodPicketOreBtn = null;
+            LatestWorksOrderContractRules = null;
+            LatestPortFacilityCapabilities = null;
+            _worksOrderWorksBtn = null;
+            _worksOrderYardBtn = null;
+            _worksOrderMarketBtn = null;
+            _yardFacilityYardBtn = null;
+            _yardFacilityWorksBtn = null;
+            _yardFacilityShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10789,6 +10812,14 @@ namespace TacSim.UI
             _kirkwoodPicketChartBtn = null;
             _kirkwoodPicketShipBtn = null;
             _kirkwoodPicketOreBtn = null;
+            LatestWorksOrderContractRules = null;
+            LatestPortFacilityCapabilities = null;
+            _worksOrderWorksBtn = null;
+            _worksOrderYardBtn = null;
+            _worksOrderMarketBtn = null;
+            _yardFacilityYardBtn = null;
+            _yardFacilityWorksBtn = null;
+            _yardFacilityShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15797,6 +15828,37 @@ namespace TacSim.UI
                 SetRect(_kirkwoodPicketShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _kirkwoodPicketOreBtn = CreateButton(kptcRy.transform, "STRAT ORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(kptOreCmdRy));
                 SetRect(_kirkwoodPicketOreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RZ (PR 109): Works & Yard Order Contracts + Port Facility Ownership & Heavy Yard Capabilities
+                LatestWorksOrderContractRules = TacSimEconomyParsers.BuildWorksOrderContractRulesAdvisor(tradeForIndustry);
+                var wocRz = LatestWorksOrderContractRules;
+                var woccRz = CreateCardRow(_industryOrderCardsRoot, "WorksOrderContractsCard", new Color(0.24f, 0.20f, 0.14f, 0.96f), 40f);
+                var woclRz = CreateText(woccRz.transform, $"[WORKS CONTRACTS: {wocRz.StatusLabel}] {wocRz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(woclRz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wocWorksCmdRz = wocRz.CheckWorksCommand;
+                string wocYardCmdRz = wocRz.CheckYardCommand;
+                string wocMarketCmdRz = wocRz.CheckMarketCommand;
+                _worksOrderWorksBtn = CreateButton(woccRz.transform, "WORKS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wocWorksCmdRz));
+                SetRect(_worksOrderWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _worksOrderYardBtn = CreateButton(woccRz.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wocYardCmdRz));
+                SetRect(_worksOrderYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _worksOrderMarketBtn = CreateButton(woccRz.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wocMarketCmdRz));
+                SetRect(_worksOrderMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPortFacilityCapabilities = TacSimEconomyParsers.BuildPortFacilityCapabilitiesAdvisor(tradeForIndustry);
+                var pfcRz = LatestPortFacilityCapabilities;
+                var pfccRz = CreateCardRow(_industryOrderCardsRoot, "PortFacilityCapabilitiesCard", new Color(0.16f, 0.24f, 0.28f, 0.96f), 40f);
+                var pfclRz = CreateText(pfccRz.transform, $"[FACILITY SLIPWAYS: {pfcRz.StatusLabel}] {pfcRz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pfclRz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pfcYardCmdRz = pfcRz.CheckYardCommand;
+                string pfcWorksCmdRz = pfcRz.CheckWorksCommand;
+                string pfcShipCmdRz = pfcRz.CheckShipCommand;
+                _yardFacilityYardBtn = CreateButton(pfccRz.transform, "YARD", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pfcYardCmdRz));
+                SetRect(_yardFacilityYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _yardFacilityWorksBtn = CreateButton(pfccRz.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pfcWorksCmdRz));
+                SetRect(_yardFacilityWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _yardFacilityShipBtn = CreateButton(pfccRz.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pfcShipCmdRz));
+                SetRect(_yardFacilityShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

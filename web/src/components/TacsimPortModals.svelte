@@ -324,6 +324,7 @@
     buildOccatorSurveyBoardTermsAdvisor,
     buildOwnStockMillCadenceAdvisor,
     buildPassagePlannerPhysicsAdvisor,
+    buildPortFacilityCapabilitiesAdvisor,
     buildPortLawAndSecurityJurisdictionAdvisor,
     buildProspectingLicenseGraceAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -350,6 +351,7 @@
     buildSurfaceReadingFootingAdvisor,
     buildSurfaceTowAndSalvageCustodyAdvisor,
     buildTychoUnderwritingTermsAdvisor,
+    buildWorksOrderContractRulesAdvisor,
     buildYardCommissionPipelineAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHouseMindProvingPlanner,
@@ -3168,6 +3170,12 @@
   );
   const liveKirkwoodPicketTriadRules = $derived(
     buildKirkwoodPicketTriadRulesAdvisor(app.tacsim.trade),
+  );
+  const liveWorksOrderContractRules = $derived(
+    buildWorksOrderContractRulesAdvisor(app.tacsim.trade),
+  );
+  const livePortFacilityCapabilities = $derived(
+    buildPortFacilityCapabilitiesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15911,6 +15919,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveKirkwoodPicketTriadRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Works &amp; Yard Order Contracts, Storage Grace &amp; Cancel Cutoff</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorksOrderContractRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorksOrderContractRules.checkYardCommand)}>
+                      Yard
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorksOrderContractRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="works and yard order contracts storage grace and cancel cutoff">
+                  <div class="order-card-head">
+                    <strong>Escrow Caps &amp; Storage Forfeit</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveWorksOrderContractRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorksOrderContractRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Port Industrial Plant Ownership &amp; Heavy Yard Capabilities</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortFacilityCapabilities.checkYardCommand)}>
+                      Yard
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortFacilityCapabilities.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortFacilityCapabilities.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="port industrial plant ownership and heavy yard capabilities">
+                  <div class="order-card-head">
+                    <strong>Light vs Heavy Slipways &amp; Mills</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortFacilityCapabilities.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortFacilityCapabilities.advisoryNote}</p>
                 </div>
               </section>
             {/if}

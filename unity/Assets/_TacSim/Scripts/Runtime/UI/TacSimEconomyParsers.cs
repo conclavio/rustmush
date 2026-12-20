@@ -26693,6 +26693,54 @@ namespace TacSim.UI
             plan.Rules.Add(new KirkwoodPicketRuleRow { Id = "contraband_strategic_ore_fine", Label = "Live Hold Inspection & Unlicensed Strategic Ore Fine Schedule", ValueText = "500 cr/t unlicensed strategic_ore · 1,000 cr minimum -> freeport_registry", Detail = "Inspection reads your actual stow.ore hold against live Freeport Registry license and claims; unlicensed strategic_ore incurs a real Public economy contract fine of 500 cr/t (1,000 cr minimum) into freeport_registry." });
             return plan;
         }
+
+        // ── Wave RZ (PR 109): Works & Yard Order Contracts + Port Facility Ownership & Heavy Yard Capabilities ──
+
+        public static WorksOrderContractRulesPlan BuildWorksOrderContractRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new WorksOrderContractRulesPlan
+            {
+                MaxOpenContractsPerActor = 16,
+                MaxBillLines = 10,
+                MaxMoveLots = 32,
+                StorageGraceIcDays = 28,
+                CancelCutoffPct = 50,
+                BookingFeeSlotDays = 1,
+                SupportsBatchDeliverAll = true,
+                Status = "works_contract_ready",
+                StatusLabel = "Max 16 Contracts · 10 Bill Lines · 50% Cancel Cutoff · 28-Day Storage Grace",
+                AdvisoryNote = "Works and yard orders cap at 16 open contracts per actor (10 bill lines, 32 lots/move), supporting =all batch delivery and direct +works/buy into escrow. Booking holds a 1 slot-day fee, cancellation is refused past 50% work (returning the bill before cutoff minus booking/elapsed fees), and uncollected output accrues 1 slot-day/day storage after 28 IC days before facility seizure.",
+                CheckWorksCommand = "+works",
+                CheckYardCommand = "+yard",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new WorksOrderRuleRow { Id = "escrow_limits_and_delivery", Label = "16 Open Contract Cap, 10 Bill Lines & Batch Delivery/Buy", ValueText = "Max 16 open contracts · 10 bill lines · 32 lots/move · =all & /buy", Detail = "Each actor may hold up to 16 open works/yard escrow contracts at once (up to 10 bill input lines and 32 lots per move), delivering from a docked hold via =all/comma batches or buying shortfall straight into escrow with +works/buy." });
+            plan.Rules.Add(new WorksOrderRuleRow { Id = "booking_fee_and_cancel_cutoff", Label = "1 Slot-Day Booking Fee & 50% Work-Unit Cancellation Cutoff", ValueText = "1 slot-day booking fee · cancel refused past 50% work or completion", Detail = "Booking holds a 1 slot-day booking fee (forfeit on cancel); requester-only cancellation returns the entire bill to your hold before half the work units elapse (forfeiting booking + elapsed work fee) and is refused past 50%." });
+            plan.Rules.Add(new WorksOrderRuleRow { Id = "storage_grace_and_forfeiture", Label = "28-IC-Day Uncollected Storage Grace & Facility Seizure", ValueText = "28 IC days free · then 1 slot-day/day until dry -> seized to stores", Detail = "Finished output auto-delivers into escrow with 28 IC days of free storage; after grace, 1 slot-day per day is billed until the payer account runs dry, at which point the facility seizes uncollected goods into its own stores." });
+            return plan;
+        }
+
+        public static PortFacilityCapabilitiesPlan BuildPortFacilityCapabilitiesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortFacilityCapabilitiesPlan
+            {
+                FacilityBlockTypesCount = 3,
+                RefineryBookableSlots = 1,
+                CeresBuildsLightHullsOnly = true,
+                StickneyHoldsHeavyYardCapability = true,
+                OwnerHeldSalePreservesBuyerTerms = true,
+                Status = "yard_plant_ready",
+                StatusLabel = "3 Titled Blocks · Ceres Light / Stickney Heavy Yard · Owner-Held Terms Persist",
+                AdvisoryNote = "Port refineries, works, and yards open as titled industrial assets (3 block types): refineries run 1 owner-only smelt slot via vendor refine mills, Ceres's yard builds light hulls only while Stickney holds tacsim.yard.heavy for all hulls and +yard/fund, and sold owner-held facilities preserve buyer terms across lane updates.",
+                CheckYardCommand = "+yard",
+                CheckWorksCommand = "+works",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new PortFacilityCapRuleRow { Id = "ceres_light_vs_stickney_heavy", Label = "Ceres Light Slipway vs Stickney Heavy Yard Capability", ValueText = "Ceres: light hulls only · Stickney: heavy + all hulls & +yard/fund", Detail = "Ceres holds tacsim.yard for light hulls (Dray, Dray-P, prospector, escort, tender, wrecker), while Stickney adds tacsim.yard.heavy to build every heavy hull and supports organization treasury funding via +yard/fund." });
+            plan.Rules.Add(new PortFacilityCapRuleRow { Id = "owner_only_refinery_mill", Label = "Owner-Only Refinery Smelt Slot Driven by Stock-Clerk Mills", ValueText = "3 titled blocks (refinery/works/yard) · 1 owner-only refinery slot", Detail = "Each port's refinery, works, and yard rooms open as titled assets; the refinery holds 1 owner-only smelt slot never publicly booked—refining runs on the vendor's refine mill row during stock clerk ticks." });
+            plan.Rules.Add(new PortFacilityCapRuleRow { Id = "owner_held_facility_sale", Label = "Owner-Held Facility Sales Preserve Buyer Terms & Growth", ValueText = "Buyer terms persist across lane updates · capabilities may grow only", Detail = "Once a port facility is sold via market asset sale into owner-held hands, buyer ownership and custom terms stay preserved across re-terms; lane updates can widen capability sets in place without dropping existing ones." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -33257,5 +33305,55 @@ namespace TacSim.UI
         public string CheckChartCommand = "+chart";
         public string CheckShipCommand = "+ship";
         public string CheckStrategicOreCommand = "+market/depth tacsim:strategic_ore";
+    }
+
+    public sealed class WorksOrderRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class WorksOrderContractRulesPlan
+    {
+        public int MaxOpenContractsPerActor = 16;
+        public int MaxBillLines = 10;
+        public int MaxMoveLots = 32;
+        public int StorageGraceIcDays = 28;
+        public int CancelCutoffPct = 50;
+        public int BookingFeeSlotDays = 1;
+        public bool SupportsBatchDeliverAll = true;
+        public List<WorksOrderRuleRow> Rules { get; } = new List<WorksOrderRuleRow>();
+        public string Status = "works_contract_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckWorksCommand = "+works";
+        public string CheckYardCommand = "+yard";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class PortFacilityCapRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PortFacilityCapabilitiesPlan
+    {
+        public int FacilityBlockTypesCount = 3;
+        public int RefineryBookableSlots = 1;
+        public bool CeresBuildsLightHullsOnly = true;
+        public bool StickneyHoldsHeavyYardCapability = true;
+        public bool OwnerHeldSalePreservesBuyerTerms = true;
+        public List<PortFacilityCapRuleRow> Rules { get; } = new List<PortFacilityCapRuleRow>();
+        public string Status = "yard_plant_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckYardCommand = "+yard";
+        public string CheckWorksCommand = "+works";
+        public string CheckShipCommand = "+ship";
     }
 }
