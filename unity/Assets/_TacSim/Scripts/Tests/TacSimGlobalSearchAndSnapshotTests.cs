@@ -226,5 +226,42 @@ namespace TacSim.Tests
             Assert.IsFalse(bad);
             Assert.IsFalse(string.IsNullOrEmpty(badErr));
         }
+
+        [Test]
+        public void CrossPackFindReplace_AtomicRenameIsSafeAndFilteredRenameBlocksCrossPackBreak()
+        {
+            var bundle = TacSimContentWizardModel.BuildNewStationDraft("vesta_port", "Vesta Port", "orbital_hub", 2, true, false);
+            var staged = new System.Collections.Generic.List<StagedContentFile>
+            {
+                new StagedContentFile { Id = bundle.Primary.Id, RepoPath = bundle.Primary.RepoPath, CurrentDoc = bundle.Primary.Doc },
+                new StagedContentFile { Id = bundle.Companions[0].Id, RepoPath = bundle.Companions[0].RepoPath, CurrentDoc = bundle.Companions[0].Doc },
+            };
+
+            var safe = TacSimGlobalSearchModel.PreviewWorkspaceFindReplace(
+                staged,
+                new StudioWorkspaceRefactorSpec
+                {
+                    FindText = "room.vesta_port_berth",
+                    ReplaceText = "room.vesta_port_berth_hall",
+                    IncludeKeys = true,
+                },
+                null);
+            Assert.AreEqual("safe", safe.SafetyVerdict);
+            Assert.AreEqual(2, safe.AffectedFilesCount);
+            Assert.AreEqual(100, safe.CrossPackScoreAfter);
+
+            var broken = TacSimGlobalSearchModel.PreviewWorkspaceFindReplace(
+                staged,
+                new StudioWorkspaceRefactorSpec
+                {
+                    FindText = "room.vesta_port_berth",
+                    ReplaceText = "room.vesta_port_berth_hall",
+                    IncludeKeys = true,
+                    FileFilter = "neighborhood",
+                },
+                null);
+            Assert.AreEqual("blocked", broken.SafetyVerdict);
+            Assert.Greater(broken.CrossPackBrokenDelta, 0);
+        }
     }
 }

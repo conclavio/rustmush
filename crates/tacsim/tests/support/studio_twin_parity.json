@@ -8143,5 +8143,572 @@
       "readyToStage": false,
       "summary": "Clone Grade F 37% (region · 2 err · 2 warn · 1 slug leak(s) · 1 collision(s))"
     }
+  },
+  "crossPackFindReplaceRefactor": {
+    "stationId": "neighborhood.vesta_port",
+    "stationRepoPath": "atlas/neighborhood.vesta_port.json",
+    "stationDoc": {
+      "manifest": {
+        "id": "neighborhood.vesta_port",
+        "version": 1,
+        "kind": "neighborhood",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "requires": [
+          {
+            "id": "region.ceres_freeport",
+            "version": 1
+          }
+        ]
+      },
+      "entries": {
+        "neighborhood": {
+          "kind": "neighborhood",
+          "def": {
+            "name": "Vesta Port",
+            "locality": "locality.ceres_freeport",
+            "region": "region.ceres_freeport",
+            "setting": "station",
+            "representation": "authored",
+            "resolution_cm": 100,
+            "footprint": [
+              [
+                90,
+                90
+              ],
+              [
+                215,
+                90
+              ],
+              [
+                215,
+                135
+              ],
+              [
+                90,
+                135
+              ]
+            ],
+            "hydration": {
+              "enabled": false,
+              "max_player_sites": 0
+            },
+            "room_budget": {
+              "target": 5,
+              "maximum": 9
+            }
+          }
+        },
+        "site.main": {
+          "kind": "site",
+          "def": {
+            "name": "Vesta Port",
+            "site_kind": "site.transit",
+            "footprint": [
+              [
+                90,
+                90
+              ],
+              [
+                215,
+                90
+              ],
+              [
+                215,
+                135
+              ],
+              [
+                90,
+                135
+              ]
+            ]
+          }
+        },
+        "structure.vesta_port_hub": {
+          "kind": "structure",
+          "def": {
+            "site": "site.main",
+            "footprint": [
+              [
+                90,
+                90
+              ],
+              [
+                215,
+                90
+              ],
+              [
+                215,
+                135
+              ],
+              [
+                90,
+                135
+              ]
+            ],
+            "floors": [
+              {
+                "index": 0,
+                "name": "Docking Concourse",
+                "z_offset_m": 0,
+                "height_m": 4.5
+              },
+              {
+                "index": 1,
+                "name": "Public Exchange Deck",
+                "z_offset_m": 5,
+                "height_m": 4.5
+              }
+            ]
+          }
+        },
+        "room.vesta_port_berth": {
+          "kind": "room",
+          "def": {
+            "name": "Vesta Port Berth",
+            "kind": "circulation",
+            "site": "site.main",
+            "access": "public",
+            "surface": {
+              "floor": [
+                "structure.vesta_port_hub",
+                0
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  100,
+                  100
+                ],
+                [
+                  135,
+                  125
+                ]
+              ]
+            },
+            "short_desc": "Vesta Port Berth aboard Vesta Port.",
+            "desc": "Vesta Port Berth occupies Docking Concourse of Vesta Port. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+            "details": {
+              "berth manifest": "Stamped cargo chits, seal indicators, and berth clearance slips posted beside the Vesta Port lock."
+            },
+            "markers": [
+              "port.dock"
+            ]
+          }
+        },
+        "room.vesta_port_concourse": {
+          "kind": "room",
+          "def": {
+            "name": "Vesta Port Concourse",
+            "kind": "circulation",
+            "site": "site.main",
+            "access": "public",
+            "surface": {
+              "floor": [
+                "structure.vesta_port_hub",
+                0
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  135,
+                  100
+                ],
+                [
+                  170,
+                  125
+                ]
+              ]
+            },
+            "short_desc": "Vesta Port Concourse aboard Vesta Port.",
+            "desc": "Vesta Port Concourse occupies Docking Concourse of Vesta Port. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+            "details": {
+              "status board": "Backlit transit schedule and corridor arrival board bolted along the central bulkhead of Vesta Port."
+            }
+          }
+        },
+        "exit.vesta_port_berth_to_concourse": {
+          "kind": "exit",
+          "def": {
+            "from": "room.vesta_port_berth",
+            "to": "room.vesta_port_concourse",
+            "names": [
+              "East <E>;e;east",
+              "West <W>;w;west"
+            ],
+            "portal": {
+              "mode": "door"
+            }
+          }
+        },
+        "room.vesta_port_exchange": {
+          "kind": "room",
+          "def": {
+            "name": "Vesta Port Storefront",
+            "kind": "indoor",
+            "site": "site.main",
+            "access": "public",
+            "surface": {
+              "floor": [
+                "structure.vesta_port_hub",
+                0
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  170,
+                  100
+                ],
+                [
+                  205,
+                  125
+                ]
+              ]
+            },
+            "short_desc": "Vesta Port Storefront aboard Vesta Port.",
+            "desc": "Vesta Port Storefront occupies Docking Concourse of Vesta Port. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+            "details": {
+              "trade counter": "Brass-edged ledger counter and spot commodity ticker serving active brokers at Vesta Port."
+            }
+          }
+        },
+        "exit.vesta_port_concourse_to_exchange": {
+          "kind": "exit",
+          "def": {
+            "from": "room.vesta_port_concourse",
+            "to": "room.vesta_port_exchange",
+            "names": [
+              "East <E>;e;east",
+              "West <W>;w;west"
+            ],
+            "portal": {
+              "mode": "door"
+            }
+          }
+        },
+        "room.vesta_port_gallery": {
+          "kind": "room",
+          "def": {
+            "name": "Upper Gallery",
+            "kind": "circulation",
+            "site": "site.main",
+            "access": "public",
+            "surface": {
+              "floor": [
+                "structure.vesta_port_hub",
+                1
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  135,
+                  100
+                ],
+                [
+                  170,
+                  125
+                ]
+              ]
+            },
+            "short_desc": "Upper Gallery aboard Vesta Port.",
+            "desc": "Upper Gallery occupies Public Exchange Deck of Vesta Port. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+            "details": {
+              "deck directory": "Riveted wayfinding plaque listing upper-deck corridors, lift shafts, and emergency bulkhead seals for Vesta Port."
+            }
+          }
+        },
+        "room.vesta_port_registry": {
+          "kind": "room",
+          "def": {
+            "name": "Registry & Dispatch",
+            "kind": "indoor",
+            "site": "site.main",
+            "access": "public",
+            "surface": {
+              "floor": [
+                "structure.vesta_port_hub",
+                1
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  170,
+                  100
+                ],
+                [
+                  205,
+                  125
+                ]
+              ]
+            },
+            "short_desc": "Registry & Dispatch aboard Vesta Port.",
+            "desc": "Registry & Dispatch occupies Public Exchange Deck of Vesta Port. Scuffed deck plates, clear stencil signage, and sealed bulkheads frame the compartment.",
+            "details": {
+              "registry terminal": "Sealed charter printer and customs clearance ledger bolted to the Vesta Port dispatch counter."
+            }
+          }
+        },
+        "exit.vesta_port_gallery_to_registry": {
+          "kind": "exit",
+          "def": {
+            "from": "room.vesta_port_gallery",
+            "to": "room.vesta_port_registry",
+            "names": [
+              "East <E>;e;east",
+              "West <W>;w;west"
+            ],
+            "portal": {
+              "mode": "door"
+            }
+          }
+        },
+        "exit.lift_0_to_1": {
+          "kind": "exit",
+          "def": {
+            "from": "room.vesta_port_concourse",
+            "to": "room.vesta_port_gallery",
+            "names": [
+              "Upper Deck <U>;u;up;lift",
+              "Lower Deck <D>;d;down;lift"
+            ],
+            "portal": {
+              "mode": "lift",
+              "dz_m": 5,
+              "at": [
+                [
+                  152.5,
+                  112.5,
+                  0
+                ],
+                [
+                  152.5,
+                  112.5,
+                  5
+                ]
+              ]
+            }
+          }
+        },
+        "item.vesta_port_manifold": {
+          "kind": "item",
+          "def": {
+            "name": "Vesta Port Exchange Manifold",
+            "room": "room.vesta_port_exchange",
+            "desc": "Public trade terminal and manifest printer serving Vesta Port."
+          }
+        }
+      }
+    },
+    "castId": "tacsim.cast.vesta_port",
+    "castRepoPath": "cast/vesta_port.json",
+    "castDoc": {
+      "manifest": {
+        "id": "tacsim.cast.vesta_port",
+        "version": 1,
+        "kind": "campaign_seed",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "requires": [
+          {
+            "id": "neighborhood.vesta_port",
+            "version": 1
+          }
+        ]
+      },
+      "entries": {
+        "npc.vesta_port_dockmaster": {
+          "kind": "npc",
+          "def": {
+            "name": "Vesta Port Dockmaster",
+            "tier": "major",
+            "room_pack": "neighborhood.vesta_port",
+            "room": "room.vesta_port_berth",
+            "tags": [
+              "corridor_trade",
+              "port_vesta_port"
+            ],
+            "profile": {
+              "persona": "Calm, exacting berthing officer keeping traffic orderly at Vesta Port.",
+              "background": "Has overseen docking manifests and berth clearances at Vesta Port for a decade.",
+              "speech_style": "Crisp, practical, and attentive to mass and clearance schedules.",
+              "goals": [
+                "Keep berths clear and manifests accurate."
+              ],
+              "knows": [
+                "Vesta Port berth traffic, deck layout, and corridor routes."
+              ],
+              "does_not_know": [
+                "Sealed military fleet movement orders."
+              ],
+              "fallback": [
+                "Berth log is open on my slate; give me a moment."
+              ],
+              "interfaces": [
+                "quest",
+                "help"
+              ],
+              "command_refs": [
+                "+ship",
+                "+quest"
+              ]
+            }
+          }
+        },
+        "npc.vesta_port_factor": {
+          "kind": "npc",
+          "def": {
+            "name": "Vesta Port Trade Factor",
+            "tier": "minor",
+            "room_pack": "neighborhood.vesta_port",
+            "room": "room.vesta_port_exchange",
+            "tags": [
+              "corridor_trade",
+              "port_vesta_port"
+            ],
+            "profile": {
+              "persona": "Straight-dealing commodity broker managing the storefront terminal at Vesta Port.",
+              "background": "Tracks spot asks, bids, and freight rates across the solar corridor.",
+              "speech_style": "Direct and numbers-focused.",
+              "goals": [
+                "Quote fair spot prices and settle cargo tallies promptly."
+              ],
+              "knows": [
+                "Vesta Port storefront bids, asks, and local stock."
+              ],
+              "does_not_know": [
+                "Private syndicate ledgers."
+              ],
+              "fallback": [
+                "Check the board for live quotes; I settle in credits only."
+              ],
+              "interfaces": [
+                "help"
+              ],
+              "command_refs": [
+                "+market"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "targetRoomKey": "room.vesta_port_berth",
+    "renamedRoomKey": "room.vesta_port_berth_hall",
+    "npcKey": "npc.vesta_port_dockmaster",
+    "expectedSafe": {
+      "scannedFilesCount": 2,
+      "affectedFilesCount": 2,
+      "totalReplacements": 3,
+      "totalKeyRenames": 1,
+      "totalValueReplacements": 2,
+      "codeBoundBlocked": false,
+      "codeBoundMatches": [],
+      "qualityScoreBefore": 99,
+      "qualityScoreAfter": 99,
+      "qualityGradeBefore": "A",
+      "qualityGradeAfter": "A",
+      "qualityErrorsDelta": 0,
+      "qualityWarningsDelta": 0,
+      "crossPackScoreBefore": 100,
+      "crossPackScoreAfter": 100,
+      "crossPackBrokenBefore": 0,
+      "crossPackBrokenAfter": 0,
+      "crossPackBrokenDelta": 0,
+      "safetyVerdict": "safe",
+      "affectedIds": [
+        {
+          "id": "neighborhood.vesta_port",
+          "matchCount": 2,
+          "keyRenamesCount": 1,
+          "valueReplacementsCount": 1,
+          "samplePaths": [
+            "$.entries.room.vesta_port_berth -> room.vesta_port_berth_hall",
+            "$.entries.exit.vesta_port_berth_to_concourse.def.from"
+          ]
+        },
+        {
+          "id": "tacsim.cast.vesta_port",
+          "matchCount": 1,
+          "keyRenamesCount": 0,
+          "valueReplacementsCount": 1,
+          "samplePaths": [
+            "$.entries.npc.vesta_port_dockmaster.def.room"
+          ]
+        }
+      ],
+      "summary": "Refactor 'room.vesta_port_berth' -> 'room.vesta_port_berth_hall': 3 replacement(s) in 2 file(s) · Verdict Safe (Quality A 99% -> A 99%, Refs 100% -> 100%)."
+    },
+    "expectedBrokenRef": {
+      "scannedFilesCount": 1,
+      "affectedFilesCount": 1,
+      "totalReplacements": 2,
+      "totalKeyRenames": 1,
+      "totalValueReplacements": 1,
+      "codeBoundBlocked": false,
+      "codeBoundMatches": [],
+      "qualityScoreBefore": 99,
+      "qualityScoreAfter": 99,
+      "qualityGradeBefore": "A",
+      "qualityGradeAfter": "A",
+      "qualityErrorsDelta": 0,
+      "qualityWarningsDelta": 0,
+      "crossPackScoreBefore": 100,
+      "crossPackScoreAfter": 85,
+      "crossPackBrokenBefore": 0,
+      "crossPackBrokenAfter": 1,
+      "crossPackBrokenDelta": 1,
+      "safetyVerdict": "blocked",
+      "affectedIds": [
+        {
+          "id": "neighborhood.vesta_port",
+          "matchCount": 2,
+          "keyRenamesCount": 1,
+          "valueReplacementsCount": 1,
+          "samplePaths": [
+            "$.entries.room.vesta_port_berth -> room.vesta_port_berth_hall",
+            "$.entries.exit.vesta_port_berth_to_concourse.def.from"
+          ]
+        }
+      ],
+      "summary": "Refactor 'room.vesta_port_berth' -> 'room.vesta_port_berth_hall': 2 replacement(s) in 1 file(s) · Verdict Blocked (Quality A 99% -> A 99%, Refs 100% -> 85%)."
+    },
+    "expectedCodeBound": {
+      "scannedFilesCount": 2,
+      "affectedFilesCount": 1,
+      "totalReplacements": 1,
+      "totalKeyRenames": 1,
+      "totalValueReplacements": 0,
+      "codeBoundBlocked": true,
+      "codeBoundMatches": [
+        "npc.vesta_port_dockmaster"
+      ],
+      "qualityScoreBefore": 99,
+      "qualityScoreAfter": 99,
+      "qualityGradeBefore": "A",
+      "qualityGradeAfter": "A",
+      "qualityErrorsDelta": 0,
+      "qualityWarningsDelta": 0,
+      "crossPackScoreBefore": 100,
+      "crossPackScoreAfter": 100,
+      "crossPackBrokenBefore": 0,
+      "crossPackBrokenAfter": 0,
+      "crossPackBrokenDelta": 0,
+      "safetyVerdict": "blocked",
+      "affectedIds": [
+        {
+          "id": "tacsim.cast.vesta_port",
+          "matchCount": 1,
+          "keyRenamesCount": 1,
+          "valueReplacementsCount": 0,
+          "samplePaths": [
+            "$.entries.npc.vesta_port_dockmaster -> npc.vesta_port_dockmaster_v2"
+          ]
+        }
+      ],
+      "summary": "Refactor 'npc.vesta_port_dockmaster' -> 'npc.vesta_port_dockmaster_v2': 1 replacement(s) in 1 file(s) · Verdict Blocked (Quality A 99% -> A 99%, Refs 100% -> 100%)."
+    }
   }
 }

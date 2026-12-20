@@ -976,6 +976,39 @@ namespace TacSim.UI
         }
 
         public StudioCatalogOrphanReport LastOrphanAudit { get; private set; }
+        public StudioWorkspaceRefactorPreview LastRefactorPreview { get; private set; }
+
+        public StudioWorkspaceRefactorPreview PreviewWorkspaceFindReplace(StudioWorkspaceRefactorSpec spec)
+        {
+            var staged = Workspace != null ? Workspace.GetAllFiles() : new List<StagedContentFile>();
+            LastRefactorPreview = TacSimGlobalSearchModel.PreviewWorkspaceFindReplace(staged, spec, Catalog);
+            return LastRefactorPreview;
+        }
+
+        public StudioWorkspaceRefactorPreview ApplyWorkspaceFindReplace(StudioWorkspaceRefactorSpec spec)
+        {
+            var preview = PreviewWorkspaceFindReplace(spec);
+            if (preview.TotalReplacements > 0 && !preview.CodeBoundBlocked && Workspace != null)
+            {
+                for (int i = 0; i < preview.UpdatedDocs.Count; i++)
+                {
+                    var upd = preview.UpdatedDocs[i];
+                    var existing = Workspace.Get(upd.Id);
+                    if (existing == null) continue;
+                    JsonNode baseline = null;
+                    if (!string.IsNullOrWhiteSpace(existing.BaselinePrettyJson))
+                    {
+                        try { baseline = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseline = null; }
+                    }
+                    Workspace.StageEdit(existing.Id, existing.RepoPath, baseline, upd.NextDoc, existing.LatchedVersion);
+                    if (string.Equals(SelectedDocumentId, upd.Id, StringComparison.Ordinal))
+                        ActiveDocument = upd.NextDoc;
+                }
+                StatusMessage = preview.Summary;
+                RefreshBanner();
+            }
+            return preview;
+        }
 
         public StudioCatalogOrphanReport RunCatalogOrphanAudit()
         {

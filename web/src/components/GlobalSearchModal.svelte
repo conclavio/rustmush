@@ -2,11 +2,14 @@
   // Global Cross-Pack Omnibox Search & Reverse-Reference Impact Inspector
   // (Content Studio PR 16).
   import { onMount } from "svelte";
+  import type { JsonValue } from "$lib/proto";
   import type { CatalogData, StudioSubTab } from "$lib/content/store";
+  import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
     auditCatalogOrphans,
     countCatalogHitsByKind,
     findEntityReferences,
+    previewWorkspaceFindReplace,
     type GlobalSearchHit,
     searchCatalog,
     type SearchEntityKind,
@@ -14,11 +17,18 @@
 
   let {
     catalog,
+    stagedFiles = [],
     onJump,
+    onApplyRefactor,
     onClose,
   }: {
     catalog: CatalogData;
+    stagedFiles?: readonly StagedWorkspaceFile[];
     onJump: (tab: StudioSubTab, packId: string, label: string) => void;
+    onApplyRefactor?: (
+      updates: Array<{ id: string; nextDoc: JsonValue }>,
+      summary: string,
+    ) => void;
     onClose: () => void;
   } = $props();
 
@@ -27,12 +37,45 @@
   let inspectedEntityId = $state<string>("");
   let inspectedEntityKind = $state<SearchEntityKind | undefined>(undefined);
   let activeIndex = $state<number>(0);
-  let showOrphans = $state<boolean>(false);
+  let mode = $state<"search" | "orphans" | "refactor">("search");
+  let refactorFind = $state<string>("");
+  let refactorReplace = $state<string>("");
+  let refactorFilter = $state<string>("");
+  let refactorIncludeKeys = $state<boolean>(true);
+  let refactorExactOnly = $state<boolean>(false);
+  let refactorMatchCase = $state<boolean>(true);
+  let refactorNotice = $state<string>("");
   let searchInput = $state<HTMLInputElement | null>(null);
 
   const hits = $derived<GlobalSearchHit[]>(searchCatalog(catalog, query, kindFilter, 36));
   const kindCounts = $derived(countCatalogHitsByKind(catalog, query));
   const orphanAudit = $derived(auditCatalogOrphans(catalog));
+  const refactorPreview = $derived(
+    mode === "refactor"
+      ? previewWorkspaceFindReplace(
+          stagedFiles,
+          {
+            findText: refactorFind,
+            replaceText: refactorReplace,
+            includeKeys: refactorIncludeKeys,
+            exactStringOnly: refactorExactOnly,
+            matchCase: refactorMatchCase,
+            fileFilter: refactorFilter,
+          },
+          catalog,
+        )
+      : null,
+  );
+
+  function applyRefactorNow(): void {
+    if (!refactorPreview || refactorPreview.totalReplacements === 0 || refactorPreview.codeBoundBlocked) {
+      return;
+    }
+    if (onApplyRefactor) {
+      onApplyRefactor(refactorPreview.updatedDocs, refactorPreview.summary);
+    }
+    refactorNotice = refactorPreview.summary;
+  }
   const clampedActiveIndex = $derived(
     hits.length === 0 ? -1 : Math.max(0, Math.min(activeIndex, hits.length - 1)),
   );
@@ -100,16 +143,95 @@
       <button
         type="button"
         class="mini-btn"
-        aria-pressed={showOrphans}
-        onclick={() => (showOrphans = !showOrphans)}
+        aria-pressed={mode === "orphans"}
+        onclick={() => (mode = mode === "orphans" ? "search" : "orphans")}
       >
-        {showOrphans ? "Back to Search" : `Orphans (${orphanAudit.totalOrphans})`}
+        {mode === "orphans" ? "Back to Search" : `Orphans (${orphanAudit.totalOrphans})`}
+      </button>
+      <button
+        type="button"
+        class="mini-btn"
+        data-testid="toggle-refactor-mode-btn"
+        aria-pressed={mode === "refactor"}
+        onclick={() => (mode = mode === "refactor" ? "search" : "refactor")}
+      >
+        {mode === "refactor" ? "Back to Search" : `Find & Replace (${stagedFiles.length})`}
       </button>
       <button type="button" class="mini-btn" onclick={onClose}>Close</button>
     </div>
   </div>
 
-  {#if showOrphans}
+  {#if mode === "refactor"}
+    <div class="orphan-panel" data-testid="cross-pack-refactor-panel">
+      <div class="search-bar">
+        <input
+          type="text"
+          aria-label="Refactor find text"
+          placeholder="Find across staged packs (e.g. room.c10_concourse or Ceres)"
+          bind:value={refactorFind}
+        />
+        <input
+          type="text"
+          aria-label="Refactor replace text"
+          placeholder="Replace with..."
+          bind:value={refactorReplace}
+        />
+        <input
+          type="text"
+          aria-label="Refactor file filter"
+          placeholder="Optional pack/path filter"
+          bind:value={refactorFilter}
+        />
+      </div>
+      <div class="orphan-summary">
+        <label><input type="checkbox" bind:checked={refactorIncludeKeys} /> Include entry keys</label>
+        <label><input type="checkbox" bind:checked={refactorExactOnly} /> Exact match</label>
+        <label><input type="checkbox" bind:checked={refactorMatchCase} /> Match case</label>
+        {#if onApplyRefactor && refactorPreview}
+          <button
+            type="button"
+            class="mini-btn primary"
+            data-testid="apply-refactor-btn"
+            disabled={refactorPreview.totalReplacements === 0 || refactorPreview.codeBoundBlocked}
+            onclick={applyRefactorNow}
+          >
+            Apply Refactor ({refactorPreview.totalReplacements})
+          </button>
+        {/if}
+      </div>
+      {#if refactorNotice}
+        <div class="hit-sub" role="status">{refactorNotice}</div>
+      {/if}
+      {#if refactorPreview}
+        <div class="orphan-summary" data-testid="refactor-safety-banner">
+          <strong>{refactorPreview.summary}</strong>
+        </div>
+        {#if refactorPreview.codeBoundBlocked}
+          <div class="hit-sub">
+            Blocked: matches code-bound Rust IDs ({refactorPreview.codeBoundMatches.join(", ")}).
+          </div>
+        {/if}
+        {#if refactorPreview.affectedFiles.length > 0}
+          <div class="hit-list">
+            {#each refactorPreview.affectedFiles as af (af.id)}
+              <div class="hit-row">
+                <div class="hit-main">
+                  <div class="hit-title">
+                    <span class="kind-badge">{af.matchCount} hit(s)</span>
+                    <strong>{af.id}</strong>
+                  </div>
+                  <small class="hit-sub">
+                    {af.repoPath} · {af.keyRenamesCount} key(s) · {af.valueReplacementsCount} value(s)
+                    {#if af.samplePaths.length > 0} · {af.samplePaths.slice(0, 3).join(", ")}{/if}
+                  </small>
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      {/if}
+    </div>
+  {:else if mode === "orphans"}
     <div class="orphan-panel" data-testid="catalog-orphan-auditor">
       <div class="orphan-summary">
         <span>

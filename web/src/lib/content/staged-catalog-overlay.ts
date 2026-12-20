@@ -194,12 +194,12 @@ function cloneCatalogBase(base: CatalogData | null): CatalogData {
     })),
     goods: base.goods.map((g) => ({ ...g, measures: { ...g.measures } })),
     units: base.units.map((u) => ({ ...u })),
-    npcs: base.npcs.map((n) => ({
+    npcs: (base.npcs ?? []).map((n) => ({
       ...n,
-      interfaces: [...n.interfaces],
-      command_refs: [...n.command_refs],
-      tags: [...n.tags],
-      code_bindings: [...n.code_bindings],
+      interfaces: [...(n.interfaces ?? [])],
+      command_refs: [...(n.command_refs ?? [])],
+      tags: [...(n.tags ?? [])],
+      code_bindings: [...(n.code_bindings ?? [])],
     })),
     lore_pools: base.lore_pools.map((lp) => ({ ...lp })),
     packs: base.packs.map((pk) => ({ ...pk })),
