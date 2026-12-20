@@ -1707,6 +1707,15 @@ namespace TacSim.UI
         private Button _rigBrdCrewBtn;
         public SurfaceActProtocolRulesPlan LatestSurfaceActProtocolRules { get; private set; }
         public RigBoardingConsoleRulesPlan LatestRigBoardingConsoleRules { get; private set; }
+        // Wave TA (PR 136): Combat Part Jammed vs Damaged Effects + Proven Offense & Port Security Quarantine
+        private Button _partEffBayBtn;
+        private Button _partEffCoreBtn;
+        private Button _partEffMindsBtn;
+        private Button _portSecSalvageBtn;
+        private Button _portSecCreditBtn;
+        private Button _portSecShipBtn;
+        public PartConditionEffectsRulesPlan LatestPartConditionEffectsRules { get; private set; }
+        public PortSecurityOffenseRulesPlan LatestPortSecurityOffenseRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3589,6 +3598,12 @@ namespace TacSim.UI
                 "rig_brd_tv" => _rigBrdTvBtn,
                 "rig_brd_bay" => _rigBrdBayBtn,
                 "rig_brd_crew" => _rigBrdCrewBtn,
+                "part_eff_bay" => _partEffBayBtn,
+                "part_eff_core" => _partEffCoreBtn,
+                "part_eff_minds" => _partEffMindsBtn,
+                "port_sec_salvage" => _portSecSalvageBtn,
+                "port_sec_credit" => _portSecCreditBtn,
+                "port_sec_ship" => _portSecShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5844,6 +5859,14 @@ namespace TacSim.UI
             _rigBrdTvBtn = null;
             _rigBrdBayBtn = null;
             _rigBrdCrewBtn = null;
+            LatestPartConditionEffectsRules = null;
+            LatestPortSecurityOffenseRules = null;
+            _partEffBayBtn = null;
+            _partEffCoreBtn = null;
+            _partEffMindsBtn = null;
+            _portSecSalvageBtn = null;
+            _portSecCreditBtn = null;
+            _portSecShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11626,6 +11649,14 @@ namespace TacSim.UI
             _rigBrdTvBtn = null;
             _rigBrdBayBtn = null;
             _rigBrdCrewBtn = null;
+            LatestPartConditionEffectsRules = null;
+            LatestPortSecurityOffenseRules = null;
+            _partEffBayBtn = null;
+            _partEffCoreBtn = null;
+            _partEffMindsBtn = null;
+            _portSecSalvageBtn = null;
+            _portSecCreditBtn = null;
+            _portSecShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17471,6 +17502,37 @@ namespace TacSim.UI
                 SetRect(_rigBrdBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _rigBrdCrewBtn = CreateButton(rbccSz.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rbcCrewCmdSz));
                 SetRect(_rigBrdCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TA (PR 136): Combat Part Jammed vs Damaged Effects + Proven Offense & Port Security Quarantine
+                LatestPartConditionEffectsRules = TacSimEconomyParsers.BuildPartConditionEffectsRulesAdvisor(tradeForIndustry);
+                var pceTa = LatestPartConditionEffectsRules;
+                var pcecTa = CreateCardRow(_industryOrderCardsRoot, "PartConditionEffectsCard", new Color(0.24f, 0.18f, 0.18f, 0.96f), 40f);
+                var pcelTa = CreateText(pcecTa.transform, $"[PART EFFECTS: {pceTa.StatusLabel}] {pceTa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pcelTa.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pceBayCmdTa = pceTa.CheckBayCommand;
+                string pceCoreCmdTa = pceTa.CheckCoreCommand;
+                string pceMindsCmdTa = pceTa.CheckMindsCommand;
+                _partEffBayBtn = CreateButton(pcecTa.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pceBayCmdTa));
+                SetRect(_partEffBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _partEffCoreBtn = CreateButton(pcecTa.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pceCoreCmdTa));
+                SetRect(_partEffCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _partEffMindsBtn = CreateButton(pcecTa.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pceMindsCmdTa));
+                SetRect(_partEffMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPortSecurityOffenseRules = TacSimEconomyParsers.BuildPortSecurityOffenseRulesAdvisor(tradeForIndustry);
+                var psoTa = LatestPortSecurityOffenseRules;
+                var psocTa = CreateCardRow(_industryOrderCardsRoot, "PortSecurityOffenseCard", new Color(0.20f, 0.16f, 0.24f, 0.96f), 40f);
+                var psolTa = CreateText(psocTa.transform, $"[PORT SECURITY: {psoTa.StatusLabel}] {psoTa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(psolTa.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string psoSalvageCmdTa = psoTa.CheckSalvageCommand;
+                string psoCreditCmdTa = psoTa.CheckCreditCommand;
+                string psoShipCmdTa = psoTa.CheckShipCommand;
+                _portSecSalvageBtn = CreateButton(psocTa.transform, "SALVAGE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(psoSalvageCmdTa));
+                SetRect(_portSecSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _portSecCreditBtn = CreateButton(psocTa.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(psoCreditCmdTa));
+                SetRect(_portSecCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _portSecShipBtn = CreateButton(psocTa.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(psoShipCmdTa));
+                SetRect(_portSecShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

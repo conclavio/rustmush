@@ -368,6 +368,8 @@
     buildQueuedDepartureTimingRulesAdvisor,
     buildSurfaceActProtocolRulesAdvisor,
     buildRigBoardingConsoleRulesAdvisor,
+    buildPartConditionEffectsRulesAdvisor,
+    buildPortSecurityOffenseRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3384,6 +3386,12 @@
   );
   const liveRigBoardingConsoleRules = $derived(
     buildRigBoardingConsoleRulesAdvisor(app.tacsim.trade),
+  );
+  const livePartConditionEffectsRules = $derived(
+    buildPartConditionEffectsRulesAdvisor(app.tacsim.trade),
+  );
+  const livePortSecurityOffenseRules = $derived(
+    buildPortSecurityOffenseRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17423,6 +17431,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRigBoardingConsoleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Combat Part Jammed vs Damaged Effects Across 6 Subsystems</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePartConditionEffectsRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePartConditionEffectsRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePartConditionEffectsRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="combat part jammed versus damaged effects across subsystems">
+                  <div class="order-card-head">
+                    <strong>Part Jammed vs Damaged Effects</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePartConditionEffectsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePartConditionEffectsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Proven Site Offenses, Polity Jurisdiction &amp; Port Security Quarantine</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortSecurityOffenseRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortSecurityOffenseRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortSecurityOffenseRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="proven site offenses polity jurisdiction and port security quarantine">
+                  <div class="order-card-head">
+                    <strong>Port Security &amp; Offense Quarantine</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortSecurityOffenseRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortSecurityOffenseRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

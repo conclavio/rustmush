@@ -27952,6 +27952,51 @@ namespace TacSim.UI
             plan.Rules.Add(new RigBoardingConsoleRuleRow { Id = "open_flight_and_crew_control_release_on_leave", Label = "Open-Flight Departure Block & Mandatory Crew Control Release on Leave", ValueText = "Cannot leave with open flight · auto-requests crew control release first", Detail = "Leaving a boarded rig refuses while the unit has an open flight (waiting for return confirmation or canceled departure) and requests formal Sim crew-control release before vacating the seat." });
             return plan;
         }
+
+        public static PartConditionEffectsRulesPlan BuildPartConditionEffectsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PartConditionEffectsRulesPlan
+            {
+                GovernedSubsystemsCount = 6,
+                JammedIsOffDamagedIsDegraded = true,
+                JammedSightAgesOutContactsNotInstantWipe = true,
+                JammedOrDamagedPodAndFilterBothOff = true,
+                JammedMountPreservesRoundsOffFireTable = true,
+                DegradedCoreTrimsSlotsWithoutMutatingCell = true,
+                Status = "part_condition_effects_rules_ready",
+                StatusLabel = "6 Subsystems · Jammed=Off / Damaged=Degraded · Contacts Age Out · Mount Keeps Rounds",
+                AdvisoryNote = "Combat part derivation covers 6 subsystems (sight, pod/filter, plant, core, mount, relay) both on arena admission and after hits: jammed parts turn off (jammed sight ages contacts out, jammed plant cancels startup, jammed mounts keep ammo), damaged sight/plant/core degrade read-side off authored specs without compounding, and damaged ECM/ECCM pods switch off.",
+                CheckBayCommand = "+bay ship",
+                CheckCoreCommand = "+core",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new PartConditionEffectsRuleRow { Id = "sight_pod_filter_degradation_rules", Label = "Sight, ECM Pod & ECCM Filter — Non-Compounding Range & Contact Age-Out", ValueText = "Jammed sight ages contacts out · damaged scales authored range · jammed/damaged pod & filter off", Detail = "A jammed sight disables new detection and locks while existing contacts age out naturally through the loss band; a damaged sight scales max range off the authored spec so re-derivation never compounds. Both ECM jammer pods and ECCM filters switch completely off when jammed or damaged." });
+            plan.Rules.Add(new PartConditionEffectsRuleRow { Id = "plant_and_core_read_side_degradation", Label = "Power Plant & Mind Core — Jammed Shutdown vs Read-Side Thermal/Slot Scaling", ValueText = "Jammed plant forces Power Off & blocks startup · damaged scales heat/slots read-side", Detail = "A jammed power plant drops the unit to Power Off, cancels any pending startup, and refuses new startups; a damaged plant scales heat ceiling and dissipation read-side without mutating cells. Jammed or damaged cores degrade effective class read-side and trim condition slots while leaving core_class untouched." });
+            plan.Rules.Add(new PartConditionEffectsRuleRow { Id = "mounts_and_mobile_relay_effects", Label = "Weapon Mount Ammo Preservation & Carrier Relay Order Delay", ValueText = "Jammed/destroyed gun off fire table (rounds kept) · relay condition delays party orders", Detail = "Any gun whose mount reads jammed, destroyed, or missing leaves the live fire table immediately while keeping its unfired rounds intact; carrier mobile relays (tacsim.relay.mobile) hold or delay delivered party orders by condition word. Wrecks remain beyond part restoration." });
+            return plan;
+        }
+
+        public static PortSecurityOffenseRulesPlan BuildPortSecurityOffenseRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortSecurityOffenseRulesPlan
+            {
+                SiteUnlawfulRingRows = 64,
+                EvidenceNeverEnforcesUntilProven = true,
+                PolityScopedJurisdiction = true,
+                AnswererIsPilotOrOrgNeverCrewOrPassenger = true,
+                QuarantineBlocksOnlyPolityPortsNotSitePads = true,
+                Status = "port_security_offense_rules_ready",
+                StatusLabel = "64-Row Evidence Ring · Proof Required · Polity-Scoped · Pilot/Org Answers · Site Pads Exempt",
+                AdvisoryNote = "Site unlawful logs (64-row ring) never enforce until proven by a vacated recovery claim or witness report to the Registry. Proven offenses bind only at ports held by the proving polity against the docking pilot or owning organization (never crew or passengers), post once into +debts on dock, and quarantine departure only at that polity's ports (never surface site pads).",
+                CheckSalvageCommand = "+salvage",
+                CheckCreditCommand = "+credit",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new PortSecurityOffenseRuleRow { Id = "evidence_ring_to_proven_offense", Label = "64-Row Site Evidence Ring — Enforces Only Once Proven to Registry", ValueText = "Last 64 site rows = evidence only · proven via vacated claim or witness +salvage/report", Detail = "A site's 64-row unlawful log is evidence, never automatic enforcement. An act becomes a proven offense (copied out of the ring onto the actor's durable offense record) only when a recovery contest vacates a claim or a witness files evidence with the Freeport Registry." });
+            plan.Rules.Add(new PortSecurityOffenseRuleRow { Id = "polity_jurisdiction_and_hull_answerer", Label = "Polity-Scoped Jurisdiction & Pilot/Organization Answerer Scope", ValueText = "Wanted at Ceres is clean at Stickney · pilot or org answers, never crew or passengers", Detail = "Proven offenses bind strictly at ports held de facto by the proving polity (wanted under Freeport at Ceres stays clean at Stickney). Only the docking hull's pilot — or the owning organization for org hulls — answers, never passengers or hired crew." });
+            plan.Rules.Add(new PortSecurityOffenseRuleRow { Id = "docking_fine_debt_and_port_quarantine", Label = "Auto-Paid Docking Fine (+debts) & Polity-Port-Only Departure Quarantine", ValueText = "One-term +debts fine (never double-billed) · overdue blocks polity ports, never site pads", Detail = "Docking at a binding port posts each unfined proven offense as a one-term +debts obligation (paid immediately if account funds cover it, carrying its debt ID so it never charges twice). Overdue fines quarantine departure only from that polity's ports — surface site pads still allow lift — and clear once paid." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -35869,5 +35914,54 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckBayCommand = "+bay ship";
         public string CheckSortieCrewCommand = "+sortie/crew";
+    }
+
+    public sealed class PartConditionEffectsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PartConditionEffectsRulesPlan
+    {
+        public int GovernedSubsystemsCount = 6;
+        public bool JammedIsOffDamagedIsDegraded = true;
+        public bool JammedSightAgesOutContactsNotInstantWipe = true;
+        public bool JammedOrDamagedPodAndFilterBothOff = true;
+        public bool JammedMountPreservesRoundsOffFireTable = true;
+        public bool DegradedCoreTrimsSlotsWithoutMutatingCell = true;
+        public List<PartConditionEffectsRuleRow> Rules { get; } = new List<PartConditionEffectsRuleRow>();
+        public string Status = "part_condition_effects_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckCoreCommand = "+core";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class PortSecurityOffenseRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PortSecurityOffenseRulesPlan
+    {
+        public int SiteUnlawfulRingRows = 64;
+        public bool EvidenceNeverEnforcesUntilProven = true;
+        public bool PolityScopedJurisdiction = true;
+        public bool AnswererIsPilotOrOrgNeverCrewOrPassenger = true;
+        public bool QuarantineBlocksOnlyPolityPortsNotSitePads = true;
+        public List<PortSecurityOffenseRuleRow> Rules { get; } = new List<PortSecurityOffenseRuleRow>();
+        public string Status = "port_security_offense_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckCreditCommand = "+credit";
+        public string CheckShipCommand = "+ship";
     }
 }

@@ -39706,3 +39706,131 @@ export function buildRigBoardingConsoleRulesAdvisor(
     checkSortieCrewCommand: "+sortie/crew",
   };
 }
+
+// ── Wave TA (PR 136): Combat Part Jammed vs Damaged Effects + Proven Offense & Port Security Quarantine ──
+
+export interface PartConditionEffectsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PartConditionEffectsRulesPlan {
+  governedSubsystemsCount: number;
+  jammedIsOffDamagedIsDegraded: boolean;
+  jammedSightAgesOutContactsNotInstantWipe: boolean;
+  jammedOrDamagedPodAndFilterBothOff: boolean;
+  jammedMountPreservesRoundsOffFireTable: boolean;
+  degradedCoreTrimsSlotsWithoutMutatingCell: boolean;
+  rules: PartConditionEffectsRuleRow[];
+  status: "part_condition_effects_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkCoreCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildPartConditionEffectsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PartConditionEffectsRulesPlan {
+  const rules: PartConditionEffectsRuleRow[] = [
+    {
+      id: "sight_pod_filter_degradation_rules",
+      label: "Sight, ECM Pod & ECCM Filter — Non-Compounding Range & Contact Age-Out",
+      valueText: "Jammed sight ages contacts out · damaged scales authored range · jammed/damaged pod & filter off",
+      detail: "A jammed sight disables new detection and locks while existing contacts age out naturally through the loss band; a damaged sight scales max range off the authored spec so re-derivation never compounds. Both ECM jammer pods and ECCM filters switch completely off when jammed or damaged.",
+    },
+    {
+      id: "plant_and_core_read_side_degradation",
+      label: "Power Plant & Mind Core — Jammed Shutdown vs Read-Side Thermal/Slot Scaling",
+      valueText: "Jammed plant forces Power Off & blocks startup · damaged scales heat/slots read-side",
+      detail: "A jammed power plant drops the unit to Power Off, cancels any pending startup, and refuses new startups; a damaged plant scales heat ceiling and dissipation read-side without mutating cells. Jammed or damaged cores degrade effective class read-side and trim condition slots while leaving core_class untouched.",
+    },
+    {
+      id: "mounts_and_mobile_relay_effects",
+      label: "Weapon Mount Ammo Preservation & Carrier Relay Order Delay",
+      valueText: "Jammed/destroyed gun off fire table (rounds kept) · relay condition delays party orders",
+      detail: "Any gun whose mount reads jammed, destroyed, or missing leaves the live fire table immediately while keeping its unfired rounds intact; carrier mobile relays (tacsim.relay.mobile) hold or delay delivered party orders by condition word. Wrecks remain beyond part restoration.",
+    },
+  ];
+  return {
+    governedSubsystemsCount: 6,
+    jammedIsOffDamagedIsDegraded: true,
+    jammedSightAgesOutContactsNotInstantWipe: true,
+    jammedOrDamagedPodAndFilterBothOff: true,
+    jammedMountPreservesRoundsOffFireTable: true,
+    degradedCoreTrimsSlotsWithoutMutatingCell: true,
+    rules,
+    status: "part_condition_effects_rules_ready",
+    statusLabel: "6 Subsystems · Jammed=Off / Damaged=Degraded · Contacts Age Out · Mount Keeps Rounds",
+    advisoryNote:
+      "Combat part derivation covers 6 subsystems (sight, pod/filter, plant, core, mount, relay) both on arena admission and after hits: jammed parts turn off (jammed sight ages contacts out, jammed plant cancels startup, jammed mounts keep ammo), damaged sight/plant/core degrade read-side off authored specs without compounding, and damaged ECM/ECCM pods switch off.",
+    checkBayCommand: "+bay ship",
+    checkCoreCommand: "+core",
+    checkMindsCommand: "+minds",
+  };
+}
+
+export interface PortSecurityOffenseRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PortSecurityOffenseRulesPlan {
+  siteUnlawfulRingRows: number;
+  evidenceNeverEnforcesUntilProven: boolean;
+  polityScopedJurisdiction: boolean;
+  answererIsPilotOrOrgNeverCrewOrPassenger: boolean;
+  quarantineBlocksOnlyPolityPortsNotSitePads: boolean;
+  rules: PortSecurityOffenseRuleRow[];
+  status: "port_security_offense_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSalvageCommand: string;
+  checkCreditCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildPortSecurityOffenseRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PortSecurityOffenseRulesPlan {
+  const rules: PortSecurityOffenseRuleRow[] = [
+    {
+      id: "evidence_ring_to_proven_offense",
+      label: "64-Row Site Evidence Ring — Enforces Only Once Proven to Registry",
+      valueText: "Last 64 site rows = evidence only · proven via vacated claim or witness +salvage/report",
+      detail: "A site's 64-row unlawful log is evidence, never automatic enforcement. An act becomes a proven offense (copied out of the ring onto the actor's durable offense record) only when a recovery contest vacates a claim or a witness files evidence with the Freeport Registry.",
+    },
+    {
+      id: "polity_jurisdiction_and_hull_answerer",
+      label: "Polity-Scoped Jurisdiction & Pilot/Organization Answerer Scope",
+      valueText: "Wanted at Ceres is clean at Stickney · pilot or org answers, never crew or passengers",
+      detail: "Proven offenses bind strictly at ports held de facto by the proving polity (wanted under Freeport at Ceres stays clean at Stickney). Only the docking hull's pilot — or the owning organization for org hulls — answers, never passengers or hired crew.",
+    },
+    {
+      id: "docking_fine_debt_and_port_quarantine",
+      label: "Auto-Paid Docking Fine (+debts) & Polity-Port-Only Departure Quarantine",
+      valueText: "One-term +debts fine (never double-billed) · overdue blocks polity ports, never site pads",
+      detail: "Docking at a binding port posts each unfined proven offense as a one-term +debts obligation (paid immediately if account funds cover it, carrying its debt ID so it never charges twice). Overdue fines quarantine departure only from that polity's ports — surface site pads still allow lift — and clear once paid.",
+    },
+  ];
+  return {
+    siteUnlawfulRingRows: 64,
+    evidenceNeverEnforcesUntilProven: true,
+    polityScopedJurisdiction: true,
+    answererIsPilotOrOrgNeverCrewOrPassenger: true,
+    quarantineBlocksOnlyPolityPortsNotSitePads: true,
+    rules,
+    status: "port_security_offense_rules_ready",
+    statusLabel: "64-Row Evidence Ring · Proof Required · Polity-Scoped · Pilot/Org Answers · Site Pads Exempt",
+    advisoryNote:
+      "Site unlawful logs (64-row ring) never enforce until proven by a vacated recovery claim or witness report to the Registry. Proven offenses bind only at ports held by the proving polity against the docking pilot or owning organization (never crew or passengers), post once into +debts on dock, and quarantine departure only at that polity's ports (never surface site pads).",
+    checkSalvageCommand: "+salvage",
+    checkCreditCommand: "+credit",
+    checkShipCommand: "+ship",
+  };
+}
