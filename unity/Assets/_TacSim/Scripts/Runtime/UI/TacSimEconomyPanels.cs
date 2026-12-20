@@ -824,6 +824,17 @@ namespace TacSim.UI
         private Button _contractPortCorridorRulesBtn;
         public MindLicenseEconomicsPlan LatestMindLicenseEconomics { get; private set; }
         public ActiveContractPortfolioPlan LatestActiveContractPortfolio { get; private set; }
+        // Wave PF: Treasury Liquidity & Governance Action Advisor + Wreck Salvage Recovery Logistics Planner
+        private Button _treasuryLiqAccountsBtn;
+        private Button _treasuryLiqApprovalsBtn;
+        private Button _treasuryLiqObligationsBtn;
+        private Button _treasuryLiqPriorityBtn;
+        private Button _wreckLogScanBtn;
+        private Button _wreckLogVaultsBtn;
+        private Button _wreckLogInspectDestBtn;
+        private readonly Dictionary<string, Button> _wreckLogListLotsBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        public TreasuryLiquidityAdvisorPlan LatestTreasuryLiquidity { get; private set; }
+        public WreckRecoveryLogisticsPlan LatestWreckRecoveryLogistics { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2120,6 +2131,14 @@ namespace TacSim.UI
                 "contract_port_find_escort" => _contractPortFindEscortBtn,
                 "contract_port_priority" => _contractPortPriorityBtn,
                 "contract_port_rules" => _contractPortCorridorRulesBtn,
+                "treasury_liq_accounts" => _treasuryLiqAccountsBtn,
+                "treasury_liq_approvals" => _treasuryLiqApprovalsBtn,
+                "treasury_liq_obligations" => _treasuryLiqObligationsBtn,
+                "treasury_liq_priority" => _treasuryLiqPriorityBtn,
+                "wreck_log_scan" => _wreckLogScanBtn,
+                "wreck_log_vaults" => _wreckLogVaultsBtn,
+                "wreck_log_dest" => _wreckLogInspectDestBtn,
+                "wreck_log_lots" => _wreckLogListLotsBtns.TryGetValue(k, out var wll) ? wll : null,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3591,6 +3610,16 @@ namespace TacSim.UI
             _contractPortFindEscortBtn = null;
             _contractPortPriorityBtn = null;
             _contractPortCorridorRulesBtn = null;
+            LatestTreasuryLiquidity = null;
+            LatestWreckRecoveryLogistics = null;
+            _treasuryLiqAccountsBtn = null;
+            _treasuryLiqApprovalsBtn = null;
+            _treasuryLiqObligationsBtn = null;
+            _treasuryLiqPriorityBtn = null;
+            _wreckLogScanBtn = null;
+            _wreckLogVaultsBtn = null;
+            _wreckLogInspectDestBtn = null;
+            _wreckLogListLotsBtns.Clear();
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8635,6 +8664,14 @@ namespace TacSim.UI
             _contractPortFindEscortBtn = null;
             _contractPortPriorityBtn = null;
             _contractPortCorridorRulesBtn = null;
+            _treasuryLiqAccountsBtn = null;
+            _treasuryLiqApprovalsBtn = null;
+            _treasuryLiqObligationsBtn = null;
+            _treasuryLiqPriorityBtn = null;
+            _wreckLogScanBtn = null;
+            _wreckLogVaultsBtn = null;
+            _wreckLogInspectDestBtn = null;
+            _wreckLogListLotsBtns.Clear();
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -11250,6 +11287,64 @@ namespace TacSim.UI
                     string cpLbl = !string.IsNullOrEmpty(acp.PriorityContractLabel) ? acp.PriorityContractLabel : "ACT";
                     _contractPortPriorityBtn = CreateButton(acpc.transform, cpLbl, new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(cpCmd));
                     SetRect(_contractPortPriorityBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-78f, 4f), new Vector2(-6f, -4f));
+                }
+
+                // Wave PF: Treasury Liquidity & Governance Action Advisor + Wreck Salvage Recovery Logistics Planner
+                LatestTreasuryLiquidity = TacSimEconomyParsers.BuildTreasuryLiquidityAdvisor(LatestTreasuryDesk);
+                var tlq = LatestTreasuryLiquidity;
+                var tlqc = CreateCardRow(_industryOrderCardsRoot, "TreasuryLiquidityCard", tlq.Status == "liquid" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.32f, 0.16f, 0.14f, 0.96f), 40f);
+                var tlql = CreateText(tlqc.transform, $"[TREASURY: {tlq.StatusLabel}] Free {TacSimEconomyParsers.FormatMinorCreditsCompact(tlq.FreeLiquidCapitalMinor)} / {TacSimEconomyParsers.FormatMinorCreditsCompact(tlq.TotalTreasuryBalanceMinor)} (Held {TacSimEconomyParsers.FormatMinorCreditsCompact(tlq.TotalHeldCapitalMinor)})", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(tlql.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-384f, -2f));
+                string tAccCmd = tlq.RefreshAccountsCommand;
+                string tAppCmd = tlq.RefreshApprovalsCommand;
+                string tOblCmd = tlq.RefreshObligationsCommand;
+                _treasuryLiqAccountsBtn = CreateButton(tlqc.transform, "ACCTS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tAccCmd));
+                SetRect(_treasuryLiqAccountsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-378f, 4f), new Vector2(-318f, -4f));
+                _treasuryLiqApprovalsBtn = CreateButton(tlqc.transform, $"APPR ({tlq.ActionableApprovalCount})", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tAppCmd));
+                SetRect(_treasuryLiqApprovalsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-312f, 4f), new Vector2(-236f, -4f));
+                _treasuryLiqObligationsBtn = CreateButton(tlqc.transform, "OBLIG", new Color(0.22f, 0.34f, 0.48f), () => _emitCommand?.Invoke(tOblCmd));
+                SetRect(_treasuryLiqObligationsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-230f, 4f), new Vector2(-164f, -4f));
+                if (!string.IsNullOrEmpty(tlq.PriorityActionCommand))
+                {
+                    string tpCmd = tlq.PriorityActionCommand;
+                    string tpLbl = tlq.PriorityActionLabel;
+                    _treasuryLiqPriorityBtn = tlq.PriorityRequiresConfirm
+                        ? CreateConfirmButton(tlqc.transform, "treasury_liq_prio", tpLbl, "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                            () => NotifyIndustryConfirm(tpCmd),
+                            () => _emitCommand?.Invoke(tpCmd))
+                        : CreateButton(tlqc.transform, tpLbl, new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(tpCmd));
+                    SetRect(_treasuryLiqPriorityBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-158f, 4f), new Vector2(-6f, -4f));
+                }
+
+                LatestWreckRecoveryLogistics = TacSimEconomyParsers.BuildWreckRecoveryLogisticsAdvisor(wrkDesk, LatestFleetCustody, tradeForIndustry);
+                var wrl = LatestWreckRecoveryLogistics;
+                string destTag = !string.IsNullOrEmpty(wrl.RecommendedDestEndpointId) ? $" · Dest #{wrl.RecommendedDestEndpointId}" : string.Empty;
+                var wrlc = CreateCardRow(_industryOrderCardsRoot, "WreckRecoveryLogisticsCard", wrl.Quarantined ? new Color(0.36f, 0.14f, 0.14f, 0.96f) : new Color(0.10f, 0.24f, 0.28f, 0.96f), 40f);
+                var wrll = CreateText(wrlc.transform, $"[WRECK LOGISTICS: {wrl.StatusLabel}] Pools {wrl.ActivePoolCount} · Res {wrl.HeldReservationCount}{destTag}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wrll.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-290f, -2f));
+                string wScnCmd = wrl.RefreshWrecksCommand;
+                string wVltCmd = wrl.RefreshVaultsCommand;
+                _wreckLogScanBtn = CreateButton(wrlc.transform, "WRECKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wScnCmd));
+                SetRect(_wreckLogScanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-284f, 4f), new Vector2(-206f, -4f));
+                _wreckLogVaultsBtn = CreateButton(wrlc.transform, "VAULTS", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wVltCmd));
+                SetRect(_wreckLogVaultsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-200f, 4f), new Vector2(-126f, -4f));
+                if (!string.IsNullOrEmpty(wrl.InspectDestPoolCommand))
+                {
+                    string wDstCmd = wrl.InspectDestPoolCommand;
+                    _wreckLogInspectDestBtn = CreateButton(wrlc.transform, $"DEST #{wrl.RecommendedDestEndpointId}", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wDstCmd));
+                    SetRect(_wreckLogInspectDestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 4f), new Vector2(-6f, -4f));
+                }
+                for (int wsi = 0; wsi < wrl.Sites.Count && wsi < 4; wsi++)
+                {
+                    var ws = wrl.Sites[wsi];
+                    string wid = ws.WreckId;
+                    string lCmd = ws.ListLotsCommand;
+                    var wsc = CreateCardRow(_industryOrderCardsRoot, $"WreckLogSite_{wid}", new Color(0.12f, 0.20f, 0.28f, 0.94f), 30f);
+                    var wsl = CreateText(wsc.transform, $"  Wreck #{wid} (in #{ws.SiteId}) · Endpoint #{ws.EndpointId}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(wsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-114f, -2f));
+                    var lBtn = CreateButton(wsc.transform, "WRECK LOTS", new Color(0.16f, 0.46f, 0.36f), () => _emitCommand?.Invoke(lCmd));
+                    SetRect(lBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 3f), new Vector2(-6f, -3f));
+                    _wreckLogListLotsBtns[wid] = lBtn;
                 }
             }
 

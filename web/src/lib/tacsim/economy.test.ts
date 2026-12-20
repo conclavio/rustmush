@@ -202,7 +202,9 @@ import {
   buildMindLicenseEconomicsAdvisor,
   buildMiningRigCyclePlanner,
   buildPersonalOrderBookAdvisor,
+  buildTreasuryLiquidityAdvisor,
   buildTriangleTradeLoopPlan,
+  buildWreckRecoveryLogisticsAdvisor,
   rankCorridorTradeOpportunities,
   formatAccountListCommand,
   formatAccountShowCommand,
@@ -4114,5 +4116,52 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(portPlan.status).toBe("unescorted_interdicted");
     expect(portPlan.findEscortsCommand).toBe("+market/jobs escort");
     expect(portPlan.inspectCorridorRulesCommand).toBe("@corridor/rules ceres_stickney");
+  });
+
+  it("Wave PF: computes treasury free liquidity with governance priority and plans wreck recovery destination endpoints", () => {
+    const treasuryDesk = parseTreasuryGovernanceLines([
+      "#101 Operating Account cr = 25,000.00cr [Active] (approval rule)",
+      "#102 Reserve Vault cr = 15,000.00cr [Active]",
+      "#201 #101 10,000.00cr [held]",
+      "#301 — requested by Maren, 1 approval(s) so far, account(s) #101",
+      "#401 #101 -> #999 5,000.00cr [delinquent]",
+    ]);
+
+    const tPlan = buildTreasuryLiquidityAdvisor(treasuryDesk);
+    expect(tPlan.accountCount).toBe(2);
+    expect(tPlan.totalTreasuryBalanceMinor).toBe(4_000_000);
+    expect(tPlan.activeHoldCount).toBe(1);
+    expect(tPlan.totalHeldCapitalMinor).toBe(1_000_000);
+    expect(tPlan.freeLiquidCapitalMinor).toBe(3_000_000);
+    expect(tPlan.actionableApprovalCount).toBe(1);
+    expect(tPlan.delinquentObligationCount).toBe(1);
+    // Delinquent obligation takes top priority over approval
+    expect(tPlan.status).toBe("delinquent_obligation");
+    expect(tPlan.priorityActionCommand).toBe("@obligation/reinstate #401");
+    expect(tPlan.priorityRequiresConfirm).toBe(true);
+
+    const approvalOnlyDesk = parseTreasuryGovernanceLines([
+      "#101 Operating Account cr = 25,000.00cr [Active] (approval rule)",
+      "#301 — requested by Maren, 1 approval(s) so far, account(s) #101",
+    ]);
+    const apPlan = buildTreasuryLiquidityAdvisor(approvalOnlyDesk);
+    expect(apPlan.status).toBe("approval_waiting");
+    expect(apPlan.priorityActionCommand).toBe("@econ/approve #301");
+
+    const wrkDesk = parseWreckAndLedgerLines([
+      "Wreck #701 (in #55): endpoint 810 — @salvage/recover 701/810/<lot>=<endpoint>",
+      "metals — 2 held reservation(s)",
+    ]);
+    const custodyDesk = parseFleetCustodyLines([
+      "#501 Ceres Vault — owner player [Active]",
+    ]);
+    const wrkPlan = buildWreckRecoveryLogisticsAdvisor(wrkDesk, custodyDesk, null);
+    expect(wrkPlan.wreckSiteCount).toBe(1);
+    expect(wrkPlan.activePoolCount).toBe(1);
+    expect(wrkPlan.recommendedDestEndpointId).toBe("501");
+    expect(wrkPlan.status).toBe("wrecks_available");
+    expect(wrkPlan.inspectDestPoolCommand).toBe("@inv/show 501");
+    expect(wrkPlan.topWreckListLotsCommand).toBe("@inv/lots 810");
+    expect(wrkPlan.refreshWrecksCommand).toBe("@salvage/status");
   });
 });

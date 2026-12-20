@@ -16177,6 +16177,205 @@ namespace TacSim.UI
                 InspectCorridorRulesCommand = !string.IsNullOrEmpty(corridorId) ? $"@corridor/rules {corridorId}" : string.Empty
             };
         }
+
+        // ── Wave PF: Treasury Liquidity & Governance Action Advisor + Wreck Salvage Recovery Logistics Planner ──
+
+        public static TreasuryLiquidityAdvisorPlan BuildTreasuryLiquidityAdvisor(
+            ParsedTreasuryGovernanceDesk treasuryDesk)
+        {
+            var plan = new TreasuryLiquidityAdvisorPlan();
+            if (treasuryDesk == null)
+            {
+                plan.AdvisoryNote = "Refresh accounts, approvals, and obligations to monitor treasury liquidity.";
+                return plan;
+            }
+
+            long totalBal = 0L;
+            for (int i = 0; i < treasuryDesk.Accounts.Count; i++)
+                totalBal += ParseBayQuoteCreditsMinor(treasuryDesk.Accounts[i].BalanceText);
+
+            int activeHolds = 0;
+            long totalHeld = 0L;
+            for (int i = 0; i < treasuryDesk.Holds.Count; i++)
+            {
+                var h = treasuryDesk.Holds[i];
+                if (!h.IsActive) continue;
+                activeHolds++;
+                totalHeld += ParseBayQuoteCreditsMinor(h.AmountText);
+            }
+            long freeCap = Math.Max(0L, totalBal - totalHeld);
+
+            ParsedTreasuryApprovalRow firstApproval = null;
+            int actionableApprovals = 0;
+            for (int i = 0; i < treasuryDesk.Approvals.Count; i++)
+            {
+                if (treasuryDesk.Approvals[i].CanDecide)
+                {
+                    actionableApprovals++;
+                    if (firstApproval == null) firstApproval = treasuryDesk.Approvals[i];
+                }
+            }
+
+            ParsedTreasuryObligationRow firstDelinq = null;
+            int delinqCount = 0;
+            for (int i = 0; i < treasuryDesk.Obligations.Count; i++)
+            {
+                if (treasuryDesk.Obligations[i].IsDelinquent)
+                {
+                    delinqCount++;
+                    if (firstDelinq == null) firstDelinq = treasuryDesk.Obligations[i];
+                }
+            }
+
+            ParsedTreasuryContractRow firstContract = null;
+            int openContracts = 0;
+            for (int i = 0; i < treasuryDesk.Contracts.Count; i++)
+            {
+                if (!treasuryDesk.Contracts[i].IsNotice)
+                {
+                    openContracts++;
+                    if (firstContract == null) firstContract = treasuryDesk.Contracts[i];
+                }
+            }
+
+            int accCount = treasuryDesk.Accounts.Count;
+            string status = accCount > 0 ? "liquid" : "empty";
+            string statusLabel = accCount > 0 ? "Treasury Liquid" : "Load Treasury";
+            string note = accCount > 0
+                ? $"{accCount} account(s) holding {FormatMinorCreditsCompact(totalBal)} ({FormatMinorCreditsCompact(freeCap)} unencumbered)."
+                : "Refresh accounts, approvals, and obligations to monitor treasury liquidity.";
+            string prioLabel = string.Empty;
+            string prioCmd = string.Empty;
+            bool prioConfirm = false;
+
+            if (firstDelinq != null && !string.IsNullOrEmpty(firstDelinq.ReinstateCommand))
+            {
+                status = "delinquent_obligation";
+                statusLabel = $"Delinquent Oblig. ({delinqCount})";
+                note = $"Obligation #{firstDelinq.Id} ({firstDelinq.AmountText}) is delinquent — reinstate before creditor seizure.";
+                prioLabel = $"Reinstate #{firstDelinq.Id}";
+                prioCmd = firstDelinq.ReinstateCommand;
+                prioConfirm = true;
+            }
+            else if (firstApproval != null && !string.IsNullOrEmpty(firstApproval.ApproveCommand))
+            {
+                status = "approval_waiting";
+                statusLabel = $"Approvals Needed ({actionableApprovals})";
+                note = $"Request #{firstApproval.Id} from {firstApproval.Requester} awaits your co-signature ({firstApproval.ApprovalCount} approval(s) so far).";
+                prioLabel = $"Approve #{firstApproval.Id}";
+                prioCmd = firstApproval.ApproveCommand;
+                prioConfirm = true;
+            }
+            else if (firstContract != null)
+            {
+                status = "contract_action";
+                statusLabel = $"Contracts ({openContracts})";
+                note = $"Contract #{firstContract.Id} \"{firstContract.Name}\" is {firstContract.State} — inspect or accept terms.";
+                if (!string.IsNullOrEmpty(firstContract.AcceptCommand))
+                {
+                    prioLabel = $"Accept #{firstContract.Id}";
+                    prioCmd = firstContract.AcceptCommand;
+                    prioConfirm = true;
+                }
+                else if (!string.IsNullOrEmpty(firstContract.ShowCommand))
+                {
+                    prioLabel = $"Inspect #{firstContract.Id}";
+                    prioCmd = firstContract.ShowCommand;
+                    prioConfirm = false;
+                }
+            }
+
+            plan.AccountCount = accCount;
+            plan.TotalTreasuryBalanceMinor = totalBal;
+            plan.ActiveHoldCount = activeHolds;
+            plan.TotalHeldCapitalMinor = totalHeld;
+            plan.FreeLiquidCapitalMinor = freeCap;
+            plan.ActionableApprovalCount = actionableApprovals;
+            plan.DelinquentObligationCount = delinqCount;
+            plan.OpenContractCount = openContracts;
+            plan.Status = status;
+            plan.StatusLabel = statusLabel;
+            plan.AdvisoryNote = note;
+            plan.PriorityActionLabel = prioLabel;
+            plan.PriorityActionCommand = prioCmd;
+            plan.PriorityRequiresConfirm = prioConfirm;
+            return plan;
+        }
+
+        public static WreckRecoveryLogisticsPlan BuildWreckRecoveryLogisticsAdvisor(
+            ParsedWreckAndLedgerDesk wreckDesk,
+            ParsedFleetCustodyDesk custodyDesk = null,
+            TacSimTradeAndShipState trade = null)
+        {
+            var plan = new WreckRecoveryLogisticsPlan();
+            if (wreckDesk != null)
+            {
+                for (int i = 0; i < wreckDesk.WreckSites.Count; i++)
+                {
+                    var ws = wreckDesk.WreckSites[i];
+                    plan.Sites.Add(new WreckRecoverySiteSummary
+                    {
+                        WreckId = ws.WreckId,
+                        SiteId = ws.SiteId,
+                        EndpointId = ws.EndpointId,
+                        ListLotsCommand = ws.ListLotsCommand
+                    });
+                }
+                plan.ActivePoolCount = wreckDesk.PoolRows.Count;
+                plan.HeldReservationCount = wreckDesk.Reservations.Count;
+                plan.QuarantineReason = wreckDesk.QuarantineReason ?? string.Empty;
+                plan.Quarantined = !string.IsNullOrEmpty(plan.QuarantineReason);
+            }
+
+            string destEp = string.Empty;
+            if (trade != null && trade.PortLockerOpen && trade.PortLockerVaultId > 0UL)
+            {
+                destEp = trade.PortLockerVaultId.ToString(CultureInfo.InvariantCulture);
+            }
+            else if (custodyDesk != null && custodyDesk.Vaults.Count > 0)
+            {
+                ParsedFleetVaultRow chosen = null;
+                for (int i = 0; i < custodyDesk.Vaults.Count; i++)
+                {
+                    if (custodyDesk.Vaults[i].IsActive) { chosen = custodyDesk.Vaults[i]; break; }
+                }
+                if (chosen == null) chosen = custodyDesk.Vaults[0];
+                if (chosen != null) destEp = chosen.Id;
+            }
+
+            plan.WreckSiteCount = plan.Sites.Count;
+            plan.RecommendedDestEndpointId = destEp;
+            plan.InspectDestPoolCommand = !string.IsNullOrEmpty(destEp) ? $"@inv/show {destEp}" : string.Empty;
+            plan.TopWreckListLotsCommand = plan.Sites.Count > 0 ? plan.Sites[0].ListLotsCommand : string.Empty;
+
+            if (plan.Quarantined)
+            {
+                plan.Status = "quarantined";
+                plan.StatusLabel = "Endpoint Quarantined";
+                plan.AdvisoryNote = $"Inventory endpoint is quarantined ({plan.QuarantineReason}) — resolve hold before moving pooled lots.";
+            }
+            else if (plan.WreckSiteCount > 0)
+            {
+                plan.Status = "wrecks_available";
+                plan.StatusLabel = $"{plan.WreckSiteCount} Wreck Site(s)";
+                plan.AdvisoryNote = !string.IsNullOrEmpty(destEp)
+                    ? $"{plan.WreckSiteCount} wreck endpoint(s) accessible — inspect lots and recover into vault #{destEp}."
+                    : $"{plan.WreckSiteCount} wreck endpoint(s) accessible — list vaults to choose a recovery destination endpoint.";
+            }
+            else if (plan.ActivePoolCount > 0 || plan.HeldReservationCount > 0)
+            {
+                plan.Status = "pools_active";
+                plan.StatusLabel = $"{plan.ActivePoolCount} Pool(s) · {plan.HeldReservationCount} Res";
+                plan.AdvisoryNote = $"Endpoint ledger tracks {plan.ActivePoolCount} commodity pool(s) and {plan.HeldReservationCount} reservation(s).";
+            }
+            else
+            {
+                plan.Status = "idle";
+                plan.StatusLabel = "No Wrecks Tracked";
+                plan.AdvisoryNote = "Run @salvage/status to scan nearby wreck endpoints or check vaults for destination stowage.";
+            }
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -17835,6 +18034,53 @@ namespace TacSim.UI
         public string RefreshEscortsCommand = "+escort";
         public string FindEscortsCommand = "+market/jobs escort";
         public string InspectCorridorRulesCommand = string.Empty;
+    }
+
+    public sealed class TreasuryLiquidityAdvisorPlan
+    {
+        public int AccountCount;
+        public long TotalTreasuryBalanceMinor;
+        public int ActiveHoldCount;
+        public long TotalHeldCapitalMinor;
+        public long FreeLiquidCapitalMinor;
+        public int ActionableApprovalCount;
+        public int DelinquentObligationCount;
+        public int OpenContractCount;
+        public string Status = "empty";
+        public string StatusLabel = "Load Treasury";
+        public string AdvisoryNote = string.Empty;
+        public string PriorityActionLabel = string.Empty;
+        public string PriorityActionCommand = string.Empty;
+        public bool PriorityRequiresConfirm;
+        public string RefreshAccountsCommand = "@account/list";
+        public string RefreshApprovalsCommand = "@econ/approvals";
+        public string RefreshObligationsCommand = "@obligation/list";
+    }
+
+    public sealed class WreckRecoverySiteSummary
+    {
+        public string WreckId = string.Empty;
+        public string SiteId = string.Empty;
+        public string EndpointId = string.Empty;
+        public string ListLotsCommand = string.Empty;
+    }
+
+    public sealed class WreckRecoveryLogisticsPlan
+    {
+        public int WreckSiteCount;
+        public int ActivePoolCount;
+        public int HeldReservationCount;
+        public bool Quarantined;
+        public string QuarantineReason = string.Empty;
+        public string RecommendedDestEndpointId = string.Empty;
+        public string Status = "idle";
+        public string StatusLabel = "No Wrecks Tracked";
+        public string AdvisoryNote = string.Empty;
+        public string RefreshWrecksCommand = "@salvage/status";
+        public string RefreshVaultsCommand = "@vault/list";
+        public string InspectDestPoolCommand = string.Empty;
+        public string TopWreckListLotsCommand = string.Empty;
+        public List<WreckRecoverySiteSummary> Sites { get; } = new List<WreckRecoverySiteSummary>();
     }
 
     public sealed class ParsedOreDepositRow
