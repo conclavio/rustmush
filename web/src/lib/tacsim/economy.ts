@@ -25672,3 +25672,457 @@ export function buildCoopDormancyAndReleaseGuard(
     planCeresCommand: !isAtCeres ? "+ship/plan ceres" : "",
   };
 }
+
+// ── Wave PY: Multi-Port Refinery & Process Mill Feedstock Arbitrage + Sensor & EW Refit Pod Comparison Advisor ──
+
+interface ProcessMillFeedstockSpec {
+  id: string;
+  portId: string;
+  portName: string;
+  orgName: string;
+  feedstockSlug: string;
+  outputSummary: string;
+  authoredBidMinor: number;
+  intakeCap: number;
+  refreshPerIcDay: number;
+  cheapestSourcePort: string;
+  cheapestSourceAskMinor: number;
+}
+
+/** Shipped cross-port refinery & process mill bids verbatim from `crates/tacsim/content/lane/ceres_phobos.json:2857-3244`. */
+const WAVE_PY_PROCESS_MILLS: readonly ProcessMillFeedstockSpec[] = [
+  {
+    id: "stickney_strategic",
+    portId: "stickney",
+    portName: "Stickney Yards",
+    orgName: "Stickney Yards",
+    feedstockSlug: "strategic_ore",
+    outputSummary: "Yard heavy refit & parts mill (+100cr vs Ceres)",
+    authoredBidMinor: 70_000,
+    intakeCap: 12,
+    refreshPerIcDay: 2,
+    cheapestSourcePort: "ceres",
+    cheapestSourceAskMinor: 60_000,
+  },
+  {
+    id: "luna_strategic",
+    portId: "luna",
+    portName: "Aitken Highport",
+    orgName: "Crisium Instruments",
+    feedstockSlug: "strategic_ore",
+    outputSummary: "1 strategic_ore + 2 metals -> 2 instrument_boards",
+    authoredBidMinor: 65_000,
+    intakeCap: 12,
+    refreshPerIcDay: 2,
+    cheapestSourcePort: "ceres",
+    cheapestSourceAskMinor: 60_000,
+  },
+  {
+    id: "stickney_metals",
+    portId: "stickney",
+    portName: "Stickney Yards",
+    orgName: "Kasei Metals",
+    feedstockSlug: "metals",
+    outputSummary: "5 metals -> 4 structural_alloys refinery (40t/d)",
+    authoredBidMinor: 28_000,
+    intakeCap: 4_000,
+    refreshPerIcDay: 40,
+    cheapestSourcePort: "ceres",
+    cheapestSourceAskMinor: 20_000,
+  },
+  {
+    id: "luna_metals",
+    portId: "luna",
+    portName: "Aitken Highport",
+    orgName: "Crisium Instruments",
+    feedstockSlug: "metals",
+    outputSummary: "Co-feeds instrument_boards process mill (8t/d)",
+    authoredBidMinor: 26_000,
+    intakeCap: 40,
+    refreshPerIcDay: 8,
+    cheapestSourcePort: "ceres",
+    cheapestSourceAskMinor: 20_000,
+  },
+  {
+    id: "stickney_volatiles",
+    portId: "stickney",
+    portName: "Stickney Yards",
+    orgName: "Kasei Metals",
+    feedstockSlug: "volatiles",
+    outputSummary: "Mars refinery volatiles sink (9,600t cap)",
+    authoredBidMinor: 20_000,
+    intakeCap: 9_600,
+    refreshPerIcDay: 40,
+    cheapestSourcePort: "ceres",
+    cheapestSourceAskMinor: 10_000,
+  },
+  {
+    id: "luna_carbon_feedstock",
+    portId: "luna",
+    portName: "Aitken Highport",
+    orgName: "Lunar Habitat Board",
+    feedstockSlug: "carbon_feedstock",
+    outputSummary: "5 volatiles + 1 carbon_feedstock -> 1,000 provisions",
+    authoredBidMinor: 38_000,
+    intakeCap: 300,
+    refreshPerIcDay: 1,
+    cheapestSourcePort: "titan",
+    cheapestSourceAskMinor: 25_000,
+  },
+  {
+    id: "titan_carbon_ore",
+    portId: "titan",
+    portName: "Ligeia Terminal",
+    orgName: "Titan Concession",
+    feedstockSlug: "carbon_ore",
+    outputSummary: "5 carbon_ore -> 4 carbon_feedstock mill (+5cr vs Ceres)",
+    authoredBidMinor: 5_500,
+    intakeCap: 120,
+    refreshPerIcDay: 20,
+    cheapestSourcePort: "ceres",
+    cheapestSourceAskMinor: 5_000,
+  },
+];
+
+export interface ProcessMillFeedstockRow {
+  id: string;
+  portId: string;
+  portName: string;
+  orgName: string;
+  feedstockSlug: string;
+  outputSummary: string;
+  effectiveBidMinor: number;
+  sourceAskMinor: number;
+  unitSpreadMinor: number;
+  intakeCap: number;
+  refreshPerIcDay: number;
+  dailySpreadValueMinor: number;
+  stowedQty: number;
+  stowedRevenueMinor: number;
+  planCommand: string;
+}
+
+export interface ProcessMillFeedstockPlan {
+  rows: ProcessMillFeedstockRow[];
+  topArbitrageRow: ProcessMillFeedstockRow;
+  matchedStowedRow: ProcessMillFeedstockRow | null;
+  status: "stowed_mill_match" | "mill_arbitrage_open";
+  statusLabel: string;
+  advisoryNote: string;
+  planBestMillCommand: string;
+  checkMarketCommand: string;
+  checkDepthCommand: string;
+}
+
+export function buildProcessMillFeedstockAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): ProcessMillFeedstockPlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const stowed = new Map<string, number>();
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
+  }
+  for (const c of trade?.locker?.items ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
+  }
+
+  const resolvePortBid = (portId: string, goodSlug: string, fallbackBid: number): number => {
+    const quotes = trade?.marketBulletins?.byGood?.[goodSlug] ?? [];
+    for (const q of quotes) {
+      const pid = normalizeSpreadPortKey(q.portId || q.venue, q.portName);
+      if (pid === portId && q.bestBidMinor && q.bestBidMinor > 0) return q.bestBidMinor;
+    }
+    return fallbackBid;
+  };
+
+  const resolveBestAsk = (goodSlug: string, fallbackAsk: number): number => {
+    let best: number | null = null;
+    for (const a of trade?.asks ?? []) {
+      if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
+      const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+      if (s === goodSlug && (best === null || a.unitPriceMinor < best)) best = a.unitPriceMinor;
+    }
+    const quotes = trade?.marketBulletins?.byGood?.[goodSlug] ?? [];
+    for (const q of quotes) {
+      if (q.bestAskMinor && q.bestAskMinor > 0 && (best === null || q.bestAskMinor < best)) {
+        best = q.bestAskMinor;
+      }
+    }
+    return best ?? fallbackAsk;
+  };
+
+  const rows: ProcessMillFeedstockRow[] = WAVE_PY_PROCESS_MILLS.map((m) => {
+    const effectiveBidMinor = resolvePortBid(m.portId, m.feedstockSlug, m.authoredBidMinor);
+    const sourceAskMinor = resolveBestAsk(m.feedstockSlug, m.cheapestSourceAskMinor);
+    const unitSpreadMinor = effectiveBidMinor - sourceAskMinor;
+    const dailySpreadValueMinor = unitSpreadMinor > 0 ? unitSpreadMinor * m.refreshPerIcDay : 0;
+    const stowedQty = stowed.get(m.feedstockSlug) ?? 0;
+    const stowedRevenueMinor = stowedQty * effectiveBidMinor;
+    const canPlan = m.portId !== localPortId && CORRIDOR_VENUE_WORD_SET.has(m.portId);
+    return {
+      id: m.id,
+      portId: m.portId,
+      portName: m.portName,
+      orgName: m.orgName,
+      feedstockSlug: m.feedstockSlug,
+      outputSummary: m.outputSummary,
+      effectiveBidMinor,
+      sourceAskMinor,
+      unitSpreadMinor,
+      intakeCap: m.intakeCap,
+      refreshPerIcDay: m.refreshPerIcDay,
+      dailySpreadValueMinor,
+      stowedQty,
+      stowedRevenueMinor,
+      planCommand: canPlan ? `+ship/plan ${m.portId}` : "",
+    };
+  });
+
+  rows.sort((a, b) => {
+    if (b.dailySpreadValueMinor !== a.dailySpreadValueMinor) return b.dailySpreadValueMinor - a.dailySpreadValueMinor;
+    if (b.unitSpreadMinor !== a.unitSpreadMinor) return b.unitSpreadMinor - a.unitSpreadMinor;
+    return a.id.localeCompare(b.id);
+  });
+
+  const topArbitrageRow = rows[0]!;
+  const matchedStowedRow =
+    [...rows]
+      .filter((r) => r.stowedQty > 0)
+      .sort((a, b) => {
+        if (b.stowedRevenueMinor !== a.stowedRevenueMinor) return b.stowedRevenueMinor - a.stowedRevenueMinor;
+        return b.effectiveBidMinor - a.effectiveBidMinor;
+      })[0] ?? null;
+
+  const target = matchedStowedRow ?? topArbitrageRow;
+  const status: ProcessMillFeedstockPlan["status"] = matchedStowedRow ? "stowed_mill_match" : "mill_arbitrage_open";
+  const statusLabel = matchedStowedRow
+    ? `Stowed Mill Match (${formatMinorCreditsCompact(matchedStowedRow.stowedRevenueMinor)})`
+    : `Top Mill +${formatMinorCreditsCompact(Math.max(0, topArbitrageRow.unitSpreadMinor))}/t`;
+  const advisoryNote = matchedStowedRow
+    ? `Your ${matchedStowedRow.stowedQty}t ${matchedStowedRow.feedstockSlug} fetches ${formatMinorCreditsCompact(matchedStowedRow.effectiveBidMinor)}/t (${formatMinorCreditsCompact(matchedStowedRow.stowedRevenueMinor)} total) at ${matchedStowedRow.orgName} (${matchedStowedRow.portName}: ${matchedStowedRow.outputSummary}).`
+    : `Top outer-port mill spread: ${topArbitrageRow.feedstockSlug} to ${topArbitrageRow.orgName} (${topArbitrageRow.portName}) @ ${formatMinorCreditsCompact(topArbitrageRow.effectiveBidMinor)}/t (+${formatMinorCreditsCompact(Math.max(0, topArbitrageRow.unitSpreadMinor))}/t, ${topArbitrageRow.refreshPerIcDay}t/d intake). Stickney also pays 700cr/t for strategic_ore (+100cr vs Ceres).`;
+
+  return {
+    rows,
+    topArbitrageRow,
+    matchedStowedRow,
+    status,
+    statusLabel,
+    advisoryNote,
+    planBestMillCommand: target.planCommand,
+    checkMarketCommand: "+market",
+    checkDepthCommand: `+market/depth tacsim:${target.feedstockSlug}`,
+  };
+}
+
+interface SensorEwPodSpec {
+  partId: string;
+  shortId: "visual_mk1" | "thermal_mk1" | "ecm_mk1" | "eccm_mk1";
+  label: string;
+  worksRecipeId: "sight_visual" | "sight_thermal" | "pod_ecm" | "pod_eccm";
+  batchOutputUnits: number;
+  workUnits: number;
+  strategicOreQty: number;
+  boardsQty: number;
+  partsQty: number;
+  refMinor: number;
+  vendorBuybackMinor: number;
+  massKg: number;
+  volumeL: number;
+  tacticalSummary: string;
+}
+
+/** Shipped sensor & EW refit pods verbatim from `sensors/*.json`, `goods.json:286-336`, `recipes-v2.json:540-690`, `ceres_phobos.json:2873-2876`. */
+const WAVE_PY_SENSOR_EW_PODS: readonly SensorEwPodSpec[] = [
+  {
+    partId: "tacsim.part.sensor.visual_mk1",
+    shortId: "visual_mk1",
+    label: "Mk1 Visual Sight",
+    worksRecipeId: "sight_visual",
+    batchOutputUnits: 10,
+    workUnits: 60,
+    strategicOreQty: 2,
+    boardsQty: 1,
+    partsQty: 3,
+    refMinor: 900_000,
+    vendorBuybackMinor: 540_000,
+    massKg: 90,
+    volumeL: 180,
+    tacticalSummary: "600m range, 40 atten, 3s classify; 500‰ heavy woods sig",
+  },
+  {
+    partId: "tacsim.part.sensor.thermal_mk1",
+    shortId: "thermal_mk1",
+    label: "Mk1 Thermal Sight",
+    worksRecipeId: "sight_thermal",
+    batchOutputUnits: 10,
+    workUnits: 120,
+    strategicOreQty: 3,
+    boardsQty: 2,
+    partsQty: 3,
+    refMinor: 1_800_000,
+    vendorBuybackMinor: 1_080_000,
+    massKg: 130,
+    volumeL: 260,
+    tacticalSummary: "450m range, 30 atten, 5s classify; 880‰ heavy woods (sees through foliage)",
+  },
+  {
+    partId: "tacsim.part.sensor.ecm_mk1",
+    shortId: "ecm_mk1",
+    label: "Mk1 ECM Jamming Pod",
+    worksRecipeId: "pod_ecm",
+    batchOutputUnits: 10,
+    workUnits: 120,
+    strategicOreQty: 3,
+    boardsQty: 2,
+    partsQty: 2,
+    refMinor: 2_400_000,
+    vendorBuybackMinor: 1_440_000,
+    massKg: 160,
+    volumeL: 320,
+    tacticalSummary: "60m bubble, -25 atten, 150‰ sig clamp (540m visual cut to 81m)",
+  },
+  {
+    partId: "tacsim.part.sensor.eccm_mk1",
+    shortId: "eccm_mk1",
+    label: "Mk1 ECCM Filter Pod",
+    worksRecipeId: "pod_eccm",
+    batchOutputUnits: 10,
+    workUnits: 120,
+    strategicOreQty: 3,
+    boardsQty: 2,
+    partsQty: 2,
+    refMinor: 2_000_000,
+    vendorBuybackMinor: 1_200_000,
+    massKg: 120,
+    volumeL: 240,
+    tacticalSummary: "+25 atten recovery (negates 1 ECM pod), +75‰ sig recovery (81m -> 121m)",
+  },
+];
+
+export interface SensorEwPodRow {
+  partId: string;
+  shortId: "visual_mk1" | "thermal_mk1" | "ecm_mk1" | "eccm_mk1";
+  label: string;
+  worksRecipeId: "sight_visual" | "sight_thermal" | "pod_ecm" | "pod_eccm";
+  batchOutputUnits: number;
+  workUnits: number;
+  batchBomMinor: number;
+  unitCraftBomMinor: number;
+  refMinor: number;
+  vendorBuybackMinor: number;
+  batchBuybackMarginMinor: number;
+  massKg: number;
+  volumeL: number;
+  stowedQty: number;
+  tacticalSummary: string;
+}
+
+export interface SensorEwRefitPlan {
+  rows: SensorEwPodRow[];
+  topCraftPod: SensorEwPodRow;
+  totalStowedPods: number;
+  stowedBuybackValueMinor: number;
+  vendorDailyBuybackCapPerPod: number;
+  status: "stowed_pods_liquidate" | "works_pod_margin";
+  statusLabel: string;
+  advisoryNote: string;
+  quoteTopPodCommand: string;
+  checkBayCommand: string;
+  checkVendorsCommand: string;
+}
+
+export function buildSensorEwRefitAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): SensorEwRefitPlan {
+  const stowed = new Map<string, number>();
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
+  }
+  for (const c of trade?.locker?.items ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
+  }
+
+  const resolveInputAsk = (slug: string, fallback: number): number => {
+    let best: number | null = null;
+    for (const a of trade?.asks ?? []) {
+      if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
+      const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+      if (s === slug && (best === null || a.unitPriceMinor < best)) best = a.unitPriceMinor;
+    }
+    return best ?? fallback;
+  };
+
+  const stratAsk = resolveInputAsk("strategic_ore", 60_000);
+  const boardsAsk = resolveInputAsk("instrument_boards", 90_000);
+  const partsAsk = resolveInputAsk("industrial_parts", 40_000);
+
+  let totalStowedPods = 0;
+  let stowedBuybackValueMinor = 0;
+
+  const rows: SensorEwPodRow[] = WAVE_PY_SENSOR_EW_PODS.map((p) => {
+    const batchBomMinor = p.strategicOreQty * stratAsk + p.boardsQty * boardsAsk + p.partsQty * partsAsk;
+    const unitCraftBomMinor = Math.ceil(batchBomMinor / p.batchOutputUnits);
+    const batchBuybackMarginMinor = p.vendorBuybackMinor * p.batchOutputUnits - batchBomMinor;
+    const stowedQty = stowed.get(p.partId) ?? 0;
+    totalStowedPods += stowedQty;
+    stowedBuybackValueMinor += stowedQty * p.vendorBuybackMinor;
+    return {
+      partId: p.partId,
+      shortId: p.shortId,
+      label: p.label,
+      worksRecipeId: p.worksRecipeId,
+      batchOutputUnits: p.batchOutputUnits,
+      workUnits: p.workUnits,
+      batchBomMinor,
+      unitCraftBomMinor,
+      refMinor: p.refMinor,
+      vendorBuybackMinor: p.vendorBuybackMinor,
+      batchBuybackMarginMinor,
+      massKg: p.massKg,
+      volumeL: p.volumeL,
+      stowedQty,
+      tacticalSummary: p.tacticalSummary,
+    };
+  });
+
+  const topCraftPod =
+    [...rows].sort((a, b) => {
+      if (b.batchBuybackMarginMinor !== a.batchBuybackMarginMinor) {
+        return b.batchBuybackMarginMinor - a.batchBuybackMarginMinor;
+      }
+      return a.shortId.localeCompare(b.shortId);
+    })[0] ?? rows[0]!;
+
+  const status: SensorEwRefitPlan["status"] = totalStowedPods > 0 ? "stowed_pods_liquidate" : "works_pod_margin";
+  const statusLabel =
+    totalStowedPods > 0
+      ? `${totalStowedPods} Pod(s) Stowed (${formatMinorCreditsCompact(stowedBuybackValueMinor)})`
+      : `${topCraftPod.label}: ${formatMinorCreditsCompact(topCraftPod.unitCraftBomMinor)}/Pod BOM`;
+  const advisoryNote =
+    totalStowedPods > 0
+      ? `You hold ${totalStowedPods} sensor/EW pod(s) worth ${formatMinorCreditsCompact(stowedBuybackValueMinor)} at 60% vendor buyback (Occator/Stickney Yards accept 1/IC day, cap 4 per part) or fit via +bay ship.`
+      : `Works batch ${topCraftPod.worksRecipeId} yields 10× ${topCraftPod.label} for ${formatMinorCreditsCompact(topCraftPod.batchBomMinor)} BOM (${formatMinorCreditsCompact(topCraftPod.unitCraftBomMinor)}/pod vs ${formatMinorCreditsCompact(topCraftPod.vendorBuybackMinor)} vendor buyback, ${formatMinorCreditsCompact(topCraftPod.refMinor)} ref). ECM cuts visual 540m -> 81m; ECCM restores 121m.`;
+
+  return {
+    rows,
+    topCraftPod,
+    totalStowedPods,
+    stowedBuybackValueMinor,
+    vendorDailyBuybackCapPerPod: 4,
+    status,
+    statusLabel,
+    advisoryNote,
+    quoteTopPodCommand: `+works/quote ${topCraftPod.worksRecipeId}`,
+    checkBayCommand: "+bay ship",
+    checkVendorsCommand: "+market/vendors",
+  };
+}

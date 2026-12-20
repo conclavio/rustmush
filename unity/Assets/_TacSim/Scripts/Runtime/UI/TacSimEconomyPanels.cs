@@ -987,6 +987,15 @@ namespace TacSim.UI
         private Button _coopDormancyPlanCeresBtn;
         public GroundMunitionsRefitPlan LatestGroundMunitionsRefit { get; private set; }
         public CoopDormancyAndReleaseGuardPlan LatestCoopDormancyGuard { get; private set; }
+        // Wave PY: Multi-Port Process Mill Feedstock Arbitrage + Sensor & EW Refit Pod Comparison Advisor
+        private Button _millFeedPlanBtn;
+        private Button _millFeedDepthBtn;
+        private Button _millFeedMarketBtn;
+        private Button _sensorEwQuoteBtn;
+        private Button _sensorEwBayBtn;
+        private Button _sensorEwVendorsBtn;
+        public ProcessMillFeedstockPlan LatestProcessMillFeedstock { get; private set; }
+        public SensorEwRefitPlan LatestSensorEwRefit { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2389,6 +2398,12 @@ namespace TacSim.UI
                 "coop_dorm_desk" => _coopDormancyDeskBtn,
                 "coop_dorm_orders" => _coopDormancyOrdersBtn,
                 "coop_dorm_plan" => _coopDormancyPlanCeresBtn,
+                "mill_feed_plan" => _millFeedPlanBtn,
+                "mill_feed_depth" => _millFeedDepthBtn,
+                "mill_feed_market" => _millFeedMarketBtn,
+                "sensor_ew_quote" => _sensorEwQuoteBtn,
+                "sensor_ew_bay" => _sensorEwBayBtn,
+                "sensor_ew_vendors" => _sensorEwVendorsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4004,6 +4019,14 @@ namespace TacSim.UI
             _coopDormancyDeskBtn = null;
             _coopDormancyOrdersBtn = null;
             _coopDormancyPlanCeresBtn = null;
+            LatestProcessMillFeedstock = null;
+            LatestSensorEwRefit = null;
+            _millFeedPlanBtn = null;
+            _millFeedDepthBtn = null;
+            _millFeedMarketBtn = null;
+            _sensorEwQuoteBtn = null;
+            _sensorEwBayBtn = null;
+            _sensorEwVendorsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9154,6 +9177,12 @@ namespace TacSim.UI
             _coopDormancyDeskBtn = null;
             _coopDormancyOrdersBtn = null;
             _coopDormancyPlanCeresBtn = null;
+            _millFeedPlanBtn = null;
+            _millFeedDepthBtn = null;
+            _millFeedMarketBtn = null;
+            _sensorEwQuoteBtn = null;
+            _sensorEwBayBtn = null;
+            _sensorEwVendorsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12516,6 +12545,40 @@ namespace TacSim.UI
                     _coopDormancyPlanCeresBtn = CreateButton(cdgc.transform, "CERES", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cdgPlanCmd));
                     SetRect(_coopDormancyPlanCeresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
                 }
+
+                // Wave PY: Multi-Port Process Mill Feedstock Arbitrage + Sensor & EW Refit Pod Comparison Advisor
+                LatestProcessMillFeedstock = TacSimEconomyParsers.BuildProcessMillFeedstockAdvisor(tradeForIndustry);
+                var pmf = LatestProcessMillFeedstock;
+                var pmfc = CreateCardRow(_industryOrderCardsRoot, "ProcessMillFeedstockCard", pmf.Status == "stowed_mill_match" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var pmfl = CreateText(pmfc.transform, $"[MILL ARBITRAGE: {pmf.StatusLabel}] {pmf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pmfl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                if (!string.IsNullOrEmpty(pmf.PlanBestMillCommand))
+                {
+                    string pmfPlanCmd = pmf.PlanBestMillCommand;
+                    _millFeedPlanBtn = CreateButton(pmfc.transform, "PLAN", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pmfPlanCmd));
+                    SetRect(_millFeedPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                }
+                string pmfDepthCmd = pmf.CheckDepthCommand;
+                string pmfMktCmd = pmf.CheckMarketCommand;
+                _millFeedDepthBtn = CreateButton(pmfc.transform, "DEPTH", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pmfDepthCmd));
+                SetRect(_millFeedDepthBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _millFeedMarketBtn = CreateButton(pmfc.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pmfMktCmd));
+                SetRect(_millFeedMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSensorEwRefit = TacSimEconomyParsers.BuildSensorEwRefitAdvisor(tradeForIndustry);
+                var sew = LatestSensorEwRefit;
+                var sewc = CreateCardRow(_industryOrderCardsRoot, "SensorEwRefitCard", sew.Status == "stowed_pods_liquidate" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var sewl = CreateText(sewc.transform, $"[SENSORS/EW: {sew.StatusLabel}] {sew.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sewl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sewQuoteCmd = sew.QuoteTopPodCommand;
+                string sewBayCmd = sew.CheckBayCommand;
+                string sewVendorsCmd = sew.CheckVendorsCommand;
+                _sensorEwQuoteBtn = CreateButton(sewc.transform, "POD BOM", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sewQuoteCmd));
+                SetRect(_sensorEwQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _sensorEwBayBtn = CreateButton(sewc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sewBayCmd));
+                SetRect(_sensorEwBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _sensorEwVendorsBtn = CreateButton(sewc.transform, "BUYBACK", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sewVendorsCmd));
+                SetRect(_sensorEwVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
