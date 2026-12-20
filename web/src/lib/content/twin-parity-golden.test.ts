@@ -187,6 +187,11 @@ import {
   type WorkspaceQualityFileInput,
 } from "./workspace-quality-rollup";
 import {
+  auditWorkspaceCrossPackRefs,
+  syncWorkspaceCrossPackRefs,
+  type CrossPackOverlayFileInput,
+} from "./staged-catalog-overlay";
+import {
   analyzeOuterBodiesReadiness,
   auditOuterBodiesPack,
   computeOuterTransferMatrix,
@@ -9517,6 +9522,154 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const wrpRes2 = runWorkspaceReleasePipeline(wrpRes.files, null, wrpPacks);
       expect(wrpRes2.changed).toBe(wrpSec.pipeline.secondRunChanged);
       expect(wrpRes2.totalActions).toBe(wrpSec.pipeline.secondRunTotalActions);
+    }
+
+    // Live Staged-Catalog Overlay & Cross-Pack Staged Reference Auto-Sync (engine #105)
+    {
+      const cpoSec = FIXTURE.stagedCatalogOverlayAndCrossPackSync;
+      const cpoStationBase: JsonValue = {
+        manifest: { id: "neighborhood.ceres_freeport", version: 4, kind: "neighborhood" },
+        entries: {
+          "room.c04_concourse": { kind: "room", def: { name: "Freeport Concourse", zone: "public" } },
+          "room.c10_slack_line": { kind: "room", def: { name: "The Slack Line", zone: "public" } },
+          "room.c15_maintenance": { kind: "room", def: { name: "Maintenance Bay", zone: "restricted" } },
+        },
+      };
+      const cpoStationEdited: JsonValue = {
+        manifest: { id: "neighborhood.ceres_freeport", version: 5, kind: "neighborhood" },
+        entries: {
+          "room.c04_concourse": { kind: "room", def: { name: "Freeport Concourse", zone: "public" } },
+          "room.c10_crew_lounge": { kind: "room", def: { name: "Crew Lounge", zone: "public" } },
+          "room.c15_relay_bay": { kind: "room", def: { name: "Maintenance Bay", zone: "restricted" } },
+          "room.c18_customs": { kind: "room", def: { name: "Customs Desk", zone: "public" } },
+        },
+      };
+      const cpoCastDoc: JsonValue = {
+        manifest: { id: "tacsim.cast.ceres_freeport", version: 1, kind: "campaign_seed" },
+        entries: {
+          "npc.nadia": { kind: "npc", def: { name: "Nadia", room_pack: "neighborhood.ceres_freeport", room: "room.c10_slack_line", tier: "minor", profile: {} } },
+          "npc.new_officer": { kind: "npc", def: { name: "Customs Officer", room_pack: "neighborhood.ceres_freeport", room: "room.c18_customs", tier: "minor", profile: {} } },
+        },
+      };
+      const cpoQuestDoc: JsonValue = {
+        manifest: { id: "tacsim.quests.ceres_errand", version: 1, kind: "campaign_seed" },
+        entries: {
+          "quest.meet_nadia": {
+            kind: "quest",
+            def: {
+              npc: "npc.deleted_giver",
+              npc_pack: "neighborhood.ceres_freeport",
+              title: "Meet Nadia",
+              checkpoints: [{ id: "cp1", title: "Find Nadia", room_pack: "neighborhood.ceres_freeport", room_entry: "room.c10_slack_line" }],
+            },
+          },
+        },
+      };
+      const cpoRelayDoc: JsonValue = {
+        manifest: { id: "tacsim.relay.luna_ceres", version: 1, kind: "campaign_seed" },
+        entries: {
+          network: {
+            kind: "relay_network",
+            def: {
+              operator: "Freeport Relay",
+              nodes: {
+                ceres: {
+                  label: "Ceres Node",
+                  place: { pack: "neighborhood.ceres_freeport", entry: "room.c15_maintenance" },
+                  coverage: [
+                    { pack: "neighborhood.ceres_freeport", entry: "room.c04_concourse" },
+                    { pack: "neighborhood.ceres_freeport", entry: "room.c10_slack_line" },
+                    { pack: "neighborhood.ceres_freeport", entry: "room.c15_maintenance" },
+                  ],
+                },
+              },
+              links: [],
+            },
+          },
+        },
+      };
+      const cpoGoodsBase: JsonValue = {
+        version: 1,
+        goods: [
+          { id: "metal_ore", label: "Metal Ore", family: "ore", class: "raw", reference_major: 70 },
+          { id: "metals", label: "Refined Metals", family: "metals", class: "refined", reference_major: 200 },
+        ],
+      };
+      const cpoGoodsEdited: JsonValue = {
+        version: 1,
+        goods: [
+          { id: "belt_metal_ore", label: "Metal Ore", family: "ore", class: "raw", reference_major: 70 },
+          { id: "metals", label: "Refined Metals", family: "metals", class: "refined", reference_major: 200 },
+        ],
+      };
+      const cpoIndDoc: JsonValue = {
+        manifest: { id: "tacsim.industry.recipes", version: 1, kind: "rules_definition" },
+        entries: {
+          smelt_metal: {
+            kind: "recipe",
+            def: {
+              label: "Smelt Metal",
+              work_units: 8,
+              inputs: [{ commodity: "metal_ore", units: 2 }],
+              outputs: [{ commodity: "metals", units: 1 }],
+            },
+          },
+        },
+      };
+      const cpoStaged: CrossPackOverlayFileInput[] = [
+        { id: "neighborhood.ceres_freeport", repoPath: "atlas/neighborhood.ceres_freeport.json", baselineDoc: cpoStationBase, currentDoc: cpoStationEdited },
+        { id: "tacsim.cast.ceres_freeport", repoPath: "cast/ceres_freeport.json", baselineDoc: cpoCastDoc, currentDoc: cpoCastDoc },
+        { id: "tacsim.quests.ceres_errand", repoPath: "quests/ceres_errand.json", baselineDoc: cpoQuestDoc, currentDoc: cpoQuestDoc },
+        { id: "tacsim.relay.luna_ceres", repoPath: "relays/luna_ceres.json", baselineDoc: cpoRelayDoc, currentDoc: cpoRelayDoc },
+        { id: "tacsim.market.goods", repoPath: "market/goods.json", baselineDoc: cpoGoodsBase, currentDoc: cpoGoodsEdited },
+        { id: "tacsim.industry.recipes", repoPath: "industry/recipes-v2.json", baselineDoc: cpoIndDoc, currentDoc: cpoIndDoc },
+      ];
+
+      const cpoB = auditWorkspaceCrossPackRefs(cpoStaged, null);
+      expect(cpoB.overlaySummary.overlaidStationCount).toBe(cpoSec.overlay.overlaidStationCount);
+      expect(cpoB.overlaySummary.overlaidRoomCount).toBe(cpoSec.overlay.overlaidRoomCount);
+      expect(cpoB.overlaySummary.overlaidNpcCount).toBe(cpoSec.overlay.overlaidNpcCount);
+      expect(cpoB.overlaySummary.overlaidGoodCount).toBe(cpoSec.overlay.overlaidGoodCount);
+      expect(cpoB.overlaySummary.removedRoomRefs).toEqual(cpoSec.overlay.removedRoomRefs);
+      expect(cpoB.overlaySummary.removedGoodIds).toEqual(cpoSec.overlay.removedGoodIds);
+      expect(cpoB.totalLinksChecked).toBe(cpoSec.before.totalLinksChecked);
+      expect(cpoB.brokenLinksCount).toBe(cpoSec.before.brokenLinksCount);
+      expect(cpoB.causedByStagedEditCount).toBe(cpoSec.before.causedByStagedEditCount);
+      expect(cpoB.autoSyncableCount).toBe(cpoSec.before.autoSyncableCount);
+      expect(cpoB.consistencyScore).toBe(cpoSec.before.consistencyScore);
+      expect(cpoB.grade).toBe(cpoSec.before.grade);
+      expect(cpoB.clean).toBe(cpoSec.before.clean);
+      expect(cpoB.findings.map((x) => `${x.code}:${x.sourceEntryId}`)).toEqual(cpoSec.before.findingCodes);
+
+      const cpoS = syncWorkspaceCrossPackRefs(cpoStaged, null);
+      expect(cpoS.synced).toBe(cpoSec.after.synced);
+      expect(cpoS.syncedFilesCount).toBe(cpoSec.after.syncedFilesCount);
+      expect(cpoS.linksRepaired).toBe(cpoSec.after.linksRepaired);
+      expect(cpoS.npcRoomsSynced).toBe(cpoSec.after.npcRoomsSynced);
+      expect(cpoS.questRefsSynced).toBe(cpoSec.after.questRefsSynced);
+      expect(cpoS.relayRefsSynced).toBe(cpoSec.after.relayRefsSynced);
+      expect(cpoS.goodRefsSynced).toBe(cpoSec.after.goodRefsSynced);
+      expect(cpoS.updatedDocs.map((u) => u.id)).toEqual(cpoSec.after.updatedDocIds);
+      expect(cpoS.reportAfter.brokenLinksCount).toBe(cpoSec.after.brokenLinksAfter);
+      expect(cpoS.reportAfter.consistencyScore).toBe(cpoSec.after.consistencyScoreAfter);
+      expect(cpoS.reportAfter.grade).toBe(cpoSec.after.gradeAfter);
+      expect(cpoS.reportAfter.clean).toBe(cpoSec.after.cleanAfter);
+
+      const cpoUpd = new Map(cpoS.updatedDocs.map((u) => [u.id, u.nextDoc]));
+      expect(((cpoUpd.get("tacsim.cast.ceres_freeport") as { entries: Record<string, { def: { room: string } }> }).entries["npc.nadia"]!.def.room)).toBe(cpoSec.after.nadiaRoomAfter);
+      const cpoQDef = (cpoUpd.get("tacsim.quests.ceres_errand") as { entries: Record<string, { def: { npc: string; checkpoints: Array<{ room_entry: string }> } }> }).entries["quest.meet_nadia"]!.def;
+      expect(cpoQDef.npc).toBe(cpoSec.after.questGiverAfter);
+      expect(cpoQDef.checkpoints[0]!.room_entry).toBe(cpoSec.after.questCheckpointRoomAfter);
+      const cpoRNode = (cpoUpd.get("tacsim.relay.luna_ceres") as { entries: Record<string, { def: { nodes: { ceres: { place: { entry: string }; coverage: Array<{ entry: string }> } } } }> }).entries.network!.def.nodes.ceres;
+      expect(cpoRNode.place.entry).toBe(cpoSec.after.relayPlaceAfter);
+      expect(cpoRNode.coverage.map((c) => c.entry)).toEqual(cpoSec.after.relayCoverageAfter);
+      const cpoRecDef = (cpoUpd.get("tacsim.industry.recipes") as { entries: Record<string, { def: { inputs: Array<{ commodity: string }> } }> }).entries.smelt_metal!.def;
+      expect(cpoRecDef.inputs[0]!.commodity).toBe(cpoSec.after.recipeInputCommodityAfter);
+
+      const cpoNext = cpoStaged.map((f) => ({ ...f, currentDoc: cpoUpd.get(f.id) ?? f.currentDoc }));
+      const cpoS2 = syncWorkspaceCrossPackRefs(cpoNext, null);
+      expect(cpoS2.synced).toBe(cpoSec.after.secondRunSynced);
+      expect(cpoS2.linksRepaired).toBe(cpoSec.after.secondRunLinksRepaired);
     }
   });
 });

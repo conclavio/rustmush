@@ -8300,6 +8300,186 @@ namespace TacSim.Tests
                 Assert.AreEqual(wrpPExp.Bool("secondRunChanged", true), wrpRes2.Changed);
                 Assert.AreEqual(wrpPExp.Int("secondRunTotalActions", -1), wrpRes2.TotalActions);
             }
+
+            // Live Staged-Catalog Overlay & Cross-Pack Staged Reference Auto-Sync (engine #105)
+            {
+                var cpoSec = fx["stagedCatalogOverlayAndCrossPackSync"];
+                string cpoStationBaseJson = @"{
+                    ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 4, ""kind"": ""neighborhood"" },
+                    ""entries"": {
+                        ""room.c04_concourse"": { ""kind"": ""room"", ""def"": { ""name"": ""Freeport Concourse"", ""zone"": ""public"" } },
+                        ""room.c10_slack_line"": { ""kind"": ""room"", ""def"": { ""name"": ""The Slack Line"", ""zone"": ""public"" } },
+                        ""room.c15_maintenance"": { ""kind"": ""room"", ""def"": { ""name"": ""Maintenance Bay"", ""zone"": ""restricted"" } }
+                    }
+                }";
+                var cpoStationEdited = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 5, ""kind"": ""neighborhood"" },
+                    ""entries"": {
+                        ""room.c04_concourse"": { ""kind"": ""room"", ""def"": { ""name"": ""Freeport Concourse"", ""zone"": ""public"" } },
+                        ""room.c10_crew_lounge"": { ""kind"": ""room"", ""def"": { ""name"": ""Crew Lounge"", ""zone"": ""public"" } },
+                        ""room.c15_relay_bay"": { ""kind"": ""room"", ""def"": { ""name"": ""Maintenance Bay"", ""zone"": ""restricted"" } },
+                        ""room.c18_customs"": { ""kind"": ""room"", ""def"": { ""name"": ""Customs Desk"", ""zone"": ""public"" } }
+                    }
+                }");
+                string cpoCastJson = @"{
+                    ""manifest"": { ""id"": ""tacsim.cast.ceres_freeport"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""npc.nadia"": { ""kind"": ""npc"", ""def"": { ""name"": ""Nadia"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c10_slack_line"", ""tier"": ""minor"", ""profile"": {} } },
+                        ""npc.new_officer"": { ""kind"": ""npc"", ""def"": { ""name"": ""Customs Officer"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c18_customs"", ""tier"": ""minor"", ""profile"": {} } }
+                    }
+                }";
+                string cpoQuestJson = @"{
+                    ""manifest"": { ""id"": ""tacsim.quests.ceres_errand"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""quest.meet_nadia"": {
+                            ""kind"": ""quest"",
+                            ""def"": {
+                                ""npc"": ""npc.deleted_giver"",
+                                ""npc_pack"": ""neighborhood.ceres_freeport"",
+                                ""title"": ""Meet Nadia"",
+                                ""checkpoints"": [{ ""id"": ""cp1"", ""title"": ""Find Nadia"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c10_slack_line"" }]
+                            }
+                        }
+                    }
+                }";
+                string cpoRelayJson = @"{
+                    ""manifest"": { ""id"": ""tacsim.relay.luna_ceres"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""network"": {
+                            ""kind"": ""relay_network"",
+                            ""def"": {
+                                ""operator"": ""Freeport Relay"",
+                                ""nodes"": {
+                                    ""ceres"": {
+                                        ""label"": ""Ceres Node"",
+                                        ""place"": { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c15_maintenance"" },
+                                        ""coverage"": [
+                                            { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c04_concourse"" },
+                                            { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c10_slack_line"" },
+                                            { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c15_maintenance"" }
+                                        ]
+                                    }
+                                },
+                                ""links"": []
+                            }
+                        }
+                    }
+                }";
+                string cpoGoodsBaseJson = @"{
+                    ""version"": 1,
+                    ""goods"": [
+                        { ""id"": ""metal_ore"", ""label"": ""Metal Ore"", ""family"": ""ore"", ""class"": ""raw"", ""reference_major"": 70 },
+                        { ""id"": ""metals"", ""label"": ""Refined Metals"", ""family"": ""metals"", ""class"": ""refined"", ""reference_major"": 200 }
+                    ]
+                }";
+                var cpoGoodsEdited = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""goods"": [
+                        { ""id"": ""belt_metal_ore"", ""label"": ""Metal Ore"", ""family"": ""ore"", ""class"": ""raw"", ""reference_major"": 70 },
+                        { ""id"": ""metals"", ""label"": ""Refined Metals"", ""family"": ""metals"", ""class"": ""refined"", ""reference_major"": 200 }
+                    ]
+                }");
+                string cpoIndJson = @"{
+                    ""manifest"": { ""id"": ""tacsim.industry.recipes"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""smelt_metal"": {
+                            ""kind"": ""recipe"",
+                            ""def"": {
+                                ""label"": ""Smelt Metal"",
+                                ""work_units"": 8,
+                                ""inputs"": [{ ""commodity"": ""metal_ore"", ""units"": 2 }],
+                                ""outputs"": [{ ""commodity"": ""metals"", ""units"": 1 }]
+                            }
+                        }
+                    }
+                }";
+
+                var cpoStaged = new List<StagedContentFile>
+                {
+                    new StagedContentFile { Id = "neighborhood.ceres_freeport", RepoPath = "atlas/neighborhood.ceres_freeport.json", BaselinePrettyJson = cpoStationBaseJson, CurrentDoc = cpoStationEdited },
+                    new StagedContentFile { Id = "tacsim.cast.ceres_freeport", RepoPath = "cast/ceres_freeport.json", BaselinePrettyJson = cpoCastJson, CurrentDoc = JsonNode.Parse(cpoCastJson) },
+                    new StagedContentFile { Id = "tacsim.quests.ceres_errand", RepoPath = "quests/ceres_errand.json", BaselinePrettyJson = cpoQuestJson, CurrentDoc = JsonNode.Parse(cpoQuestJson) },
+                    new StagedContentFile { Id = "tacsim.relay.luna_ceres", RepoPath = "relays/luna_ceres.json", BaselinePrettyJson = cpoRelayJson, CurrentDoc = JsonNode.Parse(cpoRelayJson) },
+                    new StagedContentFile { Id = "tacsim.market.goods", RepoPath = "market/goods.json", BaselinePrettyJson = cpoGoodsBaseJson, CurrentDoc = cpoGoodsEdited },
+                    new StagedContentFile { Id = "tacsim.industry.recipes", RepoPath = "industry/recipes-v2.json", BaselinePrettyJson = cpoIndJson, CurrentDoc = JsonNode.Parse(cpoIndJson) },
+                };
+
+                var cpoOvExp = cpoSec["overlay"];
+                var cpoBExp = cpoSec["before"];
+                var cpoB = TacSimStagedCatalogOverlayModel.AuditCrossPackRefs(cpoStaged, null);
+                Assert.AreEqual(cpoOvExp.Int("overlaidStationCount", -1), cpoB.OverlaySummary.OverlaidStationCount);
+                Assert.AreEqual(cpoOvExp.Int("overlaidRoomCount", -1), cpoB.OverlaySummary.OverlaidRoomCount);
+                Assert.AreEqual(cpoOvExp.Int("overlaidNpcCount", -1), cpoB.OverlaySummary.OverlaidNpcCount);
+                Assert.AreEqual(cpoOvExp.Int("overlaidGoodCount", -1), cpoB.OverlaySummary.OverlaidGoodCount);
+                var cpoExpRemR = cpoOvExp["removedRoomRefs"].AsArray();
+                Assert.AreEqual(cpoExpRemR.Count, cpoB.OverlaySummary.RemovedRoomRefs.Count);
+                for (int cpoRi = 0; cpoRi < cpoExpRemR.Count; cpoRi++)
+                    Assert.AreEqual(cpoExpRemR[cpoRi].AsString(""), cpoB.OverlaySummary.RemovedRoomRefs[cpoRi]);
+                var cpoExpRemG = cpoOvExp["removedGoodIds"].AsArray();
+                Assert.AreEqual(cpoExpRemG.Count, cpoB.OverlaySummary.RemovedGoodIds.Count);
+                for (int cpoGi = 0; cpoGi < cpoExpRemG.Count; cpoGi++)
+                    Assert.AreEqual(cpoExpRemG[cpoGi].AsString(""), cpoB.OverlaySummary.RemovedGoodIds[cpoGi]);
+
+                Assert.AreEqual(cpoBExp.Int("totalLinksChecked", -1), cpoB.TotalLinksChecked);
+                Assert.AreEqual(cpoBExp.Int("brokenLinksCount", -1), cpoB.BrokenLinksCount);
+                Assert.AreEqual(cpoBExp.Int("causedByStagedEditCount", -1), cpoB.CausedByStagedEditCount);
+                Assert.AreEqual(cpoBExp.Int("autoSyncableCount", -1), cpoB.AutoSyncableCount);
+                Assert.AreEqual(cpoBExp.Int("consistencyScore", -1), cpoB.ConsistencyScore);
+                Assert.AreEqual(cpoBExp.Str("grade", ""), cpoB.Grade);
+                Assert.AreEqual(cpoBExp.Bool("clean", true), cpoB.Clean);
+                var cpoExpCodes = cpoBExp["findingCodes"].AsArray();
+                Assert.AreEqual(cpoExpCodes.Count, cpoB.Findings.Count);
+                for (int cpoFi = 0; cpoFi < cpoExpCodes.Count; cpoFi++)
+                    Assert.AreEqual(cpoExpCodes[cpoFi].AsString(""), $"{cpoB.Findings[cpoFi].Code}:{cpoB.Findings[cpoFi].SourceEntryId}");
+
+                var cpoAExp = cpoSec["after"];
+                var cpoS = TacSimStagedCatalogOverlayModel.SyncCrossPackRefs(cpoStaged, null);
+                Assert.AreEqual(cpoAExp.Bool("synced", false), cpoS.Synced);
+                Assert.AreEqual(cpoAExp.Int("syncedFilesCount", -1), cpoS.SyncedFilesCount);
+                Assert.AreEqual(cpoAExp.Int("linksRepaired", -1), cpoS.LinksRepaired);
+                Assert.AreEqual(cpoAExp.Int("npcRoomsSynced", -1), cpoS.NpcRoomsSynced);
+                Assert.AreEqual(cpoAExp.Int("questRefsSynced", -1), cpoS.QuestRefsSynced);
+                Assert.AreEqual(cpoAExp.Int("relayRefsSynced", -1), cpoS.RelayRefsSynced);
+                Assert.AreEqual(cpoAExp.Int("goodRefsSynced", -1), cpoS.GoodRefsSynced);
+                var cpoExpUpd = cpoAExp["updatedDocIds"].AsArray();
+                Assert.AreEqual(cpoExpUpd.Count, cpoS.UpdatedDocs.Count);
+                var cpoUpdMap = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+                for (int cpoUi = 0; cpoUi < cpoExpUpd.Count; cpoUi++)
+                {
+                    Assert.AreEqual(cpoExpUpd[cpoUi].AsString(""), cpoS.UpdatedDocs[cpoUi].Id);
+                    cpoUpdMap[cpoS.UpdatedDocs[cpoUi].Id] = cpoS.UpdatedDocs[cpoUi].NextDoc;
+                }
+                Assert.AreEqual(cpoAExp.Int("brokenLinksAfter", -1), cpoS.ReportAfter.BrokenLinksCount);
+                Assert.AreEqual(cpoAExp.Int("consistencyScoreAfter", -1), cpoS.ReportAfter.ConsistencyScore);
+                Assert.AreEqual(cpoAExp.Str("gradeAfter", ""), cpoS.ReportAfter.Grade);
+                Assert.AreEqual(cpoAExp.Bool("cleanAfter", false), cpoS.ReportAfter.Clean);
+
+                Assert.AreEqual(cpoAExp.Str("nadiaRoomAfter", ""), cpoUpdMap["tacsim.cast.ceres_freeport"]["entries"]["npc.nadia"]["def"].Str("room", ""));
+                Assert.AreEqual(cpoAExp.Str("questGiverAfter", ""), cpoUpdMap["tacsim.quests.ceres_errand"]["entries"]["quest.meet_nadia"]["def"].Str("npc", ""));
+                Assert.AreEqual(cpoAExp.Str("questCheckpointRoomAfter", ""), cpoUpdMap["tacsim.quests.ceres_errand"]["entries"]["quest.meet_nadia"]["def"]["checkpoints"].AsArray()[0].Str("room_entry", ""));
+                var cpoRNode = cpoUpdMap["tacsim.relay.luna_ceres"]["entries"]["network"]["def"]["nodes"]["ceres"];
+                Assert.AreEqual(cpoAExp.Str("relayPlaceAfter", ""), cpoRNode["place"].Str("entry", ""));
+                var cpoExpCov = cpoAExp["relayCoverageAfter"].AsArray();
+                var cpoActCov = cpoRNode["coverage"].AsArray();
+                Assert.AreEqual(cpoExpCov.Count, cpoActCov.Count);
+                for (int cpoCi = 0; cpoCi < cpoExpCov.Count; cpoCi++)
+                    Assert.AreEqual(cpoExpCov[cpoCi].AsString(""), cpoActCov[cpoCi].Str("entry", ""));
+                Assert.AreEqual(cpoAExp.Str("recipeInputCommodityAfter", ""), cpoUpdMap["tacsim.industry.recipes"]["entries"]["smelt_metal"]["def"]["inputs"].AsArray()[0].Str("commodity", ""));
+
+                var cpoNext = new List<StagedContentFile>(cpoStaged.Count);
+                for (int cpoNi = 0; cpoNi < cpoStaged.Count; cpoNi++)
+                {
+                    var f = cpoStaged[cpoNi];
+                    cpoNext.Add(new StagedContentFile
+                    {
+                        Id = f.Id, RepoPath = f.RepoPath, BaselinePrettyJson = f.BaselinePrettyJson,
+                        CurrentDoc = cpoUpdMap.TryGetValue(f.Id, out var nd) ? nd : f.CurrentDoc,
+                    });
+                }
+                var cpoS2 = TacSimStagedCatalogOverlayModel.SyncCrossPackRefs(cpoNext, null);
+                Assert.AreEqual(cpoAExp.Bool("secondRunSynced", true), cpoS2.Synced);
+                Assert.AreEqual(cpoAExp.Int("secondRunLinksRepaired", -1), cpoS2.LinksRepaired);
+            }
         }
     }
 }
