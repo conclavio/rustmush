@@ -209,11 +209,13 @@ import {
   buildCoopDormancyAndReleaseGuard,
   buildCoreDrillAndMastEnergyPlanner,
   buildCorridorPassengerDirectoryAdvisor,
+  buildDrayPBayPairingPlanner,
   buildGovernedCoreDieChainAdvisor,
   buildGroundMunitionsRefitAdvisor,
   buildGroundWeaponMountCraftAdvisor,
   buildHeavyRecoveryFleetAdvisor,
   buildHouseMindProvingPlanner,
+  buildHullArmorConsequenceMatrix,
   buildInterplanetaryCorridorMatrixPlanner,
   buildTwoStageRelayChainPlanner,
   buildPolityCustomsDutyAdvisor,
@@ -5811,5 +5813,47 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const atStickney = buildCorridorPassengerDirectoryAdvisor({ venueId: "stickney" });
     expect(atStickney.localTraveler?.name).toBe("Leila Mensah-Kovács");
     expect(atStickney.planPassageLegCommand).toBe("+ship/plan ceres");
+  });
+
+  it("Wave QH: validates Dray-P 20t/70m3 vehicle bay pairings and models combat hull armor & section consequence triage", () => {
+    // 1. Dray-P Vehicle Bay Fit & Surface Sortie Pairing Planner
+    const drayP = buildDrayPBayPairingPlanner({ hullClass: "dray_p" });
+    expect(drayP.isDrayP).toBe(true);
+    expect(drayP.status).toBe("bay_equipped");
+    expect(drayP.drayPHoldTonnes).toBe(86);
+    expect(drayP.bayMassLimitTonnes).toBe(20);
+    expect(drayP.bayVolumeLimitM3).toBe(70);
+    expect(drayP.drayPRailHeadroomKg).toBe(2_320);
+    expect(drayP.pairings).toHaveLength(7);
+    expect(drayP.validPairingCount).toBe(6);
+
+    const escortWrecker = drayP.pairings.find((p) => p.id === "escort_wrecker")!;
+    expect(escortWrecker.fitsBay).toBe(true);
+    expect(escortWrecker.massMarginTonnes).toBe(0); // exact 20t ceiling
+    expect(escortWrecker.volumeMarginM3).toBe(2); // 68/70 m3
+    expect(escortWrecker.maxTowTonnes).toBe(36);
+
+    const twoWreckers = drayP.pairings.find((p) => p.id === "2x_wrecker")!;
+    expect(twoWreckers.fitsBay).toBe(false);
+    expect(twoWreckers.massMarginTonnes).toBe(-4);
+    expect(twoWreckers.volumeMarginM3).toBe(-2);
+    expect(drayP.checkTvCommand).toBe("+tv");
+    expect(drayP.checkShipCommand).toBe("+ship");
+    expect(drayP.checkCoopCommand).toBe("+coop");
+
+    // 2. Combat Hull Armor & Section Consequence Triage
+    const anatomy = buildHullArmorConsequenceMatrix({});
+    expect(anatomy.rows).toHaveLength(7);
+    expect(anatomy.turretCoreDestructionHulls).toBe(2); // scout_mk1, line_tank
+    expect(anatomy.headLethalHulls).toBe(2); // biped_mk1, biped_mk2
+    const heavy = anatomy.rows.find((r) => r.hullId === "heavy_mk1")!;
+    expect(heavy.frontArmor).toBe(700);
+    expect(heavy.turretDestroysCore).toBe(false);
+    const biped2 = anatomy.rows.find((r) => r.hullId === "biped_mk2")!;
+    expect(biped2.headDestroysUnit).toBe(true);
+    expect(biped2.turretOrHeadFrontArmor).toBe(170);
+    expect(anatomy.checkBayCommand).toBe("+bay ship");
+    expect(anatomy.quoteBayCommand).toBe("+bay/quote ship");
+    expect(anatomy.checkCoreCommand).toBe("+core");
   });
 });

@@ -23794,6 +23794,104 @@ namespace TacSim.UI
             plan.Travelers.Add(leila);
             return plan;
         }
+
+        // ── Wave QH: Dray-P Vehicle Bay Fit & Surface Sortie Pairing Planner + Combat Hull Armor, Section Consequence & Repair Priority Matrix ──
+
+        private static readonly (string Id, string Label, int MassT, int VolM3, int MaxTowT, string Role)[] WaveQHDrayPBayPairings =
+        {
+            ("2x_prospector", "2x Prospector", 12, 48, 12, "Max mining throughput (24t combined hopper; 6t/30m on Rich pockets); unarmed."),
+            ("prospector_tender", "Prospector + Tender", 13, 52, 21, "Sustained field mining with 2.7t/4.8m3 mobile spares/ammo stores & 21t recovery."),
+            ("prospector_escort", "Prospector + Escort", 14, 56, 16, "Armed 105mm/Class II escort security beside 1 core-drill prospector for raided sites."),
+            ("2x_escort", "2x Escort", 16, 64, 16, "Twin 105mm line-tank security fireteam for contested ground landings."),
+            ("prospector_wrecker", "Prospector + Wrecker", 18, 60, 36, "Mining + 36t heavy tow capable of recovering 29.9t raider line tanks."),
+            ("escort_wrecker", "Escort + Wrecker", 20, 68, 36, "Exact 20t mass ceiling (+2m3 margin): armed combat salvage & line-tank recovery team."),
+            ("2x_wrecker", "2x Wrecker", 24, 72, 36, "Overweight and overvolume: exceeds both 20t mass limit and 70m3 volume cap.")
+        };
+
+        public static DrayPBayPairingPlan BuildDrayPBayPairingPlanner(TacSimTradeAndShipState trade)
+        {
+            string hullClass = (trade?.ShipHullClass ?? "dray").Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(hullClass)) hullClass = "dray";
+            bool isDrayP = hullClass == "dray_p";
+            const int bayMassCap = 20;
+            const int bayVolCap = 70;
+
+            var plan = new DrayPBayPairingPlan
+            {
+                HullClass = hullClass,
+                IsDrayP = isDrayP,
+                DrayHoldTonnes = 100,
+                DrayHoldM3 = 120,
+                DrayPHoldTonnes = 86,
+                DrayPHoldVolumeL = 103200,
+                BaySlotLimit = 2,
+                BayMassLimitTonnes = bayMassCap,
+                BayVolumeLimitM3 = bayVolCap,
+                RailPayloadCeilingKg = 181000,
+                DrayPRailHeadroomKg = 2320,
+                CheckTvCommand = "+tv",
+                CheckShipCommand = "+ship",
+                CheckCoopCommand = "+coop"
+            };
+
+            int valid = 0;
+            for (int i = 0; i < WaveQHDrayPBayPairings.Length; i++)
+            {
+                var p = WaveQHDrayPBayPairings[i];
+                int mMargin = bayMassCap - p.MassT;
+                int vMargin = bayVolCap - p.VolM3;
+                bool fits = mMargin >= 0 && vMargin >= 0;
+                if (fits) valid++;
+                plan.Pairings.Add(new DrayPBayPairingRow
+                {
+                    Id = p.Id,
+                    Label = p.Label,
+                    MassTonnes = p.MassT,
+                    VolumeM3 = p.VolM3,
+                    MassMarginTonnes = mMargin,
+                    VolumeMarginM3 = vMargin,
+                    FitsBay = fits,
+                    MaxTowTonnes = p.MaxTowT,
+                    RoleSummary = p.Role
+                });
+            }
+
+            plan.ValidPairingCount = valid;
+            plan.Status = isDrayP ? "bay_equipped" : "hauler_refit_needed";
+            plan.StatusLabel = isDrayP
+                ? $"Dray-P Bay Active · {valid}/{plan.Pairings.Count} Pairings Fit"
+                : "Standard Dray · Refit Prospector (-14t Hold)";
+            plan.AdvisoryNote = isDrayP
+                ? $"Dray-P stern bay (2 slots, 20t / 70m3; 86t / 103.2m3 hold with stow.ore, 2,320 kg rail headroom) fits {valid} two-rig teams up to Escort + Wrecker (exact 20t / 68m3 for 36t line-tank salvage). 2x Wrecker (24t / 72m3) exceeds both caps."
+                : "Standard Dray carries 100t / 120m3 bulk (no vehicle bay). +coop/refit prospector converts to Dray-P (86t / 103.2m3 + stow.ore) with a 2-slot 20t / 70m3 stern bay fitting 6 two-rig pairings up to Escort + Wrecker (20t / 68m3).";
+            return plan;
+        }
+
+        public static HullArmorConsequencePlan BuildHullArmorConsequenceMatrix(TacSimTradeAndShipState trade)
+        {
+            var plan = new HullArmorConsequencePlan
+            {
+                Status = "anatomy_matrix_ready",
+                CheckBayCommand = "+bay ship",
+                QuoteBayCommand = "+bay/quote ship",
+                CheckCoreCommand = "+core"
+            };
+
+            plan.Rows.Add(new HullArmorAnatomyRow { HullId = "scout_mk1", Label = "Mk1 Scout Car", PrimarySection = "hull", FrontArmor = 200, RearArmor = 100, PrimaryInternals = 120, TurretOrHeadFrontArmor = 150, TurretOrHeadInternals = 80, TurretDestroysCore = true, HeadDestroysUnit = false, RepairPriorityNote = "Turret loss destroys Class I core + removes 30mm; protect 100 rear (80 int engine)." });
+            plan.Rows.Add(new HullArmorAnatomyRow { HullId = "line_tank", Label = "Line Tank / Escort", PrimarySection = "hull", FrontArmor = 400, RearArmor = 150, PrimaryInternals = 200, TurretOrHeadFrontArmor = 350, TurretOrHeadInternals = 150, TurretDestroysCore = true, HeadDestroysUnit = false, RepairPriorityNote = "Turret breach destroys Class II core + 105mm; 4x 105mm HE breaches 400 front." });
+            plan.Rows.Add(new HullArmorAnatomyRow { HullId = "heavy_mk1", Label = "Mk1 Heavy Tank", PrimarySection = "hull", FrontArmor = 700, RearArmor = 250, PrimaryInternals = 320, TurretOrHeadFrontArmor = 550, TurretOrHeadInternals = 220, TurretDestroysCore = false, HeadDestroysUnit = false, RepairPriorityNote = "Turret loss ONLY degrades core (Class III survives under 700-armor hull); prioritize tracks & hull." });
+            plan.Rows.Add(new HullArmorAnatomyRow { HullId = "biped_mk1", Label = "Mk1 Biped Walker", PrimarySection = "torso", FrontArmor = 450, RearArmor = 220, PrimaryInternals = 260, TurretOrHeadFrontArmor = 150, TurretOrHeadInternals = 80, TurretDestroysCore = false, HeadDestroysUnit = true, RepairPriorityNote = "Head (150 F / 80 int) is lethal destroy_unit weak spot — repair head BEFORE arms/legs!" });
+            plan.Rows.Add(new HullArmorAnatomyRow { HullId = "biped_mk2", Label = "Mk2 Biped Walker", PrimarySection = "torso", FrontArmor = 520, RearArmor = 250, PrimaryInternals = 300, TurretOrHeadFrontArmor = 170, TurretOrHeadInternals = 90, TurretDestroysCore = false, HeadDestroysUnit = true, RepairPriorityNote = "Head (170 F / 90 int) is lethal destroy_unit weak spot; arms isolate 105mm/laser loss." });
+            plan.Rows.Add(new HullArmorAnatomyRow { HullId = "dray", Label = "Dray / Dray-P Hauler", PrimarySection = "hull", FrontArmor = 120, RearArmor = 60, PrimaryInternals = 600, TurretOrHeadFrontArmor = 60, TurretOrHeadInternals = 400, TurretDestroysCore = false, HeadDestroysUnit = false, RepairPriorityNote = "Rear 60 armor shields 250-int drive (disable_motion); hold breach slows 75%." });
+            plan.Rows.Add(new HullArmorAnatomyRow { HullId = "drone_mk1", Label = "Mk1 Ground Drone", PrimarySection = "body", FrontArmor = 60, RearArmor = 40, PrimaryInternals = 60, TurretOrHeadFrontArmor = 60, TurretOrHeadInternals = 60, TurretDestroysCore = false, HeadDestroysUnit = false, RepairPriorityNote = "Single 60/60 body section (destroy_unit): 1x 105mm or 3x laser pulses kills it." });
+
+            plan.HullCount = plan.Rows.Count;
+            plan.TurretCoreDestructionHulls = 2;
+            plan.HeadLethalHulls = 2;
+            plan.StatusLabel = $"{plan.HullCount} Hulls · Turret Core & Head Triage";
+            plan.AdvisoryNote = "Critical repair triage: Scout & Line Tank turret loss DESTROYS their governed core, while Mk1 Heavy's Class III core sits under 700-armor hull (turret kill only degrades). Biped Mk1/Mk2 heads (150/170 front, 80/90 int) trigger instant destroy_unit — patch heads first! Dray rear (60) exposes drive (disable_motion).";
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -27673,5 +27771,71 @@ namespace TacSim.UI
         public string CheckPassageCommand = "+passage";
         public string CheckQuestCommand = "+quest";
         public string PlanPassageLegCommand = "+ship/plan stickney";
+    }
+
+    // Wave QH: Dray-P Vehicle Bay Fit & Surface Sortie Pairing Planner + Combat Hull Armor, Section Consequence & Repair Priority Matrix DTOs
+    public sealed class DrayPBayPairingRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public int MassTonnes;
+        public int VolumeM3;
+        public int MassMarginTonnes;
+        public int VolumeMarginM3;
+        public bool FitsBay;
+        public int MaxTowTonnes;
+        public string RoleSummary = string.Empty;
+    }
+
+    public sealed class DrayPBayPairingPlan
+    {
+        public string HullClass = "dray";
+        public bool IsDrayP;
+        public int DrayHoldTonnes = 100;
+        public int DrayHoldM3 = 120;
+        public int DrayPHoldTonnes = 86;
+        public int DrayPHoldVolumeL = 103200;
+        public int BaySlotLimit = 2;
+        public int BayMassLimitTonnes = 20;
+        public int BayVolumeLimitM3 = 70;
+        public int RailPayloadCeilingKg = 181000;
+        public int DrayPRailHeadroomKg = 2320;
+        public int ValidPairingCount;
+        public List<DrayPBayPairingRow> Pairings { get; } = new List<DrayPBayPairingRow>();
+        public string Status = "hauler_refit_needed";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckShipCommand = "+ship";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class HullArmorAnatomyRow
+    {
+        public string HullId = string.Empty;
+        public string Label = string.Empty;
+        public string PrimarySection = string.Empty;
+        public int FrontArmor;
+        public int RearArmor;
+        public int PrimaryInternals;
+        public int TurretOrHeadFrontArmor;
+        public int TurretOrHeadInternals;
+        public bool TurretDestroysCore;
+        public bool HeadDestroysUnit;
+        public string RepairPriorityNote = string.Empty;
+    }
+
+    public sealed class HullArmorConsequencePlan
+    {
+        public int HullCount;
+        public int TurretCoreDestructionHulls;
+        public int HeadLethalHulls;
+        public List<HullArmorAnatomyRow> Rows { get; } = new List<HullArmorAnatomyRow>();
+        public string Status = "anatomy_matrix_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string QuoteBayCommand = "+bay/quote ship";
+        public string CheckCoreCommand = "+core";
     }
 }
