@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -2394,6 +2395,476 @@ namespace TacSim.UI
                 BeforeReadiness = before,
                 AfterReadiness = after,
             };
+        }
+
+        // =========================================================================
+        // Multi-Pack Frontier Encounter Portfolio & Escalation Diversity Matrix
+        // (PR 265 / Engine #147)
+        // =========================================================================
+
+        public sealed class StudioEncounterCatalogPackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+            public string SuiteKind = string.Empty;
+        }
+
+        public sealed class StudioEncounterCatalogFinding
+        {
+            public string Severity = "error";
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioEncounterCatalogPackEntry
+        {
+            public string PackId = string.Empty;
+            public string SuiteKind = string.Empty;
+            public int ItemCount;
+            public int DistinctHullCount;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public int ErrorCount;
+            public int WarningCount;
+            public int AutoFixableCount;
+        }
+
+        public sealed class StudioEncounterCatalogMatrixReport
+        {
+            public int TotalPacks;
+            public int ReadyPackCount;
+            public int BlockedPackCount;
+            public int TotalRaiderParties;
+            public int TotalProvingScenarios;
+            public int TotalPicketActors;
+            public int RaidersPackCount;
+            public int ProvingScenariosPackCount;
+            public int PicketCastPackCount;
+            public readonly List<string> CoveredKinds = new List<string>();
+            public readonly List<string> MissingKinds = new List<string>();
+            public readonly List<string> DistinctSites = new List<string>();
+            public readonly List<string> DistinctUnitHulls = new List<string>();
+            public readonly List<string> DistinctDifficultyTiers = new List<string>();
+            public readonly List<string> DistinctProvingModes = new List<string>();
+            public readonly List<string> DistinctDoctrines = new List<string>();
+            public int AverageReadinessScore;
+            public int ErrorCount;
+            public int WarningCount;
+            public int PortfolioScore;
+            public string Grade = "F";
+            public readonly List<StudioEncounterCatalogPackEntry> Packs = new List<StudioEncounterCatalogPackEntry>();
+            public readonly List<StudioEncounterCatalogFinding> Findings = new List<StudioEncounterCatalogFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownReport = string.Empty;
+        }
+
+        private static readonly string[] AllEncounterPillars =
+        {
+            "raiders_table",
+            "proving_scenarios",
+            "picket_cast",
+        };
+
+        private static readonly string[] DifficultyTierOrder =
+        {
+            "low",
+            "moderate",
+            "high",
+            "extreme",
+        };
+
+        private static int RoundIntAwayEncounter(double v)
+        {
+            return v >= 0.0 ? (int)Math.Floor(v + 0.5) : -(int)Math.Floor(-v + 0.5);
+        }
+
+        public static string DetectEncounterSuiteKind(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return "unknown";
+            if (doc["raiders"].IsArray) return "raiders_table";
+            if (doc["scenarios"].IsArray) return "proving_scenarios";
+            if (!doc["entries"].IsObject && (doc["corvette"].IsObject || doc["raider"].IsObject))
+                return "picket_cast";
+            return "unknown";
+        }
+
+        private static string PillarDisplayLabel(string kind)
+        {
+            if (kind == "raiders_table") return "Frontier Raiders";
+            if (kind == "proving_scenarios") return "Proving Scenarios";
+            return "Space Picket Cast";
+        }
+
+        public static StudioEncounterCatalogMatrixReport AuditEncounterCatalogMatrix(
+            IReadOnlyList<StudioEncounterCatalogPackInput> inputs,
+            ContentStudioCatalog catalog = null)
+        {
+            var rep = new StudioEncounterCatalogMatrixReport();
+            var allSites = new HashSet<string>(StringComparer.Ordinal);
+            var allHulls = new HashSet<string>(StringComparer.Ordinal);
+            var seenDifficultyTiers = new HashSet<string>(StringComparer.Ordinal);
+            var allProvingModes = new HashSet<string>(StringComparer.Ordinal);
+            var allDoctrines = new HashSet<string>(StringComparer.Ordinal);
+
+            var raiderIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var scenarioNameOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+            if (inputs != null)
+            {
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    var input = inputs[i];
+                    if (input == null || input.Doc == null) continue;
+                    string rawKind = (input.SuiteKind == "raiders_table" ||
+                                      input.SuiteKind == "proving_scenarios" ||
+                                      input.SuiteKind == "picket_cast")
+                        ? input.SuiteKind
+                        : DetectEncounterSuiteKind(input.Doc);
+                    if (rawKind == "unknown") continue;
+
+                    string trimmedPackId = (input.PackId ?? string.Empty).Trim();
+                    string packId = !string.IsNullOrEmpty(trimmedPackId) ? trimmedPackId : $"{rawKind}_{i + 1}";
+                    var readiness = AnalyzeEncounterSuiteReadiness(input.Doc, rawKind, catalog);
+                    var packHulls = new HashSet<string>(StringComparer.Ordinal);
+
+                    int itemCount = readiness.ItemCount;
+                    if (rawKind == "raiders_table")
+                    {
+                        var rRep = AnalyzeRaiders(input.Doc);
+                        itemCount = rRep.Parties.Count;
+                        rep.TotalRaiderParties += rRep.Parties.Count;
+                        for (int pi = 0; pi < rRep.Parties.Count; pi++)
+                        {
+                            var p = rRep.Parties[pi];
+                            string pid = (p.Id ?? string.Empty).Trim();
+                            if (!string.IsNullOrEmpty(pid))
+                            {
+                                if (!raiderIdOwners.TryGetValue(pid, out var owners))
+                                {
+                                    owners = new List<string>();
+                                    raiderIdOwners[pid] = owners;
+                                }
+                                owners.Add(packId);
+                            }
+                            string site = (p.Site ?? string.Empty).Trim().ToLowerInvariant();
+                            if (!string.IsNullOrEmpty(site)) allSites.Add(site);
+                            string carrierU = (p.CarrierUnit ?? string.Empty).Trim();
+                            if (!string.IsNullOrEmpty(carrierU))
+                            {
+                                packHulls.Add(carrierU);
+                                allHulls.Add(carrierU);
+                            }
+                            for (int ui = 0; ui < p.UnitIds.Count; ui++)
+                            {
+                                string uid = (p.UnitIds[ui] ?? string.Empty).Trim();
+                                if (!string.IsNullOrEmpty(uid))
+                                {
+                                    packHulls.Add(uid);
+                                    allHulls.Add(uid);
+                                }
+                            }
+                            var budget = EvaluateRaiderPartyBudget(p, catalog);
+                            if (!string.IsNullOrEmpty(budget.DifficultyTier))
+                                seenDifficultyTiers.Add(budget.DifficultyTier);
+                        }
+                        rep.RaidersPackCount += 1;
+                    }
+                    else if (rawKind == "proving_scenarios")
+                    {
+                        var sRep = AnalyzeProvingScenarios(input.Doc);
+                        itemCount = sRep.Scenarios.Count;
+                        rep.TotalProvingScenarios += sRep.Scenarios.Count;
+                        for (int si = 0; si < sRep.Scenarios.Count; si++)
+                        {
+                            var s = sRep.Scenarios[si];
+                            string sName = (s.Name ?? string.Empty).Trim();
+                            if (!string.IsNullOrEmpty(sName))
+                            {
+                                if (!scenarioNameOwners.TryGetValue(sName, out var owners))
+                                {
+                                    owners = new List<string>();
+                                    scenarioNameOwners[sName] = owners;
+                                }
+                                owners.Add(packId);
+                            }
+                            string mode = (s.Mode ?? string.Empty).Trim();
+                            if (!string.IsNullOrEmpty(mode)) allProvingModes.Add(mode);
+                        }
+                        if (input.Doc.IsObject && input.Doc["chassis"].IsObject)
+                        {
+                            var ch = input.Doc["chassis"];
+                            string[] tiers = { "I", "II", "III" };
+                            for (int ti = 0; ti < tiers.Length; ti++)
+                            {
+                                string uid = ch.Str(tiers[ti], string.Empty).Trim();
+                                if (!string.IsNullOrEmpty(uid))
+                                {
+                                    packHulls.Add(uid);
+                                    allHulls.Add(uid);
+                                }
+                            }
+                        }
+                        rep.ProvingScenariosPackCount += 1;
+                    }
+                    else if (rawKind == "picket_cast")
+                    {
+                        var pRep = AnalyzePicketCast(input.Doc);
+                        itemCount = pRep.Actors.Count;
+                        rep.TotalPicketActors += pRep.Actors.Count;
+                        if (input.Doc.IsObject)
+                        {
+                            string[] keys = { "corvette", "raider", "interdictor" };
+                            for (int ki = 0; ki < keys.Length; ki++)
+                            {
+                                var actor = input.Doc[keys[ki]];
+                                if (actor == null || !actor.IsObject) continue;
+                                string uid = actor.Str("unit", string.Empty).Trim();
+                                if (!string.IsNullOrEmpty(uid))
+                                {
+                                    packHulls.Add(uid);
+                                    allHulls.Add(uid);
+                                }
+                                string docName = actor.Str("doctrine", string.Empty).Trim();
+                                if (!string.IsNullOrEmpty(docName)) allDoctrines.Add(docName);
+                            }
+                            if (input.Doc["drone"].IsObject)
+                            {
+                                string droneDoc = input.Doc["drone"].Str("doctrine", string.Empty).Trim();
+                                if (!string.IsNullOrEmpty(droneDoc)) allDoctrines.Add(droneDoc);
+                            }
+                        }
+                        rep.PicketCastPackCount += 1;
+                    }
+
+                    rep.Packs.Add(new StudioEncounterCatalogPackEntry
+                    {
+                        PackId = packId,
+                        SuiteKind = rawKind,
+                        ItemCount = itemCount,
+                        DistinctHullCount = packHulls.Count,
+                        ReadinessScore = readiness.ReadinessScore,
+                        Grade = readiness.Grade,
+                        ReadyForRelease = readiness.ReadyForRelease,
+                        ErrorCount = readiness.TotalErrors,
+                        WarningCount = readiness.TotalWarnings,
+                        AutoFixableCount = readiness.AutoFixableCount,
+                    });
+                }
+            }
+
+            // Sort weakest-first deterministically
+            rep.Packs.Sort((a, b) =>
+            {
+                int c = a.ReadinessScore.CompareTo(b.ReadinessScore);
+                if (c != 0) return c;
+                c = b.ErrorCount.CompareTo(a.ErrorCount);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.SuiteKind, b.SuiteKind);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            int PillarCount(string k) => k == "raiders_table"
+                ? rep.RaidersPackCount
+                : k == "proving_scenarios"
+                    ? rep.ProvingScenariosPackCount
+                    : rep.PicketCastPackCount;
+
+            for (int i = 0; i < AllEncounterPillars.Length; i++)
+            {
+                string p = AllEncounterPillars[i];
+                if (PillarCount(p) > 0) rep.CoveredKinds.Add(p);
+                else rep.MissingKinds.Add(p);
+            }
+
+            rep.DistinctSites.AddRange(allSites);
+            rep.DistinctSites.Sort(StringComparer.Ordinal);
+            rep.DistinctUnitHulls.AddRange(allHulls);
+            rep.DistinctUnitHulls.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < DifficultyTierOrder.Length; i++)
+            {
+                if (seenDifficultyTiers.Contains(DifficultyTierOrder[i]))
+                    rep.DistinctDifficultyTiers.Add(DifficultyTierOrder[i]);
+            }
+            rep.DistinctProvingModes.AddRange(allProvingModes);
+            rep.DistinctProvingModes.Sort(StringComparer.Ordinal);
+            rep.DistinctDoctrines.AddRange(allDoctrines);
+            rep.DistinctDoctrines.Sort(StringComparer.Ordinal);
+
+            if (rep.Packs.Count == 0)
+            {
+                rep.Findings.Add(new StudioEncounterCatalogFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_ENCOUNTER_PORTFOLIO",
+                    TargetId = "portfolio",
+                    Message = "No valid encounter packs (raiders, proving scenarios, or picket casts) were supplied to audit.",
+                });
+            }
+            else
+            {
+                for (int i = 0; i < rep.Packs.Count; i++)
+                {
+                    var p = rep.Packs[i];
+                    if (!p.ReadyForRelease)
+                    {
+                        rep.Findings.Add(new StudioEncounterCatalogFinding
+                        {
+                            Severity = "error",
+                            Code = "ENCOUNTER_PACK_NOT_READY",
+                            TargetId = p.PackId,
+                            Message = $"Encounter pack '{p.PackId}' ({p.SuiteKind}) is not release-ready (Grade {p.Grade} {p.ReadinessScore}%, {p.ErrorCount}e/{p.WarningCount}w).",
+                        });
+                    }
+                }
+
+                var sortedRaiderIds = new List<string>(raiderIdOwners.Keys);
+                sortedRaiderIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedRaiderIds.Count; i++)
+                {
+                    string rid = sortedRaiderIds[i];
+                    var owners = raiderIdOwners[rid];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioEncounterCatalogFinding
+                        {
+                            Severity = "error",
+                            Code = "DUPLICATE_RAIDER_PARTY_ID",
+                            TargetId = rid,
+                            Message = $"Duplicate raider party '{rid}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                var sortedScenNames = new List<string>(scenarioNameOwners.Keys);
+                sortedScenNames.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedScenNames.Count; i++)
+                {
+                    string sn = sortedScenNames[i];
+                    var owners = scenarioNameOwners[sn];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioEncounterCatalogFinding
+                        {
+                            Severity = "warning",
+                            Code = "DUPLICATE_SCENARIO_NAME",
+                            TargetId = sn,
+                            Message = $"Duplicate proving scenario '{sn}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                for (int i = 0; i < rep.MissingKinds.Count; i++)
+                {
+                    string mk = rep.MissingKinds[i];
+                    rep.Findings.Add(new StudioEncounterCatalogFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_ENCOUNTER_PILLAR",
+                        TargetId = mk,
+                        Message = $"Encounter portfolio has zero '{mk}' pack(s); author all 3 encounter pillars (raiders, proving scenarios, picket cast).",
+                    });
+                }
+
+                if (rep.TotalRaiderParties >= 2 && rep.DistinctDifficultyTiers.Count < 2)
+                {
+                    string tierTxt = rep.DistinctDifficultyTiers.Count > 0
+                        ? string.Join(", ", rep.DistinctDifficultyTiers)
+                        : "none";
+                    rep.Findings.Add(new StudioEncounterCatalogFinding
+                    {
+                        Severity = "warning",
+                        Code = "NARROW_RAIDER_DIFFICULTY_BAND",
+                        TargetId = "portfolio",
+                        Message = $"Raider parties cluster into only {rep.DistinctDifficultyTiers.Count} difficulty tier ({tierTxt}); spread encounters across low, moderate, and high/extreme threats.",
+                    });
+                }
+
+                if (rep.DistinctUnitHulls.Count < 3)
+                {
+                    rep.Findings.Add(new StudioEncounterCatalogFinding
+                    {
+                        Severity = "warning",
+                        Code = "NARROW_OPFOR_HULL_ROSTER",
+                        TargetId = "portfolio",
+                        Message = $"Encounter portfolio fields only {rep.DistinctUnitHulls.Count} distinct unit hull(s); mix ground armor, scouts, carriers, and space hulls.",
+                    });
+                }
+            }
+
+            int readyCount = 0;
+            int sumReadiness = 0;
+            for (int i = 0; i < rep.Packs.Count; i++)
+            {
+                if (rep.Packs[i].ReadyForRelease) readyCount += 1;
+                sumReadiness += rep.Packs[i].ReadinessScore;
+            }
+
+            rep.TotalPacks = rep.Packs.Count;
+            rep.ReadyPackCount = readyCount;
+            rep.BlockedPackCount = rep.TotalPacks - readyCount;
+            rep.AverageReadinessScore = rep.TotalPacks == 0 ? 0 : RoundIntAwayEncounter(sumReadiness / (double)rep.TotalPacks);
+
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].Severity == "error") rep.ErrorCount += 1;
+                else rep.WarningCount += 1;
+            }
+
+            rep.PortfolioScore = rep.TotalPacks == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 18 - rep.WarningCount * 6));
+            rep.Grade = ComputeEncounterSuiteGrade(rep.PortfolioScore);
+
+            rep.Summary = $"Encounter Portfolio Grade {rep.Grade} ({rep.PortfolioScore}%) · {rep.TotalPacks} pack(s) · {rep.ReadyPackCount}/{rep.TotalPacks} ready · {rep.CoveredKinds.Count}/3 pillars · {rep.TotalRaiderParties} raider(s) · {rep.TotalProvingScenarios} scenario(s) · {rep.TotalPicketActors} picket(s) · {rep.DistinctUnitHulls.Count} hull(s) · {rep.ErrorCount}e/{rep.WarningCount}w";
+
+            var sb = new StringBuilder();
+            sb.Append("## Frontier Encounter Portfolio & Escalation Diversity Matrix\n\n");
+            sb.Append($"- **Score:** Grade {rep.Grade} ({rep.PortfolioScore}%) — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
+            sb.Append($"- **Portfolio:** {rep.TotalPacks} pack(s) ({rep.ReadyPackCount}/{rep.TotalPacks} release-ready) · avg readiness {rep.AverageReadinessScore}%\n");
+            sb.Append($"- **Pillar Coverage:** {rep.CoveredKinds.Count}/3 ({(rep.CoveredKinds.Count > 0 ? string.Join(", ", rep.CoveredKinds) : "none")})\n");
+            sb.Append($"- **Force Footprint:** {rep.TotalRaiderParties} raider party(ies) · {rep.TotalProvingScenarios} proving scenario(s) · {rep.TotalPicketActors} picket actor(s) · {rep.DistinctUnitHulls.Count} distinct hull(s)\n");
+            sb.Append($"- **Escalation & Modes:** difficulty tiers [{(rep.DistinctDifficultyTiers.Count > 0 ? string.Join(", ", rep.DistinctDifficultyTiers) : "none")}] · proving modes [{(rep.DistinctProvingModes.Count > 0 ? string.Join(", ", rep.DistinctProvingModes) : "none")}] · sites [{(rep.DistinctSites.Count > 0 ? string.Join(", ", rep.DistinctSites) : "none")}]\n\n");
+            sb.Append("### Pillar Coverage\n\n");
+            sb.Append("| Pillar | Key | Packs | Status |\n");
+            sb.Append("| :--- | :---: | :---: | :---: |");
+            for (int i = 0; i < AllEncounterPillars.Length; i++)
+            {
+                string pillar = AllEncounterPillars[i];
+                int cnt = PillarCount(pillar);
+                sb.Append($"\n| {PillarDisplayLabel(pillar)} | `{pillar}` | {cnt} | {(cnt > 0 ? "Covered" : "Missing")} |");
+            }
+
+            if (rep.Packs.Count > 0)
+            {
+                sb.Append("\n\n### Encounter Packs (Weakest First)\n\n");
+                sb.Append("| Pack | Pillar | Items | Hulls | Errors | Warnings | Readiness |\n");
+                sb.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.Packs.Count; i++)
+                {
+                    var p = rep.Packs[i];
+                    sb.Append($"\n| `{p.PackId}` | {p.SuiteKind} | {p.ItemCount} | {p.DistinctHullCount} | {p.ErrorCount} | {p.WarningCount} | {p.Grade} ({p.ReadinessScore}%) |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                sb.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    sb.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownReport = sb.ToString();
+            return rep;
         }
     }
 }

@@ -112,6 +112,7 @@ namespace TacSim.UI
         public string PicketSimTargetKey { get; private set; } = "raider";
         public StudioEncounterAuditReport LastEncounterAudit { get; private set; }
         public TacSimEncounterStudioModel.StudioEncounterSuiteReadinessReport LastEncounterSuiteReadiness { get; private set; }
+        public TacSimEncounterStudioModel.StudioEncounterCatalogMatrixReport LastEncounterPortfolioMatrix { get; private set; }
         public StudioResolutionAnalysis LastResolutionAnalysis { get; private set; }
         public StudioAmmunitionAnalysis LastAmmunitionAnalysis { get; private set; }
         public StudioComputeCoreAnalysis LastComputeCoreAnalysis { get; private set; }
@@ -876,10 +877,19 @@ namespace TacSim.UI
             LastRaiderCampaignCurve = curve;
             LastEncounterAudit = audit;
             LastEncounterSuiteReadiness = suiteReady;
+            LastEncounterPortfolioMatrix = TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(new[]
+            {
+                new TacSimEncounterStudioModel.StudioEncounterCatalogPackInput
+                {
+                    PackId = "field/raiders.json",
+                    Doc = _doc,
+                    SuiteKind = "raiders_table",
+                },
+            }, _catalog);
             _headerText.text = $"Frontier Raiders (Schema {rep.Schema}, {rep.Parties.Count} parties · Health {audit.EncounterScore}% · Curve {curve.CampaignCurveScore}% {curve.CurveGrade} · Suite Grade {suiteReady.Grade} {suiteReady.ReadinessScore}%)";
-            _telemetryText.text = rep.Parties.Count > 0 && leadBudget != null
+            _telemetryText.text = (rep.Parties.Count > 0 && leadBudget != null
                 ? $"Lead Party: {rep.Parties[0].Label} ({rep.Parties[0].Organization}) @ {rep.Parties[0].Site} | Ramp: {rep.Parties[0].RampChebyshevDist}/4 | Threat Budget: {leadBudget.ThreatBudgetScore} ({leadBudget.DifficultyTier}, Armor {leadBudget.EstimatedTotalArmor}) | Curve Max Step: {curve.MaxStepRatio:0.##}x"
-                : "No frontier raider parties authored.";
+                : "No frontier raider parties authored.") + $"\n{LastEncounterPortfolioMatrix.Summary}";
             _chartTitleText.text = "RAIDER PARTY RESOLVE & HULL ROSTER";
             for (int i = 0; i < rep.Parties.Count && bars.Count < MaxBars; i++)
             {
@@ -901,10 +911,19 @@ namespace TacSim.UI
             LastScenariosReport = rep;
             LastEncounterAudit = audit;
             LastEncounterSuiteReadiness = suiteReady;
+            LastEncounterPortfolioMatrix = TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(new[]
+            {
+                new TacSimEncounterStudioModel.StudioEncounterCatalogPackInput
+                {
+                    PackId = "proving/scenarios.json",
+                    Doc = _doc,
+                    SuiteKind = "proving_scenarios",
+                },
+            }, _catalog);
             _headerText.text = $"Proving Ground Scenarios ({rep.Ground}, {rep.Scenarios.Count} scenarios · Health {audit.EncounterScore}% · Suite Grade {suiteReady.Grade} {suiteReady.ReadinessScore}%)";
-            _telemetryText.text = rep.Scenarios.Count > 0
+            _telemetryText.text = (rep.Scenarios.Count > 0
                 ? $"Primary Scenario: {rep.Scenarios[0].Name} ({rep.Scenarios[0].Mode}) | Red {rep.Scenarios[0].RedCount} vs Blue {rep.Scenarios[0].BlueCount} | Range {rep.Scenarios[0].EngagementDistanceM} m"
-                : "No proving scenarios authored.";
+                : "No proving scenarios authored.") + $"\n{LastEncounterPortfolioMatrix.Summary}";
             _chartTitleText.text = "SCENARIO FORCE COUNT & ENGAGEMENT RANGE";
             for (int i = 0; i < rep.Scenarios.Count && bars.Count < MaxBars; i++)
             {
@@ -927,13 +946,22 @@ namespace TacSim.UI
             LastPicketEngagementSim = sim;
             LastEncounterAudit = audit;
             LastEncounterSuiteReadiness = suiteReady;
+            LastEncounterPortfolioMatrix = TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(new[]
+            {
+                new TacSimEncounterStudioModel.StudioEncounterCatalogPackInput
+                {
+                    PackId = "space/picket_cast.json",
+                    Doc = _doc,
+                    SuiteKind = "picket_cast",
+                },
+            }, _catalog);
             _headerText.text = $"Space Picket & Raider Cast ({rep.Actors.Count} hulls · Health {audit.EncounterScore}% · Suite Grade {suiteReady.Grade} {suiteReady.ReadinessScore}%)";
             string torpStr = sim.EntersTorpedoRange ? $"{sim.TimeToTorpedoS:0.#}s" : "none";
             string laserStr = sim.EntersLaserRange ? $"{sim.TimeToLaserS:0.#}s" : "none";
             string pdStr = sim.EntersPdRange ? $"{sim.TimeToPdS:0.#}s" : "none";
             _telemetryText.text =
                 $"Initial Range: {rep.InitialRangeKm:0.#} km  |  Closing: {rep.ClosingSpeedMs:0.#} m/s  |  Closest: {rep.ClosestApproachKm:0.##} km in {rep.TimeToClosestApproachS:0}s\n" +
-                $"Envelope ({sim.TargetKey}): {sim.Verdict}  |  Torp 250km: {torpStr}  |  Laser 150km: {laserStr}  |  PD 4km: {pdStr}";
+                $"Envelope ({sim.TargetKey}): {sim.Verdict}  |  Torp 250km: {torpStr}  |  Laser 150km: {laserStr}  |  PD 4km: {pdStr}\n{LastEncounterPortfolioMatrix.Summary}";
             _chartTitleText.text = "ORBITAL ACTOR SPEEDS & DOCTRINE DIGESTS";
             for (int i = 0; i < rep.Actors.Count && bars.Count < MaxBars; i++)
             {

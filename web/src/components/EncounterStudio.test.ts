@@ -434,4 +434,79 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
     expect(barAfter.textContent).toContain("Modes 2/2");
     expect(screen.queryByTestId("encounter-suite-heal-btn")).toBeNull();
   });
+
+  it("renders multi-pack Encounter Portfolio Matrix bar across active + staged encounter pillars and exports Markdown", async () => {
+    const raidersDoc: JsonValue = {
+      schema: 5,
+      raiders: [
+        {
+          id: "tacsim.raider.probe",
+          label: "Probe",
+          leader: "Maren",
+          organization: "Belt",
+          resolve_permille: 450,
+          site: "ahuna_port",
+          carrier: { unit: "tacsim.unit.dray", name: "Barge", cell: [24, 0], heading_mdeg: 90000, ramp: [26, 0] },
+          units: [{ unit: "tacsim.unit.scout_mk1", name: "Scout One", heading_mdeg: 90000 }],
+          director: { presence_flights: 1, ore_kg: 500, cooldown_ic_s: 21600, threat: 1 },
+        },
+      ],
+    };
+    const picketDoc: JsonValue = {
+      corvette: {
+        commander: "Picket",
+        organization: "Republic Customs",
+        hull_name: "Corvette",
+        unit: "tacsim.unit.corvette",
+        overlay: "tacsim.unit.corvette",
+        doctrine: "kirkwood_picket",
+        doctrine_sha256: "a".repeat(64),
+        pos_m: [-6000, 400, 0],
+        vel_mmps: [13800, 0, 0],
+      },
+      raider: {
+        commander: "Raider",
+        organization: "Corsairs",
+        hull_name: "Belt Raider",
+        unit: "tacsim.unit.raider_heavy",
+        overlay: "tacsim.unit.raider_heavy",
+        doctrine: "belt_raider",
+        doctrine_sha256: "b".repeat(64),
+        pos_m: [120000, 0, 0],
+        vel_mmps: [-20000, 0, 0],
+      },
+      drone: { doctrine: "drone_mining", doctrine_sha256: "d".repeat(64) },
+    };
+
+    render(CatalogStudio, {
+      props: {
+        documentJson: raidersDoc,
+        catalog: emptyCatalog(),
+        stagedFiles: [
+          {
+            id: "space.picket_cast",
+            repoPath: "crates/tacsim/content/space/picket_cast.json",
+            baselineDoc: null,
+            currentDoc: picketDoc,
+            checked: true,
+            digest: null,
+            refusals: [],
+            cascade: false,
+            latchedVersion: null,
+            preserveHistorical: false,
+          },
+        ],
+        onChange: () => {},
+      },
+    });
+
+    const portBar = screen.getByTestId("encounter-portfolio-matrix-bar");
+    expect(portBar.textContent).toContain("Encounter Portfolio:");
+    expect(portBar.textContent).toContain("2 pack(s)");
+    expect(portBar.textContent).toContain("2/3 pillars");
+    expect(portBar.textContent).toContain("4 hull(s)");
+
+    await fireEvent.click(screen.getByTestId("copy-encounter-portfolio-md-btn"));
+    expect(screen.getByTestId("encounter-portfolio-copy-note").textContent).toContain("Encounter Matrix (.md)");
+  });
 });

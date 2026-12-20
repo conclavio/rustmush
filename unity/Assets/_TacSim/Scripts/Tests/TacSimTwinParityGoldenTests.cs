@@ -11357,6 +11357,95 @@ namespace TacSim.Tests
                     craSec["expectedDegraded"],
                     TacSimRegionBiomeAuditModel.AuditCatalogRegionAtlas(ParseCraPacks(craSec["degradedNarrowPacks"])));
             }
+
+            // Multi-Pack Frontier Encounter Portfolio & Escalation Diversity Matrix (engine #147)
+            {
+                var epmSec = fx["encounterPortfolioMatrix"];
+                List<TacSimEncounterStudioModel.StudioEncounterCatalogPackInput> ParseEpmPacks(JsonNode arrNode)
+                {
+                    var list = new List<TacSimEncounterStudioModel.StudioEncounterCatalogPackInput>();
+                    var arr = arrNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        var pn = arr[pi];
+                        list.Add(new TacSimEncounterStudioModel.StudioEncounterCatalogPackInput
+                        {
+                            PackId = pn.Str("packId", ""),
+                            Doc = pn["doc"],
+                            SuiteKind = pn.Str("suiteKind", ""),
+                        });
+                    }
+                    return list;
+                }
+                void AssertEpmStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertEpmReport(JsonNode expEpm, TacSimEncounterStudioModel.StudioEncounterCatalogMatrixReport actEpm)
+                {
+                    Assert.AreEqual(expEpm.Int("totalPacks", -1), actEpm.TotalPacks);
+                    Assert.AreEqual(expEpm.Int("readyPackCount", -1), actEpm.ReadyPackCount);
+                    Assert.AreEqual(expEpm.Int("blockedPackCount", -1), actEpm.BlockedPackCount);
+                    Assert.AreEqual(expEpm.Int("totalRaiderParties", -1), actEpm.TotalRaiderParties);
+                    Assert.AreEqual(expEpm.Int("totalProvingScenarios", -1), actEpm.TotalProvingScenarios);
+                    Assert.AreEqual(expEpm.Int("totalPicketActors", -1), actEpm.TotalPicketActors);
+                    Assert.AreEqual(expEpm["kindCounts"].Int("raiders_table", -1), actEpm.RaidersPackCount);
+                    Assert.AreEqual(expEpm["kindCounts"].Int("proving_scenarios", -1), actEpm.ProvingScenariosPackCount);
+                    Assert.AreEqual(expEpm["kindCounts"].Int("picket_cast", -1), actEpm.PicketCastPackCount);
+                    AssertEpmStringList(expEpm["coveredKinds"], actEpm.CoveredKinds);
+                    AssertEpmStringList(expEpm["missingKinds"], actEpm.MissingKinds);
+                    AssertEpmStringList(expEpm["distinctSites"], actEpm.DistinctSites);
+                    AssertEpmStringList(expEpm["distinctUnitHulls"], actEpm.DistinctUnitHulls);
+                    AssertEpmStringList(expEpm["distinctDifficultyTiers"], actEpm.DistinctDifficultyTiers);
+                    AssertEpmStringList(expEpm["distinctProvingModes"], actEpm.DistinctProvingModes);
+                    AssertEpmStringList(expEpm["distinctDoctrines"], actEpm.DistinctDoctrines);
+                    Assert.AreEqual(expEpm.Int("averageReadinessScore", -1), actEpm.AverageReadinessScore);
+                    Assert.AreEqual(expEpm.Int("errorCount", -1), actEpm.ErrorCount);
+                    Assert.AreEqual(expEpm.Int("warningCount", -1), actEpm.WarningCount);
+                    Assert.AreEqual(expEpm.Int("portfolioScore", -1), actEpm.PortfolioScore);
+                    Assert.AreEqual(expEpm.Str("grade", ""), actEpm.Grade);
+                    Assert.AreEqual(expEpm.Str("summary", ""), actEpm.Summary);
+                    Assert.AreEqual(expEpm.Str("markdownReport", ""), actEpm.MarkdownReport);
+
+                    var expPacks = expEpm["packs"].AsArray();
+                    Assert.AreEqual(expPacks.Count, actEpm.Packs.Count);
+                    for (int pi = 0; pi < expPacks.Count; pi++)
+                    {
+                        var ep = expPacks[pi];
+                        var ap = actEpm.Packs[pi];
+                        Assert.AreEqual(ep.Str("packId", ""), ap.PackId);
+                        Assert.AreEqual(ep.Str("suiteKind", ""), ap.SuiteKind);
+                        Assert.AreEqual(ep.Int("itemCount", -1), ap.ItemCount);
+                        Assert.AreEqual(ep.Int("distinctHullCount", -1), ap.DistinctHullCount);
+                        Assert.AreEqual(ep.Int("readinessScore", -1), ap.ReadinessScore);
+                        Assert.AreEqual(ep.Str("grade", ""), ap.Grade);
+                        Assert.AreEqual(ep.Bool("readyForRelease", false), ap.ReadyForRelease);
+                        Assert.AreEqual(ep.Int("errorCount", -1), ap.ErrorCount);
+                        Assert.AreEqual(ep.Int("warningCount", -1), ap.WarningCount);
+                        Assert.AreEqual(ep.Int("autoFixableCount", -1), ap.AutoFixableCount);
+                    }
+
+                    var expFinds = expEpm["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actEpm.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actEpm.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actEpm.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("targetId", ""), actEpm.Findings[fi].TargetId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actEpm.Findings[fi].Message);
+                    }
+                }
+
+                AssertEpmReport(
+                    epmSec["expectedHealthy"],
+                    TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(ParseEpmPacks(epmSec["healthyPortfolio"]), null));
+                AssertEpmReport(
+                    epmSec["expectedDegraded"],
+                    TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(ParseEpmPacks(epmSec["degradedPortfolio"]), null));
+            }
         }
     }
 }

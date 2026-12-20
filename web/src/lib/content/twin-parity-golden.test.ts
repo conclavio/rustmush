@@ -86,6 +86,7 @@ import {
   analyzeRaiderCampaignCurve,
   analyzeRaidersDoc,
   applyPicketEngagementPreset,
+  auditEncounterCatalogMatrix,
   auditPicketCast,
   auditProvingScenarios,
   auditRaidersEncounter,
@@ -11244,6 +11245,13 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const craSec = FIXTURE.catalogRegionAtlasMatrix;
       expect(auditCatalogRegionAtlas(craSec.diverseHealthyPacks)).toEqual(craSec.expectedHealthy);
       expect(auditCatalogRegionAtlas(craSec.degradedNarrowPacks)).toEqual(craSec.expectedDegraded);
+    }
+
+    // Multi-Pack Frontier Encounter Portfolio & Escalation Diversity Matrix (engine #147)
+    {
+      const epmSec = FIXTURE.encounterPortfolioMatrix;
+      expect(auditEncounterCatalogMatrix(epmSec.healthyPortfolio, null)).toEqual(epmSec.expectedHealthy);
+      expect(auditEncounterCatalogMatrix(epmSec.degradedPortfolio, null)).toEqual(epmSec.expectedDegraded);
     }
   });
 });
