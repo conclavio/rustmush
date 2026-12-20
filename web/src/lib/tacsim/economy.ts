@@ -42002,3 +42002,127 @@ export function buildFieldRampWithdrawalRulesAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+export interface AbsentPlayerRoeRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface AbsentPlayerRoeRulesPlan {
+  guardLeashCellsChebyshev: number;
+  deniedKindsCount: number;
+  seatFireHoldNeverBindsAbsentMind: boolean;
+  unarmedGuardFliesHoldNotReturn: boolean;
+  zeroAttackerLeak: boolean;
+  rules: AbsentPlayerRoeRuleRow[];
+  status: "absent_player_roe_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkMindsCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildAbsentPlayerRoeRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): AbsentPlayerRoeRulesPlan {
+  const rules: AbsentPlayerRoeRuleRow[] = [
+    {
+      id: "never_opens_fire_first_and_ten_cell_guard_leash",
+      label: "Never Opens Fire First & 10-Cell Guard Kin-Defense Leash",
+      valueText: "Answers arrived fire on self only · Guard leash = 10 Chebyshev cells for own player's other hulls",
+      detail: "Any mind flying for an absent player never opens fire first, answering only units whose fire arrived on that hull—or, while standing Guard inside its 10-cell Chebyshev leash, attackers that fired on another hull of the same player (hostile marks and organization stances never suffice).",
+    },
+    {
+      id: "four_denied_gates_and_seat_fire_hold_separation",
+      label: "4 ROE Refusals (FiredFirst/HeldFire/Mining/Trading) & Seat Hold Separation",
+      valueText: "4 Denied kinds · never mines or trades · standing hold_fire binds · seat fire hold never binds mind",
+      detail: "The absent-player gate rejects 4 actions (FiredFirst, HeldFire, Mining, Trading): an absent mind never mines or trades, obeys a standing order's hold_fire through attack, yet ignores the pilot seat's own fire-hold switch.",
+    },
+    {
+      id: "guard_degradation_unarmed_hold_and_zero_leak",
+      label: "Dry/Immobile Guard -> Return, Unarmed -> Hold & Zero Attacker Leak",
+      valueText: "Armed Guard degrades to Return when dry/immobile · unarmed flies Hold · zero contact/notice leak",
+      detail: "Armed hulls on Guard degrade to Return once dry of ammo or immobilized (without rewriting saved posture), while unarmed hulls fly Hold so they stay put; no contact row, notice, or presence line ever leaks the absent flag, posture, or stand cell to attackers.",
+    },
+  ];
+  return {
+    guardLeashCellsChebyshev: 10,
+    deniedKindsCount: 4,
+    seatFireHoldNeverBindsAbsentMind: true,
+    unarmedGuardFliesHoldNotReturn: true,
+    zeroAttackerLeak: true,
+    rules,
+    status: "absent_player_roe_rules_ready",
+    statusLabel: "10-Cell Guard Leash · 4 Refusals · Seat Hold Separate · Zero Attacker Leak",
+    advisoryNote:
+      "Absent-player minds never open fire first, mine, or trade (4 refusal kinds: FiredFirst, HeldFire, Mining, Trading), widen defense only to the same player's hulls within a 10-cell Chebyshev Guard leash, ignore seat fire-hold while obeying standing hold_fire, fly unarmed Guard as Hold, and leak zero posture data to attackers.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface CoupledFieldTowRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CoupledFieldTowRulesPlan {
+  towSpreadCellsChebyshev: number;
+  coupleEndCausesCount: number;
+  casualtyZeroSpeedAndNoFireWhileCoupled: boolean;
+  trailsVacatedTugCellOnTugHeading: boolean;
+  coupledRampWithdrawClearsCasualtyBeforeTug: boolean;
+  rules: CoupledFieldTowRuleRow[];
+  status: "coupled_field_tow_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkSalvageCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildCoupledFieldTowRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CoupledFieldTowRulesPlan {
+  const rules: CoupledFieldTowRuleRow[] = [
+    {
+      id: "eight_cell_ring_unstack_and_casualty_limits",
+      label: "8-Cell Ring Unstack & Coupled Casualty Zero-Speed / Zero-Fire Limits",
+      valueText: "Unstack radius = 8 Chebyshev cells · motion disabled · speed 0 · fire refused while coupled",
+      detail: "Admitting a towed pair unstacks a shared cell onto the nearest passable cell within 8 Chebyshev cells (preventing CellOccupied), locks casualty motion and fire off while preserving part-condition sensors and facet damage, and enforces same-party non-wreck single-tow pairing.",
+    },
+    {
+      id: "exact_vacated_cell_trailer_step_and_three_end_causes",
+      label: "Exact Vacated-Cell Trailer Follow & 3 Coupling-End Causes",
+      valueText: "Trails onto cell tug just vacated on tug heading · ends on release, tug wreck, or tug exit",
+      detail: "Each substep the tug enters a new cell, the coupled casualty centers onto the exact cell the tug just freed at ground elevation on the tug's heading—preserving 1 unit per cell—until the tug releases (restoring fire per part limits), wrecks, or exits the field.",
+    },
+    {
+      id: "coupled_ramp_withdrawal_casualty_first",
+      label: "Coupled Ramp Withdrawal Extracts Casualty Before Its Tug",
+      valueText: "Disabled casualty exits whenever tug can withdraw beside ramp · casualty clears before tug",
+      detail: "Because a coupled casualty cannot drive home under own power, ramp withdrawal permits the casualty out whenever its tug stands beside the ramp under own power, withdrawing the casualty ahead of its tug.",
+    },
+  ];
+  return {
+    towSpreadCellsChebyshev: 8,
+    coupleEndCausesCount: 3,
+    casualtyZeroSpeedAndNoFireWhileCoupled: true,
+    trailsVacatedTugCellOnTugHeading: true,
+    coupledRampWithdrawClearsCasualtyBeforeTug: true,
+    rules,
+    status: "coupled_field_tow_rules_ready",
+    statusLabel: "8-Cell Unstack · Exact Vacated-Cell Trailer · 3 End Causes · Casualty-First Ramp Exit",
+    advisoryNote:
+      "Coupled casualties in running fields unstack within an 8-cell Chebyshev ring (zero speed, zero fire while coupled), trail onto the exact cell the tug vacates on the tug's heading until release, tug wreck, or tug exit, and withdraw at the carrier ramp ahead of their tug.",
+    checkTvCommand: "+tv",
+    checkSalvageCommand: "+salvage",
+    checkBayCommand: "+bay ship",
+  };
+}
