@@ -6843,6 +6843,178 @@ namespace TacSim.Tests
                 Assert.AreEqual(gcrA.Int("metalsPriceAfter", -1), gcrMetals.Int("reference_major", -1));
                 Assert.AreEqual(gcrA.Bool("secondRunChanged", true), TacSimGoodsAuditModel.HealCatalogFull(gcrHeal.Doc).Changed);
             }
+
+            // Unified Industry Facility & Supply-Chain Readiness Scorecard & 4-Stage Healer (engine #95)
+            {
+                var iscSec = fx["industrySupplyChainReadinessAndHealer"];
+                var iscGoods = new List<StudioGoodEntry>
+                {
+                    new StudioGoodEntry { Id = "metal_ore", Label = "Metal Ore", Family = "ore", ReferenceMajor = 70.0 },
+                    new StudioGoodEntry { Id = "metals", Label = "Metals", Family = "metals", ReferenceMajor = 200.0 },
+                    new StudioGoodEntry { Id = "carbon_ore", Label = "Carbon Ore", Family = "ore", ReferenceMajor = 50.0 },
+                    new StudioGoodEntry { Id = "structural_alloys", Label = "Structural Alloys", Family = "metals", ReferenceMajor = 400.0 },
+                    new StudioGoodEntry { Id = "industrial_parts", Label = "Industrial Parts", Family = "manufactured", ReferenceMajor = 400.0 },
+                };
+                var iscBrokenDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.industry.broken_golden"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""empty_io_job"": {
+                            ""kind"": ""recipe"",
+                            ""def"": { ""label"": ""Empty Job"", ""output_lots"": ""bogus"", ""requires"": [], ""work_units"": 0, ""inputs"": [], ""outputs"": [] }
+                        },
+                        ""self_loop_job"": {
+                            ""kind"": ""recipe"",
+                            ""def"": {
+                                ""label"": ""Self Loop"",
+                                ""requires"": [""tacsim.works""],
+                                ""work_units"": 4,
+                                ""inputs"": [
+                                    { ""commodity"": ""carbon_ore"", ""units"": 0 },
+                                    { ""commodity"": ""carbon_ore"", ""units"": 2 }
+                                ],
+                                ""outputs"": [
+                                    { ""commodity"": ""carbon_ore"", ""units"": 1 },
+                                    { ""commodity"": ""structural_alloys"", ""units"": 3 }
+                                ]
+                            }
+                        },
+                        ""underwater_job"": {
+                            ""kind"": ""recipe"",
+                            ""def"": {
+                                ""label"": ""Underwater Fittings"",
+                                ""requires"": [""tacsim.works""],
+                                ""work_units"": 1,
+                                ""inputs"": [
+                                    { ""commodity"": ""structural_alloys"", ""units"": 8 },
+                                    { ""commodity"": ""carbon_ore"", ""units"": 1 }
+                                ],
+                                ""outputs"": [{ ""commodity"": ""industrial_parts"", ""units"": 5 }]
+                            }
+                        },
+                        ""exploit_job"": {
+                            ""kind"": ""recipe"",
+                            ""def"": {
+                                ""label"": ""Exploit Print"",
+                                ""requires"": [""tacsim.yard""],
+                                ""work_units"": 1,
+                                ""inputs"": [{ ""commodity"": ""metal_ore"", ""units"": 1 }],
+                                ""outputs"": [{ ""commodity"": ""industrial_parts"", ""units"": 5 }]
+                            }
+                        }
+                    }
+                }");
+
+                var iscB = iscSec["brokenBefore"];
+                var iscBefore = TacSimIndustryAuditModel.AnalyzePackReadiness(iscBrokenDoc, iscGoods);
+                Assert.AreEqual(iscB.Int("recipeCount", -1), iscBefore.RecipeCount);
+                Assert.AreEqual(iscB.Int("facilityCount", -1), iscBefore.FacilityCount);
+                Assert.AreEqual(iscB.Int("bottleneckCount", -1), iscBefore.BottleneckCount);
+                Assert.AreEqual(iscB.Int("underwaterCount", -1), iscBefore.UnderwaterCount);
+                Assert.AreEqual(iscB.Int("outlierCount", -1), iscBefore.OutlierCount);
+                Assert.AreEqual(iscB.Int("totalErrors", -1), iscBefore.TotalErrors);
+                Assert.AreEqual(iscB.Int("totalWarnings", -1), iscBefore.TotalWarnings);
+                Assert.AreEqual(iscB.Int("autoFixableCount", -1), iscBefore.AutoFixableCount);
+                Assert.AreEqual(iscB.Int("readinessScore", -1), iscBefore.ReadinessScore);
+                Assert.AreEqual(iscB.Str("grade", ""), iscBefore.Grade);
+                Assert.AreEqual(iscB.Bool("readyForRelease", true), iscBefore.ReadyForRelease);
+
+                var iscA = iscSec["brokenAfter"];
+                var iscHeal = TacSimIndustryAuditModel.HealPackFull(iscBrokenDoc, iscGoods, 120.0, 25.0);
+                Assert.AreEqual(iscA.Bool("changed", false), iscHeal.Changed);
+                Assert.AreEqual(iscA.Bool("stampedStarterChain", true), iscHeal.StampedStarterChain);
+                Assert.AreEqual(iscA.Int("seededRecipesCount", -1), iscHeal.SeededRecipesCount);
+                Assert.AreEqual(iscA.Int("structuralFixCount", -1), iscHeal.StructuralFixCount);
+                Assert.AreEqual(iscA.Int("schemaFixCount", -1), iscHeal.SchemaFixCount);
+                Assert.AreEqual(iscA.Int("underwaterFixedCount", -1), iscHeal.UnderwaterFixedCount);
+                Assert.AreEqual(iscA.Int("convergenceFixCount", -1), iscHeal.ConvergenceFixCount);
+                Assert.AreEqual(iscA.Int("totalFixes", -1), iscHeal.TotalFixes);
+
+                var iscAfter = TacSimIndustryAuditModel.AnalyzePackReadiness(iscHeal.Doc, iscGoods);
+                Assert.AreEqual(iscA.Int("recipeCountAfter", -1), iscAfter.RecipeCount);
+                Assert.AreEqual(iscA.Int("facilityCountAfter", -1), iscAfter.FacilityCount);
+                Assert.AreEqual(iscA.Int("edgeCountAfter", -1), iscAfter.EdgeCount);
+                Assert.AreEqual(iscA.Int("intermediateCountAfter", -1), iscAfter.IntermediateCount);
+                Assert.AreEqual(iscA.Int("bottleneckCountAfter", -1), iscAfter.BottleneckCount);
+                Assert.AreEqual(iscA.Int("underwaterCountAfter", -1), iscAfter.UnderwaterCount);
+                Assert.AreEqual(iscA.Int("outlierCountAfter", -1), iscAfter.OutlierCount);
+                Assert.AreEqual(iscA.Int("maxChainDepthAfter", -1), iscAfter.MaxChainDepth);
+                Assert.AreEqual(iscA.Int("totalErrorsAfter", -1), iscAfter.TotalErrors);
+                Assert.AreEqual(iscA.Int("totalWarningsAfter", -1), iscAfter.TotalWarnings);
+                Assert.AreEqual(iscA.Int("autoFixableCountAfter", -1), iscAfter.AutoFixableCount);
+                Assert.AreEqual(iscA.Int("readinessScoreAfter", -1), iscAfter.ReadinessScore);
+                Assert.AreEqual(iscA.Str("gradeAfter", ""), iscAfter.Grade);
+                Assert.AreEqual(iscA.Bool("readyForReleaseAfter", false), iscAfter.ReadyForRelease);
+                Assert.AreEqual(iscA.Int("underwaterOutUnitsAfter", -1), iscHeal.Doc["entries"]["underwater_job"]["def"]["outputs"].AsArray()[0].Int("units", -1));
+                Assert.AreEqual(iscA.Int("underwaterWorkUnitsAfter", -1), iscHeal.Doc["entries"]["underwater_job"]["def"].Int("work_units", -1));
+                Assert.AreEqual(iscA.Int("exploitWorkUnitsAfter", -1), iscHeal.Doc["entries"]["exploit_job"]["def"].Int("work_units", -1));
+                Assert.AreEqual(iscA.Bool("secondRunChanged", true), TacSimIndustryAuditModel.HealPackFull(iscHeal.Doc, iscGoods, 120.0, 25.0).Changed);
+
+                // Empty pack bootstrap
+                var iscEmptyDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.industry.empty"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {}
+                }");
+                var iscEbExp = iscSec["emptyBefore"];
+                var iscEB = TacSimIndustryAuditModel.AnalyzePackReadiness(iscEmptyDoc, iscGoods);
+                Assert.AreEqual(iscEbExp.Int("recipeCount", -1), iscEB.RecipeCount);
+                Assert.AreEqual(iscEbExp.Int("totalErrors", -1), iscEB.TotalErrors);
+                Assert.AreEqual(iscEbExp.Int("totalWarnings", -1), iscEB.TotalWarnings);
+                Assert.AreEqual(iscEbExp.Int("autoFixableCount", -1), iscEB.AutoFixableCount);
+                Assert.AreEqual(iscEbExp.Int("readinessScore", -1), iscEB.ReadinessScore);
+                Assert.AreEqual(iscEbExp.Str("grade", ""), iscEB.Grade);
+                Assert.AreEqual(iscEbExp.Bool("readyForRelease", true), iscEB.ReadyForRelease);
+
+                var iscEaExp = iscSec["emptyAfter"];
+                var iscEH = TacSimIndustryAuditModel.HealPackFull(iscEmptyDoc, iscGoods, 120.0, 25.0);
+                Assert.AreEqual(iscEaExp.Bool("changed", false), iscEH.Changed);
+                Assert.AreEqual(iscEaExp.Bool("stampedStarterChain", false), iscEH.StampedStarterChain);
+                Assert.AreEqual(iscEaExp.Int("seededRecipesCount", -1), iscEH.SeededRecipesCount);
+                Assert.AreEqual(iscEaExp.Int("totalFixes", -1), iscEH.TotalFixes);
+                var iscEA = TacSimIndustryAuditModel.AnalyzePackReadiness(iscEH.Doc, iscGoods);
+                Assert.AreEqual(iscEaExp.Int("recipeCountAfter", -1), iscEA.RecipeCount);
+                Assert.AreEqual(iscEaExp.Int("maxChainDepthAfter", -1), iscEA.MaxChainDepth);
+                Assert.AreEqual(iscEaExp.Int("bottleneckCountAfter", -1), iscEA.BottleneckCount);
+                Assert.AreEqual(iscEaExp.Int("readinessScoreAfter", -1), iscEA.ReadinessScore);
+                Assert.AreEqual(iscEaExp.Str("gradeAfter", ""), iscEA.Grade);
+                Assert.AreEqual(iscEaExp.Bool("readyForReleaseAfter", false), iscEA.ReadyForRelease);
+                Assert.AreEqual(iscEaExp.Bool("secondRunChanged", true), TacSimIndustryAuditModel.HealPackFull(iscEH.Doc, iscGoods, 120.0, 25.0).Changed);
+
+                // Multi-hop BOM cycle detection
+                var iscCycleDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.industry.cycle"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""step_a"": {
+                            ""kind"": ""recipe"",
+                            ""def"": {
+                                ""label"": ""Step A"",
+                                ""requires"": [""tacsim.works""],
+                                ""work_units"": 4,
+                                ""inputs"": [{ ""commodity"": ""metals"", ""units"": 1 }],
+                                ""outputs"": [{ ""commodity"": ""structural_alloys"", ""units"": 1 }]
+                            }
+                        },
+                        ""step_b"": {
+                            ""kind"": ""recipe"",
+                            ""def"": {
+                                ""label"": ""Step B"",
+                                ""requires"": [""tacsim.works""],
+                                ""work_units"": 4,
+                                ""inputs"": [{ ""commodity"": ""structural_alloys"", ""units"": 1 }],
+                                ""outputs"": [{ ""commodity"": ""metals"", ""units"": 2 }]
+                            }
+                        }
+                    }
+                }");
+                var iscCycExp = iscSec["cyclePack"];
+                var iscCycRep = TacSimIndustryAuditModel.AnalyzePackReadiness(iscCycleDoc, iscGoods);
+                var iscCycArr = iscCycExp["bomCycleCommodities"].AsArray();
+                Assert.AreEqual(iscCycArr.Count, iscCycRep.BomCycleCommodities.Count);
+                for (int i = 0; i < iscCycArr.Count; i++)
+                    Assert.AreEqual(iscCycArr[i].AsString(), iscCycRep.BomCycleCommodities[i]);
+                Assert.AreEqual(iscCycExp.Int("totalErrors", -1), iscCycRep.TotalErrors);
+                Assert.AreEqual(iscCycExp.Int("autoFixableCount", -1), iscCycRep.AutoFixableCount);
+                Assert.AreEqual(iscCycExp.Bool("readyForRelease", true), iscCycRep.ReadyForRelease);
+            }
         }
     }
 }

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -147,6 +148,86 @@ namespace TacSim.Tests
             var dupRep = TacSimIndustryAuditModel.Audit(dupFac, goods);
             Assert.AreEqual(1, dupRep.Facilities[0].RecipeCount);
             Assert.IsFalse(dupRep.Findings.Exists(f => f.Code == "NON_POSITIVE_IO_UNITS"));
+        }
+
+        [Test]
+        public void IndustryReadinessAndFullHealer_RepairsEmptyBrokenAndComponentStudioViewIdempotently()
+        {
+            var goods = new List<StudioGoodEntry>
+            {
+                new StudioGoodEntry { Id = "metal_ore", Label = "Metal Ore", ReferenceMajor = 70.0 },
+                new StudioGoodEntry { Id = "metals", Label = "Metals", ReferenceMajor = 200.0 },
+                new StudioGoodEntry { Id = "carbon_ore", Label = "Carbon Ore", ReferenceMajor = 50.0 },
+                new StudioGoodEntry { Id = "structural_alloys", Label = "Structural Alloys", ReferenceMajor = 400.0 },
+                new StudioGoodEntry { Id = "industrial_parts", Label = "Industrial Parts", ReferenceMajor = 400.0 },
+            };
+
+            // 1) Empty pack bootstrap
+            var emptyDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.industry.empty"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {}
+            }");
+            var emptyBefore = TacSimIndustryAuditModel.AnalyzePackReadiness(emptyDoc, goods);
+            Assert.AreEqual(0, emptyBefore.RecipeCount);
+            Assert.IsFalse(emptyBefore.ReadyForRelease);
+            Assert.IsTrue(emptyBefore.Findings.Exists(f => f.Code == "EMPTY_INDUSTRY_PACK" && f.AutoFixable));
+
+            var emptyHeal = TacSimIndustryAuditModel.HealPackFull(emptyDoc, goods, 120.0, 25.0);
+            Assert.IsTrue(emptyHeal.Changed);
+            Assert.IsTrue(emptyHeal.StampedStarterChain);
+            Assert.AreEqual(2, emptyHeal.SeededRecipesCount);
+            Assert.AreEqual(100, emptyHeal.AfterScore);
+            Assert.AreEqual("A", emptyHeal.AfterGrade);
+            Assert.IsFalse(TacSimIndustryAuditModel.HealPackFull(emptyHeal.Doc, goods, 120.0, 25.0).Changed);
+
+            // 2) Component Studio View wiring & 1-click full heal
+            var cat = ContentStudioCatalog.Empty();
+            cat.Goods.AddRange(goods);
+            var brokenDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.industry.view_test"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {
+                    ""broken_fittings"": {
+                        ""kind"": ""recipe"",
+                        ""def"": {
+                            ""label"": ""Broken Fittings"",
+                            ""output_lots"": ""invalid"",
+                            ""requires"": [],
+                            ""work_units"": 1,
+                            ""inputs"": [
+                                { ""commodity"": ""structural_alloys"", ""units"": 5 },
+                                { ""commodity"": ""carbon_ore"", ""units"": 1 }
+                            ],
+                            ""outputs"": [{ ""commodity"": ""industrial_parts"", ""units"": 5 }]
+                        }
+                    }
+                }
+            }");
+
+            var host = new GameObject("IndViewTest");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (nextDoc, _) => committed = nextDoc);
+                view.Refresh(brokenDoc, "broken_fittings", cat);
+                Assert.IsNotNull(view.LastIndustryPackReadiness);
+                Assert.AreEqual(1, view.LastIndustryPackReadiness.RecipeCount);
+                Assert.Greater(view.LastIndustryPackReadiness.AutoFixableCount, 0);
+
+                var res = view.TriggerHealIndustryPackFull(120.0, 25.0);
+                Assert.IsNotNull(res);
+                Assert.IsTrue(res.Changed);
+                Assert.IsNotNull(committed);
+                Assert.AreEqual(100, res.AfterScore);
+                Assert.AreEqual("A", res.AfterGrade);
+
+                view.Refresh(committed, "broken_fittings", cat);
+                Assert.AreEqual(0, view.LastIndustryPackReadiness.AutoFixableCount);
+                Assert.IsTrue(view.LastIndustryPackReadiness.ReadyForRelease);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
         }
     }
 }

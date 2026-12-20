@@ -594,4 +594,60 @@ describe("CatalogStudio.svelte", () => {
     expect(updatedRec.entries["tacsim.hardware.recipe"].def.process).toBe("integrate");
     expect(updatedRec.entries["tacsim.hardware.recipe"].def.work_units).toEqual([24, 48, 96]);
   });
+
+  it("renders industry readiness scorecard bar and runs 1-click full industry healer", async () => {
+    const onChange = vi.fn();
+    const indDoc: JsonValue = {
+      manifest: { id: "tacsim.industry.test", version: 2, kind: "rules_definition" },
+      entries: {
+        broken_fittings: {
+          kind: "recipe",
+          def: {
+            label: "Broken Fittings",
+            output_lots: "invalid",
+            requires: [],
+            work_units: 1,
+            inputs: [
+              { commodity: "structural_alloys", units: 5 },
+              { commodity: "carbon_ore", units: 1 },
+            ],
+            outputs: [{ commodity: "industrial_parts", units: 5 }],
+          },
+        },
+      },
+    };
+    const cat = {
+      ...emptyCatalog(),
+      goods: [
+        { id: "carbon_ore", label: "Carbon Ore", family: "ore", class: "raw", ledger_unit: "t", quote_unit: "t", stowage: "stow.ore", measures: {}, reference_major: 50 },
+        { id: "structural_alloys", label: "Structural Alloys", family: "metals", class: "refined", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 400 },
+        { id: "industrial_parts", label: "Industrial Parts", family: "manufactured", class: "finished", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 400 },
+      ],
+    };
+
+    render(CatalogStudio, { documentJson: indDoc, catalog: cat, onChange });
+    const bar = screen.getByTestId("industry-readiness-bar");
+    expect(bar.textContent).toContain("Industry Readiness:");
+    expect(bar.textContent).toContain("1 recipes");
+
+    const healBtn = screen.getByTestId("industry-heal-full-btn");
+    await fireEvent.click(healBtn);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const healed = onChange.mock.calls[0]?.[0] as {
+      entries: {
+        broken_fittings: {
+          def: {
+            output_lots: string;
+            requires: string[];
+            work_units: number;
+            outputs: Array<{ commodity: string; units: number }>;
+          };
+        };
+      };
+    };
+    expect(healed.entries.broken_fittings.def.output_lots).toBe("pooled");
+    expect(healed.entries.broken_fittings.def.requires).toEqual(["tacsim.works"]);
+    expect(healed.entries.broken_fittings.def.outputs[0]?.units).toBe(7);
+    expect(healed.entries.broken_fittings.def.work_units).toBe(6);
+  });
 });

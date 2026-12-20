@@ -724,5 +724,570 @@ namespace TacSim.UI
             report.NextMedianCrPerHour = after.MedianCrPerHour;
             return outDoc;
         }
+
+        // =========================================================================
+        // Unified Industry Facility & Supply-Chain Readiness Scorecard &
+        // 1-Click 4-Stage Full Industry Healer (PR 213, Engine #95)
+        // =========================================================================
+
+        public sealed class StudioIndustryReadinessFinding
+        {
+            public string Severity = "warning";
+            public string Code = string.Empty;
+            public string RecipeId = string.Empty;
+            public string Label = string.Empty;
+            public string Message = string.Empty;
+            public bool AutoFixable;
+        }
+
+        public sealed class StudioIndustryPackReadinessReport
+        {
+            public StudioIndustryAuditReport Audit = new StudioIndustryAuditReport();
+            public StudioSupplyChainGraph Supply = new StudioSupplyChainGraph();
+            public StudioSupplyBottleneckReport Bottlenecks = new StudioSupplyBottleneckReport();
+            public int RecipeCount;
+            public int FacilityCount;
+            public int CommodityCount;
+            public int EdgeCount;
+            public int IntermediateCount;
+            public int BottleneckCount;
+            public int UnderwaterCount;
+            public int OutlierCount;
+            public int UnpricedCommodityCount;
+            public int MaxChainDepth;
+            public readonly List<string> BomCycleCommodities = new List<string>();
+            public double AverageMarginPct;
+            public double MedianCrPerHour;
+            public int TotalErrors;
+            public int TotalWarnings;
+            public int AutoFixableCount;
+            public int ReadinessScore = 100;
+            public string Grade = "A";
+            public bool ReadyForRelease = true;
+            public readonly List<StudioIndustryReadinessFinding> Findings = new List<StudioIndustryReadinessFinding>();
+            public string NextPriorityAction = string.Empty;
+        }
+
+        public sealed class StudioIndustryPackFullHealResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public bool StampedStarterChain;
+            public int SeededRecipesCount;
+            public int StructuralFixCount;
+            public int SchemaFixCount;
+            public int UnderwaterFixedCount;
+            public int ConvergenceFixCount;
+            public int TotalFixes;
+            public int BeforeScore;
+            public int AfterScore;
+            public string BeforeGrade = "A";
+            public string AfterGrade = "A";
+        }
+
+        private static readonly HashSet<string> AlwaysAutoFixCodes = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "EMPTY_INDUSTRY_PACK",
+            "EMPTY_RECIPE_IO",
+            "TOO_MANY_RECIPE_LINES",
+            "NON_POSITIVE_WORK_UNITS",
+            "WORK_UNITS_EXCEEDS_MAX",
+            "DUPLICATE_RECIPE_IO",
+            "NON_POSITIVE_IO_UNITS",
+            "IO_UNITS_EXCEEDS_MAX",
+            "SELF_CYCLE_RECIPE",
+            "INVALID_OUTPUT_LOTS",
+            "MISSING_FACILITY_REQ",
+            "CR_PER_HOUR_OUTLIER",
+        };
+
+        private static string GradeFromReadinessScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        private static List<string> ExtractValidCommodities(JsonNode arrNode)
+        {
+            var res = new List<string>();
+            var arr = arrNode != null ? arrNode.AsArray() : null;
+            if (arr == null) return res;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                if (arr[i] == null || !arr[i].IsObject) continue;
+                string comm = arr[i].Str("commodity", string.Empty).Trim();
+                if (!string.IsNullOrEmpty(comm)) res.Add(comm);
+            }
+            return res;
+        }
+
+        public static StudioIndustryPackReadinessReport AnalyzePackReadiness(
+            JsonNode doc,
+            IReadOnlyList<StudioGoodEntry> goods)
+        {
+            var audit = Audit(doc, goods);
+            var supply = TacSimSupplyChainModel.Build(doc, goods);
+            var bottlenecks = AnalyzeSupplyChainBottlenecks(doc);
+
+            var goodLookup = new Dictionary<string, StudioGoodEntry>(StringComparer.Ordinal);
+            if (goods != null)
+            {
+                for (int i = 0; i < goods.Count; i++)
+                    goodLookup[goods[i].Id] = goods[i];
+            }
+
+            var selfCycleCommsAll = new HashSet<string>(StringComparer.Ordinal);
+            var underwaterFixableIds = new HashSet<string>(StringComparer.Ordinal);
+            var underwaterSet = new HashSet<string>(supply.UnderwaterRecipeIds, StringComparer.Ordinal);
+
+            var entries = doc != null && doc.IsObject ? doc["entries"].AsObject() : null;
+            if (entries != null)
+            {
+                foreach (var kv in entries)
+                {
+                    if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "recipe") continue;
+                    var def = kv.Value["def"];
+                    if (!def.IsObject) continue;
+                    var inComms = ExtractValidCommodities(def["inputs"]);
+                    var outComms = ExtractValidCommodities(def["outputs"]);
+                    var inSet = new HashSet<string>(inComms, StringComparer.Ordinal);
+                    for (int i = 0; i < outComms.Count; i++)
+                    {
+                        if (inSet.Contains(outComms[i])) selfCycleCommsAll.Add(outComms[i]);
+                    }
+                    if (underwaterSet.Contains(kv.Key))
+                    {
+                        bool hasPricedOut = false;
+                        for (int i = 0; i < outComms.Count; i++)
+                        {
+                            if (goodLookup.TryGetValue(outComms[i], out var g) && g.ReferenceMajor > 0.0)
+                            {
+                                hasPricedOut = true;
+                                break;
+                            }
+                        }
+                        if (hasPricedOut) underwaterFixableIds.Add(kv.Key);
+                    }
+                }
+            }
+
+            var producedSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < supply.Recipes.Count; i++)
+            {
+                var rec = supply.Recipes[i];
+                for (int o = 0; o < rec.Outputs.Count; o++)
+                {
+                    var ol = rec.Outputs[o];
+                    if (!string.IsNullOrEmpty(ol.Commodity) && ol.Units > 0.0)
+                        producedSet.Add(ol.Commodity);
+                }
+            }
+            var producedSorted = new List<string>(producedSet);
+            producedSorted.Sort(StringComparer.Ordinal);
+
+            int maxChainDepth = 0;
+            var rep = new StudioIndustryPackReadinessReport
+            {
+                Audit = audit,
+                Supply = supply,
+                Bottlenecks = bottlenecks,
+                RecipeCount = audit.RecipeCount,
+                FacilityCount = audit.Facilities.Count,
+                CommodityCount = supply.Commodities.Count,
+                EdgeCount = supply.EdgeCount,
+                IntermediateCount = bottlenecks.Intermediates.Count,
+                BottleneckCount = bottlenecks.BottleneckCount,
+                UnderwaterCount = audit.UnderwaterCount,
+                OutlierCount = audit.OutlierCount,
+                UnpricedCommodityCount = supply.UnpricedCommodities.Count,
+                AverageMarginPct = supply.AverageMarginPct,
+                MedianCrPerHour = audit.MedianCrPerHour,
+            };
+
+            StudioSupplyChainGraph supplyNoSelfLoop = supply;
+            if (selfCycleCommsAll.Count > 0)
+            {
+                supplyNoSelfLoop = new StudioSupplyChainGraph
+                {
+                    BestMarginRecipeId = supply.BestMarginRecipeId,
+                    AverageMarginPct = supply.AverageMarginPct,
+                    EdgeCount = supply.EdgeCount,
+                };
+                supplyNoSelfLoop.Commodities.AddRange(supply.Commodities);
+                supplyNoSelfLoop.UnderwaterRecipeIds.AddRange(supply.UnderwaterRecipeIds);
+                supplyNoSelfLoop.UnpricedCommodities.AddRange(supply.UnpricedCommodities);
+                for (int i = 0; i < supply.Recipes.Count; i++)
+                {
+                    var rec = supply.Recipes[i];
+                    var outSet = new HashSet<string>(StringComparer.Ordinal);
+                    for (int o = 0; o < rec.Outputs.Count; o++) outSet.Add(rec.Outputs[o].Commodity);
+                    var cloneRec = new StudioSupplyRecipeNode
+                    {
+                        Id = rec.Id,
+                        Label = rec.Label,
+                        WorkUnits = rec.WorkUnits,
+                        InputCostCr = rec.InputCostCr,
+                        OutputValueCr = rec.OutputValueCr,
+                        GrossMarginCr = rec.GrossMarginCr,
+                        MarginPct = rec.MarginPct,
+                        Underwater = rec.Underwater,
+                    };
+                    for (int ii = 0; ii < rec.Inputs.Count; ii++)
+                    {
+                        if (!outSet.Contains(rec.Inputs[ii].Commodity))
+                            cloneRec.Inputs.Add(rec.Inputs[ii]);
+                    }
+                    cloneRec.Outputs.AddRange(rec.Outputs);
+                    supplyNoSelfLoop.Recipes.Add(cloneRec);
+                }
+            }
+
+            for (int i = 0; i < producedSorted.Count; i++)
+            {
+                string comm = producedSorted[i];
+                var bom = TacSimSupplyChainModel.ExpandBom(supplyNoSelfLoop, comm, 1.0);
+                if (bom.ChainDepth > maxChainDepth) maxChainDepth = bom.ChainDepth;
+                if (bom.HasCycle)
+                    rep.BomCycleCommodities.Add(comm);
+            }
+            rep.MaxChainDepth = maxChainDepth;
+
+            for (int i = 0; i < audit.Findings.Count; i++)
+            {
+                var f = audit.Findings[i];
+                bool fixable = AlwaysAutoFixCodes.Contains(f.Code) ||
+                               (f.Code == "UNDERWATER_RECIPE" && underwaterFixableIds.Contains(f.RecipeId));
+                rep.Findings.Add(new StudioIndustryReadinessFinding
+                {
+                    Severity = f.Severity,
+                    Code = f.Code,
+                    RecipeId = f.RecipeId,
+                    Label = f.Label,
+                    Message = f.Message,
+                    AutoFixable = fixable,
+                });
+            }
+
+            if (audit.RecipeCount == 0)
+            {
+                rep.Findings.Add(new StudioIndustryReadinessFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_INDUSTRY_PACK",
+                    RecipeId = string.Empty,
+                    Label = "Industry Pack",
+                    Message = "Industry pack contains no recipes; stamp starter smelting/alloy chain.",
+                    AutoFixable = true,
+                });
+            }
+
+            for (int i = 0; i < bottlenecks.Intermediates.Count; i++)
+            {
+                var row = bottlenecks.Intermediates[i];
+                if (!row.Bottlenecked) continue;
+                rep.Findings.Add(new StudioIndustryReadinessFinding
+                {
+                    Severity = "warning",
+                    Code = "SUPPLY_CHAIN_BOTTLENECK",
+                    RecipeId = string.Empty,
+                    Label = row.Commodity,
+                    Message = $"{row.Commodity} supply bottleneck ({row.ProducedPerHour:0.##}/hr produced vs {row.ConsumedPerHour:0.##}/hr consumed, {row.CoveragePct}% coverage).",
+                    AutoFixable = false,
+                });
+            }
+
+            for (int i = 0; i < rep.BomCycleCommodities.Count; i++)
+            {
+                string comm = rep.BomCycleCommodities[i];
+                rep.Findings.Add(new StudioIndustryReadinessFinding
+                {
+                    Severity = "error",
+                    Code = "MULTI_HOP_BOM_CYCLE",
+                    RecipeId = string.Empty,
+                    Label = comm,
+                    Message = $"Multi-hop cyclic BOM detected for {comm}; break circular recipe dependency.",
+                    AutoFixable = false,
+                });
+            }
+
+            int errs = 0;
+            int warns = 0;
+            int fixableCount = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                var f = rep.Findings[i];
+                if (f.Severity == "error") errs++;
+                else warns++;
+                if (f.AutoFixable) fixableCount++;
+            }
+
+            rep.TotalErrors = errs;
+            rep.TotalWarnings = warns;
+            rep.AutoFixableCount = fixableCount;
+            rep.ReadinessScore = Math.Max(0, 100 - errs * 15 - warns * 6);
+            rep.Grade = GradeFromReadinessScore(rep.ReadinessScore);
+            rep.ReadyForRelease = errs == 0 && rep.ReadinessScore >= 80;
+
+            if (errs == 0 && warns == 0)
+            {
+                rep.NextPriorityAction = "Industry pack is release-ready with balanced margins and clean supply flow.";
+            }
+            else if (audit.RecipeCount == 0)
+            {
+                rep.NextPriorityAction = "Run Heal Industry Pack to stamp the starter ore-milling and alloy-smelting chain.";
+            }
+            else if (fixableCount > 0)
+            {
+                rep.NextPriorityAction = $"Run Heal Industry Pack to auto-repair {fixableCount} structural, margin, and outlier issue(s).";
+            }
+            else if (rep.BomCycleCommodities.Count > 0)
+            {
+                rep.NextPriorityAction = $"Break circular multi-hop BOM dependency on {rep.BomCycleCommodities[0]}.";
+            }
+            else if (bottlenecks.BottleneckCount > 0)
+            {
+                rep.NextPriorityAction = $"Expand producer capacity or tune work_units for bottlenecked intermediate {bottlenecks.WorstBottleneckCommodity}.";
+            }
+            else if (supply.UnpricedCommodities.Count > 0)
+            {
+                rep.NextPriorityAction = $"Register reference prices in market/goods.json for {supply.UnpricedCommodities.Count} unpriced commodity(s).";
+            }
+            else
+            {
+                rep.NextPriorityAction = $"Review remaining {rep.Findings.Count} industry audit finding(s) before release.";
+            }
+
+            return rep;
+        }
+
+        private static string PickFallbackCommodity(string[] candidates, HashSet<string> excluded, string defaultFallback)
+        {
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                if (!excluded.Contains(candidates[i])) return candidates[i];
+            }
+            return defaultFallback;
+        }
+
+        public static StudioIndustryPackFullHealResult HealPackFull(
+            JsonNode doc,
+            IReadOnlyList<StudioGoodEntry> goods,
+            double targetCrPerHour = 120.0,
+            double targetMarginPct = 25.0)
+        {
+            var before = AnalyzePackReadiness(doc, goods);
+            var res = new StudioIndustryPackFullHealResult
+            {
+                Doc = doc,
+                BeforeScore = before.ReadinessScore,
+                AfterScore = before.ReadinessScore,
+                BeforeGrade = before.Grade,
+                AfterGrade = before.Grade,
+            };
+            if (doc == null || !doc.IsObject) return res;
+
+            var workDoc = doc.Clone();
+            if (!workDoc["entries"].IsObject) workDoc["entries"] = JsonNode.NewObject();
+
+            // Stage 1a: Empty pack bootstrap
+            var initEntries = workDoc["entries"].AsObject();
+            int recipeCount = 0;
+            foreach (var kv in initEntries)
+            {
+                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "recipe") recipeCount++;
+            }
+            if (recipeCount == 0)
+            {
+                workDoc = StampIndustryRecipePreset(workDoc, "ore_milling", out _);
+                workDoc = StampIndustryRecipePreset(workDoc, "alloy_smelting", out _);
+                res.StampedStarterChain = true;
+                res.SeededRecipesCount = 2;
+            }
+
+            // Stage 1b: Structural I/O backfill & self-cycle break
+            var s1Entries = workDoc["entries"].AsObject();
+            var s1Keys = new List<string>(s1Entries.Keys);
+            s1Keys.Sort(StringComparer.Ordinal);
+            var inCandidates = new[] { "carbon_ore", "metal_ore", "metals" };
+            var outCandidates = new[] { "structural_alloys", "industrial_parts", "metals" };
+
+            for (int ki = 0; ki < s1Keys.Count; ki++)
+            {
+                string id = s1Keys[ki];
+                var entry = s1Entries[id];
+                if (entry == null || !entry.IsObject || entry.Str("kind", string.Empty) != "recipe") continue;
+                var def = entry["def"];
+                if (def == null || !def.IsObject)
+                {
+                    var newDef = JsonNode.NewObject();
+                    newDef["label"] = JsonNode.FromString(id);
+                    var reqs = JsonNode.NewArray();
+                    reqs.AsArray().Add(JsonNode.FromString("tacsim.works"));
+                    newDef["requires"] = reqs;
+                    newDef["work_units"] = JsonNode.FromLong(1L);
+                    newDef["output_lots"] = JsonNode.FromString("pooled");
+                    var ins = JsonNode.NewArray();
+                    ins.AsArray().Add(MakeIoLine("carbon_ore", 2L));
+                    newDef["inputs"] = ins;
+                    var outs = JsonNode.NewArray();
+                    outs.AsArray().Add(MakeIoLine("structural_alloys", 1L));
+                    newDef["outputs"] = outs;
+                    entry.AsObject()["def"] = newDef;
+                    res.StructuralFixCount++;
+                    continue;
+                }
+
+                var defObj = def.AsObject();
+                var inComms = ExtractValidCommodities(def["inputs"]);
+                var outComms = ExtractValidCommodities(def["outputs"]);
+
+                if (inComms.Count == 0)
+                {
+                    var outSet = new HashSet<string>(outComms, StringComparer.Ordinal);
+                    string fbIn = PickFallbackCommodity(inCandidates, outSet, "carbon_ore");
+                    var ins = JsonNode.NewArray();
+                    ins.AsArray().Add(MakeIoLine(fbIn, 2L));
+                    defObj["inputs"] = ins;
+                    inComms = new List<string> { fbIn };
+                    res.StructuralFixCount++;
+                }
+
+                if (outComms.Count == 0)
+                {
+                    var inSet = new HashSet<string>(inComms, StringComparer.Ordinal);
+                    string fbOut = PickFallbackCommodity(outCandidates, inSet, "structural_alloys");
+                    var outs = JsonNode.NewArray();
+                    outs.AsArray().Add(MakeIoLine(fbOut, 1L));
+                    defObj["outputs"] = outs;
+                    outComms = new List<string> { fbOut };
+                    res.StructuralFixCount++;
+                }
+
+                var inSetAll = new HashSet<string>(inComms, StringComparer.Ordinal);
+                var outSetAll = new HashSet<string>(outComms, StringComparer.Ordinal);
+                var overlap = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var c in outSetAll)
+                {
+                    if (inSetAll.Contains(c)) overlap.Add(c);
+                }
+
+                if (overlap.Count > 0)
+                {
+                    bool hasNonOverlapIn = false;
+                    for (int i = 0; i < inComms.Count; i++)
+                        if (!overlap.Contains(inComms[i])) { hasNonOverlapIn = true; break; }
+                    bool hasNonOverlapOut = false;
+                    for (int i = 0; i < outComms.Count; i++)
+                        if (!overlap.Contains(outComms[i])) { hasNonOverlapOut = true; break; }
+
+                    if (hasNonOverlapIn && def["inputs"].IsArray)
+                    {
+                        var filtered = JsonNode.NewArray();
+                        var curIns = def["inputs"].AsArray();
+                        for (int i = 0; i < curIns.Count; i++)
+                        {
+                            if (!curIns[i].IsObject) continue;
+                            string comm = curIns[i].Str("commodity", string.Empty).Trim();
+                            if (!string.IsNullOrEmpty(comm) && !overlap.Contains(comm))
+                                filtered.AsArray().Add(curIns[i].Clone());
+                        }
+                        defObj["inputs"] = filtered;
+                        res.StructuralFixCount++;
+                    }
+                    else if (hasNonOverlapOut && def["outputs"].IsArray)
+                    {
+                        var filtered = JsonNode.NewArray();
+                        var curOuts = def["outputs"].AsArray();
+                        for (int i = 0; i < curOuts.Count; i++)
+                        {
+                            if (!curOuts[i].IsObject) continue;
+                            string comm = curOuts[i].Str("commodity", string.Empty).Trim();
+                            if (!string.IsNullOrEmpty(comm) && !overlap.Contains(comm))
+                                filtered.AsArray().Add(curOuts[i].Clone());
+                        }
+                        defObj["outputs"] = filtered;
+                        res.StructuralFixCount++;
+                    }
+                    else
+                    {
+                        string replacementOut = inSetAll.Contains("structural_alloys")
+                            ? "industrial_parts"
+                            : "structural_alloys";
+                        var outs = JsonNode.NewArray();
+                        outs.AsArray().Add(MakeIoLine(replacementOut, 1L));
+                        defObj["outputs"] = outs;
+                        res.StructuralFixCount++;
+                    }
+                }
+            }
+
+            // Stage 2a: Canonical schema, duplicate merge, unit bounds, facility & outlier repair
+            workDoc = RepairIndustryPack(workDoc, goods, out int schemaFixes, targetCrPerHour);
+            res.SchemaFixCount = schemaFixes;
+
+            // Stage 2b: Post-merge 16-line cap trim
+            var s2Clone = workDoc.Clone();
+            var s2Entries = s2Clone["entries"].AsObject();
+            bool trimmedAny = false;
+            if (s2Entries != null)
+            {
+                var s2Keys = new List<string>(s2Entries.Keys);
+                s2Keys.Sort(StringComparer.Ordinal);
+                for (int ki = 0; ki < s2Keys.Count; ki++)
+                {
+                    var entry = s2Entries[s2Keys[ki]];
+                    if (entry == null || !entry.IsObject || entry.Str("kind", string.Empty) != "recipe") continue;
+                    var def = entry["def"];
+                    if (def == null || !def.IsObject) continue;
+                    var ins = def["inputs"].AsArray();
+                    if (ins != null && ins.Count > MaxRecipeLines)
+                    {
+                        var trimmed = JsonNode.NewArray();
+                        for (int i = 0; i < MaxRecipeLines; i++) trimmed.AsArray().Add(ins[i].Clone());
+                        def.AsObject()["inputs"] = trimmed;
+                        res.StructuralFixCount++;
+                        trimmedAny = true;
+                    }
+                    var outs = def["outputs"].AsArray();
+                    if (outs != null && outs.Count > MaxRecipeLines)
+                    {
+                        var trimmed = JsonNode.NewArray();
+                        for (int i = 0; i < MaxRecipeLines; i++) trimmed.AsArray().Add(outs[i].Clone());
+                        def.AsObject()["outputs"] = trimmed;
+                        res.StructuralFixCount++;
+                        trimmedAny = true;
+                    }
+                }
+            }
+            if (trimmedAny) workDoc = s2Clone;
+
+            // Stage 3: Underwater margin rebalance
+            workDoc = TacSimSupplyChainModel.RebalanceUnderwaterRecipes(workDoc, goods, out var fixedUnderwaterIds, targetMarginPct);
+            res.UnderwaterFixedCount = fixedUnderwaterIds.Count;
+
+            // Stage 4: Post-rebalance outlier & bounds convergence (up to 3 passes)
+            for (int pass = 0; pass < 3; pass++)
+            {
+                workDoc = RepairIndustryPack(workDoc, goods, out int convFixes, targetCrPerHour);
+                if (convFixes == 0) break;
+                res.ConvergenceFixCount += convFixes;
+            }
+
+            res.TotalFixes = res.SeededRecipesCount +
+                             res.StructuralFixCount +
+                             res.SchemaFixCount +
+                             res.UnderwaterFixedCount +
+                             res.ConvergenceFixCount;
+            res.Changed = res.TotalFixes > 0;
+            res.Doc = res.Changed ? workDoc : doc;
+
+            var after = AnalyzePackReadiness(res.Doc, goods);
+            res.AfterScore = after.ReadinessScore;
+            res.AfterGrade = after.Grade;
+            return res;
+        }
     }
 }
