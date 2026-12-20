@@ -38,8 +38,10 @@
   } from "$lib/content/npc-dialogue-sim";
   import {
     DEFAULT_CAST_DAILY_TOKEN_CAP,
+    analyzeCastPackReleaseGate,
     analyzeCastTokenAndLoreBudget,
     auditCastPack,
+    healCastPackFull,
     healCastPackHygieneAndBudget,
     syncAllPackCommands,
   } from "$lib/content/cast-pack-audit";
@@ -84,9 +86,10 @@
   const networkGraph = $derived(buildNpcNetworkGraph(npcs, lorePools, catalog));
   const castAudit = $derived(auditCastPack(npcs, lorePools, catalog));
   let castTokenCap = $state<number>(DEFAULT_CAST_DAILY_TOKEN_CAP);
-  const castBudget = $derived(
-    analyzeCastTokenAndLoreBudget(npcs, lorePools, catalog, castTokenCap),
+  const castReleaseGate = $derived(
+    analyzeCastPackReleaseGate(documentJson, catalog, castTokenCap),
   );
+  const castBudget = $derived(castReleaseGate.budget);
   const charterReadiness = $derived(
     analyzeCharterPackReadiness(documentJson, catalog.ports),
   );
@@ -529,6 +532,35 @@
             }}
           >
             Sync All Pack Commands ({castAudit.driftedCommandCount})
+          </button>
+        {/if}
+      </div>
+
+      <div class="cast-audit-head" data-testid="cast-release-gate-bar">
+        <strong>
+          Cast Release Gate: Grade {castReleaseGate.grade} ({castReleaseGate.readinessScore}% · {castReleaseGate.readyForRelease ? "Ready" : "Blocked"})
+        </strong>
+        <span class="cast-audit-meta">
+          {#each castReleaseGate.pillars as pillar (pillar.id)}
+            {pillar.label}: {pillar.score}%{" · "}
+          {/each}
+          {castReleaseGate.errorCount}e/{castReleaseGate.warningCount}w
+        </span>
+        {#if castReleaseGate.autoFixableCount > 0 && documentJson}
+          <button
+            type="button"
+            class="sync-cmd-btn"
+            data-testid="cast-release-gate-heal-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              const res = healCastPackFull(documentJson, catalog, castTokenCap);
+              if (res.changed) {
+                onChange(res.doc);
+                onStatus(res.summary);
+              }
+            }}
+          >
+            Heal Cast Pack ({castReleaseGate.autoFixableCount})
           </button>
         {/if}
       </div>

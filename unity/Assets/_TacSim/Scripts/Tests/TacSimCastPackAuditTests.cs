@@ -191,5 +191,99 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void AnalyzeReleaseGate_And_TriggerHealCastPackFull_RepairsAllFourPillarsIdempotently()
+        {
+            var cat = ContentStudioCatalog.Empty();
+            var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4, LatchedVersion = 4 };
+            st.Rooms.Add(new StudioRoomEntry { Id = "room.c04_concourse", Name = "Concourse", Zone = "public" });
+            st.Rooms.Add(new StudioRoomEntry { Id = "room.c05_registry", Name = "Registry", Zone = "public" });
+            cat.Stations.Add(st);
+
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.cast.gate_test"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                ""entries"": {
+                    ""lore.empty"": { ""kind"": ""lore"", ""def"": { ""tag"": """", ""entries"": [] } },
+                    ""npc.unnamed"": {
+                        ""kind"": ""npc"",
+                        ""def"": {
+                            ""name"": """",
+                            ""room_pack"": ""neighborhood.unknown"",
+                            ""room"": ""room.bad"",
+                            ""tier"": ""minor"",
+                            ""tags"": [""dangling""],
+                            ""profile"": { ""persona"": ""Hi"", ""speech_style"": """", ""interfaces"": [""quest""], ""command_refs"": [], ""fallback"": [] }
+                        }
+                    },
+                    ""npc.clone_a"": {
+                        ""kind"": ""npc"",
+                        ""def"": {
+                            ""name"": ""Clone A"",
+                            ""room_pack"": ""neighborhood.ceres_freeport"",
+                            ""room"": ""room.c05_registry"",
+                            ""tier"": ""minor"",
+                            ""tags"": [],
+                            ""profile"": { ""persona"": ""Same exact corridor dockside dispatcher prose across both records."", ""speech_style"": ""Crisp."", ""interfaces"": [], ""command_refs"": [], ""fallback"": [""Ready.""] }
+                        }
+                    },
+                    ""npc.clone_b"": {
+                        ""kind"": ""npc"",
+                        ""def"": {
+                            ""name"": ""Clone B"",
+                            ""room_pack"": ""neighborhood.ceres_freeport"",
+                            ""room"": ""room.c05_registry"",
+                            ""tier"": ""minor"",
+                            ""tags"": [],
+                            ""profile"": { ""persona"": ""Same exact corridor dockside dispatcher prose across both records."", ""speech_style"": ""Crisp."", ""interfaces"": [], ""command_refs"": [], ""fallback"": [""Ready.""] }
+                        }
+                    }
+                }
+            }");
+
+            var host = new GameObject("CastReleaseGateViewHost");
+            JsonNode committedDoc = null;
+            string committedMsg = null;
+            try
+            {
+                var view = new TacSimQuestNpcView(
+                    host.transform,
+                    null,
+                    (next, msg) =>
+                    {
+                        committedDoc = next;
+                        committedMsg = msg;
+                    },
+                    _ => { },
+                    () => { });
+                view.Refresh(ContentStudioTab.Npcs, "tacsim.cast.gate_test", doc, "npc.unnamed", cat);
+
+                Assert.IsNotNull(view.LastCastReleaseGate);
+                Assert.IsFalse(view.LastCastReleaseGate.ReadyForRelease);
+                Assert.AreEqual(4, view.LastCastReleaseGate.Pillars.Count);
+                Assert.GreaterOrEqual(view.LastCastReleaseGate.ErrorCount, 3);
+
+                var heal = view.TriggerHealCastPackFull();
+                Assert.IsNotNull(heal);
+                Assert.IsTrue(heal.Changed);
+                Assert.AreEqual(3, heal.PlacementRepaired);
+                Assert.AreEqual(3, heal.ProfilesEnriched);
+                Assert.AreEqual(1, heal.LorePoolsSeeded);
+                Assert.IsTrue(heal.AfterReadiness.ReadyForRelease);
+                Assert.AreEqual("A", heal.AfterReadiness.Grade);
+                Assert.AreEqual(0, heal.AfterReadiness.ErrorCount);
+                Assert.AreEqual(0, heal.AfterReadiness.WarningCount);
+                Assert.IsNotNull(committedDoc);
+                StringAssert.Contains("Healed cast pack", committedMsg);
+
+                var second = TacSimCastPackAuditModel.HealPackFull(committedDoc, cat);
+                Assert.IsFalse(second.Changed);
+                Assert.AreEqual(0, second.TotalActions);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

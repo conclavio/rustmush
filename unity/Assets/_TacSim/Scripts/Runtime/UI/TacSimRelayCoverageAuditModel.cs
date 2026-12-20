@@ -936,6 +936,26 @@ namespace TacSim.UI
             return cloned;
         }
 
+        public static JsonNode ExtractNetworkDef(JsonNode doc, out string entryId)
+        {
+            entryId = string.Empty;
+            if (doc == null || !doc["entries"].IsObject) return null;
+            var entriesObj = doc["entries"].AsObject();
+            var keys = new List<string>(entriesObj.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < keys.Count; i++)
+            {
+                string k = keys[i];
+                var entry = entriesObj[k];
+                if (entry != null && entry.IsObject && entry.Str("kind", string.Empty) == "relay_network" && entry["def"].IsObject)
+                {
+                    entryId = k;
+                    return entry["def"];
+                }
+            }
+            return null;
+        }
+
         public static JsonNode HealCoverage(
             JsonNode doc,
             IReadOnlyList<StudioStationEntry> stationsCatalog,
@@ -945,20 +965,10 @@ namespace TacSim.UI
             {
                 Summary = "No relay_network entry found in document.",
             };
-            if (doc == null || !doc["entries"].IsObject) return doc;
+            var netDef = ExtractNetworkDef(doc, out string netEntryId);
+            if (netDef == null || string.IsNullOrEmpty(netEntryId)) return doc;
 
-            string netEntryId = string.Empty;
-            foreach (var kv in doc["entries"].AsObject())
-            {
-                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "relay_network" && kv.Value["def"].IsObject)
-                {
-                    netEntryId = kv.Key;
-                    break;
-                }
-            }
-            if (string.IsNullOrEmpty(netEntryId)) return doc;
-
-            var healedDef = HealCoverageDef(doc["entries"][netEntryId]["def"], stationsCatalog, out result);
+            var healedDef = HealCoverageDef(netDef, stationsCatalog, out result);
             if (!result.Healed) return doc;
 
             var cloned = doc.Clone();

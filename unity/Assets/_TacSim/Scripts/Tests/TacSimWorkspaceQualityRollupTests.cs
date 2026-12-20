@@ -179,5 +179,88 @@ namespace TacSim.Tests
             Assert.IsFalse(second.Healed);
             Assert.AreEqual(0, second.TotalActions);
         }
+
+        [Test]
+        public void AnalyzeAndHealRollup_CoversCastAndRelayNetworkDomains_Idempotently()
+        {
+            var cat = ContentStudioCatalog.Empty();
+            var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4, LatchedVersion = 4 };
+            st.Rooms.Add(new StudioRoomEntry { Id = "room.c04_concourse", Name = "Concourse", Zone = "public" });
+            st.Rooms.Add(new StudioRoomEntry { Id = "room.c15_maintenance", Name = "Maintenance", Zone = "restricted" });
+            cat.Stations.Add(st);
+
+            var castDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.cast.test"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                ""entries"": {
+                    ""npc.clerk"": {
+                        ""kind"": ""npc"",
+                        ""def"": {
+                            ""name"": """",
+                            ""room_pack"": ""neighborhood.ceres_freeport"",
+                            ""room"": ""room.missing"",
+                            ""tier"": ""minor"",
+                            ""tags"": [],
+                            ""profile"": { ""persona"": ""Short"", ""speech_style"": """", ""interfaces"": [""quest""], ""command_refs"": [], ""fallback"": [] }
+                        }
+                    }
+                }
+            }");
+            var relayDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.relay.test"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                ""entries"": {
+                    ""network"": {
+                        ""kind"": ""relay_network"",
+                        ""def"": {
+                            ""operator"": ""Freeport Relay"",
+                            ""nodes"": {
+                                ""ceres"": {
+                                    ""label"": ""Ceres"",
+                                    ""place"": { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.deleted"" },
+                                    ""coverage"": [{ ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c04_concourse"" }]
+                                }
+                            },
+                            ""links"": []
+                        }
+                    }
+                }
+            }");
+
+            Assert.AreEqual("cast", TacSimWorkspaceQualityRollupModel.DetectPackDomain(castDoc, "cast/test.json"));
+            Assert.AreEqual("relay_network", TacSimWorkspaceQualityRollupModel.DetectPackDomain(relayDoc, "relays/luna_ceres.json"));
+
+            var files = new List<StagedContentFile>
+            {
+                new StagedContentFile { Id = "tacsim.cast.test", RepoPath = "cast/test.json", CurrentDoc = castDoc },
+                new StagedContentFile { Id = "tacsim.relay.test", RepoPath = "relays/luna_ceres.json", CurrentDoc = relayDoc },
+            };
+
+            var before = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, cat);
+            Assert.AreEqual(2, before.AuditedFiles);
+            Assert.AreEqual(2, before.BlockedFiles);
+            Assert.IsFalse(before.ReadyForRelease);
+
+            var heal = TacSimWorkspaceQualityRollupModel.HealStagedPacks(files, cat);
+            Assert.IsTrue(heal.Healed);
+            Assert.AreEqual(2, heal.HealedFilesCount);
+            Assert.IsTrue(heal.ReportAfter.ReadyForRelease);
+            Assert.AreEqual("A", heal.ReportAfter.OverallGrade);
+            Assert.AreEqual(0, heal.ReportAfter.TotalErrors);
+
+            var nextMap = new Dictionary<string, JsonNode>(System.StringComparer.Ordinal);
+            for (int i = 0; i < heal.HealedFiles.Count; i++)
+                nextMap[heal.HealedFiles[i].Id] = heal.HealedFiles[i].NextDoc;
+            var nextFiles = new List<StagedContentFile>(files.Count);
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                nextFiles.Add(new StagedContentFile
+                {
+                    Id = f.Id,
+                    RepoPath = f.RepoPath,
+                    CurrentDoc = nextMap.TryGetValue(f.Id, out var nd) ? nd : f.CurrentDoc,
+                });
+            }
+            Assert.IsFalse(TacSimWorkspaceQualityRollupModel.HealStagedPacks(nextFiles, cat).Healed);
+        }
     }
 }

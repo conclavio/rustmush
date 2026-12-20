@@ -1,10 +1,14 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { extractLorePools, extractNpcModels } from "./npc-editor";
 import { emptyCatalog } from "./store";
 import {
+  analyzeCastPackReleaseGate,
   analyzeCastTokenAndLoreBudget,
   auditCastPack,
+  healCastPackFull,
   healCastPackHygieneAndBudget,
   syncAllPackCommands,
 } from "./cast-pack-audit";
@@ -218,5 +222,100 @@ describe("cast-pack-audit", () => {
     expect(after.missingFallbackNpcIds).toHaveLength(0);
     expect(after.orphanPoolTags).toHaveLength(0);
     expect(after.danglingTagCount).toBe(0);
+  });
+
+  it("scores all 4 release-gate pillars, heals placement/profiles/lore/hygiene idempotently, and heals all 6 shipped cast packs", () => {
+    const cat = emptyCatalog();
+    cat.stations.push({
+      pack_id: "neighborhood.ceres_freeport",
+      version: 4,
+      latched_version: 4,
+      rooms: [
+        { id: "room.c04_concourse", name: "Concourse", zone: "public", tags: [], details: [] },
+        { id: "room.c05_registry", name: "Registry", zone: "public", tags: [], details: [] },
+      ],
+    });
+
+    const broken: JsonValue = {
+      manifest: { id: "tacsim.cast.unit_test", version: 1, kind: "campaign_seed" },
+      entries: {
+        "lore.empty": { kind: "lore", def: { tag: "", entries: [] } },
+        "npc.unnamed": {
+          kind: "npc",
+          def: {
+            name: "",
+            room_pack: "neighborhood.nonexistent",
+            room: "room.missing",
+            tier: "minor",
+            tags: ["dangling_tag"],
+            profile: { persona: "Hi", speech_style: "", interfaces: ["quest"], command_refs: [], fallback: [] },
+          },
+        },
+        "npc.clone_a": {
+          kind: "npc",
+          def: {
+            name: "Clone A",
+            room_pack: "neighborhood.ceres_freeport",
+            room: "room.c05_registry",
+            tier: "minor",
+            tags: [],
+            profile: {
+              persona: "Same exact corridor dockside dispatcher prose across both records.",
+              speech_style: "Crisp.",
+              interfaces: [],
+              command_refs: [],
+              fallback: ["Ready."],
+            },
+          },
+        },
+        "npc.clone_b": {
+          kind: "npc",
+          def: {
+            name: "Clone B",
+            room_pack: "neighborhood.ceres_freeport",
+            room: "room.c05_registry",
+            tier: "minor",
+            tags: [],
+            profile: {
+              persona: "Same exact corridor dockside dispatcher prose across both records.",
+              speech_style: "Crisp.",
+              interfaces: [],
+              command_refs: [],
+              fallback: ["Ready."],
+            },
+          },
+        },
+      },
+    };
+
+    const before = analyzeCastPackReleaseGate(broken, cat);
+    expect(before.readyForRelease).toBe(false);
+    expect(before.errorCount).toBeGreaterThanOrEqual(3);
+    expect(before.pillars).toHaveLength(4);
+    expect(before.autoFixableCount).toBeGreaterThan(0);
+
+    const healed = healCastPackFull(broken, cat);
+    expect(healed.changed).toBe(true);
+    expect(healed.placementRepaired).toBe(3);
+    expect(healed.profilesEnriched).toBe(3);
+    expect(healed.lorePoolsSeeded).toBe(1);
+    expect(healed.afterReadiness.readyForRelease).toBe(true);
+    expect(healed.afterReadiness.grade).toBe("A");
+    expect(healed.afterReadiness.errorCount).toBe(0);
+    expect(healed.afterReadiness.warningCount).toBe(0);
+    expect(healCastPackFull(healed.doc, cat).changed).toBe(false);
+
+    // Real shipped repository cast packs
+    const castDir = resolve(process.cwd(), "../crates/tacsim/content/cast");
+    const files = readdirSync(castDir).filter((f) => f.endsWith(".json")).sort();
+    expect(files.length).toBeGreaterThanOrEqual(6);
+    for (const file of files) {
+      const doc = JSON.parse(readFileSync(resolve(castDir, file), "utf8")) as JsonValue;
+      const res = healCastPackFull(doc, null);
+      expect(res.afterReadiness.readyForRelease, file).toBe(true);
+      expect(res.afterReadiness.grade, file).toBe("A");
+      expect(res.afterReadiness.errorCount, file).toBe(0);
+      expect(healCastPackFull(res.doc, null).changed, file).toBe(false);
+    }
   });
 });

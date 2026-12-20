@@ -1,6 +1,6 @@
 // Cross-Workspace Multi-Pack Content Quality Rollup & 1-Click Batch Studio Healer
-// (Content Studio PR 218 — Engine #100 Century Milestone).
-// Classifies staged workspace documents across 16 Content Studio domains, dispatches
+// (Content Studio PR 218/220/221 — 30-Domain Full Content Studio Coverage).
+// Classifies staged workspace documents across all 30 Content Studio domains, dispatches
 // each pack to its unified readiness scorecard and 1-click idempotent healer, and
 // produces a release-ready multi-pack scorecard + PR markdown summary.
 import type { JsonValue } from "../proto";
@@ -99,6 +99,15 @@ import {
   healCabTemplatesFull,
   healWorkshopTariffCompliance,
 } from "./workshop-cab-audit";
+import {
+  analyzeCastPackReleaseGate,
+  healCastPackFull,
+} from "./cast-pack-audit";
+import {
+  analyzeRelayCoverageReadiness,
+  extractRelayNetworkEntry,
+  healRelayNetworkPack,
+} from "./relay-coverage-audit";
 
 export type WorkspaceQualityGrade = "A" | "B" | "C" | "D" | "F";
 
@@ -114,6 +123,8 @@ export type WorkspaceQualityDomain =
   | "industry"
   | "hull_layup"
   | "charter"
+  | "cast"
+  | "relay_network"
   | "relay_service"
   | "proving_conduct"
   | "arena"
@@ -285,11 +296,19 @@ export function detectWorkspacePackDomain(
   if (
     kinds.has("crew_contract") ||
     kinds.has("passenger_contract") ||
+    kinds.has("crew_offer") ||
+    kinds.has("passenger") ||
     pathLower.includes("charters/") ||
     pathLower.includes("crew/") ||
     pathLower.includes("passengers/")
   ) {
     return "charter";
+  }
+  if (kinds.has("relay_network") || pathLower.includes("relays/luna")) {
+    return "relay_network";
+  }
+  if (kinds.has("npc") || kinds.has("lore") || pathLower.includes("cast/")) {
+    return "cast";
   }
   if (kinds.has("port") || kinds.has("route") || pathLower.includes("lane/")) {
     return "corridor";
@@ -838,6 +857,59 @@ function evaluateSingleWorkspaceFile(
         nextAction: r.nextPriorityAction,
       };
     }
+    case "cast": {
+      const r = analyzeCastPackReleaseGate(file.currentDoc, catalog);
+      return {
+        id: file.id,
+        repoPath: file.repoPath,
+        domain,
+        supported: true,
+        readinessScore: r.readinessScore,
+        grade: normalizeGrade(r.grade, r.readinessScore),
+        readyForRelease: r.readyForRelease,
+        errorCount: r.errorCount,
+        warningCount: r.warningCount,
+        autoFixableCount: r.autoFixableCount,
+        nextAction: r.nextPriorityAction,
+      };
+    }
+    case "relay_network": {
+      const found = extractRelayNetworkEntry(file.currentDoc);
+      if (!found) {
+        return {
+          id: file.id,
+          repoPath: file.repoPath,
+          domain,
+          supported: true,
+          readinessScore: 100,
+          grade: "A",
+          readyForRelease: true,
+          errorCount: 0,
+          warningCount: 0,
+          autoFixableCount: 0,
+          nextAction: "No relay_network entry found in document",
+        };
+      }
+      const r = analyzeRelayCoverageReadiness(found.def, catalog?.stations ?? []);
+      const autoFix = r.needsHealing
+        ? Math.max(1, r.audit.errorCount + r.audit.warningCount)
+        : 0;
+      return {
+        id: file.id,
+        repoPath: file.repoPath,
+        domain,
+        supported: true,
+        readinessScore: r.readinessScore,
+        grade: normalizeGrade(r.readinessGrade, r.readinessScore),
+        readyForRelease: r.audit.errorCount === 0 && r.readinessScore >= 75,
+        errorCount: r.audit.errorCount,
+        warningCount: r.audit.warningCount,
+        autoFixableCount: autoFix,
+        nextAction: r.needsHealing
+          ? "Repair relay host anchors, orphan refs, duplicates, and station coverage"
+          : "Relay network station coverage passed",
+      };
+    }
     default:
       return {
         id: file.id,
@@ -972,6 +1044,18 @@ function healSingleWorkspaceFile(
     case "cab_templates": {
       const r = healCabTemplatesFull(file.currentDoc, units);
       return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
+    }
+    case "cast": {
+      const r = healCastPackFull(file.currentDoc, catalog);
+      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
+    }
+    case "relay_network": {
+      const r = healRelayNetworkPack(file.currentDoc, catalog?.stations ?? []);
+      return {
+        doc: r.doc,
+        healed: r.result.healed && r.result.totalFixes > 0,
+        actionsCount: r.result.totalFixes,
+      };
     }
     default:
       return { doc: file.currentDoc, healed: false, actionsCount: 0 };

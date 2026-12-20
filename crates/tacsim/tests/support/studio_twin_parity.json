@@ -4311,5 +4311,65 @@
       "readyForReleaseAfter": true,
       "secondRunHealed": false
     }
+  },
+  "castReleaseGateAnd30DomainRollup": {
+    "gateBefore": {
+      "readinessScore": 33,
+      "grade": "F",
+      "readyForRelease": false,
+      "errorCount": 5,
+      "warningCount": 11,
+      "autoFixableCount": 15,
+      "pillarScores": [0, 60, 40, 40],
+      "nextPriorityAction": "Lore pool 'lore.blank_tag' has a blank tag."
+    },
+    "gateAfter": {
+      "changed": true,
+      "placementRepaired": 4,
+      "profilesEnriched": 3,
+      "lorePoolsSeeded": 1,
+      "hygieneActions": 9,
+      "totalActions": 17,
+      "readinessScoreAfter": 98,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "errorCountAfter": 0,
+      "warningCountAfter": 1,
+      "autoFixableCountAfter": 0,
+      "secondRunChanged": false
+    },
+    "rollupBefore": {
+      "totalFiles": 2,
+      "auditedFiles": 2,
+      "blockedFiles": 2,
+      "passingFiles": 0,
+      "totalErrors": 7,
+      "totalWarnings": 13,
+      "totalAutoFixable": 19,
+      "overallScore": 51,
+      "overallGrade": "D",
+      "readyForRelease": false,
+      "domains": [
+        "tacsim.cast.ceres_broken:cast:45",
+        "tacsim.relay.broken:relay_network:60"
+      ]
+    },
+    "rollupAfter": {
+      "healed": true,
+      "healedFilesCount": 2,
+      "totalActions": 19,
+      "scoreBefore": 51,
+      "scoreAfter": 99,
+      "gradeBefore": "D",
+      "gradeAfter": "A",
+      "blockedFilesAfter": 0,
+      "passingFilesAfter": 2,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 1,
+      "overallScoreAfter": 99,
+      "overallGradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunHealed": false
+    }
   }
 }

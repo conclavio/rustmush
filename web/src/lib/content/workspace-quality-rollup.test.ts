@@ -263,4 +263,36 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(rep.auditedFiles).toBe(13);
     expect(rep.unsupportedFiles).toBe(0);
   });
+
+  it("classifies, audits, and heals cast packs and relay networks across all 30 workspace domains", () => {
+    const root = resolve(process.cwd(), "../crates/tacsim/content");
+    const castAndRelay: Array<[string, string, string]> = [
+      ["tacsim.cast.aitken_highport", "cast/aitken_highport.json", "cast"],
+      ["tacsim.cast.ceres_freeport", "cast/ceres_freeport.json", "cast"],
+      ["tacsim.relay.luna_ceres", "relays/luna_ceres.json", "relay_network"],
+      ["tacsim.crew.ceres", "crew/ceres.json", "charter"],
+      ["tacsim.passengers.ceres", "passengers/ceres.json", "charter"],
+    ];
+    const inputs: WorkspaceQualityFileInput[] = castAndRelay.map(([id, rel, expectedDomain]) => {
+      const doc = JSON.parse(readFileSync(resolve(root, rel), "utf8")) as JsonValue;
+      expect(detectWorkspacePackDomain(doc, rel), rel).toBe(expectedDomain);
+      return { id, repoPath: rel, currentDoc: doc };
+    });
+    const before = analyzeWorkspaceQualityRollup(inputs, null);
+    expect(before.auditedFiles).toBe(5);
+    expect(before.unsupportedFiles).toBe(0);
+
+    const heal = healWorkspaceStagedPacks(inputs, null);
+    expect(heal.healed).toBe(true);
+    expect(heal.reportAfter.readyForRelease).toBe(true);
+    expect(heal.reportAfter.overallGrade).toBe("A");
+    expect(heal.reportAfter.totalErrors).toBe(0);
+
+    const updatedById = new Map(heal.healedFiles.map((f) => [f.id, f.nextDoc]));
+    const nextInputs = inputs.map((f) => ({
+      ...f,
+      currentDoc: updatedById.get(f.id) ?? f.currentDoc,
+    }));
+    expect(healWorkspaceStagedPacks(nextInputs, null).healed).toBe(false);
+  });
 });

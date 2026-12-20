@@ -129,8 +129,14 @@ namespace TacSim.UI
                 return "hull_layup";
             if (kinds.Contains("recipe") || pathLower.Contains("industry/recipes") || pathLower.Contains("relays/manufacture"))
                 return "industry";
-            if (kinds.Contains("crew_contract") || kinds.Contains("passenger_contract") || pathLower.Contains("charters/") || pathLower.Contains("crew/") || pathLower.Contains("passengers/"))
+            if (kinds.Contains("crew_contract") || kinds.Contains("passenger_contract") ||
+                kinds.Contains("crew_offer") || kinds.Contains("passenger") ||
+                pathLower.Contains("charters/") || pathLower.Contains("crew/") || pathLower.Contains("passengers/"))
                 return "charter";
+            if (kinds.Contains("relay_network") || pathLower.Contains("relays/luna"))
+                return "relay_network";
+            if (kinds.Contains("npc") || kinds.Contains("lore") || pathLower.Contains("cast/"))
+                return "cast";
             if (kinds.Contains("port") || kinds.Contains("route") || pathLower.Contains("lane/"))
                 return "corridor";
             if (kinds.Contains("weapon"))
@@ -594,6 +600,51 @@ namespace TacSim.UI
                         NextAction = r.NextPriorityAction,
                     };
                 }
+                case "cast":
+                {
+                    var r = TacSimCastPackAuditModel.AnalyzeReleaseGate(doc, catalog);
+                    return new StudioWorkspaceFileQualityRow
+                    {
+                        Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
+                        ReadinessScore = r.ReadinessScore,
+                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
+                        ReadyForRelease = r.ReadyForRelease,
+                        ErrorCount = r.ErrorCount,
+                        WarningCount = r.WarningCount,
+                        AutoFixableCount = r.AutoFixableCount,
+                        NextAction = r.NextPriorityAction,
+                    };
+                }
+                case "relay_network":
+                {
+                    var netDef = TacSimRelayCoverageAuditModel.ExtractNetworkDef(doc, out _);
+                    if (netDef == null)
+                    {
+                        return new StudioWorkspaceFileQualityRow
+                        {
+                            Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
+                            ReadinessScore = 100, Grade = "A", ReadyForRelease = true,
+                            ErrorCount = 0, WarningCount = 0, AutoFixableCount = 0,
+                            NextAction = "No relay_network entry found in document",
+                        };
+                    }
+                    var stations = catalog != null ? catalog.Stations : null;
+                    var r = TacSimRelayCoverageAuditModel.AnalyzeReadiness(netDef, stations);
+                    int autoFix = r.NeedsHealing ? Math.Max(1, r.Audit.ErrorCount + r.Audit.WarningCount) : 0;
+                    return new StudioWorkspaceFileQualityRow
+                    {
+                        Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
+                        ReadinessScore = r.ReadinessScore,
+                        Grade = NormalizeGrade(r.ReadinessGrade, r.ReadinessScore),
+                        ReadyForRelease = r.Audit.ErrorCount == 0 && r.ReadinessScore >= 75,
+                        ErrorCount = r.Audit.ErrorCount,
+                        WarningCount = r.Audit.WarningCount,
+                        AutoFixableCount = autoFix,
+                        NextAction = r.NeedsHealing
+                            ? "Repair relay host anchors, orphan refs, duplicates, and station coverage"
+                            : "Relay network station coverage passed",
+                    };
+                }
                 default:
                     return new StudioWorkspaceFileQualityRow
                     {
@@ -799,6 +850,21 @@ namespace TacSim.UI
                     actionsCount = r.TotalFixes;
                     healed = r.Changed && actionsCount > 0;
                     return r.Doc;
+                }
+                case "cast":
+                {
+                    var r = TacSimCastPackAuditModel.HealPackFull(doc, catalog);
+                    actionsCount = r.TotalActions;
+                    healed = r.Changed && actionsCount > 0;
+                    return r.Doc;
+                }
+                case "relay_network":
+                {
+                    var stations = catalog != null ? catalog.Stations : null;
+                    var next = TacSimRelayCoverageAuditModel.HealCoverage(doc, stations, out var r);
+                    actionsCount = r.TotalFixes;
+                    healed = r.Healed && actionsCount > 0;
+                    return next;
                 }
                 default:
                     return doc;
