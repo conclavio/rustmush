@@ -25927,6 +25927,63 @@ namespace TacSim.UI
             plan.Rules.Add(new PortLawRuleRow { Id = "polity_quarantine", Label = "Polity-Scoped Offenses & Departure Quarantine", ValueText = "64 rows/polity · binds only where proving polity holds de facto", Detail = "Proven offenses follow geography: wanted at Freeport Ceres is clean at Republic Stickney. Overdue polity fines quarantine the hull at that polity's ports only (never passengers or crew) until the debt is paid." });
             return plan;
         }
+
+        // ── Wave RK: Co-op Dray <-> Dray-P Refit Gate + Port Mill Batch Cadence & Own-Stock Propellant Floor ──
+
+        public static CoopDrayRefitGatePlan BuildCoopDrayRefitGateAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CoopDrayRefitGatePlan
+            {
+                StandardHoldTonnes = 100,
+                ProspectorHoldTonnes = 86,
+                ProspectorBayRigs = 2,
+                RefitPrerequisiteCount = 8,
+                PreservesIdentityAndVault = true,
+                CarriesExistingMagazines = true,
+                RefusesDamagedHull = true,
+                RefusesCoredHull = true,
+                ProvisionsBlockRefit = true,
+                Status = "coop_refit_gates_ready",
+                StatusLabel = "Dray 100 t <-> Dray-P 86 t / 2 Rigs · 8 Gates · No Provisions / Damage / Core",
+                AdvisoryNote = "Co-op yard re-dress converts a Dray (100 t hold) into a Dray-P (86 t bulk/ore hold + 2-rig bay) or back in place, keeping mark, vault, lease, and name. Eight checks run before writing: docked at Ceres desk, nothing in flight, hold empty except tank (provisions refuse), empty bay, coreless, no open bay order, and zero damage/crits. Existing space magazines carry over capped; new mounts start empty.",
+                CheckCoopCommand = "+coop",
+                CheckShipCommand = "+ship",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Gates.Add(new CoopRefitGateRow { Id = "in_place_redress", Label = "In-Place Re-Dress: Dray (100 t) <-> Dray-P (86 t + 2-Rig Bay)", Rule = "Refitting rebinds the hull in place at the Ceres Registry & Co-op desk, preserving hull Thing, registry mark, rooms, hold vault, lease, enrollment, and name." });
+            plan.Gates.Add(new CoopRefitGateRow { Id = "tank_only_empty_bay", Label = "Tank-Only Hold (No Provisions) & Empty Vehicle Bay", Rule = "Cargo hold must be completely empty except reaction mass tank (provisions refuse refit), and the vehicle bay must hold no leased or titled rig." });
+            plan.Gates.Add(new CoopRefitGateRow { Id = "sound_coreless_no_bay_order", Label = "Zero Damage, Coreless Hull & Magazine Carryover", Rule = "Refuses damaged hulls (bay must repair for fee first), hulls with a fitted governed core, or open bay work orders. Existing magazine rounds carry over up to the new cap, while newly added mounts start empty." });
+            return plan;
+        }
+
+        public static OwnStockMillCadencePlan BuildOwnStockMillCadenceAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new OwnStockMillCadencePlan
+            {
+                OreMillBatchTonnes = 20,
+                OreMillDailyCapTonnes = 40,
+                OreMillInputRatio = 5,
+                OreMillOutputRatio = 2,
+                OwnStockPropellantInputRatio = 5,
+                OwnStockPropellantOutputRatio = 4,
+                OwnStockPropellantFloorTonnes = 5000,
+                ExchangeMetalSeedTonnes = 4000,
+                OccatorWaterSeedTonnes = 9600,
+                MaxBatchesPerMillPerIcDay = 2,
+                UnsettledDrawDefersRestock = true,
+                MilledOutputHasLineageRoot = false,
+                Status = "own_stock_mill_ready",
+                StatusLabel = "Ore Mills 5:2 (40 t/IC-d Cap) · Own-Stock Fuel 5:4 (<5,000 t Floor)",
+                AdvisoryNote = "Port ore mills convert 5:2 in 20 t batches up to 40 t/IC-day (2 batches + 2 restocks: Exchange metal_ore -> metals against 4,000 t seed, Occator ice_ore -> volatiles against 9,600 t seed). Occator's own-stock refinery converts volatiles -> propellant at 5:4 only below its 5,000 t ask floor; unsettled Draw quotes defer restocks safely without loss, and milled stock is unrooted.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckDepthPropellantCommand = "+market/depth tacsim:propellant"
+            };
+            plan.Rules.Add(new OwnStockMillRuleRow { Id = "ore_mill_cadence", Label = "Exchange & Occator Ore Mill Throughput", RatioText = "5:2 ore-to-product · 20 t batch · 40 t/IC-day cap (2 batches)", Detail = "Freeport Exchange mills metal_ore into metals (replenishing its 4,000 t seed) and Occator mills ice_ore into volatiles (9,600 t seed) at 5:2, 20 t/batch, max 2 batches and 2 restocks per IC day." });
+            plan.Rules.Add(new OwnStockMillRuleRow { Id = "own_stock_propellant_floor", Label = "Occator Own-Stock Propellant Floor", RatioText = "5:4 volatiles-to-propellant · 5,000 t ask floor", Detail = "Occator refines water volatiles into propellant at 5:4 only when its standing propellant ask dips below 5,000 t, first shrinking the water ask before milling to replace burned fuel." });
+            plan.Rules.Add(new OwnStockMillRuleRow { Id = "restock_defer_lineage", Label = "Unsettled Draw Restock Wait & Unrooted Output", RatioText = "Open Draw defers restock · milled output unrooted", Detail = "While any Draw quote on the house pool remains unsettled, milled restocks wait without loss until settlement or expiry; milled product enters unrooted and moves by Draw/Deliver without minting." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -31696,5 +31753,63 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckSalvageCommand = "+salvage";
         public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class CoopRefitGateRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string Rule = string.Empty;
+    }
+
+    public sealed class CoopDrayRefitGatePlan
+    {
+        public int StandardHoldTonnes = 100;
+        public int ProspectorHoldTonnes = 86;
+        public int ProspectorBayRigs = 2;
+        public int RefitPrerequisiteCount = 8;
+        public bool PreservesIdentityAndVault = true;
+        public bool CarriesExistingMagazines = true;
+        public bool RefusesDamagedHull = true;
+        public bool RefusesCoredHull = true;
+        public bool ProvisionsBlockRefit = true;
+        public List<CoopRefitGateRow> Gates { get; } = new List<CoopRefitGateRow>();
+        public string Status = "coop_refit_gates_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckShipCommand = "+ship";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class OwnStockMillRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string RatioText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class OwnStockMillCadencePlan
+    {
+        public int OreMillBatchTonnes = 20;
+        public int OreMillDailyCapTonnes = 40;
+        public int OreMillInputRatio = 5;
+        public int OreMillOutputRatio = 2;
+        public int OwnStockPropellantInputRatio = 5;
+        public int OwnStockPropellantOutputRatio = 4;
+        public int OwnStockPropellantFloorTonnes = 5000;
+        public int ExchangeMetalSeedTonnes = 4000;
+        public int OccatorWaterSeedTonnes = 9600;
+        public int MaxBatchesPerMillPerIcDay = 2;
+        public bool UnsettledDrawDefersRestock = true;
+        public bool MilledOutputHasLineageRoot;
+        public List<OwnStockMillRuleRow> Rules { get; } = new List<OwnStockMillRuleRow>();
+        public string Status = "own_stock_mill_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckDepthPropellantCommand = "+market/depth tacsim:propellant";
     }
 }

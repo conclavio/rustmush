@@ -34180,3 +34180,147 @@ export function buildPortLawAndSecurityJurisdictionAdvisor(
     checkSurveyCommand: "+survey",
   };
 }
+
+// ── Wave RK: Co-op Dray <-> Dray-P Refit Gate + Port Mill Batch Cadence & Own-Stock Propellant Floor ──
+
+export interface CoopRefitGateRow {
+  id: string;
+  label: string;
+  rule: string;
+}
+
+export interface CoopDrayRefitGatePlan {
+  standardHoldTonnes: number;
+  prospectorHoldTonnes: number;
+  prospectorBayRigs: number;
+  refitPrerequisiteCount: number;
+  preservesIdentityAndVault: boolean;
+  carriesExistingMagazines: boolean;
+  refusesDamagedHull: boolean;
+  refusesCoredHull: boolean;
+  provisionsBlockRefit: boolean;
+  gates: CoopRefitGateRow[];
+  status: "coop_refit_gates_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkShipCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildCoopDrayRefitGateAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CoopDrayRefitGatePlan {
+  const gates: CoopRefitGateRow[] = [
+    {
+      id: "in_place_redress",
+      label: "In-Place Re-Dress: Dray (100 t) <-> Dray-P (86 t + 2-Rig Bay)",
+      rule: "Refitting rebinds the hull in place at the Ceres Registry & Co-op desk, preserving hull Thing, registry mark, rooms, hold vault, lease, enrollment, and name.",
+    },
+    {
+      id: "tank_only_empty_bay",
+      label: "Tank-Only Hold (No Provisions) & Empty Vehicle Bay",
+      rule: "Cargo hold must be completely empty except reaction mass tank (provisions refuse refit), and the vehicle bay must hold no leased or titled rig.",
+    },
+    {
+      id: "sound_coreless_no_bay_order",
+      label: "Zero Damage, Coreless Hull & Magazine Carryover",
+      rule: "Refuses damaged hulls (bay must repair for fee first), hulls with a fitted governed core, or open bay work orders. Existing magazine rounds carry over up to the new cap, while newly added mounts start empty.",
+    },
+  ];
+  return {
+    standardHoldTonnes: 100,
+    prospectorHoldTonnes: 86,
+    prospectorBayRigs: 2,
+    refitPrerequisiteCount: 8,
+    preservesIdentityAndVault: true,
+    carriesExistingMagazines: true,
+    refusesDamagedHull: true,
+    refusesCoredHull: true,
+    provisionsBlockRefit: true,
+    gates,
+    status: "coop_refit_gates_ready",
+    statusLabel: "Dray 100 t <-> Dray-P 86 t / 2 Rigs · 8 Gates · No Provisions / Damage / Core",
+    advisoryNote:
+      "Co-op yard re-dress converts a Dray (100 t hold) into a Dray-P (86 t bulk/ore hold + 2-rig bay) or back in place, keeping mark, vault, lease, and name. Eight checks run before writing: docked at Ceres desk, nothing in flight, hold empty except tank (provisions refuse), empty bay, coreless, no open bay order, and zero damage/crits. Existing space magazines carry over capped; new mounts start empty.",
+    checkCoopCommand: "+coop",
+    checkShipCommand: "+ship",
+    checkBayCommand: "+bay ship",
+  };
+}
+
+export interface OwnStockMillRuleRow {
+  id: string;
+  label: string;
+  ratioText: string;
+  detail: string;
+}
+
+export interface OwnStockMillCadencePlan {
+  oreMillBatchTonnes: number;
+  oreMillDailyCapTonnes: number;
+  oreMillInputRatio: number;
+  oreMillOutputRatio: number;
+  ownStockPropellantInputRatio: number;
+  ownStockPropellantOutputRatio: number;
+  ownStockPropellantFloorTonnes: number;
+  exchangeMetalSeedTonnes: number;
+  occatorWaterSeedTonnes: number;
+  maxBatchesPerMillPerIcDay: number;
+  unsettledDrawDefersRestock: boolean;
+  milledOutputHasLineageRoot: boolean;
+  rules: OwnStockMillRuleRow[];
+  status: "own_stock_mill_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkDepthPropellantCommand: string;
+}
+
+export function buildOwnStockMillCadenceAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): OwnStockMillCadencePlan {
+  const rules: OwnStockMillRuleRow[] = [
+    {
+      id: "ore_mill_cadence",
+      label: "Exchange & Occator Ore Mill Throughput",
+      ratioText: "5:2 ore-to-product · 20 t batch · 40 t/IC-day cap (2 batches)",
+      detail: "Freeport Exchange mills metal_ore into metals (replenishing its 4,000 t seed) and Occator mills ice_ore into volatiles (9,600 t seed) at 5:2, 20 t/batch, max 2 batches and 2 restocks per IC day.",
+    },
+    {
+      id: "own_stock_propellant_floor",
+      label: "Occator Own-Stock Propellant Floor",
+      ratioText: "5:4 volatiles-to-propellant · 5,000 t ask floor",
+      detail: "Occator refines water volatiles into propellant at 5:4 only when its standing propellant ask dips below 5,000 t, first shrinking the water ask before milling to replace burned fuel.",
+    },
+    {
+      id: "restock_defer_lineage",
+      label: "Unsettled Draw Restock Wait & Unrooted Output",
+      ratioText: "Open Draw defers restock · milled output unrooted",
+      detail: "While any Draw quote on the house pool remains unsettled, milled restocks wait without loss until settlement or expiry; milled product enters unrooted and moves by Draw/Deliver without minting.",
+    },
+  ];
+  return {
+    oreMillBatchTonnes: 20,
+    oreMillDailyCapTonnes: 40,
+    oreMillInputRatio: 5,
+    oreMillOutputRatio: 2,
+    ownStockPropellantInputRatio: 5,
+    ownStockPropellantOutputRatio: 4,
+    ownStockPropellantFloorTonnes: 5000,
+    exchangeMetalSeedTonnes: 4000,
+    occatorWaterSeedTonnes: 9600,
+    maxBatchesPerMillPerIcDay: 2,
+    unsettledDrawDefersRestock: true,
+    milledOutputHasLineageRoot: false,
+    rules,
+    status: "own_stock_mill_ready",
+    statusLabel: "Ore Mills 5:2 (40 t/IC-d Cap) · Own-Stock Fuel 5:4 (<5,000 t Floor)",
+    advisoryNote:
+      "Port ore mills convert 5:2 in 20 t batches up to 40 t/IC-day (2 batches + 2 restocks: Exchange metal_ore -> metals against 4,000 t seed, Occator ice_ore -> volatiles against 9,600 t seed). Occator's own-stock refinery converts volatiles -> propellant at 5:4 only below its 5,000 t ask floor; unsettled Draw quotes defer restocks safely without loss, and milled stock is unrooted.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkDepthPropellantCommand: "+market/depth tacsim:propellant",
+  };
+}
