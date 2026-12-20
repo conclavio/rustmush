@@ -328,5 +328,50 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void SemanticBreakingChangeClassifier_DetectsHazardsAndModalExportsChecklist()
+        {
+            var baseDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.unit_a"", ""version"": 2, ""requires"": [{ ""id"": ""tacsim.pack.cannon_105"", ""version"": 1 }] },
+                ""entries"": {
+                    ""tacsim.unit.a"": { ""kind"": ""unit"", ""def"": { ""armor"": 400 } },
+                    ""tacsim.unit.removed"": { ""kind"": ""unit"", ""def"": { ""armor"": 100 } }
+                }
+            }");
+            var nextDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.unit_a"", ""version"": 2, ""requires"": [] },
+                ""entries"": {
+                    ""tacsim.unit.a"": { ""kind"": ""unit"", ""def"": { ""armor"": 900 } }
+                }
+            }");
+
+            var go = new GameObject("TestModalBreakingAudit");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                modal.Workspace.StageEdit("tacsim.pack.unit_a", "units/unit_a.json", baseDoc, nextDoc, 2);
+
+                var rep = modal.RunWorkspaceBreakingChangeAudit();
+                Assert.IsNotNull(rep);
+                Assert.AreSame(rep, modal.LastBreakingChangeReport);
+                Assert.AreEqual("major", rep.SemverBump);
+                Assert.AreEqual("critical", rep.RiskTier);
+                Assert.AreEqual(2, rep.BreakingCount);
+                Assert.AreEqual(2, rep.CautionCount);
+                Assert.IsFalse(rep.SafeForFastMerge);
+
+                string md = modal.ExportWorkspaceMigrationMarkdown();
+                StringAssert.Contains("### Migration Risk & SemVer Assessment", md);
+                StringAssert.Contains("ENTRY_DELETED", md);
+                StringAssert.Contains("LATCHED_INPLACE_EDIT", md);
+                StringAssert.Contains("- [ ]", md);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
     }
 }

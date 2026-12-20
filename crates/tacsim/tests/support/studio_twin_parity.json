@@ -10340,5 +10340,179 @@
       }
     },
     "expectedRepair2Changed": false
+  },
+  "semanticBreakingChangeClassifier": {
+    "stagedFiles": [
+      {
+        "id": "tacsim.pack.line_tank",
+        "repoPath": "units/line_tank.json",
+        "latchedVersion": 2,
+        "preserveHistorical": false,
+        "baselineDoc": {
+          "manifest": {
+            "id": "tacsim.pack.line_tank",
+            "version": 2,
+            "requires": [
+              {
+                "id": "tacsim.pack.cannon_105",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.unit.line_tank": {
+              "kind": "unit",
+              "def": {
+                "label": "Line Tank",
+                "armor": 400
+              }
+            },
+            "tacsim.unit.obsolete": {
+              "kind": "unit",
+              "def": {
+                "label": "Obsolete"
+              }
+            }
+          }
+        },
+        "currentDoc": {
+          "manifest": {
+            "id": "tacsim.pack.line_tank",
+            "version": 2,
+            "requires": []
+          },
+          "entries": {
+            "tacsim.unit.line_tank": {
+              "kind": "unit",
+              "def": {
+                "label": "Line Tank",
+                "armor": 900
+              }
+            },
+            "tacsim.unit.variant_b": {
+              "kind": "unit",
+              "def": {
+                "label": "Variant B"
+              }
+            }
+          }
+        },
+        "signedDoc": null
+      },
+      {
+        "id": "tacsim.pack.new_corridor",
+        "repoPath": "lane/new_corridor.json",
+        "latchedVersion": null,
+        "preserveHistorical": false,
+        "baselineDoc": null,
+        "currentDoc": {
+          "manifest": {
+            "id": "tacsim.pack.new_corridor",
+            "version": 1,
+            "requires": []
+          },
+          "entries": {
+            "port.alpha": {
+              "kind": "port",
+              "def": {
+                "venue": "Alpha"
+              }
+            }
+          }
+        },
+        "signedDoc": null
+      }
+    ],
+    "expectedReport": {
+      "fileCount": 2,
+      "newFileCount": 1,
+      "semverBump": "major",
+      "riskTier": "critical",
+      "breakingCount": 2,
+      "cautionCount": 2,
+      "totalAddedEntries": 2,
+      "totalRemovedEntries": 1,
+      "totalModifiedEntries": 1,
+      "safetyScore": 36,
+      "grade": "F",
+      "safeForFastMerge": false,
+      "files": [
+        {
+          "fileId": "tacsim.pack.line_tank",
+          "repoPath": "crates/tacsim/content/units/line_tank.json",
+          "isNewFile": false,
+          "semverBump": "major",
+          "addedEntries": [
+            "tacsim.unit.variant_b"
+          ],
+          "removedEntries": [
+            "tacsim.unit.obsolete"
+          ],
+          "modifiedEntries": [
+            "tacsim.unit.line_tank"
+          ],
+          "breakingCount": 2,
+          "cautionCount": 2,
+          "semanticChangeCount": 4
+        },
+        {
+          "fileId": "tacsim.pack.new_corridor",
+          "repoPath": "crates/tacsim/content/lane/new_corridor.json",
+          "isNewFile": true,
+          "semverBump": "minor",
+          "addedEntries": [
+            "port.alpha"
+          ],
+          "removedEntries": [],
+          "modifiedEntries": [],
+          "breakingCount": 0,
+          "cautionCount": 0,
+          "semanticChangeCount": 1
+        }
+      ],
+      "hazards": [
+        {
+          "code": "ENTRY_DELETED",
+          "severity": "breaking",
+          "fileId": "tacsim.pack.line_tank",
+          "repoPath": "crates/tacsim/content/units/line_tank.json",
+          "path": "entries.tacsim.unit.obsolete",
+          "message": "Deleted entry 'tacsim.unit.obsolete' from 'crates/tacsim/content/units/line_tank.json'."
+        },
+        {
+          "code": "LATCHED_INPLACE_EDIT",
+          "severity": "breaking",
+          "fileId": "tacsim.pack.line_tank",
+          "repoPath": "crates/tacsim/content/units/line_tank.json",
+          "path": "manifest.version",
+          "message": "Latched pack 'tacsim.pack.line_tank' (v2) edited without bumping manifest.version above v2."
+        },
+        {
+          "code": "LARGE_NUMERIC_SWING",
+          "severity": "caution",
+          "fileId": "tacsim.pack.line_tank",
+          "repoPath": "crates/tacsim/content/units/line_tank.json",
+          "path": "entries.tacsim.unit.line_tank.def.armor",
+          "message": "Large numeric swing at 'entries.tacsim.unit.line_tank.def.armor' (400 -> 900, +125%)."
+        },
+        {
+          "code": "REQUIREMENT_REMOVED",
+          "severity": "caution",
+          "fileId": "tacsim.pack.line_tank",
+          "repoPath": "crates/tacsim/content/units/line_tank.json",
+          "path": "manifest.requires.tacsim.pack.cannon_105",
+          "message": "Dropped manifest requirement 'tacsim.pack.cannon_105' from 'crates/tacsim/content/units/line_tank.json'."
+        }
+      ],
+      "reviewerChecklist": [
+        "Verify digest-signing and schema checks passed for all staged files.",
+        "Confirm no quests, ports, stations, or Rust bindings reference deleted entries.",
+        "Bump manifest.version above latched version and preserve historical snapshot.",
+        "Confirm removed manifest.requires entries are no longer referenced in pack defs.",
+        "Sanity-check >=50% numeric balance swings for accidental typos."
+      ],
+      "summary": "Grade F (36%): SemVer major | Risk critical | 2 breaking, 2 caution across 2 file(s)"
+    },
+    "expectedMarkdown": "### Migration Risk & SemVer Assessment\n\n**Summary:** Grade F (36%): SemVer major | Risk critical | 2 breaking, 2 caution across 2 file(s)\n\n| File | SemVer | Entries (+/~/-) | Breaking | Caution |\n| --- | --- | --- | ---: | ---: |\n| `crates/tacsim/content/units/line_tank.json` | major | +1/~1/-1 | 2 | 2 |\n| `crates/tacsim/content/lane/new_corridor.json` | minor | +1/~0/-0 | 0 | 0 |\n\n#### Migration Hazards\n- **[breaking] ENTRY_DELETED** (`crates/tacsim/content/units/line_tank.json` :: `entries.tacsim.unit.obsolete`): Deleted entry 'tacsim.unit.obsolete' from 'crates/tacsim/content/units/line_tank.json'.\n- **[breaking] LATCHED_INPLACE_EDIT** (`crates/tacsim/content/units/line_tank.json` :: `manifest.version`): Latched pack 'tacsim.pack.line_tank' (v2) edited without bumping manifest.version above v2.\n- **[caution] LARGE_NUMERIC_SWING** (`crates/tacsim/content/units/line_tank.json` :: `entries.tacsim.unit.line_tank.def.armor`): Large numeric swing at 'entries.tacsim.unit.line_tank.def.armor' (400 -> 900, +125%).\n- **[caution] REQUIREMENT_REMOVED** (`crates/tacsim/content/units/line_tank.json` :: `manifest.requires.tacsim.pack.cannon_105`): Dropped manifest requirement 'tacsim.pack.cannon_105' from 'crates/tacsim/content/units/line_tank.json'.\n\n#### Reviewer Checklist\n- [ ] Verify digest-signing and schema checks passed for all staged files.\n- [ ] Confirm no quests, ports, stations, or Rust bindings reference deleted entries.\n- [ ] Bump manifest.version above latched version and preserve historical snapshot.\n- [ ] Confirm removed manifest.requires entries are no longer referenced in pack defs.\n- [ ] Sanity-check >=50% numeric balance swings for accidental typos."
   }
 }

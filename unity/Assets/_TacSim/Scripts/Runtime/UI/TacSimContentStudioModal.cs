@@ -936,6 +936,20 @@ namespace TacSim.UI
             return TacSimSemanticDiffModel.BuildPrMarkdownSummary(Workspace.GetAllFiles());
         }
 
+        public TacSimSemanticDiffModel.StudioWorkspaceBreakingChangeReport LastBreakingChangeReport { get; private set; }
+
+        public TacSimSemanticDiffModel.StudioWorkspaceBreakingChangeReport RunWorkspaceBreakingChangeAudit()
+        {
+            LastBreakingChangeReport = TacSimSemanticDiffModel.ClassifyWorkspaceBreakingChanges(Workspace.GetAllFiles());
+            return LastBreakingChangeReport;
+        }
+
+        public string ExportWorkspaceMigrationMarkdown()
+        {
+            var rep = RunWorkspaceBreakingChangeAudit();
+            return TacSimSemanticDiffModel.FormatWorkspaceMigrationMarkdown(rep);
+        }
+
         public List<StudioGlobalSearchHit> SearchCatalog(string query, string kindFilter = "all", int limit = 40)
         {
             return TacSimGlobalSearchModel.SearchCatalog(Catalog, query, kindFilter, limit);

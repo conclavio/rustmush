@@ -9297,6 +9297,50 @@ namespace TacSim.Tests
                 Assert.AreEqual(smgAExp.Str("summary", ""), smgRep1.AfterReport.Summary);
                 Assert.AreEqual(smgSec.Bool("expectedRepair2Changed", true), smgRep2.Changed);
             }
+
+            // Workspace Semantic Breaking-Change Classifier & Reviewer Checklist (engine #117)
+            {
+                var sbcSec = fx["semanticBreakingChangeClassifier"];
+                var sbcArr = sbcSec["stagedFiles"].AsArray();
+                var sbcFiles = new System.Collections.Generic.List<StagedContentFile>();
+                for (int sbcI = 0; sbcI < sbcArr.Count; sbcI++)
+                {
+                    var sf = sbcArr[sbcI];
+                    var baseNode = sf["baselineDoc"];
+                    var curNode = sf["currentDoc"];
+                    var sgnNode = sf["signedDoc"];
+                    sbcFiles.Add(new StagedContentFile
+                    {
+                        Id = sf.Str("id", ""),
+                        RepoPath = sf.Str("repoPath", ""),
+                        BaselinePrettyJson = baseNode != null && !baseNode.IsNull ? baseNode.ToPrettyJson() : string.Empty,
+                        CurrentDoc = curNode,
+                        SignedDoc = sgnNode != null && !sgnNode.IsNull ? sgnNode : null,
+                        LatchedVersion = sf["latchedVersion"] != null && !sf["latchedVersion"].IsNull ? (int?)sf.Int("latchedVersion", 0) : null,
+                        PreserveHistorical = sf.Bool("preserveHistorical", false),
+                    });
+                }
+                var sbcExp = sbcSec["expectedReport"];
+                var sbcRep = TacSimSemanticDiffModel.ClassifyWorkspaceBreakingChanges(sbcFiles);
+                Assert.AreEqual(sbcExp.Int("fileCount", -1), sbcRep.FileCount);
+                Assert.AreEqual(sbcExp.Int("newFileCount", -1), sbcRep.NewFileCount);
+                Assert.AreEqual(sbcExp.Str("semverBump", ""), sbcRep.SemverBump);
+                Assert.AreEqual(sbcExp.Str("riskTier", ""), sbcRep.RiskTier);
+                Assert.AreEqual(sbcExp.Int("breakingCount", -1), sbcRep.BreakingCount);
+                Assert.AreEqual(sbcExp.Int("cautionCount", -1), sbcRep.CautionCount);
+                Assert.AreEqual(sbcExp.Int("totalAddedEntries", -1), sbcRep.TotalAddedEntries);
+                Assert.AreEqual(sbcExp.Int("totalRemovedEntries", -1), sbcRep.TotalRemovedEntries);
+                Assert.AreEqual(sbcExp.Int("totalModifiedEntries", -1), sbcRep.TotalModifiedEntries);
+                Assert.AreEqual(sbcExp.Int("safetyScore", -1), sbcRep.SafetyScore);
+                Assert.AreEqual(sbcExp.Str("grade", ""), sbcRep.Grade);
+                Assert.AreEqual(sbcExp.Bool("safeForFastMerge", true), sbcRep.SafeForFastMerge);
+                Assert.AreEqual(sbcExp.Str("summary", ""), sbcRep.Summary);
+                var sbcExpChecklist = sbcExp["reviewerChecklist"].AsArray();
+                Assert.AreEqual(sbcExpChecklist.Count, sbcRep.ReviewerChecklist.Count);
+                for (int sbcCi = 0; sbcCi < sbcExpChecklist.Count; sbcCi++)
+                    Assert.AreEqual(sbcExpChecklist[sbcCi].AsString(""), sbcRep.ReviewerChecklist[sbcCi]);
+                Assert.AreEqual(sbcSec.Str("expectedMarkdown", ""), TacSimSemanticDiffModel.FormatWorkspaceMigrationMarkdown(sbcRep));
+            }
         }
     }
 }

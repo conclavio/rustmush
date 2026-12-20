@@ -28,7 +28,9 @@
   } from "$lib/content/workspace-pr";
   import {
     buildPrMarkdownSummary,
+    classifyWorkspaceBreakingChanges,
     computeSemanticDiff,
+    formatWorkspaceMigrationMarkdown,
     type SemanticDiffReport,
   } from "$lib/content/semantic-diff";
   import {
@@ -351,6 +353,9 @@
 
   const activeSemantic = $derived<SemanticDiffReport | null>(
     activeFile ? computeSemanticDiff(activeFile.baselineDoc, activeFile.currentDoc, 40) : null,
+  );
+  const breakingChangeAudit = $derived(
+    stagedFiles.length > 0 ? classifyWorkspaceBreakingChanges(stagedFiles) : null,
   );
 
   const releaseImpact = $derived(
@@ -840,6 +845,46 @@
   {/if}
   {#if localNotice}
     <div class="ws-banner ok">{localNotice}</div>
+  {/if}
+
+  {#if breakingChangeAudit}
+    <div class="batch-box" data-testid="workspace-breaking-change-audit">
+      <div class="ws-toolbar">
+        <strong>Migration Risk &amp; SemVer:</strong>
+        <span>{breakingChangeAudit.summary}</span>
+        <button
+          type="button"
+          data-testid="copy-reviewer-checklist-btn"
+          onclick={() =>
+            void copyTextToClipboard(
+              formatWorkspaceMigrationMarkdown(breakingChangeAudit),
+              "Copied Migration Risk & Reviewer Checklist Markdown to clipboard.",
+            )}
+        >
+          Copy Reviewer Checklist
+        </button>
+        <button
+          type="button"
+          data-testid="append-checklist-btn"
+          onclick={() => {
+            const md = formatWorkspaceMigrationMarkdown(breakingChangeAudit);
+            prBody = prBody ? `${prBody}\n\n${md}` : md;
+            localNotice = "Appended Migration Risk & Reviewer Checklist to PR description.";
+          }}
+        >
+          Append to PR Body
+        </button>
+      </div>
+      {#if breakingChangeAudit.hazards.length > 0}
+        <ul class="sem-hazard-list">
+          {#each breakingChangeAudit.hazards.slice(0, 5) as hz, idx (`${hz.code}-${hz.fileId}-${hz.path}-${idx}`)}
+            <li>
+              <strong>[{hz.severity}] {hz.code}</strong>: {hz.message}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
   {/if}
 
   {#if showReleaseDossier && releaseDossier}
@@ -2083,5 +2128,14 @@
   .rem-advisory {
     background: rgba(56, 189, 248, 0.12);
     color: #bae6fd;
+  }
+  .sem-hazard-list {
+    margin: 4px 0 0;
+    padding-left: 18px;
+    font-size: 11px;
+    color: #fbbf24;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
 </style>

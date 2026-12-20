@@ -349,6 +349,10 @@ import {
   rebalanceUnderwaterRecipes,
 } from "./supply-chain-graph";
 import {
+  classifyWorkspaceBreakingChanges,
+  formatWorkspaceMigrationMarkdown,
+} from "./semantic-diff";
+import {
   auditStationFloorplanGeometry,
   autoPackAndRepairStationGeometry,
   stampStationWingTemplate,
@@ -10376,6 +10380,14 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(smgRep1.alignedShafts).toBe(smgSec.expectedRepair1.alignedShafts);
       expect(smgRep1.afterReport).toEqual(smgSec.expectedRepair1.afterReport);
       expect(smgRep2.changed).toBe(smgSec.expectedRepair2Changed);
+    }
+
+    // Workspace Semantic Breaking-Change Classifier & Reviewer Checklist (engine #117)
+    {
+      const sbcSec = FIXTURE.semanticBreakingChangeClassifier;
+      const sbcRep = classifyWorkspaceBreakingChanges(sbcSec.stagedFiles);
+      expect(sbcRep).toEqual(sbcSec.expectedReport);
+      expect(formatWorkspaceMigrationMarkdown(sbcRep)).toBe(sbcSec.expectedMarkdown);
     }
   });
 });
