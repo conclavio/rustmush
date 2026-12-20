@@ -1014,6 +1014,15 @@ namespace TacSim.UI
         private Button _govCoreMindsBtn;
         public WorkshopLaborSchedulePlan LatestWorkshopLaborSchedule { get; private set; }
         public GovernedCoreDieChainPlan LatestGovernedCoreDieChain { get; private set; }
+        // Wave QB: Surface Raider Threat & Raid Director Advisor + Core Drill Richness & Survey Mast Energy Planner
+        private Button _raiderThreatChartBtn;
+        private Button _raiderThreatTvBtn;
+        private Button _raiderThreatSafeBtn;
+        private Button _drillEnergyTvBtn;
+        private Button _drillEnergySurveyBtn;
+        private Button _drillEnergyChartBtn;
+        public SurfaceRaiderThreatPlan LatestSurfaceRaiderThreat { get; private set; }
+        public CoreDrillAndMastEnergyPlan LatestCoreDrillMastEnergy { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2434,6 +2443,12 @@ namespace TacSim.UI
                 "gov_core_shop" => _govCoreShopBtn,
                 "gov_core_module" => _govCoreModuleBtn,
                 "gov_core_minds" => _govCoreMindsBtn,
+                "raider_threat_chart" => _raiderThreatChartBtn,
+                "raider_threat_tv" => _raiderThreatTvBtn,
+                "raider_threat_safe" => _raiderThreatSafeBtn,
+                "drill_energy_tv" => _drillEnergyTvBtn,
+                "drill_energy_survey" => _drillEnergySurveyBtn,
+                "drill_energy_chart" => _drillEnergyChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4073,6 +4088,14 @@ namespace TacSim.UI
             _govCoreShopBtn = null;
             _govCoreModuleBtn = null;
             _govCoreMindsBtn = null;
+            LatestSurfaceRaiderThreat = null;
+            LatestCoreDrillMastEnergy = null;
+            _raiderThreatChartBtn = null;
+            _raiderThreatTvBtn = null;
+            _raiderThreatSafeBtn = null;
+            _drillEnergyTvBtn = null;
+            _drillEnergySurveyBtn = null;
+            _drillEnergyChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9241,6 +9264,12 @@ namespace TacSim.UI
             _govCoreShopBtn = null;
             _govCoreModuleBtn = null;
             _govCoreMindsBtn = null;
+            _raiderThreatChartBtn = null;
+            _raiderThreatTvBtn = null;
+            _raiderThreatSafeBtn = null;
+            _drillEnergyTvBtn = null;
+            _drillEnergySurveyBtn = null;
+            _drillEnergyChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12699,6 +12728,37 @@ namespace TacSim.UI
                 SetRect(_govCoreModuleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _govCoreMindsBtn = CreateButton(gcdc.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gcdMindsCmd));
                 SetRect(_govCoreMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QB: Surface Raider Threat & Raid Director Advisor + Core Drill Richness & Survey Mast Energy Planner
+                LatestSurfaceRaiderThreat = TacSimEconomyParsers.BuildSurfaceRaiderThreatAdvisor(tradeForIndustry);
+                var srt = LatestSurfaceRaiderThreat;
+                var srtc = CreateCardRow(_industryOrderCardsRoot, "SurfaceRaiderThreatCard", srt.Status == "at_raided_site" ? new Color(0.36f, 0.14f, 0.14f, 0.96f) : (srt.Status == "safe_mining_site" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f)), 40f);
+                var srtl = CreateText(srtc.transform, $"[RAIDER INTEL: {srt.StatusLabel}] {srt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(srtl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string srtChartCmd = srt.CheckGroundChartCommand;
+                string srtTvCmd = srt.CheckTvCommand;
+                string srtSafeCmd = srt.PlanSafeSiteCommand;
+                _raiderThreatChartBtn = CreateButton(srtc.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srtChartCmd));
+                SetRect(_raiderThreatChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _raiderThreatTvBtn = CreateButton(srtc.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srtTvCmd));
+                SetRect(_raiderThreatTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _raiderThreatSafeBtn = CreateButton(srtc.transform, "SAFE SITE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(srtSafeCmd));
+                SetRect(_raiderThreatSafeBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCoreDrillMastEnergy = TacSimEconomyParsers.BuildCoreDrillAndMastEnergyPlanner(tradeForIndustry);
+                var cdm = LatestCoreDrillMastEnergy;
+                var cdmc = CreateCardRow(_industryOrderCardsRoot, "CoreDrillMastEnergyCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var cdml = CreateText(cdmc.transform, $"[DRILL ENERGY: {cdm.StatusLabel}] {cdm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cdml.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cdmTvCmd = cdm.CheckTvCommand;
+                string cdmSurvCmd = cdm.CheckSurveyCommand;
+                string cdmChartCmd = cdm.CheckGroundChartCommand;
+                _drillEnergyTvBtn = CreateButton(cdmc.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cdmTvCmd));
+                SetRect(_drillEnergyTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _drillEnergySurveyBtn = CreateButton(cdmc.transform, "SURVEYS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cdmSurvCmd));
+                SetRect(_drillEnergySurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _drillEnergyChartBtn = CreateButton(cdmc.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cdmChartCmd));
+                SetRect(_drillEnergyChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

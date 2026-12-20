@@ -206,10 +206,12 @@ import {
   buildPassengerBerthEconomicsAdvisor,
   buildCargoDensityCubeOutOptimizer,
   buildCoopDormancyAndReleaseGuard,
+  buildCoreDrillAndMastEnergyPlanner,
   buildGovernedCoreDieChainAdvisor,
   buildGroundMunitionsRefitAdvisor,
   buildHeavyRecoveryFleetAdvisor,
   buildPolityCustomsDutyAdvisor,
+  buildSurfaceRaiderThreatAdvisor,
   buildWorkshopLaborScheduleAdvisor,
   buildPortServicesAndReleaseFeeAdvisor,
   buildProcessMillFeedstockAdvisor,
@@ -5530,5 +5532,51 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cores.checkCoreCommand).toBe("+core");
     expect(cores.quoteModuleCommand).toBe("+works/quote module_command");
     expect(cores.checkMindsCommand).toBe("+minds");
+  });
+
+  it("Wave QB: flags surface raider fixtures & director triggers and plans core drill richness + survey mast battery budgets", () => {
+    // 1. Surface Raider Threat & Raid Director Trigger Advisor
+    const atAhuna = buildSurfaceRaiderThreatAdvisor({ venueId: "ahuna" });
+    expect(atAhuna.isAtRaidedSite).toBe(true);
+    expect(atAhuna.status).toBe("at_raided_site");
+    expect(atAhuna.activeSiteRaider?.organization).toBe("Skulk Syndicate");
+    expect(atAhuna.activeSiteRaider?.resolvePermille).toBe(400);
+    expect(atAhuna.directorFlightsTrigger).toBe(3);
+    expect(atAhuna.directorOreTriggerKg).toBe(1_000);
+    expect(atAhuna.directorCooldownIcHours).toBe(12);
+    expect(atAhuna.checkGroundChartCommand).toBe("+chart/ground");
+    expect(atAhuna.checkTvCommand).toBe("+tv");
+    expect(atAhuna.planSafeSiteCommand).toBe("+ship/plan kerwan");
+
+    const atKerwan = buildSurfaceRaiderThreatAdvisor({ venueId: "kerwan" });
+    expect(atKerwan.isAtSafeMiningSite).toBe(true);
+    expect(atKerwan.status).toBe("safe_mining_site");
+    expect(atKerwan.planSafeSiteCommand).toBe("+ship/plan juling");
+
+    // 2. Core Drill Richness & Survey Mast Energy Planner
+    const drill = buildCoreDrillAndMastEnergyPlanner({
+      venueId: "ceres",
+      bids: [
+        { listingId: 1, goodId: "metal_ore", unitPriceMinor: 7_000, quantity: 240 },
+        { listingId: 2, goodId: "strategic_ore", unitPriceMinor: 60_000, quantity: 12 },
+      ],
+    });
+    expect(drill.usableBatteryCu).toBe(95_000);
+    expect(drill.unloadRegainCu).toBe(8_300);
+    expect(drill.richnessRows).toHaveLength(3);
+    // Rich: 4 cycles * 2,000 = 8,000 cu <= 8,300 unload regain (+300 cu self-sustaining!)
+    expect(drill.richnessRows[0]!.cyclesPerFullHopper).toBe(4);
+    expect(drill.richnessRows[0]!.cuPerFullHopper).toBe(8_000);
+    expect(drill.richnessRows[0]!.netBatteryDeltaAfterUnloadCu).toBe(300);
+    expect(drill.richnessRows[0]!.selfSustainingOnUnload).toBe(true);
+    expect(drill.richnessRows[0]!.metalOreHourlyValueMinor).toBe(42_000); // 12*7k / 2.0h
+    // Lean: 12 cycles * 2,000 = 24,000 cu (-15,700 cu deficit)
+    expect(drill.richnessRows[2]!.cyclesPerFullHopper).toBe(12);
+    expect(drill.richnessRows[2]!.selfSustainingOnUnload).toBe(false);
+    expect(drill.bestOreSlug).toBe("strategic_ore");
+    expect(drill.bestOreRichHopperMinor).toBe(720_000);
+    expect(drill.checkTvCommand).toBe("+tv");
+    expect(drill.checkSurveyCommand).toBe("+survey");
+    expect(drill.checkGroundChartCommand).toBe("+chart/ground");
   });
 });

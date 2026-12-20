@@ -279,6 +279,7 @@
     buildCommoditySpreadMatrixAdvisor,
     buildCoopBuyoutForecast,
     buildCoopDormancyAndReleaseGuard,
+    buildCoreDrillAndMastEnergyPlanner,
     buildCoreUpgradePlanner,
     buildCrewPayrollBurnAdvisor,
     buildDebtSolvencyPlan,
@@ -332,6 +333,7 @@
     buildSpaceOrdnanceReadinessAdvisor,
     buildSupplyChainBottleneckAdvisor,
     buildSurfaceMiningSiteDirectoryAdvisor,
+    buildSurfaceRaiderThreatAdvisor,
     buildTreasuryLiquidityAdvisor,
     buildWorkshopLaborScheduleAdvisor,
     buildTriangleTradeLoopPlan,
@@ -2768,6 +2770,12 @@
   );
   const liveGovernedCoreDieChain = $derived(
     buildGovernedCoreDieChainAdvisor(app.tacsim.trade),
+  );
+  const liveSurfaceRaiderThreat = $derived(
+    buildSurfaceRaiderThreatAdvisor(app.tacsim.trade),
+  );
+  const liveCoreDrillMastEnergy = $derived(
+    buildCoreDrillAndMastEnergyPlanner(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13099,6 +13107,57 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveGovernedCoreDieChain.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Raider Threat &amp; Raid Director Trigger</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceRaiderThreat.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceRaiderThreat.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceRaiderThreat.planSafeSiteCommand)}>
+                      Plan Safe Site
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface raider threat and raid director trigger advisor">
+                  <div class="order-card-head">
+                    <strong>Surface Raider Intel</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveSurfaceRaiderThreat.status === "at_raided_site" ? "danger" : liveSurfaceRaiderThreat.status === "safe_mining_site" ? "ok" : "warn"}
+                    >
+                      {liveSurfaceRaiderThreat.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceRaiderThreat.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Core Drill Richness &amp; Survey Mast Energy Planner</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreDrillMastEnergy.checkTvCommand)}>
+                      Rig Battery
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCoreDrillMastEnergy.checkSurveyCommand)}>
+                      Surveys
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreDrillMastEnergy.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="core drill richness and survey mast energy planner">
+                  <div class="order-card-head">
+                    <strong>Drill &amp; Mast Energy</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCoreDrillMastEnergy.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCoreDrillMastEnergy.advisoryNote}</p>
                 </div>
               </section>
             {/if}

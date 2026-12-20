@@ -26857,3 +26857,266 @@ export function buildGovernedCoreDieChainAdvisor(
     checkMindsCommand: "+minds",
   };
 }
+
+// ── Wave QB: Surface Raider Threat & Raid Director Advisor + Core Drill Richness & Survey Mast Energy Planner ──
+
+interface SurfaceRaiderFixtureSpec {
+  id: string;
+  siteWord: "ahuna" | "urvara";
+  siteName: string;
+  organization: string;
+  leader: string;
+  resolvePermille: number;
+  carrierName: string;
+  armedHullCount: number;
+  armedHullClass: string;
+  presenceFlightsTrigger: number;
+  oreTriggerKg: number;
+  cooldownIcHours: number;
+}
+
+/** Shipped surface raider fixtures verbatim from `crates/tacsim/content/field/raiders.json`. */
+const WAVE_QB_RAIDER_FIXTURES: readonly SurfaceRaiderFixtureSpec[] = [
+  {
+    id: "tacsim.raider.ahuna_skulks",
+    siteWord: "ahuna",
+    siteName: "Ahuna Flank",
+    organization: "Skulk Syndicate",
+    leader: "Varga Teodor",
+    resolvePermille: 400,
+    carrierName: "Skulk Barge",
+    armedHullCount: 2,
+    armedHullClass: "line_tank",
+    presenceFlightsTrigger: 3,
+    oreTriggerKg: 1_000,
+    cooldownIcHours: 12,
+  },
+  {
+    id: "tacsim.raider.urvara_reavers",
+    siteWord: "urvara",
+    siteName: "Urvara Reach",
+    organization: "Reach Reavers",
+    leader: "Oda Marrin",
+    resolvePermille: 750,
+    carrierName: "Reach Barge",
+    armedHullCount: 2,
+    armedHullClass: "line_tank",
+    presenceFlightsTrigger: 3,
+    oreTriggerKg: 1_000,
+    cooldownIcHours: 12,
+  },
+];
+
+const WAVE_QB_SAFE_UNRAIDED_SITES = new Set(["commons", "rheasilvia", "kerwan", "juling", "occator"]);
+
+export interface SurfaceRaiderSiteRow {
+  id: string;
+  siteWord: "ahuna" | "urvara";
+  siteName: string;
+  organization: string;
+  leader: string;
+  resolvePermille: number;
+  carrierName: string;
+  armedHullCount: number;
+  armedHullClass: string;
+  presenceFlightsTrigger: number;
+  oreTriggerKg: number;
+  cooldownIcHours: number;
+  isCurrentSite: boolean;
+}
+
+export interface SurfaceRaiderThreatPlan {
+  localPortId: string;
+  isAtRaidedSite: boolean;
+  isAtSafeMiningSite: boolean;
+  activeSiteRaider: SurfaceRaiderSiteRow | null;
+  raiderRows: SurfaceRaiderSiteRow[];
+  safeUnraidedSiteCount: number;
+  directorFlightsTrigger: number;
+  directorOreTriggerKg: number;
+  directorCooldownIcHours: number;
+  status: "at_raided_site" | "safe_mining_site" | "in_port_advisory";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkTvCommand: string;
+  planSafeSiteCommand: string;
+}
+
+export function buildSurfaceRaiderThreatAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): SurfaceRaiderThreatPlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const raiderRows: SurfaceRaiderSiteRow[] = WAVE_QB_RAIDER_FIXTURES.map((r) => ({
+    ...r,
+    isCurrentSite: localPortId === r.siteWord,
+  }));
+
+  const activeSiteRaider = raiderRows.find((r) => r.isCurrentSite) ?? null;
+  const isAtRaidedSite = activeSiteRaider !== null;
+  const isAtSafeMiningSite = WAVE_QB_SAFE_UNRAIDED_SITES.has(localPortId);
+
+  let status: SurfaceRaiderThreatPlan["status"] = "in_port_advisory";
+  let statusLabel = "2 Raided Sites · 5 Safe";
+  let advisoryNote = "Authored surface raiders sit at Ahuna Flank (Skulk Syndicate, 400‰ resolve, 2x line_tank) & Urvara Reach (Reach Reavers, 750‰ resolve, 2x line_tank). Raid Director triggers at >=3 flights out + >=1t ore (12h cooldown). Kerwan, Juling, Occator, Commons & Rheasilvia are unraided.";
+
+  if (activeSiteRaider) {
+    status = "at_raided_site";
+    statusLabel = `Raided Site (${activeSiteRaider.organization} · ${activeSiteRaider.resolvePermille}‰)`;
+    const resolveNote =
+      activeSiteRaider.resolvePermille <= 500
+        ? "breaks/yields early under fire (36t Wrecker can salvage surrendered 29.9t Line Tanks)"
+        : "high resolve — fights nearly to destruction; bring escort firepower";
+    advisoryNote = `${activeSiteRaider.siteName} hosts ${activeSiteRaider.organization} (${activeSiteRaider.leader}, 2x line_tank off ${activeSiteRaider.carrierName}, ${activeSiteRaider.resolvePermille}‰ resolve — ${resolveNote}). Director triggers at >=${activeSiteRaider.presenceFlightsTrigger} flights + >=1t ore (12h cooldown).`;
+  } else if (isAtSafeMiningSite) {
+    status = "safe_mining_site";
+    statusLabel = "Unraided Site (0 Raider Fixtures)";
+    advisoryNote = `No authored surface raider fixtures at this site (5 safe sites: Commons, Rheasilvia, Kerwan, Juling, Occator). Only Ahuna Flank (Skulks 400‰) & Urvara Reach (Reavers 750‰) carry raid director triggers.`;
+  }
+
+  return {
+    localPortId,
+    isAtRaidedSite,
+    isAtSafeMiningSite,
+    activeSiteRaider,
+    raiderRows,
+    safeUnraidedSiteCount: WAVE_QB_SAFE_UNRAIDED_SITES.size,
+    directorFlightsTrigger: 3,
+    directorOreTriggerKg: 1_000,
+    directorCooldownIcHours: 12,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    planSafeSiteCommand: localPortId === "kerwan" ? "+ship/plan juling" : "+ship/plan kerwan",
+  };
+}
+
+/** Additional Wave QB mining tool constants (reusing RIG_BATTERY_*, RIG_DRIVE_REGOLITH_CU_PER_KM above). */
+const RIG_UMBILICAL_UNLOAD_REGAIN_CU = 8_300; // 50,000 cu/hr * 600s unload
+const RIG_HOPPER_CAP_TONNES = 12;
+const DRILL_CYCLE_MIN = 30;
+const DRILL_CYCLE_CU = 2_000;
+const MAST_WIDE_SCAN_CU = 1_000;
+const MAST_WIDE_SCAN_RADIUS = 48;
+const MAST_SOUNDING_CU = 2_000;
+const MAST_SOUNDING_RADIUS = 16;
+const MAST_QUIET_SOUNDING_RADIUS = 8;
+
+export interface DrillRichnessTierRow {
+  richness: "rich" | "fair" | "lean";
+  label: string;
+  tonnesPerCycle: number;
+  cuPerTonne: number;
+  cyclesPerFullHopper: number;
+  hoursPerFullHopperTenths: number; // e.g. 20 = 2.0h
+  cuPerFullHopper: number;
+  netBatteryDeltaAfterUnloadCu: number;
+  selfSustainingOnUnload: boolean;
+  metalOreHourlyValueMinor: number;
+}
+
+export interface CoreDrillAndMastEnergyPlan {
+  batteryCapacityCu: number;
+  usableBatteryCu: number;
+  unloadRegainCu: number;
+  driveRegolithCuPerKm: number;
+  wideScanCu: number;
+  wideScanRadiusCells: number;
+  soundingCu: number;
+  soundingRadiusCells: number;
+  quietSoundingRadiusCells: number;
+  metalOreBidMinor: number;
+  bestOreSlug: string;
+  bestOreBidMinor: number;
+  bestOreRichHopperMinor: number;
+  richnessRows: DrillRichnessTierRow[];
+  status: "rich_self_sustaining";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkSurveyCommand: string;
+  checkGroundChartCommand: string;
+}
+
+export function buildCoreDrillAndMastEnergyPlanner(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): CoreDrillAndMastEnergyPlan {
+  const resolveOreBid = (slug: string, fallback: number): number => {
+    let best: number | null = null;
+    for (const b of trade?.bids ?? []) {
+      if (b.unitPriceMinor <= 0 || b.quantity <= 0) continue;
+      const s = (b.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+      if (s === slug && (best === null || b.unitPriceMinor > best)) best = b.unitPriceMinor;
+    }
+    return best ?? fallback;
+  };
+
+  const metalBid = resolveOreBid("metal_ore", 7_000);
+  const iceBid = resolveOreBid("ice_ore", 3_500);
+  const carbonBid = resolveOreBid("carbon_ore", 5_000);
+  const stratBid = resolveOreBid("strategic_ore", 60_000);
+
+  const oreCandidates: Array<{ slug: string; bid: number }> = [
+    { slug: "strategic_ore", bid: stratBid },
+    { slug: "metal_ore", bid: metalBid },
+    { slug: "carbon_ore", bid: carbonBid },
+    { slug: "ice_ore", bid: iceBid },
+  ];
+  oreCandidates.sort((a, b) => b.bid - a.bid);
+  const bestOre = oreCandidates[0]!;
+  const bestOreRichHopperMinor = bestOre.bid * RIG_HOPPER_CAP_TONNES;
+
+  const tiers: Array<{ richness: "rich" | "fair" | "lean"; label: string; tPerCycle: number }> = [
+    { richness: "rich", label: "Rich Pocket (3t/30m)", tPerCycle: 3 },
+    { richness: "fair", label: "Fair Pocket (2t/30m)", tPerCycle: 2 },
+    { richness: "lean", label: "Lean Pocket (1t/30m)", tPerCycle: 1 },
+  ];
+
+  const richnessRows: DrillRichnessTierRow[] = tiers.map((t) => {
+    const cycles = Math.ceil(RIG_HOPPER_CAP_TONNES / t.tPerCycle);
+    const hoursTenths = Math.round((cycles * DRILL_CYCLE_MIN * 10) / 60); // 4*30=120m -> 20 (2.0h)
+    const cuFull = cycles * DRILL_CYCLE_CU;
+    const netDelta = RIG_UMBILICAL_UNLOAD_REGAIN_CU - cuFull;
+    const metalHourly = Math.round((RIG_HOPPER_CAP_TONNES * metalBid * 10) / hoursTenths);
+    return {
+      richness: t.richness,
+      label: t.label,
+      tonnesPerCycle: t.tPerCycle,
+      cuPerTonne: Math.round(DRILL_CYCLE_CU / t.tPerCycle),
+      cyclesPerFullHopper: cycles,
+      hoursPerFullHopperTenths: hoursTenths,
+      cuPerFullHopper: cuFull,
+      netBatteryDeltaAfterUnloadCu: netDelta,
+      selfSustainingOnUnload: netDelta >= 0,
+      metalOreHourlyValueMinor: metalHourly,
+    };
+  });
+
+  const richRow = richnessRows[0]!;
+  const leanRow = richnessRows[2]!;
+
+  return {
+    batteryCapacityCu: RIG_BATTERY_CAPACITY_CU,
+    usableBatteryCu: RIG_BATTERY_USABLE_CU,
+    unloadRegainCu: RIG_UMBILICAL_UNLOAD_REGAIN_CU,
+    driveRegolithCuPerKm: RIG_DRIVE_REGOLITH_CU_PER_KM,
+    wideScanCu: MAST_WIDE_SCAN_CU,
+    wideScanRadiusCells: MAST_WIDE_SCAN_RADIUS,
+    soundingCu: MAST_SOUNDING_CU,
+    soundingRadiusCells: MAST_SOUNDING_RADIUS,
+    quietSoundingRadiusCells: MAST_QUIET_SOUNDING_RADIUS,
+    metalOreBidMinor: metalBid,
+    bestOreSlug: bestOre.slug,
+    bestOreBidMinor: bestOre.bid,
+    bestOreRichHopperMinor,
+    richnessRows,
+    status: "rich_self_sustaining",
+    statusLabel: `Rich 2.0h / 8k cu (Self-Sustaining)`,
+    advisoryNote: `Rich pockets (3t/30m) fill a 12t hopper in ${richRow.cyclesPerFullHopper} cycles (${richRow.cuPerFullHopper} cu) — 100% recharged during a single 10m unload (+${RIG_UMBILICAL_UNLOAD_REGAIN_CU} cu) vs Lean (${leanRow.cyclesPerFullHopper} cycles, ${leanRow.cuPerFullHopper} cu, 3x slower). Mast: Scan 1k cu/48 cells, Sound 2k cu/16 cells (8 quiet). Best 12t hopper (${bestOre.slug}): ${formatMinorCreditsCompact(bestOreRichHopperMinor)}.`,
+    checkTvCommand: "+tv",
+    checkSurveyCommand: "+survey",
+    checkGroundChartCommand: "+chart/ground",
+  };
+}
