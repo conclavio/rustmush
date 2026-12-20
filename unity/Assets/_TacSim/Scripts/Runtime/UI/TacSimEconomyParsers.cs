@@ -20379,6 +20379,243 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave PT: Surface Mining Site Directory & Bonded Paper Planner + Hull Resale Admission Checklist ──
+
+        private readonly struct SurfaceSiteSpec
+        {
+            public readonly string PortWord;
+            public readonly string Name;
+            public readonly string TenureTier;
+            public readonly long StakeMinor;
+            public readonly long BondMinor;
+            public readonly int WorkFloorTonnes;
+            public readonly int PreWorkedPct;
+            public readonly string PaperContract;
+            public readonly string Note;
+
+            public SurfaceSiteSpec(
+                string portWord, string name, string tenureTier, long stakeMinor, long bondMinor,
+                int workFloorTonnes, int preWorkedPct, string paperContract, string note)
+            {
+                PortWord = portWord;
+                Name = name;
+                TenureTier = tenureTier;
+                StakeMinor = stakeMinor;
+                BondMinor = bondMinor;
+                WorkFloorTonnes = workFloorTonnes;
+                PreWorkedPct = preWorkedPct;
+                PaperContract = paperContract;
+                Note = note;
+            }
+        }
+
+        private const long ProspectingLicenseFeeMinor = 250000L;
+
+        private static readonly SurfaceSiteSpec[] WavePTSurfaceSites =
+        {
+            new SurfaceSiteSpec("commons", "Freeport Commons", "commons", 0L, 0L, 0, 40, string.Empty, "Blocks A-D 40% pre-worked; free starter commons."),
+            new SurfaceSiteSpec("rheasilvia", "Rheasilvia Commons", "commons", 0L, 0L, 0, 0, string.Empty, "Fresh unworked commons; zero stake required."),
+            new SurfaceSiteSpec("kerwan", "Kerwan Floor", "open_claim", 200000L, 0L, 50, 0, string.Empty, "Open Registry blocks (2,000cr stake, 50t work floor)."),
+            new SurfaceSiteSpec("ahuna", "Ahuna Flank", "open_claim", 200000L, 0L, 50, 0, string.Empty, "Open Registry blocks (2,000cr stake, 50t work floor)."),
+            new SurfaceSiteSpec("juling", "Juling Shadow", "open_claim", 200000L, 0L, 50, 0, string.Empty, "Open Registry blocks (2,000cr stake, 50t work floor)."),
+            new SurfaceSiteSpec("urvara", "Urvara Reach", "open_claim", 200000L, 0L, 50, 0, string.Empty, "Open Registry blocks (2,000cr stake, 50t work floor)."),
+            new SurfaceSiteSpec("occator", "Occator Rim", "bonded_paper", 200000L, 500000L, 100, 0, "occator_outer", "Bonded Syndicate blocks (5,000cr bond + 2,000cr stake, 100t work floor, higher prospectivity).")
+        };
+
+        public static SurfaceMiningSiteDirectoryPlan BuildSurfaceMiningSiteDirectoryAdvisor(
+            TacSimTradeAndShipState trade,
+            string licenseState = null)
+        {
+            long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            var lic = ParseWavePpLicenseState(licenseState);
+
+            var plan = new SurfaceMiningSiteDirectoryPlan
+            {
+                CashMinor = cashMinor,
+                LicenseValid = lic.Valid
+            };
+
+            int affordableCount = 0;
+            SurfaceMiningSiteRow occatorRow = null;
+            SurfaceMiningSiteRow ahunaRow = null;
+            SurfaceMiningSiteRow rheasilviaRow = null;
+
+            for (int i = 0; i < WavePTSurfaceSites.Length; i++)
+            {
+                var spec = WavePTSurfaceSites[i];
+                long upfront = spec.StakeMinor + spec.BondMinor;
+                long totalWithLic = lic.Valid == true ? upfront : upfront + ProspectingLicenseFeeMinor;
+                bool affordable = cashMinor >= upfront;
+                if (affordable) affordableCount++;
+                bool isCurrent = string.Equals(localPortId, spec.PortWord, StringComparison.OrdinalIgnoreCase);
+                string tierLbl = spec.TenureTier == "bonded_paper"
+                    ? "Bonded Paper (7k cr)"
+                    : (spec.TenureTier == "open_claim" ? "Open Claim (2k cr)" : "Free Commons");
+
+                var row = new SurfaceMiningSiteRow
+                {
+                    PortWord = spec.PortWord,
+                    Name = spec.Name,
+                    TenureTier = spec.TenureTier,
+                    TierLabel = tierLbl,
+                    StakeMinor = spec.StakeMinor,
+                    BondMinor = spec.BondMinor,
+                    UpfrontMinor = upfront,
+                    TotalWithLicenseMinor = totalWithLic,
+                    WorkFloorTonnes = spec.WorkFloorTonnes,
+                    PreWorkedPct = spec.PreWorkedPct,
+                    PaperContract = spec.PaperContract,
+                    AffordableNow = affordable,
+                    IsCurrentSite = isCurrent,
+                    PlanCommand = isCurrent ? string.Empty : $"+ship/plan {spec.PortWord}",
+                    Note = spec.Note
+                };
+                plan.Rows.Add(row);
+                if (spec.PortWord == "occator") occatorRow = row;
+                else if (spec.PortWord == "ahuna") ahunaRow = row;
+                else if (spec.PortWord == "rheasilvia") rheasilviaRow = row;
+            }
+
+            plan.AffordableCount = affordableCount;
+            var rec = rheasilviaRow ?? (plan.Rows.Count > 0 ? plan.Rows[0] : null);
+            plan.Status = "commons_starter";
+            plan.StatusLabel = "Commons Tier (0cr Stake)";
+            plan.AdvisoryNote = "Start at Rheasilvia Commons (fresh) or Freeport Commons (A-D 40% worked) with 0cr stake; save 2,000cr for open Registry claims or 7,000cr for Occator Rim bonded blocks.";
+
+            if (lic.Valid != false && occatorRow != null && cashMinor >= occatorRow.UpfrontMinor)
+            {
+                rec = occatorRow;
+                plan.Status = "bonded_tier_ready";
+                plan.StatusLabel = "Bonded Occator Ready (7/7 Sites)";
+                plan.AdvisoryNote = $"Bankroll ({FormatMinorCreditsCompact(cashMinor)}) covers Occator Rim bonded papered blocks (5,000cr occator_outer bond + 2,000cr stake, 100t work floor, higher prospectivity) plus all 4 open 50t sites and 2 free commons.";
+            }
+            else if (lic.Valid != false && ahunaRow != null && cashMinor >= ahunaRow.UpfrontMinor)
+            {
+                rec = ahunaRow;
+                plan.Status = "open_claim_ready";
+                plan.StatusLabel = $"Open Claims Ready ({affordableCount}/7 Sites)";
+                plan.AdvisoryNote = $"Bankroll ({FormatMinorCreditsCompact(cashMinor)}) covers 2,000cr Registry claims at Ahuna Flank, Kerwan Floor, Juling Shadow, or Urvara Reach (50t work floor); need {FormatMinorCreditsCompact(Math.Max(0L, 700000L - cashMinor))} more for Occator Rim bonded blocks.";
+            }
+
+            plan.RecommendedSite = rec;
+            plan.RecommendedPlanCommand = rec != null ? rec.PlanCommand : string.Empty;
+            return plan;
+        }
+
+        public static HullResaleReadinessPlan BuildHullResaleReadinessAdvisor(
+            TacSimTradeAndShipState trade,
+            ParsedBayReport bayReport = null,
+            ParsedCoopStatement coopStatement = null)
+        {
+            string hullId = (!string.IsNullOrWhiteSpace(trade?.ShipHullId)
+                ? trade.ShipHullId
+                : (bayReport?.HullRef ?? string.Empty)).Trim();
+            bool isCharterLocked = coopStatement != null &&
+                                   coopStatement.HasStatement &&
+                                   string.Equals(coopStatement.CharterStatus, "in_force", StringComparison.OrdinalIgnoreCase);
+            bool inWorkshopBay = bayReport != null && bayReport.HasReport && bayReport.InWorkshop;
+
+            int nonConsumableUnits = 0;
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && s != "propellant" && s != "provisions" && q > 0)
+                        nonConsumableUnits += q;
+                }
+            }
+
+            int fuelTonnes = trade != null ? Math.Max(0, trade.TankTonnes) : 0;
+            int provDays = trade != null ? Math.Max(0, trade.StoresCrewDays) : 0;
+            long ResolveConsumableAsk(string slug, long fallbackMinor)
+            {
+                long? best = null;
+                if (trade?.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                        string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                        if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                        if (s == slug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
+                    }
+                }
+                return best ?? fallbackMinor;
+            }
+            long fuelAsk = ResolveConsumableAsk("propellant", 4000L);
+            long provAsk = ResolveConsumableAsk("provisions", 1000L);
+            long forfeitMinor = fuelTonnes * fuelAsk + provDays * provAsk;
+
+            var plan = new HullResaleReadinessPlan
+            {
+                HullId = hullId,
+                IsCharterLocked = isCharterLocked,
+                InWorkshopBay = inWorkshopBay,
+                NonConsumableCargoUnits = nonConsumableUnits,
+                FuelTonnesAboard = fuelTonnes,
+                ProvisionsDaysAboard = provDays,
+                FuelAndStoresForfeitMinor = forfeitMinor
+            };
+
+            plan.Gates.Add(new HullResaleGateRow
+            {
+                GateId = "title_unencumbered",
+                Label = "Private Title (No Co-op Charter)",
+                Passed = !isCharterLocked,
+                Detail = isCharterLocked
+                    ? "Chartered Co-op Dray is owned by the Trust — complete +coop/buyout before listing."
+                    : "No active Co-op charter lock detected."
+            });
+            plan.Gates.Add(new HullResaleGateRow
+            {
+                GateId = "empty_hold",
+                Label = "Empty Non-Consumable Hold",
+                Passed = nonConsumableUnits == 0,
+                Detail = nonConsumableUnits > 0
+                    ? $"{nonConsumableUnits}u non-store cargo still in hold — unload first (hold transfers to buyer)."
+                    : "Cargo hold is empty of trade/ore goods."
+            });
+            plan.Gates.Add(new HullResaleGateRow
+            {
+                GateId = "not_in_bay",
+                Label = "Stowed Out of Workshop Bay",
+                Passed = !inWorkshopBay,
+                Detail = inWorkshopBay
+                    ? "Hull is currently in a workshop bay — stow her out of the bay before posting."
+                    : "Not standing in a workshop bay."
+            });
+
+            var failedLabels = new List<string>();
+            for (int i = 0; i < plan.Gates.Count; i++)
+                if (!plan.Gates[i].Passed) failedLabels.Add(plan.Gates[i].Label);
+
+            plan.BlockerCount = failedLabels.Count;
+            if (plan.BlockerCount > 0)
+            {
+                plan.Status = "blocked";
+                plan.StatusLabel = $"{plan.BlockerCount} Resale Blocker(s)";
+                plan.AdvisoryNote = $"Cannot list on +market/post yet: {string.Join(", ", failedLabels)}. Remember: hulls with a governed core sell only via private +core/offer.";
+            }
+            else
+            {
+                plan.Status = "ready_to_price";
+                plan.StatusLabel = "Ready to List";
+                string forfeitTxt = forfeitMinor > 0L
+                    ? $" Include {FormatMinorCreditsCompact(forfeitMinor)} of onboard fuel/stores ({fuelTonnes}t + {provDays}d transfer with hull) in your price."
+                    : string.Empty;
+                string refTxt = string.IsNullOrEmpty(hullId) ? "#<hull>" : hullId;
+                plan.AdvisoryNote = $"Hold, bay, and title gates clear for +market/post {refTxt} price=<n> (ensure no governed core fitted, no leased rig aboard, and clear occupants ashore; cored hulls use +core/offer).{forfeitTxt}";
+            }
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -23215,5 +23452,68 @@ namespace TacSim.UI
         public string ListFacilitiesCommand = "@facility/list";
         public string ListWorkOrdersCommand = "@wo/list";
         public string ListAccountsCommand = "@account/list";
+    }
+
+    // Wave PT: Surface Mining Site Directory & Bonded Paper Planner + Hull Resale Admission Checklist DTOs
+
+    public sealed class SurfaceMiningSiteRow
+    {
+        public string PortWord = string.Empty;
+        public string Name = string.Empty;
+        public string TenureTier = "commons";
+        public string TierLabel = string.Empty;
+        public long StakeMinor;
+        public long BondMinor;
+        public long UpfrontMinor;
+        public long TotalWithLicenseMinor;
+        public int WorkFloorTonnes;
+        public int PreWorkedPct;
+        public string PaperContract = string.Empty;
+        public bool AffordableNow;
+        public bool IsCurrentSite;
+        public string PlanCommand = string.Empty;
+        public string Note = string.Empty;
+    }
+
+    public sealed class SurfaceMiningSiteDirectoryPlan
+    {
+        public List<SurfaceMiningSiteRow> Rows { get; } = new List<SurfaceMiningSiteRow>();
+        public long CashMinor;
+        public bool? LicenseValid;
+        public int AffordableCount;
+        public SurfaceMiningSiteRow RecommendedSite;
+        public string Status = "commons_starter";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckClaimsCommand = "+claim";
+        public string CheckLicenseCommand = "+license";
+        public string RecommendedPlanCommand = string.Empty;
+    }
+
+    public sealed class HullResaleGateRow
+    {
+        public string GateId = string.Empty;
+        public string Label = string.Empty;
+        public bool Passed;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HullResaleReadinessPlan
+    {
+        public string HullId = string.Empty;
+        public List<HullResaleGateRow> Gates { get; } = new List<HullResaleGateRow>();
+        public int BlockerCount;
+        public bool IsCharterLocked;
+        public bool InWorkshopBay;
+        public int NonConsumableCargoUnits;
+        public int FuelTonnesAboard;
+        public int ProvisionsDaysAboard;
+        public long FuelAndStoresForfeitMinor;
+        public string Status = "ready_to_price";
+        public string StatusLabel = "Ready to List";
+        public string AdvisoryNote = string.Empty;
+        public string ListAssetsCommand = "@asset/list";
+        public string InspectBayCommand = "+bay ship";
+        public string CheckCoreCommand = "+core";
     }
 }

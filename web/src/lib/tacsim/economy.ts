@@ -23867,3 +23867,348 @@ export function buildFacilityUpkeepOwnershipAdvisor(
     listAccountsCommand: "@account/list",
   };
 }
+
+// ── Wave PT: Surface Mining Site Directory & Bonded Paper Planner + Hull Resale Admission Checklist ──
+
+export type SurfaceSiteTenureTier = "commons" | "open_claim" | "bonded_paper";
+
+interface SurfaceSiteSpec {
+  portWord: string;
+  name: string;
+  zone: "core";
+  tenureTier: SurfaceSiteTenureTier;
+  stakeMinor: number;
+  bondMinor: number;
+  workFloorTonnes: number;
+  preWorkedPct: number;
+  paperContract: string;
+  note: string;
+}
+
+/** All 7 authored surface prospecting sites verbatim from `crates/tacsim/content/lane/ceres_phobos.json:3267-3383`. */
+const WAVE_PT_SURFACE_SITES: readonly SurfaceSiteSpec[] = [
+  {
+    portWord: "commons",
+    name: "Freeport Commons",
+    zone: "core",
+    tenureTier: "commons",
+    stakeMinor: 0,
+    bondMinor: 0,
+    workFloorTonnes: 0,
+    preWorkedPct: 40,
+    paperContract: "",
+    note: "Blocks A-D 40% pre-worked; free starter commons.",
+  },
+  {
+    portWord: "rheasilvia",
+    name: "Rheasilvia Commons",
+    zone: "core",
+    tenureTier: "commons",
+    stakeMinor: 0,
+    bondMinor: 0,
+    workFloorTonnes: 0,
+    preWorkedPct: 0,
+    paperContract: "",
+    note: "Fresh unworked commons; zero stake required.",
+  },
+  {
+    portWord: "kerwan",
+    name: "Kerwan Floor",
+    zone: "core",
+    tenureTier: "open_claim",
+    stakeMinor: 200_000,
+    bondMinor: 0,
+    workFloorTonnes: 50,
+    preWorkedPct: 0,
+    paperContract: "",
+    note: "Open Registry blocks (2,000cr stake, 50t work floor).",
+  },
+  {
+    portWord: "ahuna",
+    name: "Ahuna Flank",
+    zone: "core",
+    tenureTier: "open_claim",
+    stakeMinor: 200_000,
+    bondMinor: 0,
+    workFloorTonnes: 50,
+    preWorkedPct: 0,
+    paperContract: "",
+    note: "Open Registry blocks (2,000cr stake, 50t work floor).",
+  },
+  {
+    portWord: "juling",
+    name: "Juling Shadow",
+    zone: "core",
+    tenureTier: "open_claim",
+    stakeMinor: 200_000,
+    bondMinor: 0,
+    workFloorTonnes: 50,
+    preWorkedPct: 0,
+    paperContract: "",
+    note: "Open Registry blocks (2,000cr stake, 50t work floor).",
+  },
+  {
+    portWord: "urvara",
+    name: "Urvara Reach",
+    zone: "core",
+    tenureTier: "open_claim",
+    stakeMinor: 200_000,
+    bondMinor: 0,
+    workFloorTonnes: 50,
+    preWorkedPct: 0,
+    paperContract: "",
+    note: "Open Registry blocks (2,000cr stake, 50t work floor).",
+  },
+  {
+    portWord: "occator",
+    name: "Occator Rim",
+    zone: "core",
+    tenureTier: "bonded_paper",
+    stakeMinor: 200_000,
+    bondMinor: 500_000,
+    workFloorTonnes: 100,
+    preWorkedPct: 0,
+    paperContract: "occator_outer",
+    note: "Bonded Syndicate blocks (5,000cr bond + 2,000cr stake, 100t work floor, higher prospectivity).",
+  },
+];
+
+const PROSPECTING_LICENSE_FEE_MINOR = 250_000;
+
+export interface SurfaceMiningSiteRow {
+  portWord: string;
+  name: string;
+  tenureTier: SurfaceSiteTenureTier;
+  tierLabel: string;
+  stakeMinor: number;
+  bondMinor: number;
+  upfrontMinor: number;
+  totalWithLicenseMinor: number;
+  workFloorTonnes: number;
+  preWorkedPct: number;
+  paperContract: string;
+  affordableNow: boolean;
+  isCurrentSite: boolean;
+  planCommand: string;
+  note: string;
+}
+
+export interface SurfaceMiningSiteDirectoryPlan {
+  rows: SurfaceMiningSiteRow[];
+  cashMinor: number;
+  licenseValid: boolean | null;
+  affordableCount: number;
+  recommendedSite: SurfaceMiningSiteRow | null;
+  status: "bonded_tier_ready" | "open_claim_ready" | "commons_starter";
+  statusLabel: string;
+  advisoryNote: string;
+  checkClaimsCommand: string;
+  checkLicenseCommand: string;
+  recommendedPlanCommand: string;
+}
+
+export function buildSurfaceMiningSiteDirectoryAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  licenseState?: string | null,
+): SurfaceMiningSiteDirectoryPlan {
+  const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const lic = parseWavePpLicenseState(licenseState);
+
+  let affordableCount = 0;
+  const rows: SurfaceMiningSiteRow[] = WAVE_PT_SURFACE_SITES.map((spec) => {
+    const upfrontMinor = spec.stakeMinor + spec.bondMinor;
+    const totalWithLicenseMinor =
+      lic.valid === true ? upfrontMinor : upfrontMinor + PROSPECTING_LICENSE_FEE_MINOR;
+    const affordableNow = cashMinor >= upfrontMinor;
+    if (affordableNow) affordableCount += 1;
+    const isCurrentSite = localPortId === spec.portWord;
+    const tierLabel =
+      spec.tenureTier === "bonded_paper"
+        ? "Bonded Paper (7k cr)"
+        : spec.tenureTier === "open_claim"
+          ? "Open Claim (2k cr)"
+          : "Free Commons";
+
+    return {
+      portWord: spec.portWord,
+      name: spec.name,
+      tenureTier: spec.tenureTier,
+      tierLabel,
+      stakeMinor: spec.stakeMinor,
+      bondMinor: spec.bondMinor,
+      upfrontMinor,
+      totalWithLicenseMinor,
+      workFloorTonnes: spec.workFloorTonnes,
+      preWorkedPct: spec.preWorkedPct,
+      paperContract: spec.paperContract,
+      affordableNow,
+      isCurrentSite,
+      planCommand: isCurrentSite ? "" : `+ship/plan ${spec.portWord}`,
+      note: spec.note,
+    };
+  });
+
+  const occatorRow = rows.find((r) => r.portWord === "occator") ?? null;
+  const ahunaRow = rows.find((r) => r.portWord === "ahuna") ?? null;
+  const rheasilviaRow = rows.find((r) => r.portWord === "rheasilvia") ?? rows[0] ?? null;
+
+  let recommendedSite = rheasilviaRow;
+  let status: SurfaceMiningSiteDirectoryPlan["status"] = "commons_starter";
+  let statusLabel = "Commons Tier (0cr Stake)";
+  let advisoryNote =
+    "Start at Rheasilvia Commons (fresh) or Freeport Commons (A-D 40% worked) with 0cr stake; save 2,000cr for open Registry claims or 7,000cr for Occator Rim bonded blocks.";
+
+  if (lic.valid !== false && occatorRow && cashMinor >= occatorRow.upfrontMinor) {
+    recommendedSite = occatorRow;
+    status = "bonded_tier_ready";
+    statusLabel = "Bonded Occator Ready (7/7 Sites)";
+    advisoryNote = `Bankroll (${formatMinorCreditsCompact(cashMinor)}) covers Occator Rim bonded papered blocks (5,000cr occator_outer bond + 2,000cr stake, 100t work floor, higher prospectivity) plus all 4 open 50t sites and 2 free commons.`;
+  } else if (lic.valid !== false && ahunaRow && cashMinor >= ahunaRow.upfrontMinor) {
+    recommendedSite = ahunaRow;
+    status = "open_claim_ready";
+    statusLabel = `Open Claims Ready (${affordableCount}/7 Sites)`;
+    advisoryNote = `Bankroll (${formatMinorCreditsCompact(cashMinor)}) covers 2,000cr Registry claims at Ahuna Flank, Kerwan Floor, Juling Shadow, or Urvara Reach (50t work floor); need ${formatMinorCreditsCompact(Math.max(0, 700_000 - cashMinor))} more for Occator Rim bonded blocks.`;
+  }
+
+  return {
+    rows,
+    cashMinor,
+    licenseValid: lic.valid,
+    affordableCount,
+    recommendedSite,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkClaimsCommand: "+claim",
+    checkLicenseCommand: "+license",
+    recommendedPlanCommand: recommendedSite ? recommendedSite.planCommand : "",
+  };
+}
+
+export interface HullResaleGateRow {
+  gateId: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface HullResaleReadinessPlan {
+  hullId: string;
+  gates: HullResaleGateRow[];
+  blockerCount: number;
+  isCharterLocked: boolean;
+  inWorkshopBay: boolean;
+  nonConsumableCargoUnits: number;
+  fuelTonnesAboard: number;
+  provisionsDaysAboard: number;
+  fuelAndStoresForfeitMinor: number;
+  status: "ready_to_price" | "blocked";
+  statusLabel: string;
+  advisoryNote: string;
+  listAssetsCommand: string;
+  inspectBayCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildHullResaleReadinessAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  bayReport?: ParsedBayReport | null,
+  coopStatement?: ParsedCoopStatement | null,
+): HullResaleReadinessPlan {
+  const hullId = (trade?.hullId || bayReport?.hullRef || "").trim();
+  const isCharterLocked = Boolean(
+    coopStatement && coopStatement.hasStatement && coopStatement.charterStatus === "in_force",
+  );
+  const inWorkshopBay = Boolean(bayReport && bayReport.hasReport && bayReport.inWorkshop);
+
+  let nonConsumableCargoUnits = 0;
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && s !== "propellant" && s !== "provisions" && q > 0) nonConsumableCargoUnits += q;
+  }
+
+  let fuelTonnesAboard = Math.max(0, Math.floor((trade?.stowage?.propellantKg ?? 0) / 1000));
+  let provisionsDaysAboard = Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0));
+  for (const sLine of trade?.stowage?.supplyLines ?? []) {
+    const s = (sLine.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(sLine.qty || 0));
+    if (s === "propellant" && fuelTonnesAboard === 0) fuelTonnesAboard = q;
+    if (s === "provisions" && provisionsDaysAboard === 0) provisionsDaysAboard = q;
+  }
+
+  const resolveConsumableAsk = (slug: "propellant" | "provisions", fallbackMinor: number): number => {
+    let best: number | null = null;
+    for (const a of trade?.asks ?? []) {
+      if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
+      const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+      if (s === slug && (best === null || a.unitPriceMinor < best)) best = a.unitPriceMinor;
+    }
+    return best ?? fallbackMinor;
+  };
+  const fuelAsk = resolveConsumableAsk("propellant", 4_000);
+  const provAsk = resolveConsumableAsk("provisions", 1_000);
+  const fuelAndStoresForfeitMinor = fuelTonnesAboard * fuelAsk + provisionsDaysAboard * provAsk;
+
+  const gates: HullResaleGateRow[] = [
+    {
+      gateId: "title_unencumbered",
+      label: "Private Title (No Co-op Charter)",
+      passed: !isCharterLocked,
+      detail: isCharterLocked
+        ? "Chartered Co-op Dray is owned by the Trust — complete +coop/buyout before listing."
+        : "No active Co-op charter lock detected.",
+    },
+    {
+      gateId: "empty_hold",
+      label: "Empty Non-Consumable Hold",
+      passed: nonConsumableCargoUnits === 0,
+      detail:
+        nonConsumableCargoUnits > 0
+          ? `${nonConsumableCargoUnits}u non-store cargo still in hold — unload first (hold transfers to buyer).`
+          : "Cargo hold is empty of trade/ore goods.",
+    },
+    {
+      gateId: "not_in_bay",
+      label: "Stowed Out of Workshop Bay",
+      passed: !inWorkshopBay,
+      detail: inWorkshopBay
+        ? "Hull is currently in a workshop bay — stow her out of the bay before posting."
+        : "Not standing in a workshop bay.",
+    },
+  ];
+
+  const blockerCount = gates.filter((g) => !g.passed).length;
+  const status: HullResaleReadinessPlan["status"] = blockerCount > 0 ? "blocked" : "ready_to_price";
+  const statusLabel = blockerCount > 0 ? `${blockerCount} Resale Blocker(s)` : "Ready to List";
+  const forfeitText =
+    fuelAndStoresForfeitMinor > 0
+      ? ` Include ${formatMinorCreditsCompact(fuelAndStoresForfeitMinor)} of onboard fuel/stores (${fuelTonnesAboard}t + ${provisionsDaysAboard}d transfer with hull) in your price.`
+      : "";
+  const advisoryNote =
+    blockerCount > 0
+      ? `Cannot list on +market/post yet: ${gates
+          .filter((g) => !g.passed)
+          .map((g) => g.label)
+          .join(", ")}. Remember: hulls with a governed core sell only via private +core/offer.`
+      : `Hold, bay, and title gates clear for +market/post ${hullId || "#<hull>"} price=<n> (ensure no governed core fitted, no leased rig aboard, and clear occupants ashore; cored hulls use +core/offer).${forfeitText}`;
+
+  return {
+    hullId,
+    gates,
+    blockerCount,
+    isCharterLocked,
+    inWorkshopBay,
+    nonConsumableCargoUnits,
+    fuelTonnesAboard,
+    provisionsDaysAboard,
+    fuelAndStoresForfeitMinor,
+    status,
+    statusLabel,
+    advisoryNote,
+    listAssetsCommand: "@asset/list",
+    inspectBayCommand: "+bay ship",
+    checkCoreCommand: "+core",
+  };
+}

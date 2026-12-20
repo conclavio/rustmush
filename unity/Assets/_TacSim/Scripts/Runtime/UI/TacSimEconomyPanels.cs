@@ -942,6 +942,15 @@ namespace TacSim.UI
         private Button _facUpkeepAccountsBtn;
         public NpcHaulerCompetitionPlan LatestNpcHaulerCompetition { get; private set; }
         public FacilityUpkeepOwnershipPlan LatestFacilityUpkeepOwnership { get; private set; }
+        // Wave PT: Surface Mining Site Directory & Bonded Paper Planner + Hull Resale Admission Checklist
+        private Button _surfSitesClaimsBtn;
+        private Button _surfSitesLicenseBtn;
+        private Button _surfSitesPlanBtn;
+        private Button _hullResaleAssetsBtn;
+        private Button _hullResaleBayBtn;
+        private Button _hullResaleCoreBtn;
+        public SurfaceMiningSiteDirectoryPlan LatestSurfaceMiningSites { get; private set; }
+        public HullResaleReadinessPlan LatestHullResaleReadiness { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2314,6 +2323,12 @@ namespace TacSim.UI
                 "fac_upkeep_list" => _facUpkeepListBtn,
                 "fac_upkeep_orders" => _facUpkeepOrdersBtn,
                 "fac_upkeep_accounts" => _facUpkeepAccountsBtn,
+                "surf_sites_claims" => _surfSitesClaimsBtn,
+                "surf_sites_license" => _surfSitesLicenseBtn,
+                "surf_sites_plan" => _surfSitesPlanBtn,
+                "hull_resale_assets" => _hullResaleAssetsBtn,
+                "hull_resale_bay" => _hullResaleBayBtn,
+                "hull_resale_core" => _hullResaleCoreBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3889,6 +3904,14 @@ namespace TacSim.UI
             _facUpkeepListBtn = null;
             _facUpkeepOrdersBtn = null;
             _facUpkeepAccountsBtn = null;
+            LatestSurfaceMiningSites = null;
+            LatestHullResaleReadiness = null;
+            _surfSitesClaimsBtn = null;
+            _surfSitesLicenseBtn = null;
+            _surfSitesPlanBtn = null;
+            _hullResaleAssetsBtn = null;
+            _hullResaleBayBtn = null;
+            _hullResaleCoreBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9009,6 +9032,12 @@ namespace TacSim.UI
             _facUpkeepListBtn = null;
             _facUpkeepOrdersBtn = null;
             _facUpkeepAccountsBtn = null;
+            _surfSitesClaimsBtn = null;
+            _surfSitesLicenseBtn = null;
+            _surfSitesPlanBtn = null;
+            _hullResaleAssetsBtn = null;
+            _hullResaleBayBtn = null;
+            _hullResaleCoreBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12204,6 +12233,40 @@ namespace TacSim.UI
                 SetRect(_facUpkeepOrdersBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-202f, 4f), new Vector2(-114f, -4f));
                 _facUpkeepAccountsBtn = CreateButton(fuoc.transform, "ACCOUNTS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(fuoAccCmd));
                 SetRect(_facUpkeepAccountsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
+
+                // Wave PT: Surface Mining Site Directory & Bonded Paper Planner + Hull Resale Admission Checklist
+                LatestSurfaceMiningSites = TacSimEconomyParsers.BuildSurfaceMiningSiteDirectoryAdvisor(tradeForIndustry, extDesk?.LicenseStatus);
+                var sms = LatestSurfaceMiningSites;
+                var smsc = CreateCardRow(_industryOrderCardsRoot, "SurfaceMiningSitesCard", sms.Status == "bonded_tier_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (sms.Status == "open_claim_ready" ? new Color(0.26f, 0.22f, 0.12f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f)), 40f);
+                var smsl = CreateText(smsc.transform, $"[SURFACE SITES: {sms.StatusLabel}] {sms.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(smsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-304f, -2f));
+                string smsClmCmd = sms.CheckClaimsCommand;
+                string smsLicCmd = sms.CheckLicenseCommand;
+                _surfSitesClaimsBtn = CreateButton(smsc.transform, "CLAIMS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(smsClmCmd));
+                SetRect(_surfSitesClaimsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-298f, 4f), new Vector2(-214f, -4f));
+                _surfSitesLicenseBtn = CreateButton(smsc.transform, "LICENSE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(smsLicCmd));
+                SetRect(_surfSitesLicenseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-120f, -4f));
+                if (!string.IsNullOrEmpty(sms.RecommendedPlanCommand))
+                {
+                    string smsPlanCmd = sms.RecommendedPlanCommand;
+                    _surfSitesPlanBtn = CreateButton(smsc.transform, "PLAN", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(smsPlanCmd));
+                    SetRect(_surfSitesPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                }
+
+                LatestHullResaleReadiness = TacSimEconomyParsers.BuildHullResaleReadinessAdvisor(tradeForIndustry, bay.HasReport ? bay : null, parsedCoop);
+                var hrr = LatestHullResaleReadiness;
+                var hrrc = CreateCardRow(_industryOrderCardsRoot, "HullResaleReadinessCard", hrr.Status == "ready_to_price" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.36f, 0.14f, 0.14f, 0.96f), 40f);
+                var hrrl = CreateText(hrrc.transform, $"[HULL RESALE: {hrr.StatusLabel}] {hrr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hrrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-304f, -2f));
+                string hrrAstCmd = hrr.ListAssetsCommand;
+                string hrrBayCmd = hrr.InspectBayCommand;
+                string hrrCorCmd = hrr.CheckCoreCommand;
+                _hullResaleAssetsBtn = CreateButton(hrrc.transform, "ASSETS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hrrAstCmd));
+                SetRect(_hullResaleAssetsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-298f, 4f), new Vector2(-214f, -4f));
+                _hullResaleBayBtn = CreateButton(hrrc.transform, "BAY SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hrrBayCmd));
+                SetRect(_hullResaleBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-118f, -4f));
+                _hullResaleCoreBtn = CreateButton(hrrc.transform, "CORE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hrrCorCmd));
+                SetRect(_hullResaleCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
