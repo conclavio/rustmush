@@ -1032,6 +1032,35 @@ namespace TacSim.UI
         }
 
         public TacSimSemanticDiffModel.StudioWorkspaceBreakingChangeReport LastBreakingChangeReport { get; private set; }
+        public PrPayloadVerificationReport LastPrPayloadReport { get; private set; }
+
+        public PrPayloadVerificationReport RunPrPayloadVerification()
+        {
+            var staged = Workspace.GetAllFiles();
+            var entries = new List<PrPayloadFileEntry>();
+            for (int i = 0; i < staged.Count; i++)
+            {
+                var f = staged[i];
+                var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
+                if (effectiveDoc == null) continue;
+                entries.Add(new PrPayloadFileEntry
+                {
+                    Path = TacSimContentPrCoordinator.FullRepoPath(f.RepoPath),
+                    Content = TacSimContentPrCoordinator.FormatStagedFileContent(f.RepoPath, effectiveDoc),
+                });
+                if (f.PreserveHistorical && f.LatchedVersion.HasValue && !string.IsNullOrEmpty(f.BaselinePrettyJson))
+                {
+                    string snapPath = TacSimContentPrCoordinator.HistoricalSnapshotPath(f.RepoPath, f.LatchedVersion.Value);
+                    entries.Add(new PrPayloadFileEntry
+                    {
+                        Path = TacSimContentPrCoordinator.FullRepoPath(snapPath),
+                        Content = TacSimContentPrCoordinator.FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson),
+                    });
+                }
+            }
+            LastPrPayloadReport = TacSimContentPrCoordinator.VerifyPrFilePayloads(entries);
+            return LastPrPayloadReport;
+        }
 
         public TacSimSemanticDiffModel.StudioWorkspaceBreakingChangeReport RunWorkspaceBreakingChangeAudit()
         {

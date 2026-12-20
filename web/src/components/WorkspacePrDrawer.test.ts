@@ -766,4 +766,37 @@ describe("WorkspacePrDrawer component", () => {
     await fireEvent.click(getByTestId("append-checklist-btn"));
     expect(auditBox.parentElement?.textContent).toContain("Appended Migration Risk & Reviewer Checklist");
   });
+
+  it("displays live Source-Tree PR Payload Gate fingerprint and unsigned digest warning (PR 240)", () => {
+    const { getByTestId } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles: [
+          {
+            id: "tacsim.pack.new_hull",
+            repoPath: "units/new_hull.json",
+            baselineDoc: null,
+            currentDoc: {
+              manifest: { id: "tacsim.pack.new_hull", version: 1, digest: "0".repeat(64) },
+              entries: {},
+            },
+            checked: false,
+            digest: null,
+            refusals: [],
+            cascade: false,
+            latchedVersion: null,
+            preserveHistorical: false,
+          },
+        ],
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile: vi.fn(),
+        onToggleHistorical: vi.fn(),
+      },
+    });
+
+    const gate = getByTestId("pr-payload-verifier");
+    expect(gate.textContent).toContain("Source-Tree PR Payload Gate:");
+    expect(gate.textContent).toContain("PR Payload A (94%)");
+    expect(gate.textContent).toContain("UNSIGNED_PLACEHOLDER_DIGEST");
+  });
 });
