@@ -2076,6 +2076,15 @@ namespace TacSim.UI
         private Button _mndRsmPlansBtn;
         public FieldOwnSensorTestimonyRulesPlan LatestFieldOwnSensorTestimonyRules { get; private set; }
         public MindVerifiedResimulationRulesPlan LatestMindVerifiedResimulationRules { get; private set; }
+        // Wave UP (PR 177): Mind Rating Order-Loss Probes + Unwarranted Registry Chronicle
+        private Button _mndLssMindsBtn;
+        private Button _mndLssCoreBtn;
+        private Button _mndLssPlansBtn;
+        private Button _regUnwMindsBtn;
+        private Button _regUnwCoreBtn;
+        private Button _regUnwCoopBtn;
+        public MindOrderLossProbesRulesPlan LatestMindOrderLossProbesRules { get; private set; }
+        public UnwarrantedRegistryChronicleRulesPlan LatestUnwarrantedRegistryChronicleRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4204,6 +4213,12 @@ namespace TacSim.UI
                 "mnd_rsm_minds" => _mndRsmMindsBtn,
                 "mnd_rsm_core" => _mndRsmCoreBtn,
                 "mnd_rsm_plans" => _mndRsmPlansBtn,
+                "mnd_lss_minds" => _mndLssMindsBtn,
+                "mnd_lss_core" => _mndLssCoreBtn,
+                "mnd_lss_plans" => _mndLssPlansBtn,
+                "reg_unw_minds" => _regUnwMindsBtn,
+                "reg_unw_core" => _regUnwCoreBtn,
+                "reg_unw_coop" => _regUnwCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6787,6 +6802,14 @@ namespace TacSim.UI
             _mndRsmMindsBtn = null;
             _mndRsmCoreBtn = null;
             _mndRsmPlansBtn = null;
+            LatestMindOrderLossProbesRules = null;
+            LatestUnwarrantedRegistryChronicleRules = null;
+            _mndLssMindsBtn = null;
+            _mndLssCoreBtn = null;
+            _mndLssPlansBtn = null;
+            _regUnwMindsBtn = null;
+            _regUnwCoreBtn = null;
+            _regUnwCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12897,6 +12920,14 @@ namespace TacSim.UI
             _mndRsmMindsBtn = null;
             _mndRsmCoreBtn = null;
             _mndRsmPlansBtn = null;
+            LatestMindOrderLossProbesRules = null;
+            LatestUnwarrantedRegistryChronicleRules = null;
+            _mndLssMindsBtn = null;
+            _mndLssCoreBtn = null;
+            _mndLssPlansBtn = null;
+            _regUnwMindsBtn = null;
+            _regUnwCoreBtn = null;
+            _regUnwCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19999,6 +20030,37 @@ namespace TacSim.UI
                 SetRect(_mndRsmCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mndRsmPlansBtn = CreateButton(rsmcUo.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rsmPlansCmdUo));
                 SetRect(_mndRsmPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UP (PR 177): Mind Rating Order-Loss Probes + Unwarranted Registry Chronicle
+                LatestMindOrderLossProbesRules = TacSimEconomyParsers.BuildMindOrderLossProbesRulesAdvisor(tradeForIndustry);
+                var lssUp = LatestMindOrderLossProbesRules;
+                var lsscUp = CreateCardRow(_industryOrderCardsRoot, "MindOrderLossProbesCard", new Color(0.18f, 0.20f, 0.28f, 0.96f), 40f);
+                var lsslUp = CreateText(lsscUp.transform, $"[ORDER-LOSS PROBES: {lssUp.StatusLabel}] {lssUp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(lsslUp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string lssMindsCmdUp = lssUp.CheckMindsCommand;
+                string lssCoreCmdUp = lssUp.CheckCoreCommand;
+                string lssPlansCmdUp = lssUp.CheckPlansCommand;
+                _mndLssMindsBtn = CreateButton(lsscUp.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(lssMindsCmdUp));
+                SetRect(_mndLssMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndLssCoreBtn = CreateButton(lsscUp.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lssCoreCmdUp));
+                SetRect(_mndLssCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndLssPlansBtn = CreateButton(lsscUp.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lssPlansCmdUp));
+                SetRect(_mndLssPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestUnwarrantedRegistryChronicleRules = TacSimEconomyParsers.BuildUnwarrantedRegistryChronicleRulesAdvisor(tradeForIndustry);
+                var unwUp = LatestUnwarrantedRegistryChronicleRules;
+                var unwcUp = CreateCardRow(_industryOrderCardsRoot, "UnwarrantedRegistryChronicleCard", new Color(0.26f, 0.16f, 0.20f, 0.96f), 40f);
+                var unwlUp = CreateText(unwcUp.transform, $"[UNWARRANTED CHRONICLE: {unwUp.StatusLabel}] {unwUp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(unwlUp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string unwMindsCmdUp = unwUp.CheckMindsCommand;
+                string unwCoreCmdUp = unwUp.CheckCoreCommand;
+                string unwCoopCmdUp = unwUp.CheckCoopCommand;
+                _regUnwMindsBtn = CreateButton(unwcUp.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(unwMindsCmdUp));
+                SetRect(_regUnwMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _regUnwCoreBtn = CreateButton(unwcUp.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(unwCoreCmdUp));
+                SetRect(_regUnwCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _regUnwCoopBtn = CreateButton(unwcUp.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(unwCoopCmdUp));
+                SetRect(_regUnwCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

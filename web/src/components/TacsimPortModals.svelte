@@ -450,6 +450,8 @@
     buildFieldPostureSyncRulesAdvisor,
     buildFieldOwnSensorTestimonyRulesAdvisor,
     buildMindVerifiedResimulationRulesAdvisor,
+    buildMindOrderLossProbesRulesAdvisor,
+    buildUnwarrantedRegistryChronicleRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3712,6 +3714,12 @@
   );
   const liveMindVerifiedResimulationRules = $derived(
     buildMindVerifiedResimulationRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindOrderLossProbesRules = $derived(
+    buildMindOrderLossProbesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveUnwarrantedRegistryChronicleRules = $derived(
+    buildUnwarrantedRegistryChronicleRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19719,6 +19727,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMindVerifiedResimulationRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Mind Rating Order-Loss Probes (4 Phases, 64 Thinks &amp; TTL+1 Pass)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindOrderLossProbesRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindOrderLossProbesRules.checkCoreCommand)}>
+                      Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindOrderLossProbesRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="mind rating order loss probes four observed phases sixty four think cap eight fact bits landed answer credit and ttl plus one pass budget rules">
+                  <div class="order-card-head">
+                    <strong>Order-Loss Rating Probes</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindOrderLossProbesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindOrderLossProbesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Unwarranted Core Inspection Chronicle &amp; Red Dies Advance</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveUnwarrantedRegistryChronicleRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnwarrantedRegistryChronicleRules.checkCoreCommand)}>
+                      Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnwarrantedRegistryChronicleRules.checkCoopCommand)}>
+                      Co-op Board
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="unwarranted registry inspection chronicle one second tick sixty four hulls per fire anonymous canon red dies front advance and dual replay guard rules">
+                  <div class="order-card-head">
+                    <strong>Unwarranted Core Chronicle</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveUnwarrantedRegistryChronicleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveUnwarrantedRegistryChronicleRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
