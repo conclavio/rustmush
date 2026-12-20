@@ -426,4 +426,69 @@ describe("ShipUnitStudio component", () => {
     expect(sweepBox.textContent).toContain("Favorable 2/5");
     expect(sweepBox.textContent).toContain("+18.3s");
   });
+
+  it("audits fleet class tier budget and normalizes overtuned draft to class median in one click", async () => {
+    const superTankDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.super_tank", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.unit.super_tank": {
+          kind: "unit",
+          def: {
+            label: "Super Tank",
+            class: "armour",
+            sections: [
+              {
+                id: "hull",
+                internals: 400,
+                facets: [
+                  { id: "front", armor: 1200 },
+                  { id: "left", armor: 600 },
+                  { id: "right", armor: 600 },
+                  { id: "rear", armor: 400 },
+                ],
+              },
+            ],
+            components: [
+              { id: "main_gun", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.cannon_105" } },
+            ],
+          },
+        },
+      },
+    };
+    const catalog = {
+      ports: [],
+      stations: [],
+      npcs: [],
+      lore_pools: [],
+      goods: [],
+      looks: [],
+      models: [],
+      interfaces: [],
+      command_refs: [],
+      space_clusters: [],
+      outer_bodies: [],
+      packs: [],
+      units: [
+        { pack_id: "p1", repo_path: "units/scout.json", unit_id: "tacsim.unit.scout_tank", label: "Scout Tank", class: "armour", is_ship: false, total_armor: 600, total_internals: 150, section_count: 1, weapon_count: 1, interior_room_count: 0, dry_mass_t: 25 },
+        { pack_id: "p2", repo_path: "units/line.json", unit_id: "tacsim.unit.line_tank", label: "Line Tank", class: "armour", is_ship: false, total_armor: 1000, total_internals: 200, section_count: 1, weapon_count: 2, interior_room_count: 0, dry_mass_t: 45 },
+        { pack_id: "p3", repo_path: "units/heavy.json", unit_id: "tacsim.unit.heavy_mk1", label: "Heavy Tank", class: "armour", is_ship: false, total_armor: 1400, total_internals: 300, section_count: 1, weapon_count: 2, interior_room_count: 0, dry_mass_t: 65 },
+      ],
+    };
+    const onChange = vi.fn();
+    const { getByRole, getByTestId, rerender } = render(ShipUnitStudio, {
+      props: { documentJson: superTankDoc, catalog: catalog as never, onChange },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /Fleet Balance/i }));
+    const tierBar = getByTestId("fleet-class-tier-budget");
+    expect(tierBar.textContent).toContain("overtuned");
+    expect(tierBar.textContent).toContain("+167%");
+
+    await fireEvent.click(getByRole("button", { name: "Normalize to Class Median" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const normalizedDoc = onChange.mock.calls[0]![0] as JsonValue;
+    await rerender({ documentJson: normalizedDoc, catalog: catalog as never, onChange });
+    expect(getByTestId("fleet-class-tier-budget").textContent).toContain("within_band");
+    expect(getByTestId("fleet-class-tier-budget").textContent).toContain("+0%");
+  });
 });

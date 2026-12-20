@@ -1,5 +1,6 @@
 // Fleet & Combat Unit Balance Comparison Matrix, Class Percentile Analytics,
 // Anomaly Detector, and SVG Scatter Plot Geometry (Content Studio PR 18).
+import type { JsonValue } from "../proto";
 import type { UnitCatalogEntry } from "./store";
 import type { UnitShipModel } from "./unit-ship-editor";
 
@@ -218,4 +219,321 @@ export function exportFleetBalanceMarkdown(report: FleetBalanceReport): string {
     );
   }
   return lines.join("\n");
+}
+
+export type FleetClassBalanceGrade = "A" | "B" | "C" | "D";
+export type ActiveDraftTierVerdict = "within_band" | "overtuned" | "undertuned" | "unique_in_class";
+
+export interface FleetClassTierSummary {
+  unitClass: string;
+  unitCount: number;
+  medianArmor: number;
+  medianInternals: number;
+  medianEhp: number;
+  minEhp: number;
+  maxEhp: number;
+  spreadRatio: number;
+  overtunedIds: string[];
+  undertunedIds: string[];
+  balanceGrade: FleetClassBalanceGrade;
+}
+
+export interface FleetClassTierAuditReport {
+  classes: FleetClassTierSummary[];
+  activeClass: string | null;
+  activeEhp: number;
+  peerMedianArmor: number;
+  peerMedianInternals: number;
+  peerMedianEhp: number;
+  activeEhpDeltaPct: number;
+  activeVerdict: ActiveDraftTierVerdict;
+  recommendedArmorScalePct: number;
+  recommendedInternalsScalePct: number;
+  totalOvertuned: number;
+  totalUndertuned: number;
+  fleetBalanceScore: number;
+}
+
+function roundIntAwayFleet(v: number): number {
+  return v >= 0 ? Math.floor(v + 0.5) : -Math.floor(-v + 0.5);
+}
+
+function round2AwayFleet(v: number): number {
+  return Math.floor(v * 100 + 0.5) / 100;
+}
+
+/**
+ * Audit per-class EHP/armor/internals tier spread, detect overtuned/undertuned
+ * power-creep outliers, and compute peer-median normalization targets for the active draft.
+ */
+export function auditFleetClassTiers(report: FleetBalanceReport): FleetClassTierAuditReport {
+  const byClass = new Map<string, FleetBalanceRow[]>();
+  for (const r of report.rows) {
+    const arr = byClass.get(r.unitClass) ?? [];
+    arr.push(r);
+    byClass.set(r.unitClass, arr);
+  }
+
+  const classNames = [...byClass.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const classes: FleetClassTierSummary[] = [];
+  let totalOvertuned = 0;
+  let totalUndertuned = 0;
+
+  for (const cls of classNames) {
+    const members = byClass.get(cls)!;
+    const medianArmor = roundIntAwayFleet(median(members.map((m) => m.totalArmor)));
+    const medianInternals = roundIntAwayFleet(median(members.map((m) => m.totalInternals)));
+    const medianEhp = roundIntAwayFleet(median(members.map((m) => m.totalEhp)));
+    const ehps = members.map((m) => m.totalEhp);
+    const minEhp = Math.min(...ehps);
+    const maxEhp = Math.max(...ehps);
+    const spreadRatio = minEhp > 0 ? round2AwayFleet(maxEhp / minEhp) : 0;
+
+    const overThreshold = roundIntAwayFleet(medianEhp * 1.4);
+    const underThreshold = roundIntAwayFleet(medianEhp * 0.65);
+    const overtunedIds = members
+      .filter((m) => m.totalEhp > overThreshold)
+      .map((m) => m.unitId)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const undertunedIds = members
+      .filter((m) => m.totalEhp < underThreshold)
+      .map((m) => m.unitId)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+    totalOvertuned += overtunedIds.length;
+    totalUndertuned += undertunedIds.length;
+
+    const outliers = overtunedIds.length + undertunedIds.length;
+    const balanceGrade: FleetClassBalanceGrade =
+      members.length <= 1
+        ? "A"
+        : outliers === 0 && spreadRatio <= 1.8
+          ? "A"
+          : outliers <= 1 && spreadRatio <= 2.4
+            ? "B"
+            : spreadRatio <= 3.2
+              ? "C"
+              : "D";
+
+    classes.push({
+      unitClass: cls,
+      unitCount: members.length,
+      medianArmor,
+      medianInternals,
+      medianEhp,
+      minEhp,
+      maxEhp,
+      spreadRatio,
+      overtunedIds,
+      undertunedIds,
+      balanceGrade,
+    });
+  }
+
+  const active = report.activeRow;
+  let activeClass: string | null = null;
+  let activeEhp = 0;
+  let peerMedianArmor = 0;
+  let peerMedianInternals = 0;
+  let peerMedianEhp = 0;
+  let activeEhpDeltaPct = 0;
+  let activeVerdict: ActiveDraftTierVerdict = "unique_in_class";
+  let recommendedArmorScalePct = 0;
+  let recommendedInternalsScalePct = 0;
+
+  if (active) {
+    activeClass = active.unitClass;
+    activeEhp = active.totalEhp;
+    const peersWithoutActive = report.rows.filter(
+      (r) => r.unitClass === active.unitClass && !r.isActiveDraft,
+    );
+    if (peersWithoutActive.length === 0) {
+      peerMedianArmor = active.totalArmor;
+      peerMedianInternals = active.totalInternals;
+      peerMedianEhp = active.totalEhp;
+      activeVerdict = "unique_in_class";
+    } else {
+      peerMedianArmor = roundIntAwayFleet(median(peersWithoutActive.map((p) => p.totalArmor)));
+      peerMedianInternals = roundIntAwayFleet(
+        median(peersWithoutActive.map((p) => p.totalInternals)),
+      );
+      peerMedianEhp = peerMedianArmor + peerMedianInternals;
+      activeEhpDeltaPct =
+        peerMedianEhp > 0
+          ? roundIntAwayFleet(((activeEhp - peerMedianEhp) / peerMedianEhp) * 100)
+          : 0;
+      activeVerdict =
+        activeEhpDeltaPct > 40
+          ? "overtuned"
+          : activeEhpDeltaPct < -35
+            ? "undertuned"
+            : "within_band";
+      recommendedArmorScalePct =
+        active.totalArmor > 0 && peerMedianArmor > 0
+          ? roundIntAwayFleet(((peerMedianArmor - active.totalArmor) / active.totalArmor) * 100)
+          : 0;
+      recommendedInternalsScalePct =
+        active.totalInternals > 0 && peerMedianInternals > 0
+          ? roundIntAwayFleet(
+              ((peerMedianInternals - active.totalInternals) / active.totalInternals) * 100,
+            )
+          : 0;
+    }
+  }
+
+  const fleetBalanceScore = Math.max(
+    0,
+    Math.min(100, 100 - totalOvertuned * 14 - totalUndertuned * 10 - report.anomalyCount * 6),
+  );
+
+  return {
+    classes,
+    activeClass,
+    activeEhp,
+    peerMedianArmor,
+    peerMedianInternals,
+    peerMedianEhp,
+    activeEhpDeltaPct,
+    activeVerdict,
+    recommendedArmorScalePct,
+    recommendedInternalsScalePct,
+    totalOvertuned,
+    totalUndertuned,
+    fleetBalanceScore,
+  };
+}
+
+function allocateProportionally(weights: number[], targetTotal: number): number[] {
+  const n = weights.length;
+  if (n === 0) return [];
+  const safeTarget = Math.max(n, Math.round(targetTotal));
+  const sumW = weights.reduce((s, w) => s + Math.max(1, w), 0);
+  const raw = weights.map((w, idx) => {
+    const exact = (Math.max(1, w) * safeTarget) / sumW;
+    const base = Math.max(1, Math.floor(exact));
+    return { idx, base, rem: exact - Math.floor(exact) };
+  });
+  let sumBase = raw.reduce((s, r) => s + r.base, 0);
+  if (sumBase < safeTarget) {
+    const order = [...raw].sort((a, b) => b.rem - a.rem || a.idx - b.idx);
+    let diff = safeTarget - sumBase;
+    for (let i = 0; i < diff; i++) {
+      order[i % order.length]!.base += 1;
+    }
+  } else if (sumBase > safeTarget) {
+    const order = [...raw].sort((a, b) => a.rem - b.rem || b.idx - a.idx);
+    let diff = sumBase - safeTarget;
+    for (let i = 0; i < order.length && diff > 0; i++) {
+      const canDrop = Math.min(diff, order[i]!.base - 1);
+      if (canDrop > 0) {
+        order[i]!.base -= canDrop;
+        diff -= canDrop;
+      }
+    }
+  }
+  return raw.map((r) => r.base);
+}
+
+/**
+ * Proportionally normalize a unit's section internals and facet armor to exact
+ * peer class median totals using deterministic largest-remainder rounding.
+ */
+export function normalizeUnitToClassBudget(
+  doc: JsonValue,
+  targetTotalArmor: number,
+  targetTotalInternals: number,
+): { doc: JsonValue; changedFields: number; newTotalArmor: number; newTotalInternals: number } {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
+    return { doc, changedFields: 0, newTotalArmor: 0, newTotalInternals: 0 };
+  }
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries =
+    clone.entries && typeof clone.entries === "object" && !Array.isArray(clone.entries)
+      ? (clone.entries as Record<string, unknown>)
+      : null;
+  if (!entries) return { doc, changedFields: 0, newTotalArmor: 0, newTotalInternals: 0 };
+
+  let unitDef: Record<string, unknown> | null = null;
+  for (const rawEntry of Object.values(entries)) {
+    if (!rawEntry || typeof rawEntry !== "object" || Array.isArray(rawEntry)) continue;
+    const entry = rawEntry as Record<string, unknown>;
+    if (entry.kind === "unit" && entry.def && typeof entry.def === "object" && !Array.isArray(entry.def)) {
+      unitDef = entry.def as Record<string, unknown>;
+      break;
+    }
+  }
+  if (!unitDef || !Array.isArray(unitDef.sections)) {
+    return { doc, changedFields: 0, newTotalArmor: 0, newTotalInternals: 0 };
+  }
+
+  const sections = unitDef.sections.filter(
+    (s): s is Record<string, unknown> => Boolean(s && typeof s === "object" && !Array.isArray(s)),
+  );
+  if (sections.length === 0) {
+    return { doc, changedFields: 0, newTotalArmor: 0, newTotalInternals: 0 };
+  }
+
+  let changedFields = 0;
+  let newTotalInternals = 0;
+  let newTotalArmor = 0;
+
+  if (targetTotalInternals > 0) {
+    const intWeights = sections.map((s) =>
+      typeof s.internals === "number" && Number.isFinite(s.internals) ? Math.max(1, s.internals) : 1,
+    );
+    const allocatedInts = allocateProportionally(intWeights, targetTotalInternals);
+    for (let i = 0; i < sections.length; i++) {
+      const sec = sections[i]!;
+      const nextInt = allocatedInts[i]!;
+      newTotalInternals += nextInt;
+      if (sec.internals !== nextInt) {
+        sec.internals = nextInt;
+        changedFields++;
+      }
+    }
+  }
+
+  const allFacets: Record<string, unknown>[] = [];
+  const facetWeights: number[] = [];
+  for (const sec of sections) {
+    if (!Array.isArray(sec.facets)) continue;
+    for (const f of sec.facets) {
+      if (!f || typeof f !== "object" || Array.isArray(f)) continue;
+      const fac = f as Record<string, unknown>;
+      const w =
+        typeof fac.armor === "number" && Number.isFinite(fac.armor)
+          ? Math.max(1, fac.armor)
+          : typeof fac.armor_max === "number" && Number.isFinite(fac.armor_max)
+            ? Math.max(1, fac.armor_max)
+            : 1;
+      allFacets.push(fac);
+      facetWeights.push(w);
+    }
+  }
+
+  if (allFacets.length > 0 && targetTotalArmor > 0) {
+    const allocatedArmor = allocateProportionally(facetWeights, targetTotalArmor);
+    for (let i = 0; i < allFacets.length; i++) {
+      const fac = allFacets[i]!;
+      const nextArm = allocatedArmor[i]!;
+      newTotalArmor += nextArm;
+      const prevArm = typeof fac.armor === "number" ? fac.armor : fac.armor_max;
+      if (prevArm !== nextArm) {
+        if (typeof fac.armor === "number" || typeof fac.armor_max !== "number") {
+          fac.armor = nextArm;
+        }
+        if (typeof fac.armor_max === "number") {
+          fac.armor_max = nextArm;
+        }
+        changedFields++;
+      }
+    }
+  }
+
+  return {
+    doc: changedFields > 0 ? (clone as JsonValue) : doc,
+    changedFields,
+    newTotalArmor,
+    newTotalInternals,
+  };
 }

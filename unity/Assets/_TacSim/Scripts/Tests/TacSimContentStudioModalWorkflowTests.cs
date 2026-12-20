@@ -2101,5 +2101,58 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void UnitDesignerView_FleetClassTierAuditAndNormalizer_NormalizesOvertunedDraft()
+        {
+            var host = new GameObject("UnitTierNormalizerHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimUnitDesignerView(host.transform, null, (d, _) => committed = d);
+                var peers = new System.Collections.Generic.List<StudioUnitCatalogEntry>
+                {
+                    new StudioUnitCatalogEntry { PackId = "p1", UnitId = "tacsim.unit.scout_tank", Label = "Scout Tank", UnitClass = "armour", TotalArmor = 600, TotalInternals = 150, SectionCount = 1, WeaponCount = 1 },
+                    new StudioUnitCatalogEntry { PackId = "p2", UnitId = "tacsim.unit.line_tank", Label = "Line Tank", UnitClass = "armour", TotalArmor = 1000, TotalInternals = 200, SectionCount = 1, WeaponCount = 2 },
+                    new StudioUnitCatalogEntry { PackId = "p3", UnitId = "tacsim.unit.heavy_mk1", Label = "Heavy Tank", UnitClass = "armour", TotalArmor = 1400, TotalInternals = 300, SectionCount = 1, WeaponCount = 2 },
+                };
+                var draft = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.super_tank"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.unit.super_tank"": {
+                            ""kind"": ""unit"",
+                            ""def"": {
+                                ""label"": ""Super Tank"", ""class"": ""armour"",
+                                ""sections"": [{
+                                    ""id"": ""hull"", ""internals"": 400,
+                                    ""facets"": [
+                                        { ""id"": ""front"", ""armor"": 1200 },
+                                        { ""id"": ""left"", ""armor"": 600 },
+                                        { ""id"": ""right"", ""armor"": 600 },
+                                        { ""id"": ""rear"", ""armor"": 400 }
+                                    ]
+                                }],
+                                ""components"": [{ ""id"": ""main_gun"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.cannon_105"" } }]
+                            }
+                        }
+                    }
+                }");
+                view.Refresh(draft, peers);
+                Assert.IsNotNull(view.LastClassTierAudit);
+                Assert.AreEqual("overtuned", view.LastClassTierAudit.ActiveVerdict);
+                Assert.AreEqual(167, view.LastClassTierAudit.ActiveEhpDeltaPct);
+
+                Assert.IsTrue(view.TriggerNormalizeToClassMedian());
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, peers);
+                Assert.AreEqual("within_band", view.LastClassTierAudit.ActiveVerdict);
+                Assert.AreEqual(0, view.LastClassTierAudit.ActiveEhpDeltaPct);
+                Assert.AreEqual(1200, view.LastClassTierAudit.ActiveEhp);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

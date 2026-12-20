@@ -46,6 +46,7 @@ namespace TacSim.UI
         public string CompareFacet { get; private set; } = "front";
         public StudioUnitComparisonReport LastComparisonReport { get; private set; }
         public StudioFleetBalanceReport LastFleetBalanceReport { get; private set; }
+        public StudioFleetClassTierAuditReport LastClassTierAudit { get; private set; }
         public UnitVulnerabilityReport LastVulnerabilityReport { get; private set; }
         public StudioShipInteriorAuditReport LastInteriorAudit { get; private set; }
         public StudioUnitHardpointAuditReport LastHardpointAudit { get; private set; }
@@ -233,6 +234,23 @@ namespace TacSim.UI
             var updated = TacSimUnitDesignerModel.ApplyArmorDistributionProfile(_doc, profileId);
             if (ReferenceEquals(updated, _doc)) return false;
             _onCommitDoc?.Invoke(updated, $"Applied '{profileId}' armor distribution profile (total armor conserved).");
+            return true;
+        }
+
+        public bool TriggerNormalizeToClassMedian()
+        {
+            if (_doc == null || LastClassTierAudit == null) return false;
+            if (LastClassTierAudit.ActiveVerdict != "overtuned" && LastClassTierAudit.ActiveVerdict != "undertuned")
+                return false;
+            var updated = TacSimFleetBalanceModel.NormalizeUnitToClassBudget(
+                _doc,
+                LastClassTierAudit.PeerMedianArmor,
+                LastClassTierAudit.PeerMedianInternals,
+                out int changed,
+                out int newArm,
+                out int newInt);
+            if (changed <= 0) return false;
+            _onCommitDoc?.Invoke(updated, $"Normalized unit to class median ({newArm} armor / {newInt} internals).");
             return true;
         }
 
@@ -545,7 +563,8 @@ namespace TacSim.UI
             string bestSweepTtk = LastRangeSweep.BestTtkS.HasValue ? $"{LastRangeSweep.BestTtkS.Value:0.#}s @ {LastRangeSweep.BestTtkRangeM:0}m" : "n/a";
             sb.AppendLine($"Range Sweep (250-2000m): {LastRangeSweep.EnvelopeVerdict}  |  Optimal {LastRangeSweep.OptimalStandOffRangeM:0}m  |  Best TTK {bestSweepTtk}  |  Favorable {LastRangeSweep.FavorableRangeCount}/{LastRangeSweep.Rows.Count}");
             LastFleetBalanceReport = TacSimFleetBalanceModel.BuildReport(_fleetUnits, _model);
-            sb.AppendLine($"Fleet Balance ({LastFleetBalanceReport.Rows.Count} units): {LastFleetBalanceReport.ActiveArmorPercentile}th class pct  |  Class median {LastFleetBalanceReport.ClassMedianArmor} ({LastFleetBalanceReport.ActiveVsClassMedianPct:+#;-#;0}%)  |  Anomalies: {LastFleetBalanceReport.AnomalyCount}");
+            LastClassTierAudit = TacSimFleetBalanceModel.AuditClassTiers(LastFleetBalanceReport);
+            sb.AppendLine($"Fleet Balance ({LastFleetBalanceReport.Rows.Count} units): {LastFleetBalanceReport.ActiveArmorPercentile}th class pct  |  Class median {LastFleetBalanceReport.ClassMedianArmor} ({LastFleetBalanceReport.ActiveVsClassMedianPct:+#;-#;0}%)  |  Tier {LastClassTierAudit.FleetBalanceScore}% ({LastClassTierAudit.ActiveVerdict})  |  Anomalies: {LastFleetBalanceReport.AnomalyCount}");
             LastVulnerabilityReport = TacSimUnitVulnerabilityModel.Analyze(_doc);
             if (LastVulnerabilityReport != null)
             {

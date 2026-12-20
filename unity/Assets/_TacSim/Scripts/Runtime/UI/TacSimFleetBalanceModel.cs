@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using TacSim.Core;
 
 namespace TacSim.UI
 {
@@ -243,5 +244,310 @@ namespace TacSim.UI
             int mid = sorted.Count / 2;
             return (sorted.Count % 2 == 1) ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) * 0.5;
         }
+
+        private static int RoundIntAway(double v) => (int)Math.Round(v, MidpointRounding.AwayFromZero);
+
+        public static StudioFleetClassTierAuditReport AuditClassTiers(StudioFleetBalanceReport report)
+        {
+            var res = new StudioFleetClassTierAuditReport();
+            if (report == null) return res;
+
+            var byClass = new Dictionary<string, List<StudioFleetBalanceRow>>(StringComparer.Ordinal);
+            for (int i = 0; i < report.Rows.Count; i++)
+            {
+                var r = report.Rows[i];
+                if (!byClass.TryGetValue(r.UnitClass, out var list))
+                {
+                    list = new List<StudioFleetBalanceRow>();
+                    byClass[r.UnitClass] = list;
+                }
+                list.Add(r);
+            }
+
+            var classNames = new List<string>(byClass.Keys);
+            classNames.Sort(StringComparer.Ordinal);
+
+            for (int ci = 0; ci < classNames.Count; ci++)
+            {
+                string cls = classNames[ci];
+                var members = byClass[cls];
+                var armors = new List<int>(members.Count);
+                var internals = new List<int>(members.Count);
+                var ehps = new List<int>(members.Count);
+                int minEhp = int.MaxValue;
+                int maxEhp = int.MinValue;
+                for (int i = 0; i < members.Count; i++)
+                {
+                    armors.Add(members[i].TotalArmor);
+                    internals.Add(members[i].TotalInternals);
+                    ehps.Add(members[i].TotalEhp);
+                    if (members[i].TotalEhp < minEhp) minEhp = members[i].TotalEhp;
+                    if (members[i].TotalEhp > maxEhp) maxEhp = members[i].TotalEhp;
+                }
+                int medArm = RoundIntAway(Median(armors));
+                int medInt = RoundIntAway(Median(internals));
+                int medEhp = RoundIntAway(Median(ehps));
+                double spread = minEhp > 0 ? Math.Round(maxEhp / (double)minEhp, 2, MidpointRounding.AwayFromZero) : 0.0;
+
+                int overThresh = RoundIntAway(medEhp * 1.40);
+                int underThresh = RoundIntAway(medEhp * 0.65);
+                var summary = new StudioFleetClassTierSummary
+                {
+                    UnitClass = cls,
+                    UnitCount = members.Count,
+                    MedianArmor = medArm,
+                    MedianInternals = medInt,
+                    MedianEhp = medEhp,
+                    MinEhp = minEhp,
+                    MaxEhp = maxEhp,
+                    SpreadRatio = spread,
+                };
+                for (int i = 0; i < members.Count; i++)
+                {
+                    if (members[i].TotalEhp > overThresh) summary.OvertunedIds.Add(members[i].UnitId);
+                    if (members[i].TotalEhp < underThresh) summary.UndertunedIds.Add(members[i].UnitId);
+                }
+                summary.OvertunedIds.Sort(StringComparer.Ordinal);
+                summary.UndertunedIds.Sort(StringComparer.Ordinal);
+                res.TotalOvertuned += summary.OvertunedIds.Count;
+                res.TotalUndertuned += summary.UndertunedIds.Count;
+
+                int outliers = summary.OvertunedIds.Count + summary.UndertunedIds.Count;
+                summary.BalanceGrade = members.Count <= 1
+                    ? "A"
+                    : (outliers == 0 && spread <= 1.8
+                        ? "A"
+                        : (outliers <= 1 && spread <= 2.4
+                            ? "B"
+                            : (spread <= 3.2 ? "C" : "D")));
+                res.Classes.Add(summary);
+            }
+
+            var active = report.ActiveRow;
+            if (active != null)
+            {
+                res.ActiveClass = active.UnitClass;
+                res.ActiveEhp = active.TotalEhp;
+                var peerArmors = new List<int>();
+                var peerInternals = new List<int>();
+                for (int i = 0; i < report.Rows.Count; i++)
+                {
+                    var r = report.Rows[i];
+                    if (string.Equals(r.UnitClass, active.UnitClass, StringComparison.Ordinal) && !r.IsActiveDraft)
+                    {
+                        peerArmors.Add(r.TotalArmor);
+                        peerInternals.Add(r.TotalInternals);
+                    }
+                }
+                if (peerArmors.Count == 0)
+                {
+                    res.PeerMedianArmor = active.TotalArmor;
+                    res.PeerMedianInternals = active.TotalInternals;
+                    res.PeerMedianEhp = active.TotalEhp;
+                    res.ActiveVerdict = "unique_in_class";
+                }
+                else
+                {
+                    res.PeerMedianArmor = RoundIntAway(Median(peerArmors));
+                    res.PeerMedianInternals = RoundIntAway(Median(peerInternals));
+                    res.PeerMedianEhp = res.PeerMedianArmor + res.PeerMedianInternals;
+                    res.ActiveEhpDeltaPct = res.PeerMedianEhp > 0
+                        ? RoundIntAway(((res.ActiveEhp - res.PeerMedianEhp) / (double)res.PeerMedianEhp) * 100.0)
+                        : 0;
+                    res.ActiveVerdict = res.ActiveEhpDeltaPct > 40
+                        ? "overtuned"
+                        : (res.ActiveEhpDeltaPct < -35 ? "undertuned" : "within_band");
+                    res.RecommendedArmorScalePct = active.TotalArmor > 0 && res.PeerMedianArmor > 0
+                        ? RoundIntAway(((res.PeerMedianArmor - active.TotalArmor) / (double)active.TotalArmor) * 100.0)
+                        : 0;
+                    res.RecommendedInternalsScalePct = active.TotalInternals > 0 && res.PeerMedianInternals > 0
+                        ? RoundIntAway(((res.PeerMedianInternals - active.TotalInternals) / (double)active.TotalInternals) * 100.0)
+                        : 0;
+                }
+            }
+
+            res.FleetBalanceScore = Math.Max(0, Math.Min(100, 100 - res.TotalOvertuned * 14 - res.TotalUndertuned * 10 - report.AnomalyCount * 6));
+            return res;
+        }
+
+        private sealed class AllocItem
+        {
+            public int Index;
+            public int BaseVal;
+            public double Rem;
+        }
+
+        private static int[] AllocateProportionally(List<int> weights, int targetTotal)
+        {
+            int n = weights.Count;
+            if (n == 0) return Array.Empty<int>();
+            int safeTarget = Math.Max(n, targetTotal);
+            double sumW = 0.0;
+            for (int i = 0; i < n; i++) sumW += Math.Max(1, weights[i]);
+            var items = new List<AllocItem>(n);
+            int sumBase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double exact = (Math.Max(1, weights[i]) * (double)safeTarget) / sumW;
+                int b = Math.Max(1, (int)Math.Floor(exact));
+                items.Add(new AllocItem { Index = i, BaseVal = b, Rem = exact - Math.Floor(exact) });
+                sumBase += b;
+            }
+            if (sumBase < safeTarget)
+            {
+                var order = new List<AllocItem>(items);
+                order.Sort((a, b) =>
+                {
+                    int cmp = b.Rem.CompareTo(a.Rem);
+                    return cmp != 0 ? cmp : a.Index.CompareTo(b.Index);
+                });
+                int diff = safeTarget - sumBase;
+                for (int i = 0; i < diff; i++) order[i % order.Count].BaseVal++;
+            }
+            else if (sumBase > safeTarget)
+            {
+                var order = new List<AllocItem>(items);
+                order.Sort((a, b) =>
+                {
+                    int cmp = a.Rem.CompareTo(b.Rem);
+                    return cmp != 0 ? cmp : b.Index.CompareTo(a.Index);
+                });
+                int diff = sumBase - safeTarget;
+                for (int i = 0; i < order.Count && diff > 0; i++)
+                {
+                    int drop = Math.Min(diff, order[i].BaseVal - 1);
+                    if (drop > 0) { order[i].BaseVal -= drop; diff -= drop; }
+                }
+            }
+            var result = new int[n];
+            for (int i = 0; i < n; i++) result[i] = items[i].BaseVal;
+            return result;
+        }
+
+        public static JsonNode NormalizeUnitToClassBudget(
+            JsonNode doc,
+            int targetTotalArmor,
+            int targetTotalInternals,
+            out int changedFields,
+            out int newTotalArmor,
+            out int newTotalInternals)
+        {
+            changedFields = 0;
+            newTotalArmor = 0;
+            newTotalInternals = 0;
+            if (doc == null || !doc.IsObject) return doc;
+            var clone = doc.Clone();
+            if (!clone["entries"].IsObject) return doc;
+
+            JsonNode unitDef = null;
+            foreach (var kv in clone["entries"].AsObject())
+            {
+                if (kv.Value != null && kv.Value.IsObject &&
+                    string.Equals(kv.Value.Str("kind", string.Empty), "unit", StringComparison.Ordinal) &&
+                    kv.Value["def"].IsObject)
+                {
+                    unitDef = kv.Value["def"];
+                    break;
+                }
+            }
+            if (unitDef == null) return doc;
+            var secArr = unitDef["sections"].AsArray();
+            if (secArr == null || secArr.Count == 0) return doc;
+
+            var sections = new List<JsonNode>();
+            for (int i = 0; i < secArr.Count; i++)
+                if (secArr[i] != null && secArr[i].IsObject) sections.Add(secArr[i]);
+            if (sections.Count == 0) return doc;
+
+            if (targetTotalInternals > 0)
+            {
+                var intWeights = new List<int>(sections.Count);
+                for (int i = 0; i < sections.Count; i++)
+                    intWeights.Add(Math.Max(1, sections[i].Int("internals", 1)));
+                var allocInt = AllocateProportionally(intWeights, targetTotalInternals);
+                for (int i = 0; i < sections.Count; i++)
+                {
+                    int nextInt = allocInt[i];
+                    newTotalInternals += nextInt;
+                    if (sections[i].Int("internals", -1) != nextInt)
+                    {
+                        sections[i]["internals"] = JsonNode.FromLong(nextInt);
+                        changedFields++;
+                    }
+                }
+            }
+
+            var allFacets = new List<JsonNode>();
+            var facWeights = new List<int>();
+            for (int si = 0; si < sections.Count; si++)
+            {
+                var farr = sections[si]["facets"].AsArray();
+                if (farr == null) continue;
+                for (int fi = 0; fi < farr.Count; fi++)
+                {
+                    var f = farr[fi];
+                    if (f == null || !f.IsObject) continue;
+                    bool hasArm = f.ContainsKey("armor") && (f["armor"].Kind == JsonKind.Int || f["armor"].Kind == JsonKind.Float);
+                    bool hasMax = f.ContainsKey("armor_max") && (f["armor_max"].Kind == JsonKind.Int || f["armor_max"].Kind == JsonKind.Float);
+                    int w = hasArm ? Math.Max(1, f.Int("armor", 1)) : (hasMax ? Math.Max(1, f.Int("armor_max", 1)) : 1);
+                    allFacets.Add(f);
+                    facWeights.Add(w);
+                }
+            }
+
+            if (allFacets.Count > 0 && targetTotalArmor > 0)
+            {
+                var allocArm = AllocateProportionally(facWeights, targetTotalArmor);
+                for (int i = 0; i < allFacets.Count; i++)
+                {
+                    var fac = allFacets[i];
+                    int nextArm = allocArm[i];
+                    newTotalArmor += nextArm;
+                    bool hasArm = fac.ContainsKey("armor") && (fac["armor"].Kind == JsonKind.Int || fac["armor"].Kind == JsonKind.Float);
+                    bool hasMax = fac.ContainsKey("armor_max") && (fac["armor_max"].Kind == JsonKind.Int || fac["armor_max"].Kind == JsonKind.Float);
+                    int prev = hasArm ? fac.Int("armor", -1) : fac.Int("armor_max", -1);
+                    if (prev != nextArm)
+                    {
+                        if (hasArm || !hasMax) fac["armor"] = JsonNode.FromLong(nextArm);
+                        if (hasMax) fac["armor_max"] = JsonNode.FromLong(nextArm);
+                        changedFields++;
+                    }
+                }
+            }
+
+            return changedFields > 0 ? clone : doc;
+        }
+    }
+
+    public sealed class StudioFleetClassTierSummary
+    {
+        public string UnitClass = string.Empty;
+        public int UnitCount;
+        public int MedianArmor;
+        public int MedianInternals;
+        public int MedianEhp;
+        public int MinEhp;
+        public int MaxEhp;
+        public double SpreadRatio;
+        public readonly List<string> OvertunedIds = new List<string>();
+        public readonly List<string> UndertunedIds = new List<string>();
+        public string BalanceGrade = "A";
+    }
+
+    public sealed class StudioFleetClassTierAuditReport
+    {
+        public readonly List<StudioFleetClassTierSummary> Classes = new List<StudioFleetClassTierSummary>();
+        public string ActiveClass = string.Empty;
+        public int ActiveEhp;
+        public int PeerMedianArmor;
+        public int PeerMedianInternals;
+        public int PeerMedianEhp;
+        public int ActiveEhpDeltaPct;
+        public string ActiveVerdict = "unique_in_class";
+        public int RecommendedArmorScalePct;
+        public int RecommendedInternalsScalePct;
+        public int TotalOvertuned;
+        public int TotalUndertuned;
+        public int FleetBalanceScore = 100;
     }
 }

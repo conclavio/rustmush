@@ -52,6 +52,11 @@ import {
   type RaiderWavePresetId,
 } from "./encounter-studio";
 import {
+  auditFleetClassTiers,
+  buildFleetBalanceReport,
+  normalizeUnitToClassBudget,
+} from "./fleet-balance";
+import {
   auditGoodsCatalog,
   planMixedHoldCargo,
   stampGoodPreset,
@@ -3227,5 +3232,92 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(occCastEntries["npc.boss"]!.def.room).toBe("room.concourse");
     expect(occCastEntries["npc.lost"]!.def.room).toBe("room.market");
     expect(occCastEntries["npc.c1"]!.def.room).toBe("room.med_bay");
+
+    // Fleet Class Tier Budget Auditor & Power-Creep Auto-Normalizer (engine #54)
+    const ftSec = FIXTURE.fleetClassTierBudgetAndNormalizer;
+    const ftPeers = [
+      { pack_id: "p1", repo_path: "units/scout.json", unit_id: "tacsim.unit.scout_tank", label: "Scout Tank", class: "armour", is_ship: false, total_armor: 600, total_internals: 150, section_count: 1, weapon_count: 1, interior_room_count: 0, dry_mass_t: 25, sections: ["hull"], weapon_slots: [], section_facets: {} },
+      { pack_id: "p2", repo_path: "units/line.json", unit_id: "tacsim.unit.line_tank", label: "Line Tank", class: "armour", is_ship: false, total_armor: 1000, total_internals: 200, section_count: 1, weapon_count: 2, interior_room_count: 0, dry_mass_t: 45, sections: ["hull"], weapon_slots: [], section_facets: {} },
+      { pack_id: "p3", repo_path: "units/heavy.json", unit_id: "tacsim.unit.heavy_mk1", label: "Heavy Tank", class: "armour", is_ship: false, total_armor: 1400, total_internals: 300, section_count: 1, weapon_count: 2, interior_room_count: 0, dry_mass_t: 65, sections: ["hull"], weapon_slots: [], section_facets: {} },
+      { pack_id: "p4", repo_path: "units/dray.json", unit_id: "tacsim.unit.dray", label: "Dray Hauler", class: "hauler", is_ship: true, total_armor: 200, total_internals: 200, section_count: 1, weapon_count: 0, interior_room_count: 3, dry_mass_t: 250, sections: ["hull"], weapon_slots: [], section_facets: {} },
+    ];
+    const superTankDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.super_tank", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.unit.super_tank": {
+          kind: "unit",
+          def: {
+            label: "Super Tank",
+            class: "armour",
+            sections: [
+              {
+                id: "hull",
+                internals: 400,
+                facets: [
+                  { id: "front", armor: 1200 },
+                  { id: "left", armor: 600 },
+                  { id: "right", armor: 600 },
+                  { id: "rear", armor: 400 },
+                ],
+              },
+            ],
+            components: [
+              { id: "main_gun", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.cannon_105" } },
+              { id: "coax", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.mg_coax" } },
+            ],
+          },
+        },
+      },
+    };
+    const ftBefore = auditFleetClassTiers(
+      buildFleetBalanceReport(ftPeers, extractUnitShipModel(superTankDoc)),
+    );
+    const armBefore = ftBefore.classes.find((c) => c.unitClass === "armour")!;
+    const haulBefore = ftBefore.classes.find((c) => c.unitClass === "hauler")!;
+    expect(armBefore.medianArmor).toBe(ftSec.beforeNormalize.armourMedianArmor);
+    expect(armBefore.medianInternals).toBe(ftSec.beforeNormalize.armourMedianInternals);
+    expect(armBefore.medianEhp).toBe(ftSec.beforeNormalize.armourMedianEhp);
+    expect(armBefore.spreadRatio).toBe(ftSec.beforeNormalize.armourSpreadRatio);
+    expect(armBefore.overtunedIds).toEqual(ftSec.beforeNormalize.armourOvertunedIds);
+    expect(armBefore.undertunedIds).toEqual(ftSec.beforeNormalize.armourUndertunedIds);
+    expect(armBefore.balanceGrade).toBe(ftSec.beforeNormalize.armourGrade);
+    expect(haulBefore.balanceGrade).toBe(ftSec.beforeNormalize.haulerGrade);
+    expect(ftBefore.peerMedianArmor).toBe(ftSec.beforeNormalize.peerMedianArmor);
+    expect(ftBefore.peerMedianInternals).toBe(ftSec.beforeNormalize.peerMedianInternals);
+    expect(ftBefore.peerMedianEhp).toBe(ftSec.beforeNormalize.peerMedianEhp);
+    expect(ftBefore.activeEhpDeltaPct).toBe(ftSec.beforeNormalize.activeEhpDeltaPct);
+    expect(ftBefore.activeVerdict).toBe(ftSec.beforeNormalize.activeVerdict);
+    expect(ftBefore.recommendedArmorScalePct).toBe(ftSec.beforeNormalize.recommendedArmorScalePct);
+    expect(ftBefore.recommendedInternalsScalePct).toBe(ftSec.beforeNormalize.recommendedInternalsScalePct);
+    expect(ftBefore.fleetBalanceScore).toBe(ftSec.beforeNormalize.fleetBalanceScore);
+
+    const normRes = normalizeUnitToClassBudget(
+      superTankDoc,
+      ftBefore.peerMedianArmor,
+      ftBefore.peerMedianInternals,
+    );
+    expect(normRes.changedFields).toBe(ftSec.afterNormalize.changedFields);
+    expect(normRes.newTotalArmor).toBe(ftSec.afterNormalize.newTotalArmor);
+    expect(normRes.newTotalInternals).toBe(ftSec.afterNormalize.newTotalInternals);
+    const normFacets = (
+      normRes.doc as {
+        entries: { "tacsim.unit.super_tank": { def: { sections: Array<{ facets: Array<{ id: string; armor: number }> }> } } };
+      }
+    ).entries["tacsim.unit.super_tank"].def.sections[0]!.facets;
+    expect(normFacets.find((f) => f.id === "front")?.armor).toBe(ftSec.afterNormalize.frontAfter);
+    expect(normFacets.find((f) => f.id === "left")?.armor).toBe(ftSec.afterNormalize.leftAfter);
+    expect(normFacets.find((f) => f.id === "right")?.armor).toBe(ftSec.afterNormalize.rightAfter);
+    expect(normFacets.find((f) => f.id === "rear")?.armor).toBe(ftSec.afterNormalize.rearAfter);
+
+    const ftAfter = auditFleetClassTiers(
+      buildFleetBalanceReport(ftPeers, extractUnitShipModel(normRes.doc)),
+    );
+    const armAfter = ftAfter.classes.find((c) => c.unitClass === "armour")!;
+    expect(ftAfter.activeEhp).toBe(ftSec.afterNormalize.activeEhp);
+    expect(ftAfter.activeEhpDeltaPct).toBe(ftSec.afterNormalize.activeEhpDeltaPct);
+    expect(ftAfter.activeVerdict).toBe(ftSec.afterNormalize.activeVerdict);
+    expect(armAfter.spreadRatio).toBe(ftSec.afterNormalize.armourSpreadRatio);
+    expect(armAfter.balanceGrade).toBe(ftSec.afterNormalize.armourGrade);
+    expect(ftAfter.fleetBalanceScore).toBe(ftSec.afterNormalize.fleetBalanceScore);
   });
 });
