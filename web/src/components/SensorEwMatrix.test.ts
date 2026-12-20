@@ -62,4 +62,98 @@ describe("CatalogStudio Sensor Counter-Detection Matrix (PR 53)", () => {
     expect(after.grade).toBe("A");
     expect(after.readyForRelease).toBe(true);
   });
+
+  it("renders Multi-Pack EW Suite bar across active + staged sensor/EW packs and copies Markdown report (PR 268)", async () => {
+    const visualDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.visual_mk1", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.sensor.visual_mk1": {
+          kind: "sensor",
+          def: {
+            label: "Mk1 visual sight",
+            max_range_cells: 60,
+            max_attenuation: 40,
+            share_range_cells: 40,
+            classify_after_ms: 3000,
+            sees_wrecks: false,
+            signature: [{ class: "ground", moving_permille: 900, stopped_permille: 900 }],
+            emission: null,
+            jamming: null,
+          },
+        },
+      },
+    };
+    const ecmDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.ecm_mk1", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.sensor.ecm_mk1": {
+          kind: "sensor",
+          def: {
+            label: "Mk1 jamming pod",
+            max_range_cells: 1,
+            max_attenuation: 0,
+            classify_after_ms: 1000,
+            jamming: { radius_cells: 6, attenuation_cost: 25, signature_permille: 150 },
+            emission: null,
+          },
+        },
+      },
+    };
+    const eccmDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.eccm_mk1", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.sensor.eccm_mk1": {
+          kind: "sensor",
+          def: {
+            label: "Mk1 burn-through filter",
+            max_range_cells: 1,
+            max_attenuation: 0,
+            classify_after_ms: 1000,
+            jamming: null,
+            emission: { attenuation_recovery: 25, signature_recovery_permille: 75 },
+          },
+        },
+      },
+    };
+
+    const stagedFiles = [
+      {
+        id: "tacsim.pack.ecm_mk1",
+        repoPath: "sensors/ecm_mk1.json",
+        baselineDoc: ecmDoc,
+        currentDoc: ecmDoc,
+        checked: true,
+        digest: "a",
+        refusals: [],
+        cascade: false,
+        latchedVersion: 1,
+        preserveHistorical: false,
+      },
+      {
+        id: "tacsim.pack.eccm_mk1",
+        repoPath: "sensors/eccm_mk1.json",
+        baselineDoc: eccmDoc,
+        currentDoc: eccmDoc,
+        checked: true,
+        digest: "b",
+        refusals: [],
+        cascade: false,
+        latchedVersion: 1,
+        preserveHistorical: false,
+      },
+    ];
+
+    const { getByTestId } = render(CatalogStudio, {
+      props: { documentJson: visualDoc, catalog: null, stagedFiles, onChange: vi.fn() },
+    });
+
+    const suiteBar = getByTestId("catalog-sensor-ew-suite-bar");
+    expect(suiteBar.textContent).toContain("Multi-Pack EW Suite: Grade A (100%)");
+    expect(suiteBar.textContent).toContain("3 entry(s) in 3 pack(s)");
+    expect(suiteBar.textContent).toContain("1 sight / 1 jammer / 1 filter");
+    expect(suiteBar.textContent).toContain("540m → 81m → 121m (+7%)");
+
+    await fireEvent.click(getByTestId("copy-sensor-ew-suite-md-btn"));
+    expect(getByTestId("sensor-ew-suite-copy-note").textContent).toMatch(/EW Suite Matrix \(\.md\)/);
+  });
 });

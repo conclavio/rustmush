@@ -74,6 +74,7 @@ namespace TacSim.UI
         public TacSimGroundWeaponAuditModel.StudioCatalogWeaponArsenalReport LastCatalogWeaponArsenal { get; private set; }
         public StudioSensorEwReport LastSensorEwReport { get; private set; }
         public TacSimSensorEwMatrixModel.StudioSensorEwPackReadinessReport LastSensorEwPackReadiness { get; private set; }
+        public TacSimSensorEwMatrixModel.StudioCatalogSensorEwSuiteReport LastCatalogSensorEwSuite { get; private set; }
         public TacSimSensorEwMatrixModel.StudioSensorEnvelopeReport LastSensorEnvelope { get; private set; }
         public int SensorEnvelopeJamPods { get; private set; } = 1;
         public bool SensorEnvelopeHasFilter { get; private set; }
@@ -588,12 +589,21 @@ namespace TacSim.UI
                 LastSensorEwReport = ew;
                 var ewPack = TacSimSensorEwMatrixModel.AnalyzePackReadiness(_doc);
                 LastSensorEwPackReadiness = ewPack;
+                string activeSensorPackId = _doc["manifest"].IsObject ? _doc["manifest"].Str("id", "active_sensors") : "active_sensors";
+                LastCatalogSensorEwSuite = TacSimSensorEwMatrixModel.AuditCatalogSensorEwSuite(new[]
+                {
+                    new TacSimSensorEwMatrixModel.StudioSensorEwCatalogPackInput
+                    {
+                        PackId = string.IsNullOrEmpty(activeSensorPackId) ? "active_sensors" : activeSensorPackId,
+                        Doc = _doc,
+                    },
+                });
                 var env = TacSimSensorEwMatrixModel.SimulateDetectionEnvelope(def, SensorEnvelopeJamPods, SensorEnvelopeHasFilter);
                 LastSensorEnvelope = env;
                 string envTag = $"  |  Envelope ({env.JamPodCount}x{(env.HasFilter ? "+Filter" : "")}): budget {env.AttenuationBudget}, {env.PiercedCoverCount}/6 cover  |  EW Readiness: Grade {ewPack.Grade} ({ewPack.ReadinessScore}%)";
                 if (prof.IsJammer)
                 {
-                    _telemetryText.text = $"Jamming Bubble: {prof.JammingRadiusM} m radius  |  Attenuation +{prof.JammingAttenuation}  |  Signature {prof.JammingSignaturePct}%\nVs Mk1 Sight: {ew.ClearRangeM}m -> {ew.JammedOnePodRangeM}m jammed ({ew.BurnThroughOnePodRangeM}m filtered){envTag}";
+                    _telemetryText.text = $"Jamming Bubble: {prof.JammingRadiusM} m radius  |  Attenuation +{prof.JammingAttenuation}  |  Signature {prof.JammingSignaturePct}%\nVs Mk1 Sight: {ew.ClearRangeM}m -> {ew.JammedOnePodRangeM}m jammed ({ew.BurnThroughOnePodRangeM}m filtered){envTag}\n{LastCatalogSensorEwSuite.Summary}";
                     _chartTitleText.text = "JAMMING ATTENUATION & SIGNATURE REDUCTION";
                     bars.Add(("Bubble Radius", Math.Min(1f, prof.JammingRadiusM / 120f), $"{prof.JammingRadiusM} m", new Color(0.84f, 0.44f, 0.24f)));
                     bars.Add(("Attenuation", Math.Min(1f, prof.JammingAttenuation / 60f), $"+{prof.JammingAttenuation}", new Color(0.86f, 0.64f, 0.22f)));
@@ -601,7 +611,7 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    _telemetryText.text = $"Sight Max Range: {prof.MaxRangeM} m  |  Share: {prof.ShareRangeM} m  |  Max Attenuation: {prof.MaxAttenuation}  |  Classify: {prof.ClassifyAfterS:0.#} s\nCounter-Detection: {ew.ClearRangeM}m clear -> {ew.JammedOnePodRangeM}m jammed -> {ew.BurnThroughOnePodRangeM}m filtered{envTag}";
+                    _telemetryText.text = $"Sight Max Range: {prof.MaxRangeM} m  |  Share: {prof.ShareRangeM} m  |  Max Attenuation: {prof.MaxAttenuation}  |  Classify: {prof.ClassifyAfterS:0.#} s\nCounter-Detection: {ew.ClearRangeM}m clear -> {ew.JammedOnePodRangeM}m jammed -> {ew.BurnThroughOnePodRangeM}m filtered{envTag}\n{LastCatalogSensorEwSuite.Summary}";
                     _chartTitleText.text = "TERRAIN DETECTION RANGE PROFILE (MOVING / STOPPED)";
                     for (int i = 0; i < prof.TerrainPoints.Count && i < MaxBars; i++)
                     {

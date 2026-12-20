@@ -11641,6 +11641,103 @@ namespace TacSim.Tests
                     gwaSec["expectedDegraded"],
                     TacSimGroundWeaponAuditModel.AuditCatalogWeaponArsenal(ParseGwaPacks(gwaSec["degradedArsenal"])));
             }
+
+            // Multi-Pack Sensor & Electronic Warfare Suite Coverage & Countermeasure Parity Matrix (engine #150)
+            {
+                var sewSec = fx["catalogSensorEwSuiteMatrix"];
+                List<TacSimSensorEwMatrixModel.StudioSensorEwCatalogPackInput> ParseSewPacks(JsonNode arrNode)
+                {
+                    var list = new List<TacSimSensorEwMatrixModel.StudioSensorEwCatalogPackInput>();
+                    var arr = arrNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        var pn = arr[pi];
+                        list.Add(new TacSimSensorEwMatrixModel.StudioSensorEwCatalogPackInput
+                        {
+                            PackId = pn.Str("packId", ""),
+                            Doc = pn["doc"],
+                        });
+                    }
+                    return list;
+                }
+                void AssertSewStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertSewReport(JsonNode expSew, TacSimSensorEwMatrixModel.StudioCatalogSensorEwSuiteReport actSew)
+                {
+                    Assert.AreEqual(expSew.Int("totalPacks", -1), actSew.TotalPacks);
+                    Assert.AreEqual(expSew.Int("readyPackCount", -1), actSew.ReadyPackCount);
+                    Assert.AreEqual(expSew.Int("blockedPackCount", -1), actSew.BlockedPackCount);
+                    Assert.AreEqual(expSew.Int("totalEntries", -1), actSew.TotalEntries);
+                    Assert.AreEqual(expSew.Int("sightCount", -1), actSew.SightCount);
+                    Assert.AreEqual(expSew.Int("jammerCount", -1), actSew.JammerCount);
+                    Assert.AreEqual(expSew.Int("filterCount", -1), actSew.FilterCount);
+                    AssertSewStringList(expSew["coveredRoles"], actSew.CoveredRoles);
+                    AssertSewStringList(expSew["missingRoles"], actSew.MissingRoles);
+                    Assert.AreEqual(expSew.Bool("hasFullEwTriad", false), actSew.HasFullEwTriad);
+                    Assert.AreEqual(expSew.Str("leadSightId", ""), actSew.LeadSightId);
+                    Assert.AreEqual(expSew.Str("leadJammerId", ""), actSew.LeadJammerId);
+                    Assert.AreEqual(expSew.Str("leadFilterId", ""), actSew.LeadFilterId);
+                    Assert.AreEqual(expSew.Int("triadClearRangeM", -1), actSew.TriadClearRangeM);
+                    Assert.AreEqual(expSew.Int("triadJammedOnePodRangeM", -1), actSew.TriadJammedOnePodRangeM);
+                    Assert.AreEqual(expSew.Int("triadBurnThroughOnePodRangeM", -1), actSew.TriadBurnThroughOnePodRangeM);
+                    Assert.AreEqual(expSew.Int("triadBurnThroughTwoPodsRangeM", -1), actSew.TriadBurnThroughTwoPodsRangeM);
+                    Assert.AreEqual(expSew.Bool("triadRestoresLightWoods", false), actSew.TriadRestoresLightWoods);
+                    Assert.AreEqual(expSew.Int("filterNetRecoveryPct", -999), actSew.FilterNetRecoveryPct);
+                    Assert.AreEqual(expSew.Bool("countermeasureBalanced", false), actSew.CountermeasureBalanced);
+                    Assert.AreEqual(expSew.Int("errorCount", -1), actSew.ErrorCount);
+                    Assert.AreEqual(expSew.Int("warningCount", -1), actSew.WarningCount);
+                    Assert.AreEqual(expSew.Int("suiteScore", -1), actSew.SuiteScore);
+                    Assert.AreEqual(expSew.Str("grade", ""), actSew.Grade);
+                    Assert.AreEqual(expSew.Str("summary", ""), actSew.Summary);
+                    Assert.AreEqual(expSew.Str("markdownReport", ""), actSew.MarkdownReport);
+
+                    var expEntries = expSew["entries"].AsArray();
+                    Assert.AreEqual(expEntries.Count, actSew.Entries.Count);
+                    for (int ei = 0; ei < expEntries.Count; ei++)
+                    {
+                        var ee = expEntries[ei];
+                        var ae = actSew.Entries[ei];
+                        Assert.AreEqual(ee.Str("packId", ""), ae.PackId);
+                        Assert.AreEqual(ee.Str("entryId", ""), ae.EntryId);
+                        Assert.AreEqual(ee.Str("label", ""), ae.Label);
+                        Assert.AreEqual(ee.Str("role", ""), ae.Role);
+                        Assert.AreEqual(ee.Int("clearRangeM", -1), ae.ClearRangeM);
+                        Assert.AreEqual(ee.Int("jammedOnePodRangeM", -1), ae.JammedOnePodRangeM);
+                        Assert.AreEqual(ee.Int("burnThroughOnePodRangeM", -1), ae.BurnThroughOnePodRangeM);
+                        Assert.AreEqual(ee.Int("attenuationMetric", -1), ae.AttenuationMetric);
+                        Assert.AreEqual(ee.Int("signaturePermille", -1), ae.SignaturePermille);
+                        Assert.AreEqual(ee.Int("errorCount", -1), ae.ErrorCount);
+                        Assert.AreEqual(ee.Int("warnCount", -1), ae.WarnCount);
+                        Assert.AreEqual(ee.Int("packReadinessScore", -1), ae.PackReadinessScore);
+                        Assert.AreEqual(ee.Bool("packReady", false), ae.PackReady);
+                    }
+
+                    var expFinds = expSew["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actSew.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actSew.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actSew.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("targetId", ""), actSew.Findings[fi].TargetId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actSew.Findings[fi].Message);
+                    }
+                }
+
+                AssertSewReport(
+                    sewSec["expectedShipped"],
+                    TacSimSensorEwMatrixModel.AuditCatalogSensorEwSuite(ParseSewPacks(sewSec["shippedTriadPacks"])));
+                AssertSewReport(
+                    sewSec["expectedDegraded"],
+                    TacSimSensorEwMatrixModel.AuditCatalogSensorEwSuite(ParseSewPacks(sewSec["degradedTriadPacks"])));
+                AssertSewReport(
+                    sewSec["expectedPartial"],
+                    TacSimSensorEwMatrixModel.AuditCatalogSensorEwSuite(ParseSewPacks(sewSec["partialSightOnlyPacks"])));
+            }
         }
     }
 }

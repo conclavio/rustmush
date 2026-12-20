@@ -2,6 +2,7 @@
 // Matrix Analyzer — parity with web/src/lib/content/sensor-ew-matrix.ts (PR 53).
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -896,6 +897,472 @@ namespace TacSim.UI
                 GradeAfter = after.Grade,
                 Summary = summary,
             };
+        }
+
+        // =========================================================================
+        // Multi-Pack Sensor & Electronic Warfare Suite Coverage & Countermeasure
+        // Parity Matrix (PR 268 / Milestone Engine #150)
+        // =========================================================================
+
+        public sealed class StudioSensorEwCatalogPackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+        }
+
+        public sealed class StudioSensorEwSuiteFinding
+        {
+            public string Severity = "error";
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioSensorEwCatalogRow
+        {
+            public string PackId = string.Empty;
+            public string EntryId = string.Empty;
+            public string Label = string.Empty;
+            public string Role = "sight";
+            public int ClearRangeM;
+            public int JammedOnePodRangeM;
+            public int BurnThroughOnePodRangeM;
+            public int AttenuationMetric;
+            public int SignaturePermille;
+            public int ErrorCount;
+            public int WarnCount;
+            public int PackReadinessScore;
+            public bool PackReady;
+        }
+
+        public sealed class StudioCatalogSensorEwSuiteReport
+        {
+            public int TotalPacks;
+            public int ReadyPackCount;
+            public int BlockedPackCount;
+            public int TotalEntries;
+            public int SightCount;
+            public int JammerCount;
+            public int FilterCount;
+            public readonly List<string> CoveredRoles = new List<string>();
+            public readonly List<string> MissingRoles = new List<string>();
+            public bool HasFullEwTriad;
+            public string LeadSightId = string.Empty;
+            public string LeadJammerId = string.Empty;
+            public string LeadFilterId = string.Empty;
+            public int TriadClearRangeM;
+            public int TriadJammedOnePodRangeM;
+            public int TriadBurnThroughOnePodRangeM;
+            public int TriadBurnThroughTwoPodsRangeM;
+            public bool TriadRestoresLightWoods;
+            public int FilterNetRecoveryPct;
+            public bool CountermeasureBalanced;
+            public int ErrorCount;
+            public int WarningCount;
+            public int SuiteScore;
+            public string Grade = "F";
+            public readonly List<StudioSensorEwCatalogRow> Entries = new List<StudioSensorEwCatalogRow>();
+            public readonly List<StudioSensorEwSuiteFinding> Findings = new List<StudioSensorEwSuiteFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownReport = string.Empty;
+        }
+
+        private static readonly string[] AllEwRoles = { "sight", "jammer", "filter" };
+
+        private static int RoundIntAwaySensor(double v)
+        {
+            return v >= 0.0 ? (int)Math.Floor(v + 0.5) : -(int)Math.Floor(-v + 0.5);
+        }
+
+        private static string ComputeSensorSuiteGrade(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        public static bool IsSensorEwPackDoc(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var entries = doc["entries"];
+            if (entries == null || !entries.IsObject) return false;
+            foreach (var kv in entries.AsObject())
+            {
+                if (kv.Value != null && kv.Value.IsObject &&
+                    kv.Value.Str("kind", string.Empty) == "sensor" &&
+                    kv.Value["def"].IsObject)
+                    return true;
+            }
+            return false;
+        }
+
+        private sealed class SensorPackMeta
+        {
+            public string PackId = string.Empty;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool Ready;
+            public int ErrorCount;
+            public int WarningCount;
+        }
+
+        public static StudioCatalogSensorEwSuiteReport AuditCatalogSensorEwSuite(
+            IReadOnlyList<StudioSensorEwCatalogPackInput> inputs)
+        {
+            var rep = new StudioCatalogSensorEwSuiteReport();
+            var sensorIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var labelOwners = new Dictionary<string, (string display, List<string> ids)>(StringComparer.Ordinal);
+            var packMetas = new List<SensorPackMeta>();
+
+            if (inputs != null)
+            {
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    var input = inputs[i];
+                    if (input == null || !IsSensorEwPackDoc(input.Doc)) continue;
+
+                    var entriesObj = input.Doc["entries"].AsObject();
+                    var manifest = input.Doc["manifest"];
+                    string manifestId = manifest != null && manifest.IsObject ? manifest.Str("id", string.Empty).Trim() : string.Empty;
+                    string trimmedPackId = (input.PackId ?? string.Empty).Trim();
+                    string packId = !string.IsNullOrEmpty(trimmedPackId)
+                        ? trimmedPackId
+                        : (!string.IsNullOrEmpty(manifestId) ? manifestId : $"sensors_{i + 1}");
+
+                    var packReadiness = AnalyzePackReadiness(input.Doc);
+                    packMetas.Add(new SensorPackMeta
+                    {
+                        PackId = packId,
+                        ReadinessScore = packReadiness.ReadinessScore,
+                        Grade = packReadiness.Grade,
+                        Ready = packReadiness.ReadyForRelease,
+                        ErrorCount = packReadiness.TotalErrors,
+                        WarningCount = packReadiness.TotalWarnings,
+                    });
+
+                    var sensorIds = new List<string>();
+                    foreach (var kv in entriesObj)
+                    {
+                        if (kv.Value != null && kv.Value.IsObject &&
+                            kv.Value.Str("kind", string.Empty) == "sensor" &&
+                            kv.Value["def"].IsObject)
+                            sensorIds.Add(kv.Key);
+                    }
+                    sensorIds.Sort(StringComparer.Ordinal);
+
+                    for (int si = 0; si < sensorIds.Count; si++)
+                    {
+                        string eid = sensorIds[si];
+                        var def = entriesObj[eid]["def"];
+                        var ew = Analyze(def);
+                        string rawLabel = def.Str("label", string.Empty).Trim();
+                        string label = string.IsNullOrEmpty(rawLabel) ? eid : rawLabel;
+
+                        int attenuationMetric;
+                        int signaturePermille;
+                        if (ew.Role == "jammer")
+                        {
+                            var jam = def["jamming"];
+                            attenuationMetric = Math.Max(0, Math.Min(MaxSensorAttenuation, RoundIntAwaySensor(jam.IsObject ? jam.Double("attenuation_cost", RefJamAttenuation) : RefJamAttenuation)));
+                            signaturePermille = Math.Max(0, Math.Min(MaxSensorSignaturePermille, RoundIntAwaySensor(jam.IsObject ? jam.Double("signature_permille", RefJamSigPermille) : RefJamSigPermille)));
+                        }
+                        else if (ew.Role == "filter")
+                        {
+                            var em = def["emission"];
+                            attenuationMetric = Math.Max(0, Math.Min(MaxSensorAttenuation, RoundIntAwaySensor(em.IsObject ? em.Double("attenuation_recovery", 0) : 0)));
+                            signaturePermille = Math.Max(0, Math.Min(MaxSensorSignaturePermille, RoundIntAwaySensor(em.IsObject ? em.Double("signature_recovery_permille", 0) : 0)));
+                        }
+                        else
+                        {
+                            attenuationMetric = Math.Max(0, Math.Min(MaxSensorAttenuation, RoundIntAwaySensor(def.Double("max_attenuation", 0))));
+                            signaturePermille = 1000;
+                        }
+
+                        if (!sensorIdOwners.TryGetValue(eid, out var idBucket))
+                        {
+                            idBucket = new List<string>();
+                            sensorIdOwners[eid] = idBucket;
+                        }
+                        idBucket.Add(packId);
+
+                        string lowerLabel = label.ToLowerInvariant();
+                        if (!labelOwners.TryGetValue(lowerLabel, out var lblBucket))
+                        {
+                            lblBucket = (label, new List<string>());
+                            labelOwners[lowerLabel] = lblBucket;
+                        }
+                        lblBucket.ids.Add(eid);
+
+                        rep.Entries.Add(new StudioSensorEwCatalogRow
+                        {
+                            PackId = packId,
+                            EntryId = eid,
+                            Label = label,
+                            Role = ew.Role,
+                            ClearRangeM = ew.ClearRangeM,
+                            JammedOnePodRangeM = ew.JammedOnePodRangeM,
+                            BurnThroughOnePodRangeM = ew.BurnThroughOnePodRangeM,
+                            AttenuationMetric = attenuationMetric,
+                            SignaturePermille = signaturePermille,
+                            ErrorCount = ew.ErrorCount,
+                            WarnCount = ew.WarningCount,
+                            PackReadinessScore = packReadiness.ReadinessScore,
+                            PackReady = packReadiness.ReadyForRelease,
+                        });
+                    }
+                }
+            }
+
+            // Sort weakest-first deterministically
+            rep.Entries.Sort((a, b) =>
+            {
+                int c = b.ErrorCount.CompareTo(a.ErrorCount);
+                if (c != 0) return c;
+                c = b.WarnCount.CompareTo(a.WarnCount);
+                if (c != 0) return c;
+                c = a.PackReadinessScore.CompareTo(b.PackReadinessScore);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.EntryId, b.EntryId);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            packMetas.Sort((a, b) =>
+            {
+                int c = a.ReadinessScore.CompareTo(b.ReadinessScore);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            StudioSensorEwCatalogRow leadSight = null;
+            StudioSensorEwCatalogRow leadJammer = null;
+            StudioSensorEwCatalogRow leadFilter = null;
+
+            for (int i = 0; i < rep.Entries.Count; i++)
+            {
+                var r = rep.Entries[i];
+                if (r.Role == "sight")
+                {
+                    rep.SightCount++;
+                    if (leadSight == null ||
+                        r.ClearRangeM > leadSight.ClearRangeM ||
+                        (r.ClearRangeM == leadSight.ClearRangeM && string.CompareOrdinal(r.EntryId, leadSight.EntryId) < 0))
+                        leadSight = r;
+                }
+                else if (r.Role == "jammer")
+                {
+                    rep.JammerCount++;
+                    if (leadJammer == null ||
+                        r.SignaturePermille < leadJammer.SignaturePermille ||
+                        (r.SignaturePermille == leadJammer.SignaturePermille && r.AttenuationMetric > leadJammer.AttenuationMetric) ||
+                        (r.SignaturePermille == leadJammer.SignaturePermille && r.AttenuationMetric == leadJammer.AttenuationMetric && string.CompareOrdinal(r.EntryId, leadJammer.EntryId) < 0))
+                        leadJammer = r;
+                }
+                else
+                {
+                    rep.FilterCount++;
+                    if (leadFilter == null ||
+                        r.SignaturePermille > leadFilter.SignaturePermille ||
+                        (r.SignaturePermille == leadFilter.SignaturePermille && r.AttenuationMetric > leadFilter.AttenuationMetric) ||
+                        (r.SignaturePermille == leadFilter.SignaturePermille && r.AttenuationMetric == leadFilter.AttenuationMetric && string.CompareOrdinal(r.EntryId, leadFilter.EntryId) < 0))
+                        leadFilter = r;
+                }
+            }
+
+            rep.TotalPacks = packMetas.Count;
+            for (int i = 0; i < packMetas.Count; i++)
+                if (packMetas[i].Ready) rep.ReadyPackCount++;
+            rep.BlockedPackCount = rep.TotalPacks - rep.ReadyPackCount;
+            rep.TotalEntries = rep.Entries.Count;
+
+            int RoleCount(string role) => role == "sight" ? rep.SightCount : role == "jammer" ? rep.JammerCount : rep.FilterCount;
+            for (int i = 0; i < AllEwRoles.Length; i++)
+            {
+                string role = AllEwRoles[i];
+                if (RoleCount(role) > 0) rep.CoveredRoles.Add(role);
+                else rep.MissingRoles.Add(role);
+            }
+
+            rep.HasFullEwTriad = rep.SightCount > 0 && rep.JammerCount > 0 && rep.FilterCount > 0;
+            rep.LeadSightId = leadSight != null ? leadSight.EntryId : string.Empty;
+            rep.LeadJammerId = leadJammer != null ? leadJammer.EntryId : string.Empty;
+            rep.LeadFilterId = leadFilter != null ? leadFilter.EntryId : string.Empty;
+
+            int sightClearM = rep.TotalEntries == 0 ? 0 : (leadSight != null ? leadSight.ClearRangeM : RefSightClearGroundM);
+            int sightAtten = leadSight != null ? leadSight.AttenuationMetric : RefSightAttenuation;
+            int jamSigPm = leadJammer != null ? leadJammer.SignaturePermille : RefJamSigPermille;
+            int jamAtten = leadJammer != null ? leadJammer.AttenuationMetric : RefJamAttenuation;
+            int filterSigRecPm = leadFilter != null ? leadFilter.SignaturePermille : RefFilterSigPermille;
+            int filterAtten = leadFilter != null ? leadFilter.AttenuationMetric : RefFilterAttenuation;
+
+            rep.TriadClearRangeM = sightClearM;
+            rep.TriadJammedOnePodRangeM = sightClearM > 0 ? (int)Math.Floor((sightClearM * (double)jamSigPm) / 1000.0) : 0;
+            int onePodFilteredPm = Math.Min(1000, jamSigPm + filterSigRecPm);
+            rep.TriadBurnThroughOnePodRangeM = sightClearM > 0 ? (int)Math.Floor((sightClearM * (double)onePodFilteredPm) / 1000.0) : 0;
+            int twoPodJamPm = (int)Math.Floor((jamSigPm * (double)jamSigPm) / 1000.0);
+            int twoPodFilteredPm = Math.Min(1000, twoPodJamPm + filterSigRecPm);
+            rep.TriadBurnThroughTwoPodsRangeM = sightClearM > 0 ? (int)Math.Floor((sightClearM * (double)twoPodFilteredPm) / 1000.0) : 0;
+            rep.TriadRestoresLightWoods = rep.TotalEntries > 0 && JammedAttenuationBudget(sightAtten, jamAtten, filterAtten) >= LightWoodsOpacity;
+            rep.FilterNetRecoveryPct = sightClearM > 0
+                ? RoundIntAwaySensor(((rep.TriadBurnThroughOnePodRangeM - rep.TriadJammedOnePodRangeM) / (double)sightClearM) * 100.0)
+                : 0;
+            rep.CountermeasureBalanced =
+                rep.HasFullEwTriad &&
+                sightClearM > 0 &&
+                rep.TriadJammedOnePodRangeM <= (int)Math.Floor(sightClearM * 0.7) &&
+                rep.TriadBurnThroughOnePodRangeM > rep.TriadJammedOnePodRangeM &&
+                rep.TriadBurnThroughOnePodRangeM < sightClearM;
+
+            if (rep.TotalEntries == 0)
+            {
+                rep.Findings.Add(new StudioSensorEwSuiteFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_SENSOR_EW_SUITE",
+                    TargetId = "suite",
+                    Message = "No valid sensor or electronic-warfare packs were supplied to audit.",
+                });
+            }
+            else
+            {
+                for (int i = 0; i < packMetas.Count; i++)
+                {
+                    var pm = packMetas[i];
+                    if (!pm.Ready)
+                    {
+                        rep.Findings.Add(new StudioSensorEwSuiteFinding
+                        {
+                            Severity = "error",
+                            Code = "SENSOR_PACK_NOT_READY",
+                            TargetId = pm.PackId,
+                            Message = $"Sensor pack '{pm.PackId}' is not release-ready (Grade {pm.Grade} {pm.ReadinessScore}%, {pm.ErrorCount}e/{pm.WarningCount}w).",
+                        });
+                    }
+                }
+
+                var sortedIds = new List<string>(sensorIdOwners.Keys);
+                sortedIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedIds.Count; i++)
+                {
+                    string sid = sortedIds[i];
+                    var owners = sensorIdOwners[sid];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioSensorEwSuiteFinding
+                        {
+                            Severity = "error",
+                            Code = "DUPLICATE_SENSOR_ID",
+                            TargetId = sid,
+                            Message = $"Duplicate sensor entry '{sid}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                var sortedLbls = new List<string>(labelOwners.Keys);
+                sortedLbls.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedLbls.Count; i++)
+                {
+                    string lk = sortedLbls[i];
+                    var bucket = labelOwners[lk];
+                    if (bucket.ids.Count > 1)
+                    {
+                        var sortedIdsForLbl = new List<string>(bucket.ids);
+                        sortedIdsForLbl.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioSensorEwSuiteFinding
+                        {
+                            Severity = "warning",
+                            Code = "DUPLICATE_SENSOR_LABEL",
+                            TargetId = sortedIdsForLbl.Count > 0 ? sortedIdsForLbl[0] : lk,
+                            Message = $"Duplicate sensor label '{bucket.display}' shared by: {string.Join(", ", sortedIdsForLbl)}.",
+                        });
+                    }
+                }
+
+                for (int i = 0; i < rep.MissingRoles.Count; i++)
+                {
+                    string mr = rep.MissingRoles[i];
+                    rep.Findings.Add(new StudioSensorEwSuiteFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_EW_ROLE",
+                        TargetId = mr,
+                        Message = $"Sensor suite has zero '{mr}' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage.",
+                    });
+                }
+
+                if (rep.HasFullEwTriad && sightClearM > 0 && rep.TriadBurnThroughOnePodRangeM >= sightClearM)
+                {
+                    string fId = !string.IsNullOrEmpty(rep.LeadFilterId) ? rep.LeadFilterId : "filter";
+                    rep.Findings.Add(new StudioSensorEwSuiteFinding
+                    {
+                        Severity = "warning",
+                        Code = "FULL_CANCEL_FILTER_SUITE",
+                        TargetId = fId,
+                        Message = $"Lead filter '{fId}' fully cancels jamming ({rep.TriadBurnThroughOnePodRangeM}m >= {sightClearM}m clear); Doc 16 requires partial recovery only.",
+                    });
+                }
+
+                if (rep.HasFullEwTriad && sightClearM > 0 && rep.TriadJammedOnePodRangeM > (int)Math.Floor(sightClearM * 0.7))
+                {
+                    string jId = !string.IsNullOrEmpty(rep.LeadJammerId) ? rep.LeadJammerId : "jammer";
+                    rep.Findings.Add(new StudioSensorEwSuiteFinding
+                    {
+                        Severity = "warning",
+                        Code = "WEAK_JAMMER_SUPPRESSION_SUITE",
+                        TargetId = jId,
+                        Message = $"Lead jammer '{jId}' leaves {rep.TriadJammedOnePodRangeM}m of {sightClearM}m clear detection (< 30% suppression).",
+                    });
+                }
+            }
+
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].Severity == "error") rep.ErrorCount++;
+                else rep.WarningCount++;
+            }
+
+            rep.SuiteScore = rep.TotalEntries == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 18 - rep.WarningCount * 6));
+            rep.Grade = ComputeSensorSuiteGrade(rep.SuiteScore);
+
+            rep.Summary = $"Sensor EW Suite Grade {rep.Grade} ({rep.SuiteScore}%) · {rep.TotalEntries} entry(s) in {rep.TotalPacks} pack(s) · {rep.SightCount} sight / {rep.JammerCount} jammer / {rep.FilterCount} filter · Triad {rep.TriadClearRangeM}m -> {rep.TriadJammedOnePodRangeM}m -> {rep.TriadBurnThroughOnePodRangeM}m (+{rep.FilterNetRecoveryPct}%) · {rep.ErrorCount}e/{rep.WarningCount}w";
+
+            var sb = new StringBuilder();
+            sb.Append("## Sensor & Electronic Warfare Suite Coverage & Countermeasure Matrix\n\n");
+            sb.Append($"- **Score:** Grade {rep.Grade} ({rep.SuiteScore}%) — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
+            sb.Append($"- **Suite:** {rep.TotalEntries} entry(s) across {rep.TotalPacks} pack(s) ({rep.ReadyPackCount}/{rep.TotalPacks} release-ready) · {rep.SightCount} sight / {rep.JammerCount} jammer / {rep.FilterCount} filter\n");
+            sb.Append($"- **Role Coverage:** {rep.CoveredRoles.Count}/3 ({(rep.CoveredRoles.Count > 0 ? string.Join(", ", rep.CoveredRoles) : "none")}) · full triad: {(rep.HasFullEwTriad ? "yes" : "no")}\n");
+            sb.Append($"- **Cross-Pack Triad Duel:** {rep.TriadClearRangeM} m clear -> {rep.TriadJammedOnePodRangeM} m (1 pod) -> {rep.TriadBurnThroughOnePodRangeM} m (1 pod + filter, +{rep.FilterNetRecoveryPct}%) · 2 pods + filter: {rep.TriadBurnThroughTwoPodsRangeM} m · light woods restored: {(rep.TriadRestoresLightWoods ? "yes" : "no")} · balanced: {(rep.CountermeasureBalanced ? "yes" : "no")}");
+
+            if (rep.Entries.Count > 0)
+            {
+                sb.Append("\n\n### Sensor & Countermeasure Roster (Weakest First)\n\n");
+                sb.Append("| Entry | Role | Clear | 1-Pod Jammed | 1-Pod Filtered | Atten | Sig (pm) | Pack Score |\n");
+                sb.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.Entries.Count; i++)
+                {
+                    var r = rep.Entries[i];
+                    sb.Append($"\n| `{r.EntryId}` ({r.Label}) | {r.Role} | {r.ClearRangeM} m | {r.JammedOnePodRangeM} m | {r.BurnThroughOnePodRangeM} m | {r.AttenuationMetric} | {r.SignaturePermille} | {r.PackReadinessScore}% |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                sb.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    sb.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownReport = sb.ToString();
+            return rep;
         }
     }
 }
