@@ -28111,3 +28111,284 @@ export function buildTwoStageRelayChainPlanner(
     checkRelayFleetCommand: "+relayfleet",
   };
 }
+
+// ── Wave QF: Power Plant Works Production & Refit Economics Advisor + Armored/Walker Cab Logistics & Compute Core Spec Matrix ──
+
+interface PowerPlantWorksDef {
+  recipeId: string;
+  partId: string;
+  label: string;
+  alloysQty: number;
+  partsQty: number;
+  carbonOreQty: number;
+  workUnits: number;
+  outputQty: number;
+  massKg: number;
+  referenceMinor: number;
+  vendorBuybackMinor: number;
+  fittedHullsSummary: string;
+}
+
+/** Verbatim power plant specs (`plants.json`), recipes (`recipes-v2.json`), refs (`goods.json`), buybacks (`ceres_phobos.json`). */
+const WAVE_QF_POWER_PLANTS: readonly PowerPlantWorksDef[] = [
+  {
+    recipeId: "plant_light",
+    partId: "tacsim.part.plant.light_mk1",
+    label: "Light Power Plant (5x Batch)",
+    alloysQty: 0,
+    partsQty: 1,
+    carbonOreQty: 1,
+    workUnits: 60,
+    outputQty: 5,
+    massKg: 300,
+    referenceMinor: 500_000,
+    vendorBuybackMinor: 300_000,
+    fittedHullsSummary: "Prospector, Tender, Wrecker, Scout & Drone (300 kg; 5x batch per 60 WU).",
+  },
+  {
+    recipeId: "plant_vehicle",
+    partId: "tacsim.part.plant.vehicle_mk1",
+    label: "Vehicle Power Plant",
+    alloysQty: 2,
+    partsQty: 1,
+    carbonOreQty: 1,
+    workUnits: 96,
+    outputQty: 1,
+    massKg: 1_800,
+    referenceMinor: 2_200_000,
+    vendorBuybackMinor: 1_320_000,
+    fittedHullsSummary: "Line Tanks, Escort, Heavy Tank & Tycho Crawler (1.8 t; 4.0d Works).",
+  },
+  {
+    recipeId: "plant_walker",
+    partId: "tacsim.part.plant.walker_mk1",
+    label: "Walker Power Plant",
+    alloysQty: 3,
+    partsQty: 1,
+    carbonOreQty: 1,
+    workUnits: 120,
+    outputQty: 1,
+    massKg: 2_500,
+    referenceMinor: 2_600_000,
+    vendorBuybackMinor: 1_560_000,
+    fittedHullsSummary: "Mk1 & Mk2 Biped Walkers (2.5 t; 5.0d Works).",
+  },
+  {
+    recipeId: "plant_hauler",
+    partId: "tacsim.part.plant.hauler_mk1",
+    label: "Hauler Power Plant",
+    alloysQty: 25,
+    partsQty: 8,
+    carbonOreQty: 2,
+    workUnits: 480,
+    outputQty: 1,
+    massKg: 30_000,
+    referenceMinor: 3_000_000,
+    vendorBuybackMinor: 1_800_000,
+    fittedHullsSummary: "Dray, Dray-P & Tycho Lifter (30 t / 30 m3; 20.0d Works — build for refit, low vendor margin).",
+  },
+];
+
+export interface PowerPlantWorksRow {
+  recipeId: string;
+  partId: string;
+  label: string;
+  workUnits: number;
+  outputQty: number;
+  massKg: number;
+  bomCostMinor: number;
+  buybackUnitMinor: number;
+  batchBuybackMinor: number;
+  batchNetProfitMinor: number;
+  profitPerWuMinor: number;
+  affordable: boolean;
+  fittedHullsSummary: string;
+  quoteCommand: string;
+}
+
+export interface PowerPlantWorksEconomicsPlan {
+  alloysAskMinor: number;
+  partsAskMinor: number;
+  carbonOreAskMinor: number;
+  cashMinor: number;
+  nonBuildablePlantCount: number;
+  bestProfitPerWuRecipeId: string;
+  bestProfitPerWuMinor: number;
+  rows: PowerPlantWorksRow[];
+  status: "works_plant_ready" | "low_cash_advisory";
+  statusLabel: string;
+  advisoryNote: string;
+  quoteTopPlantCommand: string;
+  quoteVehiclePlantCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildPowerPlantWorksAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): PowerPlantWorksEconomicsPlan {
+  const cashMinor = Math.max(0, Math.round(trade?.creditsMinor ?? 0));
+
+  const resolveAsk = (slug: string, fallback: number): number => {
+    let best: number | null = null;
+    for (const l of trade?.asks ?? []) {
+      if (l.unitPriceMinor <= 0 || l.quantity <= 0) continue;
+      if (l.goodId.replace(/^tacsim:/i, "").trim().toLowerCase() === slug) {
+        if (best === null || l.unitPriceMinor < best) best = l.unitPriceMinor;
+      }
+    }
+    return best ?? fallback;
+  };
+
+  const resolveBid = (partId: string, fallback: number): number => {
+    let best: number | null = null;
+    const normTarget = partId.replace(/^tacsim:/i, "").trim().toLowerCase();
+    for (const l of trade?.bids ?? []) {
+      if (l.unitPriceMinor <= 0 || l.quantity <= 0) continue;
+      if (l.goodId.replace(/^tacsim:/i, "").trim().toLowerCase() === normTarget) {
+        if (best === null || l.unitPriceMinor > best) best = l.unitPriceMinor;
+      }
+    }
+    return best ?? fallback;
+  };
+
+  const alloysAskMinor = resolveAsk("structural_alloys", 40_000);
+  const partsAskMinor = resolveAsk("industrial_parts", 40_000);
+  const carbonOreAskMinor = resolveAsk("carbon_ore", 4_500);
+
+  const rows: PowerPlantWorksRow[] = WAVE_QF_POWER_PLANTS.map((p) => {
+    const bomCostMinor =
+      p.alloysQty * alloysAskMinor + p.partsQty * partsAskMinor + p.carbonOreQty * carbonOreAskMinor;
+    const buybackUnitMinor = resolveBid(p.partId, p.vendorBuybackMinor);
+    const batchBuybackMinor = buybackUnitMinor * p.outputQty;
+    const batchNetProfitMinor = batchBuybackMinor - bomCostMinor;
+    const profitPerWuMinor = Math.round(batchNetProfitMinor / p.workUnits);
+    return {
+      recipeId: p.recipeId,
+      partId: p.partId,
+      label: p.label,
+      workUnits: p.workUnits,
+      outputQty: p.outputQty,
+      massKg: p.massKg,
+      bomCostMinor,
+      buybackUnitMinor,
+      batchBuybackMinor,
+      batchNetProfitMinor,
+      profitPerWuMinor,
+      affordable: cashMinor >= bomCostMinor,
+      fittedHullsSummary: p.fittedHullsSummary,
+      quoteCommand: `+works/quote ${p.recipeId}`,
+    };
+  });
+
+  const bestWu = rows.reduce((a, b) => (b.profitPerWuMinor > a.profitPerWuMinor ? b : a), rows[0]!);
+  const haulerRow = rows.find((r) => r.recipeId === "plant_hauler")!;
+
+  return {
+    alloysAskMinor,
+    partsAskMinor,
+    carbonOreAskMinor,
+    cashMinor,
+    nonBuildablePlantCount: 2, // capital_mk1 (60t), station_mk1 (8t)
+    bestProfitPerWuRecipeId: bestWu.recipeId,
+    bestProfitPerWuMinor: bestWu.profitPerWuMinor,
+    rows,
+    status: bestWu.affordable ? "works_plant_ready" : "low_cash_advisory",
+    statusLabel: `Best Plant Margin: ${bestWu.recipeId} (${formatMinorCreditsCompact(bestWu.profitPerWuMinor)}/WU)`,
+    advisoryNote: `Top Works plant: ${bestWu.label} (${formatMinorCreditsCompact(bestWu.bomCostMinor)} BOM -> ${formatMinorCreditsCompact(bestWu.batchBuybackMinor)} buyback = +${formatMinorCreditsCompact(bestWu.batchNetProfitMinor)} / ${formatMinorCreditsCompact(bestWu.profitPerWuMinor)}/WU; cap 4/day per port). Hauler plant (${haulerRow.massKg / 1_000}t, 20d) nets only ${formatMinorCreditsCompact(haulerRow.profitPerWuMinor)}/WU — build for refit only. Capital (60t) & Station (8t) plants are non-buildable.`,
+    quoteTopPlantCommand: `+works/quote ${bestWu.recipeId}`,
+    quoteVehiclePlantCommand: "+works/quote plant_vehicle",
+    checkBayCommand: "+bay ship",
+  };
+}
+
+export interface ComputeCoreSpecTierRow {
+  coreClass: "I" | "II" | "III";
+  label: string;
+  thinkIntervalMs: number;
+  opsPerThink: number;
+  contactRows: number;
+  oddsRows: number;
+  conditionSlots: number;
+  memoryKeys: number;
+  chassisExamples: string;
+}
+
+export interface CabAndCoreSpecMatrixPlan {
+  armorCabHullCount: number;
+  walkerCabHullCount: number;
+  cabBerths: number;
+  cabOccupantAllowanceKg: number;
+  cabLockerMassKg: number;
+  cabLockerVolumeL: number;
+  cabProvisionsEnduranceDays: number;
+  cabPayloadCeilingKg: number;
+  coreTiers: ComputeCoreSpecTierRow[];
+  hardwareRaisesLicenseClass: boolean;
+  coresIssueOrders: boolean;
+  status: "core_matrix_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkMindsCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildCabAndCoreSpecMatrixAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): CabAndCoreSpecMatrixPlan {
+  const coreTiers: ComputeCoreSpecTierRow[] = [
+    {
+      coreClass: "I",
+      label: "Doctrine Core (Class I)",
+      thinkIntervalMs: 1_000,
+      opsPerThink: 1_500,
+      contactRows: 12,
+      oddsRows: 2,
+      conditionSlots: 2,
+      memoryKeys: 32,
+      chassisExamples: "Scout Car, Mk1 Ground Drone",
+    },
+    {
+      coreClass: "II",
+      label: "Line Core (Class II)",
+      thinkIntervalMs: 500,
+      opsPerThink: 3_000,
+      contactRows: 16,
+      oddsRows: 4,
+      conditionSlots: 4,
+      memoryKeys: 64,
+      chassisExamples: "Line Tanks, Escort, Mk1/Mk2 Bipeds",
+    },
+    {
+      coreClass: "III",
+      label: "Command Core (Class III)",
+      thinkIntervalMs: 250,
+      opsPerThink: 4_500,
+      contactRows: 24,
+      oddsRows: 8,
+      conditionSlots: 6,
+      memoryKeys: 128,
+      chassisExamples: "Mk1 Heavy Tank (mounted under hull armor)",
+    },
+  ];
+
+  return {
+    armorCabHullCount: 7,
+    walkerCabHullCount: 2,
+    cabBerths: 1,
+    cabOccupantAllowanceKg: 100,
+    cabLockerMassKg: 120,
+    cabLockerVolumeL: 300,
+    cabProvisionsEnduranceDays: 30,
+    cabPayloadCeilingKg: 220,
+    coreTiers,
+    hardwareRaisesLicenseClass: false,
+    coresIssueOrders: false,
+    status: "core_matrix_ready",
+    statusLabel: "Cabs 30d Locker · Cores I/II/III",
+    advisoryNote: "Armor (7 hulls) & Walker (2 hulls) cabs carry 1 berth, 100 kg occupant, 120 kg / 300 L provisions locker (30d endurance) & 220 kg ceiling. Cores: Class I (1 Hz / 1.5k ops / 12 contacts), Class II (2 Hz / 3k ops / 16 contacts), Class III (4 Hz / 4.5k ops / 24 contacts / 128 keys). Hardware never raises a mind's licensed class, and no core issues orders.",
+    checkCoreCommand: "+core",
+    checkMindsCommand: "+minds",
+    checkBayCommand: "+bay ship",
+  };
+}

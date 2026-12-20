@@ -1050,6 +1050,15 @@ namespace TacSim.UI
         private Button _relayChainFleetBtn;
         public InterplanetaryCorridorMatrixPlan LatestInterplanetaryCorridors { get; private set; }
         public TwoStageRelayChainPlan LatestTwoStageRelayChain { get; private set; }
+        // Wave QF: Power Plant Works Production & Refit Economics Advisor + Armor/Walker Cab Endurance & Compute Core Spec Matrix
+        private Button _powerPlantTopBtn;
+        private Button _powerPlantVehicleBtn;
+        private Button _powerPlantBayBtn;
+        private Button _cabCoreShopBtn;
+        private Button _cabCoreMindsBtn;
+        private Button _cabCoreBayBtn;
+        public PowerPlantWorksEconomicsPlan LatestPowerPlantWorks { get; private set; }
+        public CabAndCoreSpecMatrixPlan LatestCabAndCoreMatrix { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2494,6 +2503,12 @@ namespace TacSim.UI
                 "relay_chain_pair" => _relayChainPairBtn,
                 "relay_chain_stock" => _relayChainStockBtn,
                 "relay_chain_fleet" => _relayChainFleetBtn,
+                "power_plant_top" => _powerPlantTopBtn,
+                "power_plant_vehicle" => _powerPlantVehicleBtn,
+                "power_plant_bay" => _powerPlantBayBtn,
+                "cab_core_shop" => _cabCoreShopBtn,
+                "cab_core_minds" => _cabCoreMindsBtn,
+                "cab_core_bay" => _cabCoreBayBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4165,6 +4180,14 @@ namespace TacSim.UI
             _relayChainPairBtn = null;
             _relayChainStockBtn = null;
             _relayChainFleetBtn = null;
+            LatestPowerPlantWorks = null;
+            LatestCabAndCoreMatrix = null;
+            _powerPlantTopBtn = null;
+            _powerPlantVehicleBtn = null;
+            _powerPlantBayBtn = null;
+            _cabCoreShopBtn = null;
+            _cabCoreMindsBtn = null;
+            _cabCoreBayBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9363,6 +9386,14 @@ namespace TacSim.UI
             _relayChainPairBtn = null;
             _relayChainStockBtn = null;
             _relayChainFleetBtn = null;
+            LatestPowerPlantWorks = null;
+            LatestCabAndCoreMatrix = null;
+            _powerPlantTopBtn = null;
+            _powerPlantVehicleBtn = null;
+            _powerPlantBayBtn = null;
+            _cabCoreShopBtn = null;
+            _cabCoreMindsBtn = null;
+            _cabCoreBayBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12945,6 +12976,37 @@ namespace TacSim.UI
                 SetRect(_relayChainStockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _relayChainFleetBtn = CreateButton(rlcc.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlcFleetCmd));
                 SetRect(_relayChainFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QF: Power Plant Works Production & Refit Economics Advisor + Armor/Walker Cab Endurance & Compute Core Spec Matrix
+                LatestPowerPlantWorks = TacSimEconomyParsers.BuildPowerPlantWorksAdvisor(tradeForIndustry);
+                var ppw = LatestPowerPlantWorks;
+                var ppwc = CreateCardRow(_industryOrderCardsRoot, "PowerPlantWorksCard", ppw.Status == "works_plant_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var ppwl = CreateText(ppwc.transform, $"[PLANTS: {ppw.StatusLabel}] {ppw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ppwl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ppwTopCmd = ppw.QuoteTopPlantCommand;
+                string ppwVehCmd = ppw.QuoteVehiclePlantCommand;
+                string ppwBayCmd = ppw.CheckBayCommand;
+                _powerPlantTopBtn = CreateButton(ppwc.transform, "TOP PLANT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ppwTopCmd));
+                SetRect(_powerPlantTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _powerPlantVehicleBtn = CreateButton(ppwc.transform, "VEHICLE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ppwVehCmd));
+                SetRect(_powerPlantVehicleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _powerPlantBayBtn = CreateButton(ppwc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ppwBayCmd));
+                SetRect(_powerPlantBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCabAndCoreMatrix = TacSimEconomyParsers.BuildCabAndCoreSpecMatrixAdvisor(tradeForIndustry);
+                var ccm = LatestCabAndCoreMatrix;
+                var ccmc = CreateCardRow(_industryOrderCardsRoot, "CabAndCoreMatrixCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var ccml = CreateText(ccmc.transform, $"[CAB/CORE: {ccm.StatusLabel}] {ccm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ccml.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ccmCoreCmd = ccm.CheckCoreCommand;
+                string ccmMindsCmd = ccm.CheckMindsCommand;
+                string ccmBayCmd = ccm.CheckBayCommand;
+                _cabCoreShopBtn = CreateButton(ccmc.transform, "CORES", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ccmCoreCmd));
+                SetRect(_cabCoreShopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _cabCoreMindsBtn = CreateButton(ccmc.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ccmMindsCmd));
+                SetRect(_cabCoreMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _cabCoreBayBtn = CreateButton(ccmc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ccmBayCmd));
+                SetRect(_cabCoreBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

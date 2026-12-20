@@ -205,6 +205,7 @@ import {
   buildOrbitalClusterMiningPlanner,
   buildPassengerBerthEconomicsAdvisor,
   buildCargoDensityCubeOutOptimizer,
+  buildCabAndCoreSpecMatrixAdvisor,
   buildCoopDormancyAndReleaseGuard,
   buildCoreDrillAndMastEnergyPlanner,
   buildGovernedCoreDieChainAdvisor,
@@ -218,6 +219,7 @@ import {
   buildSurfaceRaiderThreatAdvisor,
   buildWorkshopLaborScheduleAdvisor,
   buildPortServicesAndReleaseFeeAdvisor,
+  buildPowerPlantWorksAdvisor,
   buildProcessMillFeedstockAdvisor,
   buildRefitPlantAndCoreBudgetAdvisor,
   buildRelayServiceTariffAdvisor,
@@ -5731,5 +5733,50 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(relay.checkRelayPairCommand).toBe("+relaypair");
     expect(relay.checkRelayStockCommand).toBe("+relaypair/stock");
     expect(relay.checkRelayFleetCommand).toBe("+relayfleet");
+  });
+
+  it("Wave QF: compares power plant Works batch margins and models armor/walker cab lockers + Class I/II/III core specs", () => {
+    // 1. Power Plant Works Production & Refit Economics
+    const plants = buildPowerPlantWorksAdvisor({
+      venueId: "ceres",
+      creditsMinor: 200_000, // 2,000cr
+    });
+    expect(plants.rows).toHaveLength(4);
+    expect(plants.nonBuildablePlantCount).toBe(2);
+    expect(plants.bestProfitPerWuRecipeId).toBe("plant_light");
+    expect(plants.status).toBe("works_plant_ready");
+
+    const light = plants.rows.find((r) => r.recipeId === "plant_light")!;
+    expect(light.bomCostMinor).toBe(44_500); // 400 + 45 = 445cr
+    expect(light.batchBuybackMinor).toBe(1_500_000); // 5 * 3,000cr = 15,000cr
+    expect(light.batchNetProfitMinor).toBe(1_455_500); // +14,555cr
+    expect(light.profitPerWuMinor).toBe(24_258); // ~242.58cr/WU
+
+    const hauler = plants.rows.find((r) => r.recipeId === "plant_hauler")!;
+    expect(hauler.bomCostMinor).toBe(1_329_000); // 25*40k + 8*40k + 2*4.5k = 13,290cr
+    expect(hauler.batchNetProfitMinor).toBe(471_000); // 18,000 - 13,290 = 4,710cr
+    expect(hauler.profitPerWuMinor).toBe(981); // ~9.81cr/WU
+    expect(plants.quoteTopPlantCommand).toBe("+works/quote plant_light");
+    expect(plants.quoteVehiclePlantCommand).toBe("+works/quote plant_vehicle");
+    expect(plants.checkBayCommand).toBe("+bay ship");
+
+    // 2. Armor/Walker Cab Logistics & Compute Core Spec Matrix
+    const matrix = buildCabAndCoreSpecMatrixAdvisor({ venueId: "stickney" });
+    expect(matrix.armorCabHullCount).toBe(7);
+    expect(matrix.walkerCabHullCount).toBe(2);
+    expect(matrix.cabLockerMassKg).toBe(120);
+    expect(matrix.cabLockerVolumeL).toBe(300);
+    expect(matrix.cabProvisionsEnduranceDays).toBe(30);
+    expect(matrix.cabPayloadCeilingKg).toBe(220);
+    expect(matrix.coreTiers).toHaveLength(3);
+    expect(matrix.coreTiers[0]!.opsPerThink).toBe(1_500);
+    expect(matrix.coreTiers[1]!.opsPerThink).toBe(3_000);
+    expect(matrix.coreTiers[2]!.thinkIntervalMs).toBe(250);
+    expect(matrix.coreTiers[2]!.memoryKeys).toBe(128);
+    expect(matrix.hardwareRaisesLicenseClass).toBe(false);
+    expect(matrix.coresIssueOrders).toBe(false);
+    expect(matrix.checkCoreCommand).toBe("+core");
+    expect(matrix.checkMindsCommand).toBe("+minds");
+    expect(matrix.checkBayCommand).toBe("+bay ship");
   });
 });

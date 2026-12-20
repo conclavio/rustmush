@@ -23498,6 +23498,135 @@ namespace TacSim.UI
             plan.Nodes.Add(new RelayNetworkNodeRow { NodeId = "phobos", Label = "Phobos / Voltaire Endpoint", CoveredRoomCount = 25, TrunkCapacityUnitsPerSec = 8, TrunkBytesPerSec = 1024 });
             return plan;
         }
+
+        // ── Wave QF: Power Plant Works Production & Refit Economics Advisor + Armor/Walker Cab Endurance & Compute Core Spec Matrix ──
+
+        private static readonly (string RecipeId, string PartId, string Label, int AlloysQty, int PartsQty, int CarbonOreQty, int WorkUnits, int OutputQty, int MassKg, long ReferenceMinor, long VendorBuybackMinor, string FittedHullsSummary)[] WaveQFPowerPlants =
+        {
+            ("plant_light", "tacsim.part.plant.light_mk1", "Light Power Plant (5x Batch)", 0, 1, 1, 60, 5, 300, 500000L, 300000L, "Prospector, Tender, Wrecker, Scout & Drone (300 kg; 5x batch per 60 WU)."),
+            ("plant_vehicle", "tacsim.part.plant.vehicle_mk1", "Vehicle Power Plant", 2, 1, 1, 96, 1, 1800, 2200000L, 1320000L, "Line Tanks, Escort, Heavy Tank & Tycho Crawler (1.8 t; 4.0d Works)."),
+            ("plant_walker", "tacsim.part.plant.walker_mk1", "Walker Power Plant", 3, 1, 1, 120, 1, 2500, 2600000L, 1560000L, "Mk1 & Mk2 Biped Walkers (2.5 t; 5.0d Works)."),
+            ("plant_hauler", "tacsim.part.plant.hauler_mk1", "Hauler Power Plant", 25, 8, 2, 480, 1, 30000, 3000000L, 1800000L, "Dray, Dray-P & Tycho Lifter (30 t / 30 m3; 20.0d Works — build for refit, low vendor margin).")
+        };
+
+        public static PowerPlantWorksEconomicsPlan BuildPowerPlantWorksAdvisor(TacSimTradeAndShipState trade)
+        {
+            long cashMinor = trade != null && trade.CreditsMinor > 0L ? trade.CreditsMinor : 0L;
+
+            long ResolveAsk(string slug, long fallback)
+            {
+                long? best = null;
+                if (trade?.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                        if (NormalizeGoodSlug(l.GoodCode) == slug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
+                    }
+                }
+                return best ?? fallback;
+            }
+
+            long ResolveBid(string partId, long fallback)
+            {
+                long? best = null;
+                string normTarget = NormalizeGoodSlug(partId);
+                if (trade?.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (!l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                        if (NormalizeGoodSlug(l.GoodCode) == normTarget && (!best.HasValue || l.UnitPriceMinor > best.Value)) best = l.UnitPriceMinor;
+                    }
+                }
+                return best ?? fallback;
+            }
+
+            long alloysAsk = ResolveAsk("structural_alloys", 40000L);
+            long partsAsk = ResolveAsk("industrial_parts", 40000L);
+            long carbonAsk = ResolveAsk("carbon_ore", 4500L);
+
+            var plan = new PowerPlantWorksEconomicsPlan
+            {
+                AlloysAskMinor = alloysAsk,
+                PartsAskMinor = partsAsk,
+                CarbonOreAskMinor = carbonAsk,
+                CashMinor = cashMinor,
+                NonBuildablePlantCount = 2,
+                QuoteVehiclePlantCommand = "+works/quote plant_vehicle",
+                CheckBayCommand = "+bay ship"
+            };
+
+            PowerPlantWorksRow bestWu = null;
+            PowerPlantWorksRow haulerRow = null;
+            for (int i = 0; i < WaveQFPowerPlants.Length; i++)
+            {
+                var p = WaveQFPowerPlants[i];
+                long bom = p.AlloysQty * alloysAsk + p.PartsQty * partsAsk + p.CarbonOreQty * carbonAsk;
+                long unitBid = ResolveBid(p.PartId, p.VendorBuybackMinor);
+                long batchBid = unitBid * p.OutputQty;
+                long batchNet = batchBid - bom;
+                long profitPerWu = (long)Math.Round(batchNet / (double)p.WorkUnits);
+                var row = new PowerPlantWorksRow
+                {
+                    RecipeId = p.RecipeId,
+                    PartId = p.PartId,
+                    Label = p.Label,
+                    WorkUnits = p.WorkUnits,
+                    OutputQty = p.OutputQty,
+                    MassKg = p.MassKg,
+                    BomCostMinor = bom,
+                    BuybackUnitMinor = unitBid,
+                    BatchBuybackMinor = batchBid,
+                    BatchNetProfitMinor = batchNet,
+                    ProfitPerWuMinor = profitPerWu,
+                    Affordable = cashMinor >= bom,
+                    FittedHullsSummary = p.FittedHullsSummary,
+                    QuoteCommand = $"+works/quote {p.RecipeId}"
+                };
+                plan.Rows.Add(row);
+                if (bestWu == null || row.ProfitPerWuMinor > bestWu.ProfitPerWuMinor) bestWu = row;
+                if (p.RecipeId == "plant_hauler") haulerRow = row;
+            }
+
+            plan.BestProfitPerWuRecipeId = bestWu.RecipeId;
+            plan.BestProfitPerWuMinor = bestWu.ProfitPerWuMinor;
+            plan.Status = bestWu.Affordable ? "works_plant_ready" : "low_cash_advisory";
+            plan.StatusLabel = $"Best Plant Margin: {bestWu.RecipeId} ({FormatMinorCreditsCompact(bestWu.ProfitPerWuMinor)}/WU)";
+            plan.AdvisoryNote = $"Top Works plant: {bestWu.Label} ({FormatMinorCreditsCompact(bestWu.BomCostMinor)} BOM -> {FormatMinorCreditsCompact(bestWu.BatchBuybackMinor)} buyback = +{FormatMinorCreditsCompact(bestWu.BatchNetProfitMinor)} / {FormatMinorCreditsCompact(bestWu.ProfitPerWuMinor)}/WU; cap 4/day per port). Hauler plant ({haulerRow.MassKg / 1000}t, 20d) nets only {FormatMinorCreditsCompact(haulerRow.ProfitPerWuMinor)}/WU — build for refit only. Capital (60t) & Station (8t) plants are non-buildable.";
+            plan.QuoteTopPlantCommand = $"+works/quote {bestWu.RecipeId}";
+            return plan;
+        }
+
+        public static CabAndCoreSpecMatrixPlan BuildCabAndCoreSpecMatrixAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CabAndCoreSpecMatrixPlan
+            {
+                ArmorCabHullCount = 7,
+                WalkerCabHullCount = 2,
+                CabBerths = 1,
+                CabOccupantAllowanceKg = 100,
+                CabLockerMassKg = 120,
+                CabLockerVolumeL = 300,
+                CabProvisionsEnduranceDays = 30,
+                CabPayloadCeilingKg = 220,
+                HardwareRaisesLicenseClass = false,
+                CoresIssueOrders = false,
+                Status = "core_matrix_ready",
+                StatusLabel = "Cabs 30d Locker · Cores I/II/III",
+                AdvisoryNote = "Armor (7 hulls) & Walker (2 hulls) cabs carry 1 berth, 100 kg occupant, 120 kg / 300 L provisions locker (30d endurance) & 220 kg ceiling. Cores: Class I (1 Hz / 1.5k ops / 12 contacts), Class II (2 Hz / 3k ops / 16 contacts), Class III (4 Hz / 4.5k ops / 24 contacts / 128 keys). Hardware never raises a mind's licensed class, and no core issues orders.",
+                CheckCoreCommand = "+core",
+                CheckMindsCommand = "+minds",
+                CheckBayCommand = "+bay ship"
+            };
+
+            plan.CoreTiers.Add(new ComputeCoreSpecTierRow { CoreClass = "I", Label = "Doctrine Core (Class I)", ThinkIntervalMs = 1000, OpsPerThink = 1500, ContactRows = 12, OddsRows = 2, ConditionSlots = 2, MemoryKeys = 32, ChassisExamples = "Scout Car, Mk1 Ground Drone" });
+            plan.CoreTiers.Add(new ComputeCoreSpecTierRow { CoreClass = "II", Label = "Line Core (Class II)", ThinkIntervalMs = 500, OpsPerThink = 3000, ContactRows = 16, OddsRows = 4, ConditionSlots = 4, MemoryKeys = 64, ChassisExamples = "Line Tanks, Escort, Mk1/Mk2 Bipeds" });
+            plan.CoreTiers.Add(new ComputeCoreSpecTierRow { CoreClass = "III", Label = "Command Core (Class III)", ThinkIntervalMs = 250, OpsPerThink = 4500, ContactRows = 24, OddsRows = 8, ConditionSlots = 6, MemoryKeys = 128, ChassisExamples = "Mk1 Heavy Tank (mounted under hull armor)" });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -27232,5 +27361,76 @@ namespace TacSim.UI
         public string CheckRelayPairCommand = "+relaypair";
         public string CheckRelayStockCommand = "+relaypair/stock";
         public string CheckRelayFleetCommand = "+relayfleet";
+    }
+
+    // Wave QF: Power Plant Works Production & Refit Economics Advisor + Armor/Walker Cab Endurance & Compute Core Spec Matrix DTOs
+    public sealed class PowerPlantWorksRow
+    {
+        public string RecipeId = string.Empty;
+        public string PartId = string.Empty;
+        public string Label = string.Empty;
+        public int WorkUnits;
+        public int OutputQty;
+        public int MassKg;
+        public long BomCostMinor;
+        public long BuybackUnitMinor;
+        public long BatchBuybackMinor;
+        public long BatchNetProfitMinor;
+        public long ProfitPerWuMinor;
+        public bool Affordable;
+        public string FittedHullsSummary = string.Empty;
+        public string QuoteCommand = string.Empty;
+    }
+
+    public sealed class PowerPlantWorksEconomicsPlan
+    {
+        public long AlloysAskMinor;
+        public long PartsAskMinor;
+        public long CarbonOreAskMinor;
+        public long CashMinor;
+        public int NonBuildablePlantCount = 2;
+        public string BestProfitPerWuRecipeId = string.Empty;
+        public long BestProfitPerWuMinor;
+        public List<PowerPlantWorksRow> Rows { get; } = new List<PowerPlantWorksRow>();
+        public string Status = "low_cash_advisory";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string QuoteTopPlantCommand = "+works/quote plant_light";
+        public string QuoteVehiclePlantCommand = "+works/quote plant_vehicle";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class ComputeCoreSpecTierRow
+    {
+        public string CoreClass = "I";
+        public string Label = string.Empty;
+        public int ThinkIntervalMs;
+        public int OpsPerThink;
+        public int ContactRows;
+        public int OddsRows;
+        public int ConditionSlots;
+        public int MemoryKeys;
+        public string ChassisExamples = string.Empty;
+    }
+
+    public sealed class CabAndCoreSpecMatrixPlan
+    {
+        public int ArmorCabHullCount = 7;
+        public int WalkerCabHullCount = 2;
+        public int CabBerths = 1;
+        public int CabOccupantAllowanceKg = 100;
+        public int CabLockerMassKg = 120;
+        public int CabLockerVolumeL = 300;
+        public int CabProvisionsEnduranceDays = 30;
+        public int CabPayloadCeilingKg = 220;
+        public List<ComputeCoreSpecTierRow> CoreTiers { get; } = new List<ComputeCoreSpecTierRow>();
+        public bool HardwareRaisesLicenseClass;
+        public bool CoresIssueOrders;
+        public string Status = "core_matrix_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckMindsCommand = "+minds";
+        public string CheckBayCommand = "+bay ship";
     }
 }
