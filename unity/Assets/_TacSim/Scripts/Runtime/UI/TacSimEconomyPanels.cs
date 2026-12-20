@@ -1401,6 +1401,15 @@ namespace TacSim.UI
         private Button _passEscrowChartBtn;
         public NpcConsumptionAndExportFaucetPlan LatestNpcConsumptionAndExportFaucet { get; private set; }
         public PassengerPurseAndEscrowPlan LatestPassengerPurseAndEscrow { get; private set; }
+        // Wave RS (PR 102): Hauling House Dispatch & Interdiction + Daily Market Bulletin, Cost Basis & Jobs Board
+        private Button _haulerHouseMarketBtn;
+        private Button _haulerHouseVendorsBtn;
+        private Button _haulerHouseChartBtn;
+        private Button _bulletinCostMarketBtn;
+        private Button _bulletinCostShipBtn;
+        private Button _bulletinCostPassageBtn;
+        public HaulerHouseDispatchRulesPlan LatestHaulerHouseDispatchRules { get; private set; }
+        public BulletinCostBasisAndJobsPlan LatestBulletinCostBasisAndJobs { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3079,6 +3088,12 @@ namespace TacSim.UI
                 "pass_escrow_passage" => _passEscrowPassageBtn,
                 "pass_escrow_ship" => _passEscrowShipBtn,
                 "pass_escrow_chart" => _passEscrowChartBtn,
+                "hauler_house_market" => _haulerHouseMarketBtn,
+                "hauler_house_vendors" => _haulerHouseVendorsBtn,
+                "hauler_house_chart" => _haulerHouseChartBtn,
+                "bulletin_cost_market" => _bulletinCostMarketBtn,
+                "bulletin_cost_ship" => _bulletinCostShipBtn,
+                "bulletin_cost_passage" => _bulletinCostPassageBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5062,6 +5077,14 @@ namespace TacSim.UI
             _passEscrowPassageBtn = null;
             _passEscrowShipBtn = null;
             _passEscrowChartBtn = null;
+            LatestHaulerHouseDispatchRules = null;
+            LatestBulletinCostBasisAndJobs = null;
+            _haulerHouseMarketBtn = null;
+            _haulerHouseVendorsBtn = null;
+            _haulerHouseChartBtn = null;
+            _bulletinCostMarketBtn = null;
+            _bulletinCostShipBtn = null;
+            _bulletinCostPassageBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10572,6 +10595,14 @@ namespace TacSim.UI
             _passEscrowPassageBtn = null;
             _passEscrowShipBtn = null;
             _passEscrowChartBtn = null;
+            LatestHaulerHouseDispatchRules = null;
+            LatestBulletinCostBasisAndJobs = null;
+            _haulerHouseMarketBtn = null;
+            _haulerHouseVendorsBtn = null;
+            _haulerHouseChartBtn = null;
+            _bulletinCostMarketBtn = null;
+            _bulletinCostShipBtn = null;
+            _bulletinCostPassageBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15363,6 +15394,37 @@ namespace TacSim.UI
                 SetRect(_passEscrowShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _passEscrowChartBtn = CreateButton(pfecRr.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pfeChartCmdRr));
                 SetRect(_passEscrowChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RS (PR 102): Hauling House Dispatch & Interdiction + Daily Market Bulletin, Cost Basis & Jobs Board
+                LatestHaulerHouseDispatchRules = TacSimEconomyParsers.BuildHaulerHouseDispatchRulesAdvisor(tradeForIndustry);
+                var hhdRs = LatestHaulerHouseDispatchRules;
+                var hhdcRs = CreateCardRow(_industryOrderCardsRoot, "HaulerHouseDispatchCard", new Color(0.14f, 0.22f, 0.28f, 0.96f), 40f);
+                var hhdlRs = CreateText(hhdcRs.transform, $"[HAULER HOUSES: {hhdRs.StatusLabel}] {hhdRs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hhdlRs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hhdMarketCmdRs = hhdRs.CheckMarketCommand;
+                string hhdVendorsCmdRs = hhdRs.CheckVendorsCommand;
+                string hhdChartCmdRs = hhdRs.CheckChartCommand;
+                _haulerHouseMarketBtn = CreateButton(hhdcRs.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hhdMarketCmdRs));
+                SetRect(_haulerHouseMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _haulerHouseVendorsBtn = CreateButton(hhdcRs.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hhdVendorsCmdRs));
+                SetRect(_haulerHouseVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _haulerHouseChartBtn = CreateButton(hhdcRs.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hhdChartCmdRs));
+                SetRect(_haulerHouseChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestBulletinCostBasisAndJobs = TacSimEconomyParsers.BuildBulletinCostBasisAndJobsAdvisor(tradeForIndustry);
+                var bcbRs = LatestBulletinCostBasisAndJobs;
+                var bcbcRs = CreateCardRow(_industryOrderCardsRoot, "BulletinCostBasisJobsCard", new Color(0.24f, 0.20f, 0.14f, 0.96f), 40f);
+                var bcblRs = CreateText(bcbcRs.transform, $"[BULLETIN & BASIS: {bcbRs.StatusLabel}] {bcbRs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(bcblRs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string bcbMarketCmdRs = bcbRs.CheckMarketCommand;
+                string bcbShipCmdRs = bcbRs.CheckShipCommand;
+                string bcbPassageCmdRs = bcbRs.CheckPassageCommand;
+                _bulletinCostMarketBtn = CreateButton(bcbcRs.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(bcbMarketCmdRs));
+                SetRect(_bulletinCostMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _bulletinCostShipBtn = CreateButton(bcbcRs.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bcbShipCmdRs));
+                SetRect(_bulletinCostShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _bulletinCostPassageBtn = CreateButton(bcbcRs.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bcbPassageCmdRs));
+                SetRect(_bulletinCostPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

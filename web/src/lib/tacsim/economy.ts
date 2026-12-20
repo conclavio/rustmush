@@ -35276,3 +35276,133 @@ export function buildPassengerPurseAndEscrowAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+// ── Wave RS (PR 102): Hauling House Dispatch & Interdiction + Daily Market Bulletin, Cost Basis & Jobs Board ──
+
+export interface HaulerDispatchRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HaulerHouseDispatchRulesPlan {
+  fuelMarginPermille: number;
+  purseFundPermille: number;
+  maxWaitNoteBytes: number;
+  interdictableUnderWay: boolean;
+  lostHullNeverReSeeded: boolean;
+  carriesUntakenHouseHauls: boolean;
+  rules: HaulerDispatchRuleRow[];
+  status: "hauler_house_dispatch_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildHaulerHouseDispatchRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HaulerHouseDispatchRulesPlan {
+  const rules: HaulerDispatchRuleRow[] = [
+    {
+      id: "margin_and_buffer_funding",
+      label: "One-Hop Margin Clearing & 125% Fuel / 120% Purse Buffers",
+      valueText: "1,250‰ fuel burn · 1,200‰ outlay purse · clears margin_permille",
+      detail: "Port hauling houses evaluate every one-hop ask-to-bid spread less fuel and stores against margin_permille, top up helm purses to 1,200 permille of outlay, buy 1,250 permille of passage burn, and can hop empty to a neighbor when local gaps fall short.",
+    },
+    {
+      id: "interdiction_and_backup_mind",
+      label: "Live Interdiction at Kirkwood Picket & Backup Mind Helm",
+      valueText: "Same Orders executor · Kirkwood customs hail · Belt Raider target",
+      detail: "Hauler hulls fly the exact same sailing-plan Orders executor as player captains under their house backup mind; on the Ceres-Stickney corridor they heave to for Kirkwood customs inspection and can be intercepted by Belt Raiders.",
+    },
+    {
+      id: "permanent_hull_loss_and_hauls",
+      label: "Untaken House Hauls & Permanent Loss of Wrecked Marks",
+      valueText: "Carries untaken arm hauls · lost/wrecked mark never re-seeded",
+      detail: "Hauling houses also carry untaken arm hauls hop by hop, sweep excess helm float home on docking, and permanently retire any hull mark whose title passes or wrecks (480-byte wait-note ceiling).",
+    },
+  ];
+  return {
+    fuelMarginPermille: 1250,
+    purseFundPermille: 1200,
+    maxWaitNoteBytes: 480,
+    interdictableUnderWay: true,
+    lostHullNeverReSeeded: true,
+    carriesUntakenHouseHauls: true,
+    rules,
+    status: "hauler_house_dispatch_ready",
+    statusLabel: "1,250‰ Fuel · 1,200‰ Purse · Live Interdiction · Lost Hulls Never Re-Seeded",
+    advisoryNote:
+      "Port hauling houses run the same Orders sailing-plan executor as captains, funding helm purses to 1,200 permille of outlay and fueling to 1,250 permille of passage burn when a spread clears margin_permille (or carrying untaken house hauls). Under way they can be hailed at Kirkwood or intercepted by raiders, and a lost or wrecked mark is permanently retired.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface BulletinCostRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface BulletinCostBasisAndJobsPlan {
+  maxBulletinEntries: number;
+  maxCostBasisEntries: number;
+  portJobFeedFamilies: number;
+  excludesPrivateHiddenAndForbidden: boolean;
+  costBasisUsesWeightedAverage: boolean;
+  bulletinPublishedOncePerIcDay: boolean;
+  rules: BulletinCostRuleRow[];
+  status: "bulletin_cost_basis_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkShipCommand: string;
+  checkPassageCommand: string;
+}
+
+export function buildBulletinCostBasisAndJobsAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): BulletinCostBasisAndJobsPlan {
+  const rules: BulletinCostRuleRow[] = [
+    {
+      id: "daily_public_bulletin",
+      label: "Daily System-Wide Public Port Market Bulletin",
+      valueText: "Once per IC day · up to 512 rows · public legal non-hidden only",
+      detail: "Public port exchanges publish a deterministic system-wide daily price bulletin (best funded bid and lowest in-stock ask per commodity, up to 512 rows) accessible without visiting every port; private, hidden-organization, and forbidden listings are excluded.",
+    },
+    {
+      id: "weighted_average_cost_basis",
+      label: "Per-Vault Weighted-Average Acquisition Cost Basis",
+      valueText: "Up to 2,048 (vault, good) rows · proportional sale drawdown",
+      detail: "Every market purchase folds into a per-vault weighted-average cost pool (up to 2,048 tracked entries, evicting oldest at cap), and partial sales draw down total cost proportionally so remaining units preserve exact unit basis.",
+    },
+    {
+      id: "six_live_job_families",
+      label: "Zero-State Port Job Board Across 6 Live Service Families",
+      valueText: "Retrievals · Passages · Surveys · Crew Hire · Hauls · Escorts",
+      detail: "Each venue's ServiceBoard aggregates six live host records directly—surface retrievals, waiting travelers, Occator surveys, player crew hires, cargo hauls, and armed escorts—storing zero stale copies on the board itself.",
+    },
+  ];
+  return {
+    maxBulletinEntries: 512,
+    maxCostBasisEntries: 2048,
+    portJobFeedFamilies: 6,
+    excludesPrivateHiddenAndForbidden: true,
+    costBasisUsesWeightedAverage: true,
+    bulletinPublishedOncePerIcDay: true,
+    rules,
+    status: "bulletin_cost_basis_ready",
+    statusLabel: "Daily 512-Row Bulletin · 2,048 Weighted-Avg Cost Rows · 6 Live Job Families",
+    advisoryNote:
+      "Public exchanges publish a system-wide market bulletin once per IC day (up to 512 public legal non-hidden rows) readable from any port. Per-vault weighted-average cost basis tracks up to 2,048 (vault, good) pools with proportional sale drawdown, and each port's zero-state job board aggregates 6 live families (retrievals, passages, surveys, crew hire, hauls, escorts).",
+    checkMarketCommand: "+market",
+    checkShipCommand: "+ship",
+    checkPassageCommand: "+passage",
+  };
+}

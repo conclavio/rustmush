@@ -252,7 +252,9 @@ import {
   buildSailingOrdersQueueRulesAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
   buildSpaceBubbleAndWeaponsRulesAdvisor,
+  buildBulletinCostBasisAndJobsAdvisor,
   buildCoopProceedsShareRulesAdvisor,
+  buildHaulerHouseDispatchRulesAdvisor,
   buildNpcConsumptionAndExportFaucetAdvisor,
   buildPassengerPurseAndEscrowAdvisor,
   buildPortIntakeDripAndHoldReleaseAdvisor,
@@ -7330,5 +7332,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(purse.checkPassageCommand).toBe("+passage");
     expect(purse.checkShipCommand).toBe("+ship");
     expect(purse.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave RS: computes hauling house dispatch buffers and daily bulletin / cost basis / job board rules", () => {
+    // 1. Hauling House Dispatch, Fuel Buffer & Interdiction
+    const hauler = buildHaulerHouseDispatchRulesAdvisor({});
+    expect(hauler.status).toBe("hauler_house_dispatch_ready");
+    expect(hauler.fuelMarginPermille).toBe(1250);
+    expect(hauler.purseFundPermille).toBe(1200);
+    expect(hauler.maxWaitNoteBytes).toBe(480);
+    expect(hauler.interdictableUnderWay).toBe(true);
+    expect(hauler.lostHullNeverReSeeded).toBe(true);
+    expect(hauler.carriesUntakenHouseHauls).toBe(true);
+    expect(hauler.rules).toHaveLength(3);
+    expect(hauler.checkMarketCommand).toBe("+market");
+    expect(hauler.checkVendorsCommand).toBe("+market/vendors");
+    expect(hauler.checkChartCommand).toBe("+chart");
+
+    // 2. Daily Market Bulletin, Per-Vault Cost Basis & Port Jobs Board
+    const bull = buildBulletinCostBasisAndJobsAdvisor({});
+    expect(bull.status).toBe("bulletin_cost_basis_ready");
+    expect(bull.maxBulletinEntries).toBe(512);
+    expect(bull.maxCostBasisEntries).toBe(2048);
+    expect(bull.portJobFeedFamilies).toBe(6);
+    expect(bull.excludesPrivateHiddenAndForbidden).toBe(true);
+    expect(bull.costBasisUsesWeightedAverage).toBe(true);
+    expect(bull.bulletinPublishedOncePerIcDay).toBe(true);
+    expect(bull.rules).toHaveLength(3);
+    expect(bull.checkMarketCommand).toBe("+market");
+    expect(bull.checkShipCommand).toBe("+ship");
+    expect(bull.checkPassageCommand).toBe("+passage");
   });
 });

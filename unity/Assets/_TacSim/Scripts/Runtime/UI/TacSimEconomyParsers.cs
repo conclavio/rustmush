@@ -26341,6 +26341,54 @@ namespace TacSim.UI
             plan.Rules.Add(new PassengerEscrowRuleRow { Id = "bilateral_fare_escrow", Label = "Exact Bilateral Fare Escrow Settled on Arrival", ValueText = "Signed quote token · exact escrow · paid on destination arrival", Detail = "Passage quotes lock exact fare funds into a bilateral escrow contract between passenger and captain, paying out cleanly on arrival at the agreed destination port." });
             return plan;
         }
+
+        // ── Wave RS (PR 102): Hauling House Dispatch & Interdiction + Daily Market Bulletin, Cost Basis & Jobs Board ──
+
+        public static HaulerHouseDispatchRulesPlan BuildHaulerHouseDispatchRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HaulerHouseDispatchRulesPlan
+            {
+                FuelMarginPermille = 1250,
+                PurseFundPermille = 1200,
+                MaxWaitNoteBytes = 480,
+                InterdictableUnderWay = true,
+                LostHullNeverReSeeded = true,
+                CarriesUntakenHouseHauls = true,
+                Status = "hauler_house_dispatch_ready",
+                StatusLabel = "1,250‰ Fuel · 1,200‰ Purse · Live Interdiction · Lost Hulls Never Re-Seeded",
+                AdvisoryNote = "Port hauling houses run the same Orders sailing-plan executor as captains, funding helm purses to 1,200 permille of outlay and fueling to 1,250 permille of passage burn when a spread clears margin_permille (or carrying untaken house hauls). Under way they can be hailed at Kirkwood or intercepted by raiders, and a lost or wrecked mark is permanently retired.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new HaulerDispatchRuleRow { Id = "margin_and_buffer_funding", Label = "One-Hop Margin Clearing & 125% Fuel / 120% Purse Buffers", ValueText = "1,250‰ fuel burn · 1,200‰ outlay purse · clears margin_permille", Detail = "Port hauling houses evaluate every one-hop ask-to-bid spread less fuel and stores against margin_permille, top up helm purses to 1,200 permille of outlay, buy 1,250 permille of passage burn, and can hop empty to a neighbor when local gaps fall short." });
+            plan.Rules.Add(new HaulerDispatchRuleRow { Id = "interdiction_and_backup_mind", Label = "Live Interdiction at Kirkwood Picket & Backup Mind Helm", ValueText = "Same Orders executor · Kirkwood customs hail · Belt Raider target", Detail = "Hauler hulls fly the exact same sailing-plan Orders executor as player captains under their house backup mind; on the Ceres-Stickney corridor they heave to for Kirkwood customs inspection and can be intercepted by Belt Raiders." });
+            plan.Rules.Add(new HaulerDispatchRuleRow { Id = "permanent_hull_loss_and_hauls", Label = "Untaken House Hauls & Permanent Loss of Wrecked Marks", ValueText = "Carries untaken arm hauls · lost/wrecked mark never re-seeded", Detail = "Hauling houses also carry untaken arm hauls hop by hop, sweep excess helm float home on docking, and permanently retire any hull mark whose title passes or wrecks (480-byte wait-note ceiling)." });
+            return plan;
+        }
+
+        public static BulletinCostBasisAndJobsPlan BuildBulletinCostBasisAndJobsAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new BulletinCostBasisAndJobsPlan
+            {
+                MaxBulletinEntries = 512,
+                MaxCostBasisEntries = 2048,
+                PortJobFeedFamilies = 6,
+                ExcludesPrivateHiddenAndForbidden = true,
+                CostBasisUsesWeightedAverage = true,
+                BulletinPublishedOncePerIcDay = true,
+                Status = "bulletin_cost_basis_ready",
+                StatusLabel = "Daily 512-Row Bulletin · 2,048 Weighted-Avg Cost Rows · 6 Live Job Families",
+                AdvisoryNote = "Public exchanges publish a system-wide market bulletin once per IC day (up to 512 public legal non-hidden rows) readable from any port. Per-vault weighted-average cost basis tracks up to 2,048 (vault, good) pools with proportional sale drawdown, and each port's zero-state job board aggregates 6 live families (retrievals, passages, surveys, crew hire, hauls, escorts).",
+                CheckMarketCommand = "+market",
+                CheckShipCommand = "+ship",
+                CheckPassageCommand = "+passage"
+            };
+            plan.Rules.Add(new BulletinCostRuleRow { Id = "daily_public_bulletin", Label = "Daily System-Wide Public Port Market Bulletin", ValueText = "Once per IC day · up to 512 rows · public legal non-hidden only", Detail = "Public port exchanges publish a deterministic system-wide daily price bulletin (best funded bid and lowest in-stock ask per commodity, up to 512 rows) accessible without visiting every port; private, hidden-organization, and forbidden listings are excluded." });
+            plan.Rules.Add(new BulletinCostRuleRow { Id = "weighted_average_cost_basis", Label = "Per-Vault Weighted-Average Acquisition Cost Basis", ValueText = "Up to 2,048 (vault, good) rows · proportional sale drawdown", Detail = "Every market purchase folds into a per-vault weighted-average cost pool (up to 2,048 tracked entries, evicting oldest at cap), and partial sales draw down total cost proportionally so remaining units preserve exact unit basis." });
+            plan.Rules.Add(new BulletinCostRuleRow { Id = "six_live_job_families", Label = "Zero-State Port Job Board Across 6 Live Service Families", ValueText = "Retrievals · Passages · Surveys · Crew Hire · Hauls · Escorts", Detail = "Each venue's ServiceBoard aggregates six live host records directly—surface retrievals, waiting travelers, Occator surveys, player crew hires, cargo hauls, and armed escorts—storing zero stale copies on the board itself." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -32539,5 +32587,55 @@ namespace TacSim.UI
         public string CheckPassageCommand = "+passage";
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class HaulerDispatchRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HaulerHouseDispatchRulesPlan
+    {
+        public int FuelMarginPermille = 1250;
+        public int PurseFundPermille = 1200;
+        public int MaxWaitNoteBytes = 480;
+        public bool InterdictableUnderWay = true;
+        public bool LostHullNeverReSeeded = true;
+        public bool CarriesUntakenHouseHauls = true;
+        public List<HaulerDispatchRuleRow> Rules { get; } = new List<HaulerDispatchRuleRow>();
+        public string Status = "hauler_house_dispatch_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class BulletinCostRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class BulletinCostBasisAndJobsPlan
+    {
+        public int MaxBulletinEntries = 512;
+        public int MaxCostBasisEntries = 2048;
+        public int PortJobFeedFamilies = 6;
+        public bool ExcludesPrivateHiddenAndForbidden = true;
+        public bool CostBasisUsesWeightedAverage = true;
+        public bool BulletinPublishedOncePerIcDay = true;
+        public List<BulletinCostRuleRow> Rules { get; } = new List<BulletinCostRuleRow>();
+        public string Status = "bulletin_cost_basis_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckShipCommand = "+ship";
+        public string CheckPassageCommand = "+passage";
     }
 }
