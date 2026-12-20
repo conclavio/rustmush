@@ -319,6 +319,8 @@ import {
   buildStaffSurfaceRecoveryRulesAdvisor,
   buildArenaPostureSyncRulesAdvisor,
   buildMindTraceLifecycleRulesAdvisor,
+  buildArenaMotionCarryRulesAdvisor,
+  buildArenaImpactDamageRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8842,5 +8844,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(trc.checkMindsCommand).toBe("+minds");
     expect(trc.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(trc.checkCoreCommand).toBe("+core");
+  });
+
+  it("Wave TN: computes fixed-point motion carry rules and scheduled impact damage bounds", () => {
+    // 1. Fixed-Point Arena Motion Carry, Slope Gate & Traffic Hold
+    const mot = buildArenaMotionCarryRulesAdvisor({});
+    expect(mot.status).toBe("arena_motion_carry_rules_ready");
+    expect(mot.sineTableQuadrantSamples).toBe(181);
+    expect(mot.sineStepMillidegrees).toBe(500);
+    expect(mot.rateCarryScaleMs).toBe(1000);
+    expect(mot.occupiedCellHoldsSpeedUntilStopTimer).toBe(true);
+    expect(mot.steepSlopeRefusedBidirectionally).toBe(true);
+    expect(mot.rules).toHaveLength(3);
+    expect(mot.checkGroundChartCommand).toBe("+chart/ground");
+    expect(mot.checkTvCommand).toBe("+tv");
+    expect(mot.checkSortiePlansCommand).toBe("+sortie/plans");
+
+    // 2. Scheduled Impact Re-Validation, 200‰ Beam Armor & Wreck Ops
+    const dmg = buildArenaImpactDamageRulesAdvisor({});
+    expect(dmg.status).toBe("arena_impact_damage_rules_ready");
+    expect(dmg.missReasonsCount).toBe(7);
+    expect(dmg.beamArmorSpendPermille).toBe(200);
+    expect(dmg.revalidatesWithinOneCellFromLaunchEye).toBe(true);
+    expect(dmg.singleAtomicPlanPerImpactNeverHalfApplies).toBe(true);
+    expect(dmg.wreckRevokesPowerMobilityAndWeaponsStaysObstacle).toBe(true);
+    expect(dmg.rules).toHaveLength(3);
+    expect(dmg.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(dmg.checkCoreCommand).toBe("+core");
+    expect(dmg.checkBayCommand).toBe("+bay ship");
   });
 });

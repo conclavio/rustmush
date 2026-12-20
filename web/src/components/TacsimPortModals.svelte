@@ -394,6 +394,8 @@
     buildStaffSurfaceRecoveryRulesAdvisor,
     buildArenaPostureSyncRulesAdvisor,
     buildMindTraceLifecycleRulesAdvisor,
+    buildArenaMotionCarryRulesAdvisor,
+    buildArenaImpactDamageRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3488,6 +3490,12 @@
   );
   const liveMindTraceLifecycleRules = $derived(
     buildMindTraceLifecycleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaMotionCarryRules = $derived(
+    buildArenaMotionCarryRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaImpactDamageRules = $derived(
+    buildArenaImpactDamageRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18151,6 +18159,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMindTraceLifecycleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Fixed-Point Arena Motion Carry, Slope Gate &amp; Traffic Hold</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaMotionCarryRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaMotionCarryRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaMotionCarryRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="fixed point arena motion carry slope refusal and traffic hold rules">
+                  <div class="order-card-head">
+                    <strong>Arena Motion Carry &amp; Traffic Hold</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaMotionCarryRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaMotionCarryRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Scheduled Impact Re-Validation, 200‰ Beam Armor &amp; Wreck Ops</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaImpactDamageRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaImpactDamageRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaImpactDamageRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="scheduled impact revalidation miss reasons beam armor and wreck core ops rules">
+                  <div class="order-card-head">
+                    <strong>Impact Re-Validation &amp; Beam Armor</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaImpactDamageRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaImpactDamageRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
