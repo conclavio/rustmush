@@ -265,6 +265,7 @@ import {
   type CorridorArchetype,
   type QuestPackArchetype,
 } from "./studio-wizards";
+import { resolveInworldEditContext } from "./inworld-shortcuts";
 import {
   analyzeRelayCoverageReadiness,
   healRelayNetworkCoverage,
@@ -10525,6 +10526,22 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           needsHealing: campaign.needsHealing,
         }).toEqual(tc.expected);
       }
+    }
+
+    // In-World Live Context Inspector & Cross-Entity Jump Matrix (engine #121)
+    {
+      const iwSec = FIXTURE.inworldLiveContextInspector;
+      const iwStaffed = resolveInworldEditContext(iwSec.staffedCase.room, iwSec.catalog, {
+        activeUnitQuery: iwSec.staffedCase.activeUnitQuery,
+        stagedPackIds: iwSec.staffedCase.stagedPackIds,
+      });
+      expect(iwStaffed).toEqual(iwSec.staffedCase.expected);
+
+      const iwVacant = resolveInworldEditContext(iwSec.vacantCase.room, iwSec.catalog, {
+        activeUnitQuery: iwSec.vacantCase.activeUnitQuery,
+        stagedPackIds: iwSec.vacantCase.stagedPackIds,
+      });
+      expect(iwVacant).toEqual(iwSec.vacantCase.expected);
     }
   });
 });

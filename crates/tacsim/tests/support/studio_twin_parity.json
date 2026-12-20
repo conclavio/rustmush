@@ -11049,5 +11049,367 @@
         }
       }
     ]
+  },
+  "inworldLiveContextInspector": {
+    "catalog": {
+      "ports": [
+        {
+          "id": "ceres_port",
+          "venue": "ceres_freeport",
+          "location": "ceres_freeport",
+          "area": "neighborhood.ceres_freeport",
+          "rooms": {},
+          "orgs": [
+            "ceres_coop",
+            "freeport_auth"
+          ],
+          "vendors": [
+            "chandlery_vendor"
+          ]
+        }
+      ],
+      "stations": [
+        {
+          "pack_id": "neighborhood.ceres_freeport",
+          "name": "Ceres Freeport",
+          "version": 4,
+          "latched_version": 4,
+          "rooms": [
+            {
+              "id": "room.c05_registry",
+              "name": "Registry & Co-op Desk",
+              "zone": "hub",
+              "tags": [],
+              "details": []
+            },
+            {
+              "id": "room.c12_empty_bay",
+              "name": "Vacant Cargo Bay",
+              "zone": "dock",
+              "tags": [],
+              "details": []
+            }
+          ]
+        }
+      ],
+      "npcs": [
+        {
+          "pack_id": "tacsim.cast.ceres_freeport",
+          "entry_id": "npc.oduya",
+          "name": "Oduya",
+          "room_pack": "neighborhood.ceres_freeport",
+          "room": "room.c05_registry",
+          "tier": "major",
+          "role": "station",
+          "interfaces": [
+            "quest",
+            "help"
+          ],
+          "command_refs": [
+            "+quest"
+          ],
+          "tags": [],
+          "quest_count": 2,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        }
+      ],
+      "lore_pools": [],
+      "goods": [],
+      "units": [
+        {
+          "pack_id": "tacsim.pack.dray",
+          "repo_path": "units/dray.json",
+          "unit_id": "tacsim.unit.dray",
+          "label": "Dray bulk hauler",
+          "class": "hauler",
+          "is_ship": true,
+          "total_armor": 120,
+          "total_internals": 450,
+          "section_count": 3,
+          "weapon_count": 2,
+          "interior_room_count": 5,
+          "dry_mass_t": 240
+        },
+        {
+          "pack_id": "tacsim.pack.unskinned_drone",
+          "repo_path": "units/unskinned_drone.json",
+          "unit_id": "tacsim.unit.unskinned_drone",
+          "label": "Scout Drone Mk1",
+          "class": "drone",
+          "is_ship": false,
+          "total_armor": 40,
+          "total_internals": 60,
+          "section_count": 1,
+          "weapon_count": 1,
+          "interior_room_count": 0,
+          "dry_mass_t": 4
+        }
+      ],
+      "looks": [
+        {
+          "id": "dray",
+          "repo_path": "crates/mush-pixel/looks/dray.json",
+          "label": "Dray Hauler Look",
+          "short": "DRY",
+          "model": null,
+          "size_cm": [
+            1800,
+            6000
+          ],
+          "units": [
+            "tacsim.unit.dray"
+          ],
+          "has_doll": true,
+          "doll_view": "top",
+          "doll_width": 24,
+          "doll_height": 36,
+          "has_sprites": true
+        }
+      ],
+      "models": [],
+      "interfaces": [
+        "hire",
+        "passenger",
+        "quest",
+        "help"
+      ],
+      "command_refs": [
+        "+crew",
+        "+passage",
+        "+ship",
+        "+quest",
+        "+market",
+        "+coop"
+      ],
+      "space_clusters": [],
+      "outer_bodies": [],
+      "packs": [
+        {
+          "id": "neighborhood.ceres_freeport",
+          "repo_path": "atlas/neighborhood.ceres_freeport.json",
+          "family": "stations",
+          "kind": "neighborhood",
+          "version": 4,
+          "entry_count": 10,
+          "latched_version": 4,
+          "retired": false
+        },
+        {
+          "id": "tacsim.lane.ceres_phobos",
+          "repo_path": "lane/ceres_phobos.json",
+          "family": "corridor",
+          "kind": "campaign_seed",
+          "version": 1,
+          "entry_count": 12,
+          "latched_version": null,
+          "retired": false
+        },
+        {
+          "id": "tacsim.quests.first_steps",
+          "repo_path": "quests/first_steps.json",
+          "family": "quests",
+          "kind": "campaign_seed",
+          "version": 2,
+          "entry_count": 4,
+          "latched_version": null,
+          "retired": false
+        },
+        {
+          "id": "tacsim.quests.retired_old",
+          "repo_path": "quests/retired_old.json",
+          "family": "quests",
+          "kind": "campaign_seed",
+          "version": 1,
+          "entry_count": 1,
+          "latched_version": null,
+          "retired": true
+        }
+      ]
+    },
+    "staffedCase": {
+      "room": {
+        "id": "#42",
+        "name": "Registry & Co-op Desk",
+        "desc": [],
+        "contents": [
+          {
+            "id": "#99",
+            "name": "Oduya"
+          },
+          {
+            "id": "#101",
+            "name": "Dray bulk hauler"
+          }
+        ],
+        "exits": [],
+        "ambient": {
+          "atlas": {
+            "pack": "neighborhood.ceres_freeport",
+            "entry": "room.c05_registry",
+            "neighborhood_pack": "neighborhood.ceres_freeport",
+            "neighborhood_entry": "neighborhood"
+          }
+        }
+      },
+      "activeUnitQuery": "",
+      "stagedPackIds": [
+        "neighborhood.ceres_freeport",
+        "crates/mush-pixel/looks/dray.json"
+      ],
+      "expected": {
+        "stationSlug": "ceres_freeport",
+        "roomTarget": {
+          "entityKind": "room",
+          "tab": "stations",
+          "packId": "neighborhood.ceres_freeport",
+          "entryId": "room.c05_registry",
+          "label": "Registry & Co-op Desk",
+          "subtitle": "neighborhood.ceres_freeport :: room.c05_registry",
+          "stagedDirty": true
+        },
+        "portTarget": {
+          "entityKind": "port",
+          "tab": "corridor",
+          "packId": "tacsim.lane.ceres_phobos",
+          "entryId": "ceres_port",
+          "label": "ceres_freeport",
+          "subtitle": "ceres_port · 2 orgs, 1 vendors",
+          "stagedDirty": false
+        },
+        "npcTargets": [
+          {
+            "entityKind": "npc",
+            "tab": "npcs",
+            "packId": "tacsim.cast.ceres_freeport",
+            "entryId": "npc.oduya",
+            "label": "Oduya",
+            "subtitle": "station · npc.oduya",
+            "stagedDirty": false
+          }
+        ],
+        "questPackTargets": [
+          {
+            "entityKind": "quest_pack",
+            "tab": "quests",
+            "packId": "tacsim.quests.first_steps",
+            "entryId": "tacsim.quests.first_steps",
+            "label": "first_steps",
+            "subtitle": "quests/first_steps.json · 4 entries",
+            "stagedDirty": false
+          }
+        ],
+        "unitTarget": {
+          "entityKind": "unit",
+          "tab": "units",
+          "packId": "tacsim.pack.dray",
+          "entryId": "tacsim.unit.dray",
+          "label": "Dray bulk hauler",
+          "subtitle": "hauler · units/dray.json",
+          "stagedDirty": false
+        },
+        "lookTarget": {
+          "entityKind": "look",
+          "tab": "looks",
+          "packId": "crates/mush-pixel/looks/dray.json",
+          "entryId": "dray",
+          "label": "Dray Hauler Look",
+          "subtitle": "DRY · sprites",
+          "stagedDirty": true
+        },
+        "quickCreateActions": [],
+        "stagedTouchCount": 2,
+        "totalJumpCount": 6,
+        "summary": "Live context: 6 jumps (room + port + 1 NPC + 1 quest + unit + look) · 2 staged · 0 quick-create"
+      }
+    },
+    "vacantCase": {
+      "room": {
+        "id": "#55",
+        "name": "Vacant Cargo Bay",
+        "desc": [],
+        "contents": [],
+        "exits": [],
+        "ambient": {
+          "atlas": {
+            "pack": "neighborhood.ceres_freeport",
+            "entry": "room.c12_empty_bay"
+          }
+        }
+      },
+      "activeUnitQuery": "Scout Drone Mk1",
+      "stagedPackIds": [
+        "tacsim.lane.ceres_phobos"
+      ],
+      "expected": {
+        "stationSlug": "ceres_freeport",
+        "roomTarget": {
+          "entityKind": "room",
+          "tab": "stations",
+          "packId": "neighborhood.ceres_freeport",
+          "entryId": "room.c12_empty_bay",
+          "label": "Vacant Cargo Bay",
+          "subtitle": "neighborhood.ceres_freeport :: room.c12_empty_bay",
+          "stagedDirty": false
+        },
+        "portTarget": {
+          "entityKind": "port",
+          "tab": "corridor",
+          "packId": "tacsim.lane.ceres_phobos",
+          "entryId": "ceres_port",
+          "label": "ceres_freeport",
+          "subtitle": "ceres_port · 2 orgs, 1 vendors",
+          "stagedDirty": true
+        },
+        "npcTargets": [],
+        "questPackTargets": [],
+        "unitTarget": {
+          "entityKind": "unit",
+          "tab": "units",
+          "packId": "tacsim.pack.unskinned_drone",
+          "entryId": "tacsim.unit.unskinned_drone",
+          "label": "Scout Drone Mk1",
+          "subtitle": "drone · units/unskinned_drone.json",
+          "stagedDirty": false
+        },
+        "lookTarget": null,
+        "quickCreateActions": [
+          {
+            "domain": "storefront",
+            "label": "Add Storefront in Vacant Cargo Bay",
+            "reason": "Room has a linked port but no stationed vendor NPCs yet.",
+            "stationPackId": "neighborhood.ceres_freeport",
+            "stationSlug": "ceres_freeport",
+            "roomId": "room.c12_empty_bay",
+            "portId": "ceres_port",
+            "unitId": ""
+          },
+          {
+            "domain": "quest",
+            "label": "Author Quest Pack at Vacant Cargo Bay",
+            "reason": "No quest giver is stationed in this room yet.",
+            "stationPackId": "neighborhood.ceres_freeport",
+            "stationSlug": "ceres_freeport",
+            "roomId": "room.c12_empty_bay",
+            "portId": "ceres_port",
+            "unitId": ""
+          },
+          {
+            "domain": "look",
+            "label": "Create Unit Look for Scout Drone Mk1",
+            "reason": "Active unit has no bound pixel look or sprite sheet yet.",
+            "stationPackId": "neighborhood.ceres_freeport",
+            "stationSlug": "ceres_freeport",
+            "roomId": "room.c12_empty_bay",
+            "portId": "ceres_port",
+            "unitId": "tacsim.unit.unskinned_drone"
+          }
+        ],
+        "stagedTouchCount": 1,
+        "totalJumpCount": 3,
+        "summary": "Live context: 3 jumps (room + port + unit) · 1 staged · 3 quick-create"
+      }
+    }
   }
 }
