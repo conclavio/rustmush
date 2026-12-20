@@ -1497,5 +1497,34 @@
       "criticalPathMinutes": 21.0,
       "effectiveCampaignMinutes": 21.0
     }
+  },
+  "corridorMultiHopTradeLoops": {
+    "beforeSeed": {
+      "roundTripCount": 1,
+      "triangularLoopCount": 1,
+      "deadheadCount": 1,
+      "twoWayBalanceScore": 80,
+      "bestLoopKind": "round_trip",
+      "bestLoopPorts": ["ceres_port", "mars_port"],
+      "bestLoopTotalDays": 8.0,
+      "bestLoopTotalNetCr": 11600,
+      "bestLoopNetPerDayCr": 1450,
+      "bestLoopRiskAdjPerDayCr": 1250,
+      "bestLoopPeakCapitalCr": 30000,
+      "triangularTotalDays": 12.0,
+      "triangularTotalNetCr": 16400,
+      "triangularNetPerDayCr": 1367,
+      "triangularRiskAdjPerDayCr": 1102,
+      "deadheadBuyPort": "ceres_port",
+      "deadheadSellPort": "vesta_port",
+      "deadheadRoundTripNetCr": 1600,
+      "deadheadNetPerDayCr": 200
+    },
+    "afterSeed": {
+      "roundTripCount": 2,
+      "triangularLoopCount": 1,
+      "deadheadCount": 0,
+      "twoWayBalanceScore": 100
+    }
   }
 }

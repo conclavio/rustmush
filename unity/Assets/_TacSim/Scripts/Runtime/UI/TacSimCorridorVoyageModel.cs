@@ -57,6 +57,39 @@ namespace TacSim.UI
         public readonly List<string> Warnings = new List<string>();
     }
 
+    public sealed class StudioCorridorTradeLoop
+    {
+        public string Kind = "round_trip"; // "round_trip" | "triangular"
+        public readonly List<string> PortIds = new List<string>();
+        public readonly List<string> PortVenues = new List<string>();
+        public readonly List<StudioVoyageLegSummary> Legs = new List<StudioVoyageLegSummary>();
+        public double TotalDays;
+        public int TotalNetProfitCr;
+        public int LoopNetPerDayCr;
+        public int PeakCapitalRequiredCr;
+        public double TotalHazard;
+        public int RiskAdjustedPerDayCr;
+        public int LoadedLegsCount;
+    }
+
+    public sealed class StudioDeadheadLegCandidate
+    {
+        public StudioVoyageLegSummary Leg;
+        public int DeadheadRoundTripNetCr;
+        public int DeadheadNetPerDayCr;
+    }
+
+    public sealed class StudioCorridorTradeLoopReport
+    {
+        public int RoundTripCount;
+        public int TriangularLoopCount;
+        public readonly List<StudioCorridorTradeLoop> Loops = new List<StudioCorridorTradeLoop>();
+        public StudioCorridorTradeLoop BestLoop;
+        public readonly List<StudioDeadheadLegCandidate> DeadheadRoutes = new List<StudioDeadheadLegCandidate>();
+        public int TwoWayBalanceScore;
+        public readonly List<string> Warnings = new List<string>();
+    }
+
     public static class TacSimCorridorVoyageModel
     {
         private struct HullSpec
@@ -549,6 +582,170 @@ namespace TacSim.UI
 
             applied = true;
             return clone;
+        }
+
+        public static StudioCorridorTradeLoopReport PlanTradeLoops(StudioCorridorVoyageReport voyageReport)
+        {
+            var rep = new StudioCorridorTradeLoopReport();
+            if (voyageReport == null || voyageReport.Legs.Count == 0) return rep;
+
+            var bestPairLeg = new Dictionary<string, StudioVoyageLegSummary>(StringComparer.Ordinal);
+            var portSet = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < voyageReport.Legs.Count; i++)
+            {
+                var leg = voyageReport.Legs[i];
+                if (leg.IsSamePortLoop || leg.StowageIncompatible || leg.UnreachableRoute || leg.NetProfitCr <= 0)
+                    continue;
+                portSet.Add(leg.BuyPortId);
+                portSet.Add(leg.SellPortId);
+                string key = leg.BuyPortId + "|" + leg.SellPortId;
+                if (!bestPairLeg.TryGetValue(key, out var existing) ||
+                    leg.NetProfitPerDayCr > existing.NetProfitPerDayCr ||
+                    (leg.NetProfitPerDayCr == existing.NetProfitPerDayCr && leg.NetProfitCr > existing.NetProfitCr) ||
+                    (leg.NetProfitPerDayCr == existing.NetProfitPerDayCr && leg.NetProfitCr == existing.NetProfitCr &&
+                     string.CompareOrdinal(leg.GoodId, existing.GoodId) < 0))
+                {
+                    bestPairLeg[key] = leg;
+                }
+            }
+
+            var ports = new List<string>(portSet);
+            ports.Sort(StringComparer.Ordinal);
+            var coveredPairKeys = new HashSet<string>(StringComparer.Ordinal);
+
+            StudioCorridorTradeLoop BuildLoop(string kind, params StudioVoyageLegSummary[] cycleLegs)
+            {
+                var loop = new StudioCorridorTradeLoop { Kind = kind, LoadedLegsCount = cycleLegs.Length };
+                double totalDaysRaw = 0.0;
+                double totalHazardRaw = 0.0;
+                for (int idx = 0; idx < cycleLegs.Length; idx++)
+                {
+                    var l = cycleLegs[idx];
+                    loop.PortIds.Add(l.BuyPortId);
+                    loop.PortVenues.Add(l.BuyVenue);
+                    loop.Legs.Add(l);
+                    totalDaysRaw += l.EffectiveDays;
+                    loop.TotalNetProfitCr += l.NetProfitCr;
+                    if (l.CapitalRequiredCr > loop.PeakCapitalRequiredCr) loop.PeakCapitalRequiredCr = l.CapitalRequiredCr;
+                    totalHazardRaw += l.CumulativeHazard;
+                }
+                loop.TotalDays = Math.Round(totalDaysRaw, 1, MidpointRounding.AwayFromZero);
+                loop.TotalHazard = Math.Round(totalHazardRaw, 1, MidpointRounding.AwayFromZero);
+                loop.LoopNetPerDayCr = (int)Math.Round(loop.TotalNetProfitCr / Math.Max(0.25, loop.TotalDays), MidpointRounding.AwayFromZero);
+                loop.RiskAdjustedPerDayCr = (int)Math.Round(loop.LoopNetPerDayCr / (1.0 + loop.TotalHazard * 0.04), MidpointRounding.AwayFromZero);
+                return loop;
+            }
+
+            for (int i = 0; i < ports.Count; i++)
+            {
+                string a = ports[i];
+                for (int j = i + 1; j < ports.Count; j++)
+                {
+                    string b = ports[j];
+                    if (bestPairLeg.TryGetValue(a + "|" + b, out var ab) &&
+                        bestPairLeg.TryGetValue(b + "|" + a, out var ba))
+                    {
+                        rep.Loops.Add(BuildLoop("round_trip", ab, ba));
+                        rep.RoundTripCount++;
+                        coveredPairKeys.Add(a + "|" + b);
+                        coveredPairKeys.Add(b + "|" + a);
+                    }
+                }
+            }
+
+            for (int i = 0; i < ports.Count; i++)
+            {
+                string a = ports[i];
+                for (int j = i + 1; j < ports.Count; j++)
+                {
+                    string b = ports[j];
+                    if (!bestPairLeg.TryGetValue(a + "|" + b, out var ab)) continue;
+                    for (int k = i + 1; k < ports.Count; k++)
+                    {
+                        if (k == j) continue;
+                        string c = ports[k];
+                        if (bestPairLeg.TryGetValue(b + "|" + c, out var bc) &&
+                            bestPairLeg.TryGetValue(c + "|" + a, out var ca))
+                        {
+                            rep.Loops.Add(BuildLoop("triangular", ab, bc, ca));
+                            rep.TriangularLoopCount++;
+                            coveredPairKeys.Add(a + "|" + b);
+                            coveredPairKeys.Add(b + "|" + c);
+                            coveredPairKeys.Add(c + "|" + a);
+                        }
+                    }
+                }
+            }
+
+            rep.Loops.Sort((x, y) =>
+            {
+                int cmp = y.LoopNetPerDayCr.CompareTo(x.LoopNetPerDayCr);
+                if (cmp != 0) return cmp;
+                cmp = y.TotalNetProfitCr.CompareTo(x.TotalNetProfitCr);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(string.Join(">", x.PortIds), string.Join(">", y.PortIds));
+            });
+            rep.BestLoop = rep.Loops.Count > 0 ? rep.Loops[0] : null;
+
+            foreach (var kv in bestPairLeg)
+            {
+                if (coveredPairKeys.Contains(kv.Key)) continue;
+                var leg = kv.Value;
+                int dhNet = leg.NetProfitCr - leg.OperatingCostCr;
+                int dhPerDay = (int)Math.Round(dhNet / Math.Max(0.25, leg.EffectiveDays * 2.0), MidpointRounding.AwayFromZero);
+                rep.DeadheadRoutes.Add(new StudioDeadheadLegCandidate
+                {
+                    Leg = leg,
+                    DeadheadRoundTripNetCr = dhNet,
+                    DeadheadNetPerDayCr = dhPerDay,
+                });
+            }
+            rep.DeadheadRoutes.Sort((x, y) =>
+            {
+                int cmp = y.Leg.NetProfitPerDayCr.CompareTo(x.Leg.NetProfitPerDayCr);
+                if (cmp != 0) return cmp;
+                cmp = string.CompareOrdinal(x.Leg.BuyPortId, y.Leg.BuyPortId);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(x.Leg.SellPortId, y.Leg.SellPortId);
+            });
+
+            int validPairs = bestPairLeg.Count;
+            rep.TwoWayBalanceScore = validPairs > 0
+                ? (int)Math.Round((coveredPairKeys.Count / (double)validPairs) * 100.0, MidpointRounding.AwayFromZero)
+                : 0;
+
+            if (rep.DeadheadRoutes.Count > 0)
+            {
+                rep.Warnings.Add($"{rep.DeadheadRoutes.Count} profitable corridor(s) lack a loaded return or triangular backhaul (deadhead risk).");
+            }
+
+            return rep;
+        }
+
+        public static JsonNode SeedBackhaulReturnLeg(
+            JsonNode corridorDoc,
+            StudioDeadheadLegCandidate deadhead,
+            out bool applied,
+            string goodId = "industrial_parts",
+            double baseAskCr = 180.0,
+            double targetMarginPct = 35.0)
+        {
+            applied = false;
+            if (corridorDoc == null || deadhead == null || deadhead.Leg == null) return corridorDoc;
+            double safeAsk = Math.Max(1.0, Math.Round(baseAskCr, 1, MidpointRounding.AwayFromZero));
+            double safeMargin = Math.Max(5.0, Math.Min(200.0, targetMarginPct));
+            double bidCr = Math.Max(safeAsk + 1.0, Math.Round(safeAsk * (1.0 + safeMargin / 100.0), MidpointRounding.AwayFromZero));
+            return UpsertCorridorTradeLeg(
+                corridorDoc,
+                deadhead.Leg.SellPortId,
+                deadhead.Leg.BuyPortId,
+                goodId,
+                safeAsk,
+                bidCr,
+                out applied,
+                stockQty: 120,
+                bidIntake: 100);
         }
     }
 }

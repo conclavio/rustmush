@@ -61,6 +61,7 @@ namespace TacSim.UI
         public StudioPortStorefrontEconomicsReport LastStorefrontEconomics { get; private set; }
         public TacSimStorefrontEconomicsModel.StudioPortSolvencyReport LastSolvencyStress { get; private set; }
         public StudioCorridorVoyageReport LastVoyageReport { get; private set; }
+        public StudioCorridorTradeLoopReport LastTradeLoopReport { get; private set; }
         public StudioCorridorNetworkAuditReport LastNetworkAudit { get; private set; }
         public StudioRegionBiomeAuditReport LastRegionBiomeAudit { get; private set; }
 
@@ -118,6 +119,20 @@ namespace TacSim.UI
                 _doc, buyPortId, sellPortId, goodId, askCr, bidCr, out bool applied, stockQty, bidIntake);
             if (!applied) return false;
             _onCommitDoc?.Invoke(next, $"Balanced trade leg {goodId}: {buyPortId} ({askCr:0.##} cr) -> {sellPortId} ({bidCr:0.##} cr).");
+            return true;
+        }
+
+        public bool TriggerSeedBestBackhaulLeg(string goodId = "industrial_parts", double baseAskCr = 180.0, double targetMarginPct = 35.0)
+        {
+            if (_doc == null) return false;
+            var voyage = LastVoyageReport ?? TacSimCorridorVoyageModel.Simulate(
+                _doc, _catalog?.Goods, SelectedVoyageHullId, VoyageHoldFillPct, VoyageFuelCostMultiplier);
+            var loops = TacSimCorridorVoyageModel.PlanTradeLoops(voyage);
+            if (loops.DeadheadRoutes.Count == 0) return false;
+            var top = loops.DeadheadRoutes[0];
+            var next = TacSimCorridorVoyageModel.SeedBackhaulReturnLeg(_doc, top, out bool applied, goodId, baseAskCr, targetMarginPct);
+            if (!applied) return false;
+            _onCommitDoc?.Invoke(next, $"Seeded backhaul leg {goodId}: {top.Leg.SellPortId} -> {top.Leg.BuyPortId}.");
             return true;
         }
 
@@ -738,6 +753,7 @@ namespace TacSim.UI
                 SelectedVoyageHullId,
                 VoyageHoldFillPct,
                 VoyageFuelCostMultiplier);
+            LastTradeLoopReport = TacSimCorridorVoyageModel.PlanTradeLoops(LastVoyageReport);
             int loops = 0;
             for (int i = 0; i < rows.Count; i++) if (rows[i].IsSamePortLoop) loops++;
 
@@ -745,7 +761,7 @@ namespace TacSim.UI
             string mismatchNote = LastVoyageReport.IncompatibleLegCount > 0
                 ? $" | Hold mismatches: {LastVoyageReport.IncompatibleLegCount}"
                 : string.Empty;
-            string sensNote = $" | Fill {LastVoyageReport.HoldFillPct}% | Fuel {LastVoyageReport.FuelCostMultiplier:0.0}x | Profitable {LastVoyageReport.ProfitableLegCount}/{LastVoyageReport.Legs.Count}";
+            string sensNote = $" | Fill {LastVoyageReport.HoldFillPct}% | Fuel {LastVoyageReport.FuelCostMultiplier:0.0}x | Profitable {LastVoyageReport.ProfitableLegCount}/{LastVoyageReport.Legs.Count} | Loops: {LastTradeLoopReport.RoundTripCount} RT, {LastTradeLoopReport.TriangularLoopCount} Tri (2-Way {LastTradeLoopReport.TwoWayBalanceScore}%)";
             _telemetryText.text = loops > 0
                 ? $"WARNING: {loops} same-port arbitrage loop(s) detected! Check vendor ask/bid spreads.{mismatchNote}{sensNote}"
                 : rows.Count > 0

@@ -2131,6 +2131,122 @@ namespace TacSim.Tests
                 Assert.AreEqual(expA.Double("criticalPathMinutes", -1), campAfter.CriticalPathMinutes, 0.01);
                 Assert.AreEqual(expA.Double("effectiveCampaignMinutes", -1), campAfter.EffectiveCampaignMinutes, 0.01);
             }
+
+            // Corridor Multi-Hop Round-Trip & Triangular Trade Loop Optimizer + Backhaul Seeder (engine #48)
+            {
+                var clSec = fx["corridorMultiHopTradeLoops"];
+                StudioGoodEntry MakeBulk(string id, string label)
+                {
+                    var g = new StudioGoodEntry { Id = id, Label = label, Stowage = "stow.bulk" };
+                    g.Measures["si.mass_kg"] = 1000.0;
+                    g.Measures["si.volume_l"] = 1000.0;
+                    return g;
+                }
+                var loopGoods = new List<StudioGoodEntry>
+                {
+                    MakeBulk("metals", "Metals"),
+                    MakeBulk("electronics", "Electronics"),
+                    MakeBulk("fuel_cells", "Fuel Cells"),
+                    MakeBulk("machinery", "Machinery"),
+                    MakeBulk("polymers", "Polymers"),
+                    MakeBulk("industrial_parts", "Industrial Parts"),
+                };
+                var loopDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.lane.loop_test"", ""version"": 1 },
+                    ""entries"": {
+                        ""ceres_port"": {
+                            ""kind"": ""port"",
+                            ""def"": {
+                                ""venue"": ""Ceres Freeport"", ""location"": ""ceres"",
+                                ""vendors"": [{
+                                    ""asks"": [{ ""good"": ""metals"", ""price_major"": 200 }, { ""good"": ""fuel_cells"", ""price_major"": 100 }, { ""good"": ""polymers"", ""price_major"": 120 }],
+                                    ""stock"": [{ ""good"": ""metals"", ""qty"": 200 }, { ""good"": ""fuel_cells"", ""qty"": 200 }, { ""good"": ""polymers"", ""qty"": 200 }],
+                                    ""bids"": [{ ""good"": ""electronics"", ""price_major"": 400, ""intake"": 200 }]
+                                }]
+                            }
+                        },
+                        ""mars_port"": {
+                            ""kind"": ""port"",
+                            ""def"": {
+                                ""venue"": ""Mars Orbital"", ""location"": ""mars"",
+                                ""vendors"": [{
+                                    ""asks"": [{ ""good"": ""electronics"", ""price_major"": 300 }],
+                                    ""stock"": [{ ""good"": ""electronics"", ""qty"": 200 }],
+                                    ""bids"": [{ ""good"": ""metals"", ""price_major"": 280, ""intake"": 200 }, { ""good"": ""machinery"", ""price_major"": 310, ""intake"": 200 }]
+                                }]
+                            }
+                        },
+                        ""stickney_port"": {
+                            ""kind"": ""port"",
+                            ""def"": {
+                                ""venue"": ""Stickney Yards"", ""location"": ""stickney"",
+                                ""vendors"": [{
+                                    ""asks"": [{ ""good"": ""machinery"", ""price_major"": 220 }],
+                                    ""stock"": [{ ""good"": ""machinery"", ""qty"": 200 }],
+                                    ""bids"": [{ ""good"": ""fuel_cells"", ""price_major"": 170, ""intake"": 200 }]
+                                }]
+                            }
+                        },
+                        ""vesta_port"": {
+                            ""kind"": ""port"",
+                            ""def"": {
+                                ""venue"": ""Vesta Depot"", ""location"": ""vesta"",
+                                ""vendors"": [{
+                                    ""asks"": [], ""stock"": [],
+                                    ""bids"": [{ ""good"": ""polymers"", ""price_major"": 200, ""intake"": 200 }]
+                                }]
+                            }
+                        },
+                        ""route.cm"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres"", ""to"": ""mars"", ""duration_days"": 4, ""hazard"": 2 } },
+                        ""route.mc"": { ""kind"": ""route"", ""def"": { ""from"": ""mars"", ""to"": ""ceres"", ""duration_days"": 4, ""hazard"": 2 } },
+                        ""route.cs"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres"", ""to"": ""stickney"", ""duration_days"": 4, ""hazard"": 2 } },
+                        ""route.sc"": { ""kind"": ""route"", ""def"": { ""from"": ""stickney"", ""to"": ""ceres"", ""duration_days"": 4, ""hazard"": 2 } },
+                        ""route.sm"": { ""kind"": ""route"", ""def"": { ""from"": ""stickney"", ""to"": ""mars"", ""duration_days"": 4, ""hazard"": 2 } },
+                        ""route.ms"": { ""kind"": ""route"", ""def"": { ""from"": ""mars"", ""to"": ""stickney"", ""duration_days"": 4, ""hazard"": 2 } },
+                        ""route.cv"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres"", ""to"": ""vesta"", ""duration_days"": 4, ""hazard"": 2 } },
+                        ""route.vc"": { ""kind"": ""route"", ""def"": { ""from"": ""vesta"", ""to"": ""ceres"", ""duration_days"": 4, ""hazard"": 2 } }
+                    }
+                }");
+                var vBefore = TacSimCorridorVoyageModel.Simulate(loopDoc, loopGoods, "dray");
+                var lBefore = TacSimCorridorVoyageModel.PlanTradeLoops(vBefore);
+                var expB = clSec["beforeSeed"];
+                Assert.AreEqual(expB.Int("roundTripCount", -1), lBefore.RoundTripCount);
+                Assert.AreEqual(expB.Int("triangularLoopCount", -1), lBefore.TriangularLoopCount);
+                Assert.AreEqual(expB.Int("deadheadCount", -1), lBefore.DeadheadRoutes.Count);
+                Assert.AreEqual(expB.Int("twoWayBalanceScore", -1), lBefore.TwoWayBalanceScore);
+                Assert.IsNotNull(lBefore.BestLoop);
+                Assert.AreEqual(expB.Str("bestLoopKind", ""), lBefore.BestLoop.Kind);
+                var expPorts = expB["bestLoopPorts"].AsArray();
+                Assert.AreEqual(expPorts.Count, lBefore.BestLoop.PortIds.Count);
+                for (int i = 0; i < expPorts.Count; i++)
+                    Assert.AreEqual(expPorts[i].AsString(""), lBefore.BestLoop.PortIds[i]);
+                Assert.AreEqual(expB.Double("bestLoopTotalDays", -1), lBefore.BestLoop.TotalDays, 0.01);
+                Assert.AreEqual(expB.Int("bestLoopTotalNetCr", -1), lBefore.BestLoop.TotalNetProfitCr);
+                Assert.AreEqual(expB.Int("bestLoopNetPerDayCr", -1), lBefore.BestLoop.LoopNetPerDayCr);
+                Assert.AreEqual(expB.Int("bestLoopRiskAdjPerDayCr", -1), lBefore.BestLoop.RiskAdjustedPerDayCr);
+                Assert.AreEqual(expB.Int("bestLoopPeakCapitalCr", -1), lBefore.BestLoop.PeakCapitalRequiredCr);
+                var tri = lBefore.Loops.Find(l => l.Kind == "triangular");
+                Assert.IsNotNull(tri);
+                Assert.AreEqual(expB.Double("triangularTotalDays", -1), tri.TotalDays, 0.01);
+                Assert.AreEqual(expB.Int("triangularTotalNetCr", -1), tri.TotalNetProfitCr);
+                Assert.AreEqual(expB.Int("triangularNetPerDayCr", -1), tri.LoopNetPerDayCr);
+                Assert.AreEqual(expB.Int("triangularRiskAdjPerDayCr", -1), tri.RiskAdjustedPerDayCr);
+                Assert.AreEqual(expB.Str("deadheadBuyPort", ""), lBefore.DeadheadRoutes[0].Leg.BuyPortId);
+                Assert.AreEqual(expB.Str("deadheadSellPort", ""), lBefore.DeadheadRoutes[0].Leg.SellPortId);
+                Assert.AreEqual(expB.Int("deadheadRoundTripNetCr", -1), lBefore.DeadheadRoutes[0].DeadheadRoundTripNetCr);
+                Assert.AreEqual(expB.Int("deadheadNetPerDayCr", -1), lBefore.DeadheadRoutes[0].DeadheadNetPerDayCr);
+
+                var seededDoc = TacSimCorridorVoyageModel.SeedBackhaulReturnLeg(
+                    loopDoc, lBefore.DeadheadRoutes[0], out bool seededOk, "industrial_parts", 180.0, 35.0);
+                Assert.IsTrue(seededOk);
+                var lAfter = TacSimCorridorVoyageModel.PlanTradeLoops(
+                    TacSimCorridorVoyageModel.Simulate(seededDoc, loopGoods, "dray"));
+                var expA = clSec["afterSeed"];
+                Assert.AreEqual(expA.Int("roundTripCount", -1), lAfter.RoundTripCount);
+                Assert.AreEqual(expA.Int("triangularLoopCount", -1), lAfter.TriangularLoopCount);
+                Assert.AreEqual(expA.Int("deadheadCount", -1), lAfter.DeadheadRoutes.Count);
+                Assert.AreEqual(expA.Int("twoWayBalanceScore", -1), lAfter.TwoWayBalanceScore);
+            }
         }
     }
 }
