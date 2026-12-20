@@ -307,6 +307,10 @@ import {
   buildWorksQuoteCommand,
   buildYardFundCommand,
   buildYardOrderCommand,
+  buildOreHaulPipelinePlan,
+  buildRecipeProcurementPlan,
+  parseRecipeInputsSummary,
+  rankProcurementReadyRecipes,
   foldIndustryOrderLines,
   parseIndustryQuoteLine,
 } from "./economy";
@@ -2909,5 +2913,109 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(triage.fullOverhaul.jobCount).toBe(5);
     expect(triage.selected.jobCount).toBe(2);
     expect(triage.selected.orderCommand).toBe("+bay/order #77=hull,reactor");
+  });
+
+  it("Wave OR: computes multi-stage ore haul compression pipelines and shipyard/refit BOM procurement plans", () => {
+    // Every single shipped Yard + Works recipe must parse cleanly into >= 1 BOM ingredient.
+    for (const r of [...YARD_RECIPES, ...WORKS_RECIPES]) {
+      const parsed = parseRecipeInputsSummary(r.inputsSummary);
+      expect(parsed.length, `recipe ${r.id}`).toBeGreaterThanOrEqual(1);
+    }
+
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 350_000,
+      asks: [
+        { listingId: 501, goodId: "structural_alloys", itemName: "Structural Alloys", quantity: 3, unitPriceMinor: 38_000, funded: true },
+        { listingId: 502, goodId: "structural_alloys", itemName: "Structural Alloys", quantity: 10, unitPriceMinor: 42_000, funded: true },
+        { listingId: 503, goodId: "industrial_parts", itemName: "Industrial Parts", quantity: 10, unitPriceMinor: 45_000, funded: true },
+        { listingId: 504, goodId: "instrument_boards", itemName: "Instrument Boards", quantity: 2, unitPriceMinor: 90_000, funded: true },
+        { listingId: 505, goodId: "carbon_ore", itemName: "Carbon Ore", quantity: 20, unitPriceMinor: 5_000, funded: true },
+      ],
+      bids: [
+        { goodId: "metal_ore", itemName: "Metal Ore", quantity: 100, unitPriceMinor: 7_000, funded: true },
+        { goodId: "metals", itemName: "Refined Metals", quantity: 100, unitPriceMinor: 21_000, funded: true },
+        { goodId: "structural_alloys", itemName: "Structural Alloys", quantity: 100, unitPriceMinor: 42_000, funded: true },
+        { goodId: "industrial_parts", itemName: "Industrial Parts", quantity: 100, unitPriceMinor: 48_000, funded: true },
+      ],
+      stowage: {
+        cargoKg: 75_000,
+        cargoMaxKg: 100_000,
+        cargoLines: [
+          { good: "metal_ore", qty: 50 },
+          { good: "metals", qty: 25 },
+          { good: "structural_alloys", qty: 2 },
+        ],
+      },
+      locker: {
+        open: true,
+        items: [{ good: "industrial_parts", qty: 1 }],
+      },
+    };
+
+    const pipelines = buildOreHaulPipelinePlan(trade);
+    const metalPipe = pipelines.find((p) => p.id === "metal_ore_chain");
+    expect(metalPipe).toBeDefined();
+    expect(metalPipe?.isPreview).toBe(false);
+    expect(metalPipe?.stowedQty).toBe(50);
+    expect(metalPipe?.stage1Batches).toBe(5); // 50 metal_ore -> 20 metals (10 WU)
+    expect(metalPipe?.stage1OutputQty).toBe(20);
+    expect(metalPipe?.stage1MassSavedTonnes).toBe(30); // 50t - 20t
+    expect(metalPipe?.stage1VolumeSavedLiters).toBe(17_000); // 50*500 - 20*400 = 25000 - 8000
+    expect(metalPipe?.stage2Batches).toBe(4); // 20 metals -> 16 structural_alloys (+36 WU = 46 WU)
+    expect(metalPipe?.stage2OutputQty).toBe(16);
+    expect(metalPipe?.stage2TotalWorkUnits).toBe(46);
+    expect(metalPipe?.stage2MassSavedTonnes).toBe(34); // 50t - 16t
+    expect(metalPipe?.stage2VolumeSavedLiters).toBe(20_200); // 25000 - 16*300
+    expect(metalPipe?.bestStage).toBe("stage2"); // 16*420cr=6720cr vs 20*210cr=4200cr vs 50*70cr=3500cr
+    expect(metalPipe?.stage2DeltaVsRawMinor).toBe(322_000);
+    expect(metalPipe?.stage1QuoteCommand).toBe("+works/quote metals 5");
+    expect(metalPipe?.stage1OrderCommand).toBe("+works/order metals 5");
+    expect(metalPipe?.stage2QuoteCommand).toBe("+works/quote structural_alloys 4");
+
+    // Verify fittings chain accurately accounts for carbon_ore aux input and bulky crated volume expansion
+    const fittingsPipe = pipelines.find((p) => p.id === "metals_fittings_chain");
+    expect(fittingsPipe).toBeDefined();
+    expect(fittingsPipe?.stage1Batches).toBe(5); // 25 metals -> 20 structural_alloys
+    expect(fittingsPipe?.stage2Batches).toBe(4); // 20 structural_alloys + 4 carbon_ore -> 20 industrial_parts
+    expect(fittingsPipe?.stage2AuxInputNote).toContain("4 carbon_ore");
+    expect(fittingsPipe?.stage2VolumeSavedLiters).toBeLessThan(0); // 20t industrial_parts = 46,000 L >> input 14,800 L
+
+    // Shipyard hull BOM: tv_prospector needs 5 structural_alloys + 2 industrial_parts
+    // Stowed: 2 structural_alloys (hold) + 1 industrial_parts (locker) -> 3/7 = 43% ready
+    // Shortfall: 3 structural_alloys (@380cr on listing 501 = 1140cr) + 1 industrial_parts (@450cr on listing 503 = 450cr) = 1590cr
+    const prospectorPlan = buildRecipeProcurementPlan(trade, "tv_prospector", 1);
+    expect(prospectorPlan).not.toBeNull();
+    expect(prospectorPlan?.isYard).toBe(true);
+    expect(prospectorPlan?.readinessPct).toBe(43);
+    expect(prospectorPlan?.allStowed).toBe(false);
+    expect(prospectorPlan?.allLocallyBuyable).toBe(true);
+    expect(prospectorPlan?.estimatedShortfallCostMinor).toBe(159_000);
+    expect(prospectorPlan?.affordable).toBe(true);
+    expect(prospectorPlan?.quoteRecipeCommand).toBe("+yard/quote tv_prospector");
+    expect(prospectorPlan?.orderRecipeCommand).toBe("+yard/order tv_prospector");
+    const alloysIng = prospectorPlan?.ingredients.find((i) => i.goodId === "structural_alloys");
+    expect(alloysIng?.shortfallQty).toBe(3);
+    expect(alloysIng?.marketQuoteCommand).toBe("+market/quote 501=3");
+
+    // Multi-batch Works BOM with tiered asks & credit shortfall: 2x mount_laser
+    // Needs 4 structural_alloys (have 2 -> need 2 @380cr=760cr), 4 industrial_parts (have 1 -> need 3 @450cr=1350cr), 2 instrument_boards (have 0 -> need 2 @900cr=1800cr) = 3910cr > 3500cr
+    const laserPlan = buildRecipeProcurementPlan(trade, "mount_laser", 2);
+    expect(laserPlan?.isYard).toBe(false);
+    expect(laserPlan?.batches).toBe(2);
+    expect(laserPlan?.totalWorkUnits).toBe(320);
+    expect(laserPlan?.estimatedShortfallCostMinor).toBe(391_000);
+    expect(laserPlan?.affordable).toBe(false);
+    expect(laserPlan?.creditShortfallMinor).toBe(41_000);
+    expect(laserPlan?.quoteRecipeCommand).toBe("+works/quote mount_laser 2");
+    expect(laserPlan?.orderRecipeCommand).toBe("+works/order mount_laser 2");
+
+    // Ranked procurement list surfaces fully stowed builds (mount_mg needs 1 industrial_parts -> 100% stowed!) first
+    const ranked = rankProcurementReadyRecipes(trade, "all", 5);
+    expect(ranked.length).toBe(5);
+    expect(ranked[0]?.recipeId).toBe("mount_mg");
+    expect(ranked[0]?.allStowed).toBe(true);
+    expect(ranked[0]?.readinessPct).toBe(100);
   });
 });

@@ -11971,6 +11971,490 @@ namespace TacSim.UI
             if (opps.Count > limit) opps.RemoveRange(limit, opps.Count - limit);
             return opps;
         }
+
+        // ── Wave OR: Multi-Stage Ore Haul Refining Pipeline & Shipyard/Refit BOM Procurement Planner ──
+
+        public static readonly IReadOnlyDictionary<string, int> GoodPackedVolumeLitersPerTonne =
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "metal_ore", 500 },
+                { "ice_ore", 1000 },
+                { "carbon_ore", 1200 },
+                { "strategic_ore", 600 },
+                { "metals", 400 },
+                { "volatiles", 1400 },
+                { "structural_alloys", 300 },
+                { "industrial_parts", 2300 },
+                { "carbon_feedstock", 600 },
+                { "instrument_boards", 2550 },
+                { "propellant", 1000 }
+            };
+
+        private sealed class OrePipelineStageSpec
+        {
+            public readonly string RecipeId;
+            public readonly string Label;
+            public readonly int InQty;
+            public readonly string AuxGood;
+            public readonly int AuxQtyPerBatch;
+            public readonly string OutGood;
+            public readonly int OutQty;
+            public readonly int WorkUnits;
+
+            public OrePipelineStageSpec(string recipeId, string label, int inQty, string outGood, int outQty, int workUnits, string auxGood = null, int auxQtyPerBatch = 0)
+            {
+                RecipeId = recipeId;
+                Label = label;
+                InQty = inQty;
+                OutGood = outGood;
+                OutQty = outQty;
+                WorkUnits = workUnits;
+                AuxGood = auxGood;
+                AuxQtyPerBatch = auxQtyPerBatch;
+            }
+        }
+
+        private sealed class OrePipelineSpec
+        {
+            public readonly string Id;
+            public readonly string Label;
+            public readonly string SourceGood;
+            public readonly int PreviewQty;
+            public readonly OrePipelineStageSpec Stage1;
+            public readonly OrePipelineStageSpec Stage2;
+
+            public OrePipelineSpec(string id, string label, string sourceGood, int previewQty, OrePipelineStageSpec stage1, OrePipelineStageSpec stage2 = null)
+            {
+                Id = id;
+                Label = label;
+                SourceGood = sourceGood;
+                PreviewQty = previewQty;
+                Stage1 = stage1;
+                Stage2 = stage2;
+            }
+        }
+
+        private static readonly OrePipelineSpec[] OrePipelineSpecs =
+        {
+            new OrePipelineSpec(
+                "metal_ore_chain",
+                "Metal Ore -> Concentrate -> Structural Alloys",
+                "metal_ore",
+                50,
+                new OrePipelineStageSpec("metals", "Metal ore milling", 10, "metals", 4, 2),
+                new OrePipelineStageSpec("structural_alloys", "Alloy refining", 5, "structural_alloys", 4, 9)),
+            new OrePipelineSpec(
+                "ice_ore_chain",
+                "Ice Ore -> Volatiles",
+                "ice_ore",
+                20,
+                new OrePipelineStageSpec("volatiles", "Ice ore milling", 20, "volatiles", 8, 2)),
+            new OrePipelineSpec(
+                "carbon_ore_chain",
+                "Carbon Ore -> Pressed Carbon Feedstock",
+                "carbon_ore",
+                10,
+                new OrePipelineStageSpec("carbon_feedstock", "Carbon feedstock pressing", 5, "carbon_feedstock", 4, 4)),
+            new OrePipelineSpec(
+                "metals_fittings_chain",
+                "Refined Metals -> Structural Alloys -> Yard Fittings",
+                "metals",
+                25,
+                new OrePipelineStageSpec("structural_alloys", "Alloy refining", 5, "structural_alloys", 4, 9),
+                new OrePipelineStageSpec("fittings", "Fittings batch", 5, "industrial_parts", 5, 6, "carbon_ore", 1))
+        };
+
+        private static int UnitVolumeLiters(string goodSlug)
+        {
+            string key = NormalizeGoodSlug(goodSlug);
+            return GoodPackedVolumeLitersPerTonne.TryGetValue(key, out int v) ? v : 1000;
+        }
+
+        public static List<OreHaulPipelineRow> BuildOreHaulPipelinePlan(TacSimTradeAndShipState trade)
+        {
+            var stowed = CollectStowedQuantities(trade);
+            var rows = new List<OreHaulPipelineRow>(OrePipelineSpecs.Length);
+
+            for (int i = 0; i < OrePipelineSpecs.Length; i++)
+            {
+                var spec = OrePipelineSpecs[i];
+                stowed.TryGetValue(spec.SourceGood, out int stowedQty);
+                bool isPreview = stowedQty < spec.Stage1.InQty;
+                int evaluatedQty = isPreview ? spec.PreviewQty : stowedQty;
+                int s1Batches = Math.Max(1, evaluatedQty / Math.Max(1, spec.Stage1.InQty));
+                int s1Consumed = s1Batches * spec.Stage1.InQty;
+                int s1OutQty = s1Batches * spec.Stage1.OutQty;
+                int s1Wu = s1Batches * spec.Stage1.WorkUnits;
+                int s1Remainder = Math.Max(0, evaluatedQty - s1Consumed);
+
+                bool hasRawBid = TryBestBidQuoteForGood(trade, spec.SourceGood, out long rawBidUnit, out _);
+                bool hasS1Bid = TryBestBidQuoteForGood(trade, spec.Stage1.OutGood, out long s1OutBidUnit, out _);
+
+                long? sellRaw = hasRawBid ? (long?)(rawBidUnit * evaluatedQty) : null;
+                long? s1Value = (hasS1Bid && (s1Remainder == 0 || hasRawBid))
+                    ? (long?)(s1OutBidUnit * s1OutQty + (hasRawBid ? rawBidUnit * s1Remainder : 0L))
+                    : null;
+                long? s1Delta = (s1Value.HasValue && sellRaw.HasValue) ? (long?)(s1Value.Value - sellRaw.Value) : null;
+                int s1MassSaved = s1Consumed - s1OutQty;
+                int s1VolSaved = s1Consumed * UnitVolumeLiters(spec.SourceGood) - s1OutQty * UnitVolumeLiters(spec.Stage1.OutGood);
+
+                string s2RecipeId = string.Empty;
+                string s2Label = string.Empty;
+                int s2Batches = 0;
+                string s2OutGood = string.Empty;
+                int s2OutQty = 0;
+                int s2TotalWu = s1Wu;
+                string s2AuxNote = string.Empty;
+                long? s2Value = null;
+                long? s2Delta = null;
+                int s2MassSaved = s1MassSaved;
+                int s2VolSaved = s1VolSaved;
+                string s2QuoteCmd = string.Empty;
+
+                if (spec.Stage2 != null)
+                {
+                    s2RecipeId = spec.Stage2.RecipeId;
+                    s2Label = spec.Stage2.Label;
+                    s2OutGood = spec.Stage2.OutGood;
+                    s2Batches = s1OutQty / Math.Max(1, spec.Stage2.InQty);
+                    if (s2Batches > 0)
+                    {
+                        int s2ConsumedS1 = s2Batches * spec.Stage2.InQty;
+                        int s2LeftoverS1 = s1OutQty - s2ConsumedS1;
+                        s2OutQty = s2Batches * spec.Stage2.OutQty;
+                        s2TotalWu = s1Wu + s2Batches * spec.Stage2.WorkUnits;
+                        s2QuoteCmd = $"+works/quote {spec.Stage2.RecipeId} {s2Batches}";
+
+                        long auxCost = 0L;
+                        bool auxPriceKnown = true;
+                        int auxMass = 0;
+                        int auxVol = 0;
+                        if (!string.IsNullOrEmpty(spec.Stage2.AuxGood) && spec.Stage2.AuxQtyPerBatch > 0)
+                        {
+                            int auxNeeded = s2Batches * spec.Stage2.AuxQtyPerBatch;
+                            auxMass = auxNeeded;
+                            auxVol = auxNeeded * UnitVolumeLiters(spec.Stage2.AuxGood);
+                            stowed.TryGetValue(spec.Stage2.AuxGood, out int stowedAux);
+                            s2AuxNote = $"+ {auxNeeded} {spec.Stage2.AuxGood} ({Math.Min(stowedAux, auxNeeded)}/{auxNeeded} stowed)";
+                            long? auxAsk = LowestLocalAskForGood(trade, spec.Stage2.AuxGood);
+                            if (auxAsk.HasValue)
+                                auxCost = auxAsk.Value * auxNeeded;
+                            else if (TryBestBidQuoteForGood(trade, spec.Stage2.AuxGood, out long auxBid, out _))
+                                auxCost = auxBid * auxNeeded;
+                            else
+                                auxPriceKnown = false;
+                        }
+
+                        bool hasS2Bid = TryBestBidQuoteForGood(trade, spec.Stage2.OutGood, out long s2OutBidUnit, out _);
+                        if (hasS2Bid && auxPriceKnown && (s2LeftoverS1 == 0 || hasS1Bid) && (s1Remainder == 0 || hasRawBid))
+                        {
+                            s2Value = s2OutBidUnit * s2OutQty
+                                      + (hasS1Bid ? s1OutBidUnit * s2LeftoverS1 : 0L)
+                                      + (hasRawBid ? rawBidUnit * s1Remainder : 0L)
+                                      - auxCost;
+                            if (sellRaw.HasValue) s2Delta = s2Value.Value - sellRaw.Value;
+                        }
+
+                        s2MassSaved = s1Consumed + auxMass - (s2OutQty + s2LeftoverS1);
+                        s2VolSaved = s1Consumed * UnitVolumeLiters(spec.SourceGood) + auxVol
+                                     - (s2OutQty * UnitVolumeLiters(spec.Stage2.OutGood) + s2LeftoverS1 * UnitVolumeLiters(spec.Stage1.OutGood));
+                    }
+                }
+
+                string bestStage = "no_quote";
+                long bestVal = long.MinValue;
+                if (sellRaw.HasValue)
+                {
+                    bestStage = "raw";
+                    bestVal = sellRaw.Value;
+                }
+                if (s1Value.HasValue && s1Value.Value > bestVal)
+                {
+                    bestStage = "stage1";
+                    bestVal = s1Value.Value;
+                }
+                if (s2Value.HasValue && s2Value.Value > bestVal)
+                {
+                    bestStage = "stage2";
+                    bestVal = s2Value.Value;
+                }
+
+                string bestStageLabel = bestStage == "stage2"
+                    ? "Stage 2 Chain"
+                    : bestStage == "stage1"
+                        ? "Stage 1 Smelt"
+                        : bestStage == "raw"
+                            ? "Sell Raw"
+                            : "No Quote";
+
+                rows.Add(new OreHaulPipelineRow
+                {
+                    Id = spec.Id,
+                    Label = spec.Label,
+                    SourceGood = spec.SourceGood,
+                    StowedQty = stowedQty,
+                    EvaluatedQty = evaluatedQty,
+                    IsPreview = isPreview,
+                    SellRawValueMinor = sellRaw,
+                    Stage1RecipeId = spec.Stage1.RecipeId,
+                    Stage1Label = spec.Stage1.Label,
+                    Stage1Batches = s1Batches,
+                    Stage1OutputGood = spec.Stage1.OutGood,
+                    Stage1OutputQty = s1OutQty,
+                    Stage1WorkUnits = s1Wu,
+                    Stage1ValueMinor = s1Value,
+                    Stage1DeltaVsRawMinor = s1Delta,
+                    Stage1MassSavedTonnes = s1MassSaved,
+                    Stage1VolumeSavedLiters = s1VolSaved,
+                    Stage1QuoteCommand = $"+works/quote {spec.Stage1.RecipeId} {s1Batches}",
+                    Stage1OrderCommand = $"+works/order {spec.Stage1.RecipeId} {s1Batches}",
+                    Stage2RecipeId = s2RecipeId,
+                    Stage2Label = s2Label,
+                    Stage2Batches = s2Batches,
+                    Stage2OutputGood = s2OutGood,
+                    Stage2OutputQty = s2OutQty,
+                    Stage2TotalWorkUnits = s2TotalWu,
+                    Stage2AuxInputNote = s2AuxNote,
+                    Stage2ValueMinor = s2Value,
+                    Stage2DeltaVsRawMinor = s2Delta,
+                    Stage2MassSavedTonnes = s2MassSaved,
+                    Stage2VolumeSavedLiters = s2VolSaved,
+                    Stage2QuoteCommand = s2QuoteCmd,
+                    BestStage = bestStage,
+                    BestStageLabel = bestStageLabel
+                });
+            }
+
+            rows.Sort((a, b) =>
+            {
+                int aLive = a.IsPreview ? 0 : 1;
+                int bLive = b.IsPreview ? 0 : 1;
+                if (aLive != bLive) return bLive.CompareTo(aLive);
+                long aBest = Math.Max(a.Stage2DeltaVsRawMinor ?? long.MinValue, a.Stage1DeltaVsRawMinor ?? long.MinValue);
+                long bBest = Math.Max(b.Stage2DeltaVsRawMinor ?? long.MinValue, b.Stage1DeltaVsRawMinor ?? long.MinValue);
+                return bBest.CompareTo(aBest);
+            });
+            return rows;
+        }
+
+        private static readonly Regex RxBomIngredientToken = new Regex(
+            @"^(\d+)\s+([A-Za-z0-9_.-]+)$",
+            RegexOptions.Compiled);
+
+        public static List<ParsedRecipeBomIngredient> ParseRecipeInputsSummary(string inputsSummary)
+        {
+            var result = new List<ParsedRecipeBomIngredient>();
+            if (string.IsNullOrWhiteSpace(inputsSummary)) return result;
+            string[] parts = inputsSummary.Split('+');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                var m = RxBomIngredientToken.Match(parts[i].Trim());
+                if (!m.Success) continue;
+                if (!int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int qty) || qty <= 0)
+                    continue;
+                string slug = NormalizeGoodSlug(m.Groups[2].Value);
+                if (string.IsNullOrEmpty(slug)) continue;
+                bool merged = false;
+                for (int k = 0; k < result.Count; k++)
+                {
+                    if (string.Equals(result[k].GoodId, slug, StringComparison.OrdinalIgnoreCase))
+                    {
+                        result[k].QtyPerBatch += qty;
+                        merged = true;
+                        break;
+                    }
+                }
+                if (!merged) result.Add(new ParsedRecipeBomIngredient { GoodId = slug, QtyPerBatch = qty });
+            }
+            return result;
+        }
+
+        private static IndustryCatalogEntry FindIndustryCatalogRecipe(string recipeId)
+        {
+            string id = (recipeId ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(id)) return null;
+            for (int i = 0; i < YardCatalog.Length; i++)
+                if (string.Equals(YardCatalog[i].Id, id, StringComparison.OrdinalIgnoreCase)) return YardCatalog[i];
+            for (int i = 0; i < WorksCatalog.Length; i++)
+                if (string.Equals(WorksCatalog[i].Id, id, StringComparison.OrdinalIgnoreCase)) return WorksCatalog[i];
+            return null;
+        }
+
+        public static RecipeProcurementPlan BuildRecipeProcurementPlan(TacSimTradeAndShipState trade, string recipeId, int batches = 1)
+        {
+            var recipe = FindIndustryCatalogRecipe(recipeId);
+            if (recipe == null) return null;
+            int safeBatches = recipe.IsYard ? 1 : Math.Max(1, Math.Min(99, batches));
+            var parsedInputs = ParseRecipeInputsSummary(recipe.InputsSummary);
+            var stowed = CollectStowedQuantities(trade);
+            long creditsMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+
+            var plan = new RecipeProcurementPlan
+            {
+                RecipeId = recipe.Id,
+                Label = recipe.Label,
+                Category = recipe.Category,
+                IsYard = recipe.IsYard,
+                HeavyYardOnly = recipe.HeavyYardOnly,
+                Batches = safeBatches,
+                TotalWorkUnits = recipe.WorkUnits * safeBatches,
+                OutputSummary = recipe.OutputSummary,
+                CreditsMinor = creditsMinor,
+                QuoteRecipeCommand = recipe.IsYard
+                    ? $"+yard/quote {recipe.Id}"
+                    : (safeBatches > 1 ? $"+works/quote {recipe.Id} {safeBatches}" : $"+works/quote {recipe.Id}"),
+                OrderRecipeCommand = recipe.IsYard
+                    ? $"+yard/order {recipe.Id}"
+                    : (safeBatches > 1 ? $"+works/order {recipe.Id} {safeBatches}" : $"+works/order {recipe.Id}")
+            };
+
+            int totalReq = 0;
+            int totalCov = 0;
+            bool allStowed = true;
+            bool allLocal = true;
+            bool costKnown = true;
+            long costSum = 0L;
+
+            for (int i = 0; i < parsedInputs.Count; i++)
+            {
+                var ing = parsedInputs[i];
+                int reqQty = ing.QtyPerBatch * safeBatches;
+                stowed.TryGetValue(ing.GoodId, out int haveQty);
+                int covQty = Math.Min(reqQty, haveQty);
+                int shortfallQty = Math.Max(0, reqQty - haveQty);
+                totalReq += reqQty;
+                totalCov += covQty;
+                if (shortfallQty > 0) allStowed = false;
+
+                var matchingAsks = new List<MarketListingRow>();
+                if (trade?.Listings != null)
+                {
+                    for (int li = 0; li < trade.Listings.Count; li++)
+                    {
+                        var row = trade.Listings[li];
+                        if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                        if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) == ing.GoodId)
+                            matchingAsks.Add(row);
+                    }
+                }
+                matchingAsks.Sort((a, b) => a.UnitPriceMinor.CompareTo(b.UnitPriceMinor));
+
+                int localAvail = 0;
+                for (int ai = 0; ai < matchingAsks.Count; ai++) localAvail += matchingAsks[ai].Quantity;
+                MarketListingRow bestAsk = matchingAsks.Count > 0 ? matchingAsks[0] : null;
+                long? fallbackUnit = bestAsk != null ? (long?)bestAsk.UnitPriceMinor : LowestLocalAskForGood(trade, ing.GoodId);
+                bool fullySupplied = shortfallQty == 0 || localAvail >= shortfallQty;
+                if (!fullySupplied) allLocal = false;
+
+                long? estBuyCost = 0L;
+                if (shortfallQty > 0)
+                {
+                    if (matchingAsks.Count > 0)
+                    {
+                        int rem = shortfallQty;
+                        long sum = 0L;
+                        for (int ai = 0; ai < matchingAsks.Count && rem > 0; ai++)
+                        {
+                            int take = Math.Min(rem, matchingAsks[ai].Quantity);
+                            sum += take * matchingAsks[ai].UnitPriceMinor;
+                            rem -= take;
+                        }
+                        if (rem > 0 && bestAsk != null) sum += rem * bestAsk.UnitPriceMinor;
+                        estBuyCost = sum;
+                    }
+                    else if (fallbackUnit.HasValue)
+                    {
+                        estBuyCost = fallbackUnit.Value * shortfallQty;
+                    }
+                    else
+                    {
+                        estBuyCost = null;
+                    }
+                }
+
+                if (!estBuyCost.HasValue) costKnown = false;
+                else costSum += estBuyCost.Value;
+
+                ulong? bestListingId = (bestAsk != null && bestAsk.ListingId > 0UL) ? (ulong?)bestAsk.ListingId : null;
+                int quoteShortQty = (shortfallQty > 0 && bestAsk != null) ? Math.Max(1, Math.Min(shortfallQty, bestAsk.Quantity)) : 0;
+                string mktQuoteCmd = (bestListingId.HasValue && quoteShortQty > 0)
+                    ? $"+market/quote {bestListingId.Value}={quoteShortQty}"
+                    : string.Empty;
+
+                plan.Ingredients.Add(new RecipeProcurementIngredient
+                {
+                    GoodId = ing.GoodId,
+                    RequiredQty = reqQty,
+                    StowedQty = haveQty,
+                    ShortfallQty = shortfallQty,
+                    BestAskListingId = bestListingId,
+                    BestAskUnitMinor = fallbackUnit,
+                    LocalAvailableQty = localAvail,
+                    FullySuppliedLocally = fullySupplied,
+                    EstimatedBuyCostMinor = estBuyCost,
+                    QuoteShortfallQty = quoteShortQty,
+                    MarketQuoteCommand = mktQuoteCmd
+                });
+            }
+
+            plan.TotalRequiredUnits = totalReq;
+            plan.TotalCoveredUnits = totalCov;
+            plan.ReadinessPct = totalReq > 0 ? Math.Min(100, (int)Math.Round(totalCov * 100.0 / totalReq)) : 100;
+            plan.AllStowed = allStowed;
+            plan.AllLocallyBuyable = allLocal;
+            plan.EstimatedShortfallCostMinor = costKnown ? (long?)costSum : null;
+            plan.CreditShortfallMinor = plan.EstimatedShortfallCostMinor.HasValue
+                ? Math.Max(0L, plan.EstimatedShortfallCostMinor.Value - creditsMinor)
+                : 0L;
+            plan.Affordable = plan.EstimatedShortfallCostMinor.HasValue && plan.CreditShortfallMinor == 0L;
+            return plan;
+        }
+
+        public static List<RecipeProcurementPlan> RankProcurementReadyRecipes(TacSimTradeAndShipState trade, string scope = "all", int maxRows = 6)
+        {
+            string s = (scope ?? "all").Trim().ToLowerInvariant();
+            var pool = new List<IndustryCatalogEntry>();
+            if (s == "all" || s == "yard") pool.AddRange(YardCatalog);
+            if (s != "yard")
+            {
+                for (int i = 0; i < WorksCatalog.Length; i++)
+                {
+                    var r = WorksCatalog[i];
+                    if (s == "all")
+                    {
+                        if (r.Category != IndustryCatalogCategory.Refining) pool.Add(r);
+                    }
+                    else if ((s == "parts" && r.Category == IndustryCatalogCategory.Parts)
+                          || (s == "modules" && r.Category == IndustryCatalogCategory.Modules)
+                          || (s == "munitions" && r.Category == IndustryCatalogCategory.Munitions))
+                    {
+                        pool.Add(r);
+                    }
+                }
+            }
+
+            var plans = new List<RecipeProcurementPlan>(pool.Count);
+            for (int i = 0; i < pool.Count; i++)
+            {
+                var p = BuildRecipeProcurementPlan(trade, pool[i].Id, 1);
+                if (p != null) plans.Add(p);
+            }
+
+            plans.Sort((a, b) =>
+            {
+                if (a.AllStowed != b.AllStowed) return a.AllStowed ? -1 : 1;
+                int rCmp = b.ReadinessPct.CompareTo(a.ReadinessPct);
+                if (rCmp != 0) return rCmp;
+                int aBuy = (a.AllLocallyBuyable && a.Affordable) ? 1 : 0;
+                int bBuy = (b.AllLocallyBuyable && b.Affordable) ? 1 : 0;
+                if (aBuy != bBuy) return bBuy.CompareTo(aBuy);
+                return a.TotalWorkUnits.CompareTo(b.TotalWorkUnits);
+            });
+
+            int limit = Math.Max(1, maxRows);
+            if (plans.Count > limit) plans.RemoveRange(limit, plans.Count - limit);
+            return plans;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -12598,6 +13082,88 @@ namespace TacSim.UI
         public int RoiPct;
         public string InspectCorridorCommand = string.Empty;
         public string PlotRouteCommand = string.Empty;
+    }
+
+    public sealed class OreHaulPipelineRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string SourceGood = string.Empty;
+        public int StowedQty;
+        public int EvaluatedQty;
+        public bool IsPreview;
+        public long? SellRawValueMinor;
+        public string Stage1RecipeId = string.Empty;
+        public string Stage1Label = string.Empty;
+        public int Stage1Batches;
+        public string Stage1OutputGood = string.Empty;
+        public int Stage1OutputQty;
+        public int Stage1WorkUnits;
+        public long? Stage1ValueMinor;
+        public long? Stage1DeltaVsRawMinor;
+        public int Stage1MassSavedTonnes;
+        public int Stage1VolumeSavedLiters;
+        public string Stage1QuoteCommand = string.Empty;
+        public string Stage1OrderCommand = string.Empty;
+        public string Stage2RecipeId = string.Empty;
+        public string Stage2Label = string.Empty;
+        public int Stage2Batches;
+        public string Stage2OutputGood = string.Empty;
+        public int Stage2OutputQty;
+        public int Stage2TotalWorkUnits;
+        public string Stage2AuxInputNote = string.Empty;
+        public long? Stage2ValueMinor;
+        public long? Stage2DeltaVsRawMinor;
+        public int Stage2MassSavedTonnes;
+        public int Stage2VolumeSavedLiters;
+        public string Stage2QuoteCommand = string.Empty;
+        public string BestStage = "no_quote";
+        public string BestStageLabel = "No Quote";
+    }
+
+    public sealed class ParsedRecipeBomIngredient
+    {
+        public string GoodId = string.Empty;
+        public int QtyPerBatch;
+    }
+
+    public sealed class RecipeProcurementIngredient
+    {
+        public string GoodId = string.Empty;
+        public int RequiredQty;
+        public int StowedQty;
+        public int ShortfallQty;
+        public ulong? BestAskListingId;
+        public long? BestAskUnitMinor;
+        public int LocalAvailableQty;
+        public bool FullySuppliedLocally;
+        public long? EstimatedBuyCostMinor;
+        public int QuoteShortfallQty;
+        public string MarketQuoteCommand = string.Empty;
+    }
+
+    public sealed class RecipeProcurementPlan
+    {
+        public string RecipeId = string.Empty;
+        public string Label = string.Empty;
+        public TacSimEconomyParsers.IndustryCatalogCategory Category;
+        public bool IsYard;
+        public bool HeavyYardOnly;
+        public int Batches = 1;
+        public int TotalWorkUnits;
+        public string OutputSummary = string.Empty;
+        public int TotalRequiredUnits;
+        public int TotalCoveredUnits;
+        public int ReadinessPct;
+        public bool AllStowed;
+        public bool AllLocallyBuyable;
+        public long? EstimatedShortfallCostMinor;
+        public long CreditsMinor;
+        public bool Affordable;
+        public long CreditShortfallMinor;
+        public string QuoteRecipeCommand = string.Empty;
+        public string OrderRecipeCommand = string.Empty;
+        public List<RecipeProcurementIngredient> Ingredients { get; } = new List<RecipeProcurementIngredient>();
     }
 
     public sealed class ParsedOreDepositRow

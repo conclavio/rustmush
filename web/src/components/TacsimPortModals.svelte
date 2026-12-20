@@ -268,8 +268,11 @@
     type OperationTermField,
     analyzeRefiningMargins,
     buildBayTriagePlan,
+    buildOreHaulPipelinePlan,
+    buildRecipeProcurementPlan,
     formatMinorCreditsCompact,
     rankCorridorTradeOpportunities,
+    rankProcurementReadyRecipes,
     parseActiveContractsLines,
     parseActiveRosterLines,
     parseBayLines,
@@ -553,6 +556,10 @@
   // Wave OQ: Live Refining Margins, Corridor Hazard Trade Advisor & Bay Triage Presets
   let profitAdvisorOpen = $state<boolean>(false);
   let armedRefiningOrderKey = $state<string | null>(null);
+  // Wave OR: Multi-Stage Ore Haul Pipeline & Shipyard/Refit BOM Procurement Readiness Calculator
+  let bomRecipeIdDraft = $state<string>("tv_prospector");
+  let bomBatchesDraft = $state<string>("1");
+  let armedBomOrderKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1352,6 +1359,23 @@
       return;
     }
     armedRefiningOrderKey = null;
+    onCmd(cmd);
+  }
+  const liveOreHaulPipelines = $derived(buildOreHaulPipelinePlan(app.tacsim.trade));
+  const liveTopProcurementPlans = $derived(rankProcurementReadyRecipes(app.tacsim.trade, "all", 5));
+  const liveBomProcurementPlan = $derived(
+    buildRecipeProcurementPlan(
+      app.tacsim.trade,
+      bomRecipeIdDraft,
+      Math.max(1, Math.min(99, Number.parseInt(bomBatchesDraft, 10) || 1)),
+    ),
+  );
+  function triggerArmedBomOrder(key: string, cmd: string): void {
+    if (armedBomOrderKey !== key) {
+      armedBomOrderKey = key;
+      return;
+    }
+    armedBomOrderKey = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -9526,6 +9550,181 @@
                   <p class="muted" style="margin-top: 0.4rem;">
                     No profitable remote port spreads detected from current market bulletins.
                   </p>
+                {/if}
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Multi-Stage Ore Haul Refining Pipeline &amp; Hold Compression</h4>
+                </div>
+                <div class="order-cards" aria-label="multi-stage ore haul pipeline planner">
+                  {#each liveOreHaulPipelines as pipe (`orepipe-${pipe.id}`)}
+                    <div class="order-card">
+                      <div class="order-card-head">
+                        <strong>{pipe.label}</strong>
+                        <span
+                          class="badge"
+                          data-tone={pipe.bestStage === "stage2" || pipe.bestStage === "stage1" ? "ok" : pipe.bestStage === "raw" ? "warn" : "neutral"}
+                        >
+                          {pipe.bestStageLabel}
+                        </span>
+                        <span class="muted">
+                          {#if pipe.isPreview}
+                            Preview {pipe.evaluatedQty} t {pipe.sourceGood} (0 batches stowed)
+                          {:else}
+                            <strong>{pipe.stowedQty} t stowed</strong> ({pipe.stage1Batches} Stage-1 batch(es))
+                          {/if}
+                        </span>
+                        <button type="button" class="ghost sm" onclick={() => runQuery(pipe.stage1QuoteCommand)}>
+                          Quote Stage 1 ×{pipe.stage1Batches}
+                        </button>
+                        <button
+                          type="button"
+                          class="buybtn sm"
+                          onclick={() => triggerArmedRefiningOrder(`pipe_${pipe.id}`, pipe.stage1OrderCommand)}
+                        >
+                          {armedRefiningOrderKey === `pipe_${pipe.id}`
+                            ? `Confirm Stage 1 ×${pipe.stage1Batches}`
+                            : `Order Stage 1 ×${pipe.stage1Batches}`}
+                        </button>
+                        {#if pipe.stage2QuoteCommand && pipe.stage2Batches > 0}
+                          <button type="button" class="ghost sm" onclick={() => runQuery(pipe.stage2QuoteCommand!)}>
+                            Quote Stage 2 ×{pipe.stage2Batches}
+                          </button>
+                        {/if}
+                      </div>
+                      <div class="muted">
+                        Stage 1 ({pipe.stage1OutputQty} t {pipe.stage1OutputGood}, {pipe.stage1WorkUnits} WU):
+                        <strong>{pipe.stage1MassSavedTonnes >= 0 ? `-${pipe.stage1MassSavedTonnes} t mass` : `+${Math.abs(pipe.stage1MassSavedTonnes)} t mass`}</strong>,
+                        {pipe.stage1VolumeSavedLiters >= 0
+                          ? `-${pipe.stage1VolumeSavedLiters.toLocaleString("en-US")} L volume`
+                          : `+${Math.abs(pipe.stage1VolumeSavedLiters).toLocaleString("en-US")} L volume`}
+                        {#if pipe.stage1DeltaVsRawMinor !== null}
+                          {" "}· vs Raw: <strong>{pipe.stage1DeltaVsRawMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(pipe.stage1DeltaVsRawMinor)}</strong>
+                        {/if}
+                        {#if pipe.stage2RecipeId && pipe.stage2Batches > 0}
+                          {" "}· Stage 2 ({pipe.stage2OutputQty} t {pipe.stage2OutputGood}, {pipe.stage2TotalWorkUnits} WU total{#if pipe.stage2AuxInputNote} {pipe.stage2AuxInputNote}{/if}):
+                          <strong>{pipe.stage2MassSavedTonnes >= 0 ? `-${pipe.stage2MassSavedTonnes} t` : `+${Math.abs(pipe.stage2MassSavedTonnes)} t`}</strong> /
+                          {pipe.stage2VolumeSavedLiters >= 0
+                            ? `-${pipe.stage2VolumeSavedLiters.toLocaleString("en-US")} L`
+                            : `+${Math.abs(pipe.stage2VolumeSavedLiters).toLocaleString("en-US")} L`}
+                          {#if pipe.stage2DeltaVsRawMinor !== null}
+                            {" "}· vs Raw: <strong>{pipe.stage2DeltaVsRawMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(pipe.stage2DeltaVsRawMinor)}</strong>
+                          {/if}
+                        {/if}
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Shipyard Hull &amp; Refit Part BOM Procurement Calculator</h4>
+                </div>
+                <div class="act-row" aria-label="bom procurement selector">
+                  <select class="mini-input" aria-label="Procurement recipe" bind:value={bomRecipeIdDraft}>
+                    <optgroup label="Shipyard Hulls">
+                      {#each YARD_RECIPES as yr (`bom-y-${yr.id}`)}
+                        <option value={yr.id}>{yr.label}{yr.heavyYardOnly ? " (Heavy Yard)" : ""}</option>
+                      {/each}
+                    </optgroup>
+                    <optgroup label="Works Parts, Modules & Munitions">
+                      {#each WORKS_RECIPES as wr (`bom-w-${wr.id}`)}
+                        <option value={wr.id}>{wr.label} ({wr.category})</option>
+                      {/each}
+                    </optgroup>
+                  </select>
+                  {#if liveBomProcurementPlan && !liveBomProcurementPlan.isYard}
+                    <input
+                      type="number"
+                      min="1"
+                      max="99"
+                      class="mini-input"
+                      style="max-width: 5rem;"
+                      aria-label="Procurement batches"
+                      bind:value={bomBatchesDraft}
+                    />
+                  {/if}
+                  {#each liveTopProcurementPlans as topP (`top-bom-${topP.recipeId}`)}
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        bomRecipeIdDraft = topP.recipeId;
+                        bomBatchesDraft = "1";
+                      }}
+                    >
+                      {topP.label} ({topP.readinessPct}%)
+                    </button>
+                  {/each}
+                </div>
+
+                {#if liveBomProcurementPlan}
+                  <div class="order-card" style="margin-top: 0.35rem;" aria-label="active bom procurement plan">
+                    <div class="order-card-head">
+                      <strong>{liveBomProcurementPlan.label}</strong>
+                      <span
+                        class="badge"
+                        data-tone={liveBomProcurementPlan.allStowed ? "ok" : liveBomProcurementPlan.allLocallyBuyable && liveBomProcurementPlan.affordable ? "neutral" : "warn"}
+                      >
+                        {liveBomProcurementPlan.readinessPct}% Stowed
+                      </span>
+                      <span class="muted">
+                        {liveBomProcurementPlan.totalWorkUnits} WU · {liveBomProcurementPlan.outputSummary}
+                        {#if liveBomProcurementPlan.allStowed}
+                          {" "}· All materials stowed
+                        {:else if liveBomProcurementPlan.estimatedShortfallCostMinor !== null}
+                          {" "}· Shortfall buy est: <strong>{formatMinorCreditsCompact(liveBomProcurementPlan.estimatedShortfallCostMinor)}</strong>
+                          {#if !liveBomProcurementPlan.affordable}
+                            {" "}(short {formatMinorCreditsCompact(liveBomProcurementPlan.creditShortfallMinor)})
+                          {/if}
+                          {#if !liveBomProcurementPlan.allLocallyBuyable}
+                            {" "}· Partial local stock
+                          {/if}
+                        {:else}
+                          {" "}· Missing local ask quotes
+                        {/if}
+                      </span>
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveBomProcurementPlan.quoteRecipeCommand)}>
+                        Quote Build
+                      </button>
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        onclick={() => triggerArmedBomOrder(`bom_${liveBomProcurementPlan.recipeId}_${liveBomProcurementPlan.batches}`, liveBomProcurementPlan.orderRecipeCommand)}
+                      >
+                        {armedBomOrderKey === `bom_${liveBomProcurementPlan.recipeId}_${liveBomProcurementPlan.batches}`
+                          ? "Confirm Build Order"
+                          : "Order Build"}
+                      </button>
+                    </div>
+                    <div class="order-cards" style="margin-top: 0.35rem;">
+                      {#each liveBomProcurementPlan.ingredients as ing (`bom-ing-${liveBomProcurementPlan.recipeId}-${ing.goodId}`)}
+                        <div class="act-row muted">
+                          <strong>{ing.goodId}</strong>:
+                          <span>{ing.stowedQty}/{ing.requiredQty} stowed</span>
+                          {#if ing.shortfallQty > 0}
+                            <span>
+                              · Need <strong>{ing.shortfallQty}</strong>
+                              {#if ing.estimatedBuyCostMinor !== null}
+                                ({formatMinorCreditsCompact(ing.estimatedBuyCostMinor)}, {ing.localAvailableQty} avail locally)
+                              {:else}
+                                (no local asks)
+                              {/if}
+                            </span>
+                            {#if ing.marketQuoteCommand}
+                              <button
+                                type="button"
+                                class="ghost sm"
+                                onclick={() => runQuery(ing.marketQuoteCommand!)}
+                              >
+                                Quote Buy ×{ing.quoteShortfallQty}
+                              </button>
+                            {/if}
+                          {:else}
+                            <span>· Covered</span>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  </div>
                 {/if}
               </section>
             {/if}

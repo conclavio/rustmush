@@ -13329,6 +13329,7 @@ export function parseCampaignForcesAndOpsLines(
 // ---------------------------------------------------------------------------
 
 export interface TradeAnalyzerListingLike {
+  listingId?: number;
   goodId: string;
   itemName?: string;
   quantity: number;
@@ -13927,3 +13928,564 @@ const CORRIDOR_VENUE_WORD_SET = new Set([
   "urvara",
   "isidis",
 ]);
+
+// ── Wave OR: Multi-Stage Ore Haul Refining Pipeline & Shipyard/Refit BOM Procurement Planner ──
+
+/** Packed volume in litres per tonne (1,000 kg) from `crates/tacsim/content/market/goods.json`. */
+export const GOOD_PACKED_VOLUME_L_PER_TONNE: Readonly<Record<string, number>> = {
+  metal_ore: 500,
+  ice_ore: 1000,
+  carbon_ore: 1200,
+  strategic_ore: 600,
+  metals: 400,
+  volatiles: 1400,
+  structural_alloys: 300,
+  industrial_parts: 2300,
+  carbon_feedstock: 600,
+  instrument_boards: 2550,
+  propellant: 1000,
+};
+
+export type OrePipelineBestStage = "raw" | "stage1" | "stage2" | "no_quote";
+
+export interface OreHaulPipelineRow {
+  id: string;
+  label: string;
+  sourceGood: string;
+  stowedQty: number;
+  evaluatedQty: number;
+  isPreview: boolean;
+  sellRawValueMinor: number | null;
+  stage1RecipeId: string;
+  stage1Label: string;
+  stage1Batches: number;
+  stage1OutputGood: string;
+  stage1OutputQty: number;
+  stage1WorkUnits: number;
+  stage1ValueMinor: number | null;
+  stage1DeltaVsRawMinor: number | null;
+  stage1MassSavedTonnes: number;
+  stage1VolumeSavedLiters: number;
+  stage1QuoteCommand: string;
+  stage1OrderCommand: string;
+  stage2RecipeId: string | null;
+  stage2Label: string | null;
+  stage2Batches: number;
+  stage2OutputGood: string | null;
+  stage2OutputQty: number;
+  stage2TotalWorkUnits: number;
+  stage2AuxInputNote: string | null;
+  stage2ValueMinor: number | null;
+  stage2DeltaVsRawMinor: number | null;
+  stage2MassSavedTonnes: number;
+  stage2VolumeSavedLiters: number;
+  stage2QuoteCommand: string | null;
+  bestStage: OrePipelineBestStage;
+  bestStageLabel: string;
+}
+
+interface OrePipelineSpec {
+  id: string;
+  label: string;
+  sourceGood: string;
+  previewQty: number;
+  stage1: {
+    recipeId: string;
+    label: string;
+    inQty: number;
+    outGood: string;
+    outQty: number;
+    workUnits: number;
+  };
+  stage2?: {
+    recipeId: string;
+    label: string;
+    inQty: number;
+    auxGood?: string;
+    auxQtyPerBatch?: number;
+    outGood: string;
+    outQty: number;
+    workUnits: number;
+  };
+}
+
+const ORE_PIPELINE_SPECS: readonly OrePipelineSpec[] = [
+  {
+    id: "metal_ore_chain",
+    label: "Metal Ore -> Concentrate -> Structural Alloys",
+    sourceGood: "metal_ore",
+    previewQty: 50,
+    stage1: {
+      recipeId: "metals",
+      label: "Metal ore milling",
+      inQty: 10,
+      outGood: "metals",
+      outQty: 4,
+      workUnits: 2,
+    },
+    stage2: {
+      recipeId: "structural_alloys",
+      label: "Alloy refining",
+      inQty: 5,
+      outGood: "structural_alloys",
+      outQty: 4,
+      workUnits: 9,
+    },
+  },
+  {
+    id: "ice_ore_chain",
+    label: "Ice Ore -> Volatiles",
+    sourceGood: "ice_ore",
+    previewQty: 20,
+    stage1: {
+      recipeId: "volatiles",
+      label: "Ice ore milling",
+      inQty: 20,
+      outGood: "volatiles",
+      outQty: 8,
+      workUnits: 2,
+    },
+  },
+  {
+    id: "carbon_ore_chain",
+    label: "Carbon Ore -> Pressed Carbon Feedstock",
+    sourceGood: "carbon_ore",
+    previewQty: 10,
+    stage1: {
+      recipeId: "carbon_feedstock",
+      label: "Carbon feedstock pressing",
+      inQty: 5,
+      outGood: "carbon_feedstock",
+      outQty: 4,
+      workUnits: 4,
+    },
+  },
+  {
+    id: "metals_fittings_chain",
+    label: "Refined Metals -> Structural Alloys -> Yard Fittings",
+    sourceGood: "metals",
+    previewQty: 25,
+    stage1: {
+      recipeId: "structural_alloys",
+      label: "Alloy refining",
+      inQty: 5,
+      outGood: "structural_alloys",
+      outQty: 4,
+      workUnits: 9,
+    },
+    stage2: {
+      recipeId: "fittings",
+      label: "Fittings batch",
+      inQty: 5,
+      auxGood: "carbon_ore",
+      auxQtyPerBatch: 1,
+      outGood: "industrial_parts",
+      outQty: 5,
+      workUnits: 6,
+    },
+  },
+];
+
+function unitVolumeLiters(goodSlug: string): number {
+  return GOOD_PACKED_VOLUME_L_PER_TONNE[normalizeGoodSlug(goodSlug)] ?? 1000;
+}
+
+export function buildOreHaulPipelinePlan(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): OreHaulPipelineRow[] {
+  const stowed = collectStowedQuantities(trade);
+  const rows: OreHaulPipelineRow[] = [];
+
+  for (const spec of ORE_PIPELINE_SPECS) {
+    const stowedQty = stowed.get(spec.sourceGood) ?? 0;
+    const isPreview = stowedQty < spec.stage1.inQty;
+    const evaluatedQty = isPreview ? spec.previewQty : stowedQty;
+    const s1Batches = Math.max(1, Math.floor(evaluatedQty / spec.stage1.inQty));
+    const s1Consumed = s1Batches * spec.stage1.inQty;
+    const s1OutQty = s1Batches * spec.stage1.outQty;
+    const s1Wu = s1Batches * spec.stage1.workUnits;
+    const s1Remainder = Math.max(0, evaluatedQty - s1Consumed);
+
+    const rawBid = bestBidQuoteForGood(trade, spec.sourceGood);
+    const s1OutBid = bestBidQuoteForGood(trade, spec.stage1.outGood);
+
+    const sellRawValueMinor = rawBid ? rawBid.unitMinor * evaluatedQty : null;
+    const stage1ValueMinor =
+      s1OutBid && (s1Remainder === 0 || rawBid !== null)
+        ? s1OutBid.unitMinor * s1OutQty + (rawBid ? rawBid.unitMinor * s1Remainder : 0)
+        : null;
+    const stage1DeltaVsRawMinor =
+      stage1ValueMinor !== null && sellRawValueMinor !== null
+        ? stage1ValueMinor - sellRawValueMinor
+        : null;
+    const stage1MassSavedTonnes = s1Consumed - s1OutQty;
+    const stage1VolumeSavedLiters =
+      s1Consumed * unitVolumeLiters(spec.sourceGood) - s1OutQty * unitVolumeLiters(spec.stage1.outGood);
+
+    let stage2RecipeId: string | null = null;
+    let stage2Label: string | null = null;
+    let stage2Batches = 0;
+    let stage2OutputGood: string | null = null;
+    let stage2OutputQty = 0;
+    let stage2TotalWorkUnits = s1Wu;
+    let stage2AuxInputNote: string | null = null;
+    let stage2ValueMinor: number | null = null;
+    let stage2DeltaVsRawMinor: number | null = null;
+    let stage2MassSavedTonnes = stage1MassSavedTonnes;
+    let stage2VolumeSavedLiters = stage1VolumeSavedLiters;
+    let stage2QuoteCommand: string | null = null;
+
+    if (spec.stage2) {
+      stage2RecipeId = spec.stage2.recipeId;
+      stage2Label = spec.stage2.label;
+      stage2OutputGood = spec.stage2.outGood;
+      stage2Batches = Math.floor(s1OutQty / spec.stage2.inQty);
+      if (stage2Batches > 0) {
+        const s2ConsumedS1 = stage2Batches * spec.stage2.inQty;
+        const s2LeftoverS1 = s1OutQty - s2ConsumedS1;
+        stage2OutputQty = stage2Batches * spec.stage2.outQty;
+        stage2TotalWorkUnits = s1Wu + stage2Batches * spec.stage2.workUnits;
+        stage2QuoteCommand = `+works/quote ${spec.stage2.recipeId} ${stage2Batches}`;
+
+        let auxCostMinor = 0;
+        let auxPriceKnown = true;
+        let auxMassTonnes = 0;
+        let auxVolumeLiters = 0;
+        if (spec.stage2.auxGood && (spec.stage2.auxQtyPerBatch ?? 0) > 0) {
+          const auxNeeded = stage2Batches * (spec.stage2.auxQtyPerBatch ?? 0);
+          auxMassTonnes = auxNeeded;
+          auxVolumeLiters = auxNeeded * unitVolumeLiters(spec.stage2.auxGood);
+          const stowedAux = stowed.get(spec.stage2.auxGood) ?? 0;
+          stage2AuxInputNote = `+ ${auxNeeded} ${spec.stage2.auxGood} (${Math.min(stowedAux, auxNeeded)}/${auxNeeded} stowed)`;
+          const auxAsk = lowestLocalAskForGood(trade, spec.stage2.auxGood);
+          const auxBid = bestBidQuoteForGood(trade, spec.stage2.auxGood);
+          const auxUnit = auxAsk ?? auxBid?.unitMinor ?? null;
+          if (auxUnit !== null) auxCostMinor = auxUnit * auxNeeded;
+          else auxPriceKnown = false;
+        }
+
+        const s2OutBid = bestBidQuoteForGood(trade, spec.stage2.outGood);
+        if (s2OutBid && auxPriceKnown && (s2LeftoverS1 === 0 || s1OutBid !== null) && (s1Remainder === 0 || rawBid !== null)) {
+          stage2ValueMinor =
+            s2OutBid.unitMinor * stage2OutputQty +
+            (s1OutBid ? s1OutBid.unitMinor * s2LeftoverS1 : 0) +
+            (rawBid ? rawBid.unitMinor * s1Remainder : 0) -
+            auxCostMinor;
+          if (sellRawValueMinor !== null) {
+            stage2DeltaVsRawMinor = stage2ValueMinor - sellRawValueMinor;
+          }
+        }
+        stage2MassSavedTonnes = s1Consumed + auxMassTonnes - (stage2OutputQty + s2LeftoverS1);
+        stage2VolumeSavedLiters =
+          s1Consumed * unitVolumeLiters(spec.sourceGood) +
+          auxVolumeLiters -
+          (stage2OutputQty * unitVolumeLiters(spec.stage2.outGood) + s2LeftoverS1 * unitVolumeLiters(spec.stage1.outGood));
+      }
+    }
+
+    let bestStage: OrePipelineBestStage = "no_quote";
+    let bestVal = Number.NEGATIVE_INFINITY;
+    if (sellRawValueMinor !== null) {
+      bestStage = "raw";
+      bestVal = sellRawValueMinor;
+    }
+    if (stage1ValueMinor !== null && stage1ValueMinor > bestVal) {
+      bestStage = "stage1";
+      bestVal = stage1ValueMinor;
+    }
+    if (stage2ValueMinor !== null && stage2ValueMinor > bestVal) {
+      bestStage = "stage2";
+      bestVal = stage2ValueMinor;
+    }
+
+    const bestStageLabel =
+      bestStage === "stage2"
+        ? "Stage 2 Chain"
+        : bestStage === "stage1"
+          ? "Stage 1 Smelt"
+          : bestStage === "raw"
+            ? "Sell Raw"
+            : "No Quote";
+
+    rows.push({
+      id: spec.id,
+      label: spec.label,
+      sourceGood: spec.sourceGood,
+      stowedQty,
+      evaluatedQty,
+      isPreview,
+      sellRawValueMinor,
+      stage1RecipeId: spec.stage1.recipeId,
+      stage1Label: spec.stage1.label,
+      stage1Batches: s1Batches,
+      stage1OutputGood: spec.stage1.outGood,
+      stage1OutputQty: s1OutQty,
+      stage1WorkUnits: s1Wu,
+      stage1ValueMinor,
+      stage1DeltaVsRawMinor,
+      stage1MassSavedTonnes,
+      stage1VolumeSavedLiters,
+      stage1QuoteCommand: `+works/quote ${spec.stage1.recipeId} ${s1Batches}`,
+      stage1OrderCommand: `+works/order ${spec.stage1.recipeId} ${s1Batches}`,
+      stage2RecipeId,
+      stage2Label,
+      stage2Batches,
+      stage2OutputGood,
+      stage2OutputQty,
+      stage2TotalWorkUnits,
+      stage2AuxInputNote,
+      stage2ValueMinor,
+      stage2DeltaVsRawMinor,
+      stage2MassSavedTonnes,
+      stage2VolumeSavedLiters,
+      stage2QuoteCommand,
+      bestStage,
+      bestStageLabel,
+    });
+  }
+
+  rows.sort((a, b) => {
+    const aLive = a.isPreview ? 0 : 1;
+    const bLive = b.isPreview ? 0 : 1;
+    if (aLive !== bLive) return bLive - aLive;
+    const aBest = Math.max(a.stage2DeltaVsRawMinor ?? Number.NEGATIVE_INFINITY, a.stage1DeltaVsRawMinor ?? Number.NEGATIVE_INFINITY);
+    const bBest = Math.max(b.stage2DeltaVsRawMinor ?? Number.NEGATIVE_INFINITY, b.stage1DeltaVsRawMinor ?? Number.NEGATIVE_INFINITY);
+    return bBest - aBest;
+  });
+
+  return rows;
+}
+
+export interface ParsedRecipeBomIngredient {
+  goodId: string;
+  qtyPerBatch: number;
+}
+
+export function parseRecipeInputsSummary(inputsSummary: string | null | undefined): ParsedRecipeBomIngredient[] {
+  const out: ParsedRecipeBomIngredient[] = [];
+  if (!inputsSummary) return out;
+  const parts = inputsSummary.split("+");
+  for (const part of parts) {
+    const m = part.trim().match(/^(\d+)\s+([A-Za-z0-9_.-]+)$/);
+    if (!m) continue;
+    const qty = Number.parseInt(m[1]!, 10);
+    const goodId = normalizeGoodSlug(m[2]!);
+    if (qty > 0 && goodId) {
+      const existing = out.find((x) => x.goodId === goodId);
+      if (existing) existing.qtyPerBatch += qty;
+      else out.push({ goodId, qtyPerBatch: qty });
+    }
+  }
+  return out;
+}
+
+export interface RecipeProcurementIngredient {
+  goodId: string;
+  requiredQty: number;
+  stowedQty: number;
+  shortfallQty: number;
+  bestAskListingId: number | null;
+  bestAskUnitMinor: number | null;
+  localAvailableQty: number;
+  fullySuppliedLocally: boolean;
+  estimatedBuyCostMinor: number | null;
+  quoteShortfallQty: number;
+  marketQuoteCommand: string | null;
+}
+
+export interface RecipeProcurementPlan {
+  recipeId: string;
+  label: string;
+  category: IndustryRecipeCategory;
+  isYard: boolean;
+  heavyYardOnly: boolean;
+  batches: number;
+  totalWorkUnits: number;
+  outputSummary: string;
+  ingredients: RecipeProcurementIngredient[];
+  totalRequiredUnits: number;
+  totalCoveredUnits: number;
+  readinessPct: number;
+  allStowed: boolean;
+  allLocallyBuyable: boolean;
+  estimatedShortfallCostMinor: number | null;
+  creditsMinor: number;
+  affordable: boolean;
+  creditShortfallMinor: number;
+  quoteRecipeCommand: string;
+  orderRecipeCommand: string;
+}
+
+function findRecipeById(recipeId: string): { recipe: IndustryRecipeOption; isYard: boolean } | null {
+  const id = (recipeId ?? "").trim().toLowerCase();
+  if (!id) return null;
+  const yard = YARD_RECIPES.find((r) => r.id.toLowerCase() === id);
+  if (yard) return { recipe: yard, isYard: true };
+  const works = WORKS_RECIPES.find((r) => r.id.toLowerCase() === id);
+  if (works) return { recipe: works, isYard: false };
+  return null;
+}
+
+export function buildRecipeProcurementPlan(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  recipeId: string,
+  batches = 1,
+): RecipeProcurementPlan | null {
+  const found = findRecipeById(recipeId);
+  if (!found) return null;
+  const { recipe, isYard } = found;
+  const safeBatches = isYard ? 1 : Math.max(1, Math.min(99, Math.trunc(batches || 1)));
+  const parsedInputs = parseRecipeInputsSummary(recipe.inputsSummary);
+  const stowed = collectStowedQuantities(trade);
+  const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+
+  const ingredients: RecipeProcurementIngredient[] = [];
+  let totalRequiredUnits = 0;
+  let totalCoveredUnits = 0;
+  let allStowed = true;
+  let allLocallyBuyable = true;
+  let shortfallCostKnown = true;
+  let shortfallCostSum = 0;
+
+  for (const ing of parsedInputs) {
+    const requiredQty = ing.qtyPerBatch * safeBatches;
+    const stowedQty = stowed.get(ing.goodId) ?? 0;
+    const coveredQty = Math.min(requiredQty, stowedQty);
+    const shortfallQty = Math.max(0, requiredQty - stowedQty);
+    totalRequiredUnits += requiredQty;
+    totalCoveredUnits += coveredQty;
+    if (shortfallQty > 0) allStowed = false;
+
+    const matchingAsks = (trade?.asks ?? [])
+      .filter((a) => normalizeGoodSlug(a.goodId) === ing.goodId && a.quantity > 0 && a.unitPriceMinor > 0)
+      .slice()
+      .sort((a, b) => a.unitPriceMinor - b.unitPriceMinor);
+
+    let localAvailableQty = 0;
+    for (const a of matchingAsks) localAvailableQty += Math.max(0, Math.trunc(a.quantity));
+    const bestAsk = matchingAsks[0] ?? null;
+    const fallbackAskUnit = bestAsk ? bestAsk.unitPriceMinor : lowestLocalAskForGood(trade, ing.goodId);
+    const fullySuppliedLocally = shortfallQty === 0 || localAvailableQty >= shortfallQty;
+    if (!fullySuppliedLocally) allLocallyBuyable = false;
+
+    let estimatedBuyCostMinor: number | null = 0;
+    if (shortfallQty > 0) {
+      if (matchingAsks.length > 0) {
+        let remaining = shortfallQty;
+        let cost = 0;
+        for (const ask of matchingAsks) {
+          const take = Math.min(remaining, Math.max(0, Math.trunc(ask.quantity)));
+          cost += take * ask.unitPriceMinor;
+          remaining -= take;
+          if (remaining <= 0) break;
+        }
+        if (remaining > 0 && bestAsk) {
+          cost += remaining * bestAsk.unitPriceMinor;
+        }
+        estimatedBuyCostMinor = cost;
+      } else if (fallbackAskUnit !== null) {
+        estimatedBuyCostMinor = fallbackAskUnit * shortfallQty;
+      } else {
+        estimatedBuyCostMinor = null;
+      }
+    }
+
+    if (estimatedBuyCostMinor === null) shortfallCostKnown = false;
+    else shortfallCostSum += estimatedBuyCostMinor;
+
+    const bestAskListingId = bestAsk?.listingId && bestAsk.listingId > 0 ? bestAsk.listingId : null;
+    const quoteShortfallQty =
+      shortfallQty > 0 && bestAsk ? Math.max(1, Math.min(shortfallQty, Math.trunc(bestAsk.quantity))) : 0;
+    const marketQuoteCommand =
+      bestAskListingId !== null && quoteShortfallQty > 0
+        ? `+market/quote ${bestAskListingId}=${quoteShortfallQty}`
+        : null;
+
+    ingredients.push({
+      goodId: ing.goodId,
+      requiredQty,
+      stowedQty,
+      shortfallQty,
+      bestAskListingId,
+      bestAskUnitMinor: fallbackAskUnit,
+      localAvailableQty,
+      fullySuppliedLocally,
+      estimatedBuyCostMinor,
+      quoteShortfallQty,
+      marketQuoteCommand,
+    });
+  }
+
+  const readinessPct =
+    totalRequiredUnits > 0 ? Math.min(100, Math.round((totalCoveredUnits * 100) / totalRequiredUnits)) : 100;
+  const estimatedShortfallCostMinor = shortfallCostKnown ? shortfallCostSum : null;
+  const creditShortfallMinor =
+    estimatedShortfallCostMinor !== null ? Math.max(0, estimatedShortfallCostMinor - creditsMinor) : 0;
+  const affordable = estimatedShortfallCostMinor !== null && creditShortfallMinor === 0;
+
+  const quoteRecipeCommand = isYard
+    ? `+yard/quote ${recipe.id}`
+    : safeBatches > 1
+      ? `+works/quote ${recipe.id} ${safeBatches}`
+      : `+works/quote ${recipe.id}`;
+  const orderRecipeCommand = isYard
+    ? `+yard/order ${recipe.id}`
+    : safeBatches > 1
+      ? `+works/order ${recipe.id} ${safeBatches}`
+      : `+works/order ${recipe.id}`;
+
+  return {
+    recipeId: recipe.id,
+    label: recipe.label,
+    category: recipe.category,
+    isYard,
+    heavyYardOnly: Boolean(recipe.heavyYardOnly),
+    batches: safeBatches,
+    totalWorkUnits: recipe.workUnits * safeBatches,
+    outputSummary: recipe.outputSummary,
+    ingredients,
+    totalRequiredUnits,
+    totalCoveredUnits,
+    readinessPct,
+    allStowed,
+    allLocallyBuyable,
+    estimatedShortfallCostMinor,
+    creditsMinor,
+    affordable,
+    creditShortfallMinor,
+    quoteRecipeCommand,
+    orderRecipeCommand,
+  };
+}
+
+export function rankProcurementReadyRecipes(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  scope: "all" | "yard" | "parts" | "modules" | "munitions" = "all",
+  maxRows = 6,
+): RecipeProcurementPlan[] {
+  const pool: IndustryRecipeOption[] = [];
+  if (scope === "all" || scope === "yard") pool.push(...YARD_RECIPES);
+  if (scope !== "yard") {
+    for (const r of WORKS_RECIPES) {
+      if (scope === "all") {
+        if (r.category !== "refining") pool.push(r);
+      } else if (r.category === scope) {
+        pool.push(r);
+      }
+    }
+  }
+  const plans: RecipeProcurementPlan[] = [];
+  for (const r of pool) {
+    const p = buildRecipeProcurementPlan(trade, r.id, 1);
+    if (p) plans.push(p);
+  }
+  plans.sort((a, b) => {
+    if (a.allStowed !== b.allStowed) return a.allStowed ? -1 : 1;
+    if (a.readinessPct !== b.readinessPct) return b.readinessPct - a.readinessPct;
+    const aBuy = a.allLocallyBuyable && a.affordable ? 1 : 0;
+    const bBuy = b.allLocallyBuyable && b.affordable ? 1 : 0;
+    if (aBuy !== bBuy) return bBuy - aBuy;
+    return a.totalWorkUnits - b.totalWorkUnits;
+  });
+  return plans.slice(0, Math.max(1, maxRows));
+}
