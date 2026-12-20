@@ -51,6 +51,52 @@ namespace TacSim.UI
         public int ContractScore = 100;
     }
 
+    public sealed class StudioCrewDutyCoverageRow
+    {
+        public string Duty = string.Empty;
+        public int CrewCount;
+        public readonly List<string> Ports = new List<string>();
+        public bool Covered;
+    }
+
+    public sealed class StudioPassengerRouteYieldRow
+    {
+        public string EntryId = string.Empty;
+        public string NpcId = string.Empty;
+        public string Origin = string.Empty;
+        public string Destination = string.Empty;
+        public long OpeningFareCr;
+        public long MaxFareCr;
+        public long FundingCr;
+        public long NegotiationHeadroomCr;
+        public double HeadroomPct;
+        public long BankrollBufferCr;
+        public bool HasReturnRoute;
+    }
+
+    public sealed class StudioCharterCoverageYieldReport
+    {
+        public int CrewCount;
+        public int PassengerCount;
+        public readonly List<StudioCrewDutyCoverageRow> DutyRows = new List<StudioCrewDutyCoverageRow>();
+        public int CoveredDutyCount;
+        public readonly List<string> MissingDuties = new List<string>();
+        public int DutyCoveragePct;
+        public readonly List<string> DistinctCrewPorts = new List<string>();
+        public readonly List<StudioPassengerRouteYieldRow> Routes = new List<StudioPassengerRouteYieldRow>();
+        public int DistinctDirectedRouteCount;
+        public readonly List<string> OutboundOnlyRoutes = new List<string>();
+        public int ReturnCoveragePct = 100;
+        public long TotalOpeningFarePoolCr;
+        public long TotalMaxFarePoolCr;
+        public long TotalFundingPoolCr;
+        public long AvgOpeningFareCr;
+        public long AvgMaxFareCr;
+        public double AvgHeadroomPct;
+        public int CharterReadinessScore = 100;
+        public string ReadinessGrade = "A";
+    }
+
     public static class TacSimCharterContractAuditModel
     {
         private static bool IsValidCrewDuty(string d) =>
@@ -385,6 +431,360 @@ namespace TacSim.UI
         {
             rep.Findings.Add(new StudioCharterFinding { Severity = sev, Code = code, EntryId = eid, Message = msg });
             if (sev == "error") rep.ErrorCount++; else rep.WarningCount++;
+        }
+
+        private static readonly string[] CanonicalCrewDuties = { "mining", "combat", "recovery", "technician" };
+
+        public static StudioCharterCoverageYieldReport AnalyzeCoverageAndYield(
+            JsonNode doc,
+            IReadOnlyList<StudioPortEntry> ports = null)
+        {
+            var audit = Audit(doc, ports);
+            var rep = new StudioCharterCoverageYieldReport
+            {
+                CrewCount = audit.CrewCount,
+                PassengerCount = audit.PassengerCount,
+            };
+
+            var dutyCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            var dutyPortSets = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < CanonicalCrewDuties.Length; i++)
+            {
+                dutyCounts[CanonicalCrewDuties[i]] = 0;
+                dutyPortSets[CanonicalCrewDuties[i]] = new HashSet<string>(StringComparer.Ordinal);
+            }
+            var allCrewPorts = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < audit.CrewContracts.Count; i++)
+            {
+                var c = audit.CrewContracts[i];
+                if (!string.IsNullOrEmpty(c.Port)) allCrewPorts.Add(c.Port);
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                for (int j = 0; j < c.Duties.Count; j++)
+                {
+                    string d = c.Duties[j];
+                    if (!IsValidCrewDuty(d) || !seen.Add(d)) continue;
+                    dutyCounts[d]++;
+                    if (!string.IsNullOrEmpty(c.Port)) dutyPortSets[d].Add(c.Port);
+                }
+            }
+
+            for (int i = 0; i < CanonicalCrewDuties.Length; i++)
+            {
+                string duty = CanonicalCrewDuties[i];
+                int cnt = dutyCounts[duty];
+                var row = new StudioCrewDutyCoverageRow
+                {
+                    Duty = duty,
+                    CrewCount = cnt,
+                    Covered = cnt > 0,
+                };
+                var pList = new List<string>(dutyPortSets[duty]);
+                pList.Sort(StringComparer.Ordinal);
+                row.Ports.AddRange(pList);
+                rep.DutyRows.Add(row);
+                if (cnt > 0) rep.CoveredDutyCount++;
+                else rep.MissingDuties.Add(duty);
+            }
+
+            rep.DutyCoveragePct = (int)Math.Round(rep.CoveredDutyCount * 100.0 / CanonicalCrewDuties.Length, MidpointRounding.AwayFromZero);
+            var sortedCrewPorts = new List<string>(allCrewPorts);
+            sortedCrewPorts.Sort(StringComparer.Ordinal);
+            rep.DistinctCrewPorts.AddRange(sortedCrewPorts);
+
+            var validDirected = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < audit.PassengerContracts.Count; i++)
+            {
+                var p = audit.PassengerContracts[i];
+                if (!string.IsNullOrEmpty(p.Origin) && !string.IsNullOrEmpty(p.Destination) && p.Origin != p.Destination)
+                    validDirected.Add($"{p.Origin}->{p.Destination}");
+            }
+
+            for (int i = 0; i < audit.PassengerContracts.Count; i++)
+            {
+                var p = audit.PassengerContracts[i];
+                long headroomCr = Math.Max(0L, p.MaxFareCr - p.OpeningFareCr);
+                double headroomPct = p.OpeningFareCr > 0L
+                    ? Math.Round(headroomCr * 100.0 / p.OpeningFareCr, 1, MidpointRounding.AwayFromZero)
+                    : 0.0;
+                bool hasReturn = !string.IsNullOrEmpty(p.Origin) && !string.IsNullOrEmpty(p.Destination) &&
+                    p.Origin != p.Destination && validDirected.Contains($"{p.Destination}->{p.Origin}");
+                rep.Routes.Add(new StudioPassengerRouteYieldRow
+                {
+                    EntryId = p.EntryId,
+                    NpcId = p.NpcId,
+                    Origin = p.Origin,
+                    Destination = p.Destination,
+                    OpeningFareCr = p.OpeningFareCr,
+                    MaxFareCr = p.MaxFareCr,
+                    FundingCr = p.FundingCr,
+                    NegotiationHeadroomCr = headroomCr,
+                    HeadroomPct = headroomPct,
+                    BankrollBufferCr = p.FundingCr - p.MaxFareCr,
+                    HasReturnRoute = hasReturn,
+                });
+            }
+
+            rep.Routes.Sort((a, b) =>
+            {
+                int c = string.CompareOrdinal(a.Origin, b.Origin);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.Destination, b.Destination);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.EntryId, b.EntryId);
+            });
+
+            var outboundOnly = new List<string>();
+            foreach (string key in validDirected)
+            {
+                int sep = key.IndexOf("->", StringComparison.Ordinal);
+                if (sep <= 0) continue;
+                string orig = key.Substring(0, sep);
+                string dest = key.Substring(sep + 2);
+                if (!validDirected.Contains($"{dest}->{orig}"))
+                    outboundOnly.Add(key);
+            }
+            outboundOnly.Sort(StringComparer.Ordinal);
+            rep.OutboundOnlyRoutes.AddRange(outboundOnly);
+
+            rep.DistinctDirectedRouteCount = validDirected.Count;
+            rep.ReturnCoveragePct = rep.DistinctDirectedRouteCount == 0
+                ? 100
+                : (int)Math.Round((rep.DistinctDirectedRouteCount - rep.OutboundOnlyRoutes.Count) * 100.0 / rep.DistinctDirectedRouteCount, MidpointRounding.AwayFromZero);
+
+            double sumHeadroom = 0.0;
+            for (int i = 0; i < rep.Routes.Count; i++)
+            {
+                var r = rep.Routes[i];
+                rep.TotalOpeningFarePoolCr += Math.Max(0L, r.OpeningFareCr);
+                rep.TotalMaxFarePoolCr += Math.Max(0L, r.MaxFareCr);
+                rep.TotalFundingPoolCr += Math.Max(0L, r.FundingCr);
+                sumHeadroom += r.HeadroomPct;
+            }
+            if (rep.Routes.Count > 0)
+            {
+                rep.AvgOpeningFareCr = (long)Math.Round((double)rep.TotalOpeningFarePoolCr / rep.Routes.Count, MidpointRounding.AwayFromZero);
+                rep.AvgMaxFareCr = (long)Math.Round((double)rep.TotalMaxFarePoolCr / rep.Routes.Count, MidpointRounding.AwayFromZero);
+                rep.AvgHeadroomPct = Math.Round(sumHeadroom / rep.Routes.Count, 1, MidpointRounding.AwayFromZero);
+            }
+
+            int crewGapPenalty = audit.CrewCount > 0 ? rep.MissingDuties.Count * 10 : 0;
+            int returnGapPenalty = Math.Min(30, rep.OutboundOnlyRoutes.Count * 10);
+            rep.CharterReadinessScore = Math.Max(0, 100 - audit.ErrorCount * 20 - audit.WarningCount * 8 - crewGapPenalty - returnGapPenalty);
+            rep.ReadinessGrade = rep.CharterReadinessScore >= 90
+                ? "A"
+                : rep.CharterReadinessScore >= 75
+                    ? "B"
+                    : rep.CharterReadinessScore >= 55
+                        ? "C"
+                        : "D";
+            return rep;
+        }
+
+        private static string NextUniqueCharterKey(JsonNode entries, string baseKey)
+        {
+            if (entries[baseKey] == null || entries[baseKey].Kind == JsonKind.Null) return baseKey;
+            int n = 2;
+            while (entries[$"{baseKey}_{n}"] != null && entries[$"{baseKey}_{n}"].Kind != JsonKind.Null) n++;
+            return $"{baseKey}_{n}";
+        }
+
+        private static string SlugToken(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "port";
+            var chars = new System.Text.StringBuilder();
+            bool prevUnderscore = true;
+            string lower = raw.Trim().ToLowerInvariant();
+            for (int i = 0; i < lower.Length; i++)
+            {
+                char ch = lower[i];
+                if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))
+                {
+                    chars.Append(ch);
+                    prevUnderscore = false;
+                }
+                else if (!prevUnderscore)
+                {
+                    chars.Append('_');
+                    prevUnderscore = true;
+                }
+            }
+            string s = chars.ToString().Trim('_');
+            return string.IsNullOrEmpty(s) ? "port" : s;
+        }
+
+        public static JsonNode SeedMissingCharterCoverage(
+            JsonNode doc,
+            out List<string> seededCrewDuties,
+            out List<string> seededReturnRoutes,
+            bool seedMissingCrewDuties = true,
+            bool seedReturnCharters = true,
+            string defaultPort = null)
+        {
+            seededCrewDuties = new List<string>();
+            seededReturnRoutes = new List<string>();
+            if (doc == null || !doc.IsObject) return doc;
+
+            var report = AnalyzeCoverageAndYield(doc);
+            bool needsCrew = seedMissingCrewDuties && report.CrewCount > 0 && report.MissingDuties.Count > 0;
+            bool needsReturns = seedReturnCharters && report.OutboundOnlyRoutes.Count > 0;
+            if (!needsCrew && !needsReturns) return doc;
+
+            var clone = doc.Clone();
+            if (!clone["entries"].IsObject) clone["entries"] = JsonNode.NewObject();
+            var entries = clone["entries"];
+
+            string roomPack = "neighborhood.ceres_freeport";
+            string roomEntry = "room.c10_slack_line";
+            foreach (var kv in entries.AsObject())
+            {
+                if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "npc") continue;
+                var def = kv.Value["def"];
+                if (def.IsObject)
+                {
+                    string rp = def.Str("room_pack", string.Empty).Trim();
+                    string rm = def.Str("room", string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(rp)) roomPack = rp;
+                    if (!string.IsNullOrEmpty(rm)) roomEntry = rm;
+                }
+                break;
+            }
+
+            string primaryPort = report.DistinctCrewPorts.Count > 0
+                ? report.DistinctCrewPorts[0]
+                : (!string.IsNullOrWhiteSpace(defaultPort) ? defaultPort.Trim() : "ceres");
+
+            if (needsCrew)
+            {
+                for (int i = 0; i < report.MissingDuties.Count; i++)
+                {
+                    string duty = report.MissingDuties[i];
+                    string name, persona, bg;
+                    if (duty == "mining")
+                    {
+                        name = "Field Drill Operator";
+                        persona = "A steady prospecting rig operator who checks core logs before taking a shift.";
+                        bg = "Available at port for contracted mining sorties.";
+                    }
+                    else if (duty == "combat")
+                    {
+                        name = "Armed Escort Specialist";
+                        persona = "A disciplined convoy guard who reviews rules of engagement before boarding.";
+                        bg = "Available at port for contracted escort and picket duty.";
+                    }
+                    else if (duty == "recovery")
+                    {
+                        name = "Salvage Recovery Lead";
+                        persona = "A calm winch and recovery specialist who inspects tow rigging before undocking.";
+                        bg = "Available at port for contracted vessel and hull recovery sorties.";
+                    }
+                    else
+                    {
+                        name = "Dockyard Systems Technician";
+                        persona = "A methodical propulsion and hull technician with a tool roll over one shoulder.";
+                        bg = "Available at port for contracted maintenance and field repair sorties.";
+                    }
+
+                    string npcId = NextUniqueCharterKey(entries, $"npc.crew_{duty}");
+                    string crewId = NextUniqueCharterKey(entries, $"crew.{duty}");
+
+                    var npcEntry = JsonNode.NewObject();
+                    npcEntry["kind"] = JsonNode.FromString("npc");
+                    var npcDef = JsonNode.NewObject();
+                    npcDef["name"] = JsonNode.FromString(name);
+                    npcDef["room_pack"] = JsonNode.FromString(roomPack);
+                    npcDef["room"] = JsonNode.FromString(roomEntry);
+                    npcDef["tier"] = JsonNode.FromString("minor");
+                    var profile = JsonNode.NewObject();
+                    profile["persona"] = JsonNode.FromString(persona);
+                    profile["background"] = JsonNode.FromString(bg);
+                    profile["speech_style"] = JsonNode.FromString("Plain and practical.");
+                    var ifaces = JsonNode.NewArray(); ifaces.Add(JsonNode.FromString("help"));
+                    profile["interfaces"] = ifaces;
+                    var cmdRefs = JsonNode.NewArray(); cmdRefs.Add(JsonNode.FromString("+sortie"));
+                    profile["command_refs"] = cmdRefs;
+                    var fb = JsonNode.NewArray(); fb.Add(JsonNode.FromString("Check +sortie/crew for my standing contract terms."));
+                    profile["fallback"] = fb;
+                    npcDef["profile"] = profile;
+                    var tags = JsonNode.NewArray(); tags.Add(JsonNode.FromString("corridor_trade"));
+                    npcDef["tags"] = tags;
+                    npcEntry["def"] = npcDef;
+                    entries[npcId] = npcEntry;
+
+                    var crewEntry = JsonNode.NewObject();
+                    crewEntry["kind"] = JsonNode.FromString("crew_offer");
+                    var crewDef = JsonNode.NewObject();
+                    crewDef["npc"] = JsonNode.FromString(npcId);
+                    var terms = JsonNode.NewObject();
+                    terms["schema"] = JsonNode.FromLong(1);
+                    terms["port"] = JsonNode.FromString(primaryPort);
+                    terms["mission_scope"] = JsonNode.FromString("subordinate_operator");
+                    var dutiesArr = JsonNode.NewArray(); dutiesArr.Add(JsonNode.FromString(duty));
+                    terms["duties"] = dutiesArr;
+                    crewDef["terms"] = terms;
+                    crewEntry["def"] = crewDef;
+                    entries[crewId] = crewEntry;
+
+                    seededCrewDuties.Add(duty);
+                }
+            }
+
+            if (needsReturns)
+            {
+                for (int i = 0; i < report.OutboundOnlyRoutes.Count; i++)
+                {
+                    string routeKey = report.OutboundOnlyRoutes[i];
+                    int sep = routeKey.IndexOf("->", StringComparison.Ordinal);
+                    if (sep <= 0) continue;
+                    string origin = routeKey.Substring(0, sep);
+                    string dest = routeKey.Substring(sep + 2);
+                    var sample = report.Routes.Find(r => r.Origin == origin && r.Destination == dest);
+                    long openMinor = Math.Max(10000L, (sample != null ? sample.OpeningFareCr : 300L) * 100L);
+                    long maxMinor = Math.Max(openMinor, (sample != null ? sample.MaxFareCr : 500L) * 100L);
+                    string slug = $"{SlugToken(dest)}_to_{SlugToken(origin)}";
+                    string npcId = NextUniqueCharterKey(entries, $"npc.return_{slug}");
+                    string passId = NextUniqueCharterKey(entries, $"passenger.return_{slug}");
+
+                    var npcEntry = JsonNode.NewObject();
+                    npcEntry["kind"] = JsonNode.FromString("npc");
+                    var npcDef = JsonNode.NewObject();
+                    npcDef["name"] = JsonNode.FromString($"Return Traveler ({dest} to {origin})");
+                    npcDef["room_pack"] = JsonNode.FromString(roomPack);
+                    npcDef["room"] = JsonNode.FromString(roomEntry);
+                    npcDef["tier"] = JsonNode.FromString("minor");
+                    var profile = JsonNode.NewObject();
+                    profile["persona"] = JsonNode.FromString($"A corridor traveler seeking return passage from {dest} back to {origin}.");
+                    profile["background"] = JsonNode.FromString($"Finishing an assignment at {dest} and booking a return berth to {origin}.");
+                    profile["speech_style"] = JsonNode.FromString("Direct and courteous.");
+                    var ifaces = JsonNode.NewArray(); ifaces.Add(JsonNode.FromString("passenger")); ifaces.Add(JsonNode.FromString("help"));
+                    profile["interfaces"] = ifaces;
+                    var cmdRefs = JsonNode.NewArray(); cmdRefs.Add(JsonNode.FromString("+passage")); cmdRefs.Add(JsonNode.FromString("+ship"));
+                    profile["command_refs"] = cmdRefs;
+                    var fb = JsonNode.NewArray(); fb.Add(JsonNode.FromString($"Check +passage for my return terms from {dest} to {origin}."));
+                    profile["fallback"] = fb;
+                    npcDef["profile"] = profile;
+                    var tags = JsonNode.NewArray(); tags.Add(JsonNode.FromString("corridor_trade"));
+                    npcDef["tags"] = tags;
+                    npcEntry["def"] = npcDef;
+                    entries[npcId] = npcEntry;
+
+                    var passEntry = JsonNode.NewObject();
+                    passEntry["kind"] = JsonNode.FromString("passenger");
+                    var passDef = JsonNode.NewObject();
+                    passDef["npc"] = JsonNode.FromString(npcId);
+                    passDef["origin"] = JsonNode.FromString(dest);
+                    passDef["destination"] = JsonNode.FromString(origin);
+                    passDef["opening_fare_minor"] = JsonNode.FromLong(openMinor);
+                    passDef["max_fare_minor"] = JsonNode.FromLong(maxMinor);
+                    passDef["funding_minor"] = JsonNode.FromLong(maxMinor);
+                    passEntry["def"] = passDef;
+                    entries[passId] = passEntry;
+
+                    seededReturnRoutes.Add($"{dest}->{origin}");
+                }
+            }
+
+            return clone;
         }
     }
 }

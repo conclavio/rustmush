@@ -41,8 +41,10 @@
     syncAllPackCommands,
   } from "$lib/content/cast-pack-audit";
   import {
+    analyzeCharterCoverageAndYield,
     auditCharterContracts,
     repairCharterContracts,
+    seedMissingCharterCoverage,
   } from "$lib/content/charter-contract-audit";
 
   let {
@@ -80,6 +82,9 @@
   const castAudit = $derived(auditCastPack(npcs, lorePools, catalog));
   const charterAudit = $derived(
     auditCharterContracts(documentJson, catalog.ports),
+  );
+  const charterCoverage = $derived(
+    analyzeCharterCoverageAndYield(documentJson, catalog.ports),
   );
 
   const filteredNpcs = $derived<NpcEditorModel[]>(
@@ -587,6 +592,36 @@
           >
             Repair Charter Contracts
           </button>
+        {/if}
+        {#if documentJson && ((charterCoverage.crewCount > 0 && charterCoverage.missingDuties.length > 0) || charterCoverage.outboundOnlyRoutes.length > 0)}
+          <button
+            type="button"
+            class="sync-cmd-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              const res = seedMissingCharterCoverage(documentJson, {
+                defaultPort: catalog.ports[0]?.id ?? "ceres",
+              });
+              if (res.totalSeeded > 0) {
+                onChange(res.doc);
+                onStatus(
+                  `Seeded ${res.seededCrewDuties.length} crew duty(ies) and ${res.seededReturnRoutes.length} return charter(s).`,
+                );
+              }
+            }}
+          >
+            Seed Missing Duties &amp; Returns
+          </button>
+        {/if}
+      </div>
+      <div class="cast-audit-meta" data-testid="charter-coverage-yield">
+        Readiness: <strong>{charterCoverage.charterReadinessScore}% (Grade {charterCoverage.readinessGrade})</strong> ·
+        Duty Coverage {charterCoverage.coveredDutyCount}/4 ({charterCoverage.dutyCoveragePct}%)
+        {#if charterCoverage.missingDuties.length > 0 && charterCoverage.crewCount > 0}
+          · Missing: {charterCoverage.missingDuties.join(", ")}
+        {/if}
+        {#if charterCoverage.passengerCount > 0}
+          · Return Symmetry {charterCoverage.returnCoveragePct}% · Avg Fare {charterCoverage.avgOpeningFareCr}–{charterCoverage.avgMaxFareCr} cr (+{charterCoverage.avgHeadroomPct}% headroom)
         {/if}
       </div>
       {#if charterAudit.findings.length > 0}

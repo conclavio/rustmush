@@ -27,6 +27,11 @@ import {
   type PowerPlantPresetId,
 } from "./ballistics-power-studio";
 import { previewBatchBundle, previewBatchMacro } from "./batch-rebalance";
+import {
+  analyzeCharterCoverageAndYield,
+  auditCharterContracts,
+  seedMissingCharterCoverage,
+} from "./charter-contract-audit";
 import { computeEngineHitProbPct, evaluateEngineHitPermille } from "./catalog-editor";
 import { resolveEngineHitDamage, simulateUnitDuel, sweepDuelAcrossRanges } from "./combat-duel-sim";
 import { computeCorridorArbitrage } from "./corridor-arbitrage";
@@ -3606,5 +3611,119 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(gateOf("raider_mid")).toEqual(rcSec.afterTune.midGate);
     expect(gateOf("raider_heavy")).toEqual(rcSec.afterTune.heavyGate);
     expect(auditRaidersEncounter(rcTuned.doc, null).findings).toHaveLength(0);
+
+    // Passenger Charter Route Yield, Corridor Symmetry & Crew Duty Coverage Matrix (engine #59)
+    const ccSec = FIXTURE.charterCoverageAndYield;
+    const ccDoc: JsonValue = {
+      manifest: { id: "tacsim.charters.ceres_mix", version: 1, kind: "campaign_seed" },
+      entries: {
+        "npc.ilya": {
+          kind: "npc",
+          def: {
+            name: "Ilya Mendes",
+            room_pack: "neighborhood.ceres_freeport",
+            room: "room.c10_slack_line",
+            tier: "minor",
+            profile: { command_refs: ["+sortie"] },
+          },
+        },
+        "crew.ilya": {
+          kind: "crew_offer",
+          def: {
+            npc: "npc.ilya",
+            terms: { schema: 1, port: "ceres", mission_scope: "subordinate_operator", duties: ["mining", "recovery"] },
+          },
+        },
+        "npc.nadia": {
+          kind: "npc",
+          def: {
+            name: "Nadia Okafor",
+            room_pack: "neighborhood.ceres_freeport",
+            room: "room.c10_slack_line",
+            tier: "minor",
+            profile: { command_refs: ["+passage"] },
+          },
+        },
+        "passenger.nadia": {
+          kind: "passenger",
+          def: {
+            npc: "npc.nadia",
+            origin: "ceres",
+            destination: "stickney",
+            opening_fare_minor: 30000,
+            max_fare_minor: 50000,
+            funding_minor: 55000,
+          },
+        },
+        "npc.tomas": {
+          kind: "npc",
+          def: {
+            name: "Tomas Lind",
+            room_pack: "neighborhood.ceres_freeport",
+            room: "room.c10_slack_line",
+            tier: "minor",
+            profile: { command_refs: ["+passage"] },
+          },
+        },
+        "passenger.tomas": {
+          kind: "passenger",
+          def: {
+            npc: "npc.tomas",
+            origin: "ceres",
+            destination: "vesta",
+            opening_fare_minor: 40000,
+            max_fare_minor: 55000,
+            funding_minor: 60000,
+          },
+        },
+      },
+    };
+    const ccBefore = analyzeCharterCoverageAndYield(ccDoc);
+    expect(ccBefore.crewCount).toBe(ccSec.beforeSeed.crewCount);
+    expect(ccBefore.passengerCount).toBe(ccSec.beforeSeed.passengerCount);
+    expect(ccBefore.coveredDutyCount).toBe(ccSec.beforeSeed.coveredDutyCount);
+    expect(ccBefore.dutyCoveragePct).toBe(ccSec.beforeSeed.dutyCoveragePct);
+    expect(ccBefore.missingDuties).toEqual(ccSec.beforeSeed.missingDuties);
+    expect(ccBefore.distinctDirectedRouteCount).toBe(ccSec.beforeSeed.distinctDirectedRouteCount);
+    expect(ccBefore.outboundOnlyRoutes).toEqual(ccSec.beforeSeed.outboundOnlyRoutes);
+    expect(ccBefore.returnCoveragePct).toBe(ccSec.beforeSeed.returnCoveragePct);
+    expect(ccBefore.totalOpeningFarePoolCr).toBe(ccSec.beforeSeed.totalOpeningFarePoolCr);
+    expect(ccBefore.totalMaxFarePoolCr).toBe(ccSec.beforeSeed.totalMaxFarePoolCr);
+    expect(ccBefore.totalFundingPoolCr).toBe(ccSec.beforeSeed.totalFundingPoolCr);
+    expect(ccBefore.avgOpeningFareCr).toBe(ccSec.beforeSeed.avgOpeningFareCr);
+    expect(ccBefore.avgMaxFareCr).toBe(ccSec.beforeSeed.avgMaxFareCr);
+    expect(ccBefore.avgHeadroomPct).toBe(ccSec.beforeSeed.avgHeadroomPct);
+    const nadiaRow = ccBefore.routes.find((r) => r.entryId === "passenger.nadia")!;
+    expect(nadiaRow.negotiationHeadroomCr).toBe(ccSec.beforeSeed.nadiaHeadroomCr);
+    expect(nadiaRow.headroomPct).toBe(ccSec.beforeSeed.nadiaHeadroomPct);
+    expect(nadiaRow.bankrollBufferCr).toBe(ccSec.beforeSeed.nadiaBufferCr);
+    const tomasRow = ccBefore.routes.find((r) => r.entryId === "passenger.tomas")!;
+    expect(tomasRow.negotiationHeadroomCr).toBe(ccSec.beforeSeed.tomasHeadroomCr);
+    expect(tomasRow.headroomPct).toBe(ccSec.beforeSeed.tomasHeadroomPct);
+    expect(ccBefore.charterReadinessScore).toBe(ccSec.beforeSeed.charterReadinessScore);
+    expect(ccBefore.readinessGrade).toBe(ccSec.beforeSeed.readinessGrade);
+
+    const ccSeeded = seedMissingCharterCoverage(ccDoc);
+    expect(ccSeeded.seededCrewDuties).toEqual(ccSec.afterSeed.seededCrewDuties);
+    expect(ccSeeded.seededReturnRoutes).toEqual(ccSec.afterSeed.seededReturnRoutes);
+    expect(ccSeeded.totalSeeded).toBe(ccSec.afterSeed.totalSeeded);
+    expect(seedMissingCharterCoverage(ccSeeded.doc).totalSeeded).toBe(ccSec.afterSeed.secondSeedTotal);
+
+    const ccAfter = analyzeCharterCoverageAndYield(ccSeeded.doc);
+    expect(ccAfter.crewCount).toBe(ccSec.afterSeed.crewCount);
+    expect(ccAfter.passengerCount).toBe(ccSec.afterSeed.passengerCount);
+    expect(ccAfter.coveredDutyCount).toBe(ccSec.afterSeed.coveredDutyCount);
+    expect(ccAfter.dutyCoveragePct).toBe(ccSec.afterSeed.dutyCoveragePct);
+    expect(ccAfter.distinctDirectedRouteCount).toBe(ccSec.afterSeed.distinctDirectedRouteCount);
+    expect(ccAfter.returnCoveragePct).toBe(ccSec.afterSeed.returnCoveragePct);
+    expect(ccAfter.totalOpeningFarePoolCr).toBe(ccSec.afterSeed.totalOpeningFarePoolCr);
+    expect(ccAfter.totalMaxFarePoolCr).toBe(ccSec.afterSeed.totalMaxFarePoolCr);
+    expect(ccAfter.totalFundingPoolCr).toBe(ccSec.afterSeed.totalFundingPoolCr);
+    expect(ccAfter.avgOpeningFareCr).toBe(ccSec.afterSeed.avgOpeningFareCr);
+    expect(ccAfter.avgMaxFareCr).toBe(ccSec.afterSeed.avgMaxFareCr);
+    expect(ccAfter.avgHeadroomPct).toBe(ccSec.afterSeed.avgHeadroomPct);
+    expect(ccAfter.charterReadinessScore).toBe(ccSec.afterSeed.charterReadinessScore);
+    expect(ccAfter.readinessGrade).toBe(ccSec.afterSeed.readinessGrade);
+    expect(auditCharterContracts(ccSeeded.doc).findings).toHaveLength(0);
   });
 });

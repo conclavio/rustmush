@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -85,6 +86,46 @@ namespace TacSim.Tests
             var prefFixed = TacSimCharterContractAuditModel.Repair(prefDoc, out int prefFixes);
             Assert.That(prefFixes, Is.EqualTo(1));
             Assert.That(TacSimCharterContractAuditModel.Audit(prefFixed).Findings.Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void QuestNpcView_CharterCoverageYieldAndSeeder_WorksEndToEnd()
+        {
+            var host = new GameObject("CharterCoverageHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimQuestNpcView(host.transform, null, (d, _) => committed = d, _ => { }, () => { });
+                var doc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.charters.ceres_mix"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""npc.ilya"": { ""kind"": ""npc"", ""def"": { ""name"": ""Ilya Mendes"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c10_slack_line"", ""tier"": ""minor"", ""profile"": { ""command_refs"": [""+sortie""] } } },
+                        ""crew.ilya"": { ""kind"": ""crew_offer"", ""def"": { ""npc"": ""npc.ilya"", ""terms"": { ""schema"": 1, ""port"": ""ceres"", ""mission_scope"": ""subordinate_operator"", ""duties"": [""mining"", ""recovery""] } } },
+                        ""npc.nadia"": { ""kind"": ""npc"", ""def"": { ""name"": ""Nadia Okafor"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c10_slack_line"", ""tier"": ""minor"", ""profile"": { ""command_refs"": [""+passage""] } } },
+                        ""passenger.nadia"": { ""kind"": ""passenger"", ""def"": { ""npc"": ""npc.nadia"", ""origin"": ""ceres"", ""destination"": ""stickney"", ""opening_fare_minor"": 30000, ""max_fare_minor"": 50000, ""funding_minor"": 55000 } }
+                    }
+                }");
+
+                view.Refresh(ContentStudioTab.Npcs, "tacsim.charters.ceres_mix", doc, "npc.ilya", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastCharterCoverageYield);
+                Assert.AreEqual(70, view.LastCharterCoverageYield.CharterReadinessScore);
+                Assert.AreEqual("C", view.LastCharterCoverageYield.ReadinessGrade);
+                Assert.AreEqual(2, view.LastCharterCoverageYield.CoveredDutyCount);
+                Assert.AreEqual(0, view.LastCharterCoverageYield.ReturnCoveragePct);
+
+                Assert.AreEqual(3, view.TriggerSeedMissingCharterCoverage());
+                Assert.IsNotNull(committed);
+                view.Refresh(ContentStudioTab.Npcs, "tacsim.charters.ceres_mix", committed, "npc.ilya", ContentStudioCatalog.Empty());
+                Assert.AreEqual(100, view.LastCharterCoverageYield.CharterReadinessScore);
+                Assert.AreEqual("A", view.LastCharterCoverageYield.ReadinessGrade);
+                Assert.AreEqual(4, view.LastCharterCoverageYield.CoveredDutyCount);
+                Assert.AreEqual(100, view.LastCharterCoverageYield.ReturnCoveragePct);
+                Assert.AreEqual(0, view.TriggerSeedMissingCharterCoverage());
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
         }
     }
 }

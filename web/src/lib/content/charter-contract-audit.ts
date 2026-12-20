@@ -449,3 +449,404 @@ export function repairCharterContracts(doc: JsonValue): {
   clone.entries = entries;
   return { doc: clone as unknown as JsonValue, fixedCount };
 }
+
+export const CANONICAL_CREW_DUTIES = [
+  "mining",
+  "combat",
+  "recovery",
+  "technician",
+] as const;
+
+export type CanonicalCrewDuty = (typeof CANONICAL_CREW_DUTIES)[number];
+
+export interface CrewDutyCoverageRow {
+  duty: CanonicalCrewDuty;
+  crewCount: number;
+  ports: string[];
+  covered: boolean;
+}
+
+export interface PassengerRouteYieldRow {
+  entryId: string;
+  npcId: string;
+  origin: string;
+  destination: string;
+  openingFareCr: number;
+  maxFareCr: number;
+  fundingCr: number;
+  negotiationHeadroomCr: number;
+  headroomPct: number;
+  bankrollBufferCr: number;
+  hasReturnRoute: boolean;
+}
+
+export interface CharterCoverageYieldReport {
+  crewCount: number;
+  passengerCount: number;
+  dutyRows: CrewDutyCoverageRow[];
+  coveredDutyCount: number;
+  missingDuties: CanonicalCrewDuty[];
+  dutyCoveragePct: number;
+  distinctCrewPorts: string[];
+  routes: PassengerRouteYieldRow[];
+  distinctDirectedRouteCount: number;
+  outboundOnlyRoutes: string[];
+  returnCoveragePct: number;
+  totalOpeningFarePoolCr: number;
+  totalMaxFarePoolCr: number;
+  totalFundingPoolCr: number;
+  avgOpeningFareCr: number;
+  avgMaxFareCr: number;
+  avgHeadroomPct: number;
+  charterReadinessScore: number;
+  readinessGrade: "A" | "B" | "C" | "D";
+}
+
+function roundAwayFromZeroCharter(v: number): number {
+  return v >= 0 ? Math.floor(v + 0.5) : -Math.floor(-v + 0.5);
+}
+
+function round1Charter(v: number): number {
+  return roundAwayFromZeroCharter(v * 10) / 10;
+}
+
+/**
+ * Analyze Crew Duty Coverage across the 4 canonical duties (`mining`, `combat`,
+ * `recovery`, `technician`) and Passenger Route Yield / corridor return symmetry.
+ */
+export function analyzeCharterCoverageAndYield(
+  doc: JsonValue | null,
+  portsCatalog: readonly PortCatalogEntry[] = [],
+): CharterCoverageYieldReport {
+  const audit = auditCharterContracts(doc, portsCatalog);
+
+  const dutyCrewCount = new Map<CanonicalCrewDuty, number>([
+    ["mining", 0],
+    ["combat", 0],
+    ["recovery", 0],
+    ["technician", 0],
+  ]);
+  const dutyPortSets = new Map<CanonicalCrewDuty, Set<string>>([
+    ["mining", new Set()],
+    ["combat", new Set()],
+    ["recovery", new Set()],
+    ["technician", new Set()],
+  ]);
+  const allCrewPorts = new Set<string>();
+
+  for (const c of audit.crewContracts) {
+    if (c.port) allCrewPorts.add(c.port);
+    const seen = new Set<string>();
+    for (const d of c.duties) {
+      if (!VALID_CREW_DUTIES.has(d) || seen.has(d)) continue;
+      seen.add(d);
+      const duty = d as CanonicalCrewDuty;
+      dutyCrewCount.set(duty, (dutyCrewCount.get(duty) ?? 0) + 1);
+      if (c.port) dutyPortSets.get(duty)?.add(c.port);
+    }
+  }
+
+  const dutyRows: CrewDutyCoverageRow[] = CANONICAL_CREW_DUTIES.map((duty) => {
+    const count = dutyCrewCount.get(duty) ?? 0;
+    const ports = Array.from(dutyPortSets.get(duty) ?? []).sort((a, b) => a.localeCompare(b));
+    return { duty, crewCount: count, ports, covered: count > 0 };
+  });
+  const missingDuties = dutyRows.filter((r) => !r.covered).map((r) => r.duty);
+  const coveredDutyCount = CANONICAL_CREW_DUTIES.length - missingDuties.length;
+  const dutyCoveragePct = roundAwayFromZeroCharter((coveredDutyCount / CANONICAL_CREW_DUTIES.length) * 100);
+  const distinctCrewPorts = Array.from(allCrewPorts).sort((a, b) => a.localeCompare(b));
+
+  const validDirectedSet = new Set<string>();
+  for (const p of audit.passengerContracts) {
+    if (p.origin && p.destination && p.origin !== p.destination) {
+      validDirectedSet.add(`${p.origin}->${p.destination}`);
+    }
+  }
+
+  const routes: PassengerRouteYieldRow[] = audit.passengerContracts.map((p) => {
+    const headroomCr = Math.max(0, p.maxFareCr - p.openingFareCr);
+    const headroomPct =
+      p.openingFareCr > 0 ? round1Charter((headroomCr / p.openingFareCr) * 100) : 0;
+    const hasReturnRoute =
+      Boolean(p.origin) &&
+      Boolean(p.destination) &&
+      p.origin !== p.destination &&
+      validDirectedSet.has(`${p.destination}->${p.origin}`);
+    return {
+      entryId: p.entryId,
+      npcId: p.npcId,
+      origin: p.origin,
+      destination: p.destination,
+      openingFareCr: p.openingFareCr,
+      maxFareCr: p.maxFareCr,
+      fundingCr: p.fundingCr,
+      negotiationHeadroomCr: headroomCr,
+      headroomPct,
+      bankrollBufferCr: p.fundingCr - p.maxFareCr,
+      hasReturnRoute,
+    };
+  });
+  routes.sort(
+    (a, b) =>
+      a.origin.localeCompare(b.origin) ||
+      a.destination.localeCompare(b.destination) ||
+      a.entryId.localeCompare(b.entryId),
+  );
+
+  const outboundOnlyRoutes = Array.from(validDirectedSet)
+    .filter((key) => {
+      const [orig, dest] = key.split("->");
+      return !validDirectedSet.has(`${dest}->${orig}`);
+    })
+    .sort((a, b) => a.localeCompare(b));
+
+  const distinctDirectedRouteCount = validDirectedSet.size;
+  const returnCoveragePct =
+    distinctDirectedRouteCount === 0
+      ? 100
+      : roundAwayFromZeroCharter(
+          ((distinctDirectedRouteCount - outboundOnlyRoutes.length) / distinctDirectedRouteCount) * 100,
+        );
+
+  let totalOpeningFarePoolCr = 0;
+  let totalMaxFarePoolCr = 0;
+  let totalFundingPoolCr = 0;
+  let sumHeadroomPct = 0;
+  for (const r of routes) {
+    totalOpeningFarePoolCr += Math.max(0, r.openingFareCr);
+    totalMaxFarePoolCr += Math.max(0, r.maxFareCr);
+    totalFundingPoolCr += Math.max(0, r.fundingCr);
+    sumHeadroomPct += r.headroomPct;
+  }
+
+  const avgOpeningFareCr =
+    routes.length === 0 ? 0 : roundAwayFromZeroCharter(totalOpeningFarePoolCr / routes.length);
+  const avgMaxFareCr =
+    routes.length === 0 ? 0 : roundAwayFromZeroCharter(totalMaxFarePoolCr / routes.length);
+  const avgHeadroomPct =
+    routes.length === 0 ? 0 : round1Charter(sumHeadroomPct / routes.length);
+
+  const crewGapPenalty = audit.crewCount > 0 ? missingDuties.length * 10 : 0;
+  const returnGapPenalty = Math.min(30, outboundOnlyRoutes.length * 10);
+  const charterReadinessScore = Math.max(
+    0,
+    100 - audit.errorCount * 20 - audit.warnCount * 8 - crewGapPenalty - returnGapPenalty,
+  );
+  const readinessGrade: "A" | "B" | "C" | "D" =
+    charterReadinessScore >= 90
+      ? "A"
+      : charterReadinessScore >= 75
+        ? "B"
+        : charterReadinessScore >= 55
+          ? "C"
+          : "D";
+
+  return {
+    crewCount: audit.crewCount,
+    passengerCount: audit.passengerCount,
+    dutyRows,
+    coveredDutyCount,
+    missingDuties,
+    dutyCoveragePct,
+    distinctCrewPorts,
+    routes,
+    distinctDirectedRouteCount,
+    outboundOnlyRoutes,
+    returnCoveragePct,
+    totalOpeningFarePoolCr,
+    totalMaxFarePoolCr,
+    totalFundingPoolCr,
+    avgOpeningFareCr,
+    avgMaxFareCr,
+    avgHeadroomPct,
+    charterReadinessScore,
+    readinessGrade,
+  };
+}
+
+function nextUniqueCharterKey(entries: Record<string, unknown>, base: string): string {
+  if (!(base in entries)) return base;
+  let n = 2;
+  while (`${base}_${n}` in entries) n += 1;
+  return `${base}_${n}`;
+}
+
+function slugToken(raw: string): string {
+  const cleaned = raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return cleaned || "port";
+}
+
+export interface SeedCharterCoverageOptions {
+  seedMissingCrewDuties?: boolean;
+  seedReturnCharters?: boolean;
+  defaultPort?: string;
+}
+
+export interface SeedCharterCoverageResult {
+  doc: JsonValue;
+  seededCrewDuties: CanonicalCrewDuty[];
+  seededReturnRoutes: string[];
+  totalSeeded: number;
+}
+
+const CREW_DUTY_PROFILES: Record<
+  CanonicalCrewDuty,
+  { name: string; persona: string; background: string }
+> = {
+  mining: {
+    name: "Field Drill Operator",
+    persona: "A steady prospecting rig operator who checks core logs before taking a shift.",
+    background: "Available at port for contracted mining sorties.",
+  },
+  combat: {
+    name: "Armed Escort Specialist",
+    persona: "A disciplined convoy guard who reviews rules of engagement before boarding.",
+    background: "Available at port for contracted escort and picket duty.",
+  },
+  recovery: {
+    name: "Salvage Recovery Lead",
+    persona: "A calm winch and recovery specialist who inspects tow rigging before undocking.",
+    background: "Available at port for contracted vessel and hull recovery sorties.",
+  },
+  technician: {
+    name: "Dockyard Systems Technician",
+    persona: "A methodical propulsion and hull technician with a tool roll over one shoulder.",
+    background: "Available at port for contracted maintenance and field repair sorties.",
+  },
+};
+
+/**
+ * 1-click coverage seeder: adds canonical `npc` + `crew_offer` pairs for any missing
+ * crew duties (when crew contracts exist in the pack) and canonical `npc` + `passenger`
+ * return charters for any outbound-only passenger routes.
+ */
+export function seedMissingCharterCoverage(
+  doc: JsonValue,
+  options: SeedCharterCoverageOptions = {},
+): SeedCharterCoverageResult {
+  const seedCrew = options.seedMissingCrewDuties ?? true;
+  const seedReturns = options.seedReturnCharters ?? true;
+  const report = analyzeCharterCoverageAndYield(doc);
+  const needsCrew = seedCrew && report.crewCount > 0 && report.missingDuties.length > 0;
+  const needsReturns = seedReturns && report.outboundOnlyRoutes.length > 0;
+
+  if (!needsCrew && !needsReturns) {
+    return { doc, seededCrewDuties: [], seededReturnRoutes: [], totalSeeded: 0 };
+  }
+
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(clone.entries);
+  clone.entries = entries;
+
+  let roomPack = "neighborhood.ceres_freeport";
+  let roomEntry = "room.c10_slack_line";
+  for (const raw of Object.values(entries)) {
+    const e = asRecord(raw);
+    if (e.kind !== "npc") continue;
+    const def = asRecord(e.def);
+    if (typeof def.room_pack === "string" && def.room_pack.trim()) {
+      roomPack = def.room_pack.trim();
+    }
+    if (typeof def.room === "string" && def.room.trim()) {
+      roomEntry = def.room.trim();
+    }
+    break;
+  }
+
+  const primaryPort =
+    report.distinctCrewPorts[0] ||
+    (options.defaultPort && options.defaultPort.trim()) ||
+    "ceres";
+
+  const seededCrewDuties: CanonicalCrewDuty[] = [];
+  if (needsCrew) {
+    for (const duty of report.missingDuties) {
+      const prof = CREW_DUTY_PROFILES[duty];
+      const npcId = nextUniqueCharterKey(entries, `npc.crew_${duty}`);
+      const crewId = nextUniqueCharterKey(entries, `crew.${duty}`);
+      entries[npcId] = {
+        kind: "npc",
+        def: {
+          name: prof.name,
+          room_pack: roomPack,
+          room: roomEntry,
+          tier: "minor",
+          profile: {
+            persona: prof.persona,
+            background: prof.background,
+            speech_style: "Plain and practical.",
+            interfaces: ["help"],
+            command_refs: ["+sortie"],
+            fallback: ["Check +sortie/crew for my standing contract terms."],
+          },
+          tags: ["corridor_trade"],
+        },
+      };
+      entries[crewId] = {
+        kind: "crew_offer",
+        def: {
+          npc: npcId,
+          terms: {
+            schema: 1,
+            port: primaryPort,
+            mission_scope: "subordinate_operator",
+            duties: [duty],
+          },
+        },
+      };
+      seededCrewDuties.push(duty);
+    }
+  }
+
+  const seededReturnRoutes: string[] = [];
+  if (needsReturns) {
+    for (const routeKey of report.outboundOnlyRoutes) {
+      const [origin, dest] = routeKey.split("->");
+      if (!origin || !dest) continue;
+      const sample = report.routes.find((r) => r.origin === origin && r.destination === dest);
+      const openMinor = Math.max(10000, (sample?.openingFareCr ?? 300) * 100);
+      const maxMinor = Math.max(openMinor, (sample?.maxFareCr ?? 500) * 100);
+      const slug = `${slugToken(dest)}_to_${slugToken(origin)}`;
+      const npcId = nextUniqueCharterKey(entries, `npc.return_${slug}`);
+      const passId = nextUniqueCharterKey(entries, `passenger.return_${slug}`);
+
+      entries[npcId] = {
+        kind: "npc",
+        def: {
+          name: `Return Traveler (${dest} to ${origin})`,
+          room_pack: roomPack,
+          room: roomEntry,
+          tier: "minor",
+          profile: {
+            persona: `A corridor traveler seeking return passage from ${dest} back to ${origin}.`,
+            background: `Finishing an assignment at ${dest} and booking a return berth to ${origin}.`,
+            speech_style: "Direct and courteous.",
+            interfaces: ["passenger", "help"],
+            command_refs: ["+passage", "+ship"],
+            fallback: [`Check +passage for my return terms from ${dest} to ${origin}.`],
+          },
+          tags: ["corridor_trade"],
+        },
+      };
+      entries[passId] = {
+        kind: "passenger",
+        def: {
+          npc: npcId,
+          origin: dest,
+          destination: origin,
+          opening_fare_minor: openMinor,
+          max_fare_minor: maxMinor,
+          funding_minor: maxMinor,
+        },
+      };
+      seededReturnRoutes.push(`${dest}->${origin}`);
+    }
+  }
+
+  return {
+    doc: clone as unknown as JsonValue,
+    seededCrewDuties,
+    seededReturnRoutes,
+    totalSeeded: seededCrewDuties.length + seededReturnRoutes.length,
+  };
+}

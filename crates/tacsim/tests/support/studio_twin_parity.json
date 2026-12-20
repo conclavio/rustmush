@@ -1839,5 +1839,50 @@
       "midGate": [3, 1200, 36000, 3],
       "heavyGate": [4, 1800, 43200, 4]
     }
+  },
+  "charterCoverageAndYield": {
+    "beforeSeed": {
+      "crewCount": 1,
+      "passengerCount": 2,
+      "coveredDutyCount": 2,
+      "dutyCoveragePct": 50,
+      "missingDuties": ["combat", "technician"],
+      "distinctDirectedRouteCount": 2,
+      "outboundOnlyRoutes": ["ceres->stickney", "ceres->vesta"],
+      "returnCoveragePct": 0,
+      "totalOpeningFarePoolCr": 700,
+      "totalMaxFarePoolCr": 1050,
+      "totalFundingPoolCr": 1150,
+      "avgOpeningFareCr": 350,
+      "avgMaxFareCr": 525,
+      "avgHeadroomPct": 52.1,
+      "nadiaHeadroomCr": 200,
+      "nadiaHeadroomPct": 66.7,
+      "nadiaBufferCr": 50,
+      "tomasHeadroomCr": 150,
+      "tomasHeadroomPct": 37.5,
+      "charterReadinessScore": 60,
+      "readinessGrade": "C"
+    },
+    "afterSeed": {
+      "seededCrewDuties": ["combat", "technician"],
+      "seededReturnRoutes": ["stickney->ceres", "vesta->ceres"],
+      "totalSeeded": 4,
+      "secondSeedTotal": 0,
+      "crewCount": 3,
+      "passengerCount": 4,
+      "coveredDutyCount": 4,
+      "dutyCoveragePct": 100,
+      "distinctDirectedRouteCount": 4,
+      "returnCoveragePct": 100,
+      "totalOpeningFarePoolCr": 1400,
+      "totalMaxFarePoolCr": 2100,
+      "totalFundingPoolCr": 2200,
+      "avgOpeningFareCr": 350,
+      "avgMaxFareCr": 525,
+      "avgHeadroomPct": 52.1,
+      "charterReadinessScore": 100,
+      "readinessGrade": "A"
+    }
   }
 }

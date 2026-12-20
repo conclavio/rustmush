@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import QuestStudio from "./QuestStudio.svelte";
 import NpcStudio from "./NpcStudio.svelte";
 import { emptyCatalog } from "$lib/content/store";
+import type { JsonValue } from "$lib/proto";
 
 describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
   it("renders interactive Quest Prerequisite DAG SVG and selects quest on click", async () => {
@@ -455,5 +456,85 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     expect(fixed.entries["quest.followup"].def.prerequisite.completed.quest).toBe(
       "tacsim.quests.ceres_arc/quest.intro",
     );
+  });
+
+  it("displays Charter Duty Coverage & Return Symmetry in NpcStudio and seeds missing duties/returns in one click", async () => {
+    const catalog = emptyCatalog();
+    let doc: JsonValue = {
+      manifest: { id: "tacsim.charters.ceres_mix", version: 1, kind: "campaign_seed" },
+      entries: {
+        "npc.ilya": {
+          kind: "npc",
+          def: {
+            name: "Ilya Mendes",
+            room_pack: "neighborhood.ceres_freeport",
+            room: "room.c10_slack_line",
+            tier: "minor",
+            profile: { command_refs: ["+sortie"] },
+          },
+        },
+        "crew.ilya": {
+          kind: "crew_offer",
+          def: {
+            npc: "npc.ilya",
+            terms: { schema: 1, port: "ceres", mission_scope: "subordinate_operator", duties: ["mining", "recovery"] },
+          },
+        },
+        "npc.nadia": {
+          kind: "npc",
+          def: {
+            name: "Nadia Okafor",
+            room_pack: "neighborhood.ceres_freeport",
+            room: "room.c10_slack_line",
+            tier: "minor",
+            profile: { command_refs: ["+passage"] },
+          },
+        },
+        "passenger.nadia": {
+          kind: "passenger",
+          def: {
+            npc: "npc.nadia",
+            origin: "ceres",
+            destination: "stickney",
+            opening_fare_minor: 30000,
+            max_fare_minor: 50000,
+            funding_minor: 55000,
+          },
+        },
+      },
+    };
+
+    const { rerender } = render(NpcStudio, {
+      documentJson: doc,
+      catalog,
+      rpc: null,
+      onChange: (next) => {
+        doc = next;
+      },
+      onStatus: vi.fn(),
+      onError: vi.fn(),
+    });
+
+    const yieldBar = screen.getByTestId("charter-coverage-yield");
+    expect(yieldBar.textContent).toContain("70% (Grade C)");
+    expect(yieldBar.textContent).toContain("Duty Coverage 2/4 (50%)");
+    expect(yieldBar.textContent).toContain("Return Symmetry 0%");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Seed Missing Duties & Returns" }));
+    await rerender({
+      documentJson: doc,
+      catalog,
+      rpc: null,
+      onChange: (next) => {
+        doc = next;
+      },
+      onStatus: vi.fn(),
+      onError: vi.fn(),
+    });
+
+    const yieldAfter = screen.getByTestId("charter-coverage-yield");
+    expect(yieldAfter.textContent).toContain("100% (Grade A)");
+    expect(yieldAfter.textContent).toContain("Duty Coverage 4/4 (100%)");
+    expect(yieldAfter.textContent).toContain("Return Symmetry 100%");
   });
 });
