@@ -257,6 +257,8 @@ import {
   buildPublicTrafficAndWalletRulesAdvisor,
   buildPublicDeskAffiliationsAdvisor,
   buildVendorStorefrontVaultRulesAdvisor,
+  buildPortContrabandAuditRulesAdvisor,
+  buildBayFacilityClassesRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -7845,5 +7847,37 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(vault.checkMarketCommand).toBe("+market");
     expect(vault.checkVendorsCommand).toBe("+market/vendors");
     expect(vault.checkWorksCommand).toBe("+works");
+  });
+
+  it("Wave SI: computes docked port contraband audit odds and carrier bay vs workshop facility classes", () => {
+    // 1. Docked Port Contraband Audit Chances & Standing-Band Rolls
+    const audit = buildPortContrabandAuditRulesAdvisor({});
+    expect(audit.status).toBe("port_audit_rules_ready");
+    expect(audit.trustedChancePermille).toBe(0);
+    expect(audit.friendlyChancePermille).toBe(125);
+    expect(audit.neutralOrOrgChancePermille).toBe(250);
+    expect(audit.unfriendlyChancePermille).toBe(500);
+    expect(audit.hostileChancePermille).toBe(1000);
+    expect(audit.goodsStayAboardFinedByTonne).toBe(true);
+    expect(audit.rollsOncePerDockingKeyedHash).toBe(true);
+    expect(audit.rules).toHaveLength(3);
+    expect(audit.checkShipCommand).toBe("+ship");
+    expect(audit.checkMarketCommand).toBe("+market");
+    expect(audit.checkChartCommand).toBe("+chart");
+
+    // 2. Carrier Bay vs Workshop Facility Classes & 7 Repair/Refit Job Kinds
+    const bay = buildBayFacilityClassesRulesAdvisor({});
+    expect(bay.status).toBe("bay_facility_classes_ready");
+    expect(bay.carrierBayTimeFactor).toBe(2);
+    expect(bay.totalBayJobKinds).toBe(7);
+    expect(bay.carrierBayEligibleKindsCount).toBe(5);
+    expect(bay.workshopOnlyKindsCount).toBe(2);
+    expect(bay.selectorWordsCount).toBe(6);
+    expect(bay.carrierBayDoublesTimeNotCost).toBe(true);
+    expect(bay.holdFittedPartCostsZeroCatalogFee).toBe(true);
+    expect(bay.rules).toHaveLength(3);
+    expect(bay.checkBayCommand).toBe("+bay ship");
+    expect(bay.checkBayQuoteCommand).toBe("+bay/quote ship");
+    expect(bay.checkWorksCommand).toBe("+works");
   });
 });

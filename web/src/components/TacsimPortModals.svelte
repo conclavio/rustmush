@@ -332,6 +332,8 @@
     buildPublicTrafficAndWalletRulesAdvisor,
     buildPublicDeskAffiliationsAdvisor,
     buildVendorStorefrontVaultRulesAdvisor,
+    buildPortContrabandAuditRulesAdvisor,
+    buildBayFacilityClassesRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3240,6 +3242,12 @@
   );
   const liveVendorStorefrontVaultRules = $derived(
     buildVendorStorefrontVaultRulesAdvisor(app.tacsim.trade),
+  );
+  const livePortContrabandAuditRules = $derived(
+    buildPortContrabandAuditRulesAdvisor(app.tacsim.trade),
+  );
+  const liveBayFacilityClassesRules = $derived(
+    buildBayFacilityClassesRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16415,6 +16423,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveVendorStorefrontVaultRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Docked Port Contraband Audit Odds &amp; Standing-Band Rolls</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortContrabandAuditRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortContrabandAuditRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortContrabandAuditRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="docked port contraband audit odds and standing-band rolls">
+                  <div class="order-card-head">
+                    <strong>Port Audit Odds &amp; Fine Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortContrabandAuditRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortContrabandAuditRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Carrier Bay vs Workshop Facility Classes &amp; 7 Job Kinds</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveBayFacilityClassesRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBayFacilityClassesRules.checkBayQuoteCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBayFacilityClassesRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="carrier bay versus workshop facility classes and seven job kinds">
+                  <div class="order-card-head">
+                    <strong>Bay vs Workshop Scope &amp; Tariff</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveBayFacilityClassesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBayFacilityClassesRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
