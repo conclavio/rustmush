@@ -1347,3 +1347,302 @@ export function healGoodsCatalogFull(doc: JsonValue): GoodsCatalogFullHealResult
     afterReadiness,
   };
 }
+
+export type GoodsPriceTier = "staple" | "industrial" | "specialty" | "luxury_high";
+export type GoodsLimitingAxis = "mass" | "volume" | "balanced";
+
+export interface GoodsDensityEntryMetric {
+  id: string;
+  label: string;
+  family: string;
+  stowage: string;
+  goodClass: string;
+  densityKgPerL: number;
+  crPerTonne: number;
+  crPerM3: number;
+  priceTier: GoodsPriceTier;
+  limitingAxis: GoodsLimitingAxis;
+}
+
+export interface GoodsStowageBenchmarkRow {
+  stowage: string;
+  count: number;
+  medianCrPerTonne: number;
+  medianCrPerM3: number;
+  meanDensityKgPerL: number;
+  highestValueGoodId: string;
+  lowestValueGoodId: string;
+}
+
+export interface GoodsEconomyDensityBenchmark {
+  totalBenchmarkedGoods: number;
+  stapleCount: number;
+  industrialCount: number;
+  specialtyCount: number;
+  luxuryHighCount: number;
+  tiersCoveredCount: number;
+  massLimitedCount: number;
+  volumeLimitedCount: number;
+  balancedAxisCount: number;
+  topCrPerTonneGoodId: string;
+  topCrPerTonne: number;
+  topCrPerM3GoodId: string;
+  topCrPerM3: number;
+  minCrPerTonne: number;
+  medianCrPerTonne: number;
+  priceSpreadRatio: number;
+  diversityScore: number;
+  diversityGrade: GoodsCatalogReadinessGrade;
+  stowageRows: GoodsStowageBenchmarkRow[];
+  entries: GoodsDensityEntryMetric[];
+  summary: string;
+  markdown: string;
+}
+
+function medianIntGoods(sortedAsc: readonly number[]): number {
+  const n = sortedAsc.length;
+  if (n === 0) return 0;
+  const mid = Math.floor(n / 2);
+  if (n % 2 === 1) return sortedAsc[mid]!;
+  return roundAwayFromZero((sortedAsc[mid - 1]! + sortedAsc[mid]!) / 2);
+}
+
+/**
+ * Benchmark commodity price tiers (staple/industrial/specialty/luxury_high),
+ * mass-vs-volume hold limiting balance, per-stowage value densities (cr/t & cr/m3),
+ * and overall economy diversity across a Goods Table document.
+ */
+export function benchmarkGoodsEconomyDensity(
+  doc: JsonValue | null | undefined,
+): GoodsEconomyDensityBenchmark {
+  const root = asRecord(doc);
+  const rawGoods = Array.isArray(root.goods) ? root.goods : [];
+
+  const entries: GoodsDensityEntryMetric[] = [];
+  for (const item of rawGoods) {
+    const g = asRecord(item);
+    const id = typeof g.id === "string" ? g.id.trim() : "";
+    if (!id) continue;
+    const label = typeof g.label === "string" && g.label.trim() ? g.label.trim() : id;
+    const family = typeof g.family === "string" ? g.family.trim() : "";
+    const stowage =
+      typeof g.stowage === "string" && g.stowage.trim() ? g.stowage.trim() : "stow.bulk";
+    const goodClass =
+      typeof g.class === "string" && g.class.trim() ? g.class.trim() : "trade";
+    const measures = asRecord(g.measures);
+    const massKg =
+      typeof measures["si.mass_kg"] === "number" && Number.isFinite(measures["si.mass_kg"])
+        ? measures["si.mass_kg"]
+        : 0;
+    const volL =
+      typeof measures["si.volume_l"] === "number" && Number.isFinite(measures["si.volume_l"])
+        ? measures["si.volume_l"]
+        : 0;
+    const refMajor =
+      typeof g.reference_major === "number" && Number.isFinite(g.reference_major)
+        ? g.reference_major
+        : 0;
+    if (massKg <= 0 || volL <= 0 || refMajor <= 0) continue;
+
+    const densityKgPerL = round2Goods(massKg / volL);
+    const crPerTonne = roundAwayFromZero((refMajor * 1000) / massKg);
+    const crPerM3 = roundAwayFromZero((refMajor * 1000) / volL);
+    const priceTier: GoodsPriceTier =
+      crPerTonne < 100
+        ? "staple"
+        : crPerTonne < 500
+          ? "industrial"
+          : crPerTonne < 2000
+            ? "specialty"
+            : "luxury_high";
+
+    // Dray hold weigh-out vs cube-out threshold: 100,000 kg / 120,000 L = 5/6 kg/L
+    const massProd = massKg * 120000;
+    const volProd = volL * 100000;
+    const limitingAxis: GoodsLimitingAxis =
+      Math.abs(massProd - volProd) < 1e-6
+        ? "balanced"
+        : massProd > volProd
+          ? "mass"
+          : "volume";
+
+    entries.push({
+      id,
+      label,
+      family,
+      stowage,
+      goodClass,
+      densityKgPerL,
+      crPerTonne,
+      crPerM3,
+      priceTier,
+      limitingAxis,
+    });
+  }
+
+  entries.sort((a, b) => b.crPerTonne - a.crPerTonne || compareOrdinal(a.id, b.id));
+
+  let stapleCount = 0;
+  let industrialCount = 0;
+  let specialtyCount = 0;
+  let luxuryHighCount = 0;
+  let massLimitedCount = 0;
+  let volumeLimitedCount = 0;
+  let balancedAxisCount = 0;
+
+  let topCrPerTonneGoodId = "";
+  let topCrPerTonne = 0;
+  let topCrPerM3GoodId = "";
+  let topCrPerM3 = 0;
+  let minCrPerTonne = 0;
+
+  const byStowage = new Map<string, GoodsDensityEntryMetric[]>();
+
+  for (const e of entries) {
+    if (e.priceTier === "staple") stapleCount++;
+    else if (e.priceTier === "industrial") industrialCount++;
+    else if (e.priceTier === "specialty") specialtyCount++;
+    else luxuryHighCount++;
+
+    if (e.limitingAxis === "mass") massLimitedCount++;
+    else if (e.limitingAxis === "volume") volumeLimitedCount++;
+    else balancedAxisCount++;
+
+    if (
+      !topCrPerTonneGoodId ||
+      e.crPerTonne > topCrPerTonne ||
+      (e.crPerTonne === topCrPerTonne && compareOrdinal(e.id, topCrPerTonneGoodId) < 0)
+    ) {
+      topCrPerTonne = e.crPerTonne;
+      topCrPerTonneGoodId = e.id;
+    }
+    if (
+      !topCrPerM3GoodId ||
+      e.crPerM3 > topCrPerM3 ||
+      (e.crPerM3 === topCrPerM3 && compareOrdinal(e.id, topCrPerM3GoodId) < 0)
+    ) {
+      topCrPerM3 = e.crPerM3;
+      topCrPerM3GoodId = e.id;
+    }
+
+    const bucket = byStowage.get(e.stowage) ?? [];
+    bucket.push(e);
+    byStowage.set(e.stowage, bucket);
+  }
+
+  const allCrAsc = entries.map((e) => e.crPerTonne).sort((a, b) => a - b);
+  if (allCrAsc.length > 0) minCrPerTonne = allCrAsc[0]!;
+  const medianCrPerTonne = medianIntGoods(allCrAsc);
+  const priceSpreadRatio =
+    minCrPerTonne > 0 ? round2Goods(topCrPerTonne / minCrPerTonne) : 0;
+
+  const stowageRows: GoodsStowageBenchmarkRow[] = [];
+  const stowKeys = [...byStowage.keys()].sort(compareOrdinal);
+  for (const stow of stowKeys) {
+    const bucket = byStowage.get(stow)!;
+    const crT = bucket.map((b) => b.crPerTonne).sort((a, b) => a - b);
+    const crM = bucket.map((b) => b.crPerM3).sort((a, b) => a - b);
+    let densSum = 0;
+    let hi: GoodsDensityEntryMetric | null = null;
+    let lo: GoodsDensityEntryMetric | null = null;
+    for (const b of bucket) {
+      densSum += b.densityKgPerL;
+      if (
+        !hi ||
+        b.crPerTonne > hi.crPerTonne ||
+        (b.crPerTonne === hi.crPerTonne && compareOrdinal(b.id, hi.id) < 0)
+      ) {
+        hi = b;
+      }
+      if (
+        !lo ||
+        b.crPerTonne < lo.crPerTonne ||
+        (b.crPerTonne === lo.crPerTonne && compareOrdinal(b.id, lo.id) < 0)
+      ) {
+        lo = b;
+      }
+    }
+    stowageRows.push({
+      stowage: stow,
+      count: bucket.length,
+      medianCrPerTonne: medianIntGoods(crT),
+      medianCrPerM3: medianIntGoods(crM),
+      meanDensityKgPerL: round2Goods(densSum / bucket.length),
+      highestValueGoodId: hi?.id ?? "",
+      lowestValueGoodId: lo?.id ?? "",
+    });
+  }
+
+  const tiersCoveredCount =
+    (stapleCount > 0 ? 1 : 0) +
+    (industrialCount > 0 ? 1 : 0) +
+    (specialtyCount > 0 ? 1 : 0) +
+    (luxuryHighCount > 0 ? 1 : 0);
+
+  const totalBenchmarkedGoods = entries.length;
+  let diversityScore = 0;
+  if (totalBenchmarkedGoods > 0) {
+    const tierPts = tiersCoveredCount * 15;
+    const axisPts = (massLimitedCount > 0 ? 10 : 0) + (volumeLimitedCount > 0 ? 10 : 0);
+    const stowPts = Math.min(20, stowageRows.length * 5);
+    diversityScore = Math.max(0, Math.min(100, tierPts + axisPts + stowPts));
+  }
+  const diversityGrade: GoodsCatalogReadinessGrade =
+    diversityScore >= 90
+      ? "A"
+      : diversityScore >= 75
+        ? "B"
+        : diversityScore >= 60
+          ? "C"
+          : diversityScore >= 40
+            ? "D"
+            : "F";
+
+  const summary =
+    totalBenchmarkedGoods === 0
+      ? "No valid priced commodities to benchmark."
+      : `Economy Density ${diversityGrade} (${diversityScore}%): ${totalBenchmarkedGoods} goods · Tiers ${tiersCoveredCount}/4 (${stapleCount} staple / ${industrialCount} ind / ${specialtyCount} spec / ${luxuryHighCount} high) · Axis ${massLimitedCount}M/${volumeLimitedCount}V · Spread ${priceSpreadRatio.toFixed(2)}x`;
+
+  const mdLines: string[] = [
+    "### Goods Economy Value-Density & Stowage Benchmark",
+    "",
+    summary,
+  ];
+  if (stowageRows.length > 0) {
+    mdLines.push(
+      "",
+      "| Stowage | Goods | Med cr/t | Med cr/m3 | Avg kg/L | Top Good |",
+      "| --- | ---: | ---: | ---: | ---: | --- |",
+    );
+    for (const r of stowageRows) {
+      mdLines.push(
+        `| ${r.stowage} | ${r.count} | ${r.medianCrPerTonne} | ${r.medianCrPerM3} | ${r.meanDensityKgPerL.toFixed(2)} | ${r.highestValueGoodId} |`,
+      );
+    }
+  }
+
+  return {
+    totalBenchmarkedGoods,
+    stapleCount,
+    industrialCount,
+    specialtyCount,
+    luxuryHighCount,
+    tiersCoveredCount,
+    massLimitedCount,
+    volumeLimitedCount,
+    balancedAxisCount,
+    topCrPerTonneGoodId,
+    topCrPerTonne,
+    topCrPerM3GoodId,
+    topCrPerM3,
+    minCrPerTonne,
+    medianCrPerTonne,
+    priceSpreadRatio,
+    diversityScore,
+    diversityGrade,
+    stowageRows,
+    entries,
+    summary,
+    markdown: mdLines.join("\n"),
+  };
+}

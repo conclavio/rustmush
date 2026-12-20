@@ -10650,6 +10650,70 @@ namespace TacSim.Tests
                     TacSimCombatDuelModel.BuildUnitCounterPickMatrix(
                         TacSimCombatDuelModel.BuildBenchmarkOpponentModel("dray"), "front"));
             }
+
+            // Goods Economy Price-Tier, Value-Density & Stowage Balance Benchmark (engine #138)
+            {
+                var gedSec = fx["goodsEconomyDensityBenchmark"];
+                void AssertGedReport(JsonNode expGed, TacSimGoodsAuditModel.StudioGoodsEconomyDensityBenchmark actGed)
+                {
+                    Assert.AreEqual(expGed.Int("totalBenchmarkedGoods", -1), actGed.TotalBenchmarkedGoods);
+                    Assert.AreEqual(expGed.Int("stapleCount", -1), actGed.StapleCount);
+                    Assert.AreEqual(expGed.Int("industrialCount", -1), actGed.IndustrialCount);
+                    Assert.AreEqual(expGed.Int("specialtyCount", -1), actGed.SpecialtyCount);
+                    Assert.AreEqual(expGed.Int("luxuryHighCount", -1), actGed.LuxuryHighCount);
+                    Assert.AreEqual(expGed.Int("tiersCoveredCount", -1), actGed.TiersCoveredCount);
+                    Assert.AreEqual(expGed.Int("massLimitedCount", -1), actGed.MassLimitedCount);
+                    Assert.AreEqual(expGed.Int("volumeLimitedCount", -1), actGed.VolumeLimitedCount);
+                    Assert.AreEqual(expGed.Int("balancedAxisCount", -1), actGed.BalancedAxisCount);
+                    Assert.AreEqual(expGed.Str("topCrPerTonneGoodId", ""), actGed.TopCrPerTonneGoodId);
+                    Assert.AreEqual(expGed.Int("topCrPerTonne", -1), actGed.TopCrPerTonne);
+                    Assert.AreEqual(expGed.Str("topCrPerM3GoodId", ""), actGed.TopCrPerM3GoodId);
+                    Assert.AreEqual(expGed.Int("topCrPerM3", -1), actGed.TopCrPerM3);
+                    Assert.AreEqual(expGed.Int("minCrPerTonne", -1), actGed.MinCrPerTonne);
+                    Assert.AreEqual(expGed.Int("medianCrPerTonne", -1), actGed.MedianCrPerTonne);
+                    Assert.AreEqual(expGed.Double("priceSpreadRatio", -1), actGed.PriceSpreadRatio, 1e-6);
+                    Assert.AreEqual(expGed.Int("diversityScore", -1), actGed.DiversityScore);
+                    Assert.AreEqual(expGed.Str("diversityGrade", ""), actGed.DiversityGrade);
+                    Assert.AreEqual(expGed.Str("summary", ""), actGed.Summary);
+                    Assert.AreEqual(expGed.Str("markdown", ""), actGed.Markdown);
+
+                    var expStow = expGed["stowageRows"].AsArray();
+                    Assert.AreEqual(expStow.Count, actGed.StowageRows.Count);
+                    for (int si = 0; si < expStow.Count; si++)
+                    {
+                        var es = expStow[si];
+                        var asr = actGed.StowageRows[si];
+                        Assert.AreEqual(es.Str("stowage", ""), asr.Stowage);
+                        Assert.AreEqual(es.Int("count", -1), asr.Count);
+                        Assert.AreEqual(es.Int("medianCrPerTonne", -1), asr.MedianCrPerTonne);
+                        Assert.AreEqual(es.Int("medianCrPerM3", -1), asr.MedianCrPerM3);
+                        Assert.AreEqual(es.Double("meanDensityKgPerL", -1), asr.MeanDensityKgPerL, 1e-6);
+                        Assert.AreEqual(es.Str("highestValueGoodId", ""), asr.HighestValueGoodId);
+                        Assert.AreEqual(es.Str("lowestValueGoodId", ""), asr.LowestValueGoodId);
+                    }
+
+                    var expEntries = expGed["entries"].AsArray();
+                    Assert.AreEqual(expEntries.Count, actGed.Entries.Count);
+                    for (int ei = 0; ei < expEntries.Count; ei++)
+                    {
+                        var ee = expEntries[ei];
+                        var ae = actGed.Entries[ei];
+                        Assert.AreEqual(ee.Str("id", ""), ae.Id);
+                        Assert.AreEqual(ee.Str("label", ""), ae.Label);
+                        Assert.AreEqual(ee.Str("family", ""), ae.Family);
+                        Assert.AreEqual(ee.Str("stowage", ""), ae.Stowage);
+                        Assert.AreEqual(ee.Str("goodClass", ""), ae.GoodClass);
+                        Assert.AreEqual(ee.Double("densityKgPerL", -1), ae.DensityKgPerL, 1e-6);
+                        Assert.AreEqual(ee.Int("crPerTonne", -1), ae.CrPerTonne);
+                        Assert.AreEqual(ee.Int("crPerM3", -1), ae.CrPerM3);
+                        Assert.AreEqual(ee.Str("priceTier", ""), ae.PriceTier);
+                        Assert.AreEqual(ee.Str("limitingAxis", ""), ae.LimitingAxis);
+                    }
+                }
+
+                AssertGedReport(gedSec["expectedDiverse"], TacSimGoodsAuditModel.BenchmarkEconomyDensity(gedSec["diverseDoc"]));
+                AssertGedReport(gedSec["expectedNarrow"], TacSimGoodsAuditModel.BenchmarkEconomyDensity(gedSec["narrowDoc"]));
+            }
         }
     }
 }

@@ -15579,5 +15579,87 @@
         }
       ]
     }
+  },
+  "goodsEconomyDensityBenchmark": {
+    "diverseDoc": {
+      "version": 10,
+      "goods": [
+        { "id": "water", "label": "Water", "family": "volatiles", "class": "trade", "stowage": "stow.fluid", "measures": { "si.mass_kg": 1000, "si.volume_l": 1000 }, "reference_major": 20 },
+        { "id": "metal_ore", "label": "Metal Ore", "family": "metals", "class": "trade", "stowage": "stow.ore", "measures": { "si.mass_kg": 1000, "si.volume_l": 400 }, "reference_major": 75 },
+        { "id": "ration_packs", "label": "Ration Packs", "family": "provisions", "class": "trade", "stowage": "stow.bulk", "measures": { "si.mass_kg": 1000, "si.volume_l": 2000 }, "reference_major": 320 },
+        { "id": "electronics", "label": "Avionics", "family": "parts", "class": "trade", "stowage": "stow.bulk", "measures": { "si.mass_kg": 1000, "si.volume_l": 1600 }, "reference_major": 960 },
+        { "id": "he3_cells", "label": "Helium-3 Cells", "family": "isotopes", "class": "trade", "stowage": "stow.cryo", "measures": { "si.mass_kg": 500, "si.volume_l": 600 }, "reference_major": 1200 }
+      ]
+    },
+    "narrowDoc": {
+      "version": 10,
+      "goods": [
+        { "id": "iron_ore", "label": "Iron Ore", "family": "metals", "class": "trade", "stowage": "stow.ore", "measures": { "si.mass_kg": 1000, "si.volume_l": 500 }, "reference_major": 50 },
+        { "id": "bad_zero", "label": "Broken", "family": "metals", "class": "trade", "stowage": "stow.ore", "measures": { "si.mass_kg": 0, "si.volume_l": 500 }, "reference_major": 50 }
+      ]
+    },
+    "expectedDiverse": {
+      "totalBenchmarkedGoods": 5,
+      "stapleCount": 2,
+      "industrialCount": 1,
+      "specialtyCount": 1,
+      "luxuryHighCount": 1,
+      "tiersCoveredCount": 4,
+      "massLimitedCount": 2,
+      "volumeLimitedCount": 2,
+      "balancedAxisCount": 1,
+      "topCrPerTonneGoodId": "he3_cells",
+      "topCrPerTonne": 2400,
+      "topCrPerM3GoodId": "he3_cells",
+      "topCrPerM3": 2000,
+      "minCrPerTonne": 20,
+      "medianCrPerTonne": 320,
+      "priceSpreadRatio": 120,
+      "diversityScore": 100,
+      "diversityGrade": "A",
+      "summary": "Economy Density A (100%): 5 goods · Tiers 4/4 (2 staple / 1 ind / 1 spec / 1 high) · Axis 2M/2V · Spread 120.00x",
+      "markdown": "### Goods Economy Value-Density & Stowage Benchmark\n\nEconomy Density A (100%): 5 goods · Tiers 4/4 (2 staple / 1 ind / 1 spec / 1 high) · Axis 2M/2V · Spread 120.00x\n\n| Stowage | Goods | Med cr/t | Med cr/m3 | Avg kg/L | Top Good |\n| --- | ---: | ---: | ---: | ---: | --- |\n| stow.bulk | 2 | 640 | 380 | 0.56 | electronics |\n| stow.cryo | 1 | 2400 | 2000 | 0.83 | he3_cells |\n| stow.fluid | 1 | 20 | 20 | 1.00 | water |\n| stow.ore | 1 | 75 | 188 | 2.50 | metal_ore |",
+      "stowageRows": [
+        { "stowage": "stow.bulk", "count": 2, "medianCrPerTonne": 640, "medianCrPerM3": 380, "meanDensityKgPerL": 0.56, "highestValueGoodId": "electronics", "lowestValueGoodId": "ration_packs" },
+        { "stowage": "stow.cryo", "count": 1, "medianCrPerTonne": 2400, "medianCrPerM3": 2000, "meanDensityKgPerL": 0.83, "highestValueGoodId": "he3_cells", "lowestValueGoodId": "he3_cells" },
+        { "stowage": "stow.fluid", "count": 1, "medianCrPerTonne": 20, "medianCrPerM3": 20, "meanDensityKgPerL": 1, "highestValueGoodId": "water", "lowestValueGoodId": "water" },
+        { "stowage": "stow.ore", "count": 1, "medianCrPerTonne": 75, "medianCrPerM3": 188, "meanDensityKgPerL": 2.5, "highestValueGoodId": "metal_ore", "lowestValueGoodId": "metal_ore" }
+      ],
+      "entries": [
+        { "id": "he3_cells", "label": "Helium-3 Cells", "family": "isotopes", "stowage": "stow.cryo", "goodClass": "trade", "densityKgPerL": 0.83, "crPerTonne": 2400, "crPerM3": 2000, "priceTier": "luxury_high", "limitingAxis": "balanced" },
+        { "id": "electronics", "label": "Avionics", "family": "parts", "stowage": "stow.bulk", "goodClass": "trade", "densityKgPerL": 0.63, "crPerTonne": 960, "crPerM3": 600, "priceTier": "specialty", "limitingAxis": "volume" },
+        { "id": "ration_packs", "label": "Ration Packs", "family": "provisions", "stowage": "stow.bulk", "goodClass": "trade", "densityKgPerL": 0.5, "crPerTonne": 320, "crPerM3": 160, "priceTier": "industrial", "limitingAxis": "volume" },
+        { "id": "metal_ore", "label": "Metal Ore", "family": "metals", "stowage": "stow.ore", "goodClass": "trade", "densityKgPerL": 2.5, "crPerTonne": 75, "crPerM3": 188, "priceTier": "staple", "limitingAxis": "mass" },
+        { "id": "water", "label": "Water", "family": "volatiles", "stowage": "stow.fluid", "goodClass": "trade", "densityKgPerL": 1, "crPerTonne": 20, "crPerM3": 20, "priceTier": "staple", "limitingAxis": "mass" }
+      ]
+    },
+    "expectedNarrow": {
+      "totalBenchmarkedGoods": 1,
+      "stapleCount": 1,
+      "industrialCount": 0,
+      "specialtyCount": 0,
+      "luxuryHighCount": 0,
+      "tiersCoveredCount": 1,
+      "massLimitedCount": 1,
+      "volumeLimitedCount": 0,
+      "balancedAxisCount": 0,
+      "topCrPerTonneGoodId": "iron_ore",
+      "topCrPerTonne": 50,
+      "topCrPerM3GoodId": "iron_ore",
+      "topCrPerM3": 100,
+      "minCrPerTonne": 50,
+      "medianCrPerTonne": 50,
+      "priceSpreadRatio": 1,
+      "diversityScore": 30,
+      "diversityGrade": "F",
+      "summary": "Economy Density F (30%): 1 goods · Tiers 1/4 (1 staple / 0 ind / 0 spec / 0 high) · Axis 1M/0V · Spread 1.00x",
+      "markdown": "### Goods Economy Value-Density & Stowage Benchmark\n\nEconomy Density F (30%): 1 goods · Tiers 1/4 (1 staple / 0 ind / 0 spec / 0 high) · Axis 1M/0V · Spread 1.00x\n\n| Stowage | Goods | Med cr/t | Med cr/m3 | Avg kg/L | Top Good |\n| --- | ---: | ---: | ---: | ---: | --- |\n| stow.ore | 1 | 50 | 100 | 2.00 | iron_ore |",
+      "stowageRows": [
+        { "stowage": "stow.ore", "count": 1, "medianCrPerTonne": 50, "medianCrPerM3": 100, "meanDensityKgPerL": 2, "highestValueGoodId": "iron_ore", "lowestValueGoodId": "iron_ore" }
+      ],
+      "entries": [
+        { "id": "iron_ore", "label": "Iron Ore", "family": "metals", "stowage": "stow.ore", "goodClass": "trade", "densityKgPerL": 2, "crPerTonne": 50, "crPerM3": 100, "priceTier": "staple", "limitingAxis": "mass" }
+      ]
+    }
   }
 }

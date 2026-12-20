@@ -77,6 +77,7 @@
     analyzeGoodsCatalogReadiness,
     analyzeGoodsValueChain,
     auditGoodsCatalog,
+    benchmarkGoodsEconomyDensity,
     healGoodsCatalogFull,
     normalizeGoodsPriceTiers,
     planMixedHoldCargo,
@@ -3430,6 +3431,7 @@
             {@const holdPlan = planMixedHoldCargo(documentJson, cargoPlannerHull)}
             {@const valueChain = analyzeGoodsValueChain(documentJson)}
             {@const goodsReadiness = analyzeGoodsCatalogReadiness(documentJson)}
+            {@const economyDensity = benchmarkGoodsEconomyDensity(documentJson)}
             <div class="calc-box" data-testid="goods-catalog-readiness-bar">
               <div class="calc-head">
                 <strong>
@@ -3450,6 +3452,11 @@
                   </button>
                 {/if}
               </div>
+              {#if economyDensity.totalBenchmarkedGoods > 0}
+                <div class="card-sub" data-testid="goods-economy-density-bar">
+                  {economyDensity.summary} · Top cr/t: {economyDensity.topCrPerTonneGoodId} ({economyDensity.topCrPerTonne}) · Top cr/m3: {economyDensity.topCrPerM3GoodId} ({economyDensity.topCrPerM3})
+                </div>
+              {/if}
             </div>
             <div class="calc-box" data-testid="goods-hold-planner">
               <div class="calc-head">

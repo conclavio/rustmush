@@ -80,6 +80,7 @@ namespace TacSim.UI
         public TacSimGoodsAuditModel.StudioHoldCargoPlanReport LastHoldCargoPlan { get; private set; }
         public TacSimGoodsAuditModel.StudioGoodsValueChainReport LastGoodsValueChain { get; private set; }
         public TacSimGoodsAuditModel.StudioGoodsCatalogReadinessReport LastGoodsCatalogReadiness { get; private set; }
+        public TacSimGoodsAuditModel.StudioGoodsEconomyDensityBenchmark LastGoodsEconomyDensity { get; private set; }
         public string CargoPlannerHullId { get; private set; } = "dray";
         public StudioWorkshopTariffAuditReport LastWorkshopAudit { get; private set; }
         public TacSimWorkshopCabAuditModel.StudioWorkshopTariffReadinessReport LastWorkshopReadiness { get; private set; }
@@ -1484,6 +1485,8 @@ namespace TacSim.UI
             LastHoldCargoPlan = holdPlan;
             var valueChain = TacSimGoodsAuditModel.AnalyzeValueChain(_doc);
             LastGoodsValueChain = valueChain;
+            var densityBench = TacSimGoodsAuditModel.BenchmarkEconomyDensity(_doc);
+            LastGoodsEconomyDensity = densityBench;
             _headerText.text = $"{good.Str("label", _entryId)} ({_entryId})  [{stow}]  [Readiness {goodsReadiness.ReadinessScore}% {goodsReadiness.Grade}]";
             string coLoadLine = holdPlan.BestCoLoad != null
                 ? $"\nCo-Load ({holdPlan.HullId}): {holdPlan.BestCoLoad.DenseUnits}x {holdPlan.BestCoLoad.DenseGoodId} + {holdPlan.BestCoLoad.BulkyUnits}x {holdPlan.BestCoLoad.BulkyGoodId} = {holdPlan.BestCoLoad.TotalValueCr} cr (+{holdPlan.BestCoLoad.ValueLiftPct:0.#}% lift, {holdPlan.BestCoLoad.MassFillPct:0.#}%m/{holdPlan.BestCoLoad.VolumeFillPct:0.#}%v)"
@@ -1492,7 +1495,7 @@ namespace TacSim.UI
             _detailText.text =
                 $"Full Dray cargo value: {calc.DrayMaxUnits * price:0} cr  |  Full Dray-P cargo value: {calc.DrayPMaxUnits * price:0} cr\n" +
                 $"Catalog Economy: {goodsAudit.EconomyScore}% ({goodsAudit.TotalGoods} goods, {goodsAudit.StowageClassCount} stowage classes, Top Dray: {goodsAudit.TopHoldGoodLabel} @ {goodsAudit.TopHoldValueCr} cr)" +
-                coLoadLine + vcLine;
+                coLoadLine + vcLine + "\n" + densityBench.Summary;
             SetActionLabels("Price +10%", "Price -10%", "Mass +100kg", "Mass -100kg");
         }
 
