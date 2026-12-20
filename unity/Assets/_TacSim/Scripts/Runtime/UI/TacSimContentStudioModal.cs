@@ -950,6 +950,37 @@ namespace TacSim.UI
             return TacSimSemanticDiffModel.FormatWorkspaceMigrationMarkdown(rep);
         }
 
+        public TacSimIntegrityAuditModel.StudioLiveWorldDriftSyncPlan LastDriftSyncPlan { get; private set; }
+
+        public TacSimIntegrityAuditModel.StudioLiveWorldDriftSyncPlan RunLiveDriftSyncPlan()
+        {
+            var audit = TacSimIntegrityAuditModel.EvaluateProjectAudit(Catalog, Workspace);
+            LastDriftSyncPlan = TacSimIntegrityAuditModel.PlanLiveWorldDriftSync(audit, Workspace.GetAllFiles());
+            return LastDriftSyncPlan;
+        }
+
+        public TacSimIntegrityAuditModel.StudioLiveWorldDriftReconcileResult TriggerReconcileStagedDrift()
+        {
+            var audit = TacSimIntegrityAuditModel.EvaluateProjectAudit(Catalog, Workspace);
+            var res = TacSimIntegrityAuditModel.ReconcileStagedDriftVersions(audit, Workspace.GetAllFiles());
+            LastDriftSyncPlan = res.AfterPlan;
+            for (int i = 0; i < res.Updates.Count; i++)
+            {
+                var u = res.Updates[i];
+                var existing = Workspace.Get(u.Id);
+                if (existing != null)
+                {
+                    existing.CurrentDoc = u.NextDoc;
+                    existing.SignedDoc = null;
+                    existing.IsChecked = false;
+                    existing.PreserveHistorical = u.PreserveHistorical;
+                }
+            }
+            if (res.ReconciledCount > 0)
+                StatusMessage = $"Reconciled {res.ReconciledCount} drifted staged pack(s) -> {res.AfterPlan.Summary}";
+            return res;
+        }
+
         public List<StudioGlobalSearchHit> SearchCatalog(string query, string kindFilter = "all", int limit = 40)
         {
             return TacSimGlobalSearchModel.SearchCatalog(Catalog, query, kindFilter, limit);

@@ -9341,6 +9341,89 @@ namespace TacSim.Tests
                     Assert.AreEqual(sbcExpChecklist[sbcCi].AsString(""), sbcRep.ReviewerChecklist[sbcCi]);
                 Assert.AreEqual(sbcSec.Str("expectedMarkdown", ""), TacSimSemanticDiffModel.FormatWorkspaceMigrationMarkdown(sbcRep));
             }
+
+            // Live-World Drift Reconciliation Planner & 1-Click Staged Reconciler (engine #118)
+            {
+                var ldrSec = fx["liveWorldDriftReconciliationPlanner"];
+                var ldrAuditRaw = ldrSec["auditReport"];
+                var ldrAudit = new EvaluatedAuditReport
+                {
+                    CatalogLoaded = ldrAuditRaw.Bool("catalogLoaded", true),
+                    CheckedPacks = ldrAuditRaw.Int("checkedPacks", 0),
+                    ErrorCount = ldrAuditRaw.Int("errorCount", 0),
+                    WarningCount = ldrAuditRaw.Int("warningCount", 0),
+                    DriftCount = ldrAuditRaw.Int("driftCount", 0),
+                    ReadinessScore = ldrAuditRaw.Int("readinessScore", 100),
+                    ReleaseReady = ldrAuditRaw.Bool("releaseReady", true),
+                };
+                var ldrDriftArr = ldrAuditRaw["drift"].AsArray();
+                for (int ldrDi = 0; ldrDi < ldrDriftArr.Count; ldrDi++)
+                {
+                    var d = ldrDriftArr[ldrDi];
+                    ldrAudit.Drift.Add(new StudioAuditDrift
+                    {
+                        PackId = d.Str("pack_id", ""),
+                        RepoPath = d.Str("repo_path", ""),
+                        Status = d.Str("status", ""),
+                        ShippedVersion = d.Int("shipped_version", 1),
+                        LiveVersion = d["live_version"] != null && !d["live_version"].IsNull ? (int?)d.Int("live_version", 0) : null,
+                        Detail = d.Str("detail", ""),
+                    });
+                }
+
+                var ldrStaged = new System.Collections.Generic.List<StagedContentFile>();
+                var ldrStArr = ldrSec["stagedFiles"].AsArray();
+                for (int ldrSi = 0; ldrSi < ldrStArr.Count; ldrSi++)
+                {
+                    var sf = ldrStArr[ldrSi];
+                    ldrStaged.Add(new StagedContentFile
+                    {
+                        Id = sf.Str("id", ""),
+                        RepoPath = sf.Str("repoPath", ""),
+                        CurrentDoc = sf["currentDoc"],
+                        PreserveHistorical = sf.Bool("preserveHistorical", false),
+                    });
+                }
+
+                var ldrBExp = ldrSec["expectedBeforePlan"];
+                var ldrBefore = TacSimIntegrityAuditModel.PlanLiveWorldDriftSync(ldrAudit, ldrStaged);
+                Assert.AreEqual(ldrBExp.Int("totalDriftCount", -1), ldrBefore.TotalDriftCount);
+                Assert.AreEqual(ldrBExp.Int("blockerCount", -1), ldrBefore.BlockerCount);
+                Assert.AreEqual(ldrBExp.Int("warningCount", -1), ldrBefore.WarningCount);
+                Assert.AreEqual(ldrBExp.Int("autoFixableCount", -1), ldrBefore.AutoFixableCount);
+                Assert.AreEqual(ldrBExp.Int("retiredConflictCount", -1), ldrBefore.RetiredConflictCount);
+                Assert.AreEqual(ldrBExp.Int("retiredArchiveCount", -1), ldrBefore.RetiredArchiveCount);
+                Assert.AreEqual(ldrBExp.Int("stagedCollisionCount", -1), ldrBefore.StagedCollisionCount);
+                Assert.AreEqual(ldrBExp.Int("liveAheadCount", -1), ldrBefore.LiveAheadCount);
+                Assert.AreEqual(ldrBExp.Int("sourceAheadCount", -1), ldrBefore.SourceAheadCount);
+                Assert.AreEqual(ldrBExp.Int("syncedStagedCount", -1), ldrBefore.SyncedStagedCount);
+                Assert.AreEqual(ldrBExp.Int("syncScore", -1), ldrBefore.SyncScore);
+                Assert.AreEqual(ldrBExp.Str("grade", ""), ldrBefore.Grade);
+                Assert.AreEqual(ldrBExp.Bool("readyForPr", true), ldrBefore.ReadyForPr);
+                Assert.AreEqual(ldrBExp.Str("summary", ""), ldrBefore.Summary);
+
+                var ldrRExp = ldrSec["expectedReconcile1"];
+                var ldrRec1 = TacSimIntegrityAuditModel.ReconcileStagedDriftVersions(ldrAudit, ldrStaged);
+                Assert.AreEqual(ldrRExp.Int("reconciledCount", -1), ldrRec1.ReconciledCount);
+                Assert.AreEqual(ldrRExp["skippedRetiredIds"].AsArray().Count, ldrRec1.SkippedRetiredIds.Count);
+                Assert.AreEqual(ldrRExp["skippedRetiredIds"].AsArray()[0].AsString(""), ldrRec1.SkippedRetiredIds[0]);
+                Assert.AreEqual(ldrRExp["afterPlan"].Int("syncScore", -1), ldrRec1.AfterPlan.SyncScore);
+                Assert.AreEqual(ldrRExp["afterPlan"].Str("grade", ""), ldrRec1.AfterPlan.Grade);
+                Assert.AreEqual(ldrRExp["afterPlan"].Int("stagedCollisionCount", -1), ldrRec1.AfterPlan.StagedCollisionCount);
+                Assert.AreEqual(ldrRExp["afterPlan"].Str("summary", ""), ldrRec1.AfterPlan.Summary);
+
+                var ldrNextStaged = new System.Collections.Generic.List<StagedContentFile>();
+                for (int ldrSi = 0; ldrSi < ldrStaged.Count; ldrSi++)
+                {
+                    var f = ldrStaged[ldrSi];
+                    var upd = ldrRec1.Updates.Find(u => u.Id == f.Id);
+                    ldrNextStaged.Add(upd != null
+                        ? new StagedContentFile { Id = f.Id, RepoPath = f.RepoPath, CurrentDoc = upd.NextDoc, PreserveHistorical = upd.PreserveHistorical }
+                        : f);
+                }
+                var ldrRec2 = TacSimIntegrityAuditModel.ReconcileStagedDriftVersions(ldrAudit, ldrNextStaged);
+                Assert.AreEqual(ldrSec.Int("expectedReconcile2Count", -1), ldrRec2.ReconciledCount);
+            }
         }
     }
 }

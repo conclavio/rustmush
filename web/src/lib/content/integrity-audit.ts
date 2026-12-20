@@ -1,6 +1,7 @@
 // Pure DOM-free Content Integrity Auditor & Live-World vs. Source Drift Engine.
 // Combines the Rust server's whole-project cross-pack audit with live client
 // Workspace staging state and release-readiness scoring.
+import type { JsonValue } from "../proto";
 import type {
   AuditDriftEntry,
   AuditFindingEntry,
@@ -300,4 +301,277 @@ export function formatAuditMarkdownReport(
     lines.push("", "_All audited cross-pack references, station rooms, units, industry recipes, and source digests are clean._");
   }
   return `${lines.join("\n")}\n`;
+}
+
+export type DriftSyncKind =
+  | "retired_conflict"
+  | "staged_version_collision"
+  | "live_ahead_of_source"
+  | "source_ahead_of_live"
+  | "retired_archive"
+  | "synced_staged";
+
+export interface LiveDriftSyncItem {
+  packId: string;
+  repoPath: string;
+  driftKind: DriftSyncKind;
+  severity: "blocker" | "warning" | "info";
+  autoFixable: boolean;
+  shippedVersion: number;
+  liveVersion: number | null;
+  stagedVersion: number | null;
+  recommendedVersion: number | null;
+  actionHint: string;
+}
+
+export interface LiveWorldDriftSyncPlan {
+  totalDriftCount: number;
+  blockerCount: number;
+  warningCount: number;
+  autoFixableCount: number;
+  retiredConflictCount: number;
+  retiredArchiveCount: number;
+  stagedCollisionCount: number;
+  liveAheadCount: number;
+  sourceAheadCount: number;
+  syncedStagedCount: number;
+  syncScore: number;
+  grade: "A" | "B" | "C" | "D" | "F";
+  readyForPr: boolean;
+  items: LiveDriftSyncItem[];
+  summary: string;
+}
+
+export interface DriftVersionUpdate {
+  id: string;
+  repoPath: string;
+  nextDoc: JsonValue;
+  nextVersion: number;
+  preserveHistorical: boolean;
+}
+
+export interface LiveWorldDriftReconcileResult {
+  updates: DriftVersionUpdate[];
+  reconciledCount: number;
+  skippedRetiredIds: string[];
+  actions: string[];
+  beforePlan: LiveWorldDriftSyncPlan;
+  afterPlan: LiveWorldDriftSyncPlan;
+}
+
+function cmpOrdAudit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function readManifestVersion(doc: JsonValue | null): number {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return 0;
+  const man = (doc as Record<string, unknown>).manifest;
+  if (!man || typeof man !== "object" || Array.isArray(man)) return 0;
+  const v = Number((man as Record<string, unknown>).version ?? 0);
+  return Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
+}
+
+function driftGradeFromScore(score: number): "A" | "B" | "C" | "D" | "F" {
+  if (score >= 90) return "A";
+  if (score >= 80) return "B";
+  if (score >= 70) return "C";
+  if (score >= 60) return "D";
+  return "F";
+}
+
+/**
+ * Analyze live-world vs. source drift against currently staged Workspace edits to
+ * detect latch-version collisions, retired-pack edit conflicts, and hot-reload gaps.
+ */
+export function planLiveWorldDriftSync(
+  report: EvaluatedAuditReport,
+  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc" | "preserveHistorical">> = [],
+): LiveWorldDriftSyncPlan {
+  const stagedById = new Map<string, Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc" | "preserveHistorical">>();
+  for (const f of stagedFiles) stagedById.set(f.id, f);
+
+  const items: LiveDriftSyncItem[] = [];
+  let blockerCount = 0;
+  let warningCount = 0;
+  let autoFixableCount = 0;
+  let retiredConflictCount = 0;
+  let retiredArchiveCount = 0;
+  let stagedCollisionCount = 0;
+  let liveAheadCount = 0;
+  let sourceAheadCount = 0;
+  let syncedStagedCount = 0;
+
+  for (const d of report.drift) {
+    const staged = stagedById.get(d.pack_id);
+    const stagedVersion = staged ? readManifestVersion(staged.currentDoc) : null;
+    const isRetired = d.status === "retired";
+
+    let driftKind: DriftSyncKind;
+    let severity: "blocker" | "warning" | "info";
+    let autoFixable = false;
+    let recommendedVersion: number | null = null;
+    let actionHint: string;
+
+    if (isRetired) {
+      if (staged) {
+        driftKind = "retired_conflict";
+        severity = "blocker";
+        retiredConflictCount++;
+        actionHint = `Pack '${d.pack_id}' is retired on live world; clone to a new pack ID before opening a PR.`;
+      } else {
+        driftKind = "retired_archive";
+        severity = "info";
+        retiredArchiveCount++;
+        actionHint = `Retired live pack '${d.pack_id}' is archived and untouched in Workspace.`;
+      }
+    } else {
+      const liveV = d.live_version ?? 0;
+      const ceiling = Math.max(d.shipped_version, liveV);
+      recommendedVersion = ceiling + 1;
+
+      if (staged) {
+        if ((stagedVersion ?? 0) <= ceiling) {
+          driftKind = "staged_version_collision";
+          severity = "blocker";
+          autoFixable = true;
+          stagedCollisionCount++;
+          actionHint = `Bump staged manifest.version of '${d.pack_id}' to v${recommendedVersion} and preserve historical snapshot.`;
+        } else {
+          driftKind = "synced_staged";
+          severity = "info";
+          syncedStagedCount++;
+          actionHint = `Staged '${d.pack_id}' is already bumped to v${stagedVersion} (> live v${liveV}).`;
+        }
+      } else if (liveV > d.shipped_version) {
+        driftKind = "live_ahead_of_source";
+        severity = "warning";
+        liveAheadCount++;
+        actionHint = `Live world v${liveV} is ahead of source v${d.shipped_version}; bump to v${recommendedVersion} before editing.`;
+      } else {
+        driftKind = "source_ahead_of_live";
+        severity = "info";
+        sourceAheadCount++;
+        actionHint = `Source v${d.shipped_version} is ahead of live v${liveV}; ready for reload or latch update.`;
+      }
+    }
+
+    if (severity === "blocker") blockerCount++;
+    else if (severity === "warning") warningCount++;
+    if (autoFixable) autoFixableCount++;
+
+    items.push({
+      packId: d.pack_id,
+      repoPath: d.repo_path || staged?.repoPath || "",
+      driftKind,
+      severity,
+      autoFixable,
+      shippedVersion: d.shipped_version,
+      liveVersion: d.live_version,
+      stagedVersion,
+      recommendedVersion,
+      actionHint,
+    });
+  }
+
+  const sevRank = (s: "blocker" | "warning" | "info"): number =>
+    s === "blocker" ? 0 : s === "warning" ? 1 : 2;
+  items.sort((a, b) => {
+    const sr = sevRank(a.severity) - sevRank(b.severity);
+    if (sr !== 0) return sr;
+    const pc = cmpOrdAudit(a.packId, b.packId);
+    if (pc !== 0) return pc;
+    return cmpOrdAudit(a.driftKind, b.driftKind);
+  });
+
+  const penalty = Math.min(100, blockerCount * 28 + warningCount * 10 + retiredArchiveCount * 2);
+  const syncScore = Math.max(0, 100 - penalty);
+  const grade = driftGradeFromScore(syncScore);
+  const readyForPr = blockerCount === 0;
+  const summary = `Drift Sync Grade ${grade} (${syncScore}%): ${items.length} drifted (${blockerCount} blockers, ${warningCount} warnings, ${autoFixableCount} auto-fixable)`;
+
+  return {
+    totalDriftCount: items.length,
+    blockerCount,
+    warningCount,
+    autoFixableCount,
+    retiredConflictCount,
+    retiredArchiveCount,
+    stagedCollisionCount,
+    liveAheadCount,
+    sourceAheadCount,
+    syncedStagedCount,
+    syncScore,
+    grade,
+    readyForPr,
+    items,
+    summary,
+  };
+}
+
+/**
+ * 1-click strictly idempotent reconciler for staged Workspace drafts colliding with
+ * live-world latched versions: bumps `manifest.version` to `max(shipped, live) + 1`
+ * and flags `preserveHistorical: true`, while safely skipping retired pack conflicts.
+ */
+export function reconcileStagedDriftVersions(
+  report: EvaluatedAuditReport,
+  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc" | "preserveHistorical">>,
+): LiveWorldDriftReconcileResult {
+  const beforePlan = planLiveWorldDriftSync(report, stagedFiles);
+  const stagedById = new Map<string, Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc" | "preserveHistorical">>();
+  for (const f of stagedFiles) stagedById.set(f.id, f);
+
+  const updates: DriftVersionUpdate[] = [];
+  const skippedRetiredIds: string[] = [];
+  const actions: string[] = [];
+  const updatedById = new Map<string, DriftVersionUpdate>();
+
+  for (const item of beforePlan.items) {
+    if (item.driftKind === "retired_conflict") {
+      if (!skippedRetiredIds.includes(item.packId)) skippedRetiredIds.push(item.packId);
+      continue;
+    }
+    if (item.driftKind !== "staged_version_collision" || item.recommendedVersion === null) {
+      continue;
+    }
+    const staged = stagedById.get(item.packId);
+    if (!staged) continue;
+    const cloned = JSON.parse(JSON.stringify(staged.currentDoc)) as Record<string, unknown>;
+    const man =
+      cloned && typeof cloned === "object" && !Array.isArray(cloned) && cloned.manifest && typeof cloned.manifest === "object" && !Array.isArray(cloned.manifest)
+        ? (cloned.manifest as Record<string, unknown>)
+        : {};
+    man.version = item.recommendedVersion;
+    cloned.manifest = man;
+
+    const upd: DriftVersionUpdate = {
+      id: staged.id,
+      repoPath: staged.repoPath,
+      nextDoc: cloned as JsonValue,
+      nextVersion: item.recommendedVersion,
+      preserveHistorical: true,
+    };
+    updates.push(upd);
+    updatedById.set(staged.id, upd);
+    actions.push(
+      `Bumped '${staged.id}' manifest.version to v${item.recommendedVersion} (past live v${item.liveVersion ?? 0}) with historical snapshot preservation.`,
+    );
+  }
+
+  skippedRetiredIds.sort(cmpOrdAudit);
+
+  const virtualFiles = stagedFiles.map((f) => {
+    const u = updatedById.get(f.id);
+    return u ? { ...f, currentDoc: u.nextDoc, preserveHistorical: u.preserveHistorical } : f;
+  });
+  const afterPlan = planLiveWorldDriftSync(report, virtualFiles);
+
+  return {
+    updates,
+    reconciledCount: updates.length,
+    skippedRetiredIds,
+    actions,
+    beforePlan,
+    afterPlan,
+  };
 }

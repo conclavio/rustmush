@@ -8,6 +8,8 @@
     filterAuditDrift,
     filterAuditFindings,
     formatAuditMarkdownReport,
+    planLiveWorldDriftSync,
+    reconcileStagedDriftVersions,
     type AuditPillarFilter,
   } from "$lib/content/integrity-audit";
   import {
@@ -36,6 +38,7 @@
   let copyNotice = $state<string>("");
 
   const report = $derived(evaluateProjectAudit(catalog, stagedFiles));
+  const driftSyncPlan = $derived(planLiveWorldDriftSync(report, stagedFiles));
   const commandCenter = $derived(buildLiveStudioCommandCenter(catalog, stagedFiles));
   const triageScorecard = $derived(commandCenter.scorecard);
   const dashboard = $derived(triageScorecard.dashboard);
@@ -46,6 +49,19 @@
       onApplyWorkspaceFixes(res.updatedDocs, res.summary);
     }
     copyNotice = res.summary;
+  }
+
+  function runReconcileStagedDrift(): void {
+    const res = reconcileStagedDriftVersions(report, stagedFiles);
+    if (res.reconciledCount > 0 && onApplyWorkspaceFixes) {
+      onApplyWorkspaceFixes(
+        res.updates.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
+        `Reconciled ${res.reconciledCount} drifted staged pack(s) (${res.afterPlan.summary}).`,
+      );
+      copyNotice = `Reconciled ${res.reconciledCount} staged drift collision(s) -> ${res.afterPlan.summary}`;
+    } else {
+      copyNotice = res.afterPlan.summary;
+    }
   }
 
   const visibleFindings = $derived(
@@ -264,6 +280,39 @@
           </div>
         {/each}
       </div>
+    </div>
+  {/if}
+
+  {#if driftSyncPlan.totalDriftCount > 0}
+    <div class="audit-section" data-testid="live-drift-sync-planner">
+      <div class="row-meta">
+        <strong>{driftSyncPlan.summary}</strong>
+        {#if driftSyncPlan.autoFixableCount > 0 && onApplyWorkspaceFixes}
+          <button
+            type="button"
+            class="jump-btn"
+            data-testid="reconcile-drift-btn"
+            onclick={runReconcileStagedDrift}
+          >
+            Reconcile Staged Drift ({driftSyncPlan.autoFixableCount})
+          </button>
+        {/if}
+      </div>
+      {#each driftSyncPlan.items.slice(0, 4) as item (item.packId + item.driftKind)}
+        <div class="audit-row" class:is-error={item.severity === "blocker"}>
+          <div class="row-body">
+            <div class="row-meta">
+              <span class="sev-badge" class:err={item.severity === "blocker"}>{item.severity}</span>
+              <span class="cat-badge">{item.driftKind}</span>
+              <code>{item.packId}</code>
+              <span class="audit-sub">{item.actionHint}</span>
+            </div>
+          </div>
+          <button type="button" class="jump-btn" onclick={() => onOpenPack(item.packId)}>
+            Open
+          </button>
+        </div>
+      {/each}
     </div>
   {/if}
 

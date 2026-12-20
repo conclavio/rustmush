@@ -404,5 +404,273 @@ namespace TacSim.UI
             }
             return sb.ToString();
         }
+
+        public sealed class StudioLiveDriftSyncItem
+        {
+            public string PackId = string.Empty;
+            public string RepoPath = string.Empty;
+            public string DriftKind = "source_ahead_of_live";
+            public string Severity = "info";
+            public bool AutoFixable;
+            public int ShippedVersion;
+            public int? LiveVersion;
+            public int? StagedVersion;
+            public int? RecommendedVersion;
+            public string ActionHint = string.Empty;
+        }
+
+        public sealed class StudioLiveWorldDriftSyncPlan
+        {
+            public int TotalDriftCount;
+            public int BlockerCount;
+            public int WarningCount;
+            public int AutoFixableCount;
+            public int RetiredConflictCount;
+            public int RetiredArchiveCount;
+            public int StagedCollisionCount;
+            public int LiveAheadCount;
+            public int SourceAheadCount;
+            public int SyncedStagedCount;
+            public int SyncScore = 100;
+            public string Grade = "A";
+            public bool ReadyForPr = true;
+            public readonly List<StudioLiveDriftSyncItem> Items = new List<StudioLiveDriftSyncItem>();
+            public string Summary = string.Empty;
+        }
+
+        public sealed class StudioDriftVersionUpdate
+        {
+            public string Id = string.Empty;
+            public string RepoPath = string.Empty;
+            public JsonNode NextDoc;
+            public int NextVersion;
+            public bool PreserveHistorical = true;
+        }
+
+        public sealed class StudioLiveWorldDriftReconcileResult
+        {
+            public readonly List<StudioDriftVersionUpdate> Updates = new List<StudioDriftVersionUpdate>();
+            public int ReconciledCount;
+            public readonly List<string> SkippedRetiredIds = new List<string>();
+            public readonly List<string> Actions = new List<string>();
+            public StudioLiveWorldDriftSyncPlan BeforePlan;
+            public StudioLiveWorldDriftSyncPlan AfterPlan;
+        }
+
+        private static int ReadManifestVersion(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject || !doc["manifest"].IsObject) return 0;
+            double v = doc["manifest"].Double("version", 0.0);
+            if (double.IsNaN(v) || double.IsInfinity(v) || v <= 0.0) return 0;
+            return (int)Math.Round(v, MidpointRounding.AwayFromZero);
+        }
+
+        private static string DriftGradeFromScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        public static StudioLiveWorldDriftSyncPlan PlanLiveWorldDriftSync(
+            EvaluatedAuditReport report,
+            IReadOnlyList<StagedContentFile> stagedFiles = null)
+        {
+            var plan = new StudioLiveWorldDriftSyncPlan();
+            if (report == null)
+            {
+                plan.Summary = "Drift Sync Grade A (100%): 0 drifted (0 blockers, 0 warnings, 0 auto-fixable)";
+                return plan;
+            }
+
+            var stagedById = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
+            if (stagedFiles != null)
+            {
+                for (int i = 0; i < stagedFiles.Count; i++)
+                    if (stagedFiles[i] != null && !string.IsNullOrEmpty(stagedFiles[i].Id))
+                        stagedById[stagedFiles[i].Id] = stagedFiles[i];
+            }
+
+            for (int i = 0; i < report.Drift.Count; i++)
+            {
+                var d = report.Drift[i];
+                bool hasStaged = stagedById.TryGetValue(d.PackId, out var staged);
+                int? stagedVersion = hasStaged ? (int?)ReadManifestVersion(staged.CurrentDoc) : null;
+                bool isRetired = string.Equals(d.Status, "retired", StringComparison.Ordinal);
+
+                string driftKind;
+                string severity;
+                bool autoFixable = false;
+                int? recommendedVersion = null;
+                string actionHint;
+
+                if (isRetired)
+                {
+                    if (hasStaged)
+                    {
+                        driftKind = "retired_conflict";
+                        severity = "blocker";
+                        plan.RetiredConflictCount++;
+                        actionHint = $"Pack '{d.PackId}' is retired on live world; clone to a new pack ID before opening a PR.";
+                    }
+                    else
+                    {
+                        driftKind = "retired_archive";
+                        severity = "info";
+                        plan.RetiredArchiveCount++;
+                        actionHint = $"Retired live pack '{d.PackId}' is archived and untouched in Workspace.";
+                    }
+                }
+                else
+                {
+                    int liveV = d.LiveVersion ?? 0;
+                    int ceiling = Math.Max(d.ShippedVersion, liveV);
+                    recommendedVersion = ceiling + 1;
+
+                    if (hasStaged)
+                    {
+                        if ((stagedVersion ?? 0) <= ceiling)
+                        {
+                            driftKind = "staged_version_collision";
+                            severity = "blocker";
+                            autoFixable = true;
+                            plan.StagedCollisionCount++;
+                            actionHint = $"Bump staged manifest.version of '{d.PackId}' to v{recommendedVersion.Value} and preserve historical snapshot.";
+                        }
+                        else
+                        {
+                            driftKind = "synced_staged";
+                            severity = "info";
+                            plan.SyncedStagedCount++;
+                            actionHint = $"Staged '{d.PackId}' is already bumped to v{stagedVersion.Value} (> live v{liveV}).";
+                        }
+                    }
+                    else if (liveV > d.ShippedVersion)
+                    {
+                        driftKind = "live_ahead_of_source";
+                        severity = "warning";
+                        plan.LiveAheadCount++;
+                        actionHint = $"Live world v{liveV} is ahead of source v{d.ShippedVersion}; bump to v{recommendedVersion.Value} before editing.";
+                    }
+                    else
+                    {
+                        driftKind = "source_ahead_of_live";
+                        severity = "info";
+                        plan.SourceAheadCount++;
+                        actionHint = $"Source v{d.ShippedVersion} is ahead of live v{liveV}; ready for reload or latch update.";
+                    }
+                }
+
+                if (severity == "blocker") plan.BlockerCount++;
+                else if (severity == "warning") plan.WarningCount++;
+                if (autoFixable) plan.AutoFixableCount++;
+
+                plan.Items.Add(new StudioLiveDriftSyncItem
+                {
+                    PackId = d.PackId,
+                    RepoPath = !string.IsNullOrEmpty(d.RepoPath) ? d.RepoPath : (hasStaged ? staged.RepoPath : string.Empty),
+                    DriftKind = driftKind,
+                    Severity = severity,
+                    AutoFixable = autoFixable,
+                    ShippedVersion = d.ShippedVersion,
+                    LiveVersion = d.LiveVersion,
+                    StagedVersion = stagedVersion,
+                    RecommendedVersion = recommendedVersion,
+                    ActionHint = actionHint,
+                });
+            }
+
+            int SevRank(string s) => s == "blocker" ? 0 : (s == "warning" ? 1 : 2);
+            plan.Items.Sort((a, b) =>
+            {
+                int sr = SevRank(a.Severity).CompareTo(SevRank(b.Severity));
+                if (sr != 0) return sr;
+                int pc = string.CompareOrdinal(a.PackId, b.PackId);
+                if (pc != 0) return pc;
+                return string.CompareOrdinal(a.DriftKind, b.DriftKind);
+            });
+
+            plan.TotalDriftCount = plan.Items.Count;
+            int penalty = Math.Min(100, plan.BlockerCount * 28 + plan.WarningCount * 10 + plan.RetiredArchiveCount * 2);
+            plan.SyncScore = Math.Max(0, 100 - penalty);
+            plan.Grade = DriftGradeFromScore(plan.SyncScore);
+            plan.ReadyForPr = plan.BlockerCount == 0;
+            plan.Summary = $"Drift Sync Grade {plan.Grade} ({plan.SyncScore}%): {plan.TotalDriftCount} drifted ({plan.BlockerCount} blockers, {plan.WarningCount} warnings, {plan.AutoFixableCount} auto-fixable)";
+            return plan;
+        }
+
+        public static StudioLiveWorldDriftReconcileResult ReconcileStagedDriftVersions(
+            EvaluatedAuditReport report,
+            IReadOnlyList<StagedContentFile> stagedFiles)
+        {
+            var beforePlan = PlanLiveWorldDriftSync(report, stagedFiles);
+            var res = new StudioLiveWorldDriftReconcileResult { BeforePlan = beforePlan };
+            var stagedById = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
+            if (stagedFiles != null)
+            {
+                for (int i = 0; i < stagedFiles.Count; i++)
+                    if (stagedFiles[i] != null && !string.IsNullOrEmpty(stagedFiles[i].Id))
+                        stagedById[stagedFiles[i].Id] = stagedFiles[i];
+            }
+
+            var updatedById = new Dictionary<string, StudioDriftVersionUpdate>(StringComparer.Ordinal);
+            for (int i = 0; i < beforePlan.Items.Count; i++)
+            {
+                var item = beforePlan.Items[i];
+                if (item.DriftKind == "retired_conflict")
+                {
+                    if (!res.SkippedRetiredIds.Contains(item.PackId)) res.SkippedRetiredIds.Add(item.PackId);
+                    continue;
+                }
+                if (item.DriftKind != "staged_version_collision" || !item.RecommendedVersion.HasValue) continue;
+                if (!stagedById.TryGetValue(item.PackId, out var staged) || staged.CurrentDoc == null) continue;
+
+                var cloned = staged.CurrentDoc.Clone();
+                if (!cloned["manifest"].IsObject) cloned["manifest"] = JsonNode.NewObject();
+                cloned["manifest"]["version"] = JsonNode.FromLong(item.RecommendedVersion.Value);
+
+                var upd = new StudioDriftVersionUpdate
+                {
+                    Id = staged.Id,
+                    RepoPath = staged.RepoPath,
+                    NextDoc = cloned,
+                    NextVersion = item.RecommendedVersion.Value,
+                    PreserveHistorical = true,
+                };
+                res.Updates.Add(upd);
+                updatedById[staged.Id] = upd;
+                res.Actions.Add($"Bumped '{staged.Id}' manifest.version to v{item.RecommendedVersion.Value} (past live v{item.LiveVersion ?? 0}) with historical snapshot preservation.");
+            }
+
+            res.SkippedRetiredIds.Sort(StringComparer.Ordinal);
+            res.ReconciledCount = res.Updates.Count;
+
+            var virtualFiles = new List<StagedContentFile>();
+            if (stagedFiles != null)
+            {
+                for (int i = 0; i < stagedFiles.Count; i++)
+                {
+                    var f = stagedFiles[i];
+                    if (f != null && updatedById.TryGetValue(f.Id, out var u))
+                    {
+                        virtualFiles.Add(new StagedContentFile
+                        {
+                            Id = f.Id,
+                            RepoPath = f.RepoPath,
+                            CurrentDoc = u.NextDoc,
+                            PreserveHistorical = u.PreserveHistorical,
+                        });
+                    }
+                    else if (f != null)
+                    {
+                        virtualFiles.Add(f);
+                    }
+                }
+            }
+            res.AfterPlan = PlanLiveWorldDriftSync(report, virtualFiles);
+            return res;
+        }
     }
 }

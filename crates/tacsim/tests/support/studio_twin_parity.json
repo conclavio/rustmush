@@ -10514,5 +10514,300 @@
       "summary": "Grade F (36%): SemVer major | Risk critical | 2 breaking, 2 caution across 2 file(s)"
     },
     "expectedMarkdown": "### Migration Risk & SemVer Assessment\n\n**Summary:** Grade F (36%): SemVer major | Risk critical | 2 breaking, 2 caution across 2 file(s)\n\n| File | SemVer | Entries (+/~/-) | Breaking | Caution |\n| --- | --- | --- | ---: | ---: |\n| `crates/tacsim/content/units/line_tank.json` | major | +1/~1/-1 | 2 | 2 |\n| `crates/tacsim/content/lane/new_corridor.json` | minor | +1/~0/-0 | 0 | 0 |\n\n#### Migration Hazards\n- **[breaking] ENTRY_DELETED** (`crates/tacsim/content/units/line_tank.json` :: `entries.tacsim.unit.obsolete`): Deleted entry 'tacsim.unit.obsolete' from 'crates/tacsim/content/units/line_tank.json'.\n- **[breaking] LATCHED_INPLACE_EDIT** (`crates/tacsim/content/units/line_tank.json` :: `manifest.version`): Latched pack 'tacsim.pack.line_tank' (v2) edited without bumping manifest.version above v2.\n- **[caution] LARGE_NUMERIC_SWING** (`crates/tacsim/content/units/line_tank.json` :: `entries.tacsim.unit.line_tank.def.armor`): Large numeric swing at 'entries.tacsim.unit.line_tank.def.armor' (400 -> 900, +125%).\n- **[caution] REQUIREMENT_REMOVED** (`crates/tacsim/content/units/line_tank.json` :: `manifest.requires.tacsim.pack.cannon_105`): Dropped manifest requirement 'tacsim.pack.cannon_105' from 'crates/tacsim/content/units/line_tank.json'.\n\n#### Reviewer Checklist\n- [ ] Verify digest-signing and schema checks passed for all staged files.\n- [ ] Confirm no quests, ports, stations, or Rust bindings reference deleted entries.\n- [ ] Bump manifest.version above latched version and preserve historical snapshot.\n- [ ] Confirm removed manifest.requires entries are no longer referenced in pack defs.\n- [ ] Sanity-check >=50% numeric balance swings for accidental typos."
+  },
+  "liveWorldDriftReconciliationPlanner": {
+    "auditReport": {
+      "catalogLoaded": true,
+      "checkedPacks": 10,
+      "findings": [],
+      "drift": [
+        {
+          "pack_id": "tacsim.pack.line_tank",
+          "repo_path": "units/line_tank.json",
+          "status": "version_drift",
+          "shipped_version": 2,
+          "live_version": 4,
+          "detail": "Live world latched v4 differs from shipped v2."
+        },
+        {
+          "pack_id": "tacsim.pack.retired_proto",
+          "repo_path": "units/retired_proto.json",
+          "status": "retired",
+          "shipped_version": 1,
+          "live_version": 1,
+          "detail": "Pack is retired on the live world."
+        },
+        {
+          "pack_id": "tacsim.pack.live_ahead",
+          "repo_path": "units/live_ahead.json",
+          "status": "version_drift",
+          "shipped_version": 1,
+          "live_version": 3,
+          "detail": "Live world latched v3 differs from shipped v1."
+        },
+        {
+          "pack_id": "tacsim.pack.source_ahead",
+          "repo_path": "units/source_ahead.json",
+          "status": "version_drift",
+          "shipped_version": 5,
+          "live_version": 3,
+          "detail": "Live world latched v3 differs from shipped v5."
+        },
+        {
+          "pack_id": "tacsim.pack.old_archive",
+          "repo_path": "units/old_archive.json",
+          "status": "retired",
+          "shipped_version": 1,
+          "live_version": 1,
+          "detail": "Pack is retired on the live world."
+        },
+        {
+          "pack_id": "tacsim.pack.already_bumped",
+          "repo_path": "units/already_bumped.json",
+          "status": "version_drift",
+          "shipped_version": 2,
+          "live_version": 3,
+          "detail": "Live world latched v3 differs from shipped v2."
+        }
+      ],
+      "errorCount": 0,
+      "warningCount": 0,
+      "driftCount": 6,
+      "uncheckedStagedCount": 0,
+      "readinessScore": 82,
+      "releaseReady": true
+    },
+    "stagedFiles": [
+      {
+        "id": "tacsim.pack.line_tank",
+        "repoPath": "units/line_tank.json",
+        "currentDoc": {
+          "manifest": {
+            "id": "tacsim.pack.line_tank",
+            "version": 3
+          },
+          "entries": {}
+        },
+        "preserveHistorical": false
+      },
+      {
+        "id": "tacsim.pack.retired_proto",
+        "repoPath": "units/retired_proto.json",
+        "currentDoc": {
+          "manifest": {
+            "id": "tacsim.pack.retired_proto",
+            "version": 2
+          },
+          "entries": {}
+        },
+        "preserveHistorical": false
+      },
+      {
+        "id": "tacsim.pack.already_bumped",
+        "repoPath": "units/already_bumped.json",
+        "currentDoc": {
+          "manifest": {
+            "id": "tacsim.pack.already_bumped",
+            "version": 5
+          },
+          "entries": {}
+        },
+        "preserveHistorical": true
+      }
+    ],
+    "expectedBeforePlan": {
+      "totalDriftCount": 6,
+      "blockerCount": 2,
+      "warningCount": 1,
+      "autoFixableCount": 1,
+      "retiredConflictCount": 1,
+      "retiredArchiveCount": 1,
+      "stagedCollisionCount": 1,
+      "liveAheadCount": 1,
+      "sourceAheadCount": 1,
+      "syncedStagedCount": 1,
+      "syncScore": 32,
+      "grade": "F",
+      "readyForPr": false,
+      "items": [
+        {
+          "packId": "tacsim.pack.line_tank",
+          "repoPath": "units/line_tank.json",
+          "driftKind": "staged_version_collision",
+          "severity": "blocker",
+          "autoFixable": true,
+          "shippedVersion": 2,
+          "liveVersion": 4,
+          "stagedVersion": 3,
+          "recommendedVersion": 5,
+          "actionHint": "Bump staged manifest.version of 'tacsim.pack.line_tank' to v5 and preserve historical snapshot."
+        },
+        {
+          "packId": "tacsim.pack.retired_proto",
+          "repoPath": "units/retired_proto.json",
+          "driftKind": "retired_conflict",
+          "severity": "blocker",
+          "autoFixable": false,
+          "shippedVersion": 1,
+          "liveVersion": 1,
+          "stagedVersion": 2,
+          "recommendedVersion": null,
+          "actionHint": "Pack 'tacsim.pack.retired_proto' is retired on live world; clone to a new pack ID before opening a PR."
+        },
+        {
+          "packId": "tacsim.pack.live_ahead",
+          "repoPath": "units/live_ahead.json",
+          "driftKind": "live_ahead_of_source",
+          "severity": "warning",
+          "autoFixable": false,
+          "shippedVersion": 1,
+          "liveVersion": 3,
+          "stagedVersion": null,
+          "recommendedVersion": 4,
+          "actionHint": "Live world v3 is ahead of source v1; bump to v4 before editing."
+        },
+        {
+          "packId": "tacsim.pack.already_bumped",
+          "repoPath": "units/already_bumped.json",
+          "driftKind": "synced_staged",
+          "severity": "info",
+          "autoFixable": false,
+          "shippedVersion": 2,
+          "liveVersion": 3,
+          "stagedVersion": 5,
+          "recommendedVersion": 4,
+          "actionHint": "Staged 'tacsim.pack.already_bumped' is already bumped to v5 (> live v3)."
+        },
+        {
+          "packId": "tacsim.pack.old_archive",
+          "repoPath": "units/old_archive.json",
+          "driftKind": "retired_archive",
+          "severity": "info",
+          "autoFixable": false,
+          "shippedVersion": 1,
+          "liveVersion": 1,
+          "stagedVersion": null,
+          "recommendedVersion": null,
+          "actionHint": "Retired live pack 'tacsim.pack.old_archive' is archived and untouched in Workspace."
+        },
+        {
+          "packId": "tacsim.pack.source_ahead",
+          "repoPath": "units/source_ahead.json",
+          "driftKind": "source_ahead_of_live",
+          "severity": "info",
+          "autoFixable": false,
+          "shippedVersion": 5,
+          "liveVersion": 3,
+          "stagedVersion": null,
+          "recommendedVersion": 6,
+          "actionHint": "Source v5 is ahead of live v3; ready for reload or latch update."
+        }
+      ],
+      "summary": "Drift Sync Grade F (32%): 6 drifted (2 blockers, 1 warnings, 1 auto-fixable)"
+    },
+    "expectedReconcile1": {
+      "reconciledCount": 1,
+      "skippedRetiredIds": [
+        "tacsim.pack.retired_proto"
+      ],
+      "bumpedVersions": [
+        {
+          "id": "tacsim.pack.line_tank",
+          "nextVersion": 5,
+          "preserveHistorical": true
+        }
+      ],
+      "afterPlan": {
+        "totalDriftCount": 6,
+        "blockerCount": 1,
+        "warningCount": 1,
+        "autoFixableCount": 0,
+        "retiredConflictCount": 1,
+        "retiredArchiveCount": 1,
+        "stagedCollisionCount": 0,
+        "liveAheadCount": 1,
+        "sourceAheadCount": 1,
+        "syncedStagedCount": 2,
+        "syncScore": 60,
+        "grade": "D",
+        "readyForPr": false,
+        "items": [
+          {
+            "packId": "tacsim.pack.retired_proto",
+            "repoPath": "units/retired_proto.json",
+            "driftKind": "retired_conflict",
+            "severity": "blocker",
+            "autoFixable": false,
+            "shippedVersion": 1,
+            "liveVersion": 1,
+            "stagedVersion": 2,
+            "recommendedVersion": null,
+            "actionHint": "Pack 'tacsim.pack.retired_proto' is retired on live world; clone to a new pack ID before opening a PR."
+          },
+          {
+            "packId": "tacsim.pack.live_ahead",
+            "repoPath": "units/live_ahead.json",
+            "driftKind": "live_ahead_of_source",
+            "severity": "warning",
+            "autoFixable": false,
+            "shippedVersion": 1,
+            "liveVersion": 3,
+            "stagedVersion": null,
+            "recommendedVersion": 4,
+            "actionHint": "Live world v3 is ahead of source v1; bump to v4 before editing."
+          },
+          {
+            "packId": "tacsim.pack.already_bumped",
+            "repoPath": "units/already_bumped.json",
+            "driftKind": "synced_staged",
+            "severity": "info",
+            "autoFixable": false,
+            "shippedVersion": 2,
+            "liveVersion": 3,
+            "stagedVersion": 5,
+            "recommendedVersion": 4,
+            "actionHint": "Staged 'tacsim.pack.already_bumped' is already bumped to v5 (> live v3)."
+          },
+          {
+            "packId": "tacsim.pack.line_tank",
+            "repoPath": "units/line_tank.json",
+            "driftKind": "synced_staged",
+            "severity": "info",
+            "autoFixable": false,
+            "shippedVersion": 2,
+            "liveVersion": 4,
+            "stagedVersion": 5,
+            "recommendedVersion": 5,
+            "actionHint": "Staged 'tacsim.pack.line_tank' is already bumped to v5 (> live v4)."
+          },
+          {
+            "packId": "tacsim.pack.old_archive",
+            "repoPath": "units/old_archive.json",
+            "driftKind": "retired_archive",
+            "severity": "info",
+            "autoFixable": false,
+            "shippedVersion": 1,
+            "liveVersion": 1,
+            "stagedVersion": null,
+            "recommendedVersion": null,
+            "actionHint": "Retired live pack 'tacsim.pack.old_archive' is archived and untouched in Workspace."
+          },
+          {
+            "packId": "tacsim.pack.source_ahead",
+            "repoPath": "units/source_ahead.json",
+            "driftKind": "source_ahead_of_live",
+            "severity": "info",
+            "autoFixable": false,
+            "shippedVersion": 5,
+            "liveVersion": 3,
+            "stagedVersion": null,
+            "recommendedVersion": 6,
+            "actionHint": "Source v5 is ahead of live v3; ready for reload or latch update."
+          }
+        ],
+        "summary": "Drift Sync Grade D (60%): 6 drifted (1 blockers, 1 warnings, 0 auto-fixable)"
+      }
+    },
+    "expectedReconcile2Count": 0
   }
 }
