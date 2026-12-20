@@ -1131,6 +1131,25 @@ namespace TacSim.UI
         public TacSimWorkspaceQualityRollupModel.StudioWorkspaceQualityDeltaReport LastWorkspaceQualityDelta { get; private set; }
         public TacSimWorkspaceQualityRollupModel.StudioWorkspaceReleasePipelineResult LastWorkspaceReleasePipeline { get; private set; }
         public TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackAuditReport LastCrossPackAudit { get; private set; }
+        public StudioWorkspaceReleaseDossier LastReleaseDossier { get; private set; }
+
+        public StudioWorkspaceReleaseDossier BuildWorkspaceReleaseDossier(
+            string titleOverride = "",
+            string branchSlugOverride = "")
+        {
+            LastReleaseDossier = TacSimReleaseDossierModel.BuildWorkspaceReleaseDossier(
+                Workspace.GetAllFiles(),
+                Catalog,
+                Catalog != null ? Catalog.Packs : null,
+                null,
+                null,
+                titleOverride,
+                branchSlugOverride);
+            return LastReleaseDossier;
+        }
+
+        public string ExportReleaseDossierMarkdown() => BuildWorkspaceReleaseDossier().ReleaseNotesMarkdown;
+        public string ExportReleaseDossierJson() => BuildWorkspaceReleaseDossier().AuditManifestJson;
 
         public TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackAuditReport AnalyzeWorkspaceCrossPackRefs()
         {

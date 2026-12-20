@@ -8947,6 +8947,81 @@ namespace TacSim.Tests
                 Assert.AreEqual(cfrCodeExp["codeBoundMatches"].AsArray()[0].AsString(""), cfrCode.CodeBoundMatches[0]);
                 Assert.AreEqual(cfrCodeExp.Str("summary", ""), cfrCode.Summary);
             }
+
+            // Unified Content Studio Release Dossier & Offline Patch Bundle Exporter (engine #111)
+            {
+                var urdSec = fx["unifiedReleaseDossierExporter"];
+                Assert.AreEqual(
+                    urdSec.Str("expectedFnvTestHex", ""),
+                    TacSimReleaseDossierModel.ComputeFnv1a32Hex(urdSec.Str("fnvTestInput", "")));
+
+                var urdReadyStaged = new List<StagedContentFile>
+                {
+                    new StagedContentFile
+                    {
+                        Id = "region.vesta_ridge",
+                        RepoPath = "atlas/region.vesta_ridge.json",
+                        BaselinePrettyJson = urdSec["cleanRegionBase"].ToPrettyJson(),
+                        CurrentDoc = urdSec["cleanRegionNext"],
+                        IsChecked = true,
+                        Digest = new string('a', 64),
+                        LatchedVersion = 2,
+                        PreserveHistorical = true,
+                    },
+                };
+                var urdRExp = urdSec["expectedReady"];
+                var urdReady = TacSimReleaseDossierModel.BuildWorkspaceReleaseDossier(
+                    urdReadyStaged,
+                    null,
+                    null,
+                    null,
+                    null,
+                    "feat(atlas): update Vesta High Ridge biome",
+                    "vesta-high-ridge");
+                Assert.AreEqual(urdRExp.Str("schema", ""), urdReady.Schema);
+                Assert.AreEqual(urdRExp.Str("suggestedTitle", ""), urdReady.SuggestedTitle);
+                Assert.AreEqual(urdRExp.Str("suggestedBranchSlug", ""), urdReady.SuggestedBranchSlug);
+                Assert.AreEqual(urdRExp.Str("overallVerdict", ""), urdReady.OverallVerdict);
+                Assert.AreEqual(urdRExp.Int("releaseScore", -1), urdReady.ReleaseScore);
+                Assert.AreEqual(urdRExp.Str("releaseGrade", ""), urdReady.ReleaseGrade);
+                Assert.AreEqual(urdRExp.Int("stagedFilesCount", -1), urdReady.StagedFilesCount);
+                Assert.AreEqual(urdRExp.Int("payloadFilesCount", -1), urdReady.PayloadFilesCount);
+                Assert.AreEqual(urdRExp.Int("historicalSnapshotsCount", -1), urdReady.HistoricalSnapshotsCount);
+                Assert.AreEqual(urdRExp.Int("totalBytes", -1), urdReady.TotalBytes);
+                Assert.AreEqual(urdRExp["blockerReasons"].AsArray().Count, urdReady.BlockerReasons.Count);
+                var urdFilesExp = urdRExp["files"].AsArray();
+                Assert.AreEqual(urdFilesExp.Count, urdReady.Files.Count);
+                for (int urdFi = 0; urdFi < urdFilesExp.Count; urdFi++)
+                {
+                    Assert.AreEqual(urdFilesExp[urdFi].Str("path", ""), urdReady.Files[urdFi].Path);
+                    Assert.AreEqual(urdFilesExp[urdFi].Int("bytes", -1), urdReady.Files[urdFi].Bytes);
+                    Assert.AreEqual(urdFilesExp[urdFi].Str("fnv1a32", ""), urdReady.Files[urdFi].Fnv1a32);
+                    Assert.AreEqual(urdFilesExp[urdFi].Bool("isHistoricalSnapshot", false), urdReady.Files[urdFi].IsHistoricalSnapshot);
+                }
+                Assert.AreEqual(urdRExp.Str("summary", ""), urdReady.Summary);
+                Assert.AreEqual(urdRExp.Str("schema", ""), JsonNode.Parse(urdReady.AuditManifestJson).Str("schema", ""));
+                Assert.That(urdReady.OfflineApplyScript, Does.Contain("fnv1a32Hex"));
+
+                var urdBlockedStaged = new List<StagedContentFile>
+                {
+                    new StagedContentFile
+                    {
+                        Id = "region.broken_shelf",
+                        RepoPath = "atlas/region.broken_shelf.json",
+                        CurrentDoc = urdSec["brokenRegion"],
+                        IsChecked = false,
+                        Digest = string.Empty,
+                    },
+                };
+                var urdBExp = urdSec["expectedBlocked"];
+                var urdBlocked = TacSimReleaseDossierModel.BuildWorkspaceReleaseDossier(urdBlockedStaged, null);
+                Assert.AreEqual(urdBExp.Str("overallVerdict", ""), urdBlocked.OverallVerdict);
+                Assert.AreEqual(urdBExp.Int("releaseScore", -1), urdBlocked.ReleaseScore);
+                Assert.AreEqual(urdBExp.Str("releaseGrade", ""), urdBlocked.ReleaseGrade);
+                Assert.AreEqual(urdBExp["blockerReasons"].AsArray().Count, urdBlocked.BlockerReasons.Count);
+                Assert.AreEqual(urdBExp["blockerReasons"].AsArray()[0].AsString(""), urdBlocked.BlockerReasons[0]);
+                Assert.AreEqual(urdBExp.Str("summary", ""), urdBlocked.Summary);
+            }
         }
     }
 }
