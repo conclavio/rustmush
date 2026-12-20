@@ -1806,6 +1806,15 @@ namespace TacSim.UI
         private Button _matLdgCoreBtn;
         public DetachmentCommandFenceRulesPlan LatestDetachmentCommandFenceRules { get; private set; }
         public MatchLedgerStreamRulesPlan LatestMatchLedgerStreamRules { get; private set; }
+        // Wave TL (PR 147): Surface Rig Mind-Claim Arm & Stale-Open Release + Staff Surface Recovery Fence
+        private Button _mndClmTvBtn;
+        private Button _mndClmMindsBtn;
+        private Button _mndClmChartBtn;
+        private Button _stfRecTvBtn;
+        private Button _stfRecBayBtn;
+        private Button _stfRecSalvageBtn;
+        public RigMindClaimArmRulesPlan LatestRigMindClaimArmRules { get; private set; }
+        public StaffSurfaceRecoveryRulesPlan LatestStaffSurfaceRecoveryRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3754,6 +3763,12 @@ namespace TacSim.UI
                 "mat_ldg_plans" => _matLdgPlansBtn,
                 "mat_ldg_minds" => _matLdgMindsBtn,
                 "mat_ldg_core" => _matLdgCoreBtn,
+                "mnd_clm_tv" => _mndClmTvBtn,
+                "mnd_clm_minds" => _mndClmMindsBtn,
+                "mnd_clm_chart" => _mndClmChartBtn,
+                "stf_rec_tv" => _stfRecTvBtn,
+                "stf_rec_bay" => _stfRecBayBtn,
+                "stf_rec_salvage" => _stfRecSalvageBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6097,6 +6112,14 @@ namespace TacSim.UI
             _matLdgPlansBtn = null;
             _matLdgMindsBtn = null;
             _matLdgCoreBtn = null;
+            LatestRigMindClaimArmRules = null;
+            LatestStaffSurfaceRecoveryRules = null;
+            _mndClmTvBtn = null;
+            _mndClmMindsBtn = null;
+            _mndClmChartBtn = null;
+            _stfRecTvBtn = null;
+            _stfRecBayBtn = null;
+            _stfRecSalvageBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11967,6 +11990,14 @@ namespace TacSim.UI
             _matLdgPlansBtn = null;
             _matLdgMindsBtn = null;
             _matLdgCoreBtn = null;
+            LatestRigMindClaimArmRules = null;
+            LatestStaffSurfaceRecoveryRules = null;
+            _mndClmTvBtn = null;
+            _mndClmMindsBtn = null;
+            _mndClmChartBtn = null;
+            _stfRecTvBtn = null;
+            _stfRecBayBtn = null;
+            _stfRecSalvageBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18153,6 +18184,37 @@ namespace TacSim.UI
                 SetRect(_matLdgMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _matLdgCoreBtn = CreateButton(mlscTk.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mlsCoreCmdTk));
                 SetRect(_matLdgCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TL (PR 147): Surface Rig Mind-Claim Arm & Stale-Open Release + Staff Surface Recovery Fence
+                LatestRigMindClaimArmRules = TacSimEconomyParsers.BuildRigMindClaimArmRulesAdvisor(tradeForIndustry);
+                var clmTl = LatestRigMindClaimArmRules;
+                var clmcTl = CreateCardRow(_industryOrderCardsRoot, "RigMindClaimArmCard", new Color(0.20f, 0.22f, 0.26f, 0.96f), 40f);
+                var clmlTl = CreateText(clmcTl.transform, $"[RIG CLAIM ARM: {clmTl.StatusLabel}] {clmTl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(clmlTl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string clmTvCmdTl = clmTl.CheckTvCommand;
+                string clmMindsCmdTl = clmTl.CheckMindsCommand;
+                string clmChartCmdTl = clmTl.CheckGroundChartCommand;
+                _mndClmTvBtn = CreateButton(clmcTl.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(clmTvCmdTl));
+                SetRect(_mndClmTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndClmMindsBtn = CreateButton(clmcTl.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(clmMindsCmdTl));
+                SetRect(_mndClmMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndClmChartBtn = CreateButton(clmcTl.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(clmChartCmdTl));
+                SetRect(_mndClmChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestStaffSurfaceRecoveryRules = TacSimEconomyParsers.BuildStaffSurfaceRecoveryRulesAdvisor(tradeForIndustry);
+                var recTl = LatestStaffSurfaceRecoveryRules;
+                var reccTl = CreateCardRow(_industryOrderCardsRoot, "StaffSurfaceRecoveryCard", new Color(0.24f, 0.20f, 0.18f, 0.96f), 40f);
+                var reclTl = CreateText(reccTl.transform, $"[SURFACE RECOVERY: {recTl.StatusLabel}] {recTl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(reclTl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string recTvCmdTl = recTl.CheckTvCommand;
+                string recBayCmdTl = recTl.CheckBayCommand;
+                string recSalvCmdTl = recTl.CheckSalvageCommand;
+                _stfRecTvBtn = CreateButton(reccTl.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(recTvCmdTl));
+                SetRect(_stfRecTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _stfRecBayBtn = CreateButton(reccTl.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(recBayCmdTl));
+                SetRect(_stfRecBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _stfRecSalvageBtn = CreateButton(reccTl.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(recSalvCmdTl));
+                SetRect(_stfRecSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

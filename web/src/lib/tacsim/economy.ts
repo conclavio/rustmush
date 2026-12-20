@@ -41122,3 +41122,129 @@ export function buildMatchLedgerStreamRulesAdvisor(
     checkCoreCommand: "+core",
   };
 }
+
+// ── Wave TL (PR 147): Surface Rig Mind-Claim Arm & Stale-Open Release + Staff Surface Recovery Fence ──
+
+export interface RigMindClaimArmRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RigMindClaimArmRulesPlan {
+  oneActPerPrincipalPerFire: boolean;
+  ticketsRamOnlyRebootReOwesFromRecord: boolean;
+  openTicketKeyedByEpochInstantNotRig: boolean;
+  closeTicketKeyedByOpenCommitToken: boolean;
+  releaseStaleRunsAtEveryFireStart: boolean;
+  rules: RigMindClaimArmRuleRow[];
+  status: "rig_mind_claim_arm_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkMindsCommand: string;
+  checkGroundChartCommand: string;
+}
+
+export function buildRigMindClaimArmRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RigMindClaimArmRulesPlan {
+  const rules: RigMindClaimArmRuleRow[] = [
+    {
+      id: "per_claim_epoch_and_token_tickets",
+      label: "Per-Claim Epoch & Commit-Token Tickets — Never Keyed by Rig Alone",
+      valueText: "Open keyed by launch_ic · Close keyed by open CommitToken · landed Close visited once more",
+      detail: "Each rig mind-claim ticket is bound to its exact claim—Opens by epoch launch_ic and Closes by the open CommitToken—with landed Closes acknowledged on one extra visit so a rig's second sortie never resubmits a spent Close or holds a license seat until restart.",
+    },
+    {
+      id: "release_stale_withdraws_abandoned_opens",
+      label: "Start-of-Fire Stale-Open Withdrawal Prevents Operator Mind-Launch Deadlock",
+      valueText: "release_stale runs first every fire · acknowledges landed or withdraws abandoned Open",
+      detail: "Every surface tick fire starts by releasing Open tickets whose rig cursor is no longer Opening at that epoch instant, withdrawing permanently refused or canceled Opens from the host inbox so the operator's next mind launch is never blocked until reboot.",
+    },
+    {
+      id: "ram_only_arm_and_one_act_per_principal",
+      label: "Ephemeral Arm Observed Through Claim Book — One Act per Principal per Fire",
+      valueText: "Zero durable arm state · reboot re-owes from RigRecord.claim · Fire::as_principal",
+      detail: "The claim arm persists nothing on disk (a reboot re-owes every Opening or Closing cursor straight from RigRecord.claim), checks claim-book truth rather than request IDs, and submits at most one transition per operator principal per fire.",
+    },
+  ];
+  return {
+    oneActPerPrincipalPerFire: true,
+    ticketsRamOnlyRebootReOwesFromRecord: true,
+    openTicketKeyedByEpochInstantNotRig: true,
+    closeTicketKeyedByOpenCommitToken: true,
+    releaseStaleRunsAtEveryFireStart: true,
+    rules,
+    status: "rig_mind_claim_arm_rules_ready",
+    statusLabel: "Per-Claim Tickets (launch_ic / CommitToken) · Stale-Open Withdrawal · Ephemeral Arm",
+    advisoryNote:
+      "Surface rig mind claims drive Opening and Closing transitions through ephemeral per-claim tickets keyed by launch_ic and open CommitToken (never by rig alone), one act per operator per fire. Every fire starts with release_stale to withdraw abandoned or refused Opens so future launches never deadlock, and reboots re-owe every pending transition straight from RigRecord.claim.",
+    checkTvCommand: "+tv",
+    checkMindsCommand: "+minds",
+    checkGroundChartCommand: "+chart/ground",
+  };
+}
+
+export interface StaffSurfaceRecoveryRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface StaffSurfaceRecoveryRulesPlan {
+  operationKindsCount: number;
+  maxRecoveriesPerSurfaceFire: number;
+  neverRewritesLeaseOrMintsOre: boolean;
+  forcedHomeTwoStepOrdinalFenced: boolean;
+  secondCarrierRecoveryKeepsLeaseIntact: boolean;
+  rules: StaffSurfaceRecoveryRuleRow[];
+  status: "staff_surface_recovery_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkBayCommand: string;
+  checkSalvageCommand: string;
+}
+
+export function buildStaffSurfaceRecoveryRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): StaffSurfaceRecoveryRulesPlan {
+  const rules: StaffSurfaceRecoveryRuleRow[] = [
+    {
+      id: "three_staff_operations_and_four_per_fire_cap",
+      label: "3 Attributed Recovery Operations & 4-Recovery Cap per Surface Fire",
+      valueText: "close / home / unload · max 4 recoveries per surface fire · separate from player acts",
+      detail: "Staff surface recovery offers three attributed operations—close (cancel work in place), home (return rig to bay keeping hopper), and unload (move hopper to assigned hold)—capped at 4 recoveries per surface tick fire under a separate action namespace.",
+    },
+    {
+      id: "two_step_ordinal_fenced_home_restart_safe",
+      label: "Two-Step Ordinal-Fenced Forced Home & Strict No-Mutation Guarantees",
+      valueText: "Durable intent + ordinal-bound tick completion · never alters leases, deposits, ore, or markers",
+      detail: "A forced home persists its destination intent first and completes on a second ordinal-fenced tick act so a server restart mid-recovery is harmless; recovery never rewrites a lease, refunds a deposit, mints ore, or clears inventory replay markers.",
+    },
+    {
+      id: "second_carrier_recovery_and_one_time_abandonment_notice",
+      label: "Second-Carrier Abandoned-Rig Home & One-Time Owner Abandonment Notice",
+      valueText: "Second carrier bay via into · original lease untouched · owner told exactly once",
+      detail: "Recovering an abandoned rig into a second carrier's bay fences on that recoverer's berth while leaving the original assigned hull and lease untouched, closing the abandoned epoch on arrival and notifying the owner exactly once.",
+    },
+  ];
+  return {
+    operationKindsCount: 3,
+    maxRecoveriesPerSurfaceFire: 4,
+    neverRewritesLeaseOrMintsOre: true,
+    forcedHomeTwoStepOrdinalFenced: true,
+    secondCarrierRecoveryKeepsLeaseIntact: true,
+    rules,
+    status: "staff_surface_recovery_rules_ready",
+    statusLabel: "3 Ops (close/home/unload) · Max 4/Fire · Ordinal-Fenced Home · Zero Lease/Ore Mutation",
+    advisoryNote:
+      "Attributed staff surface recovery supports 3 operations (close, home, unload) capped at 4 visits per surface fire and never rewrites leases, refunds deposits, mints ore, or clears replay markers. Forced homes commit durable ordinal-fenced intent across restarts, and second-carrier recovery keeps the original lease intact while sending one abandonment notice.",
+    checkTvCommand: "+tv",
+    checkBayCommand: "+bay ship",
+    checkSalvageCommand: "+salvage",
+  };
+}
