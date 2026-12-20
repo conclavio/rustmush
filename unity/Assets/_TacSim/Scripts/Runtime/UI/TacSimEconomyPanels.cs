@@ -1284,6 +1284,15 @@ namespace TacSim.UI
         private Button _crewReachChartBtn;
         public CustomsTransitAndSeizedAuctionPlan LatestCustomsSeizedAuction { get; private set; }
         public CrewWagesAndSynodicReachPlan LatestCrewWagesReach { get; private set; }
+        // Wave RF: Player Haul Bond & Hold Custody + Armed Escort Presence & Linkdead Grace
+        private Button _haulRuleMarketBtn;
+        private Button _haulRuleShipBtn;
+        private Button _haulRuleCoopBtn;
+        private Button _escortRuleShipBtn;
+        private Button _escortRuleCrewBtn;
+        private Button _escortRuleChartBtn;
+        public HaulContractBondAndCustodyPlan LatestHaulContractRules { get; private set; }
+        public EscortContractPresenceAndGracePlan LatestEscortContractRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2884,6 +2893,12 @@ namespace TacSim.UI
                 "crew_reach_crew" => _crewReachCrewBtn,
                 "crew_reach_market" => _crewReachMarketBtn,
                 "crew_reach_chart" => _crewReachChartBtn,
+                "haul_rule_market" => _haulRuleMarketBtn,
+                "haul_rule_ship" => _haulRuleShipBtn,
+                "haul_rule_coop" => _haulRuleCoopBtn,
+                "escort_rule_ship" => _escortRuleShipBtn,
+                "escort_rule_crew" => _escortRuleCrewBtn,
+                "escort_rule_chart" => _escortRuleChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4763,6 +4778,14 @@ namespace TacSim.UI
             _crewReachCrewBtn = null;
             _crewReachMarketBtn = null;
             _crewReachChartBtn = null;
+            LatestHaulContractRules = null;
+            LatestEscortContractRules = null;
+            _haulRuleMarketBtn = null;
+            _haulRuleShipBtn = null;
+            _haulRuleCoopBtn = null;
+            _escortRuleShipBtn = null;
+            _escortRuleCrewBtn = null;
+            _escortRuleChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10169,6 +10192,14 @@ namespace TacSim.UI
             _crewReachCrewBtn = null;
             _crewReachMarketBtn = null;
             _crewReachChartBtn = null;
+            LatestHaulContractRules = null;
+            LatestEscortContractRules = null;
+            _haulRuleMarketBtn = null;
+            _haulRuleShipBtn = null;
+            _haulRuleCoopBtn = null;
+            _escortRuleShipBtn = null;
+            _escortRuleCrewBtn = null;
+            _escortRuleChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14557,6 +14588,37 @@ namespace TacSim.UI
                 SetRect(_crewReachMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _crewReachChartBtn = CreateButton(crpcRe.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(crpChartCmdRe));
                 SetRect(_crewReachChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RF: Player Haul Bond & Hold Custody + Armed Escort Presence & Linkdead Grace
+                LatestHaulContractRules = TacSimEconomyParsers.BuildHaulContractBondAndCustodyAdvisor(tradeForIndustry);
+                var hrlRf = LatestHaulContractRules;
+                var hrlcRf = CreateCardRow(_industryOrderCardsRoot, "HaulContractRulesCard", new Color(0.20f, 0.24f, 0.14f, 0.96f), 40f);
+                var hrllRf = CreateText(hrlcRf.transform, $"[HAUL CONTRACTS: {hrlRf.StatusLabel}] {hrlRf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hrllRf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hrlMarketCmdRf = hrlRf.CheckMarketCommand;
+                string hrlShipCmdRf = hrlRf.CheckShipCommand;
+                string hrlCoopCmdRf = hrlRf.CheckCoopCommand;
+                _haulRuleMarketBtn = CreateButton(hrlcRf.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hrlMarketCmdRf));
+                SetRect(_haulRuleMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _haulRuleShipBtn = CreateButton(hrlcRf.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hrlShipCmdRf));
+                SetRect(_haulRuleShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _haulRuleCoopBtn = CreateButton(hrlcRf.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hrlCoopCmdRf));
+                SetRect(_haulRuleCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestEscortContractRules = TacSimEconomyParsers.BuildEscortContractPresenceAndGraceAdvisor(tradeForIndustry);
+                var erlRf = LatestEscortContractRules;
+                var erlcRf = CreateCardRow(_industryOrderCardsRoot, "EscortContractRulesCard", new Color(0.14f, 0.20f, 0.32f, 0.96f), 40f);
+                var erllRf = CreateText(erlcRf.transform, $"[ESCORT RULES: {erlRf.StatusLabel}] {erlRf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(erllRf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string erlShipCmdRf = erlRf.CheckShipCommand;
+                string erlCrewCmdRf = erlRf.CheckCrewCommand;
+                string erlChartCmdRf = erlRf.CheckChartCommand;
+                _escortRuleShipBtn = CreateButton(erlcRf.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(erlShipCmdRf));
+                SetRect(_escortRuleShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _escortRuleCrewBtn = CreateButton(erlcRf.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(erlCrewCmdRf));
+                SetRect(_escortRuleCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _escortRuleChartBtn = CreateButton(erlcRf.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(erlChartCmdRf));
+                SetRect(_escortRuleChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

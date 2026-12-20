@@ -231,8 +231,10 @@ import {
   buildBuyoutAndHullResaleGateAdvisor,
   buildCrewWagesAndSynodicReachAdvisor,
   buildCustomsTransitAndSeizedAuctionAdvisor,
+  buildEscortContractPresenceAndGraceAdvisor,
   buildFacilityUpkeepAndMothballAdvisor,
   buildGeologyLatticeAndClaimRulesAdvisor,
+  buildHaulContractBondAndCustodyAdvisor,
   buildHullScrapAndStripRecoveryAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
   buildSurfaceTowAndSalvageCustodyAdvisor,
@@ -6853,5 +6855,44 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wage.checkCrewCommand).toBe("+sortie/crew");
     expect(wage.checkMarketCommand).toBe("+market");
     expect(wage.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave RF: computes haul contract bond/custody/late-return and armed escort presence/grace rules", () => {
+    // 1. Player Haul Contract Bond, Hold Custody & Late-Return Rules
+    const haul = buildHaulContractBondAndCustodyAdvisor({});
+    expect(haul.status).toBe("haul_rules_ready");
+    expect(haul.bondPermille).toBe(250);
+    expect(haul.acceptWindowIcDays).toBe(28);
+    expect(haul.haulTermIcDays).toBe(28);
+    expect(haul.returnGraceIcDays).toBe(28);
+    expect(haul.maxOpenHaulsPerActor).toBe(16);
+    expect(haul.maxOpenHaulsGlobal).toBe(512);
+    expect(haul.maxLegTries).toBe(8);
+    expect(haul.heldLotCannotBeSoldOrBurned).toBe(true);
+    expect(haul.lateReturnAutomaticAtNextPort).toBe(true);
+    expect(haul.wreckReleasesGoodsIntoWreck).toBe(true);
+    expect(haul.rules).toHaveLength(4);
+    expect(haul.checkMarketCommand).toBe("+market");
+    expect(haul.checkShipCommand).toBe("+ship");
+    expect(haul.checkCoopCommand).toBe("+coop");
+
+    // 2. Armed Escort Presence, Hop & Linkdead Grace Rules
+    const escort = buildEscortContractPresenceAndGraceAdvisor({});
+    expect(escort.status).toBe("escort_rules_ready");
+    expect(escort.acceptWindowIcDays).toBe(28);
+    expect(escort.escortTermIcDays).toBe(28);
+    expect(escort.nearPresencePermille).toBe(900);
+    expect(escort.togetherDepartureIcSecs).toBe(3600);
+    expect(escort.launchGraceWallSecs).toBe(60);
+    expect(escort.linkdeadGraceIcSecs).toBe(7200);
+    expect(escort.decideLeadIcSecs).toBe(86400);
+    expect(escort.maxOpenEscortsPerActor).toBe(16);
+    expect(escort.maxOpenEscortsGlobal).toBe(512);
+    expect(escort.hopDockingCountsNeitherTotal).toBe(true);
+    expect(escort.supportsUnboundHaulEscort).toBe(true);
+    expect(escort.rules).toHaveLength(4);
+    expect(escort.checkShipCommand).toBe("+ship");
+    expect(escort.checkCrewCommand).toBe("+sortie/crew");
+    expect(escort.checkChartCommand).toBe("+chart");
   });
 });

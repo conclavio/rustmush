@@ -306,8 +306,10 @@
     buildBuyoutAndHullResaleGateAdvisor,
     buildCrewWagesAndSynodicReachAdvisor,
     buildCustomsTransitAndSeizedAuctionAdvisor,
+    buildEscortContractPresenceAndGraceAdvisor,
     buildFacilityUpkeepAndMothballAdvisor,
     buildGeologyLatticeAndClaimRulesAdvisor,
+    buildHaulContractBondAndCustodyAdvisor,
     buildHeavyRecoveryFleetAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
     buildSurfaceTowAndSalvageCustodyAdvisor,
@@ -3008,6 +3010,12 @@
   );
   const liveCrewWagesReach = $derived(
     buildCrewWagesAndSynodicReachAdvisor(app.tacsim.trade),
+  );
+  const liveHaulContractRules = $derived(
+    buildHaulContractBondAndCustodyAdvisor(app.tacsim.trade),
+  );
+  const liveEscortContractRules = $derived(
+    buildEscortContractPresenceAndGraceAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14791,6 +14799,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCrewWagesReach.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Player Haul Contract Bond, Hold Custody &amp; Late-Return Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHaulContractRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHaulContractRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHaulContractRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="player haul contract bond hold custody and late-return rules">
+                  <div class="order-card-head">
+                    <strong>Haul Contract Custody &amp; Bond</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHaulContractRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHaulContractRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Armed Escort Presence, Hop &amp; Linkdead Grace Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEscortContractRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEscortContractRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEscortContractRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="armed escort presence hop and linkdead grace rules">
+                  <div class="order-card-head">
+                    <strong>Escort Settlement &amp; Grace Windows</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEscortContractRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEscortContractRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
