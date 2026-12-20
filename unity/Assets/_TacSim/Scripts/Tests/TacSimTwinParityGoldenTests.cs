@@ -5809,6 +5809,75 @@ namespace TacSim.Tests
                 Assert.AreEqual(sewA.Int("autoFixableCountAfter", -1), sewAfter.AutoFixableCount);
                 Assert.AreEqual(sewA.Bool("secondRunChanged", true), TacSimSensorEwMatrixModel.HealPack(sewHeal.Doc).Changed);
             }
+
+            // Unified Ship Flight & Logistics Readiness Scorecard & 5-Stage Healer (engine #86)
+            {
+                var sflSec = fx["shipFlightLogisticsReadinessAndHealer"];
+                var sflDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.frontier_hauler"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.unit.frontier_hauler"": {
+                            ""kind"": ""unit"",
+                            ""def"": {
+                                ""label"": ""Frontier Hauler"",
+                                ""class"": ""hauler"",
+                                ""logistics"": {
+                                    ""dry_mass_t"": 0,
+                                    ""berths"": 0,
+                                    ""occupant_allowance_kg"": 1500,
+                                    ""payload_ceiling_kg"": 90000,
+                                    ""stowage"": {
+                                        ""cargo"": { ""accepts"": [""stow.bulk""], ""limits"": { ""si.mass_kg"": 100000, ""si.volume_l"": 120000 } },
+                                        ""propellant"": { ""accepts"": [""stow.propellant""], ""limits"": { ""si.mass_kg"": 5000 } },
+                                        ""provisions"": { ""accepts"": [""stow.provisions""], ""limits"": { ""si.mass_kg"": 10, ""si.volume_l"": 25 } }
+                                    },
+                                    ""drive"": {
+                                        ""class"": ""coast_hauler"",
+                                        ""law"": { ""flip"": { ""accel_mg"": 1000, ""exhaust_kms"": 26833, ""landing_accel_mg"": 20 } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }");
+
+                var sflB = sflSec["beforeHeal"];
+                var sflBefore = TacSimShipLogisticsRailAuditModel.AnalyzeFlightReadiness(sflDoc, "inner_corridor");
+                Assert.AreEqual(sflB.Bool("hasLogistics", false), sflBefore.HasLogistics);
+                Assert.AreEqual(sflB.Bool("dryMassInvalid", false), sflBefore.DryMassInvalid);
+                Assert.AreEqual(sflB.Bool("cannotLandOnCeres", false), sflBefore.CannotLandOnCeres);
+                Assert.AreEqual(sflB.Bool("missingDriveLaw", true), sflBefore.MissingDriveLaw);
+                Assert.AreEqual(sflB.Int("totalErrors", -1), sflBefore.TotalErrors);
+                Assert.AreEqual(sflB.Int("totalWarnings", -1), sflBefore.TotalWarnings);
+                Assert.AreEqual(sflB.Int("autoFixableCount", -1), sflBefore.AutoFixableCount);
+                Assert.AreEqual(sflB.Int("readinessScore", -1), sflBefore.ReadinessScore);
+                Assert.AreEqual(sflB.Str("grade", ""), sflBefore.Grade);
+                Assert.AreEqual(sflB.Bool("readyForFlight", true), sflBefore.ReadyForFlight);
+
+                var sflA = sflSec["afterHeal"];
+                var sflHeal = TacSimShipLogisticsRailAuditModel.HealFlightLogistics(sflDoc, "inner_corridor");
+                Assert.AreEqual(sflA.Bool("changed", false), sflHeal.Changed);
+                Assert.AreEqual(sflA.Int("repairedDryMass", -1), sflHeal.RepairedDryMass);
+                Assert.AreEqual(sflA.Int("synthesizedDriveLaw", -1), sflHeal.SynthesizedDriveLaw);
+                Assert.AreEqual(sflA.Int("repairedRailFields", -1), sflHeal.RepairedRailFields);
+                Assert.AreEqual(sflA.Int("boostedLandingThrusters", -1), sflHeal.BoostedLandingThrusters);
+                Assert.AreEqual(sflA.Bool("missionResized", false), sflHeal.MissionResized);
+                Assert.AreEqual(sflA.Int("totalActions", -1), sflHeal.TotalActions);
+
+                var sflAfter = TacSimShipLogisticsRailAuditModel.AnalyzeFlightReadiness(sflHeal.Doc, "inner_corridor");
+                Assert.AreEqual(sflA["dryMassTAfter"].AsDouble(-1), sflAfter.Rail.DryMassT, 0.01);
+                Assert.AreEqual(sflA.Int("effectiveLandingMgAfter", -1), sflAfter.Rail.EffectiveLandingMg);
+                Assert.AreEqual(sflA["propellantTankTAfter"].AsDouble(-1), sflAfter.Envelope.PropellantTankT, 0.01);
+                Assert.AreEqual(sflA.Int("provisionsKgAfter", -1), sflAfter.Envelope.ProvisionsKg);
+                Assert.AreEqual(sflA.Long("payloadCeilingKgAfter", -1), sflAfter.Rail.PayloadCeilingKg);
+                Assert.AreEqual(sflA.Int("totalErrorsAfter", -1), sflAfter.TotalErrors);
+                Assert.AreEqual(sflA.Int("totalWarningsAfter", -1), sflAfter.TotalWarnings);
+                Assert.AreEqual(sflA.Int("readinessScoreAfter", -1), sflAfter.ReadinessScore);
+                Assert.AreEqual(sflA.Str("gradeAfter", ""), sflAfter.Grade);
+                Assert.AreEqual(sflA.Bool("readyForFlightAfter", false), sflAfter.ReadyForFlight);
+                Assert.AreEqual(sflA.Int("autoFixableCountAfter", -1), sflAfter.AutoFixableCount);
+                Assert.AreEqual(sflA.Bool("secondRunChanged", true), TacSimShipLogisticsRailAuditModel.HealFlightLogistics(sflHeal.Doc, "inner_corridor").Changed);
+            }
         }
     }
 }

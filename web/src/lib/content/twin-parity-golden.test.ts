@@ -207,9 +207,11 @@ import {
   healShipInteriorFull,
 } from "./ship-interior-audit";
 import {
+  analyzeShipFlightReadiness,
   analyzeShipMissionEnvelope,
   auditShipLogisticsRail,
   autoSizeShipForMission,
+  healShipFlightLogistics,
 } from "./ship-logistics-rail-audit";
 import {
   analyzeSensorEwMatrix,
@@ -6901,6 +6903,75 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sewAfter.readyForRelease).toBe(sewSec.afterHeal.readyForReleaseAfter);
       expect(sewAfter.autoFixableCount).toBe(sewSec.afterHeal.autoFixableCountAfter);
       expect(healSensorEwPack(sewHeal.doc).changed).toBe(sewSec.afterHeal.secondRunChanged);
+    }
+
+    // Unified Ship Flight & Logistics Readiness Scorecard & 5-Stage Healer (engine #86)
+    {
+      const sflSec = FIXTURE.shipFlightLogisticsReadinessAndHealer;
+      const sflDoc: JsonValue = {
+        manifest: { id: "tacsim.pack.frontier_hauler", version: 1, kind: "rules_definition" },
+        entries: {
+          "tacsim.unit.frontier_hauler": {
+            kind: "unit",
+            def: {
+              label: "Frontier Hauler",
+              class: "hauler",
+              logistics: {
+                dry_mass_t: 0,
+                berths: 0,
+                occupant_allowance_kg: 1500,
+                payload_ceiling_kg: 90000,
+                stowage: {
+                  cargo: { accepts: ["stow.bulk"], limits: { "si.mass_kg": 100000, "si.volume_l": 120000 } },
+                  propellant: { accepts: ["stow.propellant"], limits: { "si.mass_kg": 5000 } },
+                  provisions: { accepts: ["stow.provisions"], limits: { "si.mass_kg": 10, "si.volume_l": 25 } },
+                },
+                drive: {
+                  class: "coast_hauler",
+                  law: { flip: { accel_mg: 1000, exhaust_kms: 26833, landing_accel_mg: 20 } },
+                },
+              },
+            },
+          },
+        },
+      };
+
+      const sflBefore = analyzeShipFlightReadiness(sflDoc, "inner_corridor");
+      expect(sflBefore.hasLogistics).toBe(sflSec.beforeHeal.hasLogistics);
+      expect(sflBefore.dryMassInvalid).toBe(sflSec.beforeHeal.dryMassInvalid);
+      expect(sflBefore.cannotLandOnCeres).toBe(sflSec.beforeHeal.cannotLandOnCeres);
+      expect(sflBefore.missingDriveLaw).toBe(sflSec.beforeHeal.missingDriveLaw);
+      expect(sflBefore.totalErrors).toBe(sflSec.beforeHeal.totalErrors);
+      expect(sflBefore.totalWarnings).toBe(sflSec.beforeHeal.totalWarnings);
+      expect(sflBefore.autoFixableCount).toBe(sflSec.beforeHeal.autoFixableCount);
+      expect(sflBefore.readinessScore).toBe(sflSec.beforeHeal.readinessScore);
+      expect(sflBefore.grade).toBe(sflSec.beforeHeal.grade);
+      expect(sflBefore.readyForFlight).toBe(sflSec.beforeHeal.readyForFlight);
+
+      const sflHeal = healShipFlightLogistics(sflDoc, "inner_corridor");
+      expect(sflHeal.changed).toBe(sflSec.afterHeal.changed);
+      expect(sflHeal.repairedDryMass).toBe(sflSec.afterHeal.repairedDryMass);
+      expect(sflHeal.synthesizedDriveLaw).toBe(sflSec.afterHeal.synthesizedDriveLaw);
+      expect(sflHeal.repairedRailFields).toBe(sflSec.afterHeal.repairedRailFields);
+      expect(sflHeal.boostedLandingThrusters).toBe(sflSec.afterHeal.boostedLandingThrusters);
+      expect(sflHeal.missionResized).toBe(sflSec.afterHeal.missionResized);
+      expect(sflHeal.totalActions).toBe(sflSec.afterHeal.totalActions);
+
+      const sflAfter = analyzeShipFlightReadiness(sflHeal.doc, "inner_corridor");
+      expect(sflAfter.rail.dryMassT).toBe(sflSec.afterHeal.dryMassTAfter);
+      expect(sflAfter.rail.effectiveLandingMg).toBe(sflSec.afterHeal.effectiveLandingMgAfter);
+      expect(sflAfter.envelope.propellantTankT).toBe(sflSec.afterHeal.propellantTankTAfter);
+      expect(sflAfter.envelope.provisionsKg).toBe(sflSec.afterHeal.provisionsKgAfter);
+      expect(sflAfter.rail.payloadCeilingKg).toBe(sflSec.afterHeal.payloadCeilingKgAfter);
+      expect(sflAfter.totalErrors).toBe(sflSec.afterHeal.totalErrorsAfter);
+      expect(sflAfter.totalWarnings).toBe(sflSec.afterHeal.totalWarningsAfter);
+      expect(sflAfter.readinessScore).toBe(sflSec.afterHeal.readinessScoreAfter);
+      expect(sflAfter.grade).toBe(sflSec.afterHeal.gradeAfter);
+      expect(sflAfter.readyForFlight).toBe(sflSec.afterHeal.readyForFlightAfter);
+      expect(sflAfter.autoFixableCount).toBe(sflSec.afterHeal.autoFixableCountAfter);
+      expect(healShipFlightLogistics(sflHeal.doc, "inner_corridor").changed).toBe(
+        sflSec.afterHeal.secondRunChanged,
+      );
     }
   });
 });

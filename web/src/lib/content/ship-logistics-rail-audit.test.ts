@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
+  analyzeShipFlightReadiness,
   analyzeShipMissionEnvelope,
   auditShipLogisticsRail,
   autoSizeShipForMission,
+  healShipFlightLogistics,
   repairShipLogisticsRail,
 } from "./ship-logistics-rail-audit";
 
@@ -205,5 +209,62 @@ describe("auditShipLogisticsRail & repairShipLogisticsRail", () => {
     expect(after.meetsTargetMission).toBe(true);
     expect(after.unladenMaxRangeAu).toBeGreaterThan(after.fullLoadMaxRangeAu);
     expect(autoSizeShipForMission(sized.doc, "belt_local").resized).toBe(false);
+  });
+
+  it("scores all 6 shipped ship hulls at 100% Grade A and synthesizes missing flip drives in one click", () => {
+    const shippedShips = [
+      "dray.json",
+      "dray_p.json",
+      "corvette.json",
+      "raider_heavy.json",
+      "halcyon.json",
+      "tycho_lifter.json",
+    ];
+    for (const file of shippedShips) {
+      const p = path.resolve(__dirname, "../../../../crates/tacsim/content/units", file);
+      const doc = JSON.parse(readFileSync(p, "utf-8")) as JsonValue;
+      const rep = analyzeShipFlightReadiness(doc, "inner_corridor");
+      expect(rep.hasLogistics).toBe(true);
+      expect(rep.totalErrors).toBe(0);
+      expect(rep.totalWarnings).toBe(0);
+      expect(rep.readinessScore).toBe(100);
+      expect(rep.grade).toBe("A");
+      expect(rep.readyForFlight).toBe(true);
+      expect(healShipFlightLogistics(doc, "inner_corridor").changed).toBe(false);
+    }
+
+    const noDriveShip: JsonValue = {
+      manifest: { id: "tacsim.pack.driveless", version: 1 },
+      entries: {
+        "tacsim.unit.driveless": {
+          kind: "unit",
+          def: {
+            label: "Driveless Barge",
+            class: "hauler",
+            logistics: {
+              dry_mass_t: 200,
+              berths: 2,
+              occupant_allowance_kg: 100,
+              payload_ceiling_kg: 50000,
+              stowage: {
+                cargo: { accepts: ["stow.bulk"], limits: { "si.mass_kg": 40000 } },
+              },
+            },
+          },
+        },
+      },
+    };
+    const before = analyzeShipFlightReadiness(noDriveShip, "inner_corridor");
+    expect(before.missingDriveLaw).toBe(true);
+    expect(before.readyForFlight).toBe(false);
+
+    const heal = healShipFlightLogistics(noDriveShip, "inner_corridor");
+    expect(heal.changed).toBe(true);
+    expect(heal.synthesizedDriveLaw).toBe(1);
+    expect(heal.missionResized).toBe(true);
+    expect(heal.scoreAfter).toBe(100);
+    expect(heal.gradeAfter).toBe("A");
+    expect(analyzeShipFlightReadiness(heal.doc, "inner_corridor").readyForFlight).toBe(true);
+    expect(healShipFlightLogistics(heal.doc, "inner_corridor").changed).toBe(false);
   });
 });

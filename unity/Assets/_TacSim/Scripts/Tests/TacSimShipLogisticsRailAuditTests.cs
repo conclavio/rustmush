@@ -229,5 +229,64 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void UnitDesignerView_UnifiedFlightReadinessAndFiveStageHealer_WorksEndToEnd()
+        {
+            var broken = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.driveless_view"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.unit.driveless_view"": {
+                        ""kind"": ""unit"",
+                        ""def"": {
+                            ""label"": ""Driveless Barge"",
+                            ""class"": ""hauler"",
+                            ""sections"": [{ ""id"": ""hull"", ""facets"": [{ ""id"": ""front"", ""armor"": 40 }], ""internals"": 80 }],
+                            ""components"": [],
+                            ""logistics"": {
+                                ""dry_mass_t"": 0,
+                                ""berths"": 0,
+                                ""occupant_allowance_kg"": 1500,
+                                ""payload_ceiling_kg"": 30000,
+                                ""stowage"": {
+                                    ""cargo"": { ""accepts"": [""stow.bulk""], ""limits"": { ""si.mass_kg"": 40000 } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }");
+
+            var go = new UnityEngine.GameObject("ShipFlightReadinessTestRoot");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimUnitDesignerView(go.transform, null, (next, _) => committed = next);
+                view.Refresh(broken, null);
+                Assert.IsNotNull(view.LastFlightReadiness);
+                Assert.IsTrue(view.LastFlightReadiness.DryMassInvalid);
+                Assert.IsTrue(view.LastFlightReadiness.MissingDriveLaw);
+                Assert.AreEqual("F", view.LastFlightReadiness.Grade);
+                Assert.That(view.TelemetryText, Does.Contain("Flight Readiness (inner_corridor): Grade F"));
+
+                var heal = view.TriggerHealShipFlightLogistics();
+                Assert.IsTrue(heal.Changed);
+                Assert.AreEqual(1, heal.RepairedDryMass);
+                Assert.AreEqual(1, heal.SynthesizedDriveLaw);
+                Assert.IsTrue(heal.MissionResized);
+                Assert.AreEqual(100, heal.ScoreAfter);
+                Assert.AreEqual("A", heal.GradeAfter);
+                Assert.IsNotNull(committed);
+
+                view.Refresh(committed, null);
+                Assert.IsTrue(view.LastFlightReadiness.ReadyForFlight);
+                Assert.AreEqual(100, view.LastFlightReadiness.ReadinessScore);
+                Assert.IsFalse(view.TriggerHealShipFlightLogistics().Changed);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }

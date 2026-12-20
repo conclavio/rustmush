@@ -59,6 +59,7 @@ namespace TacSim.UI
         public StudioShipLogisticsRailReport LastLogisticsRailAudit { get; private set; }
         public string MissionProfileId { get; private set; } = "inner_corridor";
         public TacSimShipLogisticsRailAuditModel.StudioShipMissionEnvelopeReport LastMissionEnvelope { get; private set; }
+        public TacSimShipLogisticsRailAuditModel.StudioShipFlightReadinessReport LastFlightReadiness { get; private set; }
         public string SelectedSectionId { get; private set; } = string.Empty;
         public bool IsDriveBoostEnabled => _driveBoostBtn != null && _driveBoostBtn.interactable;
         public bool IsAddShipRoomEnabled => _addShipRoomBtn != null && _addShipRoomBtn.interactable;
@@ -343,6 +344,15 @@ namespace TacSim.UI
                     next,
                     $"Auto-sized ship for {resolved}: propellant {res.PreviousPropellantT:0.#}t -> {res.NextPropellantT:0.#}t, provisions {res.PreviousProvisionsKg} -> {res.NextProvisionsKg} kg.");
             }
+            return res;
+        }
+
+        public TacSimShipLogisticsRailAuditModel.StudioShipFlightHealResult TriggerHealShipFlightLogistics(string targetId = "")
+        {
+            string resolved = string.IsNullOrWhiteSpace(targetId) ? MissionProfileId : targetId.Trim();
+            if (_doc == null) return new TacSimShipLogisticsRailAuditModel.StudioShipFlightHealResult { TargetId = resolved };
+            var res = TacSimShipLogisticsRailAuditModel.HealFlightLogistics(_doc, resolved);
+            if (res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
             return res;
         }
 
@@ -644,11 +654,12 @@ namespace TacSim.UI
             LastLoadoutReadiness = TacSimUnitHardpointAuditModel.AnalyzeLoadoutReadiness(_doc);
             LastHardpointAudit = LastLoadoutReadiness.Audit;
             sb.AppendLine($"Hardpoints ({LastLoadoutReadiness.LoadoutReadinessGrade} {LastLoadoutReadiness.LoadoutReadinessScore}% · Readiness {LastHardpointAudit.ReadinessScore}%): Heat {LastHardpointAudit.TotalHeatPerS.ToString("0.#", CultureInfo.InvariantCulture)}/{LastHardpointAudit.HeatDissipationPerS.ToString("0.#", CultureInfo.InvariantCulture)}/s ({LastHardpointAudit.SustainableDutyPct}% duty)  |  EW {LastLoadoutReadiness.EwProtectionTier}  |  Missing Requires: {LastHardpointAudit.MissingRequires.Count}");
-            LastLogisticsRailAudit = TacSimShipLogisticsRailAuditModel.Analyze(_doc);
-            LastMissionEnvelope = TacSimShipLogisticsRailAuditModel.AnalyzeMissionEnvelope(_doc, MissionProfileId);
+            LastFlightReadiness = TacSimShipLogisticsRailAuditModel.AnalyzeFlightReadiness(_doc, MissionProfileId);
+            LastLogisticsRailAudit = LastFlightReadiness.Rail;
+            LastMissionEnvelope = LastFlightReadiness.Envelope;
             if (LastLogisticsRailAudit.HasLogistics)
             {
-                sb.AppendLine($"Payload Rail: {LastLogisticsRailAudit.RailHealthScore}%  |  Floor {LastLogisticsRailAudit.PayloadFloorKg} kg / Ceiling {LastLogisticsRailAudit.PayloadCeilingKg} kg ({LastLogisticsRailAudit.PayloadHeadroomKg:+#;-#;0} kg)  |  Landing: {LastLogisticsRailAudit.ClearedBodyCount}/{LastLogisticsRailAudit.LandingMatrix.Count} bodies @ {LastLogisticsRailAudit.EffectiveLandingMg} mg");
+                sb.AppendLine($"Flight Readiness ({LastFlightReadiness.TargetId}): Grade {LastFlightReadiness.Grade} ({LastFlightReadiness.ReadinessScore}%)  |  Payload Rail: {LastLogisticsRailAudit.RailHealthScore}%  |  Floor {LastLogisticsRailAudit.PayloadFloorKg} kg / Ceiling {LastLogisticsRailAudit.PayloadCeilingKg} kg ({LastLogisticsRailAudit.PayloadHeadroomKg:+#;-#;0} kg)  |  Landing: {LastLogisticsRailAudit.ClearedBodyCount}/{LastLogisticsRailAudit.LandingMatrix.Count} bodies @ {LastLogisticsRailAudit.EffectiveLandingMg} mg");
             }
             if (LastMissionEnvelope != null && LastMissionEnvelope.HasMissionProfile)
             {

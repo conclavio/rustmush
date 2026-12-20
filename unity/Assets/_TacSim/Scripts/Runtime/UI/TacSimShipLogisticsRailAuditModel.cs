@@ -700,5 +700,311 @@ namespace TacSim.UI
             result.ScoreAfter = after.EnduranceScore;
             return cloned;
         }
+
+        // =========================================================================
+        // Unified Ship Flight & Logistics Readiness Scorecard & 5-Stage Healer (PR 204)
+        // =========================================================================
+
+        public sealed class StudioShipFlightReadinessReport
+        {
+            public bool HasLogistics;
+            public string TargetId = "inner_corridor";
+            public StudioShipLogisticsRailReport Rail;
+            public StudioShipMissionEnvelopeReport Envelope;
+            public bool DryMassInvalid;
+            public bool CannotLandOnCeres;
+            public bool ProvisionsUnderCrossing;
+            public bool MissingDriveLaw;
+            public int TotalErrors;
+            public int TotalWarnings;
+            public int AutoFixableCount;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForFlight;
+            public string NextPriorityAction = string.Empty;
+        }
+
+        public sealed class StudioShipFlightHealResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public string TargetId = "inner_corridor";
+            public int RepairedDryMass;
+            public int SynthesizedDriveLaw;
+            public int RepairedRailFields;
+            public int BoostedLandingThrusters;
+            public bool MissionResized;
+            public int TotalActions;
+            public int ScoreBefore;
+            public int ScoreAfter;
+            public string GradeBefore = "F";
+            public string GradeAfter = "F";
+            public string Summary = string.Empty;
+        }
+
+        private static string FlightGradeFromScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        public static StudioShipFlightReadinessReport AnalyzeFlightReadiness(
+            JsonNode doc,
+            string targetId = "inner_corridor")
+        {
+            var profile = ResolveMissionProfile(targetId);
+            var rail = Analyze(doc);
+            var envelope = AnalyzeMissionEnvelope(doc, profile.Id);
+
+            bool hasLogistics = rail.HasLogistics;
+            bool dryMassInvalid = hasLogistics && rail.DryMassT <= 0.0;
+            bool cannotLandOnCeres = rail.HasFlipDrive && rail.EffectiveLandingMg <= 29;
+            bool provisionsUnderCrossing = rail.Findings.Exists(f => f.Code == "PROVISIONS_UNDER_CROSSING");
+            bool missingDriveLaw = hasLogistics && !rail.HasFlipDrive;
+
+            int totalErrors = rail.ErrorCount + (dryMassInvalid ? 1 : 0);
+            int totalWarnings = rail.WarningCount
+                + (missingDriveLaw ? 1 : 0)
+                + (envelope.HasMissionProfile && !envelope.MeetsTargetMission ? 1 : 0);
+            int autoFixableCount = hasLogistics ? (totalErrors + totalWarnings) : 0;
+
+            int readinessScore = 0;
+            if (hasLogistics)
+            {
+                if (!envelope.HasMissionProfile)
+                {
+                    readinessScore = Math.Max(0, Math.Min(100, Math.Min(rail.RailHealthScore, 100 - totalErrors * 18 - totalWarnings * 8)));
+                }
+                else
+                {
+                    int railPart = Math.Max(0, Math.Min(100, 100 - totalErrors * 20 - rail.WarningCount * 8));
+                    int endurancePart = envelope.EnduranceScore;
+                    readinessScore = Math.Max(0, Math.Min(100, (int)Math.Round((railPart * 55 + endurancePart * 45) / 100.0, MidpointRounding.AwayFromZero)));
+                }
+            }
+            string grade = FlightGradeFromScore(readinessScore);
+            bool readyForFlight = hasLogistics && rail.HasFlipDrive && totalErrors == 0 && totalWarnings == 0 && envelope.MeetsTargetMission && readinessScore >= 90;
+
+            string nextAction;
+            if (!hasLogistics)
+                nextAction = "Add a logistics block to configure ship mass, stowage, and flip drive.";
+            else if (dryMassInvalid)
+                nextAction = "Set positive dry_mass_t on ship logistics.";
+            else if (missingDriveLaw)
+                nextAction = "Install a flip drive law (accel_mg, exhaust_kms, landing_accel_mg).";
+            else if (rail.ErrorCount > 0)
+                nextAction = $"Repair {rail.ErrorCount} logistics rail / drive bound error(s).";
+            else if (cannotLandOnCeres)
+                nextAction = "Boost landing_accel_mg above 29 mg (50 mg standard) for Ceres gravity clearance.";
+            else if (envelope.HasMissionProfile && !envelope.MeetsTargetMission)
+                nextAction = $"Expand tankage (+{envelope.PropellantDeficitT:0.#}t) and provisions (+{envelope.ProvisionsDeficitKg} kg) for {envelope.TargetLabel}.";
+            else if (provisionsUnderCrossing)
+                nextAction = "Top up provisions locker to cover the Ceres-Phobos crossing duration.";
+            else
+                nextAction = $"Ship clears payload rail, Ceres landing gravity, and {envelope.TargetLabel} endurance with reserve.";
+
+            return new StudioShipFlightReadinessReport
+            {
+                HasLogistics = hasLogistics,
+                TargetId = profile.Id,
+                Rail = rail,
+                Envelope = envelope,
+                DryMassInvalid = dryMassInvalid,
+                CannotLandOnCeres = cannotLandOnCeres,
+                ProvisionsUnderCrossing = provisionsUnderCrossing,
+                MissingDriveLaw = missingDriveLaw,
+                TotalErrors = totalErrors,
+                TotalWarnings = totalWarnings,
+                AutoFixableCount = autoFixableCount,
+                ReadinessScore = readinessScore,
+                Grade = grade,
+                ReadyForFlight = readyForFlight,
+                NextPriorityAction = nextAction,
+            };
+        }
+
+        public static StudioShipFlightHealResult HealFlightLogistics(
+            JsonNode doc,
+            string targetId = "inner_corridor")
+        {
+            var profile = ResolveMissionProfile(targetId);
+            var before = AnalyzeFlightReadiness(doc, profile.Id);
+            if (!before.HasLogistics || doc == null || !doc.IsObject)
+            {
+                return new StudioShipFlightHealResult
+                {
+                    Doc = doc,
+                    Changed = false,
+                    TargetId = profile.Id,
+                    ScoreBefore = before.ReadinessScore,
+                    ScoreAfter = before.ReadinessScore,
+                    GradeBefore = before.Grade,
+                    GradeAfter = before.Grade,
+                    Summary = "No ship logistics block available to heal.",
+                };
+            }
+
+            var workingDoc = doc.Clone();
+            int repairedDryMass = 0;
+            int synthesizedDriveLaw = 0;
+            int repairedRailFields = 0;
+            int boostedLandingThrusters = 0;
+            bool missionResized = false;
+
+            // Stage 1: Repair non-positive dry_mass_t
+            {
+                var def = FindUnitDef(workingDoc);
+                var log = def != null && def["logistics"].IsObject ? def["logistics"] : null;
+                if (log != null && log.Double("dry_mass_t", 0.0) <= 0.0)
+                {
+                    log["dry_mass_t"] = JsonNode.FromLong(240L);
+                    repairedDryMass = 1;
+                }
+            }
+
+            // Stage 2: Synthesize canonical flip drive law if missing
+            {
+                var def = FindUnitDef(workingDoc);
+                var log = def != null && def["logistics"].IsObject ? def["logistics"] : null;
+                if (log != null)
+                {
+                    bool hasFlip = log["drive"].IsObject && log["drive"]["law"].IsObject && log["drive"]["law"]["flip"].IsObject;
+                    if (!hasFlip)
+                    {
+                        if (!log["drive"].IsObject) log["drive"] = JsonNode.NewObject();
+                        var drive = log["drive"];
+                        if (string.IsNullOrWhiteSpace(drive.Str("class", string.Empty)))
+                            drive["class"] = JsonNode.FromString("coast_hauler");
+                        if (!drive["law"].IsObject) drive["law"] = JsonNode.NewObject();
+                        var flip = JsonNode.NewObject();
+                        flip["accel_mg"] = JsonNode.FromLong(1000L);
+                        flip["exhaust_kms"] = JsonNode.FromLong(26833L);
+                        flip["landing_accel_mg"] = JsonNode.FromLong(50L);
+                        drive["law"]["flip"] = flip;
+                        synthesizedDriveLaw = 1;
+                    }
+                }
+            }
+
+            // Stage 3: Run Repair
+            {
+                var repaired = Repair(workingDoc, out int fixedCount);
+                if (fixedCount > 0)
+                {
+                    workingDoc = repaired;
+                    repairedRailFields = fixedCount;
+                }
+            }
+
+            // Stage 4: Boost landing_accel_mg above Ceres gravity (> 29 mg -> 50 mg)
+            {
+                var railMid = Analyze(workingDoc);
+                if (railMid.HasFlipDrive && railMid.EffectiveLandingMg <= 29)
+                {
+                    var def = FindUnitDef(workingDoc);
+                    var log = def != null && def["logistics"].IsObject ? def["logistics"] : null;
+                    if (log != null && log["drive"].IsObject && log["drive"]["law"].IsObject && log["drive"]["law"]["flip"].IsObject)
+                    {
+                        log["drive"]["law"]["flip"]["landing_accel_mg"] = JsonNode.FromLong(50L);
+                        boostedLandingThrusters = 1;
+                    }
+                }
+            }
+
+            // Stage 5: Auto-size tankage & provisions for target mission + ensure Ceres-Phobos crossing provisions + sync ceiling
+            {
+                var sizedDoc = AutoSizeForMission(workingDoc, out var sized, profile.Id);
+                if (sized.Resized)
+                {
+                    workingDoc = sizedDoc;
+                    missionResized = true;
+                }
+                var postRail = Analyze(workingDoc);
+                StudioCorridorCrossingEstimate ceresPhobos = null;
+                for (int i = 0; i < postRail.Crossings.Count; i++)
+                    if (postRail.Crossings[i].LegId == "ceres_phobos") { ceresPhobos = postRail.Crossings[i]; break; }
+                if (ceresPhobos != null && postRail.Findings.Exists(f => f.Code == "PROVISIONS_UNDER_CROSSING"))
+                {
+                    var def = FindUnitDef(workingDoc);
+                    var log = def != null && def["logistics"].IsObject ? def["logistics"] : null;
+                    if (log != null)
+                    {
+                        if (!log["stowage"].IsObject) log["stowage"] = JsonNode.NewObject();
+                        var stowObj = log["stowage"].AsObject();
+                        string provKey = null;
+                        foreach (var kv in stowObj)
+                        {
+                            if (kv.Key == "provisions" || BayAcceptsAny(kv.Value, "stow.provisions"))
+                            {
+                                provKey = kv.Key;
+                                break;
+                            }
+                        }
+                        if (provKey == null)
+                        {
+                            provKey = "provisions";
+                            var bayNew = JsonNode.NewObject();
+                            bayNew["accepts"] = JsonNode.FromString("stow.provisions");
+                            var limNew = JsonNode.NewObject();
+                            limNew["si.mass_kg"] = JsonNode.FromLong(0L);
+                            limNew["si.volume_l"] = JsonNode.FromLong(0L);
+                            bayNew["limits"] = limNew;
+                            stowObj[provKey] = bayNew;
+                        }
+                        var bay = stowObj[provKey];
+                        if (!bay["limits"].IsObject) bay["limits"] = JsonNode.NewObject();
+                        var lim = bay["limits"].AsObject();
+                        int berths = Math.Max(1, log.Int("berths", 1));
+                        long reqCrossingKg = Math.Max(100L, (long)Math.Ceiling((ceresPhobos.DurationDays * berths * ProvisionsKgPerCrewDay) / 100.0) * 100L);
+                        long curMassKg = Math.Max(0L, bay["limits"].Long("si.mass_kg", 0L));
+                        if (curMassKg < reqCrossingKg)
+                        {
+                            lim["si.mass_kg"] = JsonNode.FromLong(reqCrossingKg);
+                            long minVol = (long)Math.Round(reqCrossingKg * 2.5, MidpointRounding.AwayFromZero);
+                            if (bay["limits"].Long("si.volume_l", 0L) < minVol)
+                                lim["si.volume_l"] = JsonNode.FromLong(minVol);
+                            long stowageTotal = 0L;
+                            foreach (var kv in stowObj)
+                                if (kv.Value.IsObject && kv.Value["limits"].IsObject)
+                                    stowageTotal += Math.Max(0L, kv.Value["limits"].Long("si.mass_kg", 0L));
+                            int occKg = Math.Max(1, log.Int("occupant_allowance_kg", 100));
+                            long floorKg = stowageTotal + (long)berths * occKg;
+                            if (log.Long("payload_ceiling_kg", 0L) < floorKg)
+                                log["payload_ceiling_kg"] = JsonNode.FromLong(((floorKg + 999L) / 1000L) * 1000L);
+                            missionResized = true;
+                        }
+                    }
+                }
+            }
+
+            int totalActions = repairedDryMass + synthesizedDriveLaw + repairedRailFields + boostedLandingThrusters + (missionResized ? 1 : 0);
+            bool changed = totalActions > 0;
+            var outDoc = changed ? workingDoc : doc;
+            var after = AnalyzeFlightReadiness(outDoc, profile.Id);
+            string summary = changed
+                ? $"Healed ship flight logistics for {profile.Id} ({totalActions} action(s): {repairedDryMass} dry-mass, {synthesizedDriveLaw} drive-law, {repairedRailFields} rail field(s), {boostedLandingThrusters} Ceres thruster boost, {(missionResized ? 1 : 0)} mission resize; {before.ReadinessScore}% {before.Grade} -> {after.ReadinessScore}% {after.Grade})."
+                : $"Ship flight logistics already clear for {profile.Id} ({after.ReadinessScore}% Grade {after.Grade}).";
+
+            return new StudioShipFlightHealResult
+            {
+                Doc = outDoc,
+                Changed = changed,
+                TargetId = profile.Id,
+                RepairedDryMass = repairedDryMass,
+                SynthesizedDriveLaw = synthesizedDriveLaw,
+                RepairedRailFields = repairedRailFields,
+                BoostedLandingThrusters = boostedLandingThrusters,
+                MissionResized = missionResized,
+                TotalActions = totalActions,
+                ScoreBefore = before.ReadinessScore,
+                ScoreAfter = after.ReadinessScore,
+                GradeBefore = before.Grade,
+                GradeAfter = after.Grade,
+                Summary = summary,
+            };
+        }
     }
 }
