@@ -4203,5 +4203,66 @@
       "readyForReleaseAfter": true,
       "secondRunHealed": false
     }
+  },
+  "unitShipReleaseGateAndFullHealer": {
+    "shipBefore": {
+      "isShip": true,
+      "hasInterior": true,
+      "hasLogistics": true,
+      "loadoutScore": 30,
+      "survivabilityScore": 68,
+      "interiorScore": 54,
+      "flightScore": 21,
+      "errorCount": 3,
+      "warningCount": 4,
+      "autoFixableCount": 7,
+      "readinessScore": 43,
+      "grade": "D",
+      "readyForRelease": false
+    },
+    "shipAfter": {
+      "healed": true,
+      "loadoutFixes": 6,
+      "survivabilityFixes": 6,
+      "flightFixes": 5,
+      "interiorFixes": 4,
+      "totalActions": 21,
+      "loadoutScoreAfter": 100,
+      "survivabilityScoreAfter": 100,
+      "interiorScoreAfter": 100,
+      "flightScoreAfter": 100,
+      "errorCountAfter": 0,
+      "warningCountAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunHealed": false
+    },
+    "tankBefore": {
+      "isShip": false,
+      "hasInterior": false,
+      "hasLogistics": false,
+      "loadoutScore": 18,
+      "survivabilityScore": 68,
+      "errorCount": 1,
+      "warningCount": 2,
+      "autoFixableCount": 3,
+      "readinessScore": 43,
+      "grade": "D",
+      "readyForRelease": false
+    },
+    "tankAfter": {
+      "healed": true,
+      "loadoutFixes": 8,
+      "survivabilityFixes": 6,
+      "flightFixes": 0,
+      "interiorFixes": 0,
+      "totalActions": 14,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunHealed": false
+    }
   }
 }

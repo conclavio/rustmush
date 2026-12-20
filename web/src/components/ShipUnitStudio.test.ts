@@ -588,4 +588,61 @@ describe("ShipUnitStudio component", () => {
     expect(getByTestId("ship-flight-readiness-bar").textContent).toContain("Flight Readiness Grade A (100%)");
     expect(queryByTestId("ship-heal-flight-btn")).toBeNull();
   });
+
+  it("renders unified Unit Release Gate pill/drawer and heals loadout, survivability, and flight in one click", async () => {
+    const brokenTank: JsonValue = {
+      manifest: { id: "tacsim.pack.broken_tank", version: 1, requires: [] },
+      entries: {
+        "tacsim.unit.broken_tank": {
+          kind: "unit",
+          def: {
+            label: "Broken Line Tank",
+            class: "armour",
+            sections: [
+              {
+                id: "hull",
+                internals: 200,
+                facets: [
+                  { id: "front", armor: 400 },
+                  { id: "left", armor: 250 },
+                  { id: "right", armor: 250 },
+                  { id: "rear", armor: 150 },
+                  { id: "top", armor: 100 },
+                ],
+                consequences: [],
+              },
+            ],
+            components: [
+              { id: "gun", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.laser_mk1" } },
+              { id: "gun", section: "missing_turret", role: { kind: "weapon", weapon: "tacsim.weapon.laser_mk1" } },
+            ],
+            silhouettes: [
+              { band: "front", width_cm: 350, height_cm: 240, weights: [{ section: "hull", facet: "front", weight: 50 }] },
+            ],
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    const onStatus = vi.fn();
+    const { getByTestId, queryByTestId, rerender } = render(ShipUnitStudio, {
+      props: { documentJson: brokenTank, onChange, onStatus },
+    });
+
+    const pill = getByTestId("unit-release-gate-pill");
+    expect(pill.textContent).toContain("Release Gate");
+    await fireEvent.click(pill);
+    const drawer = getByTestId("unit-release-gate-drawer");
+    expect(drawer.textContent).toContain("Unit Release Gate:");
+    expect(drawer.textContent).toContain("Blocked");
+
+    await fireEvent.click(getByTestId("unit-heal-full-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Healed unit"));
+
+    const healedDoc = onChange.mock.calls[0]![0] as JsonValue;
+    await rerender({ documentJson: healedDoc, onChange, onStatus });
+    expect(getByTestId("unit-release-gate-pill").textContent).toContain("Release Gate A (100%");
+    expect(queryByTestId("unit-heal-full-btn")).toBeNull();
+  });
 });
