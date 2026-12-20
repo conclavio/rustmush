@@ -197,8 +197,10 @@ import {
   buildBayTriagePlan,
   buildBidVsAskNetProceedsAdvisor,
   buildEmergencyReachPremiumAdvisor,
+  buildExportFaucetDemandSinkAdvisor,
   buildFacilityUpkeepOwnershipAdvisor,
   buildHullResaleReadinessAdvisor,
+  buildLandingTwrAndThrottleOptimizer,
   buildNpcHaulerCompetitionAdvisor,
   buildOrbitalClusterMiningPlanner,
   buildPolityCustomsDutyAdvisor,
@@ -5112,5 +5114,63 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ready.listAssetsCommand).toBe("@asset/list");
     expect(ready.inspectBayCommand).toBe("+bay ship");
     expect(ready.checkCoreCommand).toBe("+core");
+  });
+
+  it("Wave PU: tracks 73,130cr/day system export faucet sinks and computes exact Dray surface landing throttle floors + 250‰ eco fuel savings", () => {
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 600_000,
+      stowage: {
+        cargoKg: 100_000, // 100t cargo + 80t prop + 480kg stores + 100kg crew -> capped at 181,000 kg full rated payload!
+        propellantKg: 80_000,
+        provisionsCrewDays: 120,
+        cargoLines: [{ good: "structural_alloys", qty: 20 }],
+      },
+      asks: [
+        { listingId: 1, goodId: "instrument_boards", unitPriceMinor: 90_000, quantity: 50 },
+        { listingId: 2, goodId: "structural_alloys", unitPriceMinor: 40_000, quantity: 50 },
+      ],
+      bids: [],
+    };
+
+    // 1. System Export Faucet Demand Sinks
+    const sinks = buildExportFaucetDemandSinkAdvisor(trade);
+    expect(sinks.rows.length).toBe(8);
+    expect(sinks.totalSystemFaucetMinorPerDay).toBe(7_313_000); // 73,130cr/IC day exact sum!
+    expect(sinks.status).toBe("stowed_sink_match");
+    // 20t structural_alloys stowed: Titan pays 760cr (1,520,000) > Deimos 460cr (920,000) -> matchedStowedSink = Titan!
+    expect(sinks.matchedStowedSink?.portId).toBe("titan");
+    expect(sinks.matchedStowedSink?.stowedSinkValueMinor).toBe(1_520_000);
+    expect(sinks.topPlanCommand).toBe("+ship/plan titan");
+    // Highest daily margin sink: Deimos Syrtis Bonded instrument_boards (26 * 20,000 = 520,000/day)
+    expect(sinks.topFaucetSink?.portId).toBe("deimos");
+    expect(sinks.topFaucetSink?.goodSlug).toBe("instrument_boards");
+    expect(sinks.topFaucetSink?.dailyMarginMinor).toBe(520_000);
+
+    // 2. Surface Landing TWR & Brachistochrone Throttle Optimizer (100t cargo + 80t prop + 480kg stores + 100kg crew = 180,580 kg)
+    const laden = buildLandingTwrAndThrottleOptimizer(trade);
+    expect(laden.payloadKg).toBe(180_580);
+    expect(laden.totalDepartureMassKg).toBe(420_580);
+    // Exact crates/tacsim/src/port/passage.rs::least_landing_throttle:
+    // Full rated 421t @ Ceres 28 mg -> ceil(1200 * 28 / 50) = 672‰; @ Vesta 25 mg -> 600‰; Luna 165 mg -> cannot land!
+    expect(laden.ceresMinThrottlePermille).toBe(672);
+    expect(laden.vestaMinThrottlePermille).toBe(600);
+    expect(laden.status).toBe("heavy_throttle_floor");
+    const luna = laden.bodyRows.find((b) => b.bodyId === "luna")!;
+    expect(luna.canLand).toBe(false);
+    expect(luna.minSafeThrottlePermille).toBeNull();
+    expect(laden.planCeresSafeCommand).toBe("+ship/plan ahuna throttle=672");
+    expect(laden.planEcoOrbitalCommand).toBe("+ship/plan stickney throttle=250");
+    // 250‰ cruise saves 50% fuel at 200% transit time, unsafe for Ceres landing
+    const ecoTier = laden.throttleTiers.find((t) => t.throttlePermille === 250)!;
+    expect(ecoTier.fuelSavedPct).toBe(50);
+    expect(ecoTier.timeMultiplierPct).toBe(200);
+    expect(ecoTier.ceresLandingSafe).toBe(false);
+
+    // Light empty Dray (100 kg crew only) drops Ceres landing floor to 384‰
+    const light = buildLandingTwrAndThrottleOptimizer({ venueId: "ceres" });
+    expect(light.ceresMinThrottlePermille).toBe(384);
+    expect(light.status).toBe("light_eco_ready");
   });
 });

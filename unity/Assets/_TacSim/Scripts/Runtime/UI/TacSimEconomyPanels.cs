@@ -951,6 +951,15 @@ namespace TacSim.UI
         private Button _hullResaleCoreBtn;
         public SurfaceMiningSiteDirectoryPlan LatestSurfaceMiningSites { get; private set; }
         public HullResaleReadinessPlan LatestHullResaleReadiness { get; private set; }
+        // Wave PU: System Export Faucet Demand Sinks + Surface Landing TWR & Brachistochrone Throttle Optimizer
+        private Button _faucetSinkMarketBtn;
+        private Button _faucetSinkChartBtn;
+        private Button _faucetSinkPlanBtn;
+        private Button _landingTwrChartBtn;
+        private Button _landingTwrCeresBtn;
+        private Button _landingTwrEcoBtn;
+        public ExportFaucetDemandSinkPlan LatestExportFaucetSinks { get; private set; }
+        public LandingTwrAndThrottlePlan LatestLandingTwrThrottle { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2329,6 +2338,12 @@ namespace TacSim.UI
                 "hull_resale_assets" => _hullResaleAssetsBtn,
                 "hull_resale_bay" => _hullResaleBayBtn,
                 "hull_resale_core" => _hullResaleCoreBtn,
+                "faucet_sink_market" => _faucetSinkMarketBtn,
+                "faucet_sink_chart" => _faucetSinkChartBtn,
+                "faucet_sink_plan" => _faucetSinkPlanBtn,
+                "landing_twr_chart" => _landingTwrChartBtn,
+                "landing_twr_ceres" => _landingTwrCeresBtn,
+                "landing_twr_eco" => _landingTwrEcoBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3912,6 +3927,14 @@ namespace TacSim.UI
             _hullResaleAssetsBtn = null;
             _hullResaleBayBtn = null;
             _hullResaleCoreBtn = null;
+            LatestExportFaucetSinks = null;
+            LatestLandingTwrThrottle = null;
+            _faucetSinkMarketBtn = null;
+            _faucetSinkChartBtn = null;
+            _faucetSinkPlanBtn = null;
+            _landingTwrChartBtn = null;
+            _landingTwrCeresBtn = null;
+            _landingTwrEcoBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9038,6 +9061,12 @@ namespace TacSim.UI
             _hullResaleAssetsBtn = null;
             _hullResaleBayBtn = null;
             _hullResaleCoreBtn = null;
+            _faucetSinkMarketBtn = null;
+            _faucetSinkChartBtn = null;
+            _faucetSinkPlanBtn = null;
+            _landingTwrChartBtn = null;
+            _landingTwrCeresBtn = null;
+            _landingTwrEcoBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12267,6 +12296,40 @@ namespace TacSim.UI
                 SetRect(_hullResaleBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-118f, -4f));
                 _hullResaleCoreBtn = CreateButton(hrrc.transform, "CORE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hrrCorCmd));
                 SetRect(_hullResaleCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 4f), new Vector2(-6f, -4f));
+
+                // Wave PU: System Export Faucet Demand Sinks + Surface Landing TWR & Brachistochrone Throttle Optimizer
+                LatestExportFaucetSinks = TacSimEconomyParsers.BuildExportFaucetDemandSinkAdvisor(tradeForIndustry);
+                var efs = LatestExportFaucetSinks;
+                var efsc = CreateCardRow(_industryOrderCardsRoot, "ExportFaucetSinksCard", efs.Status == "stowed_sink_match" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var efsl = CreateText(efsc.transform, $"[FAUCET SINKS: {efs.StatusLabel}] {efs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(efsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-304f, -2f));
+                string efsMktCmd = efs.RefreshMarketCommand;
+                string efsChCmd = efs.CheckChartCommand;
+                _faucetSinkMarketBtn = CreateButton(efsc.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(efsMktCmd));
+                SetRect(_faucetSinkMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-298f, 4f), new Vector2(-214f, -4f));
+                _faucetSinkChartBtn = CreateButton(efsc.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(efsChCmd));
+                SetRect(_faucetSinkChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-124f, -4f));
+                if (!string.IsNullOrEmpty(efs.TopPlanCommand))
+                {
+                    string efsPlanCmd = efs.TopPlanCommand;
+                    _faucetSinkPlanBtn = CreateButton(efsc.transform, "PLAN SINK", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(efsPlanCmd));
+                    SetRect(_faucetSinkPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 4f), new Vector2(-6f, -4f));
+                }
+
+                LatestLandingTwrThrottle = TacSimEconomyParsers.BuildLandingTwrAndThrottleOptimizer(tradeForIndustry);
+                var ltt = LatestLandingTwrThrottle;
+                var lttc = CreateCardRow(_industryOrderCardsRoot, "LandingTwrThrottleCard", ltt.Status == "heavy_throttle_floor" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var lttl = CreateText(lttc.transform, $"[LANDING TWR: {ltt.StatusLabel}] {ltt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(lttl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-316f, -2f));
+                string lttChCmd = ltt.CheckChartCommand;
+                string lttCerCmd = ltt.PlanCeresSafeCommand;
+                string lttEcoCmd = ltt.PlanEcoOrbitalCommand;
+                _landingTwrChartBtn = CreateButton(lttc.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lttChCmd));
+                SetRect(_landingTwrChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-310f, 4f), new Vector2(-232f, -4f));
+                _landingTwrCeresBtn = CreateButton(lttc.transform, "CERES SAFE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lttCerCmd));
+                SetRect(_landingTwrCeresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-226f, 4f), new Vector2(-120f, -4f));
+                _landingTwrEcoBtn = CreateButton(lttc.transform, "ECO 250‰", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(lttEcoCmd));
+                SetRect(_landingTwrEcoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

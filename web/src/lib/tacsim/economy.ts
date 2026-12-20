@@ -24212,3 +24212,362 @@ export function buildHullResaleReadinessAdvisor(
     checkCoreCommand: "+core",
   };
 }
+
+// ── Wave PU: System Export Faucet Demand Sinks + Surface Landing TWR & Brachistochrone Throttle Optimizer ──
+
+interface ExportFaucetSinkSpec {
+  portId: string;
+  portName: string;
+  orgName: string;
+  goodSlug: string;
+  perIcDay: number;
+  authoredBidMinor: number;
+  exportMinorPerDay: number;
+  intakeCap: number;
+}
+
+/** All 8 permanent export-faucet consumer sinks verbatim from `crates/tacsim/content/lane/ceres_phobos.json` and `consume.rs`. */
+const WAVE_PU_EXPORT_SINKS: readonly ExportFaucetSinkSpec[] = [
+  {
+    portId: "deimos",
+    portName: "Deimos (Voltaire)",
+    orgName: "Syrtis Bonded",
+    goodSlug: "instrument_boards",
+    perIcDay: 26,
+    authoredBidMinor: 110_000,
+    exportMinorPerDay: 2_860_000,
+    intakeCap: 1_600,
+  },
+  {
+    portId: "deimos",
+    portName: "Deimos (Voltaire)",
+    orgName: "Syrtis Bonded",
+    goodSlug: "structural_alloys",
+    perIcDay: 40,
+    authoredBidMinor: 46_000,
+    exportMinorPerDay: 1_840_000,
+    intakeCap: 2_400,
+  },
+  {
+    portId: "titan",
+    portName: "Titan (Ligeia)",
+    orgName: "Selk Townships",
+    goodSlug: "instrument_boards",
+    perIcDay: 8,
+    authoredBidMinor: 150_000,
+    exportMinorPerDay: 1_200_000,
+    intakeCap: 480,
+  },
+  {
+    portId: "titan",
+    portName: "Titan (Ligeia)",
+    orgName: "Selk Townships",
+    goodSlug: "structural_alloys",
+    perIcDay: 12,
+    authoredBidMinor: 76_000,
+    exportMinorPerDay: 912_000,
+    intakeCap: 720,
+  },
+  {
+    portId: "deimos",
+    portName: "Deimos (Voltaire)",
+    orgName: "Strategic Reserve",
+    goodSlug: "volatiles",
+    perIcDay: 15,
+    authoredBidMinor: 19_000,
+    exportMinorPerDay: 285_000,
+    intakeCap: 900,
+  },
+  {
+    portId: "deimos",
+    portName: "Deimos (Voltaire)",
+    orgName: "Strategic Reserve",
+    goodSlug: "carbon_feedstock",
+    perIcDay: 5,
+    authoredBidMinor: 38_000,
+    exportMinorPerDay: 190_000,
+    intakeCap: 300,
+  },
+  {
+    portId: "luna",
+    portName: "Luna (Aitken)",
+    orgName: "Habitat Board",
+    goodSlug: "provisions",
+    perIcDay: 16,
+    authoredBidMinor: 1_000,
+    exportMinorPerDay: 16_000,
+    intakeCap: 1_000,
+  },
+  {
+    portId: "isidis",
+    portName: "Isidis Concession",
+    orgName: "Isidis Tank Farm",
+    goodSlug: "propellant",
+    perIcDay: 2,
+    authoredBidMinor: 5_000,
+    exportMinorPerDay: 10_000,
+    intakeCap: 2_000,
+  },
+];
+
+export interface ExportFaucetSinkRow {
+  portId: string;
+  portName: string;
+  orgName: string;
+  goodSlug: string;
+  perIcDay: number;
+  intakeCap: number;
+  effectiveBidMinor: number;
+  exportMinorPerDay: number;
+  cheapestAskMinor: number;
+  unitMarginMinor: number;
+  dailyMarginMinor: number;
+  playerStowedQty: number;
+  stowedSinkValueMinor: number;
+  planSinkCommand: string;
+}
+
+export interface ExportFaucetDemandSinkPlan {
+  rows: ExportFaucetSinkRow[];
+  totalSystemFaucetMinorPerDay: number;
+  topFaucetSink: ExportFaucetSinkRow | null;
+  matchedStowedSink: ExportFaucetSinkRow | null;
+  status: "stowed_sink_match" | "faucet_routes_open";
+  statusLabel: string;
+  advisoryNote: string;
+  refreshMarketCommand: string;
+  checkChartCommand: string;
+  topPlanCommand: string;
+}
+
+export function buildExportFaucetDemandSinkAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): ExportFaucetDemandSinkPlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const stowed = new Map<string, number>();
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
+  }
+  for (const c of trade?.locker?.items ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
+  }
+
+  const resolveCheapestAsk = (goodSlug: string): number => {
+    let best: number | null = null;
+    for (const a of trade?.asks ?? []) {
+      if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
+      const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+      if (s === goodSlug && (best === null || a.unitPriceMinor < best)) best = a.unitPriceMinor;
+    }
+    const quotes = trade?.marketBulletins?.byGood?.[goodSlug] ?? [];
+    for (const q of quotes) {
+      if (q.bestAskMinor && q.bestAskMinor > 0 && (best === null || q.bestAskMinor < best)) {
+        best = q.bestAskMinor;
+      }
+    }
+    return best ?? WAVE_PP_CATALOG_REF_MINOR[goodSlug] ?? 10_000;
+  };
+
+  const resolveSinkLiveBid = (portId: string, goodSlug: string, authoredBid: number): number => {
+    const quotes = trade?.marketBulletins?.byGood?.[goodSlug] ?? [];
+    for (const q of quotes) {
+      const pid = normalizeSpreadPortKey(q.portId || q.venue, q.portName);
+      if (pid === portId && q.bestBidMinor && q.bestBidMinor > 0) return q.bestBidMinor;
+    }
+    return authoredBid;
+  };
+
+  let totalSystemFaucetMinorPerDay = 0;
+  const rows: ExportFaucetSinkRow[] = WAVE_PU_EXPORT_SINKS.map((spec) => {
+    totalSystemFaucetMinorPerDay += spec.exportMinorPerDay;
+    const effectiveBidMinor = resolveSinkLiveBid(spec.portId, spec.goodSlug, spec.authoredBidMinor);
+    const cheapestAskMinor = resolveCheapestAsk(spec.goodSlug);
+    const unitMarginMinor = effectiveBidMinor - cheapestAskMinor;
+    const dailyMarginMinor = unitMarginMinor > 0 ? unitMarginMinor * spec.perIcDay : 0;
+    const playerStowedQty = stowed.get(spec.goodSlug) ?? 0;
+    const stowedSinkValueMinor = playerStowedQty * effectiveBidMinor;
+    const canPlan = spec.portId !== localPortId && CORRIDOR_VENUE_WORD_SET.has(spec.portId);
+    return {
+      portId: spec.portId,
+      portName: spec.portName,
+      orgName: spec.orgName,
+      goodSlug: spec.goodSlug,
+      perIcDay: spec.perIcDay,
+      intakeCap: spec.intakeCap,
+      effectiveBidMinor,
+      exportMinorPerDay: spec.exportMinorPerDay,
+      cheapestAskMinor,
+      unitMarginMinor,
+      dailyMarginMinor,
+      playerStowedQty,
+      stowedSinkValueMinor,
+      planSinkCommand: canPlan ? `+ship/plan ${spec.portId}` : "",
+    };
+  });
+
+  rows.sort((a, b) => {
+    if (b.dailyMarginMinor !== a.dailyMarginMinor) return b.dailyMarginMinor - a.dailyMarginMinor;
+    if (b.exportMinorPerDay !== a.exportMinorPerDay) return b.exportMinorPerDay - a.exportMinorPerDay;
+    return a.portId.localeCompare(b.portId);
+  });
+
+  const topFaucetSink = rows[0] ?? null;
+  const matchedStowedSink =
+    [...rows]
+      .filter((r) => r.playerStowedQty > 0)
+      .sort((a, b) => b.stowedSinkValueMinor - a.stowedSinkValueMinor)[0] ?? null;
+
+  const status: ExportFaucetDemandSinkPlan["status"] = matchedStowedSink ? "stowed_sink_match" : "faucet_routes_open";
+  const statusLabel = matchedStowedSink
+    ? `Stowed Sink Match (${formatMinorCreditsCompact(matchedStowedSink.stowedSinkValueMinor)})`
+    : `Faucet ${formatMinorCreditsCompact(totalSystemFaucetMinorPerDay)}/day`;
+  const targetSink = matchedStowedSink ?? topFaucetSink;
+  const advisoryNote = matchedStowedSink
+    ? `Your ${matchedStowedSink.playerStowedQty}u ${matchedStowedSink.goodSlug} feeds ${matchedStowedSink.orgName} at ${matchedStowedSink.portName} (${matchedStowedSink.perIcDay}/IC day permanent faucet @ ${formatMinorCreditsCompact(matchedStowedSink.effectiveBidMinor)} = ${formatMinorCreditsCompact(matchedStowedSink.stowedSinkValueMinor)}). System faucet total: ${formatMinorCreditsCompact(totalSystemFaucetMinorPerDay)}/day.`
+    : `Top permanent export faucet: ${topFaucetSink?.orgName ?? "Syrtis Bonded"} at ${topFaucetSink?.portName ?? "Deimos"} consumes ${topFaucetSink?.perIcDay ?? 26}/d ${topFaucetSink?.goodSlug ?? "instrument_boards"} (${formatMinorCreditsCompact(topFaucetSink?.dailyMarginMinor ?? 0)}/d margin; ${formatMinorCreditsCompact(totalSystemFaucetMinorPerDay)}/d system-wide credit inflow).`;
+
+  return {
+    rows,
+    totalSystemFaucetMinorPerDay,
+    topFaucetSink,
+    matchedStowedSink,
+    status,
+    statusLabel,
+    advisoryNote,
+    refreshMarketCommand: "+market",
+    checkChartCommand: "+chart",
+    topPlanCommand: targetSink?.planSinkCommand ?? "",
+  };
+}
+
+/** Dray / Dray-P landing physics verbatim from `dray.json:91-100` & `crates/tacsim/src/port/passage.rs:77-85, 248-312`. */
+const DRAY_DRY_MASS_KG = 240_000;
+const DRAY_PAYLOAD_CEILING_KG = 181_000;
+const DRAY_LANDING_ACCEL_MG = 50;
+const LANDING_TWR_MIN_PERMILLE = 1_200;
+const PASSAGE_MIN_THROTTLE_PERMILLE = 250;
+const PASSAGE_MAX_THROTTLE_PERMILLE = 1_000;
+
+interface GravityBodySpec {
+  bodyId: string;
+  label: string;
+  surfaceMg: number;
+  ascentMps: number;
+  samplePortWord: string;
+}
+
+const WAVE_PU_GRAVITY_BODIES: readonly GravityBodySpec[] = [
+  { bodyId: "ceres", label: "Ceres Surface", surfaceMg: 28, ascentMps: 360, samplePortWord: "ahuna" },
+  { bodyId: "vesta", label: "Vesta Surface", surfaceMg: 25, ascentMps: 254, samplePortWord: "rheasilvia" },
+  { bodyId: "pallas", label: "Pallas Surface", surfaceMg: 21, ascentMps: 230, samplePortWord: "" },
+  { bodyId: "luna", label: "Luna Surface (Orbital Dock Only)", surfaceMg: 165, ascentMps: 1_679, samplePortWord: "luna" },
+];
+
+export interface BodyLandingTwrRow {
+  bodyId: string;
+  label: string;
+  surfaceMg: number;
+  ascentMps: number;
+  twrAtFullPermille: number;
+  minSafeThrottlePermille: number | null;
+  canLand: boolean;
+}
+
+export interface ThrottleTradeoffTier {
+  throttlePermille: number;
+  timeMultiplierPct: number;
+  fuelBurnPct: number;
+  fuelSavedPct: number;
+  ceresLandingSafe: boolean;
+  vestaLandingSafe: boolean;
+}
+
+export interface LandingTwrAndThrottlePlan {
+  payloadKg: number;
+  totalDepartureMassKg: number;
+  bodyRows: BodyLandingTwrRow[];
+  throttleTiers: ThrottleTradeoffTier[];
+  ceresMinThrottlePermille: number;
+  vestaMinThrottlePermille: number;
+  status: "heavy_throttle_floor" | "light_eco_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  planCeresSafeCommand: string;
+  planEcoOrbitalCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildLandingTwrAndThrottleOptimizer(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): LandingTwrAndThrottlePlan {
+  const cargoKg = Math.max(0, Math.trunc(trade?.stowage?.cargoKg ?? 0));
+  const propKg = Math.max(0, Math.trunc(trade?.stowage?.propellantKg ?? 0));
+  const provKg = Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0)) * 4;
+  // 1 occupant allowance = 100 kg (`dray.json:98`)
+  const payloadKg = Math.min(DRAY_PAYLOAD_CEILING_KG, cargoKg + propKg + provKg + 100);
+  const totalDepartureMassKg = DRAY_DRY_MASS_KG + payloadKg;
+  const ratedMassKg = DRAY_DRY_MASS_KG + DRAY_PAYLOAD_CEILING_KG; // 421,000 kg
+  const perThrottle = DRAY_LANDING_ACCEL_MG * ratedMassKg; // 21,050,000
+
+  const bodyRows: BodyLandingTwrRow[] = WAVE_PU_GRAVITY_BODIES.map((b) => {
+    const denom = totalDepartureMassKg * b.surfaceMg;
+    const twrAtFullPermille = denom > 0 ? Math.floor((perThrottle * PASSAGE_MAX_THROTTLE_PERMILLE) / denom) : 0;
+    const need = LANDING_TWR_MIN_PERMILLE * denom;
+    const rawFloor = Math.max(PASSAGE_MIN_THROTTLE_PERMILLE, Math.floor((need + perThrottle - 1) / perThrottle));
+    const canLand = rawFloor <= PASSAGE_MAX_THROTTLE_PERMILLE;
+    return {
+      bodyId: b.bodyId,
+      label: b.label,
+      surfaceMg: b.surfaceMg,
+      ascentMps: b.ascentMps,
+      twrAtFullPermille,
+      minSafeThrottlePermille: canLand ? rawFloor : null,
+      canLand,
+    };
+  });
+
+  const ceresMin = bodyRows.find((b) => b.bodyId === "ceres")?.minSafeThrottlePermille ?? PASSAGE_MAX_THROTTLE_PERMILLE;
+  const vestaMin = bodyRows.find((b) => b.bodyId === "vesta")?.minSafeThrottlePermille ?? PASSAGE_MAX_THROTTLE_PERMILLE;
+
+  const presetThrottles = [1000, 750, 500, 250];
+  const throttleTiers: ThrottleTradeoffTier[] = presetThrottles.map((t) => {
+    const ratio = t / 1000;
+    const timeMultiplierPct = Math.round((100 / Math.sqrt(ratio)));
+    const fuelBurnPct = Math.round(Math.sqrt(ratio) * 100);
+    return {
+      throttlePermille: t,
+      timeMultiplierPct,
+      fuelBurnPct,
+      fuelSavedPct: Math.max(0, 100 - fuelBurnPct),
+      ceresLandingSafe: t >= ceresMin,
+      vestaLandingSafe: t >= vestaMin,
+    };
+  });
+
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const ceresTarget = localPortId === "ahuna" ? "occator" : "ahuna";
+  const ecoTarget = localPortId === "stickney" ? "ceres" : "stickney";
+
+  const status: LandingTwrAndThrottlePlan["status"] = ceresMin >= 550 ? "heavy_throttle_floor" : "light_eco_ready";
+  const statusLabel = `Ceres Min ${ceresMin}‰ · Vesta ${vestaMin}‰`;
+  const advisoryNote = `At ${Math.round(payloadKg / 1000)}t payload (${Math.round(totalDepartureMassKg / 1000)}t gross), 1.20x landing TWR requires >= ${ceresMin}‰ throttle on Ceres (28 mg, 360 m/s ascent) and >= ${vestaMin}‰ on Vesta (25 mg, 254 m/s). Orbital station runs allow 250‰ cruise (-50% fuel at 2.0x transit time).`;
+
+  return {
+    payloadKg,
+    totalDepartureMassKg,
+    bodyRows,
+    throttleTiers,
+    ceresMinThrottlePermille: ceresMin,
+    vestaMinThrottlePermille: vestaMin,
+    status,
+    statusLabel,
+    advisoryNote,
+    planCeresSafeCommand: `+ship/plan ${ceresTarget} throttle=${ceresMin}`,
+    planEcoOrbitalCommand: `+ship/plan ${ecoTarget} throttle=250`,
+    checkChartCommand: "+chart",
+  };
+}
