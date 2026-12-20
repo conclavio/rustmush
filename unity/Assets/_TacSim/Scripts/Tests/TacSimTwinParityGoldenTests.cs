@@ -4860,6 +4860,104 @@ namespace TacSim.Tests
                 TacSimStationPortBindingAuditModel.OptimizePortAccess(paOptDoc, paBpAfter, paCat, out var paOpt2);
                 Assert.AreEqual(paExpA.Bool("secondRunOptimized", true), paOpt2.Optimized);
             }
+
+            // Workspace PR Release-Prep Auditor & 1-Click Latched Version-Bump Cascade (engine #78)
+            {
+                var wpSec = fx["workspacePrReleasePrepAndVersionCascade"];
+                var wpCatalog = new List<StudioPackSummary>
+                {
+                    new StudioPackSummary { Id = "neighborhood.ceres_freeport", RepoPath = "world/neighborhood.ceres_freeport.json", Version = 4 },
+                    new StudioPackSummary { Id = "tacsim.cast.ceres_freeport", RepoPath = "cast/ceres_freeport.json", Version = 2 },
+                };
+                var wpFiles = new List<StagedContentFile>
+                {
+                    new StagedContentFile
+                    {
+                        Id = "neighborhood.ceres_freeport",
+                        RepoPath = "world/neighborhood.ceres_freeport.json",
+                        BaselinePrettyJson = @"{ ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 4, ""requires"": [] }, ""entries"": { ""room.c01"": { ""kind"": ""room"", ""def"": { ""name"": ""Berth"" } }, ""room.c99_old"": { ""kind"": ""room"", ""def"": { ""name"": ""Old"" } } } }",
+                        CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 4, ""digest"": ""olddigest"", ""requires"": [] }, ""entries"": { ""room.c01"": { ""kind"": ""room"", ""def"": { ""name"": ""Berth Gallery"" } } } }"),
+                        IsChecked = true,
+                        Digest = "olddigest",
+                        LatchedVersion = 4,
+                        PreserveHistorical = false,
+                    },
+                    new StagedContentFile
+                    {
+                        Id = "tacsim.cast.ceres_freeport",
+                        RepoPath = "cast/ceres_freeport.json",
+                        BaselinePrettyJson = @"{ ""manifest"": { ""id"": ""tacsim.cast.ceres_freeport"", ""version"": 2, ""requires"": [{ ""id"": ""neighborhood.ceres_freeport"", ""version"": 4 }] }, ""entries"": { ""npc.oduya"": { ""def"": { ""name"": ""Oduya"" } } } }",
+                        CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.cast.ceres_freeport"", ""version"": 3, ""requires"": [{ ""id"": ""neighborhood.ceres_freeport"", ""version"": 4 }] }, ""entries"": { ""npc.oduya"": { ""def"": { ""name"": ""Oduya"" } } } }"),
+                        IsChecked = true,
+                        Digest = "castdigest",
+                        LatchedVersion = 2,
+                        PreserveHistorical = false,
+                    },
+                    new StagedContentFile
+                    {
+                        Id = "tacsim.pack.untouched",
+                        RepoPath = "units/untouched.json",
+                        BaselinePrettyJson = @"{ ""manifest"": { ""id"": ""tacsim.pack.untouched"", ""version"": 1, ""requires"": [] }, ""entries"": {} }",
+                        CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.untouched"", ""version"": 1, ""requires"": [] }, ""entries"": {} }"),
+                        IsChecked = true,
+                        Digest = "noopdigest",
+                    },
+                };
+
+                void AssertWpList(JsonNode arrNode, List<string> actual)
+                {
+                    var arr = arrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actual.Count);
+                    for (int i = 0; i < arr.Count; i++)
+                        Assert.AreEqual(arr[i].AsString(""), actual[i]);
+                }
+
+                var wpBefore = TacSimPrReadinessModel.AnalyzeReleasePrep(wpFiles, wpCatalog);
+                var wpExpB = wpSec["beforePrep"];
+                AssertWpList(wpExpB["latchedNeedsBumpIds"], wpBefore.LatchedNeedsBumpIds);
+                AssertWpList(wpExpB["latchedNeedsSnapshotIds"], wpBefore.LatchedNeedsSnapshotIds);
+                Assert.AreEqual(wpExpB.Int("projectedDriftedPinCount", -1), wpBefore.ProjectedDriftedPinCount);
+                AssertWpList(wpExpB["projectedDriftedPackIds"], wpBefore.ProjectedDriftedPackIds);
+                AssertWpList(wpExpB["unchangedPrunableIds"], wpBefore.UnchangedPrunableIds);
+                AssertWpList(wpExpB["breakingRemovalFileIds"], wpBefore.BreakingRemovalFileIds);
+                Assert.AreEqual(wpExpB.Int("breakingRemovedEntriesCount", -1), wpBefore.BreakingRemovedEntriesCount);
+                Assert.AreEqual(wpExpB.Int("prepScore", -1), wpBefore.PrepScore);
+                Assert.AreEqual(wpExpB.Str("prepGrade", ""), wpBefore.PrepGrade);
+                Assert.AreEqual(wpExpB.Bool("needsAutoPrep", false), wpBefore.NeedsAutoPrep);
+
+                var wpRes = TacSimPrReadinessModel.PrepareWorkspaceForPr(wpFiles, wpCatalog);
+                var wpExpA = wpSec["afterPrep"];
+                Assert.IsTrue(wpRes.Prepared);
+                AssertWpList(wpExpA["prunedIds"], wpRes.PrunedIds);
+                Assert.AreEqual(wpExpA.Int("bumpedCount", -1), wpRes.BumpedVersions.Count);
+                Assert.AreEqual(wpExpA.Str("bumpedPackId", ""), wpRes.BumpedVersions[0].Id);
+                Assert.AreEqual(wpExpA.Int("bumpedFromVersion", -1), wpRes.BumpedVersions[0].FromVersion);
+                Assert.AreEqual(wpExpA.Int("bumpedToVersion", -1), wpRes.BumpedVersions[0].ToVersion);
+                AssertWpList(wpExpA["snapshotsEnabledIds"], wpRes.SnapshotsEnabledIds);
+                Assert.AreEqual(wpExpA.Int("pinsSyncedCount", -1), wpRes.PinsSyncedCount);
+                AssertWpList(wpExpA["pinsSyncedFileIds"], wpRes.PinsSyncedFileIds);
+                Assert.AreEqual(wpExpA.Int("totalActions", -1), wpRes.TotalActions);
+                Assert.AreEqual(wpExpA.Int("remainingFileCountAfter", -1), wpRes.Files.Count);
+
+                var ceresAfterFile = wpRes.Files.Find(f => f.Id == "neighborhood.ceres_freeport");
+                Assert.AreEqual(wpExpA.Int("ceresVersionAfter", -1), ceresAfterFile.CurrentDoc["manifest"].Int("version", -1));
+                Assert.IsFalse(ceresAfterFile.CurrentDoc["manifest"].ContainsKey("digest"));
+                var castAfterFile = wpRes.Files.Find(f => f.Id == "tacsim.cast.ceres_freeport");
+                Assert.AreEqual(wpExpA.Int("castCeresPinAfter", -1), castAfterFile.CurrentDoc["manifest"]["requires"][0].Int("version", -1));
+
+                var wpAfter = TacSimPrReadinessModel.AnalyzeReleasePrep(wpRes.Files, wpCatalog);
+                Assert.AreEqual(wpExpA.Int("latchedNeedsBumpCountAfter", -1), wpAfter.LatchedNeedsBumpIds.Count);
+                Assert.AreEqual(wpExpA.Int("latchedNeedsSnapshotCountAfter", -1), wpAfter.LatchedNeedsSnapshotIds.Count);
+                Assert.AreEqual(wpExpA.Int("projectedDriftedPinCountAfter", -1), wpAfter.ProjectedDriftedPinCount);
+                Assert.AreEqual(wpExpA.Int("unchangedPrunableCountAfter", -1), wpAfter.UnchangedPrunableIds.Count);
+                Assert.AreEqual(wpExpA.Int("breakingRemovalFileCountAfter", -1), wpAfter.BreakingRemovalFileIds.Count);
+                Assert.AreEqual(wpExpA.Int("prepScoreAfter", -1), wpAfter.PrepScore);
+                Assert.AreEqual(wpExpA.Str("prepGradeAfter", ""), wpAfter.PrepGrade);
+                Assert.AreEqual(wpExpA.Bool("needsAutoPrepAfter", true), wpAfter.NeedsAutoPrep);
+
+                var wpRes2 = TacSimPrReadinessModel.PrepareWorkspaceForPr(wpRes.Files, wpCatalog);
+                Assert.AreEqual(wpExpA.Bool("secondRunPrepared", true), wpRes2.Prepared);
+            }
         }
     }
 }

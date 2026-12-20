@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { StagedWorkspaceFile } from "./workspace-pr";
 import {
+  analyzeWorkspaceReleasePrep,
   composeStructuredPrBody,
   evaluatePrReadiness,
+  prepareWorkspaceForPr,
   suggestPrMetadata,
 } from "./pr-readiness";
 
@@ -288,5 +290,49 @@ describe("pr-readiness", () => {
     const noopRep = evaluatePrReadiness([noopFile], [], [], cleanPreflight);
     expect(noopRep.unchangedFileIds).toEqual(["tacsim.pack.noop"]);
     expect(noopRep.gates.find((g) => g.id === "diffs")?.status).toBe("warn");
+  });
+
+  it("prepares PR workspace by bumping latched versions, enabling snapshots, cascading requires pins, and staying idempotent", () => {
+    const cleanFile = makeStaged({
+      id: "tacsim.pack.unlatched",
+      repoPath: "units/unlatched.json",
+      baselineDoc: { manifest: { id: "tacsim.pack.unlatched", version: 1, requires: [] }, entries: { a: { note: "old" } } },
+      currentDoc: { manifest: { id: "tacsim.pack.unlatched", version: 1, requires: [] }, entries: { a: { note: "new" } } },
+    });
+    const cleanPrep = analyzeWorkspaceReleasePrep([cleanFile], []);
+    expect(cleanPrep.needsAutoPrep).toBe(false);
+    expect(cleanPrep.prepScore).toBe(100);
+    expect(cleanPrep.prepGrade).toBe("A");
+    expect(prepareWorkspaceForPr([cleanFile], []).prepared).toBe(false);
+
+    const basePack = makeStaged({
+      id: "neighborhood.alpha",
+      repoPath: "world/neighborhood.alpha.json",
+      latchedVersion: 2,
+      preserveHistorical: false,
+      baselineDoc: { manifest: { id: "neighborhood.alpha", version: 2, requires: [] }, entries: { "room.r1": { def: { name: "A" } } } },
+      currentDoc: { manifest: { id: "neighborhood.alpha", version: 2, requires: [] }, entries: { "room.r1": { def: { name: "B" } } } },
+    });
+    const childA = makeStaged({
+      id: "tacsim.cast.alpha",
+      repoPath: "cast/alpha.json",
+      baselineDoc: { manifest: { id: "tacsim.cast.alpha", version: 1, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { n: { note: "1" } } },
+      currentDoc: { manifest: { id: "tacsim.cast.alpha", version: 1, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { n: { note: "2" } } },
+    });
+    const childB = makeStaged({
+      id: "tacsim.quests.alpha",
+      repoPath: "quests/alpha.json",
+      baselineDoc: { manifest: { id: "tacsim.quests.alpha", version: 1, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { q: { note: "1" } } },
+      currentDoc: { manifest: { id: "tacsim.quests.alpha", version: 1, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { q: { note: "2" } } },
+    });
+
+    const res = prepareWorkspaceForPr([basePack, childA, childB], []);
+    expect(res.prepared).toBe(true);
+    expect(res.bumpedVersions).toEqual([{ id: "neighborhood.alpha", fromVersion: 2, toVersion: 3 }]);
+    expect(res.snapshotsEnabledIds).toEqual(["neighborhood.alpha"]);
+    expect(res.pinsSyncedCount).toBe(2);
+    expect(res.pinsSyncedFileIds).toEqual(["tacsim.cast.alpha", "tacsim.quests.alpha"]);
+    expect(res.scoreAfter).toBe(100);
+    expect(prepareWorkspaceForPr(res.files, []).prepared).toBe(false);
   });
 });

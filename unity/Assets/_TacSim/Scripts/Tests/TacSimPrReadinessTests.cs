@@ -286,5 +286,54 @@ namespace TacSim.Tests
             Assert.AreEqual("tacsim.pack.noop", noopRep.UnchangedFileIds[0]);
             Assert.IsTrue(noopRep.Gates.Exists(g => g.Id == "diffs" && g.Status == "warn"));
         }
+
+        [Test]
+        public void Modal_WorkspaceReleasePrepAndVersionCascade_WorksEndToEnd()
+        {
+            var modalGo = new UnityEngine.GameObject("PrReleasePrepModalTest");
+            try
+            {
+                var modal = modalGo.AddComponent<TacSimContentStudioModal>();
+                var stBase = JsonNode.Parse(@"{""manifest"":{""id"":""neighborhood.ceres_freeport"",""version"":4,""requires"":[]},""entries"":{""room.c01"":{""def"":{""name"":""Old""}}}}");
+                var stEdit = JsonNode.Parse(@"{""manifest"":{""id"":""neighborhood.ceres_freeport"",""version"":4,""requires"":[]},""entries"":{""room.c01"":{""def"":{""name"":""New""}}}}");
+                var castBase = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.cast.ceres_freeport"",""version"":1,""requires"":[{""id"":""neighborhood.ceres_freeport"",""version"":4}]},""entries"":{""npc.a"":{""def"":{""name"":""A""}}}}");
+                var castEdit = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.cast.ceres_freeport"",""version"":1,""requires"":[{""id"":""neighborhood.ceres_freeport"",""version"":4}]},""entries"":{""npc.a"":{""def"":{""name"":""A2""}}}}");
+                var noopDoc = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.noop"",""version"":1,""requires"":[]},""entries"":{}}");
+
+                modal.Workspace.StageEdit("neighborhood.ceres_freeport", "world/neighborhood.ceres_freeport.json", stBase, stEdit, latchedVersion: 4);
+                modal.Workspace.StageEdit("tacsim.cast.ceres_freeport", "cast/ceres_freeport.json", castBase, castEdit);
+                modal.Workspace.StageEdit("tacsim.pack.noop", "units/noop.json", noopDoc, noopDoc);
+
+                var before = modal.AnalyzeWorkspaceReleasePrep();
+                Assert.IsTrue(before.NeedsAutoPrep);
+                CollectionAssert.AreEqual(new[] { "neighborhood.ceres_freeport" }, before.LatchedNeedsBumpIds);
+                CollectionAssert.AreEqual(new[] { "neighborhood.ceres_freeport" }, before.LatchedNeedsSnapshotIds);
+                Assert.AreEqual(1, before.ProjectedDriftedPinCount);
+                CollectionAssert.AreEqual(new[] { "tacsim.pack.noop" }, before.UnchangedPrunableIds);
+
+                var res = modal.TriggerPrepareWorkspaceForPr();
+                Assert.IsTrue(res.Prepared);
+                Assert.AreEqual(1, res.PrunedIds.Count);
+                Assert.AreEqual(1, res.BumpedVersions.Count);
+                Assert.AreEqual(5, res.BumpedVersions[0].ToVersion);
+                Assert.AreEqual(1, res.SnapshotsEnabledIds.Count);
+                Assert.AreEqual(1, res.PinsSyncedCount);
+                Assert.AreEqual(2, modal.Workspace.Count);
+                Assert.AreEqual(5, modal.Workspace.Get("neighborhood.ceres_freeport").CurrentDoc["manifest"].Int("version", 0));
+                Assert.IsTrue(modal.Workspace.Get("neighborhood.ceres_freeport").PreserveHistorical);
+                Assert.AreEqual(5, modal.Workspace.Get("tacsim.cast.ceres_freeport").CurrentDoc["manifest"]["requires"][0].Int("version", 0));
+                Assert.IsNotNull(modal.LastWorkspaceReleasePrep);
+                Assert.IsFalse(modal.LastWorkspaceReleasePrep.NeedsAutoPrep);
+                Assert.AreEqual(100, modal.LastWorkspaceReleasePrep.PrepScore);
+                StringAssert.Contains("Prepared PR workspace", modal.StatusMessage);
+
+                var second = modal.TriggerPrepareWorkspaceForPr();
+                Assert.IsFalse(second.Prepared);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(modalGo);
+            }
+        }
     }
 }

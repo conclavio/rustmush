@@ -915,5 +915,394 @@ namespace TacSim.UI
             if (status == "block") rep.BlockCount++;
             else if (status == "warn") rep.WarnCount++;
         }
+
+        public sealed class StudioWorkspaceReleasePrepReport
+        {
+            public readonly List<string> LatchedNeedsBumpIds = new List<string>();
+            public readonly List<string> LatchedNeedsSnapshotIds = new List<string>();
+            public int ProjectedDriftedPinCount;
+            public readonly List<string> ProjectedDriftedPackIds = new List<string>();
+            public readonly List<string> UnchangedPrunableIds = new List<string>();
+            public readonly List<string> BreakingRemovalFileIds = new List<string>();
+            public int BreakingRemovedEntriesCount;
+            public int PrepScore = 100;
+            public string PrepGrade = "A";
+            public bool NeedsAutoPrep;
+        }
+
+        public sealed class StudioWorkspaceVersionBumpEntry
+        {
+            public string Id = string.Empty;
+            public int FromVersion;
+            public int ToVersion;
+        }
+
+        public sealed class StudioWorkspaceDocUpdate
+        {
+            public string Id = string.Empty;
+            public JsonNode NextDoc;
+        }
+
+        public sealed class StudioWorkspaceReleasePrepResult
+        {
+            public bool Prepared;
+            public readonly List<StagedContentFile> Files = new List<StagedContentFile>();
+            public readonly List<StudioWorkspaceDocUpdate> UpdatedDocs = new List<StudioWorkspaceDocUpdate>();
+            public readonly List<string> PrunedIds = new List<string>();
+            public readonly List<StudioWorkspaceVersionBumpEntry> BumpedVersions = new List<StudioWorkspaceVersionBumpEntry>();
+            public readonly List<string> SnapshotsEnabledIds = new List<string>();
+            public int PinsSyncedCount;
+            public readonly List<string> PinsSyncedFileIds = new List<string>();
+            public int TotalActions;
+            public int ScoreBefore = 100;
+            public int ScoreAfter = 100;
+            public string Summary = string.Empty;
+        }
+
+        private static string GradeForPrepScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        private static int CountRemovedTopLevelEntries(JsonNode beforeDoc, JsonNode afterDoc)
+        {
+            if (beforeDoc == null || !beforeDoc.IsObject || afterDoc == null || !afterDoc.IsObject) return 0;
+            var bEntries = beforeDoc["entries"].AsObject();
+            var aEntries = afterDoc["entries"].AsObject();
+            if (bEntries == null || aEntries == null) return 0;
+            int removed = 0;
+            foreach (var key in bEntries.Keys)
+            {
+                if (!aEntries.ContainsKey(key)) removed++;
+            }
+            return removed;
+        }
+
+        private static int? ReadDocManifestVersion(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject || !doc["manifest"].IsObject) return null;
+            var vNode = doc["manifest"]["version"];
+            if (vNode.Kind != JsonKind.Int) return null;
+            int ver = doc["manifest"].Int("version", 0);
+            return ver >= 1 ? (int?)ver : null;
+        }
+
+        private static List<KeyValuePair<string, int>> ReadDocManifestRequires(JsonNode doc)
+        {
+            var list = new List<KeyValuePair<string, int>>();
+            if (doc == null || !doc.IsObject || !doc["manifest"].IsObject) return list;
+            var arr = doc["manifest"]["requires"].AsArray();
+            if (arr == null) return list;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                var r = arr[i];
+                if (!r.IsObject) continue;
+                string id = r.Str("id", string.Empty).Trim();
+                var vNode = r["version"];
+                int ver = vNode.Kind == JsonKind.Int ? r.Int("version", 0) : 0;
+                if (!string.IsNullOrEmpty(id) && ver >= 1)
+                    list.Add(new KeyValuePair<string, int>(id, ver));
+            }
+            return list;
+        }
+
+        public static StudioWorkspaceReleasePrepReport AnalyzeReleasePrep(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            IReadOnlyList<StudioPackSummary> catalogPacks = null)
+        {
+            var rep = new StudioWorkspaceReleasePrepReport();
+            var readiness = Evaluate(stagedFiles, catalogPacks);
+            var unchangedSet = new HashSet<string>(readiness.UnchangedFileIds, StringComparer.Ordinal);
+            rep.UnchangedPrunableIds.AddRange(readiness.UnchangedFileIds);
+            rep.UnchangedPrunableIds.Sort(StringComparer.Ordinal);
+
+            var sortedFiles = new List<StagedContentFile>();
+            if (stagedFiles != null) sortedFiles.AddRange(stagedFiles);
+            sortedFiles.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+
+            var plannedVersions = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            for (int i = 0; i < sortedFiles.Count; i++)
+            {
+                var f = sortedFiles[i];
+                if (unchangedSet.Contains(f.Id)) continue;
+                var activeDoc = f.SignedDoc ?? f.CurrentDoc;
+                int? curVer = ReadDocManifestVersion(activeDoc);
+                bool willBump = false;
+
+                if (f.LatchedVersion.HasValue && curVer.HasValue && curVer.Value <= f.LatchedVersion.Value)
+                {
+                    rep.LatchedNeedsBumpIds.Add(f.Id);
+                    plannedVersions[f.Id] = f.LatchedVersion.Value + 1;
+                    willBump = true;
+                }
+                else if (curVer.HasValue)
+                {
+                    plannedVersions[f.Id] = curVer.Value;
+                }
+
+                if (f.LatchedVersion.HasValue && !f.PreserveHistorical &&
+                    (willBump || (curVer.HasValue && curVer.Value > f.LatchedVersion.Value)))
+                {
+                    rep.LatchedNeedsSnapshotIds.Add(f.Id);
+                }
+
+                if (!string.IsNullOrEmpty(f.BaselinePrettyJson))
+                {
+                    JsonNode baseNode = null;
+                    try { baseNode = JsonNode.Parse(f.BaselinePrettyJson); } catch { baseNode = null; }
+                    if (baseNode != null)
+                    {
+                        int removedEntries = CountRemovedTopLevelEntries(baseNode, activeDoc);
+                        if (removedEntries > 0)
+                        {
+                            rep.BreakingRemovedEntriesCount += removedEntries;
+                            rep.BreakingRemovalFileIds.Add(f.Id);
+                        }
+                    }
+                }
+            }
+
+            var effectiveVersionByPack = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (catalogPacks != null)
+            {
+                for (int i = 0; i < catalogPacks.Count; i++)
+                {
+                    var p = catalogPacks[i];
+                    if (p != null && !string.IsNullOrEmpty(p.Id) && p.Version >= 1)
+                        effectiveVersionByPack[p.Id] = p.Version;
+                }
+            }
+            foreach (var kv in plannedVersions)
+                effectiveVersionByPack[kv.Key] = kv.Value;
+
+            for (int i = 0; i < sortedFiles.Count; i++)
+            {
+                var f = sortedFiles[i];
+                if (unchangedSet.Contains(f.Id)) continue;
+                var reqs = ReadDocManifestRequires(f.SignedDoc ?? f.CurrentDoc);
+                bool fileHasDrift = false;
+                for (int r = 0; r < reqs.Count; r++)
+                {
+                    if (effectiveVersionByPack.TryGetValue(reqs[r].Key, out int targetVer) && targetVer != reqs[r].Value)
+                    {
+                        rep.ProjectedDriftedPinCount++;
+                        fileHasDrift = true;
+                    }
+                }
+                if (fileHasDrift) rep.ProjectedDriftedPackIds.Add(f.Id);
+            }
+
+            int penalty = 0;
+            penalty += Math.Min(36, rep.LatchedNeedsBumpIds.Count * 18);
+            penalty += Math.Min(20, rep.LatchedNeedsSnapshotIds.Count * 10);
+            penalty += Math.Min(20, rep.ProjectedDriftedPinCount * 10);
+            penalty += Math.Min(12, rep.UnchangedPrunableIds.Count * 6);
+            penalty += Math.Min(12, rep.BreakingRemovalFileIds.Count * 6);
+
+            rep.PrepScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            rep.PrepGrade = GradeForPrepScore(rep.PrepScore);
+            rep.NeedsAutoPrep =
+                rep.LatchedNeedsBumpIds.Count > 0 ||
+                rep.LatchedNeedsSnapshotIds.Count > 0 ||
+                rep.ProjectedDriftedPinCount > 0 ||
+                rep.UnchangedPrunableIds.Count > 0;
+            return rep;
+        }
+
+        private static StagedContentFile CloneStagedFile(StagedContentFile src)
+        {
+            var copy = new StagedContentFile
+            {
+                Id = src.Id,
+                RepoPath = src.RepoPath,
+                BaselinePrettyJson = src.BaselinePrettyJson,
+                CurrentDoc = src.CurrentDoc != null ? src.CurrentDoc.Clone() : null,
+                SignedDoc = src.SignedDoc != null ? src.SignedDoc.Clone() : null,
+                Digest = src.Digest,
+                IsChecked = src.IsChecked,
+                IsPublished = src.IsPublished,
+                IsCascade = src.IsCascade,
+                LatchedVersion = src.LatchedVersion,
+                PreserveHistorical = src.PreserveHistorical,
+            };
+            copy.Refusals.AddRange(src.Refusals);
+            return copy;
+        }
+
+        public static StudioWorkspaceReleasePrepResult PrepareWorkspaceForPr(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            IReadOnlyList<StudioPackSummary> catalogPacks = null)
+        {
+            var before = AnalyzeReleasePrep(stagedFiles, catalogPacks);
+            var res = new StudioWorkspaceReleasePrepResult
+            {
+                ScoreBefore = before.PrepScore,
+                ScoreAfter = before.PrepScore,
+                Summary = "Workspace versions, historical snapshots, and dependency pins are already PR-ready.",
+            };
+            if (!before.NeedsAutoPrep)
+            {
+                if (stagedFiles != null) res.Files.AddRange(stagedFiles);
+                return res;
+            }
+
+            var pruneSet = new HashSet<string>(before.UnchangedPrunableIds, StringComparer.Ordinal);
+            var bumpSet = new HashSet<string>(before.LatchedNeedsBumpIds, StringComparer.Ordinal);
+            res.PrunedIds.AddRange(before.UnchangedPrunableIds);
+
+            var nextById = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
+            var mutatedDocIds = new HashSet<string>(StringComparer.Ordinal);
+            if (stagedFiles != null)
+            {
+                for (int i = 0; i < stagedFiles.Count; i++)
+                {
+                    var f = stagedFiles[i];
+                    if (pruneSet.Contains(f.Id)) continue;
+                    var copy = CloneStagedFile(f);
+                    res.Files.Add(copy);
+                    nextById[copy.Id] = copy;
+                }
+            }
+
+            var remainingSortedIds = new List<string>(nextById.Keys);
+            remainingSortedIds.Sort(StringComparer.Ordinal);
+
+            // Step 2: auto-bump edited latched packs whose manifest.version <= latchedVersion.
+            for (int i = 0; i < remainingSortedIds.Count; i++)
+            {
+                string id = remainingSortedIds[i];
+                var f = nextById[id];
+                if (!bumpSet.Contains(id) || !f.LatchedVersion.HasValue) continue;
+                var activeDoc = f.SignedDoc ?? f.CurrentDoc;
+                int? curVer = ReadDocManifestVersion(activeDoc);
+                if (!curVer.HasValue || curVer.Value > f.LatchedVersion.Value) continue;
+                int targetVer = f.LatchedVersion.Value + 1;
+                var clonedDoc = activeDoc.Clone();
+                var manifestObj = clonedDoc["manifest"].AsObject();
+                manifestObj["version"] = JsonNode.FromLong(targetVer);
+                manifestObj.Remove("digest");
+                f.CurrentDoc = clonedDoc;
+                f.SignedDoc = null;
+                f.IsChecked = false;
+                f.Digest = string.Empty;
+                mutatedDocIds.Add(id);
+                res.BumpedVersions.Add(new StudioWorkspaceVersionBumpEntry
+                {
+                    Id = id,
+                    FromVersion = curVer.Value,
+                    ToVersion = targetVer,
+                });
+            }
+
+            // Step 3: enable Keep -vN historical snapshots on bumped latched packs.
+            for (int i = 0; i < remainingSortedIds.Count; i++)
+            {
+                string id = remainingSortedIds[i];
+                var f = nextById[id];
+                if (!f.LatchedVersion.HasValue || f.PreserveHistorical) continue;
+                int? curVer = ReadDocManifestVersion(f.SignedDoc ?? f.CurrentDoc);
+                if (curVer.HasValue && curVer.Value > f.LatchedVersion.Value)
+                {
+                    f.PreserveHistorical = true;
+                    res.SnapshotsEnabledIds.Add(id);
+                }
+            }
+
+            // Step 4: cascade manifest.requires version pins against updated versions.
+            var liveVersionByPack = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (catalogPacks != null)
+            {
+                for (int i = 0; i < catalogPacks.Count; i++)
+                {
+                    var p = catalogPacks[i];
+                    if (p != null && !string.IsNullOrEmpty(p.Id) && p.Version >= 1)
+                        liveVersionByPack[p.Id] = p.Version;
+                }
+            }
+            for (int i = 0; i < remainingSortedIds.Count; i++)
+            {
+                string id = remainingSortedIds[i];
+                int? ver = ReadDocManifestVersion(nextById[id].SignedDoc ?? nextById[id].CurrentDoc);
+                if (ver.HasValue) liveVersionByPack[id] = ver.Value;
+            }
+
+            for (int i = 0; i < remainingSortedIds.Count; i++)
+            {
+                string id = remainingSortedIds[i];
+                var f = nextById[id];
+                var activeDoc = f.SignedDoc ?? f.CurrentDoc;
+                var reqs = ReadDocManifestRequires(activeDoc);
+                bool needsPinUpdate = false;
+                for (int r = 0; r < reqs.Count; r++)
+                {
+                    if (liveVersionByPack.TryGetValue(reqs[r].Key, out int targetVer) && targetVer != reqs[r].Value)
+                    {
+                        needsPinUpdate = true;
+                        break;
+                    }
+                }
+                if (!needsPinUpdate) continue;
+
+                var clonedDoc = mutatedDocIds.Contains(id) ? f.CurrentDoc : activeDoc.Clone();
+                var manifestObj = clonedDoc["manifest"].AsObject();
+                var rawReqs = clonedDoc["manifest"]["requires"].AsArray();
+                if (rawReqs != null)
+                {
+                    for (int r = 0; r < rawReqs.Count; r++)
+                    {
+                        var rec = rawReqs[r];
+                        if (!rec.IsObject) continue;
+                        string reqId = rec.Str("id", string.Empty).Trim();
+                        if (!string.IsNullOrEmpty(reqId) &&
+                            liveVersionByPack.TryGetValue(reqId, out int targetVer) &&
+                            rec.Int("version", 0) != targetVer)
+                        {
+                            rec["version"] = JsonNode.FromLong(targetVer);
+                            res.PinsSyncedCount++;
+                        }
+                    }
+                }
+                manifestObj.Remove("digest");
+                f.CurrentDoc = clonedDoc;
+                f.SignedDoc = null;
+                f.IsChecked = false;
+                f.Digest = string.Empty;
+                mutatedDocIds.Add(id);
+                res.PinsSyncedFileIds.Add(id);
+            }
+
+            for (int i = 0; i < remainingSortedIds.Count; i++)
+            {
+                string id = remainingSortedIds[i];
+                if (mutatedDocIds.Contains(id))
+                    res.UpdatedDocs.Add(new StudioWorkspaceDocUpdate { Id = id, NextDoc = nextById[id].CurrentDoc });
+            }
+
+            res.TotalActions =
+                res.PrunedIds.Count +
+                res.BumpedVersions.Count +
+                res.SnapshotsEnabledIds.Count +
+                res.PinsSyncedCount;
+
+            var after = AnalyzeReleasePrep(res.Files, catalogPacks);
+            res.ScoreAfter = after.PrepScore;
+            res.Prepared = res.TotalActions > 0;
+
+            var summaryParts = new List<string>();
+            if (res.PrunedIds.Count > 0) summaryParts.Add($"{res.PrunedIds.Count} unchanged file(s) pruned");
+            if (res.BumpedVersions.Count > 0) summaryParts.Add($"{res.BumpedVersions.Count} latched pack(s) version-bumped");
+            if (res.SnapshotsEnabledIds.Count > 0) summaryParts.Add($"{res.SnapshotsEnabledIds.Count} historical snapshot(s) enabled");
+            if (res.PinsSyncedCount > 0) summaryParts.Add($"{res.PinsSyncedCount} requires pin(s) cascaded");
+
+            res.Summary = res.Prepared
+                ? $"Prepared PR workspace ({res.TotalActions} action(s): {string.Join(", ", summaryParts)}) — prep readiness {before.PrepScore}% -> {after.PrepScore}%."
+                : "No automated PR workspace prep actions were applicable.";
+            return res;
+        }
     }
 }

@@ -2748,5 +2748,60 @@
       "readinessGradeAfter": "A",
       "secondRunOptimized": false
     }
+  },
+  "workspacePrReleasePrepAndVersionCascade": {
+    "beforePrep": {
+      "latchedNeedsBumpIds": [
+        "neighborhood.ceres_freeport"
+      ],
+      "latchedNeedsSnapshotIds": [
+        "neighborhood.ceres_freeport",
+        "tacsim.cast.ceres_freeport"
+      ],
+      "projectedDriftedPinCount": 1,
+      "projectedDriftedPackIds": [
+        "tacsim.cast.ceres_freeport"
+      ],
+      "unchangedPrunableIds": [
+        "tacsim.pack.untouched"
+      ],
+      "breakingRemovalFileIds": [
+        "neighborhood.ceres_freeport"
+      ],
+      "breakingRemovedEntriesCount": 1,
+      "prepScore": 40,
+      "prepGrade": "D",
+      "needsAutoPrep": true
+    },
+    "afterPrep": {
+      "prunedIds": [
+        "tacsim.pack.untouched"
+      ],
+      "bumpedCount": 1,
+      "bumpedPackId": "neighborhood.ceres_freeport",
+      "bumpedFromVersion": 4,
+      "bumpedToVersion": 5,
+      "snapshotsEnabledIds": [
+        "neighborhood.ceres_freeport",
+        "tacsim.cast.ceres_freeport"
+      ],
+      "pinsSyncedCount": 1,
+      "pinsSyncedFileIds": [
+        "tacsim.cast.ceres_freeport"
+      ],
+      "totalActions": 5,
+      "remainingFileCountAfter": 2,
+      "ceresVersionAfter": 5,
+      "castCeresPinAfter": 5,
+      "latchedNeedsBumpCountAfter": 0,
+      "latchedNeedsSnapshotCountAfter": 0,
+      "projectedDriftedPinCountAfter": 0,
+      "unchangedPrunableCountAfter": 0,
+      "breakingRemovalFileCountAfter": 1,
+      "prepScoreAfter": 94,
+      "prepGradeAfter": "A",
+      "needsAutoPrepAfter": false,
+      "secondRunPrepared": false
+    }
   }
 }
