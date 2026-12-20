@@ -1,0 +1,201 @@
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.UI;
+using UnityEngine;
+
+namespace TacSim.Tests
+{
+    public class TacSimStationReleaseGateTests
+    {
+        private static JsonNode MakeBrokenStationDoc()
+        {
+            return JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.broken_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""neighborhood"": {
+                        ""kind"": ""neighborhood"",
+                        ""def"": { ""name"": ""Broken Freeport"", ""region"": ""sol"", ""setting"": ""station"" }
+                    },
+                    ""site.hub"": {
+                        ""kind"": ""site"",
+                        ""def"": { ""name"": ""Broken Hub"", ""site_kind"": ""site.transit"", ""footprint"": [[0,0],[300,300]] }
+                    },
+                    ""structure.hub"": {
+                        ""kind"": ""structure"",
+                        ""def"": {
+                            ""site"": ""site.hub"",
+                            ""name"": ""Broken Hub"",
+                            ""floors"": [
+                                { ""index"": 0, ""name"": ""Freight Deck"", ""z_offset_m"": 0, ""height_m"": 4.5 },
+                                { ""index"": 1, ""name"": ""Concourse Deck"", ""z_offset_m"": 4.5, ""height_m"": 4.5 }
+                            ]
+                        }
+                    },
+                    ""room.arrivals"": {
+                        ""kind"": ""room"",
+                        ""def"": {
+                            ""name"": ""Arrivals Hall"",
+                            ""short_desc"": ""Arrival hall."",
+                            ""desc"": ""You see warp travelers crossing gravity plating."",
+                            ""kind"": ""hangar_invalid"",
+                            ""access"": ""staff"",
+                            ""surface"": { ""floor"": [""structure.hub"", 1] },
+                            ""footprint"": { ""rect"": [[10, 10], [40, 35]] },
+                            ""markers"": [""port.dock"", ""port.dock"", ""invalid.flag""],
+                            ""details"": { ""   "": ""blank key"", ""plaque"": ""Too short"" }
+                        }
+                    },
+                    ""room.overlap_shop"": {
+                        ""kind"": ""room"",
+                        ""def"": {
+                            ""name"": ""Overlap Market"",
+                            ""short_desc"": """",
+                            ""desc"": ""Tiny."",
+                            ""kind"": ""indoor"",
+                            ""surface"": { ""floor"": [""structure.hub"", 1] },
+                            ""footprint"": { ""rect"": [[25, 15], [55, 40]] },
+                            ""details"": {}
+                        }
+                    },
+                    ""room.orphan_bay"": {
+                        ""kind"": ""room"",
+                        ""def"": {
+                            ""name"": ""Orphan Freight Bay"",
+                            ""short_desc"": ""Freight bay."",
+                            ""desc"": ""Heavy hydraulic loaders and pallet tracks line the lower freight bay floor."",
+                            ""kind"": ""indoor"",
+                            ""footprint"": { ""rect"": [[10, 60], [40, 85]] },
+                            ""details"": {}
+                        }
+                    },
+                    ""exit.one_way"": {
+                        ""kind"": ""exit"",
+                        ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.overlap_shop"", ""names"": [""east""], ""portal"": { ""mode"": ""door"" } }
+                    },
+                    ""exit.dangling"": {
+                        ""kind"": ""exit"",
+                        ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.ghost_chamber"", ""names"": [""north"", ""south""], ""portal"": { ""mode"": ""door"" } }
+                    },
+                    ""exit.self_loop"": {
+                        ""kind"": ""exit"",
+                        ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.arrivals"", ""names"": [""spin""], ""portal"": { ""mode"": ""door"" } }
+                    },
+                    ""item.dangling_kiosk"": {
+                        ""kind"": ""item"",
+                        ""def"": { ""name"": ""Customs Kiosk"", ""desc"": ""A brass-framed customs manifold."", ""room"": ""room.ghost_chamber"" }
+                    }
+                }
+            }");
+        }
+
+        private static ContentStudioCatalog MakeBrokenPortCatalog()
+        {
+            return ContentStudioCatalog.Parse(JsonNode.Parse(@"{
+                ""ports"": [{
+                    ""id"": ""broken_freeport"",
+                    ""venue"": ""Broken Freeport"",
+                    ""location"": ""broken_freeport"",
+                    ""area"": ""neighborhood.broken_freeport"",
+                    ""gallery"": ""neighborhood.broken_freeport.room.berth_gallery"",
+                    ""rooms"": {
+                        ""arrivals"": ""neighborhood.broken_freeport.room.arrivals"",
+                        ""exchange"": ""neighborhood.broken_freeport.room.exchange""
+                    }
+                }]
+            }"));
+        }
+
+        [Test]
+        public void AnalyzeAndHealBrokenStationReachesGradeAIdempotently()
+        {
+            var doc = MakeBrokenStationDoc();
+            var cat = MakeBrokenPortCatalog();
+
+            var before = TacSimStationReleaseGateModel.AnalyzeReleaseGate(doc, cat);
+            Assert.IsFalse(before.ReadyForRelease);
+            Assert.GreaterOrEqual(before.ErrorCount, 5);
+
+            var healed = TacSimStationReleaseGateModel.HealStationFull(doc, cat);
+            Assert.IsTrue(healed.Healed);
+            Assert.Greater(healed.LayoutSchemaFixes, 0);
+            Assert.Greater(healed.PortAccessFixes, 0);
+            Assert.Greater(healed.WalkabilityFixes, 0);
+            Assert.Greater(healed.ProseFixes, 0);
+            Assert.Greater(healed.DetailFixes, 0);
+            Assert.AreEqual(0, healed.ReportAfter.ErrorCount);
+            Assert.IsTrue(healed.ReportAfter.ReadyForRelease);
+            Assert.AreEqual("A", healed.ReportAfter.Grade);
+            Assert.GreaterOrEqual(healed.ReportAfter.ReadinessScore, 90);
+
+            var second = TacSimStationReleaseGateModel.HealStationFull(healed.Doc, cat);
+            Assert.IsFalse(second.Healed);
+            Assert.AreEqual(0, second.TotalActions);
+        }
+
+        [Test]
+        public void EmptyStationBootstrapsTo100PercentGradeA()
+        {
+            var emptyDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.blank_outpost"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Blank Outpost"", ""region"": ""sol"", ""setting"": ""station"" } },
+                    ""structure.outpost"": { ""kind"": ""structure"", ""def"": { ""name"": ""Outpost Core"", ""floors"": [{ ""index"": 0, ""name"": ""Deck 0"", ""z_offset_m"": 0, ""height_m"": 4.5 }] } }
+                }
+            }");
+
+            var before = TacSimStationReleaseGateModel.AnalyzeReleaseGate(emptyDoc, null);
+            Assert.AreEqual(0, before.RoomCount);
+            Assert.AreEqual("F", before.Grade);
+            Assert.AreEqual(0, before.ReadinessScore);
+            Assert.IsFalse(before.ReadyForRelease);
+
+            var healed = TacSimStationReleaseGateModel.HealStationFull(emptyDoc, null);
+            Assert.IsTrue(healed.Healed);
+            Assert.IsTrue(healed.BootstrappedEmptyStation);
+            Assert.AreEqual(1, healed.ReportAfter.RoomCount);
+            Assert.AreEqual(100, healed.ReportAfter.ReadinessScore);
+            Assert.AreEqual("A", healed.ReportAfter.Grade);
+            Assert.IsTrue(healed.ReportAfter.ReadyForRelease);
+            Assert.IsFalse(TacSimStationReleaseGateModel.HealStationFull(healed.Doc, null).Healed);
+        }
+
+        [Test]
+        public void StationLayoutViewExposesReleaseGateAndTriggersFullHeal()
+        {
+            var host = new GameObject("StationReleaseGateViewTest");
+            try
+            {
+                JsonNode committedDoc = null;
+                string committedNote = string.Empty;
+                var view = new TacSimStationLayoutView(
+                    host.transform,
+                    null,
+                    (nextDoc, note) =>
+                    {
+                        committedDoc = nextDoc;
+                        committedNote = note;
+                    },
+                    _ => { });
+
+                var cat = MakeBrokenPortCatalog();
+                view.Refresh(MakeBrokenStationDoc(), cat);
+                Assert.IsNotNull(view.LastReleaseGateReport);
+                Assert.IsFalse(view.LastReleaseGateReport.ReadyForRelease);
+
+                var res = view.TriggerHealStationReleaseGateFull();
+                Assert.IsTrue(res.Healed);
+                Assert.IsNotNull(committedDoc);
+                Assert.That(committedNote, Does.Contain("Healed station"));
+
+                view.Refresh(committedDoc, cat);
+                Assert.IsTrue(view.LastReleaseGateReport.ReadyForRelease);
+                Assert.AreEqual("A", view.LastReleaseGateReport.Grade);
+                Assert.AreEqual(0, view.LastReleaseGateReport.ErrorCount);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+    }
+}

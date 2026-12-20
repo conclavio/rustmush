@@ -76,6 +76,7 @@ namespace TacSim.UI
         public TacSimStationDetailAuditModel.StudioStationDetailReadinessReport LastDetailReadinessReport { get; private set; }
         public StudioStationPortBindingReport LastPortBindingReport { get; private set; }
         public TacSimStationPortBindingAuditModel.StudioStationPortAccessReadinessReport LastPortAccessReadiness { get; private set; }
+        public StudioStationReleaseGateReport LastReleaseGateReport { get; private set; }
         public bool OccupancyHeatmapMode { get; set; }
         public bool WalkabilityOverlayMode { get; set; }
         public bool HasFocusedInput =>
@@ -909,16 +910,20 @@ namespace TacSim.UI
             LastDetailAuditReport = LastDetailReadinessReport.Audit;
             LastPortAccessReadiness = TacSimStationPortBindingAuditModel.AnalyzeAccessReadiness(_blueprint, _catalog);
             LastPortBindingReport = LastPortAccessReadiness.Audit;
+            LastReleaseGateReport = _doc != null ? TacSimStationReleaseGateModel.AnalyzeReleaseGate(_doc, _catalog) : null;
             if (_diagText != null)
             {
                 if (LastOccupancyReport == null) LastOccupancyReport = TacSimStationOccupancyModel.Analyze(_blueprint, _catalog);
+                string gatePart = LastReleaseGateReport != null
+                    ? $"Release Gate {LastReleaseGateReport.Grade} ({LastReleaseGateReport.ReadinessScore}%, {LastReleaseGateReport.ErrorCount} err, {LastReleaseGateReport.WarningCount} warn)  |  "
+                    : string.Empty;
                 string portPart = !string.IsNullOrEmpty(LastPortBindingReport.MatchedPortId)
                     ? $"  |  Port Roles {LastPortBindingReport.BindingScore}% ({LastPortBindingReport.BoundRoles}/{LastPortBindingReport.TotalRoles}, Access {LastPortAccessReadiness.ReadinessGrade} {LastPortAccessReadiness.ReadinessScore}%, max {LastPortAccessReadiness.MaxHopsFromBerth} berth hops)"
                     : string.Empty;
                 string evacPart = $"  |  Evac {LastEvacuationReport.SafetyGrade} ({LastEvacuationReport.SafetyScore}%, max {LastEvacuationReport.MaxEvacuationS.ToString("0.#", CultureInfo.InvariantCulture)}s, {LastEvacuationReport.TrappedRoomIds.Count} trapped)";
                 string resiliencePart = $"  |  Resilience {LastStructuralResilience.ResilienceGrade} ({LastStructuralResilience.ResilienceScore}%, {LastStructuralResilience.ArticulationPoints.Count} chokes, {LastStructuralResilience.BridgeCorridors.Count} bridges)";
                 string detailPart = $"Details {LastDetailAuditReport.CoveragePct}% ({LastDetailAuditReport.TotalDetails} kw, Grade {LastDetailReadinessReport.ReadinessGrade} {LastDetailReadinessReport.ReadinessScore}%, {LastDetailReadinessReport.UniquenessPct.ToString("0.#", CultureInfo.InvariantCulture)}% unique)";
-                string walkSummary = $"Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps){evacPart}{resiliencePart}  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  {detailPart}  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts){portPart}";
+                string walkSummary = $"{gatePart}Walkability {LastWalkabilityReport.WalkabilityScore}% ({LastWalkabilityReport.ReachableCount}/{LastWalkabilityReport.TotalRooms} reachable, {LastWalkabilityReport.OverlappingPairs.Count} overlaps, {LastWalkabilityReport.OneWayTrapRoomIds.Count} traps){evacPart}{resiliencePart}  |  Prose {LastProseLintReport.ProseScore}% ({LastProseLintReport.Findings.Count} issues)  |  {detailPart}  |  Occupancy {LastOccupancyReport.LivelinessScore}% ({LastOccupancyReport.TotalNpcs} cast, {LastOccupancyReport.Findings.Count} alerts){portPart}";
                 if (issues.Count == 0 && LastWalkabilityReport.WalkabilityScore >= 90)
                 {
                     _diagText.color = new Color(0.68f, 0.94f, 0.76f);
@@ -1018,6 +1023,21 @@ namespace TacSim.UI
             }
             var updated = TacSimStationPortBindingAuditModel.OptimizePortAccess(_doc, _blueprint, _catalog, out var res);
             if (res.Optimized) _onCommitDoc?.Invoke(updated, res.Summary);
+            return res;
+        }
+
+        public StudioStationReleaseGateHealResult TriggerHealStationReleaseGateFull()
+        {
+            if (_doc == null)
+            {
+                return new StudioStationReleaseGateHealResult
+                {
+                    Summary = "No active station document to heal.",
+                };
+            }
+            var res = TacSimStationReleaseGateModel.HealStationFull(_doc, _catalog);
+            if (res.Healed)
+                _onCommitDoc?.Invoke(res.Doc, res.Summary);
             return res;
         }
 

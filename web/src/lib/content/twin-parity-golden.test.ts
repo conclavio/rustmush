@@ -170,6 +170,10 @@ import {
   healQuestPackIntegrity,
 } from "./quest-integrity-audit";
 import {
+  analyzeStationReleaseGate,
+  healStationReleaseGateFull,
+} from "./station-release-gate";
+import {
   analyzeOuterBodiesReadiness,
   auditOuterBodiesPack,
   computeOuterTransferMatrix,
@@ -8532,6 +8536,157 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sfrEH.afterReadiness.grade).toBe(sfrSec.emptyAfter.gradeAfter);
       expect(sfrEH.afterReadiness.readyForRelease).toBe(sfrSec.emptyAfter.readyForReleaseAfter);
       expect(healPortStorefrontFull(sfrEH.nextDef, sfrGoods, "new_outpost", 30, 50).changed).toBe(sfrSec.emptyAfter.secondRunChanged);
+    }
+
+    // Unified Station Release Gate Scorecard & 5-Stage Full Healer (engine #99)
+    {
+      const srgSec = FIXTURE.stationReleaseGateAndFullHealer;
+      const srgCat = {
+        ...emptyCatalog(),
+        ports: [
+          {
+            id: "broken_freeport",
+            venue: "Broken Freeport",
+            location: "broken_freeport",
+            area: "neighborhood.broken_freeport",
+            gallery: "neighborhood.broken_freeport.room.berth_gallery",
+            rooms: {
+              arrivals: "neighborhood.broken_freeport.room.arrivals",
+              exchange: "neighborhood.broken_freeport.room.exchange",
+            },
+            orgs: [],
+            vendors: [],
+          },
+        ],
+      };
+      const srgBrokenDoc: JsonValue = {
+        manifest: { id: "neighborhood.broken_freeport", version: 1, kind: "neighborhood" },
+        entries: {
+          neighborhood: { kind: "neighborhood", def: { name: "Broken Freeport", region: "sol", setting: "station" } },
+          "site.hub": { kind: "site", def: { name: "Broken Hub", site_kind: "site.transit", footprint: [[0, 0], [300, 300]] } },
+          "structure.hub": {
+            kind: "structure",
+            def: {
+              site: "site.hub",
+              name: "Broken Hub",
+              floors: [
+                { index: 0, name: "Freight Deck", z_offset_m: 0, height_m: 4.5 },
+                { index: 1, name: "Concourse Deck", z_offset_m: 4.5, height_m: 4.5 },
+              ],
+            },
+          },
+          "room.arrivals": {
+            kind: "room",
+            def: {
+              name: "Arrivals Hall",
+              short_desc: "Arrival hall.",
+              desc: "You see warp travelers crossing gravity plating.",
+              kind: "hangar_invalid",
+              access: "staff",
+              surface: { floor: ["structure.hub", 1] },
+              footprint: { rect: [[10, 10], [40, 35]] },
+              markers: ["port.dock", "port.dock", "invalid.flag"],
+              details: { "   ": "blank key", plaque: "Too short" },
+            },
+          },
+          "room.overlap_shop": {
+            kind: "room",
+            def: {
+              name: "Overlap Market",
+              short_desc: "",
+              desc: "Tiny.",
+              kind: "indoor",
+              surface: { floor: ["structure.hub", 1] },
+              footprint: { rect: [[25, 15], [55, 40]] },
+              details: {},
+            },
+          },
+          "room.orphan_bay": {
+            kind: "room",
+            def: {
+              name: "Orphan Freight Bay",
+              short_desc: "Freight bay.",
+              desc: "Heavy hydraulic loaders and pallet tracks line the lower freight bay floor.",
+              kind: "indoor",
+              footprint: { rect: [[10, 60], [40, 85]] },
+              details: {},
+            },
+          },
+          "exit.one_way": { kind: "exit", def: { from: "room.arrivals", to: "room.overlap_shop", names: ["east"], portal: { mode: "door" } } },
+          "exit.dangling": { kind: "exit", def: { from: "room.arrivals", to: "room.ghost_chamber", names: ["north", "south"], portal: { mode: "door" } } },
+          "exit.self_loop": { kind: "exit", def: { from: "room.arrivals", to: "room.arrivals", names: ["spin"], portal: { mode: "door" } } },
+          "item.dangling_kiosk": { kind: "item", def: { name: "Customs Kiosk", desc: "A brass-framed customs manifold.", room: "room.ghost_chamber" } },
+        },
+      };
+
+      const srgB = analyzeStationReleaseGate(srgBrokenDoc, srgCat);
+      expect(srgB.roomCount).toBe(srgSec.brokenBefore.roomCount);
+      expect(srgB.layoutScore).toBe(srgSec.brokenBefore.layoutScore);
+      expect(srgB.walkabilityScore).toBe(srgSec.brokenBefore.walkabilityScore);
+      expect(srgB.evacuationScore).toBe(srgSec.brokenBefore.evacuationScore);
+      expect(srgB.topologyScore).toBe(srgSec.brokenBefore.topologyScore);
+      expect(srgB.proseScore).toBe(srgSec.brokenBefore.proseScore);
+      expect(srgB.detailScore).toBe(srgSec.brokenBefore.detailScore);
+      expect(srgB.portAccessScore).toBe(srgSec.brokenBefore.portAccessScore);
+      expect(srgB.layoutErrorCount).toBe(srgSec.brokenBefore.layoutErrorCount);
+      expect(srgB.errorCount).toBe(srgSec.brokenBefore.errorCount);
+      expect(srgB.warningCount).toBe(srgSec.brokenBefore.warningCount);
+      expect(srgB.autoFixableCount).toBe(srgSec.brokenBefore.autoFixableCount);
+      expect(srgB.readinessScore).toBe(srgSec.brokenBefore.readinessScore);
+      expect(srgB.grade).toBe(srgSec.brokenBefore.grade);
+      expect(srgB.readyForRelease).toBe(srgSec.brokenBefore.readyForRelease);
+
+      const srgH = healStationReleaseGateFull(srgBrokenDoc, srgCat);
+      expect(srgH.healed).toBe(srgSec.brokenAfter.healed);
+      expect(srgH.bootstrappedEmptyStation).toBe(srgSec.brokenAfter.bootstrappedEmptyStation);
+      expect(srgH.layoutSchemaFixes).toBe(srgSec.brokenAfter.layoutSchemaFixes);
+      expect(srgH.portAccessFixes).toBe(srgSec.brokenAfter.portAccessFixes);
+      expect(srgH.walkabilityFixes).toBe(srgSec.brokenAfter.walkabilityFixes);
+      expect(srgH.emergencyHatchesAdded).toBe(srgSec.brokenAfter.emergencyHatchesAdded);
+      expect(srgH.proseFixes).toBe(srgSec.brokenAfter.proseFixes);
+      expect(srgH.detailFixes).toBe(srgSec.brokenAfter.detailFixes);
+      expect(srgH.totalActions).toBe(srgSec.brokenAfter.totalActions);
+      expect(srgH.reportAfter.roomCount).toBe(srgSec.brokenAfter.roomCountAfter);
+      expect(srgH.reportAfter.layoutScore).toBe(srgSec.brokenAfter.layoutScoreAfter);
+      expect(srgH.reportAfter.walkabilityScore).toBe(srgSec.brokenAfter.walkabilityScoreAfter);
+      expect(srgH.reportAfter.evacuationScore).toBe(srgSec.brokenAfter.evacuationScoreAfter);
+      expect(srgH.reportAfter.topologyScore).toBe(srgSec.brokenAfter.topologyScoreAfter);
+      expect(srgH.reportAfter.proseScore).toBe(srgSec.brokenAfter.proseScoreAfter);
+      expect(srgH.reportAfter.detailScore).toBe(srgSec.brokenAfter.detailScoreAfter);
+      expect(srgH.reportAfter.portAccessScore).toBe(srgSec.brokenAfter.portAccessScoreAfter);
+      expect(srgH.reportAfter.errorCount).toBe(srgSec.brokenAfter.errorCountAfter);
+      expect(srgH.reportAfter.warningCount).toBe(srgSec.brokenAfter.warningCountAfter);
+      expect(srgH.reportAfter.autoFixableCount).toBe(srgSec.brokenAfter.autoFixableCountAfter);
+      expect(srgH.reportAfter.readinessScore).toBe(srgSec.brokenAfter.readinessScoreAfter);
+      expect(srgH.reportAfter.grade).toBe(srgSec.brokenAfter.gradeAfter);
+      expect(srgH.reportAfter.readyForRelease).toBe(srgSec.brokenAfter.readyForReleaseAfter);
+      expect(healStationReleaseGateFull(srgH.doc, srgCat).healed).toBe(srgSec.brokenAfter.secondRunHealed);
+
+      const srgEmptyDoc: JsonValue = {
+        manifest: { id: "neighborhood.blank_outpost", version: 1, kind: "neighborhood" },
+        entries: {
+          neighborhood: { kind: "neighborhood", def: { name: "Blank Outpost", region: "sol", setting: "station" } },
+          "structure.outpost": { kind: "structure", def: { name: "Outpost Core", floors: [{ index: 0, name: "Deck 0", z_offset_m: 0, height_m: 4.5 }] } },
+        },
+      };
+      const srgEB = analyzeStationReleaseGate(srgEmptyDoc, null);
+      expect(srgEB.roomCount).toBe(srgSec.emptyBefore.roomCount);
+      expect(srgEB.errorCount).toBe(srgSec.emptyBefore.errorCount);
+      expect(srgEB.warningCount).toBe(srgSec.emptyBefore.warningCount);
+      expect(srgEB.autoFixableCount).toBe(srgSec.emptyBefore.autoFixableCount);
+      expect(srgEB.readinessScore).toBe(srgSec.emptyBefore.readinessScore);
+      expect(srgEB.grade).toBe(srgSec.emptyBefore.grade);
+      expect(srgEB.readyForRelease).toBe(srgSec.emptyBefore.readyForRelease);
+
+      const srgEH = healStationReleaseGateFull(srgEmptyDoc, null);
+      expect(srgEH.healed).toBe(srgSec.emptyAfter.healed);
+      expect(srgEH.bootstrappedEmptyStation).toBe(srgSec.emptyAfter.bootstrappedEmptyStation);
+      expect(srgEH.totalActions).toBe(srgSec.emptyAfter.totalActions);
+      expect(srgEH.reportAfter.roomCount).toBe(srgSec.emptyAfter.roomCountAfter);
+      expect(srgEH.reportAfter.readinessScore).toBe(srgSec.emptyAfter.readinessScoreAfter);
+      expect(srgEH.reportAfter.grade).toBe(srgSec.emptyAfter.gradeAfter);
+      expect(srgEH.reportAfter.readyForRelease).toBe(srgSec.emptyAfter.readyForReleaseAfter);
+      expect(healStationReleaseGateFull(srgEH.doc, null).healed).toBe(srgSec.emptyAfter.secondRunHealed);
     }
   });
 });

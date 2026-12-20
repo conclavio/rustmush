@@ -1,0 +1,310 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
+import type { CatalogData, PortCatalogEntry } from "./store";
+import {
+  analyzeStationReleaseGate,
+  healStationReleaseGateFull,
+} from "./station-release-gate";
+
+function makeCatalog(ports: PortCatalogEntry[] = []): CatalogData {
+  return {
+    packs: [],
+    npcs: [],
+    units: [],
+    stations: [],
+    ports,
+    goods: [],
+    looks: [],
+    models: [],
+    lore_pools: [],
+    interfaces: [],
+    command_refs: [],
+    space_clusters: [],
+    outer_bodies: [],
+    audit: undefined,
+  };
+}
+
+function makeBrokenStationDoc(): JsonValue {
+  return {
+    manifest: { id: "neighborhood.broken_freeport", version: 1, kind: "neighborhood" },
+    entries: {
+      neighborhood: {
+        kind: "neighborhood",
+        def: { name: "Broken Freeport", region: "sol", setting: "station" },
+      },
+      "site.hub": {
+        kind: "site",
+        def: { name: "Broken Hub", site_kind: "site.transit", footprint: [[0, 0], [300, 300]] },
+      },
+      "structure.hub": {
+        kind: "structure",
+        def: {
+          site: "site.hub",
+          name: "Broken Hub",
+          floors: [
+            { index: 0, name: "Freight Deck", z_offset_m: 0, height_m: 4.5 },
+            { index: 1, name: "Concourse Deck", z_offset_m: 4.5, height_m: 4.5 },
+          ],
+        },
+      },
+      "room.arrivals": {
+        kind: "room",
+        def: {
+          name: "Arrivals Hall",
+          short_desc: "Arrival hall.",
+          desc: "You see warp travelers crossing gravity plating.",
+          kind: "hangar_invalid",
+          access: "staff",
+          surface: { floor: ["structure.hub", 1] },
+          footprint: { rect: [[10, 10], [40, 35]] },
+          markers: ["port.dock", "port.dock", "invalid.flag"],
+          details: {
+            "   ": "blank key",
+            plaque: "Too short",
+          },
+        },
+      },
+      "room.overlap_shop": {
+        kind: "room",
+        def: {
+          name: "Overlap Market",
+          short_desc: "",
+          desc: "Tiny.",
+          kind: "indoor",
+          surface: { floor: ["structure.hub", 1] },
+          footprint: { rect: [[25, 15], [55, 40]] },
+          details: {},
+        },
+      },
+      "room.orphan_bay": {
+        kind: "room",
+        def: {
+          name: "Orphan Freight Bay",
+          short_desc: "Freight bay.",
+          desc: "Heavy hydraulic loaders and pallet tracks line the lower freight bay floor.",
+          kind: "indoor",
+          footprint: { rect: [[10, 60], [40, 85]] },
+          details: {},
+        },
+      },
+      "exit.one_way": {
+        kind: "exit",
+        def: {
+          from: "room.arrivals",
+          to: "room.overlap_shop",
+          names: ["east"],
+          portal: { mode: "door" },
+        },
+      },
+      "exit.dangling": {
+        kind: "exit",
+        def: {
+          from: "room.arrivals",
+          to: "room.ghost_chamber",
+          names: ["north", "south"],
+          portal: { mode: "door" },
+        },
+      },
+      "exit.self_loop": {
+        kind: "exit",
+        def: {
+          from: "room.arrivals",
+          to: "room.arrivals",
+          names: ["spin"],
+          portal: { mode: "door" },
+        },
+      },
+      "item.dangling_kiosk": {
+        kind: "item",
+        def: {
+          name: "Customs Kiosk",
+          desc: "A brass-framed customs manifold.",
+          room: "room.ghost_chamber",
+        },
+      },
+    },
+  };
+}
+
+function makeBrokenPortCatalog(): CatalogData {
+  return makeCatalog([
+    {
+      id: "broken_freeport",
+      venue: "Broken Freeport",
+      location: "broken_freeport",
+      area: "neighborhood.broken_freeport",
+      gallery: "neighborhood.broken_freeport.room.berth_gallery",
+      rooms: {
+        arrivals: "neighborhood.broken_freeport.room.arrivals",
+        exchange: "neighborhood.broken_freeport.room.exchange",
+      },
+      orgs: [],
+      vendors: [],
+    },
+  ]);
+}
+
+describe("station-release-gate", () => {
+  it("flags all broken multi-pillar defects and heals to Grade A idempotently in one click", () => {
+    const doc = makeBrokenStationDoc();
+    const cat = makeBrokenPortCatalog();
+
+    const before = analyzeStationReleaseGate(doc, cat);
+    expect(before.readyForRelease).toBe(false);
+    expect(before.errorCount).toBeGreaterThanOrEqual(5);
+    expect(before.findings.some((f) => f.code === "LAYOUT_SCHEMA_ERROR")).toBe(true);
+    expect(before.findings.some((f) => f.code === "UNREACHABLE_ROOMS")).toBe(true);
+    expect(before.findings.some((f) => f.code === "PROSE_LINT_ERROR")).toBe(true);
+    expect(before.findings.some((f) => f.code === "DETAIL_READINESS_ERROR")).toBe(true);
+    expect(before.findings.some((f) => f.code === "PORT_BINDING_ERROR")).toBe(true);
+
+    const healed = healStationReleaseGateFull(doc, cat);
+    expect(healed.healed).toBe(true);
+    expect(healed.layoutSchemaFixes).toBeGreaterThan(0);
+    expect(healed.portAccessFixes).toBeGreaterThan(0);
+    expect(healed.walkabilityFixes).toBeGreaterThan(0);
+    expect(healed.proseFixes).toBeGreaterThan(0);
+    expect(healed.detailFixes).toBeGreaterThan(0);
+    expect(healed.reportAfter.errorCount).toBe(0);
+    expect(healed.reportAfter.readyForRelease).toBe(true);
+    expect(healed.reportAfter.grade).toBe("A");
+    expect(healed.reportAfter.readinessScore).toBeGreaterThanOrEqual(90);
+
+    // Strictly idempotent on second pass
+    const second = healStationReleaseGateFull(healed.doc, cat);
+    expect(second.healed).toBe(false);
+    expect(second.totalActions).toBe(0);
+  });
+
+  it("bootstraps an empty station pack to 100% Grade A idempotently", () => {
+    const emptyDoc: JsonValue = {
+      manifest: { id: "neighborhood.blank_outpost", version: 1, kind: "neighborhood" },
+      entries: {
+        neighborhood: {
+          kind: "neighborhood",
+          def: { name: "Blank Outpost", region: "sol", setting: "station" },
+        },
+        "structure.outpost": {
+          kind: "structure",
+          def: { name: "Outpost Core", floors: [{ index: 0, name: "Deck 0", z_offset_m: 0, height_m: 4.5 }] },
+        },
+      },
+    };
+    const before = analyzeStationReleaseGate(emptyDoc, null);
+    expect(before.roomCount).toBe(0);
+    expect(before.grade).toBe("F");
+    expect(before.readinessScore).toBe(0);
+    expect(before.readyForRelease).toBe(false);
+    expect(before.findings.map((f) => f.code)).toEqual(["EMPTY_STATION_LAYOUT"]);
+
+    const healed = healStationReleaseGateFull(emptyDoc, null);
+    expect(healed.healed).toBe(true);
+    expect(healed.bootstrappedEmptyStation).toBe(true);
+    expect(healed.reportAfter.roomCount).toBe(1);
+    expect(healed.reportAfter.readinessScore).toBe(100);
+    expect(healed.reportAfter.grade).toBe("A");
+    expect(healed.reportAfter.readyForRelease).toBe(true);
+
+    expect(healStationReleaseGateFull(healed.doc, null).healed).toBe(false);
+  });
+
+  it("installs an emergency escape hatch for a public room trapped behind a locked door", () => {
+    const trappedDoc: JsonValue = {
+      manifest: { id: "neighborhood.trapped_test", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": {
+          kind: "structure",
+          def: { floors: [{ index: 0, name: "Deck 0", z_offset_m: 0, height_m: 4.5 }] },
+        },
+        "room.berth": {
+          kind: "room",
+          def: {
+            name: "Berth Airlock",
+            short_desc: "Main docking berth airlock.",
+            desc: "Bolted deck plates and umbilical clamps ring the main docking berth airlock.",
+            kind: "indoor",
+            surface: { floor: ["structure.hub", 0] },
+            footprint: { rect: [[0, 0], [20, 20]] },
+            markers: ["port.dock"],
+            details: { clamps: "Heavy hydraulic umbilical clamps bolted along the airlock rim." },
+          },
+        },
+        "room.vault": {
+          kind: "room",
+          def: {
+            name: "Sealed Lounge",
+            short_desc: "A locked passenger lounge.",
+            desc: "Bench rows and status monitors line the sealed passenger waiting lounge.",
+            kind: "indoor",
+            surface: { floor: ["structure.hub", 0] },
+            footprint: { rect: [[40, 0], [60, 20]] },
+            details: { monitors: "Amber departure timetables mounted above the passenger benches." },
+          },
+        },
+        "exit.locked_door": {
+          kind: "exit",
+          def: {
+            from: "room.berth",
+            to: "room.vault",
+            names: ["east", "west"],
+            lock: "staff",
+            portal: { mode: "door", distance_m: 20 },
+          },
+        },
+      },
+    };
+    const before = analyzeStationReleaseGate(trappedDoc, null);
+    expect(before.findings.some((f) => f.code === "TRAPPED_EVACUATION_ROOMS")).toBe(true);
+
+    const healed = healStationReleaseGateFull(trappedDoc, null);
+    expect(healed.healed).toBe(true);
+    expect(healed.reportAfter.evacuation.trappedRoomIds).toHaveLength(0);
+    expect(healed.reportAfter.errorCount).toBe(0);
+    expect(healed.reportAfter.readyForRelease).toBe(true);
+    expect(healStationReleaseGateFull(healed.doc, null).healed).toBe(false);
+  });
+
+  it("audits and idempotently heals all 17 shipped station neighborhood packs", () => {
+    const atlasDir = resolve(process.cwd(), "../crates/tacsim/content/atlas");
+    const lanePath = resolve(process.cwd(), "../crates/tacsim/content/lane/ceres_phobos.json");
+    const laneRaw = JSON.parse(readFileSync(lanePath, "utf8")) as {
+      entries?: Record<string, { kind?: string; def?: Record<string, unknown> }>;
+    };
+    const ports: PortCatalogEntry[] = [];
+    for (const [id, entry] of Object.entries(laneRaw.entries ?? {})) {
+      if (entry.kind !== "port" || !entry.def) continue;
+      ports.push({
+        id,
+        venue: String(entry.def.venue ?? id),
+        location: String(entry.def.location ?? id),
+        area: String(entry.def.area ?? ""),
+        gallery: typeof entry.def.gallery === "string" ? entry.def.gallery : undefined,
+        rooms: (entry.def.rooms as Record<string, string>) ?? {},
+        orgs: [],
+        vendors: [],
+      });
+    }
+    const catalog = makeCatalog(ports);
+    const files = readdirSync(atlasDir)
+      .filter((f) => f.startsWith("neighborhood.") && f.endsWith(".json"))
+      .sort();
+    expect(files.length).toBeGreaterThanOrEqual(17);
+
+    for (const file of files) {
+      const doc = JSON.parse(readFileSync(resolve(atlasDir, file), "utf8")) as JsonValue;
+      const before = analyzeStationReleaseGate(doc, catalog);
+      expect(before.roomCount, `${file} roomCount`).toBeGreaterThan(0);
+
+      const healed = healStationReleaseGateFull(doc, catalog);
+      expect(healed.reportAfter.errorCount, `${file} errors after heal`).toBe(0);
+      expect(healed.reportAfter.readyForRelease, `${file} readyForRelease`).toBe(true);
+      expect(healed.reportAfter.readinessScore, `${file} score`).toBeGreaterThanOrEqual(90);
+
+      const second = healStationReleaseGateFull(healed.doc, catalog);
+      expect(second.healed, `${file} idempotent`).toBe(false);
+    }
+  });
+});
