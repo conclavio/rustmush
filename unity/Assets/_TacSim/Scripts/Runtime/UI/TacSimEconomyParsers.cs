@@ -27723,6 +27723,52 @@ namespace TacSim.UI
             plan.Rules.Add(new SiteRecordBoundsRuleRow { Id = "sight_only_map_privacy_and_promotion_pause", Label = "Sight-Only Map Privacy (24 Principals x 32 Items) & Promotion Lock", ValueText = "24 known principals x 32 items · sight-only map · surface acts refuse when promoted", Detail = "Full site records are never published to players: maps show only ground objects inside sight of the viewer's own rigs (tracking up to 24 principals and 32 known items each), and promoted combat sites refuse surface acts while pausing plans." });
             return plan;
         }
+
+        public static WorksHouseSupplyRulesPlan BuildWorksHouseSupplyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new WorksHouseSupplyRulesPlan
+            {
+                LotsPerIcDayPerRow = 1,
+                MaxExcessOverFloorLots = 1,
+                LowersAskBeforeMovingLot = true,
+                WaitsForUnsettledDrawQuote = true,
+                NeverBuysForPlayersOrSoldWorks = true,
+                RestartRederivesInFlightWithoutDoublePay = true,
+                Status = "works_house_supply_rules_ready",
+                StatusLabel = "1 Lot/IC Day Below Floor · Ask Shrinks First · Restart-Safe · Never Buys for Players/Sold Works",
+                AdvisoryNote = "Authored port works auto-buy at most 1 lot per IC day from adjacent vendor storefronts when house stores dip below floor, shrinking the standing ask first (after any open Draw quote settles) before moving goods under the works ledger. House supply never buys for players, stops once a works is sold, and re-derives paid in-flight lots cleanly across restarts.",
+                CheckWorksCommand = "+works",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors"
+            };
+            plan.Rules.Add(new WorksHouseSupplyRuleRow { Id = "one_lot_per_ic_day_under_floor", Label = "1 Lot/IC Day Below Floor — House Orders Only, Never Player Orders", ValueText = "1 lot/IC day/row · max 1 lot over floor · player orders draw from player hold", Detail = "Authored port works restock stores from adjacent vendor storefronts at the vendor's standing ask whenever stock drops below floor, capped at 1 lot per IC day per row (never pushing more than 1 lot above floor). Player works orders always draw from the player's own hold." });
+            plan.Rules.Add(new WorksHouseSupplyRuleRow { Id = "ask_lowers_before_lot_move", Label = "Ask Lowers Before Lot Transfer & Waits for Unsettled Draw Quotes", ValueText = "Shrinks ask first · waits on open Draw quotes · standing ask stays live", Detail = "To prevent storefront drift, the stock clerk waits while any Draw quote on the pool is unsettled, shrinks the vendor's standing ask by the lot first, and then transfers the lot under the works ledger so buyers never see the standing ask vanish." });
+            plan.Rules.Add(new WorksHouseSupplyRuleRow { Id = "idempotent_restart_and_sold_works_stop", Label = "Restart-Safe Idempotency & Auto-Stop on Sold Works Facilities", ValueText = "Re-derives paid-not-moved lots · never double-pays · stops once facility is sold", Detail = "Every house supply purchase pairs one idempotent economy post (tacsim.works_supply) with one works-ledger transfer ordinal so restarts never pay twice or lose a paid lot; once a works facility is sold to a player or organization, house auto-buying stops completely." });
+            return plan;
+        }
+
+        public static RuntimeCardCatalogRulesPlan BuildRuntimeCardCatalogRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RuntimeCardCatalogRulesPlan
+            {
+                MaxCardDefinitions = 512,
+                MaxCardCatalogBytes = 2097152,
+                CanonicalDigestDomain = "tacsim.card-program.v1",
+                DeduplicatedAcrossMatchingHulls = true,
+                MissingOrTamperedCardRefusesAdmission = true,
+                NeverReconstructsPresetOrDefault = true,
+                Status = "runtime_card_catalog_rules_ready",
+                StatusLabel = "Max 512 Defs · 2 MiB Catalog Cap · Shared tacsim.card-program.v1 · Tamper Refuses Admission",
+                AdvisoryNote = "Arena runtime card catalogs deduplicate immutable card definitions once per match across all matching hulls under tacsim.card-program.v1 digests (capped at 512 distinct definitions and 2 MiB canonical bytes). Every profile and think gate validates before hydration, and any missing or tampered definition fails admission rather than falling back to a preset.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new RuntimeCardCatalogRuleRow { Id = "five_twelve_defs_and_two_mib_cap", Label = "512 Card Definitions & 2 MiB Aggregate Canonical Catalog Cap", ValueText = "Max 512 distinct defs/arena · max 2 MiB (2,097,152 B) canonical catalog", Detail = "An arena catalog holds at most 512 distinct immutable card definitions (including live replacements) within a 2,097,152-byte canonical aggregate budget separate from whole-snapshot admission limits." });
+            plan.Rules.Add(new RuntimeCardCatalogRuleRow { Id = "shared_digest_and_case_insensitive_profiles", Label = "Digest-Shared Immutable Hydration & Unique Profile Names", ValueText = "tacsim.card-program.v1 digest · stored once per arena · shared across matching hulls", Detail = "Each validated schema and ordered profile set is digested under tacsim.card-program.v1 with case-insensitive unique profile names, stored once per snapshot, and shared across every matching hull by digest and profile index." });
+            plan.Rules.Add(new RuntimeCardCatalogRuleRow { Id = "tamper_refusal_no_preset_fallback", Label = "Tampered or Missing Definitions Refuse Admission — Never Fallback", ValueText = "Hard admission error on tamper/missing · think gates stay attached · no preset substitute", Detail = "Immutable runtime card data hydrates only after the full catalog and every unit reference validate; any missing or tampered definition fails admission cleanly and never silently reconstructs a preset or default card." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -35391,5 +35437,55 @@ namespace TacSim.UI
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckTvCommand = "+tv";
         public string CheckSalvageCommand = "+salvage";
+    }
+
+    public sealed class WorksHouseSupplyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class WorksHouseSupplyRulesPlan
+    {
+        public int LotsPerIcDayPerRow = 1;
+        public int MaxExcessOverFloorLots = 1;
+        public bool LowersAskBeforeMovingLot = true;
+        public bool WaitsForUnsettledDrawQuote = true;
+        public bool NeverBuysForPlayersOrSoldWorks = true;
+        public bool RestartRederivesInFlightWithoutDoublePay = true;
+        public List<WorksHouseSupplyRuleRow> Rules { get; } = new List<WorksHouseSupplyRuleRow>();
+        public string Status = "works_house_supply_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckWorksCommand = "+works";
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+    }
+
+    public sealed class RuntimeCardCatalogRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RuntimeCardCatalogRulesPlan
+    {
+        public int MaxCardDefinitions = 512;
+        public int MaxCardCatalogBytes = 2097152;
+        public string CanonicalDigestDomain = "tacsim.card-program.v1";
+        public bool DeduplicatedAcrossMatchingHulls = true;
+        public bool MissingOrTamperedCardRefusesAdmission = true;
+        public bool NeverReconstructsPresetOrDefault = true;
+        public List<RuntimeCardCatalogRuleRow> Rules { get; } = new List<RuntimeCardCatalogRuleRow>();
+        public string Status = "runtime_card_catalog_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckShipCommand = "+ship";
     }
 }

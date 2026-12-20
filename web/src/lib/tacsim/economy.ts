@@ -39058,3 +39058,133 @@ export function buildSiteRecordBoundsRulesAdvisor(
     checkSalvageCommand: "+salvage",
   };
 }
+
+// ── Wave SV (PR 131): Works House Storefront Auto-Buy Supply + Immutable Arena Runtime Card Catalog ──
+
+export interface WorksHouseSupplyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface WorksHouseSupplyRulesPlan {
+  lotsPerIcDayPerRow: number;
+  maxExcessOverFloorLots: number;
+  lowersAskBeforeMovingLot: boolean;
+  waitsForUnsettledDrawQuote: boolean;
+  neverBuysForPlayersOrSoldWorks: boolean;
+  restartRederivesInFlightWithoutDoublePay: boolean;
+  rules: WorksHouseSupplyRuleRow[];
+  status: "works_house_supply_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkWorksCommand: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+}
+
+export function buildWorksHouseSupplyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): WorksHouseSupplyRulesPlan {
+  const rules: WorksHouseSupplyRuleRow[] = [
+    {
+      id: "one_lot_per_ic_day_under_floor",
+      label: "1 Lot/IC Day Below Floor — House Orders Only, Never Player Orders",
+      valueText: "1 lot/IC day/row · max 1 lot over floor · player orders draw from player hold",
+      detail: "Authored port works restock stores from adjacent vendor storefronts at the vendor's standing ask whenever stock drops below floor, capped at 1 lot per IC day per row (never pushing more than 1 lot above floor). Player works orders always draw from the player's own hold.",
+    },
+    {
+      id: "ask_lowers_before_lot_move",
+      label: "Ask Lowers Before Lot Transfer & Waits for Unsettled Draw Quotes",
+      valueText: "Shrinks ask first · waits on open Draw quotes · standing ask stays live",
+      detail: "To prevent storefront drift, the stock clerk waits while any Draw quote on the pool is unsettled, shrinks the vendor's standing ask by the lot first, and then transfers the lot under the works ledger so buyers never see the standing ask vanish.",
+    },
+    {
+      id: "idempotent_restart_and_sold_works_stop",
+      label: "Restart-Safe Idempotency & Auto-Stop on Sold Works Facilities",
+      valueText: "Re-derives paid-not-moved lots · never double-pays · stops once facility is sold",
+      detail: "Every house supply purchase pairs one idempotent economy post (tacsim.works_supply) with one works-ledger transfer ordinal so restarts never pay twice or lose a paid lot; once a works facility is sold to a player or organization, house auto-buying stops completely.",
+    },
+  ];
+  return {
+    lotsPerIcDayPerRow: 1,
+    maxExcessOverFloorLots: 1,
+    lowersAskBeforeMovingLot: true,
+    waitsForUnsettledDrawQuote: true,
+    neverBuysForPlayersOrSoldWorks: true,
+    restartRederivesInFlightWithoutDoublePay: true,
+    rules,
+    status: "works_house_supply_rules_ready",
+    statusLabel: "1 Lot/IC Day Below Floor · Ask Shrinks First · Restart-Safe · Never Buys for Players/Sold Works",
+    advisoryNote:
+      "Authored port works auto-buy at most 1 lot per IC day from adjacent vendor storefronts when house stores dip below floor, shrinking the standing ask first (after any open Draw quote settles) before moving goods under the works ledger. House supply never buys for players, stops once a works is sold, and re-derives paid in-flight lots cleanly across restarts.",
+    checkWorksCommand: "+works",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+  };
+}
+
+export interface RuntimeCardCatalogRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RuntimeCardCatalogRulesPlan {
+  maxCardDefinitions: number;
+  maxCardCatalogBytes: number;
+  canonicalDigestDomain: string;
+  deduplicatedAcrossMatchingHulls: boolean;
+  missingOrTamperedCardRefusesAdmission: boolean;
+  neverReconstructsPresetOrDefault: boolean;
+  rules: RuntimeCardCatalogRuleRow[];
+  status: "runtime_card_catalog_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildRuntimeCardCatalogRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RuntimeCardCatalogRulesPlan {
+  const rules: RuntimeCardCatalogRuleRow[] = [
+    {
+      id: "five_twelve_defs_and_two_mib_cap",
+      label: "512 Card Definitions & 2 MiB Aggregate Canonical Catalog Cap",
+      valueText: "Max 512 distinct defs/arena · max 2 MiB (2,097,152 B) canonical catalog",
+      detail: "An arena catalog holds at most 512 distinct immutable card definitions (including live replacements) within a 2,097,152-byte canonical aggregate budget separate from whole-snapshot admission limits.",
+    },
+    {
+      id: "shared_digest_and_case_insensitive_profiles",
+      label: "Digest-Shared Immutable Hydration & Unique Profile Names",
+      valueText: "tacsim.card-program.v1 digest · stored once per arena · shared across matching hulls",
+      detail: "Each validated schema and ordered profile set is digested under tacsim.card-program.v1 with case-insensitive unique profile names, stored once per snapshot, and shared across every matching hull by digest and profile index.",
+    },
+    {
+      id: "tamper_refusal_no_preset_fallback",
+      label: "Tampered or Missing Definitions Refuse Admission — Never Fallback",
+      valueText: "Hard admission error on tamper/missing · think gates stay attached · no preset substitute",
+      detail: "Immutable runtime card data hydrates only after the full catalog and every unit reference validate; any missing or tampered definition fails admission cleanly and never silently reconstructs a preset or default card.",
+    },
+  ];
+  return {
+    maxCardDefinitions: 512,
+    maxCardCatalogBytes: 2097152,
+    canonicalDigestDomain: "tacsim.card-program.v1",
+    deduplicatedAcrossMatchingHulls: true,
+    missingOrTamperedCardRefusesAdmission: true,
+    neverReconstructsPresetOrDefault: true,
+    rules,
+    status: "runtime_card_catalog_rules_ready",
+    statusLabel: "Max 512 Defs · 2 MiB Catalog Cap · Shared tacsim.card-program.v1 · Tamper Refuses Admission",
+    advisoryNote:
+      "Arena runtime card catalogs deduplicate immutable card definitions once per match across all matching hulls under tacsim.card-program.v1 digests (capped at 512 distinct definitions and 2 MiB canonical bytes). Every profile and think gate validates before hydration, and any missing or tampered definition fails admission rather than falling back to a preset.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkShipCommand: "+ship",
+  };
+}

@@ -283,6 +283,8 @@ import {
   buildSalvageScanCustodyRulesAdvisor,
   buildHaulBondRulesAdvisor,
   buildSiteRecordBoundsRulesAdvisor,
+  buildWorksHouseSupplyRulesAdvisor,
+  buildRuntimeCardCatalogRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8278,5 +8280,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(site.checkGroundChartCommand).toBe("+chart/ground");
     expect(site.checkTvCommand).toBe("+tv");
     expect(site.checkSalvageCommand).toBe("+salvage");
+  });
+
+  it("Wave SV: computes works house storefront auto-buy supply rules and arena runtime card catalog bounds", () => {
+    // 1. Works House Storefront Auto-Buy & Ask-First Supply
+    const sup = buildWorksHouseSupplyRulesAdvisor({});
+    expect(sup.status).toBe("works_house_supply_rules_ready");
+    expect(sup.lotsPerIcDayPerRow).toBe(1);
+    expect(sup.maxExcessOverFloorLots).toBe(1);
+    expect(sup.lowersAskBeforeMovingLot).toBe(true);
+    expect(sup.waitsForUnsettledDrawQuote).toBe(true);
+    expect(sup.neverBuysForPlayersOrSoldWorks).toBe(true);
+    expect(sup.restartRederivesInFlightWithoutDoublePay).toBe(true);
+    expect(sup.rules).toHaveLength(3);
+    expect(sup.checkWorksCommand).toBe("+works");
+    expect(sup.checkMarketCommand).toBe("+market");
+    expect(sup.checkVendorsCommand).toBe("+market/vendors");
+
+    // 2. Immutable Arena Runtime Card Catalog Sharing & 2 MiB / 512-Def Bounds
+    const cat = buildRuntimeCardCatalogRulesAdvisor({});
+    expect(cat.status).toBe("runtime_card_catalog_rules_ready");
+    expect(cat.maxCardDefinitions).toBe(512);
+    expect(cat.maxCardCatalogBytes).toBe(2097152);
+    expect(cat.canonicalDigestDomain).toBe("tacsim.card-program.v1");
+    expect(cat.deduplicatedAcrossMatchingHulls).toBe(true);
+    expect(cat.missingOrTamperedCardRefusesAdmission).toBe(true);
+    expect(cat.neverReconstructsPresetOrDefault).toBe(true);
+    expect(cat.rules).toHaveLength(3);
+    expect(cat.checkMindsCommand).toBe("+minds");
+    expect(cat.checkCoreCommand).toBe("+core");
+    expect(cat.checkShipCommand).toBe("+ship");
   });
 });
