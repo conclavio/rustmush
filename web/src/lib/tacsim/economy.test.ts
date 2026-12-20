@@ -227,6 +227,8 @@ import {
   buildGroundFleetMobilityMatrix,
   buildGroundWeaponCycleAndHeatMatrix,
   buildHouseMindEnvelopesCatalog,
+  buildBerthLockerAndImportDutyAdvisor,
+  buildBuyoutAndHullResaleGateAdvisor,
   buildHullScrapAndStripRecoveryAdvisor,
   buildLineTankVariantRefitAdvisor,
   buildMasterGoodsDensityAndStowageTable,
@@ -6678,5 +6680,45 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(orb.checkChartCommand).toBe("+chart");
     expect(orb.checkShipCommand).toBe("+ship");
     expect(orb.checkSurveyCommand).toBe("+survey");
+  });
+
+  it("Wave RB: computes First Captain buyout/resale gate checklists and port berth/locker/import duty rules", () => {
+    // 1. First Captain Buyout & Player Hull Resale Gates
+    const gates = buildBuyoutAndHullResaleGateAdvisor({});
+    expect(gates.status).toBe("buyout_resale_gates_ready");
+    expect(gates.buyoutWindowSecs).toBe(3600);
+    expect(gates.sweepSettleSecs).toBe(30);
+    expect(gates.maxReletAttempts).toBe(6);
+    expect(gates.maxReletBackoffFires).toBe(720);
+    expect(gates.buyoutBlockerCount).toBe(6);
+    expect(gates.resaleBlockerCount).toBe(6);
+    expect(gates.rehomesHoldOnResale).toBe(true);
+    expect(gates.coredHullRequiresPrivateOffer).toBe(true);
+    expect(gates.blocksOccupiedResale).toBe(true);
+    expect(gates.gates).toHaveLength(5);
+    expect(gates.checkCoopCommand).toBe("+coop");
+    expect(gates.checkShipCommand).toBe("+ship");
+    expect(gates.checkMarketCommand).toBe("+market");
+
+    // 2. Port Berth Fees, Locker Storage & Import Duty Schedule
+    const fees = buildBerthLockerAndImportDutyAdvisor({ venueId: "isidis" });
+    expect(fees.status).toBe("port_fee_schedule_ready");
+    expect(fees.currentHubId).toBe("isidis");
+    expect(fees.berthCrPerIcDay).toBe(5);
+    expect(fees.minListingFeeCr).toBe(10);
+    expect(fees.lockerMaxKg).toBe(20000);
+    expect(fees.lockerMaxLitres).toBe(40000);
+    expect(fees.lockerCrPerStartedTonneDay).toBe(1);
+    expect(fees.freeportIsidisImportDutyPermille).toBe(0);
+    expect(fees.republicIsidisImportDutyPermille).toBe(50);
+    expect(fees.republicImportGoodsCount).toBe(6);
+    expect(fees.berthBlocksUndock).toBe(false);
+    expect(fees.berthCollectedAsSaleLien).toBe(true);
+    expect(fees.houseHomePortFreeBerth).toBe(true);
+    expect(fees.storedCargoPaysImportDuty).toBe(false);
+    expect(fees.rules).toHaveLength(4);
+    expect(fees.checkMarketCommand).toBe("+market");
+    expect(fees.checkShipCommand).toBe("+ship");
+    expect(fees.checkVendorsCommand).toBe("+market/vendors");
   });
 });

@@ -302,6 +302,8 @@
     buildGroundAmmoKillMatrix,
     buildGroundMunitionsRefitAdvisor,
     buildGroundWeaponMountCraftAdvisor,
+    buildBerthLockerAndImportDutyAdvisor,
+    buildBuyoutAndHullResaleGateAdvisor,
     buildHeavyRecoveryFleetAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHouseMindProvingPlanner,
@@ -2976,6 +2978,12 @@
   );
   const liveOrbitalClusterMatch = $derived(
     buildOrbitalClusterMatchAndClaimAdvisor(app.tacsim.trade),
+  );
+  const liveBuyoutResaleGates = $derived(
+    buildBuyoutAndHullResaleGateAdvisor(app.tacsim.trade),
+  );
+  const liveBerthLockerDuty = $derived(
+    buildBerthLockerAndImportDutyAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14567,6 +14575,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveOrbitalClusterMatch.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>First Captain Buyout &amp; Player Hull Resale Gates</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveBuyoutResaleGates.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBuyoutResaleGates.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBuyoutResaleGates.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="first captain buyout and player hull resale gates">
+                  <div class="order-card-head">
+                    <strong>Buyout &amp; Resale Gate Checklist</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveBuyoutResaleGates.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBuyoutResaleGates.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Port Berth Fees, Locker Storage &amp; Import Duty Schedule</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveBerthLockerDuty.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBerthLockerDuty.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBerthLockerDuty.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="port berth fees locker storage and import duty schedule">
+                  <div class="order-card-head">
+                    <strong>Port Tariff &amp; Storage Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveBerthLockerDuty.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBerthLockerDuty.advisoryNote}</p>
                 </div>
               </section>
             {/if}

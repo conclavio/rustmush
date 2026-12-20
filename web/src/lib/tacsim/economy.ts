@@ -32797,3 +32797,172 @@ export function buildOrbitalClusterMatchAndClaimAdvisor(
     checkSurveyCommand: "+survey",
   };
 }
+
+// ── Wave RB: Co-op Buyout & Hull Resale Gates + Port Berth, Locker & Import Duty Schedule ──
+
+export interface BuyoutAndHullResaleGateRow {
+  id: string;
+  category: "buyout" | "resale";
+  label: string;
+  rule: string;
+}
+
+export interface BuyoutAndHullResaleGatePlan {
+  buyoutWindowSecs: number;
+  sweepSettleSecs: number;
+  maxReletAttempts: number;
+  maxReletBackoffFires: number;
+  buyoutBlockerCount: number;
+  resaleBlockerCount: number;
+  rehomesHoldOnResale: boolean;
+  coredHullRequiresPrivateOffer: boolean;
+  blocksOccupiedResale: boolean;
+  gates: BuyoutAndHullResaleGateRow[];
+  status: "buyout_resale_gates_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildBuyoutAndHullResaleGateAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): BuyoutAndHullResaleGatePlan {
+  const gates: BuyoutAndHullResaleGateRow[] = [
+    {
+      id: "buyout_berth_desk",
+      category: "buyout",
+      label: "Docked at Ceres & at Registry Desk",
+      rule: "First Captain buyout must be signed in the Registry & Co-op office with the chartered Dray docked at Ceres; settles within 30 s sweep (3,600 s expiry window).",
+    },
+    {
+      id: "buyout_inflight_bay",
+      category: "buyout",
+      label: "Clear Flight Plan, Hold & Bay",
+      rule: "Refuses buyout while clearance is filed, a sailing step sits at the counter, goods move through the hold, or a leased rig remains in the ship bay.",
+    },
+    {
+      id: "buyout_relet_guard",
+      category: "buyout",
+      label: "Refunded Buyout Re-Charter Backoff",
+      rule: "A canceled or expired buyout refunds escrow and retries re-charter up to 6 times per boot (exponential backoff capped at 720 five-second fires = 1 hr).",
+    },
+    {
+      id: "resale_core_hold",
+      category: "resale",
+      label: "Uncored Hull & Empty Non-Consumable Hold",
+      rule: "Governed-core hulls sell only via private core offer; market resale requires empty non-consumable hold (fuel and stores stay with hull; vault re-homes to buyer).",
+    },
+    {
+      id: "resale_bay_occupants",
+      category: "resale",
+      label: "Stowed, Unoccupied, Local Market & Digest Lock",
+      rule: "Hull must be docked at the listing market, clear of workshop bay, leased rigs, and occupants; state digest voids quote if parts are stripped, scrapped, or refitted.",
+    },
+  ];
+  return {
+    buyoutWindowSecs: 3600,
+    sweepSettleSecs: 30,
+    maxReletAttempts: 6,
+    maxReletBackoffFires: 720,
+    buyoutBlockerCount: 6,
+    resaleBlockerCount: 6,
+    rehomesHoldOnResale: true,
+    coredHullRequiresPrivateOffer: true,
+    blocksOccupiedResale: true,
+    gates,
+    status: "buyout_resale_gates_ready",
+    statusLabel: "6 Buyout Gates (30 s Sweep) · 6 Resale Gates · Empty Hold & Uncored",
+    advisoryNote:
+      "First Captain buyout checks 6 gates (docked at Ceres, standing at Registry desk, no clearance, no queued sailing step, no goods moving, no leased rig in bay) and settles within a 30 s sweep (3,600 s window; up to 6 re-charter retries). Player hull resale checks 6 gates (no governed core, empty non-consumable hold, stowed out of workshop bay, no leased rig, unoccupied, docked at listing venue) and re-homes the hold vault to the buyer.",
+    checkCoopCommand: "+coop",
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface BerthLockerDutyRuleRow {
+  id: string;
+  label: string;
+  rateText: string;
+  summary: string;
+}
+
+export interface BerthLockerAndImportDutyPlan {
+  currentHubId: string;
+  berthCrPerIcDay: number;
+  minListingFeeCr: number;
+  lockerMaxKg: number;
+  lockerMaxLitres: number;
+  lockerCrPerStartedTonneDay: number;
+  freeportIsidisImportDutyPermille: number;
+  republicIsidisImportDutyPermille: number;
+  republicImportGoodsCount: number;
+  berthBlocksUndock: boolean;
+  berthCollectedAsSaleLien: boolean;
+  houseHomePortFreeBerth: boolean;
+  storedCargoPaysImportDuty: boolean;
+  rules: BerthLockerDutyRuleRow[];
+  status: "port_fee_schedule_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkShipCommand: string;
+  checkVendorsCommand: string;
+}
+
+export function buildBerthLockerAndImportDutyAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null,
+): BerthLockerAndImportDutyPlan {
+  const currentHubId = normalizeCorridorHubId(trade?.venueId || trade?.portName || "ceres") || "ceres";
+  const rules: BerthLockerDutyRuleRow[] = [
+    {
+      id: "berth_fee",
+      label: "Berth Fee & Sale Lien",
+      rateText: "5 cr/IC-day (any mass)",
+      summary: "Every docked hull at an authority port owes 5 cr/IC-day (free for House hulls at home port); arrears never block undock and clear as a lien on local hull sale.",
+    },
+    {
+      id: "listing_floor",
+      label: "Exchange Listing Fee Floor",
+      rateText: "10 cr minimum",
+      summary: "Authority-operated venues enforce a 10 cr minimum listing fee (house buyback desk bids are exempt); levies route to port treasury sink.",
+    },
+    {
+      id: "player_locker",
+      label: "Player Venue Locker Storage",
+      rateText: "1 cr/started t/IC-day · 20 t / 40,000 L",
+      summary: "One off-hold vault per venue capped at 20,000 kg and 40,000 L across all stowage classes; reprices with held tonnes and never blocks trading over arrears.",
+    },
+    {
+      id: "isidis_import_duty",
+      label: "Import Duty at Sale Only",
+      rateText: "0% Freeport · 5% (50 permille) Republic",
+      summary: "Landed and stored cargo pays 0 duty until sold. Under Republic de facto control at Isidis, 5% of catalog reference value applies on 6 Belt exports (4 ores, volatiles, propellant).",
+    },
+  ];
+  return {
+    currentHubId,
+    berthCrPerIcDay: 5,
+    minListingFeeCr: 10,
+    lockerMaxKg: 20000,
+    lockerMaxLitres: 40000,
+    lockerCrPerStartedTonneDay: 1,
+    freeportIsidisImportDutyPermille: 0,
+    republicIsidisImportDutyPermille: 50,
+    republicImportGoodsCount: 6,
+    berthBlocksUndock: false,
+    berthCollectedAsSaleLien: true,
+    houseHomePortFreeBerth: true,
+    storedCargoPaysImportDuty: false,
+    rules,
+    status: "port_fee_schedule_ready",
+    statusLabel: "Berth 5 cr/d (No Undock Lock) · Locker 20 t / 1 cr/t/d · Duty at Sale Only",
+    advisoryNote:
+      "Port berth fees run 5 cr/IC-day for any hull mass (free for House hulls at home port), never block undocking, and settle as a lien on hull resale; venue listing fees carry a 10 cr floor. Venue lockers hold 20,000 kg / 40,000 L at 1 cr/started tonne/IC-day. Import duty is assessed on catalog reference value at sale only (0% at Freeport Isidis today; 5% across 6 Belt exports under Republic hold).",
+    checkMarketCommand: "+market",
+    checkShipCommand: "+ship",
+    checkVendorsCommand: "+market/vendors",
+  };
+}

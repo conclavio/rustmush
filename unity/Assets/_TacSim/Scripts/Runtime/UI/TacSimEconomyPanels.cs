@@ -1248,6 +1248,15 @@ namespace TacSim.UI
         private Button _clusterMatchSurveyBtn;
         public HullScrapAndStripPlan LatestHullScrapAndStrip { get; private set; }
         public OrbitalClusterEnvelopePlan LatestOrbitalClusterMatch { get; private set; }
+        // Wave RB: Co-op Buyout & Hull Resale Gates + Port Berth, Locker & Import Duty Schedule
+        private Button _buyoutGateCoopBtn;
+        private Button _buyoutGateShipBtn;
+        private Button _buyoutGateMarketBtn;
+        private Button _lockerDutyMarketBtn;
+        private Button _lockerDutyShipBtn;
+        private Button _lockerDutyVendorsBtn;
+        public BuyoutAndHullResaleGatePlan LatestBuyoutResaleGates { get; private set; }
+        public BerthLockerAndImportDutyPlan LatestBerthLockerDuty { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2824,6 +2833,12 @@ namespace TacSim.UI
                 "cluster_match_chart" => _clusterMatchChartBtn,
                 "cluster_match_ship" => _clusterMatchShipBtn,
                 "cluster_match_survey" => _clusterMatchSurveyBtn,
+                "buyout_gate_coop" => _buyoutGateCoopBtn,
+                "buyout_gate_ship" => _buyoutGateShipBtn,
+                "buyout_gate_market" => _buyoutGateMarketBtn,
+                "locker_duty_market" => _lockerDutyMarketBtn,
+                "locker_duty_ship" => _lockerDutyShipBtn,
+                "locker_duty_vendors" => _lockerDutyVendorsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4671,6 +4686,14 @@ namespace TacSim.UI
             _clusterMatchChartBtn = null;
             _clusterMatchShipBtn = null;
             _clusterMatchSurveyBtn = null;
+            LatestBuyoutResaleGates = null;
+            LatestBerthLockerDuty = null;
+            _buyoutGateCoopBtn = null;
+            _buyoutGateShipBtn = null;
+            _buyoutGateMarketBtn = null;
+            _lockerDutyMarketBtn = null;
+            _lockerDutyShipBtn = null;
+            _lockerDutyVendorsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10045,6 +10068,14 @@ namespace TacSim.UI
             _clusterMatchChartBtn = null;
             _clusterMatchShipBtn = null;
             _clusterMatchSurveyBtn = null;
+            LatestBuyoutResaleGates = null;
+            LatestBerthLockerDuty = null;
+            _buyoutGateCoopBtn = null;
+            _buyoutGateShipBtn = null;
+            _buyoutGateMarketBtn = null;
+            _lockerDutyMarketBtn = null;
+            _lockerDutyShipBtn = null;
+            _lockerDutyVendorsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14309,6 +14340,37 @@ namespace TacSim.UI
                 SetRect(_clusterMatchShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _clusterMatchSurveyBtn = CreateButton(ocmcRa.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ocmSurveyCmdRa));
                 SetRect(_clusterMatchSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RB: Co-op Buyout & Hull Resale Gates + Port Berth, Locker & Import Duty Schedule
+                LatestBuyoutResaleGates = TacSimEconomyParsers.BuildBuyoutAndHullResaleGateAdvisor(tradeForIndustry);
+                var brgRb = LatestBuyoutResaleGates;
+                var brgcRb = CreateCardRow(_industryOrderCardsRoot, "BuyoutResaleGatesCard", new Color(0.22f, 0.18f, 0.28f, 0.96f), 40f);
+                var brglRb = CreateText(brgcRb.transform, $"[BUYOUT & RESALE: {brgRb.StatusLabel}] {brgRb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(brglRb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string brgCoopCmdRb = brgRb.CheckCoopCommand;
+                string brgShipCmdRb = brgRb.CheckShipCommand;
+                string brgMarketCmdRb = brgRb.CheckMarketCommand;
+                _buyoutGateCoopBtn = CreateButton(brgcRb.transform, "CO-OP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(brgCoopCmdRb));
+                SetRect(_buyoutGateCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _buyoutGateShipBtn = CreateButton(brgcRb.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(brgShipCmdRb));
+                SetRect(_buyoutGateShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _buyoutGateMarketBtn = CreateButton(brgcRb.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(brgMarketCmdRb));
+                SetRect(_buyoutGateMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestBerthLockerDuty = TacSimEconomyParsers.BuildBerthLockerAndImportDutyAdvisor(tradeForIndustry);
+                var bldRb = LatestBerthLockerDuty;
+                var bldcRb = CreateCardRow(_industryOrderCardsRoot, "BerthLockerDutyCard", new Color(0.14f, 0.22f, 0.26f, 0.96f), 40f);
+                var bldlRb = CreateText(bldcRb.transform, $"[PORT TARIFFS: {bldRb.StatusLabel}] {bldRb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(bldlRb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string bldMarketCmdRb = bldRb.CheckMarketCommand;
+                string bldShipCmdRb = bldRb.CheckShipCommand;
+                string bldVendorsCmdRb = bldRb.CheckVendorsCommand;
+                _lockerDutyMarketBtn = CreateButton(bldcRb.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(bldMarketCmdRb));
+                SetRect(_lockerDutyMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _lockerDutyShipBtn = CreateButton(bldcRb.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bldShipCmdRb));
+                SetRect(_lockerDutyShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _lockerDutyVendorsBtn = CreateButton(bldcRb.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bldVendorsCmdRb));
+                SetRect(_lockerDutyVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
