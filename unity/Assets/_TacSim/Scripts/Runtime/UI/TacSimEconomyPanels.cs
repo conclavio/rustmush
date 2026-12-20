@@ -1590,6 +1590,15 @@ namespace TacSim.UI
         private Button _haulEscortChartBtn;
         public ClaimTenureEvidenceRulesPlan LatestClaimTenureEvidenceRules { get; private set; }
         public HaulEscortRulesPlan LatestHaulEscortRules { get; private set; }
+        // Wave SN (PR 123): Absent-Player Mind Postures & Guard Leash + Ground Arena Motor Path Budgets & Avoid Memory
+        private Button _absentMindMindsBtn;
+        private Button _absentMindCoreBtn;
+        private Button _absentMindBayBtn;
+        private Button _arenaMotorBayBtn;
+        private Button _arenaMotorMindsBtn;
+        private Button _arenaMotorTvBtn;
+        public AbsentMindPostureRulesPlan LatestAbsentMindPostureRules { get; private set; }
+        public ArenaMotorPathRulesPlan LatestArenaMotorPathRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3394,6 +3403,12 @@ namespace TacSim.UI
                 "haul_escort_market" => _haulEscortMarketBtn,
                 "haul_escort_ship" => _haulEscortShipBtn,
                 "haul_escort_chart" => _haulEscortChartBtn,
+                "absent_mind_minds" => _absentMindMindsBtn,
+                "absent_mind_core" => _absentMindCoreBtn,
+                "absent_mind_bay" => _absentMindBayBtn,
+                "arena_motor_bay" => _arenaMotorBayBtn,
+                "arena_motor_minds" => _arenaMotorMindsBtn,
+                "arena_motor_tv" => _arenaMotorTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5545,6 +5560,14 @@ namespace TacSim.UI
             _haulEscortMarketBtn = null;
             _haulEscortShipBtn = null;
             _haulEscortChartBtn = null;
+            LatestAbsentMindPostureRules = null;
+            LatestArenaMotorPathRules = null;
+            _absentMindMindsBtn = null;
+            _absentMindCoreBtn = null;
+            _absentMindBayBtn = null;
+            _arenaMotorBayBtn = null;
+            _arenaMotorMindsBtn = null;
+            _arenaMotorTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11223,6 +11246,14 @@ namespace TacSim.UI
             _haulEscortMarketBtn = null;
             _haulEscortShipBtn = null;
             _haulEscortChartBtn = null;
+            LatestAbsentMindPostureRules = null;
+            LatestArenaMotorPathRules = null;
+            _absentMindMindsBtn = null;
+            _absentMindCoreBtn = null;
+            _absentMindBayBtn = null;
+            _arenaMotorBayBtn = null;
+            _arenaMotorMindsBtn = null;
+            _arenaMotorTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16665,6 +16696,37 @@ namespace TacSim.UI
                 SetRect(_haulEscortShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _haulEscortChartBtn = CreateButton(hercSm.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(herChartCmdSm));
                 SetRect(_haulEscortChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SN (PR 123): Absent-Player Mind Postures & Guard Leash + Ground Arena Motor Path Budgets & Avoid Memory
+                LatestAbsentMindPostureRules = TacSimEconomyParsers.BuildAbsentMindPostureRulesAdvisor(tradeForIndustry);
+                var ampSn = LatestAbsentMindPostureRules;
+                var ampcSn = CreateCardRow(_industryOrderCardsRoot, "AbsentMindPostureCard", new Color(0.22f, 0.16f, 0.26f, 0.96f), 40f);
+                var amplSn = CreateText(ampcSn.transform, $"[ABSENT MIND: {ampSn.StatusLabel}] {ampSn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(amplSn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ampMindsCmdSn = ampSn.CheckMindsCommand;
+                string ampCoreCmdSn = ampSn.CheckCoreCommand;
+                string ampBayCmdSn = ampSn.CheckBayCommand;
+                _absentMindMindsBtn = CreateButton(ampcSn.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ampMindsCmdSn));
+                SetRect(_absentMindMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _absentMindCoreBtn = CreateButton(ampcSn.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ampCoreCmdSn));
+                SetRect(_absentMindCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _absentMindBayBtn = CreateButton(ampcSn.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ampBayCmdSn));
+                SetRect(_absentMindBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestArenaMotorPathRules = TacSimEconomyParsers.BuildArenaMotorPathRulesAdvisor(tradeForIndustry);
+                var motSn = LatestArenaMotorPathRules;
+                var motcSn = CreateCardRow(_industryOrderCardsRoot, "ArenaMotorPathCard", new Color(0.16f, 0.22f, 0.26f, 0.96f), 40f);
+                var motlSn = CreateText(motcSn.transform, $"[ARENA MOTOR: {motSn.StatusLabel}] {motSn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(motlSn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string motBayCmdSn = motSn.CheckBayCommand;
+                string motMindsCmdSn = motSn.CheckMindsCommand;
+                string motTvCmdSn = motSn.CheckTvCommand;
+                _arenaMotorBayBtn = CreateButton(motcSn.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(motBayCmdSn));
+                SetRect(_arenaMotorBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arenaMotorMindsBtn = CreateButton(motcSn.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(motMindsCmdSn));
+                SetRect(_arenaMotorMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arenaMotorTvBtn = CreateButton(motcSn.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(motTvCmdSn));
+                SetRect(_arenaMotorTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

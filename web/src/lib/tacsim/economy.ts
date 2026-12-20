@@ -38020,3 +38020,135 @@ export function buildHaulEscortRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+export interface AbsentMindPostureRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface AbsentMindPostureRulesPlan {
+  guardLeashCells: number;
+  postureModesCount: number;
+  neverOpensFireFirst: boolean;
+  neverMinesOrTradesWhileAbsent: boolean;
+  seatFireHoldDoesNotBindMind: boolean;
+  rules: AbsentMindPostureRuleRow[];
+  status: "absent_mind_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildAbsentMindPostureRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): AbsentMindPostureRulesPlan {
+  const rules: AbsentMindPostureRuleRow[] = [
+    {
+      id: "defensive_only_and_kin_leash",
+      label: "Never Opens Fire First & 10-Cell GUARD Kin-Defense Leash",
+      valueText: "Answers fired_on_by only · GUARD adds fired_on_kin within 10 cells",
+      detail: "Absent minds treat non-attacking hostiles as neutral and fire only at units whose shots arrived on the hull—widening solely on GUARD inside a 10-cell Chebyshev leash to defend other units of the same player still on the field.",
+    },
+    {
+      id: "three_postures_and_fallback",
+      label: "3 Postures (Return, Hold, Guard) & Dry/Unarmed Fallbacks",
+      valueText: "Return withdraws firing · Hold screens in place · dry Guard -> Return (unarmed -> Hold)",
+      detail: "Return posture drives home without stopping to return fire, Hold parks and turns to answer attackers, and Guard reverts to Return once out of ammo or immobile (while unarmed hulls stay in place as Hold rather than retreating).",
+    },
+    {
+      id: "no_mine_trade_or_leakage",
+      label: "No Absent Mining/Trading, Seat Fire-Hold Isolation & Zero Leakage",
+      valueText: "Blocks Mine & Trade · seat FIRE HOLD unbound · standing hold_fire kept · zero leak",
+      detail: "Absent minds never mine or trade regardless of leftover orders; standing hold-fire orders remain stricter, seat master switches never silence an absent mind, and no enemy contact or notice reveals absent or posture state.",
+    },
+  ];
+  return {
+    guardLeashCells: 10,
+    postureModesCount: 3,
+    neverOpensFireFirst: true,
+    neverMinesOrTradesWhileAbsent: true,
+    seatFireHoldDoesNotBindMind: true,
+    rules,
+    status: "absent_mind_rules_ready",
+    statusLabel: "3 Postures (Return/Hold/Guard) · 10-Cell Guard Leash · Never Fires First/Mines/Trades",
+    advisoryNote:
+      "While a mind flies for an absent player across 3 postures (RETURN default, HOLD stay-and-screen, GUARD with a 10-cell Chebyshev leash defending kin), it never opens fire first, never mines, and never trades. Standing hold-fire orders stay stricter, pilot seat fire-hold does not bind the mind, and attackers see zero posture leakage.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkBayCommand: "+bay ship",
+  };
+}
+
+export interface ArenaMotorPathRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaMotorPathRulesPlan {
+  pathCellsPerWindow: number;
+  pathCellsPerUnitWindow: number;
+  pathCellsPerTeamWindow: number;
+  arriveCells: number;
+  standOffMarginCells: number;
+  steerLookaheadCells: number;
+  avoidMemoryMaxCells: number;
+  avoidMemoryTtlMs: number;
+  readsZeroContactsOrOtherPoses: boolean;
+  rules: ArenaMotorPathRuleRow[];
+  status: "arena_motor_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkMindsCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildArenaMotorPathRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaMotorPathRulesPlan {
+  const rules: ArenaMotorPathRuleRow[] = [
+    {
+      id: "window_unit_team_path_budgets",
+      label: "Shared Field, Per-Unit & Per-Team Path-Expansion Budgets",
+      valueText: "48,128 field · 21,504 unit · 24,064 team (50% when 2+ sides) · defers overflow",
+      detail: "Each decide window bounds total path-cell expansions across the field, capping individual hulls at 21,504 cells and opposing teams at half the window (24,064) while deferring budget-exhausted searches to the next window instead of failing.",
+    },
+    {
+      id: "arrive_standoff_and_lookahead",
+      label: "1-Cell Arrival, 3-Cell Stand-Off Slack & 8-Cell Steering Lookahead",
+      valueText: "1 cell arrive · 3 cells inside engage_cm · 8 cells (80 m) lookahead > 57 m turn circle",
+      detail: "One-cell arrival avoids colliding on single-occupancy goals, 3-cell stand-off slack keeps approached targets inside fire bands, and 8-cell lookahead guarantees turning hulls always find an open route cell outside their turning circle.",
+    },
+    {
+      id: "lru_avoid_memory_zero_contacts",
+      label: "8-Cell 30s LRU Obstacle Avoid Memory & Zero-Contact Isolation",
+      valueText: "8 avoid cells · 30,000 ms TTL (paused while held) · reads zero contacts/poses",
+      detail: "Blocked cells enter an 8-slot least-recently-stopped avoid memory lasting 30 seconds (pausing aging while still pressing against a wreck), and the motor stays strictly isolated from sensor contacts and other units' poses.",
+    },
+  ];
+  return {
+    pathCellsPerWindow: 48128,
+    pathCellsPerUnitWindow: 21504,
+    pathCellsPerTeamWindow: 24064,
+    arriveCells: 1,
+    standOffMarginCells: 3,
+    steerLookaheadCells: 8,
+    avoidMemoryMaxCells: 8,
+    avoidMemoryTtlMs: 30000,
+    readsZeroContactsOrOtherPoses: true,
+    rules,
+    status: "arena_motor_rules_ready",
+    statusLabel: "48,128 Field / 21,504 Unit / 24,064 Team Cells · 8-Cell Lookahead · 8-Slot 30s Avoid",
+    advisoryNote:
+      "Ground arena pathing shares 48,128 cells per decide window (capped at 21,504/unit and 24,064/team so no faction starves the field), uses 1-cell arrival, 3-cell stand-off slack, and 8-cell (80 m) steering lookahead, and retains an 8-cell 30-second LRU avoid memory while reading zero contacts or other unit poses.",
+    checkBayCommand: "+bay ship",
+    checkMindsCommand: "+minds",
+    checkTvCommand: "+tv",
+  };
+}
