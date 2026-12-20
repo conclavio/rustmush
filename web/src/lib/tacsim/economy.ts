@@ -13322,3 +13322,608 @@ export function parseCampaignForcesAndOpsLines(
     hasData,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Wave OQ: Live Refining Profit Analyzer ("Smelt vs Sell Raw"),
+//          Corridor Hazard-Adjusted Trade Advisor, & Bay Battle-Damage Triage Presets
+// ---------------------------------------------------------------------------
+
+export interface TradeAnalyzerListingLike {
+  goodId: string;
+  itemName?: string;
+  quantity: number;
+  unitPriceMinor: number;
+  funded?: boolean;
+}
+
+export interface TradeAnalyzerBulletinQuoteLike {
+  venue: string;
+  portId: string;
+  portName: string;
+  bestBidMinor: number | null;
+  bidQty: number;
+  bestAskMinor: number | null;
+  askQty: number;
+  isCurrentPort: boolean;
+}
+
+export interface TradeAnalyzerCargoLike {
+  good: string;
+  qty: number;
+}
+
+export interface TradeAnalyzerSnapshotLike {
+  venueId?: string | null;
+  portName?: string | null;
+  creditsMinor?: number;
+  asks?: readonly TradeAnalyzerListingLike[];
+  bids?: readonly TradeAnalyzerListingLike[];
+  stowage?: {
+    cargoKg?: number;
+    cargoMaxKg?: number;
+    cargoLines?: readonly TradeAnalyzerCargoLike[];
+    supplyLines?: readonly TradeAnalyzerCargoLike[];
+  } | null;
+  locker?: {
+    open?: boolean;
+    items?: readonly TradeAnalyzerCargoLike[];
+  } | null;
+  marketBulletins?: {
+    byGood?: Record<string, readonly TradeAnalyzerBulletinQuoteLike[]>;
+  } | null;
+}
+
+export interface RefiningChainIngredient {
+  good: string;
+  qty: number;
+}
+
+export interface RefiningChainDef {
+  id: string;
+  label: string;
+  inputs: readonly RefiningChainIngredient[];
+  outputGood: string;
+  outputQty: number;
+  workUnits: number;
+}
+
+/** All 5 shipped refining chains from `crates/tacsim/content/industry/recipes.json`. */
+export const REFINING_CHAINS: readonly RefiningChainDef[] = [
+  {
+    id: "metals",
+    label: "Metal ore milling",
+    inputs: [{ good: "metal_ore", qty: 10 }],
+    outputGood: "metals",
+    outputQty: 4,
+    workUnits: 2,
+  },
+  {
+    id: "volatiles",
+    label: "Ice ore milling",
+    inputs: [{ good: "ice_ore", qty: 20 }],
+    outputGood: "volatiles",
+    outputQty: 8,
+    workUnits: 2,
+  },
+  {
+    id: "carbon_feedstock",
+    label: "Carbon feedstock pressing",
+    inputs: [{ good: "carbon_ore", qty: 5 }],
+    outputGood: "carbon_feedstock",
+    outputQty: 4,
+    workUnits: 4,
+  },
+  {
+    id: "structural_alloys",
+    label: "Alloy refining",
+    inputs: [{ good: "metals", qty: 5 }],
+    outputGood: "structural_alloys",
+    outputQty: 4,
+    workUnits: 9,
+  },
+  {
+    id: "fittings",
+    label: "Fittings batch",
+    inputs: [
+      { good: "structural_alloys", qty: 5 },
+      { good: "carbon_ore", qty: 1 },
+    ],
+    outputGood: "industrial_parts",
+    outputQty: 5,
+    workUnits: 6,
+  },
+];
+
+export type RefiningVerdict = "smelt" | "sell_raw" | "no_quote";
+
+export interface RefiningMarginRow {
+  recipeId: string;
+  label: string;
+  inputsSummary: string;
+  outputSummary: string;
+  workUnits: number;
+  stowedBatches: number;
+  sellRawValueMinor: number | null;
+  buyInputCostMinor: number | null;
+  outputValueMinor: number | null;
+  bestOutputPort: string | null;
+  smeltVsRawDeltaMinor: number | null;
+  buyAndSmeltDeltaMinor: number | null;
+  valuePerWorkUnitMinor: number | null;
+  verdict: RefiningVerdict;
+  recommendedBatches: number;
+  quoteCommand: string;
+  orderCommand: string;
+}
+
+function normalizeGoodSlug(raw: string | null | undefined): string {
+  return (raw ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+}
+
+function collectStowedQuantities(trade: TradeAnalyzerSnapshotLike | null | undefined): Map<string, number> {
+  const map = new Map<string, number>();
+  const add = (lines?: readonly TradeAnalyzerCargoLike[]) => {
+    if (!lines) return;
+    for (const row of lines) {
+      const slug = normalizeGoodSlug(row.good);
+      const q = Math.max(0, Math.trunc(row.qty || 0));
+      if (!slug || q <= 0) continue;
+      map.set(slug, (map.get(slug) ?? 0) + q);
+    }
+  };
+  add(trade?.stowage?.cargoLines);
+  add(trade?.stowage?.supplyLines);
+  if (trade?.locker?.open) add(trade.locker.items);
+  return map;
+}
+
+function bestBidQuoteForGood(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  goodSlug: string,
+): { unitMinor: number; portName: string } | null {
+  const target = normalizeGoodSlug(goodSlug);
+  let bestMinor = 0;
+  let bestPort = trade?.portName?.trim() || "Local";
+  for (const bid of trade?.bids ?? []) {
+    if (bid.funded === false) continue;
+    if (normalizeGoodSlug(bid.goodId) !== target) continue;
+    if (bid.unitPriceMinor > bestMinor) {
+      bestMinor = bid.unitPriceMinor;
+      bestPort = trade?.portName?.trim() || "Local";
+    }
+  }
+  const byGood = trade?.marketBulletins?.byGood;
+  if (byGood) {
+    for (const [k, quotes] of Object.entries(byGood)) {
+      if (normalizeGoodSlug(k) !== target) continue;
+      for (const q of quotes ?? []) {
+        if (q.bestBidMinor !== null && q.bestBidMinor > bestMinor) {
+          bestMinor = q.bestBidMinor;
+          bestPort = q.portName || q.portId || q.venue;
+        }
+      }
+    }
+  }
+  return bestMinor > 0 ? { unitMinor: bestMinor, portName: bestPort } : null;
+}
+
+function lowestLocalAskForGood(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  goodSlug: string,
+): number | null {
+  const target = normalizeGoodSlug(goodSlug);
+  let lowest = Number.POSITIVE_INFINITY;
+  for (const ask of trade?.asks ?? []) {
+    if (normalizeGoodSlug(ask.goodId) !== target) continue;
+    if (ask.quantity > 0 && ask.unitPriceMinor > 0 && ask.unitPriceMinor < lowest) {
+      lowest = ask.unitPriceMinor;
+    }
+  }
+  const byGood = trade?.marketBulletins?.byGood;
+  if (byGood) {
+    for (const [k, quotes] of Object.entries(byGood)) {
+      if (normalizeGoodSlug(k) !== target) continue;
+      for (const q of quotes ?? []) {
+        if (q.isCurrentPort && q.bestAskMinor !== null && q.bestAskMinor > 0 && q.bestAskMinor < lowest) {
+          lowest = q.bestAskMinor;
+        }
+      }
+    }
+  }
+  return Number.isFinite(lowest) ? lowest : null;
+}
+
+export function formatMinorCreditsCompact(minor: number): string {
+  const sign = minor < 0 ? "-" : "";
+  const abs = Math.abs(minor);
+  const whole = Math.floor(abs / 100);
+  const frac = abs % 100;
+  return frac === 0
+    ? `${sign}${whole.toLocaleString("en-US")}cr`
+    : `${sign}${whole.toLocaleString("en-US")}.${String(frac).padStart(2, "0")}cr`;
+}
+
+export function analyzeRefiningMargins(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): RefiningMarginRow[] {
+  const stowed = collectStowedQuantities(trade);
+  const rows: RefiningMarginRow[] = [];
+
+  for (const chain of REFINING_CHAINS) {
+    let stowedBatches = Number.POSITIVE_INFINITY;
+    let sellRawTotal = 0;
+    let hasAllRawBids = true;
+    let buyInputTotal = 0;
+    let hasAllAsks = true;
+
+    for (const ing of chain.inputs) {
+      const have = stowed.get(ing.good) ?? 0;
+      stowedBatches = Math.min(stowedBatches, Math.floor(have / ing.qty));
+
+      const rawBid = bestBidQuoteForGood(trade, ing.good);
+      if (rawBid) sellRawTotal += rawBid.unitMinor * ing.qty;
+      else hasAllRawBids = false;
+
+      const askUnit = lowestLocalAskForGood(trade, ing.good);
+      if (askUnit !== null) buyInputTotal += askUnit * ing.qty;
+      else hasAllAsks = false;
+    }
+
+    if (!Number.isFinite(stowedBatches)) stowedBatches = 0;
+    const outBid = bestBidQuoteForGood(trade, chain.outputGood);
+    const outputValueMinor = outBid ? outBid.unitMinor * chain.outputQty : null;
+    const sellRawValueMinor = hasAllRawBids ? sellRawTotal : null;
+    const buyInputCostMinor = hasAllAsks ? buyInputTotal : null;
+
+    const smeltVsRawDeltaMinor =
+      outputValueMinor !== null && sellRawValueMinor !== null
+        ? outputValueMinor - sellRawValueMinor
+        : null;
+    const buyAndSmeltDeltaMinor =
+      outputValueMinor !== null && buyInputCostMinor !== null
+        ? outputValueMinor - buyInputCostMinor
+        : null;
+    const valuePerWorkUnitMinor =
+      smeltVsRawDeltaMinor !== null
+        ? Math.round(smeltVsRawDeltaMinor / Math.max(1, chain.workUnits))
+        : null;
+
+    let verdict: RefiningVerdict = "no_quote";
+    if (smeltVsRawDeltaMinor !== null) {
+      verdict = smeltVsRawDeltaMinor > 0 ? "smelt" : "sell_raw";
+    } else if (buyAndSmeltDeltaMinor !== null) {
+      verdict = buyAndSmeltDeltaMinor > 0 ? "smelt" : "sell_raw";
+    }
+
+    const recommendedBatches = Math.max(1, stowedBatches);
+    rows.push({
+      recipeId: chain.id,
+      label: chain.label,
+      inputsSummary: chain.inputs.map((i) => `${i.qty} ${i.good}`).join(" + "),
+      outputSummary: `${chain.outputQty} ${chain.outputGood}`,
+      workUnits: chain.workUnits,
+      stowedBatches,
+      sellRawValueMinor,
+      buyInputCostMinor,
+      outputValueMinor,
+      bestOutputPort: outBid?.portName ?? null,
+      smeltVsRawDeltaMinor,
+      buyAndSmeltDeltaMinor,
+      valuePerWorkUnitMinor,
+      verdict,
+      recommendedBatches,
+      quoteCommand: `+works/quote ${chain.id} ${recommendedBatches}`,
+      orderCommand: `+works/order ${chain.id} ${recommendedBatches}`,
+    });
+  }
+
+  rows.sort((a, b) => {
+    const aReady = a.stowedBatches > 0 && a.verdict === "smelt" ? 1 : 0;
+    const bReady = b.stowedBatches > 0 && b.verdict === "smelt" ? 1 : 0;
+    if (aReady !== bReady) return bReady - aReady;
+    const aDelta = a.smeltVsRawDeltaMinor ?? a.buyAndSmeltDeltaMinor ?? Number.NEGATIVE_INFINITY;
+    const bDelta = b.smeltVsRawDeltaMinor ?? b.buyAndSmeltDeltaMinor ?? Number.NEGATIVE_INFINITY;
+    return bDelta - aDelta;
+  });
+
+  return rows;
+}
+
+export type BayTriagePresetKind = "flight_ready" | "combat_ready" | "full_overhaul";
+
+export interface BayTriageBucketSummary {
+  kind: BayTriagePresetKind | "selected";
+  label: string;
+  tokens: string[];
+  jobCount: number;
+  estimatedCostMinor: number;
+  estimatedCostText: string;
+  estimatedMinutes: number;
+  estimatedTimeText: string;
+  missingStorePartsCount: number;
+  affordable: boolean;
+  shortfallMinor: number;
+  orderCommand: string | null;
+}
+
+export interface BayTriagePlan {
+  hullRef: string | null;
+  flightReady: BayTriageBucketSummary;
+  combatReady: BayTriageBucketSummary;
+  fullOverhaul: BayTriageBucketSummary;
+  selected: BayTriageBucketSummary;
+}
+
+const BAY_FLIGHT_CRITICAL_RE =
+  /\b(?:hull|chassis|frame|drive|thruster|engine|plant|reactor|power|fuel|propellant|cockpit|bridge|helm|leg|track|wheel|rotor|life|armor|structure)\b/i;
+const BAY_COMBAT_READY_RE =
+  /\b(?:gun|cannon|autocannon|laser|beam|missile|rack|torp|pdc|mount|turret|weapon|ammo|mag|round|sensor|radar|sight|thermal|visual|ecm|eccm|core)\b/i;
+
+export function parseBayQuoteCreditsMinor(costText: string | null | undefined): number {
+  const s = (costText ?? "").trim().toLowerCase();
+  if (!s || s === "no fee" || s === "free") return 0;
+  const m = s.match(/([0-9][0-9,]*(?:\.[0-9]{1,2})?)/);
+  if (!m) return 0;
+  const cleaned = m[1]!.replace(/,/g, "");
+  const val = Number.parseFloat(cleaned);
+  return Number.isFinite(val) && val > 0 ? Math.round(val * 100) : 0;
+}
+
+export function parseBayQuoteMinutes(hoursText: string | null | undefined): number {
+  const s = (hoursText ?? "").trim().toLowerCase();
+  const m = s.match(/(\d+)\s*h\s*(\d{1,2})/);
+  if (m) {
+    return (Number.parseInt(m[1]!, 10) || 0) * 60 + (Number.parseInt(m[2]!, 10) || 0);
+  }
+  const hOnly = s.match(/(\d+)\s*h/);
+  if (hOnly) return (Number.parseInt(hOnly[1]!, 10) || 0) * 60;
+  return 0;
+}
+
+function formatBayMinutes(mins: number): string {
+  const m = Math.max(0, Math.trunc(mins));
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return `${h}h${String(rem).padStart(2, "0")}`;
+}
+
+function summarizeBayBucket(
+  kind: BayTriagePresetKind | "selected",
+  label: string,
+  jobs: readonly ParsedBayQuotedJob[],
+  hullRef: string | null,
+  creditsMinor: number,
+): BayTriageBucketSummary {
+  const tokens: string[] = [];
+  let costMinor = 0;
+  let minutes = 0;
+  let missingParts = 0;
+  for (const job of jobs) {
+    if (!tokens.includes(job.orderToken)) tokens.push(job.orderToken);
+    costMinor += parseBayQuoteCreditsMinor(job.costText);
+    if (job.storePartCostText) costMinor += parseBayQuoteCreditsMinor(job.storePartCostText);
+    if (job.storePartUnavailable) missingParts += 1;
+    minutes += parseBayQuoteMinutes(job.hoursText);
+  }
+  const safeCredits = Math.max(0, Math.trunc(creditsMinor || 0));
+  const shortfall = Math.max(0, costMinor - safeCredits);
+  return {
+    kind,
+    label,
+    tokens,
+    jobCount: jobs.length,
+    estimatedCostMinor: costMinor,
+    estimatedCostText: formatMinorCreditsCompact(costMinor),
+    estimatedMinutes: minutes,
+    estimatedTimeText: formatBayMinutes(minutes),
+    missingStorePartsCount: missingParts,
+    affordable: shortfall === 0,
+    shortfallMinor: shortfall,
+    orderCommand: hullRef && tokens.length > 0 ? buildBaySelectiveOrderCommand(hullRef, tokens) : null,
+  };
+}
+
+export function buildBayTriagePlan(
+  bay: ParsedBayReport,
+  creditsMinor: number,
+  selectedTokens: readonly string[] = [],
+  fallbackHullRef?: string | null,
+): BayTriagePlan {
+  const hullRef = bay.hullRef || fallbackHullRef || null;
+  const jobs = bay.quotedJobs ?? [];
+
+  const flightJobs = jobs.filter((j) => {
+    const k = j.kind.toLowerCase();
+    return k === "rebuild" || k === "armor" || BAY_FLIGHT_CRITICAL_RE.test(`${j.target} ${j.description}`);
+  });
+
+  const combatJobs = jobs.filter((j) => {
+    const k = j.kind.toLowerCase();
+    return (
+      k === "unjam" ||
+      k === "rearm" ||
+      k === "recharge" ||
+      BAY_COMBAT_READY_RE.test(`${j.target} ${j.description}`)
+    );
+  });
+
+  const selSet = new Set(selectedTokens.map((t) => t.toLowerCase()));
+  const selectedJobs = jobs.filter((j) => selSet.has(j.orderToken.toLowerCase()));
+
+  return {
+    hullRef,
+    flightReady: summarizeBayBucket("flight_ready", "Flight-Ready", flightJobs, hullRef, creditsMinor),
+    combatReady: summarizeBayBucket("combat_ready", "Combat-Ready", combatJobs, hullRef, creditsMinor),
+    fullOverhaul: summarizeBayBucket("full_overhaul", "All Work", jobs, hullRef, creditsMinor),
+    selected: summarizeBayBucket("selected", "Selected", selectedJobs, hullRef, creditsMinor),
+  };
+}
+
+export type CorridorRiskTier = "low" | "moderate" | "high";
+
+export interface CorridorTradeOpportunity {
+  goodId: string;
+  itemLabel: string;
+  originPort: string;
+  destPortId: string;
+  destPortName: string;
+  corridorId: string | null;
+  riskTier: CorridorRiskTier;
+  hazardHint: string;
+  localAskMinor: number;
+  remoteBidMinor: number;
+  unitMarginMinor: number;
+  recommendedQty: number;
+  tripProfitMinor: number;
+  roiPct: number;
+  inspectCorridorCommand: string | null;
+  plotRouteCommand: string | null;
+}
+
+function normalizeCorridorHubId(raw: string | null | undefined): string {
+  const s = (raw ?? "").trim().toLowerCase();
+  if (s.includes("ceres") || s.includes("freeport")) return "ceres";
+  if (s.includes("stickney") || s.includes("phobos")) return "stickney";
+  if (s.includes("luna") || s.includes("aitken")) return "luna";
+  if (s.includes("deimos") || s.includes("voltaire")) return "deimos";
+  if (s.includes("titan") || s.includes("ligeia")) return "titan";
+  if (s.includes("kirkwood")) return "kirkwood";
+  if (s.includes("isidis")) return "isidis";
+  return s.replace(/[^a-z0-9_]/g, "");
+}
+
+function corridorEndpointAliases(hub: string): string[] {
+  if (hub === "luna") return ["aitken", "luna"];
+  if (hub === "deimos") return ["voltaire", "deimos"];
+  if (hub === "titan") return ["ligeia", "titan"];
+  return [hub];
+}
+
+function resolveCorridorRisk(
+  originHub: string,
+  destHub: string,
+): { corridorId: string | null; riskTier: CorridorRiskTier; hazardHint: string } {
+  if (!originHub || !destHub || originHub === destHub) {
+    return { corridorId: null, riskTier: "low", hazardHint: "local lane" };
+  }
+  const origAliases = corridorEndpointAliases(originHub);
+  const destAliases = corridorEndpointAliases(destHub);
+  let exact: ShippedCorridorPreset | undefined;
+  for (const o of origAliases) {
+    for (const d of destAliases) {
+      const candidate = SHIPPED_CORRIDOR_PRESETS.find((p) => p.id === `${o}_${d}`);
+      if (candidate) {
+        exact = candidate;
+        break;
+      }
+    }
+    if (exact) break;
+  }
+  if (exact) {
+    const hint = exact.hazardHint || "charted corridor";
+    const isHigh = /hazard\s*[4-9]|interdict\s*[3-9]|pirate|contested/i.test(hint);
+    const isMod = /2 legs|hazard\s*[23]|interdict\s*[12]|outer|titan|deimos/i.test(hint) || destHub === "titan";
+    return {
+      corridorId: exact.id,
+      riskTier: isHigh ? "high" : isMod ? "moderate" : "low",
+      hazardHint: hint,
+    };
+  }
+  const isOuter = destHub === "titan" || originHub === "titan";
+  return {
+    corridorId: null,
+    riskTier: isOuter ? "moderate" : "low",
+    hazardHint: isOuter ? "long-haul outer corridor" : "standard transit",
+  };
+}
+
+export function rankCorridorTradeOpportunities(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  maxRows = 6,
+): CorridorTradeOpportunity[] {
+  if (!trade?.asks?.length || !trade?.marketBulletins?.byGood) return [];
+  const originHub = normalizeCorridorHubId(trade.venueId || trade.portName);
+  const originPort = trade.portName?.trim() || trade.venueId?.trim() || "Current Port";
+  const creditsMinor = Math.max(0, Math.trunc(trade.creditsMinor || 0));
+  const freeKg = Math.max(
+    0,
+    Math.trunc((trade.stowage?.cargoMaxKg ?? 100_000) - (trade.stowage?.cargoKg ?? 0)),
+  );
+  const freeTonnes = Math.max(1, Math.floor(freeKg / 1000));
+
+  // Best (lowest) local ask per good.
+  const bestAskByGood = new Map<string, { askMinor: number; qty: number; label: string }>();
+  for (const ask of trade.asks) {
+    const slug = normalizeGoodSlug(ask.goodId);
+    if (!slug || ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
+    const prev = bestAskByGood.get(slug);
+    if (!prev || ask.unitPriceMinor < prev.askMinor) {
+      bestAskByGood.set(slug, {
+        askMinor: ask.unitPriceMinor,
+        qty: ask.quantity,
+        label: ask.itemName || slug.replace(/_/g, " "),
+      });
+    }
+  }
+
+  const opps: CorridorTradeOpportunity[] = [];
+  for (const [slug, ask] of bestAskByGood.entries()) {
+    const quotes = trade.marketBulletins.byGood[slug] ?? [];
+    for (const q of quotes) {
+      if (q.isCurrentPort || q.bestBidMinor === null || q.bestBidMinor <= ask.askMinor) continue;
+      const unitMarginMinor = q.bestBidMinor - ask.askMinor;
+      const destHub = normalizeCorridorHubId(q.portId || q.venue || q.portName);
+      const affordableQty = creditsMinor > 0 ? Math.floor(creditsMinor / ask.askMinor) : ask.qty;
+      const remoteCap = q.bidQty > 0 ? q.bidQty : ask.qty;
+      const recommendedQty = Math.max(
+        1,
+        Math.min(ask.qty, remoteCap, freeTonnes, Math.max(1, affordableQty)),
+      );
+      const tripProfitMinor = unitMarginMinor * recommendedQty;
+      const roiPct = Math.round((unitMarginMinor * 100) / Math.max(1, ask.askMinor));
+      const risk = resolveCorridorRisk(originHub, destHub);
+      const validVenue = CORRIDOR_VENUE_WORD_SET.has(destHub) ? destHub : null;
+
+      opps.push({
+        goodId: slug,
+        itemLabel: ask.label,
+        originPort,
+        destPortId: destHub || q.portId || q.venue,
+        destPortName: q.portName || q.portId || q.venue,
+        corridorId: risk.corridorId,
+        riskTier: risk.riskTier,
+        hazardHint: risk.hazardHint,
+        localAskMinor: ask.askMinor,
+        remoteBidMinor: q.bestBidMinor,
+        unitMarginMinor,
+        recommendedQty,
+        tripProfitMinor,
+        roiPct,
+        inspectCorridorCommand: risk.corridorId ? `@corridor/rules ${risk.corridorId}` : null,
+        plotRouteCommand: validVenue ? `+ship/plan ${validVenue}` : null,
+      });
+    }
+  }
+
+  opps.sort((a, b) => b.tripProfitMinor - a.tripProfitMinor || b.roiPct - a.roiPct);
+  return opps.slice(0, Math.max(1, maxRows));
+}
+
+const CORRIDOR_VENUE_WORD_SET = new Set([
+  "ceres",
+  "stickney",
+  "luna",
+  "deimos",
+  "titan",
+  "commons",
+  "kerwan",
+  "ahuna",
+  "juling",
+  "occator",
+  "rheasilvia",
+  "urvara",
+  "isidis",
+]);
