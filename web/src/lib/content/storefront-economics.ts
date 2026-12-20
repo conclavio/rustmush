@@ -840,6 +840,7 @@ export interface VendorSolvencySummary {
   org: string;
   startingCapitalCr: number;
   projectedEndingCapitalCr: number;
+  minCashCr: number;
   netDailyCashflowCr: number;
   daysToInsolvency: number | null;
   stockoutGoods: VendorStockoutEntry[];
@@ -940,6 +941,7 @@ export function simulatePortSolvencyStress(
     const askGoods = [...askPriceByGood.keys()].sort();
     const stockoutDayByGood = new Map<string, number>();
     let daysToInsolvency: number | null = null;
+    let minCashCr = cash;
 
     for (let day = 1; day <= horizon; day++) {
       // 1. Bid deliveries arrive
@@ -992,6 +994,9 @@ export function simulatePortSolvencyStress(
       }
 
       // 4. Solvency check
+      if (cash < minCashCr) {
+        minCashCr = cash;
+      }
       if (cash < 0 && daysToInsolvency === null) {
         daysToInsolvency = day;
       }
@@ -1023,6 +1028,7 @@ export function simulatePortSolvencyStress(
       org: v.org,
       startingCapitalCr,
       projectedEndingCapitalCr: cash,
+      minCashCr,
       netDailyCashflowCr,
       daysToInsolvency,
       stockoutGoods,
@@ -1049,5 +1055,226 @@ export function simulatePortSolvencyStress(
     totalNetDailyCashflowCr,
     totalProjectedEndingCapitalCr,
     solvencyHealthScore,
+  };
+}
+
+export interface PortStabilizationAction {
+  vendorIndex: number;
+  org: string;
+  kind: "restock_bid" | "capital_top_up";
+  good: string;
+  amount: number;
+  summary: string;
+}
+
+export interface PortSolvencyStabilizationResult {
+  nextDef: Record<string, unknown>;
+  beforeScore: number;
+  afterScore: number;
+  vendorsStabilized: number;
+  restockBidsAdded: number;
+  capitalTopUpsApplied: number;
+  totalCapitalInjectedCr: number;
+  actions: PortStabilizationAction[];
+}
+
+/**
+ * 1-click port storefront solvency & stockout auto-stabilizer:
+ * 1) Injects or boosts below-ask replenishment bids (`75%` of lowest port ask)
+ *    for every good that stocks out during the stress horizon.
+ * 2) Re-simulates cashflow and tops up org `capital_major` (with `safetyMarginPct`
+ *    headroom rounded up to nearest 1,000 cr) for any vendor dipping insolvent.
+ */
+export function stabilizePortSolvency(
+  portDef: Record<string, unknown>,
+  goods: ReadonlyArray<Pick<GoodCatalogEntry, "id" | "reference_major">> = [],
+  horizonDays = 30,
+  demandFillPct = 50,
+  safetyMarginPct = 20,
+): PortSolvencyStabilizationResult {
+  const horizon = Math.max(1, Math.min(365, roundAwayFromZero(horizonDays)));
+  const fillPct = Math.max(10, Math.min(100, roundAwayFromZero(demandFillPct)));
+  const marginPct = Math.max(0, Math.min(100, roundAwayFromZero(safetyMarginPct)));
+
+  const initial = simulatePortSolvencyStress(portDef, goods, horizon, fillPct);
+  if (initial.insolventVendorCount === 0 && initial.stockoutVendorCount === 0) {
+    return {
+      nextDef: portDef,
+      beforeScore: initial.solvencyHealthScore,
+      afterScore: initial.solvencyHealthScore,
+      vendorsStabilized: 0,
+      restockBidsAdded: 0,
+      capitalTopUpsApplied: 0,
+      totalCapitalInjectedCr: 0,
+      actions: [],
+    };
+  }
+
+  const nextDef = JSON.parse(JSON.stringify(portDef)) as Record<string, unknown>;
+  const econ = analyzePortStorefrontEconomics(nextDef, goods);
+  const rawVendors = Array.isArray(nextDef.vendors) ? (nextDef.vendors as unknown[]) : [];
+  const rawOrgs = Array.isArray(nextDef.orgs) ? (nextDef.orgs as unknown[]) : [];
+  nextDef.orgs = rawOrgs;
+
+  // Compute lowest port-wide ask per good so added restock bids never create exploit loops
+  const minPortAsk = new Map<string, number>();
+  for (const rawV of rawVendors) {
+    const v = asObj(rawV);
+    if (!v) continue;
+    for (const rawAsk of asArr(v.asks)) {
+      const a = asObj(rawAsk);
+      if (!a) continue;
+      const g = asStr(a.good);
+      const p = asNum(a.price_major, 0);
+      if (!g || p <= 0) continue;
+      const prev = minPortAsk.get(g);
+      if (prev === undefined || p < prev) minPortAsk.set(g, p);
+    }
+  }
+
+  const touchedVendors = new Set<number>();
+  const actions: PortStabilizationAction[] = [];
+  let restockBidsAdded = 0;
+
+  // Phase 1: Heal stockout goods with below-ask replenishment bids
+  for (const vs of initial.vendors) {
+    if (vs.stockoutGoods.length === 0) continue;
+    const rawV = asObj(rawVendors[vs.vendorIndex]);
+    const vEcon = econ.vendors.find((ev) => ev.vendorIndex === vs.vendorIndex);
+    if (!rawV || !vEcon) continue;
+
+    const bids = Array.isArray(rawV.bids) ? (rawV.bids as unknown[]) : [];
+    rawV.bids = bids;
+
+    let defaultBoard = "exchange";
+    for (const rawAsk of asArr(rawV.asks)) {
+      const a = asObj(rawAsk);
+      const boards = a ? asArr(a.boards) : [];
+      if (boards.length > 0 && typeof boards[0] === "string" && boards[0].trim()) {
+        defaultBoard = boards[0].trim();
+        break;
+      }
+    }
+
+    for (const st of vs.stockoutGoods) {
+      const sp = vEcon.spreads.find((s) => s.good === st.good);
+      const baseAsk = Math.max(1, Math.floor((sp?.stockQty ?? 0) * 0.05));
+      const dailyAsk = Math.max(1, Math.floor((baseAsk * fillPct + 50) / 100));
+      const neededPerIcDay = Math.max(1, Math.floor((dailyAsk * 100 + fillPct - 1) / fillPct));
+      const lowestAsk = minPortAsk.get(st.good) ?? sp?.askCr ?? 100;
+      const safeBidCr =
+        lowestAsk <= 1
+          ? 1
+          : Math.max(1, Math.min(lowestAsk - 1, Math.floor(lowestAsk * 0.75)));
+      if (lowestAsk <= 1) {
+        for (const rv of rawVendors) {
+          const vo = asObj(rv);
+          if (!vo) continue;
+          for (const ra of asArr(vo.asks)) {
+            const ao = asObj(ra);
+            if (ao && asStr(ao.good) === st.good && asNum(ao.price_major, 0) <= 1) {
+              ao.price_major = 2;
+            }
+          }
+        }
+      }
+
+      let existingBid: Record<string, unknown> | null = null;
+      for (const rawB of bids) {
+        const bo = asObj(rawB);
+        if (bo && asStr(bo.good) === st.good) {
+          existingBid = bo;
+          break;
+        }
+      }
+
+      const targetCap = neededPerIcDay * 5;
+      if (existingBid) {
+        const curPrice = asNum(existingBid.price_major, 0);
+        if (curPrice <= 0 || curPrice >= lowestAsk) {
+          existingBid.price_major = safeBidCr;
+        }
+        existingBid.intake = Math.max(Math.round(asNum(existingBid.intake, 0)), targetCap);
+        const refObj = asObj(existingBid.refresh) ?? {};
+        refObj.per_ic_day = Math.max(Math.round(asNum(refObj.per_ic_day, 0)), neededPerIcDay);
+        refObj.cap = Math.max(Math.round(asNum(refObj.cap, 0)), targetCap);
+        existingBid.refresh = refObj;
+      } else {
+        bids.push({
+          good: st.good,
+          price_major: safeBidCr,
+          intake: targetCap,
+          boards: [defaultBoard],
+          refresh: { per_ic_day: neededPerIcDay, cap: targetCap },
+        });
+      }
+
+      restockBidsAdded += 1;
+      touchedVendors.add(vs.vendorIndex);
+      actions.push({
+        vendorIndex: vs.vendorIndex,
+        org: vs.org,
+        kind: "restock_bid",
+        good: st.good,
+        amount: neededPerIcDay,
+        summary: `Restock bid for ${st.good} at ${safeBidCr} cr (${neededPerIcDay}/day) on ${vs.org}.`,
+      });
+    }
+  }
+
+  // Phase 2: Re-evaluate cashflow post-restock and inject capital top-ups for insolvent vendors
+  const postStock = simulatePortSolvencyStress(nextDef, goods, horizon, fillPct);
+  let capitalTopUpsApplied = 0;
+  let totalCapitalInjectedCr = 0;
+
+  for (const vs of postStock.vendors) {
+    const peakDeficitCr = Math.max(0, -vs.minCashCr);
+    if (peakDeficitCr <= 0 && vs.daysToInsolvency === null) continue;
+    const rawTopUp = Math.floor((peakDeficitCr * (100 + marginPct) + 99) / 100);
+    const topUpCr = Math.max(1000, Math.floor((rawTopUp + 999) / 1000) * 1000);
+
+    let orgObj: Record<string, unknown> | null = null;
+    for (const rawO of rawOrgs) {
+      const oo = asObj(rawO);
+      if (oo && asStr(oo.id) === vs.org) {
+        orgObj = oo;
+        break;
+      }
+    }
+    if (!orgObj) {
+      orgObj = {
+        id: vs.org,
+        name: vs.org,
+        capital_major: 0,
+        faction: "freeport",
+      };
+      rawOrgs.push(orgObj);
+    }
+    const curCap = roundAwayFromZero(asNum(orgObj.capital_major, 0));
+    orgObj.capital_major = curCap + topUpCr;
+
+    capitalTopUpsApplied += 1;
+    totalCapitalInjectedCr += topUpCr;
+    touchedVendors.add(vs.vendorIndex);
+    actions.push({
+      vendorIndex: vs.vendorIndex,
+      org: vs.org,
+      kind: "capital_top_up",
+      good: "",
+      amount: topUpCr,
+      summary: `Injected +${topUpCr} cr capital buffer into ${vs.org}.`,
+    });
+  }
+
+  const after = simulatePortSolvencyStress(nextDef, goods, horizon, fillPct);
+  return {
+    nextDef: touchedVendors.size > 0 ? nextDef : portDef,
+    beforeScore: initial.solvencyHealthScore,
+    afterScore: after.solvencyHealthScore,
+    vendorsStabilized: touchedVendors.size,
+    restockBidsAdded,
+    capitalTopUpsApplied,
+    totalCapitalInjectedCr,
+    actions,
   };
 }

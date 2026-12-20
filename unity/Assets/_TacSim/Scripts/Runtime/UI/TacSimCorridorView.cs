@@ -60,6 +60,7 @@ namespace TacSim.UI
         public StudioOuterTransferMatrixReport LastOuterTransferMatrix { get; private set; }
         public StudioPortStorefrontEconomicsReport LastStorefrontEconomics { get; private set; }
         public TacSimStorefrontEconomicsModel.StudioPortSolvencyReport LastSolvencyStress { get; private set; }
+        public TacSimStorefrontEconomicsModel.StudioPortSolvencyStabilizationReport LastSolvencyStabilization { get; private set; }
         public StudioCorridorVoyageReport LastVoyageReport { get; private set; }
         public StudioCorridorTradeLoopReport LastTradeLoopReport { get; private set; }
         public StudioCorridorNetworkAuditReport LastNetworkAudit { get; private set; }
@@ -176,6 +177,28 @@ namespace TacSim.UI
             SolvencyHorizonDays = Math.Max(1, Math.Min(365, horizonDays));
             SolvencyDemandFillPct = Math.Max(10, Math.Min(100, demandFillPct));
             if (ActiveMode == CorridorVisualMode.Map) RenderCurrentMode();
+        }
+
+        public TacSimStorefrontEconomicsModel.StudioPortSolvencyStabilizationReport TriggerStabilizePortSolvency(int safetyMarginPct = 20)
+        {
+            if (_doc == null || string.IsNullOrEmpty(_selectedEntryId))
+                return new TacSimStorefrontEconomicsModel.StudioPortSolvencyStabilizationReport();
+            var next = TacSimStorefrontEconomicsModel.StabilizePortSolvency(
+                _doc,
+                _selectedEntryId,
+                _catalog?.Goods,
+                out var report,
+                SolvencyHorizonDays,
+                SolvencyDemandFillPct,
+                safetyMarginPct);
+            LastSolvencyStabilization = report;
+            if (report.VendorsStabilized > 0)
+            {
+                _onCommitDoc?.Invoke(
+                    next,
+                    $"Stabilized {report.VendorsStabilized} vendor(s) on {_selectedEntryId} ({report.RestockBidsAdded} restock bid(s), +{report.TotalCapitalInjectedCr} cr capital).");
+            }
+            return report;
         }
 
         public string TriggerStampStorefrontPreset(string presetId)

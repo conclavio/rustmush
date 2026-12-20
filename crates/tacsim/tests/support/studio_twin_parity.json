@@ -1990,5 +1990,20 @@
       "benchmarkScore": 100,
       "efficiencyGrade": "A"
     }
+  },
+  "portSolvencyStabilizer": {
+    "beforeScore": 50,
+    "thinMinCashBefore": -140000,
+    "vendorsStabilized": 2,
+    "restockBidsAdded": 2,
+    "capitalTopUpsApplied": 1,
+    "totalCapitalInjectedCr": 168000,
+    "afterScore": 100,
+    "afterHealthy": 2,
+    "afterNetDailyCashflowCr": -1900,
+    "afterEndingCapitalCr": 371000,
+    "thinEndingAfter": 28000,
+    "chandleryEndingAfter": 343000,
+    "secondRunVendorsStabilized": 0
   }
 }

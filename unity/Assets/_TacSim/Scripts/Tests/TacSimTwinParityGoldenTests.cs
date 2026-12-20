@@ -3269,6 +3269,44 @@ namespace TacSim.Tests
                 Assert.AreEqual(expBA.Int("benchmarkScore", -1), mbBatA.BenchmarkScore);
                 Assert.AreEqual(expBA.Str("efficiencyGrade", ""), mbBatA.EfficiencyGrade);
             }
+
+            // 1-Click Port Solvency & Stockout Auto-Stabilizer (engine #62)
+            {
+                var psSec = fx["portSolvencyStabilizer"];
+                var psPort = JsonNode.Parse(@"{
+                    ""venue"": ""Thin Hub"",
+                    ""area"": ""neighborhood.thin_hub"",
+                    ""orgs"": [{ ""id"": ""thin_buyer"", ""name"": ""Thin Buyer"", ""capital_major"": 10000, ""faction"": ""freeport"" }],
+                    ""vendors"": [{
+                        ""org"": ""thin_buyer"",
+                        ""storefront"": ""neighborhood.thin_hub.item.thin"",
+                        ""stock"": [], ""asks"": [],
+                        ""bids"": [{ ""good"": ""structural_alloys"", ""price_major"": 500, ""intake"": 60, ""boards"": [""exchange""], ""refresh"": { ""per_ic_day"": 10, ""cap"": 60 } }]
+                    }]
+                }");
+                psPort = TacSimStorefrontEconomicsModel.StampStorefrontVendorPresetDef(psPort, "water_chandlery", "thin_hub", out _);
+                var psBefore = TacSimStorefrontEconomicsModel.SimulatePortSolvencyStress(psPort, null, 30, 100);
+                Assert.AreEqual(psSec.Int("beforeScore", -1), psBefore.SolvencyHealthScore);
+                Assert.AreEqual(psSec.Long("thinMinCashBefore", 0), psBefore.Vendors[0].MinCashCr);
+
+                var psNext = TacSimStorefrontEconomicsModel.StabilizePortSolvencyDef(psPort, null, out var psRep, 30, 100, 20);
+                Assert.AreEqual(psSec.Int("vendorsStabilized", -1), psRep.VendorsStabilized);
+                Assert.AreEqual(psSec.Int("restockBidsAdded", -1), psRep.RestockBidsAdded);
+                Assert.AreEqual(psSec.Int("capitalTopUpsApplied", -1), psRep.CapitalTopUpsApplied);
+                Assert.AreEqual(psSec.Long("totalCapitalInjectedCr", -1), psRep.TotalCapitalInjectedCr);
+                Assert.AreEqual(psSec.Int("afterScore", -1), psRep.AfterScore);
+
+                var psAfter = TacSimStorefrontEconomicsModel.SimulatePortSolvencyStress(psNext, null, 30, 100);
+                Assert.AreEqual(psSec.Int("afterHealthy", -1), psAfter.HealthyVendorCount);
+                Assert.AreEqual(psSec.Long("afterNetDailyCashflowCr", 0), psAfter.TotalNetDailyCashflowCr);
+                Assert.AreEqual(psSec.Long("afterEndingCapitalCr", 0), psAfter.TotalProjectedEndingCapitalCr);
+                Assert.AreEqual(psSec.Long("thinEndingAfter", 0), psAfter.Vendors[0].ProjectedEndingCapitalCr);
+                Assert.AreEqual(psSec.Long("chandleryEndingAfter", 0), psAfter.Vendors[1].ProjectedEndingCapitalCr);
+                Assert.AreEqual(0, TacSimStorefrontEconomicsModel.AnalyzePort(psNext).SamePortArbitrageGoods.Count);
+
+                TacSimStorefrontEconomicsModel.StabilizePortSolvencyDef(psNext, null, out var psRep2, 30, 100, 20);
+                Assert.AreEqual(psSec.Int("secondRunVendorsStabilized", -1), psRep2.VendorsStabilized);
+            }
         }
     }
 }

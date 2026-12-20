@@ -897,6 +897,7 @@ namespace TacSim.UI
             public string Org = string.Empty;
             public long StartingCapitalCr;
             public long ProjectedEndingCapitalCr;
+            public long MinCashCr;
             public long NetDailyCashflowCr;
             public int? DaysToInsolvency;
             public string Status = "healthy";
@@ -1006,6 +1007,7 @@ namespace TacSim.UI
                 askGoods.Sort(StringComparer.Ordinal);
                 var stockoutDayByGood = new Dictionary<string, int>(StringComparer.Ordinal);
                 int? daysToInsolvency = null;
+                long minCashCr = cash;
 
                 for (int day = 1; day <= horizon; day++)
                 {
@@ -1075,6 +1077,7 @@ namespace TacSim.UI
                     }
 
                     // 4. Solvency check
+                    if (cash < minCashCr) minCashCr = cash;
                     if (cash < 0L && !daysToInsolvency.HasValue)
                     {
                         daysToInsolvency = day;
@@ -1101,6 +1104,7 @@ namespace TacSim.UI
                     Org = v.Org,
                     StartingCapitalCr = startingCap,
                     ProjectedEndingCapitalCr = cash,
+                    MinCashCr = minCashCr,
                     NetDailyCashflowCr = netDaily,
                     DaysToInsolvency = daysToInsolvency,
                     Status = status,
@@ -1120,6 +1124,249 @@ namespace TacSim.UI
                 ? 100
                 : Math.Max(0, 100 - rep.InsolventVendorCount * 35 - rep.StockoutVendorCount * 15);
             return rep;
+        }
+
+        public sealed class StudioPortStabilizationAction
+        {
+            public int VendorIndex;
+            public string Org = string.Empty;
+            public string Kind = "restock_bid";
+            public string Good = string.Empty;
+            public long Amount;
+            public string Summary = string.Empty;
+        }
+
+        public sealed class StudioPortSolvencyStabilizationReport
+        {
+            public int BeforeScore = 100;
+            public int AfterScore = 100;
+            public int VendorsStabilized;
+            public int RestockBidsAdded;
+            public int CapitalTopUpsApplied;
+            public long TotalCapitalInjectedCr;
+            public readonly List<StudioPortStabilizationAction> Actions = new List<StudioPortStabilizationAction>();
+        }
+
+        public static JsonNode StabilizePortSolvencyDef(
+            JsonNode portDef,
+            IReadOnlyList<StudioGoodEntry> goods,
+            out StudioPortSolvencyStabilizationReport report,
+            int horizonDays = 30,
+            int demandFillPct = 50,
+            int safetyMarginPct = 20)
+        {
+            report = new StudioPortSolvencyStabilizationReport();
+            if (portDef == null || !portDef.IsObject) return portDef;
+
+            int horizon = Math.Max(1, Math.Min(365, horizonDays));
+            int fillPct = Math.Max(10, Math.Min(100, demandFillPct));
+            int marginPct = Math.Max(0, Math.Min(100, safetyMarginPct));
+
+            var initial = SimulatePortSolvencyStress(portDef, goods, horizon, fillPct);
+            report.BeforeScore = initial.SolvencyHealthScore;
+            report.AfterScore = initial.SolvencyHealthScore;
+            if (initial.InsolventVendorCount == 0 && initial.StockoutVendorCount == 0)
+                return portDef;
+
+            var nextDef = portDef.Clone();
+            var econ = AnalyzePort(nextDef, goods);
+            var rawVendors = nextDef["vendors"].AsArray();
+            if (rawVendors == null) return portDef;
+            if (nextDef["orgs"].AsArray() == null) nextDef["orgs"] = JsonNode.NewArray();
+            var rawOrgs = nextDef["orgs"].AsArray();
+
+            var minPortAsk = new Dictionary<string, double>(StringComparer.Ordinal);
+            for (int vi = 0; vi < rawVendors.Count; vi++)
+            {
+                var v = rawVendors[vi];
+                if (!v.IsObject) continue;
+                var asks = v["asks"].AsArray();
+                if (asks == null) continue;
+                for (int ai = 0; ai < asks.Count; ai++)
+                {
+                    if (!asks[ai].IsObject) continue;
+                    string g = asks[ai].Str("good", string.Empty);
+                    double p = asks[ai].Double("price_major", 0.0);
+                    if (string.IsNullOrEmpty(g) || p <= 0.0) continue;
+                    if (!minPortAsk.TryGetValue(g, out double prev) || p < prev)
+                        minPortAsk[g] = p;
+                }
+            }
+
+            var touchedVendors = new HashSet<int>();
+
+            // Phase 1: Heal stockouts with below-ask restock bids
+            for (int i = 0; i < initial.Vendors.Count; i++)
+            {
+                var vs = initial.Vendors[i];
+                if (vs.StockoutGoods.Count == 0) continue;
+                if (vs.VendorIndex < 0 || vs.VendorIndex >= rawVendors.Count) continue;
+                var rawV = rawVendors[vs.VendorIndex];
+                if (!rawV.IsObject) continue;
+                var vEcon = econ.Vendors.Find(ev => ev.VendorIndex == vs.VendorIndex);
+                if (vEcon == null) continue;
+
+                if (rawV["bids"].AsArray() == null) rawV["bids"] = JsonNode.NewArray();
+                var bids = rawV["bids"].AsArray();
+
+                string defaultBoard = "exchange";
+                var asks = rawV["asks"].AsArray();
+                if (asks != null)
+                {
+                    for (int ai = 0; ai < asks.Count; ai++)
+                    {
+                        var bArr = asks[ai].IsObject ? asks[ai]["boards"].AsArray() : null;
+                        if (bArr != null && bArr.Count > 0 && !string.IsNullOrWhiteSpace(bArr[0].AsString(string.Empty)))
+                        {
+                            defaultBoard = bArr[0].AsString(string.Empty).Trim();
+                            break;
+                        }
+                    }
+                }
+
+                for (int si = 0; si < vs.StockoutGoods.Count; si++)
+                {
+                    string good = vs.StockoutGoods[si].Good;
+                    var sp = vEcon.Spreads.Find(s => string.Equals(s.Good, good, StringComparison.Ordinal));
+                    long stockQty = sp != null ? (long)Math.Floor(sp.StockQty) : 0L;
+                    long baseAsk = Math.Max(1L, (long)Math.Floor(stockQty * 0.05));
+                    long dailyAsk = Math.Max(1L, (baseAsk * fillPct + 50L) / 100L);
+                    long neededPerIcDay = Math.Max(1L, (dailyAsk * 100L + fillPct - 1L) / fillPct);
+                    double lowestAsk = minPortAsk.TryGetValue(good, out double la)
+                        ? la
+                        : (sp != null && sp.AskCr.HasValue ? sp.AskCr.Value : 100.0);
+                    long safeBidCr = lowestAsk <= 1.0
+                        ? 1L
+                        : Math.Max(1L, Math.Min((long)Math.Floor(lowestAsk) - 1L, (long)Math.Floor(lowestAsk * 0.75)));
+                    if (lowestAsk <= 1.0)
+                    {
+                        for (int vi = 0; vi < rawVendors.Count; vi++)
+                        {
+                            var vo = rawVendors[vi];
+                            var aArr = vo.IsObject ? vo["asks"].AsArray() : null;
+                            if (aArr == null) continue;
+                            for (int ai = 0; ai < aArr.Count; ai++)
+                            {
+                                if (aArr[ai].IsObject && aArr[ai].Str("good", string.Empty) == good && aArr[ai].Double("price_major", 0.0) <= 1.0)
+                                    aArr[ai]["price_major"] = JsonNode.FromLong(2L);
+                            }
+                        }
+                    }
+
+                    JsonNode existingBid = null;
+                    for (int bi = 0; bi < bids.Count; bi++)
+                    {
+                        if (bids[bi].IsObject && bids[bi].Str("good", string.Empty) == good)
+                        {
+                            existingBid = bids[bi];
+                            break;
+                        }
+                    }
+
+                    long targetCap = neededPerIcDay * 5L;
+                    if (existingBid != null)
+                    {
+                        double curPrice = existingBid.Double("price_major", 0.0);
+                        if (curPrice <= 0.0 || curPrice >= lowestAsk)
+                            existingBid["price_major"] = JsonNode.FromLong(safeBidCr);
+                        long curIntake = (long)Math.Round(existingBid.Double("intake", 0.0), MidpointRounding.AwayFromZero);
+                        existingBid["intake"] = JsonNode.FromLong(Math.Max(curIntake, targetCap));
+                        var refObj = existingBid["refresh"].IsObject ? existingBid["refresh"] : JsonNode.NewObject();
+                        long curPerDay = (long)Math.Round(refObj.Double("per_ic_day", 0.0), MidpointRounding.AwayFromZero);
+                        long curCap = (long)Math.Round(refObj.Double("cap", 0.0), MidpointRounding.AwayFromZero);
+                        refObj["per_ic_day"] = JsonNode.FromLong(Math.Max(curPerDay, neededPerIcDay));
+                        refObj["cap"] = JsonNode.FromLong(Math.Max(curCap, targetCap));
+                        existingBid["refresh"] = refObj;
+                    }
+                    else
+                    {
+                        bids.Add(MakeBidRow(good, safeBidCr, targetCap, defaultBoard, neededPerIcDay));
+                    }
+
+                    report.RestockBidsAdded++;
+                    touchedVendors.Add(vs.VendorIndex);
+                    report.Actions.Add(new StudioPortStabilizationAction
+                    {
+                        VendorIndex = vs.VendorIndex,
+                        Org = vs.Org,
+                        Kind = "restock_bid",
+                        Good = good,
+                        Amount = neededPerIcDay,
+                        Summary = $"Restock bid for {good} at {safeBidCr} cr ({neededPerIcDay}/day) on {vs.Org}.",
+                    });
+                }
+            }
+
+            // Phase 2: Re-simulate cashflow and top up org capital for insolvent vendors
+            var postStock = SimulatePortSolvencyStress(nextDef, goods, horizon, fillPct);
+            for (int i = 0; i < postStock.Vendors.Count; i++)
+            {
+                var vs = postStock.Vendors[i];
+                long peakDeficitCr = Math.Max(0L, -vs.MinCashCr);
+                if (peakDeficitCr <= 0L && !vs.DaysToInsolvency.HasValue) continue;
+                long rawTopUp = (peakDeficitCr * (100L + marginPct) + 99L) / 100L;
+                long topUpCr = Math.Max(1000L, ((rawTopUp + 999L) / 1000L) * 1000L);
+
+                JsonNode orgObj = null;
+                for (int oi = 0; oi < rawOrgs.Count; oi++)
+                {
+                    if (rawOrgs[oi].IsObject && rawOrgs[oi].Str("id", string.Empty) == vs.Org)
+                    {
+                        orgObj = rawOrgs[oi];
+                        break;
+                    }
+                }
+                if (orgObj == null)
+                {
+                    orgObj = JsonNode.NewObject();
+                    orgObj["id"] = JsonNode.FromString(vs.Org);
+                    orgObj["name"] = JsonNode.FromString(vs.Org);
+                    orgObj["capital_major"] = JsonNode.FromLong(0L);
+                    orgObj["faction"] = JsonNode.FromString("freeport");
+                    rawOrgs.Add(orgObj);
+                }
+                long curCap = RoundAwayFromZero(orgObj.Double("capital_major", 0.0));
+                orgObj["capital_major"] = JsonNode.FromLong(curCap + topUpCr);
+
+                report.CapitalTopUpsApplied++;
+                report.TotalCapitalInjectedCr += topUpCr;
+                touchedVendors.Add(vs.VendorIndex);
+                report.Actions.Add(new StudioPortStabilizationAction
+                {
+                    VendorIndex = vs.VendorIndex,
+                    Org = vs.Org,
+                    Kind = "capital_top_up",
+                    Good = string.Empty,
+                    Amount = topUpCr,
+                    Summary = $"Injected +{topUpCr} cr capital buffer into {vs.Org}.",
+                });
+            }
+
+            var after = SimulatePortSolvencyStress(nextDef, goods, horizon, fillPct);
+            report.VendorsStabilized = touchedVendors.Count;
+            report.AfterScore = after.SolvencyHealthScore;
+            return touchedVendors.Count > 0 ? nextDef : portDef;
+        }
+
+        public static JsonNode StabilizePortSolvency(
+            JsonNode doc,
+            string portId,
+            IReadOnlyList<StudioGoodEntry> goods,
+            out StudioPortSolvencyStabilizationReport report,
+            int horizonDays = 30,
+            int demandFillPct = 50,
+            int safetyMarginPct = 20)
+        {
+            report = new StudioPortSolvencyStabilizationReport();
+            if (doc == null || !doc.IsObject || !doc["entries"].IsObject || string.IsNullOrEmpty(portId))
+                return doc;
+            var entry = doc["entries"][portId];
+            if (!entry.IsObject || !entry["def"].IsObject) return doc;
+            var nextDef = StabilizePortSolvencyDef(entry["def"], goods, out report, horizonDays, demandFillPct, safetyMarginPct);
+            if (report.VendorsStabilized == 0) return doc;
+            var nextDoc = doc.Clone();
+            nextDoc["entries"][portId]["def"] = nextDef;
+            return nextDoc;
         }
     }
 }

@@ -3,6 +3,9 @@ import {
   analyzePortStorefrontEconomics,
   repairPortInvertedSpreads,
   repairPortStorefrontIssues,
+  simulatePortSolvencyStress,
+  stabilizePortSolvency,
+  stampStorefrontVendorPreset,
 } from "./storefront-economics";
 
 function makePortDef(): Record<string, unknown> {
@@ -179,5 +182,47 @@ describe("storefront-economics", () => {
     expect(dupRep.vendors[0]?.spreads[0]?.askCr).toBe(40);
     expect(dupRep.vendors[0]?.spreads[0]?.bidCr).toBe(50);
     expect(dupRep.vendors[0]?.spreads[0]?.intakeQty).toBe(50);
+  });
+
+  it("stabilizes insolvent and stockout port storefronts to 100% 30-day solvency with zero spread exploits", () => {
+    let port: Record<string, unknown> = {
+      venue: "Thin Hub",
+      area: "neighborhood.thin_hub",
+      orgs: [{ id: "thin_buyer", name: "Thin Buyer", capital_major: 10000, faction: "freeport" }],
+      vendors: [
+        {
+          org: "thin_buyer",
+          storefront: "neighborhood.thin_hub.item.thin",
+          stock: [],
+          asks: [],
+          bids: [
+            {
+              good: "structural_alloys",
+              price_major: 500,
+              intake: 60,
+              boards: ["exchange"],
+              refresh: { per_ic_day: 10, cap: 60 },
+            },
+          ],
+        },
+      ],
+    };
+    port = stampStorefrontVendorPreset(port, "water_chandlery", "thin_hub").nextDef;
+    const before = simulatePortSolvencyStress(port, [], 30, 100);
+    const res = stabilizePortSolvency(port, [], 30, 100, 20);
+    const after = simulatePortSolvencyStress(res.nextDef, [], 30, 100);
+    const afterEcon = analyzePortStorefrontEconomics(res.nextDef, []);
+    const second = stabilizePortSolvency(res.nextDef, [], 30, 100, 20);
+
+    expect(res.beforeScore).toBe(50);
+    expect(res.afterScore).toBe(100);
+    expect(after.insolventVendorCount).toBe(0);
+    expect(after.stockoutVendorCount).toBe(0);
+    expect(afterEcon.samePortArbitrageGoods).toHaveLength(0);
+    expect(second.vendorsStabilized).toBe(0);
+    expect(before.vendors[0]?.minCashCr).toBe(-140000);
+    expect(res.totalCapitalInjectedCr).toBe(168000);
+    expect(res.restockBidsAdded).toBe(2);
+    expect(after.vendors[0]?.projectedEndingCapitalCr).toBe(28000);
   });
 });
