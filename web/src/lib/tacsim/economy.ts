@@ -45108,3 +45108,127 @@ export function buildWorkshopAuthoredDraftAccessRulesAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+export interface HiredCrewBoardingRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HiredCrewBoardingRulesPlan {
+  verifiesOwnLiveContractBeforeWhereaboutsCheck: boolean;
+  endedOrPendingExitContractCannotReboard: boolean;
+  requiresDockedShipAndBeforeDepartureClearance: boolean;
+  requiresNpcAtSameDeparturePortStation: boolean;
+  usesPassengerPhysicalBoardingPath: boolean;
+  rules: HiredCrewBoardingRuleRow[];
+  status: "hired_crew_boarding_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkShipCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildHiredCrewBoardingRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HiredCrewBoardingRulesPlan {
+  const rules: HiredCrewBoardingRuleRow[] = [
+    {
+      id: "contract_and_exit_gate_checked_before_whereabouts",
+      label: "Live Own Contract Verified First — Pending-Exit Hires Cannot Re-Board",
+      valueText: "Checks contract.employer == actor & !exit_applies first · blocks ended re-board & location leaks",
+      detail: "Crew boarding verifies the employer's own active contract (refusing any hire whose NpcExit is already owed) before consulting whereabouts, so neither non-employers nor ended contracts can probe an NPC's location or re-board them.",
+    },
+    {
+      id: "docked_ship_pre_clearance_and_same_port_locality",
+      label: "Requires Docked Ship, Pre-Clearance Window & Same-Port NPC Locality",
+      valueText: "Helm on Berth::Docked ship · !voyage_blocks · actor at port/aboard · NPC at same departure port",
+      detail: "Boarding runs only while holding helm on a docked ship before departure clearance is filed, with the employer at that port or aboard and the hired crew member present at the same departure port station.",
+    },
+    {
+      id: "passenger_physical_boarding_path_and_idempotent_aboard_check",
+      label: "Uses Passenger Physical Boarding Path & Succeeds Idempotently If Already Aboard",
+      valueText: "Delegates to passenger::board_person · notifies crew role event · already-aboard returns clean ok",
+      detail: "Physical embarkation routes through the passenger service's board_person path into the ship's crew compartment with an NPC role notification, and calling it for a hire already physically aboard succeeds cleanly without duplicate state.",
+    },
+  ];
+  return {
+    verifiesOwnLiveContractBeforeWhereaboutsCheck: true,
+    endedOrPendingExitContractCannotReboard: true,
+    requiresDockedShipAndBeforeDepartureClearance: true,
+    requiresNpcAtSameDeparturePortStation: true,
+    usesPassengerPhysicalBoardingPath: true,
+    rules,
+    status: "hired_crew_boarding_rules_ready",
+    statusLabel: "Own Contract First · Pending-Exit Blocked · Docked Pre-Clearance · Same Port · Physical Board Path",
+    advisoryNote:
+      "Hired crew ship boarding checks the employer's live contract (blocking pending-exit hires) before reading whereabouts, requires a docked helm ship before departure clearance with the NPC at the same port, and boards physically via the passenger service path.",
+    checkCrewCommand: "+sortie/crew",
+    checkShipCommand: "+ship",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
+
+export interface DetachmentPersonnelReadinessRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface DetachmentPersonnelReadinessRulesPlan {
+  draftSlotCapacity: number;
+  personnelIssueVariantsCount: number;
+  commanderMustOccupyNpcSlotWithCommanderScope: boolean;
+  contractCheckedBeforeWhereaboutsProbe: boolean;
+  observationsGrantNoControlRecomputedAtLaunch: boolean;
+  rules: DetachmentPersonnelReadinessRuleRow[];
+  status: "detachment_personnel_readiness_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildDetachmentPersonnelReadinessRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): DetachmentPersonnelReadinessRulesPlan {
+  const rules: DetachmentPersonnelReadinessRuleRow[] = [
+    {
+      id: "six_slot_draft_readiness_and_five_personnel_issue_codes",
+      label: "6-Slot Draft Readiness & 5 Distinct Personnel Issue Diagnostics",
+      valueText: "6 slots · 5 issues (Unavailable, NotAboard, NotContracted, CommandOutsideContract, CommanderUnassigned)",
+      detail: "Personnel readiness resolves every NPC slot in a 6-slot detachment draft against live carrier containment and employment contracts, reporting exact diagnostics across 5 issue states without mutating state.",
+    },
+    {
+      id: "commander_must_hold_npc_slot_and_detachment_commander_scope",
+      label: "Designated NPC Commander Must Occupy an NPC Roster Slot & Hold DetachmentCommander Scope",
+      valueText: "Unassigned commander -> CommanderUnassigned · non-commander terms -> CommandOutsideContract",
+      detail: "Any designated npc_commander must both occupy an NPC roster slot in the draft and hold NpcMissionScope::DetachmentCommander in their signed hire terms; missing either fails readiness cleanly.",
+    },
+    {
+      id: "contract_first_privacy_and_zero_authority_recompute_at_launch",
+      label: "Contract-First Anti-Probe & Zero-Authority Observations Recomputed at Launch",
+      valueText: "Employment checked before hull presence · observations never reserve seats or prove health",
+      detail: "Checks establish the organizer's live employment relationship (ignoring pending-exit contracts) before testing physical presence so drafts cannot probe third-party whereabouts, and every observation is recomputed from scratch at activation and launch.",
+    },
+  ];
+  return {
+    draftSlotCapacity: 6,
+    personnelIssueVariantsCount: 5,
+    commanderMustOccupyNpcSlotWithCommanderScope: true,
+    contractCheckedBeforeWhereaboutsProbe: true,
+    observationsGrantNoControlRecomputedAtLaunch: true,
+    rules,
+    status: "detachment_personnel_readiness_rules_ready",
+    statusLabel: "6-Slot Draft · 5 Issue Codes · Commander Slot + Scope · Contract-First Anti-Probe · Launch Recompute",
+    advisoryNote:
+      "Detachment personnel readiness audits all 6 draft slots across 5 issue codes, requiring designated NPC commanders to occupy an NPC slot with DetachmentCommander scope, verifying live contracts before containment probes, and recomputing fresh at launch.",
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+    checkShipCommand: "+ship",
+  };
+}

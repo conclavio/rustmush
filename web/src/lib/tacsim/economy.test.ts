@@ -379,6 +379,8 @@ import {
   buildUnwarrantedRegistryChronicleRulesAdvisor,
   buildWorkshopForkMaterialReaderRulesAdvisor,
   buildWorkshopAuthoredDraftAccessRulesAdvisor,
+  buildHiredCrewBoardingRulesAdvisor,
+  buildDetachmentPersonnelReadinessRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9744,5 +9746,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(acs.checkMindsCommand).toBe("+minds");
     expect(acs.checkCoreCommand).toBe("+core");
     expect(acs.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave UR: computes hired crew boarding rules and 6-slot personnel readiness rules", () => {
+    // 1. Hired Crew Ship Boarding & Pre-Clearance Locality Gate
+    const brd = buildHiredCrewBoardingRulesAdvisor({});
+    expect(brd.status).toBe("hired_crew_boarding_rules_ready");
+    expect(brd.verifiesOwnLiveContractBeforeWhereaboutsCheck).toBe(true);
+    expect(brd.endedOrPendingExitContractCannotReboard).toBe(true);
+    expect(brd.requiresDockedShipAndBeforeDepartureClearance).toBe(true);
+    expect(brd.requiresNpcAtSameDeparturePortStation).toBe(true);
+    expect(brd.usesPassengerPhysicalBoardingPath).toBe(true);
+    expect(brd.rules).toHaveLength(3);
+    expect(brd.checkCrewCommand).toBe("+sortie/crew");
+    expect(brd.checkShipCommand).toBe("+ship");
+    expect(brd.checkPlansCommand).toBe("+sortie/plans");
+
+    // 2. Detachment 6-Slot Personnel Readiness & Commander Scope Verification
+    const prs = buildDetachmentPersonnelReadinessRulesAdvisor({});
+    expect(prs.status).toBe("detachment_personnel_readiness_rules_ready");
+    expect(prs.draftSlotCapacity).toBe(6);
+    expect(prs.personnelIssueVariantsCount).toBe(5);
+    expect(prs.commanderMustOccupyNpcSlotWithCommanderScope).toBe(true);
+    expect(prs.contractCheckedBeforeWhereaboutsProbe).toBe(true);
+    expect(prs.observationsGrantNoControlRecomputedAtLaunch).toBe(true);
+    expect(prs.rules).toHaveLength(3);
+    expect(prs.checkCrewCommand).toBe("+sortie/crew");
+    expect(prs.checkPlansCommand).toBe("+sortie/plans");
+    expect(prs.checkShipCommand).toBe("+ship");
   });
 });
