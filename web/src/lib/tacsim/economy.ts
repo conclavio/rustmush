@@ -42500,3 +42500,127 @@ export function buildCoreClassHierarchyRulesAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+export interface PlayerHullSaleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PlayerHullSaleRulesPlan {
+  hullCatalogPack: string;
+  coredHullRoutedToPrivateCoreOffer: boolean;
+  localDockedEmptyHoldAndNoOccupantsRequired: boolean;
+  stateDigestBlocksPostQuoteStripOrFit: boolean;
+  holdVaultRehomedToBuyerAtomically: boolean;
+  rules: PlayerHullSaleRuleRow[];
+  status: "player_hull_sale_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkShipCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildPlayerHullSaleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PlayerHullSaleRulesPlan {
+  const rules: PlayerHullSaleRuleRow[] = [
+    {
+      id: "local_docked_clean_hull_admission_and_cored_routing",
+      label: "Local Docked Clean-Hull Admission & Cored Hulls Routed to +core/offer",
+      valueText: "Pack tacsim.hulls · local venue docked · empty cargo · no rig/occupants/bay work · cored -> +core/offer",
+      detail: "Open player-to-player hull sales (tacsim.hulls non-stackable assets) require the ship docked at the asking venue, clear of workshop bay, leased rigs, cargo (fuel and stores transfer with her), and occupants; any hull with a fitted governed core sells only via private +core/offer.",
+    },
+    {
+      id: "state_digest_locks_schema_sections_and_installed_parts",
+      label: "Asset State Digest Locks Installed Parts Against Post-Quote Strip or Fit",
+      valueText: "Hashes schema + sections + installed parts/conditions · post-quote change lapses quote or refunds sale",
+      detail: "Every hull sale pins a state_digest over schema, sections, installed components, conditions, and titled assets (ignoring volatile cells), so any post-quote strip, scrap, or fit flips market.asset.state false and lapses or refunds the sale.",
+    },
+    {
+      id: "atomic_settlement_hold_vault_rehome_and_offline_acceptance",
+      label: "Standing Seller Acceptance & Atomic Hold Vault Re-Home on Settlement",
+      valueText: "Settles with seller offline · seller-owned hold vault re-homed to buyer in same settlement batch",
+      detail: "A live listing carries the seller's standing acceptance so sales settle even while the seller is offline, and HullSaleObserver re-homes the seller-owned hold vault to the new title holder in the same settlement batch.",
+    },
+  ];
+  return {
+    hullCatalogPack: "tacsim.hulls",
+    coredHullRoutedToPrivateCoreOffer: true,
+    localDockedEmptyHoldAndNoOccupantsRequired: true,
+    stateDigestBlocksPostQuoteStripOrFit: true,
+    holdVaultRehomedToBuyerAtomically: true,
+    rules,
+    status: "player_hull_sale_rules_ready",
+    statusLabel: "tacsim.hulls · Local Docked + Clean Hold · Cored -> +core/offer · State Digest · Atomic Hold Re-Home",
+    advisoryNote:
+      "Player-to-player ship sales (tacsim.hulls) require the hull docked locally with empty cargo, no leased rigs, no workshop bay hold, and zero occupants (routing cored hulls to private +core/offer), pin installed parts via state_digest against bait-and-strip, and re-home the hold vault atomically on settlement.",
+    checkMarketCommand: "+market",
+    checkShipCommand: "+ship",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface OwnedHullProvenanceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface OwnedHullProvenanceRulesPlan {
+  maxProvenanceParts: number;
+  separateFromProgramSeedPool: boolean;
+  provenancePinsDesignDigestKitAndPartLots: boolean;
+  orgDeployGrantEnablesNonOfficerHelm: boolean;
+  singleOrgFlyerAtATime: boolean;
+  rules: OwnedHullProvenanceRuleRow[];
+  status: "owned_hull_provenance_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkYardCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildOwnedHullProvenanceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): OwnedHullProvenanceRulesPlan {
+  const rules: OwnedHullProvenanceRuleRow[] = [
+    {
+      id: "separate_owned_hull_register_preserving_program_seed_pool",
+      label: "Separate Owned-Hull Register Preserves Co-op Seed Pool & Fails Closed",
+      valueText: "tacsim:owned_hull:{hull} (Ship or Rig row) · isolated from program pool · unreadable fails closed",
+      detail: "Yard-commissioned ships and rigs register under tacsim:owned_hull:{hull} with their lay-up row, mark, and home port—never mixing into the Co-op program seed pool—and any unreadable register document fails closed until repaired.",
+    },
+    {
+      id: "immutable_hull_provenance_up_to_sixteen_part_lots",
+      label: "Commission Provenance Record Pins Design Digest, Kit & Up to 16 Part Lots",
+      valueText: "tacsim:hull_provenance:{order} · MAX_PROVENANCE_PARTS = 16 · anchors claims, resale & scrap",
+      detail: "Every commissioned hull writes tacsim:hull_provenance:{order} pinning the yard facility, design pack digest, kit lot, up to 16 fitted part lots, and IC timestamp as the authoritative provenance read by later salvage claims, resales, and scrapping.",
+    },
+    {
+      id: "org_unit_deploy_grant_and_single_org_flyer_helm_gate",
+      label: "Organization Helm Access via Officer or unit.deploy Grant — 1 Active Flyer",
+      valueText: "Title owner, acts_for officer, or unit.deploy grant holder · single org flyer at a time",
+      detail: "Taking an organization's owned hull to space admits officers who act for the org or non-officer members holding a unit.deploy grant on the title scope, serialized so only one member flies the organization's ship at a time.",
+    },
+  ];
+  return {
+    maxProvenanceParts: 16,
+    separateFromProgramSeedPool: true,
+    provenancePinsDesignDigestKitAndPartLots: true,
+    orgDeployGrantEnablesNonOfficerHelm: true,
+    singleOrgFlyerAtATime: true,
+    rules,
+    status: "owned_hull_provenance_rules_ready",
+    statusLabel: "Max 16 Provenance Parts · Separate Register · Design/Kit Digest · unit.deploy & 1 Org Flyer",
+    advisoryNote:
+      "Yard-built ships and rigs live in a separate tacsim:owned_hull register (isolated from the Co-op program pool) backed by tacsim:hull_provenance records pinning design digest, kit lot, and up to 16 part lots, while organization ships admit acts_for officers or unit.deploy holders one flyer at a time.",
+    checkShipCommand: "+ship",
+    checkYardCommand: "+yard",
+    checkCoopCommand: "+coop",
+  };
+}
