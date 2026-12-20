@@ -2463,6 +2463,15 @@ namespace TacSim.UI
         private Button _arnPthChartBtn;
         public ArenaSensorPerceptionRulesPlan LatestArenaSensorPerceptionRules { get; private set; }
         public ArenaBoundedAstarPathfindingRulesPlan LatestArenaBoundedAstarPathfindingRules { get; private set; }
+        // Wave WG (PR 220 Milestone): NPC Grounding check Ability + Arena Shot Acceptance
+        private Button _shtAgtQuestBtn;
+        private Button _shtAgtCrewBtn;
+        private Button _shtAgtShipBtn;
+        private Button _arnWpnPlansBtn;
+        private Button _arnWpnBayBtn;
+        private Button _arnWpnShipBtn;
+        public NpcGroundingCheckRulesPlan LatestNpcGroundingCheckRules { get; private set; }
+        public ArenaShotAcceptanceRulesPlan LatestArenaShotAcceptanceRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4849,6 +4858,12 @@ namespace TacSim.UI
                 "arn_pth_plans" => _arnPthPlansBtn,
                 "arn_pth_tv" => _arnPthTvBtn,
                 "arn_pth_chart" => _arnPthChartBtn,
+                "sht_agt_quest" => _shtAgtQuestBtn,
+                "sht_agt_crew" => _shtAgtCrewBtn,
+                "sht_agt_ship" => _shtAgtShipBtn,
+                "arn_wpn_plans" => _arnWpnPlansBtn,
+                "arn_wpn_bay" => _arnWpnBayBtn,
+                "arn_wpn_ship" => _arnWpnShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7776,6 +7791,14 @@ namespace TacSim.UI
             _arnPthPlansBtn = null;
             _arnPthTvBtn = null;
             _arnPthChartBtn = null;
+            LatestNpcGroundingCheckRules = null;
+            LatestArenaShotAcceptanceRules = null;
+            _shtAgtQuestBtn = null;
+            _shtAgtCrewBtn = null;
+            _shtAgtShipBtn = null;
+            _arnWpnPlansBtn = null;
+            _arnWpnBayBtn = null;
+            _arnWpnShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14230,6 +14253,14 @@ namespace TacSim.UI
             _arnPthPlansBtn = null;
             _arnPthTvBtn = null;
             _arnPthChartBtn = null;
+            LatestNpcGroundingCheckRules = null;
+            LatestArenaShotAcceptanceRules = null;
+            _shtAgtQuestBtn = null;
+            _shtAgtCrewBtn = null;
+            _shtAgtShipBtn = null;
+            _arnWpnPlansBtn = null;
+            _arnWpnBayBtn = null;
+            _arnWpnShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22665,6 +22696,37 @@ namespace TacSim.UI
                 SetRect(_arnPthTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _arnPthChartBtn = CreateButton(pthcWf.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pthChartCmdWf));
                 SetRect(_arnPthChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WG (PR 220 Milestone): NPC Grounding check Ability + Arena Shot Acceptance
+                LatestNpcGroundingCheckRules = TacSimEconomyParsers.BuildNpcGroundingCheckRulesAdvisor(tradeForIndustry);
+                var agtWg = LatestNpcGroundingCheckRules;
+                var agtcWg = CreateCardRow(_industryOrderCardsRoot, "NpcGroundingCheckCard", new Color(0.22f, 0.20f, 0.28f, 0.96f), 40f);
+                var agtlWg = CreateText(agtcWg.transform, $"[NPC CHECK: {agtWg.StatusLabel}] {agtWg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(agtlWg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string agtQuestCmdWg = agtWg.CheckQuestCommand;
+                string agtCrewCmdWg = agtWg.CheckCrewCommand;
+                string agtShipCmdWg = agtWg.CheckShipCommand;
+                _shtAgtQuestBtn = CreateButton(agtcWg.transform, "QUESTS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(agtQuestCmdWg));
+                SetRect(_shtAgtQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _shtAgtCrewBtn = CreateButton(agtcWg.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(agtCrewCmdWg));
+                SetRect(_shtAgtCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _shtAgtShipBtn = CreateButton(agtcWg.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(agtShipCmdWg));
+                SetRect(_shtAgtShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestArenaShotAcceptanceRules = TacSimEconomyParsers.BuildArenaShotAcceptanceRulesAdvisor(tradeForIndustry);
+                var wpnWg = LatestArenaShotAcceptanceRules;
+                var wpncWg = CreateCardRow(_industryOrderCardsRoot, "ArenaShotAcceptanceCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var wpnlWg = CreateText(wpncWg.transform, $"[SHOT ACCEPT: {wpnWg.StatusLabel}] {wpnWg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wpnlWg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wpnPlansCmdWg = wpnWg.CheckPlansCommand;
+                string wpnBayCmdWg = wpnWg.CheckBayCommand;
+                string wpnShipCmdWg = wpnWg.CheckShipCommand;
+                _arnWpnPlansBtn = CreateButton(wpncWg.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wpnPlansCmdWg));
+                SetRect(_arnWpnPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arnWpnBayBtn = CreateButton(wpncWg.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wpnBayCmdWg));
+                SetRect(_arnWpnBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arnWpnShipBtn = CreateButton(wpncWg.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wpnShipCmdWg));
+                SetRect(_arnWpnShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

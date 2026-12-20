@@ -461,6 +461,8 @@ import {
   buildDiceExpressionRollRulesAdvisor,
   buildArenaSensorPerceptionRulesAdvisor,
   buildArenaBoundedAstarPathfindingRulesAdvisor,
+  buildNpcGroundingCheckRulesAdvisor,
+  buildArenaShotAcceptanceRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11119,5 +11121,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(pth.checkPlansCommand).toBe("+sortie/plans");
     expect(pth.checkTvCommand).toBe("+tv");
     expect(pth.checkGroundChartCommand).toBe("+chart/ground");
+  });
+
+  it("Wave WG: exposes NPC grounding check ability (diff 7 / 1–30, mod ±10, tag >= 3) and arena shot acceptance (lock->cycle->empty->power, pinned launch eye) rules", () => {
+    // 1. NPC Grounding check Ability
+    const agt = buildNpcGroundingCheckRulesAdvisor({});
+    expect(agt.status).toBe("npc_grounding_check_rules_ready");
+    expect(agt.abilityName).toBe("check");
+    expect(agt.defaultDifficulty).toBe(7);
+    expect(agt.maxDifficulty).toBe(30);
+    expect(agt.modifierBound).toBe(10);
+    expect(agt.capabilityTagMinDots).toBe(3);
+    expect(agt.ratingsCount).toBe(3);
+    expect(agt.engineRollsAfterModelTurnOnOwnSheetOnly).toBe(true);
+    expect(agt.conceptNeverBecomesMachineTag).toBe(true);
+    expect(agt.rules).toHaveLength(3);
+    expect(agt.checkQuestCommand).toBe("+quest");
+    expect(agt.checkCrewCommand).toBe("+sortie/crew");
+    expect(agt.checkShipCommand).toBe("+ship");
+
+    // 2. Arena Shot Acceptance & Launch-Eye Flight Time
+    const wpn = buildArenaShotAcceptanceRulesAdvisor({});
+    expect(wpn.status).toBe("arena_shot_acceptance_rules_ready");
+    expect(wpn.refusalOrderStepsCount).toBe(4);
+    expect(wpn.firedByOriginsCount).toBe(4);
+    expect(wpn.defaultWeaponId).toBe("cannon");
+    expect(wpn.beamFlightMs).toBe(0);
+    expect(wpn.powerCheckedLastInRefusalOrder).toBe(true);
+    expect(wpn.blockedOrFullCoverShotsAcceptedNoFreeProbe).toBe(true);
+    expect(wpn.launchEyePinnedForInFlightResolution).toBe(true);
+    expect(wpn.rules).toHaveLength(3);
+    expect(wpn.checkPlansCommand).toBe("+sortie/plans");
+    expect(wpn.checkBayCommand).toBe("+bay ship");
+    expect(wpn.checkShipCommand).toBe("+ship");
   });
 });

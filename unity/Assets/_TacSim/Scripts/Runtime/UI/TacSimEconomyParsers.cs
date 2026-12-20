@@ -31817,6 +31817,55 @@ namespace TacSim.UI
             plan.Rules.Add(new ArenaBoundedAstarPathfindingRuleRow { Id = "thousand_24_cell_goal_pocket_probe_and_three_failures", Label = "1,024-Cell Goal-Side Pocket Probe & Three Explicit Failure Outcomes", ValueText = "Pocket flood after 1,024 expansions (<= 1,024 cells) · Failures: OffGround, NoRoute, Budget", Detail = "Once a slope-limited search expands 1,024 cells without reaching the goal, it floods up to 1,024 cells from the goal side to detect sealed hollows early without wasting 50,000 expansions, reporting exact OffGround, NoRoute, or Budget outcomes." });
             return plan;
         }
+
+        public static NpcGroundingCheckRulesPlan BuildNpcGroundingCheckRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new NpcGroundingCheckRulesPlan
+            {
+                AbilityName = "check",
+                DefaultDifficulty = 7,
+                MaxDifficulty = 30,
+                ModifierBound = 10,
+                CapabilityTagMinDots = 3,
+                RatingsCount = 3,
+                EngineRollsAfterModelTurnOnOwnSheetOnly = true,
+                ConceptNeverBecomesMachineTag = true,
+                Status = "npc_grounding_check_rules_ready",
+                StatusLabel = "check (<rating>d6) · Diff 7 (1–30) · Mod ±10 · Tag >= 3 Dots · Server-Rolled Own Sheet",
+                AdvisoryNote = "Agent grounding exposes a single server-rolled check ability across gunnery, piloting, and sensors (difficulty 1–30 default 7, modifier ±10, 1-dot green fallback), emitting rating:<name> tags only at >= 3 dots while keeping free-text concept prose-only and executing strictly on the NPC's own sheet.",
+                CheckQuestCommand = "+quest",
+                CheckCrewCommand = "+sortie/crew",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new NpcGroundingCheckRuleRow { Id = "single_check_ability_clamped_difficulty_and_modifier", Label = "Single NPC check Ability (<rating>d6 + Modifier · Diff 1–30 Default 7 · Mod ±10)", ValueText = "check(rating, difficulty=7 [1..30], modifier=0 [-10..+10]) · 3 ratings (gunnery/piloting/sensors)", Detail = "NPCs request exactly one sheet ability named check over gunnery, piloting, or sensors; the engine clamps difficulty to 1–30 (default 7) and situational modifiers to -10..+10, rolling <dots>d6 (defaulting to 1 dot if an NPC has no sheet)." });
+            plan.Rules.Add(new NpcGroundingCheckRuleRow { Id = "engine_executes_on_world_task_after_model_turn_own_sheet_only", Label = "Engine Rolls on World Task Against Own Sheet — Model Never Computes Outcomes", ValueText = "World task rolls after model turn · Own sheet only · Emits identical room roll narration", Detail = "The engine resolves every check on the world task strictly against the requesting NPC's own sheet after the model's turn ends, announcing the result in the same room format as player rolls so the model never computes dice outcomes or inspects another object's sheet." });
+            plan.Rules.Add(new NpcGroundingCheckRuleRow { Id = "rating_tags_at_3_dots_concept_stays_prose_only", Label = "Capability Tags Require >= 3 Dots; Free-Text Concept Stays Prose-Only", ValueText = "rating:<name> tag emitted only at >= 3 dots · concept carried in summary/stats, never as machine tag", Detail = "Agent capability profiles emit machine-matched rating:<name> tags only when gunnery, piloting, or sensors reaches at least 3 dots, keeping the character's free-text concept strictly in summary and stats prose." });
+            return plan;
+        }
+
+        public static ArenaShotAcceptanceRulesPlan BuildArenaShotAcceptanceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaShotAcceptanceRulesPlan
+            {
+                RefusalOrderStepsCount = 4,
+                FiredByOriginsCount = 4,
+                DefaultWeaponId = "cannon",
+                BeamFlightMs = 0,
+                PowerCheckedLastInRefusalOrder = true,
+                BlockedOrFullCoverShotsAcceptedNoFreeProbe = true,
+                LaunchEyePinnedForInFlightResolution = true,
+                Status = "arena_shot_acceptance_rules_ready",
+                StatusLabel = "Lock->Cycle->Empty->Power · No Free LOS Probe · 4 FiredBy Origins · Pinned Launch Eye (Beam 0 ms)",
+                AdvisoryNote = "Arena firing checks no lock, cycling, empty, and power offline (last) without giving free LOS probes (blocked shots consume ammo and miss at impact), enforces 4 FiredBy origins with default cannon selection, and pins launch-eye coordinates across integer projectile flight times (0 ms for beams).",
+                CheckPlansCommand = "+sortie/plans",
+                CheckBayCommand = "+bay ship",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new ArenaShotAcceptanceRuleRow { Id = "four_step_refusal_order_power_last_and_no_free_los_probe", Label = "Four-Step Refusal Order (No Lock -> Cycling -> Empty -> Power) & No Free LOS Probe", ValueText = "1: no lock · 2: cycling · 3: empty · 4: power offline (last) · Blocked/cover shots spend round & miss at impact", Detail = "Firing refuses strictly in order—no lock, cycling, empty magazine, then power offline last so cold pilots hear actionable lock guidance first—while never refusing for blocked terrain or full cover so pilots cannot probe line of sight for free." });
+            plan.Rules.Add(new ArenaShotAcceptanceRuleRow { Id = "four_fired_by_origins_mind_slot_warrant_and_default_cannon", Label = "Four FiredBy Origins (Seat, Machine, Mind, Cond) & Default Bare Weapon cannon", ValueText = "Seat / Machine / Mind{slot} / Cond{slot} · Uncited Mind shot -> Unwarranted · Bare fire defaults to cannon", Detail = "Every shot records its origin across Seat, Machine, Mind, or Cond; a mind's shot without a lawful cited condition slot is refused as Unwarranted, and a bare fire command selects cannon (or the first weapon in component order)." });
+            plan.Rules.Add(new ArenaShotAcceptanceRuleRow { Id = "integer_flight_ms_beam_zero_and_pinned_launch_eye", Label = "Integer Flight Time (range_cm * 1000 / muzzle_speed_cms; Beam = 0 ms) & Pinned Launch Eye", ValueText = "Beams: muzzle_speed_cms == 0 -> 0 ms instant impact · Projectiles pin launch eye coordinates at acceptance", Detail = "Shot resolution runs at acceptance and pins the launch eye coordinates on the in-flight shot: beams land in 0 ms on the same substep while projectiles travel range_cm * 1000 / muzzle_speed_cms so shooter movement after firing never bends an airborne round." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -43928,5 +43977,58 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckTvCommand = "+tv";
         public string CheckGroundChartCommand = "+chart/ground";
+    }
+
+    public sealed class NpcGroundingCheckRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class NpcGroundingCheckRulesPlan
+    {
+        public string AbilityName = "check";
+        public int DefaultDifficulty = 7;
+        public int MaxDifficulty = 30;
+        public int ModifierBound = 10;
+        public int CapabilityTagMinDots = 3;
+        public int RatingsCount = 3;
+        public bool EngineRollsAfterModelTurnOnOwnSheetOnly = true;
+        public bool ConceptNeverBecomesMachineTag = true;
+        public List<NpcGroundingCheckRuleRow> Rules { get; } = new List<NpcGroundingCheckRuleRow>();
+        public string Status = "npc_grounding_check_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckQuestCommand = "+quest";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class ArenaShotAcceptanceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaShotAcceptanceRulesPlan
+    {
+        public int RefusalOrderStepsCount = 4;
+        public int FiredByOriginsCount = 4;
+        public string DefaultWeaponId = "cannon";
+        public int BeamFlightMs = 0;
+        public bool PowerCheckedLastInRefusalOrder = true;
+        public bool BlockedOrFullCoverShotsAcceptedNoFreeProbe = true;
+        public bool LaunchEyePinnedForInFlightResolution = true;
+        public List<ArenaShotAcceptanceRuleRow> Rules { get; } = new List<ArenaShotAcceptanceRuleRow>();
+        public string Status = "arena_shot_acceptance_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckShipCommand = "+ship";
     }
 }
