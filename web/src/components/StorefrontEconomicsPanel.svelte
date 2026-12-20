@@ -4,10 +4,10 @@
   import type { GoodCatalogEntry } from "../lib/content/store";
   import {
     STOREFRONT_VENDOR_PRESETS,
-    analyzePortStorefrontEconomics,
+    analyzePortStorefrontReadiness,
+    healPortStorefrontFull,
     repairPortInvertedSpreads,
     repairPortStorefrontIssues,
-    simulatePortSolvencyStress,
     stabilizePortSolvency,
     stampStorefrontVendorPreset,
     type StorefrontVendorPresetId,
@@ -28,13 +28,21 @@
   let selectedPreset = $state<StorefrontVendorPresetId>("water_chandlery");
   let stressFillPct = $state<number>(50);
 
-  const report = $derived(analyzePortStorefrontEconomics(portDef, goods));
-  const solvency = $derived(
-    simulatePortSolvencyStress(portDef, goods, 30, stressFillPct),
+  const readiness = $derived(
+    analyzePortStorefrontReadiness(portDef, goods, 30, stressFillPct),
   );
+  const report = $derived(readiness.economics);
+  const solvency = $derived(readiness.solvency);
   const solvencyByVendorIndex = $derived(
     new Map(solvency.vendors.map((vs) => [vs.vendorIndex, vs])),
   );
+
+  function handleHealFull() {
+    const res = healPortStorefrontFull(portDef, goods, portId, 30, stressFillPct);
+    if (res.changed) {
+      onPatchDef(res.nextDef);
+    }
+  }
 
   function handleFixSpreads() {
     const { nextDef, fixedCount } = repairPortInvertedSpreads(portDef, 10);
@@ -81,6 +89,32 @@
       <button type="button" class="stamp-btn" onclick={handleStampPreset}>
         + Stamp Storefront
       </button>
+    </div>
+  </div>
+
+  <div class="stress-bar" data-testid="storefront-readiness-bar">
+    <div class="stress-metrics">
+      <span
+        class="pill"
+        class:ok={readiness.readyForRelease}
+        class:warn={!readiness.readyForRelease && readiness.readinessScore >= 60}
+        class:err={readiness.readinessScore < 60}
+      >
+        Storefront Readiness: <strong>Grade {readiness.grade} ({readiness.readinessScore}%)</strong>
+      </span>
+      <span class="muted">
+        {readiness.totalErrors} err / {readiness.totalWarnings} warn · {readiness.nextPriorityAction}
+      </span>
+      {#if readiness.autoFixableCount > 0}
+        <button
+          type="button"
+          class="fix-btn heal"
+          data-testid="storefront-heal-full-btn"
+          onclick={handleHealFull}
+        >
+          Heal Port Economy ({readiness.autoFixableCount})
+        </button>
+      {/if}
     </div>
   </div>
 

@@ -1278,3 +1278,495 @@ export function stabilizePortSolvency(
     actions,
   };
 }
+
+// =========================================================================
+// Unified Port Storefront Economics & Solvency Readiness Scorecard &
+// 1-Click 5-Stage Full Port Economy Healer (PR 216, Engine #98)
+// =========================================================================
+
+export type StorefrontReadinessGrade = "A" | "B" | "C" | "D" | "F";
+
+export type StorefrontReadinessFindingCode =
+  | "EMPTY_STOREFRONT_PORT"
+  | "ORPHAN_VENDOR_ORG"
+  | "SAME_PORT_ARBITRAGE"
+  | "UNPRICED_QUOTE"
+  | "UNSTOCKED_ASK"
+  | "INVALID_MILL_SCHEMA"
+  | "INVALID_MILL_BOUNDS"
+  | "UNPROFITABLE_MILL"
+  | "EXCESS_BID_LIABILITY"
+  | "VENDOR_INSOLVENT"
+  | "VENDOR_STOCKOUT";
+
+export interface StorefrontReadinessFinding {
+  severity: "error" | "warning";
+  code: StorefrontReadinessFindingCode;
+  vendorOrg: string;
+  good: string;
+  message: string;
+  autoFixable: boolean;
+}
+
+export interface PortStorefrontReadinessReport {
+  economics: PortStorefrontEconomicsReport;
+  solvency: PortSolvencyStressReport;
+  venue: string;
+  vendorCount: number;
+  arbitrageLoopCount: number;
+  unpricedQuoteCount: number;
+  unstockedAskCount: number;
+  invalidMillCount: number;
+  unprofitableMillCount: number;
+  orphanOrgCount: number;
+  insolventVendorCount: number;
+  stockoutVendorCount: number;
+  totalErrors: number;
+  totalWarnings: number;
+  autoFixableCount: number;
+  readinessScore: number;
+  grade: StorefrontReadinessGrade;
+  readyForRelease: boolean;
+  findings: StorefrontReadinessFinding[];
+  nextPriorityAction: string;
+}
+
+export interface PortStorefrontFullHealResult {
+  nextDef: Record<string, unknown>;
+  changed: boolean;
+  bootstrappedVendor: boolean;
+  synthesizedOrgsCount: number;
+  repairedMillsCount: number;
+  repairedQuotesAndStockCount: number;
+  stabilizedVendorsCount: number;
+  restockBidsCount: number;
+  capitalTopUpsCount: number;
+  totalCapitalInjectedCr: number;
+  totalActions: number;
+  beforeScore: number;
+  afterScore: number;
+  beforeGrade: StorefrontReadinessGrade;
+  afterGrade: StorefrontReadinessGrade;
+  afterReadiness: PortStorefrontReadinessReport;
+}
+
+function gradeFromStorefrontScore(score: number): StorefrontReadinessGrade {
+  if (score >= 90) return "A";
+  if (score >= 80) return "B";
+  if (score >= 70) return "C";
+  if (score >= 60) return "D";
+  return "F";
+}
+
+/**
+ * Unified port storefront release readiness scorecard combining quote/spread/stock
+ * audit, mill schema & profitability audit, backing org solvency coverage, and
+ * multi-day solvency stress simulation.
+ */
+export function analyzePortStorefrontReadiness(
+  portDef: Record<string, unknown>,
+  goods: ReadonlyArray<Pick<GoodCatalogEntry, "id" | "reference_major">> = [],
+  horizonDays = 30,
+  demandFillPct = 50,
+): PortStorefrontReadinessReport {
+  const economics = analyzePortStorefrontEconomics(portDef, goods);
+  const solvency = simulatePortSolvencyStress(portDef, goods, horizonDays, demandFillPct);
+  const findings: StorefrontReadinessFinding[] = [];
+
+  const declaredOrgIds = new Set<string>();
+  for (const rawOrg of asArr(portDef.orgs)) {
+    const o = asObj(rawOrg);
+    const id = o ? asStr(o.id).trim() : "";
+    if (id) declaredOrgIds.add(id);
+  }
+
+  let orphanOrgCount = 0;
+  let invalidMillCount = 0;
+  let unprofitableMillCount = 0;
+
+  if (economics.vendors.length === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_STOREFRONT_PORT",
+      vendorOrg: "",
+      good: "",
+      message: `Port "${economics.venue}" declares zero storefronts; stamp a starter chandlery vendor.`,
+      autoFixable: true,
+    });
+  }
+
+  for (const g of economics.samePortArbitrageGoods) {
+    findings.push({
+      severity: "error",
+      code: "SAME_PORT_ARBITRAGE",
+      vendorOrg: "",
+      good: g,
+      message: `Same-port bid/ask arbitrage loop detected on "${g}".`,
+      autoFixable: true,
+    });
+  }
+
+  const rawVendors = asArr(portDef.vendors);
+  for (const v of economics.vendors) {
+    if (!v.org || !declaredOrgIds.has(v.org)) {
+      orphanOrgCount += 1;
+      findings.push({
+        severity: "error",
+        code: "ORPHAN_VENDOR_ORG",
+        vendorOrg: v.org,
+        good: "",
+        message: `Vendor org "${v.org}" is missing from port orgs table.`,
+        autoFixable: true,
+      });
+    }
+
+    for (const sp of v.spreads) {
+      if (sp.unpricedQuote) {
+        findings.push({
+          severity: "error",
+          code: "UNPRICED_QUOTE",
+          vendorOrg: v.org,
+          good: sp.good,
+          message: `Vendor "${v.org}" has unpriced quote (<= 0 cr) on "${sp.good}".`,
+          autoFixable: true,
+        });
+      }
+      if (sp.askWithoutStock) {
+        findings.push({
+          severity: "warning",
+          code: "UNSTOCKED_ASK",
+          vendorOrg: v.org,
+          good: sp.good,
+          message: `Vendor "${v.org}" lists ask for "${sp.good}" with 0 stock.`,
+          autoFixable: true,
+        });
+      }
+    }
+
+    const rawV = asObj(rawVendors[v.vendorIndex]);
+    const rawMills = rawV ? asArr(rawV.mill) : [];
+    let mIdx = 0;
+    for (const rawM of rawMills) {
+      const m = asObj(rawM);
+      if (!m) continue;
+      const metrics = v.mills[mIdx];
+      mIdx += 1;
+      const ore = asStr(m.ore).trim();
+      const into = asStr(m.into).trim();
+      const ratio = asObj(m.ratio);
+      const rawRatioOre = asNum(ratio?.ore ?? m.ratio_ore, 1);
+      const rawRatioProduct = asNum(ratio?.product ?? m.ratio_product, 1);
+      const rawPerDay = asNum(m.per_ic_day_t, 0);
+
+      let millInvalid = false;
+      if (!ore || !into || ore === into) {
+        invalidMillCount += 1;
+        millInvalid = true;
+        findings.push({
+          severity: "error",
+          code: "INVALID_MILL_SCHEMA",
+          vendorOrg: v.org,
+          good: into || ore,
+          message: `Vendor "${v.org}" mill has missing or identical ore/output ("${ore}" -> "${into}").`,
+          autoFixable: true,
+        });
+      }
+      if (rawRatioOre <= 0 || rawRatioProduct <= 0 || rawPerDay <= 0) {
+        invalidMillCount += 1;
+        millInvalid = true;
+        findings.push({
+          severity: "error",
+          code: "INVALID_MILL_BOUNDS",
+          vendorOrg: v.org,
+          good: into || ore,
+          message: `Vendor "${v.org}" mill requires positive ratio and per_ic_day_t.`,
+          autoFixable: true,
+        });
+      }
+      if (!millInvalid && metrics && !metrics.profitable) {
+        unprofitableMillCount += 1;
+        findings.push({
+          severity: "warning",
+          code: "UNPROFITABLE_MILL",
+          vendorOrg: v.org,
+          good: metrics.into,
+          message: `Vendor "${v.org}" mill ${metrics.ore} -> ${metrics.into} loses ${Math.abs(metrics.marginPerOutputCr)} cr/unit.`,
+          autoFixable: true,
+        });
+      }
+    }
+
+    if (v.bidLiabilityCr > 0 && (v.orgCapitalCr <= 0 || v.bidLiabilityCr > v.orgCapitalCr * 5)) {
+      findings.push({
+        severity: "warning",
+        code: "EXCESS_BID_LIABILITY",
+        vendorOrg: v.org,
+        good: "",
+        message: `Vendor "${v.org}" bid liability (${v.bidLiabilityCr} cr) exceeds 5x org capital (${v.orgCapitalCr} cr).`,
+        autoFixable: true,
+      });
+    }
+  }
+
+  for (const vs of solvency.vendors) {
+    if (vs.daysToInsolvency !== null) {
+      findings.push({
+        severity: "error",
+        code: "VENDOR_INSOLVENT",
+        vendorOrg: vs.org,
+        good: "",
+        message: `Vendor "${vs.org}" becomes insolvent on day ${vs.daysToInsolvency} under ${solvency.demandFillPct}% traffic.`,
+        autoFixable: true,
+      });
+    } else if (vs.stockoutGoods.length > 0) {
+      findings.push({
+        severity: "warning",
+        code: "VENDOR_STOCKOUT",
+        vendorOrg: vs.org,
+        good: vs.stockoutGoods[0]?.good ?? "",
+        message: `Vendor "${vs.org}" stocks out on ${vs.stockoutGoods.length} good(s) during ${solvency.horizonDays}d stress.`,
+        autoFixable: true,
+      });
+    }
+  }
+
+  let totalErrors = 0;
+  let totalWarnings = 0;
+  let autoFixableCount = 0;
+  for (const f of findings) {
+    if (f.severity === "error") totalErrors += 1;
+    else totalWarnings += 1;
+    if (f.autoFixable) autoFixableCount += 1;
+  }
+
+  const readinessScore = Math.max(0, 100 - totalErrors * 15 - totalWarnings * 6);
+  const grade = gradeFromStorefrontScore(readinessScore);
+  const readyForRelease = totalErrors === 0 && readinessScore >= 80;
+  const nextPriorityAction =
+    totalErrors === 0 && totalWarnings === 0
+      ? "Port storefront spreads, mills, stock, and 30d solvency are release-ready."
+      : economics.vendors.length === 0
+        ? "Run Heal Port Economy to stamp a starter Water Chandlery storefront."
+        : `Run Heal Port Economy to auto-repair ${autoFixableCount} spread, mill, stock, capital, and solvency issue(s).`;
+
+  return {
+    economics,
+    solvency,
+    venue: economics.venue,
+    vendorCount: economics.vendors.length,
+    arbitrageLoopCount: economics.samePortArbitrageGoods.length,
+    unpricedQuoteCount: economics.totalUnpricedQuotes,
+    unstockedAskCount: economics.totalUnstockedAsks,
+    invalidMillCount,
+    unprofitableMillCount,
+    orphanOrgCount,
+    insolventVendorCount: solvency.insolventVendorCount,
+    stockoutVendorCount: solvency.stockoutVendorCount,
+    totalErrors,
+    totalWarnings,
+    autoFixableCount,
+    readinessScore,
+    grade,
+    readyForRelease,
+    findings,
+    nextPriorityAction,
+  };
+}
+
+/**
+ * 1-click 5-stage full port storefront healer:
+ * 1) Bootstrap empty port with starter Water Chandlery + synthesize missing backing orgs
+ * 2) Repair invalid mill schema/bounds & lift unprofitable mill output asks to +20% margin
+ * 3) Repair unpriced quotes, seed missing ask stock & clamp inverted same-port spreads
+ * 4) Run 30-day solvency stress auto-stabilizer (restock bids + capital top-ups)
+ * 5) Enforce 5x bid-liability capital coverage floor so every vendor is capitalized
+ */
+export function healPortStorefrontFull(
+  portDef: Record<string, unknown>,
+  goods: ReadonlyArray<Pick<GoodCatalogEntry, "id" | "reference_major">> = [],
+  portId = "",
+  horizonDays = 30,
+  demandFillPct = 50,
+): PortStorefrontFullHealResult {
+  const before = analyzePortStorefrontReadiness(portDef, goods, horizonDays, demandFillPct);
+  let workDef = JSON.parse(JSON.stringify(portDef)) as Record<string, unknown>;
+
+  let bootstrappedVendor = false;
+  let synthesizedOrgsCount = 0;
+  let repairedMillsCount = 0;
+
+  // Stage 1a: Bootstrap empty port
+  if (asArr(workDef.vendors).length === 0) {
+    workDef = stampStorefrontVendorPreset(workDef, "water_chandlery", portId).nextDef;
+    bootstrappedVendor = true;
+  }
+
+  // Stage 1b: Synthesize missing backing orgs
+  const rawOrgs = Array.isArray(workDef.orgs) ? (workDef.orgs as unknown[]) : [];
+  workDef.orgs = rawOrgs;
+  const orgSet = new Set<string>();
+  for (const ro of rawOrgs) {
+    const o = asObj(ro);
+    const id = o ? asStr(o.id).trim() : "";
+    if (id) orgSet.add(id);
+  }
+  const rawVendors = Array.isArray(workDef.vendors) ? (workDef.vendors as unknown[]) : [];
+  for (let vIdx = 0; vIdx < rawVendors.length; vIdx++) {
+    const v = asObj(rawVendors[vIdx]);
+    if (!v) continue;
+    const orgId = asStr(v.org).trim() || `vendor_${vIdx + 1}`;
+    if (!asStr(v.org).trim()) v.org = orgId;
+    if (!orgSet.has(orgId)) {
+      rawOrgs.push({
+        id: orgId,
+        name: orgId,
+        capital_major: 100000,
+        faction: "freeport",
+        roles: ["acceptor"],
+      });
+      orgSet.add(orgId);
+      synthesizedOrgsCount += 1;
+    }
+  }
+
+  // Stage 2a: Repair invalid mill schema & bounds
+  for (let vIdx = 0; vIdx < rawVendors.length; vIdx++) {
+    const v = asObj(rawVendors[vIdx]);
+    if (!v) continue;
+    for (const rawM of asArr(v.mill)) {
+      const m = asObj(rawM);
+      if (!m) continue;
+      const ore = asStr(m.ore).trim();
+      const into = asStr(m.into).trim();
+      if (!ore || !into || ore === into) {
+        m.ore = "metal_ore";
+        m.into = "metals";
+        repairedMillsCount += 1;
+      }
+      const ratio = asObj(m.ratio) ?? {};
+      const rawOre = asNum(ratio.ore ?? m.ratio_ore, 1);
+      const rawProd = asNum(ratio.product ?? m.ratio_product, 1);
+      const rawPerDay = asNum(m.per_ic_day_t, 0);
+      if (rawOre <= 0 || rawProd <= 0 || rawPerDay <= 0) {
+        if (rawOre <= 0) ratio.ore = 5;
+        if (rawProd <= 0) ratio.product = 2;
+        m.ratio = ratio;
+        if (rawPerDay <= 0) m.per_ic_day_t = 20;
+        repairedMillsCount += 1;
+      }
+    }
+  }
+
+  // Stage 2b: Lift unprofitable mill output asks to +20% margin
+  const midEcon = analyzePortStorefrontEconomics(workDef, goods);
+  for (const vEcon of midEcon.vendors) {
+    const rawV = asObj(rawVendors[vEcon.vendorIndex]);
+    if (!rawV) continue;
+    for (const m of vEcon.mills) {
+      if (m.profitable || !m.into) continue;
+      const inputCostPerOutput = m.productUnitPriceCr - m.marginPerOutputCr;
+      const targetAskCr = Math.max(2, Math.ceil(inputCostPerOutput * 1.2));
+      const asks = Array.isArray(rawV.asks) ? (rawV.asks as unknown[]) : [];
+      rawV.asks = asks;
+      let matched = false;
+      for (const rawA of asks) {
+        const a = asObj(rawA);
+        if (a && asStr(a.good) === m.into) {
+          matched = true;
+          if (asNum(a.price_major, 0) < targetAskCr) {
+            a.price_major = targetAskCr;
+            repairedMillsCount += 1;
+          }
+        }
+      }
+      if (!matched) {
+        asks.push({ good: m.into, price_major: targetAskCr, boards: ["exchange"] });
+        repairedMillsCount += 1;
+      }
+    }
+  }
+
+  // Stage 3: Repair unpriced quotes, seed missing ask stock & clamp inverted spreads
+  const s3 = repairPortStorefrontIssues(workDef, goods, 10, 100);
+  workDef = s3.nextDef;
+  const repairedQuotesAndStockCount = s3.totalFixed;
+
+  // Stage 4: Stabilize 30d solvency & stockouts
+  const s4 = stabilizePortSolvency(workDef, goods, horizonDays, demandFillPct, 20);
+  workDef = s4.nextDef;
+  const stabilizedVendorsCount = s4.vendorsStabilized;
+  const restockBidsCount = s4.restockBidsAdded;
+  let capitalTopUpsCount = s4.capitalTopUpsApplied;
+  let totalCapitalInjectedCr = s4.totalCapitalInjectedCr;
+
+  // Stage 5: Enforce 5x bid-liability capital coverage floor
+  const postEcon = analyzePortStorefrontEconomics(workDef, goods);
+  const s5Def = JSON.parse(JSON.stringify(workDef)) as Record<string, unknown>;
+  const s5Orgs = Array.isArray(s5Def.orgs) ? (s5Def.orgs as unknown[]) : [];
+  s5Def.orgs = s5Orgs;
+  let s5Changed = false;
+  for (const vEcon of postEcon.vendors) {
+    if (vEcon.bidLiabilityCr <= 0) continue;
+    if (vEcon.orgCapitalCr > 0 && vEcon.bidLiabilityCr <= vEcon.orgCapitalCr * 5) continue;
+    const minRequiredCap = Math.max(
+      1000,
+      Math.ceil(vEcon.bidLiabilityCr / 5 / 1000) * 1000,
+    );
+    let orgObj: Record<string, unknown> | null = null;
+    for (const ro of s5Orgs) {
+      const oo = asObj(ro);
+      if (oo && asStr(oo.id) === vEcon.org) {
+        orgObj = oo;
+        break;
+      }
+    }
+    if (!orgObj) {
+      orgObj = { id: vEcon.org, name: vEcon.org, capital_major: 0, faction: "freeport" };
+      s5Orgs.push(orgObj);
+    }
+    const curCap = roundAwayFromZero(asNum(orgObj.capital_major, 0));
+    if (minRequiredCap > curCap) {
+      const delta = minRequiredCap - curCap;
+      orgObj.capital_major = minRequiredCap;
+      capitalTopUpsCount += 1;
+      totalCapitalInjectedCr += delta;
+      s5Changed = true;
+    }
+  }
+  if (s5Changed) workDef = s5Def;
+
+  const totalActions =
+    (bootstrappedVendor ? 1 : 0) +
+    synthesizedOrgsCount +
+    repairedMillsCount +
+    repairedQuotesAndStockCount +
+    restockBidsCount +
+    capitalTopUpsCount;
+  const changed = totalActions > 0;
+  const finalDef = changed ? workDef : portDef;
+  const afterReadiness = analyzePortStorefrontReadiness(
+    finalDef,
+    goods,
+    horizonDays,
+    demandFillPct,
+  );
+
+  return {
+    nextDef: finalDef,
+    changed,
+    bootstrappedVendor,
+    synthesizedOrgsCount,
+    repairedMillsCount,
+    repairedQuotesAndStockCount,
+    stabilizedVendorsCount,
+    restockBidsCount,
+    capitalTopUpsCount,
+    totalCapitalInjectedCr,
+    totalActions,
+    beforeScore: before.readinessScore,
+    afterScore: afterReadiness.readinessScore,
+    beforeGrade: before.grade,
+    afterGrade: afterReadiness.grade,
+    afterReadiness,
+  };
+}

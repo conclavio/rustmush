@@ -64,6 +64,7 @@ namespace TacSim.UI
         public StudioPortStorefrontEconomicsReport LastStorefrontEconomics { get; private set; }
         public TacSimStorefrontEconomicsModel.StudioPortSolvencyReport LastSolvencyStress { get; private set; }
         public TacSimStorefrontEconomicsModel.StudioPortSolvencyStabilizationReport LastSolvencyStabilization { get; private set; }
+        public TacSimStorefrontEconomicsModel.StudioPortStorefrontReadinessReport LastStorefrontReadiness { get; private set; }
         public StudioCorridorVoyageReport LastVoyageReport { get; private set; }
         public StudioCorridorTradeLoopReport LastTradeLoopReport { get; private set; }
         public StudioCorridorNetworkAuditReport LastNetworkAudit { get; private set; }
@@ -203,6 +204,25 @@ namespace TacSim.UI
                     $"Stabilized {report.VendorsStabilized} vendor(s) on {_selectedEntryId} ({report.RestockBidsAdded} restock bid(s), +{report.TotalCapitalInjectedCr} cr capital).");
             }
             return report;
+        }
+
+        public TacSimStorefrontEconomicsModel.StudioPortStorefrontFullHealResult TriggerHealPortStorefrontFull()
+        {
+            if (_doc == null || string.IsNullOrEmpty(_selectedEntryId))
+                return new TacSimStorefrontEconomicsModel.StudioPortStorefrontFullHealResult();
+            var res = TacSimStorefrontEconomicsModel.HealPortStorefrontFull(
+                _doc,
+                _selectedEntryId,
+                _catalog?.Goods,
+                SolvencyHorizonDays,
+                SolvencyDemandFillPct);
+            if (res.Changed)
+            {
+                _onCommitDoc?.Invoke(
+                    res.Doc,
+                    $"Healed port economy on {_selectedEntryId} ({res.TotalActions} action(s): Grade {res.BeforeGrade} {res.BeforeScore}% -> Grade {res.AfterGrade} {res.AfterScore}%).");
+            }
+            return res;
         }
 
         public string TriggerStampStorefrontPreset(string presetId)
@@ -437,15 +457,17 @@ namespace TacSim.UI
             _telemetryText.text = tel.ToString();
             LastStorefrontEconomics = null;
             LastSolvencyStress = null;
+            LastStorefrontReadiness = null;
             if (!string.IsNullOrEmpty(_selectedEntryId) && _doc["entries"][_selectedEntryId].IsObject && _doc["entries"][_selectedEntryId].Str("kind", string.Empty) == "port")
             {
                 var portDef = _doc["entries"][_selectedEntryId]["def"];
-                LastStorefrontEconomics = TacSimStorefrontEconomicsModel.AnalyzePort(portDef, _catalog.Goods);
-                LastSolvencyStress = TacSimStorefrontEconomicsModel.SimulatePortSolvencyStress(
+                LastStorefrontReadiness = TacSimStorefrontEconomicsModel.AnalyzePortReadiness(
                     portDef, _catalog.Goods, SolvencyHorizonDays, SolvencyDemandFillPct);
+                LastStorefrontEconomics = LastStorefrontReadiness.Economics;
+                LastSolvencyStress = LastStorefrontReadiness.Solvency;
                 if (LastStorefrontEconomics.Vendors.Count > 0)
                 {
-                    _telemetryText.text += $"\nStorefronts ({LastStorefrontEconomics.Venue}): Stock {LastStorefrontEconomics.TotalStockValuationCr:0} cr | Mill {LastStorefrontEconomics.TotalDailyMillProfitCr:+#;-#;0} cr/d | Loops {LastStorefrontEconomics.SamePortArbitrageGoods.Count} | Solvency {SolvencyHorizonDays}d@{SolvencyDemandFillPct}%: {LastSolvencyStress.SolvencyHealthScore}% ({LastSolvencyStress.TotalNetDailyCashflowCr:+#;-#;0} cr/d)";
+                    _telemetryText.text += $"\nStorefronts ({LastStorefrontEconomics.Venue} · Readiness {LastStorefrontReadiness.Grade} {LastStorefrontReadiness.ReadinessScore}%): Stock {LastStorefrontEconomics.TotalStockValuationCr:0} cr | Mill {LastStorefrontEconomics.TotalDailyMillProfitCr:+#;-#;0} cr/d | Loops {LastStorefrontEconomics.SamePortArbitrageGoods.Count} | Solvency {SolvencyHorizonDays}d@{SolvencyDemandFillPct}%: {LastSolvencyStress.SolvencyHealthScore}% ({LastSolvencyStress.TotalNetDailyCashflowCr:+#;-#;0} cr/d)";
                 }
             }
 

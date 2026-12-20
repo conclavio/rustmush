@@ -274,6 +274,8 @@ import {
 } from "./sprite-sheet-editor";
 import {
   analyzePortStorefrontEconomics,
+  analyzePortStorefrontReadiness,
+  healPortStorefrontFull,
   simulatePortSolvencyStress,
   stabilizePortSolvency,
   stampStorefrontVendorPreset,
@@ -8422,6 +8424,114 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rcrCH.afterReadiness.grade).toBe(rcrSec.conductAfter.gradeAfter);
       expect(rcrCH.afterReadiness.readyForRelease).toBe(rcrSec.conductAfter.readyForReleaseAfter);
       expect(healRelayConductSuite(rcrCH.doc, "proving_conduct", rcrCatalog).changed).toBe(rcrSec.conductAfter.secondRunChanged);
+    }
+
+    // Unified Storefront Economics & Solvency Readiness Scorecard & 5-Stage Healer (engine #98)
+    {
+      const sfrSec = FIXTURE.storefrontEconomicsReadinessAndHealer;
+      const sfrGoods = [
+        { id: "metal_ore", reference_major: 70 },
+        { id: "metals", reference_major: 200 },
+        { id: "volatiles", reference_major: 100 },
+      ];
+      const sfrBrokenPort: Record<string, unknown> = {
+        venue: "Broken Freeport",
+        area: "neighborhood.broken",
+        orgs: [{ id: "thin_smelter", name: "Thin Smelter", capital_major: 5000, faction: "freeport" }],
+        vendors: [
+          {
+            org: "thin_smelter",
+            stock: [{ good: "metals", qty: 200 }],
+            asks: [
+              { good: "metals", price_major: 100 },
+              { good: "volatiles", price_major: 0 },
+            ],
+            bids: [
+              { good: "metal_ore", price_major: 70, intake: 1000, refresh: { per_ic_day: 40, cap: 1000 } },
+              { good: "metals", price_major: 220, intake: 50 },
+            ],
+            mill: [
+              { kind: "smelt", ore: "metal_ore", into: "metals", ratio: { ore: 5, product: 2 }, per_ic_day_t: 40 },
+              { kind: "smelt", ore: "metals", into: "metals", ratio: { ore: 0, product: 1 }, per_ic_day_t: 0 },
+            ],
+          },
+          {
+            org: "orphan_chandler",
+            stock: [{ good: "volatiles", qty: 500 }],
+            asks: [{ good: "volatiles", price_major: 100 }],
+            bids: [],
+          },
+        ],
+      };
+
+      const sfrB = analyzePortStorefrontReadiness(sfrBrokenPort, sfrGoods, 30, 100);
+      expect(sfrB.vendorCount).toBe(sfrSec.brokenBefore.vendorCount);
+      expect(sfrB.orphanOrgCount).toBe(sfrSec.brokenBefore.orphanOrgCount);
+      expect(sfrB.arbitrageLoopCount).toBe(sfrSec.brokenBefore.arbitrageLoopCount);
+      expect(sfrB.unpricedQuoteCount).toBe(sfrSec.brokenBefore.unpricedQuoteCount);
+      expect(sfrB.unstockedAskCount).toBe(sfrSec.brokenBefore.unstockedAskCount);
+      expect(sfrB.invalidMillCount).toBe(sfrSec.brokenBefore.invalidMillCount);
+      expect(sfrB.unprofitableMillCount).toBe(sfrSec.brokenBefore.unprofitableMillCount);
+      expect(sfrB.insolventVendorCount).toBe(sfrSec.brokenBefore.insolventVendorCount);
+      expect(sfrB.stockoutVendorCount).toBe(sfrSec.brokenBefore.stockoutVendorCount);
+      expect(sfrB.totalErrors).toBe(sfrSec.brokenBefore.totalErrors);
+      expect(sfrB.totalWarnings).toBe(sfrSec.brokenBefore.totalWarnings);
+      expect(sfrB.autoFixableCount).toBe(sfrSec.brokenBefore.autoFixableCount);
+      expect(sfrB.readinessScore).toBe(sfrSec.brokenBefore.readinessScore);
+      expect(sfrB.grade).toBe(sfrSec.brokenBefore.grade);
+      expect(sfrB.readyForRelease).toBe(sfrSec.brokenBefore.readyForRelease);
+
+      const sfrH = healPortStorefrontFull(sfrBrokenPort, sfrGoods, "broken_port", 30, 100);
+      expect(sfrH.changed).toBe(sfrSec.brokenAfter.changed);
+      expect(sfrH.bootstrappedVendor).toBe(sfrSec.brokenAfter.bootstrappedVendor);
+      expect(sfrH.synthesizedOrgsCount).toBe(sfrSec.brokenAfter.synthesizedOrgsCount);
+      expect(sfrH.repairedMillsCount).toBe(sfrSec.brokenAfter.repairedMillsCount);
+      expect(sfrH.repairedQuotesAndStockCount).toBe(sfrSec.brokenAfter.repairedQuotesAndStockCount);
+      expect(sfrH.stabilizedVendorsCount).toBe(sfrSec.brokenAfter.stabilizedVendorsCount);
+      expect(sfrH.restockBidsCount).toBe(sfrSec.brokenAfter.restockBidsCount);
+      expect(sfrH.capitalTopUpsCount).toBe(sfrSec.brokenAfter.capitalTopUpsCount);
+      expect(sfrH.totalCapitalInjectedCr).toBe(sfrSec.brokenAfter.totalCapitalInjectedCr);
+      expect(sfrH.totalActions).toBe(sfrSec.brokenAfter.totalActions);
+      expect(sfrH.afterReadiness.vendorCount).toBe(sfrSec.brokenAfter.vendorCountAfter);
+      expect(sfrH.afterReadiness.arbitrageLoopCount).toBe(sfrSec.brokenAfter.arbitrageLoopCountAfter);
+      expect(sfrH.afterReadiness.unpricedQuoteCount).toBe(sfrSec.brokenAfter.unpricedQuoteCountAfter);
+      expect(sfrH.afterReadiness.unstockedAskCount).toBe(sfrSec.brokenAfter.unstockedAskCountAfter);
+      expect(sfrH.afterReadiness.invalidMillCount).toBe(sfrSec.brokenAfter.invalidMillCountAfter);
+      expect(sfrH.afterReadiness.unprofitableMillCount).toBe(sfrSec.brokenAfter.unprofitableMillCountAfter);
+      expect(sfrH.afterReadiness.insolventVendorCount).toBe(sfrSec.brokenAfter.insolventVendorCountAfter);
+      expect(sfrH.afterReadiness.stockoutVendorCount).toBe(sfrSec.brokenAfter.stockoutVendorCountAfter);
+      expect(sfrH.afterReadiness.totalErrors).toBe(sfrSec.brokenAfter.totalErrorsAfter);
+      expect(sfrH.afterReadiness.totalWarnings).toBe(sfrSec.brokenAfter.totalWarningsAfter);
+      expect(sfrH.afterReadiness.autoFixableCount).toBe(sfrSec.brokenAfter.autoFixableCountAfter);
+      expect(sfrH.afterReadiness.readinessScore).toBe(sfrSec.brokenAfter.readinessScoreAfter);
+      expect(sfrH.afterReadiness.grade).toBe(sfrSec.brokenAfter.gradeAfter);
+      expect(sfrH.afterReadiness.readyForRelease).toBe(sfrSec.brokenAfter.readyForReleaseAfter);
+      expect(healPortStorefrontFull(sfrH.nextDef, sfrGoods, "broken_port", 30, 100).changed).toBe(sfrSec.brokenAfter.secondRunChanged);
+
+      const sfrEmptyPort: Record<string, unknown> = {
+        venue: "New Outpost",
+        area: "neighborhood.outpost",
+        orgs: [],
+        vendors: [],
+      };
+      const sfrEB = analyzePortStorefrontReadiness(sfrEmptyPort, sfrGoods, 30, 50);
+      expect(sfrEB.vendorCount).toBe(sfrSec.emptyBefore.vendorCount);
+      expect(sfrEB.totalErrors).toBe(sfrSec.emptyBefore.totalErrors);
+      expect(sfrEB.totalWarnings).toBe(sfrSec.emptyBefore.totalWarnings);
+      expect(sfrEB.autoFixableCount).toBe(sfrSec.emptyBefore.autoFixableCount);
+      expect(sfrEB.readinessScore).toBe(sfrSec.emptyBefore.readinessScore);
+      expect(sfrEB.grade).toBe(sfrSec.emptyBefore.grade);
+      expect(sfrEB.readyForRelease).toBe(sfrSec.emptyBefore.readyForRelease);
+
+      const sfrEH = healPortStorefrontFull(sfrEmptyPort, sfrGoods, "new_outpost", 30, 50);
+      expect(sfrEH.changed).toBe(sfrSec.emptyAfter.changed);
+      expect(sfrEH.bootstrappedVendor).toBe(sfrSec.emptyAfter.bootstrappedVendor);
+      expect(sfrEH.totalActions).toBe(sfrSec.emptyAfter.totalActions);
+      expect(sfrEH.afterReadiness.vendorCount).toBe(sfrSec.emptyAfter.vendorCountAfter);
+      expect(sfrEH.afterReadiness.readinessScore).toBe(sfrSec.emptyAfter.readinessScoreAfter);
+      expect(sfrEH.afterReadiness.grade).toBe(sfrSec.emptyAfter.gradeAfter);
+      expect(sfrEH.afterReadiness.readyForRelease).toBe(sfrSec.emptyAfter.readyForReleaseAfter);
+      expect(healPortStorefrontFull(sfrEH.nextDef, sfrGoods, "new_outpost", 30, 50).changed).toBe(sfrSec.emptyAfter.secondRunChanged);
     }
   });
 });
