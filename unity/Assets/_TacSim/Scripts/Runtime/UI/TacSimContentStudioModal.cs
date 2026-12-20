@@ -961,6 +961,38 @@ namespace TacSim.UI
             return TacSimBatchRebalanceModel.PreviewBatchMacro(Workspace.GetAllFiles(), spec);
         }
 
+        public TacSimBatchRebalanceModel.StudioBatchSafetyGuardReport EvaluateBatchMacroSafety(StudioBatchMacroSpec spec)
+        {
+            var preview = TacSimBatchRebalanceModel.PreviewBatchMacro(Workspace.GetAllFiles(), spec);
+            return TacSimBatchRebalanceModel.EvaluateBatchSafetyGuard(Workspace.GetAllFiles(), preview.AffectedFiles, Catalog);
+        }
+
+        public TacSimBatchRebalanceModel.StudioBatchApplyWithHealResult TriggerApplyBatchMacroWithAutoHeal(StudioBatchMacroSpec spec)
+        {
+            var files = Workspace.GetAllFiles();
+            var preview = TacSimBatchRebalanceModel.PreviewBatchMacro(files, spec);
+            var res = TacSimBatchRebalanceModel.ApplyBatchWithRegressionHeal(files, preview.AffectedFiles, Catalog);
+            if (res.FinalUpdates.Count > 0)
+            {
+                for (int i = 0; i < res.FinalUpdates.Count; i++)
+                {
+                    var u = res.FinalUpdates[i];
+                    var existing = Workspace.Get(u.Id);
+                    JsonNode baseDoc = null;
+                    if (existing != null && !string.IsNullOrEmpty(existing.BaselinePrettyJson))
+                    {
+                        try { baseDoc = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseDoc = null; }
+                    }
+                    Workspace.StageEdit(u.Id, u.RepoPath, baseDoc, u.NextDoc, existing?.LatchedVersion);
+                }
+                LastPreflightResult = null;
+                _prConfirmArmed = false;
+                StatusMessage = res.Summary;
+                RefreshAllViews();
+            }
+            return res;
+        }
+
         public StudioPackDependencyDagReport AnalyzeWorkspaceDependencyDag()
         {
             return TacSimPackDependencyDagModel.BuildDag(Workspace.GetAllFiles(), Catalog?.Packs);

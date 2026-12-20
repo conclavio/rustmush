@@ -51,11 +51,13 @@
     syncWorkspaceCrossPackRefs,
   } from "$lib/content/staged-catalog-overlay";
   import {
+    applyBatchWithRegressionHeal,
     BATCH_BUNDLE_PRESETS,
     BATCH_DELTA_PRESETS,
     BATCH_MACRO_OPTIONS,
     type BatchBundlePresetId,
     type BatchMacroKind,
+    evaluateBatchSafetyGuard,
     formatBatchPreviewSummary,
     previewBatchBundle,
     previewBatchMacro,
@@ -199,6 +201,16 @@
       ? previewBatchBundle(stagedFiles, selectedBundleId, batchFilterText)
       : null,
   );
+  const batchSafetyGuard = $derived(
+    batchPreview && batchPreview.affectedFiles.length > 0
+      ? evaluateBatchSafetyGuard(stagedFiles, batchPreview.affectedFiles, catalog)
+      : null,
+  );
+  const bundleSafetyGuard = $derived(
+    bundlePreview && bundlePreview.affectedFiles.length > 0
+      ? evaluateBatchSafetyGuard(stagedFiles, bundlePreview.affectedFiles, catalog)
+      : null,
+  );
 
   function applyBatchBundle(): void {
     if (!bundlePreview || bundlePreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
@@ -209,6 +221,17 @@
     localNotice = `Applied balance bundle: ${bundlePreview.summary}`;
   }
 
+  function applyBatchBundleWithHeal(): void {
+    if (!bundlePreview || bundlePreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
+    const res = applyBatchWithRegressionHeal(stagedFiles, bundlePreview.affectedFiles, catalog);
+    onApplyBatchEdits(
+      res.finalUpdates.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
+      res.summary,
+    );
+    localNotice = res.summary;
+    onStatus?.(res.summary);
+  }
+
   function applyBatchPreview(): void {
     if (!batchPreview || batchPreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
     onApplyBatchEdits(
@@ -216,6 +239,17 @@
       batchPreview.summary,
     );
     localNotice = `Applied batch macro: ${batchPreview.summary}`;
+  }
+
+  function applyBatchPreviewWithHeal(): void {
+    if (!batchPreview || batchPreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
+    const res = applyBatchWithRegressionHeal(stagedFiles, batchPreview.affectedFiles, catalog);
+    onApplyBatchEdits(
+      res.finalUpdates.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
+      res.summary,
+    );
+    localNotice = res.summary;
+    onStatus?.(res.summary);
   }
 
   async function copyBatchPreview(): Promise<void> {
@@ -958,6 +992,23 @@
       {#if batchPreview}
         <div class="batch-preview">
           <div class="batch-summary">{batchPreview.summary}</div>
+          {#if batchSafetyGuard}
+            <div class="ws-toolbar" data-testid="batch-safety-guard-banner">
+              <span>
+                <strong>Safety Guard [{batchSafetyGuard.safetyVerdict}]:</strong> {batchSafetyGuard.summary}
+              </span>
+              {#if batchSafetyGuard.autoHealAvailable && batchSafetyGuard.safetyVerdict !== "safe"}
+                <button
+                  type="button"
+                  class="primary-btn"
+                  data-testid="batch-apply-heal-btn"
+                  onclick={applyBatchPreviewWithHeal}
+                >
+                  Apply &amp; Auto-Heal Regressions
+                </button>
+              {/if}
+            </div>
+          {/if}
           {#if batchPreview.affectedFiles.length > 0}
             <ul class="semantic-list">
               {#each batchPreview.affectedFiles as af (af.id)}
@@ -999,7 +1050,22 @@
             >
               Apply Bundle to Workspace
             </button>
+            {#if bundleSafetyGuard && bundleSafetyGuard.autoHealAvailable && bundleSafetyGuard.safetyVerdict !== "safe"}
+              <button
+                type="button"
+                class="primary-btn"
+                data-testid="bundle-apply-heal-btn"
+                onclick={applyBatchBundleWithHeal}
+              >
+                Apply Bundle &amp; Auto-Heal
+              </button>
+            {/if}
           </div>
+          {#if bundleSafetyGuard}
+            <div class="batch-summary" data-testid="bundle-safety-guard-banner">
+              <strong>Bundle Safety Guard [{bundleSafetyGuard.safetyVerdict}]:</strong> {bundleSafetyGuard.summary}
+            </div>
+          {/if}
           {#if bundlePreview.guardrails.length > 0}
             <ul class="semantic-list">
               {#each bundlePreview.guardrails as g (g.code)}

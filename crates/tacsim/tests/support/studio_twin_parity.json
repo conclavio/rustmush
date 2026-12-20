@@ -4504,5 +4504,59 @@
       "secondRunSynced": false,
       "secondRunLinksRepaired": 0
     }
+  },
+  "batchRebalanceSafetyGuardAndAutoHeal": {
+    "blockedScenario": {
+      "safetyVerdict": "blocked",
+      "scoreBefore": 100,
+      "scoreAfter": 82,
+      "scoreDelta": -18,
+      "gradeBefore": "A",
+      "gradeAfter": "B",
+      "newErrorsCount": 1,
+      "blockedFileIds": [
+        "tacsim.market.goods"
+      ],
+      "regressedFileIds": [
+        "tacsim.market.goods"
+      ],
+      "autoHealAvailable": true,
+      "healActionsCount": 1,
+      "healedFileIds": [
+        "tacsim.market.goods"
+      ],
+      "resolvedRegressionsCount": 1,
+      "afterHealVerdict": "safe",
+      "afterHealScore": 100,
+      "afterHealGrade": "A"
+    },
+    "cautionScenario": {
+      "safetyVerdict": "caution",
+      "scoreBefore": 60,
+      "scoreAfter": 40,
+      "scoreDelta": -20,
+      "gradeBefore": "C",
+      "gradeAfter": "D",
+      "newWarningsCount": 2,
+      "regressedFileIds": [
+        "tacsim.lane.golden_batch"
+      ],
+      "autoHealAvailable": true,
+      "healActionsCount": 2,
+      "healedFileIds": [
+        "tacsim.lane.golden_batch"
+      ],
+      "resolvedRegressionsCount": 1,
+      "afterHealVerdict": "safe",
+      "afterHealScore": 60,
+      "afterHealGrade": "C"
+    },
+    "safeScenario": {
+      "safetyVerdict": "safe",
+      "scoreBefore": 100,
+      "scoreAfter": 100,
+      "scoreDelta": 0,
+      "regressedCount": 0
+    }
   }
 }
