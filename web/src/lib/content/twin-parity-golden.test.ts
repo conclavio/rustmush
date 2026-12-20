@@ -223,7 +223,11 @@ import {
   extractUnitShipModel,
   type UnitShipModel,
 } from "./unit-ship-editor";
-import { compareWeaponDefs } from "./weapon-compare";
+import {
+  analyzeWeaponThermalEnvelope,
+  autoTuneWeaponThermalEnvelope,
+  compareWeaponDefs,
+} from "./weapon-compare";
 import {
   applyWorkshopTariffPreset,
   auditCabTemplates,
@@ -4081,6 +4085,143 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(srRing.resilienceScore).toBe(srSec.dualEgressRing.resilienceScore);
       expect(srRing.resilienceGrade).toBe(srSec.dualEgressRing.resilienceGrade);
       expect(srRing.recommendedBypass).toBeNull();
+    }
+
+    // Ground Weapon Thermal Duty-Cycle, Multi-Range Effective Hit-Throughput & Auto-Tuner (engine #65)
+    {
+      const wtSec = FIXTURE.groundWeaponThermalEnvelopeAndAutoTuner;
+      const laserPack: JsonValue = {
+        manifest: { id: "tacsim.pack.laser_golden", version: 1 },
+        entries: {
+          "tacsim.weapon.laser_exp": {
+            kind: "weapon",
+            def: {
+              label: "Experimental Pulse Laser",
+              delivery: "beam",
+              cycle_ms: 5000,
+              burst_rounds: 1,
+              muzzle_speed_cms: 0,
+              heat_per_shot: 20,
+              ammunition: "tacsim.ammunition.laser_charge",
+              bands: [
+                { max_range_cm: 120000, dispersion_mrad: 2 },
+                { max_range_cm: 240000, dispersion_mrad: 4 },
+              ],
+            },
+          },
+        },
+      };
+      const lDef = (laserPack as { entries: Record<string, { def: JsonValue }> }).entries["tacsim.weapon.laser_exp"]!.def;
+      const lBefore = analyzeWeaponThermalEnvelope(lDef, 3.5);
+      expect(lBefore.theoreticalPullsPerMin).toBe(wtSec.laserBefore.theoreticalPullsPerMin);
+      expect(lBefore.sustainedPullsPerMin).toBe(wtSec.laserBefore.sustainedPullsPerMin);
+      expect(lBefore.sustainedRoundsPerMin).toBe(wtSec.laserBefore.sustainedRoundsPerMin);
+      expect(lBefore.thermalDutyCyclePct).toBe(wtSec.laserBefore.thermalDutyCyclePct);
+      expect(lBefore.overheatLockoutsPerMin).toBe(wtSec.laserBefore.overheatLockoutsPerMin);
+      expect(lBefore.peakHeat).toBe(wtSec.laserBefore.peakHeat);
+      expect(lBefore.thermalStatus).toBe(wtSec.laserBefore.thermalStatus);
+      expect(lBefore.optimalRangeM).toBe(wtSec.laserBefore.optimalRangeM);
+      expect(lBefore.compositeEffectiveHitsPerMin).toBe(wtSec.laserBefore.compositeEffectiveHitsPerMin);
+      expect(lBefore.closestBenchmarkId).toBe(wtSec.laserBefore.closestBenchmarkId);
+      expect(lBefore.throughputRatioVsPeerPct).toBe(wtSec.laserBefore.throughputRatioVsPeerPct);
+      expect(lBefore.balanceScore).toBe(wtSec.laserBefore.balanceScore);
+      expect(lBefore.balanceGrade).toBe(wtSec.laserBefore.balanceGrade);
+
+      const lHeatRes = autoTuneWeaponThermalEnvelope(laserPack, "tacsim.weapon.laser_exp", "preserve_cadence");
+      expect(lHeatRes.tuned).toBe(true);
+      expect(lHeatRes.nextHeatPerShot).toBe(wtSec.laserAfterHeatTune.nextHeatPerShot);
+      expect(lHeatRes.nextCycleMs).toBe(wtSec.laserAfterHeatTune.nextCycleMs);
+      const lHeatDef = (lHeatRes.doc as { entries: Record<string, { def: JsonValue }> }).entries["tacsim.weapon.laser_exp"]!.def;
+      const lHeatEnv = analyzeWeaponThermalEnvelope(lHeatDef, 3.5);
+      expect(lHeatEnv.sustainedPullsPerMin).toBe(wtSec.laserAfterHeatTune.sustainedPullsPerMin);
+      expect(lHeatEnv.thermalDutyCyclePct).toBe(wtSec.laserAfterHeatTune.thermalDutyCyclePct);
+      expect(lHeatEnv.overheatLockoutsPerMin).toBe(wtSec.laserAfterHeatTune.overheatLockoutsPerMin);
+      expect(lHeatEnv.peakHeat).toBe(wtSec.laserAfterHeatTune.peakHeat);
+      expect(lHeatEnv.compositeEffectiveHitsPerMin).toBe(wtSec.laserAfterHeatTune.compositeEffectiveHitsPerMin);
+      expect(lHeatEnv.throughputRatioVsPeerPct).toBe(wtSec.laserAfterHeatTune.throughputRatioVsPeerPct);
+      expect(lHeatEnv.balanceScore).toBe(wtSec.laserAfterHeatTune.balanceScore);
+      expect(lHeatEnv.balanceGrade).toBe(wtSec.laserAfterHeatTune.balanceGrade);
+      expect(autoTuneWeaponThermalEnvelope(lHeatRes.doc, "tacsim.weapon.laser_exp", "preserve_cadence").tuned).toBe(false);
+
+      const lCycRes = autoTuneWeaponThermalEnvelope(laserPack, "tacsim.weapon.laser_exp", "preserve_heat_per_shot");
+      expect(lCycRes.tuned).toBe(true);
+      expect(lCycRes.nextHeatPerShot).toBe(wtSec.laserAfterCycleTune.nextHeatPerShot);
+      expect(lCycRes.nextCycleMs).toBe(wtSec.laserAfterCycleTune.nextCycleMs);
+      const lCycDef = (lCycRes.doc as { entries: Record<string, { def: JsonValue }> }).entries["tacsim.weapon.laser_exp"]!.def;
+      const lCycEnv = analyzeWeaponThermalEnvelope(lCycDef, 3.5);
+      expect(lCycEnv.sustainedPullsPerMin).toBe(wtSec.laserAfterCycleTune.sustainedPullsPerMin);
+      expect(lCycEnv.thermalDutyCyclePct).toBe(wtSec.laserAfterCycleTune.thermalDutyCyclePct);
+      expect(lCycEnv.overheatLockoutsPerMin).toBe(wtSec.laserAfterCycleTune.overheatLockoutsPerMin);
+      expect(lCycEnv.peakHeat).toBe(wtSec.laserAfterCycleTune.peakHeat);
+      expect(lCycEnv.compositeEffectiveHitsPerMin).toBe(wtSec.laserAfterCycleTune.compositeEffectiveHitsPerMin);
+      expect(lCycEnv.throughputRatioVsPeerPct).toBe(wtSec.laserAfterCycleTune.throughputRatioVsPeerPct);
+      expect(lCycEnv.balanceScore).toBe(wtSec.laserAfterCycleTune.balanceScore);
+      expect(lCycEnv.balanceGrade).toBe(wtSec.laserAfterCycleTune.balanceGrade);
+
+      const lockPack: JsonValue = {
+        manifest: { id: "tacsim.pack.hot_ac_golden", version: 1 },
+        entries: {
+          "tacsim.weapon.hot_ac": {
+            kind: "weapon",
+            def: {
+              label: "Overheated Autocannon",
+              delivery: "direct",
+              cycle_ms: 4000,
+              burst_rounds: 4,
+              muzzle_speed_cms: 110000,
+              heat_per_shot: 18,
+              ammunition: "tacsim.ammunition.ap_30",
+              bands: [
+                { max_range_cm: 80000, dispersion_mrad: 5 },
+                { max_range_cm: 150000, dispersion_mrad: 10 },
+              ],
+            },
+          },
+        },
+      };
+      const kDef = (lockPack as { entries: Record<string, { def: JsonValue }> }).entries["tacsim.weapon.hot_ac"]!.def;
+      const kBefore = analyzeWeaponThermalEnvelope(kDef, 3.5);
+      expect(kBefore.singlePullLockout).toBe(wtSec.lockoutBefore.singlePullLockout);
+      expect(kBefore.thermalStatus).toBe(wtSec.lockoutBefore.thermalStatus);
+      expect(kBefore.theoreticalPullsPerMin).toBe(wtSec.lockoutBefore.theoreticalPullsPerMin);
+      expect(kBefore.sustainedPullsPerMin).toBe(wtSec.lockoutBefore.sustainedPullsPerMin);
+      expect(kBefore.thermalDutyCyclePct).toBe(wtSec.lockoutBefore.thermalDutyCyclePct);
+      expect(kBefore.compositeEffectiveHitsPerMin).toBe(wtSec.lockoutBefore.compositeEffectiveHitsPerMin);
+      expect(kBefore.closestBenchmarkId).toBe(wtSec.lockoutBefore.closestBenchmarkId);
+      expect(kBefore.balanceScore).toBe(wtSec.lockoutBefore.balanceScore);
+      expect(kBefore.balanceGrade).toBe(wtSec.lockoutBefore.balanceGrade);
+
+      const kHeatRes = autoTuneWeaponThermalEnvelope(lockPack, "tacsim.weapon.hot_ac", "preserve_cadence");
+      expect(kHeatRes.nextHeatPerShot).toBe(wtSec.lockoutAfterHeatTune.nextHeatPerShot);
+      expect(kHeatRes.nextCycleMs).toBe(wtSec.lockoutAfterHeatTune.nextCycleMs);
+      const kHeatEnv = analyzeWeaponThermalEnvelope(
+        (kHeatRes.doc as { entries: Record<string, { def: JsonValue }> }).entries["tacsim.weapon.hot_ac"]!.def,
+        3.5,
+      );
+      expect(kHeatEnv.sustainedRoundsPerMin).toBe(wtSec.lockoutAfterHeatTune.sustainedRoundsPerMin);
+      expect(kHeatEnv.thermalDutyCyclePct).toBe(wtSec.lockoutAfterHeatTune.thermalDutyCyclePct);
+      expect(kHeatEnv.overheatLockoutsPerMin).toBe(wtSec.lockoutAfterHeatTune.overheatLockoutsPerMin);
+      expect(kHeatEnv.compositeEffectiveHitsPerMin).toBe(wtSec.lockoutAfterHeatTune.compositeEffectiveHitsPerMin);
+      expect(kHeatEnv.closestBenchmarkId).toBe(wtSec.lockoutAfterHeatTune.closestBenchmarkId);
+      expect(kHeatEnv.throughputRatioVsPeerPct).toBe(wtSec.lockoutAfterHeatTune.throughputRatioVsPeerPct);
+      expect(kHeatEnv.balanceScore).toBe(wtSec.lockoutAfterHeatTune.balanceScore);
+      expect(kHeatEnv.balanceGrade).toBe(wtSec.lockoutAfterHeatTune.balanceGrade);
+
+      const kCycRes = autoTuneWeaponThermalEnvelope(lockPack, "tacsim.weapon.hot_ac", "preserve_heat_per_shot");
+      expect(kCycRes.nextHeatPerShot).toBe(wtSec.lockoutAfterCycleTune.nextHeatPerShot);
+      expect(kCycRes.nextCycleMs).toBe(wtSec.lockoutAfterCycleTune.nextCycleMs);
+      const kCycEnv = analyzeWeaponThermalEnvelope(
+        (kCycRes.doc as { entries: Record<string, { def: JsonValue }> }).entries["tacsim.weapon.hot_ac"]!.def,
+        3.5,
+      );
+      expect(kCycEnv.sustainedRoundsPerMin).toBe(wtSec.lockoutAfterCycleTune.sustainedRoundsPerMin);
+      expect(kCycEnv.thermalDutyCyclePct).toBe(wtSec.lockoutAfterCycleTune.thermalDutyCyclePct);
+      expect(kCycEnv.overheatLockoutsPerMin).toBe(wtSec.lockoutAfterCycleTune.overheatLockoutsPerMin);
+      expect(kCycEnv.compositeEffectiveHitsPerMin).toBe(wtSec.lockoutAfterCycleTune.compositeEffectiveHitsPerMin);
+      expect(kCycEnv.closestBenchmarkId).toBe(wtSec.lockoutAfterCycleTune.closestBenchmarkId);
+      expect(kCycEnv.throughputRatioVsPeerPct).toBe(wtSec.lockoutAfterCycleTune.throughputRatioVsPeerPct);
+      expect(kCycEnv.balanceScore).toBe(wtSec.lockoutAfterCycleTune.balanceScore);
+      expect(kCycEnv.balanceGrade).toBe(wtSec.lockoutAfterCycleTune.balanceGrade);
     }
   });
 });

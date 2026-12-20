@@ -534,5 +534,60 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentView_GroundWeaponThermalEnvelopeAndAutoTuner_WorksEndToEnd()
+        {
+            var host = new GameObject("CompViewWeaponThermalHost");
+            try
+            {
+                JsonNode lastDoc = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => lastDoc = doc);
+                var weaponDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.hot_laser"", ""version"": 1 },
+                    ""entries"": {
+                        ""tacsim.weapon.hot_laser"": {
+                            ""kind"": ""weapon"",
+                            ""def"": {
+                                ""label"": ""Hot Pulse Laser"",
+                                ""delivery"": ""beam"",
+                                ""cycle_ms"": 5000,
+                                ""burst_rounds"": 1,
+                                ""muzzle_speed_cms"": 0,
+                                ""heat_per_shot"": 20,
+                                ""ammunition"": ""tacsim.ammunition.laser_charge"",
+                                ""bands"": [
+                                    { ""max_range_cm"": 120000, ""dispersion_mrad"": 2 },
+                                    { ""max_range_cm"": 240000, ""dispersion_mrad"": 4 }
+                                ]
+                            }
+                        }
+                    }
+                }");
+
+                view.Refresh(weaponDoc, "tacsim.weapon.hot_laser", MakeCatalog());
+                Assert.IsNotNull(view.LastWeaponThermalEnvelope);
+                Assert.AreEqual(66.7, view.LastWeaponThermalEnvelope.ThermalDutyCyclePct, 0.01);
+                Assert.AreEqual(4, view.LastWeaponThermalEnvelope.OverheatLockoutsPerMin);
+                Assert.AreEqual("tacsim.weapon.laser_mk1", view.LastWeaponThermalEnvelope.ClosestBenchmarkId);
+                Assert.IsTrue(view.LastWeaponThermalEnvelope.NeedsThermalTuning);
+
+                var res = view.TriggerAutoTuneWeaponThermal("preserve_cadence");
+                Assert.IsTrue(res.Tuned);
+                Assert.AreEqual(10, res.NextHeatPerShot);
+                Assert.AreEqual(100.0, res.DutyCycleAfterPct, 0.01);
+                Assert.IsNotNull(lastDoc);
+
+                view.Refresh(lastDoc, "tacsim.weapon.hot_laser", MakeCatalog());
+                Assert.AreEqual(100.0, view.LastWeaponThermalEnvelope.ThermalDutyCyclePct, 0.01);
+                Assert.AreEqual(0, view.LastWeaponThermalEnvelope.OverheatLockoutsPerMin);
+                Assert.AreEqual(100, view.LastWeaponThermalEnvelope.BalanceScore);
+                Assert.IsFalse(view.TriggerAutoTuneWeaponThermal("preserve_cadence").Tuned);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

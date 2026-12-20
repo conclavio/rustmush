@@ -121,7 +121,9 @@
   import {
     SHIPPED_WEAPON_BENCHMARKS,
     WEAPON_ROLE_PRESETS,
+    analyzeWeaponThermalEnvelope,
     applyWeaponRolePreset,
+    autoTuneWeaponThermalEnvelope,
     compareWeaponDefs,
   } from "$lib/content/weapon-compare";
   import {
@@ -398,6 +400,10 @@
               String(def.label ?? activeRuleEntry.id),
               weaponCompareTargetId,
               documentJson,
+              weaponCompareTargetWidthM,
+            )}
+            {@const thermalEnv = analyzeWeaponThermalEnvelope(
+              def as JsonValue,
               weaponCompareTargetWidthM,
             )}
             <div class="preset-bar" data-testid="weapon-preset-bar">
@@ -865,6 +871,64 @@
                 </span>
                 <span class="band-pill">
                   Hit @ 500/1000/1500m: {weaponCompare.leftHit500}/{weaponCompare.leftHit1000}/{weaponCompare.leftHit1500}% vs {weaponCompare.rightHit500}/{weaponCompare.rightHit1000}/{weaponCompare.rightHit1500}%
+                </span>
+              </div>
+            </div>
+
+            <div class="calc-box" data-testid="weapon-thermal-envelope">
+              <div class="calc-head">
+                <strong>
+                  Thermal Duty-Cycle &amp; Role Envelope — Grade {thermalEnv.balanceGrade} ({thermalEnv.balanceScore}%) · {thermalEnv.thermalStatus}
+                </strong>
+                {#if thermalEnv.needsThermalTuning && documentJson}
+                  <div class="head-actions">
+                    <button
+                      type="button"
+                      class="small-btn"
+                      data-testid="weapon-tune-heat-btn"
+                      onclick={() => {
+                        if (!documentJson) return;
+                        const res = autoTuneWeaponThermalEnvelope(
+                          documentJson,
+                          activeRuleEntry.id,
+                          "preserve_cadence",
+                        );
+                        if (res.tuned) onChange(res.doc);
+                      }}
+                    >
+                      Auto-Tune Heat
+                    </button>
+                    <button
+                      type="button"
+                      class="small-btn"
+                      data-testid="weapon-tune-cadence-btn"
+                      onclick={() => {
+                        if (!documentJson) return;
+                        const res = autoTuneWeaponThermalEnvelope(
+                          documentJson,
+                          activeRuleEntry.id,
+                          "preserve_heat_per_shot",
+                        );
+                        if (res.tuned) onChange(res.doc);
+                      }}
+                    >
+                      Auto-Tune Cycle
+                    </button>
+                  </div>
+                {/if}
+              </div>
+              <div class="band-list">
+                <span class="band-pill">
+                  Duty Cycle: {thermalEnv.thermalDutyCyclePct}% ({thermalEnv.sustainedRoundsPerMin}/{thermalEnv.theoreticalRoundsPerMin} rds/min · {thermalEnv.overheatLockoutsPerMin} lockout{thermalEnv.overheatLockoutsPerMin === 1 ? "" : "s"}/min)
+                </span>
+                <span class="band-pill">
+                  Peak Heat: {thermalEnv.peakHeat}/60
+                </span>
+                <span class="band-pill">
+                  Sustained Throughput: {thermalEnv.compositeEffectiveHitsPerMin} hits/min (opt {thermalEnv.optimalRangeM}m)
+                </span>
+                <span class="band-pill">
+                  Closest Peer: {thermalEnv.closestBenchmarkLabel} ({thermalEnv.throughputRatioVsPeerPct}%)
                 </span>
               </div>
             </div>

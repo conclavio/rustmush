@@ -275,5 +275,289 @@ namespace TacSim.UI
             report.RightAvgHitPct = rightIn > 0 ? (int)Math.Round(rightSum / (double)rightIn, MidpointRounding.AwayFromZero) : 0;
             return report;
         }
+
+        public const int ThermalCeilingHeat = 60;
+        public const int ThermalDissipationPerMin = 120;
+        public static readonly int[] CanonicalRangesM = { 250, 500, 1000, 1500, 2000 };
+
+        public sealed class StudioWeaponRangeThroughputSample
+        {
+            public int RangeM;
+            public bool InRange;
+            public int HitPct;
+            public double EffectiveHitsPerMin;
+        }
+
+        public sealed class StudioWeaponBenchmarkPeerRow
+        {
+            public string Id = string.Empty;
+            public string Label = string.Empty;
+            public string Delivery = "direct";
+            public int MaxRangeM;
+            public int SustainedRoundsPerMin;
+            public double ThermalDutyCyclePct;
+            public double CompositeEffectiveHitsPerMin;
+            public double SimilarityDistance;
+        }
+
+        public sealed class StudioWeaponThermalEnvelopeReport
+        {
+            public string Delivery = "direct";
+            public int CycleMs;
+            public int BurstRounds;
+            public int HeatPerShot;
+            public int HeatPerPull;
+            public int MaxRangeM;
+            public int TheoreticalPullsPerMin;
+            public int TheoreticalRoundsPerMin;
+            public int SustainedPullsPerMin;
+            public int SustainedRoundsPerMin;
+            public double ThermalDutyCyclePct;
+            public int OverheatLockoutsPerMin;
+            public double PeakHeat;
+            public bool SinglePullLockout;
+            public string ThermalStatus = "sustainable";
+            public int OptimalRangeM;
+            public double CompositeEffectiveHitsPerMin;
+            public readonly List<StudioWeaponRangeThroughputSample> RangeSamples = new List<StudioWeaponRangeThroughputSample>();
+            public readonly List<StudioWeaponBenchmarkPeerRow> Peers = new List<StudioWeaponBenchmarkPeerRow>();
+            public string ClosestBenchmarkId = string.Empty;
+            public string ClosestBenchmarkLabel = string.Empty;
+            public double ThroughputRatioVsPeerPct = 100.0;
+            public int BalanceScore = 100;
+            public string BalanceGrade = "A";
+            public bool NeedsThermalTuning;
+        }
+
+        public sealed class StudioWeaponThermalTuneResult
+        {
+            public bool Tuned;
+            public string Mode = "preserve_cadence";
+            public int PreviousHeatPerShot;
+            public int NextHeatPerShot;
+            public int PreviousCycleMs;
+            public int NextCycleMs;
+            public double DutyCycleBeforePct = 100.0;
+            public double DutyCycleAfterPct = 100.0;
+        }
+
+        private static StudioWeaponThermalEnvelopeReport SimulateCoreThermalEnvelope(JsonNode def, double targetWidthM)
+        {
+            var rep = new StudioWeaponThermalEnvelopeReport();
+            string rawDelivery = def != null && def.IsObject ? def.Str("delivery", "direct").Trim() : "direct";
+            rep.Delivery = string.Equals(rawDelivery, "beam", StringComparison.Ordinal) ? "beam" : "direct";
+            long rawCycle = def != null && def.IsObject ? def.Long("cycle_ms", 10000L) : 10000L;
+            rep.CycleMs = rawCycle > 0L ? (int)rawCycle : 10000;
+            long rawBurst = def != null && def.IsObject ? def.Long("burst_rounds", 1L) : 1L;
+            rep.BurstRounds = rawBurst > 0L ? (int)rawBurst : 1;
+            long rawHeat = def != null && def.IsObject ? def.Long("heat_per_shot", 0L) : 0L;
+            rep.HeatPerShot = rawHeat >= 0L ? (int)rawHeat : 0;
+            rep.HeatPerPull = rep.HeatPerShot * rep.BurstRounds;
+
+            long simCycleMs = Math.Max(500L, rep.CycleMs);
+            const long windowMs = 60000L;
+            const long ceilingM = ThermalCeilingHeat * 1000L;
+            long heatPerPullM = rep.HeatPerPull * 1000L;
+
+            rep.TheoreticalPullsPerMin = (int)((windowMs - 1L) / simCycleMs) + 1;
+            rep.TheoreticalRoundsPerMin = rep.TheoreticalPullsPerMin * rep.BurstRounds;
+            rep.SinglePullLockout = heatPerPullM > ceilingM;
+
+            int pulls = 0;
+            int lockouts = 0;
+            long peakHeatM = 0L;
+            if (!rep.SinglePullLockout)
+            {
+                long tMs = 0L;
+                long heatM = 0L;
+                while (tMs < windowMs)
+                {
+                    if (heatM + heatPerPullM <= ceilingM)
+                    {
+                        pulls++;
+                        heatM += heatPerPullM;
+                        if (heatM > peakHeatM) peakHeatM = heatM;
+                        tMs += simCycleMs;
+                        heatM = Math.Max(0L, heatM - simCycleMs * 2L);
+                    }
+                    else
+                    {
+                        lockouts++;
+                        long excessM = heatM + heatPerPullM - ceilingM;
+                        long waitMs = (excessM + 1L) / 2L;
+                        tMs += waitMs;
+                        heatM = Math.Max(0L, heatM - waitMs * 2L);
+                    }
+                }
+            }
+
+            rep.SustainedPullsPerMin = pulls;
+            rep.SustainedRoundsPerMin = pulls * rep.BurstRounds;
+            rep.ThermalDutyCyclePct = rep.TheoreticalPullsPerMin > 0
+                ? Math.Round((pulls / (double)rep.TheoreticalPullsPerMin) * 100.0, 1, MidpointRounding.AwayFromZero)
+                : 0.0;
+            rep.OverheatLockoutsPerMin = lockouts;
+            rep.PeakHeat = Math.Round(peakHeatM / 1000.0, 1, MidpointRounding.AwayFromZero);
+            rep.ThermalStatus = rep.SinglePullLockout
+                ? "lockout"
+                : rep.ThermalDutyCyclePct < 100.0 ? "throttled" : "sustainable";
+
+            var bal = TacSimContentStudioModel.ComputeWeaponBallistics(def);
+            rep.MaxRangeM = (int)Math.Round(bal.MaxRangeM, MidpointRounding.AwayFromZero);
+
+            double hitsSum = 0.0;
+            int bestRange50 = 0;
+            int bestEffRange = 0;
+            double bestEffVal = 0.0;
+            for (int i = 0; i < CanonicalRangesM.Length; i++)
+            {
+                int rangeM = CanonicalRangesM[i];
+                var ev = EvaluateWeaponHitAtRange(def, rangeM, targetWidthM);
+                double eff = Math.Round(rep.SustainedRoundsPerMin * (ev.hitPct / 100.0), 1, MidpointRounding.AwayFromZero);
+                hitsSum += eff;
+                if (ev.inRange && ev.hitPct >= 50) bestRange50 = rangeM;
+                if (eff > bestEffVal || (eff == bestEffVal && eff > 0.0 && rangeM > bestEffRange))
+                {
+                    bestEffVal = eff;
+                    bestEffRange = rangeM;
+                }
+                rep.RangeSamples.Add(new StudioWeaponRangeThroughputSample
+                {
+                    RangeM = rangeM,
+                    InRange = ev.inRange,
+                    HitPct = ev.hitPct,
+                    EffectiveHitsPerMin = eff,
+                });
+            }
+            rep.CompositeEffectiveHitsPerMin = Math.Round(hitsSum / CanonicalRangesM.Length, 1, MidpointRounding.AwayFromZero);
+            rep.OptimalRangeM = bestRange50 > 0 ? bestRange50 : bestEffRange;
+            return rep;
+        }
+
+        public static StudioWeaponThermalEnvelopeReport AnalyzeThermalEnvelope(JsonNode def, double targetWidthM = 3.5)
+        {
+            var rep = SimulateCoreThermalEnvelope(def, targetWidthM);
+            for (int i = 0; i < ShippedBenchmarks.Length; i++)
+            {
+                var bench = ShippedBenchmarks[i];
+                var bSim = SimulateCoreThermalEnvelope(PresetToDef(bench), targetWidthM);
+                double deliveryPenalty = string.Equals(bSim.Delivery, rep.Delivery, StringComparison.Ordinal) ? 0.0 : 1.0;
+                double rangeDiff = Math.Abs(rep.MaxRangeM - bSim.MaxRangeM) / 1000.0;
+                double burstDiff = Math.Abs(rep.BurstRounds - bSim.BurstRounds) / 4.0;
+                double cycleDiff = Math.Abs(rep.CycleMs - bSim.CycleMs) / 10000.0;
+                double simDist = Math.Round(deliveryPenalty + rangeDiff + burstDiff + cycleDiff, 2, MidpointRounding.AwayFromZero);
+                rep.Peers.Add(new StudioWeaponBenchmarkPeerRow
+                {
+                    Id = bench.Id,
+                    Label = bench.Label,
+                    Delivery = bSim.Delivery,
+                    MaxRangeM = bSim.MaxRangeM,
+                    SustainedRoundsPerMin = bSim.SustainedRoundsPerMin,
+                    ThermalDutyCyclePct = bSim.ThermalDutyCyclePct,
+                    CompositeEffectiveHitsPerMin = bSim.CompositeEffectiveHitsPerMin,
+                    SimilarityDistance = simDist,
+                });
+            }
+            rep.Peers.Sort((a, b) =>
+            {
+                int c = a.SimilarityDistance.CompareTo(b.SimilarityDistance);
+                return c != 0 ? c : string.CompareOrdinal(a.Id, b.Id);
+            });
+
+            var closest = rep.Peers[0];
+            rep.ClosestBenchmarkId = closest.Id;
+            rep.ClosestBenchmarkLabel = closest.Label;
+            rep.ThroughputRatioVsPeerPct = closest.CompositeEffectiveHitsPerMin > 0.0
+                ? Math.Round((rep.CompositeEffectiveHitsPerMin / closest.CompositeEffectiveHitsPerMin) * 100.0, 1, MidpointRounding.AwayFromZero)
+                : 100.0;
+
+            int penalty = 0;
+            if (rep.SinglePullLockout)
+                penalty += 50;
+            else if (rep.ThermalDutyCyclePct < 100.0)
+                penalty += Math.Min(35, (int)Math.Round((100.0 - rep.ThermalDutyCyclePct) * 0.5, MidpointRounding.AwayFromZero));
+            if (rep.CycleMs < 5000) penalty += 25;
+            if (rep.MaxRangeM <= 0) penalty += 30;
+            if (rep.ThroughputRatioVsPeerPct > 160.0 || rep.ThroughputRatioVsPeerPct < 50.0)
+                penalty += Math.Min(20, (int)Math.Round(Math.Abs(rep.ThroughputRatioVsPeerPct - 100.0) * 0.2, MidpointRounding.AwayFromZero));
+
+            rep.BalanceScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            rep.BalanceGrade = rep.BalanceScore >= 90 ? "A" : rep.BalanceScore >= 75 ? "B" : rep.BalanceScore >= 60 ? "C" : rep.BalanceScore >= 40 ? "D" : "F";
+            rep.NeedsThermalTuning = rep.SinglePullLockout || rep.ThermalDutyCyclePct < 100.0 || rep.CycleMs < 5000;
+            return rep;
+        }
+
+        public static JsonNode AutoTuneThermalEnvelope(
+            JsonNode doc,
+            string entryId,
+            out StudioWeaponThermalTuneResult result,
+            string mode = "preserve_cadence")
+        {
+            string normMode = string.Equals(mode, "preserve_heat_per_shot", StringComparison.Ordinal)
+                ? "preserve_heat_per_shot"
+                : "preserve_cadence";
+            result = new StudioWeaponThermalTuneResult { Mode = normMode };
+            if (doc == null || !doc.IsObject || string.IsNullOrWhiteSpace(entryId)) return doc;
+            var entries = doc["entries"];
+            if (!entries.IsObject || !entries.ContainsKey(entryId)) return doc;
+            var existing = entries[entryId];
+            if (!existing.IsObject || existing.Str("kind", string.Empty) != "weapon" || !existing["def"].IsObject)
+                return doc;
+
+            var prevDef = existing["def"];
+            var before = AnalyzeThermalEnvelope(prevDef);
+            int prevCycleMs = before.CycleMs;
+            int prevHeat = before.HeatPerShot;
+            int burst = Math.Max(1, before.BurstRounds);
+
+            int nextCycleMs = prevCycleMs < 5000 ? 5000 : prevCycleMs;
+            int nextHeat = prevHeat;
+
+            if (nextHeat * burst > ThermalCeilingHeat || (long)nextHeat * burst * 500L > nextCycleMs)
+            {
+                if (normMode == "preserve_cadence")
+                {
+                    int maxPullHeat = Math.Min(ThermalCeilingHeat, nextCycleMs / 500);
+                    int candidateHeat = maxPullHeat / burst;
+                    if (candidateHeat >= 1)
+                    {
+                        nextHeat = candidateHeat;
+                    }
+                    else
+                    {
+                        nextHeat = 1;
+                        nextCycleMs = Math.Max(5000, burst * 500);
+                    }
+                }
+                else
+                {
+                    if (nextHeat * burst > ThermalCeilingHeat)
+                        nextHeat = Math.Max(1, ThermalCeilingHeat / burst);
+                    long minNeededMs = (long)nextHeat * burst * 500L;
+                    long quantizedMs = ((minNeededMs + 499L) / 500L) * 500L;
+                    nextCycleMs = (int)Math.Max(nextCycleMs, Math.Max(5000L, quantizedMs));
+                }
+            }
+
+            result.PreviousHeatPerShot = prevHeat;
+            result.NextHeatPerShot = nextHeat;
+            result.PreviousCycleMs = prevCycleMs;
+            result.NextCycleMs = nextCycleMs;
+            result.DutyCycleBeforePct = before.ThermalDutyCyclePct;
+            result.DutyCycleAfterPct = before.ThermalDutyCyclePct;
+
+            bool rawCycleEqual = prevDef.ContainsKey("cycle_ms") && prevDef.Long("cycle_ms", -1L) == nextCycleMs;
+            bool rawHeatEqual = prevDef.ContainsKey("heat_per_shot") && prevDef.Long("heat_per_shot", -1L) == nextHeat;
+            if (rawCycleEqual && rawHeatEqual) return doc;
+
+            var nextDef = prevDef.Clone();
+            nextDef["cycle_ms"] = JsonNode.FromLong(nextCycleMs);
+            nextDef["heat_per_shot"] = JsonNode.FromLong(nextHeat);
+            var updatedDoc = TacSimContentStudioModel.UpdateRulesPackEntryDef(doc, entryId, nextDef);
+            var after = AnalyzeThermalEnvelope(nextDef);
+            result.Tuned = true;
+            result.DutyCycleAfterPct = after.ThermalDutyCyclePct;
+            return updatedDoc;
+        }
     }
 }

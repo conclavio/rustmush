@@ -116,6 +116,7 @@ namespace TacSim.UI
         public string CompareWeaponTargetId { get; private set; } = "tacsim.weapon.cannon_105";
         public double CompareWeaponTargetWidthM { get; private set; } = 3.5;
         public StudioWeaponComparisonReport LastWeaponComparison { get; private set; }
+        public TacSimWeaponCompareModel.StudioWeaponThermalEnvelopeReport LastWeaponThermalEnvelope { get; private set; }
 
         public TacSimComponentStudioView(Transform parent, Font font, Action<JsonNode, string> onCommitDoc, Action<string> onSelectEntry = null)
         {
@@ -140,6 +141,20 @@ namespace TacSim.UI
             if (ReferenceEquals(updated, _doc)) return false;
             _onCommitDoc?.Invoke(updated, $"Applied weapon role preset '{presetId}' to {_entryId}.");
             return true;
+        }
+
+        public TacSimWeaponCompareModel.StudioWeaponThermalTuneResult TriggerAutoTuneWeaponThermal(string mode = "preserve_cadence")
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId))
+                return new TacSimWeaponCompareModel.StudioWeaponThermalTuneResult { Mode = mode ?? "preserve_cadence" };
+            var updated = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(_doc, _entryId, out var res, mode);
+            if (res.Tuned)
+            {
+                _onCommitDoc?.Invoke(
+                    updated,
+                    $"Auto-tuned thermal envelope for {_entryId} ({res.Mode}: heat {res.PreviousHeatPerShot}->{res.NextHeatPerShot}, cycle {res.PreviousCycleMs}->{res.NextCycleMs} ms).");
+            }
+            return res;
         }
 
         public void SetCompareWeaponTarget(string targetId, double targetWidthM = 3.5)
@@ -485,14 +500,20 @@ namespace TacSim.UI
                     CompareWeaponTargetId,
                     _doc,
                     CompareWeaponTargetWidthM);
+                LastWeaponThermalEnvelope = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(
+                    def,
+                    CompareWeaponTargetWidthM);
                 string loadPart = wAudit.SustainedFireMin.HasValue ? $"  |  Load: {wAudit.SustainedFireMin.Value:0.#} min" : string.Empty;
                 string cmpPart = LastWeaponComparison != null
                     ? $"\nCompare vs {LastWeaponComparison.RightLabel}: Hit@1km {LastWeaponComparison.LeftHit1000}% vs {LastWeaponComparison.RightHit1000}%  |  Range {LastWeaponComparison.LeftMaxRangeM}m vs {LastWeaponComparison.RightMaxRangeM}m"
                     : string.Empty;
+                string thermalPart = LastWeaponThermalEnvelope != null
+                    ? $"\nThermal Duty: {LastWeaponThermalEnvelope.ThermalDutyCyclePct.ToString("0.#", CultureInfo.InvariantCulture)}% ({LastWeaponThermalEnvelope.SustainedRoundsPerMin}/{LastWeaponThermalEnvelope.TheoreticalRoundsPerMin} rds/min, {LastWeaponThermalEnvelope.OverheatLockoutsPerMin} lockouts)  |  Eff: {LastWeaponThermalEnvelope.CompositeEffectiveHitsPerMin.ToString("0.#", CultureInfo.InvariantCulture)} hits/min  |  Peer: {LastWeaponThermalEnvelope.ClosestBenchmarkId} ({LastWeaponThermalEnvelope.ThroughputRatioVsPeerPct.ToString("0.#", CultureInfo.InvariantCulture)}%)  |  Grade {LastWeaponThermalEnvelope.BalanceGrade} ({LastWeaponThermalEnvelope.BalanceScore}%)"
+                    : string.Empty;
                 _telemetryText.text =
                     $"Delivery: {def.Str("delivery", "direct")}  |  Max Range: {bal.MaxRangeM:0.#} m ({wAudit.ArenaDiagonalPct}% arena)  |  RoF: {bal.RoundsPerMinute:0.#} rds/min  |  Heat: {heatMin:0.#}/min\n" +
                     $"Ammo: {def.Str("ammunition", "none")}  |  Cycle: {def.Long("cycle_ms", 6000)} ms ({wAudit.EngagedPulsesPerCycle:0.#} pulses){loadPart}  |  Health: {wAudit.HealthScore}%" +
-                    cmpPart;
+                    cmpPart + thermalPart;
                 _chartTitleText.text = "WEAPON 1-SIGMA DISPERSION & HIT PROBABILITY BY RANGE BAND";
                 double maxDisp = 1.0;
                 for (int i = 0; i < bal.Bands.Count; i++)

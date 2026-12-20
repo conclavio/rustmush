@@ -3507,6 +3507,140 @@ namespace TacSim.Tests
                 Assert.AreEqual(expRing.Str("resilienceGrade", ""), srRing.ResilienceGrade);
                 Assert.IsNull(srRing.RecommendedBypass);
             }
+
+            // Ground Weapon Thermal Duty-Cycle, Multi-Range Effective Hit-Throughput & Auto-Tuner (engine #65)
+            {
+                var wtSec = fx["groundWeaponThermalEnvelopeAndAutoTuner"];
+                var laserPack = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.laser_golden"", ""version"": 1 },
+                    ""entries"": {
+                        ""tacsim.weapon.laser_exp"": {
+                            ""kind"": ""weapon"",
+                            ""def"": {
+                                ""label"": ""Experimental Pulse Laser"",
+                                ""delivery"": ""beam"",
+                                ""cycle_ms"": 5000,
+                                ""burst_rounds"": 1,
+                                ""muzzle_speed_cms"": 0,
+                                ""heat_per_shot"": 20,
+                                ""ammunition"": ""tacsim.ammunition.laser_charge"",
+                                ""bands"": [
+                                    { ""max_range_cm"": 120000, ""dispersion_mrad"": 2 },
+                                    { ""max_range_cm"": 240000, ""dispersion_mrad"": 4 }
+                                ]
+                            }
+                        }
+                    }
+                }");
+                var lBefore = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(laserPack["entries"]["tacsim.weapon.laser_exp"]["def"], 3.5);
+                var expLB = wtSec["laserBefore"];
+                Assert.AreEqual(expLB.Int("theoreticalPullsPerMin", -1), lBefore.TheoreticalPullsPerMin);
+                Assert.AreEqual(expLB.Int("sustainedPullsPerMin", -1), lBefore.SustainedPullsPerMin);
+                Assert.AreEqual(expLB.Int("sustainedRoundsPerMin", -1), lBefore.SustainedRoundsPerMin);
+                Assert.AreEqual(expLB.Double("thermalDutyCyclePct", -1), lBefore.ThermalDutyCyclePct, 0.01);
+                Assert.AreEqual(expLB.Int("overheatLockoutsPerMin", -1), lBefore.OverheatLockoutsPerMin);
+                Assert.AreEqual(expLB.Double("peakHeat", -1), lBefore.PeakHeat, 0.01);
+                Assert.AreEqual(expLB.Str("thermalStatus", ""), lBefore.ThermalStatus);
+                Assert.AreEqual(expLB.Int("optimalRangeM", -1), lBefore.OptimalRangeM);
+                Assert.AreEqual(expLB.Double("compositeEffectiveHitsPerMin", -1), lBefore.CompositeEffectiveHitsPerMin, 0.01);
+                Assert.AreEqual(expLB.Str("closestBenchmarkId", ""), lBefore.ClosestBenchmarkId);
+                Assert.AreEqual(expLB.Double("throughputRatioVsPeerPct", -1), lBefore.ThroughputRatioVsPeerPct, 0.01);
+                Assert.AreEqual(expLB.Int("balanceScore", -1), lBefore.BalanceScore);
+                Assert.AreEqual(expLB.Str("balanceGrade", ""), lBefore.BalanceGrade);
+
+                var lHeatDoc = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(laserPack, "tacsim.weapon.laser_exp", out var lHeatRes, "preserve_cadence");
+                var expLH = wtSec["laserAfterHeatTune"];
+                Assert.IsTrue(lHeatRes.Tuned);
+                Assert.AreEqual(expLH.Int("nextHeatPerShot", -1), lHeatRes.NextHeatPerShot);
+                Assert.AreEqual(expLH.Int("nextCycleMs", -1), lHeatRes.NextCycleMs);
+                var lHeatEnv = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(lHeatDoc["entries"]["tacsim.weapon.laser_exp"]["def"], 3.5);
+                Assert.AreEqual(expLH.Int("sustainedPullsPerMin", -1), lHeatEnv.SustainedPullsPerMin);
+                Assert.AreEqual(expLH.Double("thermalDutyCyclePct", -1), lHeatEnv.ThermalDutyCyclePct, 0.01);
+                Assert.AreEqual(expLH.Int("overheatLockoutsPerMin", -1), lHeatEnv.OverheatLockoutsPerMin);
+                Assert.AreEqual(expLH.Double("peakHeat", -1), lHeatEnv.PeakHeat, 0.01);
+                Assert.AreEqual(expLH.Double("compositeEffectiveHitsPerMin", -1), lHeatEnv.CompositeEffectiveHitsPerMin, 0.01);
+                Assert.AreEqual(expLH.Double("throughputRatioVsPeerPct", -1), lHeatEnv.ThroughputRatioVsPeerPct, 0.01);
+                Assert.AreEqual(expLH.Int("balanceScore", -1), lHeatEnv.BalanceScore);
+                Assert.AreEqual(expLH.Str("balanceGrade", ""), lHeatEnv.BalanceGrade);
+                TacSimWeaponCompareModel.AutoTuneThermalEnvelope(lHeatDoc, "tacsim.weapon.laser_exp", out var lHeatRes2, "preserve_cadence");
+                Assert.IsFalse(lHeatRes2.Tuned);
+
+                var lCycDoc = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(laserPack, "tacsim.weapon.laser_exp", out var lCycRes, "preserve_heat_per_shot");
+                var expLC = wtSec["laserAfterCycleTune"];
+                Assert.IsTrue(lCycRes.Tuned);
+                Assert.AreEqual(expLC.Int("nextHeatPerShot", -1), lCycRes.NextHeatPerShot);
+                Assert.AreEqual(expLC.Int("nextCycleMs", -1), lCycRes.NextCycleMs);
+                var lCycEnv = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(lCycDoc["entries"]["tacsim.weapon.laser_exp"]["def"], 3.5);
+                Assert.AreEqual(expLC.Int("sustainedPullsPerMin", -1), lCycEnv.SustainedPullsPerMin);
+                Assert.AreEqual(expLC.Double("thermalDutyCyclePct", -1), lCycEnv.ThermalDutyCyclePct, 0.01);
+                Assert.AreEqual(expLC.Int("overheatLockoutsPerMin", -1), lCycEnv.OverheatLockoutsPerMin);
+                Assert.AreEqual(expLC.Double("peakHeat", -1), lCycEnv.PeakHeat, 0.01);
+                Assert.AreEqual(expLC.Double("compositeEffectiveHitsPerMin", -1), lCycEnv.CompositeEffectiveHitsPerMin, 0.01);
+                Assert.AreEqual(expLC.Double("throughputRatioVsPeerPct", -1), lCycEnv.ThroughputRatioVsPeerPct, 0.01);
+                Assert.AreEqual(expLC.Int("balanceScore", -1), lCycEnv.BalanceScore);
+                Assert.AreEqual(expLC.Str("balanceGrade", ""), lCycEnv.BalanceGrade);
+
+                var lockPack = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.hot_ac_golden"", ""version"": 1 },
+                    ""entries"": {
+                        ""tacsim.weapon.hot_ac"": {
+                            ""kind"": ""weapon"",
+                            ""def"": {
+                                ""label"": ""Overheated Autocannon"",
+                                ""delivery"": ""direct"",
+                                ""cycle_ms"": 4000,
+                                ""burst_rounds"": 4,
+                                ""muzzle_speed_cms"": 110000,
+                                ""heat_per_shot"": 18,
+                                ""ammunition"": ""tacsim.ammunition.ap_30"",
+                                ""bands"": [
+                                    { ""max_range_cm"": 80000, ""dispersion_mrad"": 5 },
+                                    { ""max_range_cm"": 150000, ""dispersion_mrad"": 10 }
+                                ]
+                            }
+                        }
+                    }
+                }");
+                var kBefore = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(lockPack["entries"]["tacsim.weapon.hot_ac"]["def"], 3.5);
+                var expKB = wtSec["lockoutBefore"];
+                Assert.AreEqual(expKB.Bool("singlePullLockout", false), kBefore.SinglePullLockout);
+                Assert.AreEqual(expKB.Str("thermalStatus", ""), kBefore.ThermalStatus);
+                Assert.AreEqual(expKB.Int("theoreticalPullsPerMin", -1), kBefore.TheoreticalPullsPerMin);
+                Assert.AreEqual(expKB.Int("sustainedPullsPerMin", -1), kBefore.SustainedPullsPerMin);
+                Assert.AreEqual(expKB.Double("thermalDutyCyclePct", -1), kBefore.ThermalDutyCyclePct, 0.01);
+                Assert.AreEqual(expKB.Double("compositeEffectiveHitsPerMin", -1), kBefore.CompositeEffectiveHitsPerMin, 0.01);
+                Assert.AreEqual(expKB.Str("closestBenchmarkId", ""), kBefore.ClosestBenchmarkId);
+                Assert.AreEqual(expKB.Int("balanceScore", -1), kBefore.BalanceScore);
+                Assert.AreEqual(expKB.Str("balanceGrade", ""), kBefore.BalanceGrade);
+
+                var kHeatDoc = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(lockPack, "tacsim.weapon.hot_ac", out var kHeatRes, "preserve_cadence");
+                var expKH = wtSec["lockoutAfterHeatTune"];
+                Assert.AreEqual(expKH.Int("nextHeatPerShot", -1), kHeatRes.NextHeatPerShot);
+                Assert.AreEqual(expKH.Int("nextCycleMs", -1), kHeatRes.NextCycleMs);
+                var kHeatEnv = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(kHeatDoc["entries"]["tacsim.weapon.hot_ac"]["def"], 3.5);
+                Assert.AreEqual(expKH.Int("sustainedRoundsPerMin", -1), kHeatEnv.SustainedRoundsPerMin);
+                Assert.AreEqual(expKH.Double("thermalDutyCyclePct", -1), kHeatEnv.ThermalDutyCyclePct, 0.01);
+                Assert.AreEqual(expKH.Int("overheatLockoutsPerMin", -1), kHeatEnv.OverheatLockoutsPerMin);
+                Assert.AreEqual(expKH.Double("compositeEffectiveHitsPerMin", -1), kHeatEnv.CompositeEffectiveHitsPerMin, 0.01);
+                Assert.AreEqual(expKH.Str("closestBenchmarkId", ""), kHeatEnv.ClosestBenchmarkId);
+                Assert.AreEqual(expKH.Double("throughputRatioVsPeerPct", -1), kHeatEnv.ThroughputRatioVsPeerPct, 0.01);
+                Assert.AreEqual(expKH.Int("balanceScore", -1), kHeatEnv.BalanceScore);
+                Assert.AreEqual(expKH.Str("balanceGrade", ""), kHeatEnv.BalanceGrade);
+
+                var kCycDoc = TacSimWeaponCompareModel.AutoTuneThermalEnvelope(lockPack, "tacsim.weapon.hot_ac", out var kCycRes, "preserve_heat_per_shot");
+                var expKC = wtSec["lockoutAfterCycleTune"];
+                Assert.AreEqual(expKC.Int("nextHeatPerShot", -1), kCycRes.NextHeatPerShot);
+                Assert.AreEqual(expKC.Int("nextCycleMs", -1), kCycRes.NextCycleMs);
+                var kCycEnv = TacSimWeaponCompareModel.AnalyzeThermalEnvelope(kCycDoc["entries"]["tacsim.weapon.hot_ac"]["def"], 3.5);
+                Assert.AreEqual(expKC.Int("sustainedRoundsPerMin", -1), kCycEnv.SustainedRoundsPerMin);
+                Assert.AreEqual(expKC.Double("thermalDutyCyclePct", -1), kCycEnv.ThermalDutyCyclePct, 0.01);
+                Assert.AreEqual(expKC.Int("overheatLockoutsPerMin", -1), kCycEnv.OverheatLockoutsPerMin);
+                Assert.AreEqual(expKC.Double("compositeEffectiveHitsPerMin", -1), kCycEnv.CompositeEffectiveHitsPerMin, 0.01);
+                Assert.AreEqual(expKC.Str("closestBenchmarkId", ""), kCycEnv.ClosestBenchmarkId);
+                Assert.AreEqual(expKC.Double("throughputRatioVsPeerPct", -1), kCycEnv.ThroughputRatioVsPeerPct, 0.01);
+                Assert.AreEqual(expKC.Int("balanceScore", -1), kCycEnv.BalanceScore);
+                Assert.AreEqual(expKC.Str("balanceGrade", ""), kCycEnv.BalanceGrade);
+            }
         }
     }
 }
