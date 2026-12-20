@@ -353,6 +353,8 @@ import {
   buildSiteGroundCacheRulesAdvisor,
   buildScopedSurveyFactsRulesAdvisor,
   buildPilotMindViewParityRulesAdvisor,
+  buildIsidisStockpileArmRulesAdvisor,
+  buildIsidisConcessionFrontsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9352,5 +9354,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(vw.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(vw.checkMindsCommand).toBe("+minds");
     expect(vw.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave UE: computes Isidis propellant stockpile arm rules and Concession front clock rules", () => {
+    // 1. Isidis Propellant Stockpile & Freeport Supply Arm
+    const stk = buildIsidisStockpileArmRulesAdvisor({});
+    expect(stk.status).toBe("isidis_stockpile_arm_rules_ready");
+    expect(stk.stockpileThresholdTonnes).toBe(2905);
+    expect(stk.armHaulTonnes).toBe(30);
+    expect(stk.armHaulFeeCredits).toBe(600);
+    expect(stk.armEscortFeeCredits).toBe(400);
+    expect(stk.armMonthlyCapCredits).toBe(20000);
+    expect(stk.fallbackIcDays).toBe(14);
+    expect(stk.rules).toHaveLength(3);
+    expect(stk.checkMarketCommand).toBe("+market");
+    expect(stk.checkChartCommand).toBe("+chart");
+    expect(stk.checkShipCommand).toBe("+ship");
+
+    // 2. Isidis Concession Review & Hold the Concession Front Clocks
+    const cnc = buildIsidisConcessionFrontsRulesAdvisor({});
+    expect(cnc.status).toBe("isidis_concession_fronts_rules_ready");
+    expect(cnc.concessionSegments).toBe(6);
+    expect(cnc.concessionStartsAt).toBe(2);
+    expect(cnc.icMonthDays).toBe(30);
+    expect(cnc.assemblyTickSeconds).toBe(60);
+    expect(cnc.freeportFlaggedSeizureAdvancesReview).toBe(true);
+    expect(cnc.rules).toHaveLength(3);
+    expect(cnc.checkChartCommand).toBe("+chart");
+    expect(cnc.checkMarketCommand).toBe("+market");
+    expect(cnc.checkCoopCommand).toBe("+coop");
   });
 });

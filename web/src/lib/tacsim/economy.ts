@@ -43492,3 +43492,129 @@ export function buildPilotMindViewParityRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+export interface IsidisStockpileArmRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IsidisStockpileArmRulesPlan {
+  stockpileThresholdTonnes: number;
+  armHaulTonnes: number;
+  armHaulFeeCredits: number;
+  armEscortFeeCredits: number;
+  armMonthlyCapCredits: number;
+  fallbackIcDays: number;
+  rules: IsidisStockpileArmRuleRow[];
+  status: "isidis_stockpile_arm_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkChartCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildIsidisStockpileArmRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IsidisStockpileArmRulesPlan {
+  const rules: IsidisStockpileArmRuleRow[] = [
+    {
+      id: "isidis_propellant_threshold_and_monthly_front_tick",
+      label: "2,905 t Isidis Propellant Threshold & Close-Window Probe",
+      valueText: "STOCKPILE_THRESHOLD_T = 2,905 t propellant · close probe isidis.tank_farm · advances Hold clock monthly",
+      detail: "Occator's tank farm at Isidis tracks propellant against a 2,905 t threshold (starting at 3,000 t with a 2 t/IC-day drain); standing at threshold during an IC month advances Hold the Concession by 1 segment, and the operation close probe answers from the exact close reading.",
+    },
+    {
+      id: "freeport_supply_arm_thirty_tonne_hauls_and_monthly_cap",
+      label: "Freeport Supply Arm — 30 t Hauls (600 cr + 400 cr Escort) & 20,000 cr Monthly Cap",
+      valueText: "30 t haul (600 cr) + escort (400 cr) · 150 t reserve buffer · <=3 open · 20,000 cr/mo treasury cap",
+      detail: "While stock sits below threshold plus 150 t reserve (5 hauls), Occator's Ceres agent posts at most once per IC day (up to 3 open concurrently) for 30 t propellant hauls (600 cr) and escorts (400 cr), funded strictly from Occator's treasury up to 20,000 cr/month with zero minted money.",
+    },
+    {
+      id: "fourteen_ic_day_player_window_and_picket_hauler_fallback",
+      label: "14 IC-Day Player Window Before Hauling-House Fallback Across the Picket",
+      valueText: "FALLBACK_IC_DAYS = 14 · untaken haul flown by real house hull across picket · max 128 posts / 64 unpaid fills",
+      detail: "Every arm haul waits 14 IC days for players before the port hauling house carries it in a real interceptable hull across the Kirkwood picket, while the durable tacsim:freeport_arm ledger prevents double posting across restarts (128 posts, 64 unpaid fills cap).",
+    },
+  ];
+  return {
+    stockpileThresholdTonnes: 2905,
+    armHaulTonnes: 30,
+    armHaulFeeCredits: 600,
+    armEscortFeeCredits: 400,
+    armMonthlyCapCredits: 20000,
+    fallbackIcDays: 14,
+    rules,
+    status: "isidis_stockpile_arm_rules_ready",
+    statusLabel: "2,905 t Threshold · 30 t Hauls (600/400 cr) · 20k cr/mo Cap · 14 IC-Day Fallback",
+    advisoryNote:
+      "Isidis's tank farm defends a 2,905 t propellant threshold (close probe isidis.tank_farm): Occator's Ceres agent posts 30 t hauls (600 cr) and escorts (400 cr) up to 3 open and 20,000 cr/month from real treasury funds, waiting 14 IC days before hauling-house hulls run the picket.",
+    checkMarketCommand: "+market",
+    checkChartCommand: "+chart",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface IsidisConcessionFrontsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IsidisConcessionFrontsRulesPlan {
+  concessionSegments: number;
+  concessionStartsAt: number;
+  icMonthDays: number;
+  assemblyTickSeconds: number;
+  freeportFlaggedSeizureAdvancesReview: boolean;
+  rules: IsidisConcessionFrontsRuleRow[];
+  status: "isidis_concession_fronts_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildIsidisConcessionFrontsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IsidisConcessionFrontsRulesPlan {
+  const rules: IsidisConcessionFrontsRuleRow[] = [
+    {
+      id: "dual_six_segment_isidis_clocks_seeded_at_two",
+      label: "Dual 6-Segment Isidis Clocks Seeded at 2/6 (Concession Review & Hold the Concession)",
+      valueText: "6 segments each · seeded at 2/6 · Review fill = Republic administration · Hold fill = defenses + Concord",
+      detail: "A fresh world seeds both 6-segment clocks at 2/6: filling The Concession Review triggers the Republic's move to assume Isidis administration, while filling Hold the Concession readies Freeport defenses and involves the Concord.",
+    },
+    {
+      id: "idempotent_monthly_assembly_vote_tick_anchored_at_seed",
+      label: "Idempotent 30 IC-Day Assembly Vote Tick Anchored to Seed Timestamp",
+      valueText: "60 s coarse tick · 1 vote per whole 30 IC-day month from seed · assembly.vote/<n> immune to restarts",
+      detail: "The 60-second tacsim.assembly tick advances The Concession Review by 1 segment for each whole 30 IC-day month elapsed since the seed vote (assembly.vote/0@<seeded_ic>) using deduplicated cause IDs so restarts, pauses, and downtime never double-count.",
+    },
+    {
+      id: "freeport_flagged_org_hull_seizure_vs_unflagged_personal_hull",
+      label: "Freeport-Flagged Hull Seizure at Kirkwood Advances Review — Personal Hulls Fly No Flag",
+      valueText: "Org-titled Freeport hull (e.g. Co-op Dray) seized -> +1 Review segment · personal/untitled = unflagged",
+      detail: "A hull's flag comes solely from its title-holding organization's polity (so a chartered Co-op Dray flies the Freeport flag and its seizure at Kirkwood advances the Review 1 segment, whereas a personally titled or untitled hull flies no flag).",
+    },
+  ];
+  return {
+    concessionSegments: 6,
+    concessionStartsAt: 2,
+    icMonthDays: 30,
+    assemblyTickSeconds: 60,
+    freeportFlaggedSeizureAdvancesReview: true,
+    rules,
+    status: "isidis_concession_fronts_rules_ready",
+    statusLabel: "6 Segments (Start 2/6) · 30 IC-Day Assembly Vote (60 s Tick) · Flagged Seizure +1",
+    advisoryNote:
+      "The Concession Review and Hold the Concession both span 6 segments starting at 2/6: an idempotent 60-second tick posts one Assembly vote per whole 30 IC-day month from seed, and seizing a Freeport-flagged org hull (such as a Co-op Dray) at Kirkwood advances the Review by 1 segment.",
+    checkChartCommand: "+chart",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}

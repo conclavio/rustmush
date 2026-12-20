@@ -1977,6 +1977,15 @@ namespace TacSim.UI
         private Button _vwPrtTvBtn;
         public ScopedSurveyFactsRulesPlan LatestScopedSurveyFactsRules { get; private set; }
         public PilotMindViewParityRulesPlan LatestPilotMindViewParityRules { get; private set; }
+        // Wave UE (PR 166): Isidis Propellant Stockpile Arm + Isidis Concession Front Clocks
+        private Button _stkArmMarketBtn;
+        private Button _stkArmChartBtn;
+        private Button _stkArmShipBtn;
+        private Button _cncFrtChartBtn;
+        private Button _cncFrtMarketBtn;
+        private Button _cncFrtCoopBtn;
+        public IsidisStockpileArmRulesPlan LatestIsidisStockpileArmRules { get; private set; }
+        public IsidisConcessionFrontsRulesPlan LatestIsidisConcessionFrontsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4039,6 +4048,12 @@ namespace TacSim.UI
                 "vw_prt_plans" => _vwPrtPlansBtn,
                 "vw_prt_minds" => _vwPrtMindsBtn,
                 "vw_prt_tv" => _vwPrtTvBtn,
+                "stk_arm_market" => _stkArmMarketBtn,
+                "stk_arm_chart" => _stkArmChartBtn,
+                "stk_arm_ship" => _stkArmShipBtn,
+                "cnc_frt_chart" => _cncFrtChartBtn,
+                "cnc_frt_market" => _cncFrtMarketBtn,
+                "cnc_frt_coop" => _cncFrtCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6534,6 +6549,14 @@ namespace TacSim.UI
             _vwPrtPlansBtn = null;
             _vwPrtMindsBtn = null;
             _vwPrtTvBtn = null;
+            LatestIsidisStockpileArmRules = null;
+            LatestIsidisConcessionFrontsRules = null;
+            _stkArmMarketBtn = null;
+            _stkArmChartBtn = null;
+            _stkArmShipBtn = null;
+            _cncFrtChartBtn = null;
+            _cncFrtMarketBtn = null;
+            _cncFrtCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12556,6 +12579,14 @@ namespace TacSim.UI
             _vwPrtPlansBtn = null;
             _vwPrtMindsBtn = null;
             _vwPrtTvBtn = null;
+            LatestIsidisStockpileArmRules = null;
+            LatestIsidisConcessionFrontsRules = null;
+            _stkArmMarketBtn = null;
+            _stkArmChartBtn = null;
+            _stkArmShipBtn = null;
+            _cncFrtChartBtn = null;
+            _cncFrtMarketBtn = null;
+            _cncFrtCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19319,6 +19350,36 @@ namespace TacSim.UI
                 SetRect(_vwPrtMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _vwPrtTvBtn = CreateButton(vwcUd.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(vwTvCmdUd));
                 SetRect(_vwPrtTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestIsidisStockpileArmRules = TacSimEconomyParsers.BuildIsidisStockpileArmRulesAdvisor(tradeForIndustry);
+                var stkUe = LatestIsidisStockpileArmRules;
+                var stkcUe = CreateCardRow(_industryOrderCardsRoot, "IsidisStockpileArmCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var stklUe = CreateText(stkcUe.transform, $"[ISIDIS STOCKPILE: {stkUe.StatusLabel}] {stkUe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(stklUe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string stkMarketCmdUe = stkUe.CheckMarketCommand;
+                string stkChartCmdUe = stkUe.CheckChartCommand;
+                string stkShipCmdUe = stkUe.CheckShipCommand;
+                _stkArmMarketBtn = CreateButton(stkcUe.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(stkMarketCmdUe));
+                SetRect(_stkArmMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _stkArmChartBtn = CreateButton(stkcUe.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stkChartCmdUe));
+                SetRect(_stkArmChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _stkArmShipBtn = CreateButton(stkcUe.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stkShipCmdUe));
+                SetRect(_stkArmShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestIsidisConcessionFrontsRules = TacSimEconomyParsers.BuildIsidisConcessionFrontsRulesAdvisor(tradeForIndustry);
+                var cncUe = LatestIsidisConcessionFrontsRules;
+                var cnccUe = CreateCardRow(_industryOrderCardsRoot, "IsidisConcessionFrontsCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var cnclUe = CreateText(cnccUe.transform, $"[CONCESSION CLOCK: {cncUe.StatusLabel}] {cncUe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cnclUe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cncChartCmdUe = cncUe.CheckChartCommand;
+                string cncMarketCmdUe = cncUe.CheckMarketCommand;
+                string cncCoopCmdUe = cncUe.CheckCoopCommand;
+                _cncFrtChartBtn = CreateButton(cnccUe.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cncChartCmdUe));
+                SetRect(_cncFrtChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _cncFrtMarketBtn = CreateButton(cnccUe.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cncMarketCmdUe));
+                SetRect(_cncFrtMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _cncFrtCoopBtn = CreateButton(cnccUe.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cncCoopCmdUe));
+                SetRect(_cncFrtCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
