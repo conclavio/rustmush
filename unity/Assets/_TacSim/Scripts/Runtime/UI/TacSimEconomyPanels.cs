@@ -2400,6 +2400,15 @@ namespace TacSim.UI
         private Button _sitMapSurveyBtn;
         public BodyGroundChartFeedRulesPlan LatestBodyGroundChartFeedRules { get; private set; }
         public SiteMapObserverFeedRulesPlan LatestSiteMapObserverFeedRules { get; private set; }
+        // Wave VZ (PR 213 — V-Series Complete): Refit Bay Part Catalog + House Procurement Ledger Index
+        private Button _bayCatBayBtn;
+        private Button _bayCatQuoteBtn;
+        private Button _bayCatMarketBtn;
+        private Button _prcLdgMindsBtn;
+        private Button _prcLdgMarketBtn;
+        private Button _prcLdgCreditBtn;
+        public RefitBayPartCatalogRulesPlan LatestRefitBayPartCatalogRules { get; private set; }
+        public ProcurementLedgerIndexRulesPlan LatestProcurementLedgerIndexRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4744,6 +4753,12 @@ namespace TacSim.UI
                 "sit_map_tv" => _sitMapTvBtn,
                 "sit_map_chart" => _sitMapChartBtn,
                 "sit_map_survey" => _sitMapSurveyBtn,
+                "bay_cat_bay" => _bayCatBayBtn,
+                "bay_cat_quote" => _bayCatQuoteBtn,
+                "bay_cat_market" => _bayCatMarketBtn,
+                "prc_ldg_minds" => _prcLdgMindsBtn,
+                "prc_ldg_market" => _prcLdgMarketBtn,
+                "prc_ldg_credit" => _prcLdgCreditBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7615,6 +7630,14 @@ namespace TacSim.UI
             _sitMapTvBtn = null;
             _sitMapChartBtn = null;
             _sitMapSurveyBtn = null;
+            LatestRefitBayPartCatalogRules = null;
+            LatestProcurementLedgerIndexRules = null;
+            _bayCatBayBtn = null;
+            _bayCatQuoteBtn = null;
+            _bayCatMarketBtn = null;
+            _prcLdgMindsBtn = null;
+            _prcLdgMarketBtn = null;
+            _prcLdgCreditBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14013,6 +14036,14 @@ namespace TacSim.UI
             _sitMapTvBtn = null;
             _sitMapChartBtn = null;
             _sitMapSurveyBtn = null;
+            LatestRefitBayPartCatalogRules = null;
+            LatestProcurementLedgerIndexRules = null;
+            _bayCatBayBtn = null;
+            _bayCatQuoteBtn = null;
+            _bayCatMarketBtn = null;
+            _prcLdgMindsBtn = null;
+            _prcLdgMarketBtn = null;
+            _prcLdgCreditBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22231,6 +22262,37 @@ namespace TacSim.UI
                 SetRect(_sitMapChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _sitMapSurveyBtn = CreateButton(sitcVy.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sitSurveyCmdVy));
                 SetRect(_sitMapSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VZ (PR 213 — V-Series Complete): Refit Bay Part Catalog + House Procurement Ledger Index
+                LatestRefitBayPartCatalogRules = TacSimEconomyParsers.BuildRefitBayPartCatalogRulesAdvisor(tradeForIndustry);
+                var bayVz = LatestRefitBayPartCatalogRules;
+                var baycVz = CreateCardRow(_industryOrderCardsRoot, "RefitBayPartCatalogCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var baylVz = CreateText(baycVz.transform, $"[BAY CATALOG: {bayVz.StatusLabel}] {bayVz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(baylVz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string bayBayCmdVz = bayVz.CheckBayCommand;
+                string bayQuoteCmdVz = bayVz.CheckBayQuoteCommand;
+                string bayMarketCmdVz = bayVz.CheckMarketCommand;
+                _bayCatBayBtn = CreateButton(baycVz.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(bayBayCmdVz));
+                SetRect(_bayCatBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _bayCatQuoteBtn = CreateButton(baycVz.transform, "QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bayQuoteCmdVz));
+                SetRect(_bayCatQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _bayCatMarketBtn = CreateButton(baycVz.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bayMarketCmdVz));
+                SetRect(_bayCatMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestProcurementLedgerIndexRules = TacSimEconomyParsers.BuildProcurementLedgerIndexRulesAdvisor(tradeForIndustry);
+                var prcVz = LatestProcurementLedgerIndexRules;
+                var prccVz = CreateCardRow(_industryOrderCardsRoot, "ProcurementLedgerIndexCard", new Color(0.24f, 0.22f, 0.28f, 0.96f), 40f);
+                var prclVz = CreateText(prccVz.transform, $"[PROCUREMENT: {prcVz.StatusLabel}] {prcVz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(prclVz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string prcMindsCmdVz = prcVz.CheckMindsCommand;
+                string prcMarketCmdVz = prcVz.CheckMarketCommand;
+                string prcCreditCmdVz = prcVz.CheckCreditCommand;
+                _prcLdgMindsBtn = CreateButton(prccVz.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(prcMindsCmdVz));
+                SetRect(_prcLdgMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prcLdgMarketBtn = CreateButton(prccVz.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prcMarketCmdVz));
+                SetRect(_prcLdgMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prcLdgCreditBtn = CreateButton(prccVz.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prcCreditCmdVz));
+                SetRect(_prcLdgCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
