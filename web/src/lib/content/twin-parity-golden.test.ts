@@ -69,6 +69,7 @@ import {
   healCorridorNetworkServices,
 } from "./corridor-network-audit";
 import {
+  buildFleetTradeAssignmentMatrix,
   planCorridorTradeLoops,
   seedBackhaulReturnLeg,
   simulateCorridorVoyages,
@@ -10776,6 +10777,20 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const clcSec = FIXTURE.catalogLookCoveragePlanner;
       expect(auditCatalogLookCoverage(clcSec.healthyCatalog)).toEqual(clcSec.expectedHealthy);
       expect(auditCatalogLookCoverage(clcSec.gappedCatalog)).toEqual(clcSec.expectedGapped);
+    }
+
+    // Multi-Hull Fleet Trade-Route Convoy Assignment & Profitability Matrix (engine #131)
+    {
+      const fcmSec = FIXTURE.fleetTradeAssignmentMatrix;
+      expect(buildFleetTradeAssignmentMatrix(fcmSec.diverseDoc, fcmSec.goods)).toEqual(
+        fcmSec.expectedDiverse,
+      );
+      expect(
+        buildFleetTradeAssignmentMatrix(fcmSec.narrowDoc, fcmSec.goods, {
+          holdFillPct: 80,
+          fuelCostMultiplier: 1.25,
+        }),
+      ).toEqual(fcmSec.expectedNarrow);
     }
   });
 });

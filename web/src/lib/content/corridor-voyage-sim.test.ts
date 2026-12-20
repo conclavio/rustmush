@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
-import { simulateCorridorVoyages } from "./corridor-voyage-sim";
+import {
+  buildFleetTradeAssignmentMatrix,
+  simulateCorridorVoyages,
+} from "./corridor-voyage-sim";
 
 function makeCorridorDoc(): JsonValue {
   return {
@@ -172,5 +175,46 @@ describe("corridor-voyage-sim", () => {
     const mbRep = simulateCorridorVoyages(multiBidDoc, [], "dray");
     expect(mbRep.legs[0]?.sellBidIntake).toBe(130);
     expect(mbRep.legs[0]?.thinMarket).toBe(false);
+  });
+
+  it("evaluates all 3 freighter hulls simultaneously into a Multi-Hull Convoy Assignment Matrix (PR 249)", () => {
+    const goods = [
+      { id: "iron_ore", label: "Iron Ore", stowage: "stow.ore", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
+      { id: "luxury_chips", label: "Luxury Chips", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
+      { id: "grain_bulk", label: "Grain Bulk", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
+    ];
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.lane.convoy_test", version: 1 },
+      entries: {
+        ceres_port: {
+          kind: "port",
+          def: {
+            venue: "Ceres",
+            location: "ceres",
+            vendors: [{ asks: [{ good: "iron_ore", price_major: 100 }, { good: "luxury_chips", price_major: 400 }, { good: "grain_bulk", price_major: 50 }], bids: [] }],
+          },
+        },
+        mars_port: {
+          kind: "port",
+          def: {
+            venue: "Mars",
+            location: "mars",
+            vendors: [{ asks: [], bids: [{ good: "iron_ore", price_major: 240, intake: 200 }, { good: "luxury_chips", price_major: 720, intake: 200 }, { good: "grain_bulk", price_major: 95, intake: 200 }] }],
+          },
+        },
+        "route.cm": { kind: "route", def: { from: "ceres", to: "mars", duration_days: 4, hazard: 2 } },
+      },
+    };
+    const mat = buildFleetTradeAssignmentMatrix(doc, goods);
+    expect(mat.activeHullCount).toBe(3);
+    expect(mat.grade).toBe("A");
+    expect(mat.hullDiversityScore).toBe(100);
+    expect(mat.obsoleteHullIds).toEqual([]);
+    expect(mat.assignments.map((a) => `${a.goodId}:${a.recommendedHullId}`)).toEqual([
+      "luxury_chips:corvette",
+      "iron_ore:dray_p",
+      "grain_bulk:dray",
+    ]);
+    expect(mat.markdownMatrix).toContain("### Multi-Hull Fleet Convoy Profitability Matrix");
   });
 });

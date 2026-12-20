@@ -4,6 +4,7 @@
   import type { JsonValue } from "../lib/proto";
   import type { GoodCatalogEntry } from "../lib/content/store";
   import {
+    buildFleetTradeAssignmentMatrix,
     FREIGHTER_HULL_PRESETS,
     planCorridorTradeLoops,
     seedBackhaulReturnLeg,
@@ -65,6 +66,12 @@
     }),
   );
   const loopReport = $derived(planCorridorTradeLoops(report));
+  const fleetMatrix = $derived(
+    buildFleetTradeAssignmentMatrix(documentJson, goods, {
+      holdFillPct,
+      fuelCostMultiplier,
+    }),
+  );
 
   function handleSeedTopBackhaul(): void {
     if (!documentJson || !onApplyDoc || loopReport.deadheadRoutes.length === 0) return;
@@ -234,6 +241,34 @@
           ({loopReport.bestLoop.loopNetPerDayCr.toLocaleString()} cr/d · risk-adj {loopReport.bestLoop.riskAdjustedPerDayCr.toLocaleString()} cr/d)
         </div>
       {/if}
+    </div>
+
+    <div class="loop-strip" data-testid="fleet-convoy-matrix">
+      <div class="voyage-controls">
+        <strong>Fleet Convoy Mix</strong>
+        <span
+          class="chip"
+          class:ok={fleetMatrix.hullDiversityScore >= 75}
+          class:warn={fleetMatrix.hullDiversityScore < 75}
+        >
+          Grade {fleetMatrix.grade} ({fleetMatrix.hullDiversityScore}%)
+        </span>
+        <span class="chip">
+          Combined: <strong>{fleetMatrix.combinedConvoyDailyNetCr.toLocaleString()} cr/d</strong>
+        </span>
+        {#each fleetMatrix.hullRows as hr (hr.hullId)}
+          <button
+            type="button"
+            class="chip"
+            class:ok={!hr.obsolete && selectedHullId === hr.hullId}
+            class:warn={hr.obsolete}
+            data-testid={`fleet-hull-chip-${hr.hullId}`}
+            onclick={() => (selectedHullId = hr.hullId)}
+          >
+            {hr.hullId}: {hr.wonLegCount} won ({hr.bestLegRiskAdjPerDayCr.toLocaleString()} cr/d)
+          </button>
+        {/each}
+      </div>
     </div>
 
     <div class="voyage-table-wrap">

@@ -3,6 +3,7 @@
 // (parity with web corridor-voyage-sim.ts, Content Studio PR 36).
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -747,5 +748,257 @@ namespace TacSim.UI
                 stockQty: 120,
                 bidIntake: 100);
         }
+
+        private static readonly string[] CanonicalHullIds = { "dray", "dray_p", "corvette" };
+
+        private sealed class HullLegCandidate
+        {
+            public string HullId = string.Empty;
+            public string GoodId = string.Empty;
+            public string GoodLabel = string.Empty;
+            public string BuyPortId = string.Empty;
+            public string SellPortId = string.Empty;
+            public int RiskAdjPerDayCr;
+            public int NetPerDayCr;
+        }
+
+        public static StudioFleetTradeAssignmentMatrix BuildFleetTradeAssignmentMatrix(
+            JsonNode corridorDoc,
+            IReadOnlyList<StudioGoodEntry> goods = null,
+            int holdFillPct = 100,
+            double fuelCostMultiplier = 1.0)
+        {
+            var sims = new List<(string hullId, StudioCorridorVoyageReport sim, StudioCorridorTradeLoopReport loops)>();
+            for (int i = 0; i < CanonicalHullIds.Length; i++)
+            {
+                string hid = CanonicalHullIds[i];
+                var sim = Simulate(corridorDoc, goods, hid, holdFillPct, fuelCostMultiplier);
+                var loops = PlanTradeLoops(sim);
+                sims.Add((hid, sim, loops));
+            }
+
+            var rep = new StudioFleetTradeAssignmentMatrix
+            {
+                HoldFillPct = sims.Count > 0 ? sims[0].sim.HoldFillPct : 100,
+                FuelCostMultiplier = sims.Count > 0 ? sims[0].sim.FuelCostMultiplier : 1.0,
+            };
+
+            var legsByKey = new Dictionary<string, List<HullLegCandidate>>(StringComparer.Ordinal);
+            for (int i = 0; i < sims.Count; i++)
+            {
+                string hid = sims[i].hullId;
+                var legs = sims[i].sim.Legs;
+                for (int j = 0; j < legs.Count; j++)
+                {
+                    var leg = legs[j];
+                    if (leg.IsSamePortLoop || leg.UnreachableRoute || leg.StowageIncompatible || leg.NetProfitCr <= 0)
+                        continue;
+                    string key = leg.BuyPortId + "|" + leg.SellPortId + "|" + leg.GoodId;
+                    if (!legsByKey.TryGetValue(key, out var list))
+                    {
+                        list = new List<HullLegCandidate>();
+                        legsByKey[key] = list;
+                    }
+                    list.Add(new HullLegCandidate
+                    {
+                        HullId = hid,
+                        GoodId = leg.GoodId,
+                        GoodLabel = leg.GoodLabel,
+                        BuyPortId = leg.BuyPortId,
+                        SellPortId = leg.SellPortId,
+                        RiskAdjPerDayCr = leg.RiskAdjustedPerDayCr,
+                        NetPerDayCr = leg.NetProfitPerDayCr,
+                    });
+                }
+            }
+
+            var wonCountByHull = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < CanonicalHullIds.Length; i++) wonCountByHull[CanonicalHullIds[i]] = 0;
+
+            foreach (var list in legsByKey.Values)
+            {
+                list.Sort((a, b) =>
+                {
+                    int cmp = b.RiskAdjPerDayCr.CompareTo(a.RiskAdjPerDayCr);
+                    if (cmp != 0) return cmp;
+                    cmp = b.NetPerDayCr.CompareTo(a.NetPerDayCr);
+                    if (cmp != 0) return cmp;
+                    return string.CompareOrdinal(a.HullId, b.HullId);
+                });
+                var winner = list[0];
+                var runnerUp = list.Count > 1 ? list[1] : null;
+                wonCountByHull[winner.HullId] = wonCountByHull[winner.HullId] + 1;
+                int advPct = runnerUp != null
+                    ? (int)Math.Round(((winner.RiskAdjPerDayCr - runnerUp.RiskAdjPerDayCr) / (double)Math.Max(1, runnerUp.RiskAdjPerDayCr)) * 100.0, MidpointRounding.AwayFromZero)
+                    : 100;
+                rep.Assignments.Add(new StudioFleetLegHullAssignment
+                {
+                    GoodId = winner.GoodId,
+                    GoodLabel = winner.GoodLabel,
+                    BuyPortId = winner.BuyPortId,
+                    SellPortId = winner.SellPortId,
+                    RecommendedHullId = winner.HullId,
+                    BestRiskAdjPerDayCr = winner.RiskAdjPerDayCr,
+                    BestNetPerDayCr = winner.NetPerDayCr,
+                    RunnerUpHullId = runnerUp != null ? runnerUp.HullId : string.Empty,
+                    AdvantagePct = advPct,
+                });
+            }
+
+            rep.Assignments.Sort((a, b) =>
+            {
+                int cmp = b.BestRiskAdjPerDayCr.CompareTo(a.BestRiskAdjPerDayCr);
+                if (cmp != 0) return cmp;
+                cmp = b.BestNetPerDayCr.CompareTo(a.BestNetPerDayCr);
+                if (cmp != 0) return cmp;
+                cmp = string.CompareOrdinal(a.GoodId, b.GoodId);
+                if (cmp != 0) return cmp;
+                cmp = string.CompareOrdinal(a.BuyPortId, b.BuyPortId);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.SellPortId, b.SellPortId);
+            });
+
+            rep.TotalAssignedLegs = rep.Assignments.Count;
+
+            for (int i = 0; i < sims.Count; i++)
+            {
+                var item = sims[i];
+                var validLegs = new List<StudioVoyageLegSummary>();
+                for (int j = 0; j < item.sim.Legs.Count; j++)
+                {
+                    var l = item.sim.Legs[j];
+                    if (!l.IsSamePortLoop && !l.UnreachableRoute && !l.StowageIncompatible && l.NetProfitCr > 0)
+                        validLegs.Add(l);
+                }
+                validLegs.Sort((a, b) =>
+                {
+                    int cmp = b.RiskAdjustedPerDayCr.CompareTo(a.RiskAdjustedPerDayCr);
+                    if (cmp != 0) return cmp;
+                    cmp = b.NetProfitPerDayCr.CompareTo(a.NetProfitPerDayCr);
+                    if (cmp != 0) return cmp;
+                    cmp = string.CompareOrdinal(a.GoodId, b.GoodId);
+                    if (cmp != 0) return cmp;
+                    cmp = string.CompareOrdinal(a.BuyPortId, b.BuyPortId);
+                    if (cmp != 0) return cmp;
+                    return string.CompareOrdinal(a.SellPortId, b.SellPortId);
+                });
+                var best = validLegs.Count > 0 ? validLegs[0] : null;
+                int won = wonCountByHull[item.hullId];
+                bool obsolete = rep.TotalAssignedLegs > 0 && won == 0;
+                if (won > 0) rep.ActiveHullCount++;
+                if (obsolete) rep.ObsoleteHullIds.Add(item.hullId);
+                if (best != null) rep.CombinedConvoyDailyNetCr += best.RiskAdjustedPerDayCr;
+
+                rep.HullRows.Add(new StudioFleetHullTradeRow
+                {
+                    HullId = item.hullId,
+                    HullLabel = item.sim.HullLabel,
+                    ProfitableLegCount = item.sim.ProfitableLegCount,
+                    IncompatibleLegCount = item.sim.IncompatibleLegCount,
+                    MedianNetPerDayCr = item.sim.MedianNetPerDayCr,
+                    BestLegGoodId = best != null ? best.GoodId : string.Empty,
+                    BestLegBuyPortId = best != null ? best.BuyPortId : string.Empty,
+                    BestLegSellPortId = best != null ? best.SellPortId : string.Empty,
+                    BestLegNetPerDayCr = best != null ? best.NetProfitPerDayCr : 0,
+                    BestLegRiskAdjPerDayCr = best != null ? best.RiskAdjustedPerDayCr : 0,
+                    BestLoopNetPerDayCr = item.loops.BestLoop != null ? item.loops.BestLoop.LoopNetPerDayCr : 0,
+                    WonLegCount = won,
+                    Obsolete = obsolete,
+                });
+            }
+
+            rep.ObsoleteHullIds.Sort(StringComparer.Ordinal);
+
+            var ranked = new List<StudioFleetHullTradeRow>(rep.HullRows);
+            ranked.Sort((a, b) =>
+            {
+                int cmp = b.WonLegCount.CompareTo(a.WonLegCount);
+                if (cmp != 0) return cmp;
+                cmp = b.BestLegRiskAdjPerDayCr.CompareTo(a.BestLegRiskAdjPerDayCr);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.HullId, b.HullId);
+            });
+            var topHull = ranked.Count > 0 ? ranked[0] : null;
+            rep.DominantHullId = rep.TotalAssignedLegs > 0 && topHull != null ? topHull.HullId : string.Empty;
+            rep.DominantHullSharePct = rep.TotalAssignedLegs > 0 && topHull != null
+                ? (int)Math.Round(topHull.WonLegCount * 100.0 / rep.TotalAssignedLegs, MidpointRounding.AwayFromZero)
+                : 0;
+
+            int rawDiv = rep.TotalAssignedLegs == 0
+                ? 0
+                : (int)Math.Round((rep.ActiveHullCount / (double)CanonicalHullIds.Length) * 70.0, MidpointRounding.AwayFromZero) +
+                  (rep.DominantHullSharePct <= 60 ? 30 : (rep.DominantHullSharePct <= 80 ? 15 : 0));
+            rep.HullDiversityScore = Math.Max(0, Math.Min(100, rawDiv));
+            rep.Grade = rep.HullDiversityScore >= 90 ? "A"
+                : (rep.HullDiversityScore >= 75 ? "B"
+                : (rep.HullDiversityScore >= 60 ? "C"
+                : (rep.HullDiversityScore >= 40 ? "D" : "F")));
+
+            rep.Summary = rep.TotalAssignedLegs == 0
+                ? "Fleet Convoy Matrix: Grade F (0%) · No profitable trade legs."
+                : $"Fleet Hull Mix Grade {rep.Grade} ({rep.HullDiversityScore}%) · {rep.ActiveHullCount}/{CanonicalHullIds.Length} active hulls · {rep.TotalAssignedLegs} leg(s) · Combined {rep.CombinedConvoyDailyNetCr} cr/d · Top: {rep.DominantHullId} ({rep.DominantHullSharePct}%)";
+
+            var sb = new StringBuilder();
+            sb.Append($"### Multi-Hull Fleet Convoy Profitability Matrix (Grade {rep.Grade} · {rep.HullDiversityScore}%)\n");
+            sb.Append($"- **Active Hulls**: {rep.ActiveHullCount}/{CanonicalHullIds.Length} · **Assigned Legs**: {rep.TotalAssignedLegs} · **Combined Convoy**: {rep.CombinedConvoyDailyNetCr} cr/d\n");
+            sb.Append($"- **Dominant Hull**: {(string.IsNullOrEmpty(rep.DominantHullId) ? "none" : rep.DominantHullId)} ({rep.DominantHullSharePct}%) · **Obsolete**: {(rep.ObsoleteHullIds.Count > 0 ? string.Join(", ", rep.ObsoleteHullIds) : "none")}\n\n");
+            sb.Append("| Hull | Won Legs | Profitable | Median cr/d | Best Risk-Adj cr/d | Best Loop cr/d | Status |\n");
+            sb.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |");
+            for (int i = 0; i < rep.HullRows.Count; i++)
+            {
+                var h = rep.HullRows[i];
+                sb.Append($"\n| `{h.HullId}` | {h.WonLegCount} | {h.ProfitableLegCount} | {h.MedianNetPerDayCr} | {h.BestLegRiskAdjPerDayCr} | {h.BestLoopNetPerDayCr} | {(h.Obsolete ? "obsolete" : "active")} |");
+            }
+            rep.MarkdownMatrix = sb.ToString();
+            return rep;
+        }
+    }
+
+    public sealed class StudioFleetHullTradeRow
+    {
+        public string HullId = string.Empty;
+        public string HullLabel = string.Empty;
+        public int ProfitableLegCount;
+        public int IncompatibleLegCount;
+        public int MedianNetPerDayCr;
+        public string BestLegGoodId = string.Empty;
+        public string BestLegBuyPortId = string.Empty;
+        public string BestLegSellPortId = string.Empty;
+        public int BestLegNetPerDayCr;
+        public int BestLegRiskAdjPerDayCr;
+        public int BestLoopNetPerDayCr;
+        public int WonLegCount;
+        public bool Obsolete;
+    }
+
+    public sealed class StudioFleetLegHullAssignment
+    {
+        public string GoodId = string.Empty;
+        public string GoodLabel = string.Empty;
+        public string BuyPortId = string.Empty;
+        public string SellPortId = string.Empty;
+        public string RecommendedHullId = string.Empty;
+        public int BestRiskAdjPerDayCr;
+        public int BestNetPerDayCr;
+        public string RunnerUpHullId = string.Empty;
+        public int AdvantagePct;
+    }
+
+    public sealed class StudioFleetTradeAssignmentMatrix
+    {
+        public int HoldFillPct = 100;
+        public double FuelCostMultiplier = 1.0;
+        public int TotalAssignedLegs;
+        public int ActiveHullCount;
+        public readonly List<string> ObsoleteHullIds = new List<string>();
+        public string DominantHullId = string.Empty;
+        public int DominantHullSharePct;
+        public int CombinedConvoyDailyNetCr;
+        public int HullDiversityScore;
+        public string Grade = "F";
+        public readonly List<StudioFleetHullTradeRow> HullRows = new List<StudioFleetHullTradeRow>();
+        public readonly List<StudioFleetLegHullAssignment> Assignments = new List<StudioFleetLegHullAssignment>();
+        public string Summary = string.Empty;
+        public string MarkdownMatrix = string.Empty;
     }
 }

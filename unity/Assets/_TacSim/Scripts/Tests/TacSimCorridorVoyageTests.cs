@@ -161,5 +161,36 @@ namespace TacSim.Tests
             Assert.AreEqual(130, mbRep.Legs[0].SellBidIntake);
             Assert.IsFalse(mbRep.Legs[0].ThinMarket);
         }
+
+        [Test]
+        public void FleetTradeAssignmentMatrix_AssignsEachHullNicheAndComputesConvoyThroughput()
+        {
+            var gOre = new StudioGoodEntry { Id = "iron_ore", Label = "Iron Ore", Stowage = "stow.ore" };
+            gOre.Measures["si.mass_kg"] = 1000; gOre.Measures["si.volume_l"] = 1000;
+            var gLux = new StudioGoodEntry { Id = "luxury_chips", Label = "Luxury Chips", Stowage = "stow.bulk" };
+            gLux.Measures["si.mass_kg"] = 1000; gLux.Measures["si.volume_l"] = 1000;
+            var gGrn = new StudioGoodEntry { Id = "grain_bulk", Label = "Grain Bulk", Stowage = "stow.bulk" };
+            gGrn.Measures["si.mass_kg"] = 1000; gGrn.Measures["si.volume_l"] = 1000;
+            var goods = new[] { gOre, gLux, gGrn };
+
+            var doc = JsonNode.Parse(@"{
+              ""manifest"": { ""id"": ""tacsim.lane.convoy_test"", ""version"": 1 },
+              ""entries"": {
+                ""ceres_port"": { ""kind"": ""port"", ""def"": { ""venue"": ""Ceres"", ""location"": ""ceres"", ""vendors"": [{ ""asks"": [{ ""good"": ""iron_ore"", ""price_major"": 100 }, { ""good"": ""luxury_chips"", ""price_major"": 400 }, { ""good"": ""grain_bulk"", ""price_major"": 50 }], ""bids"": [] }] } },
+                ""mars_port"": { ""kind"": ""port"", ""def"": { ""venue"": ""Mars"", ""location"": ""mars"", ""vendors"": [{ ""asks"": [], ""bids"": [{ ""good"": ""iron_ore"", ""price_major"": 240, ""intake"": 200 }, { ""good"": ""luxury_chips"", ""price_major"": 720, ""intake"": 200 }, { ""good"": ""grain_bulk"", ""price_major"": 95, ""intake"": 200 }] }] } },
+                ""route.cm"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres"", ""to"": ""mars"", ""duration_days"": 4, ""hazard"": 2 } }
+              }
+            }");
+
+            var mat = TacSimCorridorVoyageModel.BuildFleetTradeAssignmentMatrix(doc, goods);
+            Assert.AreEqual(3, mat.ActiveHullCount);
+            Assert.AreEqual("A", mat.Grade);
+            Assert.AreEqual(100, mat.HullDiversityScore);
+            Assert.AreEqual(0, mat.ObsoleteHullIds.Count);
+            Assert.AreEqual("corvette", mat.Assignments[0].RecommendedHullId);
+            Assert.AreEqual("dray_p", mat.Assignments[1].RecommendedHullId);
+            Assert.AreEqual("dray", mat.Assignments[2].RecommendedHullId);
+            Assert.That(mat.MarkdownMatrix, Does.Contain("### Multi-Hull Fleet Convoy Profitability Matrix"));
+        }
     }
 }

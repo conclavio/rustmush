@@ -96,4 +96,22 @@ describe("CorridorStudio Freighter Voyage Simulator", () => {
     expect(updated.entries.stickney_port.def.vendors[0]?.asks.some((a) => a.price_major === 180)).toBe(true);
     expect(updated.entries.ceres_port.def.vendors[0]?.bids.some((b) => b.price_major === 243)).toBe(true);
   });
+
+  it("renders Multi-Hull Fleet Convoy Mix strip and switches active hull preset on chip click (PR 249)", async () => {
+    const { getAllByText, getByRole, getByTestId } = render(CorridorStudio, {
+      props: {
+        documentJson: makeTradeCorridorDoc(),
+        catalog: emptyCatalog(),
+        onChange: vi.fn(),
+      },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /Trade Arbitrage/i }));
+    const matrixBar = getByTestId("fleet-convoy-matrix");
+    expect(matrixBar.textContent).toContain("Fleet Convoy Mix");
+    expect(matrixBar.textContent).toContain("Combined:");
+
+    await fireEvent.click(getByTestId("fleet-hull-chip-dray_p"));
+    expect(getAllByText(/86 u/i)).toHaveLength(3);
+  });
 });

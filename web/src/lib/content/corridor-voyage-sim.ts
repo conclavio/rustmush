@@ -886,3 +886,272 @@ export function seedBackhaulReturnLeg(
   });
   return { doc: res.doc, applied: res.applied, askCr: safeAsk, bidCr };
 }
+
+export interface FleetHullTradeRow {
+  hullId: string;
+  hullLabel: string;
+  profitableLegCount: number;
+  incompatibleLegCount: number;
+  medianNetPerDayCr: number;
+  bestLegGoodId: string;
+  bestLegBuyPortId: string;
+  bestLegSellPortId: string;
+  bestLegNetPerDayCr: number;
+  bestLegRiskAdjPerDayCr: number;
+  bestLoopNetPerDayCr: number;
+  wonLegCount: number;
+  obsolete: boolean;
+}
+
+export interface FleetLegHullAssignment {
+  goodId: string;
+  goodLabel: string;
+  buyPortId: string;
+  sellPortId: string;
+  recommendedHullId: string;
+  bestRiskAdjPerDayCr: number;
+  bestNetPerDayCr: number;
+  runnerUpHullId: string;
+  advantagePct: number;
+}
+
+export interface FleetTradeAssignmentMatrix {
+  holdFillPct: number;
+  fuelCostMultiplier: number;
+  totalAssignedLegs: number;
+  activeHullCount: number;
+  obsoleteHullIds: string[];
+  dominantHullId: string;
+  dominantHullSharePct: number;
+  combinedConvoyDailyNetCr: number;
+  hullDiversityScore: number;
+  grade: "A" | "B" | "C" | "D" | "F";
+  hullRows: FleetHullTradeRow[];
+  assignments: FleetLegHullAssignment[];
+  summary: string;
+  markdownMatrix: string;
+}
+
+function cmpOrdVoyage(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Evaluate all canonical freighter hull presets (`dray`, `dray_p`, `corvette`)
+ * simultaneously across the corridor trade graph, assign each profitable route
+ * leg to its highest risk-adjusted cr/day hull, detect obsolete hulls, and
+ * compute mixed-convoy daily throughput & hull diversity grade (PR 249 / Engine #131).
+ */
+export function buildFleetTradeAssignmentMatrix(
+  corridorDoc: JsonValue | null,
+  goods: ReadonlyArray<
+    Pick<GoodCatalogEntry, "id" | "label" | "measures"> & { stowage?: string }
+  > = [],
+  sensitivity: VoyageSensitivityOptions = {},
+): FleetTradeAssignmentMatrix {
+  const simByHull = FREIGHTER_HULL_PRESETS.map((preset) => {
+    const sim = simulateCorridorVoyages(corridorDoc, goods, preset.id, sensitivity);
+    const loops = planCorridorTradeLoops(sim);
+    return { preset, sim, loops };
+  });
+
+  const holdFillPct = simByHull[0]?.sim.holdFillPct ?? 100;
+  const fuelCostMultiplier = simByHull[0]?.sim.fuelCostMultiplier ?? 1.0;
+
+  interface CandidateEntry {
+    hullId: string;
+    goodId: string;
+    goodLabel: string;
+    buyPortId: string;
+    sellPortId: string;
+    riskAdjPerDayCr: number;
+    netPerDayCr: number;
+  }
+
+  const legsByKey = new Map<string, CandidateEntry[]>();
+  for (const { preset, sim } of simByHull) {
+    for (const leg of sim.legs) {
+      if (
+        leg.isSamePortLoop ||
+        leg.unreachableRoute ||
+        leg.stowageIncompatible ||
+        leg.netProfitCr <= 0
+      ) {
+        continue;
+      }
+      const key = `${leg.buyPortId}|${leg.sellPortId}|${leg.goodId}`;
+      const list = legsByKey.get(key) ?? [];
+      list.push({
+        hullId: preset.id,
+        goodId: leg.goodId,
+        goodLabel: leg.goodLabel,
+        buyPortId: leg.buyPortId,
+        sellPortId: leg.sellPortId,
+        riskAdjPerDayCr: leg.riskAdjustedPerDayCr,
+        netPerDayCr: leg.netProfitPerDayCr,
+      });
+      legsByKey.set(key, list);
+    }
+  }
+
+  const wonCountByHull = new Map<string, number>();
+  for (const preset of FREIGHTER_HULL_PRESETS) {
+    wonCountByHull.set(preset.id, 0);
+  }
+
+  const assignments: FleetLegHullAssignment[] = [];
+  for (const candidates of legsByKey.values()) {
+    candidates.sort(
+      (a, b) =>
+        b.riskAdjPerDayCr - a.riskAdjPerDayCr ||
+        b.netPerDayCr - a.netPerDayCr ||
+        cmpOrdVoyage(a.hullId, b.hullId),
+    );
+    const winner = candidates[0]!;
+    const runnerUp = candidates[1] ?? null;
+    wonCountByHull.set(winner.hullId, (wonCountByHull.get(winner.hullId) ?? 0) + 1);
+    const advantagePct = runnerUp
+      ? roundIntAwayVoyage(
+          ((winner.riskAdjPerDayCr - runnerUp.riskAdjPerDayCr) /
+            Math.max(1, runnerUp.riskAdjPerDayCr)) *
+            100,
+        )
+      : 100;
+    assignments.push({
+      goodId: winner.goodId,
+      goodLabel: winner.goodLabel,
+      buyPortId: winner.buyPortId,
+      sellPortId: winner.sellPortId,
+      recommendedHullId: winner.hullId,
+      bestRiskAdjPerDayCr: winner.riskAdjPerDayCr,
+      bestNetPerDayCr: winner.netPerDayCr,
+      runnerUpHullId: runnerUp?.hullId ?? "",
+      advantagePct,
+    });
+  }
+
+  assignments.sort(
+    (a, b) =>
+      b.bestRiskAdjPerDayCr - a.bestRiskAdjPerDayCr ||
+      b.bestNetPerDayCr - a.bestNetPerDayCr ||
+      cmpOrdVoyage(a.goodId, b.goodId) ||
+      cmpOrdVoyage(a.buyPortId, b.buyPortId) ||
+      cmpOrdVoyage(a.sellPortId, b.sellPortId),
+  );
+
+  const totalAssignedLegs = assignments.length;
+  const hullRows: FleetHullTradeRow[] = [];
+  const obsoleteHullIds: string[] = [];
+  let activeHullCount = 0;
+  let combinedConvoyDailyNetCr = 0;
+
+  for (const { preset, sim, loops } of simByHull) {
+    const validLegs = sim.legs
+      .filter(
+        (l) => !l.isSamePortLoop && !l.unreachableRoute && !l.stowageIncompatible && l.netProfitCr > 0,
+      )
+      .sort(
+        (a, b) =>
+          b.riskAdjustedPerDayCr - a.riskAdjustedPerDayCr ||
+          b.netProfitPerDayCr - a.netProfitPerDayCr ||
+          cmpOrdVoyage(a.goodId, b.goodId) ||
+          cmpOrdVoyage(a.buyPortId, b.buyPortId) ||
+          cmpOrdVoyage(a.sellPortId, b.sellPortId),
+      );
+    const best = validLegs[0] ?? null;
+    const wonLegCount = wonCountByHull.get(preset.id) ?? 0;
+    const obsolete = totalAssignedLegs > 0 && wonLegCount === 0;
+    if (wonLegCount > 0) activeHullCount += 1;
+    if (obsolete) obsoleteHullIds.push(preset.id);
+    if (best) combinedConvoyDailyNetCr += best.riskAdjustedPerDayCr;
+
+    hullRows.push({
+      hullId: preset.id,
+      hullLabel: preset.label,
+      profitableLegCount: sim.profitableLegCount,
+      incompatibleLegCount: sim.incompatibleLegCount,
+      medianNetPerDayCr: sim.medianNetPerDayCr,
+      bestLegGoodId: best?.goodId ?? "",
+      bestLegBuyPortId: best?.buyPortId ?? "",
+      bestLegSellPortId: best?.sellPortId ?? "",
+      bestLegNetPerDayCr: best?.netProfitPerDayCr ?? 0,
+      bestLegRiskAdjPerDayCr: best?.riskAdjustedPerDayCr ?? 0,
+      bestLoopNetPerDayCr: loops.bestLoop?.loopNetPerDayCr ?? 0,
+      wonLegCount,
+      obsolete,
+    });
+  }
+
+  obsoleteHullIds.sort(cmpOrdVoyage);
+
+  const rankedForDominant = [...hullRows].sort(
+    (a, b) =>
+      b.wonLegCount - a.wonLegCount ||
+      b.bestLegRiskAdjPerDayCr - a.bestLegRiskAdjPerDayCr ||
+      cmpOrdVoyage(a.hullId, b.hullId),
+  );
+  const topHull = rankedForDominant[0] ?? null;
+  const dominantHullId = totalAssignedLegs > 0 && topHull ? topHull.hullId : "";
+  const dominantHullSharePct =
+    totalAssignedLegs > 0 && topHull
+      ? roundIntAwayVoyage((topHull.wonLegCount * 100) / totalAssignedLegs)
+      : 0;
+
+  const hullDiversityScore =
+    totalAssignedLegs === 0
+      ? 0
+      : Math.max(
+          0,
+          Math.min(
+            100,
+            roundIntAwayVoyage((activeHullCount / FREIGHTER_HULL_PRESETS.length) * 70) +
+              (dominantHullSharePct <= 60 ? 30 : dominantHullSharePct <= 80 ? 15 : 0),
+          ),
+        );
+  const grade: "A" | "B" | "C" | "D" | "F" =
+    hullDiversityScore >= 90
+      ? "A"
+      : hullDiversityScore >= 75
+        ? "B"
+        : hullDiversityScore >= 60
+          ? "C"
+          : hullDiversityScore >= 40
+            ? "D"
+            : "F";
+
+  const summary =
+    totalAssignedLegs === 0
+      ? "Fleet Convoy Matrix: Grade F (0%) · No profitable trade legs."
+      : `Fleet Hull Mix Grade ${grade} (${hullDiversityScore}%) · ${activeHullCount}/${FREIGHTER_HULL_PRESETS.length} active hulls · ${totalAssignedLegs} leg(s) · Combined ${combinedConvoyDailyNetCr} cr/d · Top: ${dominantHullId} (${dominantHullSharePct}%)`;
+
+  const mdLines: string[] = [
+    `### Multi-Hull Fleet Convoy Profitability Matrix (Grade ${grade} · ${hullDiversityScore}%)`,
+    `- **Active Hulls**: ${activeHullCount}/${FREIGHTER_HULL_PRESETS.length} · **Assigned Legs**: ${totalAssignedLegs} · **Combined Convoy**: ${combinedConvoyDailyNetCr} cr/d`,
+    `- **Dominant Hull**: ${dominantHullId || "none"} (${dominantHullSharePct}%) · **Obsolete**: ${obsoleteHullIds.length > 0 ? obsoleteHullIds.join(", ") : "none"}`,
+    "",
+    "| Hull | Won Legs | Profitable | Median cr/d | Best Risk-Adj cr/d | Best Loop cr/d | Status |",
+    "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+  ];
+  for (const h of hullRows) {
+    mdLines.push(
+      `| \`${h.hullId}\` | ${h.wonLegCount} | ${h.profitableLegCount} | ${h.medianNetPerDayCr} | ${h.bestLegRiskAdjPerDayCr} | ${h.bestLoopNetPerDayCr} | ${h.obsolete ? "obsolete" : "active"} |`,
+    );
+  }
+
+  return {
+    holdFillPct,
+    fuelCostMultiplier,
+    totalAssignedLegs,
+    activeHullCount,
+    obsoleteHullIds,
+    dominantHullId,
+    dominantHullSharePct,
+    combinedConvoyDailyNetCr,
+    hullDiversityScore,
+    grade,
+    hullRows,
+    assignments,
+    summary,
+    markdownMatrix: mdLines.join("\n"),
+  };
+}
