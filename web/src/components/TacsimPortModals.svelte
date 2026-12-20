@@ -284,6 +284,7 @@
     buildFieldRepairBalePlanner,
     buildFleetBayReadinessAdvisor,
     buildEmergencyReachPremiumAdvisor,
+    buildExportFaucetDemandSinkAdvisor,
     buildFacilityUpkeepOwnershipAdvisor,
     buildFuelBunkeringAdvisor,
     buildHistoryPriceSignalAdvisor,
@@ -292,6 +293,7 @@
     buildHullVariantRefitAdvisor,
     buildIndustryQueueTracker,
     buildJobAndTradeStackPlan,
+    buildLandingTwrAndThrottleOptimizer,
     buildLockerEconomicsAdvisor,
     buildLoopAutopilotSequencer,
     buildMarketDepthSlippageAdvisor,
@@ -2712,6 +2714,12 @@
   );
   const liveHullResaleReadiness = $derived(
     buildHullResaleReadinessAdvisor(app.tacsim.trade, parsedBayReport, parsedCoopStatement),
+  );
+  const liveExportFaucetSinks = $derived(
+    buildExportFaucetDemandSinkAdvisor(app.tacsim.trade),
+  );
+  const liveLandingTwrThrottle = $derived(
+    buildLandingTwrAndThrottleOptimizer(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12657,6 +12665,62 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHullResaleReadiness.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>System Export Faucet &amp; Permanent Demand Sinks</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveExportFaucetSinks.refreshMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveExportFaucetSinks.checkChartCommand)}>
+                      Chart
+                    </button>
+                    {#if liveExportFaucetSinks.topPlanCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveExportFaucetSinks.topPlanCommand)}>
+                        Plan Sink
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="system export faucet and permanent consumer demand sinks">
+                  <div class="order-card-head">
+                    <strong>Export Faucet Sinks</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveExportFaucetSinks.status === "stowed_sink_match" ? "ok" : "neutral"}
+                    >
+                      {liveExportFaucetSinks.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveExportFaucetSinks.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Landing TWR &amp; Throttle Fuel Optimizer</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveLandingTwrThrottle.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveLandingTwrThrottle.planCeresSafeCommand)}>
+                      Ceres Safe ({liveLandingTwrThrottle.ceresMinThrottlePermille}‰)
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveLandingTwrThrottle.planEcoOrbitalCommand)}>
+                      Eco 250‰
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface landing twr and brachistochrone throttle fuel optimizer">
+                  <div class="order-card-head">
+                    <strong>Landing TWR &amp; Throttle</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveLandingTwrThrottle.status === "heavy_throttle_floor" ? "warn" : "ok"}
+                    >
+                      {liveLandingTwrThrottle.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveLandingTwrThrottle.advisoryNote}</p>
                 </div>
               </section>
             {/if}

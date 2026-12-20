@@ -20616,6 +20616,302 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave PU: System Export Faucet Demand Sinks + Surface Landing TWR & Brachistochrone Throttle Optimizer ──
+
+        private readonly struct ExportFaucetSinkSpec
+        {
+            public readonly string PortId;
+            public readonly string PortName;
+            public readonly string OrgName;
+            public readonly string GoodSlug;
+            public readonly int PerIcDay;
+            public readonly long AuthoredBidMinor;
+            public readonly long ExportMinorPerDay;
+            public readonly int IntakeCap;
+
+            public ExportFaucetSinkSpec(
+                string portId, string portName, string orgName, string goodSlug,
+                int perIcDay, long authoredBidMinor, long exportMinorPerDay, int intakeCap)
+            {
+                PortId = portId;
+                PortName = portName;
+                OrgName = orgName;
+                GoodSlug = goodSlug;
+                PerIcDay = perIcDay;
+                AuthoredBidMinor = authoredBidMinor;
+                ExportMinorPerDay = exportMinorPerDay;
+                IntakeCap = intakeCap;
+            }
+        }
+
+        private static readonly ExportFaucetSinkSpec[] WavePUExportSinks =
+        {
+            new ExportFaucetSinkSpec("deimos", "Deimos (Voltaire)", "Syrtis Bonded", "instrument_boards", 26, 110000L, 2860000L, 1600),
+            new ExportFaucetSinkSpec("deimos", "Deimos (Voltaire)", "Syrtis Bonded", "structural_alloys", 40, 46000L, 1840000L, 2400),
+            new ExportFaucetSinkSpec("titan", "Titan (Ligeia)", "Selk Townships", "instrument_boards", 8, 150000L, 1200000L, 480),
+            new ExportFaucetSinkSpec("titan", "Titan (Ligeia)", "Selk Townships", "structural_alloys", 12, 76000L, 912000L, 720),
+            new ExportFaucetSinkSpec("deimos", "Deimos (Voltaire)", "Strategic Reserve", "volatiles", 15, 19000L, 285000L, 900),
+            new ExportFaucetSinkSpec("deimos", "Deimos (Voltaire)", "Strategic Reserve", "carbon_feedstock", 5, 38000L, 190000L, 300),
+            new ExportFaucetSinkSpec("luna", "Luna (Aitken)", "Habitat Board", "provisions", 16, 1000L, 16000L, 1000),
+            new ExportFaucetSinkSpec("isidis", "Isidis Concession", "Isidis Tank Farm", "propellant", 2, 5000L, 10000L, 2000)
+        };
+
+        public static ExportFaucetDemandSinkPlan BuildExportFaucetDemandSinkAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ExportFaucetDemandSinkPlan();
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+
+            var stowed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && q > 0)
+                        stowed[s] = stowed.TryGetValue(s, out int p) ? p + q : q;
+                }
+            }
+            if (trade?.PortLockerItems != null)
+            {
+                for (int i = 0; i < trade.PortLockerItems.Count; i++)
+                {
+                    var c = trade.PortLockerItems[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && q > 0)
+                        stowed[s] = stowed.TryGetValue(s, out int p) ? p + q : q;
+                }
+            }
+
+            long ResolveCheapestAsk(string goodSlug)
+            {
+                long? best = null;
+                if (trade?.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                        string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                        if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                        if (s == goodSlug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
+                    }
+                }
+                var quotes = trade != null ? trade.GetBulletinQuotesForGood(goodSlug) : null;
+                if (quotes != null)
+                {
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var q = quotes[i];
+                        if (q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L && (!best.HasValue || q.BestAskMinor.Value < best.Value))
+                            best = q.BestAskMinor.Value;
+                    }
+                }
+                if (best.HasValue) return best.Value;
+                return WavePPCatalogRefMinor.TryGetValue(goodSlug, out long rv) ? rv : 10000L;
+            }
+
+            long ResolveSinkLiveBid(string portId, string goodSlug, long authoredBid)
+            {
+                var quotes = trade != null ? trade.GetBulletinQuotesForGood(goodSlug) : null;
+                if (quotes != null)
+                {
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var q = quotes[i];
+                        string pid = NormalizeSpreadPortKey(q.PortId, q.PortName);
+                        if (string.Equals(pid, portId, StringComparison.OrdinalIgnoreCase) && q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L)
+                            return q.BestBidMinor.Value;
+                    }
+                }
+                return authoredBid;
+            }
+
+            long totalFaucet = 0L;
+            for (int i = 0; i < WavePUExportSinks.Length; i++)
+            {
+                var spec = WavePUExportSinks[i];
+                totalFaucet += spec.ExportMinorPerDay;
+                long effBid = ResolveSinkLiveBid(spec.PortId, spec.GoodSlug, spec.AuthoredBidMinor);
+                long cheapAsk = ResolveCheapestAsk(spec.GoodSlug);
+                long unitMargin = effBid - cheapAsk;
+                long dailyMargin = unitMargin > 0L ? unitMargin * spec.PerIcDay : 0L;
+                int heldQty = stowed.TryGetValue(spec.GoodSlug, out int hq) ? hq : 0;
+                long stowedVal = heldQty * effBid;
+                bool canPlan = !string.Equals(spec.PortId, localPortId, StringComparison.OrdinalIgnoreCase) &&
+                               CorridorVenueWordSet.Contains(spec.PortId);
+
+                plan.Rows.Add(new ExportFaucetSinkRow
+                {
+                    PortId = spec.PortId,
+                    PortName = spec.PortName,
+                    OrgName = spec.OrgName,
+                    GoodSlug = spec.GoodSlug,
+                    PerIcDay = spec.PerIcDay,
+                    IntakeCap = spec.IntakeCap,
+                    EffectiveBidMinor = effBid,
+                    ExportMinorPerDay = spec.ExportMinorPerDay,
+                    CheapestAskMinor = cheapAsk,
+                    UnitMarginMinor = unitMargin,
+                    DailyMarginMinor = dailyMargin,
+                    PlayerStowedQty = heldQty,
+                    StowedSinkValueMinor = stowedVal,
+                    PlanSinkCommand = canPlan ? $"+ship/plan {spec.PortId}" : string.Empty
+                });
+            }
+
+            plan.Rows.Sort((a, b) =>
+            {
+                int cmp = b.DailyMarginMinor.CompareTo(a.DailyMarginMinor);
+                if (cmp != 0) return cmp;
+                cmp = b.ExportMinorPerDay.CompareTo(a.ExportMinorPerDay);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.PortId, b.PortId);
+            });
+
+            var topSink = plan.Rows.Count > 0 ? plan.Rows[0] : null;
+            ExportFaucetSinkRow matched = null;
+            for (int i = 0; i < plan.Rows.Count; i++)
+            {
+                var r = plan.Rows[i];
+                if (r.PlayerStowedQty > 0 && (matched == null || r.StowedSinkValueMinor > matched.StowedSinkValueMinor))
+                    matched = r;
+            }
+
+            plan.TotalSystemFaucetMinorPerDay = totalFaucet;
+            plan.TopFaucetSink = topSink;
+            plan.MatchedStowedSink = matched;
+            var target = matched ?? topSink;
+            plan.TopPlanCommand = target != null ? target.PlanSinkCommand : string.Empty;
+
+            if (matched != null)
+            {
+                plan.Status = "stowed_sink_match";
+                plan.StatusLabel = $"Stowed Sink Match ({FormatMinorCreditsCompact(matched.StowedSinkValueMinor)})";
+                plan.AdvisoryNote = $"Your {matched.PlayerStowedQty}u {matched.GoodSlug} feeds {matched.OrgName} at {matched.PortName} ({matched.PerIcDay}/IC day permanent faucet @ {FormatMinorCreditsCompact(matched.EffectiveBidMinor)} = {FormatMinorCreditsCompact(matched.StowedSinkValueMinor)}). System faucet total: {FormatMinorCreditsCompact(totalFaucet)}/day.";
+            }
+            else
+            {
+                plan.Status = "faucet_routes_open";
+                plan.StatusLabel = $"Faucet {FormatMinorCreditsCompact(totalFaucet)}/day";
+                plan.AdvisoryNote = $"Top permanent export faucet: {(topSink?.OrgName ?? "Syrtis Bonded")} at {(topSink?.PortName ?? "Deimos")} consumes {(topSink?.PerIcDay ?? 26)}/d {(topSink?.GoodSlug ?? "instrument_boards")} ({FormatMinorCreditsCompact(topSink?.DailyMarginMinor ?? 0L)}/d margin; {FormatMinorCreditsCompact(totalFaucet)}/d system-wide credit inflow).";
+            }
+
+            return plan;
+        }
+
+        private const long DrayDryMassKg = 240000L;
+        private const long DrayPayloadCeilingKg = 181000L;
+        private const long DrayLandingAccelMg = 50L;
+        private const long LandingTwrMinPermille = 1200L;
+        private const int PassageMinThrottlePermille = 250;
+        private const int PassageMaxThrottlePermille = 1000;
+
+        private readonly struct GravityBodySpec
+        {
+            public readonly string BodyId;
+            public readonly string Label;
+            public readonly int SurfaceMg;
+            public readonly int AscentMps;
+
+            public GravityBodySpec(string bodyId, string label, int surfaceMg, int ascentMps)
+            {
+                BodyId = bodyId;
+                Label = label;
+                SurfaceMg = surfaceMg;
+                AscentMps = ascentMps;
+            }
+        }
+
+        private static readonly GravityBodySpec[] WavePUGravityBodies =
+        {
+            new GravityBodySpec("ceres", "Ceres Surface", 28, 360),
+            new GravityBodySpec("vesta", "Vesta Surface", 25, 254),
+            new GravityBodySpec("pallas", "Pallas Surface", 21, 230),
+            new GravityBodySpec("luna", "Luna Surface (Orbital Dock Only)", 165, 1679)
+        };
+
+        public static LandingTwrAndThrottlePlan BuildLandingTwrAndThrottleOptimizer(TacSimTradeAndShipState trade)
+        {
+            long cargoKg = trade != null
+                ? (trade.HoldMassKg > 0L ? trade.HoldMassKg : Math.Max(0, trade.HoldMassTonnes) * 1000L)
+                : 0L;
+            long propKg = trade != null ? Math.Max(0, trade.TankTonnes) * 1000L : 0L;
+            long provKg = trade != null ? Math.Max(0, trade.StoresCrewDays) * 4L : 0L;
+            long payloadKg = Math.Min(DrayPayloadCeilingKg, cargoKg + propKg + provKg + 100L);
+            long totalMassKg = DrayDryMassKg + payloadKg;
+            long ratedMassKg = DrayDryMassKg + DrayPayloadCeilingKg;
+            long perThrottle = DrayLandingAccelMg * ratedMassKg;
+
+            var plan = new LandingTwrAndThrottlePlan
+            {
+                PayloadKg = payloadKg,
+                TotalDepartureMassKg = totalMassKg
+            };
+
+            int ceresMin = PassageMaxThrottlePermille;
+            int vestaMin = PassageMaxThrottlePermille;
+
+            for (int i = 0; i < WavePUGravityBodies.Length; i++)
+            {
+                var b = WavePUGravityBodies[i];
+                long denom = totalMassKg * b.SurfaceMg;
+                int twrFull = denom > 0L ? (int)((perThrottle * PassageMaxThrottlePermille) / denom) : 0;
+                long need = LandingTwrMinPermille * denom;
+                int rawFloor = Math.Max(PassageMinThrottlePermille, (int)((need + perThrottle - 1L) / perThrottle));
+                bool canLand = rawFloor <= PassageMaxThrottlePermille;
+                if (b.BodyId == "ceres" && canLand) ceresMin = rawFloor;
+                if (b.BodyId == "vesta" && canLand) vestaMin = rawFloor;
+
+                plan.BodyRows.Add(new BodyLandingTwrRow
+                {
+                    BodyId = b.BodyId,
+                    Label = b.Label,
+                    SurfaceMg = b.SurfaceMg,
+                    AscentMps = b.AscentMps,
+                    TwrAtFullPermille = twrFull,
+                    MinSafeThrottlePermille = canLand ? (int?)rawFloor : null,
+                    CanLand = canLand
+                });
+            }
+
+            int[] presets = { 1000, 750, 500, 250 };
+            for (int i = 0; i < presets.Length; i++)
+            {
+                int t = presets[i];
+                double ratio = t / 1000.0;
+                int timeMultPct = TacSimTradeAndShipState.RoundHalfUpInt(100.0 / Math.Sqrt(ratio));
+                int fuelBurnPct = TacSimTradeAndShipState.RoundHalfUpInt(Math.Sqrt(ratio) * 100.0);
+                plan.ThrottleTiers.Add(new ThrottleTradeoffTier
+                {
+                    ThrottlePermille = t,
+                    TimeMultiplierPct = timeMultPct,
+                    FuelBurnPct = fuelBurnPct,
+                    FuelSavedPct = Math.Max(0, 100 - fuelBurnPct),
+                    CeresLandingSafe = t >= ceresMin,
+                    VestaLandingSafe = t >= vestaMin
+                });
+            }
+
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            string ceresTarget = string.Equals(localPortId, "ahuna", StringComparison.OrdinalIgnoreCase) ? "occator" : "ahuna";
+            string ecoTarget = string.Equals(localPortId, "stickney", StringComparison.OrdinalIgnoreCase) ? "ceres" : "stickney";
+
+            plan.CeresMinThrottlePermille = ceresMin;
+            plan.VestaMinThrottlePermille = vestaMin;
+            plan.Status = ceresMin >= 550 ? "heavy_throttle_floor" : "light_eco_ready";
+            plan.StatusLabel = $"Ceres Min {ceresMin}‰ · Vesta {vestaMin}‰";
+            plan.PlanCeresSafeCommand = $"+ship/plan {ceresTarget} throttle={ceresMin}";
+            plan.PlanEcoOrbitalCommand = $"+ship/plan {ecoTarget} throttle=250";
+            plan.AdvisoryNote = $"At {TacSimTradeAndShipState.RoundHalfUpInt(payloadKg / 1000.0)}t payload ({TacSimTradeAndShipState.RoundHalfUpInt(totalMassKg / 1000.0)}t gross), 1.20x landing TWR requires >= {ceresMin}‰ throttle on Ceres (28 mg, 360 m/s ascent) and >= {vestaMin}‰ on Vesta (25 mg, 254 m/s). Orbital station runs allow 250‰ cruise (-50% fuel at 2.0x transit time).";
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -23515,5 +23811,76 @@ namespace TacSim.UI
         public string ListAssetsCommand = "@asset/list";
         public string InspectBayCommand = "+bay ship";
         public string CheckCoreCommand = "+core";
+    }
+
+    // Wave PU: System Export Faucet Demand Sinks + Surface Landing TWR & Brachistochrone Throttle Optimizer DTOs
+
+    public sealed class ExportFaucetSinkRow
+    {
+        public string PortId = string.Empty;
+        public string PortName = string.Empty;
+        public string OrgName = string.Empty;
+        public string GoodSlug = string.Empty;
+        public int PerIcDay;
+        public int IntakeCap;
+        public long EffectiveBidMinor;
+        public long ExportMinorPerDay;
+        public long CheapestAskMinor;
+        public long UnitMarginMinor;
+        public long DailyMarginMinor;
+        public int PlayerStowedQty;
+        public long StowedSinkValueMinor;
+        public string PlanSinkCommand = string.Empty;
+    }
+
+    public sealed class ExportFaucetDemandSinkPlan
+    {
+        public List<ExportFaucetSinkRow> Rows { get; } = new List<ExportFaucetSinkRow>();
+        public long TotalSystemFaucetMinorPerDay;
+        public ExportFaucetSinkRow TopFaucetSink;
+        public ExportFaucetSinkRow MatchedStowedSink;
+        public string Status = "faucet_routes_open";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string RefreshMarketCommand = "+market";
+        public string CheckChartCommand = "+chart";
+        public string TopPlanCommand = string.Empty;
+    }
+
+    public sealed class BodyLandingTwrRow
+    {
+        public string BodyId = string.Empty;
+        public string Label = string.Empty;
+        public int SurfaceMg;
+        public int AscentMps;
+        public int TwrAtFullPermille;
+        public int? MinSafeThrottlePermille;
+        public bool CanLand;
+    }
+
+    public sealed class ThrottleTradeoffTier
+    {
+        public int ThrottlePermille;
+        public int TimeMultiplierPct;
+        public int FuelBurnPct;
+        public int FuelSavedPct;
+        public bool CeresLandingSafe;
+        public bool VestaLandingSafe;
+    }
+
+    public sealed class LandingTwrAndThrottlePlan
+    {
+        public long PayloadKg;
+        public long TotalDepartureMassKg;
+        public List<BodyLandingTwrRow> BodyRows { get; } = new List<BodyLandingTwrRow>();
+        public List<ThrottleTradeoffTier> ThrottleTiers { get; } = new List<ThrottleTradeoffTier>();
+        public int CeresMinThrottlePermille;
+        public int VestaMinThrottlePermille;
+        public string Status = "light_eco_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string PlanCeresSafeCommand = string.Empty;
+        public string PlanEcoOrbitalCommand = string.Empty;
+        public string CheckChartCommand = "+chart";
     }
 }
