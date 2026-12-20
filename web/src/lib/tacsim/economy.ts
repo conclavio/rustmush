@@ -32690,3 +32690,110 @@ export function buildWorks28RecipeCatalog(
     quoteHaulerPlantCommand: "+works/quote plant_hauler",
   };
 }
+
+// ── Wave RA: Hull Scrap & Part Strip Recovery Calculator + Orbital Cluster Velocity-Match & Claim-Jump Envelope ──
+
+export interface ScrapRecoveryRuleRow {
+  readonly id: string;
+  readonly label: string;
+  readonly permilleOrValue: number;
+  readonly summary: string;
+}
+
+export interface HullScrapAndStripPlan {
+  readonly intactPartUsedPermille: number;
+  readonly wornPartUsedPermille: number;
+  readonly structuralCeilingDivisor: number;
+  readonly structuralCeilingPct: number;
+  readonly scrapKgPerTonne: number;
+  readonly scrapAlloyGrade: number;
+  readonly baleReturnHasCeiling: boolean;
+  readonly blocksHotPartFit: boolean;
+  readonly blocksUnderSaleStrip: boolean;
+  readonly rules: readonly ScrapRecoveryRuleRow[];
+  readonly status: "scrap_recovery_ready";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkBayCommand: string;
+  readonly quoteBayCommand: string;
+  readonly checkSalvageCommand: string;
+}
+
+export function buildHullScrapAndStripRecoveryAdvisor(
+  _trade?: TradeAnalyzerSnapshotLike | null,
+): HullScrapAndStripPlan {
+  const rules: readonly ScrapRecoveryRuleRow[] = [
+    { id: "part_intact", label: "Intact Part Buyback", permilleOrValue: 750, summary: "Surviving intact part pays 75% of catalog reference minus removal fee." },
+    { id: "part_worn", label: "Worn / Jammed Part Buyback", permilleOrValue: 400, summary: "Grade-3 damaged or jammed part pays 40% of catalog reference minus removal." },
+    { id: "structure_cap", label: "Structural Scrap Ceiling", permilleOrValue: 200, summary: "Structural alloy payout capped at min(yield_kg * alloy_ref / 1,000, scrappable / 5) = 20% max." },
+    { id: "whole_tonne", label: "Whole-Tonne Shop Bale Rule", permilleOrValue: 1000, summary: "Mints whole 1,000 kg tonnes of grade-50 structural_alloys; sub-tonne remainder stays in shop bale; +bay/return buys bale at full reference (no 1/5 cap)." },
+    { id: "provenance_lock", label: "Hot Parts & Under-Sale Lock", permilleOrValue: 1, summary: "Vacated-claim stripped parts become hot (refused by +bay/fit); listed hulls cannot be stripped or scrapped." },
+  ];
+
+  return {
+    intactPartUsedPermille: 750,
+    wornPartUsedPermille: 400,
+    structuralCeilingDivisor: 5,
+    structuralCeilingPct: 20,
+    scrapKgPerTonne: 1000,
+    scrapAlloyGrade: 50,
+    baleReturnHasCeiling: false,
+    blocksHotPartFit: true,
+    blocksUnderSaleStrip: true,
+    rules,
+    status: "scrap_recovery_ready",
+    statusLabel: "Parts 75% Intact / 40% Worn · Structure 20% Cap · Whole-Tonne Bale",
+    advisoryNote:
+      "Workshop scrap pays 75% reference on intact parts and 40% on worn/jammed parts (less removal), while structural alloys cap at 1/5 (20%) of scrappable value and mint only in whole 1,000 kg grade-50 tonnes (sub-tonne fraction stays in shop bale). Use +bay/return to sell opened hull bales kg-for-kg at full reference (no 1/5 cap). Hot parts from vacated claims cannot be fitted, and listed hulls lock out strip/scrap.",
+    checkBayCommand: "+bay ship",
+    quoteBayCommand: "+bay/quote ship",
+    checkSalvageCommand: "+salvage",
+  };
+}
+
+export interface OrbitalClusterEnvelopePlan {
+  readonly clusterCount: number;
+  readonly blocksPerCluster: number;
+  readonly totalOrbitalBlocks: number;
+  readonly maxMatchRangeM: number;
+  readonly maxMatchRelSpeedMmps: number;
+  readonly licenceFeeCr: number;
+  readonly claimTermIcDays: number;
+  readonly contestWindowIcDays: number;
+  readonly claimJumpHeatBloom: number;
+  readonly maxCollectorDrones: number;
+  readonly drayPHoldTonnes: number;
+  readonly drayHoldTonnes: number;
+  readonly status: "orbital_mining_envelope_ready";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkChartCommand: string;
+  readonly checkShipCommand: string;
+  readonly checkSurveyCommand: string;
+}
+
+export function buildOrbitalClusterMatchAndClaimAdvisor(
+  _trade?: TradeAnalyzerSnapshotLike | null,
+): OrbitalClusterEnvelopePlan {
+  return {
+    clusterCount: 4,
+    blocksPerCluster: 3,
+    totalOrbitalBlocks: 12,
+    maxMatchRangeM: 2000,
+    maxMatchRelSpeedMmps: 5000,
+    licenceFeeCr: 2500,
+    claimTermIcDays: 168,
+    contestWindowIcDays: 30,
+    claimJumpHeatBloom: 18,
+    maxCollectorDrones: 4,
+    drayPHoldTonnes: 86,
+    drayHoldTonnes: 100,
+    status: "orbital_mining_envelope_ready",
+    statusLabel: "Match <=2,000 m & <5.0 m/s · 4 Collector Drones · +18 Claim-Jump Bloom",
+    advisoryNote:
+      "Orbital cluster mining spans 4 clusters x 3 blocks (A/B/C = 12 blocks): velocity matching requires <=2,000 m Euclidean range and <5.0 m/s (5,000 mm/s) relative speed. Freeport Registry license (2,500 cr / 168 d) governs 168 d claims (30 d contest window); extracting Pallas Syndicate-held blocks A/B raises +18 engineering heat bloom and flags claim-jump. Dray-P flies up to 4 concurrent collector drones into its 86 t hold.",
+    checkChartCommand: "+chart",
+    checkShipCommand: "+ship",
+    checkSurveyCommand: "+survey",
+  };
+}
