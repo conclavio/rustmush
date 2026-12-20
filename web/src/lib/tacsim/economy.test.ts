@@ -256,7 +256,9 @@ import {
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
   buildRelayLossAndConcordReliefAdvisor,
+  buildRigLoanCapabilitiesAdvisor,
   buildSailingOrdersQueueRulesAdvisor,
+  buildShipMindSealRulesAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
   buildSpaceAsteroidMiningRulesAdvisor,
   buildSpaceBackupMindSeatRulesAdvisor,
@@ -7697,5 +7699,32 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(sale.checkSalvageCommand).toBe("+salvage");
     expect(sale.checkBayCommand).toBe("+bay ship");
     expect(sale.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave SD: computes ship-aboard filed mind sealing locks and Occator rig loan capabilities", () => {
+    // 1. Ship-Aboard Filed Mind Sealing, Claim Epoch & Refit Hold
+    const seal = buildShipMindSealRulesAdvisor({});
+    expect(seal.status).toBe("hull_mind_claim_ready");
+    expect(seal.maxOpenClaimTries).toBe(5);
+    expect(seal.requiresBerthAndFiledLicense).toBe(true);
+    expect(seal.sealedMindHoldsSeatUntilPortDock).toBe(true);
+    expect(seal.blocksRefitStripScrapWhileSealed).toBe(true);
+    expect(seal.autoVoidsOnCoreOrTitleChange).toBe(true);
+    expect(seal.rules).toHaveLength(3);
+    expect(seal.checkShipCommand).toBe("+ship");
+    expect(seal.checkMindsCommand).toBe("+minds");
+    expect(seal.checkCoreCommand).toBe("+core");
+
+    // 2. Occator Leased Rig Operational Capability Grants
+    const loan = buildRigLoanCapabilitiesAdvisor({});
+    expect(loan.status).toBe("rig_loan_caps_ready");
+    expect(loan.leasedCapabilityCount).toBe(4);
+    expect(loan.leaseConsentAloneNotPermission).toBe(true);
+    expect(loan.delegableLessorRootGrants).toBe(true);
+    expect(loan.revokedGrantsNeverAutoRepaired).toBe(true);
+    expect(loan.rules).toHaveLength(3);
+    expect(loan.checkTvCommand).toBe("+tv");
+    expect(loan.checkCrewCommand).toBe("+sortie/crew");
+    expect(loan.checkCoopCommand).toBe("+coop");
   });
 });

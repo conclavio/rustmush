@@ -331,7 +331,9 @@
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
     buildRelayLossAndConcordReliefAdvisor,
+    buildRigLoanCapabilitiesAdvisor,
     buildSailingOrdersQueueRulesAdvisor,
+    buildShipMindSealRulesAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
     buildSpaceAsteroidMiningRulesAdvisor,
     buildSpaceBackupMindSeatRulesAdvisor,
@@ -3200,6 +3202,12 @@
   );
   const liveRecoveryHouseResaleRules = $derived(
     buildRecoveryHouseResaleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveShipMindSealRules = $derived(
+    buildShipMindSealRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRigLoanCapabilities = $derived(
+    buildRigLoanCapabilitiesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16135,6 +16143,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRecoveryHouseResaleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ship-Aboard Filed Mind Sealing, Claim Epoch &amp; Refit Hold</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveShipMindSealRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipMindSealRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipMindSealRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ship-aboard filed mind sealing claim epoch and refit hold">
+                  <div class="order-card-head">
+                    <strong>Hull Mind Seal &amp; Refit Lock</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveShipMindSealRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveShipMindSealRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Occator Leased Rig Operational Capability Grants</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRigLoanCapabilities.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigLoanCapabilities.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigLoanCapabilities.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="occator leased rig operational capability grants">
+                  <div class="order-card-head">
+                    <strong>Leased Unit Authority Grants</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRigLoanCapabilities.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRigLoanCapabilities.advisoryNote}</p>
                 </div>
               </section>
             {/if}

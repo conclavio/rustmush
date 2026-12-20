@@ -26884,6 +26884,51 @@ namespace TacSim.UI
             plan.Rules.Add(new HouseResaleRuleRow { Id = "shape_matched_anti_spoof", Label = "Contract-Shape Pending Detection Blocks Name-Spoof Griefing", ValueText = "Matched by accepted title-transfer shape · never by free contract name", Detail = "Pending resale checks verify non-draft, non-terminal title-transfer contracts accepted by the house through port party caps rather than contract names, so a player's custom draft contract can never hide a hull from sale." });
             return plan;
         }
+
+        // ── Wave SD (PR 113): Ship-Aboard Filed Mind Sealing & Claim Epoch + Occator Leased Rig Capability Grants ──
+
+        public static ShipMindSealRulesPlan BuildShipMindSealRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ShipMindSealRulesPlan
+            {
+                MaxOpenClaimTries = 5,
+                RequiresBerthAndFiledLicense = true,
+                SealedMindHoldsSeatUntilPortDock = true,
+                BlocksRefitStripScrapWhileSealed = true,
+                AutoVoidsOnCoreOrTitleChange = true,
+                Status = "hull_mind_claim_ready",
+                StatusLabel = "Filed License at Berth · 5 Open Retries · Blocks Refit/Scrap · Auto-Voids on Change",
+                AdvisoryNote = "Sealing a ship mind (+ship/mind filed:<license> go) requires a docked berth, a fitted core, and a filed license (no drafts; up to 5 Roll open tries). The seal holds a license seat until next port dock or sealer unseal, blocks refit/strip/scrap while active, and auto-voids whenever the hull's core or title authority changes.",
+                CheckShipCommand = "+ship",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new ShipMindSealRuleRow { Id = "berth_filed_license_only", Label = "Berth-Only Sealing of Filed Minds (No Drafts, Core Required)", ValueText = "Filed license only · docked at berth · 5 Roll open retries · core sets class", Detail = "Sealing a ship mind requires a docked berth, a fitted core (which sets the mind's class), and a live filed license—unfiled drafts are refused, and the epoch arm retries Roll admission up to 5 times." });
+            plan.Rules.Add(new ShipMindSealRuleRow { Id = "seat_duration_and_unseal_owner", Label = "License Seat Held Until Next Port Dock or Sealer Unseal", ValueText = "Holds license seat to port dock · only sealer can run +ship/mind off", Detail = "An admitted ship mind occupies a license seat and flies helm + sensors during link-loss until the hull next docks at a port (closing the epoch claim) or the original sealer unseals it at berth." });
+            plan.Rules.Add(new ShipMindSealRuleRow { Id = "refit_lock_and_live_voiding", Label = "Active Seal Blocks Refit/Strip/Scrap & Auto-Voids on Authority Change", ValueText = "Refit/strip/scrap refused while sealed · auto-voids if core/title changes", Detail = "While a mind is sealed aboard, workshop refitting, stripping, fitting, and scrapping are blocked until unsealed; every runtime read rechecks core fit and hull authority, auto-closing the claim if core or title changes." });
+            return plan;
+        }
+
+        public static RigLoanCapabilitiesPlan BuildRigLoanCapabilitiesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RigLoanCapabilitiesPlan
+            {
+                LeasedCapabilityCount = 4,
+                LeaseConsentAloneNotPermission = true,
+                DelegableLessorRootGrants = true,
+                RevokedGrantsNeverAutoRepaired = true,
+                Status = "rig_loan_caps_ready",
+                StatusLabel = "4 Lent Org Capabilities · Lease Consent != Permission · No Silent Re-Grant",
+                AdvisoryNote = "Occator rig leases (occator.rig_lease) lend 4 explicit Organization unit capabilities (OperateCrew, Deploy, CommandAssignedAi, RecoverLoad) from delegable signatory root grants. Economic lease consent is only a condition on the loan—never permission itself—and revoked grants are never silently auto-repaired.",
+                CheckTvCommand = "+tv",
+                CheckCrewCommand = "+sortie/crew",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new RigLoanCapRuleRow { Id = "four_leased_unit_capabilities", Label = "4 Explicit Organization Capabilities Lent per Occator Rig Lease", ValueText = "OperateCrew · Deploy · CommandAssignedAi · RecoverLoad (occator.rig_lease)", Detail = "Occator lends 4 distinct operational unit capabilities through the real Organization registry—OperateCrew, Deploy, CommandAssignedAi, and RecoverLoad—bound explicitly to each active rig lease." });
+            plan.Rules.Add(new RigLoanCapRuleRow { Id = "lease_consent_not_permission", Label = "Economic Lease Consent Is a Condition, Never Permission Itself", ValueText = "Registry grants authorize ops · lease consent gates the loan only", Detail = "Holding an economic rig lease never grants implicit vehicle authority on its own; operational commands verify the live Organization unit-authority grant backed by that lease." });
+            plan.Rules.Add(new RigLoanCapRuleRow { Id = "static_lessor_policy_no_auto_repair", Label = "Delegable Root Lessor Grants & Zero Auto-Repair on Revocation", ValueText = "Delegable lessor root grants · revoked grants stay revoked", Detail = "Occator's signatory NPC holds delegable root grants over its exact root scope for the 4 capabilities; if staff or policy revoke a grant, recorded references are never silently self-repaired." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -33647,5 +33692,52 @@ namespace TacSim.UI
         public string CheckSalvageCommand = "+salvage";
         public string CheckBayCommand = "+bay ship";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class ShipMindSealRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ShipMindSealRulesPlan
+    {
+        public int MaxOpenClaimTries = 5;
+        public bool RequiresBerthAndFiledLicense = true;
+        public bool SealedMindHoldsSeatUntilPortDock = true;
+        public bool BlocksRefitStripScrapWhileSealed = true;
+        public bool AutoVoidsOnCoreOrTitleChange = true;
+        public List<ShipMindSealRuleRow> Rules { get; } = new List<ShipMindSealRuleRow>();
+        public string Status = "hull_mind_claim_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class RigLoanCapRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RigLoanCapabilitiesPlan
+    {
+        public int LeasedCapabilityCount = 4;
+        public bool LeaseConsentAloneNotPermission = true;
+        public bool DelegableLessorRootGrants = true;
+        public bool RevokedGrantsNeverAutoRepaired = true;
+        public List<RigLoanCapRuleRow> Rules { get; } = new List<RigLoanCapRuleRow>();
+        public string Status = "rig_loan_caps_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckCoopCommand = "+coop";
     }
 }

@@ -36736,3 +36736,127 @@ export function buildRecoveryHouseResaleRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+// ── Wave SD (PR 113): Ship-Aboard Filed Mind Sealing & Claim Epoch + Occator Leased Rig Capability Grants ──
+
+export interface ShipMindSealRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ShipMindSealRulesPlan {
+  maxOpenClaimTries: number;
+  requiresBerthAndFiledLicense: boolean;
+  sealedMindHoldsSeatUntilPortDock: boolean;
+  blocksRefitStripScrapWhileSealed: boolean;
+  autoVoidsOnCoreOrTitleChange: boolean;
+  rules: ShipMindSealRuleRow[];
+  status: "hull_mind_claim_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildShipMindSealRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ShipMindSealRulesPlan {
+  const rules: ShipMindSealRuleRow[] = [
+    {
+      id: "berth_filed_license_only",
+      label: "Berth-Only Sealing of Filed Minds (No Drafts, Core Required)",
+      valueText: "Filed license only · docked at berth · 5 Roll open retries · core sets class",
+      detail: "Sealing a ship mind requires a docked berth, a fitted core (which sets the mind's class), and a live filed license—unfiled drafts are refused, and the epoch arm retries Roll admission up to 5 times.",
+    },
+    {
+      id: "seat_duration_and_unseal_owner",
+      label: "License Seat Held Until Next Port Dock or Sealer Unseal",
+      valueText: "Holds license seat to port dock · only sealer can run +ship/mind off",
+      detail: "An admitted ship mind occupies a license seat and flies helm + sensors during link-loss until the hull next docks at a port (closing the epoch claim) or the original sealer unseals it at berth.",
+    },
+    {
+      id: "refit_lock_and_live_voiding",
+      label: "Active Seal Blocks Refit/Strip/Scrap & Auto-Voids on Authority Change",
+      valueText: "Refit/strip/scrap refused while sealed · auto-voids if core/title changes",
+      detail: "While a mind is sealed aboard, workshop refitting, stripping, fitting, and scrapping are blocked until unsealed; every runtime read rechecks core fit and hull authority, auto-closing the claim if core or title changes.",
+    },
+  ];
+  return {
+    maxOpenClaimTries: 5,
+    requiresBerthAndFiledLicense: true,
+    sealedMindHoldsSeatUntilPortDock: true,
+    blocksRefitStripScrapWhileSealed: true,
+    autoVoidsOnCoreOrTitleChange: true,
+    rules,
+    status: "hull_mind_claim_ready",
+    statusLabel: "Filed License at Berth · 5 Open Retries · Blocks Refit/Scrap · Auto-Voids on Change",
+    advisoryNote:
+      "Sealing a ship mind (+ship/mind filed:<license> go) requires a docked berth, a fitted core, and a filed license (no drafts; up to 5 Roll open tries). The seal holds a license seat until next port dock or sealer unseal, blocks refit/strip/scrap while active, and auto-voids whenever the hull's core or title authority changes.",
+    checkShipCommand: "+ship",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface RigLoanCapRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RigLoanCapabilitiesPlan {
+  leasedCapabilityCount: number;
+  leaseConsentAloneNotPermission: boolean;
+  delegableLessorRootGrants: boolean;
+  revokedGrantsNeverAutoRepaired: boolean;
+  rules: RigLoanCapRuleRow[];
+  status: "rig_loan_caps_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkCrewCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildRigLoanCapabilitiesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RigLoanCapabilitiesPlan {
+  const rules: RigLoanCapRuleRow[] = [
+    {
+      id: "four_leased_unit_capabilities",
+      label: "4 Explicit Organization Capabilities Lent per Occator Rig Lease",
+      valueText: "OperateCrew · Deploy · CommandAssignedAi · RecoverLoad (occator.rig_lease)",
+      detail: "Occator lends 4 distinct operational unit capabilities through the real Organization registry—OperateCrew, Deploy, CommandAssignedAi, and RecoverLoad—bound explicitly to each active rig lease.",
+    },
+    {
+      id: "lease_consent_not_permission",
+      label: "Economic Lease Consent Is a Condition, Never Permission Itself",
+      valueText: "Registry grants authorize ops · lease consent gates the loan only",
+      detail: "Holding an economic rig lease never grants implicit vehicle authority on its own; operational commands verify the live Organization unit-authority grant backed by that lease.",
+    },
+    {
+      id: "static_lessor_policy_no_auto_repair",
+      label: "Delegable Root Lessor Grants & Zero Auto-Repair on Revocation",
+      valueText: "Delegable lessor root grants · revoked grants stay revoked",
+      detail: "Occator's signatory NPC holds delegable root grants over its exact root scope for the 4 capabilities; if staff or policy revoke a grant, recorded references are never silently self-repaired.",
+    },
+  ];
+  return {
+    leasedCapabilityCount: 4,
+    leaseConsentAloneNotPermission: true,
+    delegableLessorRootGrants: true,
+    revokedGrantsNeverAutoRepaired: true,
+    rules,
+    status: "rig_loan_caps_ready",
+    statusLabel: "4 Lent Org Capabilities · Lease Consent != Permission · No Silent Re-Grant",
+    advisoryNote:
+      "Occator rig leases (occator.rig_lease) lend 4 explicit Organization unit capabilities (OperateCrew, Deploy, CommandAssignedAi, RecoverLoad) from delegable signatory root grants. Economic lease consent is only a condition on the loan—never permission itself—and revoked grants are never silently auto-repaired.",
+    checkTvCommand: "+tv",
+    checkCrewCommand: "+sortie/crew",
+    checkCoopCommand: "+coop",
+  };
+}
