@@ -29,10 +29,12 @@
   } from "$lib/content/quest-npc-graph";
   import {
     assembleNpcPromptPreview,
+    autoGroundCastPackDialogue,
     createNpcFromRolePreset,
     NPC_ROLE_PRESETS,
     type NpcRolePresetId,
     probeNpcDialogue,
+    runCastPackDialogueQa,
     runNpcDialogueBattery,
     syncRecommendedCommands,
   } from "$lib/content/npc-dialogue-sim";
@@ -119,6 +121,18 @@
   const activeDialogueBattery = $derived(
     activeNpc ? runNpcDialogueBattery(activeNpc, lorePools) : null,
   );
+  const castPackDialogueQa = $derived(
+    documentJson ? runCastPackDialogueQa(documentJson) : null,
+  );
+
+  function triggerAutoGroundCastDialogue(): void {
+    if (!documentJson) return;
+    const res = autoGroundCastPackDialogue(documentJson);
+    if (res.changed) {
+      onChange(res.doc);
+    }
+    onStatus?.(res.summary);
+  }
 
   const activeLorePool = $derived<LorePoolEditorModel | null>(
     lorePools.find((l) => l.entryId === selectedEntryId) ??
@@ -1510,6 +1524,21 @@
               <div class="probe-out">
                 <span class="probe-badge">{activeProbeResult.verdict}</span>
                 <span>{activeProbeResult.simulatedReply}</span>
+              </div>
+            {/if}
+            {#if castPackDialogueQa && castPackDialogueQa.npcCount > 0}
+              <div class="battery-box" data-testid="cast-pack-dialogue-qa">
+                <span class="battery-summary">{castPackDialogueQa.summary}</span>
+                {#if castPackDialogueQa.autoFixableCount > 0}
+                  <button
+                    type="button"
+                    class="battery-pill"
+                    data-testid="cast-auto-ground-btn"
+                    onclick={triggerAutoGroundCastDialogue}
+                  >
+                    Auto-Ground Cast Dialogue ({castPackDialogueQa.autoFixableCount})
+                  </button>
+                {/if}
               </div>
             {/if}
             {#if activeDialogueBattery}

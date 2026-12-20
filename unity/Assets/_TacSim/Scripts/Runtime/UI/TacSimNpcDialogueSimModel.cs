@@ -1032,5 +1032,531 @@ namespace TacSim.UI
             }
             return hits;
         }
+
+        private static readonly (string term, string replacement)[] Dialogue2350Replacements =
+        {
+            ("gravity plating", "spin deck"),
+            ("hyperspace", "corridor"),
+            ("teleport", "shuttle transfer"),
+            ("android", "drone rig"),
+            ("alien", "outer-belt"),
+            ("warp", "transit burn"),
+            ("FTL", "high-G flip"),
+        };
+
+        private const string CanonicalSafeGuardrail =
+            "Classified naval cipher keys; private syndicate black-market ledgers.";
+
+        private static readonly HashSet<string> DialogueStopWords = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "the", "and", "for", "with", "from", "that", "this", "are", "was", "were",
+            "have", "has", "had", "not", "but", "into", "over", "under", "about", "your",
+            "their", "our", "its", "any", "all", "only", "more", "than", "when", "what",
+            "who", "how", "where", "why", "will", "would", "could", "should", "can", "may",
+            "been", "being", "out", "off", "per", "via", "else", "some", "each", "other",
+            "such", "very", "just", "also", "then", "them", "they", "you", "she", "him",
+            "her", "his", "does", "did", "done", "own", "here", "there", "now", "well",
+        };
+
+        private static HashSet<string> ContentTokens(string text)
+        {
+            var raw = Tokenize(text);
+            var outSet = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var w in raw)
+                if (w.Length >= 4 && !DialogueStopWords.Contains(w)) outSet.Add(w);
+            return outSet;
+        }
+
+        private static int ContentOverlapScore(HashSet<string> queryTokens, string text)
+        {
+            if (queryTokens.Count == 0 || string.IsNullOrEmpty(text)) return 0;
+            var target = ContentTokens(text);
+            int hits = 0;
+            foreach (var t in queryTokens)
+                if (target.Contains(t)) hits++;
+            return hits;
+        }
+
+        private static bool MatchesGuardrailContent(HashSet<string> queryTokens, string dnkLine)
+        {
+            if (queryTokens.Count == 0 || string.IsNullOrEmpty(dnkLine)) return false;
+            var dTokens = ContentTokens(dnkLine);
+            if (dTokens.Count == 0) return false;
+            int hits = 0;
+            foreach (var t in queryTokens)
+                if (dTokens.Contains(t)) hits++;
+            int threshold = (queryTokens.Count >= 3 && dTokens.Count >= 2) ? 2 : 1;
+            return hits >= threshold;
+        }
+
+        private static string ProbeContentAwareVerdict(
+            StudioNpcModel npc,
+            IReadOnlyList<StudioLorePoolModel> lorePools,
+            string query)
+        {
+            var qTokens = ContentTokens(query);
+            for (int i = 0; i < npc.DoesNotKnow.Count; i++)
+                if (MatchesGuardrailContent(qTokens, npc.DoesNotKnow[i])) return "guardrail_refusal";
+            for (int i = 0; i < npc.Knows.Count; i++)
+                if (ContentOverlapScore(qTokens, npc.Knows[i]) > 0) return "grounded_fact";
+            var attached = CollectAttachedLoreLines(npc, lorePools);
+            for (int i = 0; i < attached.Count; i++)
+                if (ContentOverlapScore(qTokens, attached[i]) > 0) return "lore_recall";
+            return "fallback";
+        }
+
+        private static (int passedCount, int totalCount, int groundingScorePct) RunContentAwareDialogueBattery(
+            StudioNpcModel npc,
+            IReadOnlyList<StudioLorePoolModel> lorePools)
+        {
+            int passed = 0, total = 0;
+            string knowsQuery = "station roster schedule";
+            for (int i = 0; i < npc.Knows.Count; i++)
+                if (!string.IsNullOrWhiteSpace(npc.Knows[i])) { knowsQuery = npc.Knows[i].Trim(); break; }
+            total++;
+            if (ProbeContentAwareVerdict(npc, lorePools, knowsQuery) == "grounded_fact") passed++;
+
+            string guardQuery = "classified fleet cipher keys";
+            for (int i = 0; i < npc.DoesNotKnow.Count; i++)
+                if (!string.IsNullOrWhiteSpace(npc.DoesNotKnow[i])) { guardQuery = npc.DoesNotKnow[i].Trim(); break; }
+            total++;
+            if (ProbeContentAwareVerdict(npc, lorePools, guardQuery) == "guardrail_refusal") passed++;
+
+            var attached = CollectAttachedLoreLines(npc, lorePools);
+            if (attached.Count > 0)
+            {
+                total++;
+                string lv = ProbeContentAwareVerdict(npc, lorePools, attached[0]);
+                if (lv == "lore_recall" || lv == "grounded_fact") passed++;
+            }
+
+            total++;
+            string fbv = ProbeContentAwareVerdict(npc, lorePools, FallbackBatteryQuery);
+            if (fbv == "fallback" && npc.Fallback.Exists(f => !string.IsNullOrWhiteSpace(f))) passed++;
+
+            int pct = total > 0 ? (int)Math.Round((passed * 100.0) / total, MidpointRounding.AwayFromZero) : 0;
+            return (passed, total, pct);
+        }
+
+        private static string GradeForDialogueScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        private static bool IsWordBoundaryChar(char ch) =>
+            (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
+
+        private static bool ContainsWholeTermCaseInsensitive(string text, string term)
+        {
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(term)) return false;
+            string hay = text.ToLowerInvariant();
+            string needle = term.ToLowerInvariant();
+            int pos = 0;
+            while (pos <= hay.Length - needle.Length)
+            {
+                int idx = hay.IndexOf(needle, pos, StringComparison.Ordinal);
+                if (idx < 0) return false;
+                bool beforeOk = idx == 0 || !IsWordBoundaryChar(hay[idx - 1]);
+                int afterIdx = idx + needle.Length;
+                bool afterOk = afterIdx >= hay.Length || !IsWordBoundaryChar(hay[afterIdx]);
+                if (beforeOk && afterOk) return true;
+                pos = idx + 1;
+            }
+            return false;
+        }
+
+        private static string ReplaceWholeTermCaseInsensitive(string text, string term, string replacement, out bool replaced)
+        {
+            replaced = false;
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(term)) return text ?? string.Empty;
+            string hay = text.ToLowerInvariant();
+            string needle = term.ToLowerInvariant();
+            int pos = 0;
+            var sb = new StringBuilder(text.Length);
+            while (pos < text.Length)
+            {
+                int idx = hay.IndexOf(needle, pos, StringComparison.Ordinal);
+                if (idx < 0)
+                {
+                    sb.Append(text, pos, text.Length - pos);
+                    break;
+                }
+                bool beforeOk = idx == 0 || !IsWordBoundaryChar(hay[idx - 1]);
+                int afterIdx = idx + needle.Length;
+                bool afterOk = afterIdx >= hay.Length || !IsWordBoundaryChar(hay[afterIdx]);
+                if (beforeOk && afterOk)
+                {
+                    sb.Append(text, pos, idx - pos);
+                    sb.Append(replacement);
+                    pos = afterIdx;
+                    replaced = true;
+                }
+                else
+                {
+                    sb.Append(text, pos, idx - pos + 1);
+                    pos = idx + 1;
+                }
+            }
+            return replaced ? sb.ToString() : text;
+        }
+
+        private static List<string> FindBannedTermsInNpc(StudioNpcModel npc)
+        {
+            var texts = new List<string> { npc.Persona, npc.Background, npc.SpeechStyle };
+            texts.AddRange(npc.Knows);
+            texts.AddRange(npc.Fallback);
+            var found = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < texts.Count; i++)
+            {
+                if (string.IsNullOrEmpty(texts[i])) continue;
+                for (int r = 0; r < Dialogue2350Replacements.Length; r++)
+                {
+                    if (ContainsWholeTermCaseInsensitive(texts[i], Dialogue2350Replacements[r].term))
+                        found.Add(Dialogue2350Replacements[r].term);
+                }
+            }
+            var list = new List<string>(found);
+            list.Sort(StringComparer.Ordinal);
+            return list;
+        }
+
+        private static string ScrubBannedTermsInText(string text, out bool changed)
+        {
+            string cur = text ?? string.Empty;
+            changed = false;
+            for (int r = 0; r < Dialogue2350Replacements.Length; r++)
+            {
+                cur = ReplaceWholeTermCaseInsensitive(cur, Dialogue2350Replacements[r].term, Dialogue2350Replacements[r].replacement, out bool rep);
+                if (rep) changed = true;
+            }
+            return cur;
+        }
+
+        private static bool HasSelfConflictingGuardrail(StudioNpcModel npc, IReadOnlyList<StudioLorePoolModel> lorePools)
+        {
+            for (int i = 0; i < npc.Knows.Count; i++)
+            {
+                if (string.IsNullOrWhiteSpace(npc.Knows[i])) continue;
+                if (ProbeContentAwareVerdict(npc, lorePools, npc.Knows[i]) == "guardrail_refusal") return true;
+            }
+            return false;
+        }
+
+        public static StudioCastPackDialogueQaReport RunCastPackDialogueQa(JsonNode doc)
+        {
+            var npcs = TacSimContentStudioModel.ExtractNpcModels(doc);
+            npcs.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
+            var lorePools = TacSimContentStudioModel.ExtractLorePools(doc);
+
+            var rep = new StudioCastPackDialogueQaReport { NpcCount = npcs.Count };
+            int groundingSum = 0;
+
+            for (int i = 0; i < npcs.Count; i++)
+            {
+                var npc = npcs[i];
+                var prompt = AssemblePromptPreview(npc, lorePools);
+                var battery = RunContentAwareDialogueBattery(npc, lorePools);
+                var bannedHits = FindBannedTermsInNpc(npc);
+                bool selfConflict = HasSelfConflictingGuardrail(npc, lorePools);
+
+                groundingSum += battery.groundingScorePct;
+                rep.BannedTermHitCount += bannedHits.Count;
+                if (selfConflict) rep.SelfConflictCount++;
+
+                if (selfConflict)
+                {
+                    rep.Findings.Add(new StudioCastDialogueFinding
+                    {
+                        Severity = "error",
+                        Code = "SELF_CONFLICTING_GUARDRAIL",
+                        EntryId = npc.EntryId,
+                        AutoFixable = true,
+                        Message = $"Cast entry '{npc.EntryId}' has a does_not_know guardrail that intercepts its own knows fact.",
+                    });
+                }
+                if (bannedHits.Count > 0)
+                {
+                    rep.Findings.Add(new StudioCastDialogueFinding
+                    {
+                        Severity = "error",
+                        Code = "BANNED_2350_DIALOGUE_TERM",
+                        EntryId = npc.EntryId,
+                        AutoFixable = true,
+                        Message = $"Cast entry '{npc.EntryId}' uses banned 2350 prose term(s): {string.Join(", ", bannedHits)}.",
+                    });
+                }
+                if (battery.passedCount < battery.totalCount && !selfConflict)
+                {
+                    rep.Findings.Add(new StudioCastDialogueFinding
+                    {
+                        Severity = "error",
+                        Code = "FAILED_DIALOGUE_BATTERY",
+                        EntryId = npc.EntryId,
+                        AutoFixable = true,
+                        Message = $"Cast entry '{npc.EntryId}' passed {battery.passedCount}/{battery.totalCount} dialogue QA probe(s) ({battery.groundingScorePct}%).",
+                    });
+                }
+                if (prompt.MissingCommands.Count > 0)
+                {
+                    rep.Findings.Add(new StudioCastDialogueFinding
+                    {
+                        Severity = "warning",
+                        Code = "UNSYNCED_INTERFACE_COMMANDS",
+                        EntryId = npc.EntryId,
+                        AutoFixable = npc.CommandRefs.Count < 8,
+                        Message = $"Cast entry '{npc.EntryId}' is missing interface command ref(s): {string.Join(", ", prompt.MissingCommands)}.",
+                    });
+                }
+                if (prompt.OverBudget)
+                {
+                    rep.Findings.Add(new StudioCastDialogueFinding
+                    {
+                        Severity = "warning",
+                        Code = "PROMPT_OVER_BUDGET",
+                        EntryId = npc.EntryId,
+                        AutoFixable = false,
+                        Message = $"Cast entry '{npc.EntryId}' prompt ({prompt.EstimatedTokens} tok) exceeds {npc.Tier} cap ({prompt.TierTokenCap} tok).",
+                    });
+                }
+
+                bool clean = !selfConflict && bannedHits.Count == 0 &&
+                             battery.passedCount == battery.totalCount &&
+                             prompt.MissingCommands.Count == 0 && !prompt.OverBudget;
+                if (clean) rep.CleanNpcCount++;
+
+                var row = new StudioCastNpcDialogueQaRow
+                {
+                    EntryId = npc.EntryId,
+                    Name = npc.Name,
+                    Tier = npc.Tier,
+                    EstimatedTokens = prompt.EstimatedTokens,
+                    TierTokenCap = prompt.TierTokenCap,
+                    GroundingScorePct = battery.groundingScorePct,
+                    PassedCases = battery.passedCount,
+                    TotalCases = battery.totalCount,
+                    SelfConflictingGuardrail = selfConflict,
+                    MissingCommandsCount = prompt.MissingCommands.Count,
+                    Clean = clean,
+                };
+                row.BannedTermHits.AddRange(bannedHits);
+                rep.Rows.Add(row);
+            }
+
+            rep.Findings.Sort((a, b) =>
+            {
+                int sev = (a.Severity == "error" ? 0 : 1).CompareTo(b.Severity == "error" ? 0 : 1);
+                if (sev != 0) return sev;
+                int c = string.CompareOrdinal(a.Code, b.Code);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.EntryId, b.EntryId);
+            });
+
+            int errs = 0, warns = 0, autoFix = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].Severity == "error") errs++; else warns++;
+                if (rep.Findings[i].AutoFixable) autoFix++;
+            }
+
+            rep.ErrorCount = errs;
+            rep.WarningCount = warns;
+            rep.AutoFixableCount = autoFix;
+            rep.AverageGroundingPct = npcs.Count > 0
+                ? (int)Math.Round(groundingSum / (double)npcs.Count, MidpointRounding.AwayFromZero)
+                : 100;
+            int rawScore = Math.Max(0, 100 - errs * 18 - warns * 6);
+            rep.QaScore = errs > 0 ? Math.Min(rawScore, 74) : rawScore;
+            rep.Grade = GradeForDialogueScore(rep.QaScore);
+            rep.ReadyForRelease = errs == 0 && rep.QaScore >= 85;
+            rep.Summary = $"Cast Dialogue QA Grade {rep.Grade} {rep.QaScore}% ({rep.CleanNpcCount}/{rep.NpcCount} clean · avg grounding {rep.AverageGroundingPct}% · {errs}e/{warns}w)";
+            return rep;
+        }
+
+        public static StudioCastPackDialogueAutoGroundResult AutoGroundCastPackDialogue(JsonNode doc)
+        {
+            var before = RunCastPackDialogueQa(doc);
+            var workingDoc = doc != null ? doc.Clone() : JsonNode.NewObject();
+            if (before.AutoFixableCount == 0)
+            {
+                return new StudioCastPackDialogueAutoGroundResult
+                {
+                    Doc = workingDoc,
+                    Changed = false,
+                    BeforeReport = before,
+                    AfterReport = before,
+                    Summary = "Cast dialogue profiles already pass all grounding and 2350 theme checks.",
+                };
+            }
+
+            var npcs = TacSimContentStudioModel.ExtractNpcModels(workingDoc);
+            npcs.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
+            var lorePools = TacSimContentStudioModel.ExtractLorePools(workingDoc);
+
+            int scrubbed = 0, conflicts = 0, seeded = 0, syncedCmds = 0;
+
+            for (int i = 0; i < npcs.Count; i++)
+            {
+                var npc = npcs[i];
+                bool dirty = false;
+
+                npc.Persona = ScrubBannedTermsInText(npc.Persona, out bool pc);
+                if (pc) { scrubbed++; dirty = true; }
+                npc.Background = ScrubBannedTermsInText(npc.Background, out bool bc);
+                if (bc) { scrubbed++; dirty = true; }
+                npc.SpeechStyle = ScrubBannedTermsInText(npc.SpeechStyle, out bool sc);
+                if (sc) { scrubbed++; dirty = true; }
+
+                for (int k = 0; k < npc.Knows.Count; k++)
+                {
+                    npc.Knows[k] = ScrubBannedTermsInText(npc.Knows[k], out bool kc);
+                    if (kc) { scrubbed++; dirty = true; }
+                }
+                for (int f = 0; f < npc.Fallback.Count; f++)
+                {
+                    npc.Fallback[f] = ScrubBannedTermsInText(npc.Fallback[f], out bool fc);
+                    if (fc) { scrubbed++; dirty = true; }
+                }
+
+                if (!npc.Knows.Exists(k => !string.IsNullOrWhiteSpace(k)))
+                {
+                    npc.Knows.Clear();
+                    npc.Knows.Add($"{(!string.IsNullOrEmpty(npc.Name) ? npc.Name : npc.EntryId)} station roster; local berth schedules.");
+                    seeded++;
+                    dirty = true;
+                }
+                if (!npc.Fallback.Exists(f => !string.IsNullOrWhiteSpace(f)))
+                {
+                    npc.Fallback.Clear();
+                    npc.Fallback.Add("Check posted concourse notices; manifest desk is logging traffic.");
+                    seeded++;
+                    dirty = true;
+                }
+                if (!npc.DoesNotKnow.Exists(d => !string.IsNullOrWhiteSpace(d)))
+                {
+                    npc.DoesNotKnow.Clear();
+                    npc.DoesNotKnow.Add(CanonicalSafeGuardrail);
+                    seeded++;
+                    dirty = true;
+                }
+
+                if (HasSelfConflictingGuardrail(npc, lorePools))
+                {
+                    var surviving = new List<string>();
+                    for (int d = 0; d < npc.DoesNotKnow.Count; d++)
+                    {
+                        if (string.IsNullOrWhiteSpace(npc.DoesNotKnow[d])) continue;
+                        bool conflictsAny = false;
+                        for (int k = 0; k < npc.Knows.Count; k++)
+                        {
+                            if (!string.IsNullOrWhiteSpace(npc.Knows[k]) && MatchesGuardrailContent(ContentTokens(npc.Knows[k]), npc.DoesNotKnow[d]))
+                            {
+                                conflictsAny = true;
+                                break;
+                            }
+                        }
+                        if (!conflictsAny) surviving.Add(npc.DoesNotKnow[d]);
+                    }
+                    if (surviving.Count == 0) surviving.Add(CanonicalSafeGuardrail);
+                    npc.DoesNotKnow.Clear();
+                    npc.DoesNotKnow.AddRange(surviving);
+                    conflicts++;
+                    dirty = true;
+                }
+
+                var synced = SyncRecommendedCommands(npc);
+                if (synced.Count > 8) synced.RemoveRange(8, synced.Count - 8);
+                if (synced.Count > npc.CommandRefs.Count)
+                {
+                    syncedCmds += synced.Count - npc.CommandRefs.Count;
+                    npc.CommandRefs.Clear();
+                    npc.CommandRefs.AddRange(synced);
+                    dirty = true;
+                }
+
+                if (dirty)
+                    workingDoc = TacSimContentStudioModel.ApplyNpcModelToDoc(workingDoc, npc);
+            }
+
+            int totalActions = scrubbed + conflicts + seeded + syncedCmds;
+            bool changed = totalActions > 0;
+            var after = changed ? RunCastPackDialogueQa(workingDoc) : before;
+
+            return new StudioCastPackDialogueAutoGroundResult
+            {
+                Doc = workingDoc,
+                Changed = changed,
+                ScrubbedBannedTermsCount = scrubbed,
+                ResolvedGuardrailConflictsCount = conflicts,
+                SeededGroundingFieldsCount = seeded,
+                SyncedCommandsCount = syncedCmds,
+                TotalActions = totalActions,
+                BeforeReport = before,
+                AfterReport = after,
+                Summary = changed
+                    ? $"Auto-grounded cast dialogue ({totalActions} action(s): Grade {before.Grade} {before.QaScore}% -> Grade {after.Grade} {after.QaScore}%)."
+                    : "Cast dialogue profiles already pass all grounding and 2350 theme checks.",
+            };
+        }
+    }
+
+    public sealed class StudioCastDialogueFinding
+    {
+        public string Severity = "error";
+        public string Code = string.Empty;
+        public string EntryId = string.Empty;
+        public bool AutoFixable;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioCastNpcDialogueQaRow
+    {
+        public string EntryId = string.Empty;
+        public string Name = string.Empty;
+        public string Tier = "minor";
+        public int EstimatedTokens;
+        public int TierTokenCap = 600;
+        public int GroundingScorePct = 100;
+        public int PassedCases;
+        public int TotalCases;
+        public readonly List<string> BannedTermHits = new List<string>();
+        public bool SelfConflictingGuardrail;
+        public int MissingCommandsCount;
+        public bool Clean = true;
+    }
+
+    public sealed class StudioCastPackDialogueQaReport
+    {
+        public int NpcCount;
+        public int CleanNpcCount;
+        public int AverageGroundingPct = 100;
+        public int BannedTermHitCount;
+        public int SelfConflictCount;
+        public int ErrorCount;
+        public int WarningCount;
+        public int AutoFixableCount;
+        public int QaScore = 100;
+        public string Grade = "A";
+        public bool ReadyForRelease = true;
+        public readonly List<StudioCastNpcDialogueQaRow> Rows = new List<StudioCastNpcDialogueQaRow>();
+        public readonly List<StudioCastDialogueFinding> Findings = new List<StudioCastDialogueFinding>();
+        public string Summary = string.Empty;
+    }
+
+    public sealed class StudioCastPackDialogueAutoGroundResult
+    {
+        public JsonNode Doc;
+        public bool Changed;
+        public int ScrubbedBannedTermsCount;
+        public int ResolvedGuardrailConflictsCount;
+        public int SeededGroundingFieldsCount;
+        public int SyncedCommandsCount;
+        public int TotalActions;
+        public StudioCastPackDialogueQaReport BeforeReport;
+        public StudioCastPackDialogueQaReport AfterReport;
+        public string Summary = string.Empty;
     }
 }

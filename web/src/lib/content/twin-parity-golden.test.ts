@@ -168,8 +168,10 @@ import {
 import {
   analyzeQuestPacing,
   assembleNpcPromptPreview,
+  autoGroundCastPackDialogue,
   createNpcFromRolePreset,
   qualifyBareQuestPrerequisites,
+  runCastPackDialogueQa,
   runNpcDialogueBattery,
   simulateQuestCampaign,
 } from "./npc-dialogue-sim";
@@ -10250,6 +10252,25 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
 
       const sbeTune2 = autoTuneStorefrontBundleSpec(sbeTune1.tunedSpec, sbeCat);
       expect(sbeTune2.changed).toBe(sbeSec.expectedTune2Changed);
+    }
+
+    // Cast Pack Dialogue QA Battery, 2350 Lore Linter & 1-Click Auto-Grounder (engine #113)
+    {
+      const cdqSec = FIXTURE.castPackDialogueQaAndAutoGround;
+      const cdqBefore = runCastPackDialogueQa(cdqSec.brokenCastDoc);
+      expect(cdqBefore).toEqual(cdqSec.expectedBefore);
+
+      const cdqHeal1 = autoGroundCastPackDialogue(cdqSec.brokenCastDoc);
+      const cdqHeal2 = autoGroundCastPackDialogue(cdqHeal1.doc);
+      expect(cdqHeal1.changed).toBe(cdqSec.expectedHeal1.changed);
+      expect(cdqHeal1.scrubbedBannedTermsCount).toBe(cdqSec.expectedHeal1.scrubbedBannedTermsCount);
+      expect(cdqHeal1.resolvedGuardrailConflictsCount).toBe(cdqSec.expectedHeal1.resolvedGuardrailConflictsCount);
+      expect(cdqHeal1.seededGroundingFieldsCount).toBe(cdqSec.expectedHeal1.seededGroundingFieldsCount);
+      expect(cdqHeal1.syncedCommandsCount).toBe(cdqSec.expectedHeal1.syncedCommandsCount);
+      expect(cdqHeal1.totalActions).toBe(cdqSec.expectedHeal1.totalActions);
+      expect(cdqHeal1.afterReport).toEqual(cdqSec.expectedHeal1.afterReport);
+      expect(cdqHeal1.summary).toBe(cdqSec.expectedHeal1.summary);
+      expect(cdqHeal2.changed).toBe(cdqSec.expectedHeal2Changed);
     }
   });
 });

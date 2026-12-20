@@ -9016,5 +9016,286 @@
       "summary": "Auto-tuned storefront bundle (5 action(s): Grade F 24% -> Grade A 100%, capital 62625 Cr)."
     },
     "expectedTune2Changed": false
+  },
+  "castPackDialogueQaAndAutoGround": {
+    "brokenCastDoc": {
+      "manifest": {
+        "id": "tacsim.cast.qa_test",
+        "version": 1,
+        "kind": "campaign_seed",
+        "requires": []
+      },
+      "entries": {
+        "npc.conflicted_warden": {
+          "kind": "npc",
+          "def": {
+            "name": "Warden Kael",
+            "tier": "minor",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room": "room.c04_concourse",
+            "tags": [
+              "port_ceres"
+            ],
+            "profile": {
+              "persona": "Station warden tracking patrol rotations.",
+              "background": "Served ten years on the Ceres security ring.",
+              "speech_style": "Direct and clipped.",
+              "goals": [
+                "Keep docking lanes clear."
+              ],
+              "knows": [
+                "Docking bay schedules and fleet patrol rotations."
+              ],
+              "does_not_know": [
+                "Fleet patrol rotations and secret cipher keys."
+              ],
+              "fallback": [
+                "Report to the registry desk."
+              ],
+              "interfaces": [
+                "quest"
+              ],
+              "command_refs": [
+                "look"
+              ]
+            }
+          }
+        },
+        "npc.trope_broker": {
+          "kind": "npc",
+          "def": {
+            "name": "Broker Soren",
+            "tier": "minor",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room": "room.c04_concourse",
+            "tags": [
+              "corridor_trade"
+            ],
+            "profile": {
+              "persona": "Claims to sell FTL warp coils and alien android parts off the gravity plating.",
+              "background": "Brags about hyperspace shortcuts and teleport pods.",
+              "speech_style": "Fast-talking.",
+              "goals": [
+                "Move surplus stock."
+              ],
+              "knows": [],
+              "does_not_know": [],
+              "fallback": [],
+              "interfaces": [
+                "coop"
+              ],
+              "command_refs": []
+            }
+          }
+        },
+        "npc.clean_clerk": {
+          "kind": "npc",
+          "def": {
+            "name": "Clerk Maren",
+            "tier": "minor",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room": "room.c04_concourse",
+            "tags": [
+              "corridor_trade"
+            ],
+            "profile": {
+              "persona": "Orderly manifest clerk balancing cargo chits.",
+              "background": "Twelve years at Ceres bonded receiving.",
+              "speech_style": "Crisp and numerical.",
+              "goals": [
+                "Reconcile every cargo manifest before shift change."
+              ],
+              "knows": [
+                "Bonded cargo chits and warehouse demurrage schedules."
+              ],
+              "does_not_know": [
+                "Encrypted naval cipher keys and syndicate black-market ledgers."
+              ],
+              "fallback": [
+                "Present your manifest at the desk."
+              ],
+              "interfaces": [
+                "help"
+              ],
+              "command_refs": [
+                "+market"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "expectedBefore": {
+      "npcCount": 3,
+      "cleanNpcCount": 1,
+      "averageGroundingPct": 56,
+      "bannedTermHitCount": 7,
+      "selfConflictCount": 1,
+      "errorCount": 3,
+      "warningCount": 2,
+      "autoFixableCount": 5,
+      "qaScore": 34,
+      "grade": "F",
+      "readyForRelease": false,
+      "rows": [
+        {
+          "entryId": "npc.clean_clerk",
+          "name": "Clerk Maren",
+          "tier": "minor",
+          "estimatedTokens": 130,
+          "tierTokenCap": 600,
+          "groundingScorePct": 100,
+          "passedCases": 3,
+          "totalCases": 3,
+          "bannedTermHits": [],
+          "selfConflictingGuardrail": false,
+          "missingCommandsCount": 0,
+          "clean": true
+        },
+        {
+          "entryId": "npc.conflicted_warden",
+          "name": "Warden Kael",
+          "tier": "minor",
+          "estimatedTokens": 119,
+          "tierTokenCap": 600,
+          "groundingScorePct": 67,
+          "passedCases": 2,
+          "totalCases": 3,
+          "bannedTermHits": [],
+          "selfConflictingGuardrail": true,
+          "missingCommandsCount": 1,
+          "clean": false
+        },
+        {
+          "entryId": "npc.trope_broker",
+          "name": "Broker Soren",
+          "tier": "minor",
+          "estimatedTokens": 85,
+          "tierTokenCap": 600,
+          "groundingScorePct": 0,
+          "passedCases": 0,
+          "totalCases": 3,
+          "bannedTermHits": [
+            "FTL",
+            "alien",
+            "android",
+            "gravity plating",
+            "hyperspace",
+            "teleport",
+            "warp"
+          ],
+          "selfConflictingGuardrail": false,
+          "missingCommandsCount": 1,
+          "clean": false
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "BANNED_2350_DIALOGUE_TERM",
+          "entryId": "npc.trope_broker",
+          "autoFixable": true,
+          "message": "Cast entry 'npc.trope_broker' uses banned 2350 prose term(s): FTL, alien, android, gravity plating, hyperspace, teleport, warp."
+        },
+        {
+          "severity": "error",
+          "code": "FAILED_DIALOGUE_BATTERY",
+          "entryId": "npc.trope_broker",
+          "autoFixable": true,
+          "message": "Cast entry 'npc.trope_broker' passed 0/3 dialogue QA probe(s) (0%)."
+        },
+        {
+          "severity": "error",
+          "code": "SELF_CONFLICTING_GUARDRAIL",
+          "entryId": "npc.conflicted_warden",
+          "autoFixable": true,
+          "message": "Cast entry 'npc.conflicted_warden' has a does_not_know guardrail that intercepts its own knows fact."
+        },
+        {
+          "severity": "warning",
+          "code": "UNSYNCED_INTERFACE_COMMANDS",
+          "entryId": "npc.conflicted_warden",
+          "autoFixable": true,
+          "message": "Cast entry 'npc.conflicted_warden' is missing interface command ref(s): +quest."
+        },
+        {
+          "severity": "warning",
+          "code": "UNSYNCED_INTERFACE_COMMANDS",
+          "entryId": "npc.trope_broker",
+          "autoFixable": true,
+          "message": "Cast entry 'npc.trope_broker' is missing interface command ref(s): +coop."
+        }
+      ],
+      "summary": "Cast Dialogue QA Grade F 34% (1/3 clean · avg grounding 56% · 3e/2w)"
+    },
+    "expectedHeal1": {
+      "changed": true,
+      "scrubbedBannedTermsCount": 2,
+      "resolvedGuardrailConflictsCount": 1,
+      "seededGroundingFieldsCount": 3,
+      "syncedCommandsCount": 2,
+      "totalActions": 8,
+      "afterReport": {
+        "npcCount": 3,
+        "cleanNpcCount": 3,
+        "averageGroundingPct": 100,
+        "bannedTermHitCount": 0,
+        "selfConflictCount": 0,
+        "errorCount": 0,
+        "warningCount": 0,
+        "autoFixableCount": 0,
+        "qaScore": 100,
+        "grade": "A",
+        "readyForRelease": true,
+        "rows": [
+          {
+            "entryId": "npc.clean_clerk",
+            "name": "Clerk Maren",
+            "tier": "minor",
+            "estimatedTokens": 130,
+            "tierTokenCap": 600,
+            "groundingScorePct": 100,
+            "passedCases": 3,
+            "totalCases": 3,
+            "bannedTermHits": [],
+            "selfConflictingGuardrail": false,
+            "missingCommandsCount": 0,
+            "clean": true
+          },
+          {
+            "entryId": "npc.conflicted_warden",
+            "name": "Warden Kael",
+            "tier": "minor",
+            "estimatedTokens": 127,
+            "tierTokenCap": 600,
+            "groundingScorePct": 100,
+            "passedCases": 3,
+            "totalCases": 3,
+            "bannedTermHits": [],
+            "selfConflictingGuardrail": false,
+            "missingCommandsCount": 0,
+            "clean": true
+          },
+          {
+            "entryId": "npc.trope_broker",
+            "name": "Broker Soren",
+            "tier": "minor",
+            "estimatedTokens": 139,
+            "tierTokenCap": 600,
+            "groundingScorePct": 100,
+            "passedCases": 3,
+            "totalCases": 3,
+            "bannedTermHits": [],
+            "selfConflictingGuardrail": false,
+            "missingCommandsCount": 0,
+            "clean": true
+          }
+        ],
+        "findings": [],
+        "summary": "Cast Dialogue QA Grade A 100% (3/3 clean · avg grounding 100% · 0e/0w)"
+      },
+      "summary": "Auto-grounded cast dialogue (8 action(s): Grade F 34% -> Grade A 100%)."
+    },
+    "expectedHeal2Changed": false
   }
 }

@@ -9094,6 +9094,41 @@ namespace TacSim.Tests
                 Assert.AreEqual(sbeTExp.Str("summary", ""), sbeTune1.Summary);
                 Assert.AreEqual(sbeSec.Bool("expectedTune2Changed", true), sbeTune2.Changed);
             }
+
+            // Cast Pack Dialogue QA Battery, 2350 Lore Linter & 1-Click Auto-Grounder (engine #113)
+            {
+                var cdqSec = fx["castPackDialogueQaAndAutoGround"];
+                var cdqBExp = cdqSec["expectedBefore"];
+                var cdqBefore = TacSimNpcDialogueSimModel.RunCastPackDialogueQa(cdqSec["brokenCastDoc"]);
+                Assert.AreEqual(cdqBExp.Int("npcCount", -1), cdqBefore.NpcCount);
+                Assert.AreEqual(cdqBExp.Int("cleanNpcCount", -1), cdqBefore.CleanNpcCount);
+                Assert.AreEqual(cdqBExp.Int("averageGroundingPct", -1), cdqBefore.AverageGroundingPct);
+                Assert.AreEqual(cdqBExp.Int("bannedTermHitCount", -1), cdqBefore.BannedTermHitCount);
+                Assert.AreEqual(cdqBExp.Int("selfConflictCount", -1), cdqBefore.SelfConflictCount);
+                Assert.AreEqual(cdqBExp.Int("errorCount", -1), cdqBefore.ErrorCount);
+                Assert.AreEqual(cdqBExp.Int("warningCount", -1), cdqBefore.WarningCount);
+                Assert.AreEqual(cdqBExp.Int("autoFixableCount", -1), cdqBefore.AutoFixableCount);
+                Assert.AreEqual(cdqBExp.Int("qaScore", -1), cdqBefore.QaScore);
+                Assert.AreEqual(cdqBExp.Str("grade", ""), cdqBefore.Grade);
+                Assert.AreEqual(cdqBExp.Bool("readyForRelease", true), cdqBefore.ReadyForRelease);
+                Assert.AreEqual(cdqBExp.Str("summary", ""), cdqBefore.Summary);
+
+                var cdqHExp = cdqSec["expectedHeal1"];
+                var cdqHeal1 = TacSimNpcDialogueSimModel.AutoGroundCastPackDialogue(cdqSec["brokenCastDoc"]);
+                var cdqHeal2 = TacSimNpcDialogueSimModel.AutoGroundCastPackDialogue(cdqHeal1.Doc);
+                Assert.AreEqual(cdqHExp.Bool("changed", false), cdqHeal1.Changed);
+                Assert.AreEqual(cdqHExp.Int("scrubbedBannedTermsCount", -1), cdqHeal1.ScrubbedBannedTermsCount);
+                Assert.AreEqual(cdqHExp.Int("resolvedGuardrailConflictsCount", -1), cdqHeal1.ResolvedGuardrailConflictsCount);
+                Assert.AreEqual(cdqHExp.Int("seededGroundingFieldsCount", -1), cdqHeal1.SeededGroundingFieldsCount);
+                Assert.AreEqual(cdqHExp.Int("syncedCommandsCount", -1), cdqHeal1.SyncedCommandsCount);
+                Assert.AreEqual(cdqHExp.Int("totalActions", -1), cdqHeal1.TotalActions);
+                Assert.AreEqual(cdqHExp["afterReport"].Str("grade", ""), cdqHeal1.AfterReport.Grade);
+                Assert.AreEqual(cdqHExp["afterReport"].Int("qaScore", -1), cdqHeal1.AfterReport.QaScore);
+                Assert.AreEqual(cdqHExp["afterReport"].Int("cleanNpcCount", -1), cdqHeal1.AfterReport.CleanNpcCount);
+                Assert.AreEqual(cdqHExp["afterReport"].Int("averageGroundingPct", -1), cdqHeal1.AfterReport.AverageGroundingPct);
+                Assert.AreEqual(cdqHExp.Str("summary", ""), cdqHeal1.Summary);
+                Assert.AreEqual(cdqSec.Bool("expectedHeal2Changed", true), cdqHeal2.Changed);
+            }
         }
     }
 }
