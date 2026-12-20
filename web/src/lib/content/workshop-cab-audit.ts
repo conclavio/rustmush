@@ -845,3 +845,786 @@ export function autoAssignUncoveredCabUnits(
     assignedByTemplate,
   };
 }
+
+// =========================================================================
+// Workshop Tariff & Cab Fleet Coverage Readiness + 1-Click Full Compliance
+// Healers (Engine #80 / PR 198)
+// =========================================================================
+
+export type WorkshopCabReadinessGrade = "A" | "B" | "C" | "D" | "F";
+
+export interface WorkshopTariffReadinessReport {
+  audit: WorkshopTariffAuditReport;
+  versionValid: boolean;
+  missingFieldKeys: string[];
+  bayCeilingHeadroomCr: number;
+  bayCeilingUtilizationPct: number;
+  structuralCrPerHr: number;
+  reconstructCrPerHr: number;
+  repairCrPerHr: number;
+  replaceCrPerHr: number;
+  hourlyRateSpreadPct: number;
+  maxArchetypeDurationHours: number;
+  autoFixableCount: number;
+  readinessScore: number;
+  grade: WorkshopCabReadinessGrade;
+  readyForRelease: boolean;
+  nextPriorityAction: string;
+}
+
+export interface WorkshopTariffComplianceHealResult {
+  doc: JsonValue;
+  changed: boolean;
+  totalFixes: number;
+  versionFixed: boolean;
+  missingFieldsAdded: number;
+  ratesRepaired: number;
+  multiplierBandFixed: boolean;
+  bayCeilingClamped: boolean;
+  beforeScore: number;
+  afterScore: number;
+  summary: string;
+}
+
+export interface CabTemplatesReadinessReport {
+  audit: CabTemplatesAuditReport;
+  versionValid: boolean;
+  unknownTemplateClasses: string[];
+  eligibleGroundUnitCount: number;
+  fleetCoveragePct: number;
+  misclassifiedUnits: string[];
+  minCargoMarginKg: number;
+  emptyRoomTemplates: string[];
+  autoFixableCount: number;
+  readinessScore: number;
+  grade: WorkshopCabReadinessGrade;
+  readyForRelease: boolean;
+  nextPriorityAction: string;
+}
+
+export interface CabTemplatesFullHealResult {
+  doc: JsonValue;
+  changed: boolean;
+  totalFixes: number;
+  versionFixed: boolean;
+  unknownClassesRemoved: number;
+  migratedFromUnknown: number;
+  templatesSynthesized: number;
+  duplicatesRemoved: number;
+  misclassifiedReassigned: number;
+  uncoveredAssigned: number;
+  payloadCeilingsRaised: number;
+  interiorsSeeded: number;
+  anchorsRepaired: number;
+  beforeScore: number;
+  afterScore: number;
+  summary: string;
+}
+
+const CANONICAL_TARIFF_FIELDS: ReadonlyArray<{
+  key: string;
+  fallback: number;
+  maxVal: number;
+  kind: "cost" | "duration" | "mult";
+}> = [
+  { key: "cost_per_structural_point_repair", fallback: 100, maxVal: MAX_TARIFF_COST, kind: "cost" },
+  { key: "duration_ic_per_structural_point_repair", fallback: 36, maxVal: MAX_TARIFF_DURATION_IC, kind: "duration" },
+  { key: "base_cost_reconstruct_section", fallback: 80000, maxVal: MAX_TARIFF_COST, kind: "cost" },
+  { key: "base_duration_ic_reconstruct_section", fallback: 28800, maxVal: MAX_TARIFF_DURATION_IC, kind: "duration" },
+  { key: "cost_repair_component", fallback: 20000, maxVal: MAX_TARIFF_COST, kind: "cost" },
+  { key: "duration_ic_repair_component", fallback: 7200, maxVal: MAX_TARIFF_DURATION_IC, kind: "duration" },
+  { key: "labor_cost_replace_component", fallback: 40000, maxVal: MAX_TARIFF_COST, kind: "cost" },
+  { key: "duration_ic_replace_component", fallback: 14400, maxVal: MAX_TARIFF_DURATION_IC, kind: "duration" },
+  { key: "cost_per_ammo_round", fallback: 25, maxVal: MAX_TARIFF_COST, kind: "cost" },
+  { key: "duration_ic_rearm_component", fallback: 1800, maxVal: MAX_TARIFF_DURATION_IC, kind: "duration" },
+  { key: "min_multiplier_permille", fallback: 500, maxVal: MAX_TARIFF_MULTIPLIER_PERMILLE, kind: "mult" },
+  { key: "max_multiplier_permille", fallback: 2000, maxVal: MAX_TARIFF_MULTIPLIER_PERMILLE, kind: "mult" },
+];
+
+function workshopCabGrade(score: number): WorkshopCabReadinessGrade {
+  if (score >= 90) return "A";
+  if (score >= 80) return "B";
+  if (score >= 65) return "C";
+  if (score >= 50) return "D";
+  return "F";
+}
+
+function ordinalCmp(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function isWalkerCabUnit(unitId: string, unitClassById: ReadonlyMap<string, string>): boolean {
+  const cls = unitClassById.get(unitId) ?? "";
+  if (cls.toLowerCase() === "walker") return true;
+  const low = unitId.toLowerCase();
+  return low.includes("biped") || low.includes("walker");
+}
+
+function buildCanonicalCabTemplate(templateKey: "armour_cab" | "walker_cab"): Record<string, unknown> {
+  const isWalker = templateKey === "walker_cab";
+  return {
+    applies: [],
+    logistics: {
+      stowage: {
+        locker: {
+          accepts: ["stow.provisions"],
+          limits: { "si.mass_kg": 120, "si.volume_l": 300 },
+        },
+      },
+      berths: 1,
+      occupant_allowance_kg: 100,
+      payload_ceiling_kg: 220,
+    },
+    interior: {
+      space: "cab",
+      store: "locker",
+      berths_slot: { id: "berths", maximum_items: 1 },
+      rooms: [
+        {
+          id: "cab",
+          name: "Cab",
+          kind: "walkable",
+          short_desc: isWalker
+            ? "A walker's pilot cab, slung high in the hips, the gait pedals at the feet."
+            : "A tank's fighting cab: the drive yokes, the sight and the grips at one seat.",
+          desc: isWalker
+            ? "The pilot's cab of a yard-built walker, slung high between the hips with harnessed controls and overhead sight."
+            : "The fighting cab of a yard-built armored vehicle with drive yokes, hooded sight, and trigger grips.",
+        },
+        {
+          id: "locker",
+          name: "Locker",
+          kind: "store",
+          desc: "A bolted kit locker behind the seat: rations, a first-aid pack and a spare headset.",
+        },
+      ],
+      exits: [],
+      gauges: { locker: ["cab"] },
+    },
+  };
+}
+
+/**
+ * Compute a Workshop Tariff readiness scorecard across loader version, field completeness,
+ * bay ceiling headroom, implied hourly labor consistency, and turnaround pacing (Engine #80).
+ */
+export function analyzeWorkshopTariffReadiness(
+  doc: JsonValue | null,
+): WorkshopTariffReadinessReport {
+  const audit = auditWorkshopTariff(doc);
+  const root = asRecord(doc);
+  const t = asRecord(root.tariff);
+  const hasTariffObj = Boolean(root.tariff && typeof root.tariff === "object" && !Array.isArray(root.tariff));
+
+  const versionValid = root.version !== undefined && Number(root.version) === 1;
+  const missingFieldKeys: string[] = [];
+  for (const field of CANONICAL_TARIFF_FIELDS) {
+    if (!hasTariffObj || !Object.prototype.hasOwnProperty.call(t, field.key)) {
+      missingFieldKeys.push(field.key);
+    }
+  }
+
+  const costPt = Number(t.cost_per_structural_point_repair ?? 100);
+  const durPt = Number(t.duration_ic_per_structural_point_repair ?? 36);
+  const costSec = Number(t.base_cost_reconstruct_section ?? 80000);
+  const durSec = Number(t.base_duration_ic_reconstruct_section ?? 28800);
+  const costRep = Number(t.cost_repair_component ?? 20000);
+  const durRep = Number(t.duration_ic_repair_component ?? 7200);
+  const costRepl = Number(t.labor_cost_replace_component ?? 40000);
+  const durRepl = Number(t.duration_ic_replace_component ?? 14400);
+
+  const hourly = (cost: number, dur: number): number =>
+    Number.isFinite(cost) && Number.isFinite(dur) && cost > 0 && dur > 0
+      ? roundAwayFromZero((cost * 3600) / (dur * 100))
+      : 0;
+  const structuralCrPerHr = hourly(costPt, durPt);
+  const reconstructCrPerHr = hourly(costSec, durSec);
+  const repairCrPerHr = hourly(costRep, durRep);
+  const replaceCrPerHr = hourly(costRepl, durRepl);
+  const posRates = [structuralCrPerHr, reconstructCrPerHr, repairCrPerHr, replaceCrPerHr].filter(
+    (r) => r > 0,
+  );
+  let hourlyRateSpreadPct = 0;
+  if (posRates.length >= 2) {
+    const minRate = Math.min(...posRates);
+    const maxRate = Math.max(...posRates);
+    if (minRate > 0) {
+      hourlyRateSpreadPct = roundAwayFromZero(((maxRate - minRate) / minRate) * 100);
+    }
+  }
+
+  const bayCeilingHeadroomCr = Number((audit.bayCeilingCr - audit.refitMaxCr).toFixed(2));
+  const bayCeilingUtilizationPct =
+    audit.bayCeilingCr > 0
+      ? roundAwayFromZero((audit.refitMaxCr / audit.bayCeilingCr) * 100)
+      : 0;
+  const maxArchetypeDurationHours = audit.estimates.reduce(
+    (acc, est) => Math.max(acc, est.baseDurationHours),
+    0,
+  );
+
+  const autoFixableCount =
+    audit.errorCount + (!versionValid ? 1 : 0) + missingFieldKeys.length;
+  const rawScore =
+    100 -
+    audit.errorCount * 20 -
+    (!versionValid ? 15 : 0) -
+    missingFieldKeys.length * 5 -
+    (hourlyRateSpreadPct > 100 ? 10 : 0) -
+    (maxArchetypeDurationHours > 24 ? 10 : 0);
+  const readinessScore = Math.max(0, Math.min(100, rawScore));
+  const grade = workshopCabGrade(readinessScore);
+  const readyForRelease =
+    audit.errorCount === 0 &&
+    versionValid &&
+    missingFieldKeys.length === 0 &&
+    readinessScore >= 80;
+
+  let nextPriorityAction = "Workshop tariff compliance checks passed";
+  if (autoFixableCount > 0) {
+    nextPriorityAction = `Heal ${autoFixableCount} workshop tariff compliance issue(s)`;
+  } else if (maxArchetypeDurationHours > 24) {
+    nextPriorityAction = "Tune turnaround durations below 24 IC hr";
+  } else if (hourlyRateSpreadPct > 100) {
+    nextPriorityAction = "Review hourly labor rate skew across repair tiers";
+  }
+
+  return {
+    audit,
+    versionValid,
+    missingFieldKeys,
+    bayCeilingHeadroomCr,
+    bayCeilingUtilizationPct,
+    structuralCrPerHr,
+    reconstructCrPerHr,
+    repairCrPerHr,
+    replaceCrPerHr,
+    hourlyRateSpreadPct,
+    maxArchetypeDurationHours,
+    autoFixableCount,
+    readinessScore,
+    grade,
+    readyForRelease,
+    nextPriorityAction,
+  };
+}
+
+/**
+ * 1-click idempotent Workshop Tariff compliance healer: normalizes version, fills omitted
+ * canonical tariff fields, repairs non-positive/loader-max rates, brackets the operator
+ * multiplier band around 1000, and clamps max refit within the 1,000 cr bay ceiling while
+ * preserving custom compliant rates (Engine #80).
+ */
+export function healWorkshopTariffCompliance(
+  doc: JsonValue,
+): WorkshopTariffComplianceHealResult {
+  const before = analyzeWorkshopTariffReadiness(doc);
+  const beforeScore = before.readinessScore;
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+
+  let versionFixed = false;
+  let missingFieldsAdded = 0;
+  let ratesRepaired = 0;
+  let multiplierBandFixed = false;
+  let bayCeilingClamped = false;
+
+  if (clone.version === undefined || Number(clone.version) !== 1) {
+    clone.version = 1;
+    versionFixed = true;
+  }
+
+  const tariff: Record<string, unknown> =
+    clone.tariff && typeof clone.tariff === "object" && !Array.isArray(clone.tariff)
+      ? (clone.tariff as Record<string, unknown>)
+      : {};
+  clone.tariff = tariff;
+
+  for (const field of CANONICAL_TARIFF_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(tariff, field.key)) {
+      tariff[field.key] = field.fallback;
+      missingFieldsAdded++;
+    }
+  }
+
+  for (const field of CANONICAL_TARIFF_FIELDS) {
+    if (
+      field.key === "labor_cost_replace_component" ||
+      field.key === "min_multiplier_permille" ||
+      field.key === "max_multiplier_permille"
+    ) {
+      continue;
+    }
+    const num = Number(tariff[field.key]);
+    if (!Number.isFinite(num) || num <= 0) {
+      tariff[field.key] = field.fallback;
+      ratesRepaired++;
+    } else if (num > field.maxVal) {
+      tariff[field.key] = field.maxVal;
+      ratesRepaired++;
+    }
+  }
+
+  let replCost = Number(tariff.labor_cost_replace_component);
+  if (!Number.isFinite(replCost) || replCost <= 0) {
+    replCost = 40000;
+    tariff.labor_cost_replace_component = replCost;
+    ratesRepaired++;
+  } else if (replCost > BAY_MAX_FEE_MINOR) {
+    replCost = BAY_MAX_FEE_MINOR;
+    tariff.labor_cost_replace_component = replCost;
+    bayCeilingClamped = true;
+  }
+
+  let minMult = Number(tariff.min_multiplier_permille);
+  if (!Number.isFinite(minMult) || minMult <= 0 || minMult > 1000) {
+    minMult = 500;
+    tariff.min_multiplier_permille = minMult;
+    multiplierBandFixed = true;
+  }
+
+  let maxMult = Number(tariff.max_multiplier_permille);
+  const legalMaxMult = Math.min(
+    MAX_TARIFF_MULTIPLIER_PERMILLE,
+    Math.max(1000, Math.floor((BAY_MAX_FEE_MINOR * 1000) / Math.round(replCost))),
+  );
+  if (!Number.isFinite(maxMult) || maxMult < 1000) {
+    maxMult = legalMaxMult;
+    tariff.max_multiplier_permille = maxMult;
+    multiplierBandFixed = true;
+  } else if (maxMult > MAX_TARIFF_MULTIPLIER_PERMILLE) {
+    maxMult = legalMaxMult;
+    tariff.max_multiplier_permille = maxMult;
+    multiplierBandFixed = true;
+    bayCeilingClamped = true;
+  } else if (maxMult > legalMaxMult) {
+    maxMult = legalMaxMult;
+    tariff.max_multiplier_permille = maxMult;
+    bayCeilingClamped = true;
+  }
+
+  const totalFixes =
+    (versionFixed ? 1 : 0) +
+    missingFieldsAdded +
+    ratesRepaired +
+    (multiplierBandFixed ? 1 : 0) +
+    (bayCeilingClamped ? 1 : 0);
+
+  if (totalFixes === 0) {
+    return {
+      doc,
+      changed: false,
+      totalFixes: 0,
+      versionFixed: false,
+      missingFieldsAdded: 0,
+      ratesRepaired: 0,
+      multiplierBandFixed: false,
+      bayCeilingClamped: false,
+      beforeScore,
+      afterScore: beforeScore,
+      summary: "Workshop tariff is already compliant (0 fixes needed).",
+    };
+  }
+
+  const nextDoc = clone as unknown as JsonValue;
+  const after = analyzeWorkshopTariffReadiness(nextDoc);
+  const summaryParts: string[] = [];
+  if (versionFixed) summaryParts.push("set version=1");
+  if (missingFieldsAdded > 0) summaryParts.push(`filled ${missingFieldsAdded} missing field(s)`);
+  if (ratesRepaired > 0) summaryParts.push(`repaired ${ratesRepaired} rate(s)`);
+  if (multiplierBandFixed) summaryParts.push("normalized multiplier band");
+  if (bayCeilingClamped) summaryParts.push("clamped bay fee ceiling");
+
+  return {
+    doc: nextDoc,
+    changed: true,
+    totalFixes,
+    versionFixed,
+    missingFieldsAdded,
+    ratesRepaired,
+    multiplierBandFixed,
+    bayCeilingClamped,
+    beforeScore,
+    afterScore: after.readinessScore,
+    summary: `Healed workshop tariff (${summaryParts.join(", ")}): ${beforeScore}% -> ${after.readinessScore}% (Grade ${after.grade}).`,
+  };
+}
+
+/**
+ * Compute a Cab Templates Fleet Coverage Readiness scorecard across loader version,
+ * canonical class keys, fleet coverage %, class-misclassified units, cargo margin,
+ * and interior room/anchor completeness (Engine #80).
+ */
+export function analyzeCabTemplatesReadiness(
+  doc: JsonValue | null,
+  unitsCatalog: readonly UnitCatalogEntry[] = [],
+): CabTemplatesReadinessReport {
+  const audit = auditCabTemplates(doc, unitsCatalog);
+  const root = asRecord(doc);
+  const templates = asRecord(root.templates);
+
+  const versionValid = root.version !== undefined && Number(root.version) === CAB_TEMPLATES_VERSION;
+  const unknownTemplateClasses = Object.keys(templates)
+    .filter((k) => !(KNOWN_CAB_TEMPLATE_KEYS as readonly string[]).includes(k))
+    .sort(ordinalCmp);
+
+  const unitClassById = new Map<string, string>();
+  let eligibleGroundUnitCount = 0;
+  for (const u of unitsCatalog) {
+    if (!u.unit_id) continue;
+    unitClassById.set(u.unit_id, u.class ?? "");
+    if (!u.is_ship && isGroundCabEligibleUnit(u.unit_id)) {
+      eligibleGroundUnitCount++;
+    }
+  }
+  const fleetCoveragePct =
+    eligibleGroundUnitCount > 0
+      ? roundAwayFromZero(
+          ((eligibleGroundUnitCount - audit.uncoveredGroundUnits.length) /
+            eligibleGroundUnitCount) *
+            100,
+        )
+      : 100;
+
+  const misclassifiedSet = new Set<string>();
+  for (const key of KNOWN_CAB_TEMPLATE_KEYS) {
+    const tmpl = asRecord(templates[key]);
+    if (!Array.isArray(tmpl.applies)) continue;
+    for (const rawUid of tmpl.applies) {
+      const uid = String(rawUid ?? "").trim();
+      if (!uid) continue;
+      const walker = isWalkerCabUnit(uid, unitClassById);
+      if ((key === "armour_cab" && walker) || (key === "walker_cab" && !walker)) {
+        misclassifiedSet.add(uid);
+      }
+    }
+  }
+  const misclassifiedUnits = [...misclassifiedSet].sort(ordinalCmp);
+
+  const minCargoMarginKg =
+    audit.rows.length > 0
+      ? audit.rows.reduce((acc, r) => Math.min(acc, r.cargoMarginKg), audit.rows[0]!.cargoMarginKg)
+      : 0;
+  const emptyRoomTemplates = audit.rows
+    .filter((r) => r.roomCount === 0)
+    .map((r) => r.templateKey)
+    .sort(ordinalCmp);
+
+  const payloadAndAnchorCount = audit.findings.filter(
+    (f) => f.code === "PAYLOAD_UNDER_OCCUPANT" || f.code === "MISSING_INTERIOR_ANCHORS",
+  ).length;
+  const autoFixableCount =
+    (!versionValid ? 1 : 0) +
+    unknownTemplateClasses.length +
+    audit.duplicateUnits.length +
+    misclassifiedUnits.length +
+    audit.uncoveredGroundUnits.length +
+    payloadAndAnchorCount +
+    emptyRoomTemplates.length;
+
+  const rawScore =
+    100 -
+    audit.errorCount * 20 -
+    audit.warnCount * 8 -
+    (root.version === undefined ? 10 : 0) -
+    misclassifiedUnits.length * 6 -
+    emptyRoomTemplates.length * 8;
+  const readinessScore = Math.max(0, Math.min(100, rawScore));
+  const grade = workshopCabGrade(readinessScore);
+  const readyForRelease =
+    audit.errorCount === 0 &&
+    versionValid &&
+    audit.uncoveredGroundUnits.length === 0 &&
+    misclassifiedUnits.length === 0 &&
+    emptyRoomTemplates.length === 0 &&
+    readinessScore >= 80;
+
+  let nextPriorityAction = "Cab template fleet coverage checks passed";
+  if (autoFixableCount > 0) {
+    nextPriorityAction = `Heal ${autoFixableCount} cab template compliance issue(s) in 1 click`;
+  } else if (audit.findings.some((f) => f.code === "EMPTY_TEMPLATE_APPLIES")) {
+    nextPriorityAction = "Assign designs to empty cab template(s) or verify fleet catalog";
+  }
+
+  return {
+    audit,
+    versionValid,
+    unknownTemplateClasses,
+    eligibleGroundUnitCount,
+    fleetCoveragePct,
+    misclassifiedUnits,
+    minCargoMarginKg,
+    emptyRoomTemplates,
+    autoFixableCount,
+    readinessScore,
+    grade,
+    readyForRelease,
+    nextPriorityAction,
+  };
+}
+
+/**
+ * 1-click idempotent Cab Templates full compliance healer: fixes table version, migrates
+ * units out of unknown template classes, deduplicates & re-routes misclassified ground units
+ * into canonical `armour_cab` / `walker_cab` templates (synthesizing missing canonical
+ * templates when needed), assigns all uncovered ground units, lifts under-occupant payload
+ * ceilings, and seeds missing cab interior rooms & anchors (Engine #80).
+ */
+export function healCabTemplatesFull(
+  doc: JsonValue,
+  unitsCatalog: readonly UnitCatalogEntry[] = [],
+): CabTemplatesFullHealResult {
+  const before = analyzeCabTemplatesReadiness(doc, unitsCatalog);
+  const beforeScore = before.readinessScore;
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+
+  let versionFixed = false;
+  let unknownClassesRemoved = 0;
+  let migratedFromUnknown = 0;
+  let templatesSynthesized = 0;
+  let duplicatesRemoved = 0;
+  let misclassifiedReassigned = 0;
+  let uncoveredAssigned = 0;
+  let payloadCeilingsRaised = 0;
+  let interiorsSeeded = 0;
+  let anchorsRepaired = 0;
+
+  // Stage 1: Table version
+  if (clone.version === undefined || Number(clone.version) !== CAB_TEMPLATES_VERSION) {
+    clone.version = CAB_TEMPLATES_VERSION;
+    versionFixed = true;
+  }
+
+  const templates: Record<string, unknown> =
+    clone.templates && typeof clone.templates === "object" && !Array.isArray(clone.templates)
+      ? (clone.templates as Record<string, unknown>)
+      : {};
+  clone.templates = templates;
+
+  const unitClassById = new Map<string, string>();
+  for (const u of unitsCatalog) {
+    if (u.unit_id) unitClassById.set(u.unit_id, u.class ?? "");
+  }
+  const canonicalKeyFor = (uid: string): "armour_cab" | "walker_cab" =>
+    isWalkerCabUnit(uid, unitClassById) ? "walker_cab" : "armour_cab";
+
+  // Stage 2: Remove unknown template classes and harvest their units
+  const harvestedFromUnknown: string[] = [];
+  const unknownKeys = Object.keys(templates)
+    .filter((k) => !(KNOWN_CAB_TEMPLATE_KEYS as readonly string[]).includes(k))
+    .sort(ordinalCmp);
+  for (const uk of unknownKeys) {
+    const tmpl = asRecord(templates[uk]);
+    if (Array.isArray(tmpl.applies)) {
+      for (const rawUid of tmpl.applies) {
+        const uid = String(rawUid ?? "").trim();
+        if (uid) harvestedFromUnknown.push(uid);
+      }
+    }
+    delete templates[uk];
+    unknownClassesRemoved++;
+  }
+
+  // Stage 3: Two-pass canonical deduplication, misclassification re-routing, and uncovered assignment
+  const claimed = new Set<string>();
+  const keptByKey: Record<"armour_cab" | "walker_cab", string[]> = {
+    armour_cab: [],
+    walker_cab: [],
+  };
+  const wrongByKey: Record<"armour_cab" | "walker_cab", string[]> = {
+    armour_cab: [],
+    walker_cab: [],
+  };
+
+  // Pass 3a: Keep & claim units already sitting in their canonical template
+  for (const key of KNOWN_CAB_TEMPLATE_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(templates, key)) continue;
+    const tmpl = asRecord(templates[key]);
+    const rawApplies = Array.isArray(tmpl.applies) ? tmpl.applies : [];
+    for (const rawUid of rawApplies) {
+      const uid = String(rawUid ?? "").trim();
+      if (!uid) continue;
+      if (canonicalKeyFor(uid) === key) {
+        if (claimed.has(uid)) {
+          duplicatesRemoved++;
+        } else {
+          claimed.add(uid);
+          keptByKey[key].push(uid);
+        }
+      } else {
+        wrongByKey[key].push(uid);
+      }
+    }
+  }
+
+  // Pass 3b: Resolve units sitting in the wrong canonical template (drop duplicates, re-route pure misclassifications)
+  const queuedByKey: Record<"armour_cab" | "walker_cab", string[]> = {
+    armour_cab: [],
+    walker_cab: [],
+  };
+  for (const key of KNOWN_CAB_TEMPLATE_KEYS) {
+    for (const uid of wrongByKey[key]) {
+      if (claimed.has(uid)) {
+        duplicatesRemoved++;
+      } else {
+        claimed.add(uid);
+        queuedByKey[canonicalKeyFor(uid)].push(uid);
+        misclassifiedReassigned++;
+      }
+    }
+  }
+
+  // Pass 3c: Route units harvested from removed unknown classes
+  for (const uid of [...harvestedFromUnknown].sort(ordinalCmp)) {
+    if (claimed.has(uid)) {
+      duplicatesRemoved++;
+    } else {
+      claimed.add(uid);
+      queuedByKey[canonicalKeyFor(uid)].push(uid);
+      migratedFromUnknown++;
+    }
+  }
+
+  // Pass 3d: Route uncovered ground units from catalog
+  const sortedUncovered = [...before.audit.uncoveredGroundUnits].sort(ordinalCmp);
+  for (const uid of sortedUncovered) {
+    if (claimed.has(uid)) continue;
+    claimed.add(uid);
+    queuedByKey[canonicalKeyFor(uid)].push(uid);
+    uncoveredAssigned++;
+  }
+
+  // Pass 3e: Flush queued additions into canonical templates (synthesizing missing canonical templates as needed)
+  for (const key of KNOWN_CAB_TEMPLATE_KEYS) {
+    const queue = queuedByKey[key].sort(ordinalCmp);
+    if (!Object.prototype.hasOwnProperty.call(templates, key)) {
+      if (queue.length === 0) continue;
+      templates[key] = buildCanonicalCabTemplate(key);
+      templatesSynthesized++;
+    }
+    const tmpl = asRecord(templates[key]);
+    const finalApplies = [...keptByKey[key], ...queue];
+    const origApplies = Array.isArray(tmpl.applies)
+      ? tmpl.applies.map((u) => String(u ?? "").trim()).filter(Boolean)
+      : [];
+    const changedApplies =
+      finalApplies.length !== origApplies.length ||
+      finalApplies.some((u, idx) => origApplies[idx] !== u);
+    if (changedApplies || !Array.isArray(tmpl.applies)) {
+      tmpl.applies = finalApplies;
+      templates[key] = tmpl;
+    }
+  }
+
+  // Stages 4 & 5: Payload ceiling floor & interior rooms/anchors for every remaining template
+  for (const key of Object.keys(templates).sort(ordinalCmp)) {
+    const tmpl = asRecord(templates[key]);
+    const logi = asRecord(tmpl.logistics);
+    const berths = Math.max(1, Number(logi.berths ?? 1));
+    const occKg = Math.max(50, Number(logi.occupant_allowance_kg ?? 100));
+    const ceilKg = Number(logi.payload_ceiling_kg ?? 220);
+    const minNeeded = berths * occKg;
+    if (ceilKg < minNeeded) {
+      logi.payload_ceiling_kg = minNeeded + 120;
+      tmpl.logistics = logi;
+      payloadCeilingsRaised++;
+    }
+
+    const interior = asRecord(tmpl.interior);
+    const rooms = Array.isArray(interior.rooms) ? interior.rooms : [];
+    let roomIds = rooms
+      .map((r) => String(asRecord(r).id ?? "").trim())
+      .filter(Boolean);
+    let seededNow = false;
+    if (roomIds.length === 0) {
+      const canonical = buildCanonicalCabTemplate(
+        key === "walker_cab" ? "walker_cab" : "armour_cab",
+      );
+      const canonInterior = asRecord(canonical.interior);
+      interior.rooms = canonInterior.rooms;
+      if (!interior.exits) interior.exits = [];
+      if (!interior.gauges) interior.gauges = { locker: ["cab"] };
+      roomIds = ["cab", "locker"];
+      interiorsSeeded++;
+      seededNow = true;
+    }
+    const roomSet = new Set(roomIds);
+    const firstRoomId = roomIds[0]!;
+    const secondRoomId = roomIds.length > 1 ? roomIds[1]! : firstRoomId;
+    const spaceId = String(interior.space ?? "").trim();
+    const storeId = String(interior.store ?? "").trim();
+    if ((spaceId && !roomSet.has(spaceId)) || (seededNow && !spaceId)) {
+      interior.space = firstRoomId;
+      anchorsRepaired++;
+    }
+    if ((storeId && !roomSet.has(storeId)) || (seededNow && !storeId)) {
+      interior.store = secondRoomId;
+      anchorsRepaired++;
+    }
+    tmpl.interior = interior;
+    templates[key] = tmpl;
+  }
+
+  const totalFixes =
+    (versionFixed ? 1 : 0) +
+    unknownClassesRemoved +
+    templatesSynthesized +
+    duplicatesRemoved +
+    misclassifiedReassigned +
+    uncoveredAssigned +
+    payloadCeilingsRaised +
+    interiorsSeeded +
+    anchorsRepaired;
+
+  if (totalFixes === 0) {
+    return {
+      doc,
+      changed: false,
+      totalFixes: 0,
+      versionFixed: false,
+      unknownClassesRemoved: 0,
+      migratedFromUnknown: 0,
+      templatesSynthesized: 0,
+      duplicatesRemoved: 0,
+      misclassifiedReassigned: 0,
+      uncoveredAssigned: 0,
+      payloadCeilingsRaised: 0,
+      interiorsSeeded: 0,
+      anchorsRepaired: 0,
+      beforeScore,
+      afterScore: beforeScore,
+      summary: "Cab templates are already compliant (0 fixes needed).",
+    };
+  }
+
+  const nextDoc = clone as unknown as JsonValue;
+  const after = analyzeCabTemplatesReadiness(nextDoc, unitsCatalog);
+  const summaryParts: string[] = [];
+  if (versionFixed) summaryParts.push("set version=1");
+  if (unknownClassesRemoved > 0) summaryParts.push(`migrated ${unknownClassesRemoved} unknown class(es)`);
+  if (templatesSynthesized > 0) summaryParts.push(`synthesized ${templatesSynthesized} template(s)`);
+  if (duplicatesRemoved > 0) summaryParts.push(`deduplicated ${duplicatesRemoved} unit(s)`);
+  if (misclassifiedReassigned > 0) summaryParts.push(`re-routed ${misclassifiedReassigned} misclassified unit(s)`);
+  if (uncoveredAssigned > 0) summaryParts.push(`assigned ${uncoveredAssigned} uncovered unit(s)`);
+  if (payloadCeilingsRaised > 0) summaryParts.push(`raised ${payloadCeilingsRaised} payload ceiling(s)`);
+  if (interiorsSeeded > 0) summaryParts.push(`seeded ${interiorsSeeded} cab interior(s)`);
+  if (anchorsRepaired > 0) summaryParts.push(`repaired ${anchorsRepaired} anchor(s)`);
+
+  return {
+    doc: nextDoc,
+    changed: true,
+    totalFixes,
+    versionFixed,
+    unknownClassesRemoved,
+    migratedFromUnknown,
+    templatesSynthesized,
+    duplicatesRemoved,
+    misclassifiedReassigned,
+    uncoveredAssigned,
+    payloadCeilingsRaised,
+    interiorsSeeded,
+    anchorsRepaired,
+    beforeScore,
+    afterScore: after.readinessScore,
+    summary: `Healed cab fleet compliance (${summaryParts.join(", ")}): ${beforeScore}% -> ${after.readinessScore}% (Grade ${after.grade}).`,
+  };
+}

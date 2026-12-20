@@ -81,12 +81,16 @@
   } from "$lib/content/goods-catalog-audit";
   import {
     WORKSHOP_TARIFF_PRESETS,
+    analyzeCabTemplatesReadiness,
+    analyzeWorkshopTariffReadiness,
     applyWorkshopTariffPreset,
     auditCabTemplates,
     auditWorkshopTariff,
     autoAssignUncoveredCabUnits,
     clampTariffToBayCeiling,
     estimateFleetRefitBill,
+    healCabTemplatesFull,
+    healWorkshopTariffCompliance,
     repairCabTemplateConflicts,
   } from "$lib/content/workshop-cab-audit";
   import {
@@ -3444,7 +3448,8 @@
         </label>
       </div>
       {#if documentJson}
-        {@const tariffAudit = auditWorkshopTariff(documentJson)}
+        {@const tariffReadiness = analyzeWorkshopTariffReadiness(documentJson)}
+        {@const tariffAudit = tariffReadiness.audit}
         {@const lanceEst = estimateFleetRefitBill(documentJson, {
           structuralPoints: refitStructuralPts,
           rebuiltSections: 1,
@@ -3457,6 +3462,29 @@
           berthCount: refitBerthCount,
         })}
         <div class="calc-box" data-testid="workshop-tariff-audit">
+          <div class="calc-head" data-testid="workshop-tariff-readiness-bar">
+            <span>
+              <strong>
+                Tariff Readiness Grade {tariffReadiness.grade} ({tariffReadiness.readinessScore}%)
+              </strong>
+              · Headroom {tariffReadiness.bayCeilingHeadroomCr} cr ({tariffReadiness.bayCeilingUtilizationPct}% of ceiling)
+              · {tariffReadiness.readyForRelease ? "Release Ready" : tariffReadiness.nextPriorityAction}
+            </span>
+            {#if tariffReadiness.autoFixableCount > 0}
+              <button
+                type="button"
+                class="mini-btn"
+                data-testid="workshop-heal-tariff-btn"
+                onclick={() => {
+                  if (!documentJson) return;
+                  const res = healWorkshopTariffCompliance(documentJson);
+                  if (res.changed) onChange(res.doc);
+                }}
+              >
+                Heal Tariff Compliance ({tariffReadiness.autoFixableCount})
+              </button>
+            {/if}
+          </div>
           <div class="calc-head">
             <strong>
               Fleet Battle-Damage Turnaround Simulator ({tariffAudit.errorCount} errors · Bay ceiling {tariffAudit.bayCeilingCr} cr)
@@ -3529,8 +3557,35 @@
       {/if}
     </div>
   {:else if shape === "cab_templates" && documentJson}
-    {@const cabAudit = auditCabTemplates(documentJson, unitsCatalog)}
+    {@const cabReadiness = analyzeCabTemplatesReadiness(documentJson, unitsCatalog)}
+    {@const cabAudit = cabReadiness.audit}
     <div class="calc-box" data-testid="cab-templates-audit">
+      <div class="calc-head" data-testid="cab-templates-readiness-bar">
+        <span>
+          <strong>
+            Cab Fleet Readiness Grade {cabReadiness.grade} ({cabReadiness.readinessScore}%)
+          </strong>
+          · Coverage {cabReadiness.fleetCoveragePct}% · Min margin {cabReadiness.minCargoMarginKg} kg
+          {#if cabReadiness.misclassifiedUnits.length > 0}
+            · {cabReadiness.misclassifiedUnits.length} misclassified
+          {/if}
+          · {cabReadiness.readyForRelease ? "Release Ready" : cabReadiness.nextPriorityAction}
+        </span>
+        {#if cabReadiness.autoFixableCount > 0}
+          <button
+            type="button"
+            class="mini-btn"
+            data-testid="cab-heal-full-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              const res = healCabTemplatesFull(documentJson, unitsCatalog);
+              if (res.changed) onChange(res.doc);
+            }}
+          >
+            Heal Cab Fleet ({cabReadiness.autoFixableCount})
+          </button>
+        {/if}
+      </div>
       <div class="calc-head">
         <strong>
           Cab Template Fleet Coverage Audit ({cabAudit.templateCount} templates · {cabAudit.coveredUnitCount} units covered · {cabAudit.errorCount} errors, {cabAudit.warnCount} warnings)

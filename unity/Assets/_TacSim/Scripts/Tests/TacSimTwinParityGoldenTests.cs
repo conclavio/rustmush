@@ -5112,6 +5112,140 @@ namespace TacSim.Tests
                 Assert.AreEqual(lvLa.Int("autoFixableCountAfter", -1), lvLcAfter.AutoFixableCount);
                 Assert.AreEqual(lvLa.Bool("secondRunChanged", true), TacSimLookSilhouetteAuditModel.HealVisualQuality(lvLcHeal.Doc, lvModels).Changed);
             }
+
+            // Workshop Tariff & Cab Fleet Coverage Readiness + 1-Click Full Compliance Healers (engine #80)
+            {
+                var wcSec = fx["workshopTariffAndCabComplianceHealer"];
+                void AssertWcList(JsonNode arrNode, List<string> actual)
+                {
+                    var arr = arrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actual.Count);
+                    for (int i = 0; i < arr.Count; i++)
+                        Assert.AreEqual(arr[i].AsString(""), actual[i]);
+                }
+
+                var wcBrokenTariff = JsonNode.Parse(@"{
+                    ""version"": 2,
+                    ""tariff"": {
+                        ""cost_per_structural_point_repair"": 100,
+                        ""duration_ic_per_structural_point_repair"": 36,
+                        ""base_cost_reconstruct_section"": 80000,
+                        ""base_duration_ic_reconstruct_section"": 28800,
+                        ""cost_repair_component"": 0,
+                        ""duration_ic_repair_component"": 7200,
+                        ""labor_cost_replace_component"": 50000,
+                        ""duration_ic_replace_component"": 14400,
+                        ""cost_per_ammo_round"": 2000000000,
+                        ""min_multiplier_permille"": 1200,
+                        ""max_multiplier_permille"": 2500
+                    }
+                }");
+                var wcTb = wcSec["tariffBefore"];
+                var wcTariffBefore = TacSimWorkshopCabAuditModel.AnalyzeWorkshopTariffReadiness(wcBrokenTariff);
+                Assert.AreEqual(wcTb.Bool("versionValid", true), wcTariffBefore.VersionValid);
+                AssertWcList(wcTb["missingFieldKeys"], wcTariffBefore.MissingFieldKeys);
+                Assert.AreEqual(wcTb.Int("errorCount", -1), wcTariffBefore.Audit.ErrorCount);
+                Assert.AreEqual(wcTb["bayCeilingHeadroomCr"].AsDouble(-999), wcTariffBefore.BayCeilingHeadroomCr, 0.01);
+                Assert.AreEqual(wcTb.Int("bayCeilingUtilizationPct", -1), wcTariffBefore.BayCeilingUtilizationPct);
+                Assert.AreEqual(wcTb.Int("autoFixableCount", -1), wcTariffBefore.AutoFixableCount);
+                Assert.AreEqual(wcTb.Int("readinessScore", -1), wcTariffBefore.ReadinessScore);
+                Assert.AreEqual(wcTb.Str("grade", ""), wcTariffBefore.Grade);
+                Assert.AreEqual(wcTb.Bool("readyForRelease", true), wcTariffBefore.ReadyForRelease);
+
+                var wcTa = wcSec["tariffAfter"];
+                var wcTariffHeal = TacSimWorkshopCabAuditModel.HealWorkshopTariffCompliance(wcBrokenTariff);
+                Assert.AreEqual(wcTa.Bool("changed", false), wcTariffHeal.Changed);
+                Assert.AreEqual(wcTa.Int("totalFixes", -1), wcTariffHeal.TotalFixes);
+                Assert.AreEqual(wcTa.Bool("versionFixed", false), wcTariffHeal.VersionFixed);
+                Assert.AreEqual(wcTa.Int("missingFieldsAdded", -1), wcTariffHeal.MissingFieldsAdded);
+                Assert.AreEqual(wcTa.Int("ratesRepaired", -1), wcTariffHeal.RatesRepaired);
+                Assert.AreEqual(wcTa.Bool("multiplierBandFixed", false), wcTariffHeal.MultiplierBandFixed);
+                Assert.AreEqual(wcTa.Bool("bayCeilingClamped", false), wcTariffHeal.BayCeilingClamped);
+
+                var wcTariffAfter = TacSimWorkshopCabAuditModel.AnalyzeWorkshopTariffReadiness(wcTariffHeal.Doc);
+                Assert.AreEqual(wcTa.Int("maxMultAfter", -1), (int)wcTariffAfter.Audit.MaxMultPermille);
+                Assert.AreEqual(wcTa["bayCeilingHeadroomCrAfter"].AsDouble(-999), wcTariffAfter.BayCeilingHeadroomCr, 0.01);
+                Assert.AreEqual(wcTa.Int("bayCeilingUtilizationPctAfter", -1), wcTariffAfter.BayCeilingUtilizationPct);
+                Assert.AreEqual(wcTa.Int("readinessScoreAfter", -1), wcTariffAfter.ReadinessScore);
+                Assert.AreEqual(wcTa.Str("gradeAfter", ""), wcTariffAfter.Grade);
+                Assert.AreEqual(wcTa.Bool("readyForReleaseAfter", false), wcTariffAfter.ReadyForRelease);
+                Assert.AreEqual(wcTa.Int("autoFixableCountAfter", -1), wcTariffAfter.AutoFixableCount);
+                Assert.AreEqual(wcTa.Bool("secondRunChanged", true), TacSimWorkshopCabAuditModel.HealWorkshopTariffCompliance(wcTariffHeal.Doc).Changed);
+
+                var wcUnits = new List<StudioUnitCatalogEntry>
+                {
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank", UnitClass = "vehicle", IsShip = false },
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.heavy_mk1", UnitClass = "vehicle", IsShip = false },
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.biped_mk1", UnitClass = "walker", IsShip = false },
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.biped_mk2", UnitClass = "walker", IsShip = false },
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.dray", UnitClass = "ship", IsShip = true }
+                };
+                var wcBrokenCab = JsonNode.Parse(@"{
+                    ""version"": 2,
+                    ""templates"": {
+                        ""armour_cab"": {
+                            ""applies"": [""tacsim.unit.line_tank"", ""tacsim.unit.biped_mk1"", ""tacsim.unit.biped_mk2""],
+                            ""logistics"": { ""berths"": 2, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 150 },
+                            ""interior"": { ""space"": ""ghost_cab"", ""store"": ""ghost_locker"", ""rooms"": [{ ""id"": ""cab"" }, { ""id"": ""locker"" }] }
+                        },
+                        ""custom_cab"": {
+                            ""applies"": [""tacsim.unit.scout_mk1""],
+                            ""logistics"": { ""berths"": 1, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 220 },
+                            ""interior"": { ""space"": ""cab"", ""store"": ""locker"", ""rooms"": [] }
+                        },
+                        ""walker_cab"": {
+                            ""applies"": [""tacsim.unit.biped_mk1""],
+                            ""logistics"": { ""berths"": 1, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 220 },
+                            ""interior"": { ""space"": ""cab"", ""store"": ""locker"", ""rooms"": [] }
+                        }
+                    }
+                }");
+                var wcCb = wcSec["cabBefore"];
+                var wcCabBefore = TacSimWorkshopCabAuditModel.AnalyzeCabTemplatesReadiness(wcBrokenCab, wcUnits);
+                Assert.AreEqual(wcCb.Bool("versionValid", true), wcCabBefore.VersionValid);
+                AssertWcList(wcCb["unknownTemplateClasses"], wcCabBefore.UnknownTemplateClasses);
+                Assert.AreEqual(wcCb.Int("eligibleGroundUnitCount", -1), wcCabBefore.EligibleGroundUnitCount);
+                Assert.AreEqual(wcCb.Int("fleetCoveragePct", -1), wcCabBefore.FleetCoveragePct);
+                AssertWcList(wcCb["misclassifiedUnits"], wcCabBefore.MisclassifiedUnits);
+                Assert.AreEqual(wcCb.Int("minCargoMarginKg", -999), wcCabBefore.MinCargoMarginKg);
+                AssertWcList(wcCb["emptyRoomTemplates"], wcCabBefore.EmptyRoomTemplates);
+                Assert.AreEqual(wcCb.Int("autoFixableCount", -1), wcCabBefore.AutoFixableCount);
+                Assert.AreEqual(wcCb.Int("readinessScore", -1), wcCabBefore.ReadinessScore);
+                Assert.AreEqual(wcCb.Str("grade", ""), wcCabBefore.Grade);
+                Assert.AreEqual(wcCb.Bool("readyForRelease", true), wcCabBefore.ReadyForRelease);
+
+                var wcCa = wcSec["cabAfter"];
+                var wcCabHeal = TacSimWorkshopCabAuditModel.HealCabTemplatesFull(wcBrokenCab, wcUnits);
+                Assert.AreEqual(wcCa.Bool("changed", false), wcCabHeal.Changed);
+                Assert.AreEqual(wcCa.Int("totalFixes", -1), wcCabHeal.TotalFixes);
+                Assert.AreEqual(wcCa.Bool("versionFixed", false), wcCabHeal.VersionFixed);
+                Assert.AreEqual(wcCa.Int("unknownClassesRemoved", -1), wcCabHeal.UnknownClassesRemoved);
+                Assert.AreEqual(wcCa.Int("migratedFromUnknown", -1), wcCabHeal.MigratedFromUnknown);
+                Assert.AreEqual(wcCa.Int("templatesSynthesized", -1), wcCabHeal.TemplatesSynthesized);
+                Assert.AreEqual(wcCa.Int("duplicatesRemoved", -1), wcCabHeal.DuplicatesRemoved);
+                Assert.AreEqual(wcCa.Int("misclassifiedReassigned", -1), wcCabHeal.MisclassifiedReassigned);
+                Assert.AreEqual(wcCa.Int("uncoveredAssigned", -1), wcCabHeal.UncoveredAssigned);
+                Assert.AreEqual(wcCa.Int("payloadCeilingsRaised", -1), wcCabHeal.PayloadCeilingsRaised);
+                Assert.AreEqual(wcCa.Int("interiorsSeeded", -1), wcCabHeal.InteriorsSeeded);
+                Assert.AreEqual(wcCa.Int("anchorsRepaired", -1), wcCabHeal.AnchorsRepaired);
+
+                var armourAppliesActual = new List<string>();
+                foreach (var n in wcCabHeal.Doc["templates"]["armour_cab"]["applies"].AsArray()) armourAppliesActual.Add(n.AsString(""));
+                var walkerAppliesActual = new List<string>();
+                foreach (var n in wcCabHeal.Doc["templates"]["walker_cab"]["applies"].AsArray()) walkerAppliesActual.Add(n.AsString(""));
+                AssertWcList(wcCa["armourAppliesAfter"], armourAppliesActual);
+                AssertWcList(wcCa["walkerAppliesAfter"], walkerAppliesActual);
+                Assert.AreEqual(wcCa.Int("armourPayloadAfter", -1), wcCabHeal.Doc["templates"]["armour_cab"]["logistics"].Int("payload_ceiling_kg", -1));
+
+                var wcCabAfter = TacSimWorkshopCabAuditModel.AnalyzeCabTemplatesReadiness(wcCabHeal.Doc, wcUnits);
+                Assert.AreEqual(wcCa.Int("fleetCoveragePctAfter", -1), wcCabAfter.FleetCoveragePct);
+                Assert.AreEqual(wcCa.Int("minCargoMarginKgAfter", -999), wcCabAfter.MinCargoMarginKg);
+                Assert.AreEqual(wcCa.Int("readinessScoreAfter", -1), wcCabAfter.ReadinessScore);
+                Assert.AreEqual(wcCa.Str("gradeAfter", ""), wcCabAfter.Grade);
+                Assert.AreEqual(wcCa.Bool("readyForReleaseAfter", false), wcCabAfter.ReadyForRelease);
+                Assert.AreEqual(wcCa.Int("autoFixableCountAfter", -1), wcCabAfter.AutoFixableCount);
+                Assert.AreEqual(wcCa.Bool("secondRunChanged", true), TacSimWorkshopCabAuditModel.HealCabTemplatesFull(wcCabHeal.Doc, wcUnits).Changed);
+            }
         }
     }
 }

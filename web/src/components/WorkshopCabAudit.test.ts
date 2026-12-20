@@ -79,4 +79,68 @@ describe("CatalogStudio Workshop Tariff & Cab Template Auditors (PR 47)", () => 
     expect(walkerApplies).toEqual([]);
     expect(tankLogi?.payload_ceiling_kg).toBe(320);
   });
+
+  it("renders workshop tariff & cab fleet readiness bars and executes 1-click full compliance healers", async () => {
+    const brokenTariff: JsonValue = {
+      version: 2,
+      tariff: {
+        cost_per_structural_point_repair: 100,
+        duration_ic_per_structural_point_repair: 36,
+        base_cost_reconstruct_section: 80000,
+        base_duration_ic_reconstruct_section: 28800,
+        cost_repair_component: 0,
+        duration_ic_repair_component: 7200,
+        labor_cost_replace_component: 50000,
+        duration_ic_replace_component: 14400,
+        cost_per_ammo_round: 25,
+        min_multiplier_permille: 1200,
+        max_multiplier_permille: 2500,
+      },
+    };
+    const onTariffChange = vi.fn();
+    const { getByTestId: getTariffById, unmount } = render(CatalogStudio, {
+      props: { documentJson: brokenTariff, catalog: null, onChange: onTariffChange },
+    });
+    expect(getTariffById("workshop-tariff-readiness-bar").textContent).toContain("Tariff Readiness Grade F");
+    await fireEvent.click(getTariffById("workshop-heal-tariff-btn"));
+    expect(onTariffChange).toHaveBeenCalledTimes(1);
+    const healedTariff = (onTariffChange.mock.calls[0]?.[0] ?? {}) as {
+      version: number;
+      tariff: { max_multiplier_permille: number; duration_ic_rearm_component: number };
+    };
+    expect(healedTariff.version).toBe(1);
+    expect(healedTariff.tariff.max_multiplier_permille).toBe(2000);
+    expect(healedTariff.tariff.duration_ic_rearm_component).toBe(1800);
+    unmount();
+
+    const brokenCab: JsonValue = {
+      version: 2,
+      templates: {
+        tank_cab: {
+          applies: ["tacsim.unit.line_tank", "tacsim.unit.biped_mk1"],
+          logistics: { berths: 2, occupant_allowance_kg: 100, payload_ceiling_kg: 150 },
+          interior: { space: "cab", store: "locker", rooms: [] },
+        },
+      },
+    };
+    const onCabChange = vi.fn();
+    const { getByTestId: getCabById } = render(CatalogStudio, {
+      props: { documentJson: brokenCab, catalog: null, onChange: onCabChange },
+    });
+    expect(getCabById("cab-templates-readiness-bar").textContent).toContain("Cab Fleet Readiness Grade");
+    await fireEvent.click(getCabById("cab-heal-full-btn"));
+    expect(onCabChange).toHaveBeenCalledTimes(1);
+    const healedCab = (onCabChange.mock.calls[0]?.[0] ?? {}) as {
+      version: number;
+      templates: {
+        armour_cab: { applies: string[] };
+        walker_cab: { applies: string[] };
+        tank_cab?: unknown;
+      };
+    };
+    expect(healedCab.version).toBe(1);
+    expect(healedCab.templates.tank_cab).toBeUndefined();
+    expect(healedCab.templates.armour_cab.applies).toEqual(["tacsim.unit.line_tank"]);
+    expect(healedCab.templates.walker_cab.applies).toEqual(["tacsim.unit.biped_mk1"]);
+  });
 });

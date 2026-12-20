@@ -2880,5 +2880,89 @@
       "autoFixableCountAfter": 0,
       "secondRunChanged": false
     }
+  },
+  "workshopTariffAndCabComplianceHealer": {
+    "tariffBefore": {
+      "versionValid": false,
+      "missingFieldKeys": [
+        "duration_ic_rearm_component"
+      ],
+      "errorCount": 4,
+      "bayCeilingHeadroomCr": -250.0,
+      "bayCeilingUtilizationPct": 125,
+      "autoFixableCount": 6,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "tariffAfter": {
+      "changed": true,
+      "totalFixes": 6,
+      "versionFixed": true,
+      "missingFieldsAdded": 1,
+      "ratesRepaired": 2,
+      "multiplierBandFixed": true,
+      "bayCeilingClamped": true,
+      "maxMultAfter": 2000,
+      "bayCeilingHeadroomCrAfter": 0.0,
+      "bayCeilingUtilizationPctAfter": 100,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "autoFixableCountAfter": 0,
+      "secondRunChanged": false
+    },
+    "cabBefore": {
+      "versionValid": false,
+      "unknownTemplateClasses": [
+        "custom_cab"
+      ],
+      "eligibleGroundUnitCount": 4,
+      "fleetCoveragePct": 75,
+      "misclassifiedUnits": [
+        "tacsim.unit.biped_mk1",
+        "tacsim.unit.biped_mk2"
+      ],
+      "minCargoMarginKg": -50,
+      "emptyRoomTemplates": [
+        "custom_cab",
+        "walker_cab"
+      ],
+      "autoFixableCount": 12,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "cabAfter": {
+      "changed": true,
+      "totalFixes": 9,
+      "versionFixed": true,
+      "unknownClassesRemoved": 1,
+      "migratedFromUnknown": 1,
+      "templatesSynthesized": 0,
+      "duplicatesRemoved": 1,
+      "misclassifiedReassigned": 1,
+      "uncoveredAssigned": 1,
+      "payloadCeilingsRaised": 1,
+      "interiorsSeeded": 1,
+      "anchorsRepaired": 2,
+      "armourAppliesAfter": [
+        "tacsim.unit.line_tank",
+        "tacsim.unit.heavy_mk1",
+        "tacsim.unit.scout_mk1"
+      ],
+      "walkerAppliesAfter": [
+        "tacsim.unit.biped_mk1",
+        "tacsim.unit.biped_mk2"
+      ],
+      "armourPayloadAfter": 320,
+      "fleetCoveragePctAfter": 100,
+      "minCargoMarginKgAfter": 120,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "autoFixableCountAfter": 0,
+      "secondRunChanged": false
+    }
   }
 }
