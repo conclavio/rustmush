@@ -114,7 +114,9 @@ import {
 } from "./mind-envelope-studio";
 import {
   analyzeMindScript,
+  auditMindCallGraph,
   buildMindStarterTemplate,
+  pruneDeadMindFunctions,
   type MindStarterKind,
 } from "./mind-script-editor";
 import {
@@ -3911,6 +3913,70 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(stabilizePortSolvency(stabRes.nextDef, [], 30, 100, 20).vendorsStabilized).toBe(
         stabSec.secondRunVendorsStabilized,
       );
+    }
+
+    // Rhai Mind Script Call-Graph Reachability, Memory Hygiene & Dead-Function Pruner (engine #63)
+    {
+      const cgSec = FIXTURE.mindScriptCallGraphAndPruner;
+      const cgDirty = [
+        "fn helper_live(v) {",
+        "    return best_hostile(v);",
+        "}",
+        "",
+        "fn dead_legacy_scan(v) {",
+        "    let x = range_to(v, 0);",
+        "    return x;",
+        "}",
+        "",
+        "fn dead_helper_chain(v) {",
+        "    return dead_legacy_scan(v);",
+        "}",
+        "",
+        "fn think(v, c) {",
+        "    this.last_target = 1;",
+        "    let prev = this.last_target;",
+        "    this.unused_debug = 42;",
+        "    let ghost = this.never_set;",
+        "    let foe = this.helper_live(v);",
+        "    if foe != () && prev > 0 && ghost == () {",
+        "        lock(foe.id);",
+        "        fire(0, 1);",
+        "    }",
+        "    trace(\"ok\");",
+        "}",
+      ].join("\n");
+      const cgBefore = auditMindCallGraph(cgDirty);
+      expect(cgBefore.definedFunctions).toEqual(cgSec.beforePrune.definedFunctions);
+      expect(cgBefore.reachableFunctions).toEqual(cgSec.beforePrune.reachableFunctions);
+      expect(cgBefore.deadFunctions).toEqual(cgSec.beforePrune.deadFunctions);
+      expect(cgBefore.callEdgeCount).toBe(cgSec.beforePrune.callEdgeCount);
+      expect(cgBefore.maxCallDepth).toBe(cgSec.beforePrune.maxCallDepth);
+      expect(cgBefore.hasRecursion).toBe(cgSec.beforePrune.hasRecursion);
+      expect(cgBefore.writtenMemoryKeys).toEqual(cgSec.beforePrune.writtenMemoryKeys);
+      expect(cgBefore.readMemoryKeys).toEqual(cgSec.beforePrune.readMemoryKeys);
+      expect(cgBefore.writeOnlyMemoryKeys).toEqual(cgSec.beforePrune.writeOnlyMemoryKeys);
+      expect(cgBefore.uninitializedMemoryReads).toEqual(cgSec.beforePrune.uninitializedMemoryReads);
+      expect(cgBefore.cyclomaticComplexity).toBe(cgSec.beforePrune.cyclomaticComplexity);
+      expect(cgBefore.qualityScore).toBe(cgSec.beforePrune.qualityScore);
+      expect(cgBefore.qualityGrade).toBe(cgSec.beforePrune.qualityGrade);
+
+      const cgPruned = pruneDeadMindFunctions(cgDirty);
+      expect(cgPruned.prunedFunctions).toEqual(cgSec.afterPrune.prunedFunctions);
+      expect(cgPruned.bytesSaved).toBe(cgSec.afterPrune.bytesSaved);
+      expect(pruneDeadMindFunctions(cgPruned.source).prunedFunctions).toHaveLength(
+        cgSec.afterPrune.secondPruneCount,
+      );
+      const cgAfter = auditMindCallGraph(cgPruned.source);
+      expect(cgAfter.deadFunctions).toHaveLength(0);
+      expect(cgAfter.qualityScore).toBe(cgSec.afterPrune.qualityScore);
+      expect(cgAfter.qualityGrade).toBe(cgSec.afterPrune.qualityGrade);
+
+      const cgRec = auditMindCallGraph(
+        ["fn ping(n) { return pong(n); }", "fn pong(n) { return ping(n); }", "fn think(v, c) { ping(1); hold(); }"].join("\n"),
+      );
+      expect(cgRec.hasRecursion).toBe(cgSec.recursionCase.hasRecursion);
+      expect(cgRec.maxCallDepth).toBe(cgSec.recursionCase.maxCallDepth);
+      expect(cgRec.qualityScore).toBe(cgSec.recursionCase.qualityScore);
     }
   });
 });

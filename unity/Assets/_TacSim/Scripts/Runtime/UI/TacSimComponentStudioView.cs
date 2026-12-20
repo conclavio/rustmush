@@ -83,6 +83,7 @@ namespace TacSim.UI
         public double MiningShiftDistanceKm { get; private set; } = 2.0;
         public string MiningShiftRichness { get; private set; } = "fair";
         public StudioMindScriptAnalysis LastMindAnalysis { get; private set; }
+        public TacSimMindScriptModel.StudioMindCallGraphAuditReport LastMindCallGraphAudit { get; private set; }
         public StudioGovernedHardwareReport LastHardwareReport { get; private set; }
         public TacSimHardwareRelayModel.StudioGovernedFabMonthReport LastGovernedFabMonth { get; private set; }
         public int HardwareFabUtilPct { get; private set; } = 100;
@@ -1794,11 +1795,13 @@ namespace TacSim.UI
             string source = _doc.Str("source", string.Empty);
             string repoPath = _doc.Str("repo_path", "minds/custom.rhai");
             var analysis = TacSimMindScriptModel.Analyze(source);
+            var callGraph = TacSimMindScriptModel.AuditCallGraph(source);
             LastMindAnalysis = analysis;
-            _headerText.text = $"Tactical Mind Script ({repoPath})  [Recommended: {(analysis.RecommendedClass == "exceeds" ? "Exceeds Class III" : "Class " + analysis.RecommendedClass)}]";
+            LastMindCallGraphAudit = callGraph;
+            _headerText.text = $"Tactical Mind Script ({repoPath})  [Recommended: {(analysis.RecommendedClass == "exceeds" ? "Exceeds Class III" : "Class " + analysis.RecommendedClass)} · Hygiene {callGraph.QualityScore}% {callGraph.QualityGrade}]";
             _telemetryText.text =
-                $"Lines: {analysis.LineCount}  |  Bytes: {analysis.ByteCount} B  |  Est. Ops/Think: ~{analysis.EstimatedOps}  |  Fns: {analysis.Functions.Count}/32  |  Mem: {analysis.MemoryKeys.Count}  |  Card: {analysis.CardParams.Count}\n" +
-                $"APIs: {(analysis.ApiCalls.Count > 0 ? string.Join(", ", analysis.ApiCalls) : "none")}  |  Traces: {analysis.TraceTags.Count}";
+                $"Lines: {analysis.LineCount}  |  Bytes: {analysis.ByteCount} B  |  Est. Ops/Think: ~{analysis.EstimatedOps}  |  Fns: {analysis.Functions.Count}/32 (Reachable {callGraph.ReachableFunctions.Count}/{callGraph.DefinedFunctions.Count}, Dead {callGraph.DeadFunctions.Count})  |  Mem: {analysis.MemoryKeys.Count}  |  Card: {analysis.CardParams.Count}\n" +
+                $"APIs: {(analysis.ApiCalls.Count > 0 ? string.Join(", ", analysis.ApiCalls) : "none")}  |  Traces: {analysis.TraceTags.Count}  |  Complexity: {callGraph.CyclomaticComplexity} (Depth {callGraph.MaxCallDepth})";
             _chartTitleText.text = "CORE CLASS OP-BUDGET UTILIZATION";
             for (int i = 0; i < analysis.CoreFits.Count; i++)
             {
@@ -1814,6 +1817,18 @@ namespace TacSim.UI
                 ? "Warnings: " + string.Join(" | ", analysis.Warnings)
                 : "Valid `fn think(v, c)` hook; ready for server sandbox Check & Sign.";
             SetActionLabels("Picket Tmpl", "Escort Tmpl", "Miner Tmpl", "Flanker Tmpl");
+        }
+
+        public int TriggerPruneDeadMindFunctions()
+        {
+            if (_doc == null || _shape != ComponentDocShape.MindScript) return 0;
+            string source = _doc.Str("source", string.Empty);
+            string nextSrc = TacSimMindScriptModel.PruneDeadFunctions(source, out var pruned, out int bytesSaved);
+            if (pruned.Count == 0) return 0;
+            var nextDoc = _doc.Clone();
+            nextDoc["source"] = JsonNode.FromString(nextSrc);
+            _onCommitDoc?.Invoke(nextDoc, $"Pruned {pruned.Count} unreachable helper function(s) (-{bytesSaved} B).");
+            return pruned.Count;
         }
 
         public string TriggerDuplicateActiveEntry()

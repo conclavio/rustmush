@@ -594,3 +594,430 @@ export function buildMindStarterTemplate(kind: MindStarterKind): string {
     "}",
   ].join("\n");
 }
+
+export type MindCallGraphFindingCode =
+  | "DEAD_FUNCTION"
+  | "WRITE_ONLY_MEMORY_KEY"
+  | "UNINITIALIZED_MEMORY_READ"
+  | "RECURSIVE_CALL_CYCLE"
+  | "HIGH_CYCLOMATIC_COMPLEXITY";
+
+export interface MindCallGraphFinding {
+  severity: "error" | "warning";
+  code: MindCallGraphFindingCode;
+  symbol: string;
+  message: string;
+}
+
+export interface MindCallGraphAuditReport {
+  definedFunctions: string[];
+  reachableFunctions: string[];
+  deadFunctions: string[];
+  callEdgeCount: number;
+  maxCallDepth: number;
+  hasRecursion: boolean;
+  writtenMemoryKeys: string[];
+  readMemoryKeys: string[];
+  writeOnlyMemoryKeys: string[];
+  uninitializedMemoryReads: string[];
+  cyclomaticComplexity: number;
+  lineToCallCount: number;
+  qualityScore: number;
+  qualityGrade: "A" | "B" | "C" | "D";
+  findings: MindCallGraphFinding[];
+}
+
+interface ParsedFnSpan {
+  name: string;
+  declStart: number;
+  openBraceIdx: number;
+  closeBraceIdx: number;
+  bodyMasked: string;
+}
+
+/**
+ * Replace comment and string-literal interiors with spaces while preserving
+ * exact string length and newline positions (1:1 character offset map).
+ */
+function maskCommentsAndStrings(normalizedSource: string): string {
+  const len = normalizedSource.length;
+  const out = new Array<string>(len);
+  let inString = false;
+  let escaped = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  for (let i = 0; i < len; i++) {
+    const ch = normalizedSource[i]!;
+    const next = i + 1 < len ? normalizedSource[i + 1] : "";
+
+    if (inLineComment) {
+      if (ch === "\n") {
+        inLineComment = false;
+        out[i] = "\n";
+      } else {
+        out[i] = " ";
+      }
+      continue;
+    }
+
+    if (inBlockComment) {
+      if (ch === "*" && next === "/") {
+        inBlockComment = false;
+        out[i] = " ";
+        out[i + 1] = " ";
+        i += 1;
+      } else {
+        out[i] = ch === "\n" ? "\n" : " ";
+      }
+      continue;
+    }
+
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+        out[i] = ch === "\n" ? "\n" : " ";
+      } else if (ch === "\\") {
+        escaped = true;
+        out[i] = " ";
+      } else if (ch === '"') {
+        inString = false;
+        out[i] = '"';
+      } else {
+        out[i] = ch === "\n" ? "\n" : " ";
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      out[i] = '"';
+    } else if (ch === "/" && next === "/") {
+      inLineComment = true;
+      out[i] = " ";
+      out[i + 1] = " ";
+      i += 1;
+    } else if (ch === "/" && next === "*") {
+      inBlockComment = true;
+      out[i] = " ";
+      out[i + 1] = " ";
+      i += 1;
+    } else {
+      out[i] = ch;
+    }
+  }
+  return out.join("");
+}
+
+function parseFnSpans(normalizedSource: string, masked: string): ParsedFnSpan[] {
+  const spans: ParsedFnSpan[] = [];
+  const fnHdrRe = /\b(?:private\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\([^)]*\)\s*\{/g;
+  let m: RegExpExecArray | null = fnHdrRe.exec(masked);
+  while (m !== null) {
+    const name = m[1] ?? "";
+    let declStart = m.index;
+    while (declStart > 0 && (normalizedSource[declStart - 1] === " " || normalizedSource[declStart - 1] === "\t")) {
+      declStart -= 1;
+    }
+    const openBraceIdx = m.index + m[0].length - 1;
+    let depth = 0;
+    let closeBraceIdx = -1;
+    for (let i = openBraceIdx; i < masked.length; i++) {
+      const ch = masked[i];
+      if (ch === "{") depth += 1;
+      else if (ch === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          closeBraceIdx = i;
+          break;
+        }
+      }
+    }
+    if (name && closeBraceIdx > openBraceIdx) {
+      spans.push({
+        name,
+        declStart,
+        openBraceIdx,
+        closeBraceIdx,
+        bodyMasked: masked.slice(openBraceIdx + 1, closeBraceIdx),
+      });
+      fnHdrRe.lastIndex = closeBraceIdx + 1;
+    }
+    m = fnHdrRe.exec(masked);
+  }
+  return spans;
+}
+
+function extractLocalCallees(bodyMasked: string, definedSet: ReadonlySet<string>): string[] {
+  const callees: string[] = [];
+  const callRe = /\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
+  let m: RegExpExecArray | null = callRe.exec(bodyMasked);
+  while (m !== null) {
+    const name = m[1] ?? "";
+    if (name && definedSet.has(name)) {
+      let p = m.index - 1;
+      while (p >= 0 && /\s/.test(bodyMasked[p]!)) p--;
+      const prevChar = p >= 0 ? bodyMasked[p]! : "";
+      let isValidLocalCall = true;
+      if (prevChar === ":") {
+        isValidLocalCall = false;
+      } else if (prevChar === ".") {
+        // Allow `this.<fn>(...)` Rhai method-style helper calls; ignore other receivers
+        let q = p - 1;
+        while (q >= 0 && /\s/.test(bodyMasked[q]!)) q--;
+        const beforeDot =
+          q >= 3 &&
+          bodyMasked.slice(q - 3, q + 1) === "this" &&
+          (q - 4 < 0 || !/[A-Za-z0-9_]/.test(bodyMasked[q - 4]!));
+        isValidLocalCall = beforeDot;
+      } else if (
+        p >= 1 &&
+        bodyMasked.slice(p - 1, p + 1) === "fn" &&
+        (p - 2 < 0 || !/[A-Za-z0-9_]/.test(bodyMasked[p - 2]!))
+      ) {
+        isValidLocalCall = false;
+      }
+      if (isValidLocalCall && !callees.includes(name)) {
+        callees.push(name);
+      }
+    }
+    m = callRe.exec(bodyMasked);
+  }
+  return callees;
+}
+
+/**
+ * Audit a Rhai mind script's call-graph reachability from `fn think`, dead helper functions,
+ * write-only vs uninitialized `this.*` memory keys, recursion cycles, and cyclomatic complexity.
+ */
+export function auditMindCallGraph(source: string): MindCallGraphAuditReport {
+  const normalized = source.replace(/\r\n/g, "\n");
+  const analysis = analyzeMindScript(source);
+  const { code: codeOnly, codeNoStrings } = stripComments(normalized);
+  const masked = maskCommentsAndStrings(normalized);
+  const spans = parseFnSpans(normalized, masked);
+
+  const definedFunctions: string[] = [];
+  for (const sp of spans) {
+    if (!definedFunctions.includes(sp.name)) definedFunctions.push(sp.name);
+  }
+  const definedSet = new Set(definedFunctions);
+
+  const adj = new Map<string, string[]>();
+  for (const fn of definedFunctions) adj.set(fn, []);
+  for (const sp of spans) {
+    const list = adj.get(sp.name)!;
+    for (const callee of extractLocalCallees(sp.bodyMasked, definedSet)) {
+      if (!list.includes(callee)) list.push(callee);
+    }
+  }
+
+  let callEdgeCount = 0;
+  for (const list of adj.values()) callEdgeCount += list.length;
+
+  // Reachability BFS from `think`
+  const reachableFunctions: string[] = [];
+  if (definedSet.has("think")) {
+    const visited = new Set<string>(["think"]);
+    const queue: string[] = ["think"];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      reachableFunctions.push(cur);
+      for (const next of adj.get(cur) ?? []) {
+        if (!visited.has(next)) {
+          visited.add(next);
+          queue.push(next);
+        }
+      }
+    }
+  }
+  const reachableSet = new Set(reachableFunctions);
+  const deadFunctions = definedFunctions.filter((fn) => !reachableSet.has(fn));
+
+  // Cycle detection across all defined functions (3-color DFS)
+  let hasRecursion = false;
+  const color = new Map<string, number>(); // 0=unvisited, 1=visiting, 2=done
+  const dfsCycle = (u: string): void => {
+    color.set(u, 1);
+    for (const v of adj.get(u) ?? []) {
+      const c = color.get(v) ?? 0;
+      if (c === 1) {
+        hasRecursion = true;
+      } else if (c === 0) {
+        dfsCycle(v);
+      }
+    }
+    color.set(u, 2);
+  };
+  for (const fn of definedFunctions) {
+    if ((color.get(fn) ?? 0) === 0) dfsCycle(fn);
+  }
+
+  // Max simple call depth from `think`
+  let maxCallDepth = 0;
+  if (definedSet.has("think")) {
+    const inPath = new Set<string>(["think"]);
+    const dfsDepth = (u: string, depth: number): void => {
+      if (depth > maxCallDepth) maxCallDepth = depth;
+      for (const v of adj.get(u) ?? []) {
+        if (!inPath.has(v)) {
+          inPath.add(v);
+          dfsDepth(v, depth + 1);
+          inPath.delete(v);
+        }
+      }
+    };
+    dfsDepth("think", 0);
+  }
+
+  // Memory read vs write audit
+  const writtenMemoryKeys = [...analysis.memoryKeys];
+  const readMemoryKeys: string[] = [];
+  const readDotRe = /\bthis\.([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*(?:\(|=(?!=)|\+=|-=|\*=|\/=))/g;
+  let m: RegExpExecArray | null = readDotRe.exec(codeNoStrings);
+  while (m !== null) {
+    if (m[1] && !readMemoryKeys.includes(m[1])) readMemoryKeys.push(m[1]);
+    m = readDotRe.exec(codeNoStrings);
+  }
+  const readBracketRe = /\bthis\s*\[\s*"([^"]+)"\s*\](?!\s*(?:=(?!=)|\+=|-=|\*=|\/=))/g;
+  m = readBracketRe.exec(codeOnly);
+  while (m !== null) {
+    if (m[1] && !readMemoryKeys.includes(m[1])) readMemoryKeys.push(m[1]);
+    m = readBracketRe.exec(codeOnly);
+  }
+
+  const readSet = new Set(readMemoryKeys);
+  const writtenSet = new Set(writtenMemoryKeys);
+  const writeOnlyMemoryKeys = writtenMemoryKeys.filter((k) => !readSet.has(k));
+  const uninitializedMemoryReads = readMemoryKeys.filter((k) => !writtenSet.has(k));
+
+  const cyclomaticComplexity = 1 + analysis.branchCount + analysis.loopCount;
+  const lineToMatches = masked.match(/\bline_to\s*\(/g);
+  const lineToCallCount = lineToMatches ? lineToMatches.length : 0;
+
+  const findings: MindCallGraphFinding[] = [];
+  for (const fn of deadFunctions) {
+    findings.push({
+      severity: "warning",
+      code: "DEAD_FUNCTION",
+      symbol: fn,
+      message: `Helper function \`${fn}()\` is never reached from \`think()\`.`,
+    });
+  }
+  for (const k of writeOnlyMemoryKeys) {
+    findings.push({
+      severity: "warning",
+      code: "WRITE_ONLY_MEMORY_KEY",
+      symbol: k,
+      message: `Memory key \`this.${k}\` is written but never read.`,
+    });
+  }
+  for (const k of uninitializedMemoryReads) {
+    findings.push({
+      severity: "warning",
+      code: "UNINITIALIZED_MEMORY_READ",
+      symbol: k,
+      message: `Memory key \`this.${k}\` is read without an explicit write initializer.`,
+    });
+  }
+  if (hasRecursion) {
+    findings.push({
+      severity: "error",
+      code: "RECURSIVE_CALL_CYCLE",
+      symbol: "think",
+      message: "Recursive function call cycle detected; sandbox stack/op budgets may fault.",
+    });
+  }
+  if (cyclomaticComplexity > 15) {
+    findings.push({
+      severity: "warning",
+      code: "HIGH_CYCLOMATIC_COMPLEXITY",
+      symbol: "think",
+      message: `Cyclomatic complexity (${cyclomaticComplexity}) exceeds recommended 15 threshold.`,
+    });
+  }
+
+  const qualityScore = Math.max(
+    0,
+    100 -
+      (!analysis.hasThinkFn ? 35 : 0) -
+      Math.min(30, deadFunctions.length * 10) -
+      Math.min(20, writeOnlyMemoryKeys.length * 6) -
+      Math.min(20, uninitializedMemoryReads.length * 8) -
+      (hasRecursion ? 15 : 0) -
+      (cyclomaticComplexity > 15 ? 10 : 0) -
+      (analysis.forbiddenSymbols.length > 0 ? 25 : 0) -
+      (analysis.unknownCalls.length > 0 ? 15 : 0),
+  );
+  const qualityGrade: "A" | "B" | "C" | "D" =
+    qualityScore >= 90
+      ? "A"
+      : qualityScore >= 75
+        ? "B"
+        : qualityScore >= 55
+          ? "C"
+          : "D";
+
+  return {
+    definedFunctions,
+    reachableFunctions,
+    deadFunctions,
+    callEdgeCount,
+    maxCallDepth,
+    hasRecursion,
+    writtenMemoryKeys,
+    readMemoryKeys,
+    writeOnlyMemoryKeys,
+    uninitializedMemoryReads,
+    cyclomaticComplexity,
+    lineToCallCount,
+    qualityScore,
+    qualityGrade,
+    findings,
+  };
+}
+
+/**
+ * 1-click dead-code pruner: removes unreachable helper `fn ... { ... }` blocks
+ * that cannot be reached from `fn think(...)`, preserving comments/strings and
+ * reclaiming op-budget and byte footprint.
+ */
+export function pruneDeadMindFunctions(source: string): {
+  source: string;
+  prunedFunctions: string[];
+  bytesSaved: number;
+} {
+  const report = auditMindCallGraph(source);
+  if (report.deadFunctions.length === 0 || !report.reachableFunctions.includes("think")) {
+    return { source, prunedFunctions: [], bytesSaved: 0 };
+  }
+
+  const normalized = source.replace(/\r\n/g, "\n");
+  const masked = maskCommentsAndStrings(normalized);
+  const spans = parseFnSpans(normalized, masked);
+  const deadSet = new Set(report.deadFunctions);
+  const toRemove = spans
+    .filter((sp) => deadSet.has(sp.name))
+    .sort((a, b) => b.declStart - a.declStart);
+
+  if (toRemove.length === 0) {
+    return { source, prunedFunctions: [], bytesSaved: 0 };
+  }
+
+  let next = normalized;
+  for (const sp of toRemove) {
+    let end = sp.closeBraceIdx + 1;
+    while (end < next.length && (next[end] === " " || next[end] === "\t")) end += 1;
+    if (end < next.length && next[end] === "\n") end += 1;
+    next = next.slice(0, sp.declStart) + next.slice(end);
+  }
+  next = next.replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "");
+
+  const beforeBytes = new TextEncoder().encode(source).length;
+  const afterBytes = new TextEncoder().encode(next).length;
+  return {
+    source: next,
+    prunedFunctions: [...report.deadFunctions],
+    bytesSaved: Math.max(0, beforeBytes - afterBytes),
+  };
+}
