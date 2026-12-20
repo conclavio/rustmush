@@ -225,6 +225,7 @@ import {
   buildInterplanetaryCorridorMatrixPlanner,
   buildGroundFleetMobilityMatrix,
   buildLineTankVariantRefitAdvisor,
+  buildMasterGoodsDensityAndStowageTable,
   buildMiningSiteTenureAtlas,
   buildOuterSystemArbitragePlanner,
   buildOuterSystemBodiesAtlas,
@@ -235,6 +236,7 @@ import {
   buildRigBatteryAndMastBudgetPlanner,
   buildRigLeasePoolAndFacilityCapexAdvisor,
   buildSensorEcmConcealmentCalculator,
+  buildShipInteriorAndStowageAtlas,
   buildSixPortCastDirectory,
   buildSlackLineCrewDirectory,
   buildSpaceCombatMountAndScreenPlanner,
@@ -6444,5 +6446,45 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(fleet.checkTvCommand).toBe("+tv");
     expect(fleet.checkGroundChartCommand).toBe("+chart/ground");
     expect(fleet.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave QV: maps all 6 spacecraft interior/stowage layouts and audits 45 catalog goods densities and cube-out traps", () => {
+    // 1. Ship Interior Compartments & Stowage Layout Atlas
+    const drayP = buildShipInteriorAndStowageAtlas({ hullClass: "dray_p" });
+    expect(drayP.status).toBe("bay_equipped_hull");
+    expect(drayP.spacecraftCount).toBe(6);
+    expect(drayP.activeEntry.hullId).toBe("dray_p");
+    expect(drayP.activeEntry.cargoMassT).toBe(86);
+    expect(drayP.activeEntry.cargoVolumeM3).toBe(103.2);
+    expect(drayP.drayToDrayPCargoTradeoffT).toBe(14);
+    expect(drayP.drayToDrayPCargoTradeoffM3).toBe(16.8);
+    expect(drayP.halcyonCrewDays).toBe(1200);
+    expect(drayP.halcyonBerths).toBe(8);
+    expect(drayP.checkShipCommand).toBe("+ship");
+    expect(drayP.checkBayCommand).toBe("+bay ship");
+    expect(drayP.checkPassageCommand).toBe("+passage");
+
+    const dray = buildShipInteriorAndStowageAtlas({ hullClass: "dray" });
+    expect(dray.status).toBe("bulk_only_hull");
+    expect(dray.activeEntry.cargoMassT).toBe(100);
+
+    // 2. Master Goods Density & Cube-Out Reference Table
+    const goods = buildMasterGoodsDensityAndStowageTable({});
+    expect(goods.status).toBe("goods_density_table_ready");
+    expect(goods.totalCatalogGoods).toBe(45);
+    expect(goods.stowageClassCount).toBe(5);
+    expect(goods.bulkiestTradeGoodId).toBe("instrument_boards");
+    expect(goods.bulkiestTradeVolumeLPerT).toBe(2550);
+    expect(goods.boardsDrayCubeOutT).toBe(47);
+    expect(goods.fittingsDrayCubeOutT).toBe(52);
+    expect(goods.volatilesDrayCubeOutT).toBe(85);
+    expect(goods.carbonOreHopperCubeOutT).toBe(11);
+    expect(goods.densestTradeGoodId).toBe("structural_alloys");
+    expect(goods.densestTradeVolumeLPerT).toBe(300);
+    expect(goods.haulerPlantMassKg).toBe(30000);
+    expect(goods.relayBlankStowageClass).toBe("stow.kit");
+    expect(goods.checkMarketCommand).toBe("+market");
+    expect(goods.checkBoardsDepthCommand).toBe("+market/depth tacsim:instrument_boards");
+    expect(goods.checkAlloysDepthCommand).toBe("+market/depth tacsim:structural_alloys");
   });
 });

@@ -1194,6 +1194,15 @@ namespace TacSim.UI
         private Button _groundMobBayBtn;
         public OuterSystemBodiesAtlasPlan LatestOuterSystemBodies { get; private set; }
         public GroundFleetMobilityMatrixPlan LatestGroundFleetMobility { get; private set; }
+        // Wave QV: Ship Interior Compartments & Stowage Layout Atlas + Master Goods Density & Cube-Out Reference Table
+        private Button _shipInteriorShipBtn;
+        private Button _shipInteriorBayBtn;
+        private Button _shipInteriorPassageBtn;
+        private Button _goodsDensityMarketBtn;
+        private Button _goodsDensityBoardsBtn;
+        private Button _goodsDensityAlloysBtn;
+        public ShipInteriorAndStowagePlan LatestShipInteriorAndStowage { get; private set; }
+        public MasterGoodsDensityTablePlan LatestMasterGoodsDensity { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2734,6 +2743,12 @@ namespace TacSim.UI
                 "ground_mob_tv" => _groundMobTvBtn,
                 "ground_mob_chart" => _groundMobChartBtn,
                 "ground_mob_bay" => _groundMobBayBtn,
+                "ship_interior_ship" => _shipInteriorShipBtn,
+                "ship_interior_bay" => _shipInteriorBayBtn,
+                "ship_interior_passage" => _shipInteriorPassageBtn,
+                "goods_density_market" => _goodsDensityMarketBtn,
+                "goods_density_boards" => _goodsDensityBoardsBtn,
+                "goods_density_alloys" => _goodsDensityAlloysBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4533,6 +4548,14 @@ namespace TacSim.UI
             _groundMobTvBtn = null;
             _groundMobChartBtn = null;
             _groundMobBayBtn = null;
+            LatestShipInteriorAndStowage = null;
+            LatestMasterGoodsDensity = null;
+            _shipInteriorShipBtn = null;
+            _shipInteriorBayBtn = null;
+            _shipInteriorPassageBtn = null;
+            _goodsDensityMarketBtn = null;
+            _goodsDensityBoardsBtn = null;
+            _goodsDensityAlloysBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9859,6 +9882,14 @@ namespace TacSim.UI
             _groundMobTvBtn = null;
             _groundMobChartBtn = null;
             _groundMobBayBtn = null;
+            LatestShipInteriorAndStowage = null;
+            LatestMasterGoodsDensity = null;
+            _shipInteriorShipBtn = null;
+            _shipInteriorBayBtn = null;
+            _shipInteriorPassageBtn = null;
+            _goodsDensityMarketBtn = null;
+            _goodsDensityBoardsBtn = null;
+            _goodsDensityAlloysBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13937,6 +13968,37 @@ namespace TacSim.UI
                 SetRect(_groundMobChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _groundMobBayBtn = CreateButton(gfmcQu.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gfmBayCmdQu));
                 SetRect(_groundMobBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QV: Ship Interior Compartments & Stowage Layout Atlas + Master Goods Density & Cube-Out Reference Table
+                LatestShipInteriorAndStowage = TacSimEconomyParsers.BuildShipInteriorAndStowageAtlas(tradeForIndustry);
+                var sisQv = LatestShipInteriorAndStowage;
+                var siscQv = CreateCardRow(_industryOrderCardsRoot, "ShipInteriorLayoutCard", new Color(0.10f, 0.24f, 0.30f, 0.96f), 40f);
+                var sislQv = CreateText(siscQv.transform, $"[SHIP LAYOUT: {sisQv.StatusLabel}] {sisQv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sislQv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sisShipCmdQv = sisQv.CheckShipCommand;
+                string sisBayCmdQv = sisQv.CheckBayCommand;
+                string sisPassageCmdQv = sisQv.CheckPassageCommand;
+                _shipInteriorShipBtn = CreateButton(siscQv.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sisShipCmdQv));
+                SetRect(_shipInteriorShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _shipInteriorBayBtn = CreateButton(siscQv.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sisBayCmdQv));
+                SetRect(_shipInteriorBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _shipInteriorPassageBtn = CreateButton(siscQv.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sisPassageCmdQv));
+                SetRect(_shipInteriorPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMasterGoodsDensity = TacSimEconomyParsers.BuildMasterGoodsDensityAndStowageTable(tradeForIndustry);
+                var mgdQv = LatestMasterGoodsDensity;
+                var mgdcQv = CreateCardRow(_industryOrderCardsRoot, "MasterGoodsDensityCard", new Color(0.14f, 0.24f, 0.22f, 0.96f), 40f);
+                var mgdlQv = CreateText(mgdcQv.transform, $"[GOODS DENSITY: {mgdQv.StatusLabel}] {mgdQv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mgdlQv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mgdMarketCmdQv = mgdQv.CheckMarketCommand;
+                string mgdBoardsCmdQv = mgdQv.CheckBoardsDepthCommand;
+                string mgdAlloysCmdQv = mgdQv.CheckAlloysDepthCommand;
+                _goodsDensityMarketBtn = CreateButton(mgdcQv.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mgdMarketCmdQv));
+                SetRect(_goodsDensityMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _goodsDensityBoardsBtn = CreateButton(mgdcQv.transform, "BOARDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mgdBoardsCmdQv));
+                SetRect(_goodsDensityBoardsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _goodsDensityAlloysBtn = CreateButton(mgdcQv.transform, "ALLOYS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mgdAlloysCmdQv));
+                SetRect(_goodsDensityAlloysBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -31981,3 +31981,149 @@ export function buildGroundFleetMobilityMatrix(
     checkBayCommand: "+bay ship",
   };
 }
+
+// ── Wave QV: Ship Interior Compartments & Stowage Layout Atlas + Master Goods Density & Cube-Out Reference Table ──
+
+export interface ShipInteriorLayoutRow {
+  readonly hullId: string;
+  readonly label: string;
+  readonly dryMassT: number;
+  readonly berths: number;
+  readonly walkableRoomCount: number;
+  readonly hasVehicleBay: boolean;
+  readonly hasRelayRoom: boolean;
+  readonly cargoMassT: number;
+  readonly cargoVolumeM3: number;
+  readonly propellantMassT: number;
+  readonly provisionsCrewDays: number;
+  readonly layoutNote: string;
+}
+
+export interface ShipInteriorAndStowagePlan {
+  readonly activeHullClass: string;
+  readonly spacecraftCount: number;
+  readonly drayToDrayPCargoTradeoffT: number;
+  readonly drayToDrayPCargoTradeoffM3: number;
+  readonly halcyonCrewDays: number;
+  readonly halcyonBerths: number;
+  readonly activeEntry: ShipInteriorLayoutRow;
+  readonly hulls: readonly ShipInteriorLayoutRow[];
+  readonly status: "bay_equipped_hull" | "bulk_only_hull";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkShipCommand: string;
+  readonly checkBayCommand: string;
+  readonly checkPassageCommand: string;
+}
+
+export function buildShipInteriorAndStowageAtlas(
+  trade?: (TradeAnalyzerSnapshotLike & { ship?: { hullClass?: string | null; hull_class?: string | null } | null }) | null,
+): ShipInteriorAndStowagePlan {
+  const activeHullClass = String(trade?.hullClass ?? trade?.ship?.hullClass ?? trade?.ship?.hull_class ?? "dray").trim().toLowerCase() || "dray";
+
+  const hulls: readonly ShipInteriorLayoutRow[] = [
+    { hullId: "dray", label: "Dray Bulk Hauler", dryMassT: 240, berths: 2, walkableRoomCount: 6, hasVehicleBay: false, hasRelayRoom: false, cargoMassT: 100, cargoVolumeM3: 120.0, propellantMassT: 80, provisionsCrewDays: 120, layoutNote: "6 walkable rooms (airlock, passage, bridge, crew, hold, engineering) + stowage; max 100 t / 120 m3 bulk hold." },
+    { hullId: "dray_p", label: "Dray-P Prospecting Hauler", dryMassT: 240, berths: 2, walkableRoomCount: 6, hasVehicleBay: true, hasRelayRoom: false, cargoMassT: 86, cargoVolumeM3: 103.2, propellantMassT: 80, provisionsCrewDays: 120, layoutNote: "Adds 2-rig vehicle bay at a -14 t / -16.8 m3 hold trade-off (86 t / 103.2 m3 cargo)." },
+    { hullId: "corvette", label: "Corvette Patrol Cutter", dryMassT: 240, berths: 2, walkableRoomCount: 6, hasVehicleBay: false, hasRelayRoom: false, cargoMassT: 100, cargoVolumeM3: 120.0, propellantMassT: 80, provisionsCrewDays: 120, layoutNote: "6 walkable decks + stowage on 240 t hull with 500 mg landing thrust." },
+    { hullId: "halcyon", label: "Halcyon Relief Cruiser", dryMassT: 4000, berths: 8, walkableRoomCount: 7, hasVehicleBay: true, hasRelayRoom: true, cargoMassT: 100, cargoVolumeM3: 120.0, propellantMassT: 1800, provisionsCrewDays: 1200, layoutNote: "7 walkable decks including dedicated relay room + vehicle bay, 8 berths, 1,800 t tank, 1,200 crew-days stores." },
+    { hullId: "raider_heavy", label: "Belt Raider (Corvette Hull)", dryMassT: 240, berths: 2, walkableRoomCount: 6, hasVehicleBay: false, hasRelayRoom: false, cargoMassT: 100, cargoVolumeM3: 120.0, propellantMassT: 80, provisionsCrewDays: 120, layoutNote: "Corvette-hull raider layout: 6 walkable compartments, 2 berths, no vehicle bay." },
+    { hullId: "tycho_lifter", label: "Tycho Heavy Lifter", dryMassT: 600, berths: 2, walkableRoomCount: 6, hasVehicleBay: true, hasRelayRoom: false, cargoMassT: 10, cargoVolumeM3: 12.0, propellantMassT: 200, provisionsCrewDays: 120, layoutNote: "600 t heavy recovery lifter: 430 t crawler bay, 200 t propellant, 10 t / 12 m3 spares hold." },
+  ];
+
+  const activeEntry =
+    hulls.find((h) => activeHullClass === h.hullId) ??
+    hulls.find((h) => activeHullClass.includes(h.hullId)) ??
+    hulls[0]!;
+
+  return {
+    activeHullClass,
+    spacecraftCount: hulls.length,
+    drayToDrayPCargoTradeoffT: 14,
+    drayToDrayPCargoTradeoffM3: 16.8,
+    halcyonCrewDays: 1200,
+    halcyonBerths: 8,
+    activeEntry,
+    hulls,
+    status: activeEntry.hasVehicleBay ? "bay_equipped_hull" : "bulk_only_hull",
+    statusLabel: `${activeEntry.label} · ${activeEntry.cargoMassT}t / ${activeEntry.cargoVolumeM3}m3 · ${activeEntry.berths} Berths`,
+    advisoryNote: `${activeEntry.label}: ${activeEntry.layoutNote} Comparing fleet hulls: Dray-P trades 14 t / 16.8 m3 of hold for its 2-rig bay; Halcyon adds a 7th walkable relay deck, 8 berths, 1,800 t propellant, and 1,200 crew-days; Tycho Lifter carries a 430 t crawler bay and 200 t tank.`,
+    checkShipCommand: "+ship",
+    checkBayCommand: "+bay ship",
+    checkPassageCommand: "+passage",
+  };
+}
+
+export interface MasterGoodDensityRow {
+  readonly goodId: string;
+  readonly label: string;
+  readonly stowageClass: "stow.bulk" | "stow.ore" | "stow.propellant" | "stow.provisions" | "stow.kit";
+  readonly massKgPerUnit: number;
+  readonly volumeLPerUnit: number;
+  readonly referencePriceCr: number;
+  readonly drayCubeOutT: number | null;
+  readonly limitMode: "cubes_out" | "weighs_out" | "special_stow";
+}
+
+export interface MasterGoodsDensityTablePlan {
+  readonly totalCatalogGoods: number;
+  readonly stowageClassCount: number;
+  readonly bulkiestTradeGoodId: string;
+  readonly bulkiestTradeVolumeLPerT: number;
+  readonly boardsDrayCubeOutT: number;
+  readonly fittingsDrayCubeOutT: number;
+  readonly volatilesDrayCubeOutT: number;
+  readonly carbonOreHopperCubeOutT: number;
+  readonly densestTradeGoodId: string;
+  readonly densestTradeVolumeLPerT: number;
+  readonly haulerPlantMassKg: number;
+  readonly relayBlankStowageClass: string;
+  readonly keyGoods: readonly MasterGoodDensityRow[];
+  readonly status: "goods_density_table_ready";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkMarketCommand: string;
+  readonly checkBoardsDepthCommand: string;
+  readonly checkAlloysDepthCommand: string;
+}
+
+export function buildMasterGoodsDensityAndStowageTable(
+  _trade?: TradeAnalyzerSnapshotLike | null,
+): MasterGoodsDensityTablePlan {
+  const keyGoods: readonly MasterGoodDensityRow[] = [
+    { goodId: "instrument_boards", label: "Instrument Boards", stowageClass: "stow.bulk", massKgPerUnit: 1000, volumeLPerUnit: 2550, referencePriceCr: 900, drayCubeOutT: 47, limitMode: "cubes_out" },
+    { goodId: "industrial_parts", label: "Yard Fittings", stowageClass: "stow.bulk", massKgPerUnit: 1000, volumeLPerUnit: 2300, referencePriceCr: 400, drayCubeOutT: 52, limitMode: "cubes_out" },
+    { goodId: "volatiles", label: "Water Ice", stowageClass: "stow.bulk", massKgPerUnit: 1000, volumeLPerUnit: 1400, referencePriceCr: 100, drayCubeOutT: 85, limitMode: "cubes_out" },
+    { goodId: "carbon_ore", label: "Carbon Ore (ROM)", stowageClass: "stow.ore", massKgPerUnit: 1000, volumeLPerUnit: 1200, referencePriceCr: 50, drayCubeOutT: 100, limitMode: "cubes_out" },
+    { goodId: "ice_ore", label: "Ice Ore (ROM)", stowageClass: "stow.ore", massKgPerUnit: 1000, volumeLPerUnit: 1000, referencePriceCr: 35, drayCubeOutT: 100, limitMode: "weighs_out" },
+    { goodId: "carbon_feedstock", label: "Carbon Billet", stowageClass: "stow.bulk", massKgPerUnit: 1000, volumeLPerUnit: 600, referencePriceCr: 250, drayCubeOutT: 100, limitMode: "weighs_out" },
+    { goodId: "strategic_ore", label: "Strategic Ore (ROM)", stowageClass: "stow.ore", massKgPerUnit: 1000, volumeLPerUnit: 600, referencePriceCr: 600, drayCubeOutT: 100, limitMode: "weighs_out" },
+    { goodId: "metal_ore", label: "Metal Ore (ROM)", stowageClass: "stow.ore", massKgPerUnit: 1000, volumeLPerUnit: 500, referencePriceCr: 70, drayCubeOutT: 100, limitMode: "weighs_out" },
+    { goodId: "metals", label: "Metal Concentrate", stowageClass: "stow.bulk", massKgPerUnit: 1000, volumeLPerUnit: 400, referencePriceCr: 200, drayCubeOutT: 100, limitMode: "weighs_out" },
+    { goodId: "structural_alloys", label: "Structural Alloys", stowageClass: "stow.bulk", massKgPerUnit: 1000, volumeLPerUnit: 300, referencePriceCr: 400, drayCubeOutT: 100, limitMode: "weighs_out" },
+    { goodId: "tacsim.part.plant.hauler_mk1", label: "Hauler Power Plant", stowageClass: "stow.bulk", massKgPerUnit: 30000, volumeLPerUnit: 30000, referencePriceCr: 30000, drayCubeOutT: null, limitMode: "special_stow" },
+    { goodId: "relay_blank", label: "Relay Blank (Kit)", stowageClass: "stow.kit", massKgPerUnit: 1200, volumeLPerUnit: 1500, referencePriceCr: 2000, drayCubeOutT: null, limitMode: "special_stow" },
+  ];
+
+  return {
+    totalCatalogGoods: 45,
+    stowageClassCount: 5,
+    bulkiestTradeGoodId: "instrument_boards",
+    bulkiestTradeVolumeLPerT: 2550,
+    boardsDrayCubeOutT: 47,
+    fittingsDrayCubeOutT: 52,
+    volatilesDrayCubeOutT: 85,
+    carbonOreHopperCubeOutT: 11,
+    densestTradeGoodId: "structural_alloys",
+    densestTradeVolumeLPerT: 300,
+    haulerPlantMassKg: 30000,
+    relayBlankStowageClass: "stow.kit",
+    keyGoods,
+    status: "goods_density_table_ready",
+    statusLabel: "45 Goods / 5 Stowage Classes · Boards Cube @ 47t vs Alloys 300 L/t",
+    advisoryNote:
+      "Cube-out watch across 45 catalog goods: instrument_boards (2,550 L/t -> 47 t Dray cap), industrial_parts (2,300 L/t -> 52 t), volatiles (1,400 L/t -> 85 t), and carbon_ore (1,200 L/t -> 11 t Prospector hopper cap). Pair bulky crates with dense ballast: structural_alloys (300 L/t), metals (400 L/t), carbon_feedstock (600 L/t). Watch special stowage: hauler_mk1 plant is 30 t / 30 m3; relay_blank uses stow.kit (cannot load into cargo holds).",
+    checkMarketCommand: "+market",
+    checkBoardsDepthCommand: "+market/depth tacsim:instrument_boards",
+    checkAlloysDepthCommand: "+market/depth tacsim:structural_alloys",
+  };
+}

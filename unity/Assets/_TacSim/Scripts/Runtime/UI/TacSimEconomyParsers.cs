@@ -25014,6 +25014,78 @@ namespace TacSim.UI
             plan.Chassis.Add(new GroundFleetMobilityRow { UnitId = "tycho_crawler", Label = "Tycho Recovery Crawler", Locomotion = "tracked", MaxSpeedMs = 2.0f, TurnRateDegS = 8, DryMassT = 130, StowageKg = 3000, StowageL = 6000, Berths = 2, RoleNote = "130 t twin-berth heavy recovery crawler (2.0 m/s, 8 deg/s)." });
             return plan;
         }
+
+        // ── Wave QV: Ship Interior Compartments & Stowage Layout Atlas + Master Goods Density & Cube-Out Reference Table ──
+
+        public static ShipInteriorAndStowagePlan BuildShipInteriorAndStowageAtlas(TacSimTradeAndShipState trade)
+        {
+            string activeHullClass = !string.IsNullOrWhiteSpace(trade?.ShipHullClass) ? trade.ShipHullClass.Trim().ToLowerInvariant() : "dray";
+            var plan = new ShipInteriorAndStowagePlan
+            {
+                ActiveHullClass = activeHullClass,
+                SpacecraftCount = 6,
+                DrayToDrayPCargoTradeoffT = 14,
+                DrayToDrayPCargoTradeoffM3 = 16.8f,
+                HalcyonCrewDays = 1200,
+                HalcyonBerths = 8,
+                CheckShipCommand = "+ship",
+                CheckBayCommand = "+bay ship",
+                CheckPassageCommand = "+passage"
+            };
+
+            plan.Hulls.Add(new ShipInteriorLayoutRow { HullId = "dray", Label = "Dray Bulk Hauler", DryMassT = 240, Berths = 2, WalkableRoomCount = 6, HasVehicleBay = false, HasRelayRoom = false, CargoMassT = 100, CargoVolumeM3 = 120.0f, PropellantMassT = 80, ProvisionsCrewDays = 120, LayoutNote = "6 walkable rooms (airlock, passage, bridge, crew, hold, engineering) + stowage; max 100 t / 120 m3 bulk hold." });
+            plan.Hulls.Add(new ShipInteriorLayoutRow { HullId = "dray_p", Label = "Dray-P Prospecting Hauler", DryMassT = 240, Berths = 2, WalkableRoomCount = 6, HasVehicleBay = true, HasRelayRoom = false, CargoMassT = 86, CargoVolumeM3 = 103.2f, PropellantMassT = 80, ProvisionsCrewDays = 120, LayoutNote = "Adds 2-rig vehicle bay at a -14 t / -16.8 m3 hold trade-off (86 t / 103.2 m3 cargo)." });
+            plan.Hulls.Add(new ShipInteriorLayoutRow { HullId = "corvette", Label = "Corvette Patrol Cutter", DryMassT = 240, Berths = 2, WalkableRoomCount = 6, HasVehicleBay = false, HasRelayRoom = false, CargoMassT = 100, CargoVolumeM3 = 120.0f, PropellantMassT = 80, ProvisionsCrewDays = 120, LayoutNote = "6 walkable decks + stowage on 240 t hull with 500 mg landing thrust." });
+            plan.Hulls.Add(new ShipInteriorLayoutRow { HullId = "halcyon", Label = "Halcyon Relief Cruiser", DryMassT = 4000, Berths = 8, WalkableRoomCount = 7, HasVehicleBay = true, HasRelayRoom = true, CargoMassT = 100, CargoVolumeM3 = 120.0f, PropellantMassT = 1800, ProvisionsCrewDays = 1200, LayoutNote = "7 walkable decks including dedicated relay room + vehicle bay, 8 berths, 1,800 t tank, 1,200 crew-days stores." });
+            plan.Hulls.Add(new ShipInteriorLayoutRow { HullId = "raider_heavy", Label = "Belt Raider (Corvette Hull)", DryMassT = 240, Berths = 2, WalkableRoomCount = 6, HasVehicleBay = false, HasRelayRoom = false, CargoMassT = 100, CargoVolumeM3 = 120.0f, PropellantMassT = 80, ProvisionsCrewDays = 120, LayoutNote = "Corvette-hull raider layout: 6 walkable compartments, 2 berths, no vehicle bay." });
+            plan.Hulls.Add(new ShipInteriorLayoutRow { HullId = "tycho_lifter", Label = "Tycho Heavy Lifter", DryMassT = 600, Berths = 2, WalkableRoomCount = 6, HasVehicleBay = true, HasRelayRoom = false, CargoMassT = 10, CargoVolumeM3 = 12.0f, PropellantMassT = 200, ProvisionsCrewDays = 120, LayoutNote = "600 t heavy recovery lifter: 430 t crawler bay, 200 t propellant, 10 t / 12 m3 spares hold." });
+
+            var cur = plan.Hulls.Find(h => activeHullClass == h.HullId) ?? plan.Hulls.Find(h => activeHullClass.Contains(h.HullId)) ?? plan.Hulls[0];
+            plan.ActiveEntry = cur;
+            plan.Status = cur.HasVehicleBay ? "bay_equipped_hull" : "bulk_only_hull";
+            plan.StatusLabel = $"{cur.Label} · {cur.CargoMassT}t / {cur.CargoVolumeM3:0.#}m3 · {cur.Berths} Berths";
+            plan.AdvisoryNote = $"{cur.Label}: {cur.LayoutNote} Comparing fleet hulls: Dray-P trades 14 t / 16.8 m3 of hold for its 2-rig bay; Halcyon adds a 7th walkable relay deck, 8 berths, 1,800 t propellant, and 1,200 crew-days; Tycho Lifter carries a 430 t crawler bay and 200 t tank.";
+            return plan;
+        }
+
+        public static MasterGoodsDensityTablePlan BuildMasterGoodsDensityAndStowageTable(TacSimTradeAndShipState trade)
+        {
+            var plan = new MasterGoodsDensityTablePlan
+            {
+                TotalCatalogGoods = 45,
+                StowageClassCount = 5,
+                BulkiestTradeGoodId = "instrument_boards",
+                BulkiestTradeVolumeLPerT = 2550,
+                BoardsDrayCubeOutT = 47,
+                FittingsDrayCubeOutT = 52,
+                VolatilesDrayCubeOutT = 85,
+                CarbonOreHopperCubeOutT = 11,
+                DensestTradeGoodId = "structural_alloys",
+                DensestTradeVolumeLPerT = 300,
+                HaulerPlantMassKg = 30000,
+                RelayBlankStowageClass = "stow.kit",
+                Status = "goods_density_table_ready",
+                StatusLabel = "45 Goods / 5 Stowage Classes · Boards Cube @ 47t vs Alloys 300 L/t",
+                AdvisoryNote = "Cube-out watch across 45 catalog goods: instrument_boards (2,550 L/t -> 47 t Dray cap), industrial_parts (2,300 L/t -> 52 t), volatiles (1,400 L/t -> 85 t), and carbon_ore (1,200 L/t -> 11 t Prospector hopper cap). Pair bulky crates with dense ballast: structural_alloys (300 L/t), metals (400 L/t), carbon_feedstock (600 L/t). Watch special stowage: hauler_mk1 plant is 30 t / 30 m3; relay_blank uses stow.kit (cannot load into cargo holds).",
+                CheckMarketCommand = "+market",
+                CheckBoardsDepthCommand = "+market/depth tacsim:instrument_boards",
+                CheckAlloysDepthCommand = "+market/depth tacsim:structural_alloys"
+            };
+
+            plan.KeyGoods.Add(new MasterGoodDensityRow { GoodId = "instrument_boards", Label = "Instrument Boards", StowageClass = "stow.bulk", MassKgPerUnit = 1000, VolumeLPerUnit = 2550, ReferencePriceCr = 900, DrayCubeOutT = 47, LimitMode = "cubes_out" });
+            plan.KeyGoods.Add(new MasterGoodDensityRow { GoodId = "industrial_parts", Label = "Yard Fittings", StowageClass = "stow.bulk", MassKgPerUnit = 1000, VolumeLPerUnit = 2300, ReferencePriceCr = 400, DrayCubeOutT = 52, LimitMode = "cubes_out" });
+            plan.KeyGoods.Add(new MasterGoodDensityRow { GoodId = "volatiles", Label = "Water Ice", StowageClass = "stow.bulk", MassKgPerUnit = 1000, VolumeLPerUnit = 1400, ReferencePriceCr = 100, DrayCubeOutT = 85, LimitMode = "cubes_out" });
+            plan.KeyGoods.Add(new MasterGoodDensityRow { GoodId = "carbon_ore", Label = "Carbon Ore (ROM)", StowageClass = "stow.ore", MassKgPerUnit = 1000, VolumeLPerUnit = 1200, ReferencePriceCr = 50, DrayCubeOutT = 100, LimitMode = "cubes_out" });
+            plan.KeyGoods.Add(new MasterGoodDensityRow { GoodId = "ice_ore", Label = "Ice Ore (ROM)", StowageClass = "stow.ore", MassKgPerUnit = 1000, VolumeLPerUnit = 1000, ReferencePriceCr = 35, DrayCubeOutT = 100, LimitMode = "weighs_out" });
+            plan.KeyGoods.Add(new MasterGoodDensityRow { GoodId = "carbon_feedstock", Label = "Carbon Billet", StowageClass = "stow.bulk", MassKgPerUnit = 1000, VolumeLPerUnit = 600, ReferencePriceCr = 250, DrayCubeOutT = 100, LimitMode = "weighs_out" });
+            plan.KeyGoods.Add(new MasterGoodDensityRow { GoodId = "strategic_ore", Label = "Strategic Ore (ROM)", StowageClass = "stow.ore", MassKgPerUnit = 1000, VolumeLPerUnit = 600, ReferencePriceCr = 600, DrayCubeOutT = 100, LimitMode = "weighs_out" });
+            plan.KeyGoods.Add(new MasterGoodDensityRow { GoodId = "metal_ore", Label = "Metal Ore (ROM)", StowageClass = "stow.ore", MassKgPerUnit = 1000, VolumeLPerUnit = 500, ReferencePriceCr = 70, DrayCubeOutT = 100, LimitMode = "weighs_out" });
+            plan.KeyGoods.Add(new MasterGoodDensityRow { GoodId = "metals", Label = "Metal Concentrate", StowageClass = "stow.bulk", MassKgPerUnit = 1000, VolumeLPerUnit = 400, ReferencePriceCr = 200, DrayCubeOutT = 100, LimitMode = "weighs_out" });
+            plan.KeyGoods.Add(new MasterGoodDensityRow { GoodId = "structural_alloys", Label = "Structural Alloys", StowageClass = "stow.bulk", MassKgPerUnit = 1000, VolumeLPerUnit = 300, ReferencePriceCr = 400, DrayCubeOutT = 100, LimitMode = "weighs_out" });
+            plan.KeyGoods.Add(new MasterGoodDensityRow { GoodId = "tacsim.part.plant.hauler_mk1", Label = "Hauler Power Plant", StowageClass = "stow.bulk", MassKgPerUnit = 30000, VolumeLPerUnit = 30000, ReferencePriceCr = 30000, DrayCubeOutT = 0, LimitMode = "special_stow" });
+            plan.KeyGoods.Add(new MasterGoodDensityRow { GoodId = "relay_blank", Label = "Relay Blank (Kit)", StowageClass = "stow.kit", MassKgPerUnit = 1200, VolumeLPerUnit = 1500, ReferencePriceCr = 2000, DrayCubeOutT = 0, LimitMode = "special_stow" });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -29877,5 +29949,74 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class ShipInteriorLayoutRow
+    {
+        public string HullId = string.Empty;
+        public string Label = string.Empty;
+        public int DryMassT;
+        public int Berths;
+        public int WalkableRoomCount;
+        public bool HasVehicleBay;
+        public bool HasRelayRoom;
+        public int CargoMassT;
+        public float CargoVolumeM3;
+        public int PropellantMassT;
+        public int ProvisionsCrewDays;
+        public string LayoutNote = string.Empty;
+    }
+
+    public sealed class ShipInteriorAndStowagePlan
+    {
+        public string ActiveHullClass = "dray";
+        public int SpacecraftCount = 6;
+        public int DrayToDrayPCargoTradeoffT = 14;
+        public float DrayToDrayPCargoTradeoffM3 = 16.8f;
+        public int HalcyonCrewDays = 1200;
+        public int HalcyonBerths = 8;
+        public ShipInteriorLayoutRow ActiveEntry;
+        public List<ShipInteriorLayoutRow> Hulls { get; } = new List<ShipInteriorLayoutRow>();
+        public string Status = "bulk_only_hull";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckPassageCommand = "+passage";
+    }
+
+    public sealed class MasterGoodDensityRow
+    {
+        public string GoodId = string.Empty;
+        public string Label = string.Empty;
+        public string StowageClass = "stow.bulk";
+        public int MassKgPerUnit;
+        public int VolumeLPerUnit;
+        public int ReferencePriceCr;
+        public int DrayCubeOutT;
+        public string LimitMode = "weighs_out";
+    }
+
+    public sealed class MasterGoodsDensityTablePlan
+    {
+        public int TotalCatalogGoods = 45;
+        public int StowageClassCount = 5;
+        public string BulkiestTradeGoodId = "instrument_boards";
+        public int BulkiestTradeVolumeLPerT = 2550;
+        public int BoardsDrayCubeOutT = 47;
+        public int FittingsDrayCubeOutT = 52;
+        public int VolatilesDrayCubeOutT = 85;
+        public int CarbonOreHopperCubeOutT = 11;
+        public string DensestTradeGoodId = "structural_alloys";
+        public int DensestTradeVolumeLPerT = 300;
+        public int HaulerPlantMassKg = 30000;
+        public string RelayBlankStowageClass = "stow.kit";
+        public List<MasterGoodDensityRow> KeyGoods { get; } = new List<MasterGoodDensityRow>();
+        public string Status = "goods_density_table_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckBoardsDepthCommand = "+market/depth tacsim:instrument_boards";
+        public string CheckAlloysDepthCommand = "+market/depth tacsim:structural_alloys";
     }
 }
