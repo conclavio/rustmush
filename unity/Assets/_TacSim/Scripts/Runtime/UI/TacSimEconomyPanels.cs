@@ -798,6 +798,21 @@ namespace TacSim.UI
         private Button _fleetReadinessReturnLoanerBtn;
         public MiningRigCyclePlannerPlan LatestMiningRigCyclePlanner { get; private set; }
         public FleetBayReadinessPlan LatestFleetBayReadiness { get; private set; }
+        // Wave PD: Personal Order Book Competitiveness Auditor & Field Repair Bale Logistics Planner
+        private ParsedPersonalMarketDesk _lastPersonalMarketDesk;
+        private Button _personalBookMineBtn;
+        private Button _personalBookOrdersBtn;
+        private readonly Dictionary<string, Button> _personalBookDepthBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _personalBookWithdrawBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private Button _baleInspectBayBtn;
+        private Button _baleTakeBerthBtn;
+        private Button _baleReturnBtn;
+        private Button _baleQuoteAlloysBtn;
+        private Button _baleQuotePartsBtn;
+        private Button _baleCraftAlloysBtn;
+        private Button _baleCraftPartsBtn;
+        public PersonalOrderBookAdvisorPlan LatestPersonalOrderBook { get; private set; }
+        public FieldRepairBalePlan LatestFieldRepairBale { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2075,6 +2090,17 @@ namespace TacSim.UI
                 "fleet_unseal_preview" => _fleetReadinessUnsealPreviewBtn,
                 "fleet_unseal_confirm" => _fleetReadinessUnsealConfirmBtn,
                 "fleet_return_loaner" => _fleetReadinessReturnLoanerBtn,
+                "pbook_mine" => _personalBookMineBtn,
+                "pbook_orders" => _personalBookOrdersBtn,
+                "pbook_depth" => _personalBookDepthBtns.TryGetValue(k, out var pbd) ? pbd : null,
+                "pbook_withdraw" => _personalBookWithdrawBtns.TryGetValue(k, out var pbw) ? pbw : null,
+                "bale_inspect" => _baleInspectBayBtn,
+                "bale_berth" => _baleTakeBerthBtn,
+                "bale_return" => _baleReturnBtn,
+                "bale_quote_alloys" => _baleQuoteAlloysBtn,
+                "bale_quote_parts" => _baleQuotePartsBtn,
+                "bale_craft_alloys" => _baleCraftAlloysBtn,
+                "bale_craft_parts" => _baleCraftPartsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3522,6 +3548,20 @@ namespace TacSim.UI
             _fleetReadinessUnsealPreviewBtn = null;
             _fleetReadinessUnsealConfirmBtn = null;
             _fleetReadinessReturnLoanerBtn = null;
+            _lastPersonalMarketDesk = null;
+            LatestPersonalOrderBook = null;
+            LatestFieldRepairBale = null;
+            _personalBookMineBtn = null;
+            _personalBookOrdersBtn = null;
+            _personalBookDepthBtns.Clear();
+            _personalBookWithdrawBtns.Clear();
+            _baleInspectBayBtn = null;
+            _baleTakeBerthBtn = null;
+            _baleReturnBtn = null;
+            _baleQuoteAlloysBtn = null;
+            _baleQuotePartsBtn = null;
+            _baleCraftAlloysBtn = null;
+            _baleCraftPartsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -7176,6 +7216,7 @@ namespace TacSim.UI
             for (int di = 0; di < debts.Count; di++) _lastParsedDebts.Add(debts[di]);
             ParsedPersonalListingCount = personalDesk.Listings.Count;
             ParsedOpenQuoteCount = personalDesk.Quotes.Count;
+            _lastPersonalMarketDesk = personalDesk;
             PersonalMarketNoticeSnapshot = personalDesk.Notice ?? string.Empty;
             LatestTreasuryDesk = treasuryDesk;
             TreasuryDeskSummarySnapshot = string.Empty;
@@ -8546,6 +8587,17 @@ namespace TacSim.UI
             _fleetReadinessUnsealPreviewBtn = null;
             _fleetReadinessUnsealConfirmBtn = null;
             _fleetReadinessReturnLoanerBtn = null;
+            _personalBookMineBtn = null;
+            _personalBookOrdersBtn = null;
+            _personalBookDepthBtns.Clear();
+            _personalBookWithdrawBtns.Clear();
+            _baleInspectBayBtn = null;
+            _baleTakeBerthBtn = null;
+            _baleReturnBtn = null;
+            _baleQuoteAlloysBtn = null;
+            _baleQuotePartsBtn = null;
+            _baleCraftAlloysBtn = null;
+            _baleCraftPartsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -11032,6 +11084,80 @@ namespace TacSim.UI
                         () => NotifyIndustryConfirm(rlCmd),
                         () => _emitCommand?.Invoke(rlCmd));
                     SetRect(_fleetReadinessReturnLoanerBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 4f), new Vector2(-6f, -4f));
+                }
+
+                // Wave PD: Personal Order Book Competitiveness Auditor & Field Repair Bale Logistics Planner
+                LatestPersonalOrderBook = TacSimEconomyParsers.BuildPersonalOrderBookAdvisor(_lastPersonalMarketDesk, tradeForIndustry);
+                var pob = LatestPersonalOrderBook;
+                var pobc = CreateCardRow(_industryOrderCardsRoot, "PersonalBookHeadCard", pob.UndercutCount > 0 ? new Color(0.32f, 0.18f, 0.14f, 0.96f) : new Color(0.10f, 0.22f, 0.28f, 0.96f), 40f);
+                var pobl = CreateText(pobc.transform, $"[MY BOOK {pob.ListingCount}] {(pob.UndercutCount > 0 ? $"{pob.UndercutCount} undercut/outbid" : "All top of book")} · Asks {TacSimEconomyParsers.FormatMinorCreditsCompact(pob.TotalAskInventoryMinor)} · Bid Escrow {TacSimEconomyParsers.FormatMinorCreditsCompact(pob.TotalEscrowedBidMinor)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pobl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-196f, -2f));
+                string pmCmd = pob.RefreshMineCommand;
+                string poCmd = pob.RefreshOrdersCommand;
+                _personalBookMineBtn = CreateButton(pobc.transform, "MINE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pmCmd));
+                SetRect(_personalBookMineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-190f, 4f), new Vector2(-104f, -4f));
+                _personalBookOrdersBtn = CreateButton(pobc.transform, $"QUOTES ({pob.OpenQuoteCount})", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(poCmd));
+                SetRect(_personalBookOrdersBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 4f), new Vector2(-6f, -4f));
+                for (int pi = 0; pi < pob.Rows.Count && pi < 4; pi++)
+                {
+                    var pr = pob.Rows[pi];
+                    string lid = pr.ListingId;
+                    string sugTxt = pr.SuggestedPriceMinor.HasValue
+                        ? $" · Beat @ {TacSimEconomyParsers.FormatMinorCreditsCompact(pr.SuggestedPriceMinor.Value)}"
+                        : string.Empty;
+                    var prc = CreateCardRow(_industryOrderCardsRoot, $"PersonalBookRow_{lid}", pr.Status != "competitive" ? new Color(0.28f, 0.18f, 0.14f, 0.94f) : new Color(0.12f, 0.18f, 0.26f, 0.94f), 32f);
+                    var prl = CreateText(prc.transform, $"  [{pr.StatusLabel}] #{lid} {pr.Side.ToUpperInvariant()} {pr.Quantity}x {pr.ItemName} @ {TacSimEconomyParsers.FormatMinorCreditsCompact(pr.UnitPriceMinor)}{sugTxt}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(prl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-194f, -2f));
+                    string pdCmd = pr.DepthCommand;
+                    string pwCmd = pr.WithdrawCommand;
+                    var pdBtn = CreateButton(prc.transform, "DEPTH", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(pdCmd));
+                    SetRect(pdBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 3f), new Vector2(-106f, -3f));
+                    _personalBookDepthBtns[lid] = pdBtn;
+                    var pwBtn = CreateConfirmButton(prc.transform, $"pbook_wd_{lid}", "WITHDRAW", "CONFIRM", new Color(0.46f, 0.22f, 0.18f),
+                        () => NotifyIndustryConfirm(pwCmd),
+                        () => _emitCommand?.Invoke(pwCmd));
+                    SetRect(pwBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 3f), new Vector2(-6f, -3f));
+                    _personalBookWithdrawBtns[lid] = pwBtn;
+                }
+
+                LatestFieldRepairBale = TacSimEconomyParsers.BuildFieldRepairBalePlanner(bay, tradeForIndustry, refitHull);
+                var frb = LatestFieldRepairBale;
+                string baleTxt = frb.HasBale ? $" · Bale {frb.BaleAlloysKg}kg/{frb.BaleFittingsKg}kg" : string.Empty;
+                var frbc = CreateCardRow(_industryOrderCardsRoot, "FieldRepairBaleCard", frb.Status == "ready" ? new Color(0.08f, 0.26f, 0.22f, 0.96f) : new Color(0.28f, 0.20f, 0.14f, 0.96f), 40f);
+                var frbl = CreateText(frbc.transform, $"[SPARES: {frb.StatusLabel}] {frb.StowedAlloysTonnes}t alloys / {frb.StowedPartsTonnes}t parts{baleTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(frbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-384f, -2f));
+                string bInspCmd = frb.InspectBayCommand;
+                string bCAllCmd = frb.CraftAlloysCommand;
+                string bCPrtCmd = frb.CraftPartsCommand;
+                _baleInspectBayBtn = CreateButton(frbc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bInspCmd));
+                SetRect(_baleInspectBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-378f, 4f), new Vector2(-332f, -4f));
+                _baleCraftAlloysBtn = CreateButton(frbc.transform, "CRAFT AL", new Color(0.24f, 0.34f, 0.50f), () => _emitCommand?.Invoke(bCAllCmd));
+                SetRect(_baleCraftAlloysBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-326f, 4f), new Vector2(-252f, -4f));
+                _baleCraftPartsBtn = CreateButton(frbc.transform, "CRAFT PT", new Color(0.24f, 0.34f, 0.50f), () => _emitCommand?.Invoke(bCPrtCmd));
+                SetRect(_baleCraftPartsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-246f, 4f), new Vector2(-172f, -4f));
+                if (!string.IsNullOrEmpty(frb.ReturnBaleCommand))
+                {
+                    string retCmd = frb.ReturnBaleCommand;
+                    _baleReturnBtn = CreateButton(frbc.transform, "RET BALE", new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(retCmd));
+                    SetRect(_baleReturnBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-166f, 4f), new Vector2(-88f, -4f));
+                }
+                else if (!string.IsNullOrEmpty(frb.TakeBerthCommand))
+                {
+                    string bthCmd = frb.TakeBerthCommand;
+                    _baleTakeBerthBtn = CreateButton(frbc.transform, "BERTH", new Color(0.16f, 0.48f, 0.36f), () => _emitCommand?.Invoke(bthCmd));
+                    SetRect(_baleTakeBerthBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-166f, 4f), new Vector2(-88f, -4f));
+                }
+                else if (!string.IsNullOrEmpty(frb.QuoteAlloysCommand))
+                {
+                    string qaCmd = frb.QuoteAlloysCommand;
+                    _baleQuoteAlloysBtn = CreateButton(frbc.transform, $"ALLOY +{frb.MissingAlloysTonnes}", new Color(0.20f, 0.40f, 0.54f), () => _emitCommand?.Invoke(qaCmd));
+                    SetRect(_baleQuoteAlloysBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-166f, 4f), new Vector2(-88f, -4f));
+                }
+                if (!string.IsNullOrEmpty(frb.QuotePartsCommand))
+                {
+                    string qpCmd = frb.QuotePartsCommand;
+                    _baleQuotePartsBtn = CreateButton(frbc.transform, $"PART +{frb.MissingPartsTonnes}", new Color(0.20f, 0.40f, 0.54f), () => _emitCommand?.Invoke(qpCmd));
+                    SetRect(_baleQuotePartsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-82f, 4f), new Vector2(-6f, -4f));
                 }
             }
 
