@@ -1,4 +1,5 @@
 {
+  "active_decoy_ms": 0,
   "active_drones": 0,
   "bodies": [
     {
@@ -37,6 +38,8 @@
   ],
   "callsign": "Salt Moth",
   "contacts": [],
+  "crits": [],
+  "decoys_remaining": 4,
   "delta_v_mps": 662576,
   "disabled": false,
   "emcon": "STD",
@@ -56,6 +59,7 @@
   "pitch_deg": -13,
   "prograde_bearing_deg": 321.0,
   "prograde_pitch_deg": -13.0,
+  "propellant_kg": 6000,
   "roll_deg": 0,
   "site_id": "pallas",
   "speed_mps": 12,

@@ -8429,6 +8429,9 @@ mod space_engineering_tests {
                 ..crate::TacsimConfig::default()
             })),
         ]);
+        let space_room =
+            tw.world_mut()
+                .create(mush_core::ObjKind::Room, "Open Space", ObjId(1), None)?;
         let hull = tw.world_mut().create(
             mush_core::ObjKind::Thing,
             "M/V Engineering Dray",
@@ -8448,34 +8451,46 @@ mod space_engineering_tests {
             Some(bridge),
         )?;
 
-        // Anchor the bridge room aboard `hull` and seat actor at the requested bridge role via SpatialState.
-        if let Some(sim) = tw.world_mut().module_state_mut::<SpatialState>() {
-            sim.spaces.insert(
+        // Anchor the bridge room aboard `hull` and seat actor at the requested bridge role via sanctioned `mush_sim` APIs.
+        {
+            let posture = mush_sim::passive_rules_value(serde_json::json!({}))?;
+            let mut out = mush_core::Outbox::new();
+            let engine = tw.engine_mut();
+            let mut ctx = mush_core::Ctx {
+                w: &mut engine.world,
+                actor: mush_core::GOD,
+                switches: mush_core::SwitchSet::default(),
+                args: mush_core::ParsedArgs::default(),
+                out: &mut out,
+                reg: &engine.registry,
+                module: Some(smol_str::SmolStr::new(crate::store::NS)),
+                typed_state: mush_core::ModuleActionState::unavailable(),
+            };
+            let space_domain = mush_sim::open_passive_domain(&mut ctx, space_room, space_room)
+                .map_err(|e| format!("open_passive_domain failed: {e}"))?;
+            mush_sim::place(
+                &mut ctx,
+                hull,
+                space_domain,
+                mush_sim::Pose::passive(posture),
+            )
+            .map_err(|e| format!("place hull failed: {e}"))?;
+            crate::port::hull::declare_space(
+                &mut ctx,
                 bridge,
-                mush_sim::InteriorSpaceRecord {
-                    object: bridge,
-                    anchor: mush_sim::SpaceAnchor::MovingObject { host: hull },
-                    compartments: BTreeMap::new(),
-                    rooms: BTreeSet::from([bridge]),
-                    egresses: BTreeMap::new(),
-                },
-            );
+                mush_sim::SpaceAnchor::MovingObject { host: hull },
+            )
+            .map_err(|e| format!("declare_space failed: {e}"))?;
+            mush_sim::place_interior(&mut ctx, actor, bridge, None)
+                .map_err(|e| format!("place_interior actor failed: {e}"))?;
             if let Some(sid) = StationId::new(role_token) {
-                let entry =
-                    sim.assignments
-                        .entry(hull)
-                        .or_insert_with(|| mush_sim::HostAssignments {
-                            host: hull,
-                            seats: BTreeMap::new(),
-                        });
-                entry.seats.insert(
-                    sid,
-                    mush_sim::StationAssignment {
-                        actor,
-                        assigned_at: 1,
-                        granted: None,
-                    },
-                );
+                let channels = BTreeSet::from([
+                    mush_core::ChannelId::new("move").ok_or_else(|| "channel id".to_owned())?
+                ]);
+                mush_sim::declare_station(&mut ctx, hull, &sid, role_token, &channels, None, 0)
+                    .map_err(|e| format!("declare_station failed: {e}"))?;
+                mush_sim::commands::assign_station(&mut ctx, hull, &sid, actor)
+                    .map_err(|e| format!("assign_station failed: {e}"))?;
             }
         }
 
