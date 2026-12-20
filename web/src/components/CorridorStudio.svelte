@@ -59,7 +59,9 @@
     simulateRelayFailover,
   } from "$lib/content/hardware-relay-studio";
   import {
+    analyzeRelayCoverageReadiness,
     auditRelayCoverage,
+    healRelayNetworkCoverage,
     syncRelayStationCoverage,
   } from "$lib/content/relay-coverage-audit";
   import RegionBiomePanel from "./RegionBiomePanel.svelte";
@@ -1831,29 +1833,62 @@
               {/if}
             </div>
 
-            {@const coverageAudit = auditRelayCoverage(
+            {@const coverageReadiness = analyzeRelayCoverageReadiness(
               activeEntry.def,
               catalog?.stations ?? [],
             )}
+            {@const coverageAudit = coverageReadiness.audit}
             <div class="builder-section relay-topo-box" data-testid="relay-coverage-audit">
               <div class="section-head">
                 <strong>
                   Station Relay Coverage Parity: {coverageAudit.coverageScore}% · {coverageAudit.totalCoverageRefs} room refs ({coverageAudit.auditedStationCount} audited station{coverageAudit.auditedStationCount === 1 ? "" : "s"}, {coverageAudit.uncoveredRoomCount} dead-zone{coverageAudit.uncoveredRoomCount === 1 ? "" : "s"}, {coverageAudit.orphanRefCount} orphan)
                 </strong>
-                {#if coverageAudit.findings.length > 0}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      const { def: synced, fixedCount } = syncRelayStationCoverage(
-                        activeEntry.def,
-                        catalog?.stations ?? [],
-                      );
-                      if (fixedCount > 0) commitDef(synced as Record<string, unknown>);
-                    }}
-                  >
-                    Sync Station Relay Coverage
-                  </button>
+                <div class="btn-row">
+                  {#if coverageReadiness.needsHealing}
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      data-testid="relay-heal-coverage-btn"
+                      onclick={() => {
+                        const res = healRelayNetworkCoverage(
+                          activeEntry.def,
+                          catalog?.stations ?? [],
+                        );
+                        if (res.healed) commitDef(res.def as Record<string, unknown>);
+                      }}
+                    >
+                      Heal Relay Coverage
+                    </button>
+                  {/if}
+                  {#if coverageAudit.findings.length > 0}
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      onclick={() => {
+                        const { def: synced, fixedCount } = syncRelayStationCoverage(
+                          activeEntry.def,
+                          catalog?.stations ?? [],
+                        );
+                        if (fixedCount > 0) commitDef(synced as Record<string, unknown>);
+                      }}
+                    >
+                      Sync Station Relay Coverage
+                    </button>
+                  {/if}
+                </div>
+              </div>
+              <div class="hint" data-testid="relay-coverage-readiness-bar">
+                Readiness {coverageReadiness.readinessGrade} ({coverageReadiness.readinessScore}%) ·
+                Catalog Stations {coverageReadiness.coveredStationCount}/{coverageReadiness.totalCatalogStations} ({coverageReadiness.stationCoveragePct}%) ·
+                Rooms {coverageReadiness.coveredAuditedRooms}/{coverageReadiness.totalAuditedRooms} ({coverageReadiness.roomCoveragePct}%)
+                {#if coverageReadiness.orphanPlaceNodeIds.length > 0}
+                  · Orphan Hosts: {coverageReadiness.orphanPlaceNodeIds.join(", ")}
+                {/if}
+                {#if coverageReadiness.multiNodeStationPackIds.length > 0}
+                  · Split Stations: {coverageReadiness.multiNodeStationPackIds.join(", ")}
+                {/if}
+                {#if coverageReadiness.darkStationPackIds.length > 0}
+                  · Dark Stations: {coverageReadiness.darkStationPackIds.join(", ")}
                 {/if}
               </div>
               {#if coverageAudit.stations.length > 0}

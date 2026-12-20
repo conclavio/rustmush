@@ -2539,5 +2539,59 @@
       "loadoutReadinessGradeAfter": "A",
       "secondRunHealed": false
     }
+  },
+  "relayCoverageReadinessAndHealer": {
+    "beforeHeal": {
+      "totalCatalogStations": 3,
+      "coveredStationCount": 2,
+      "darkStationPackIds": [
+        "neighborhood.vesta_outpost"
+      ],
+      "stationCoveragePct": 66.7,
+      "totalAuditedRooms": 5,
+      "coveredAuditedRooms": 3,
+      "roomCoveragePct": 60.0,
+      "orphanPlaceNodeIds": [
+        "ceres"
+      ],
+      "placeNotInCoverageNodeIds": [
+        "malapert"
+      ],
+      "orphanCoverageCount": 1,
+      "intraNodeDuplicateCount": 1,
+      "crossNodeCollisionCount": 1,
+      "multiNodeStationPackIds": [
+        "neighborhood.ceres_freeport"
+      ],
+      "errorCount": 3,
+      "warningCount": 4,
+      "readinessScore": 40,
+      "readinessGrade": "D"
+    },
+    "afterHeal": {
+      "orphanPlacesRepaired": 1,
+      "hostPlacesAdded": 2,
+      "orphansRemoved": 1,
+      "duplicatesRemoved": 2,
+      "splitConflictsResolved": 1,
+      "deadZonesFilled": 1,
+      "emptyOrMalformedRemoved": 0,
+      "totalFixes": 8,
+      "ceresPlaceEntryAfter": "room.c15_maintenance",
+      "ceresCoverageCountAfter": 3,
+      "malapertCoverageCountAfter": 2,
+      "coveredStationCountAfter": 2,
+      "darkStationPackIdsAfter": [
+        "neighborhood.vesta_outpost"
+      ],
+      "roomCoveragePctAfter": 100.0,
+      "orphanPlaceNodeCountAfter": 0,
+      "multiNodeStationCountAfter": 0,
+      "errorCountAfter": 0,
+      "warningCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "readinessGradeAfter": "A",
+      "secondRunHealed": false
+    }
   }
 }

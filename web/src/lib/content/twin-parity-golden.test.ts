@@ -177,6 +177,10 @@ import {
   estimateRelayDailyThroughput,
 } from "./relay-conduct-studio";
 import {
+  analyzeRelayCoverageReadiness,
+  healRelayNetworkCoverage,
+} from "./relay-coverage-audit";
+import {
   analyzeToolSortie,
   applyMiningToolPreset,
   applyOptimalMiningPreset,
@@ -5268,6 +5272,138 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(healUnitHardpointLoadout(hpHeal.doc).healed).toBe(
         hpSec.afterHeal.secondRunHealed,
       );
+    }
+
+    // Relay Network Station-Coverage Readiness Auditor & 1-Click Auto-Healer (engine #74)
+    {
+      const rcSec = FIXTURE.relayCoverageReadinessAndHealer;
+      const rcStations = [
+        {
+          pack_id: "neighborhood.ceres_freeport",
+          version: 4,
+          latched_version: 4,
+          rooms: [
+            { id: "room.c01_berth_gallery", name: "Berth Gallery", zone: "", tags: [], details: [] },
+            { id: "room.c03_arrivals", name: "Arrivals", zone: "", tags: [], details: [] },
+            { id: "room.c15_maintenance", name: "Maintenance Spine", zone: "", tags: [], details: [] },
+          ],
+        },
+        {
+          pack_id: "neighborhood.malapert_exchange",
+          version: 2,
+          latched_version: 2,
+          rooms: [
+            { id: "room.counter", name: "Counter", zone: "", tags: [], details: [] },
+            { id: "room.relay", name: "Relay Core", zone: "", tags: [], details: [] },
+          ],
+        },
+        {
+          pack_id: "neighborhood.vesta_outpost",
+          version: 1,
+          latched_version: 1,
+          rooms: [
+            { id: "room.v01_dock", name: "Vesta Dock", zone: "", tags: [], details: [] },
+            { id: "room.v02_ops", name: "Vesta Ops", zone: "", tags: [], details: [] },
+          ],
+        },
+      ];
+      const dirtyRelayDef: Record<string, unknown> = {
+        operator_name: "Malapert Exchange",
+        nodes: {
+          ceres: {
+            label: "Ceres relay",
+            place: { pack: "neighborhood.ceres_freeport", entry: "room.deleted_spine" },
+            coverage: [
+              { pack: "neighborhood.ceres_freeport", entry: "room.c01_berth_gallery" },
+              { pack: "neighborhood.ceres_freeport", entry: "room.c01_berth_gallery" },
+              { pack: "neighborhood.ceres_freeport", entry: "room.deleted_airlock" },
+            ],
+          },
+          malapert: {
+            label: "Malapert relay",
+            place: { pack: "neighborhood.malapert_exchange", entry: "room.relay" },
+            coverage: [
+              { pack: "neighborhood.malapert_exchange", entry: "room.counter" },
+              { pack: "neighborhood.ceres_freeport", entry: "room.c01_berth_gallery" },
+              { pack: "neighborhood.ceres_freeport", entry: "room.c03_arrivals" },
+            ],
+          },
+        },
+        pairs: {},
+      };
+
+      const rcBefore = analyzeRelayCoverageReadiness(dirtyRelayDef, rcStations);
+      expect(rcBefore.totalCatalogStations).toBe(rcSec.beforeHeal.totalCatalogStations);
+      expect(rcBefore.coveredStationCount).toBe(rcSec.beforeHeal.coveredStationCount);
+      expect(rcBefore.darkStationPackIds).toEqual(rcSec.beforeHeal.darkStationPackIds);
+      expect(rcBefore.stationCoveragePct).toBe(rcSec.beforeHeal.stationCoveragePct);
+      expect(rcBefore.totalAuditedRooms).toBe(rcSec.beforeHeal.totalAuditedRooms);
+      expect(rcBefore.coveredAuditedRooms).toBe(rcSec.beforeHeal.coveredAuditedRooms);
+      expect(rcBefore.roomCoveragePct).toBe(rcSec.beforeHeal.roomCoveragePct);
+      expect(rcBefore.orphanPlaceNodeIds).toEqual(rcSec.beforeHeal.orphanPlaceNodeIds);
+      expect(rcBefore.placeNotInCoverageNodeIds).toEqual(
+        rcSec.beforeHeal.placeNotInCoverageNodeIds,
+      );
+      expect(rcBefore.orphanCoverageCount).toBe(rcSec.beforeHeal.orphanCoverageCount);
+      expect(rcBefore.intraNodeDuplicateCount).toBe(
+        rcSec.beforeHeal.intraNodeDuplicateCount,
+      );
+      expect(rcBefore.crossNodeCollisionCount).toBe(
+        rcSec.beforeHeal.crossNodeCollisionCount,
+      );
+      expect(rcBefore.multiNodeStationPackIds).toEqual(
+        rcSec.beforeHeal.multiNodeStationPackIds,
+      );
+      expect(rcBefore.audit.errorCount).toBe(rcSec.beforeHeal.errorCount);
+      expect(rcBefore.audit.warningCount).toBe(rcSec.beforeHeal.warningCount);
+      expect(rcBefore.readinessScore).toBe(rcSec.beforeHeal.readinessScore);
+      expect(rcBefore.readinessGrade).toBe(rcSec.beforeHeal.readinessGrade);
+
+      const rcHeal = healRelayNetworkCoverage(dirtyRelayDef, rcStations);
+      expect(rcHeal.healed).toBe(true);
+      expect(rcHeal.orphanPlacesRepaired).toBe(rcSec.afterHeal.orphanPlacesRepaired);
+      expect(rcHeal.hostPlacesAdded).toBe(rcSec.afterHeal.hostPlacesAdded);
+      expect(rcHeal.orphansRemoved).toBe(rcSec.afterHeal.orphansRemoved);
+      expect(rcHeal.duplicatesRemoved).toBe(rcSec.afterHeal.duplicatesRemoved);
+      expect(rcHeal.splitConflictsResolved).toBe(rcSec.afterHeal.splitConflictsResolved);
+      expect(rcHeal.deadZonesFilled).toBe(rcSec.afterHeal.deadZonesFilled);
+      expect(rcHeal.emptyOrMalformedRemoved).toBe(rcSec.afterHeal.emptyOrMalformedRemoved);
+      expect(rcHeal.totalFixes).toBe(rcSec.afterHeal.totalFixes);
+
+      const healedDef = rcHeal.def as {
+        nodes: {
+          ceres: { place: { entry: string }; coverage: unknown[] };
+          malapert: { coverage: unknown[] };
+        };
+      };
+      expect(healedDef.nodes.ceres.place.entry).toBe(rcSec.afterHeal.ceresPlaceEntryAfter);
+      expect(healedDef.nodes.ceres.coverage).toHaveLength(
+        rcSec.afterHeal.ceresCoverageCountAfter,
+      );
+      expect(healedDef.nodes.malapert.coverage).toHaveLength(
+        rcSec.afterHeal.malapertCoverageCountAfter,
+      );
+
+      const rcAfter = analyzeRelayCoverageReadiness(
+        rcHeal.def as Record<string, unknown>,
+        rcStations,
+      );
+      expect(rcAfter.coveredStationCount).toBe(rcSec.afterHeal.coveredStationCountAfter);
+      expect(rcAfter.darkStationPackIds).toEqual(rcSec.afterHeal.darkStationPackIdsAfter);
+      expect(rcAfter.roomCoveragePct).toBe(rcSec.afterHeal.roomCoveragePctAfter);
+      expect(rcAfter.orphanPlaceNodeIds).toHaveLength(
+        rcSec.afterHeal.orphanPlaceNodeCountAfter,
+      );
+      expect(rcAfter.multiNodeStationPackIds).toHaveLength(
+        rcSec.afterHeal.multiNodeStationCountAfter,
+      );
+      expect(rcAfter.audit.errorCount).toBe(rcSec.afterHeal.errorCountAfter);
+      expect(rcAfter.audit.warningCount).toBe(rcSec.afterHeal.warningCountAfter);
+      expect(rcAfter.readinessScore).toBe(rcSec.afterHeal.readinessScoreAfter);
+      expect(rcAfter.readinessGrade).toBe(rcSec.afterHeal.readinessGradeAfter);
+      expect(
+        healRelayNetworkCoverage(rcHeal.def as Record<string, unknown>, rcStations).healed,
+      ).toBe(rcSec.afterHeal.secondRunHealed);
     }
   });
 });

@@ -63,4 +63,76 @@ describe("CorridorStudio Station Relay Coverage Cross-Checker", () => {
       "room.c15_maintenance",
     ]);
   });
+
+  it("displays readiness bar with orphan host/dark station telemetry and heals via Heal Relay Coverage", async () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.relay.luna_ceres", version: 46, kind: "campaign_seed" },
+      entries: {
+        network: {
+          kind: "relay_network",
+          def: {
+            operator_name: "Malapert Exchange",
+            nodes: {
+              ceres: {
+                label: "Ceres relay",
+                place: { pack: "neighborhood.ceres_freeport", entry: "room.deleted_spine" },
+                coverage: [
+                  { pack: "neighborhood.ceres_freeport", entry: "room.c01_berth_gallery" },
+                ],
+              },
+            },
+            pairs: {},
+          },
+        },
+      },
+    };
+    const cat = emptyCatalog();
+    cat.stations = [
+      {
+        pack_id: "neighborhood.ceres_freeport",
+        version: 4,
+        latched_version: 4,
+        rooms: [
+          { id: "room.c01_berth_gallery", name: "Berth Gallery", zone: "", tags: [], details: [] },
+          { id: "room.c03_arrivals", name: "Arrivals", zone: "", tags: [], details: [] },
+          { id: "room.c15_maintenance", name: "Maintenance Spine", zone: "", tags: [], details: [] },
+        ],
+      },
+      {
+        pack_id: "neighborhood.vesta_outpost",
+        version: 1,
+        latched_version: 1,
+        rooms: [
+          { id: "room.v01_dock", name: "Vesta Dock", zone: "", tags: [], details: [] },
+        ],
+      },
+    ];
+    const onChange = vi.fn();
+
+    render(CorridorStudio, { props: { documentJson: doc, catalog: cat, onChange } });
+
+    const bar = screen.getByTestId("relay-coverage-readiness-bar");
+    expect(bar.textContent).toContain("Orphan Hosts: ceres");
+    expect(bar.textContent).toContain("Dark Stations: neighborhood.vesta_outpost");
+
+    await fireEvent.click(screen.getByTestId("relay-heal-coverage-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]?.[0] as {
+      entries: {
+        network: {
+          def: {
+            nodes: {
+              ceres: { place: { entry: string }; coverage: Array<{ entry: string }> };
+            };
+          };
+        };
+      };
+    };
+    expect(updated.entries.network.def.nodes.ceres.place.entry).toBe("room.c15_maintenance");
+    expect(updated.entries.network.def.nodes.ceres.coverage.map((c) => c.entry)).toEqual([
+      "room.c01_berth_gallery",
+      "room.c03_arrivals",
+      "room.c15_maintenance",
+    ]);
+  });
 });
