@@ -420,6 +420,8 @@
     buildGroundReplayTapeBoundsRulesAdvisor,
     buildHullBlackBoxLedgerRulesAdvisor,
     buildFieldAdmissionAbsentRulesAdvisor,
+    buildFieldDemotionVoidRulesAdvisor,
+    buildFieldEjectionCaptureRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3592,6 +3594,12 @@
   );
   const liveFieldAdmissionAbsentRules = $derived(
     buildFieldAdmissionAbsentRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFieldDemotionVoidRules = $derived(
+    buildFieldDemotionVoidRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFieldEjectionCaptureRules = $derived(
+    buildFieldEjectionCaptureRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18879,6 +18887,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldAdmissionAbsentRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Field Demotion Condition Return, Remains &amp; IC Void Snapshot</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldDemotionVoidRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldDemotionVoidRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldDemotionVoidRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="field demotion ic condition plan remains carrier wreck void snapshot and offline loss mail rules">
+                  <div class="order-card-head">
+                    <strong>Field Demotion &amp; IC Void Rule</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFieldDemotionVoidRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldDemotionVoidRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Doomed-Unit Cockpit Ejection &amp; Deterministic Capture Draw</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldEjectionCaptureRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldEjectionCaptureRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldEjectionCaptureRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="doomed unit cockpit ejection remote refusal deterministic capture draw and pickup hold rules">
+                  <div class="order-card-head">
+                    <strong>Cockpit Ejection &amp; Capture Draw</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFieldEjectionCaptureRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldEjectionCaptureRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

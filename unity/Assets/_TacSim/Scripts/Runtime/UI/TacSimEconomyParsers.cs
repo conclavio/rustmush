@@ -29118,6 +29118,50 @@ namespace TacSim.UI
             plan.Rules.Add(new FieldAdmissionAbsentRuleRow { Id = "durable_field_closing_tombstone_prevents_crash_readmission", Label = "Durable FieldClosing Tombstone Prevents Crash Re-Admission Between Lanes", ValueText = "FieldClosing written beside check-ins · deleted only after close lands · seat checkout precedes handoff", Detail = "Owed field closes persist a durable FieldClosing tombstone beside check-ins until the close write lands so a crash between lanes never re-admits a finished field, and absent units always check out as a pilot seat before same-turn absent handover." });
             return plan;
         }
+
+        public static FieldDemotionVoidRulesPlan BuildFieldDemotionVoidRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FieldDemotionVoidRulesPlan
+            {
+                UsesIcConditionPlanNeverOocDiff = true,
+                IrrecoverableRigDropsRemainsCarrierStaysWreck = true,
+                VoidEndReturnsLastWorldSnapshotZeroStandingWrite = true,
+                FriendlyFireStandingVoidableByShooterLeader = true,
+                AbsentOwnersNotifiedAndMailedOnLoss = true,
+                Status = "field_demotion_void_rules_ready",
+                StatusLabel = "IC Condition Plan · Remains vs Carrier Wreck · Void Uses Last Snapshot · Offline Loss Mail",
+                AdvisoryNote = "Running-field demotion returns units through the anatomy-based IC condition plan (irrecoverable rigs drop LeftRemains closing their epoch Destroyed while carriers stay wrecks), restores the last world snapshot with zero standing writes on Void/LedgerOverflow, and mails offline owners on losses.",
+                CheckTvCommand = "+tv",
+                CheckSalvageCommand = "+salvage",
+                CheckSortiePlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new FieldDemotionVoidRuleRow { Id = "ic_condition_plan_and_irrecoverable_remains_vs_carrier_wreck", Label = "IC Condition Plan Return — Irrecoverable Rigs Drop Remains, Carriers Stay Wrecks", ValueText = "Applies anatomy condition plan (never OOC diff) · irrecoverable -> LeftRemains + Destroyed epoch · carrier -> wreck", Detail = "Field demotion returns every unit via the revision-fenced IC condition plan at its final ground pose: immobile/unarmed hulls stay casualties, wrecks stay wrecks, irrecoverable rigs drop massed LeftRemains closing their epoch Destroyed, while carriers stay wrecks whose bay rigs wreck beside them." });
+            plan.Rules.Add(new FieldDemotionVoidRuleRow { Id = "void_end_rolls_back_to_last_world_snapshot_without_standing", Label = "IC Void Rule — Panic/Stall/Overflow Uses Last World Snapshot & Writes Zero Standing", ValueText = "Void/LedgerOverflow demotes from last snapshot (or checkout if none) · zero faction standing writes", Detail = "If a running field terminates via Void or LedgerOverflow (panic, stall, or refused resume), demotion restores unit poses and states from the world's last saved snapshot (or checkout state if none) and skips all faction standing writes." });
+            plan.Rules.Add(new FieldDemotionVoidRuleRow { Id = "friendly_fire_leader_void_and_absent_owner_loss_mail", Label = "Leader-Voidable Friendly-Fire Standing & Offline Owner Loss Mail", ValueText = "Observed fire moves standing · leader may void friendly fire · offline owners notified & mailed on loss", Detail = "Normal demotion applies observed-fire faction standing shifts while letting the shooter party's leader void friendly-fire penalties, and delivers settlement status plus loss letters to every participant whether connected or offline." });
+            return plan;
+        }
+
+        public static FieldEjectionCaptureRulesPlan BuildFieldEjectionCaptureRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FieldEjectionCaptureRulesPlan
+            {
+                SeatedInsideCockpitRequiredRemoteRefused = true,
+                DoomedRequiresUnableToReturnOrDamagedControl = true,
+                DeterministicFnv1aCaptureDrawOverCarrierHolder = true,
+                ReleasesSeatImmediatelyAndHoldsBodyInCockpitUntilPickup = true,
+                RestartDropsRamPendingRequestCleanly = true,
+                Status = "field_ejection_capture_rules_ready",
+                StatusLabel = "Seated Doomed Unit Only · No Remote Eject · Deterministic FNV-1a Capture Draw · Cockpit Hold",
+                AdvisoryNote = "Cockpit ejection (+sortie/eject) admits only players physically seated in a doomed hull (refusing remote consoles and healthy units), draws deterministic FNV-1a capture odds against the first carrier-backed cell holder during running fields, and releases the seat immediately while holding the pilot in the cockpit until pickup.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckSortieCrewCommand = "+sortie/crew",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new FieldEjectionCaptureRuleRow { Id = "physically_seated_in_doomed_unit_only_remote_refused", Label = "Seated Cockpit-Only Ejection (+sortie/eject) on Doomed Units — Remote Consoles Refused", ValueText = "Player inside doomed unit only (unable to return or control damaged) · remote console & frozen clock refused", Detail = "Only a player physically seated inside a doomed hull (unable to bring its pilot home at check-in or with a damaged control section) may eject while world time runs; remote consoles, NPC pilots, and already-stranded crew are refused." });
+            plan.Rules.Add(new FieldEjectionCaptureRuleRow { Id = "deterministic_fnv1a_capture_draw_against_carrier_holder", Label = "Deterministic FNV-1a Capture Draw Against First Carrier-Equipped Cell Holder", ValueText = "FNV-1a(site, ordinal, unit, arena_ms) vs eject_capture_permille · post-field eject never captured", Detail = "In a running field, ejection queries live arena state and draws deterministically via FNV-1a over site tag, ordinal, unit, and arena millisecond against eject_capture_permille for the first cell holder with a carrier on site; ejecting after a field settles has no captor." });
+            plan.Rules.Add(new FieldEjectionCaptureRuleRow { Id = "immediate_seat_release_cockpit_hold_and_ram_pending_clear", Label = "Immediate Seat Release, Cockpit Pickup Hold & Clean Restart Purge", ValueText = "Releases all channels -> Stranded + forced pickup timer · body held in cockpit · RAM request resets cleanly", Detail = "Ejection releases every arena channel immediately, writes Stranded with a forced extraction timer preserving crew condition, holds the pilot in the cockpit room until pickup lands (friendly or captive), and purges RAM-only pending requests cleanly on restart or field close." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -38298,5 +38342,53 @@ namespace TacSim.UI
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckTvCommand = "+tv";
         public string CheckGroundChartCommand = "+chart/ground";
+    }
+
+    public sealed class FieldDemotionVoidRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FieldDemotionVoidRulesPlan
+    {
+        public bool UsesIcConditionPlanNeverOocDiff = true;
+        public bool IrrecoverableRigDropsRemainsCarrierStaysWreck = true;
+        public bool VoidEndReturnsLastWorldSnapshotZeroStandingWrite = true;
+        public bool FriendlyFireStandingVoidableByShooterLeader = true;
+        public bool AbsentOwnersNotifiedAndMailedOnLoss = true;
+        public List<FieldDemotionVoidRuleRow> Rules { get; } = new List<FieldDemotionVoidRuleRow>();
+        public string Status = "field_demotion_void_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class FieldEjectionCaptureRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FieldEjectionCaptureRulesPlan
+    {
+        public bool SeatedInsideCockpitRequiredRemoteRefused = true;
+        public bool DoomedRequiresUnableToReturnOrDamagedControl = true;
+        public bool DeterministicFnv1aCaptureDrawOverCarrierHolder = true;
+        public bool ReleasesSeatImmediatelyAndHoldsBodyInCockpitUntilPickup = true;
+        public bool RestartDropsRamPendingRequestCleanly = true;
+        public List<FieldEjectionCaptureRuleRow> Rules { get; } = new List<FieldEjectionCaptureRuleRow>();
+        public string Status = "field_ejection_capture_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckSortieCrewCommand = "+sortie/crew";
+        public string CheckShipCommand = "+ship";
     }
 }
