@@ -1311,6 +1311,15 @@ namespace TacSim.UI
         private Button _ordersQueueMarketBtn;
         public CoopDormancyRecallPlan LatestCoopDormancyRecall { get; private set; }
         public SailingOrdersQueueRulesPlan LatestSailingOrdersQueue { get; private set; }
+        // Wave RI: Field Tender Support Rules + Arena Wreck Cover, Symmetric Slope & Thermal Dissipation
+        private Button _tenderSupportTvBtn;
+        private Button _tenderSupportBayBtn;
+        private Button _tenderSupportMarketBtn;
+        private Button _wreckCoverChartBtn;
+        private Button _wreckCoverCrewBtn;
+        private Button _wreckCoverPlansBtn;
+        public FieldTenderSupportPlan LatestFieldTenderSupport { get; private set; }
+        public ArenaWreckCoverSlopeHeatPlan LatestArenaWreckCoverSlope { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2929,6 +2938,12 @@ namespace TacSim.UI
                 "orders_queue_ship" => _ordersQueueShipBtn,
                 "orders_queue_chart" => _ordersQueueChartBtn,
                 "orders_queue_market" => _ordersQueueMarketBtn,
+                "tender_support_tv" => _tenderSupportTvBtn,
+                "tender_support_bay" => _tenderSupportBayBtn,
+                "tender_support_market" => _tenderSupportMarketBtn,
+                "wreck_cover_chart" => _wreckCoverChartBtn,
+                "wreck_cover_crew" => _wreckCoverCrewBtn,
+                "wreck_cover_plans" => _wreckCoverPlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4832,6 +4847,14 @@ namespace TacSim.UI
             _ordersQueueShipBtn = null;
             _ordersQueueChartBtn = null;
             _ordersQueueMarketBtn = null;
+            LatestFieldTenderSupport = null;
+            LatestArenaWreckCoverSlope = null;
+            _tenderSupportTvBtn = null;
+            _tenderSupportBayBtn = null;
+            _tenderSupportMarketBtn = null;
+            _wreckCoverChartBtn = null;
+            _wreckCoverCrewBtn = null;
+            _wreckCoverPlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10262,6 +10285,14 @@ namespace TacSim.UI
             _ordersQueueShipBtn = null;
             _ordersQueueChartBtn = null;
             _ordersQueueMarketBtn = null;
+            LatestFieldTenderSupport = null;
+            LatestArenaWreckCoverSlope = null;
+            _tenderSupportTvBtn = null;
+            _tenderSupportBayBtn = null;
+            _tenderSupportMarketBtn = null;
+            _wreckCoverChartBtn = null;
+            _wreckCoverCrewBtn = null;
+            _wreckCoverPlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14743,6 +14774,37 @@ namespace TacSim.UI
                 SetRect(_ordersQueueChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _ordersQueueMarketBtn = CreateButton(soqcRh.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(soqMarketCmdRh));
                 SetRect(_ordersQueueMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RI: Field Tender Support Rules + Arena Wreck Cover, Symmetric Slope & Thermal Dissipation
+                LatestFieldTenderSupport = TacSimEconomyParsers.BuildFieldTenderSupportAdvisor(tradeForIndustry);
+                var ftsRi = LatestFieldTenderSupport;
+                var ftscRi = CreateCardRow(_industryOrderCardsRoot, "FieldTenderSupportCard", new Color(0.24f, 0.22f, 0.14f, 0.96f), 40f);
+                var ftslRi = CreateText(ftscRi.transform, $"[FIELD TENDER: {ftsRi.StatusLabel}] {ftsRi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ftslRi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ftsTvCmdRi = ftsRi.CheckTvCommand;
+                string ftsBayCmdRi = ftsRi.CheckBayCommand;
+                string ftsMarketCmdRi = ftsRi.CheckMarketCommand;
+                _tenderSupportTvBtn = CreateButton(ftscRi.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ftsTvCmdRi));
+                SetRect(_tenderSupportTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tenderSupportBayBtn = CreateButton(ftscRi.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ftsBayCmdRi));
+                SetRect(_tenderSupportBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tenderSupportMarketBtn = CreateButton(ftscRi.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ftsMarketCmdRi));
+                SetRect(_tenderSupportMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestArenaWreckCoverSlope = TacSimEconomyParsers.BuildArenaWreckCoverSlopeHeatAdvisor(tradeForIndustry);
+                var wcsRi = LatestArenaWreckCoverSlope;
+                var wcscRi = CreateCardRow(_industryOrderCardsRoot, "ArenaWreckCoverSlopeCard", new Color(0.18f, 0.16f, 0.28f, 0.96f), 40f);
+                var wcslRi = CreateText(wcscRi.transform, $"[ARENA PHYSICS: {wcsRi.StatusLabel}] {wcsRi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wcslRi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wcsChartCmdRi = wcsRi.CheckGroundChartCommand;
+                string wcsCrewCmdRi = wcsRi.CheckCrewCommand;
+                string wcsPlansCmdRi = wcsRi.CheckPlansCommand;
+                _wreckCoverChartBtn = CreateButton(wcscRi.transform, "GROUND CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wcsChartCmdRi));
+                SetRect(_wreckCoverChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _wreckCoverCrewBtn = CreateButton(wcscRi.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wcsCrewCmdRi));
+                SetRect(_wreckCoverCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _wreckCoverPlansBtn = CreateButton(wcscRi.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wcsPlansCmdRi));
+                SetRect(_wreckCoverPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
