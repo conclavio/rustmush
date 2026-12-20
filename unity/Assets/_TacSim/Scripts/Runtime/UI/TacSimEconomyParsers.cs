@@ -9709,6 +9709,413 @@ namespace TacSim.UI
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
         }
+
+        // ── Wave OM: Sortie Planning, Presets, Consent Fences, Workpoints, Operations & Station Control ──
+
+        private static readonly Regex RxSortieDraftRef = new Regex(
+            @"^#?(\d+)(?::(\d+))?$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieRevRef = new Regex(
+            @"^(\d+):(\d+)$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieOpRef = new Regex(
+            @"^(?:#?(\d+):)?(\d+):(\d+)$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxSortiePresetName = new Regex(
+            @"^[A-Za-z0-9][A-Za-z0-9_ .-]{0,47}$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxSortiePresetRow = new Regex(
+            @"^Preset\s+(\d+):\s+(.+?)\s+\(revision\s+(\d+)\)\s+[—-]\s+\+sortie/load\s+(\d+:\d+);\s+\+sortie/copy\s+\d+:\d+=<new name>;\s+\+sortie/drop-preset\s+(\d+:\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieDraftRow = new Regex(
+            @"^Draft\s+(\d+),\s+revision\s+(\d+),\s+organizer\s+#(\d+)\s+[—-]\s+\+sortie/plan\s+(\d+:\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieWorkpoint = new Regex(
+            @"^Work point:\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieDiscardHint = new Regex(
+            @"^Discard:\s+\+sortie/discard\s+(\d+:\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieFenceCmd = new Regex(
+            @"^\+sortie/(accept|ready|decline)\s+(\d+:\d+:\d+:[A-Za-z0-9_-]+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieActiveHead = new Regex(
+            @"^(Prepared|Closed)\s+detachment for draft\s+(\d+),\s+activation revision\s+(\d+)\s+\(source draft revision\s+(\d+),\s+duty\s+([^)]+)\)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieActiveSlot = new Regex(
+            @"^Slot\s+(\d+):\s+unit\s+#(\d+)\s+[—-]\s+(.+?)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieSeatHint = new Regex(
+            @"^Arrange NPC station:\s+(\+sortie/seat\s+\d+:\d+=\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortiePreflightHint = new Regex(
+            @"^Inspect launch:\s+(\+sortie/preflight\s+\d+:\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieDeactivateHint = new Regex(
+            @"^Release:\s+(\+sortie/deactivate\s+\d+:\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieChatHint = new Regex(
+            @"^Detachment IC chat:\s+(\+sortie/chat\s+\d+:\d+:\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxStationBilletRow = new Regex(
+            @"^(.+?)\s+[—-]\s+`([^`]+)`\s+\(([^)]+)\)(\s+\[FOCUSED\])?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxStationDriving = new Regex(
+            @"^You are (?:directing .+? at|driving)\s+`([^`]+)`\s+on\s+(.+?)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieStationNotice = new Regex(
+            @"^(?:No saved plans\.|No current sortie invitations\.|No accepted roster for that draft\.|You hold no billets\.|You are driving no station\.|That plan or selection is unavailable\.|Detachment selection unavailable\.|Only the operation organizer|Return unavailable\.|Accept the assignment, then mark ready)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static string FormatSortiePlansCommand() => "+sortie/plans";
+        public static string FormatSortieInvitationsCommand() => "+sortie/invitations";
+        public static string FormatSortieHistoryCommand() => "+sortie/history";
+
+        public static string FormatSortiePlanInspectCommand(string draftRef)
+        {
+            var m = RxSortieDraftRef.Match((draftRef ?? string.Empty).Trim());
+            if (!m.Success) return string.Empty;
+            return m.Groups[2].Success ? $"+sortie/plan {m.Groups[1].Value}:{m.Groups[2].Value}" : $"+sortie/plan {m.Groups[1].Value}";
+        }
+
+        public static string FormatSortieActiveCommand(string draftRef)
+        {
+            var m = RxSortieDraftRef.Match((draftRef ?? string.Empty).Trim());
+            if (!m.Success) return string.Empty;
+            return m.Groups[2].Success ? $"+sortie/active {m.Groups[1].Value}:{m.Groups[2].Value}" : $"+sortie/active {m.Groups[1].Value}";
+        }
+
+        public static string FormatSortieWorkpointCommand(string draftRevRef, int x, int y, bool clear = false)
+        {
+            var m = RxSortieRevRef.Match((draftRevRef ?? string.Empty).Trim());
+            if (!m.Success) return string.Empty;
+            if (clear) return $"+sortie/workpoint {m.Groups[1].Value}:{m.Groups[2].Value}=none";
+            if (x < 0 || x > 511 || y < 0 || y > 511) return string.Empty;
+            return $"+sortie/workpoint {m.Groups[1].Value}:{m.Groups[2].Value}={x},{y}";
+        }
+
+        public static string FormatSortieSavePresetCommand(string draftRevRef, string presetName)
+        {
+            var m = RxSortieRevRef.Match((draftRevRef ?? string.Empty).Trim());
+            string name = (presetName ?? string.Empty).Trim();
+            if (!m.Success || string.IsNullOrEmpty(name) || name.IndexOf('=') >= 0 || !RxSortiePresetName.IsMatch(name))
+                return string.Empty;
+            return $"+sortie/save {m.Groups[1].Value}:{m.Groups[2].Value}={name}";
+        }
+
+        public static string FormatSortieDiscardDraftCommand(string draftRevRef)
+        {
+            var m = RxSortieRevRef.Match((draftRevRef ?? string.Empty).Trim());
+            return m.Success ? $"+sortie/discard {m.Groups[1].Value}:{m.Groups[2].Value}" : string.Empty;
+        }
+
+        public static string FormatSortieActivateCommand(string draftRevRef, string duty)
+        {
+            var m = RxSortieRevRef.Match((draftRevRef ?? string.Empty).Trim());
+            string d = (duty ?? string.Empty).Trim().ToLowerInvariant();
+            if (!m.Success || (d != "mining" && d != "combat" && d != "recovery")) return string.Empty;
+            return $"+sortie/activate {m.Groups[1].Value}:{m.Groups[2].Value}={d}";
+        }
+
+        public static string FormatSortieDeactivateCommand(string draftActRevRef)
+        {
+            var m = RxSortieRevRef.Match((draftActRevRef ?? string.Empty).Trim());
+            return m.Success ? $"+sortie/deactivate {m.Groups[1].Value}:{m.Groups[2].Value}" : string.Empty;
+        }
+
+        public static string FormatSortiePreflightCommand(string draftActRevRef)
+        {
+            var m = RxSortieRevRef.Match((draftActRevRef ?? string.Empty).Trim());
+            return m.Success ? $"+sortie/preflight {m.Groups[1].Value}:{m.Groups[2].Value}" : string.Empty;
+        }
+
+        public static string FormatSortieOperationCommand(string opRef, string action = "operation")
+        {
+            var m = RxSortieOpRef.Match((opRef ?? string.Empty).Trim());
+            string act = (action ?? "operation").Trim().ToLowerInvariant();
+            if (!m.Success || (act != "operation" && act != "command-grants" && act != "end" && act != "refresh"))
+                return string.Empty;
+            string clean = m.Groups[1].Success
+                ? $"{m.Groups[1].Value}:{m.Groups[2].Value}:{m.Groups[3].Value}"
+                : $"{m.Groups[2].Value}:{m.Groups[3].Value}";
+            return $"+sortie/{act} {clean}";
+        }
+
+        public static string FormatSortieSlotActionCommand(string opRef, string action, int slot, bool all = false)
+        {
+            var m = RxSortieOpRef.Match((opRef ?? string.Empty).Trim());
+            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
+            if (!m.Success || (act != "launch" && act != "recover" && act != "cancel-launch" && act != "seat"))
+                return string.Empty;
+            string clean = m.Groups[1].Success
+                ? $"{m.Groups[1].Value}:{m.Groups[2].Value}:{m.Groups[3].Value}"
+                : $"{m.Groups[2].Value}:{m.Groups[3].Value}";
+            if (all) return act == "launch" ? $"+sortie/launch {clean}=all" : string.Empty;
+            if (slot < 1 || slot > 6) return string.Empty;
+            return $"+sortie/{act} {clean}={slot}";
+        }
+
+        public static string FormatStationsListCommand() => "+stations";
+        public static string FormatStationShowCommand() => "@station/show";
+
+        public static string FormatStationReleaseCommand(string unitId, string station)
+        {
+            string id = (unitId ?? string.Empty).Trim().TrimStart('#');
+            string st = (station ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(id) || !Regex.IsMatch(id, @"^\d+$") || !RxSafeStationName.IsMatch(st))
+                return string.Empty;
+            return $"@station/release #{id}/{st}";
+        }
+
+        public static string FormatStationCancelCommand(string unitId, string station)
+        {
+            string id = (unitId ?? string.Empty).Trim().TrimStart('#');
+            string st = (station ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(id) || !Regex.IsMatch(id, @"^\d+$") || !RxSafeStationName.IsMatch(st))
+                return string.Empty;
+            return $"@station/cancel #{id}/{st}";
+        }
+
+        public static ParsedSortiePlanningAndStationDesk ParseSortiePlanningAndStationLines(IEnumerable<string> lines)
+        {
+            var desk = new ParsedSortiePlanningAndStationDesk();
+            if (lines == null) return desk;
+
+            var presetMap = new Dictionary<string, ParsedSortiePresetRow>(StringComparer.Ordinal);
+            var presetOrder = new List<string>();
+            var draftMap = new Dictionary<string, ParsedSortieDraftRow>(StringComparer.Ordinal);
+            var draftOrder = new List<string>();
+            var billetMap = new Dictionary<string, ParsedStationBilletRow>(StringComparer.Ordinal);
+            var billetOrder = new List<string>();
+
+            foreach (string rawLine in lines)
+            {
+                if (string.IsNullOrWhiteSpace(rawLine)) continue;
+                string[] parts = rawLine.Replace("\r", string.Empty).Split('\n');
+                for (int p = 0; p < parts.Length; p++)
+                {
+                    string s = TacSimEconomyPanels.StripRichTags(parts[p]).Trim();
+                    if (string.IsNullOrEmpty(s)) continue;
+
+                    if (s.StartsWith("No saved plans.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        presetMap.Clear();
+                        presetOrder.Clear();
+                        draftMap.Clear();
+                        draftOrder.Clear();
+                        desk.PlansEmpty = true;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+                    if (string.Equals(s, "No current sortie invitations.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        desk.InvitationsEmpty = true;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mPreset = RxSortiePresetRow.Match(s);
+                    if (mPreset.Success)
+                    {
+                        desk.PlansEmpty = false;
+                        string pid = mPreset.Groups[1].Value;
+                        if (!presetMap.ContainsKey(pid)) presetOrder.Add(pid);
+                        presetMap[pid] = new ParsedSortiePresetRow
+                        {
+                            Id = pid,
+                            Name = mPreset.Groups[2].Value.Trim(),
+                            Revision = mPreset.Groups[3].Value,
+                            LoadCommand = $"+sortie/load {mPreset.Groups[4].Value}",
+                            DropCommand = $"+sortie/drop-preset {mPreset.Groups[5].Value}"
+                        };
+                        continue;
+                    }
+
+                    var mDraft = RxSortieDraftRow.Match(s);
+                    if (mDraft.Success)
+                    {
+                        desk.PlansEmpty = false;
+                        desk.InvitationsEmpty = false;
+                        string key = $"{mDraft.Groups[3].Value}:{mDraft.Groups[1].Value}";
+                        if (!draftMap.ContainsKey(key)) draftOrder.Add(key);
+                        draftMap[key] = new ParsedSortieDraftRow
+                        {
+                            Id = mDraft.Groups[1].Value,
+                            Revision = mDraft.Groups[2].Value,
+                            OrganizerId = mDraft.Groups[3].Value,
+                            PlanCommand = $"+sortie/plan {mDraft.Groups[4].Value}",
+                            ActiveCommand = $"+sortie/active {mDraft.Groups[4].Value}"
+                        };
+                        continue;
+                    }
+
+                    var mWp = RxSortieWorkpoint.Match(s);
+                    if (mWp.Success && !s.StartsWith("Work point: +sortie/", StringComparison.OrdinalIgnoreCase))
+                    {
+                        desk.WorkPointText = mWp.Groups[1].Value.Trim();
+                        continue;
+                    }
+
+                    var mDiscard = RxSortieDiscardHint.Match(s);
+                    if (mDiscard.Success)
+                    {
+                        desk.EditableDraftRev = mDiscard.Groups[1].Value;
+                        continue;
+                    }
+
+                    var mFence = RxSortieFenceCmd.Match(s);
+                    if (mFence.Success)
+                    {
+                        string verb = mFence.Groups[1].Value.ToLowerInvariant();
+                        if (verb == "accept") desk.AcceptFenceCommand = $"+sortie/accept {mFence.Groups[2].Value}";
+                        else if (verb == "ready") desk.ReadyFenceCommand = $"+sortie/ready {mFence.Groups[2].Value}";
+                        else if (verb == "decline") desk.DeclineFenceCommand = $"+sortie/decline {mFence.Groups[2].Value}";
+                        continue;
+                    }
+
+                    var mActHead = RxSortieActiveHead.Match(s);
+                    if (mActHead.Success)
+                    {
+                        desk.ActiveRoster = new ParsedSortieActiveRoster
+                        {
+                            Status = string.Equals(mActHead.Groups[1].Value, "Prepared", StringComparison.OrdinalIgnoreCase) ? "Prepared" : "Closed",
+                            DraftId = mActHead.Groups[2].Value,
+                            ActivationRev = mActHead.Groups[3].Value,
+                            SourceRev = mActHead.Groups[4].Value,
+                            Duty = mActHead.Groups[5].Value.Trim()
+                        };
+                        continue;
+                    }
+
+                    var mActSlot = RxSortieActiveSlot.Match(s);
+                    if (mActSlot.Success && desk.ActiveRoster != null && int.TryParse(mActSlot.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int slotNum))
+                    {
+                        desk.ActiveRoster.Slots.Add(new ParsedSortieActiveSlot
+                        {
+                            Slot = slotNum,
+                            UnitId = mActSlot.Groups[2].Value,
+                            ControllerLabel = mActSlot.Groups[3].Value.Trim()
+                        });
+                        continue;
+                    }
+
+                    var mSeat = RxSortieSeatHint.Match(s);
+                    if (mSeat.Success && desk.ActiveRoster != null && desk.ActiveRoster.Slots.Count > 0)
+                    {
+                        desk.ActiveRoster.Slots[desk.ActiveRoster.Slots.Count - 1].SeatCommand = mSeat.Groups[1].Value.Trim();
+                        continue;
+                    }
+
+                    var mPre = RxSortiePreflightHint.Match(s);
+                    if (mPre.Success && desk.ActiveRoster != null)
+                    {
+                        desk.ActiveRoster.PreflightCommand = mPre.Groups[1].Value.Trim();
+                        continue;
+                    }
+
+                    var mDeact = RxSortieDeactivateHint.Match(s);
+                    if (mDeact.Success && desk.ActiveRoster != null)
+                    {
+                        desk.ActiveRoster.DeactivateCommand = mDeact.Groups[1].Value.Trim();
+                        continue;
+                    }
+
+                    var mChat = RxSortieChatHint.Match(s);
+                    if (mChat.Success && desk.ActiveRoster != null)
+                    {
+                        desk.ActiveRoster.ChatCommand = mChat.Groups[1].Value.Trim();
+                        continue;
+                    }
+
+                    if (string.Equals(s, "You hold no billets.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        billetMap.Clear();
+                        billetOrder.Clear();
+                        desk.BilletsEmpty = true;
+                        continue;
+                    }
+
+                    if (string.Equals(s, "You are driving no station.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        desk.DrivingStatusText = s;
+                        desk.DrivingUnitId = string.Empty;
+                        desk.DrivingStation = string.Empty;
+                        continue;
+                    }
+
+                    var mDrv = RxStationDriving.Match(s);
+                    if (mDrv.Success)
+                    {
+                        desk.DrivingStatusText = s;
+                        desk.DrivingStation = mDrv.Groups[1].Value.Trim();
+                        var mUid = Regex.Match(mDrv.Groups[2].Value, @"#(\d+)");
+                        desk.DrivingUnitId = mUid.Success ? mUid.Groups[1].Value : string.Empty;
+                        continue;
+                    }
+
+                    var mBil = RxStationBilletRow.Match(s);
+                    if (mBil.Success)
+                    {
+                        desk.BilletsEmpty = false;
+                        string uLbl = mBil.Groups[1].Value.Trim();
+                        string st = mBil.Groups[2].Value.Trim();
+                        var mUid = Regex.Match(uLbl, @"#(\d+)");
+                        string uid = mUid.Success ? mUid.Groups[1].Value : string.Empty;
+                        string key = $"{uLbl}:{st}";
+                        if (!billetMap.ContainsKey(key)) billetOrder.Add(key);
+                        billetMap[key] = new ParsedStationBilletRow
+                        {
+                            UnitLabel = uLbl,
+                            UnitId = uid,
+                            Station = st,
+                            Role = mBil.Groups[3].Value.Trim(),
+                            Focused = mBil.Groups[4].Success && !string.IsNullOrEmpty(mBil.Groups[4].Value),
+                            FocusCommand = !string.IsNullOrEmpty(uid) ? FormatStationFocusCommand(uid, st) : string.Empty,
+                            ReleaseCommand = !string.IsNullOrEmpty(uid) ? FormatStationReleaseCommand(uid, st) : string.Empty,
+                            CancelCommand = !string.IsNullOrEmpty(uid) ? FormatStationCancelCommand(uid, st) : string.Empty
+                        };
+                        continue;
+                    }
+
+                    if (RxSortieStationNotice.IsMatch(s))
+                        desk.LatestNotice = s;
+                }
+            }
+
+            for (int i = 0; i < presetOrder.Count; i++) desk.Presets.Add(presetMap[presetOrder[i]]);
+            for (int i = 0; i < draftOrder.Count; i++) desk.Drafts.Add(draftMap[draftOrder[i]]);
+            for (int i = 0; i < billetOrder.Count; i++) desk.Billets.Add(billetMap[billetOrder[i]]);
+
+            desk.HasData = desk.Presets.Count > 0 ||
+                           desk.Drafts.Count > 0 ||
+                           desk.PlansEmpty ||
+                           desk.InvitationsEmpty ||
+                           !string.IsNullOrEmpty(desk.WorkPointText) ||
+                           !string.IsNullOrEmpty(desk.AcceptFenceCommand) ||
+                           desk.ActiveRoster != null ||
+                           desk.Billets.Count > 0 ||
+                           desk.BilletsEmpty ||
+                           !string.IsNullOrEmpty(desk.DrivingStatusText) ||
+                           !string.IsNullOrEmpty(desk.LatestNotice);
+            return desk;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -9959,6 +10366,78 @@ namespace TacSim.UI
         public List<ParsedMindHoldingRow> Holdings { get; } = new List<ParsedMindHoldingRow>();
         public List<ParsedMindWaitingPurchase> WaitingPurchases { get; } = new List<ParsedMindWaitingPurchase>();
         public List<ParsedMindPrivateTradeOffer> PrivateTradeOffers { get; } = new List<ParsedMindPrivateTradeOffer>();
+    }
+
+    public sealed class ParsedSortiePresetRow
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string Revision = string.Empty;
+        public string LoadCommand = string.Empty;
+        public string DropCommand = string.Empty;
+    }
+
+    public sealed class ParsedSortieDraftRow
+    {
+        public string Id = string.Empty;
+        public string Revision = string.Empty;
+        public string OrganizerId = string.Empty;
+        public string PlanCommand = string.Empty;
+        public string ActiveCommand = string.Empty;
+    }
+
+    public sealed class ParsedSortieActiveSlot
+    {
+        public int Slot;
+        public string UnitId = string.Empty;
+        public string ControllerLabel = string.Empty;
+        public string SeatCommand = string.Empty;
+    }
+
+    public sealed class ParsedSortieActiveRoster
+    {
+        public string Status = string.Empty;
+        public string DraftId = string.Empty;
+        public string ActivationRev = string.Empty;
+        public string SourceRev = string.Empty;
+        public string Duty = string.Empty;
+        public string PreflightCommand = string.Empty;
+        public string DeactivateCommand = string.Empty;
+        public string ChatCommand = string.Empty;
+        public List<ParsedSortieActiveSlot> Slots { get; } = new List<ParsedSortieActiveSlot>();
+    }
+
+    public sealed class ParsedStationBilletRow
+    {
+        public string UnitLabel = string.Empty;
+        public string UnitId = string.Empty;
+        public string Station = string.Empty;
+        public string Role = string.Empty;
+        public bool Focused;
+        public string FocusCommand = string.Empty;
+        public string ReleaseCommand = string.Empty;
+        public string CancelCommand = string.Empty;
+    }
+
+    public sealed class ParsedSortiePlanningAndStationDesk
+    {
+        public bool HasData;
+        public bool PlansEmpty;
+        public bool InvitationsEmpty;
+        public string WorkPointText = string.Empty;
+        public string EditableDraftRev = string.Empty;
+        public string AcceptFenceCommand = string.Empty;
+        public string ReadyFenceCommand = string.Empty;
+        public string DeclineFenceCommand = string.Empty;
+        public ParsedSortieActiveRoster ActiveRoster;
+        public bool BilletsEmpty;
+        public string DrivingStatusText = string.Empty;
+        public string DrivingUnitId = string.Empty;
+        public string DrivingStation = string.Empty;
+        public string LatestNotice = string.Empty;
+        public List<ParsedSortiePresetRow> Presets { get; } = new List<ParsedSortiePresetRow>();
+        public List<ParsedSortieDraftRow> Drafts { get; } = new List<ParsedSortieDraftRow>();
+        public List<ParsedStationBilletRow> Billets { get; } = new List<ParsedStationBilletRow>();
     }
 
     public sealed class ParsedOreDepositRow

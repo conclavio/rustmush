@@ -119,6 +119,25 @@ import {
   formatMindsResellAcceptCommand,
   formatMindsResellOfferCommand,
   parseMindMarketLines,
+  foldSortiePlanningAndStationLines,
+  formatSortieActivateCommand,
+  formatSortieActiveCommand,
+  formatSortieDeactivateCommand,
+  formatSortieDiscardDraftCommand,
+  formatSortieHistoryCommand,
+  formatSortieInvitationsCommand,
+  formatSortieOperationCommand,
+  formatSortiePlanInspectCommand,
+  formatSortiePlansCommand,
+  formatSortiePreflightCommand,
+  formatSortieSavePresetCommand,
+  formatSortieSlotActionCommand,
+  formatSortieWorkpointCommand,
+  formatStationCancelCommand,
+  formatStationReleaseCommand,
+  formatStationShowCommand,
+  formatStationsListCommand,
+  parseSortiePlanningAndStationLines,
   formatAccountListCommand,
   formatAccountShowCommand,
   formatContractActionCommand,
@@ -2483,5 +2502,73 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.renewalOffer?.payCommand).toBe("+minds/renew/pay 77");
     expect(desk.privateTradeOffers).toHaveLength(1);
     expect(desk.privateTradeOffers[0]?.acceptCommand).toBe("+minds/resell/accept 77 price=125.50");
+  });
+
+  it("Wave OM: formats +sortie/* planning/operation & +stations/@station/* commands and parses server replies", () => {
+    expect(formatSortiePlansCommand()).toBe("+sortie/plans");
+    expect(formatSortieInvitationsCommand()).toBe("+sortie/invitations");
+    expect(formatSortieHistoryCommand()).toBe("+sortie/history");
+    expect(formatSortiePlanInspectCommand("42:1")).toBe("+sortie/plan 42:1");
+    expect(formatSortieActiveCommand("42:1")).toBe("+sortie/active 42:1");
+    expect(formatSortieWorkpointCommand("1:2", 120, 88, false)).toBe("+sortie/workpoint 1:2=120,88");
+    expect(formatSortieWorkpointCommand("1:2", 600, 10, false)).toBeNull();
+    expect(formatSortieWorkpointCommand("1:2", null, null, true)).toBe("+sortie/workpoint 1:2=none");
+    expect(formatSortieSavePresetCommand("1:2", "Mining Escort")).toBe("+sortie/save 1:2=Mining Escort");
+    expect(formatSortieDiscardDraftCommand("1:2")).toBe("+sortie/discard 1:2");
+    expect(formatSortieActivateCommand("1:2", "mining")).toBe("+sortie/activate 1:2=mining");
+    expect(formatSortieDeactivateCommand("1:3")).toBe("+sortie/deactivate 1:3");
+    expect(formatSortiePreflightCommand("1:3")).toBe("+sortie/preflight 1:3");
+    expect(formatSortieOperationCommand("1:3", "operation")).toBe("+sortie/operation 1:3");
+    expect(formatSortieOperationCommand("1:3", "command-grants")).toBe("+sortie/command-grants 1:3");
+    expect(formatSortieOperationCommand("1:3", "end")).toBe("+sortie/end 1:3");
+    expect(formatSortieSlotActionCommand("1:3", "launch", "all")).toBe("+sortie/launch 1:3=all");
+    expect(formatSortieSlotActionCommand("1:3", "recover", 2)).toBe("+sortie/recover 1:3=2");
+    expect(formatSortieSlotActionCommand("1:3", "recover", "all")).toBeNull();
+    expect(formatStationsListCommand()).toBe("+stations");
+    expect(formatStationShowCommand()).toBe("@station/show");
+    expect(formatStationReleaseCommand("88", "helm")).toBe("@station/release #88/helm");
+    expect(formatStationCancelCommand("88", "helm")).toBe("@station/cancel #88/helm");
+
+    const rawLines = [
+      "Preset 5: Escort Wing (revision 2) — +sortie/load 5:2; +sortie/copy 5:2=<new name>; +sortie/drop-preset 5:2",
+      "Draft 1, revision 2, organizer #42 — +sortie/plan 42:1",
+      "Work point: cell 120,88. An NPC commander advances the detachment there if the cell is on the site.",
+      "Discard: +sortie/discard 1:2",
+      "+sortie/accept 42:1:2:abcdef1234",
+      "+sortie/ready 42:1:2:abcdef1234",
+      "+sortie/decline 42:1:2:abcdef1234",
+      "Prepared detachment for draft 1, activation revision 3 (source draft revision 2, duty Mining).",
+      "Slot 1: unit #88 — NPC #501.",
+      "Arrange NPC station: +sortie/seat 1:3=1",
+      "Inspect launch: +sortie/preflight 1:3",
+      "Release: +sortie/deactivate 1:3",
+      "Your billets:",
+      "  Occator Rig #88 — `helm` (operator) [FOCUSED]",
+      "You are driving `helm` on Occator Rig #88.",
+    ];
+    let folded: string[] = [];
+    for (const line of rawLines) {
+      const next = foldSortiePlanningAndStationLines(folded, line);
+      expect(next).not.toBeNull();
+      folded = next!;
+    }
+    const desk = parseSortiePlanningAndStationLines(folded);
+    expect(desk.hasData).toBe(true);
+    expect(desk.presets).toHaveLength(1);
+    expect(desk.presets[0]?.loadCommand).toBe("+sortie/load 5:2");
+    expect(desk.drafts).toHaveLength(1);
+    expect(desk.drafts[0]?.planCommand).toBe("+sortie/plan 42:1");
+    expect(desk.editableDraftRev).toBe("1:2");
+    expect(desk.consentFences.acceptCommand).toBe("+sortie/accept 42:1:2:abcdef1234");
+    expect(desk.consentFences.readyCommand).toBe("+sortie/ready 42:1:2:abcdef1234");
+    expect(desk.consentFences.declineCommand).toBe("+sortie/decline 42:1:2:abcdef1234");
+    expect(desk.activeRoster?.slots).toHaveLength(1);
+    expect(desk.activeRoster?.slots[0]?.seatCommand).toBe("+sortie/seat 1:3=1");
+    expect(desk.activeRoster?.deactivateCommand).toBe("+sortie/deactivate 1:3");
+    expect(desk.billets).toHaveLength(1);
+    expect(desk.billets[0]?.focused).toBe(true);
+    expect(desk.billets[0]?.releaseCommand).toBe("@station/release #88/helm");
+    expect(desk.drivingUnitId).toBe("88");
+    expect(desk.drivingStation).toBe("helm");
   });
 });

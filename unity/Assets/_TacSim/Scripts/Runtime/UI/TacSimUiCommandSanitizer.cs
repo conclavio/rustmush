@@ -135,6 +135,15 @@ namespace TacSim.UI
                 case "+minds":
                 case "+minds/next":
                 case "+minds/holdings":
+                case "+sortie/plans":
+                case "+sortie/invitations":
+                case "+sortie/plan":
+                case "+sortie/active":
+                case "+sortie/preflight":
+                case "+sortie/operation":
+                case "+sortie/history":
+                case "+sortie/command-grants":
+                case "@station/show":
                     return true;
                 case "+haul":
                 case "+escort":
