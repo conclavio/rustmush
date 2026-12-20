@@ -6226,6 +6226,120 @@ namespace TacSim.Tests
 
                 Assert.AreEqual(ghpA.Bool("secondRunChanged", true), TacSimHardwareRelayModel.HealPack(ghpHeal.Doc, ghpGoods).Changed);
             }
+
+            // Ballistics Resolution, Ammunition, Compute Core & Power Plant Pack Readiness & 4-Domain Healer (engine #90)
+            {
+                var bppSec = fx["ballisticsPowerPackReadinessAndHealer"];
+                void AssertBppList(JsonNode arrNode, List<string> actual)
+                {
+                    var expected = arrNode.AsArray();
+                    Assert.IsNotNull(expected);
+                    Assert.AreEqual(expected.Count, actual.Count);
+                    for (int i = 0; i < expected.Count; i++)
+                        Assert.AreEqual(expected[i].AsString(), actual[i]);
+                }
+
+                var bppDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.ballistics_power_mix"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.resolution.broken"": {
+                            ""kind"": ""resolution"",
+                            ""def"": {
+                                ""label"": """",
+                                ""p_min"": 800,
+                                ""p_max"": 200,
+                                ""hit_curve"": [[2000, 700], [500, 400], [600, 100]],
+                                ""error_terms"": {
+                                    ""shooter_speed"": -10,
+                                    ""target_lateral_speed"": 800,
+                                    ""gunnery"": 1000,
+                                    ""sensor_condition"": 500
+                                }
+                            }
+                        },
+                        ""tacsim.ammunition.weak_beam"": {
+                            ""kind"": ""ammunition"",
+                            ""def"": {
+                                ""label"": """",
+                                ""damage"": 3,
+                                ""penetration_class"": ""beam"",
+                                ""count_per_load"": 0
+                            }
+                        },
+                        ""tacsim.core.weird"": {
+                            ""kind"": ""core"",
+                            ""def"": {
+                                ""label"": """",
+                                ""class"": ""IV""
+                            }
+                        },
+                        ""tacsim.plant.broken"": {
+                            ""kind"": ""plant"",
+                            ""def"": {
+                                ""label"": """",
+                                ""mass_kg"": 0,
+                                ""states"": [""online"", ""online""]
+                            }
+                        }
+                    }
+                }");
+
+                var bppB = bppSec["beforeHeal"];
+                var bppBefore = TacSimBallisticsPowerModel.AnalyzePackReadiness(bppDoc);
+                Assert.AreEqual(bppB.Bool("isBallisticsPowerPack", false), bppBefore.IsBallisticsPowerPack);
+                Assert.AreEqual(bppB.Int("resolutionCount", -1), bppBefore.ResolutionCount);
+                Assert.AreEqual(bppB.Int("ammunitionCount", -1), bppBefore.AmmunitionCount);
+                Assert.AreEqual(bppB.Int("coreCount", -1), bppBefore.CoreCount);
+                Assert.AreEqual(bppB.Int("plantCount", -1), bppBefore.PlantCount);
+                Assert.AreEqual(bppB.Int("totalEntries", -1), bppBefore.TotalEntries);
+                AssertBppList(bppB["coveredCoreClasses"], bppBefore.CoveredCoreClasses);
+                AssertBppList(bppB["missingCoreClasses"], bppBefore.MissingCoreClasses);
+                Assert.AreEqual(bppB.Bool("hasGovernedCore", true), bppBefore.HasGovernedCore);
+                Assert.AreEqual(bppB.Bool("hasUngovernedCore", true), bppBefore.HasUngovernedCore);
+                AssertBppList(bppB["coveredPlantTiers"], bppBefore.CoveredPlantTiers);
+                AssertBppList(bppB["missingPlantTiers"], bppBefore.MissingPlantTiers);
+                Assert.AreEqual(bppB.Int("totalErrors", -1), bppBefore.TotalErrors);
+                Assert.AreEqual(bppB.Int("totalWarnings", -1), bppBefore.TotalWarnings);
+                Assert.AreEqual(bppB.Int("autoFixableCount", -1), bppBefore.AutoFixableCount);
+                Assert.AreEqual(bppB.Int("readinessScore", -1), bppBefore.ReadinessScore);
+                Assert.AreEqual(bppB.Str("grade", ""), bppBefore.Grade);
+                Assert.AreEqual(bppB.Bool("readyForRelease", true), bppBefore.ReadyForRelease);
+
+                var bppA = bppSec["afterHeal"];
+                var bppHeal = TacSimBallisticsPowerModel.HealPack(bppDoc);
+                Assert.AreEqual(bppA.Bool("changed", false), bppHeal.Changed);
+                Assert.AreEqual(bppA.Int("repairedResolutions", -1), bppHeal.RepairedResolutions);
+                Assert.AreEqual(bppA.Int("repairedAmmunition", -1), bppHeal.RepairedAmmunition);
+                Assert.AreEqual(bppA.Int("repairedCores", -1), bppHeal.RepairedCores);
+                Assert.AreEqual(bppA.Int("synthesizedCores", -1), bppHeal.SynthesizedCores);
+                Assert.AreEqual(bppA.Int("repairedPlants", -1), bppHeal.RepairedPlants);
+                Assert.AreEqual(bppA.Int("synthesizedPlants", -1), bppHeal.SynthesizedPlants);
+                Assert.AreEqual(bppA.Int("totalActions", -1), bppHeal.TotalActions);
+
+                var bppAfter = bppHeal.AfterReadiness;
+                Assert.AreEqual(bppA.Int("resolutionCountAfter", -1), bppAfter.ResolutionCount);
+                Assert.AreEqual(bppA.Int("ammunitionCountAfter", -1), bppAfter.AmmunitionCount);
+                Assert.AreEqual(bppA.Int("coreCountAfter", -1), bppAfter.CoreCount);
+                Assert.AreEqual(bppA.Int("plantCountAfter", -1), bppAfter.PlantCount);
+                Assert.AreEqual(bppA.Int("totalEntriesAfter", -1), bppAfter.TotalEntries);
+                AssertBppList(bppA["coveredCoreClassesAfter"], bppAfter.CoveredCoreClasses);
+                Assert.AreEqual(bppA.Bool("hasGovernedCoreAfter", false), bppAfter.HasGovernedCore);
+                Assert.AreEqual(bppA.Bool("hasUngovernedCoreAfter", false), bppAfter.HasUngovernedCore);
+                AssertBppList(bppA["coveredPlantTiersAfter"], bppAfter.CoveredPlantTiers);
+                Assert.AreEqual(bppA.Int("totalErrorsAfter", -1), bppAfter.TotalErrors);
+                Assert.AreEqual(bppA.Int("totalWarningsAfter", -1), bppAfter.TotalWarnings);
+                Assert.AreEqual(bppA.Int("autoFixableCountAfter", -1), bppAfter.AutoFixableCount);
+                Assert.AreEqual(bppA.Int("readinessScoreAfter", -1), bppAfter.ReadinessScore);
+                Assert.AreEqual(bppA.Str("gradeAfter", ""), bppAfter.Grade);
+                Assert.AreEqual(bppA.Bool("readyForReleaseAfter", false), bppAfter.ReadyForRelease);
+
+                Assert.AreEqual(bppA.Int("pMaxAfter", -1), bppHeal.Doc["entries"]["tacsim.resolution.broken"]["def"].Int("p_max", -1));
+                Assert.AreEqual(bppA.Int("beamDamageAfter", -1), bppHeal.Doc["entries"]["tacsim.ammunition.weak_beam"]["def"].Int("damage", -1));
+                Assert.AreEqual(bppA.Int("beamLoadAfter", -1), bppHeal.Doc["entries"]["tacsim.ammunition.weak_beam"]["def"].Int("count_per_load", -1));
+                Assert.AreEqual(bppA.Str("coreClassAfter", ""), bppHeal.Doc["entries"]["tacsim.core.weird"]["def"].Str("class", ""));
+                Assert.AreEqual(bppA.Int("plantMassAfter", -1), bppHeal.Doc["entries"]["tacsim.plant.broken"]["def"].Int("mass_kg", -1));
+                Assert.AreEqual(bppA.Bool("secondRunChanged", true), TacSimBallisticsPowerModel.HealPack(bppHeal.Doc).Changed);
+            }
         }
     }
 }

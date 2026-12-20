@@ -139,5 +139,56 @@ namespace TacSim.Tests
 
             Object.DestroyImmediate(host);
         }
+
+        [Test]
+        public void AnalyzePackReadinessAndHealPack_SynthesizesMissingCoreClassesAndPlantTiers()
+        {
+            JsonNode committed = null;
+            var host = new GameObject("HostBPReadiness");
+            try
+            {
+                var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+                var partialCores = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.cores"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.core.doctrine"": {
+                            ""kind"": ""core"",
+                            ""def"": { ""label"": ""doctrine core"", ""class"": ""I"", ""governed"": true }
+                        }
+                    }
+                }");
+                view.Refresh(partialCores, "tacsim.core.doctrine", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastBallisticsPowerReadiness);
+                Assert.Less(view.LastBallisticsPowerReadiness.ReadinessScore, 100);
+                Assert.AreEqual(2, view.LastBallisticsPowerReadiness.MissingCoreClasses.Count);
+
+                var healRes = view.TriggerHealBallisticsPowerPack();
+                Assert.IsNotNull(healRes);
+                Assert.IsTrue(healRes.Changed);
+                Assert.AreEqual(3, healRes.SynthesizedCores);
+                Assert.AreEqual(100, healRes.AfterReadiness.ReadinessScore);
+                Assert.AreEqual("A", healRes.AfterReadiness.Grade);
+                Assert.IsTrue(healRes.AfterReadiness.ReadyForRelease);
+                Assert.IsNotNull(committed);
+
+                view.Refresh(committed, "tacsim.core.doctrine", ContentStudioCatalog.Empty());
+                Assert.AreEqual(100, view.LastBallisticsPowerReadiness.ReadinessScore);
+                Assert.IsFalse(TacSimBallisticsPowerModel.HealPack(committed).Changed);
+
+                // Empty pack synthesizes stock direct-fire resolution cleanly
+                var emptyDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.empty"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {}
+                }");
+                var emptyHeal = TacSimBallisticsPowerModel.HealPack(emptyDoc);
+                Assert.IsTrue(emptyHeal.Changed);
+                Assert.AreEqual(100, emptyHeal.AfterReadiness.ReadinessScore);
+                Assert.IsFalse(TacSimBallisticsPowerModel.HealPack(emptyHeal.Doc).Changed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

@@ -14,6 +14,7 @@ import {
 } from "./arena-route-audit";
 import {
   analyzeAmmunition,
+  analyzeBallisticsPowerPackReadiness,
   analyzeComputeCore,
   analyzePowerPlant,
   analyzeResolution,
@@ -22,6 +23,7 @@ import {
   buildPowerPlantPresetPatch,
   buildResolutionPresetPatch,
   evaluateReferenceEngagements,
+  healBallisticsPowerPack,
   type AmmunitionPresetId,
   type ComputeCorePresetId,
   type PowerPlantPresetId,
@@ -7309,6 +7311,118 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(healGovernedHardwarePack(ghpHeal.doc, ghpGoods).changed).toBe(
         ghpSec.afterHeal.secondRunChanged,
       );
+    }
+
+    // Ballistics Resolution, Ammunition, Compute Core & Power Plant Pack Readiness & 4-Domain Healer (engine #90)
+    {
+      const bppSec = FIXTURE.ballisticsPowerPackReadinessAndHealer;
+      const bppDoc: JsonValue = {
+        manifest: { id: "tacsim.pack.ballistics_power_mix", version: 1, kind: "rules_definition" },
+        entries: {
+          "tacsim.resolution.broken": {
+            kind: "resolution",
+            def: {
+              label: "",
+              p_min: 800,
+              p_max: 200,
+              hit_curve: [
+                [2000, 700],
+                [500, 400],
+                [600, 100],
+              ],
+              error_terms: {
+                shooter_speed: -10,
+                target_lateral_speed: 800,
+                gunnery: 1000,
+                sensor_condition: 500,
+              },
+            },
+          },
+          "tacsim.ammunition.weak_beam": {
+            kind: "ammunition",
+            def: {
+              label: "",
+              damage: 3,
+              penetration_class: "beam",
+              count_per_load: 0,
+            },
+          },
+          "tacsim.core.weird": {
+            kind: "core",
+            def: {
+              label: "",
+              class: "IV",
+            },
+          },
+          "tacsim.plant.broken": {
+            kind: "plant",
+            def: {
+              label: "",
+              mass_kg: 0,
+              states: ["online", "online"],
+            },
+          },
+        },
+      };
+
+      const bppBefore = analyzeBallisticsPowerPackReadiness(bppDoc);
+      expect(bppBefore.isBallisticsPowerPack).toBe(bppSec.beforeHeal.isBallisticsPowerPack);
+      expect(bppBefore.resolutionCount).toBe(bppSec.beforeHeal.resolutionCount);
+      expect(bppBefore.ammunitionCount).toBe(bppSec.beforeHeal.ammunitionCount);
+      expect(bppBefore.coreCount).toBe(bppSec.beforeHeal.coreCount);
+      expect(bppBefore.plantCount).toBe(bppSec.beforeHeal.plantCount);
+      expect(bppBefore.totalEntries).toBe(bppSec.beforeHeal.totalEntries);
+      expect(bppBefore.coveredCoreClasses).toEqual(bppSec.beforeHeal.coveredCoreClasses);
+      expect(bppBefore.missingCoreClasses).toEqual(bppSec.beforeHeal.missingCoreClasses);
+      expect(bppBefore.hasGovernedCore).toBe(bppSec.beforeHeal.hasGovernedCore);
+      expect(bppBefore.hasUngovernedCore).toBe(bppSec.beforeHeal.hasUngovernedCore);
+      expect(bppBefore.coveredPlantTiers).toEqual(bppSec.beforeHeal.coveredPlantTiers);
+      expect(bppBefore.missingPlantTiers).toEqual(bppSec.beforeHeal.missingPlantTiers);
+      expect(bppBefore.totalErrors).toBe(bppSec.beforeHeal.totalErrors);
+      expect(bppBefore.totalWarnings).toBe(bppSec.beforeHeal.totalWarnings);
+      expect(bppBefore.autoFixableCount).toBe(bppSec.beforeHeal.autoFixableCount);
+      expect(bppBefore.readinessScore).toBe(bppSec.beforeHeal.readinessScore);
+      expect(bppBefore.grade).toBe(bppSec.beforeHeal.grade);
+      expect(bppBefore.readyForRelease).toBe(bppSec.beforeHeal.readyForRelease);
+
+      const bppHeal = healBallisticsPowerPack(bppDoc);
+      expect(bppHeal.changed).toBe(bppSec.afterHeal.changed);
+      expect(bppHeal.repairedResolutions).toBe(bppSec.afterHeal.repairedResolutions);
+      expect(bppHeal.repairedAmmunition).toBe(bppSec.afterHeal.repairedAmmunition);
+      expect(bppHeal.repairedCores).toBe(bppSec.afterHeal.repairedCores);
+      expect(bppHeal.synthesizedCores).toBe(bppSec.afterHeal.synthesizedCores);
+      expect(bppHeal.repairedPlants).toBe(bppSec.afterHeal.repairedPlants);
+      expect(bppHeal.synthesizedPlants).toBe(bppSec.afterHeal.synthesizedPlants);
+      expect(bppHeal.totalActions).toBe(bppSec.afterHeal.totalActions);
+
+      const bppAfter = bppHeal.afterReadiness;
+      expect(bppAfter.resolutionCount).toBe(bppSec.afterHeal.resolutionCountAfter);
+      expect(bppAfter.ammunitionCount).toBe(bppSec.afterHeal.ammunitionCountAfter);
+      expect(bppAfter.coreCount).toBe(bppSec.afterHeal.coreCountAfter);
+      expect(bppAfter.plantCount).toBe(bppSec.afterHeal.plantCountAfter);
+      expect(bppAfter.totalEntries).toBe(bppSec.afterHeal.totalEntriesAfter);
+      expect(bppAfter.coveredCoreClasses).toEqual(bppSec.afterHeal.coveredCoreClassesAfter);
+      expect(bppAfter.hasGovernedCore).toBe(bppSec.afterHeal.hasGovernedCoreAfter);
+      expect(bppAfter.hasUngovernedCore).toBe(bppSec.afterHeal.hasUngovernedCoreAfter);
+      expect(bppAfter.coveredPlantTiers).toEqual(bppSec.afterHeal.coveredPlantTiersAfter);
+      expect(bppAfter.totalErrors).toBe(bppSec.afterHeal.totalErrorsAfter);
+      expect(bppAfter.totalWarnings).toBe(bppSec.afterHeal.totalWarningsAfter);
+      expect(bppAfter.autoFixableCount).toBe(bppSec.afterHeal.autoFixableCountAfter);
+      expect(bppAfter.readinessScore).toBe(bppSec.afterHeal.readinessScoreAfter);
+      expect(bppAfter.grade).toBe(bppSec.afterHeal.gradeAfter);
+      expect(bppAfter.readyForRelease).toBe(bppSec.afterHeal.readyForReleaseAfter);
+
+      const bppEntries = (
+        bppHeal.doc as {
+          entries: Record<string, { def: Record<string, unknown> }>;
+        }
+      ).entries;
+      expect(bppEntries["tacsim.resolution.broken"]!.def.p_max).toBe(bppSec.afterHeal.pMaxAfter);
+      expect(bppEntries["tacsim.ammunition.weak_beam"]!.def.damage).toBe(bppSec.afterHeal.beamDamageAfter);
+      expect(bppEntries["tacsim.ammunition.weak_beam"]!.def.count_per_load).toBe(bppSec.afterHeal.beamLoadAfter);
+      expect(bppEntries["tacsim.core.weird"]!.def.class).toBe(bppSec.afterHeal.coreClassAfter);
+      expect(bppEntries["tacsim.plant.broken"]!.def.mass_kg).toBe(bppSec.afterHeal.plantMassAfter);
+      expect(healBallisticsPowerPack(bppHeal.doc).changed).toBe(bppSec.afterHeal.secondRunChanged);
     }
   });
 });

@@ -110,6 +110,7 @@ namespace TacSim.UI
         public StudioResolutionAnalysis LastResolutionAnalysis { get; private set; }
         public StudioAmmunitionAnalysis LastAmmunitionAnalysis { get; private set; }
         public StudioComputeCoreAnalysis LastComputeCoreAnalysis { get; private set; }
+        public TacSimBallisticsPowerModel.StudioBallisticsPowerPackReadinessReport LastBallisticsPowerReadiness { get; private set; }
         public StudioArenaReport LastArenaReport { get; private set; }
         public StudioArenaRouteAuditReport LastArenaRouteAudit { get; private set; }
         public StudioArenaMatchFairnessReport LastArenaMatchFairness { get; private set; }
@@ -714,11 +715,13 @@ namespace TacSim.UI
             else if (kind == "resolution")
             {
                 var res = TacSimBallisticsPowerModel.AnalyzeResolution(def);
+                var bpReady = TacSimBallisticsPowerModel.AnalyzePackReadiness(_doc);
                 LastResolutionAnalysis = res;
+                LastBallisticsPowerReadiness = bpReady;
                 var refs = TacSimBallisticsPowerModel.EvaluateReferenceEngagements(res);
                 var probe = refs[1];
                 var longShot = refs[2];
-                _telemetryText.text = $"Clamp: {res.PMin / 10.0:0.#}%..{res.PMax / 10.0:0.#}%  |  Knots: {res.Knots.Count}  |  1 km Tank: {probe.HitChancePct:0.#}%  |  2 km Tank: {longShot.HitChancePct:0.#}%";
+                _telemetryText.text = $"Clamp: {res.PMin / 10.0:0.#}%..{res.PMax / 10.0:0.#}%  |  Knots: {res.Knots.Count}  |  1 km Tank: {probe.HitChancePct:0.#}%  |  2 km Tank: {longShot.HitChancePct:0.#}%  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%)";
                 _chartTitleText.text = "DIRECT-FIRE HIT-PROBABILITY CURVE KNOTS";
                 for (int i = 0; i < res.Knots.Count && bars.Count < MaxBars; i++)
                 {
@@ -731,9 +734,11 @@ namespace TacSim.UI
             else if (kind == "ammunition")
             {
                 var am = TacSimBallisticsPowerModel.AnalyzeAmmunition(def);
+                var bpReady = TacSimBallisticsPowerModel.AnalyzePackReadiness(_doc);
                 LastAmmunitionAnalysis = am;
+                LastBallisticsPowerReadiness = bpReady;
                 string beamTag = am.IsBeam ? $"  |  Beam 1/5th Armor: {am.EffectiveArmorDamage} dmg" : string.Empty;
-                _telemetryText.text = $"Damage: {am.Damage} ({am.PenetrationClass}){beamTag}  |  Load: {am.CountPerLoad} rds  |  Total Load Output: {am.TotalLoadDamage} dmg";
+                _telemetryText.text = $"Damage: {am.Damage} ({am.PenetrationClass}){beamTag}  |  Load: {am.CountPerLoad} rds  |  Total Load Output: {am.TotalLoadDamage} dmg  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%)";
                 _chartTitleText.text = "KERNEL KILL-SHOT ARMOR PENETRATION MATRIX";
                 for (int i = 0; i < am.KillMatrix.Count && bars.Count < MaxBars; i++)
                 {
@@ -753,8 +758,10 @@ namespace TacSim.UI
             else if (kind == "core")
             {
                 var core = TacSimBallisticsPowerModel.AnalyzeComputeCore(def);
+                var bpReady = TacSimBallisticsPowerModel.AnalyzePackReadiness(_doc);
                 LastComputeCoreAnalysis = core;
-                _telemetryText.text = $"Class {core.CoreClass} ({(core.Governed ? "Governed" : "Ungoverned")})  |  {core.OpsPerThink} ops / {core.ThinkIntervalS:0.##}s  |  {core.ContactRows} contacts ({core.OddsRows} odds)";
+                LastBallisticsPowerReadiness = bpReady;
+                _telemetryText.text = $"Class {core.CoreClass} ({(core.Governed ? "Governed" : "Ungoverned")})  |  {core.OpsPerThink} ops / {core.ThinkIntervalS:0.##}s  |  {core.ContactRows} contacts ({core.OddsRows} odds)  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%, {bpReady.CoveredCoreClasses.Count}/3 classes)";
                 _chartTitleText.text = "COMPUTE CORE CLASS CAPABILITIES";
                 bars.Add(("Ops/Think", core.OpsPerThink / 4500f, $"{core.OpsPerThink} ops", new Color(0.24f, 0.74f, 0.42f)));
                 bars.Add(("Rule Slots", core.ConditionSlots / 6f, $"{core.ConditionSlots} slots", new Color(0.28f, 0.62f, 0.94f)));
@@ -765,8 +772,10 @@ namespace TacSim.UI
             else if (kind == "plant")
             {
                 var pl = TacSimBallisticsPowerModel.AnalyzePowerPlant(def);
+                var bpReady = TacSimBallisticsPowerModel.AnalyzePackReadiness(_doc);
                 LastPowerPlantAnalysis = pl;
-                _telemetryText.text = $"Dry Mass: {pl.MassTons:0.##} t ({pl.MassKg:0} kg)  |  Tier: {pl.SizeTier}  |  Fits: {pl.FittingHullCount}/{pl.HullFits.Count} hulls  |  States: {string.Join(" -> ", pl.States)}";
+                LastBallisticsPowerReadiness = bpReady;
+                _telemetryText.text = $"Dry Mass: {pl.MassTons:0.##} t ({pl.MassKg:0} kg)  |  Tier: {pl.SizeTier}  |  Fits: {pl.FittingHullCount}/{pl.HullFits.Count} hulls  |  States: {string.Join(" -> ", pl.States)}  |  Pack Readiness: Grade {bpReady.Grade} ({bpReady.ReadinessScore}%, {bpReady.CoveredPlantTiers.Count}/6 tiers)";
                 _chartTitleText.text = "POWER PLANT MASS & HULL BUDGET FIT";
                 bars.Add(("Dry Mass", (float)Math.Min(1.0, pl.MassKg / 60000.0), $"{pl.MassTons:0.##} t ({pl.SizeTier})", new Color(0.32f, 0.68f, 0.88f)));
                 for (int i = 0; i < pl.HullFits.Count && bars.Count < MaxBars; i++)
@@ -1795,6 +1804,15 @@ namespace TacSim.UI
             var res = TacSimHardwareRelayModel.HealPack(_doc, _catalog?.Goods);
             if (res != null && res.Changed)
                 _onCommitDoc?.Invoke(res.Doc, $"Healed governed hardware pack ({res.TotalActions} action(s): Grade {res.BeforeReadiness.Grade} -> {res.AfterReadiness.Grade}).");
+            return res;
+        }
+
+        public TacSimBallisticsPowerModel.StudioBallisticsPowerPackHealResult TriggerHealBallisticsPowerPack()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
+            var res = TacSimBallisticsPowerModel.HealPack(_doc);
+            if (res != null && res.Changed)
+                _onCommitDoc?.Invoke(res.Doc, $"Healed ballistics/power pack ({res.TotalActions} action(s): Grade {res.BeforeReadiness.Grade} -> {res.AfterReadiness.Grade}).");
             return res;
         }
 

@@ -512,7 +512,7 @@ namespace TacSim.UI
             int pMax = Math.Max(0, Math.Min(1000, origMax));
             if (pMax <= pMin)
             {
-                pMax = Math.Min(1000, Math.Max(pMin + 10, 950));
+                pMax = Math.Min(1000, Math.Max(pMin + 10, pMax > 0 ? pMax : 950));
                 if (pMax <= pMin) pMin = Math.Max(0, pMax - 10);
             }
             if (pMin != origMin) { def["p_min"] = JsonNode.FromLong(pMin); fixes++; }
@@ -827,6 +827,713 @@ namespace TacSim.UI
             et["sensor_condition"] = JsonNode.FromLong(eSens);
             def["error_terms"] = et;
             return next;
+        }
+
+        // =========================================================================
+        // Unified Ballistics, Ammunition, Compute Core & Power Plant Pack Readiness
+        // Scorecard & 1-Click 4-Domain Pack Healer (PR 208 / Engine #90)
+        // =========================================================================
+
+        private static readonly HashSet<string> KnownPenetrationClasses = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "ball", "ap", "he", "shaped", "beam", "ke", "missile"
+        };
+
+        private static readonly string[] CanonicalCoreClasses = { "I", "II", "III" };
+
+        private static readonly string[] CanonicalPlantTiers =
+        {
+            "Light / Drone",
+            "Armored Vehicle",
+            "Biped / Walker",
+            "Station / Aux",
+            "Orbital Hauler",
+            "Capital Ship",
+        };
+
+        private static string ComputeBpReadinessGrade(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        private static bool ResolutionHasErrorTermIssue(JsonNode def)
+        {
+            var et = def["error_terms"];
+            if (!et.IsObject) return true;
+            string[] keys = { "shooter_speed", "target_lateral_speed", "gunnery", "sensor_condition" };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                var node = et[keys[i]];
+                if (node == null || (node.Kind != JsonKind.Int && node.Kind != JsonKind.Float)) return true;
+                double v = node.AsDouble(-1.0);
+                if (double.IsNaN(v) || double.IsInfinity(v) || v < 0.0 || v > 5000.0) return true;
+            }
+            return false;
+        }
+
+        private static bool ResolutionHasCurveIssue(StudioResolutionAnalysis analysis)
+        {
+            if (analysis.Knots.Count < 2) return true;
+            for (int i = 0; i < analysis.Knots.Count; i++)
+            {
+                var k = analysis.Knots[i];
+                if (k.X < 0.0 || k.PPermille < 0.0 || k.PPermille > 1000.0) return true;
+                if (i > 0)
+                {
+                    var prev = analysis.Knots[i - 1];
+                    if (k.X <= prev.X || k.PPermille < prev.PPermille) return true;
+                }
+            }
+            return false;
+        }
+
+        public sealed class StudioBallisticsPowerReadinessFinding
+        {
+            public string Code = string.Empty;
+            public string Severity = "warning";
+            public string Kind = string.Empty;
+            public string EntryId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioBallisticsPowerPackReadinessReport
+        {
+            public bool IsBallisticsPowerPack;
+            public int ResolutionCount;
+            public int AmmunitionCount;
+            public int CoreCount;
+            public int PlantCount;
+            public int TotalEntries;
+            public readonly List<string> CoveredCoreClasses = new List<string>();
+            public readonly List<string> MissingCoreClasses = new List<string>();
+            public bool HasGovernedCore;
+            public bool HasUngovernedCore;
+            public readonly List<string> CoveredPlantTiers = new List<string>();
+            public readonly List<string> MissingPlantTiers = new List<string>();
+            public int TotalErrors;
+            public int TotalWarnings;
+            public int AutoFixableCount;
+            public int ReadinessScore = 100;
+            public string Grade = "A";
+            public bool ReadyForRelease = true;
+            public readonly List<StudioBallisticsPowerReadinessFinding> Findings = new List<StudioBallisticsPowerReadinessFinding>();
+        }
+
+        public sealed class StudioBallisticsPowerPackHealResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int RepairedResolutions;
+            public int RepairedAmmunition;
+            public int RepairedCores;
+            public int SynthesizedCores;
+            public int RepairedPlants;
+            public int SynthesizedPlants;
+            public int TotalActions;
+            public StudioBallisticsPowerPackReadinessReport BeforeReadiness;
+            public StudioBallisticsPowerPackReadinessReport AfterReadiness;
+        }
+
+        public static StudioBallisticsPowerPackReadinessReport AnalyzePackReadiness(JsonNode doc)
+        {
+            var res = new StudioBallisticsPowerPackReadinessReport();
+            var entriesObj = doc != null && doc.IsObject ? doc["entries"].AsObject() : null;
+            var entryIds = new List<string>();
+            if (entriesObj != null)
+            {
+                foreach (var kv in entriesObj) entryIds.Add(kv.Key);
+                entryIds.Sort(StringComparer.Ordinal);
+            }
+
+            var coreClassSeen = new HashSet<string>(StringComparer.Ordinal);
+            var plantTierSeen = new HashSet<string>(StringComparer.Ordinal);
+            int penalty = 0;
+
+            for (int i = 0; i < entryIds.Count; i++)
+            {
+                string id = entryIds[i];
+                var raw = entriesObj[id];
+                if (!raw.IsObject || !raw["def"].IsObject) continue;
+                string kind = raw.Str("kind", string.Empty);
+                var def = raw["def"];
+
+                if (kind == "resolution")
+                {
+                    res.ResolutionCount++;
+                    if (string.IsNullOrWhiteSpace(def.Str("label", string.Empty)))
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "RESOLUTION_MISSING_LABEL",
+                            Severity = "warning",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Resolution \"{id}\" has no display label.",
+                        });
+                        penalty += 5;
+                    }
+                    var analysis = AnalyzeResolution(def);
+                    int rawPMin = def.Int("p_min", 10);
+                    int rawPMax = def.Int("p_max", 950);
+                    if (rawPMin < 0 || rawPMin > 1000 || rawPMax < 0 || rawPMax > 1000 || analysis.PMin >= analysis.PMax)
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "RESOLUTION_BOUNDS_INVALID",
+                            Severity = "error",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Resolution \"{id}\" p_min/p_max bounds are invalid or inverted.",
+                        });
+                        penalty += 15;
+                    }
+                    if (ResolutionHasCurveIssue(analysis))
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "RESOLUTION_CURVE_INVALID",
+                            Severity = "error",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Resolution \"{id}\" hit_curve must have >= 2 strictly increasing monotonic knots.",
+                        });
+                        penalty += 16;
+                    }
+                    if (ResolutionHasErrorTermIssue(def))
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "RESOLUTION_ERROR_TERM_INVALID",
+                            Severity = "error",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Resolution \"{id}\" error_terms must define all 4 weights in 0..5000.",
+                        });
+                        penalty += 12;
+                    }
+                }
+                else if (kind == "ammunition")
+                {
+                    res.AmmunitionCount++;
+                    if (string.IsNullOrWhiteSpace(def.Str("label", string.Empty)))
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "AMMO_MISSING_LABEL",
+                            Severity = "warning",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Ammunition \"{id}\" has no display label.",
+                        });
+                        penalty += 5;
+                    }
+                    string pen = def.Str("penetration_class", string.Empty).Trim();
+                    if (!KnownPenetrationClasses.Contains(pen))
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "AMMO_UNKNOWN_PENETRATION_CLASS",
+                            Severity = "error",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Ammunition \"{id}\" uses unknown penetration_class \"{(string.IsNullOrEmpty(pen) ? "(missing)" : pen)}\".",
+                        });
+                        penalty += 14;
+                    }
+                    int rawDmg = def.Int("damage", 0);
+                    if (rawDmg <= 0)
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "AMMO_NON_POSITIVE_DAMAGE",
+                            Severity = "error",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Ammunition \"{id}\" damage must be positive.",
+                        });
+                        penalty += 16;
+                    }
+                    else if (string.Equals(pen, "beam", StringComparison.Ordinal) && ((rawDmg * BeamArmorPermille) / 1000) <= 0)
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "AMMO_BEAM_ZERO_ARMOR_DAMAGE",
+                            Severity = "error",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Beam ammunition \"{id}\" damage ({rawDmg}) deals 0 armor damage under the 1/5th rule (needs >= 5).",
+                        });
+                        penalty += 14;
+                    }
+                    int rawLoad = def.Int("count_per_load", 0);
+                    if (rawLoad <= 0)
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "AMMO_NON_POSITIVE_LOAD",
+                            Severity = "error",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Ammunition \"{id}\" count_per_load must be positive.",
+                        });
+                        penalty += 14;
+                    }
+                }
+                else if (kind == "core")
+                {
+                    res.CoreCount++;
+                    if (string.IsNullOrWhiteSpace(def.Str("label", string.Empty)))
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "CORE_MISSING_LABEL",
+                            Severity = "warning",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Compute core \"{id}\" has no display label.",
+                        });
+                        penalty += 5;
+                    }
+                    string rawCls = def.Str("class", string.Empty).Trim();
+                    if (rawCls != "I" && rawCls != "II" && rawCls != "III")
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "CORE_INVALID_CLASS",
+                            Severity = "error",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Compute core \"{id}\" has invalid class \"{(string.IsNullOrEmpty(rawCls) ? "(missing)" : rawCls)}\" (expected I, II, or III).",
+                        });
+                        penalty += 14;
+                    }
+                    else
+                    {
+                        coreClassSeen.Add(rawCls);
+                    }
+                    var govNode = def["governed"];
+                    if (govNode == null || govNode.Kind != JsonKind.Bool)
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "CORE_MISSING_GOVERNED_FLAG",
+                            Severity = "warning",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Compute core \"{id}\" must explicitly set boolean governed flag.",
+                        });
+                        penalty += 6;
+                    }
+                    else if (govNode.AsBool(true))
+                    {
+                        res.HasGovernedCore = true;
+                    }
+                    else
+                    {
+                        res.HasUngovernedCore = true;
+                    }
+                }
+                else if (kind == "plant")
+                {
+                    res.PlantCount++;
+                    if (string.IsNullOrWhiteSpace(def.Str("label", string.Empty)))
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "PLANT_MISSING_LABEL",
+                            Severity = "warning",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Power plant \"{id}\" has no display label.",
+                        });
+                        penalty += 5;
+                    }
+                    var pl = AnalyzePowerPlant(def);
+                    if (pl.MassKg <= 0.0)
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "PLANT_NON_POSITIVE_MASS",
+                            Severity = "error",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Power plant \"{id}\" mass_kg must be positive.",
+                        });
+                        penalty += 15;
+                    }
+                    else
+                    {
+                        plantTierSeen.Add(pl.SizeTier);
+                    }
+                    var uniqueStates = new HashSet<string>(pl.States, StringComparer.Ordinal);
+                    if (uniqueStates.Count != pl.States.Count)
+                    {
+                        res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                        {
+                            Code = "PLANT_DUPLICATE_STATES",
+                            Severity = "warning",
+                            Kind = kind,
+                            EntryId = id,
+                            Message = $"Power plant \"{id}\" states list contains duplicate entries.",
+                        });
+                        penalty += 6;
+                    }
+                    string[] reqStates = { "off", "starting", "online" };
+                    for (int si = 0; si < reqStates.Length; si++)
+                    {
+                        if (!uniqueStates.Contains(reqStates[si]))
+                        {
+                            res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                            {
+                                Code = "PLANT_MISSING_LIFECYCLE_STATE",
+                                Severity = "error",
+                                Kind = kind,
+                                EntryId = id,
+                                Message = $"Power plant \"{id}\" is missing lifecycle state \"{reqStates[si]}\".",
+                            });
+                            penalty += 12;
+                        }
+                    }
+                }
+            }
+
+            res.TotalEntries = res.ResolutionCount + res.AmmunitionCount + res.CoreCount + res.PlantCount;
+            res.IsBallisticsPowerPack = res.TotalEntries > 0;
+
+            for (int i = 0; i < CanonicalCoreClasses.Length; i++)
+            {
+                string c = CanonicalCoreClasses[i];
+                if (coreClassSeen.Contains(c)) res.CoveredCoreClasses.Add(c);
+                else if (res.CoreCount > 0) res.MissingCoreClasses.Add(c);
+            }
+            for (int i = 0; i < CanonicalPlantTiers.Length; i++)
+            {
+                string t = CanonicalPlantTiers[i];
+                if (plantTierSeen.Contains(t)) res.CoveredPlantTiers.Add(t);
+                else if (res.PlantCount > 0) res.MissingPlantTiers.Add(t);
+            }
+
+            if (res.TotalEntries == 0)
+            {
+                res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                {
+                    Code = "EMPTY_BALLISTICS_POWER_PACK",
+                    Severity = "error",
+                    Kind = "pack",
+                    EntryId = "(pack)",
+                    Message = "Pack has no resolution, ammunition, compute core, or power plant entries.",
+                });
+                penalty += 50;
+            }
+            else
+            {
+                for (int i = 0; i < res.MissingCoreClasses.Count; i++)
+                {
+                    res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                    {
+                        Code = "MISSING_CORE_CLASS_TIER",
+                        Severity = "warning",
+                        Kind = "core",
+                        EntryId = "(pack)",
+                        Message = $"Compute core pack is missing Class {res.MissingCoreClasses[i]} coverage.",
+                    });
+                    penalty += 8;
+                }
+                if (res.CoreCount > 0 && !res.HasGovernedCore)
+                {
+                    res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                    {
+                        Code = "MISSING_GOVERNED_CORE",
+                        Severity = "warning",
+                        Kind = "core",
+                        EntryId = "(pack)",
+                        Message = "Compute core pack has no governed (Registry-compliant) core entry.",
+                    });
+                    penalty += 8;
+                }
+                if (res.CoreCount > 0 && !res.HasUngovernedCore)
+                {
+                    res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                    {
+                        Code = "MISSING_UNGOVERNED_CORE",
+                        Severity = "warning",
+                        Kind = "core",
+                        EntryId = "(pack)",
+                        Message = "Compute core pack has no ungoverned refit core variant.",
+                    });
+                    penalty += 8;
+                }
+                for (int i = 0; i < res.MissingPlantTiers.Count; i++)
+                {
+                    res.Findings.Add(new StudioBallisticsPowerReadinessFinding
+                    {
+                        Code = "MISSING_PLANT_MASS_TIER",
+                        Severity = "warning",
+                        Kind = "plant",
+                        EntryId = "(pack)",
+                        Message = $"Power plant pack is missing a \"{res.MissingPlantTiers[i]}\" mass-tier entry.",
+                    });
+                    penalty += 5;
+                }
+            }
+
+            int errs = 0;
+            int warns = 0;
+            for (int i = 0; i < res.Findings.Count; i++)
+            {
+                if (string.Equals(res.Findings[i].Severity, "error", StringComparison.Ordinal)) errs++;
+                else warns++;
+            }
+
+            res.TotalErrors = errs;
+            res.TotalWarnings = warns;
+            res.AutoFixableCount = errs + warns;
+            res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            res.Grade = ComputeBpReadinessGrade(res.ReadinessScore);
+            res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
+            return res;
+        }
+
+        public static StudioBallisticsPowerPackHealResult HealPack(JsonNode doc)
+        {
+            var before = AnalyzePackReadiness(doc);
+            if (before.AutoFixableCount == 0)
+            {
+                return new StudioBallisticsPowerPackHealResult
+                {
+                    Doc = doc != null ? doc.Clone() : JsonNode.NewObject(),
+                    Changed = false,
+                    BeforeReadiness = before,
+                    AfterReadiness = before,
+                };
+            }
+
+            JsonNode workingDoc;
+            if (doc == null || !doc.IsObject)
+            {
+                workingDoc = JsonNode.NewObject();
+                var m = JsonNode.NewObject();
+                m["id"] = JsonNode.FromString("tacsim.pack.resolution");
+                m["version"] = JsonNode.FromLong(1);
+                m["kind"] = JsonNode.FromString("rules_definition");
+                workingDoc["manifest"] = m;
+                workingDoc["entries"] = JsonNode.NewObject();
+            }
+            else
+            {
+                workingDoc = doc.Clone();
+                if (!workingDoc["entries"].IsObject)
+                    workingDoc["entries"] = JsonNode.NewObject();
+            }
+
+            int repairedResolutions = 0;
+            int repairedAmmunition = 0;
+            int repairedCores = 0;
+            int synthesizedCores = 0;
+            int repairedPlants = 0;
+            int synthesizedPlants = 0;
+
+            string AllocateUniqueEntryId(string stem)
+            {
+                var eMap = workingDoc["entries"].AsObject();
+                if (!eMap.ContainsKey(stem)) return stem;
+                int suffix = 2;
+                while (eMap.ContainsKey($"{stem}_{suffix}")) suffix++;
+                return $"{stem}_{suffix}";
+            }
+
+            if (before.TotalEntries == 0)
+            {
+                string resId = AllocateUniqueEntryId("tacsim.resolution.stock");
+                var entryNode = JsonNode.NewObject();
+                entryNode["kind"] = JsonNode.FromString("resolution");
+                entryNode["def"] = JsonNode.NewObject();
+                workingDoc["entries"][resId] = entryNode;
+                workingDoc = ApplyResolutionCurvePreset(workingDoc, resId, "stock_direct_fire");
+                repairedResolutions++;
+            }
+
+            var entryIds = new List<string>(workingDoc["entries"].AsObject().Keys);
+            entryIds.Sort(StringComparer.Ordinal);
+            int coreCount = 0;
+            int plantCount = 0;
+
+            for (int i = 0; i < entryIds.Count; i++)
+            {
+                string id = entryIds[i];
+                var raw = workingDoc["entries"][id];
+                if (!raw.IsObject || !raw["def"].IsObject) continue;
+                string kind = raw.Str("kind", string.Empty);
+                var def = raw["def"];
+
+                if (kind == "resolution")
+                {
+                    if (string.IsNullOrWhiteSpace(def.Str("label", string.Empty)))
+                    {
+                        def["label"] = JsonNode.FromString("Direct-fire resolution");
+                        repairedResolutions++;
+                    }
+                    var analysis = AnalyzeResolution(def);
+                    bool needsNorm = analysis.Warnings.Count > 0 || ResolutionHasErrorTermIssue(def) || ResolutionHasCurveIssue(analysis);
+                    if (needsNorm)
+                    {
+                        workingDoc = NormalizeResolutionCurve(workingDoc, id, out int fixes);
+                        if (fixes > 0) repairedResolutions += fixes;
+                    }
+                }
+                else if (kind == "ammunition")
+                {
+                    if (string.IsNullOrWhiteSpace(def.Str("label", string.Empty)))
+                    {
+                        def["label"] = JsonNode.FromString("Standard ordnance");
+                        repairedAmmunition++;
+                    }
+                    string pen = def.Str("penetration_class", string.Empty).Trim();
+                    if (!KnownPenetrationClasses.Contains(pen))
+                    {
+                        def["penetration_class"] = JsonNode.FromString("he");
+                        pen = "he";
+                        repairedAmmunition++;
+                    }
+                    int rawDmg = def.Int("damage", 0);
+                    if (rawDmg <= 0)
+                    {
+                        def["damage"] = JsonNode.FromLong(pen == "beam" ? 25L : 20L);
+                        repairedAmmunition++;
+                    }
+                    else if (string.Equals(pen, "beam", StringComparison.Ordinal) && ((rawDmg * BeamArmorPermille) / 1000) <= 0)
+                    {
+                        def["damage"] = JsonNode.FromLong(25L);
+                        repairedAmmunition++;
+                    }
+                    int rawLoad = def.Int("count_per_load", 0);
+                    if (rawLoad <= 0)
+                    {
+                        def["count_per_load"] = JsonNode.FromLong(pen == "beam" ? 100L : 24L);
+                        repairedAmmunition++;
+                    }
+                }
+                else if (kind == "core")
+                {
+                    coreCount++;
+                    string cls = def.Str("class", string.Empty).Trim();
+                    if (cls != "I" && cls != "II" && cls != "III")
+                    {
+                        def["class"] = JsonNode.FromString("I");
+                        cls = "I";
+                        repairedCores++;
+                    }
+                    var govNode = def["governed"];
+                    if (govNode == null || govNode.Kind != JsonKind.Bool)
+                    {
+                        def["governed"] = JsonNode.FromBool(true);
+                        repairedCores++;
+                    }
+                    if (string.IsNullOrWhiteSpace(def.Str("label", string.Empty)))
+                    {
+                        string lbl = cls == "III" ? "command core" : (cls == "II" ? "line core" : "doctrine core");
+                        def["label"] = JsonNode.FromString(lbl);
+                        repairedCores++;
+                    }
+                }
+                else if (kind == "plant")
+                {
+                    plantCount++;
+                    if (string.IsNullOrWhiteSpace(def.Str("label", string.Empty)))
+                    {
+                        def["label"] = JsonNode.FromString("power plant");
+                        repairedPlants++;
+                    }
+                    var pl = AnalyzePowerPlant(def);
+                    if (pl.Warnings.Count > 0)
+                    {
+                        workingDoc = NormalizePowerPlant(workingDoc, id, out int fixes);
+                        if (fixes > 0) repairedPlants += fixes;
+                    }
+                }
+            }
+
+            if (coreCount > 0)
+            {
+                var midCore = AnalyzePackReadiness(workingDoc);
+                for (int i = 0; i < midCore.MissingCoreClasses.Count; i++)
+                {
+                    string missingCls = midCore.MissingCoreClasses[i];
+                    string stem = missingCls == "III" ? "tacsim.core.command" : (missingCls == "II" ? "tacsim.core.line" : "tacsim.core.doctrine");
+                    string preset = missingCls == "III" ? "command" : (missingCls == "II" ? "line" : "doctrine");
+                    string newId = AllocateUniqueEntryId(stem);
+                    var entryNode = JsonNode.NewObject();
+                    entryNode["kind"] = JsonNode.FromString("core");
+                    entryNode["def"] = JsonNode.NewObject();
+                    workingDoc["entries"][newId] = entryNode;
+                    workingDoc = ApplyComputeCorePreset(workingDoc, newId, preset);
+                    synthesizedCores++;
+                }
+                var postClassCore = AnalyzePackReadiness(workingDoc);
+                if (!postClassCore.HasGovernedCore)
+                {
+                    string newId = AllocateUniqueEntryId("tacsim.core.doctrine");
+                    var entryNode = JsonNode.NewObject();
+                    entryNode["kind"] = JsonNode.FromString("core");
+                    entryNode["def"] = JsonNode.NewObject();
+                    workingDoc["entries"][newId] = entryNode;
+                    workingDoc = ApplyComputeCorePreset(workingDoc, newId, "doctrine");
+                    synthesizedCores++;
+                }
+                if (!postClassCore.HasUngovernedCore)
+                {
+                    string newId = AllocateUniqueEntryId("tacsim.core.command_ungoverned");
+                    var entryNode = JsonNode.NewObject();
+                    entryNode["kind"] = JsonNode.FromString("core");
+                    entryNode["def"] = JsonNode.NewObject();
+                    workingDoc["entries"][newId] = entryNode;
+                    workingDoc = ApplyComputeCorePreset(workingDoc, newId, "command_ungoverned");
+                    synthesizedCores++;
+                }
+            }
+
+            if (plantCount > 0)
+            {
+                var midPlant = AnalyzePackReadiness(workingDoc);
+                for (int i = 0; i < midPlant.MissingPlantTiers.Count; i++)
+                {
+                    string tier = midPlant.MissingPlantTiers[i];
+                    string presetId = tier == "Light / Drone" ? "light_mk1"
+                        : tier == "Armored Vehicle" ? "vehicle_mk1"
+                        : tier == "Biped / Walker" ? "walker_mk1"
+                        : tier == "Station / Aux" ? "station_mk1"
+                        : tier == "Orbital Hauler" ? "hauler_mk1"
+                        : "capital_mk1";
+                    string newId = AllocateUniqueEntryId("tacsim.plant." + presetId);
+                    var entryNode = JsonNode.NewObject();
+                    entryNode["kind"] = JsonNode.FromString("plant");
+                    entryNode["def"] = JsonNode.NewObject();
+                    workingDoc["entries"][newId] = entryNode;
+                    workingDoc = ApplyPowerPlantPreset(workingDoc, newId, presetId);
+                    synthesizedPlants++;
+                }
+            }
+
+            var after = AnalyzePackReadiness(workingDoc);
+            int totalActions = repairedResolutions + repairedAmmunition + repairedCores + synthesizedCores + repairedPlants + synthesizedPlants;
+            return new StudioBallisticsPowerPackHealResult
+            {
+                Doc = workingDoc,
+                Changed = totalActions > 0,
+                RepairedResolutions = repairedResolutions,
+                RepairedAmmunition = repairedAmmunition,
+                RepairedCores = repairedCores,
+                SynthesizedCores = synthesizedCores,
+                RepairedPlants = repairedPlants,
+                SynthesizedPlants = synthesizedPlants,
+                TotalActions = totalActions,
+                BeforeReadiness = before,
+                AfterReadiness = after,
+            };
         }
     }
 }
