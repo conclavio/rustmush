@@ -27120,3 +27120,360 @@ export function buildCoreDrillAndMastEnergyPlanner(
     checkGroundChartCommand: "+chart/ground",
   };
 }
+
+// ── Wave QC: Space Interdiction Encounter & Kirkwood Route Threat Advisor + Shipyard Light vs Heavy Hull Commission & Lead-Time Scheduler ──
+
+const WAVE_QC_REFERENCE_VALUE_MINOR: Record<string, number> = {
+  strategic_ore: 60_000,
+  metal_ore: 9_000,
+  ice_ore: 4_000,
+  carbon_ore: 4_500,
+  metals: 24_000,
+  volatiles: 16_000,
+  carbon_feedstock: 36_000,
+  structural_alloys: 40_000,
+  industrial_parts: 40_000,
+  instrument_boards: 90_000,
+  propellant: 6_000,
+  provisions: 1_000,
+};
+
+const WAVE_QC_DIRECT_ROUTE_SECS = 952_534; // ceres_stickney_direct: 11.0d IC
+const WAVE_QC_KIRKWOOD_LEG1_SECS = 61_776; // hazard=4, interdiction=3
+const WAVE_QC_KIRKWOOD_LEG2_SECS = 942_997;
+const WAVE_QC_KIRKWOOD_TOTAL_SECS = WAVE_QC_KIRKWOOD_LEG1_SECS + WAVE_QC_KIRKWOOD_LEG2_SECS; // 1,004,773s (11.6d IC)
+const WAVE_QC_KIRKWOOD_HAZARD = 4;
+const WAVE_QC_KIRKWOOD_INTERDICTION = 3;
+const WAVE_QC_KIRKWOOD_DUTY_PERMILLE = 20; // 2.0% transit duty
+const WAVE_QC_KIRKWOOD_DUTY_FLOOR_MINOR = 5_000; // 50cr floor
+const WAVE_QC_KIRKWOOD_COOP_SHARE_PERMILLE = 300; // 30% co-op share
+
+export interface SpaceEncounterActorRow {
+  id: "raider" | "corvette" | "interdictor";
+  hullName: string;
+  commander: string;
+  organization: string;
+  spawnRangeKm: number;
+  closingSpeedKps: number;
+  spinalMuzzleKps: number;
+  spinalDamage: number;
+  torpedoSalvo: number;
+  torpedoDamage: number;
+  laserMaxDamage: number;
+  rotaryPdCount: number;
+  decoys: number;
+  tacticalNote: string;
+}
+
+export interface SpaceInterdictionThreatPlan {
+  localPortId: string;
+  directTransitSeconds: number;
+  viaKirkwoodTransitSeconds: number;
+  directTimeSavedHoursTenths: number; // e.g. 145 = 14.5h
+  kirkwoodHazard: number;
+  kirkwoodInterdiction: number;
+  kirkwoodDutyPermille: number;
+  kirkwoodDutyFloorMinor: number;
+  kirkwoodCoopSharePermille: number;
+  stowedCargoValueMinor: number;
+  estimatedKirkwoodDutyMinor: number;
+  haulerLaserCount: number;
+  haulerRotaryPdCount: number;
+  haulerDefenseRule: string;
+  encounterCast: SpaceEncounterActorRow[];
+  status: "kirkwood_exposure" | "direct_recommended" | "corridor_advisory";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkShipCommand: string;
+  planDirectCommand: string;
+}
+
+export function buildSpaceInterdictionThreatAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): SpaceInterdictionThreatPlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const cargoLines = trade?.stowage?.cargoLines ?? [];
+  const priceLookup = new Map<string, number>();
+  for (const l of [...(trade?.bids ?? []), ...(trade?.asks ?? [])]) {
+    if (l.unitPriceMinor <= 0 || l.quantity <= 0) continue;
+    const slug = l.goodId.replace(/^tacsim:/i, "").trim().toLowerCase();
+    if (!priceLookup.has(slug)) priceLookup.set(slug, l.unitPriceMinor);
+  }
+
+  let stowedCargoValueMinor = 0;
+  for (const line of cargoLines) {
+    if (line.qty <= 0) continue;
+    const slug = line.good.replace(/^tacsim:/i, "").trim().toLowerCase();
+    const unitVal = priceLookup.get(slug) ?? WAVE_QC_REFERENCE_VALUE_MINOR[slug] ?? 20_000;
+    stowedCargoValueMinor += unitVal * line.qty;
+  }
+
+  const rawDuty = Math.round((stowedCargoValueMinor * WAVE_QC_KIRKWOOD_DUTY_PERMILLE) / 1_000);
+  const estimatedKirkwoodDutyMinor =
+    stowedCargoValueMinor > 0 ? Math.max(WAVE_QC_KIRKWOOD_DUTY_FLOOR_MINOR, rawDuty) : WAVE_QC_KIRKWOOD_DUTY_FLOOR_MINOR;
+  const directTimeSavedHoursTenths = Math.round(
+    ((WAVE_QC_KIRKWOOD_TOTAL_SECS - WAVE_QC_DIRECT_ROUTE_SECS) * 10) / 3_600,
+  );
+
+  const encounterCast: SpaceEncounterActorRow[] = [
+    {
+      id: "raider",
+      hullName: "Belt Raider",
+      commander: "Kaelen Vane",
+      organization: "Kirkwood Corsairs",
+      spawnRangeKm: 120,
+      closingSpeedKps: 20,
+      spinalMuzzleKps: 12,
+      spinalDamage: 145,
+      torpedoSalvo: 2,
+      torpedoDamage: 180,
+      laserMaxDamage: 30,
+      rotaryPdCount: 2,
+      decoys: 6,
+      tacticalNote: "12 km/s spinal (145 dmg, dodge by lateral burn) + twin 180-dmg torps; warship screen.",
+    },
+    {
+      id: "corvette",
+      hullName: "Republic Customs Corvette",
+      commander: "Customs Picket Commander",
+      organization: "Republic Customs",
+      spawnRangeKm: 6,
+      closingSpeedKps: 14,
+      spinalMuzzleKps: 20,
+      spinalDamage: 145,
+      torpedoSalvo: 2,
+      torpedoDamage: 180,
+      laserMaxDamage: 45,
+      rotaryPdCount: 2,
+      decoys: 6,
+      tacticalNote: "20 km/s spinal (145 dmg) + 45-dmg short-reach heavy laser + twin tubes; 6 km spawn.",
+    },
+    {
+      id: "interdictor",
+      hullName: "Interdictor Picket",
+      commander: "Interdictor Picket Commander",
+      organization: "Interdictor Patrol",
+      spawnRangeKm: 18,
+      closingSpeedKps: 20,
+      spinalMuzzleKps: 20,
+      spinalDamage: 145,
+      torpedoSalvo: 2,
+      torpedoDamage: 180,
+      laserMaxDamage: 30,
+      rotaryPdCount: 2,
+      decoys: 6,
+      tacticalNote: "Close 18 km intercept at 20 km/s with warship defense screen (1 defense laser + 2 rotaries).",
+    },
+  ];
+
+  const haulerDefenseRule =
+    "Dray starts with both dual-mode lasers in offense: 2 rotary PD alone leak 1 torpedo in 2 (180 dmg). Switch at least 1 laser to defense (45 km / 4s cycle) to stop a twin salvo.";
+  const planDirectCommand = localPortId === "stickney" ? "+ship/plan ceres" : "+ship/plan stickney";
+
+  let status: SpaceInterdictionThreatPlan["status"] = "corridor_advisory";
+  let statusLabel = `Direct Saves ${(directTimeSavedHoursTenths / 10).toFixed(1)}h · 0 Hazard`;
+  let advisoryNote = `Ceres<->Stickney Direct (11.0d, hazard 0) beats Via-Kirkwood (11.6d, hazard 4 / interdiction 3, 2% / 50cr floor duty = ${formatMinorCreditsCompact(estimatedKirkwoodDutyMinor)}). ${haulerDefenseRule}`;
+
+  if (localPortId === "kirkwood" || stowedCargoValueMinor >= 1_000_000) {
+    status = "kirkwood_exposure";
+    statusLabel = `High Exposure · Duty ${formatMinorCreditsCompact(estimatedKirkwoodDutyMinor)}`;
+    advisoryNote = `Cargo at risk: ${formatMinorCreditsCompact(stowedCargoValueMinor)} (Kirkwood 2% duty = ${formatMinorCreditsCompact(estimatedKirkwoodDutyMinor)}). Belt Raider Kaelen Vane (120 km, 12 km/s spinal 145 dmg, twin 180-dmg torps) & Interdictor (18 km) patrol Kirkwood approach — fly Direct to save ${(directTimeSavedHoursTenths / 10).toFixed(1)}h and avoid interdiction. ${haulerDefenseRule}`;
+  } else if (localPortId === "ceres" || localPortId === "stickney") {
+    status = "direct_recommended";
+    statusLabel = `Direct Saves ${(directTimeSavedHoursTenths / 10).toFixed(1)}h · Skip Kirkwood`;
+    advisoryNote = `From ${localPortId === "ceres" ? "Ceres" : "Stickney"}, Direct corridor (11.0d) saves ${(directTimeSavedHoursTenths / 10).toFixed(1)}h, avoids Kirkwood hazard 4 / interdiction 3, and saves ${formatMinorCreditsCompact(estimatedKirkwoodDutyMinor)} transit duty. ${haulerDefenseRule}`;
+  }
+
+  return {
+    localPortId,
+    directTransitSeconds: WAVE_QC_DIRECT_ROUTE_SECS,
+    viaKirkwoodTransitSeconds: WAVE_QC_KIRKWOOD_TOTAL_SECS,
+    directTimeSavedHoursTenths,
+    kirkwoodHazard: WAVE_QC_KIRKWOOD_HAZARD,
+    kirkwoodInterdiction: WAVE_QC_KIRKWOOD_INTERDICTION,
+    kirkwoodDutyPermille: WAVE_QC_KIRKWOOD_DUTY_PERMILLE,
+    kirkwoodDutyFloorMinor: WAVE_QC_KIRKWOOD_DUTY_FLOOR_MINOR,
+    kirkwoodCoopSharePermille: WAVE_QC_KIRKWOOD_COOP_SHARE_PERMILLE,
+    stowedCargoValueMinor,
+    estimatedKirkwoodDutyMinor,
+    haulerLaserCount: 2,
+    haulerRotaryPdCount: 2,
+    haulerDefenseRule,
+    encounterCast,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkChartCommand: "+chart",
+    checkShipCommand: "+ship",
+    planDirectCommand,
+  };
+}
+
+interface ShipyardHullSpecDef {
+  hullId: string;
+  label: string;
+  yardTier: "light" | "heavy";
+  alloysQty: number;
+  partsQty: number;
+  workUnits: number;
+}
+
+/** Verbatim buildable hull matrix from `crates/tacsim/content/industry/hulls-v2.json`. */
+const WAVE_QC_SHIPYARD_HULLS: readonly ShipyardHullSpecDef[] = [
+  { hullId: "tv_escort", label: "Escort TV", yardTier: "light", alloysQty: 3, partsQty: 1, workUnits: 48 },
+  { hullId: "tv_prospector", label: "Prospector TV", yardTier: "light", alloysQty: 5, partsQty: 2, workUnits: 48 },
+  { hullId: "tv_tender", label: "Tender TV", yardTier: "light", alloysQty: 6, partsQty: 2, workUnits: 48 },
+  { hullId: "tv_wrecker", label: "Wrecker TV", yardTier: "light", alloysQty: 9, partsQty: 3, workUnits: 48 },
+  { hullId: "dray", label: "Dray Hauler", yardTier: "light", alloysQty: 163, partsQty: 55, workUnits: 288 },
+  { hullId: "dray_p", label: "Dray-P Prospector", yardTier: "light", alloysQty: 163, partsQty: 55, workUnits: 288 },
+  { hullId: "scout_mk1", label: "Mk1 Scout Car", yardTier: "heavy", alloysQty: 12, partsQty: 4, workUnits: 48 },
+  { hullId: "line_tank", label: "Line Tank (+ECM/ECCM/Thermal)", yardTier: "heavy", alloysQty: 20, partsQty: 7, workUnits: 48 },
+  { hullId: "line_tank_laser", label: "Line Tank (Laser)", yardTier: "heavy", alloysQty: 19, partsQty: 7, workUnits: 48 },
+  { hullId: "heavy_mk1", label: "Mk1 Heavy Tank", yardTier: "heavy", alloysQty: 34, partsQty: 12, workUnits: 72 },
+  { hullId: "biped_mk1", label: "Mk1 Biped Walker", yardTier: "heavy", alloysQty: 34, partsQty: 15, workUnits: 72 },
+  { hullId: "biped_mk2", label: "Mk2 Biped Walker", yardTier: "heavy", alloysQty: 37, partsQty: 16, workUnits: 72 },
+  { hullId: "tycho_crawler", label: "Tycho Crawler", yardTier: "heavy", alloysQty: 100, partsQty: 34, workUnits: 168 },
+  { hullId: "tycho_lifter", label: "Tycho Lifter", yardTier: "heavy", alloysQty: 441, partsQty: 147, workUnits: 720 },
+];
+
+export interface ShipyardHullCommissionRow {
+  hullId: string;
+  label: string;
+  yardTier: "light" | "heavy";
+  alloysQty: number;
+  partsQty: number;
+  workUnits: number;
+  leadTimeDaysTenths: number; // e.g. 20 = 2.0d, 120 = 12.0d, 300 = 30.0d
+  bomCostMinor: number;
+  localYardEligible: boolean;
+  affordable: boolean;
+  holdCanSupply: boolean;
+  quoteCommand: string;
+}
+
+export interface ShipyardHullCommissionPlan {
+  localPortId: string;
+  localYardCapability: "heavy" | "light" | "none";
+  localYardSlots: number;
+  alloysAskMinor: number;
+  partsAskMinor: number;
+  cashMinor: number;
+  holdAlloysTonnes: number;
+  holdPartsTonnes: number;
+  lightHullCount: number;
+  heavyHullCount: number;
+  eligibleHereCount: number;
+  affordableCount: number;
+  rows: ShipyardHullCommissionRow[];
+  recommendedHullId: string;
+  status: "heavy_yard_ready" | "light_yard_only" | "no_local_yard";
+  statusLabel: string;
+  advisoryNote: string;
+  quoteBestHullCommand: string;
+  checkAlloysDepthCommand: string;
+  planHeavyYardCommand: string;
+}
+
+export function buildShipyardHullCommissionScheduler(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): ShipyardHullCommissionPlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const cashMinor = Math.max(0, Math.round(trade?.creditsMinor ?? 0));
+  const localYardCapability: ShipyardHullCommissionPlan["localYardCapability"] =
+    localPortId === "stickney" ? "heavy" : localPortId === "ceres" ? "light" : "none";
+  const localYardSlots = localYardCapability === "none" ? 0 : 2;
+
+  const resolveAsk = (slug: string, fallback: number): number => {
+    let best: number | null = null;
+    for (const l of trade?.asks ?? []) {
+      if (l.unitPriceMinor <= 0 || l.quantity <= 0) continue;
+      if (l.goodId.replace(/^tacsim:/i, "").trim().toLowerCase() === slug) {
+        if (best === null || l.unitPriceMinor < best) best = l.unitPriceMinor;
+      }
+    }
+    return best ?? fallback;
+  };
+
+  const alloysAskMinor = resolveAsk("structural_alloys", 40_000);
+  const partsAskMinor = resolveAsk("industrial_parts", 40_000);
+
+  let holdAlloysTonnes = 0;
+  let holdPartsTonnes = 0;
+  for (const line of trade?.stowage?.cargoLines ?? []) {
+    if (line.qty <= 0) continue;
+    const slug = line.good.replace(/^tacsim:/i, "").trim().toLowerCase();
+    if (slug === "structural_alloys") holdAlloysTonnes += line.qty;
+    if (slug === "industrial_parts") holdPartsTonnes += line.qty;
+  }
+
+  const rows: ShipyardHullCommissionRow[] = WAVE_QC_SHIPYARD_HULLS.map((h) => {
+    const bomCostMinor = h.alloysQty * alloysAskMinor + h.partsQty * partsAskMinor;
+    const localYardEligible =
+      localYardCapability === "heavy" || (localYardCapability === "light" && h.yardTier === "light");
+    return {
+      hullId: h.hullId,
+      label: h.label,
+      yardTier: h.yardTier,
+      alloysQty: h.alloysQty,
+      partsQty: h.partsQty,
+      workUnits: h.workUnits,
+      leadTimeDaysTenths: Math.round((h.workUnits * 10) / 24),
+      bomCostMinor,
+      localYardEligible,
+      affordable: cashMinor >= bomCostMinor,
+      holdCanSupply: holdAlloysTonnes >= h.alloysQty && holdPartsTonnes >= h.partsQty,
+      quoteCommand: `+yard/quote ${h.hullId}`,
+    };
+  });
+
+  const lightHullCount = rows.filter((r) => r.yardTier === "light").length;
+  const heavyHullCount = rows.filter((r) => r.yardTier === "heavy").length;
+  const eligibleHereCount = rows.filter((r) => r.localYardEligible).length;
+  const affordableCount = rows.filter((r) => r.affordable).length;
+
+  const bestEligibleAffordable =
+    [...rows].reverse().find((r) => r.localYardEligible && r.affordable) ??
+    rows.find((r) => r.localYardEligible) ??
+    rows[1]!;
+  const recommendedHullId = bestEligibleAffordable.hullId;
+  const drayRow = rows.find((r) => r.hullId === "dray")!;
+  const lifterRow = rows.find((r) => r.hullId === "tycho_lifter")!;
+
+  let status: ShipyardHullCommissionPlan["status"] = "no_local_yard";
+  let statusLabel = "No Public Yard · Sail Ceres/Stickney";
+  let advisoryNote = `No public shipyard at this port. Ceres builds 6 Light hulls (TVs 2d, Dray 12d / ${formatMinorCreditsCompact(drayRow.bomCostMinor)} BOM); Stickney Heavy Yard unlocks all ${rows.length} classes including armor, walkers (3d), Crawler (7d) & Lifter (30d / ${formatMinorCreditsCompact(lifterRow.bomCostMinor)} BOM).`;
+
+  if (localYardCapability === "heavy") {
+    status = "heavy_yard_ready";
+    statusLabel = `Heavy Yard (2 Slots) · ${affordableCount}/${rows.length} Affordable`;
+    advisoryNote = `Stickney Heavy Yard (2 public slots) builds all ${rows.length} hulls: TVs/Scout/Line Tanks 2d, Heavy/Bipeds 3d, Crawler 7d, Dray 12d (${formatMinorCreditsCompact(drayRow.bomCostMinor)}), Lifter 30d (${formatMinorCreditsCompact(lifterRow.bomCostMinor)}). Hold: ${holdAlloysTonnes}t alloys, ${holdPartsTonnes}t parts.`;
+  } else if (localYardCapability === "light") {
+    status = "light_yard_only";
+    statusLabel = `Light Yard (2 Slots) · ${eligibleHereCount} Eligible Here`;
+    advisoryNote = `Ceres Freeport Works (2 slots) lays up ${lightHullCount} Light hulls (TVs 48 WU / 2d; Dray/Dray-P 288 WU / 12d at ${formatMinorCreditsCompact(drayRow.bomCostMinor)} BOM). ${heavyHullCount} combat/heavy hulls require Stickney Heavy Yard. Hold: ${holdAlloysTonnes}t alloys, ${holdPartsTonnes}t parts.`;
+  }
+
+  return {
+    localPortId,
+    localYardCapability,
+    localYardSlots,
+    alloysAskMinor,
+    partsAskMinor,
+    cashMinor,
+    holdAlloysTonnes,
+    holdPartsTonnes,
+    lightHullCount,
+    heavyHullCount,
+    eligibleHereCount,
+    affordableCount,
+    rows,
+    recommendedHullId,
+    status,
+    statusLabel,
+    advisoryNote,
+    quoteBestHullCommand: `+yard/quote ${recommendedHullId}`,
+    checkAlloysDepthCommand: "+market/depth tacsim:structural_alloys",
+    planHeavyYardCommand: localPortId === "stickney" ? "+ship/plan ceres" : "+ship/plan stickney",
+  };
+}

@@ -22860,6 +22860,312 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave QC: Space Interdiction Encounter & Kirkwood Route Threat Advisor + Shipyard Light vs Heavy Hull Commission & Lead-Time Scheduler ──
+
+        private static readonly Dictionary<string, long> WaveQCReferenceValueMinor = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["strategic_ore"] = 60000L,
+            ["metal_ore"] = 9000L,
+            ["ice_ore"] = 4000L,
+            ["carbon_ore"] = 4500L,
+            ["metals"] = 24000L,
+            ["volatiles"] = 16000L,
+            ["carbon_feedstock"] = 36000L,
+            ["structural_alloys"] = 40000L,
+            ["industrial_parts"] = 40000L,
+            ["instrument_boards"] = 90000L,
+            ["propellant"] = 6000L,
+            ["provisions"] = 1000L
+        };
+
+        private const int WaveQCDirectRouteSecs = 952534;
+        private const int WaveQCKirkwoodTotalSecs = 61776 + 942997;
+        private const int WaveQCKirkwoodHazard = 4;
+        private const int WaveQCKirkwoodInterdiction = 3;
+        private const int WaveQCKirkwoodDutyPermille = 20;
+        private const long WaveQCKirkwoodDutyFloorMinor = 5000L;
+        private const int WaveQCKirkwoodCoopSharePermille = 300;
+
+        public static SpaceInterdictionThreatPlan BuildSpaceInterdictionThreatAdvisor(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            var priceLookup = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var l = trade.Listings[i];
+                    if (l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                    string s = NormalizeGoodSlug(l.GoodCode);
+                    if (!string.IsNullOrEmpty(s) && !priceLookup.ContainsKey(s)) priceLookup[s] = l.UnitPriceMinor;
+                }
+            }
+
+            long stowedVal = 0L;
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var lot = trade.CargoLots[i];
+                    if (lot == null || lot.Quantity <= 0) continue;
+                    string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(lot.GoodId) ? lot.GoodId : lot.Label);
+                    long unitVal = 20000L;
+                    if (!priceLookup.TryGetValue(slug, out unitVal))
+                    {
+                        if (!WaveQCReferenceValueMinor.TryGetValue(slug, out unitVal)) unitVal = 20000L;
+                    }
+                    stowedVal += unitVal * lot.Quantity;
+                }
+            }
+
+            long rawDuty = (long)Math.Round(stowedVal * WaveQCKirkwoodDutyPermille / 1000.0);
+            long estDuty = stowedVal > 0L ? Math.Max(WaveQCKirkwoodDutyFloorMinor, rawDuty) : WaveQCKirkwoodDutyFloorMinor;
+            int savedTenths = (int)Math.Round((WaveQCKirkwoodTotalSecs - WaveQCDirectRouteSecs) * 10.0 / 3600.0);
+            string savedStr = (savedTenths / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
+
+            const string haulerRule = "Dray starts with both dual-mode lasers in offense: 2 rotary PD alone leak 1 torpedo in 2 (180 dmg). Switch at least 1 laser to defense (45 km / 4s cycle) to stop a twin salvo.";
+            string planCmd = localPortId == "stickney" ? "+ship/plan ceres" : "+ship/plan stickney";
+
+            var plan = new SpaceInterdictionThreatPlan
+            {
+                LocalPortId = localPortId,
+                DirectTransitSeconds = WaveQCDirectRouteSecs,
+                ViaKirkwoodTransitSeconds = WaveQCKirkwoodTotalSecs,
+                DirectTimeSavedHoursTenths = savedTenths,
+                KirkwoodHazard = WaveQCKirkwoodHazard,
+                KirkwoodInterdiction = WaveQCKirkwoodInterdiction,
+                KirkwoodDutyPermille = WaveQCKirkwoodDutyPermille,
+                KirkwoodDutyFloorMinor = WaveQCKirkwoodDutyFloorMinor,
+                KirkwoodCoopSharePermille = WaveQCKirkwoodCoopSharePermille,
+                StowedCargoValueMinor = stowedVal,
+                EstimatedKirkwoodDutyMinor = estDuty,
+                HaulerLaserCount = 2,
+                HaulerRotaryPdCount = 2,
+                HaulerDefenseRule = haulerRule,
+                CheckChartCommand = "+chart",
+                CheckShipCommand = "+ship",
+                PlanDirectCommand = planCmd
+            };
+
+            plan.EncounterCast.Add(new SpaceEncounterActorRow
+            {
+                Id = "raider",
+                HullName = "Belt Raider",
+                Commander = "Kaelen Vane",
+                Organization = "Kirkwood Corsairs",
+                SpawnRangeKm = 120,
+                ClosingSpeedKps = 20,
+                SpinalMuzzleKps = 12,
+                SpinalDamage = 145,
+                TorpedoSalvo = 2,
+                TorpedoDamage = 180,
+                LaserMaxDamage = 30,
+                RotaryPdCount = 2,
+                Decoys = 6,
+                TacticalNote = "12 km/s spinal (145 dmg, dodge by lateral burn) + twin 180-dmg torps; warship screen."
+            });
+            plan.EncounterCast.Add(new SpaceEncounterActorRow
+            {
+                Id = "corvette",
+                HullName = "Republic Customs Corvette",
+                Commander = "Customs Picket Commander",
+                Organization = "Republic Customs",
+                SpawnRangeKm = 6,
+                ClosingSpeedKps = 14,
+                SpinalMuzzleKps = 20,
+                SpinalDamage = 145,
+                TorpedoSalvo = 2,
+                TorpedoDamage = 180,
+                LaserMaxDamage = 45,
+                RotaryPdCount = 2,
+                Decoys = 6,
+                TacticalNote = "20 km/s spinal (145 dmg) + 45-dmg short-reach heavy laser + twin tubes; 6 km spawn."
+            });
+            plan.EncounterCast.Add(new SpaceEncounterActorRow
+            {
+                Id = "interdictor",
+                HullName = "Interdictor Picket",
+                Commander = "Interdictor Picket Commander",
+                Organization = "Interdictor Patrol",
+                SpawnRangeKm = 18,
+                ClosingSpeedKps = 20,
+                SpinalMuzzleKps = 20,
+                SpinalDamage = 145,
+                TorpedoSalvo = 2,
+                TorpedoDamage = 180,
+                LaserMaxDamage = 30,
+                RotaryPdCount = 2,
+                Decoys = 6,
+                TacticalNote = "Close 18 km intercept at 20 km/s with warship defense screen (1 defense laser + 2 rotaries)."
+            });
+
+            if (localPortId == "kirkwood" || stowedVal >= 1000000L)
+            {
+                plan.Status = "kirkwood_exposure";
+                plan.StatusLabel = $"High Exposure · Duty {FormatMinorCreditsCompact(estDuty)}";
+                plan.AdvisoryNote = $"Cargo at risk: {FormatMinorCreditsCompact(stowedVal)} (Kirkwood 2% duty = {FormatMinorCreditsCompact(estDuty)}). Belt Raider Kaelen Vane (120 km, 12 km/s spinal 145 dmg, twin 180-dmg torps) & Interdictor (18 km) patrol Kirkwood approach — fly Direct to save {savedStr}h and avoid interdiction. {haulerRule}";
+            }
+            else if (localPortId == "ceres" || localPortId == "stickney")
+            {
+                plan.Status = "direct_recommended";
+                plan.StatusLabel = $"Direct Saves {savedStr}h · Skip Kirkwood";
+                plan.AdvisoryNote = $"From {(localPortId == "ceres" ? "Ceres" : "Stickney")}, Direct corridor (11.0d) saves {savedStr}h, avoids Kirkwood hazard 4 / interdiction 3, and saves {FormatMinorCreditsCompact(estDuty)} transit duty. {haulerRule}";
+            }
+            else
+            {
+                plan.Status = "corridor_advisory";
+                plan.StatusLabel = $"Direct Saves {savedStr}h · 0 Hazard";
+                plan.AdvisoryNote = $"Ceres<->Stickney Direct (11.0d, hazard 0) beats Via-Kirkwood (11.6d, hazard 4 / interdiction 3, 2% / 50cr floor duty = {FormatMinorCreditsCompact(estDuty)}). {haulerRule}";
+            }
+
+            return plan;
+        }
+
+        private static readonly (string HullId, string Label, string YardTier, int AlloysQty, int PartsQty, int WorkUnits)[] WaveQCShipyardHulls =
+        {
+            ("tv_escort", "Escort TV", "light", 3, 1, 48),
+            ("tv_prospector", "Prospector TV", "light", 5, 2, 48),
+            ("tv_tender", "Tender TV", "light", 6, 2, 48),
+            ("tv_wrecker", "Wrecker TV", "light", 9, 3, 48),
+            ("dray", "Dray Hauler", "light", 163, 55, 288),
+            ("dray_p", "Dray-P Prospector", "light", 163, 55, 288),
+            ("scout_mk1", "Mk1 Scout Car", "heavy", 12, 4, 48),
+            ("line_tank", "Line Tank (+ECM/ECCM/Thermal)", "heavy", 20, 7, 48),
+            ("line_tank_laser", "Line Tank (Laser)", "heavy", 19, 7, 48),
+            ("heavy_mk1", "Mk1 Heavy Tank", "heavy", 34, 12, 72),
+            ("biped_mk1", "Mk1 Biped Walker", "heavy", 34, 15, 72),
+            ("biped_mk2", "Mk2 Biped Walker", "heavy", 37, 16, 72),
+            ("tycho_crawler", "Tycho Crawler", "heavy", 100, 34, 168),
+            ("tycho_lifter", "Tycho Lifter", "heavy", 441, 147, 720)
+        };
+
+        public static ShipyardHullCommissionPlan BuildShipyardHullCommissionScheduler(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            long cashMinor = trade != null && trade.CreditsMinor > 0L ? trade.CreditsMinor : 0L;
+            string yardCap = localPortId == "stickney" ? "heavy" : (localPortId == "ceres" ? "light" : "none");
+            int yardSlots = yardCap == "none" ? 0 : 2;
+
+            long ResolveAsk(string slug, long fallback)
+            {
+                long? best = null;
+                if (trade?.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                        if (NormalizeGoodSlug(l.GoodCode) == slug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
+                    }
+                }
+                return best ?? fallback;
+            }
+
+            long alloysAsk = ResolveAsk("structural_alloys", 40000L);
+            long partsAsk = ResolveAsk("industrial_parts", 40000L);
+
+            int holdAlloys = 0;
+            int holdParts = 0;
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var lot = trade.CargoLots[i];
+                    if (lot == null || lot.Quantity <= 0) continue;
+                    string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(lot.GoodId) ? lot.GoodId : lot.Label);
+                    if (slug == "structural_alloys") holdAlloys += lot.Quantity;
+                    if (slug == "industrial_parts") holdParts += lot.Quantity;
+                }
+            }
+
+            var plan = new ShipyardHullCommissionPlan
+            {
+                LocalPortId = localPortId,
+                LocalYardCapability = yardCap,
+                LocalYardSlots = yardSlots,
+                AlloysAskMinor = alloysAsk,
+                PartsAskMinor = partsAsk,
+                CashMinor = cashMinor,
+                HoldAlloysTonnes = holdAlloys,
+                HoldPartsTonnes = holdParts,
+                CheckAlloysDepthCommand = "+market/depth tacsim:structural_alloys",
+                PlanHeavyYardCommand = localPortId == "stickney" ? "+ship/plan ceres" : "+ship/plan stickney"
+            };
+
+            int lightCnt = 0;
+            int heavyCnt = 0;
+            int eligibleCnt = 0;
+            int affordableCnt = 0;
+            ShipyardHullCommissionRow bestEligibleAffordable = null;
+            ShipyardHullCommissionRow firstEligible = null;
+            ShipyardHullCommissionRow drayRow = null;
+            ShipyardHullCommissionRow lifterRow = null;
+
+            for (int i = 0; i < WaveQCShipyardHulls.Length; i++)
+            {
+                var h = WaveQCShipyardHulls[i];
+                long bom = h.AlloysQty * alloysAsk + h.PartsQty * partsAsk;
+                bool eligible = yardCap == "heavy" || (yardCap == "light" && h.YardTier == "light");
+                bool aff = cashMinor >= bom;
+                var row = new ShipyardHullCommissionRow
+                {
+                    HullId = h.HullId,
+                    Label = h.Label,
+                    YardTier = h.YardTier,
+                    AlloysQty = h.AlloysQty,
+                    PartsQty = h.PartsQty,
+                    WorkUnits = h.WorkUnits,
+                    LeadTimeDaysTenths = (int)Math.Round(h.WorkUnits * 10.0 / 24.0),
+                    BomCostMinor = bom,
+                    LocalYardEligible = eligible,
+                    Affordable = aff,
+                    HoldCanSupply = holdAlloys >= h.AlloysQty && holdParts >= h.PartsQty,
+                    QuoteCommand = $"+yard/quote {h.HullId}"
+                };
+                plan.Rows.Add(row);
+                if (h.YardTier == "light") lightCnt++; else heavyCnt++;
+                if (eligible)
+                {
+                    eligibleCnt++;
+                    if (firstEligible == null) firstEligible = row;
+                    if (aff) bestEligibleAffordable = row;
+                }
+                if (aff) affordableCnt++;
+                if (h.HullId == "dray") drayRow = row;
+                if (h.HullId == "tycho_lifter") lifterRow = row;
+            }
+
+            plan.LightHullCount = lightCnt;
+            plan.HeavyHullCount = heavyCnt;
+            plan.EligibleHereCount = eligibleCnt;
+            plan.AffordableCount = affordableCnt;
+
+            var chosen = bestEligibleAffordable ?? firstEligible ?? plan.Rows[1];
+            plan.RecommendedHullId = chosen.HullId;
+            plan.QuoteBestHullCommand = $"+yard/quote {chosen.HullId}";
+
+            if (yardCap == "heavy")
+            {
+                plan.Status = "heavy_yard_ready";
+                plan.StatusLabel = $"Heavy Yard (2 Slots) · {affordableCnt}/{plan.Rows.Count} Affordable";
+                plan.AdvisoryNote = $"Stickney Heavy Yard (2 public slots) builds all {plan.Rows.Count} hulls: TVs/Scout/Line Tanks 2d, Heavy/Bipeds 3d, Crawler 7d, Dray 12d ({FormatMinorCreditsCompact(drayRow.BomCostMinor)}), Lifter 30d ({FormatMinorCreditsCompact(lifterRow.BomCostMinor)}). Hold: {holdAlloys}t alloys, {holdParts}t parts.";
+            }
+            else if (yardCap == "light")
+            {
+                plan.Status = "light_yard_only";
+                plan.StatusLabel = $"Light Yard (2 Slots) · {eligibleCnt} Eligible Here";
+                plan.AdvisoryNote = $"Ceres Freeport Works (2 slots) lays up {lightCnt} Light hulls (TVs 48 WU / 2d; Dray/Dray-P 288 WU / 12d at {FormatMinorCreditsCompact(drayRow.BomCostMinor)} BOM). {heavyCnt} combat/heavy hulls require Stickney Heavy Yard. Hold: {holdAlloys}t alloys, {holdParts}t parts.";
+            }
+            else
+            {
+                plan.Status = "no_local_yard";
+                plan.StatusLabel = "No Public Yard · Sail Ceres/Stickney";
+                plan.AdvisoryNote = $"No public shipyard at this port. Ceres builds 6 Light hulls (TVs 2d, Dray 12d / {FormatMinorCreditsCompact(drayRow.BomCostMinor)} BOM); Stickney Heavy Yard unlocks all {plan.Rows.Count} classes including armor, walkers (3d), Crawler (7d) & Lifter (30d / {FormatMinorCreditsCompact(lifterRow.BomCostMinor)} BOM).";
+            }
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -26357,5 +26663,89 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckSurveyCommand = "+survey";
         public string CheckGroundChartCommand = "+chart/ground";
+    }
+
+    // Wave QC: Space Interdiction Encounter & Kirkwood Route Threat Advisor + Shipyard Light vs Heavy Hull Commission & Lead-Time Scheduler DTOs
+    public sealed class SpaceEncounterActorRow
+    {
+        public string Id = string.Empty;
+        public string HullName = string.Empty;
+        public string Commander = string.Empty;
+        public string Organization = string.Empty;
+        public int SpawnRangeKm;
+        public int ClosingSpeedKps;
+        public int SpinalMuzzleKps;
+        public int SpinalDamage;
+        public int TorpedoSalvo;
+        public int TorpedoDamage;
+        public int LaserMaxDamage;
+        public int RotaryPdCount;
+        public int Decoys;
+        public string TacticalNote = string.Empty;
+    }
+
+    public sealed class SpaceInterdictionThreatPlan
+    {
+        public string LocalPortId = string.Empty;
+        public int DirectTransitSeconds;
+        public int ViaKirkwoodTransitSeconds;
+        public int DirectTimeSavedHoursTenths;
+        public int KirkwoodHazard;
+        public int KirkwoodInterdiction;
+        public int KirkwoodDutyPermille;
+        public long KirkwoodDutyFloorMinor;
+        public int KirkwoodCoopSharePermille;
+        public long StowedCargoValueMinor;
+        public long EstimatedKirkwoodDutyMinor;
+        public int HaulerLaserCount = 2;
+        public int HaulerRotaryPdCount = 2;
+        public string HaulerDefenseRule = string.Empty;
+        public List<SpaceEncounterActorRow> EncounterCast { get; } = new List<SpaceEncounterActorRow>();
+        public string Status = "corridor_advisory";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckShipCommand = "+ship";
+        public string PlanDirectCommand = "+ship/plan stickney";
+    }
+
+    public sealed class ShipyardHullCommissionRow
+    {
+        public string HullId = string.Empty;
+        public string Label = string.Empty;
+        public string YardTier = "light";
+        public int AlloysQty;
+        public int PartsQty;
+        public int WorkUnits;
+        public int LeadTimeDaysTenths;
+        public long BomCostMinor;
+        public bool LocalYardEligible;
+        public bool Affordable;
+        public bool HoldCanSupply;
+        public string QuoteCommand = string.Empty;
+    }
+
+    public sealed class ShipyardHullCommissionPlan
+    {
+        public string LocalPortId = string.Empty;
+        public string LocalYardCapability = "none";
+        public int LocalYardSlots;
+        public long AlloysAskMinor;
+        public long PartsAskMinor;
+        public long CashMinor;
+        public int HoldAlloysTonnes;
+        public int HoldPartsTonnes;
+        public int LightHullCount;
+        public int HeavyHullCount;
+        public int EligibleHereCount;
+        public int AffordableCount;
+        public List<ShipyardHullCommissionRow> Rows { get; } = new List<ShipyardHullCommissionRow>();
+        public string RecommendedHullId = string.Empty;
+        public string Status = "no_local_yard";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string QuoteBestHullCommand = string.Empty;
+        public string CheckAlloysDepthCommand = "+market/depth tacsim:structural_alloys";
+        public string PlanHeavyYardCommand = "+ship/plan stickney";
     }
 }
