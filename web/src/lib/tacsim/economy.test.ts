@@ -401,6 +401,8 @@ import {
   buildScalableSiteAddressGridRulesAdvisor,
   buildPrivateSaleLawReportRulesAdvisor,
   buildShipVoyageSealEpochRulesAdvisor,
+  buildSixDofDockingGatesRulesAdvisor,
+  buildUnifiedSkySeamRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10087,5 +10089,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(epc.checkShipCommand).toBe("+ship");
     expect(epc.checkChartCommand).toBe("+chart");
     expect(epc.checkMindsCommand).toBe("+minds");
+  });
+
+  it("Wave VC: computes 6-DOF docking collar gate rules and unified sky seam rules", () => {
+    // 1. 60 Hz 6-DOF Docking Mini-Game, 5 Collar Gates & Input-Tape Verification
+    const dck = buildSixDofDockingGatesRulesAdvisor({});
+    expect(dck.status).toBe("six_dof_docking_gates_rules_ready");
+    expect(dck.dockingFps).toBe(60);
+    expect(dck.maxDockingTapeFrames).toBe(3600);
+    expect(dck.maxInitRangeMeters).toBe(500);
+    expect(dck.maxInitRelSpeedMmps).toBe(15000);
+    expect(dck.alignmentGatesCount).toBe(5);
+    expect(dck.collarScrapeFrontArmorDamage).toBe(15);
+    expect(dck.pulsesPerKgPropellantBatch).toBe(12);
+    expect(dck.rules).toHaveLength(3);
+    expect(dck.checkShipCommand).toBe("+ship");
+    expect(dck.checkSalvageCommand).toBe("+salvage");
+    expect(dck.checkBayCommand).toBe("+bay ship");
+
+    // 2. Unified Sky Seam (Circular vs 3D Kepler), Light-Lag Speed & Outer-Body Catalog
+    const sky = buildUnifiedSkySeamRulesAdvisor({});
+    expect(sky.status).toBe("unified_sky_seam_rules_ready");
+    expect(sky.skyModelsCount).toBe(2);
+    expect(sky.lightSpeedMetersPerSec).toBe(299792458);
+    expect(sky.velocityHalfWindowSeconds).toBe(60);
+    expect(sky.outerBodyKindsCount).toBe(3);
+    expect(sky.realMotionRatePermille).toBe(1000);
+    expect(sky.rules).toHaveLength(3);
+    expect(sky.checkChartCommand).toBe("+chart");
+    expect(sky.checkShipCommand).toBe("+ship");
+    expect(sky.checkSurveyCommand).toBe("+survey");
   });
 });
