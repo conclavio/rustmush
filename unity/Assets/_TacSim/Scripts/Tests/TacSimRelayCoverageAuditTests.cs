@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -80,6 +81,82 @@ namespace TacSim.Tests
             Assert.AreEqual(2, rep.Stations.Count);
             Assert.AreEqual("neighborhood.alpha_port", rep.Stations[0].StationPackId);
             Assert.AreEqual("neighborhood.zeta_port", rep.Stations[1].StationPackId);
+        }
+
+        [Test]
+        public void CorridorView_RelayCoverageReadinessAndHealer_WorksEndToEnd()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.relay.luna_ceres"", ""version"": 46, ""kind"": ""campaign_seed"" },
+                ""entries"": {
+                    ""network"": {
+                        ""kind"": ""relay_network"",
+                        ""def"": {
+                            ""operator_name"": ""Malapert Exchange"",
+                            ""nodes"": {
+                                ""ceres"": {
+                                    ""label"": ""Ceres relay"",
+                                    ""place"": { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.deleted_spine"" },
+                                    ""coverage"": [
+                                        { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c01_berth_gallery"" },
+                                        { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.deleted_bay"" }
+                                    ]
+                                }
+                            },
+                            ""pairs"": {}
+                        }
+                    }
+                }
+            }");
+
+            var cat = ContentStudioCatalog.Empty();
+            var stations = SampleStations();
+            for (int i = 0; i < stations.Count; i++) cat.Stations.Add(stations[i]);
+
+            var host = new GameObject("RelayCoverageHealViewHost");
+            JsonNode committedDoc = null;
+            string committedMsg = null;
+            try
+            {
+                var view = new TacSimCorridorView(
+                    host.transform,
+                    null,
+                    (next, msg) =>
+                    {
+                        committedDoc = next;
+                        committedMsg = msg;
+                    },
+                    null,
+                    null);
+                view.Refresh(doc, "network", cat);
+
+                Assert.IsNotNull(view.LastRelayCoverageReadiness);
+                Assert.IsTrue(view.LastRelayCoverageReadiness.NeedsHealing);
+                CollectionAssert.AreEqual(new[] { "ceres" }, view.LastRelayCoverageReadiness.OrphanPlaceNodeIds);
+                StringAssert.Contains("Coverage Readiness", view.TelemetryText);
+
+                var res = view.TriggerHealRelayCoverage();
+                Assert.IsTrue(res.Healed);
+                Assert.AreEqual(1, res.OrphanPlacesRepaired);
+                Assert.AreEqual(1, res.OrphansRemoved);
+                Assert.AreEqual(1, res.HostPlacesAdded);
+                Assert.AreEqual(1, res.DeadZonesFilled);
+                Assert.IsNotNull(committedDoc);
+                StringAssert.Contains("Healed relay network coverage", committedMsg);
+
+                view.Refresh(committedDoc, "network", cat);
+                Assert.IsFalse(view.LastRelayCoverageReadiness.NeedsHealing);
+                Assert.AreEqual(100, view.LastRelayCoverageReadiness.ReadinessScore);
+                Assert.AreEqual("A", view.LastRelayCoverageReadiness.ReadinessGrade);
+                Assert.AreEqual("room.c15_maintenance", committedDoc["entries"]["network"]["def"]["nodes"]["ceres"]["place"].Str("entry", ""));
+
+                var second = view.TriggerHealRelayCoverage();
+                Assert.IsFalse(second.Healed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
         }
     }
 }

@@ -4399,6 +4399,104 @@ namespace TacSim.Tests
                 TacSimUnitHardpointAuditModel.HealLoadout(hpHealedDoc, out var hpHeal2);
                 Assert.AreEqual(hpExpA.Bool("secondRunHealed", true), hpHeal2.Healed);
             }
+
+            // Relay Network Station-Coverage Readiness Auditor & 1-Click Auto-Healer (engine #74)
+            {
+                var rcSec = fx["relayCoverageReadinessAndHealer"];
+                var rcSt1 = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4 };
+                rcSt1.Rooms.Add(new StudioRoomEntry { Id = "room.c01_berth_gallery", Name = "Berth Gallery" });
+                rcSt1.Rooms.Add(new StudioRoomEntry { Id = "room.c03_arrivals", Name = "Arrivals" });
+                rcSt1.Rooms.Add(new StudioRoomEntry { Id = "room.c15_maintenance", Name = "Maintenance Spine" });
+                var rcSt2 = new StudioStationEntry { PackId = "neighborhood.malapert_exchange", Version = 2 };
+                rcSt2.Rooms.Add(new StudioRoomEntry { Id = "room.counter", Name = "Counter" });
+                rcSt2.Rooms.Add(new StudioRoomEntry { Id = "room.relay", Name = "Relay Core" });
+                var rcSt3 = new StudioStationEntry { PackId = "neighborhood.vesta_outpost", Version = 1 };
+                rcSt3.Rooms.Add(new StudioRoomEntry { Id = "room.v01_dock", Name = "Vesta Dock" });
+                rcSt3.Rooms.Add(new StudioRoomEntry { Id = "room.v02_ops", Name = "Vesta Ops" });
+                var rcStations = new List<StudioStationEntry> { rcSt1, rcSt2, rcSt3 };
+
+                var dirtyRelayDef = JsonNode.Parse(@"{
+                    ""operator_name"": ""Malapert Exchange"",
+                    ""nodes"": {
+                        ""ceres"": {
+                            ""label"": ""Ceres relay"",
+                            ""place"": { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.deleted_spine"" },
+                            ""coverage"": [
+                                { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c01_berth_gallery"" },
+                                { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c01_berth_gallery"" },
+                                { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.deleted_airlock"" }
+                            ]
+                        },
+                        ""malapert"": {
+                            ""label"": ""Malapert relay"",
+                            ""place"": { ""pack"": ""neighborhood.malapert_exchange"", ""entry"": ""room.relay"" },
+                            ""coverage"": [
+                                { ""pack"": ""neighborhood.malapert_exchange"", ""entry"": ""room.counter"" },
+                                { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c01_berth_gallery"" },
+                                { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c03_arrivals"" }
+                            ]
+                        }
+                    },
+                    ""pairs"": {}
+                }");
+
+                void AssertRcList(JsonNode arrNode, List<string> actual)
+                {
+                    var arr = arrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actual.Count);
+                    for (int i = 0; i < arr.Count; i++)
+                        Assert.AreEqual(arr[i].AsString(""), actual[i]);
+                }
+
+                var rcBefore = TacSimRelayCoverageAuditModel.AnalyzeReadiness(dirtyRelayDef, rcStations);
+                var rcExpB = rcSec["beforeHeal"];
+                Assert.AreEqual(rcExpB.Int("totalCatalogStations", -1), rcBefore.TotalCatalogStations);
+                Assert.AreEqual(rcExpB.Int("coveredStationCount", -1), rcBefore.CoveredStationCount);
+                AssertRcList(rcExpB["darkStationPackIds"], rcBefore.DarkStationPackIds);
+                Assert.AreEqual(rcExpB.Double("stationCoveragePct", -1), rcBefore.StationCoveragePct, 0.01);
+                Assert.AreEqual(rcExpB.Int("totalAuditedRooms", -1), rcBefore.TotalAuditedRooms);
+                Assert.AreEqual(rcExpB.Int("coveredAuditedRooms", -1), rcBefore.CoveredAuditedRooms);
+                Assert.AreEqual(rcExpB.Double("roomCoveragePct", -1), rcBefore.RoomCoveragePct, 0.01);
+                AssertRcList(rcExpB["orphanPlaceNodeIds"], rcBefore.OrphanPlaceNodeIds);
+                AssertRcList(rcExpB["placeNotInCoverageNodeIds"], rcBefore.PlaceNotInCoverageNodeIds);
+                Assert.AreEqual(rcExpB.Int("orphanCoverageCount", -1), rcBefore.OrphanCoverageCount);
+                Assert.AreEqual(rcExpB.Int("intraNodeDuplicateCount", -1), rcBefore.IntraNodeDuplicateCount);
+                Assert.AreEqual(rcExpB.Int("crossNodeCollisionCount", -1), rcBefore.CrossNodeCollisionCount);
+                AssertRcList(rcExpB["multiNodeStationPackIds"], rcBefore.MultiNodeStationPackIds);
+                Assert.AreEqual(rcExpB.Int("errorCount", -1), rcBefore.Audit.ErrorCount);
+                Assert.AreEqual(rcExpB.Int("warningCount", -1), rcBefore.Audit.WarningCount);
+                Assert.AreEqual(rcExpB.Int("readinessScore", -1), rcBefore.ReadinessScore);
+                Assert.AreEqual(rcExpB.Str("readinessGrade", ""), rcBefore.ReadinessGrade);
+
+                var rcHealedDef = TacSimRelayCoverageAuditModel.HealCoverageDef(dirtyRelayDef, rcStations, out var rcHeal);
+                var rcExpA = rcSec["afterHeal"];
+                Assert.IsTrue(rcHeal.Healed);
+                Assert.AreEqual(rcExpA.Int("orphanPlacesRepaired", -1), rcHeal.OrphanPlacesRepaired);
+                Assert.AreEqual(rcExpA.Int("hostPlacesAdded", -1), rcHeal.HostPlacesAdded);
+                Assert.AreEqual(rcExpA.Int("orphansRemoved", -1), rcHeal.OrphansRemoved);
+                Assert.AreEqual(rcExpA.Int("duplicatesRemoved", -1), rcHeal.DuplicatesRemoved);
+                Assert.AreEqual(rcExpA.Int("splitConflictsResolved", -1), rcHeal.SplitConflictsResolved);
+                Assert.AreEqual(rcExpA.Int("deadZonesFilled", -1), rcHeal.DeadZonesFilled);
+                Assert.AreEqual(rcExpA.Int("emptyOrMalformedRemoved", -1), rcHeal.EmptyOrMalformedRemoved);
+                Assert.AreEqual(rcExpA.Int("totalFixes", -1), rcHeal.TotalFixes);
+                Assert.AreEqual(rcExpA.Str("ceresPlaceEntryAfter", ""), rcHealedDef["nodes"]["ceres"]["place"].Str("entry", ""));
+                Assert.AreEqual(rcExpA.Int("ceresCoverageCountAfter", -1), rcHealedDef["nodes"]["ceres"]["coverage"].AsArray().Count);
+                Assert.AreEqual(rcExpA.Int("malapertCoverageCountAfter", -1), rcHealedDef["nodes"]["malapert"]["coverage"].AsArray().Count);
+
+                var rcAfter = TacSimRelayCoverageAuditModel.AnalyzeReadiness(rcHealedDef, rcStations);
+                Assert.AreEqual(rcExpA.Int("coveredStationCountAfter", -1), rcAfter.CoveredStationCount);
+                AssertRcList(rcExpA["darkStationPackIdsAfter"], rcAfter.DarkStationPackIds);
+                Assert.AreEqual(rcExpA.Double("roomCoveragePctAfter", -1), rcAfter.RoomCoveragePct, 0.01);
+                Assert.AreEqual(rcExpA.Int("orphanPlaceNodeCountAfter", -1), rcAfter.OrphanPlaceNodeIds.Count);
+                Assert.AreEqual(rcExpA.Int("multiNodeStationCountAfter", -1), rcAfter.MultiNodeStationPackIds.Count);
+                Assert.AreEqual(rcExpA.Int("errorCountAfter", -1), rcAfter.Audit.ErrorCount);
+                Assert.AreEqual(rcExpA.Int("warningCountAfter", -1), rcAfter.Audit.WarningCount);
+                Assert.AreEqual(rcExpA.Int("readinessScoreAfter", -1), rcAfter.ReadinessScore);
+                Assert.AreEqual(rcExpA.Str("readinessGradeAfter", ""), rcAfter.ReadinessGrade);
+
+                TacSimRelayCoverageAuditModel.HealCoverageDef(rcHealedDef, rcStations, out var rcHeal2);
+                Assert.AreEqual(rcExpA.Bool("secondRunHealed", true), rcHeal2.Healed);
+            }
         }
     }
 }
