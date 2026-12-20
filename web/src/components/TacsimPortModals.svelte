@@ -352,6 +352,8 @@
     buildArenaControlIntentRulesAdvisor,
     buildIsidisOpSidesRulesAdvisor,
     buildSpaceThinkPoolRulesAdvisor,
+    buildSurfaceFieldTowRulesAdvisor,
+    buildRetrievalContractRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3320,6 +3322,12 @@
   );
   const liveSpaceThinkPoolRules = $derived(
     buildSpaceThinkPoolRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSurfaceFieldTowRules = $derived(
+    buildSurfaceFieldTowRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRetrievalContractRules = $derived(
+    buildRetrievalContractRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16975,6 +16983,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceThinkPoolRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Field Tow, Yielded Escort &amp; Promoted-Field Load Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceFieldTowRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceFieldTowRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceFieldTowRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface field tow yielded escort and promoted field load rules">
+                  <div class="order-card-head">
+                    <strong>Field Tow &amp; Yielded Escort</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSurfaceFieldTowRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceFieldTowRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Hull Retrieval Contracts, 28-Day Windows &amp; Tycho Mutual Floor</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRetrievalContractRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRetrievalContractRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRetrievalContractRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="hull retrieval contracts twenty eight day windows and tycho floor">
+                  <div class="order-card-head">
+                    <strong>Retrieval Windows &amp; Tycho Floor</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRetrievalContractRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRetrievalContractRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

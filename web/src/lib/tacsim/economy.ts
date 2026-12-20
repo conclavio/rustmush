@@ -38666,3 +38666,133 @@ export function buildSpaceThinkPoolRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface SurfaceFieldTowRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SurfaceFieldTowRulesPlan {
+  towReachCm: number;
+  maxTowActsPerSite: number;
+  towVerbsCount: number;
+  towTonnageCapMultiplier: number;
+  yieldedHullEscortsSelfDrives: boolean;
+  inTowRestrictsToDriveLoadRelease: boolean;
+  rules: SurfaceFieldTowRuleRow[];
+  status: "field_tow_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkSalvageCommand: string;
+  checkGroundChartCommand: string;
+}
+
+export function buildSurfaceFieldTowRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SurfaceFieldTowRulesPlan {
+  const rules: SurfaceFieldTowRuleRow[] = [
+    {
+      id: "reach_tonnage_and_coupled_drive",
+      label: "1,500 cm Adjacent Reach, 2x Tonnage Cap & Coupled Tow Rate",
+      valueText: "1,500 cm (14.1 m diag) · 2x tonnage cap · 1 tug/casualty · only drive/load/release",
+      detail: "Any mobile rig attaches to a casualty or wreck within 1,500 cm (first attachment wins, up to 2x tonnage), drives at the coupled tow rate while blocking scan/sound/mine/recover, and keeps durable tow state across server restarts.",
+    },
+    {
+      id: "yielded_escort_and_oversize_rule",
+      label: "Yielded Hull Self-Drive Escort & Oversize Captive Boarding",
+      valueText: "Yielded hulls drive themselves ignoring tow cap · oversize -> crew captive, hull titled",
+      detail: "A yielded hull drives under escort alongside the rig regardless of tow rating; if an unowned raider hull cannot fit the carrier bay, its crew walk up the ramp into custody while the hull stays on site titled as unowned salvage.",
+    },
+    {
+      id: "promoted_field_and_custody_load",
+      label: "Promoted-Field Release/Load & Party vs Foreign Custody Outcomes",
+      valueText: "Release & coupled load work live · own/Friend recovers · foreign holds custody/captives",
+      detail: "While other surface acts wait on a promoted field, release and coupled ramp load work live; loading into own or Friend bays recovers crew, foreign bays open salvage custody and capture crew, and Occator write-offs hand back with no claim.",
+    },
+  ];
+  return {
+    towReachCm: 1500,
+    maxTowActsPerSite: 64,
+    towVerbsCount: 5,
+    towTonnageCapMultiplier: 2,
+    yieldedHullEscortsSelfDrives: true,
+    inTowRestrictsToDriveLoadRelease: true,
+    rules,
+    status: "field_tow_rules_ready",
+    statusLabel: "1,500 cm Reach · 2x Tonnage Cap · 64 Acts/Site · Yielded Self-Drive · Field Load/Release",
+    advisoryNote:
+      "Field tows reach 1,500 cm (1 cell including diagonals) up to 2x tug tonnage across 5 rig verbs (tow, release, load, pickup, scrap; 64 timed acts/site) and survive restarts via durable tow records. Yielded hulls self-drive under escort ignoring tow ratings, in-tow rigs only drive/load/release, and both release and coupled load operate inside promoted fields.",
+    checkTvCommand: "+tv",
+    checkSalvageCommand: "+salvage",
+    checkGroundChartCommand: "+chart/ground",
+  };
+}
+
+export interface RetrievalContractRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RetrievalContractRulesPlan {
+  acceptWindowIcDays: number;
+  performWindowIcDays: number;
+  maxConfigWindowIcDays: number;
+  debtGraceIcDays: number;
+  handoverModesCount: number;
+  tychoQuoteIsPostingFloor: boolean;
+  retrievalCustodyNotSalvageClaim: boolean;
+  rules: RetrievalContractRuleRow[];
+  status: "retrieval_job_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSalvageCommand: string;
+  checkMarketCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildRetrievalContractRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RetrievalContractRulesPlan {
+  const rules: RetrievalContractRuleRow[] = [
+    {
+      id: "twin_28d_windows_and_tycho_floor",
+      label: "28d Acceptance & Performance Windows + Tycho Mutual Floor/Fallback",
+      valueText: "28d accept + 28d perform (max 365d cfg) · never under Tycho floor · auto-fallback",
+      detail: "No retrieval may post below Tycho Mutual's slot-day quote floor; if unaccepted after 28 IC days Tycho takes the contract on the port tick, and if a player lapses Tycho takes a fresh contract with no charge to the lapsed acceptor.",
+    },
+    {
+      id: "four_handovers_retrieval_custody",
+      label: "Retrieval Custody (No Salvage Claim) & 4 Destination Handover Modes",
+      valueText: "Berth workshop · stow in poster carrier · lease shed hand-back · space dock",
+      detail: "Towing and loading under a held retrieval puts the hull in retrieval custody (no salvage claim) until any of the 4 destination handovers writes tacsim.retrieval.delivered and pays out the escrowed fee and any bond.",
+    },
+    {
+      id: "twenty_eight_day_debt_grace",
+      label: "28-IC-Day One-Term Debt Grace & Organization Acceptance",
+      valueText: "28 IC days before tacsim.debt delinquency · supports +salvage/accept as=<org>",
+      detail: "Every one-term debt opened by this layer grants 28 IC days of grace before delinquency or port quarantine, while retrieval jobs accept personal or organization principals (requiring a credit account to receive payout).",
+    },
+  ];
+  return {
+    acceptWindowIcDays: 28,
+    performWindowIcDays: 28,
+    maxConfigWindowIcDays: 365,
+    debtGraceIcDays: 28,
+    handoverModesCount: 4,
+    tychoQuoteIsPostingFloor: true,
+    retrievalCustodyNotSalvageClaim: true,
+    rules,
+    status: "retrieval_job_rules_ready",
+    statusLabel: "28d Accept / 28d Perform · Tycho Floor & Fallback · 4 Handovers · 28d Debt Grace",
+    advisoryNote:
+      "Retrieval contracts escrow at or above Tycho Mutual's quote floor with 28 IC days for player/org acceptance and 28 IC days to deliver across 4 handover modes (workshop berth, poster carrier stow, lease shed hand-back, or docking) under retrieval custody—not salvage. Unaccepted or lapsed jobs fall over cleanly to Tycho, and all layer debts carry 28 IC days grace.",
+    checkSalvageCommand: "+salvage",
+    checkMarketCommand: "+market",
+    checkTvCommand: "+tv",
+  };
+}

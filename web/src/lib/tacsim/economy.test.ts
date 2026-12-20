@@ -277,6 +277,8 @@ import {
   buildArenaControlIntentRulesAdvisor,
   buildIsidisOpSidesRulesAdvisor,
   buildSpaceThinkPoolRulesAdvisor,
+  buildSurfaceFieldTowRulesAdvisor,
+  buildRetrievalContractRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8179,5 +8181,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(thinks.checkMindsCommand).toBe("+minds");
     expect(thinks.checkCoreCommand).toBe("+core");
     expect(thinks.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave SS: computes surface field tow/yielded escort rules and retrieval contract windows/floor", () => {
+    // 1. Surface Field Tow, Yielded Escort & Promoted-Field Load Rules
+    const tow = buildSurfaceFieldTowRulesAdvisor({});
+    expect(tow.status).toBe("field_tow_rules_ready");
+    expect(tow.towReachCm).toBe(1500);
+    expect(tow.maxTowActsPerSite).toBe(64);
+    expect(tow.towVerbsCount).toBe(5);
+    expect(tow.towTonnageCapMultiplier).toBe(2);
+    expect(tow.yieldedHullEscortsSelfDrives).toBe(true);
+    expect(tow.inTowRestrictsToDriveLoadRelease).toBe(true);
+    expect(tow.rules).toHaveLength(3);
+    expect(tow.checkTvCommand).toBe("+tv");
+    expect(tow.checkSalvageCommand).toBe("+salvage");
+    expect(tow.checkGroundChartCommand).toBe("+chart/ground");
+
+    // 2. Hull Retrieval Contracts, 28-Day Windows & Tycho Mutual Floor Rules
+    const ret = buildRetrievalContractRulesAdvisor({});
+    expect(ret.status).toBe("retrieval_job_rules_ready");
+    expect(ret.acceptWindowIcDays).toBe(28);
+    expect(ret.performWindowIcDays).toBe(28);
+    expect(ret.maxConfigWindowIcDays).toBe(365);
+    expect(ret.debtGraceIcDays).toBe(28);
+    expect(ret.handoverModesCount).toBe(4);
+    expect(ret.tychoQuoteIsPostingFloor).toBe(true);
+    expect(ret.retrievalCustodyNotSalvageClaim).toBe(true);
+    expect(ret.rules).toHaveLength(3);
+    expect(ret.checkSalvageCommand).toBe("+salvage");
+    expect(ret.checkMarketCommand).toBe("+market");
+    expect(ret.checkTvCommand).toBe("+tv");
   });
 });
