@@ -27251,6 +27251,52 @@ namespace TacSim.UI
             plan.Rules.Add(new RigExcursionRuleRow { Id = "reserve_floor_quiet_sound_mine_slot", Label = "5% Battery Reserve, Quarter-Reach Quiet Sound & Dedicated Mine Slot", ValueText = "Recover home exempt from 5% reserve · quiet sound 1/4 reach · Mine cycle slot", Detail = "Start prepare enforces the 5% reserve on powered acts while exempting zero-spend acts and recover legs home; quiet soundings cut reach to one quarter silently, and mining runs occupy their own cycle slot rather than the act slot." });
             return plan;
         }
+
+        public static KirkwoodTransitDutyRulesPlan BuildKirkwoodTransitDutyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new KirkwoodTransitDutyRulesPlan
+            {
+                DutyGraceIcDays = 28,
+                StrategicOreCatalogMajor = 600,
+                DebitPriorityTiersCount = 3,
+                TermsPinnedAtPassageFiling = true,
+                LawfulCargoNeverSeizedForDuty = true,
+                Status = "transit_duty_rules_ready",
+                StatusLabel = "Catalog Baseline Value · Pinned at Filing · 28d Grace Debt · Never Seizes Lawful Cargo",
+                AdvisoryNote = "Kirkwood transit duty assesses every non-consumable hold good (pools and lots, haul-held or not) at catalog reference baseline (600 cr/t for strategic ore) under terms pinned at passage filing, never below the transit floor (empty hold pays zero). Short accounts post a 28-IC-day grace debt across 3 debit tiers without ever seizing lawful cargo.",
+                CheckShipPlanCommand = "+ship/plan ceres",
+                CheckChartCommand = "+chart",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new KirkwoodTransitDutyRuleRow { Id = "catalog_valuation_pinned_terms", Label = "Catalog Baseline Valuation & Filing-Pinned Duty Rate", ValueText = "Non-consumables only (600 cr/t strategic ore) · pinned at filing · empty hold = 0", Detail = "Transit duty ignores ship consumables and values all pooled and lot cargo (including held hauls) at catalog reference_major using the holder's transit_duty_permille and floor pinned when the passage was filed." });
+            plan.Rules.Add(new KirkwoodTransitDutyRuleRow { Id = "grace_debt_never_seizes_lawful", Label = "28-Day Grace Debt — Lawful Cargo Never Seized for Duty", ValueText = "28 IC days grace · hull clears either way · absent pilot assessed identically", Detail = "When the paying account covers the duty it settles immediately; otherwise a 28-IC-day grace debt posts to the customs office, lawful cargo is never confiscated for transit duty, and absent pilots clear under the same assessment." });
+            plan.Rules.Add(new KirkwoodTransitDutyRuleRow { Id = "three_tier_debit_and_board_estimates", Label = "3-Tier Account Priority & Pre-Flight / Job-Board Duty Clauses", ValueText = "Hauling house -> org commissioned -> pilot account · shown on +ship/plan & jobs", Detail = "Duty debits resolve in 3 tiers (hauling house account, commissioned organization account, then pilot debtor) while +ship/plan and multi-hop job boards preview estimated Kirkwood duty before departure." });
+            return plan;
+        }
+
+        public static SiteOpeningSpoilRulesPlan BuildSiteOpeningSpoilRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SiteOpeningSpoilRulesPlan
+            {
+                MaxDepositsPerBlock = 4,
+                MaxDepositsPerSite = 64,
+                PocketsPerBlockStandard = 256,
+                PocketsPerBlockWide = 1024,
+                OreDepositAccessibility = 100,
+                WorkedSharePerPocketToSpoil = true,
+                UninformativeSurfaceSurveyBand = true,
+                Status = "site_opening_rules_ready",
+                StatusLabel = "16 Blocks x 4 Ore Families (64 Max) · 256/1,024 Pockets/Block · Per-Pocket Spoil",
+                AdvisoryNote = "Each mining site opens up to 64 conserved ore deposits across 16 blocks (A–P) and 4 families (metal_ore, ice_ore, carbon_ore, strategic_ore; 256 pockets/block standard, 1,024 wide) at 100 accessibility. Authored worked_permille moves each pocket's exact share into site spoil heaps while keeping survey bands uninformative so server reserves never leak.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new SiteOpeningSpoilRuleRow { Id = "sixteen_blocks_four_families", Label = "16 Blocks (A–P) x 4 Ore Families — Up to 64 Conserved Deposits", ValueText = "metal_ore, ice_ore, carbon_ore, strategic_ore · max 4/block · max 64/site", Detail = "Only ore-bearing (block, family) pairs open conserved industry deposits with deterministic receipt IDs, mapping 256 pockets per block on standard 256-cell sites and 1,024 pockets per block on wide 512-cell sites." });
+            plan.Rules.Add(new SiteOpeningSpoilRuleRow { Id = "per_pocket_worked_spoil_heaps", Label = "Per-Pocket Worked Share Moved Directly Into Site Spoil Heaps", ValueText = "floor(tonnes * worked_permille / 1000) per pocket · 100 accessibility", Detail = "Where a block authors a worked share, every ore pocket contributes its exact rounded-down worked share to real site spoil heaps before extraction begins, keeping deposit accessibility at 100 until empty." });
+            plan.Rules.Add(new SiteOpeningSpoilRuleRow { Id = "server_side_uninformative_band", Label = "Server-Side Derived Truth — Uninformative Surface Survey Band", ValueText = "Band 'surface' · no deposit ID, reserve, or cursor leaked to player text", Detail = "Surface deposits intentionally report an uninformative surface survey band and never serialize reserve plans, preventing generic industry survey queries from leaking hidden pocket tonnages ahead of field work." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -34407,5 +34453,55 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckCrewCommand = "+sortie/crew";
+    }
+
+    public sealed class KirkwoodTransitDutyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class KirkwoodTransitDutyRulesPlan
+    {
+        public int DutyGraceIcDays = 28;
+        public int StrategicOreCatalogMajor = 600;
+        public int DebitPriorityTiersCount = 3;
+        public bool TermsPinnedAtPassageFiling = true;
+        public bool LawfulCargoNeverSeizedForDuty = true;
+        public List<KirkwoodTransitDutyRuleRow> Rules { get; } = new List<KirkwoodTransitDutyRuleRow>();
+        public string Status = "transit_duty_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipPlanCommand = "+ship/plan ceres";
+        public string CheckChartCommand = "+chart";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class SiteOpeningSpoilRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SiteOpeningSpoilRulesPlan
+    {
+        public int MaxDepositsPerBlock = 4;
+        public int MaxDepositsPerSite = 64;
+        public int PocketsPerBlockStandard = 256;
+        public int PocketsPerBlockWide = 1024;
+        public int OreDepositAccessibility = 100;
+        public bool WorkedSharePerPocketToSpoil = true;
+        public bool UninformativeSurfaceSurveyBand = true;
+        public List<SiteOpeningSpoilRuleRow> Rules { get; } = new List<SiteOpeningSpoilRuleRow>();
+        public string Status = "site_opening_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckSurveyCommand = "+survey";
     }
 }

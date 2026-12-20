@@ -263,6 +263,8 @@ import {
   buildPicketCustomsRulingRulesAdvisor,
   buildRigMindDispatchRulesAdvisor,
   buildRigExcursionRulesAdvisor,
+  buildKirkwoodTransitDutyRulesAdvisor,
+  buildSiteOpeningSpoilRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -7946,5 +7948,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(exc.checkTvCommand).toBe("+tv");
     expect(exc.checkGroundChartCommand).toBe("+chart/ground");
     expect(exc.checkCrewCommand).toBe("+sortie/crew");
+  });
+
+  it("Wave SL: computes Kirkwood transit duty valuation/grace rules and site opening deposit/spoil rules", () => {
+    // 1. Kirkwood Transit Duty Valuation, Pinned Terms & 28-Day Grace
+    const duty = buildKirkwoodTransitDutyRulesAdvisor({});
+    expect(duty.status).toBe("transit_duty_rules_ready");
+    expect(duty.dutyGraceIcDays).toBe(28);
+    expect(duty.strategicOreCatalogMajor).toBe(600);
+    expect(duty.debitPriorityTiersCount).toBe(3);
+    expect(duty.termsPinnedAtPassageFiling).toBe(true);
+    expect(duty.lawfulCargoNeverSeizedForDuty).toBe(true);
+    expect(duty.rules).toHaveLength(3);
+    expect(duty.checkShipPlanCommand).toBe("+ship/plan ceres");
+    expect(duty.checkChartCommand).toBe("+chart");
+    expect(duty.checkMarketCommand).toBe("+market");
+
+    // 2. Surface Site Opening Plan, 4 Ore Families & Worked-Share Spoil
+    const site = buildSiteOpeningSpoilRulesAdvisor({});
+    expect(site.status).toBe("site_opening_rules_ready");
+    expect(site.maxDepositsPerBlock).toBe(4);
+    expect(site.maxDepositsPerSite).toBe(64);
+    expect(site.pocketsPerBlockStandard).toBe(256);
+    expect(site.pocketsPerBlockWide).toBe(1024);
+    expect(site.oreDepositAccessibility).toBe(100);
+    expect(site.workedSharePerPocketToSpoil).toBe(true);
+    expect(site.uninformativeSurfaceSurveyBand).toBe(true);
+    expect(site.rules).toHaveLength(3);
+    expect(site.checkGroundChartCommand).toBe("+chart/ground");
+    expect(site.checkTvCommand).toBe("+tv");
+    expect(site.checkSurveyCommand).toBe("+survey");
   });
 });

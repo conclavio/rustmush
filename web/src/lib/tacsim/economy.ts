@@ -37752,3 +37752,131 @@ export function buildRigExcursionRulesAdvisor(
     checkCrewCommand: "+sortie/crew",
   };
 }
+
+export interface KirkwoodTransitDutyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface KirkwoodTransitDutyRulesPlan {
+  dutyGraceIcDays: number;
+  strategicOreCatalogMajor: number;
+  debitPriorityTiersCount: number;
+  termsPinnedAtPassageFiling: boolean;
+  lawfulCargoNeverSeizedForDuty: boolean;
+  rules: KirkwoodTransitDutyRuleRow[];
+  status: "transit_duty_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipPlanCommand: string;
+  checkChartCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildKirkwoodTransitDutyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): KirkwoodTransitDutyRulesPlan {
+  const rules: KirkwoodTransitDutyRuleRow[] = [
+    {
+      id: "catalog_valuation_pinned_terms",
+      label: "Catalog Baseline Valuation & Filing-Pinned Duty Rate",
+      valueText: "Non-consumables only (600 cr/t strategic ore) · pinned at filing · empty hold = 0",
+      detail: "Transit duty ignores ship consumables and values all pooled and lot cargo (including held hauls) at catalog reference_major using the holder's transit_duty_permille and floor pinned when the passage was filed.",
+    },
+    {
+      id: "grace_debt_never_seizes_lawful",
+      label: "28-Day Grace Debt — Lawful Cargo Never Seized for Duty",
+      valueText: "28 IC days grace · hull clears either way · absent pilot assessed identically",
+      detail: "When the paying account covers the duty it settles immediately; otherwise a 28-IC-day grace debt posts to the customs office, lawful cargo is never confiscated for transit duty, and absent pilots clear under the same assessment.",
+    },
+    {
+      id: "three_tier_debit_and_board_estimates",
+      label: "3-Tier Account Priority & Pre-Flight / Job-Board Duty Clauses",
+      valueText: "Hauling house -> org commissioned -> pilot account · shown on +ship/plan & jobs",
+      detail: "Duty debits resolve in 3 tiers (hauling house account, commissioned organization account, then pilot debtor) while +ship/plan and multi-hop job boards preview estimated Kirkwood duty before departure.",
+    },
+  ];
+  return {
+    dutyGraceIcDays: 28,
+    strategicOreCatalogMajor: 600,
+    debitPriorityTiersCount: 3,
+    termsPinnedAtPassageFiling: true,
+    lawfulCargoNeverSeizedForDuty: true,
+    rules,
+    status: "transit_duty_rules_ready",
+    statusLabel: "Catalog Baseline Value · Pinned at Filing · 28d Grace Debt · Never Seizes Lawful Cargo",
+    advisoryNote:
+      "Kirkwood transit duty assesses every non-consumable hold good (pools and lots, haul-held or not) at catalog reference baseline (600 cr/t for strategic ore) under terms pinned at passage filing, never below the transit floor (empty hold pays zero). Short accounts post a 28-IC-day grace debt across 3 debit tiers without ever seizing lawful cargo.",
+    checkShipPlanCommand: "+ship/plan ceres",
+    checkChartCommand: "+chart",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface SiteOpeningSpoilRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SiteOpeningSpoilRulesPlan {
+  maxDepositsPerBlock: number;
+  maxDepositsPerSite: number;
+  pocketsPerBlockStandard: number;
+  pocketsPerBlockWide: number;
+  oreDepositAccessibility: number;
+  workedSharePerPocketToSpoil: boolean;
+  uninformativeSurfaceSurveyBand: boolean;
+  rules: SiteOpeningSpoilRuleRow[];
+  status: "site_opening_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkTvCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildSiteOpeningSpoilRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SiteOpeningSpoilRulesPlan {
+  const rules: SiteOpeningSpoilRuleRow[] = [
+    {
+      id: "sixteen_blocks_four_families",
+      label: "16 Blocks (A–P) x 4 Ore Families — Up to 64 Conserved Deposits",
+      valueText: "metal_ore, ice_ore, carbon_ore, strategic_ore · max 4/block · max 64/site",
+      detail: "Only ore-bearing (block, family) pairs open conserved industry deposits with deterministic receipt IDs, mapping 256 pockets per block on standard 256-cell sites and 1,024 pockets per block on wide 512-cell sites.",
+    },
+    {
+      id: "per_pocket_worked_spoil_heaps",
+      label: "Per-Pocket Worked Share Moved Directly Into Site Spoil Heaps",
+      valueText: "floor(tonnes * worked_permille / 1000) per pocket · 100 accessibility",
+      detail: "Where a block authors a worked share, every ore pocket contributes its exact rounded-down worked share to real site spoil heaps before extraction begins, keeping deposit accessibility at 100 until empty.",
+    },
+    {
+      id: "server_side_uninformative_band",
+      label: "Server-Side Derived Truth — Uninformative Surface Survey Band",
+      valueText: "Band 'surface' · no deposit ID, reserve, or cursor leaked to player text",
+      detail: "Surface deposits intentionally report an uninformative surface survey band and never serialize reserve plans, preventing generic industry survey queries from leaking hidden pocket tonnages ahead of field work.",
+    },
+  ];
+  return {
+    maxDepositsPerBlock: 4,
+    maxDepositsPerSite: 64,
+    pocketsPerBlockStandard: 256,
+    pocketsPerBlockWide: 1024,
+    oreDepositAccessibility: 100,
+    workedSharePerPocketToSpoil: true,
+    uninformativeSurfaceSurveyBand: true,
+    rules,
+    status: "site_opening_rules_ready",
+    statusLabel: "16 Blocks x 4 Ore Families (64 Max) · 256/1,024 Pockets/Block · Per-Pocket Spoil",
+    advisoryNote:
+      "Each mining site opens up to 64 conserved ore deposits across 16 blocks (A–P) and 4 families (metal_ore, ice_ore, carbon_ore, strategic_ore; 256 pockets/block standard, 1,024 wide) at 100 accessibility. Authored worked_permille moves each pocket's exact share into site spoil heaps while keeping survey bands uninformative so server reserves never leak.",
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkSurveyCommand: "+survey",
+  };
+}
