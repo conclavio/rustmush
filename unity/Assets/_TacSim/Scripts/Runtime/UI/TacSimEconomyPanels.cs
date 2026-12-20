@@ -835,6 +835,15 @@ namespace TacSim.UI
         private readonly Dictionary<string, Button> _wreckLogListLotsBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         public TreasuryLiquidityAdvisorPlan LatestTreasuryLiquidity { get; private set; }
         public WreckRecoveryLogisticsPlan LatestWreckRecoveryLogistics { get; private set; }
+        // Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor
+        private Button _variantRefitBayBtn;
+        private Button _variantRefitProspectorBtn;
+        private Button _variantRefitStandardBtn;
+        private Button _journeyAdvRefreshBtn;
+        private Button _journeyAdvShowBtn;
+        private Button _journeyAdvCommitBtn;
+        public HullVariantRefitAdvisorPlan LatestHullVariantRefit { get; private set; }
+        public CarrierJourneyAdvisorPlan LatestCarrierJourneyAdvisor { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2139,6 +2148,12 @@ namespace TacSim.UI
                 "wreck_log_vaults" => _wreckLogVaultsBtn,
                 "wreck_log_dest" => _wreckLogInspectDestBtn,
                 "wreck_log_lots" => _wreckLogListLotsBtns.TryGetValue(k, out var wll) ? wll : null,
+                "variant_refit_bay" => _variantRefitBayBtn,
+                "variant_refit_prospector" => _variantRefitProspectorBtn,
+                "variant_refit_standard" => _variantRefitStandardBtn,
+                "journey_adv_refresh" => _journeyAdvRefreshBtn,
+                "journey_adv_show" => _journeyAdvShowBtn,
+                "journey_adv_commit" => _journeyAdvCommitBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3620,6 +3635,14 @@ namespace TacSim.UI
             _wreckLogVaultsBtn = null;
             _wreckLogInspectDestBtn = null;
             _wreckLogListLotsBtns.Clear();
+            LatestHullVariantRefit = null;
+            LatestCarrierJourneyAdvisor = null;
+            _variantRefitBayBtn = null;
+            _variantRefitProspectorBtn = null;
+            _variantRefitStandardBtn = null;
+            _journeyAdvRefreshBtn = null;
+            _journeyAdvShowBtn = null;
+            _journeyAdvCommitBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8672,6 +8695,12 @@ namespace TacSim.UI
             _wreckLogVaultsBtn = null;
             _wreckLogInspectDestBtn = null;
             _wreckLogListLotsBtns.Clear();
+            _variantRefitBayBtn = null;
+            _variantRefitProspectorBtn = null;
+            _variantRefitStandardBtn = null;
+            _journeyAdvRefreshBtn = null;
+            _journeyAdvShowBtn = null;
+            _journeyAdvCommitBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -11345,6 +11374,57 @@ namespace TacSim.UI
                     var lBtn = CreateButton(wsc.transform, "WRECK LOTS", new Color(0.16f, 0.46f, 0.36f), () => _emitCommand?.Invoke(lCmd));
                     SetRect(lBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 3f), new Vector2(-6f, -3f));
                     _wreckLogListLotsBtns[wid] = lBtn;
+                }
+
+                // Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor
+                var drydockReadiness = TacSimEconomyParsers.EvaluateCoopDrydockReadiness(tradeForIndustry, bay.HasReport ? bay : null);
+                LatestHullVariantRefit = TacSimEconomyParsers.BuildHullVariantRefitAdvisor(
+                    drydockReadiness, LatestMiningYieldAdvisor, LatestRoundTripCircuits, refitHull);
+                var hvr = LatestHullVariantRefit;
+                var hvrc = CreateCardRow(_industryOrderCardsRoot, "HullVariantRefitCard", hvr.AllDrydockChecksGreen ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f), 40f);
+                var hvrl = CreateText(hvrc.transform, $"[REFIT: {hvr.RecommendationLabel}] {hvr.CurrentVariant.ToUpperInvariant()} ({hvr.PassedCheckCount}/{hvr.TotalCheckCount} gates) · Mine {TacSimEconomyParsers.FormatMinorCreditsCompact(hvr.BestMiningHoldRevenueMinor)} vs Freight {TacSimEconomyParsers.FormatMinorCreditsCompact(hvr.BestFreightLoopNetMinor)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hvrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-284f, -2f));
+                string vrBayCmd = hvr.InspectBayCommand;
+                _variantRefitBayBtn = CreateButton(hvrc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(vrBayCmd));
+                SetRect(_variantRefitBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-278f, 4f), new Vector2(-224f, -4f));
+                if (!string.IsNullOrEmpty(hvr.RefitProspectorCommand))
+                {
+                    string rpCmd = hvr.RefitProspectorCommand;
+                    _variantRefitProspectorBtn = CreateConfirmButton(hvrc.transform, "variant_refit_prosp", "PROSPECTOR", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                        () => NotifyIndustryConfirm(rpCmd),
+                        () => _emitCommand?.Invoke(rpCmd));
+                    SetRect(_variantRefitProspectorBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-218f, 4f), new Vector2(-114f, -4f));
+                }
+                if (!string.IsNullOrEmpty(hvr.RefitStandardCommand))
+                {
+                    string rsCmd = hvr.RefitStandardCommand;
+                    _variantRefitStandardBtn = CreateConfirmButton(hvrc.transform, "variant_refit_std", "STANDARD", "CONFIRM", new Color(0.16f, 0.46f, 0.38f),
+                        () => NotifyIndustryConfirm(rsCmd),
+                        () => _emitCommand?.Invoke(rsCmd));
+                    SetRect(_variantRefitStandardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
+                }
+
+                LatestCarrierJourneyAdvisor = TacSimEconomyParsers.BuildCarrierJourneyAdvisor(journeyMindDesk, LatestVoyagePreflight);
+                var cja = LatestCarrierJourneyAdvisor;
+                var cjac = CreateCardRow(_industryOrderCardsRoot, "CarrierJourneyAdvisorCard", (cja.Status == "planned_ready" || cja.Status == "en_route") ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f), 40f);
+                var cjal = CreateText(cjac.transform, $"[JOURNEY: {cja.StatusLabel}] {(string.IsNullOrEmpty(cja.CurrentCarrier) ? "Carrier" : cja.CurrentCarrier)} · Leg {cja.CursorLeg}/{cja.TotalLegs} · ~{Math.Round(cja.RemainingTransitSeconds / 60.0)}m rem", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cjal.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-296f, -2f));
+                string jRefCmd = cja.RefreshJourneysCommand;
+                _journeyAdvRefreshBtn = CreateButton(cjac.transform, "JOURNEYS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(jRefCmd));
+                SetRect(_journeyAdvRefreshBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-290f, 4f), new Vector2(-206f, -4f));
+                if (!string.IsNullOrEmpty(cja.ShowTopJourneyCommand))
+                {
+                    string jShCmd = cja.ShowTopJourneyCommand;
+                    _journeyAdvShowBtn = CreateButton(cjac.transform, "SHOW", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(jShCmd));
+                    SetRect(_journeyAdvShowBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-200f, 4f), new Vector2(-128f, -4f));
+                }
+                if (!string.IsNullOrEmpty(cja.CommitDepartCommand))
+                {
+                    string jComCmd = cja.CommitDepartCommand;
+                    _journeyAdvCommitBtn = CreateConfirmButton(cjac.transform, "journey_adv_commit", "DEPART", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                        () => NotifyIndustryConfirm(jComCmd),
+                        () => _emitCommand?.Invoke(jComCmd));
+                    SetRect(_journeyAdvCommitBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-122f, 4f), new Vector2(-6f, -4f));
                 }
             }
 

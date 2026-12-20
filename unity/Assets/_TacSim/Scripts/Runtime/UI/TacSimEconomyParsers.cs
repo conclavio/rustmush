@@ -16376,6 +16376,174 @@ namespace TacSim.UI
             }
             return plan;
         }
+
+        // ── Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor ──
+
+        public static HullVariantRefitAdvisorPlan BuildHullVariantRefitAdvisor(
+            CoopDrydockReadiness drydock,
+            MiningYieldAdvisorPlan miningYield = null,
+            IReadOnlyList<RoundTripCircuitRow> circuits = null,
+            string fallbackHullRef = "ship")
+        {
+            string hullRef = !string.IsNullOrWhiteSpace(fallbackHullRef) ? fallbackHullRef.Trim() : "ship";
+            string curVar = drydock != null ? drydock.CurrentVariant : "unknown";
+            var checks = drydock?.Checks;
+            var failed = new List<string>();
+            int totalChecks = checks != null ? checks.Count : 0;
+            if (checks != null)
+            {
+                for (int i = 0; i < checks.Count; i++)
+                    if (!checks[i].Ok) failed.Add($"{checks[i].Label}: {checks[i].Detail}");
+            }
+            int passed = totalChecks - failed.Count;
+            bool allGreen = drydock != null && drydock.AllChecksGreen;
+
+            long bestMining = miningYield != null ? Math.Max(0L, miningYield.BestFullHoldRevenueMinor) : 0L;
+            long bestFreight = 0L;
+            if (circuits != null)
+            {
+                for (int i = 0; i < circuits.Count; i++)
+                    if (circuits[i] != null && circuits[i].NetTakeHomeMinor > bestFreight)
+                        bestFreight = circuits[i].NetTakeHomeMinor;
+            }
+
+            string recVar = "keep";
+            string recLabel = "Keep Current Hull";
+            if (curVar == "standard" || curVar == "prospector" || curVar == "unknown")
+            {
+                if (bestMining > bestFreight && bestMining > 0L)
+                {
+                    recVar = "prospector";
+                    recLabel = curVar == "prospector" ? "Optimal: Prospector" : "Switch to Prospector";
+                }
+                else if (bestFreight > 0L)
+                {
+                    recVar = "standard";
+                    recLabel = curVar == "standard" ? "Optimal: Standard Dray" : "Switch to Standard Dray";
+                }
+            }
+            else
+            {
+                recLabel = "Non-Dray Hull";
+            }
+
+            bool canProsp = drydock != null && drydock.CanRefitProspector;
+            bool canStd = drydock != null && drydock.CanRefitStandard;
+            string note = failed.Count > 0
+                ? $"Drydock blocked ({failed.Count} gate(s)): {failed[0]}."
+                : $"All {totalChecks} drydock gates green — ready for permanent Dray / Dray-P re-dressing.";
+            if (curVar == "other")
+                note = "Co-op drydock re-dressing applies to Dray and Prospector Dray hulls.";
+
+            var plan = new HullVariantRefitAdvisorPlan
+            {
+                HullRef = hullRef,
+                CurrentVariant = curVar,
+                AllDrydockChecksGreen = allGreen,
+                PassedCheckCount = passed,
+                TotalCheckCount = totalChecks,
+                BestMiningHoldRevenueMinor = bestMining,
+                BestFreightLoopNetMinor = bestFreight,
+                RecommendedVariant = recVar,
+                RecommendationLabel = recLabel,
+                AdvisoryNote = note,
+                CanRefitProspector = canProsp,
+                CanRefitStandard = canStd,
+                RefitProspectorCommand = canProsp ? "+coop/refit prospector" : string.Empty,
+                RefitStandardCommand = canStd ? "+coop/refit standard" : string.Empty,
+                InspectBayCommand = $"+bay {hullRef}"
+            };
+            plan.FailedCheckLabels.AddRange(failed);
+            return plan;
+        }
+
+        public static CarrierJourneyAdvisorPlan BuildCarrierJourneyAdvisor(
+            ParsedJourneyAndMindWorkshopDesk journeyDesk,
+            VoyagePreflightChecklist preflight = null)
+        {
+            var journeys = journeyDesk?.Journeys;
+            var detail = journeyDesk?.JourneyDetail;
+            bool pfReady = preflight == null || preflight.Status == "ready";
+
+            bool hasPlanned = detail != null && detail.IsPlanned;
+            string anomaly = detail != null ? (detail.Anomaly ?? string.Empty).Trim() : string.Empty;
+            bool hasAnomaly = !string.IsNullOrEmpty(anomaly);
+            string carrier = (detail != null && !string.IsNullOrEmpty(detail.Carrier))
+                ? detail.Carrier
+                : (journeys != null && journeys.Count > 0 ? journeys[0].Carrier : string.Empty);
+            string routeId = (detail != null && !string.IsNullOrEmpty(detail.RouteId))
+                ? detail.RouteId
+                : (journeys != null && journeys.Count > 0 ? journeys[0].RouteId : string.Empty);
+            string dest = detail != null ? detail.Destination : string.Empty;
+            int cursor = detail != null ? detail.Cursor : (journeys != null && journeys.Count > 0 ? journeys[0].Cursor : 0);
+            int totalLegs = detail != null ? detail.TotalLegs : (journeys != null && journeys.Count > 0 ? journeys[0].TotalLegs : 0);
+            int remLegs = Math.Max(0, totalLegs - cursor);
+
+            int remSecs = 0;
+            if (detail?.Legs != null)
+            {
+                for (int i = 0; i < detail.Legs.Count; i++)
+                    if (!detail.Legs[i].Completed && detail.Legs[i].Secs > 0) remSecs += detail.Legs[i].Secs;
+            }
+
+            string commitCmd = detail != null ? detail.CommitDepartCommand : string.Empty;
+            string showCmd = (journeys != null && journeys.Count > 0 && !string.IsNullOrEmpty(journeys[0].ShowCommand))
+                ? journeys[0].ShowCommand
+                : (!string.IsNullOrEmpty(carrier) ? $"@journey/show {carrier}" : string.Empty);
+
+            string status = "idle";
+            string statusLabel = "No Active Journey";
+            string note = "Run @journey to check carrier transit schedules or plot a multi-leg departure.";
+
+            if (hasAnomaly)
+            {
+                status = "anomaly";
+                statusLabel = "Journey Anomaly";
+                note = $"Active journey anomaly reported: {anomaly}.";
+            }
+            else if (hasPlanned && !string.IsNullOrEmpty(commitCmd))
+            {
+                if (!pfReady)
+                {
+                    status = "planned_preflight_warn";
+                    statusLabel = "Planned — Check Supplies";
+                    note = $"Planned route {routeId} ({remLegs} leg(s)) ready to commit, but preflight flags: {preflight.StatusLabel}.";
+                }
+                else
+                {
+                    status = "planned_ready";
+                    statusLabel = "Planned — Ready to Depart";
+                    note = $"Planned route {routeId} ({remLegs} leg(s), ~{Math.Round(remSecs / 60.0)}m real) cleared for departure.";
+                }
+            }
+            else if ((journeys != null && journeys.Count > 0) || (detail != null && !detail.IsPlanned))
+            {
+                status = "en_route";
+                statusLabel = $"In Transit ({cursor}/{totalLegs})";
+                note = $"{(string.IsNullOrEmpty(carrier) ? "Carrier" : carrier)} on {(string.IsNullOrEmpty(routeId) ? "route" : routeId)} — {remLegs} leg(s) remaining (~{Math.Round(remSecs / 60.0)}m).";
+            }
+
+            return new CarrierJourneyAdvisorPlan
+            {
+                ActiveJourneyCount = journeys != null ? journeys.Count : 0,
+                HasPlannedJourney = hasPlanned,
+                HasAnomaly = hasAnomaly,
+                AnomalyText = anomaly,
+                CurrentCarrier = carrier,
+                RouteId = routeId,
+                Destination = dest,
+                CursorLeg = cursor,
+                TotalLegs = totalLegs,
+                RemainingLegs = remLegs,
+                RemainingTransitSeconds = remSecs,
+                PreflightReady = pfReady,
+                Status = status,
+                StatusLabel = statusLabel,
+                AdvisoryNote = note,
+                ShowTopJourneyCommand = showCmd,
+                CommitDepartCommand = commitCmd
+            };
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -18081,6 +18249,48 @@ namespace TacSim.UI
         public string InspectDestPoolCommand = string.Empty;
         public string TopWreckListLotsCommand = string.Empty;
         public List<WreckRecoverySiteSummary> Sites { get; } = new List<WreckRecoverySiteSummary>();
+    }
+
+    public sealed class HullVariantRefitAdvisorPlan
+    {
+        public string HullRef = string.Empty;
+        public string CurrentVariant = "unknown";
+        public bool AllDrydockChecksGreen;
+        public int PassedCheckCount;
+        public int TotalCheckCount;
+        public long BestMiningHoldRevenueMinor;
+        public long BestFreightLoopNetMinor;
+        public string RecommendedVariant = "keep";
+        public string RecommendationLabel = "Keep Current Hull";
+        public string AdvisoryNote = string.Empty;
+        public bool CanRefitProspector;
+        public bool CanRefitStandard;
+        public string RefitProspectorCommand = string.Empty;
+        public string RefitStandardCommand = string.Empty;
+        public string InspectBayCommand = string.Empty;
+        public List<string> FailedCheckLabels { get; } = new List<string>();
+    }
+
+    public sealed class CarrierJourneyAdvisorPlan
+    {
+        public int ActiveJourneyCount;
+        public bool HasPlannedJourney;
+        public bool HasAnomaly;
+        public string AnomalyText = string.Empty;
+        public string CurrentCarrier = string.Empty;
+        public string RouteId = string.Empty;
+        public string Destination = string.Empty;
+        public int CursorLeg;
+        public int TotalLegs;
+        public int RemainingLegs;
+        public int RemainingTransitSeconds;
+        public bool PreflightReady = true;
+        public string Status = "idle";
+        public string StatusLabel = "No Active Journey";
+        public string AdvisoryNote = string.Empty;
+        public string RefreshJourneysCommand = "@journey";
+        public string ShowTopJourneyCommand = string.Empty;
+        public string CommitDepartCommand = string.Empty;
     }
 
     public sealed class ParsedOreDepositRow

@@ -272,6 +272,7 @@
     buildBayStripVsRepairPlan,
     buildBayTriagePlan,
     buildCargoLiquidationPlan,
+    buildCarrierJourneyAdvisor,
     buildCoopBuyoutForecast,
     buildCoreUpgradePlanner,
     buildCrewPayrollBurnAdvisor,
@@ -280,6 +281,7 @@
     buildFieldRepairBalePlanner,
     buildFleetBayReadinessAdvisor,
     buildHistoryPriceSignalAdvisor,
+    buildHullVariantRefitAdvisor,
     buildIndustryQueueTracker,
     buildJobAndTradeStackPlan,
     buildLockerEconomicsAdvisor,
@@ -614,6 +616,8 @@
   let armedPersonalWithdrawId = $state<string | null>(null);
   let armedMindPriorityConfirm = $state<boolean>(false);
   let armedTreasuryPriorityConfirm = $state<boolean>(false);
+  let armedHullVariantRefitTarget = $state<string | null>(null);
+  let armedJourneyCommitConfirm = $state<boolean>(false);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1684,6 +1688,35 @@
       return;
     }
     armedTreasuryPriorityConfirm = false;
+    onCmd(cmd);
+  }
+  const liveHullVariantRefit = $derived(
+    buildHullVariantRefitAdvisor(
+      coopDrydockReadiness,
+      liveMiningYieldAdvisor,
+      liveRoundTripCircuits,
+      app.tacsim.trade.hullId || "ship",
+    ),
+  );
+  const liveCarrierJourneyAdvisor = $derived(
+    buildCarrierJourneyAdvisor(parsedJourneyWorkshop, liveVoyagePreflight),
+  );
+  function triggerArmedHullVariantRefit(variant: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedHullVariantRefitTarget !== variant) {
+      armedHullVariantRefitTarget = variant;
+      return;
+    }
+    armedHullVariantRefitTarget = null;
+    onCmd(cmd);
+  }
+  function triggerArmedJourneyCommit(cmd: string | null): void {
+    if (!cmd) return;
+    if (!armedJourneyCommitConfirm) {
+      armedJourneyCommitConfirm = true;
+      return;
+    }
+    armedJourneyCommitConfirm = false;
     onCmd(cmd);
   }
   function triggerArmedFacilityWoPriority(cmd: string | null, requiresConfirm: boolean): void {
@@ -11514,6 +11547,90 @@
                       {/each}
                     </div>
                   {/if}
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Dray ↔ Prospector Variant Refit Economics</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullVariantRefit.inspectBayCommand)}>
+                      Inspect Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="hull variant refit drydock economics">
+                  <div class="order-card-head">
+                    <strong>Hull Variant: {liveHullVariantRefit.currentVariant.toUpperCase()}</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveHullVariantRefit.allDrydockChecksGreen ? "ok" : "warn"}
+                    >
+                      {liveHullVariantRefit.recommendationLabel} ({liveHullVariantRefit.passedCheckCount}/{liveHullVariantRefit.totalCheckCount} gates)
+                    </span>
+                    <span class="muted">
+                      Mine Hold {formatMinorCreditsCompact(liveHullVariantRefit.bestMiningHoldRevenueMinor)} vs Freight Loop {formatMinorCreditsCompact(liveHullVariantRefit.bestFreightLoopNetMinor)}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHullVariantRefit.advisoryNote}</p>
+                  <div class="act-row" style="margin-top: 0.35rem;">
+                    {#if liveHullVariantRefit.refitProspectorCommand}
+                      <button
+                        type="button"
+                        class={armedHullVariantRefitTarget === "prospector" ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => triggerArmedHullVariantRefit("prospector", liveHullVariantRefit.refitProspectorCommand)}
+                      >
+                        {armedHullVariantRefitTarget === "prospector" ? "Confirm Refit Prospector" : "Refit to Prospector"}
+                      </button>
+                    {/if}
+                    {#if liveHullVariantRefit.refitStandardCommand}
+                      <button
+                        type="button"
+                        class={armedHullVariantRefitTarget === "standard" ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => triggerArmedHullVariantRefit("standard", liveHullVariantRefit.refitStandardCommand)}
+                      >
+                        {armedHullVariantRefitTarget === "standard" ? "Confirm Refit Standard" : "Refit to Standard"}
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Carrier Journey &amp; Departure Readiness</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCarrierJourneyAdvisor.refreshJourneysCommand)}>
+                      Journeys ({liveCarrierJourneyAdvisor.activeJourneyCount})
+                    </button>
+                    {#if liveCarrierJourneyAdvisor.showTopJourneyCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveCarrierJourneyAdvisor.showTopJourneyCommand!)}>
+                        Show Active
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="carrier journey departure readiness advisor">
+                  <div class="order-card-head">
+                    <strong>{liveCarrierJourneyAdvisor.currentCarrier || "Carrier Journey"}</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveCarrierJourneyAdvisor.status === "planned_ready" || liveCarrierJourneyAdvisor.status === "en_route" ? "ok" : liveCarrierJourneyAdvisor.status === "idle" ? "neutral" : "warn"}
+                    >
+                      {liveCarrierJourneyAdvisor.statusLabel}
+                    </span>
+                    {#if liveCarrierJourneyAdvisor.totalLegs > 0}
+                      <span class="muted">
+                        Leg {liveCarrierJourneyAdvisor.cursorLeg}/{liveCarrierJourneyAdvisor.totalLegs} · Remaining ~{Math.round(liveCarrierJourneyAdvisor.remainingTransitSeconds / 60)}m
+                      </span>
+                    {/if}
+                    {#if liveCarrierJourneyAdvisor.commitDepartCommand}
+                      <button
+                        type="button"
+                        class={armedJourneyCommitConfirm ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => triggerArmedJourneyCommit(liveCarrierJourneyAdvisor.commitDepartCommand)}
+                      >
+                        {armedJourneyCommitConfirm ? "Confirm Depart" : "Commit Depart"}
+                      </button>
+                    {/if}
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCarrierJourneyAdvisor.advisoryNote}</p>
                 </div>
               </section>
             {/if}
