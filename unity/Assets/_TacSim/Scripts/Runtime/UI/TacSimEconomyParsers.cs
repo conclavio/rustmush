@@ -28720,6 +28720,51 @@ namespace TacSim.UI
             plan.Rules.Add(new PortReadinessBindingsRuleRow { Id = "exact_pack_version_lookup_and_unfunded_bid_pending", Label = "Exact (id, version) Pack Lookup & Unfunded Bids Read Pending Never Closing Desk", ValueText = "Latched or shipped exact version lookup · unfunded/reposting bid = pending (not missing)", Detail = "Readiness resolves the lane pack strictly by exact (id, version) rather than bare ID lookup, and standing bids whose house temporarily lacks funds to buy a tonne report pending so the Co-op desk never closes unexpectedly." });
             return plan;
         }
+
+        // Wave TR (PR 153): Compiled Deterministic NPC Detachment Commander + Running-Field Ramp Withdrawal Gates
+        public static NpcDetachmentCommanderRulesPlan BuildNpcDetachmentCommanderRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new NpcDetachmentCommanderRulesPlan
+            {
+                DefaultWorkPointCells = 6,
+                WithdrawAtHullLosses = 1,
+                PostureDwellWallSeconds = 30,
+                PostureKindsCount = 3,
+                OrderHistoryIsSoleMemorySurvivesRestart = true,
+                Status = "npc_detachment_commander_rules_ready",
+                StatusLabel = "Withdraw on 1 Loss · 30 s Wall Dwell · 6-Cell Work Point · Order-History Memory",
+                AdvisoryNote = "Compiled NPC detachment commanders decide deterministically from their own sight, roster losses, and durable order history (surviving restarts cleanly): Withdraw immediately on 1 hull loss (exempt from dwell), Hold + Concentrate on one hostile, or Advance to the work point (default 6 cells out) with a 30 wall-second dwell over real jammable IC radio.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckSortieCrewCommand = "+sortie/crew",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new NpcDetachmentCommanderRuleRow { Id = "first_match_posture_priority_and_six_cell_work_point", Label = "First-Match Posture Priority (Withdraw > Hold > Advance) & 6-Cell Default Work Point", ValueText = "3 postures · withdraw on 1st hull loss · hold on hostile sight (+Concentrate) · default work = 6 cells", Detail = "A compiled NPC commander selects the first matching roster order: Withdraw after losing 1 hull, Hold while a Hostile stands in its own sight (naming one Concentrate target), or Advance to the plan's work point (defaulting 6 cells straight from the carrier ramp)." });
+            plan.Rules.Add(new NpcDetachmentCommanderRuleRow { Id = "thirty_wall_second_dwell_exempt_on_loss", Label = "30 Wall-Second Posture & Concentrate Dwell — Withdraw on Loss Never Delayed", ValueText = "30 wall s hysteresis (not 24:1 IC time) · loss withdrawal & destroyed-target re-pick exempt", Detail = "A 30 wall-second dwell prevents flickering hostiles from thrashing Hold and Advance every second (measured in wall time so ~30 commander turns elapse), while withdrawing after a hull loss or replacing a destroyed Concentrate target acts immediately." });
+            plan.Rules.Add(new NpcDetachmentCommanderRuleRow { Id = "pure_order_history_memory_and_ic_radio_delivery", Label = "Zero RAM Memory (Order History Only) & Real Jammable IC Order Delivery", ValueText = "Reads own frame + roster strength + order book · deterministic across restarts · real IC delivery", Detail = "The commander reads no world, clock, or RNG—its sole memory is the roster's durable order history—so restarts decide identically, and every issued order rides the same jammable IC transport and recipient contacts a player leader uses." });
+            return plan;
+        }
+
+        public static FieldRampWithdrawalRulesPlan BuildFieldRampWithdrawalRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FieldRampWithdrawalRulesPlan
+            {
+                RefusalKindsCount = 6,
+                MaxRampDistanceCellsChebyshev = 1,
+                CarrierLiftOffSkipsRampAndDriveTests = true,
+                AbsentGuardOrHoldBlocksAutoWithdraw = true,
+                HomewardUnderWayHoldsQuietFieldOpen = true,
+                Status = "field_ramp_withdrawal_rules_ready",
+                StatusLabel = "6 Refusal Gates · <=1 Cell Ramp + Own Power · Guard/Hold Stays · Homeward Holds Field",
+                AdvisoryNote = "Running-field ramp withdrawals check live arena pose and anatomy at pulse head: units must stand within 1 Chebyshev cell of a live carrier ramp under own power across 6 refusal gates (NotHere, NotUnderOwnPower, NotAtRamp, CarrierLost, Recalled, Standing for absent Guard/Hold), while homeward crewed units keep a quiet field open until aboard.",
+                CheckTvCommand = "+tv",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new FieldRampWithdrawalRuleRow { Id = "one_cell_chebyshev_ramp_and_own_power_gate", Label = "1-Cell Chebyshev Ramp Proximity & Live Own-Power Anatomy Gate", ValueText = "<=1 cell of carrier ramp · no wreck · power + control + locomotion · carrier lift skips drive test", Detail = "Leaving a running field at the carrier ramp requires standing within 1 Chebyshev cell and moving under own power (no wreck, motion enabled, live anatomy power/control/locomotion), whereas a confirmed carrier pad lift-off removes the carrier without ramp or drive checks." });
+            plan.Rules.Add(new FieldRampWithdrawalRuleRow { Id = "six_explicit_withdraw_refusal_reasons", Label = "6 Explicit Withdraw Refusals — CarrierLost, Recalled & Absent Guard/Hold Standing", ValueText = "NotHere · NotUnderOwnPower · NotAtRamp · CarrierLost · Recalled · Standing (Guard/Hold stays)", Detail = "At pulse head, withdrawal checks live arena facts and refuses under 6 explicit causes—including CarrierLost when the carrier is wrecked/gone, Recalled when a returning pilot reclaims controls, and Standing when an absent player's mind holds Guard or Hold (Return brings it in)." });
+            plan.Rules.Add(new FieldRampWithdrawalRuleRow { Id = "homeward_under_way_holds_field_and_clean_exit", Label = "Homeward Crew Units Keep Quiet Field Open Until Aboard & Clean Sensor Drop", ValueText = "Non-absent Withdraw unit holds field open · exit clears seats/mind/jamming & rebuilds index", Detail = "While any non-absent unit with a Withdraw order can still drive home under own power, a quiet field stays open so retiring raiders are not stranded; once withdrawn, seats, mind, motor, orders, and jamming clear cleanly as sensors drop the vanished contact." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -37467,5 +37512,53 @@ namespace TacSim.UI
         public string CheckCoopCommand = "+coop";
         public string CheckChartCommand = "+chart";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class NpcDetachmentCommanderRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class NpcDetachmentCommanderRulesPlan
+    {
+        public int DefaultWorkPointCells = 6;
+        public int WithdrawAtHullLosses = 1;
+        public int PostureDwellWallSeconds = 30;
+        public int PostureKindsCount = 3;
+        public bool OrderHistoryIsSoleMemorySurvivesRestart = true;
+        public List<NpcDetachmentCommanderRuleRow> Rules { get; } = new List<NpcDetachmentCommanderRuleRow>();
+        public string Status = "npc_detachment_commander_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckSortieCrewCommand = "+sortie/crew";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class FieldRampWithdrawalRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FieldRampWithdrawalRulesPlan
+    {
+        public int RefusalKindsCount = 6;
+        public int MaxRampDistanceCellsChebyshev = 1;
+        public bool CarrierLiftOffSkipsRampAndDriveTests = true;
+        public bool AbsentGuardOrHoldBlocksAutoWithdraw = true;
+        public bool HomewardUnderWayHoldsQuietFieldOpen = true;
+        public List<FieldRampWithdrawalRuleRow> Rules { get; } = new List<FieldRampWithdrawalRuleRow>();
+        public string Status = "field_ramp_withdrawal_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckBayCommand = "+bay ship";
     }
 }

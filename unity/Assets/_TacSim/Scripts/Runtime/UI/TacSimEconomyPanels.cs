@@ -1860,6 +1860,15 @@ namespace TacSim.UI
         private Button _prtRdyShipBtn;
         public SiteMinedRingRulesPlan LatestSiteMinedRingRules { get; private set; }
         public PortReadinessBindingsRulesPlan LatestPortReadinessBindingsRules { get; private set; }
+        // Wave TR (PR 153): Compiled Deterministic NPC Detachment Commander + Running-Field Ramp Withdrawal Gates
+        private Button _npcCmdPlansBtn;
+        private Button _npcCmdCrewBtn;
+        private Button _npcCmdMindsBtn;
+        private Button _fldWthTvBtn;
+        private Button _fldWthPlansBtn;
+        private Button _fldWthBayBtn;
+        public NpcDetachmentCommanderRulesPlan LatestNpcDetachmentCommanderRules { get; private set; }
+        public FieldRampWithdrawalRulesPlan LatestFieldRampWithdrawalRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3844,6 +3853,12 @@ namespace TacSim.UI
                 "prt_rdy_coop" => _prtRdyCoopBtn,
                 "prt_rdy_chart" => _prtRdyChartBtn,
                 "prt_rdy_ship" => _prtRdyShipBtn,
+                "npc_cmd_plans" => _npcCmdPlansBtn,
+                "npc_cmd_crew" => _npcCmdCrewBtn,
+                "npc_cmd_minds" => _npcCmdMindsBtn,
+                "fld_wth_tv" => _fldWthTvBtn,
+                "fld_wth_plans" => _fldWthPlansBtn,
+                "fld_wth_bay" => _fldWthBayBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6235,6 +6250,14 @@ namespace TacSim.UI
             _prtRdyCoopBtn = null;
             _prtRdyChartBtn = null;
             _prtRdyShipBtn = null;
+            LatestNpcDetachmentCommanderRules = null;
+            LatestFieldRampWithdrawalRules = null;
+            _npcCmdPlansBtn = null;
+            _npcCmdCrewBtn = null;
+            _npcCmdMindsBtn = null;
+            _fldWthTvBtn = null;
+            _fldWthPlansBtn = null;
+            _fldWthBayBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12153,6 +12176,14 @@ namespace TacSim.UI
             _prtRdyCoopBtn = null;
             _prtRdyChartBtn = null;
             _prtRdyShipBtn = null;
+            LatestNpcDetachmentCommanderRules = null;
+            LatestFieldRampWithdrawalRules = null;
+            _npcCmdPlansBtn = null;
+            _npcCmdCrewBtn = null;
+            _npcCmdMindsBtn = null;
+            _fldWthTvBtn = null;
+            _fldWthPlansBtn = null;
+            _fldWthBayBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18525,6 +18556,37 @@ namespace TacSim.UI
                 SetRect(_prtRdyChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _prtRdyShipBtn = CreateButton(rdycTq.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rdyShipCmdTq));
                 SetRect(_prtRdyShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TR (PR 153): Compiled Deterministic NPC Detachment Commander + Running-Field Ramp Withdrawal Gates
+                LatestNpcDetachmentCommanderRules = TacSimEconomyParsers.BuildNpcDetachmentCommanderRulesAdvisor(tradeForIndustry);
+                var cmdTr = LatestNpcDetachmentCommanderRules;
+                var cmdcTr = CreateCardRow(_industryOrderCardsRoot, "NpcDetachmentCommanderCard", new Color(0.22f, 0.20f, 0.26f, 0.96f), 40f);
+                var cmdlTr = CreateText(cmdcTr.transform, $"[NPC COMMANDER: {cmdTr.StatusLabel}] {cmdTr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cmdlTr.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cmdPlansCmdTr = cmdTr.CheckSortiePlansCommand;
+                string cmdCrewCmdTr = cmdTr.CheckSortieCrewCommand;
+                string cmdMindsCmdTr = cmdTr.CheckMindsCommand;
+                _npcCmdPlansBtn = CreateButton(cmdcTr.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cmdPlansCmdTr));
+                SetRect(_npcCmdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _npcCmdCrewBtn = CreateButton(cmdcTr.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cmdCrewCmdTr));
+                SetRect(_npcCmdCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _npcCmdMindsBtn = CreateButton(cmdcTr.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cmdMindsCmdTr));
+                SetRect(_npcCmdMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestFieldRampWithdrawalRules = TacSimEconomyParsers.BuildFieldRampWithdrawalRulesAdvisor(tradeForIndustry);
+                var wthTr = LatestFieldRampWithdrawalRules;
+                var wthcTr = CreateCardRow(_industryOrderCardsRoot, "FieldRampWithdrawalCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var wthlTr = CreateText(wthcTr.transform, $"[RAMP WITHDRAW: {wthTr.StatusLabel}] {wthTr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wthlTr.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wthTvCmdTr = wthTr.CheckTvCommand;
+                string wthPlansCmdTr = wthTr.CheckSortiePlansCommand;
+                string wthBayCmdTr = wthTr.CheckBayCommand;
+                _fldWthTvBtn = CreateButton(wthcTr.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wthTvCmdTr));
+                SetRect(_fldWthTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fldWthPlansBtn = CreateButton(wthcTr.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wthPlansCmdTr));
+                SetRect(_fldWthPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fldWthBayBtn = CreateButton(wthcTr.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wthBayCmdTr));
+                SetRect(_fldWthBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

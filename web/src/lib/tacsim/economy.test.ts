@@ -327,6 +327,8 @@ import {
   buildPocketCursorRerollRulesAdvisor,
   buildSiteMinedRingRulesAdvisor,
   buildPortReadinessBindingsRulesAdvisor,
+  buildNpcDetachmentCommanderRulesAdvisor,
+  buildFieldRampWithdrawalRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8961,5 +8963,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rdy.checkCoopCommand).toBe("+coop");
     expect(rdy.checkChartCommand).toBe("+chart");
     expect(rdy.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave TR: computes NPC detachment commander rules and running-field ramp withdrawal gates", () => {
+    // 1. Compiled Deterministic NPC Detachment Commander
+    const cmd = buildNpcDetachmentCommanderRulesAdvisor({});
+    expect(cmd.status).toBe("npc_detachment_commander_rules_ready");
+    expect(cmd.defaultWorkPointCells).toBe(6);
+    expect(cmd.withdrawAtHullLosses).toBe(1);
+    expect(cmd.postureDwellWallSeconds).toBe(30);
+    expect(cmd.postureKindsCount).toBe(3);
+    expect(cmd.orderHistoryIsSoleMemorySurvivesRestart).toBe(true);
+    expect(cmd.rules).toHaveLength(3);
+    expect(cmd.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(cmd.checkSortieCrewCommand).toBe("+sortie/crew");
+    expect(cmd.checkMindsCommand).toBe("+minds");
+
+    // 2. Running-Field Ramp Withdrawal & 6 Refusal Gates
+    const wth = buildFieldRampWithdrawalRulesAdvisor({});
+    expect(wth.status).toBe("field_ramp_withdrawal_rules_ready");
+    expect(wth.refusalKindsCount).toBe(6);
+    expect(wth.maxRampDistanceCellsChebyshev).toBe(1);
+    expect(wth.carrierLiftOffSkipsRampAndDriveTests).toBe(true);
+    expect(wth.absentGuardOrHoldBlocksAutoWithdraw).toBe(true);
+    expect(wth.homewardUnderWayHoldsQuietFieldOpen).toBe(true);
+    expect(wth.rules).toHaveLength(3);
+    expect(wth.checkTvCommand).toBe("+tv");
+    expect(wth.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(wth.checkBayCommand).toBe("+bay ship");
   });
 });
