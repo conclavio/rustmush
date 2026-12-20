@@ -327,7 +327,9 @@
     buildSailingOrdersQueueRulesAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
     buildSpaceBubbleAndWeaponsRulesAdvisor,
+    buildBulletinCostBasisAndJobsAdvisor,
     buildCoopProceedsShareRulesAdvisor,
+    buildHaulerHouseDispatchRulesAdvisor,
     buildNpcConsumptionAndExportFaucetAdvisor,
     buildPassengerPurseAndEscrowAdvisor,
     buildPortIntakeDripAndHoldReleaseAdvisor,
@@ -3112,6 +3114,12 @@
   );
   const livePassengerPurseAndEscrow = $derived(
     buildPassengerPurseAndEscrowAdvisor(app.tacsim.trade),
+  );
+  const liveHaulerHouseDispatchRules = $derived(
+    buildHaulerHouseDispatchRulesAdvisor(app.tacsim.trade),
+  );
+  const liveBulletinCostBasisAndJobs = $derived(
+    buildBulletinCostBasisAndJobsAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15519,6 +15527,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePassengerPurseAndEscrow.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Hauling House Dispatch, Fuel Buffer &amp; Interdiction</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHaulerHouseDispatchRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHaulerHouseDispatchRules.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHaulerHouseDispatchRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="hauling house dispatch fuel buffer and interdiction">
+                  <div class="order-card-head">
+                    <strong>House Hauler Economics &amp; Risk</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHaulerHouseDispatchRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHaulerHouseDispatchRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Daily Market Bulletin, Cost Basis &amp; 6-Family Job Board</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveBulletinCostBasisAndJobs.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBulletinCostBasisAndJobs.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBulletinCostBasisAndJobs.checkPassageCommand)}>
+                      Passage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="daily market bulletin cost basis and six-family job board">
+                  <div class="order-card-head">
+                    <strong>Public Bulletin &amp; Vault Basis</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveBulletinCostBasisAndJobs.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBulletinCostBasisAndJobs.advisoryNote}</p>
                 </div>
               </section>
             {/if}
