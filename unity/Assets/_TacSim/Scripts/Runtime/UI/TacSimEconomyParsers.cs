@@ -26035,6 +26035,57 @@ namespace TacSim.UI
             plan.Rules.Add(new MindProcurementRuleRow { Id = "monthly_budget_closure", Label = "Monthly Spend Accounting & Full-Ledger Closure", ValueText = "Excludes refunded rows · closes month at ledger limit", Detail = "Monthly spend sums only non-refunded rows and closes the buying window cleanly when the monthly ledger limit is reached rather than risking double-spend or ordinal reuse." });
             return plan;
         }
+
+        // ── Wave RM: Combat Ejection, Medical Beds & Black-Box Audit + Surface Reading Footing Sharpness ──
+
+        public static EjectionMedicalAndBlackBoxPlan BuildEjectionMedicalAndBlackBoxAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EjectionMedicalAndBlackBoxPlan
+            {
+                BlackBoxMaxLines = 4096,
+                OpenReservesLineCount = 2,
+                CloseReservesLineCount = 1,
+                EpochHostCount = 2,
+                RemoteConsoleCanEject = false,
+                CaptureDrawDeterministicFnv = true,
+                MedicalRoomAcceleratesTreatment = true,
+                Status = "ejection_medical_ready",
+                StatusLabel = "Doomed-Seat Eject Only · Medical Beds Speed Healing · 4,096-Line Black Box",
+                AdvisoryNote = "Combat ejection requires a pilot physically seated in a doomed unit (never remote console or frozen world time), releasing the seat immediately into forced extraction with deterministic replay-matched capture odds if hostiles hold the cell. Port medical rooms accelerate crew treatment via authored bed slots, and every hull maintains a 4,096-line durable black-box ledger reserving 2 lines on epoch open (Surface and Port hosts).",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPlansCommand = "+sortie/plans",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new EjectionMedicalRuleRow { Id = "doomed_seat_eject", Label = "Seated Doomed-Hull Ejection & Deterministic Capture", ValueText = "Seated pilot only · remote console refused · deterministic roll", Detail = "Only a pilot physically seated in a doomed unit (incapable of return or damaged control section) may eject; running-field hostile carrier capture uses a deterministic hash matching replays." });
+            plan.Rules.Add(new EjectionMedicalRuleRow { Id = "medical_bed_treatment", Label = "Port Medical Rooms & Bed-Slot Recovery", ValueText = "Authored medical beds accelerate crew injury treatment", Detail = "Ports operating an authored medical facility with bed slots treat injured crew faster; ejected pilots wait in the cockpit under forced extraction while retaining condition." });
+            plan.Rules.Add(new EjectionMedicalRuleRow { Id = "black_box_ledger", Label = "Per-Hull Black-Box Ledger & Pair Reservation", ValueText = "4,096 lines/hull · 2 reserved at open · 2 hosts (Surface & Port)", Detail = "Each hull keeps a durable 4,096-line black-box ledger logging mind_sealed and sortie_closed across surface excursions and port voyages; opening reserves 2 lines so every recorded open guarantees a close." });
+            return plan;
+        }
+
+        public static SurfaceReadingFootingPlan BuildSurfaceReadingFootingAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SurfaceReadingFootingPlan
+            {
+                ReadingRuleVersion = 1,
+                InstrumentTierCount = 3,
+                FootingClassCount = 3,
+                RockSharpness = 2,
+                RegolithSharpness = 1,
+                IceSharpness = 0,
+                RepeatScanNarrowsRegolithBand = false,
+                FootingChangesScanRange = false,
+                Status = "reading_footing_ready",
+                StatusLabel = "Rock = Exact (2) · Regolith = 2-Word Band (1) · Ice = No Return (0)",
+                AdvisoryNote = "Surface reading rule v1 splits instruments into 3 tiers: R0 Registry survey (province word), R1 field scan (footing sets sharpness, never range), and R2 sounding/core (exact 40 m pocket class). Standing on bare rock gives exact field words (sharpness 2), regolith gives a keyed 2-word band that repeating never narrows (sharpness 1), and ice gives zero return (sharpness 0).",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckSurveyCommand = "+survey",
+                CheckTvCommand = "+tv"
+            };
+            plan.Footings.Add(new ReadingFootingRow { Footing = "ice", Sharpness = 0, R1Output = "No return", Advice = "Scanning on ice produces zero return; drive onto regolith or bare rock before taking an R1 field scan." });
+            plan.Footings.Add(new ReadingFootingRow { Footing = "regolith", Sharpness = 1, R1Output = "Two-word adjacent band", Advice = "Regolith yields a keyed two-word band that never excludes truth; repeating scans on regolith never narrows the band." });
+            plan.Footings.Add(new ReadingFootingRow { Footing = "rock", Sharpness = 2, R1Output = "Exact field word", Advice = "Bare rock gives exact per-family field words (sharpness 2); chart rows retain their sharpest recorded footing." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -31915,5 +31966,58 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class EjectionMedicalRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EjectionMedicalAndBlackBoxPlan
+    {
+        public int BlackBoxMaxLines = 4096;
+        public int OpenReservesLineCount = 2;
+        public int CloseReservesLineCount = 1;
+        public int EpochHostCount = 2;
+        public bool RemoteConsoleCanEject;
+        public bool CaptureDrawDeterministicFnv = true;
+        public bool MedicalRoomAcceleratesTreatment = true;
+        public List<EjectionMedicalRuleRow> Rules { get; } = new List<EjectionMedicalRuleRow>();
+        public string Status = "ejection_medical_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class ReadingFootingRow
+    {
+        public string Footing = string.Empty;
+        public int Sharpness;
+        public string R1Output = string.Empty;
+        public string Advice = string.Empty;
+    }
+
+    public sealed class SurfaceReadingFootingPlan
+    {
+        public int ReadingRuleVersion = 1;
+        public int InstrumentTierCount = 3;
+        public int FootingClassCount = 3;
+        public int RockSharpness = 2;
+        public int RegolithSharpness = 1;
+        public int IceSharpness;
+        public bool RepeatScanNarrowsRegolithBand;
+        public bool FootingChangesScanRange;
+        public List<ReadingFootingRow> Footings { get; } = new List<ReadingFootingRow>();
+        public string Status = "reading_footing_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckSurveyCommand = "+survey";
+        public string CheckTvCommand = "+tv";
     }
 }

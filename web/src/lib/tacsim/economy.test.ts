@@ -234,6 +234,7 @@ import {
   buildCoopDrayRefitGateAdvisor,
   buildCrewWagesAndSynodicReachAdvisor,
   buildCustomsTransitAndSeizedAuctionAdvisor,
+  buildEjectionMedicalAndBlackBoxAdvisor,
   buildEscortContractPresenceAndGraceAdvisor,
   buildFacilitySaleEligibilityAdvisor,
   buildFacilityUpkeepAndMothballAdvisor,
@@ -249,6 +250,7 @@ import {
   buildSailingOrdersQueueRulesAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
   buildSpaceBubbleAndWeaponsRulesAdvisor,
+  buildSurfaceReadingFootingAdvisor,
   buildSurfaceTowAndSalvageCustodyAdvisor,
   buildLineTankVariantRefitAdvisor,
   buildMasterGoodsDensityAndStowageTable,
@@ -7119,5 +7121,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(proc.checkMindsCommand).toBe("+minds");
     expect(proc.checkCoreCommand).toBe("+core");
     expect(proc.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave RM: computes combat ejection/medical/black-box rules and surface scan footing sharpness tiers", () => {
+    // 1. Combat Ejection, Medical Beds & Black-Box Audit
+    const eject = buildEjectionMedicalAndBlackBoxAdvisor({});
+    expect(eject.status).toBe("ejection_medical_ready");
+    expect(eject.blackBoxMaxLines).toBe(4096);
+    expect(eject.openReservesLineCount).toBe(2);
+    expect(eject.closeReservesLineCount).toBe(1);
+    expect(eject.epochHostCount).toBe(2);
+    expect(eject.remoteConsoleCanEject).toBe(false);
+    expect(eject.captureDrawDeterministicFnv).toBe(true);
+    expect(eject.medicalRoomAcceleratesTreatment).toBe(true);
+    expect(eject.rules).toHaveLength(3);
+    expect(eject.checkCrewCommand).toBe("+sortie/crew");
+    expect(eject.checkPlansCommand).toBe("+sortie/plans");
+    expect(eject.checkShipCommand).toBe("+ship");
+
+    // 2. Surface Instrument Footing Sharpness (R0/R1/R2 Rulebook)
+    const footing = buildSurfaceReadingFootingAdvisor({});
+    expect(footing.status).toBe("reading_footing_ready");
+    expect(footing.readingRuleVersion).toBe(1);
+    expect(footing.instrumentTierCount).toBe(3);
+    expect(footing.footingClassCount).toBe(3);
+    expect(footing.rockSharpness).toBe(2);
+    expect(footing.regolithSharpness).toBe(1);
+    expect(footing.iceSharpness).toBe(0);
+    expect(footing.repeatScanNarrowsRegolithBand).toBe(false);
+    expect(footing.footingChangesScanRange).toBe(false);
+    expect(footing.footings).toHaveLength(3);
+    expect(footing.footings[2]).toMatchObject({ footing: "rock", sharpness: 2 });
+    expect(footing.checkGroundChartCommand).toBe("+chart/ground");
+    expect(footing.checkSurveyCommand).toBe("+survey");
+    expect(footing.checkTvCommand).toBe("+tv");
   });
 });
