@@ -32412,3 +32412,141 @@ export function buildRelayTrunkCoverageAtlas(
     checkChartCommand: "+chart",
   };
 }
+
+// ── Wave QY: Surface Extraction Field Terrain & Raid Director Atlas + Governed Core Tiers & Heavy Slipway Gate Atlas ──
+
+export interface SurfaceFieldTerrainRow {
+  readonly siteId: string;
+  readonly label: string;
+  readonly body: string;
+  readonly extentSideM: number;
+  readonly icePct: number;
+  readonly rockPct: number;
+  readonly reliefCm: number;
+  readonly raiderLeader: string | null;
+  readonly raiderOrg: string | null;
+  readonly raiderResolvePermille: number;
+}
+
+export interface SurfaceFieldTerrainPlan {
+  readonly totalAtlasRegions: number;
+  readonly extractionSiteCount: number;
+  readonly portPadCount: number;
+  readonly relayDepotCount: number;
+  readonly largestSiteId: string;
+  readonly largestSiteSideM: number;
+  readonly iciestSiteId: string;
+  readonly iciestSitePct: number;
+  readonly maxReliefCm: number;
+  readonly raidPresenceFlightsTrigger: number;
+  readonly raidOreKgTrigger: number;
+  readonly raidCooldownIcHours: number;
+  readonly raidMaxThreatHulls: number;
+  readonly sites: readonly SurfaceFieldTerrainRow[];
+  readonly status: "field_terrain_atlas_ready";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkGroundChartCommand: string;
+  readonly checkTvCommand: string;
+  readonly checkSortieCrewCommand: string;
+}
+
+export function buildSurfaceFieldTerrainAndRaidAtlas(
+  _trade?: TradeAnalyzerSnapshotLike | null,
+): SurfaceFieldTerrainPlan {
+  const sites: readonly SurfaceFieldTerrainRow[] = [
+    { siteId: "urvara_reach", label: "Urvara Reach", body: "ceres", extentSideM: 5120, icePct: 18, rockPct: 30, reliefCm: 120, raiderLeader: "Oda Marrin", raiderOrg: "Reach Reavers", raiderResolvePermille: 750 },
+    { siteId: "ahuna_flank", label: "Ahuna Flank", body: "ceres", extentSideM: 2560, icePct: 12, rockPct: 35, reliefCm: 140, raiderLeader: "Varga Teodor", raiderOrg: "Skulk Syndicate", raiderResolvePermille: 400 },
+    { siteId: "juling_shadow", label: "Juling Shadow", body: "ceres", extentSideM: 2560, icePct: 40, rockPct: 12, reliefCm: 100, raiderLeader: null, raiderOrg: null, raiderResolvePermille: 0 },
+    { siteId: "kerwan_floor", label: "Kerwan Floor", body: "ceres", extentSideM: 2560, icePct: 10, rockPct: 35, reliefCm: 150, raiderLeader: null, raiderOrg: null, raiderResolvePermille: 0 },
+    { siteId: "rheasilvia_commons", label: "Rheasilvia Commons", body: "vesta", extentSideM: 2560, icePct: 10, rockPct: 30, reliefCm: 150, raiderLeader: null, raiderOrg: null, raiderResolvePermille: 0 },
+    { siteId: "occator_rim", label: "Occator Rim", body: "ceres", extentSideM: 2560, icePct: 20, rockPct: 25, reliefCm: 130, raiderLeader: null, raiderOrg: null, raiderResolvePermille: 0 },
+    { siteId: "freeport_commons", label: "Freeport Commons", body: "ceres", extentSideM: 2560, icePct: 25, rockPct: 15, reliefCm: 120, raiderLeader: null, raiderOrg: null, raiderResolvePermille: 0 },
+  ];
+
+  return {
+    totalAtlasRegions: 15,
+    extractionSiteCount: sites.length,
+    portPadCount: 6,
+    relayDepotCount: 2,
+    largestSiteId: "urvara_reach",
+    largestSiteSideM: 5120,
+    iciestSiteId: "juling_shadow",
+    iciestSitePct: 40,
+    maxReliefCm: 150,
+    raidPresenceFlightsTrigger: 3,
+    raidOreKgTrigger: 1000,
+    raidCooldownIcHours: 12,
+    raidMaxThreatHulls: 2,
+    sites,
+    status: "field_terrain_atlas_ready",
+    statusLabel: "7 Extraction Fields (Urvara 5.12 km / 4x) · 2 Frontier Raider Zones",
+    advisoryNote:
+      "Across 15 atlas regions (7 extraction fields, 6 ports, 2 relay depots), Urvara Reach spans 5,120x5,120 m (4x normal 2,560 m area); Juling Shadow is smoothest & iciest (40% ice, 100 cm relief), while Kerwan Floor & Rheasilvia hit 150 cm relief / 35% rock. Frontier raid director (3 flights, >=1,000 kg ore, 12 hr cooldown, 2 line tanks) seeds Skulk Syndicate (Varga Teodor, 400 permille resolve) at Ahuna and Reach Reavers (Oda Marrin, 750 permille) at Urvara.",
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkSortieCrewCommand: "+sortie/crew",
+  };
+}
+
+export interface GovernedCoreTierRow {
+  readonly classTier: "I" | "II" | "III";
+  readonly label: string;
+  readonly opsBudget: number;
+  readonly thinkPeriodMs: number;
+  readonly contactRows: number;
+  readonly memoryKeys: number;
+  readonly referencePriceCr: number;
+  readonly monthlyDieQuota: number;
+  readonly integrateWorkUnits: number;
+}
+
+export interface GovernedCoresAndSlipwayPlan {
+  readonly coreTierCount: number;
+  readonly totalMonthlyDies: number;
+  readonly fittingAndUngovernFeeCr: number;
+  readonly totalBuildableHulls: number;
+  readonly standardYardHullCount: number;
+  readonly heavySlipwayHullCount: number;
+  readonly armorCabTemplateCount: number;
+  readonly walkerCabTemplateCount: number;
+  readonly tychoLifterWorkUnits: number;
+  readonly tiers: readonly GovernedCoreTierRow[];
+  readonly status: "cores_and_slipway_ready";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkCoreCommand: string;
+  readonly quoteLineTankCommand: string;
+  readonly quoteDrayCommand: string;
+}
+
+export function buildGovernedCoresAndHeavySlipwayAtlas(
+  _trade?: TradeAnalyzerSnapshotLike | null,
+): GovernedCoresAndSlipwayPlan {
+  const tiers: readonly GovernedCoreTierRow[] = [
+    { classTier: "I", label: "Doctrine Core (Class I)", opsBudget: 1500, thinkPeriodMs: 1000, contactRows: 12, memoryKeys: 32, referencePriceCr: 3000, monthlyDieQuota: 64, integrateWorkUnits: 24 },
+    { classTier: "II", label: "Line Core (Class II)", opsBudget: 3000, thinkPeriodMs: 500, contactRows: 16, memoryKeys: 64, referencePriceCr: 8000, monthlyDieQuota: 16, integrateWorkUnits: 48 },
+    { classTier: "III", label: "Command Core (Class III)", opsBudget: 4500, thinkPeriodMs: 250, contactRows: 24, memoryKeys: 128, referencePriceCr: 25000, monthlyDieQuota: 4, integrateWorkUnits: 96 },
+  ];
+
+  const totalMonthlyDies = tiers.reduce((s, t) => s + t.monthlyDieQuota, 0); // 84
+  return {
+    coreTierCount: tiers.length,
+    totalMonthlyDies,
+    fittingAndUngovernFeeCr: 100,
+    totalBuildableHulls: 17,
+    standardYardHullCount: 6,
+    heavySlipwayHullCount: 11,
+    armorCabTemplateCount: 7,
+    walkerCabTemplateCount: 2,
+    tychoLifterWorkUnits: 720,
+    tiers,
+    status: "cores_and_slipway_ready",
+    statusLabel: "3 Core Tiers (84 Dies/mo) · 11/17 Hulls Need Heavy Slipway",
+    advisoryNote:
+      "Governed core hardware quotas total 84 dies/mo: Class I (64/mo, 3k cr, 1.5k ops/1s, 24 WU), Class II (16/mo, 8k cr, 3k ops/0.5s, 48 WU), Class III (4/mo, 25k cr, 4.5k ops/0.25s, 96 WU); fitting or ungoverning costs 100 cr (1/2/4 WU). Of 17 buildable hulls, only 6 (Dray, Dray-P, 4 TV rigs) build at standard yards; 11 (Line Tanks, Heavy, Scout, Bipeds, Tycho Crawler/Lifter 720 WU) require tacsim.yard.heavy.",
+    checkCoreCommand: "+core",
+    quoteLineTankCommand: "+yard/quote line_tank",
+    quoteDrayCommand: "+yard/quote dray",
+  };
+}

@@ -1221,6 +1221,15 @@ namespace TacSim.UI
         private Button _relayTrunkChartBtn;
         public GroundWeaponCycleMatrixPlan LatestGroundWeaponCycle { get; private set; }
         public RelayTrunkCoveragePlan LatestRelayTrunkCoverage { get; private set; }
+        // Wave QY: Surface Extraction Field Terrain & Raid Director Atlas + Governed Core Tiers & Heavy Slipway Gate Atlas
+        private Button _fieldTerrainChartBtn;
+        private Button _fieldTerrainTvBtn;
+        private Button _fieldTerrainCrewBtn;
+        private Button _coreGovCoreBtn;
+        private Button _coreGovTankBtn;
+        private Button _coreGovDrayBtn;
+        public SurfaceFieldTerrainPlan LatestSurfaceFieldTerrain { get; private set; }
+        public GovernedCoresAndSlipwayPlan LatestGovernedCoresAndSlipway { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2779,6 +2788,12 @@ namespace TacSim.UI
                 "relay_trunk_pair" => _relayTrunkPairBtn,
                 "relay_trunk_fleet" => _relayTrunkFleetBtn,
                 "relay_trunk_chart" => _relayTrunkChartBtn,
+                "field_terrain_chart" => _fieldTerrainChartBtn,
+                "field_terrain_tv" => _fieldTerrainTvBtn,
+                "field_terrain_crew" => _fieldTerrainCrewBtn,
+                "core_gov_core" => _coreGovCoreBtn,
+                "core_gov_tank" => _coreGovTankBtn,
+                "core_gov_dray" => _coreGovDrayBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4602,6 +4617,14 @@ namespace TacSim.UI
             _relayTrunkPairBtn = null;
             _relayTrunkFleetBtn = null;
             _relayTrunkChartBtn = null;
+            LatestSurfaceFieldTerrain = null;
+            LatestGovernedCoresAndSlipway = null;
+            _fieldTerrainChartBtn = null;
+            _fieldTerrainTvBtn = null;
+            _fieldTerrainCrewBtn = null;
+            _coreGovCoreBtn = null;
+            _coreGovTankBtn = null;
+            _coreGovDrayBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9952,6 +9975,14 @@ namespace TacSim.UI
             _relayTrunkPairBtn = null;
             _relayTrunkFleetBtn = null;
             _relayTrunkChartBtn = null;
+            LatestSurfaceFieldTerrain = null;
+            LatestGovernedCoresAndSlipway = null;
+            _fieldTerrainChartBtn = null;
+            _fieldTerrainTvBtn = null;
+            _fieldTerrainCrewBtn = null;
+            _coreGovCoreBtn = null;
+            _coreGovTankBtn = null;
+            _coreGovDrayBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14123,6 +14154,37 @@ namespace TacSim.UI
                 SetRect(_relayTrunkFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _relayTrunkChartBtn = CreateButton(rntcQx.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rntChartCmdQx));
                 SetRect(_relayTrunkChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QY: Surface Extraction Field Terrain & Raid Director Atlas + Governed Core Tiers & Heavy Slipway Gate Atlas
+                LatestSurfaceFieldTerrain = TacSimEconomyParsers.BuildSurfaceFieldTerrainAndRaidAtlas(tradeForIndustry);
+                var sftQy = LatestSurfaceFieldTerrain;
+                var sftcQy = CreateCardRow(_industryOrderCardsRoot, "SurfaceFieldTerrainCard", new Color(0.20f, 0.22f, 0.14f, 0.96f), 40f);
+                var sftlQy = CreateText(sftcQy.transform, $"[EXTRACTION FIELDS: {sftQy.StatusLabel}] {sftQy.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sftlQy.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sftChartCmdQy = sftQy.CheckGroundChartCommand;
+                string sftTvCmdQy = sftQy.CheckTvCommand;
+                string sftCrewCmdQy = sftQy.CheckSortieCrewCommand;
+                _fieldTerrainChartBtn = CreateButton(sftcQy.transform, "GROUND", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sftChartCmdQy));
+                SetRect(_fieldTerrainChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fieldTerrainTvBtn = CreateButton(sftcQy.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sftTvCmdQy));
+                SetRect(_fieldTerrainTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fieldTerrainCrewBtn = CreateButton(sftcQy.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sftCrewCmdQy));
+                SetRect(_fieldTerrainCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestGovernedCoresAndSlipway = TacSimEconomyParsers.BuildGovernedCoresAndHeavySlipwayAtlas(tradeForIndustry);
+                var gctQy = LatestGovernedCoresAndSlipway;
+                var gctcQy = CreateCardRow(_industryOrderCardsRoot, "GovernedCoresSlipwayCard", new Color(0.14f, 0.22f, 0.30f, 0.96f), 40f);
+                var gctlQy = CreateText(gctcQy.transform, $"[CORES & YARDS: {gctQy.StatusLabel}] {gctQy.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(gctlQy.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string gctCoreCmdQy = gctQy.CheckCoreCommand;
+                string gctTankCmdQy = gctQy.QuoteLineTankCommand;
+                string gctDrayCmdQy = gctQy.QuoteDrayCommand;
+                _coreGovCoreBtn = CreateButton(gctcQy.transform, "CORES", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(gctCoreCmdQy));
+                SetRect(_coreGovCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _coreGovTankBtn = CreateButton(gctcQy.transform, "TANK", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gctTankCmdQy));
+                SetRect(_coreGovTankBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _coreGovDrayBtn = CreateButton(gctcQy.transform, "DRAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gctDrayCmdQy));
+                SetRect(_coreGovDrayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
