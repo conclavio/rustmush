@@ -24824,3 +24824,463 @@ export function buildPassengerBerthEconomicsAdvisor(
       missingProvisionsDays > 0 ? `+market/buy provisions ${missingProvisionsDays}` : "",
   };
 }
+
+// ── Wave PW: Surface Sortie Crew & Tender Support Roster + Port Release Fee, Locker Arrears & Workshop Tariff Advisor ──
+
+interface AuthoredCrewOfferSpec {
+  id: string;
+  name: string;
+  portId: string;
+  roomLabel: string;
+  missionScope: "subordinate_operator" | "detachment_commander";
+  duties: readonly string[];
+  hiringFeeMinor: number;
+  note: string;
+}
+
+/** Shipped Ceres Slack Line crew roster verbatim from `crates/tacsim/content/crew/ceres.json`. */
+const WAVE_PW_CREW_OFFERS: readonly AuthoredCrewOfferSpec[] = [
+  {
+    id: "ilya_mendes",
+    name: "Ilya Mendes",
+    portId: "ceres",
+    roomLabel: "The Slack Line",
+    missionScope: "subordinate_operator",
+    duties: ["mining", "recovery"],
+    hiringFeeMinor: 0,
+    note: "Subordinate rig operator for leased prospectors & recovery.",
+  },
+  {
+    id: "sana_okonkwo",
+    name: "Sana Okonkwo",
+    portId: "ceres",
+    roomLabel: "The Slack Line",
+    missionScope: "detachment_commander",
+    duties: ["mining", "recovery"],
+    hiringFeeMinor: 0,
+    note: "Field forewoman; accepts detachment command for mining & recovery.",
+  },
+  {
+    id: "rook_adeyemi",
+    name: "Rook Adeyemi",
+    portId: "ceres",
+    roomLabel: "The Slack Line",
+    missionScope: "subordinate_operator",
+    duties: ["combat"],
+    hiringFeeMinor: 0,
+    note: "Armed escort driver/gunner; takes combat contracts only (no mining).",
+  },
+];
+
+interface SupportVehicleLeaseSpec {
+  word: "prospector" | "tender" | "wrecker" | "escort";
+  label: string;
+  pool: number;
+  feeMinor: number;
+  depositMinor: number;
+  termIcDays: number;
+  dryMassTonnes: number;
+  towRatingTonnes: number;
+  storesKg: number;
+  storesLiters: number;
+  gated: boolean;
+}
+
+/** Shipped Occator Vehicle Shed fleet verbatim from `crates/tacsim/content/lane/ceres_phobos.json:2909-2921` & `tv_tender.json`. */
+const WAVE_PW_OCCATOR_FLEET: readonly SupportVehicleLeaseSpec[] = [
+  {
+    word: "prospector",
+    label: "Prospector Rig",
+    pool: 8,
+    feeMinor: 140_000,
+    depositMinor: 500_000,
+    termIcDays: 168,
+    dryMassTonnes: 7,
+    towRatingTonnes: 7,
+    storesKg: 0,
+    storesLiters: 0,
+    gated: false,
+  },
+  {
+    word: "tender",
+    label: "Tender Support TV",
+    pool: 2,
+    feeMinor: 180_000,
+    depositMinor: 700_000,
+    termIcDays: 168,
+    dryMassTonnes: 7,
+    towRatingTonnes: 21,
+    storesKg: 2_700,
+    storesLiters: 4_800,
+    gated: false,
+  },
+  {
+    word: "wrecker",
+    label: "Wrecker Recovery TV",
+    pool: 2,
+    feeMinor: 220_000,
+    depositMinor: 900_000,
+    termIcDays: 168,
+    dryMassTonnes: 12,
+    towRatingTonnes: 36,
+    storesKg: 1_000,
+    storesLiters: 0,
+    gated: false,
+  },
+  {
+    word: "escort",
+    label: "Armed Escort TV",
+    pool: 2,
+    feeMinor: 250_000,
+    depositMinor: 1_500_000,
+    termIcDays: 168,
+    dryMassTonnes: 8,
+    towRatingTonnes: 8,
+    storesKg: 0,
+    storesLiters: 0,
+    gated: true,
+  },
+];
+
+export interface SortieCrewRosterRow {
+  id: string;
+  name: string;
+  portId: string;
+  roomLabel: string;
+  missionScope: "subordinate_operator" | "detachment_commander";
+  duties: string[];
+  hiringFeeMinor: number;
+  isAtCurrentPort: boolean;
+  note: string;
+}
+
+export interface SupportVehicleLeaseRow {
+  word: "prospector" | "tender" | "wrecker" | "escort";
+  label: string;
+  pool: number;
+  feeMinor: number;
+  depositMinor: number;
+  upfrontTotalMinor: number;
+  termIcDays: number;
+  dryMassTonnes: number;
+  towRatingTonnes: number;
+  storesKg: number;
+  storesLiters: number;
+  gated: boolean;
+  affordableNow: boolean;
+}
+
+export interface SortieCrewAndSupportPlan {
+  isAtCeres: boolean;
+  cashMinor: number;
+  crewRows: SortieCrewRosterRow[];
+  fleetRows: SupportVehicleLeaseRow[];
+  miningCrewCount: number;
+  combatCrewCount: number;
+  affordableFleetCount: number;
+  canAffordTender: boolean;
+  tenderUpfrontMinor: number;
+  tenderServiceReachMeters: number;
+  status: "ceres_full_support_ready" | "ceres_crew_ready" | "away_from_ceres";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildSortieCrewAndSupportAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): SortieCrewAndSupportPlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const isAtCeres = localPortId === "ceres";
+  const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+
+  const crewRows: SortieCrewRosterRow[] = WAVE_PW_CREW_OFFERS.map((c) => ({
+    id: c.id,
+    name: c.name,
+    portId: c.portId,
+    roomLabel: c.roomLabel,
+    missionScope: c.missionScope,
+    duties: [...c.duties],
+    hiringFeeMinor: c.hiringFeeMinor,
+    isAtCurrentPort: localPortId === c.portId,
+    note: c.note,
+  }));
+
+  const fleetRows: SupportVehicleLeaseRow[] = WAVE_PW_OCCATOR_FLEET.map((v) => {
+    const upfrontTotalMinor = v.feeMinor + v.depositMinor;
+    return {
+      word: v.word,
+      label: v.label,
+      pool: v.pool,
+      feeMinor: v.feeMinor,
+      depositMinor: v.depositMinor,
+      upfrontTotalMinor,
+      termIcDays: v.termIcDays,
+      dryMassTonnes: v.dryMassTonnes,
+      towRatingTonnes: v.towRatingTonnes,
+      storesKg: v.storesKg,
+      storesLiters: v.storesLiters,
+      gated: v.gated,
+      affordableNow: cashMinor >= upfrontTotalMinor,
+    };
+  });
+
+  const miningCrewCount = crewRows.filter((c) => c.duties.includes("mining")).length;
+  const combatCrewCount = crewRows.filter((c) => c.duties.includes("combat")).length;
+  const affordableFleetCount = fleetRows.filter((v) => v.affordableNow).length;
+  const tenderRow = fleetRows.find((v) => v.word === "tender")!;
+  const canAffordTender = tenderRow.affordableNow;
+
+  let status: SortieCrewAndSupportPlan["status"] = "away_from_ceres";
+  let statusLabel = "Ceres Roster (3 Crew · 4 TVs)";
+  let advisoryNote = `Ceres Slack Line hosts ${miningCrewCount} mining/recovery crew (Ilya operator, Sana commander) + ${combatCrewCount} combat escort (Rook) at 0cr upfront; Occator Vehicle Shed leases Tender (8,800cr: 2.7t/4.8kL field repair bin, 21t tow, 15m reach) & Wrecker (11,200cr: 36t tow).`;
+
+  if (isAtCeres && canAffordTender) {
+    status = "ceres_full_support_ready";
+    statusLabel = `Ceres Ready (${affordableFleetCount}/4 TVs Funded)`;
+    advisoryNote = `At Ceres Slack Line: 3 persistent crew (Ilya/Sana mining+recovery, Rook combat) hire at 0cr upfront, and cash covers ${affordableFleetCount}/4 Occator support leases including Tender (${formatMinorCreditsCompact(tenderRow.upfrontTotalMinor)}: 2.7t/4.8kL stores, 15m reach, 21t tow).`;
+  } else if (isAtCeres) {
+    status = "ceres_crew_ready";
+    statusLabel = "0cr Crew Ready · Build TV Deposit";
+    const gap = Math.max(0, tenderRow.upfrontTotalMinor - cashMinor);
+    advisoryNote = `At Ceres Slack Line: hire Ilya/Sana (mining+recovery) or Rook (combat) at 0cr via +sortie/crew; need +${formatMinorCreditsCompact(gap)} more for Tender lease (${formatMinorCreditsCompact(tenderRow.upfrontTotalMinor)} incl. 7,000cr refundable deposit).`;
+  }
+
+  return {
+    isAtCeres,
+    cashMinor,
+    crewRows,
+    fleetRows,
+    miningCrewCount,
+    combatCrewCount,
+    affordableFleetCount,
+    canAffordTender,
+    tenderUpfrontMinor: tenderRow.upfrontTotalMinor,
+    tenderServiceReachMeters: 15,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+  };
+}
+
+interface PortServiceSpec {
+  portId: string;
+  portName: string;
+  authority: string;
+  releaseFeeMinor: number;
+  workshopOperator: string;
+  workshopBerths: number;
+  workshopMultiplierPermille: number;
+  medicalBeds: number;
+}
+
+/** Shipped port services verbatim from `crates/tacsim/content/lane/ceres_phobos.json` & `crates/tacsim/src/port/locker.rs`. */
+const PORT_RELEASE_FEE_MINOR = 150_000; // 1,500.00cr uniform across all 6 ports
+const LOCKER_MINOR_PER_T_DAY = 100; // 1.00cr per started tonne per IC day
+
+const WAVE_PW_PORT_SERVICES: readonly PortServiceSpec[] = [
+  {
+    portId: "ceres",
+    portName: "Ceres Freeport",
+    authority: "Freeport Registry",
+    releaseFeeMinor: PORT_RELEASE_FEE_MINOR,
+    workshopOperator: "Occator",
+    workshopBerths: 2,
+    workshopMultiplierPermille: 1_200,
+    medicalBeds: 2,
+  },
+  {
+    portId: "stickney",
+    portName: "Stickney Yards",
+    authority: "Stickney Yards",
+    releaseFeeMinor: PORT_RELEASE_FEE_MINOR,
+    workshopOperator: "Stickney Yards",
+    workshopBerths: 4,
+    workshopMultiplierPermille: 1_000,
+    medicalBeds: 4,
+  },
+  {
+    portId: "luna",
+    portName: "Aitken Highport",
+    authority: "Orbital Access",
+    releaseFeeMinor: PORT_RELEASE_FEE_MINOR,
+    workshopOperator: "",
+    workshopBerths: 0,
+    workshopMultiplierPermille: 0,
+    medicalBeds: 0,
+  },
+  {
+    portId: "deimos",
+    portName: "Voltaire Anchorage",
+    authority: "Voltaire Bond",
+    releaseFeeMinor: PORT_RELEASE_FEE_MINOR,
+    workshopOperator: "",
+    workshopBerths: 0,
+    workshopMultiplierPermille: 0,
+    medicalBeds: 0,
+  },
+  {
+    portId: "isidis",
+    portName: "Isidis Concession",
+    authority: "Isidis Factor",
+    releaseFeeMinor: PORT_RELEASE_FEE_MINOR,
+    workshopOperator: "",
+    workshopBerths: 0,
+    workshopMultiplierPermille: 0,
+    medicalBeds: 0,
+  },
+  {
+    portId: "titan",
+    portName: "Ligeia Terminal",
+    authority: "Titan Concession",
+    releaseFeeMinor: PORT_RELEASE_FEE_MINOR,
+    workshopOperator: "",
+    workshopBerths: 0,
+    workshopMultiplierPermille: 0,
+    medicalBeds: 0,
+  },
+];
+
+export interface PortServiceTariffRow {
+  portId: string;
+  portName: string;
+  authority: string;
+  releaseFeeMinor: number;
+  workshopOperator: string;
+  workshopBerths: number;
+  workshopMultiplierPermille: number;
+  medicalBeds: number;
+  isCurrentPort: boolean;
+}
+
+export interface PortServicesAndReleaseFeePlan {
+  localPortId: string;
+  localPortName: string;
+  cashMinor: number;
+  releaseFeeMinor: number;
+  lockerOpen: boolean;
+  lockerDailyRentMinor: number;
+  lockerRent7dMinor: number;
+  lockerArrearsMinor: number;
+  totalCashReserveNeededMinor: number;
+  cashCoversReleaseAndArrears: boolean;
+  localWorkshopBerths: number;
+  localWorkshopMultiplierPermille: number;
+  localMedicalBeds: number;
+  liveRepairQuoteMinor: number;
+  stickneyEquivalentRepairMinor: number;
+  stickneyRepairSavingsMinor: number;
+  rows: PortServiceTariffRow[];
+  status: "arrears_or_reserve_short" | "divert_stickney_saves" | "no_local_workshop" | "services_covered";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkLockerCommand: string;
+  planWorkshopPortCommand: string;
+}
+
+export function buildPortServicesAndReleaseFeeAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  bayReport?: ParsedBayReport | null,
+): PortServicesAndReleaseFeePlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName) || "ceres";
+  const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+
+  const lockerOpen = Boolean(trade?.locker?.open);
+  const lockerMassKg = Math.max(0, Math.trunc(trade?.locker?.massKg ?? 0));
+  const startedTonnes = lockerMassKg > 0 ? Math.ceil(lockerMassKg / 1_000) : 0;
+  const lockerDailyRentMinor = lockerOpen
+    ? (trade?.locker?.rateMinor && trade.locker.rateMinor > 0
+      ? Math.trunc(trade.locker.rateMinor)
+      : startedTonnes * LOCKER_MINOR_PER_T_DAY)
+    : 0;
+  const lockerRent7dMinor = lockerDailyRentMinor * 7;
+  const lockerArrearsMinor = lockerOpen ? Math.max(0, Math.trunc(trade?.locker?.arrearsMinor ?? 0)) : 0;
+
+  const totalCashReserveNeededMinor = PORT_RELEASE_FEE_MINOR + lockerArrearsMinor;
+  const cashCoversReleaseAndArrears = cashMinor >= totalCashReserveNeededMinor;
+
+  const rows: PortServiceTariffRow[] = WAVE_PW_PORT_SERVICES.map((p) => ({
+    ...p,
+    isCurrentPort: p.portId === localPortId,
+  }));
+  const localSpec = rows.find((r) => r.isCurrentPort) ?? rows[0]!;
+
+  let liveRepairQuoteMinor = 0;
+  if (bayReport?.hasReport) {
+    if (bayReport.allQuoteCost) {
+      liveRepairQuoteMinor = Math.max(0, parseBayQuoteCreditsMinor(bayReport.allQuoteCost));
+    }
+    if (liveRepairQuoteMinor === 0 && (bayReport.quotedJobs?.length ?? 0) > 0) {
+      for (const job of bayReport.quotedJobs) {
+        liveRepairQuoteMinor += Math.max(0, parseBayQuoteCreditsMinor(job.costText));
+      }
+    }
+  }
+
+  let stickneyEquivalentRepairMinor = liveRepairQuoteMinor;
+  let stickneyRepairSavingsMinor = 0;
+  if (liveRepairQuoteMinor > 0 && localSpec.workshopMultiplierPermille > 1_000) {
+    stickneyEquivalentRepairMinor = Math.round((liveRepairQuoteMinor * 1_000) / localSpec.workshopMultiplierPermille);
+    stickneyRepairSavingsMinor = Math.max(0, liveRepairQuoteMinor - stickneyEquivalentRepairMinor);
+  }
+
+  let status: PortServicesAndReleaseFeePlan["status"] = "services_covered";
+  let statusLabel =
+    localSpec.portId === "stickney"
+      ? "Stickney 1.00x Best Rate"
+      : `Reserve OK · ${localSpec.workshopMultiplierPermille / 1000}x Yard`;
+  let advisoryNote = `${localSpec.portName}: 1,500cr release reserve covered (${formatMinorCreditsCompact(lockerDailyRentMinor)}/d locker rent). Stickney Yards Workshop runs 1.00x (4 berths, 4 med beds) vs Ceres Occator 1.20x (2 berths, 2 med beds) — 16.7% cheaper repairs at Stickney.`;
+
+  if (lockerArrearsMinor > 0 || !cashCoversReleaseAndArrears) {
+    status = "arrears_or_reserve_short";
+    const gap = Math.max(0, totalCashReserveNeededMinor - cashMinor);
+    statusLabel =
+      lockerArrearsMinor > 0
+        ? `Arrears ${formatMinorCreditsCompact(lockerArrearsMinor)}`
+        : `Release Reserve -${formatMinorCreditsCompact(gap)}`;
+    advisoryNote =
+      lockerArrearsMinor > 0
+        ? `Locker holds ${formatMinorCreditsCompact(lockerArrearsMinor)} unpaid arrears (swept automatically on next credit inflow) plus 1,500cr port captive release reserve = ${formatMinorCreditsCompact(totalCashReserveNeededMinor)} needed.`
+        : `Liquid cash ${formatMinorCreditsCompact(cashMinor)} is ${formatMinorCreditsCompact(gap)} below the 1,500cr port captive release fee reserve (uniform across all 6 major ports).`;
+  } else if (stickneyRepairSavingsMinor > 0) {
+    status = "divert_stickney_saves";
+    statusLabel = `Save ${formatMinorCreditsCompact(stickneyRepairSavingsMinor)} @ Stickney`;
+    advisoryNote = `Live Ceres workshop quote ${formatMinorCreditsCompact(liveRepairQuoteMinor)} (1.20x tariff) drops to ~${formatMinorCreditsCompact(stickneyEquivalentRepairMinor)} at Stickney Yards (1.00x, 4 berths) — saves ${formatMinorCreditsCompact(stickneyRepairSavingsMinor)} (16.7%).`;
+  } else if (localSpec.workshopBerths === 0) {
+    status = "no_local_workshop";
+    statusLabel = "No Local Workshop (0 Berths)";
+    advisoryNote = `${localSpec.portName} has no bay refit workshop or medical beds (1,500cr release fee reserve covered). Plan transit to Stickney Yards (1.00x, 4 berths) or Ceres (1.20x, 2 berths) for repairs.`;
+  }
+
+  return {
+    localPortId,
+    localPortName: localSpec.portName,
+    cashMinor,
+    releaseFeeMinor: PORT_RELEASE_FEE_MINOR,
+    lockerOpen,
+    lockerDailyRentMinor,
+    lockerRent7dMinor,
+    lockerArrearsMinor,
+    totalCashReserveNeededMinor,
+    cashCoversReleaseAndArrears,
+    localWorkshopBerths: localSpec.workshopBerths,
+    localWorkshopMultiplierPermille: localSpec.workshopMultiplierPermille,
+    localMedicalBeds: localSpec.medicalBeds,
+    liveRepairQuoteMinor,
+    stickneyEquivalentRepairMinor,
+    stickneyRepairSavingsMinor,
+    rows,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkBayCommand: "+bay ship",
+    checkLockerCommand: "+locker",
+    planWorkshopPortCommand: localPortId === "stickney" ? "+ship/plan ceres" : "+ship/plan stickney",
+  };
+}

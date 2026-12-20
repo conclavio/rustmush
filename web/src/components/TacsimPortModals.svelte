@@ -311,6 +311,7 @@
     buildPassengerBerthEconomicsAdvisor,
     buildPersonalOrderBookAdvisor,
     buildPolityCustomsDutyAdvisor,
+    buildPortServicesAndReleaseFeeAdvisor,
     buildRecipeProcurementPlan,
     buildRefitCashflowSequencer,
     buildRefitPlantAndCoreBudgetAdvisor,
@@ -320,6 +321,7 @@
     buildRigLeaseVsBuildAdvisor,
     buildRoundTripCircuitPlan,
     buildSalvagePortfolioAdvisor,
+    buildSortieCrewAndSupportAdvisor,
     buildSpaceOrdnanceReadinessAdvisor,
     buildSupplyChainBottleneckAdvisor,
     buildSurfaceMiningSiteDirectoryAdvisor,
@@ -2728,6 +2730,12 @@
   );
   const livePassengerBerthEconomics = $derived(
     buildPassengerBerthEconomicsAdvisor(app.tacsim.trade),
+  );
+  const liveSortieCrewSupport = $derived(
+    buildSortieCrewAndSupportAdvisor(app.tacsim.trade),
+  );
+  const livePortServicesRelease = $derived(
+    buildPortServicesAndReleaseFeeAdvisor(app.tacsim.trade, parsedBayReport),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12785,6 +12793,60 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePassengerBerthEconomics.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Sortie Crew &amp; Tender Support Roster</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSortieCrewSupport.checkCrewCommand)}>
+                      Crew Terms
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSortieCrewSupport.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSortieCrewSupport.checkTvCommand)}>
+                      Rig Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface sortie crew and tender support roster advisor">
+                  <div class="order-card-head">
+                    <strong>Sortie Crew &amp; TVs</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveSortieCrewSupport.status === "ceres_full_support_ready" ? "ok" : liveSortieCrewSupport.status === "ceres_crew_ready" ? "warn" : "neutral"}
+                    >
+                      {liveSortieCrewSupport.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSortieCrewSupport.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Port Release Reserve, Locker Arrears &amp; Workshop Tariffs</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortServicesRelease.checkBayCommand)}>
+                      Inspect Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortServicesRelease.checkLockerCommand)}>
+                      Locker Rent
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortServicesRelease.planWorkshopPortCommand)}>
+                      {livePortServicesRelease.localPortId === "stickney" ? "Plan Ceres" : "Plan Stickney"}
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="port release fee locker arrears and workshop tariff advisor">
+                  <div class="order-card-head">
+                    <strong>Port Services &amp; Tariffs</strong>
+                    <span
+                      class="badge"
+                      data-tone={livePortServicesRelease.status === "services_covered" ? "ok" : livePortServicesRelease.status === "arrears_or_reserve_short" ? "danger" : "warn"}
+                    >
+                      {livePortServicesRelease.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortServicesRelease.advisoryNote}</p>
                 </div>
               </section>
             {/if}
