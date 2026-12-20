@@ -25402,6 +25402,70 @@ namespace TacSim.UI
                 CheckSurveyCommand = "+survey"
             };
         }
+
+        // ── Wave RB: Co-op Buyout & Hull Resale Gates + Port Berth, Locker & Import Duty Schedule ──
+
+        public static BuyoutAndHullResaleGatePlan BuildBuyoutAndHullResaleGateAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new BuyoutAndHullResaleGatePlan
+            {
+                BuyoutWindowSecs = 3600,
+                SweepSettleSecs = 30,
+                MaxReletAttempts = 6,
+                MaxReletBackoffFires = 720,
+                BuyoutBlockerCount = 6,
+                ResaleBlockerCount = 6,
+                RehomesHoldOnResale = true,
+                CoredHullRequiresPrivateOffer = true,
+                BlocksOccupiedResale = true,
+                Status = "buyout_resale_gates_ready",
+                StatusLabel = "6 Buyout Gates (30 s Sweep) · 6 Resale Gates · Empty Hold & Uncored",
+                AdvisoryNote = "First Captain buyout checks 6 gates (docked at Ceres, standing at Registry desk, no clearance, no queued sailing step, no goods moving, no leased rig in bay) and settles within a 30 s sweep (3,600 s window; up to 6 re-charter retries). Player hull resale checks 6 gates (no governed core, empty non-consumable hold, stowed out of workshop bay, no leased rig, unoccupied, docked at listing venue) and re-homes the hold vault to the buyer.",
+                CheckCoopCommand = "+coop",
+                CheckShipCommand = "+ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Gates.Add(new BuyoutAndHullResaleGateRow { Id = "buyout_berth_desk", Category = "buyout", Label = "Docked at Ceres & at Registry Desk", Rule = "First Captain buyout must be signed in the Registry & Co-op office with the chartered Dray docked at Ceres; settles within 30 s sweep (3,600 s expiry window)." });
+            plan.Gates.Add(new BuyoutAndHullResaleGateRow { Id = "buyout_inflight_bay", Category = "buyout", Label = "Clear Flight Plan, Hold & Bay", Rule = "Refuses buyout while clearance is filed, a sailing step sits at the counter, goods move through the hold, or a leased rig remains in the ship bay." });
+            plan.Gates.Add(new BuyoutAndHullResaleGateRow { Id = "buyout_relet_guard", Category = "buyout", Label = "Refunded Buyout Re-Charter Backoff", Rule = "A canceled or expired buyout refunds escrow and retries re-charter up to 6 times per boot (exponential backoff capped at 720 five-second fires = 1 hr)." });
+            plan.Gates.Add(new BuyoutAndHullResaleGateRow { Id = "resale_core_hold", Category = "resale", Label = "Uncored Hull & Empty Non-Consumable Hold", Rule = "Governed-core hulls sell only via private core offer; market resale requires empty non-consumable hold (fuel and stores stay with hull; vault re-homes to buyer)." });
+            plan.Gates.Add(new BuyoutAndHullResaleGateRow { Id = "resale_bay_occupants", Category = "resale", Label = "Stowed, Unoccupied, Local Market & Digest Lock", Rule = "Hull must be docked at the listing market, clear of workshop bay, leased rigs, and occupants; state digest voids quote if parts are stripped, scrapped, or refitted." });
+            return plan;
+        }
+
+        public static BerthLockerAndImportDutyPlan BuildBerthLockerAndImportDutyAdvisor(TacSimTradeAndShipState trade)
+        {
+            string hub = !string.IsNullOrWhiteSpace(trade?.ActiveVenue)
+                ? trade.ActiveVenue.Trim().ToLowerInvariant()
+                : (!string.IsNullOrWhiteSpace(trade?.ShipDockedPort) ? trade.ShipDockedPort.Trim().ToLowerInvariant() : "ceres");
+            var plan = new BerthLockerAndImportDutyPlan
+            {
+                CurrentHubId = hub,
+                BerthCrPerIcDay = 5,
+                MinListingFeeCr = 10,
+                LockerMaxKg = 20000,
+                LockerMaxLitres = 40000,
+                LockerCrPerStartedTonneDay = 1,
+                FreeportIsidisImportDutyPermille = 0,
+                RepublicIsidisImportDutyPermille = 50,
+                RepublicImportGoodsCount = 6,
+                BerthBlocksUndock = false,
+                BerthCollectedAsSaleLien = true,
+                HouseHomePortFreeBerth = true,
+                StoredCargoPaysImportDuty = false,
+                Status = "port_fee_schedule_ready",
+                StatusLabel = "Berth 5 cr/d (No Undock Lock) · Locker 20 t / 1 cr/t/d · Duty at Sale Only",
+                AdvisoryNote = "Port berth fees run 5 cr/IC-day for any hull mass (free for House hulls at home port), never block undocking, and settle as a lien on hull resale; venue listing fees carry a 10 cr floor. Venue lockers hold 20,000 kg / 40,000 L at 1 cr/started tonne/IC-day. Import duty is assessed on catalog reference value at sale only (0% at Freeport Isidis today; 5% across 6 Belt exports under Republic hold).",
+                CheckMarketCommand = "+market",
+                CheckShipCommand = "+ship",
+                CheckVendorsCommand = "+market/vendors"
+            };
+            plan.Rules.Add(new BerthLockerDutyRuleRow { Id = "berth_fee", Label = "Berth Fee & Sale Lien", RateText = "5 cr/IC-day (any mass)", Summary = "Every docked hull at an authority port owes 5 cr/IC-day (free for House hulls at home port); arrears never block undock and clear as a lien on local hull sale." });
+            plan.Rules.Add(new BerthLockerDutyRuleRow { Id = "listing_floor", Label = "Exchange Listing Fee Floor", RateText = "10 cr minimum", Summary = "Authority-operated venues enforce a 10 cr minimum listing fee (house buyback desk bids are exempt); levies route to port treasury sink." });
+            plan.Rules.Add(new BerthLockerDutyRuleRow { Id = "player_locker", Label = "Player Venue Locker Storage", RateText = "1 cr/started t/IC-day · 20 t / 40,000 L", Summary = "One off-hold vault per venue capped at 20,000 kg and 40,000 L across all stowage classes; reprices with held tonnes and never blocks trading over arrears." });
+            plan.Rules.Add(new BerthLockerDutyRuleRow { Id = "isidis_import_duty", Label = "Import Duty at Sale Only", RateText = "0% Freeport · 5% (50 permille) Republic", Summary = "Landed and stored cargo pays 0 duty until sold. Under Republic de facto control at Isidis, 5% of catalog reference value applies on 6 Belt exports (4 ores, volatiles, propellant)." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -30645,5 +30709,65 @@ namespace TacSim.UI
         public string CheckChartCommand = "+chart";
         public string CheckShipCommand = "+ship";
         public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class BuyoutAndHullResaleGateRow
+    {
+        public string Id = string.Empty;
+        public string Category = string.Empty;
+        public string Label = string.Empty;
+        public string Rule = string.Empty;
+    }
+
+    public sealed class BuyoutAndHullResaleGatePlan
+    {
+        public int BuyoutWindowSecs = 3600;
+        public int SweepSettleSecs = 30;
+        public int MaxReletAttempts = 6;
+        public int MaxReletBackoffFires = 720;
+        public int BuyoutBlockerCount = 6;
+        public int ResaleBlockerCount = 6;
+        public bool RehomesHoldOnResale = true;
+        public bool CoredHullRequiresPrivateOffer = true;
+        public bool BlocksOccupiedResale = true;
+        public List<BuyoutAndHullResaleGateRow> Gates { get; } = new List<BuyoutAndHullResaleGateRow>();
+        public string Status = "buyout_resale_gates_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckShipCommand = "+ship";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class BerthLockerDutyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string RateText = string.Empty;
+        public string Summary = string.Empty;
+    }
+
+    public sealed class BerthLockerAndImportDutyPlan
+    {
+        public string CurrentHubId = "ceres";
+        public int BerthCrPerIcDay = 5;
+        public int MinListingFeeCr = 10;
+        public int LockerMaxKg = 20000;
+        public int LockerMaxLitres = 40000;
+        public int LockerCrPerStartedTonneDay = 1;
+        public int FreeportIsidisImportDutyPermille;
+        public int RepublicIsidisImportDutyPermille = 50;
+        public int RepublicImportGoodsCount = 6;
+        public bool BerthBlocksUndock;
+        public bool BerthCollectedAsSaleLien = true;
+        public bool HouseHomePortFreeBerth = true;
+        public bool StoredCargoPaysImportDuty;
+        public List<BerthLockerDutyRuleRow> Rules { get; } = new List<BerthLockerDutyRuleRow>();
+        public string Status = "port_fee_schedule_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckShipCommand = "+ship";
+        public string CheckVendorsCommand = "+market/vendors";
     }
 }
