@@ -314,4 +314,88 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
     expect(screen.getByTestId("picket-engagement-sim").textContent).toContain("1257.2s");
     expect(screen.getByTestId("picket-engagement-sim").textContent).toContain("3762s");
   });
+
+  it("renders campaign escalation curve diagnostics and auto-tunes inverted director gates to Grade A", async () => {
+    let raiderDoc: JsonValue = {
+      schema: 5,
+      raiders: [
+        {
+          id: "raider_heavy",
+          label: "Bastion Spearhead",
+          leader: "Vex Korin",
+          organization: "Red Bastion Reavers",
+          resolve_permille: 800,
+          site: "ahuna_port",
+          carrier: { unit: "tacsim.unit.dray", name: "Bastion Barge", cell: [32, 0], heading_mdeg: 90000, ramp: [35, 0] },
+          units: [
+            { unit: "tacsim.unit.heavy_mk1", name: "Bastion One", heading_mdeg: 90000 },
+            { unit: "tacsim.unit.heavy_mk1", name: "Bastion Two", heading_mdeg: 90000 },
+            { unit: "tacsim.unit.line_tank", name: "Escort One", heading_mdeg: 90000 },
+            { unit: "tacsim.unit.line_tank", name: "Escort Two", heading_mdeg: 90000 },
+          ],
+          director: { presence_flights: 2, ore_kg: 1000, cooldown_ic_s: 1800, threat: 2 },
+        },
+        {
+          id: "raider_scout",
+          label: "Outrider Probe",
+          leader: "Dario Kest",
+          organization: "Belt Outriders",
+          resolve_permille: 400,
+          site: "ahuna_port",
+          carrier: { unit: "tacsim.unit.dray", name: "Outrider Skiff", cell: [24, 0], heading_mdeg: 90000, ramp: [27, 0] },
+          units: [
+            { unit: "tacsim.unit.line_tank", name: "Scout One", heading_mdeg: 90000 },
+            { unit: "tacsim.unit.line_tank", name: "Scout Two", heading_mdeg: 90000 },
+          ],
+          director: { presence_flights: 1, ore_kg: 500, cooldown_ic_s: 28800, threat: 2 },
+        },
+        {
+          id: "raider_mid",
+          label: "Picket Lance",
+          leader: "Sora Lind",
+          organization: "Iron Picket Guild",
+          resolve_permille: 500,
+          site: "ahuna_port",
+          carrier: { unit: "tacsim.unit.dray", name: "Picket Barge", cell: [28, 4], heading_mdeg: 90000, ramp: [31, 4] },
+          units: [
+            { unit: "tacsim.unit.line_tank", name: "Picket One", heading_mdeg: 90000 },
+            { unit: "tacsim.unit.line_tank", name: "Picket Two", heading_mdeg: 90000 },
+            { unit: "tacsim.unit.heavy_mk1", name: "Picket Hammer", heading_mdeg: 90000 },
+          ],
+          director: { presence_flights: 2, ore_kg: 1000, cooldown_ic_s: 36000, threat: 3 },
+        },
+      ],
+    };
+
+    const { rerender } = render(CatalogStudio, {
+      props: {
+        documentJson: raiderDoc,
+        catalog: emptyCatalog(),
+        onChange: (next: JsonValue) => {
+          raiderDoc = next;
+        },
+      },
+    });
+
+    const curveBefore = screen.getByTestId("raider-campaign-curve");
+    expect(curveBefore.textContent).toContain("48% (Grade D)");
+    expect(curveBefore.textContent).toContain("INVERTED_THREAT_GATE");
+    expect(curveBefore.textContent).toContain("DIFFICULTY_SPIKE");
+    expect(curveBefore.textContent).toContain("COOLDOWN_STARVATION");
+    expect(curveBefore.textContent).toContain("DUPLICATE_DIRECTOR_GATE");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Auto-Tune Director Curve" }));
+    await rerender({
+      documentJson: raiderDoc,
+      catalog: emptyCatalog(),
+      onChange: (next: JsonValue) => {
+        raiderDoc = next;
+      },
+    });
+
+    const curveAfter = screen.getByTestId("raider-campaign-curve");
+    expect(curveAfter.textContent).toContain("100% (Grade A)");
+    expect(curveAfter.textContent).toContain("Max Step 2.1x");
+    expect(curveAfter.textContent).not.toContain("INVERTED_THREAT_GATE");
+  });
 });
