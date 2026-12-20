@@ -75,9 +75,11 @@
     type StationOccupancyReport,
   } from "$lib/content/station-occupancy";
   import {
-    auditStationDetails,
+    analyzeStationDetailReadiness,
+    healStationDetails,
     seedMissingStationDetails,
     type StationDetailAuditReport,
+    type StationDetailReadinessReport,
   } from "$lib/content/station-detail-audit";
   import {
     auditStationPortBindings,
@@ -177,7 +179,10 @@
 
   const blueprint = $derived<StationBlueprint | null>(extractStationBlueprint(documentJson));
   const proseLint = $derived<StationProseLintReport>(lintStationProse(blueprint));
-  const detailAudit = $derived<StationDetailAuditReport>(auditStationDetails(blueprint));
+  const detailReadiness = $derived<StationDetailReadinessReport>(
+    analyzeStationDetailReadiness(blueprint),
+  );
+  const detailAudit = $derived<StationDetailAuditReport>(detailReadiness.audit);
   const portBindingAudit = $derived<StationPortBindingReport>(
     auditStationPortBindings(blueprint, catalog),
   );
@@ -1553,26 +1558,53 @@
           <strong>
             Examine Detail Coverage ({detailAudit.roomsWithDetails}/{detailAudit.totalRooms} rooms · {detailAudit.totalDetails} keywords · avg {detailAudit.avgDetailsPerRoom}/room)
           </strong>
-          {#if detailAudit.emptyRoomCount > 0 && documentJson && blueprint}
-            <button
-              type="button"
-              class="walk-fix-btn"
-              onclick={() => {
-                if (!documentJson || !blueprint) return;
-                const { updated, seededRoomCount, addedDetailCount } = seedMissingStationDetails(
-                  documentJson,
-                  blueprint,
-                );
-                if (seededRoomCount > 0) {
-                  onChange(updated);
-                  onStatus?.(
-                    `Seeded ${addedDetailCount} starter detail(s) across ${seededRoomCount} empty room(s).`,
+          <div class="btn-row">
+            {#if detailReadiness.needsHealing && documentJson && blueprint}
+              <button
+                type="button"
+                class="walk-fix-btn"
+                data-testid="station-heal-details-btn"
+                onclick={() => {
+                  if (!documentJson || !blueprint) return;
+                  const res = healStationDetails(documentJson, blueprint);
+                  if (res.healed) {
+                    onChange(res.doc);
+                    onStatus?.(res.summary);
+                  }
+                }}
+              >
+                Polish &amp; Heal All Details
+              </button>
+            {/if}
+            {#if detailAudit.emptyRoomCount > 0 && documentJson && blueprint}
+              <button
+                type="button"
+                class="walk-fix-btn"
+                onclick={() => {
+                  if (!documentJson || !blueprint) return;
+                  const { updated, seededRoomCount, addedDetailCount } = seedMissingStationDetails(
+                    documentJson,
+                    blueprint,
                   );
-                }
-              }}
-            >
-              Seed Missing Details ({detailAudit.emptyRoomCount})
-            </button>
+                  if (seededRoomCount > 0) {
+                    onChange(updated);
+                    onStatus?.(
+                      `Seeded ${addedDetailCount} starter detail(s) across ${seededRoomCount} empty room(s).`,
+                    );
+                  }
+                }}
+              >
+                Seed Missing Details ({detailAudit.emptyRoomCount})
+              </button>
+            {/if}
+          </div>
+        </div>
+        <div class="hint" data-testid="station-detail-readiness-bar">
+          Detail Readiness {detailReadiness.readinessGrade} ({detailReadiness.readinessScore}%) ·
+          Tiers: {detailReadiness.richRoomCount} rich / {detailReadiness.standardRoomCount} std / {detailReadiness.sparseRoomCount} sparse / {detailReadiness.emptyRoomCount} empty ·
+          Uniqueness {detailReadiness.uniquenessPct}%
+          {#if detailReadiness.crossRoomDuplicateCount > 0}
+            · Cross-Room Boilerplate: {detailReadiness.crossRoomDuplicateCount}
           {/if}
         </div>
         {#if detailAudit.findings.length === 0}

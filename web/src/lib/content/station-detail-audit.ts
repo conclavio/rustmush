@@ -2,6 +2,7 @@
 // Detail Seeder (Content Studio PR 42).
 import type { JsonValue } from "../proto";
 import {
+  extractStationBlueprint,
   MAX_ATLAS_TEXT_BYTES,
   type StationBlueprint,
   type StationRoomNode,
@@ -308,5 +309,404 @@ export function seedMissingStationDetails(
     updated: seededRoomCount > 0 ? (next as JsonValue) : doc,
     seededRoomCount,
     addedDetailCount,
+  };
+}
+
+export type StationDetailGrade = "A" | "B" | "C" | "D" | "F";
+
+export interface StationDetailReadinessReport {
+  audit: StationDetailAuditReport;
+  richRoomCount: number;
+  standardRoomCount: number;
+  sparseRoomCount: number;
+  emptyRoomCount: number;
+  missingRoomProseCount: number;
+  emptyKeywordCount: number;
+  overflowDetailCount: number;
+  shortProseCount: number;
+  intraRoomDuplicateCount: number;
+  storefrontDetailGapCount: number;
+  crossRoomDuplicateCount: number;
+  crossRoomDuplicateRoomIds: string[];
+  uniqueDetailProseCount: number;
+  uniquenessPct: number;
+  readinessScore: number;
+  readinessGrade: StationDetailGrade;
+  needsHealing: boolean;
+}
+
+export interface StationDetailHealResult {
+  doc: JsonValue;
+  healed: boolean;
+  roomsTouched: number;
+  roomProseFilled: number;
+  blankKeywordsDropped: number;
+  shortDetailsExpanded: number;
+  longDetailsClamped: number;
+  duplicatesDifferentiated: number;
+  emptyRoomsSeeded: number;
+  detailsAdded: number;
+  totalFixes: number;
+  scoreBefore: number;
+  scoreAfter: number;
+  summary: string;
+}
+
+function cmpOrdinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function round1(val: number): number {
+  return Math.round(val * 10) / 10;
+}
+
+function utf8Bytes(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+function clampUtf8WithEllipsis(text: string, maxBytes: number): string {
+  if (utf8Bytes(text) <= maxBytes) return text;
+  const target = Math.max(0, maxBytes - 3);
+  const chars = Array.from(text);
+  let bytes = 0;
+  let end = 0;
+  for (let i = 0; i < chars.length; i++) {
+    const cb = utf8Bytes(chars[i]!);
+    if (bytes + cb > target) break;
+    bytes += cb;
+    end = i + 1;
+  }
+  return `${chars.slice(0, end).join("").trimEnd()}...`;
+}
+
+function gradeForScore(score: number): StationDetailGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+export function analyzeStationDetailReadiness(
+  blueprint: StationBlueprint | null,
+): StationDetailReadinessReport {
+  const audit = auditStationDetails(blueprint);
+  if (!blueprint || blueprint.rooms.length === 0) {
+    return {
+      audit,
+      richRoomCount: 0,
+      standardRoomCount: 0,
+      sparseRoomCount: 0,
+      emptyRoomCount: 0,
+      missingRoomProseCount: 0,
+      emptyKeywordCount: 0,
+      overflowDetailCount: 0,
+      shortProseCount: 0,
+      intraRoomDuplicateCount: 0,
+      storefrontDetailGapCount: 0,
+      crossRoomDuplicateCount: 0,
+      crossRoomDuplicateRoomIds: [],
+      uniqueDetailProseCount: 0,
+      uniquenessPct: 100,
+      readinessScore: 100,
+      readinessGrade: "A",
+      needsHealing: false,
+    };
+  }
+
+  let richRoomCount = 0;
+  let standardRoomCount = 0;
+  let sparseRoomCount = 0;
+  let emptyRoomCount = 0;
+  for (const r of audit.rooms) {
+    if (r.tier === "rich") richRoomCount++;
+    else if (r.tier === "standard") standardRoomCount++;
+    else if (r.tier === "sparse") sparseRoomCount++;
+    else emptyRoomCount++;
+  }
+
+  let missingRoomProseCount = 0;
+  let emptyKeywordCount = 0;
+  let overflowDetailCount = 0;
+  let shortProseCount = 0;
+  let intraRoomDuplicateCount = 0;
+  let storefrontDetailGapCount = 0;
+  for (const f of audit.findings) {
+    if (f.code === "MISSING_ROOM_PROSE") missingRoomProseCount++;
+    else if (f.code === "EMPTY_DETAIL_KEYWORD") emptyKeywordCount++;
+    else if (f.code === "DETAIL_TOO_LONG") overflowDetailCount++;
+    else if (f.code === "SHORT_DETAIL_PROSE") shortProseCount++;
+    else if (f.code === "DUPLICATE_DETAIL_PROSE") intraRoomDuplicateCount++;
+    else if (f.code === "STOREFRONT_MISSING_DETAIL") storefrontDetailGapCount++;
+  }
+
+  const roomsSorted = [...blueprint.rooms].sort((a, b) => cmpOrdinal(a.id, b.id));
+  const firstSeenByProse = new Map<string, string>();
+  const distinctProse = new Set<string>();
+  const crossDupRoomSet = new Set<string>();
+  let crossRoomDuplicateCount = 0;
+
+  for (const room of roomsSorted) {
+    const keys = Object.keys(room.details ?? {}).sort(cmpOrdinal);
+    for (const kw of keys) {
+      const trimmed = String(room.details?.[kw] ?? "").trim();
+      const norm = trimmed.toLowerCase();
+      if (norm.length > 0) distinctProse.add(norm);
+      if (norm.length >= 12) {
+        const firstRoom = firstSeenByProse.get(norm);
+        if (firstRoom === undefined) {
+          firstSeenByProse.set(norm, room.id);
+        } else if (firstRoom !== room.id) {
+          crossRoomDuplicateCount++;
+          crossDupRoomSet.add(room.id);
+        }
+      }
+    }
+  }
+
+  const crossRoomDuplicateRoomIds = Array.from(crossDupRoomSet).sort(cmpOrdinal);
+  const uniqueDetailProseCount = distinctProse.size;
+  const uniquenessPct =
+    audit.totalDetails > 0
+      ? round1((uniqueDetailProseCount / audit.totalDetails) * 100)
+      : 100;
+
+  let penalty = 0;
+  penalty += Math.min(30, missingRoomProseCount * 15);
+  penalty += Math.min(20, emptyKeywordCount * 10);
+  penalty += Math.min(20, overflowDetailCount * 10);
+  penalty += Math.min(18, emptyRoomCount * 6);
+  penalty += Math.min(12, storefrontDetailGapCount * 6);
+  penalty += Math.min(12, shortProseCount * 4);
+  penalty += Math.min(12, intraRoomDuplicateCount * 6);
+  penalty += Math.min(12, crossRoomDuplicateCount * 4);
+
+  const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
+  const readinessGrade = gradeForScore(readinessScore);
+  const needsHealing = audit.findings.length > 0 || crossRoomDuplicateCount > 0;
+
+  return {
+    audit,
+    richRoomCount,
+    standardRoomCount,
+    sparseRoomCount,
+    emptyRoomCount,
+    missingRoomProseCount,
+    emptyKeywordCount,
+    overflowDetailCount,
+    shortProseCount,
+    intraRoomDuplicateCount,
+    storefrontDetailGapCount,
+    crossRoomDuplicateCount,
+    crossRoomDuplicateRoomIds,
+    uniqueDetailProseCount,
+    uniquenessPct,
+    readinessScore,
+    readinessGrade,
+    needsHealing,
+  };
+}
+
+export function healStationDetails(
+  doc: JsonValue,
+  blueprint: StationBlueprint,
+): StationDetailHealResult {
+  const before = analyzeStationDetailReadiness(blueprint);
+  const noop = (summary: string): StationDetailHealResult => ({
+    doc,
+    healed: false,
+    roomsTouched: 0,
+    roomProseFilled: 0,
+    blankKeywordsDropped: 0,
+    shortDetailsExpanded: 0,
+    longDetailsClamped: 0,
+    duplicatesDifferentiated: 0,
+    emptyRoomsSeeded: 0,
+    detailsAdded: 0,
+    totalFixes: 0,
+    scoreBefore: before.readinessScore,
+    scoreAfter: before.readinessScore,
+    summary,
+  });
+
+  if (!before.needsHealing || !doc || typeof doc !== "object" || Array.isArray(doc)) {
+    return noop("Station room prose and examine details are already polished.");
+  }
+
+  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(next.entries);
+
+  const prefix = blueprint.packId ? `${blueprint.packId}.` : "";
+  const storefrontsByRoom = new Map<string, string[]>();
+  for (const item of blueprint.items) {
+    const rmId =
+      prefix && item.room.startsWith(prefix) ? item.room.slice(prefix.length) : item.room;
+    const list = storefrontsByRoom.get(rmId) ?? [];
+    list.push(item.name);
+    storefrontsByRoom.set(rmId, list);
+  }
+
+  const roomsSorted = [...blueprint.rooms].sort((a, b) => cmpOrdinal(a.id, b.id));
+  const globalSeenProse = new Set<string>();
+
+  let roomsTouched = 0;
+  let roomProseFilled = 0;
+  let blankKeywordsDropped = 0;
+  let shortDetailsExpanded = 0;
+  let longDetailsClamped = 0;
+  let duplicatesDifferentiated = 0;
+  let emptyRoomsSeeded = 0;
+  let detailsAdded = 0;
+
+  for (const room of roomsSorted) {
+    const rawEntry = asRecord(entries[room.id]);
+    const def = asRecord(rawEntry.def);
+    if (!rawEntry.kind) continue;
+
+    let roomChanged = false;
+    const kindLabel = room.kind.trim() || "station";
+
+    // Step A: fill missing room short_desc / desc prose.
+    if (!String(def.short_desc ?? "").trim()) {
+      def.short_desc = `${room.name} (${kindLabel} deck ${room.floorIndex})`;
+      roomProseFilled++;
+      roomChanged = true;
+    }
+    if (!String(def.desc ?? "").trim()) {
+      def.desc = `${room.name} forms a pressurized ${kindLabel} compartment on deck ${room.floorIndex}, fitted with service conduits and bulkhead signage.`;
+      roomProseFilled++;
+      roomChanged = true;
+    }
+
+    // Step B: clean blank keys, clamp overlong text, expand short stubs, differentiate duplicate prose.
+    const rawDetails = asRecord(def.details);
+    const rawKeys = Object.keys(rawDetails).sort(cmpOrdinal);
+    const nextDetails: Record<string, string> = {};
+    const localSeenProse = new Set<string>();
+
+    for (const rawKw of rawKeys) {
+      const kw = rawKw.trim();
+      if (!kw) {
+        blankKeywordsDropped++;
+        roomChanged = true;
+        continue;
+      }
+      if (Object.prototype.hasOwnProperty.call(nextDetails, kw)) {
+        blankKeywordsDropped++;
+        roomChanged = true;
+        continue;
+      }
+      if (kw !== rawKw) roomChanged = true;
+
+      let text = String(rawDetails[rawKw] ?? "").trim();
+      if (utf8Bytes(text) > MAX_ATLAS_TEXT_BYTES) {
+        text = clampUtf8WithEllipsis(text, MAX_ATLAS_TEXT_BYTES);
+        longDetailsClamped++;
+        roomChanged = true;
+      } else if (text.length < 20) {
+        if (text.length === 0) {
+          text = `Weathered ${kw} mounted along the ${room.name} bulkhead with station inspection markings.`;
+        } else {
+          const base = text.endsWith(".") ? text.slice(0, -1) : text;
+          text = `${base} — bolted along the ${room.name} bulkhead with stamped station inspection markings.`;
+        }
+        shortDetailsExpanded++;
+        roomChanged = true;
+      }
+
+      let norm = text.toLowerCase();
+      if (norm.length >= 12 && (localSeenProse.has(norm) || globalSeenProse.has(norm))) {
+        const suffix = ` (Noted on the ${kw} in ${room.name}.)`;
+        if (utf8Bytes(text + suffix) > MAX_ATLAS_TEXT_BYTES) {
+          const maxBase = Math.max(20, MAX_ATLAS_TEXT_BYTES - utf8Bytes(suffix));
+          text = `${clampUtf8WithEllipsis(text, maxBase)}${suffix}`;
+        } else {
+          text = `${text}${suffix}`;
+        }
+        duplicatesDifferentiated++;
+        roomChanged = true;
+        norm = text.toLowerCase();
+      }
+
+      nextDetails[kw] = text;
+      if (norm.length >= 12) {
+        localSeenProse.add(norm);
+        globalSeenProse.add(norm);
+      }
+    }
+
+    // Step C: seed starter detail (and storefront counter detail) for rooms with zero details.
+    if (Object.keys(nextDetails).length === 0) {
+      const starter = defaultDetailForRoom(room);
+      let starterProse = starter.prose;
+      if (globalSeenProse.has(starterProse.toLowerCase())) {
+        starterProse = `${starterProse} [${room.id}]`;
+      }
+      nextDetails[starter.keyword] = starterProse;
+      globalSeenProse.add(starterProse.toLowerCase());
+      detailsAdded++;
+
+      const shops = storefrontsByRoom.get(room.id) ?? [];
+      if (shops.length > 0) {
+        let shopProse = `Brass-edged ledger counter in ${room.name} serving ${shops.join(", ")} with posted berth tariffs and stock chits.`;
+        if (globalSeenProse.has(shopProse.toLowerCase())) {
+          shopProse = `${shopProse} [${room.id}]`;
+        }
+        nextDetails["storefront counter"] = shopProse;
+        globalSeenProse.add(shopProse.toLowerCase());
+        detailsAdded++;
+      }
+
+      emptyRoomsSeeded++;
+      roomChanged = true;
+    }
+
+    if (roomChanged) {
+      def.details = nextDetails;
+      rawEntry.def = def;
+      entries[room.id] = rawEntry;
+      roomsTouched++;
+    }
+  }
+
+  const totalFixes =
+    roomProseFilled +
+    blankKeywordsDropped +
+    shortDetailsExpanded +
+    longDetailsClamped +
+    duplicatesDifferentiated +
+    detailsAdded;
+
+  if (totalFixes === 0) {
+    return noop("No automated station detail repairs were applicable.");
+  }
+
+  next.entries = entries;
+  const afterBp = extractStationBlueprint(next as JsonValue);
+  const after = analyzeStationDetailReadiness(afterBp);
+
+  const parts: string[] = [];
+  if (roomProseFilled > 0) parts.push(`${roomProseFilled} room prose field(s) filled`);
+  if (blankKeywordsDropped > 0) parts.push(`${blankKeywordsDropped} blank keyword(s) dropped`);
+  if (shortDetailsExpanded > 0) parts.push(`${shortDetailsExpanded} stub(s) expanded`);
+  if (longDetailsClamped > 0) parts.push(`${longDetailsClamped} overlong detail(s) clamped`);
+  if (duplicatesDifferentiated > 0) parts.push(`${duplicatesDifferentiated} duplicate(s) differentiated`);
+  if (detailsAdded > 0) parts.push(`${detailsAdded} detail(s) seeded`);
+
+  return {
+    doc: next as JsonValue,
+    healed: true,
+    roomsTouched,
+    roomProseFilled,
+    blankKeywordsDropped,
+    shortDetailsExpanded,
+    longDetailsClamped,
+    duplicatesDifferentiated,
+    emptyRoomsSeeded,
+    detailsAdded,
+    totalFixes,
+    scoreBefore: before.readinessScore,
+    scoreAfter: after.readinessScore,
+    summary: `Polished station details (${totalFixes} fix(es) across ${roomsTouched} room(s): ${parts.join(", ")}) — detail readiness ${before.readinessScore}% -> ${after.readinessScore}%.`,
   };
 }

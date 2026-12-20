@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
-import { auditStationDetails, seedMissingStationDetails } from "./station-detail-audit";
+import {
+  analyzeStationDetailReadiness,
+  auditStationDetails,
+  healStationDetails,
+  seedMissingStationDetails,
+} from "./station-detail-audit";
 
 const SAMPLE_STATION: JsonValue = {
   manifest: { id: "neighborhood.test_hub", version: 1, kind: "campaign_seed" },
@@ -109,5 +114,69 @@ describe("station-detail-audit", () => {
     expect(layoutIssues.some((i) => i.code === "self_loop_exit")).toBe(true);
     expect(layoutIssues.some((i) => i.code === "empty_exit_names")).toBe(true);
     expect(auditStationDetails(badBp).findings.some((f) => f.code === "EMPTY_DETAIL_KEYWORD")).toBe(true);
+  });
+
+  it("drops blank keywords, seeds emptied rooms, clamps multi-byte UTF-8, and heals idempotently", () => {
+    const doc: JsonValue = {
+      manifest: { id: "neighborhood.utf8_detail", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": {
+          kind: "structure",
+          def: { name: "Hub", floors: [{ index: 0, name: "Deck 0", z_offset_m: 0, height_m: 4 }] },
+        },
+        "room.only_blank": {
+          kind: "room",
+          def: {
+            name: "Signal Vault",
+            kind: "vault",
+            short_desc: "",
+            desc: "Reinforced chamber.",
+            surface: { floor: ["structure.hub", 0] },
+            footprint: { rect: [[0, 0], [15, 15]] },
+            details: { "   ": "Only had a blank key" },
+          },
+        },
+        "room.utf8_long": {
+          kind: "room",
+          def: {
+            name: "Archive Bay",
+            kind: "archive",
+            short_desc: "Archive",
+            desc: "Deep station archive room.",
+            surface: { floor: ["structure.hub", 0] },
+            footprint: { rect: [[20, 0], [35, 15]] },
+            details: {
+              ledger: "é".repeat(4200),
+            },
+          },
+        },
+      },
+    };
+    const bp = extractStationBlueprint(doc)!;
+    const before = analyzeStationDetailReadiness(bp);
+    expect(before.needsHealing).toBe(true);
+    expect(before.overflowDetailCount).toBe(1);
+    expect(before.emptyKeywordCount).toBe(1);
+
+    const res = healStationDetails(doc, bp);
+    expect(res.healed).toBe(true);
+    expect(res.blankKeywordsDropped).toBe(1);
+    expect(res.emptyRoomsSeeded).toBe(1);
+    expect(res.longDetailsClamped).toBe(1);
+
+    const afterBp = extractStationBlueprint(res.doc)!;
+    const after = analyzeStationDetailReadiness(afterBp);
+    expect(after.needsHealing).toBe(false);
+    expect(after.readinessScore).toBe(100);
+    expect(after.readinessGrade).toBe("A");
+    const ledger = (
+      res.doc as { entries: { "room.utf8_long": { def: { details: { ledger: string } } } } }
+    ).entries["room.utf8_long"].def.details.ledger;
+    expect(new TextEncoder().encode(ledger).length).toBeLessThanOrEqual(8192);
+    expect(ledger.endsWith("...")).toBe(true);
+
+    const second = healStationDetails(res.doc, afterBp);
+    expect(second.healed).toBe(false);
+    expect(second.doc).toBe(res.doc);
   });
 });

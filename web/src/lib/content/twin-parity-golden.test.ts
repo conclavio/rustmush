@@ -238,6 +238,10 @@ import {
   rebalanceUnderwaterRecipes,
 } from "./supply-chain-graph";
 import { stampStationWingTemplate } from "./station-autolayout";
+import {
+  analyzeStationDetailReadiness,
+  healStationDetails,
+} from "./station-detail-audit";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import { applyOccupancyRebalanceToCastDoc, planOccupancyRebalance } from "./station-occupancy";
 import { autoSanitizeStationProse, lintStationProse } from "./station-prose-linter";
@@ -5404,6 +5408,137 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(
         healRelayNetworkCoverage(rcHeal.def as Record<string, unknown>, rcStations).healed,
       ).toBe(rcSec.afterHeal.secondRunHealed);
+    }
+
+    // Station Detail Richness Readiness Auditor & 1-Click Polish Healer (engine #75)
+    {
+      const sdSec = FIXTURE.stationDetailRichnessAndPolishHealer;
+      const sharedBoilerplate =
+        "Heavy riveted steel bulkhead plate worn smooth by freight handlers.";
+      const dirtyDetailStation: JsonValue = {
+        manifest: { id: "neighborhood.detail_golden", version: 1, kind: "neighborhood" },
+        entries: {
+          "structure.hub": {
+            kind: "structure",
+            def: {
+              name: "Detail Hub",
+              floors: [{ index: 0, name: "Main Deck", z_offset_m: 0, height_m: 4.5 }],
+            },
+          },
+          "room.a_dock": {
+            kind: "room",
+            def: {
+              name: "Berth Alpha",
+              kind: "docking",
+              short_desc: "",
+              desc: "",
+              surface: { floor: ["structure.hub", 0] },
+              footprint: { rect: [[0, 0], [20, 20]] },
+              details: {},
+            },
+          },
+          "room.b_concourse": {
+            kind: "room",
+            def: {
+              name: "Central Concourse",
+              kind: "exchange",
+              short_desc: "Main gallery",
+              desc: "Riveted trade concourse linking docks and shops.",
+              surface: { floor: ["structure.hub", 0] },
+              footprint: { rect: [[20, 0], [40, 20]] },
+              details: {
+                "   ": "Blank keyword entry.",
+                beacon: "Dim lamp",
+                plaque: sharedBoilerplate,
+                sign: sharedBoilerplate,
+              },
+            },
+          },
+          "room.c_ops": {
+            kind: "room",
+            def: {
+              name: "Ops Annex",
+              kind: "ops",
+              short_desc: "Control annex",
+              desc: "Compact telemetry gallery overseeing berth traffic.",
+              surface: { floor: ["structure.hub", 0] },
+              footprint: { rect: [[40, 0], [60, 20]] },
+              details: {
+                console: sharedBoilerplate,
+                manual: "m".repeat(8220),
+              },
+            },
+          },
+          "item.stall": {
+            kind: "item",
+            def: {
+              name: "Cargo Desk",
+              desc: "Trade desk",
+              room: "room.a_dock",
+            },
+          },
+        },
+      };
+
+      const sdBpBefore = extractStationBlueprint(dirtyDetailStation)!;
+      const sdBefore = analyzeStationDetailReadiness(sdBpBefore);
+      expect(sdBefore.audit.totalRooms).toBe(sdSec.beforeHeal.totalRooms);
+      expect(sdBefore.richRoomCount).toBe(sdSec.beforeHeal.richRoomCount);
+      expect(sdBefore.standardRoomCount).toBe(sdSec.beforeHeal.standardRoomCount);
+      expect(sdBefore.sparseRoomCount).toBe(sdSec.beforeHeal.sparseRoomCount);
+      expect(sdBefore.emptyRoomCount).toBe(sdSec.beforeHeal.emptyRoomCount);
+      expect(sdBefore.audit.totalDetails).toBe(sdSec.beforeHeal.totalDetails);
+      expect(sdBefore.audit.coveragePct).toBe(sdSec.beforeHeal.coveragePct);
+      expect(sdBefore.missingRoomProseCount).toBe(sdSec.beforeHeal.missingRoomProseCount);
+      expect(sdBefore.emptyKeywordCount).toBe(sdSec.beforeHeal.emptyKeywordCount);
+      expect(sdBefore.overflowDetailCount).toBe(sdSec.beforeHeal.overflowDetailCount);
+      expect(sdBefore.shortProseCount).toBe(sdSec.beforeHeal.shortProseCount);
+      expect(sdBefore.intraRoomDuplicateCount).toBe(sdSec.beforeHeal.intraRoomDuplicateCount);
+      expect(sdBefore.storefrontDetailGapCount).toBe(sdSec.beforeHeal.storefrontDetailGapCount);
+      expect(sdBefore.crossRoomDuplicateCount).toBe(sdSec.beforeHeal.crossRoomDuplicateCount);
+      expect(sdBefore.crossRoomDuplicateRoomIds).toEqual(
+        sdSec.beforeHeal.crossRoomDuplicateRoomIds,
+      );
+      expect(sdBefore.uniqueDetailProseCount).toBe(sdSec.beforeHeal.uniqueDetailProseCount);
+      expect(sdBefore.uniquenessPct).toBe(sdSec.beforeHeal.uniquenessPct);
+      expect(sdBefore.readinessScore).toBe(sdSec.beforeHeal.readinessScore);
+      expect(sdBefore.readinessGrade).toBe(sdSec.beforeHeal.readinessGrade);
+
+      const sdHeal = healStationDetails(dirtyDetailStation, sdBpBefore);
+      expect(sdHeal.healed).toBe(true);
+      expect(sdHeal.roomsTouched).toBe(sdSec.afterHeal.roomsTouched);
+      expect(sdHeal.roomProseFilled).toBe(sdSec.afterHeal.roomProseFilled);
+      expect(sdHeal.blankKeywordsDropped).toBe(sdSec.afterHeal.blankKeywordsDropped);
+      expect(sdHeal.shortDetailsExpanded).toBe(sdSec.afterHeal.shortDetailsExpanded);
+      expect(sdHeal.longDetailsClamped).toBe(sdSec.afterHeal.longDetailsClamped);
+      expect(sdHeal.duplicatesDifferentiated).toBe(sdSec.afterHeal.duplicatesDifferentiated);
+      expect(sdHeal.emptyRoomsSeeded).toBe(sdSec.afterHeal.emptyRoomsSeeded);
+      expect(sdHeal.detailsAdded).toBe(sdSec.afterHeal.detailsAdded);
+      expect(sdHeal.totalFixes).toBe(sdSec.afterHeal.totalFixes);
+
+      const sdBpAfter = extractStationBlueprint(sdHeal.doc)!;
+      const sdAfter = analyzeStationDetailReadiness(sdBpAfter);
+      expect(sdAfter.audit.totalDetails).toBe(sdSec.afterHeal.totalDetailsAfter);
+      expect(sdAfter.audit.coveragePct).toBe(sdSec.afterHeal.coveragePctAfter);
+      expect(sdAfter.uniquenessPct).toBe(sdSec.afterHeal.uniquenessPctAfter);
+      expect(sdAfter.emptyRoomCount).toBe(sdSec.afterHeal.emptyRoomCountAfter);
+      expect(sdAfter.audit.findings).toHaveLength(sdSec.afterHeal.findingCountAfter);
+      expect(sdAfter.crossRoomDuplicateCount).toBe(
+        sdSec.afterHeal.crossRoomDuplicateCountAfter,
+      );
+      const manualAfter = (
+        sdHeal.doc as {
+          entries: { "room.c_ops": { def: { details: { manual: string } } } };
+        }
+      ).entries["room.c_ops"].def.details.manual;
+      expect(new TextEncoder().encode(manualAfter).length).toBe(
+        sdSec.afterHeal.manualBytesAfter,
+      );
+      expect(sdAfter.readinessScore).toBe(sdSec.afterHeal.readinessScoreAfter);
+      expect(sdAfter.readinessGrade).toBe(sdSec.afterHeal.readinessGradeAfter);
+      expect(healStationDetails(sdHeal.doc, sdBpAfter).healed).toBe(
+        sdSec.afterHeal.secondRunHealed,
+      );
     }
   });
 });
