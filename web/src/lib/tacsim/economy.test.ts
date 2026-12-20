@@ -437,6 +437,8 @@ import {
   buildAuthoredPowerPlantRulesAdvisor,
   buildAuthoredArenaGroundBoundsRulesAdvisor,
   buildWorkshopTariffScheduleRulesAdvisor,
+  buildTenCommodityFamiliesRulesAdvisor,
+  buildHullLogisticsInteriorBoundsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10693,5 +10695,43 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wrk.checkBayShipCommand).toBe("+bay ship");
     expect(wrk.checkBayQuoteShipCommand).toBe("+bay/quote ship");
     expect(wrk.checkWorksCommand).toBe("+works");
+  });
+
+  it("Wave VU: exposes ten S4A commodity families (NegativePolicy::Forbid) and hull logistics/interior/tow-tender bounds rules", () => {
+    // 1. Ten S4A Commodity Families
+    const res = buildTenCommodityFamiliesRulesAdvisor({});
+    expect(res.status).toBe("ten_commodity_families_rules_ready");
+    expect(res.fixedCommodityFamiliesCount).toBe(10);
+    expect(res.rawFamiliesCount).toBe(4);
+    expect(res.refinedFamiliesCount).toBe(4);
+    expect(res.operationalFamiliesCount).toBe(2);
+    expect(res.maxCodeBytes).toBe(8);
+    expect(res.maxMinorScale).toBe(4);
+    expect(res.negativePolicyStrictlyForbidden).toBe(true);
+    expect(res.registeredCreateOnlyAtBoot).toBe(true);
+    expect(res.rules).toHaveLength(3);
+    expect(res.checkMarketCommand).toBe("+market");
+    expect(res.checkWorksCommand).toBe("+works");
+    expect(res.checkGroundChartCommand).toBe("+chart/ground");
+
+    // 2. Hull Logistics, Walkable Interior & Tow/Tender Bounds
+    const log = buildHullLogisticsInteriorBoundsRulesAdvisor({});
+    expect(log.status).toBe("hull_logistics_interior_bounds_rules_ready");
+    expect(log.maxDryMassTonnes).toBe(1000000);
+    expect(log.maxStowageCompartments).toBe(8);
+    expect(log.maxCompartmentKeys).toBe(8);
+    expect(log.maxBerths).toBe(16);
+    expect(log.maxOccupantAllowanceKg).toBe(1000);
+    expect(log.maxCoastKms).toBe(299792);
+    expect(log.minInteriorRooms).toBe(2);
+    expect(log.maxInteriorRooms).toBe(16);
+    expect(log.maxInteriorExits).toBe(32);
+    expect(log.maxInteriorDetailsPerRoom).toBe(32);
+    expect(log.maxTenderReachCm).toBe(10000);
+    expect(log.recoveryProfilesCount).toBe(3);
+    expect(log.rules).toHaveLength(3);
+    expect(log.checkShipCommand).toBe("+ship");
+    expect(log.checkBayShipCommand).toBe("+bay ship");
+    expect(log.checkTvCommand).toBe("+tv");
   });
 });
