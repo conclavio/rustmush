@@ -299,6 +299,8 @@ import {
   buildHorizonPyramidRulesAdvisor,
   buildStowageDualCapacityRulesAdvisor,
   buildMindMemoryBoundRulesAdvisor,
+  buildSurfacePresenceBandsRulesAdvisor,
+  buildHopperUnloadSplitRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8531,5 +8533,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mem.checkMindsCommand).toBe("+minds");
     expect(mem.checkCoreCommand).toBe("+core");
     expect(mem.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave TD: computes unpromoted surface presence bands and pure hopper-to-hold unload split rules", () => {
+    // 1. Unpromoted Surface Presence Bands & Visual-Class Privacy
+    const pres = buildSurfacePresenceBandsRulesAdvisor({});
+    expect(pres.status).toBe("surface_presence_bands_rules_ready");
+    expect(pres.sightCells).toBe(20);
+    expect(pres.nearBandCells).toBe(50);
+    expect(pres.farBandCells).toBe(100);
+    expect(pres.rangeBandsCount).toBe(4);
+    expect(pres.revealsNoIdentityPartyOrDamage).toBe(true);
+    expect(pres.viewerMeasuredFromNearestRigOrPad).toBe(true);
+    expect(pres.rules).toHaveLength(3);
+    expect(pres.checkTvCommand).toBe("+tv");
+    expect(pres.checkGroundChartCommand).toBe("+chart/ground");
+    expect(pres.checkSurveyCommand).toBe("+survey");
+
+    // 2. Pure Hopper-to-Hold Unload Split, Exact-Bound Part Refusal & Replay Markers
+    const unld = buildHopperUnloadSplitRulesAdvisor({});
+    expect(unld.status).toBe("hopper_unload_split_rules_ready");
+    expect(unld.unloadModesCount).toBe(2);
+    expect(unld.wholeLeavesOverflowInHopper).toBe(true);
+    expect(unld.partUnloadNeverClampsNamedCount).toBe(true);
+    expect(unld.previewOfferPrepareShareOneSplit).toBe(true);
+    expect(unld.perCommodityTransferMarkerPreventsReplay).toBe(true);
+    expect(unld.rules).toHaveLength(3);
+    expect(unld.checkTvCommand).toBe("+tv");
+    expect(unld.checkShipCommand).toBe("+ship");
+    expect(unld.checkMarketCommand).toBe("+market");
   });
 });

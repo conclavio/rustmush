@@ -40092,3 +40092,131 @@ export function buildMindMemoryBoundRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+// ── Wave TD (PR 139): Unpromoted Surface Presence Bands & Privacy + Pure Hopper-to-Hold Unload Split ──
+
+export interface SurfacePresenceBandsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SurfacePresenceBandsRulesPlan {
+  sightCells: number;
+  nearBandCells: number;
+  farBandCells: number;
+  rangeBandsCount: number;
+  revealsNoIdentityPartyOrDamage: boolean;
+  viewerMeasuredFromNearestRigOrPad: boolean;
+  rules: SurfacePresenceBandsRuleRow[];
+  status: "surface_presence_bands_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkGroundChartCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildSurfacePresenceBandsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SurfacePresenceBandsRulesPlan {
+  const rules: SurfacePresenceBandsRuleRow[] = [
+    {
+      id: "four_chebyshev_range_bands",
+      label: "4 Surface Presence Range Bands — Close (200 m), Near (500 m), Far (1 km) & Distant",
+      valueText: "Close <=20 cells (200 m) · Near <=50 (500 m) · Far <=100 (1 km) · Distant >100",
+      detail: "On an unpromoted site, every other rig on the ground appears by compass octant and 4 Chebyshev range bands: Close (within 20 cells / 200 m), Near (20–50 cells / 200–500 m), Far (50–100 cells / 500 m–1 km), and Distant (beyond 1 km).",
+    },
+    {
+      id: "hull_class_within_sight_no_identity_leak",
+      label: "Hull Class Inside 200 m Only — Zero Identity, Party, Damage, or ContactId",
+      valueText: "Close band reveals hull class only · no owner/party/damage · carries no ContactId",
+      detail: "Presence entries are campaign awareness rather than combat sensor locks: only rigs inside 20 cells (200 m) reveal their hull class, and identity, party affiliation, and damage are never disclosed.",
+    },
+    {
+      id: "per_viewer_nearest_rig_and_loud_sounding_flag",
+      label: "Measured From Viewer's Nearest Rig (or Pad) & Loud-Sounding Marking",
+      valueText: "Nearest ground rig or carrier pad · loud soundings inside 1 IC hour mark the row",
+      detail: "Each viewer sees other flights relative to their own nearest deployed rig — or their carrier's pad when no rig is out — and any loud sounding fired within the IC hour flags that presence row on +tv/map without lagging the grid.",
+    },
+  ];
+  return {
+    sightCells: 20,
+    nearBandCells: 50,
+    farBandCells: 100,
+    rangeBandsCount: 4,
+    revealsNoIdentityPartyOrDamage: true,
+    viewerMeasuredFromNearestRigOrPad: true,
+    rules,
+    status: "surface_presence_bands_rules_ready",
+    statusLabel: "4 Bands (20/50/100 Cells) · Class <=200 m Only · No Identity/Party · Nearest-Rig View",
+    advisoryNote:
+      "Unpromoted surface presence reports nearby flights across 4 Chebyshev range bands (20/50/100 cells = 200 m / 500 m / 1 km / distant) measured from each viewer's nearest rig or pad, revealing hull class only inside 200 m with zero identity, party, damage, or ContactId leakage while flagging loud soundings from the last IC hour.",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+    checkSurveyCommand: "+survey",
+  };
+}
+
+export interface HopperUnloadSplitRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HopperUnloadSplitRulesPlan {
+  unloadModesCount: number;
+  wholeLeavesOverflowInHopper: boolean;
+  partUnloadNeverClampsNamedCount: boolean;
+  previewOfferPrepareShareOneSplit: boolean;
+  perCommodityTransferMarkerPreventsReplay: boolean;
+  rules: HopperUnloadSplitRuleRow[];
+  status: "hopper_unload_split_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildHopperUnloadSplitRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HopperUnloadSplitRulesPlan {
+  const rules: HopperUnloadSplitRuleRow[] = [
+    {
+      id: "whole_unload_id_order_overflow_stays",
+      label: "Whole Unload Takes Each Good in ID Order — Overflow Stays Safely in Hopper",
+      valueText: "min(hopper, hold room) per good in ID order · remainder stays · full hold never strands departure",
+      detail: "A whole unload walks hopper commodities in canonical ID order, transferring up to what fits across every limited hold measure and leaving any remainder untouched in the hopper so a full hold never strands a rig recovery or ship departure.",
+    },
+    {
+      id: "part_unload_never_clamps_names_exact_bound",
+      label: "Part Unload (+tv/unload <t>) Never Clamps — Names Exact Stock vs Room Bound",
+      valueText: "Named tonnage of first good · never clamped · refuses naming Bound::Stock vs Bound::Room",
+      detail: "A named partial unload takes the exact requested tonnes of the first hopper good only when they fit; overshooting never clamps silently and instead reports the exact fitting tonnage plus whether hopper stock or hold room bound it.",
+    },
+    {
+      id: "shared_integer_split_and_replay_markers",
+      label: "Unified Preview/Offer/Prepare Split & Per-Commodity Idempotency Marker",
+      valueText: "1 pure integer split across preview, commit & re-check · marker=(tv, excursion, ordinal, good)",
+      detail: "Command preview, start offer, and prepare re-check all run the exact same pure integer split function, while each transferred good stamps a unique inventory marker so replayed finishes never duplicate cargo.",
+    },
+  ];
+  return {
+    unloadModesCount: 2,
+    wholeLeavesOverflowInHopper: true,
+    partUnloadNeverClampsNamedCount: true,
+    previewOfferPrepareShareOneSplit: true,
+    perCommodityTransferMarkerPreventsReplay: true,
+    rules,
+    status: "hopper_unload_split_rules_ready",
+    statusLabel: "Whole Leaves Overflow in Hopper · Part Never Clamps (Stock vs Room) · Shared Split · Replay-Safe",
+    advisoryNote:
+      "Rig hopper-to-hold unloads run one shared pure integer split across preview, start offer, and prepare: whole unloads move each good in ID order up to hold room while leaving overflow safely in the hopper, part unloads never clamp named tonnages (naming Stock vs Room bounds), and per-commodity transfer markers block replay duplication.",
+    checkTvCommand: "+tv",
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+  };
+}

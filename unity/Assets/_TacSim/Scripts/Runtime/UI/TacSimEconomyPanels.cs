@@ -1734,6 +1734,15 @@ namespace TacSim.UI
         private Button _memBndTvBtn;
         public StowageDualCapacityRulesPlan LatestStowageDualCapacityRules { get; private set; }
         public MindMemoryBoundRulesPlan LatestMindMemoryBoundRules { get; private set; }
+        // Wave TD (PR 139): Unpromoted Surface Presence Bands & Privacy + Pure Hopper-to-Hold Unload Split
+        private Button _surfPresTvBtn;
+        private Button _surfPresChartBtn;
+        private Button _surfPresSurveyBtn;
+        private Button _hopUnldTvBtn;
+        private Button _hopUnldShipBtn;
+        private Button _hopUnldMarketBtn;
+        public SurfacePresenceBandsRulesPlan LatestSurfacePresenceBandsRules { get; private set; }
+        public HopperUnloadSplitRulesPlan LatestHopperUnloadSplitRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3634,6 +3643,12 @@ namespace TacSim.UI
                 "mem_bnd_minds" => _memBndMindsBtn,
                 "mem_bnd_core" => _memBndCoreBtn,
                 "mem_bnd_tv" => _memBndTvBtn,
+                "surf_pres_tv" => _surfPresTvBtn,
+                "surf_pres_chart" => _surfPresChartBtn,
+                "surf_pres_survey" => _surfPresSurveyBtn,
+                "hop_unld_tv" => _hopUnldTvBtn,
+                "hop_unld_ship" => _hopUnldShipBtn,
+                "hop_unld_market" => _hopUnldMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5913,6 +5928,14 @@ namespace TacSim.UI
             _memBndMindsBtn = null;
             _memBndCoreBtn = null;
             _memBndTvBtn = null;
+            LatestSurfacePresenceBandsRules = null;
+            LatestHopperUnloadSplitRules = null;
+            _surfPresTvBtn = null;
+            _surfPresChartBtn = null;
+            _surfPresSurveyBtn = null;
+            _hopUnldTvBtn = null;
+            _hopUnldShipBtn = null;
+            _hopUnldMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11719,6 +11742,14 @@ namespace TacSim.UI
             _memBndMindsBtn = null;
             _memBndCoreBtn = null;
             _memBndTvBtn = null;
+            LatestSurfacePresenceBandsRules = null;
+            LatestHopperUnloadSplitRules = null;
+            _surfPresTvBtn = null;
+            _surfPresChartBtn = null;
+            _surfPresSurveyBtn = null;
+            _hopUnldTvBtn = null;
+            _hopUnldShipBtn = null;
+            _hopUnldMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17657,6 +17688,37 @@ namespace TacSim.UI
                 SetRect(_memBndCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _memBndTvBtn = CreateButton(mmbcTc.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mmbTvCmdTc));
                 SetRect(_memBndTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TD (PR 139): Unpromoted Surface Presence Bands & Privacy + Pure Hopper-to-Hold Unload Split
+                LatestSurfacePresenceBandsRules = TacSimEconomyParsers.BuildSurfacePresenceBandsRulesAdvisor(tradeForIndustry);
+                var spbTd = LatestSurfacePresenceBandsRules;
+                var spbcTd = CreateCardRow(_industryOrderCardsRoot, "SurfacePresenceBandsCard", new Color(0.16f, 0.24f, 0.24f, 0.96f), 40f);
+                var spblTd = CreateText(spbcTd.transform, $"[SURFACE PRESENCE: {spbTd.StatusLabel}] {spbTd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(spblTd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string spbTvCmdTd = spbTd.CheckTvCommand;
+                string spbChartCmdTd = spbTd.CheckGroundChartCommand;
+                string spbSurveyCmdTd = spbTd.CheckSurveyCommand;
+                _surfPresTvBtn = CreateButton(spbcTd.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(spbTvCmdTd));
+                SetRect(_surfPresTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _surfPresChartBtn = CreateButton(spbcTd.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(spbChartCmdTd));
+                SetRect(_surfPresChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _surfPresSurveyBtn = CreateButton(spbcTd.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(spbSurveyCmdTd));
+                SetRect(_surfPresSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHopperUnloadSplitRules = TacSimEconomyParsers.BuildHopperUnloadSplitRulesAdvisor(tradeForIndustry);
+                var husTd = LatestHopperUnloadSplitRules;
+                var huscTd = CreateCardRow(_industryOrderCardsRoot, "HopperUnloadSplitCard", new Color(0.22f, 0.20f, 0.16f, 0.96f), 40f);
+                var huslTd = CreateText(huscTd.transform, $"[HOPPER UNLOAD: {husTd.StatusLabel}] {husTd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(huslTd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string husTvCmdTd = husTd.CheckTvCommand;
+                string husShipCmdTd = husTd.CheckShipCommand;
+                string husMarketCmdTd = husTd.CheckMarketCommand;
+                _hopUnldTvBtn = CreateButton(huscTd.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(husTvCmdTd));
+                SetRect(_hopUnldTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _hopUnldShipBtn = CreateButton(huscTd.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(husShipCmdTd));
+                SetRect(_hopUnldShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _hopUnldMarketBtn = CreateButton(huscTd.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(husMarketCmdTd));
+                SetRect(_hopUnldMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
