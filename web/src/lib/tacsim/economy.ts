@@ -39324,3 +39324,131 @@ export function buildBoundProfileRulesAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+// ── Wave SX (PR 133): Space Mind Intent Applier & Seat Rules + Ship Voyage Seal Epoch Lifecycle ──
+
+export interface SpaceIntentApplierRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SpaceIntentApplierRulesPlan {
+  blowdownHeatPermille: number;
+  maxTorpedoesPerSalvo: number;
+  cuttingDriveAlwaysAllowed: boolean;
+  shotWithoutLockDropped: boolean;
+  absentDroneKeepsHelmDropsCollector: boolean;
+  sealedBackupLocksNoFireHouseAnswers: boolean;
+  rules: SpaceIntentApplierRuleRow[];
+  status: "space_applier_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildSpaceIntentApplierRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SpaceIntentApplierRulesPlan {
+  const rules: SpaceIntentApplierRuleRow[] = [
+    {
+      id: "blowdown_heat_and_eight_torp_salvo",
+      label: "65% Heat Auto-Blowdown Reflex, 8-Torp Salvo Cap & Lock-Required Fire",
+      valueText: "650‰ (65%) heat auto-vent before shot · max 8 torpedoes/salvo · lock required",
+      detail: "Across every firing seat, a hull above 650‰ (65%) heat automatically vents coolant before firing — the single engine-side reflex. One think puts at most 8 torpedoes into a salvo, cutting thrust (speed 0 / hold) is always allowed, and any shot without a lock is dropped rather than picking a target automatically.",
+    },
+    {
+      id: "absent_and_backup_mind_seat_limits",
+      label: "Absent Crew & Sealed Backup Mind Seat Caps vs House Return-Fire",
+      valueText: "Sealed backup = sensors lock only (no shots) · house default = Answer return-fire · heave-to burns only",
+      detail: "For an absent player, a mind sealed aboard keeps sensor lock only with fire dropped and burns restricted to heaving to (never running a picket under power), while the house default seat holds Answer return-fire against attackers (including defending kin when on Guard).",
+    },
+    {
+      id: "collector_drone_absent_crew_rule",
+      label: "Collector Drone Seat — Keeps Helm, Drops Collector When Crew Absent",
+      valueText: "Drone fires collector to lift rock ore · absent crew disables collector, keeps helm",
+      detail: "Collector drones fly through the same applier using collector fire intents to lift ore from rocks in reach, but when the carrier's crew is absent the drone seat retains helm control while disabling the collector so no mind mines unattended.",
+    },
+  ];
+  return {
+    blowdownHeatPermille: 650,
+    maxTorpedoesPerSalvo: 8,
+    cuttingDriveAlwaysAllowed: true,
+    shotWithoutLockDropped: true,
+    absentDroneKeepsHelmDropsCollector: true,
+    sealedBackupLocksNoFireHouseAnswers: true,
+    rules,
+    status: "space_applier_rules_ready",
+    statusLabel: "65% Heat Auto-Vent · Max 8 Torps/Salvo · Lock Required · Absent Drone Drops Collector",
+    advisoryNote:
+      "Every space mind routes through one intent applier: hulls above 65% (650‰) heat auto-vent before firing, salvos cap at 8 torpedoes, lockless shots drop, and cutting thrust is always permitted. Absent-crew seats restrict burns to heaving to, grant sensor lock (no fire) to sealed backup minds alongside house Answer return-fire, and disable collector drone mining when crew are away.",
+    checkShipCommand: "+ship",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface ShipVoyageEpochRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ShipVoyageEpochRulesPlan {
+  maxEpochAttemptsPerBoot: number;
+  epochFamilyName: string;
+  opensOnDepartClosesAtHangarPort: boolean;
+  instantUsesDepartedAtNeverFireTime: boolean;
+  writesBlackBoxMindSealedAndSortieClosed: boolean;
+  rules: ShipVoyageEpochRuleRow[];
+  status: "ship_epoch_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildShipVoyageEpochRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ShipVoyageEpochRulesPlan {
+  const rules: ShipVoyageEpochRuleRow[] = [
+    {
+      id: "hangar_to_hangar_epoch_scope",
+      label: "Hangar-to-Hangar Seal Epoch — Stays Open Across Field & Mining Sites",
+      valueText: "Opens on port depart · stays open across field sites · closes returned_to_base at hangar",
+      detail: "A ship's seal epoch (tacsim.ship_epoch) opens when departure moves the hull off a port, stays open across every mining or field site settled along the voyage, and closes returned_to_base only when docked at a hangar port again; lapsed burns open nothing.",
+    },
+    {
+      id: "departed_at_timestamp_and_black_box_pair",
+      label: "Journey Departed-At Instant & Hull Black-Box Seal/Close Record",
+      valueText: "Stamped at journey departed.at (never tick time) · writes mind_sealed & sortie_closed",
+      detail: "Epoch open and close transitions reconcile through pull-tick actions stamped strictly with the journey's departed.at and arrival instants, pairing the ROM seal record with mind_sealed and sortie_closed lines in the hull's black box (flagging unrecorded if dark or full).",
+    },
+    {
+      id: "three_retry_cap_and_reboot_idempotency",
+      label: "Max 3 Submissions/Boot, Launch-Grace Retry Spacing & Idempotent Cursor",
+      valueText: "Max 3 attempts/boot · ~2 min grace spacing · idempotent record cursor across reboots",
+      detail: "Each due open or close gets up to 3 submission attempts per boot spaced by launch grace (~2 minutes) before holding and paging staff; duplicate opens or closes refuse with Conflict so reboots never mint duplicate epochs.",
+    },
+  ];
+  return {
+    maxEpochAttemptsPerBoot: 3,
+    epochFamilyName: "tacsim.ship_epoch",
+    opensOnDepartClosesAtHangarPort: true,
+    instantUsesDepartedAtNeverFireTime: true,
+    writesBlackBoxMindSealedAndSortieClosed: true,
+    rules,
+    status: "ship_epoch_rules_ready",
+    statusLabel: "Hangar-to-Hangar Epoch · Open Across Field Sites · 3 Retries/Boot · Black-Box Pair",
+    advisoryNote:
+      "Ship seal epochs (tacsim.ship_epoch) open on port departure, stay open across every surface or mining site visited, and close returned_to_base only on hangar-port docking (lapsed burns open nothing). Pull-tick reconciliation stamps journey departure instants, appends black-box mind_sealed and sortie_closed entries, and retries up to 3 times per boot idempotently.",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+    checkMindsCommand: "+minds",
+  };
+}

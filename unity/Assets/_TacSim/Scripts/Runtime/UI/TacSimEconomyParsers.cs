@@ -27818,6 +27818,51 @@ namespace TacSim.UI
             plan.Rules.Add(new BoundProfileRuleRow { Id = "sealed_think_gates_and_digest_verify", Label = "Complete Sealed Think Gates, RuleLease Verification & 64 KiB Digest", ValueText = "tacsim.bound-rules.v1 (64 KiB cap) · think terms never stripped · live lease required", Detail = "Every think predicate stays sealed in the tacsim.bound-rules.v1 digest (65,536-byte limit) and requires a live validated RuleLease sample before firing or holding; tampered, reordered, or omitted rows fail verification." });
             return plan;
         }
+
+        public static SpaceIntentApplierRulesPlan BuildSpaceIntentApplierRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SpaceIntentApplierRulesPlan
+            {
+                BlowdownHeatPermille = 650,
+                MaxTorpedoesPerSalvo = 8,
+                CuttingDriveAlwaysAllowed = true,
+                ShotWithoutLockDropped = true,
+                AbsentDroneKeepsHelmDropsCollector = true,
+                SealedBackupLocksNoFireHouseAnswers = true,
+                Status = "space_applier_rules_ready",
+                StatusLabel = "65% Heat Auto-Vent · Max 8 Torps/Salvo · Lock Required · Absent Drone Drops Collector",
+                AdvisoryNote = "Every space mind routes through one intent applier: hulls above 65% (650‰) heat auto-vent before firing, salvos cap at 8 torpedoes, lockless shots drop, and cutting thrust is always permitted. Absent-crew seats restrict burns to heaving to, grant sensor lock (no fire) to sealed backup minds alongside house Answer return-fire, and disable collector drone mining when crew are away.",
+                CheckShipCommand = "+ship",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new SpaceIntentApplierRuleRow { Id = "blowdown_heat_and_eight_torp_salvo", Label = "65% Heat Auto-Blowdown Reflex, 8-Torp Salvo Cap & Lock-Required Fire", ValueText = "650‰ (65%) heat auto-vent before shot · max 8 torpedoes/salvo · lock required", Detail = "Across every firing seat, a hull above 650‰ (65%) heat automatically vents coolant before firing — the single engine-side reflex. One think puts at most 8 torpedoes into a salvo, cutting thrust (speed 0 / hold) is always allowed, and any shot without a lock is dropped rather than picking a target automatically." });
+            plan.Rules.Add(new SpaceIntentApplierRuleRow { Id = "absent_and_backup_mind_seat_limits", Label = "Absent Crew & Sealed Backup Mind Seat Caps vs House Return-Fire", ValueText = "Sealed backup = sensors lock only (no shots) · house default = Answer return-fire · heave-to burns only", Detail = "For an absent player, a mind sealed aboard keeps sensor lock only with fire dropped and burns restricted to heaving to (never running a picket under power), while the house default seat holds Answer return-fire against attackers (including defending kin when on Guard)." });
+            plan.Rules.Add(new SpaceIntentApplierRuleRow { Id = "collector_drone_absent_crew_rule", Label = "Collector Drone Seat — Keeps Helm, Drops Collector When Crew Absent", ValueText = "Drone fires collector to lift rock ore · absent crew disables collector, keeps helm", Detail = "Collector drones fly through the same applier using collector fire intents to lift ore from rocks in reach, but when the carrier's crew is absent the drone seat retains helm control while disabling the collector so no mind mines unattended." });
+            return plan;
+        }
+
+        public static ShipVoyageEpochRulesPlan BuildShipVoyageEpochRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ShipVoyageEpochRulesPlan
+            {
+                MaxEpochAttemptsPerBoot = 3,
+                EpochFamilyName = "tacsim.ship_epoch",
+                OpensOnDepartClosesAtHangarPort = true,
+                InstantUsesDepartedAtNeverFireTime = true,
+                WritesBlackBoxMindSealedAndSortieClosed = true,
+                Status = "ship_epoch_rules_ready",
+                StatusLabel = "Hangar-to-Hangar Epoch · Open Across Field Sites · 3 Retries/Boot · Black-Box Pair",
+                AdvisoryNote = "Ship seal epochs (tacsim.ship_epoch) open on port departure, stay open across every surface or mining site visited, and close returned_to_base only on hangar-port docking (lapsed burns open nothing). Pull-tick reconciliation stamps journey departure instants, appends black-box mind_sealed and sortie_closed entries, and retries up to 3 times per boot idempotently.",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new ShipVoyageEpochRuleRow { Id = "hangar_to_hangar_epoch_scope", Label = "Hangar-to-Hangar Seal Epoch — Stays Open Across Field & Mining Sites", ValueText = "Opens on port depart · stays open across field sites · closes returned_to_base at hangar", Detail = "A ship's seal epoch (tacsim.ship_epoch) opens when departure moves the hull off a port, stays open across every mining or field site settled along the voyage, and closes returned_to_base only when docked at a hangar port again; lapsed burns open nothing." });
+            plan.Rules.Add(new ShipVoyageEpochRuleRow { Id = "departed_at_timestamp_and_black_box_pair", Label = "Journey Departed-At Instant & Hull Black-Box Seal/Close Record", ValueText = "Stamped at journey departed.at (never tick time) · writes mind_sealed & sortie_closed", Detail = "Epoch open and close transitions reconcile through pull-tick actions stamped strictly with the journey's departed.at and arrival instants, pairing the ROM seal record with mind_sealed and sortie_closed lines in the hull's black box (flagging unrecorded if dark or full)." });
+            plan.Rules.Add(new ShipVoyageEpochRuleRow { Id = "three_retry_cap_and_reboot_idempotency", Label = "Max 3 Submissions/Boot, Launch-Grace Retry Spacing & Idempotent Cursor", ValueText = "Max 3 attempts/boot · ~2 min grace spacing · idempotent record cursor across reboots", Detail = "Each due open or close gets up to 3 submission attempts per boot spaced by launch grace (~2 minutes) before holding and paging staff; duplicate opens or closes refuse with Conflict so reboots never mint duplicate epochs." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -35589,5 +35634,54 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class SpaceIntentApplierRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SpaceIntentApplierRulesPlan
+    {
+        public int BlowdownHeatPermille = 650;
+        public int MaxTorpedoesPerSalvo = 8;
+        public bool CuttingDriveAlwaysAllowed = true;
+        public bool ShotWithoutLockDropped = true;
+        public bool AbsentDroneKeepsHelmDropsCollector = true;
+        public bool SealedBackupLocksNoFireHouseAnswers = true;
+        public List<SpaceIntentApplierRuleRow> Rules { get; } = new List<SpaceIntentApplierRuleRow>();
+        public string Status = "space_applier_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class ShipVoyageEpochRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ShipVoyageEpochRulesPlan
+    {
+        public int MaxEpochAttemptsPerBoot = 3;
+        public string EpochFamilyName = "tacsim.ship_epoch";
+        public bool OpensOnDepartClosesAtHangarPort = true;
+        public bool InstantUsesDepartedAtNeverFireTime = true;
+        public bool WritesBlackBoxMindSealedAndSortieClosed = true;
+        public List<ShipVoyageEpochRuleRow> Rules { get; } = new List<ShipVoyageEpochRuleRow>();
+        public string Status = "ship_epoch_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+        public string CheckMindsCommand = "+minds";
     }
 }

@@ -362,6 +362,8 @@
     buildRuntimeCardCatalogRulesAdvisor,
     buildDoctrineRoleRulesAdvisor,
     buildBoundProfileRulesAdvisor,
+    buildSpaceIntentApplierRulesAdvisor,
+    buildShipVoyageEpochRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3360,6 +3362,12 @@
   );
   const liveBoundProfileRules = $derived(
     buildBoundProfileRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSpaceIntentApplierRules = $derived(
+    buildSpaceIntentApplierRulesAdvisor(app.tacsim.trade),
+  );
+  const liveShipVoyageEpochRules = $derived(
+    buildShipVoyageEpochRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17255,6 +17263,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveBoundProfileRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Space Mind Intent Applier, 65% Heat Blowdown &amp; Seat Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceIntentApplierRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceIntentApplierRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceIntentApplierRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="space mind intent applier heat blowdown and seat rules">
+                  <div class="order-card-head">
+                    <strong>Space Applier, Blowdown &amp; Seats</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSpaceIntentApplierRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceIntentApplierRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ship Voyage Seal Epoch Lifecycle &amp; Black-Box Reconciliation</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveShipVoyageEpochRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipVoyageEpochRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipVoyageEpochRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ship voyage seal epoch lifecycle and black box reconciliation">
+                  <div class="order-card-head">
+                    <strong>Voyage Seal Epoch &amp; Black Box</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveShipVoyageEpochRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveShipVoyageEpochRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
