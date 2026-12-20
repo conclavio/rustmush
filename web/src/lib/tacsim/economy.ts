@@ -35406,3 +35406,145 @@ export function buildBulletinCostBasisAndJobsAdvisor(
     checkPassageCommand: "+passage",
   };
 }
+
+// ── Wave RT (PR 103): Surface Fill Plan Bounds & Idle Park + Rig Drive Planner & Return-Home Reserve ──
+
+export interface SurfaceFillPlanRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SurfaceFillPlanBoundsPlan {
+  planBoundIcHours: number;
+  idleParkIcHours: number;
+  maxPlanAddresses: number;
+  maxPlanSteps: number;
+  maxPlanNotes: number;
+  planWaitCacheIcSecs: number;
+  maxAwaitIcHours: number;
+  maxBlockPassedPockets: number;
+  truthStaysServerSide: boolean;
+  rules: SurfaceFillPlanRuleRow[];
+  status: "surface_fill_plan_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkGroundChartCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildSurfaceFillPlanBoundsAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SurfaceFillPlanBoundsPlan {
+  const rules: SurfaceFillPlanRuleRow[] = [
+    {
+      id: "plan_horizon_and_idle_park",
+      label: "288-IC-Hour Plan Horizon & 24-IC-Hour Idle Auto-Park",
+      valueText: "288 IC h max plan & await (12 real h) · 24 IC h idle auto-recover",
+      detail: "Each surface fill plan runs for one landed hold up to a 288 IC-hour deadline (never re-armed; an in-flight step finishes normally), and any idle rig out on the ground with no live plan auto-recovers after 24 IC hours.",
+    },
+    {
+      id: "compiled_step_limits",
+      label: "Compiled Vocabulary, 16-Address / 64-Step Caps & Wait Cache",
+      valueText: "16 addresses · 64 steps · 256 passed block pockets · 300 IC s wait cache",
+      detail: "Fill plans compile Sound, Mine, and Block steps strictly from the author's own chart and license rights up to 16 named addresses and 64 steps, keeping 8 recent notes and caching non-timed waits for 300 IC seconds.",
+    },
+    {
+      id: "server_truth_isolation",
+      label: "Zero Hidden Reserve Leakage in Durable Plan State",
+      valueText: "Stores addresses, words & reported tonnes only · never pocket classes",
+      detail: "The durable FillPlan record stores only pocket addresses, status words, and reported mined tonnes—true pocket classes and remaining reserves stay strictly server-side without serialization.",
+    },
+  ];
+  return {
+    planBoundIcHours: 288,
+    idleParkIcHours: 24,
+    maxPlanAddresses: 16,
+    maxPlanSteps: 64,
+    maxPlanNotes: 8,
+    planWaitCacheIcSecs: 300,
+    maxAwaitIcHours: 288,
+    maxBlockPassedPockets: 256,
+    truthStaysServerSide: true,
+    rules,
+    status: "surface_fill_plan_ready",
+    statusLabel: "288 IC h Plan Bound · 24 IC h Idle Park · 16 Addr / 64 Steps · Zero Truth Leak",
+    advisoryNote:
+      "Automated surface fill plans run one landed hold up to a 288 IC-hour bound (and 288 IC h await ceiling; never re-armed), compile up to 16 addresses and 64 steps (256 passed block pockets, 8 notes, 300 IC s wait cache) from your own chart and license, auto-recover idle rigs after 24 IC hours, and never leak hidden reserve classes.",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+    checkSurveyCommand: "+survey",
+  };
+}
+
+export interface SurfaceDriveRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SurfaceDrivePlannerRulesPlan {
+  shippedAStarBudgetCells: number;
+  maxBearingMeters256: number;
+  maxLegWaypoints: number;
+  trackedRegolithCostPct: number;
+  trackedIceCostPct: number;
+  trackedRockCostPct: number;
+  trackedSlopeLimitPct: number;
+  homeBoundSafetyFactor: number;
+  featuresDoNotBlockMovement: boolean;
+  rules: SurfaceDriveRuleRow[];
+  status: "surface_drive_planner_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkGroundChartCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildSurfaceDrivePlannerRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SurfaceDrivePlannerRulesPlan {
+  const rules: SurfaceDriveRuleRow[] = [
+    {
+      id: "tracked_terrain_and_slope",
+      label: "Tracked Terrain Multipliers & 45% Slope Cutoff",
+      valueText: "Regolith 150% (5 s, 22.5 cu/cell) · Ice 200% · Rock 300% · <=45% slope",
+      detail: "Tracked TVs pay 150% nominal cost on regolith (500 IC s and 2,250 cu per kilometer on Mk1 battery), 200% on ice, and 300% on bare rock; craters do not block movement, only >45% slopes and impassable ground.",
+    },
+    {
+      id: "astar_budget_and_freeze",
+      label: "65,536-Cell A* Budget, Bearing Diagonal & 32-Waypoint Freeze",
+      valueText: "65,536-cell budget · 3,620 m max bearing (256) · 32 waypoints (tol 1/2/4/8)",
+      detail: "Drive legs run one 8-connected A* search over the whole site (65,536 cells, 3,620 m diagonal bearing on 256-cell sites) and simplify display waypoints at 1/2/4/8-cell tolerances up to 32 points while preserving exact A* time and charge.",
+    },
+    {
+      id: "reverse_dijkstra_home_reserve",
+      label: "Reverse-Dijkstra Home Charge Field & 2x Safety Bound",
+      valueText: "Exact least charge home · 2x conservative bound · refuses stranded target",
+      detail: "A reverse Dijkstra field from beside the carrier ramp computes exact least return charge for every cell; drives to cells with no path home are refused, and unreachable stands fall back to a 2x conservative bound.",
+    },
+  ];
+  return {
+    shippedAStarBudgetCells: 65536,
+    maxBearingMeters256: 3620,
+    maxLegWaypoints: 32,
+    trackedRegolithCostPct: 150,
+    trackedIceCostPct: 200,
+    trackedRockCostPct: 300,
+    trackedSlopeLimitPct: 45,
+    homeBoundSafetyFactor: 2,
+    featuresDoNotBlockMovement: true,
+    rules,
+    status: "surface_drive_planner_ready",
+    statusLabel: "Regolith 150% / Ice 200% / Rock 300% · 45% Slope Cap · 32-Point Freeze · 2x Home Bound",
+    advisoryNote:
+      "Surface rig drives run 8-connected integer A* (65,536-cell budget, 3,620 m max bearing on 256-cell sites) at tracked costs of 150% regolith (500 IC s & 2,250 cu/km), 200% ice, and 300% rock under a 45% slope cap (craters do not block). Display waypoints freeze to <=32 points (tolerances 1/2/4/8 cells) without altering exact time/charge, and a reverse-Dijkstra home field (2x fallback bound) blocks drives with no return path.",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+    checkShipCommand: "+ship",
+  };
+}

@@ -1410,6 +1410,15 @@ namespace TacSim.UI
         private Button _bulletinCostPassageBtn;
         public HaulerHouseDispatchRulesPlan LatestHaulerHouseDispatchRules { get; private set; }
         public BulletinCostBasisAndJobsPlan LatestBulletinCostBasisAndJobs { get; private set; }
+        // Wave RT (PR 103): Surface Fill Plan Bounds & Idle Park + Rig Drive Planner & Return-Home Reserve
+        private Button _fillPlanTvBtn;
+        private Button _fillPlanChartBtn;
+        private Button _fillPlanSurveyBtn;
+        private Button _rigDriveTvBtn;
+        private Button _rigDriveChartBtn;
+        private Button _rigDriveShipBtn;
+        public SurfaceFillPlanBoundsPlan LatestSurfaceFillPlanBounds { get; private set; }
+        public SurfaceDrivePlannerRulesPlan LatestSurfaceDrivePlannerRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3094,6 +3103,12 @@ namespace TacSim.UI
                 "bulletin_cost_market" => _bulletinCostMarketBtn,
                 "bulletin_cost_ship" => _bulletinCostShipBtn,
                 "bulletin_cost_passage" => _bulletinCostPassageBtn,
+                "fill_plan_tv" => _fillPlanTvBtn,
+                "fill_plan_chart" => _fillPlanChartBtn,
+                "fill_plan_survey" => _fillPlanSurveyBtn,
+                "rig_drive_tv" => _rigDriveTvBtn,
+                "rig_drive_chart" => _rigDriveChartBtn,
+                "rig_drive_ship" => _rigDriveShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5085,6 +5100,14 @@ namespace TacSim.UI
             _bulletinCostMarketBtn = null;
             _bulletinCostShipBtn = null;
             _bulletinCostPassageBtn = null;
+            LatestSurfaceFillPlanBounds = null;
+            LatestSurfaceDrivePlannerRules = null;
+            _fillPlanTvBtn = null;
+            _fillPlanChartBtn = null;
+            _fillPlanSurveyBtn = null;
+            _rigDriveTvBtn = null;
+            _rigDriveChartBtn = null;
+            _rigDriveShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10603,6 +10626,14 @@ namespace TacSim.UI
             _bulletinCostMarketBtn = null;
             _bulletinCostShipBtn = null;
             _bulletinCostPassageBtn = null;
+            LatestSurfaceFillPlanBounds = null;
+            LatestSurfaceDrivePlannerRules = null;
+            _fillPlanTvBtn = null;
+            _fillPlanChartBtn = null;
+            _fillPlanSurveyBtn = null;
+            _rigDriveTvBtn = null;
+            _rigDriveChartBtn = null;
+            _rigDriveShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15425,6 +15456,37 @@ namespace TacSim.UI
                 SetRect(_bulletinCostShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _bulletinCostPassageBtn = CreateButton(bcbcRs.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bcbPassageCmdRs));
                 SetRect(_bulletinCostPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RT (PR 103): Surface Fill Plan Bounds & Idle Park + Rig Drive Planner & Return-Home Reserve
+                LatestSurfaceFillPlanBounds = TacSimEconomyParsers.BuildSurfaceFillPlanBoundsAdvisor(tradeForIndustry);
+                var sfpRt = LatestSurfaceFillPlanBounds;
+                var sfpcRt = CreateCardRow(_industryOrderCardsRoot, "SurfaceFillPlanBoundsCard", new Color(0.14f, 0.28f, 0.18f, 0.96f), 40f);
+                var sfplRt = CreateText(sfpcRt.transform, $"[FILL PLAN: {sfpRt.StatusLabel}] {sfpRt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sfplRt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sfpTvCmdRt = sfpRt.CheckTvCommand;
+                string sfpChartCmdRt = sfpRt.CheckGroundChartCommand;
+                string sfpSurveyCmdRt = sfpRt.CheckSurveyCommand;
+                _fillPlanTvBtn = CreateButton(sfpcRt.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sfpTvCmdRt));
+                SetRect(_fillPlanTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fillPlanChartBtn = CreateButton(sfpcRt.transform, "GROUND CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sfpChartCmdRt));
+                SetRect(_fillPlanChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fillPlanSurveyBtn = CreateButton(sfpcRt.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sfpSurveyCmdRt));
+                SetRect(_fillPlanSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSurfaceDrivePlannerRules = TacSimEconomyParsers.BuildSurfaceDrivePlannerRulesAdvisor(tradeForIndustry);
+                var sdpRt = LatestSurfaceDrivePlannerRules;
+                var sdpcRt = CreateCardRow(_industryOrderCardsRoot, "SurfaceDrivePlannerCard", new Color(0.22f, 0.22f, 0.14f, 0.96f), 40f);
+                var sdplRt = CreateText(sdpcRt.transform, $"[DRIVE PLANNER: {sdpRt.StatusLabel}] {sdpRt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sdplRt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sdpTvCmdRt = sdpRt.CheckTvCommand;
+                string sdpChartCmdRt = sdpRt.CheckGroundChartCommand;
+                string sdpShipCmdRt = sdpRt.CheckShipCommand;
+                _rigDriveTvBtn = CreateButton(sdpcRt.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sdpTvCmdRt));
+                SetRect(_rigDriveTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rigDriveChartBtn = CreateButton(sdpcRt.transform, "GROUND CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sdpChartCmdRt));
+                SetRect(_rigDriveChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rigDriveShipBtn = CreateButton(sdpcRt.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sdpShipCmdRt));
+                SetRect(_rigDriveShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

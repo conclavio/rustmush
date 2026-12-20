@@ -26389,6 +26389,60 @@ namespace TacSim.UI
             plan.Rules.Add(new BulletinCostRuleRow { Id = "six_live_job_families", Label = "Zero-State Port Job Board Across 6 Live Service Families", ValueText = "Retrievals · Passages · Surveys · Crew Hire · Hauls · Escorts", Detail = "Each venue's ServiceBoard aggregates six live host records directly—surface retrievals, waiting travelers, Occator surveys, player crew hires, cargo hauls, and armed escorts—storing zero stale copies on the board itself." });
             return plan;
         }
+
+        // ── Wave RT (PR 103): Surface Fill Plan Bounds & Idle Park + Rig Drive Planner & Return-Home Reserve ──
+
+        public static SurfaceFillPlanBoundsPlan BuildSurfaceFillPlanBoundsAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SurfaceFillPlanBoundsPlan
+            {
+                PlanBoundIcHours = 288,
+                IdleParkIcHours = 24,
+                MaxPlanAddresses = 16,
+                MaxPlanSteps = 64,
+                MaxPlanNotes = 8,
+                PlanWaitCacheIcSecs = 300,
+                MaxAwaitIcHours = 288,
+                MaxBlockPassedPockets = 256,
+                TruthStaysServerSide = true,
+                Status = "surface_fill_plan_ready",
+                StatusLabel = "288 IC h Plan Bound · 24 IC h Idle Park · 16 Addr / 64 Steps · Zero Truth Leak",
+                AdvisoryNote = "Automated surface fill plans run one landed hold up to a 288 IC-hour bound (and 288 IC h await ceiling; never re-armed), compile up to 16 addresses and 64 steps (256 passed block pockets, 8 notes, 300 IC s wait cache) from your own chart and license, auto-recover idle rigs after 24 IC hours, and never leak hidden reserve classes.",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new SurfaceFillPlanRuleRow { Id = "plan_horizon_and_idle_park", Label = "288-IC-Hour Plan Horizon & 24-IC-Hour Idle Auto-Park", ValueText = "288 IC h max plan & await (12 real h) · 24 IC h idle auto-recover", Detail = "Each surface fill plan runs for one landed hold up to a 288 IC-hour deadline (never re-armed; an in-flight step finishes normally), and any idle rig out on the ground with no live plan auto-recovers after 24 IC hours." });
+            plan.Rules.Add(new SurfaceFillPlanRuleRow { Id = "compiled_step_limits", Label = "Compiled Vocabulary, 16-Address / 64-Step Caps & Wait Cache", ValueText = "16 addresses · 64 steps · 256 passed block pockets · 300 IC s wait cache", Detail = "Fill plans compile Sound, Mine, and Block steps strictly from the author's own chart and license rights up to 16 named addresses and 64 steps, keeping 8 recent notes and caching non-timed waits for 300 IC seconds." });
+            plan.Rules.Add(new SurfaceFillPlanRuleRow { Id = "server_truth_isolation", Label = "Zero Hidden Reserve Leakage in Durable Plan State", ValueText = "Stores addresses, words & reported tonnes only · never pocket classes", Detail = "The durable FillPlan record stores only pocket addresses, status words, and reported mined tonnes—true pocket classes and remaining reserves stay strictly server-side without serialization." });
+            return plan;
+        }
+
+        public static SurfaceDrivePlannerRulesPlan BuildSurfaceDrivePlannerRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SurfaceDrivePlannerRulesPlan
+            {
+                ShippedAStarBudgetCells = 65536,
+                MaxBearingMeters256 = 3620,
+                MaxLegWaypoints = 32,
+                TrackedRegolithCostPct = 150,
+                TrackedIceCostPct = 200,
+                TrackedRockCostPct = 300,
+                TrackedSlopeLimitPct = 45,
+                HomeBoundSafetyFactor = 2,
+                FeaturesDoNotBlockMovement = true,
+                Status = "surface_drive_planner_ready",
+                StatusLabel = "Regolith 150% / Ice 200% / Rock 300% · 45% Slope Cap · 32-Point Freeze · 2x Home Bound",
+                AdvisoryNote = "Surface rig drives run 8-connected integer A* (65,536-cell budget, 3,620 m max bearing on 256-cell sites) at tracked costs of 150% regolith (500 IC s & 2,250 cu/km), 200% ice, and 300% rock under a 45% slope cap (craters do not block). Display waypoints freeze to <=32 points (tolerances 1/2/4/8 cells) without altering exact time/charge, and a reverse-Dijkstra home field (2x fallback bound) blocks drives with no return path.",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new SurfaceDriveRuleRow { Id = "tracked_terrain_and_slope", Label = "Tracked Terrain Multipliers & 45% Slope Cutoff", ValueText = "Regolith 150% (5 s, 22.5 cu/cell) · Ice 200% · Rock 300% · <=45% slope", Detail = "Tracked TVs pay 150% nominal cost on regolith (500 IC s and 2,250 cu per kilometer on Mk1 battery), 200% on ice, and 300% on bare rock; craters do not block movement, only >45% slopes and impassable ground." });
+            plan.Rules.Add(new SurfaceDriveRuleRow { Id = "astar_budget_and_freeze", Label = "65,536-Cell A* Budget, Bearing Diagonal & 32-Waypoint Freeze", ValueText = "65,536-cell budget · 3,620 m max bearing (256) · 32 waypoints (tol 1/2/4/8)", Detail = "Drive legs run one 8-connected A* search over the whole site (65,536 cells, 3,620 m diagonal bearing on 256-cell sites) and simplify display waypoints at 1/2/4/8-cell tolerances up to 32 points while preserving exact A* time and charge." });
+            plan.Rules.Add(new SurfaceDriveRuleRow { Id = "reverse_dijkstra_home_reserve", Label = "Reverse-Dijkstra Home Charge Field & 2x Safety Bound", ValueText = "Exact least charge home · 2x conservative bound · refuses stranded target", Detail = "A reverse Dijkstra field from beside the carrier ramp computes exact least return charge for every cell; drives to cells with no path home are refused, and unreachable stands fall back to a 2x conservative bound." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -32637,5 +32691,61 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckShipCommand = "+ship";
         public string CheckPassageCommand = "+passage";
+    }
+
+    public sealed class SurfaceFillPlanRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SurfaceFillPlanBoundsPlan
+    {
+        public int PlanBoundIcHours = 288;
+        public int IdleParkIcHours = 24;
+        public int MaxPlanAddresses = 16;
+        public int MaxPlanSteps = 64;
+        public int MaxPlanNotes = 8;
+        public int PlanWaitCacheIcSecs = 300;
+        public int MaxAwaitIcHours = 288;
+        public int MaxBlockPassedPockets = 256;
+        public bool TruthStaysServerSide = true;
+        public List<SurfaceFillPlanRuleRow> Rules { get; } = new List<SurfaceFillPlanRuleRow>();
+        public string Status = "surface_fill_plan_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class SurfaceDriveRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SurfaceDrivePlannerRulesPlan
+    {
+        public int ShippedAStarBudgetCells = 65536;
+        public int MaxBearingMeters256 = 3620;
+        public int MaxLegWaypoints = 32;
+        public int TrackedRegolithCostPct = 150;
+        public int TrackedIceCostPct = 200;
+        public int TrackedRockCostPct = 300;
+        public int TrackedSlopeLimitPct = 45;
+        public int HomeBoundSafetyFactor = 2;
+        public bool FeaturesDoNotBlockMovement = true;
+        public List<SurfaceDriveRuleRow> Rules { get; } = new List<SurfaceDriveRuleRow>();
+        public string Status = "surface_drive_planner_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckShipCommand = "+ship";
     }
 }
