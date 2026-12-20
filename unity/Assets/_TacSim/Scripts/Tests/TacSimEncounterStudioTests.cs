@@ -328,5 +328,52 @@ namespace TacSim.Tests
 
             Object.DestroyImmediate(host);
         }
+
+        [Test]
+        public void EncounterSuiteReadinessAndOneClickHealer_HealsAllThreeModesThroughView()
+        {
+            JsonNode committed = null;
+            var host = new GameObject("HostEncSuite");
+            var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+
+            // Proving scenarios missing chassis and hold mode
+            var brokenProving = JsonNode.Parse(@"{
+                ""format"": 2,
+                ""ground"": """",
+                ""scenarios"": [{ ""name"": ""duel"", ""mode"": ""skirmish"", ""red"": [[100, 97]], ""blue"": [[100, 97]] }]
+            }");
+            view.Refresh(brokenProving, string.Empty, ContentStudioCatalog.Empty());
+            Assert.IsNotNull(view.LastEncounterSuiteReadiness);
+            Assert.AreEqual("proving_scenarios", view.LastEncounterSuiteReadiness.SuiteKind);
+            Assert.IsFalse(view.LastEncounterSuiteReadiness.ReadyForRelease);
+            Assert.Greater(view.LastEncounterSuiteReadiness.AutoFixableCount, 0);
+
+            var scHeal = view.TriggerHealEncounterSuite();
+            Assert.IsNotNull(scHeal);
+            Assert.IsTrue(scHeal.Changed);
+            Assert.Greater(scHeal.TotalActions, 0);
+            Assert.IsNotNull(committed);
+
+            view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
+            Assert.AreEqual(100, view.LastEncounterSuiteReadiness.ReadinessScore);
+            Assert.AreEqual("A", view.LastEncounterSuiteReadiness.Grade);
+            Assert.IsTrue(view.LastEncounterSuiteReadiness.ReadyForRelease);
+            Assert.IsFalse(view.TriggerHealEncounterSuite().Changed);
+
+            // Picket cast missing drone & diverging intercept
+            var brokenPicket = JsonNode.Parse(@"{
+                ""corvette"": { ""commander"": ""C"", ""hull_name"": ""Corvette"", ""unit"": ""tacsim.unit.corvette"", ""doctrine"": ""picket"", ""doctrine_sha256"": ""00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e"", ""pos_m"": [0, 0, 0], ""vel_mmps"": [0, 20000, 0] },
+                ""raider"": { ""commander"": ""R"", ""hull_name"": ""Raider"", ""unit"": ""tacsim.unit.raider_heavy"", ""doctrine"": ""raider"", ""doctrine_sha256"": ""47ca72c7efdaabd92c741850138258314966394fa9ee501309ce7140f05ccbe4"", ""pos_m"": [100000, 0, 0], ""vel_mmps"": [15000, 0, 0] }
+            }");
+            committed = null;
+            view.Refresh(brokenPicket, string.Empty, ContentStudioCatalog.Empty());
+            Assert.AreEqual("picket_cast", view.LastEncounterSuiteReadiness.SuiteKind);
+            Assert.IsTrue(view.TriggerHealEncounterSuite().Changed);
+            view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
+            Assert.AreEqual(100, view.LastEncounterSuiteReadiness.ReadinessScore);
+            Assert.IsTrue(view.LastEncounterSuiteReadiness.ReadyForRelease);
+
+            Object.DestroyImmediate(host);
+        }
     }
 }

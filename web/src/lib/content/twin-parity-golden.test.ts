@@ -62,6 +62,7 @@ import {
 import {
   addProvingScenarioFromPreset,
   addRaiderWaveFromPreset,
+  analyzeEncounterSuiteReadiness,
   analyzeProvingScenarios,
   analyzeRaiderCampaignCurve,
   analyzeRaidersDoc,
@@ -71,6 +72,7 @@ import {
   auditRaidersEncounter,
   autoTuneRaiderEscalation,
   evaluateRaiderPartyBudget,
+  healEncounterSuite,
   simulatePicketEngagement,
   type ProvingFormationPresetId,
   type RaiderWavePresetId,
@@ -7423,6 +7425,186 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(bppEntries["tacsim.core.weird"]!.def.class).toBe(bppSec.afterHeal.coreClassAfter);
       expect(bppEntries["tacsim.plant.broken"]!.def.mass_kg).toBe(bppSec.afterHeal.plantMassAfter);
       expect(healBallisticsPowerPack(bppHeal.doc).changed).toBe(bppSec.afterHeal.secondRunChanged);
+    }
+
+    // Unified Encounter Suite Readiness Scorecard & 1-Click 3-Mode Healer (engine #91)
+    {
+      const esrSec = FIXTURE.encounterSuiteReadinessAndHealer;
+      const esrCat: CatalogData = {
+        ...emptyCatalog(),
+        units: [
+          { pack_id: "p1", repo_path: "units/dray.json", unit_id: "tacsim.unit.dray", label: "Dray", class: "hauler", is_ship: true, total_armor: 200, total_internals: 200, section_count: 1, weapon_count: 0, interior_room_count: 3, dry_mass_t: 250, sections: ["hull"], weapon_slots: [], section_facets: {} },
+          { pack_id: "p2", repo_path: "units/line_tank.json", unit_id: "tacsim.unit.line_tank", label: "Line Tank", class: "armour", is_ship: false, total_armor: 1000, total_internals: 200, section_count: 1, weapon_count: 2, interior_room_count: 0, dry_mass_t: 45, sections: ["hull"], weapon_slots: [], section_facets: {} },
+          { pack_id: "p3", repo_path: "units/heavy_mk1.json", unit_id: "tacsim.unit.heavy_mk1", label: "Heavy Tank", class: "armour", is_ship: false, total_armor: 1400, total_internals: 300, section_count: 1, weapon_count: 2, interior_room_count: 0, dry_mass_t: 65, sections: ["hull"], weapon_slots: [], section_facets: {} },
+          { pack_id: "p4", repo_path: "units/corvette.json", unit_id: "tacsim.unit.corvette", label: "Corvette", class: "corvette", is_ship: true, total_armor: 400, total_internals: 300, section_count: 1, weapon_count: 2, interior_room_count: 4, dry_mass_t: 320, sections: ["hull"], weapon_slots: [], section_facets: {} },
+          { pack_id: "p5", repo_path: "units/raider_heavy.json", unit_id: "tacsim.unit.raider_heavy", label: "Raider", class: "raider", is_ship: true, total_armor: 360, total_internals: 260, section_count: 1, weapon_count: 2, interior_room_count: 3, dry_mass_t: 290, sections: ["hull"], weapon_slots: [], section_facets: {} },
+        ],
+        ports: [
+          { id: "ahuna_port", venue: "Ahuna", location: "ahuna", area: "neighborhood.ahuna", gallery: "", rooms: {}, vendors: [], orgs: [] },
+          { id: "urvara_port", venue: "Urvara", location: "urvara", area: "neighborhood.urvara", gallery: "", rooms: {}, vendors: [], orgs: [] },
+        ],
+      };
+
+      // 1) Raiders table
+      const esrRaidersDoc: JsonValue = {
+        schema: 4,
+        raiders: [
+          {
+            id: "raider_heavy",
+            label: "Bastion Spearhead",
+            leader: "Vex Korin",
+            organization: "Red Bastion Reavers",
+            resolve_permille: 1200,
+            site: "ghost_port",
+            carrier: { unit: "tacsim.unit.ghost_barge", name: "Bastion Barge", cell: [30, 0], heading_mdeg: 90000, ramp: [40, 0] },
+            units: [
+              { unit: "tacsim.unit.line_tank", name: "Escort One", heading_mdeg: 90000 },
+              { unit: "tacsim.unit.line_tank", name: "Escort Two", heading_mdeg: 90000 },
+              { unit: "tacsim.unit.ghost_tank", name: "Escort Three", heading_mdeg: 90000 },
+            ],
+            director: { presence_flights: 1, ore_kg: 500, cooldown_ic_s: 1800, threat: 2 },
+          },
+          {
+            id: "raider_scout",
+            label: "Outrider Probe",
+            leader: "Dario Kest",
+            organization: "Belt Outriders",
+            resolve_permille: 500,
+            site: "ahuna_port",
+            carrier: { unit: "tacsim.unit.dray", name: "Outrider Skiff", cell: [24, 0], heading_mdeg: 90000, ramp: [27, 0] },
+            units: [
+              { unit: "tacsim.unit.line_tank", name: "Scout One", heading_mdeg: 90000 },
+              { unit: "tacsim.unit.line_tank", name: "Scout Two", heading_mdeg: 90000 },
+            ],
+            director: { presence_flights: 1, ore_kg: 500, cooldown_ic_s: 28800, threat: 3 },
+          },
+        ],
+      };
+      const esrRB = analyzeEncounterSuiteReadiness(esrRaidersDoc, "raiders_table", esrCat);
+      expect(esrRB.suiteKind).toBe(esrSec.raidersBefore.suiteKind);
+      expect(esrRB.itemCount).toBe(esrSec.raidersBefore.itemCount);
+      expect(esrRB.auditErrorCount).toBe(esrSec.raidersBefore.auditErrorCount);
+      expect(esrRB.auditWarningCount).toBe(esrSec.raidersBefore.auditWarningCount);
+      expect(esrRB.campaignCurveScore).toBe(esrSec.raidersBefore.campaignCurveScore);
+      expect(esrRB.totalErrors).toBe(esrSec.raidersBefore.totalErrors);
+      expect(esrRB.totalWarnings).toBe(esrSec.raidersBefore.totalWarnings);
+      expect(esrRB.autoFixableCount).toBe(esrSec.raidersBefore.autoFixableCount);
+      expect(esrRB.readinessScore).toBe(esrSec.raidersBefore.readinessScore);
+      expect(esrRB.grade).toBe(esrSec.raidersBefore.grade);
+      expect(esrRB.readyForRelease).toBe(esrSec.raidersBefore.readyForRelease);
+
+      const esrRH = healEncounterSuite(esrRaidersDoc, "raiders_table", esrCat);
+      expect(esrRH.changed).toBe(esrSec.raidersAfter.changed);
+      expect(esrRH.repairedSchemaFields).toBe(esrSec.raidersAfter.repairedSchemaFields);
+      expect(esrRH.tunedCampaignParties).toBe(esrSec.raidersAfter.tunedCampaignParties);
+      expect(esrRH.synthesizedItems).toBe(esrSec.raidersAfter.synthesizedItems);
+      expect(esrRH.alignedVectorsAndDigests).toBe(esrSec.raidersAfter.alignedVectorsAndDigests);
+      expect(esrRH.totalActions).toBe(esrSec.raidersAfter.totalActions);
+      expect(esrRH.afterReadiness.itemCount).toBe(esrSec.raidersAfter.itemCountAfter);
+      expect(esrRH.afterReadiness.campaignCurveScore).toBe(esrSec.raidersAfter.campaignCurveScoreAfter);
+      expect(esrRH.afterReadiness.totalErrors).toBe(esrSec.raidersAfter.totalErrorsAfter);
+      expect(esrRH.afterReadiness.totalWarnings).toBe(esrSec.raidersAfter.totalWarningsAfter);
+      expect(esrRH.afterReadiness.autoFixableCount).toBe(esrSec.raidersAfter.autoFixableCountAfter);
+      expect(esrRH.afterReadiness.readinessScore).toBe(esrSec.raidersAfter.readinessScoreAfter);
+      expect(esrRH.afterReadiness.grade).toBe(esrSec.raidersAfter.gradeAfter);
+      expect(esrRH.afterReadiness.readyForRelease).toBe(esrSec.raidersAfter.readyForReleaseAfter);
+      expect(healEncounterSuite(esrRH.doc, "raiders_table", esrCat).changed).toBe(esrSec.raidersAfter.secondRunChanged);
+
+      // 2) Proving scenarios
+      const esrProvingDoc: JsonValue = {
+        format: 2,
+        ground: "",
+        scenarios: [{ name: "duel", mode: "skirmish", red: [[100, 97]], blue: [[100, 97]] }],
+      };
+      const esrPB = analyzeEncounterSuiteReadiness(esrProvingDoc, "proving_scenarios", esrCat);
+      expect(esrPB.suiteKind).toBe(esrSec.provingBefore.suiteKind);
+      expect(esrPB.itemCount).toBe(esrSec.provingBefore.itemCount);
+      expect(esrPB.coveredModes).toEqual(esrSec.provingBefore.coveredModes);
+      expect(esrPB.missingModes).toEqual(esrSec.provingBefore.missingModes);
+      expect(esrPB.auditErrorCount).toBe(esrSec.provingBefore.auditErrorCount);
+      expect(esrPB.auditWarningCount).toBe(esrSec.provingBefore.auditWarningCount);
+      expect(esrPB.totalErrors).toBe(esrSec.provingBefore.totalErrors);
+      expect(esrPB.totalWarnings).toBe(esrSec.provingBefore.totalWarnings);
+      expect(esrPB.autoFixableCount).toBe(esrSec.provingBefore.autoFixableCount);
+      expect(esrPB.readinessScore).toBe(esrSec.provingBefore.readinessScore);
+      expect(esrPB.grade).toBe(esrSec.provingBefore.grade);
+      expect(esrPB.readyForRelease).toBe(esrSec.provingBefore.readyForRelease);
+
+      const esrPH = healEncounterSuite(esrProvingDoc, "proving_scenarios", esrCat);
+      expect(esrPH.changed).toBe(esrSec.provingAfter.changed);
+      expect(esrPH.repairedSchemaFields).toBe(esrSec.provingAfter.repairedSchemaFields);
+      expect(esrPH.tunedCampaignParties).toBe(esrSec.provingAfter.tunedCampaignParties);
+      expect(esrPH.synthesizedItems).toBe(esrSec.provingAfter.synthesizedItems);
+      expect(esrPH.alignedVectorsAndDigests).toBe(esrSec.provingAfter.alignedVectorsAndDigests);
+      expect(esrPH.totalActions).toBe(esrSec.provingAfter.totalActions);
+      expect(esrPH.afterReadiness.itemCount).toBe(esrSec.provingAfter.itemCountAfter);
+      expect(esrPH.afterReadiness.coveredModes).toEqual(esrSec.provingAfter.coveredModesAfter);
+      expect(esrPH.afterReadiness.missingModes).toEqual(esrSec.provingAfter.missingModesAfter);
+      expect(esrPH.afterReadiness.totalErrors).toBe(esrSec.provingAfter.totalErrorsAfter);
+      expect(esrPH.afterReadiness.totalWarnings).toBe(esrSec.provingAfter.totalWarningsAfter);
+      expect(esrPH.afterReadiness.autoFixableCount).toBe(esrSec.provingAfter.autoFixableCountAfter);
+      expect(esrPH.afterReadiness.readinessScore).toBe(esrSec.provingAfter.readinessScoreAfter);
+      expect(esrPH.afterReadiness.grade).toBe(esrSec.provingAfter.gradeAfter);
+      expect(esrPH.afterReadiness.readyForRelease).toBe(esrSec.provingAfter.readyForReleaseAfter);
+      expect(healEncounterSuite(esrPH.doc, "proving_scenarios", esrCat).changed).toBe(esrSec.provingAfter.secondRunChanged);
+
+      // 3) Picket cast
+      const esrDoctrineSources = { kirkwood_picket: "fn think(v, c) { hold(); }\n" };
+      const esrPicketDoc: JsonValue = {
+        corvette: {
+          commander: "Customs Picket Commander",
+          organization: "Republic Customs",
+          hull_name: "Corvette",
+          unit: "tacsim.unit.ghost_corvette",
+          overlay: "tacsim.unit.corvette",
+          doctrine: "kirkwood_picket",
+          doctrine_sha256: "00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e",
+          pos_m: [0, 0, 0],
+          vel_mmps: [0, 20000, 0],
+        },
+        raider: {
+          commander: "Kaelen Vane",
+          organization: "Kirkwood Corsairs",
+          hull_name: "Belt Raider",
+          unit: "tacsim.unit.raider_heavy",
+          overlay: "tacsim.unit.raider_heavy",
+          doctrine: "belt_raider",
+          doctrine_sha256: "47ca72c7efdaabd92c741850138258314966394fa9ee501309ce7140f05ccbe4",
+          pos_m: [100000, 0, 0],
+          vel_mmps: [15000, 0, 0],
+        },
+      };
+      const esrKB = analyzeEncounterSuiteReadiness(esrPicketDoc, "picket_cast", esrCat, esrDoctrineSources);
+      expect(esrKB.suiteKind).toBe(esrSec.picketBefore.suiteKind);
+      expect(esrKB.itemCount).toBe(esrSec.picketBefore.itemCount);
+      expect(esrKB.picketEngagementVerdict).toBe(esrSec.picketBefore.picketEngagementVerdict);
+      expect(esrKB.auditErrorCount).toBe(esrSec.picketBefore.auditErrorCount);
+      expect(esrKB.auditWarningCount).toBe(esrSec.picketBefore.auditWarningCount);
+      expect(esrKB.totalErrors).toBe(esrSec.picketBefore.totalErrors);
+      expect(esrKB.totalWarnings).toBe(esrSec.picketBefore.totalWarnings);
+      expect(esrKB.autoFixableCount).toBe(esrSec.picketBefore.autoFixableCount);
+      expect(esrKB.readinessScore).toBe(esrSec.picketBefore.readinessScore);
+      expect(esrKB.grade).toBe(esrSec.picketBefore.grade);
+      expect(esrKB.readyForRelease).toBe(esrSec.picketBefore.readyForRelease);
+
+      const esrKH = healEncounterSuite(esrPicketDoc, "picket_cast", esrCat, esrDoctrineSources);
+      expect(esrKH.changed).toBe(esrSec.picketAfter.changed);
+      expect(esrKH.repairedSchemaFields).toBe(esrSec.picketAfter.repairedSchemaFields);
+      expect(esrKH.tunedCampaignParties).toBe(esrSec.picketAfter.tunedCampaignParties);
+      expect(esrKH.synthesizedItems).toBe(esrSec.picketAfter.synthesizedItems);
+      expect(esrKH.alignedVectorsAndDigests).toBe(esrSec.picketAfter.alignedVectorsAndDigests);
+      expect(esrKH.totalActions).toBe(esrSec.picketAfter.totalActions);
+      expect(esrKH.afterReadiness.itemCount).toBe(esrSec.picketAfter.itemCountAfter);
+      expect(esrKH.afterReadiness.picketEngagementVerdict).toBe(esrSec.picketAfter.picketEngagementVerdictAfter);
+      expect(esrKH.afterReadiness.totalErrors).toBe(esrSec.picketAfter.totalErrorsAfter);
+      expect(esrKH.afterReadiness.totalWarnings).toBe(esrSec.picketAfter.totalWarningsAfter);
+      expect(esrKH.afterReadiness.autoFixableCount).toBe(esrSec.picketAfter.autoFixableCountAfter);
+      expect(esrKH.afterReadiness.readinessScore).toBe(esrSec.picketAfter.readinessScoreAfter);
+      expect(esrKH.afterReadiness.grade).toBe(esrSec.picketAfter.gradeAfter);
+      expect(esrKH.afterReadiness.readyForRelease).toBe(esrSec.picketAfter.readyForReleaseAfter);
+      expect(healEncounterSuite(esrKH.doc, "picket_cast", esrCat, esrDoctrineSources).changed).toBe(
+        esrSec.picketAfter.secondRunChanged,
+      );
     }
   });
 });

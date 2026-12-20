@@ -398,4 +398,40 @@ describe("CatalogStudio Encounter & Scenario Visualizers", () => {
     expect(curveAfter.textContent).toContain("Max Step 2.1x");
     expect(curveAfter.textContent).not.toContain("INVERTED_THREAT_GATE");
   });
+
+  it("renders unified Encounter Suite Readiness bar and heals proving scenarios to 100% Grade A in one click", async () => {
+    let scDoc: JsonValue = {
+      format: 2,
+      ground: "",
+      scenarios: [{ name: "duel", mode: "skirmish", red: [[100, 97]], blue: [[100, 97]] }],
+    };
+
+    const { rerender } = render(CatalogStudio, {
+      props: {
+        documentJson: scDoc,
+        catalog: emptyCatalog(),
+        onChange: (next: JsonValue) => {
+          scDoc = next;
+        },
+      },
+    });
+
+    const barBefore = screen.getByTestId("encounter-suite-readiness-bar");
+    expect(barBefore.textContent).toContain("Grade F (8%)");
+    expect(barBefore.textContent).toContain("Modes 1/2");
+
+    await fireEvent.click(screen.getByTestId("encounter-suite-heal-btn"));
+    await rerender({
+      documentJson: scDoc,
+      catalog: emptyCatalog(),
+      onChange: (next: JsonValue) => {
+        scDoc = next;
+      },
+    });
+
+    const barAfter = screen.getByTestId("encounter-suite-readiness-bar");
+    expect(barAfter.textContent).toContain("Grade A (100%)");
+    expect(barAfter.textContent).toContain("Modes 2/2");
+    expect(screen.queryByTestId("encounter-suite-heal-btn")).toBeNull();
+  });
 });

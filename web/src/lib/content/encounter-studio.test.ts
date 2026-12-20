@@ -1,13 +1,17 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   alignPicketInterceptVector,
+  analyzeEncounterSuiteReadiness,
   analyzePicketCast,
   analyzeProvingScenarios,
   analyzeRaidersDoc,
   auditPicketCast,
   auditProvingScenarios,
   auditRaidersEncounter,
+  healEncounterSuite,
   mutateRaiderUnits,
   mutateScenarioSpawn,
   repairProvingScenarios,
@@ -287,5 +291,48 @@ describe("encounter-studio (raiders, proving scenarios, picket cast)", () => {
     expect(rEdge.findings.some((f) => f.code === "INVALID_UNIT_COUNT")).toBe(true);
     expect(rEdge.findings.some((f) => f.code === "THREAT_EXCEEDS_HULLS")).toBe(false);
     expect(repairRaidersEncounter(cleanRaiders).doc).toBe(cleanRaiders);
+  });
+
+  it("verifies all three shipped TacSim encounter packs score 100% Grade A on unified suite readiness", () => {
+    const contentRoot = path.resolve(process.cwd(), "../crates/tacsim/content");
+    const cases: Array<{ rel: string; kind: "raiders_table" | "proving_scenarios" | "picket_cast" }> = [
+      { rel: "field/raiders.json", kind: "raiders_table" },
+      { rel: "proving/scenarios.json", kind: "proving_scenarios" },
+      { rel: "space/picket_cast.json", kind: "picket_cast" },
+    ];
+    for (const c of cases) {
+      const doc = JSON.parse(readFileSync(path.join(contentRoot, c.rel), "utf8")) as JsonValue;
+      const rep = analyzeEncounterSuiteReadiness(doc, c.kind, null);
+      expect(rep.totalErrors, `${c.rel} errors`).toBe(0);
+      expect(rep.totalWarnings, `${c.rel} warnings`).toBe(0);
+      expect(rep.readinessScore, `${c.rel} score`).toBe(100);
+      expect(rep.grade, `${c.rel} grade`).toBe("A");
+      expect(rep.readyForRelease, `${c.rel} ready`).toBe(true);
+      expect(healEncounterSuite(doc, c.kind, null).changed, `${c.rel} no-op heal`).toBe(false);
+    }
+  });
+
+  it("synthesizes missing waves/scenarios/actors from empty stubs and stays idempotent on second run", () => {
+    const emptyRaiders: JsonValue = { schema: 5, raiders: [] };
+    const rHeal = healEncounterSuite(emptyRaiders, "raiders_table");
+    expect(rHeal.changed).toBe(true);
+    expect(rHeal.synthesizedItems).toBe(1);
+    expect(rHeal.afterReadiness.readinessScore).toBe(100);
+    expect(healEncounterSuite(rHeal.doc, "raiders_table").changed).toBe(false);
+
+    const emptyProving: JsonValue = { format: 1, ground: "tacsim.arena.proving_ground", scenarios: [] };
+    const pHeal = healEncounterSuite(emptyProving, "proving_scenarios");
+    expect(pHeal.changed).toBe(true);
+    expect(pHeal.synthesizedItems).toBe(2);
+    expect(pHeal.afterReadiness.coveredModes).toEqual(["skirmish", "hold"]);
+    expect(pHeal.afterReadiness.readinessScore).toBe(100);
+    expect(healEncounterSuite(pHeal.doc, "proving_scenarios").changed).toBe(false);
+
+    const emptyPicket: JsonValue = {};
+    const kHeal = healEncounterSuite(emptyPicket, "picket_cast");
+    expect(kHeal.changed).toBe(true);
+    expect(kHeal.synthesizedItems).toBe(3);
+    expect(kHeal.afterReadiness.readinessScore).toBe(100);
+    expect(healEncounterSuite(kHeal.doc, "picket_cast").changed).toBe(false);
   });
 });

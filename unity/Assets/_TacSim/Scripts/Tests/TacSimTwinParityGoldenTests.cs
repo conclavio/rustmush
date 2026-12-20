@@ -6340,6 +6340,196 @@ namespace TacSim.Tests
                 Assert.AreEqual(bppA.Int("plantMassAfter", -1), bppHeal.Doc["entries"]["tacsim.plant.broken"]["def"].Int("mass_kg", -1));
                 Assert.AreEqual(bppA.Bool("secondRunChanged", true), TacSimBallisticsPowerModel.HealPack(bppHeal.Doc).Changed);
             }
+
+            // Unified Encounter Suite Readiness Scorecard & 1-Click 3-Mode Healer (engine #91)
+            {
+                var esrSec = fx["encounterSuiteReadinessAndHealer"];
+                void AssertEsrList(JsonNode arrNode, List<string> actual)
+                {
+                    var expected = arrNode.AsArray();
+                    Assert.IsNotNull(expected);
+                    Assert.AreEqual(expected.Count, actual.Count);
+                    for (int i = 0; i < expected.Count; i++)
+                        Assert.AreEqual(expected[i].AsString(), actual[i]);
+                }
+
+                var esrCat = ContentStudioCatalog.Empty();
+                esrCat.Ports.Add(new StudioPortEntry { Id = "ahuna_port" });
+                esrCat.Ports.Add(new StudioPortEntry { Id = "urvara_port" });
+                esrCat.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.dray", IsShip = true, TotalArmor = 200, TotalInternals = 200 });
+                esrCat.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank", IsShip = false, TotalArmor = 1000, TotalInternals = 200 });
+                esrCat.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.heavy_mk1", IsShip = false, TotalArmor = 1400, TotalInternals = 300 });
+                esrCat.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.corvette", IsShip = true, TotalArmor = 400, TotalInternals = 300 });
+                esrCat.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.raider_heavy", IsShip = true, TotalArmor = 360, TotalInternals = 260 });
+
+                // 1) Raiders table
+                var esrRaidersDoc = JsonNode.Parse(@"{
+                    ""schema"": 4,
+                    ""raiders"": [
+                        {
+                            ""id"": ""raider_heavy"",
+                            ""label"": ""Bastion Spearhead"",
+                            ""leader"": ""Vex Korin"",
+                            ""organization"": ""Red Bastion Reavers"",
+                            ""resolve_permille"": 1200,
+                            ""site"": ""ghost_port"",
+                            ""carrier"": { ""unit"": ""tacsim.unit.ghost_barge"", ""name"": ""Bastion Barge"", ""cell"": [30, 0], ""heading_mdeg"": 90000, ""ramp"": [40, 0] },
+                            ""units"": [
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Escort One"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Escort Two"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.ghost_tank"", ""name"": ""Escort Three"", ""heading_mdeg"": 90000 }
+                            ],
+                            ""director"": { ""presence_flights"": 1, ""ore_kg"": 500, ""cooldown_ic_s"": 1800, ""threat"": 2 }
+                        },
+                        {
+                            ""id"": ""raider_scout"",
+                            ""label"": ""Outrider Probe"",
+                            ""leader"": ""Dario Kest"",
+                            ""organization"": ""Belt Outriders"",
+                            ""resolve_permille"": 500,
+                            ""site"": ""ahuna_port"",
+                            ""carrier"": { ""unit"": ""tacsim.unit.dray"", ""name"": ""Outrider Skiff"", ""cell"": [24, 0], ""heading_mdeg"": 90000, ""ramp"": [27, 0] },
+                            ""units"": [
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Scout One"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Scout Two"", ""heading_mdeg"": 90000 }
+                            ],
+                            ""director"": { ""presence_flights"": 1, ""ore_kg"": 500, ""cooldown_ic_s"": 28800, ""threat"": 3 }
+                        }
+                    ]
+                }");
+                var esrRbExp = esrSec["raidersBefore"];
+                var esrRB = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(esrRaidersDoc, "raiders_table", esrCat);
+                Assert.AreEqual(esrRbExp.Str("suiteKind", ""), esrRB.SuiteKind);
+                Assert.AreEqual(esrRbExp.Int("itemCount", -1), esrRB.ItemCount);
+                Assert.AreEqual(esrRbExp.Int("auditErrorCount", -1), esrRB.AuditErrorCount);
+                Assert.AreEqual(esrRbExp.Int("auditWarningCount", -1), esrRB.AuditWarningCount);
+                Assert.AreEqual(esrRbExp.Int("campaignCurveScore", -1), esrRB.CampaignCurveScore);
+                Assert.AreEqual(esrRbExp.Int("totalErrors", -1), esrRB.TotalErrors);
+                Assert.AreEqual(esrRbExp.Int("totalWarnings", -1), esrRB.TotalWarnings);
+                Assert.AreEqual(esrRbExp.Int("autoFixableCount", -1), esrRB.AutoFixableCount);
+                Assert.AreEqual(esrRbExp.Int("readinessScore", -1), esrRB.ReadinessScore);
+                Assert.AreEqual(esrRbExp.Str("grade", ""), esrRB.Grade);
+                Assert.AreEqual(esrRbExp.Bool("readyForRelease", true), esrRB.ReadyForRelease);
+
+                var esrRaExp = esrSec["raidersAfter"];
+                var esrRH = TacSimEncounterStudioModel.HealEncounterSuite(esrRaidersDoc, "raiders_table", esrCat);
+                Assert.AreEqual(esrRaExp.Bool("changed", false), esrRH.Changed);
+                Assert.AreEqual(esrRaExp.Int("repairedSchemaFields", -1), esrRH.RepairedSchemaFields);
+                Assert.AreEqual(esrRaExp.Int("tunedCampaignParties", -1), esrRH.TunedCampaignParties);
+                Assert.AreEqual(esrRaExp.Int("synthesizedItems", -1), esrRH.SynthesizedItems);
+                Assert.AreEqual(esrRaExp.Int("alignedVectorsAndDigests", -1), esrRH.AlignedVectorsAndDigests);
+                Assert.AreEqual(esrRaExp.Int("totalActions", -1), esrRH.TotalActions);
+                Assert.AreEqual(esrRaExp.Int("itemCountAfter", -1), esrRH.AfterReadiness.ItemCount);
+                Assert.AreEqual(esrRaExp.Int("campaignCurveScoreAfter", -1), esrRH.AfterReadiness.CampaignCurveScore);
+                Assert.AreEqual(esrRaExp.Int("totalErrorsAfter", -1), esrRH.AfterReadiness.TotalErrors);
+                Assert.AreEqual(esrRaExp.Int("totalWarningsAfter", -1), esrRH.AfterReadiness.TotalWarnings);
+                Assert.AreEqual(esrRaExp.Int("autoFixableCountAfter", -1), esrRH.AfterReadiness.AutoFixableCount);
+                Assert.AreEqual(esrRaExp.Int("readinessScoreAfter", -1), esrRH.AfterReadiness.ReadinessScore);
+                Assert.AreEqual(esrRaExp.Str("gradeAfter", ""), esrRH.AfterReadiness.Grade);
+                Assert.AreEqual(esrRaExp.Bool("readyForReleaseAfter", false), esrRH.AfterReadiness.ReadyForRelease);
+                Assert.AreEqual(esrRaExp.Bool("secondRunChanged", true), TacSimEncounterStudioModel.HealEncounterSuite(esrRH.Doc, "raiders_table", esrCat).Changed);
+
+                // 2) Proving scenarios
+                var esrProvingDoc = JsonNode.Parse(@"{
+                    ""format"": 2,
+                    ""ground"": """",
+                    ""scenarios"": [{ ""name"": ""duel"", ""mode"": ""skirmish"", ""red"": [[100, 97]], ""blue"": [[100, 97]] }]
+                }");
+                var esrPbExp = esrSec["provingBefore"];
+                var esrPB = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(esrProvingDoc, "proving_scenarios", esrCat);
+                Assert.AreEqual(esrPbExp.Str("suiteKind", ""), esrPB.SuiteKind);
+                Assert.AreEqual(esrPbExp.Int("itemCount", -1), esrPB.ItemCount);
+                AssertEsrList(esrPbExp["coveredModes"], esrPB.CoveredModes);
+                AssertEsrList(esrPbExp["missingModes"], esrPB.MissingModes);
+                Assert.AreEqual(esrPbExp.Int("auditErrorCount", -1), esrPB.AuditErrorCount);
+                Assert.AreEqual(esrPbExp.Int("auditWarningCount", -1), esrPB.AuditWarningCount);
+                Assert.AreEqual(esrPbExp.Int("totalErrors", -1), esrPB.TotalErrors);
+                Assert.AreEqual(esrPbExp.Int("totalWarnings", -1), esrPB.TotalWarnings);
+                Assert.AreEqual(esrPbExp.Int("autoFixableCount", -1), esrPB.AutoFixableCount);
+                Assert.AreEqual(esrPbExp.Int("readinessScore", -1), esrPB.ReadinessScore);
+                Assert.AreEqual(esrPbExp.Str("grade", ""), esrPB.Grade);
+                Assert.AreEqual(esrPbExp.Bool("readyForRelease", true), esrPB.ReadyForRelease);
+
+                var esrPaExp = esrSec["provingAfter"];
+                var esrPH = TacSimEncounterStudioModel.HealEncounterSuite(esrProvingDoc, "proving_scenarios", esrCat);
+                Assert.AreEqual(esrPaExp.Bool("changed", false), esrPH.Changed);
+                Assert.AreEqual(esrPaExp.Int("repairedSchemaFields", -1), esrPH.RepairedSchemaFields);
+                Assert.AreEqual(esrPaExp.Int("tunedCampaignParties", -1), esrPH.TunedCampaignParties);
+                Assert.AreEqual(esrPaExp.Int("synthesizedItems", -1), esrPH.SynthesizedItems);
+                Assert.AreEqual(esrPaExp.Int("alignedVectorsAndDigests", -1), esrPH.AlignedVectorsAndDigests);
+                Assert.AreEqual(esrPaExp.Int("totalActions", -1), esrPH.TotalActions);
+                Assert.AreEqual(esrPaExp.Int("itemCountAfter", -1), esrPH.AfterReadiness.ItemCount);
+                AssertEsrList(esrPaExp["coveredModesAfter"], esrPH.AfterReadiness.CoveredModes);
+                AssertEsrList(esrPaExp["missingModesAfter"], esrPH.AfterReadiness.MissingModes);
+                Assert.AreEqual(esrPaExp.Int("totalErrorsAfter", -1), esrPH.AfterReadiness.TotalErrors);
+                Assert.AreEqual(esrPaExp.Int("totalWarningsAfter", -1), esrPH.AfterReadiness.TotalWarnings);
+                Assert.AreEqual(esrPaExp.Int("autoFixableCountAfter", -1), esrPH.AfterReadiness.AutoFixableCount);
+                Assert.AreEqual(esrPaExp.Int("readinessScoreAfter", -1), esrPH.AfterReadiness.ReadinessScore);
+                Assert.AreEqual(esrPaExp.Str("gradeAfter", ""), esrPH.AfterReadiness.Grade);
+                Assert.AreEqual(esrPaExp.Bool("readyForReleaseAfter", false), esrPH.AfterReadiness.ReadyForRelease);
+                Assert.AreEqual(esrPaExp.Bool("secondRunChanged", true), TacSimEncounterStudioModel.HealEncounterSuite(esrPH.Doc, "proving_scenarios", esrCat).Changed);
+
+                // 3) Picket cast
+                var esrDoctrineSources = new Dictionary<string, string>
+                {
+                    ["kirkwood_picket"] = "fn think(v, c) { hold(); }\n",
+                };
+                var esrPicketDoc = JsonNode.Parse(@"{
+                    ""corvette"": {
+                        ""commander"": ""Customs Picket Commander"",
+                        ""organization"": ""Republic Customs"",
+                        ""hull_name"": ""Corvette"",
+                        ""unit"": ""tacsim.unit.ghost_corvette"",
+                        ""overlay"": ""tacsim.unit.corvette"",
+                        ""doctrine"": ""kirkwood_picket"",
+                        ""doctrine_sha256"": ""00dad81833f56d4b97759e0b9081e9487fb03221cbce1e74096488c6ece9d77e"",
+                        ""pos_m"": [0, 0, 0],
+                        ""vel_mmps"": [0, 20000, 0]
+                    },
+                    ""raider"": {
+                        ""commander"": ""Kaelen Vane"",
+                        ""organization"": ""Kirkwood Corsairs"",
+                        ""hull_name"": ""Belt Raider"",
+                        ""unit"": ""tacsim.unit.raider_heavy"",
+                        ""overlay"": ""tacsim.unit.raider_heavy"",
+                        ""doctrine"": ""belt_raider"",
+                        ""doctrine_sha256"": ""47ca72c7efdaabd92c741850138258314966394fa9ee501309ce7140f05ccbe4"",
+                        ""pos_m"": [100000, 0, 0],
+                        ""vel_mmps"": [15000, 0, 0]
+                    }
+                }");
+                var esrKbExp = esrSec["picketBefore"];
+                var esrKB = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(esrPicketDoc, "picket_cast", esrCat, esrDoctrineSources);
+                Assert.AreEqual(esrKbExp.Str("suiteKind", ""), esrKB.SuiteKind);
+                Assert.AreEqual(esrKbExp.Int("itemCount", -1), esrKB.ItemCount);
+                Assert.AreEqual(esrKbExp.Str("picketEngagementVerdict", ""), esrKB.PicketEngagementVerdict);
+                Assert.AreEqual(esrKbExp.Int("auditErrorCount", -1), esrKB.AuditErrorCount);
+                Assert.AreEqual(esrKbExp.Int("auditWarningCount", -1), esrKB.AuditWarningCount);
+                Assert.AreEqual(esrKbExp.Int("totalErrors", -1), esrKB.TotalErrors);
+                Assert.AreEqual(esrKbExp.Int("totalWarnings", -1), esrKB.TotalWarnings);
+                Assert.AreEqual(esrKbExp.Int("autoFixableCount", -1), esrKB.AutoFixableCount);
+                Assert.AreEqual(esrKbExp.Int("readinessScore", -1), esrKB.ReadinessScore);
+                Assert.AreEqual(esrKbExp.Str("grade", ""), esrKB.Grade);
+                Assert.AreEqual(esrKbExp.Bool("readyForRelease", true), esrKB.ReadyForRelease);
+
+                var esrKaExp = esrSec["picketAfter"];
+                var esrKH = TacSimEncounterStudioModel.HealEncounterSuite(esrPicketDoc, "picket_cast", esrCat, esrDoctrineSources);
+                Assert.AreEqual(esrKaExp.Bool("changed", false), esrKH.Changed);
+                Assert.AreEqual(esrKaExp.Int("repairedSchemaFields", -1), esrKH.RepairedSchemaFields);
+                Assert.AreEqual(esrKaExp.Int("tunedCampaignParties", -1), esrKH.TunedCampaignParties);
+                Assert.AreEqual(esrKaExp.Int("synthesizedItems", -1), esrKH.SynthesizedItems);
+                Assert.AreEqual(esrKaExp.Int("alignedVectorsAndDigests", -1), esrKH.AlignedVectorsAndDigests);
+                Assert.AreEqual(esrKaExp.Int("totalActions", -1), esrKH.TotalActions);
+                Assert.AreEqual(esrKaExp.Int("itemCountAfter", -1), esrKH.AfterReadiness.ItemCount);
+                Assert.AreEqual(esrKaExp.Str("picketEngagementVerdictAfter", ""), esrKH.AfterReadiness.PicketEngagementVerdict);
+                Assert.AreEqual(esrKaExp.Int("totalErrorsAfter", -1), esrKH.AfterReadiness.TotalErrors);
+                Assert.AreEqual(esrKaExp.Int("totalWarningsAfter", -1), esrKH.AfterReadiness.TotalWarnings);
+                Assert.AreEqual(esrKaExp.Int("autoFixableCountAfter", -1), esrKH.AfterReadiness.AutoFixableCount);
+                Assert.AreEqual(esrKaExp.Int("readinessScoreAfter", -1), esrKH.AfterReadiness.ReadinessScore);
+                Assert.AreEqual(esrKaExp.Str("gradeAfter", ""), esrKH.AfterReadiness.Grade);
+                Assert.AreEqual(esrKaExp.Bool("readyForReleaseAfter", false), esrKH.AfterReadiness.ReadyForRelease);
+                Assert.AreEqual(esrKaExp.Bool("secondRunChanged", true), TacSimEncounterStudioModel.HealEncounterSuite(esrKH.Doc, "picket_cast", esrCat, esrDoctrineSources).Changed);
+            }
         }
     }
 }
