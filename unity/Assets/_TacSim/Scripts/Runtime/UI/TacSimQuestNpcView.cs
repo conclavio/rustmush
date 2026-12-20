@@ -2,6 +2,7 @@
 // inside TacSimContentStudioModal (Content Studio PR 7).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using TacSim.Core;
 using UnityEngine;
@@ -49,6 +50,8 @@ namespace TacSim.UI
         public StudioQuestCampaignReport LastQuestCampaignReport { get; private set; }
         public StudioQuestIntegrityReport LastQuestIntegrityReport { get; private set; }
         public StudioCastPackAuditReport LastCastPackAudit { get; private set; }
+        public long CastDailyTokenCap { get; private set; } = TacSimCastPackAuditModel.DefaultDailyTokenCap;
+        public TacSimCastPackAuditModel.StudioCastTokenAndLoreBudgetReport LastCastBudgetReport { get; private set; }
         public StudioCharterContractAuditReport LastCharterContractAudit { get; private set; }
         public StudioCharterCoverageYieldReport LastCharterCoverageYield { get; private set; }
 
@@ -221,6 +224,25 @@ namespace TacSim.UI
                     $"Synced {addedCommands} command ref(s) across {updatedNpcs} cast member(s).");
             }
             return addedCommands;
+        }
+
+        public void SetCastDailyTokenCap(long cap)
+        {
+            CastDailyTokenCap = Math.Max(1000L, cap);
+            if (_doc != null && _mode == ContentStudioTab.Npcs) RenderNpcNetwork();
+        }
+
+        public TacSimCastPackAuditModel.StudioCastPackHealResult TriggerHealCastPackHygiene()
+        {
+            if (_doc == null || !_doc.IsObject) return new TacSimCastPackAuditModel.StudioCastPackHealResult();
+            var healed = TacSimCastPackAuditModel.HealPackHygieneAndBudget(_doc, _catalog, out var res, CastDailyTokenCap);
+            if (res.Healed)
+            {
+                _onCommitDoc?.Invoke(
+                    healed,
+                    $"Healed cast hygiene & budget (cmds {res.CommandsFixed}, fallbacks +{res.FallbacksAdded}, lore +{res.OrphanPoolsBound}/-{res.DanglingTagsPruned}, budgets scaled {res.TokenBudgetsScaled}).");
+            }
+            return res;
         }
 
         public void Refresh(ContentStudioTab mode, string packId, JsonNode doc, string selectedEntryId, ContentStudioCatalog catalog)
@@ -516,12 +538,14 @@ namespace TacSim.UI
             var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
             var net = TacSimQuestNpcGraphModel.BuildNpcNetworkSummary(npcs, _catalog);
             LastCastPackAudit = TacSimCastPackAuditModel.Audit(_doc, _catalog);
+            LastCastBudgetReport = TacSimCastPackAuditModel.AnalyzeTokenAndLoreBudget(_doc, _catalog, CastDailyTokenCap);
             var active = FindNpc(npcs, _selectedEntryId);
             if (active != null) _selectedEntryId = active.EntryId;
 
-            _headerText.text = $"Station Roster & Shared Lore-Pool Network  ({npcs.Count} NPCs · Health {LastCastPackAudit.PackScore}%)";
+            _headerText.text = $"Station Roster & Shared Lore-Pool Network  ({npcs.Count} NPCs · Health {LastCastPackAudit.PackScore}% · Ops {LastCastBudgetReport.OpsReadinessGrade} {LastCastBudgetReport.OpsReadinessScore}%)";
             var tel = new StringBuilder();
             tel.AppendLine($"Rooms: {net.Clusters.Count}  |  Code-bound: {net.CodeBoundCount}  |  Shared Lore Tags: {net.LoreTagCounts.Count} ({net.TotalLoreLinks} links)");
+            tel.AppendLine($"Token Budget: {LastCastBudgetReport.TotalDailyTokens}/{LastCastBudgetReport.DailyTokenCap} tok/day ({LastCastBudgetReport.BudgetUtilizationPct.ToString("0.#", CultureInfo.InvariantCulture)}%)  |  Fallbacks: {LastCastBudgetReport.FallbackCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%  |  Lore Coverage: {LastCastBudgetReport.LoreCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%");
             if (active != null)
             {
                 var budgets = TacSimQuestNpcGraphModel.ComputeNpcByteBudgets(active);

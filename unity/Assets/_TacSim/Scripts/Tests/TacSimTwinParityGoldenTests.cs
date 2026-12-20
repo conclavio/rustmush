@@ -3919,6 +3919,110 @@ namespace TacSim.Tests
                 TacSimCorridorNetworkAuditModel.HealNetworkServices(csHealedDoc, out var csHealRes2);
                 Assert.AreEqual(expA.Bool("secondRunHealed", true), csHealRes2.Healed);
             }
+
+            // Cast Pack Token Budget, Lore Hygiene & 1-Click Ops Readiness Healer (engine #69)
+            {
+                var cpSec = fx["castPackHygieneAndTokenBudget"];
+                var dirtyCastDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.cast.ops_golden"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""lore.ceres_docks"": {
+                            ""kind"": ""lore"",
+                            ""def"": {
+                                ""tag"": ""ceres_docks"",
+                                ""entries"": [
+                                    { ""tier"": ""public"", ""subject"": ""Berths"", ""fact"": ""Docks stay open all shift."", ""source"": """" },
+                                    { ""tier"": ""guarded"", ""subject"": ""Fees"", ""fact"": ""Fuel surcharges vary."", ""source"": """" }
+                                ]
+                            }
+                        },
+                        ""lore.belt_smugglers"": {
+                            ""kind"": ""lore"",
+                            ""def"": {
+                                ""tag"": ""belt_smugglers"",
+                                ""entries"": [
+                                    { ""tier"": ""secret"", ""subject"": ""Coves"", ""fact"": ""Unlit caches orbit out-ecliptic."", ""source"": """" }
+                                ]
+                            }
+                        },
+                        ""npc.captain"": {
+                            ""kind"": ""npc"",
+                            ""def"": {
+                                ""name"": ""Captain Vale"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c05_registry"",
+                                ""tier"": ""major"", ""tags"": [""ceres_docks"", ""ghost_rumor""],
+                                ""profile"": { ""enabled"": true, ""daily_tokens"": 4000, ""persona"": ""Seasoned dock captain."", ""background"": ""Twenty shifts on the Ceres quay."", ""speech_style"": ""Direct."", ""interfaces"": [""quest""], ""command_refs"": [], ""fallback"": [] }
+                            }
+                        },
+                        ""npc.broker"": {
+                            ""kind"": ""npc"",
+                            ""def"": {
+                                ""name"": ""Broker Sien"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c05_registry"",
+                                ""tier"": ""minor"", ""tags"": [""ceres_docks""],
+                                ""profile"": { ""enabled"": true, ""daily_tokens"": 2400, ""persona"": ""Crew hiring broker."", ""background"": ""Tracks sortie rosters."", ""speech_style"": ""Clipped."", ""interfaces"": [""hire""], ""command_refs"": [], ""fallback"": [""Keep moving.""] }
+                            }
+                        },
+                        ""npc.porter"": {
+                            ""kind"": ""npc"",
+                            ""def"": {
+                                ""name"": ""Dock Porter"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c05_registry"",
+                                ""tier"": ""extra"", ""tags"": [],
+                                ""profile"": { ""enabled"": true, ""daily_tokens"": 800, ""persona"": ""Cargo loader."", ""background"": ""Hauls canisters."", ""speech_style"": ""Terse."", ""interfaces"": [], ""command_refs"": [], ""fallback"": [] }
+                            }
+                        }
+                    }
+                }");
+
+                long cpCap = cpSec.Long("dailyTokenCap", 6000L);
+                var cpBefore = TacSimCastPackAuditModel.AnalyzeTokenAndLoreBudget(dirtyCastDoc, null, cpCap);
+                var expB = cpSec["beforeHeal"];
+                Assert.AreEqual(expB.Long("majorTokens", -1L), cpBefore.MajorTokens);
+                Assert.AreEqual(expB.Long("minorTokens", -1L), cpBefore.MinorTokens);
+                Assert.AreEqual(expB.Long("extraTokens", -1L), cpBefore.ExtraTokens);
+                Assert.AreEqual(expB.Long("totalDailyTokens", -1L), cpBefore.TotalDailyTokens);
+                Assert.AreEqual(expB.Double("budgetUtilizationPct", -1), cpBefore.BudgetUtilizationPct, 0.01);
+                Assert.AreEqual(expB.Long("overBudgetTokens", -1L), cpBefore.OverBudgetTokens);
+                Assert.AreEqual(expB.Bool("isOverBudget", false), cpBefore.IsOverBudget);
+                void AssertStrArr(JsonNode arrNode, List<string> actual)
+                {
+                    var arr = arrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actual.Count);
+                    for (int i = 0; i < arr.Count; i++)
+                        Assert.AreEqual(arr[i].AsString(""), actual[i]);
+                }
+                AssertStrArr(expB["missingFallbackNpcIds"], cpBefore.MissingFallbackNpcIds);
+                Assert.AreEqual(expB.Double("fallbackCoveragePct", -1), cpBefore.FallbackCoveragePct, 0.01);
+                AssertStrArr(expB["orphanPoolTags"], cpBefore.OrphanPoolTags);
+                Assert.AreEqual(expB.Double("loreCoveragePct", -1), cpBefore.LoreCoveragePct, 0.01);
+                Assert.AreEqual(expB.Int("danglingTagCount", -1), cpBefore.DanglingTagCount);
+                Assert.AreEqual(expB.Int("driftedCommandCount", -1), cpBefore.DriftedCommandCount);
+                Assert.AreEqual(expB.Int("opsReadinessScore", -1), cpBefore.OpsReadinessScore);
+                Assert.AreEqual(expB.Str("opsReadinessGrade", ""), cpBefore.OpsReadinessGrade);
+
+                var cpHealedDoc = TacSimCastPackAuditModel.HealPackHygieneAndBudget(dirtyCastDoc, null, out var cpHeal, cpCap);
+                var expA = cpSec["afterHeal"];
+                Assert.IsTrue(cpHeal.Healed);
+                Assert.AreEqual(expA.Int("commandsFixed", -1), cpHeal.CommandsFixed);
+                Assert.AreEqual(expA.Int("fallbacksAdded", -1), cpHeal.FallbacksAdded);
+                Assert.AreEqual(expA.Int("danglingTagsPruned", -1), cpHeal.DanglingTagsPruned);
+                Assert.AreEqual(expA.Int("orphanPoolsBound", -1), cpHeal.OrphanPoolsBound);
+                Assert.AreEqual(expA.Int("tokenBudgetsScaled", -1), cpHeal.TokenBudgetsScaled);
+
+                var npcsAfter = TacSimContentStudioModel.ExtractNpcModels(cpHealedDoc);
+                Assert.AreEqual(expA.Long("captainTokensAfter", -1L), npcsAfter.Find(n => n.EntryId == "npc.captain").DailyTokens.Value);
+                Assert.AreEqual(expA.Long("brokerTokensAfter", -1L), npcsAfter.Find(n => n.EntryId == "npc.broker").DailyTokens.Value);
+                Assert.AreEqual(expA.Long("porterTokensAfter", -1L), npcsAfter.Find(n => n.EntryId == "npc.porter").DailyTokens.Value);
+
+                var cpAfter = TacSimCastPackAuditModel.AnalyzeTokenAndLoreBudget(cpHealedDoc, null, cpCap);
+                Assert.AreEqual(expA.Long("totalDailyTokensAfter", -1L), cpAfter.TotalDailyTokens);
+                Assert.AreEqual(expA.Double("budgetUtilizationPctAfter", -1), cpAfter.BudgetUtilizationPct, 0.01);
+                Assert.AreEqual(expA.Double("fallbackCoveragePctAfter", -1), cpAfter.FallbackCoveragePct, 0.01);
+                Assert.AreEqual(expA.Double("loreCoveragePctAfter", -1), cpAfter.LoreCoveragePct, 0.01);
+                Assert.AreEqual(expA.Int("opsReadinessScoreAfter", -1), cpAfter.OpsReadinessScore);
+                Assert.AreEqual(expA.Str("opsReadinessGradeAfter", ""), cpAfter.OpsReadinessGrade);
+
+                TacSimCastPackAuditModel.HealPackHygieneAndBudget(cpHealedDoc, null, out var cpHeal2, cpCap);
+                Assert.AreEqual(expA.Bool("secondRunHealed", true), cpHeal2.Healed);
+            }
         }
     }
 }

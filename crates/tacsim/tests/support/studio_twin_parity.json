@@ -2300,5 +2300,47 @@
       "readinessGrade": "A",
       "secondRunHealed": false
     }
+  },
+  "castPackHygieneAndTokenBudget": {
+    "dailyTokenCap": 6000,
+    "beforeHeal": {
+      "majorTokens": 4000,
+      "minorTokens": 2400,
+      "extraTokens": 800,
+      "totalDailyTokens": 7200,
+      "budgetUtilizationPct": 120.0,
+      "overBudgetTokens": 1200,
+      "isOverBudget": true,
+      "missingFallbackNpcIds": [
+        "npc.captain",
+        "npc.porter"
+      ],
+      "fallbackCoveragePct": 33.3,
+      "orphanPoolTags": [
+        "belt_smugglers"
+      ],
+      "loreCoveragePct": 50.0,
+      "danglingTagCount": 1,
+      "driftedCommandCount": 2,
+      "opsReadinessScore": 55,
+      "opsReadinessGrade": "D"
+    },
+    "afterHeal": {
+      "commandsFixed": 2,
+      "fallbacksAdded": 2,
+      "danglingTagsPruned": 1,
+      "orphanPoolsBound": 1,
+      "tokenBudgetsScaled": 3,
+      "captainTokensAfter": 3300,
+      "brokerTokensAfter": 1950,
+      "porterTokensAfter": 650,
+      "totalDailyTokensAfter": 5900,
+      "budgetUtilizationPctAfter": 98.3,
+      "fallbackCoveragePctAfter": 100.0,
+      "loreCoveragePctAfter": 100.0,
+      "opsReadinessScoreAfter": 100,
+      "opsReadinessGradeAfter": "A",
+      "secondRunHealed": false
+    }
   }
 }

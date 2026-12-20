@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { extractLorePools, extractNpcModels } from "./npc-editor";
 import { emptyCatalog } from "./store";
-import { auditCastPack, syncAllPackCommands } from "./cast-pack-audit";
+import {
+  analyzeCastTokenAndLoreBudget,
+  auditCastPack,
+  healCastPackHygieneAndBudget,
+  syncAllPackCommands,
+} from "./cast-pack-audit";
 
 const SAMPLE_CAST_PACK: JsonValue = {
   manifest: { id: "tacsim.cast.ceres_freeport", version: 1, kind: "campaign_seed" },
@@ -134,5 +139,84 @@ describe("cast-pack-audit", () => {
     expect(report.findings.some((f) => f.code === "BROKEN_CAST_ROOM")).toBe(false);
     expect(report.loreCoverage[0]?.subscribers).toEqual(["npc.prefixed"]);
     expect(report.findings.filter((f) => f.code === "DANGLING_LORE_TAG")).toHaveLength(1);
+  });
+
+  it("analyzes token budgets, trims >8 command_refs, and heals cast hygiene idempotently", () => {
+    const overloadedDoc: JsonValue = {
+      manifest: { id: "tacsim.cast.overloaded", version: 1, kind: "campaign_seed" },
+      entries: {
+        "lore.port_ceres": {
+          kind: "lore",
+          def: { tag: "port_ceres", entries: [{ tier: "public", subject: "Hub", fact: "Active.", source: "" }] },
+        },
+        "lore.orphan_whisper": {
+          kind: "lore",
+          def: { tag: "orphan_whisper", entries: [{ tier: "secret", subject: "Vault", fact: "Hidden.", source: "" }] },
+        },
+        "npc.overcap": {
+          kind: "npc",
+          def: {
+            name: "Quartermaster",
+            room_pack: "neighborhood.ceres_freeport",
+            room: "room.c05_registry",
+            tier: "major",
+            tags: ["port_ceres", "bad_tag"],
+            profile: {
+              enabled: true,
+              daily_tokens: 5000,
+              persona: "Veteran quartermaster.",
+              background: "Freeport docks.",
+              speech_style: "Crisp.",
+              interfaces: ["quest"],
+              command_refs: ["+a", "+b", "+c", "+d", "+e", "+f", "+g", "+h", "+i"],
+              fallback: [],
+            },
+          },
+        },
+      },
+    };
+
+    const before = analyzeCastTokenAndLoreBudget(
+      extractNpcModels(overloadedDoc),
+      extractLorePools(overloadedDoc),
+      null,
+      3000,
+    );
+    expect(before.isOverBudget).toBe(true);
+    expect(before.overCapCommandNpcIds).toEqual(["npc.overcap"]);
+    expect(before.missingFallbackNpcIds).toEqual(["npc.overcap"]);
+    expect(before.orphanPoolTags).toEqual(["orphan_whisper"]);
+    expect(before.danglingTagCount).toBe(1);
+
+    const healed = healCastPackHygieneAndBudget(
+      overloadedDoc,
+      extractNpcModels(overloadedDoc),
+      extractLorePools(overloadedDoc),
+      null,
+      3000,
+    );
+    expect(healed.healed).toBe(true);
+    expect(healed.commandsFixed).toBe(1);
+    expect(healed.fallbacksAdded).toBe(1);
+    expect(healed.danglingTagsPruned).toBe(1);
+    expect(healed.orphanPoolsBound).toBe(1);
+    expect(healed.tokenBudgetsScaled).toBe(1);
+
+    const npcsAfter = extractNpcModels(healed.doc);
+    expect(npcsAfter[0]?.commandRefs).toHaveLength(8);
+    expect(npcsAfter[0]?.dailyTokens).toBe(3000);
+    expect(npcsAfter[0]?.tags).toEqual(["port_ceres", "orphan_whisper"]);
+
+    const after = analyzeCastTokenAndLoreBudget(
+      npcsAfter,
+      extractLorePools(healed.doc),
+      null,
+      3000,
+    );
+    expect(after.isOverBudget).toBe(false);
+    expect(after.overCapCommandNpcIds).toHaveLength(0);
+    expect(after.missingFallbackNpcIds).toHaveLength(0);
+    expect(after.orphanPoolTags).toHaveLength(0);
+    expect(after.danglingTagCount).toBe(0);
   });
 });

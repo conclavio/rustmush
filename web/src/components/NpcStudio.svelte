@@ -37,7 +37,10 @@
     syncRecommendedCommands,
   } from "$lib/content/npc-dialogue-sim";
   import {
+    DEFAULT_CAST_DAILY_TOKEN_CAP,
+    analyzeCastTokenAndLoreBudget,
     auditCastPack,
+    healCastPackHygieneAndBudget,
     syncAllPackCommands,
   } from "$lib/content/cast-pack-audit";
   import {
@@ -80,6 +83,10 @@
   const lorePools = $derived<LorePoolEditorModel[]>(extractLorePools(documentJson));
   const networkGraph = $derived(buildNpcNetworkGraph(npcs, lorePools, catalog));
   const castAudit = $derived(auditCastPack(npcs, lorePools, catalog));
+  let castTokenCap = $state<number>(DEFAULT_CAST_DAILY_TOKEN_CAP);
+  const castBudget = $derived(
+    analyzeCastTokenAndLoreBudget(npcs, lorePools, catalog, castTokenCap),
+  );
   const charterAudit = $derived(
     auditCharterContracts(documentJson, catalog.ports),
   );
@@ -523,6 +530,37 @@
             }}
           >
             Sync All Pack Commands ({castAudit.driftedCommandCount})
+          </button>
+        {/if}
+      </div>
+
+      <div class="cast-audit-head" data-testid="cast-ops-budget-bar">
+        <strong>
+          Ops Readiness: Grade {castBudget.opsReadinessGrade} ({castBudget.opsReadinessScore}%) · Tokens {castBudget.totalDailyTokens.toLocaleString()}/{castBudget.dailyTokenCap.toLocaleString()} ({castBudget.budgetUtilizationPct}%) · Fallbacks {castBudget.fallbackCoveragePct}% · Lore {castBudget.loreCoveragePct}%
+        </strong>
+        {#if castBudget.needsHealing && documentJson}
+          <button
+            type="button"
+            class="sync-cmd-btn"
+            data-testid="cast-heal-hygiene-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              const res = healCastPackHygieneAndBudget(
+                documentJson,
+                npcs,
+                lorePools,
+                catalog,
+                castTokenCap,
+              );
+              if (res.healed) {
+                onChange(res.doc);
+                onStatus(
+                  `Healed cast hygiene & budget (cmds ${res.commandsFixed}, fallbacks +${res.fallbacksAdded}, lore +${res.orphanPoolsBound}/-${res.danglingTagsPruned}, budgets scaled ${res.tokenBudgetsScaled}).`,
+                );
+              }
+            }}
+          >
+            Auto-Heal Cast Hygiene &amp; Budget
           </button>
         {/if}
       </div>

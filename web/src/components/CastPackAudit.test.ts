@@ -69,4 +69,34 @@ describe("NpcStudio Cast Pack Audit & Command Sync", () => {
       "Synced 1 command ref(s) across 1 cast member(s).",
     );
   });
+
+  it("renders cast ops token budget bar and heals hygiene and lore gaps in one click", async () => {
+    const cat = emptyCatalog();
+    cat.stations.push({
+      pack_id: "neighborhood.ceres_freeport",
+      version: 4,
+      latched_version: 4,
+      rooms: [{ id: "room.c05_registry", name: "Registry", zone: "public", tags: [], details: [] }],
+    });
+
+    const onChange = vi.fn();
+    const onStatus = vi.fn();
+    const { getByTestId } = render(NpcStudio, {
+      props: {
+        documentJson: PACK_WITH_DRIFT,
+        catalog: cat,
+        rpc: null,
+        onChange,
+        onStatus,
+        onError: vi.fn(),
+      },
+    });
+
+    expect(getByTestId("cast-ops-budget-bar")).toBeTruthy();
+    await fireEvent.click(getByTestId("cast-heal-hygiene-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledWith(
+      expect.stringContaining("Healed cast hygiene & budget"),
+    );
+  });
 });

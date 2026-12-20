@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -125,6 +126,70 @@ namespace TacSim.Tests
             Assert.AreEqual(1, rep.LoreCoverage[0].GuardedCount);
             Assert.AreEqual(1, rep.LoreCoverage[0].SecretCount);
             Assert.AreEqual(1, rep.LoreCoverage[0].Subscribers.Count);
+        }
+
+        [Test]
+        public void QuestNpcView_CastHygieneAndTokenBudgetHealer_WorksEndToEnd()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.cast.view_heal"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                ""entries"": {
+                    ""lore.ceres_docks"": { ""kind"": ""lore"", ""def"": { ""tag"": ""ceres_docks"", ""entries"": [{ ""tier"": ""public"", ""subject"": ""Quay"", ""fact"": ""Busy."" }] } },
+                    ""lore.orphan_belt"": { ""kind"": ""lore"", ""def"": { ""tag"": ""orphan_belt"", ""entries"": [{ ""tier"": ""secret"", ""subject"": ""Belt"", ""fact"": ""Quiet."" }] } },
+                    ""npc.captain"": {
+                        ""kind"": ""npc"",
+                        ""def"": {
+                            ""name"": ""Captain Vale"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c05_registry"",
+                            ""tier"": ""major"", ""tags"": [""ceres_docks"", ""ghost_tag""],
+                            ""profile"": { ""enabled"": true, ""daily_tokens"": 5000, ""persona"": ""Dock captain."", ""interfaces"": [""quest""], ""command_refs"": [], ""fallback"": [] }
+                        }
+                    }
+                }
+            }");
+
+            var host = new GameObject("CastHealTestHost");
+            JsonNode committedDoc = null;
+            string committedMsg = null;
+            try
+            {
+                var view = new TacSimQuestNpcView(
+                    host.transform,
+                    null,
+                    (next, msg) =>
+                    {
+                        committedDoc = next;
+                        committedMsg = msg;
+                    },
+                    _ => { },
+                    () => { });
+                view.SetCastDailyTokenCap(3000L);
+                view.Refresh(ContentStudioTab.Npcs, "tacsim.cast.view_heal", doc, "npc.captain", ContentStudioCatalog.Empty());
+
+                Assert.IsNotNull(view.LastCastBudgetReport);
+                Assert.IsTrue(view.LastCastBudgetReport.IsOverBudget);
+                Assert.IsTrue(view.LastCastBudgetReport.NeedsHealing);
+                StringAssert.Contains("Token Budget: 5000/3000 tok/day", view.TelemetryText);
+
+                var res = view.TriggerHealCastPackHygiene();
+                Assert.IsTrue(res.Healed);
+                Assert.AreEqual(1, res.CommandsFixed);
+                Assert.AreEqual(1, res.FallbacksAdded);
+                Assert.AreEqual(1, res.OrphanPoolsBound);
+                Assert.AreEqual(1, res.DanglingTagsPruned);
+                Assert.AreEqual(1, res.TokenBudgetsScaled);
+                Assert.IsNotNull(committedDoc);
+                StringAssert.Contains("Healed cast hygiene & budget", committedMsg);
+
+                view.Refresh(ContentStudioTab.Npcs, "tacsim.cast.view_heal", committedDoc, "npc.captain", ContentStudioCatalog.Empty());
+                Assert.IsFalse(view.LastCastBudgetReport.IsOverBudget);
+                Assert.IsFalse(view.LastCastBudgetReport.NeedsHealing);
+                Assert.AreEqual(100, view.LastCastBudgetReport.OpsReadinessScore);
+                Assert.AreEqual("A", view.LastCastBudgetReport.OpsReadinessGrade);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
         }
     }
 }

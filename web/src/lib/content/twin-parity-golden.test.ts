@@ -28,6 +28,10 @@ import {
 } from "./ballistics-power-studio";
 import { previewBatchBundle, previewBatchMacro } from "./batch-rebalance";
 import {
+  analyzeCastTokenAndLoreBudget,
+  healCastPackHygieneAndBudget,
+} from "./cast-pack-audit";
+import {
   analyzeCharterCoverageAndYield,
   auditCharterContracts,
   seedMissingCharterCoverage,
@@ -150,7 +154,12 @@ import {
   suggestPrMetadata,
 } from "./pr-readiness";
 import { emptyCatalog, type CatalogData, type GoodCatalogEntry } from "./store";
-import type { LorePoolEditorModel, NpcEditorModel } from "./npc-editor";
+import {
+  extractLorePools,
+  extractNpcModels,
+  type LorePoolEditorModel,
+  type NpcEditorModel,
+} from "./npc-editor";
 import {
   analyzeProvingConduct,
   applyProvingConductPreset,
@@ -4496,6 +4505,149 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(csAfter.readinessScore).toBe(csSec.afterHeal.readinessScore);
       expect(csAfter.readinessGrade).toBe(csSec.afterHeal.readinessGrade);
       expect(healCorridorNetworkServices(csHeal.doc).healed).toBe(csSec.afterHeal.secondRunHealed);
+    }
+
+    // Cast Pack Token Budget, Lore Hygiene & 1-Click Ops Readiness Healer (engine #69)
+    {
+      const cpSec = FIXTURE.castPackHygieneAndTokenBudget;
+      const dirtyCastDoc: JsonValue = {
+        manifest: { id: "tacsim.cast.ops_golden", version: 1, kind: "campaign_seed" },
+        entries: {
+          "lore.ceres_docks": {
+            kind: "lore",
+            def: {
+              tag: "ceres_docks",
+              entries: [
+                { tier: "public", subject: "Berths", fact: "Docks stay open all shift.", source: "" },
+                { tier: "guarded", subject: "Fees", fact: "Fuel surcharges vary.", source: "" },
+              ],
+            },
+          },
+          "lore.belt_smugglers": {
+            kind: "lore",
+            def: {
+              tag: "belt_smugglers",
+              entries: [
+                { tier: "secret", subject: "Coves", fact: "Unlit caches orbit out-ecliptic.", source: "" },
+              ],
+            },
+          },
+          "npc.captain": {
+            kind: "npc",
+            def: {
+              name: "Captain Vale",
+              room_pack: "neighborhood.ceres_freeport",
+              room: "room.c05_registry",
+              tier: "major",
+              tags: ["ceres_docks", "ghost_rumor"],
+              profile: {
+                enabled: true,
+                daily_tokens: 4000,
+                persona: "Seasoned dock captain.",
+                background: "Twenty shifts on the Ceres quay.",
+                speech_style: "Direct.",
+                interfaces: ["quest"],
+                command_refs: [],
+                fallback: [],
+              },
+            },
+          },
+          "npc.broker": {
+            kind: "npc",
+            def: {
+              name: "Broker Sien",
+              room_pack: "neighborhood.ceres_freeport",
+              room: "room.c05_registry",
+              tier: "minor",
+              tags: ["ceres_docks"],
+              profile: {
+                enabled: true,
+                daily_tokens: 2400,
+                persona: "Crew hiring broker.",
+                background: "Tracks sortie rosters.",
+                speech_style: "Clipped.",
+                interfaces: ["hire"],
+                command_refs: [],
+                fallback: ["Keep moving."],
+              },
+            },
+          },
+          "npc.porter": {
+            kind: "npc",
+            def: {
+              name: "Dock Porter",
+              room_pack: "neighborhood.ceres_freeport",
+              room: "room.c05_registry",
+              tier: "extra",
+              tags: [],
+              profile: {
+                enabled: true,
+                daily_tokens: 800,
+                persona: "Cargo loader.",
+                background: "Hauls canisters.",
+                speech_style: "Terse.",
+                interfaces: [],
+                command_refs: [],
+                fallback: [],
+              },
+            },
+          },
+        },
+      };
+
+      const cpCap = cpSec.dailyTokenCap as number;
+      const cpBefore = analyzeCastTokenAndLoreBudget(
+        extractNpcModels(dirtyCastDoc),
+        extractLorePools(dirtyCastDoc),
+        null,
+        cpCap,
+      );
+      expect(cpBefore.majorTokens).toBe(cpSec.beforeHeal.majorTokens);
+      expect(cpBefore.minorTokens).toBe(cpSec.beforeHeal.minorTokens);
+      expect(cpBefore.extraTokens).toBe(cpSec.beforeHeal.extraTokens);
+      expect(cpBefore.totalDailyTokens).toBe(cpSec.beforeHeal.totalDailyTokens);
+      expect(cpBefore.budgetUtilizationPct).toBe(cpSec.beforeHeal.budgetUtilizationPct);
+      expect(cpBefore.overBudgetTokens).toBe(cpSec.beforeHeal.overBudgetTokens);
+      expect(cpBefore.isOverBudget).toBe(cpSec.beforeHeal.isOverBudget);
+      expect(cpBefore.missingFallbackNpcIds).toEqual(cpSec.beforeHeal.missingFallbackNpcIds);
+      expect(cpBefore.fallbackCoveragePct).toBe(cpSec.beforeHeal.fallbackCoveragePct);
+      expect(cpBefore.orphanPoolTags).toEqual(cpSec.beforeHeal.orphanPoolTags);
+      expect(cpBefore.loreCoveragePct).toBe(cpSec.beforeHeal.loreCoveragePct);
+      expect(cpBefore.danglingTagCount).toBe(cpSec.beforeHeal.danglingTagCount);
+      expect(cpBefore.driftedCommandCount).toBe(cpSec.beforeHeal.driftedCommandCount);
+      expect(cpBefore.opsReadinessScore).toBe(cpSec.beforeHeal.opsReadinessScore);
+      expect(cpBefore.opsReadinessGrade).toBe(cpSec.beforeHeal.opsReadinessGrade);
+
+      const cpHeal = healCastPackHygieneAndBudget(
+        dirtyCastDoc,
+        extractNpcModels(dirtyCastDoc),
+        extractLorePools(dirtyCastDoc),
+        null,
+        cpCap,
+      );
+      expect(cpHeal.healed).toBe(true);
+      expect(cpHeal.commandsFixed).toBe(cpSec.afterHeal.commandsFixed);
+      expect(cpHeal.fallbacksAdded).toBe(cpSec.afterHeal.fallbacksAdded);
+      expect(cpHeal.danglingTagsPruned).toBe(cpSec.afterHeal.danglingTagsPruned);
+      expect(cpHeal.orphanPoolsBound).toBe(cpSec.afterHeal.orphanPoolsBound);
+      expect(cpHeal.tokenBudgetsScaled).toBe(cpSec.afterHeal.tokenBudgetsScaled);
+
+      const npcsAfter = extractNpcModels(cpHeal.doc);
+      const poolsAfter = extractLorePools(cpHeal.doc);
+      expect(npcsAfter.find((n) => n.entryId === "npc.captain")?.dailyTokens).toBe(cpSec.afterHeal.captainTokensAfter);
+      expect(npcsAfter.find((n) => n.entryId === "npc.broker")?.dailyTokens).toBe(cpSec.afterHeal.brokerTokensAfter);
+      expect(npcsAfter.find((n) => n.entryId === "npc.porter")?.dailyTokens).toBe(cpSec.afterHeal.porterTokensAfter);
+
+      const cpAfter = analyzeCastTokenAndLoreBudget(npcsAfter, poolsAfter, null, cpCap);
+      expect(cpAfter.totalDailyTokens).toBe(cpSec.afterHeal.totalDailyTokensAfter);
+      expect(cpAfter.budgetUtilizationPct).toBe(cpSec.afterHeal.budgetUtilizationPctAfter);
+      expect(cpAfter.fallbackCoveragePct).toBe(cpSec.afterHeal.fallbackCoveragePctAfter);
+      expect(cpAfter.loreCoveragePct).toBe(cpSec.afterHeal.loreCoveragePctAfter);
+      expect(cpAfter.opsReadinessScore).toBe(cpSec.afterHeal.opsReadinessScoreAfter);
+      expect(cpAfter.opsReadinessGrade).toBe(cpSec.afterHeal.opsReadinessGradeAfter);
+      expect(
+        healCastPackHygieneAndBudget(cpHeal.doc, npcsAfter, poolsAfter, null, cpCap).healed,
+      ).toBe(cpSec.afterHeal.secondRunHealed);
     }
   });
 });
