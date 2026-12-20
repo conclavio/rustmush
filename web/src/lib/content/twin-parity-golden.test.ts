@@ -189,6 +189,7 @@ import { createQuestFromTemplate, extractQuestModels } from "./quest-editor";
 import { auditQuestGiverWorkload, rebalanceQuestGiverWorkload } from "./quest-npc-graph";
 import {
   analyzeQuestPackCampaignReadiness,
+  auditCatalogQuestCoverage,
   auditQuestPack,
   healQuestPackIntegrity,
 } from "./quest-integrity-audit";
@@ -11026,6 +11027,53 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         expect(prev.rollup.overallScore).toBe(tc.expected.previewScore);
         expect(prev.readyToStage).toBe(tc.expected.readyToStage);
       }
+    }
+
+    // Multi-Pack Catalog Quest Suite & Port Coverage Auditor (engine #140)
+    {
+      const cqcSec = FIXTURE.catalogQuestCoverageMatrix;
+      const hRep = auditCatalogQuestCoverage(cqcSec.healthyPacks, cqcSec.healthyCatalog);
+      expect(hRep.packCount).toBe(cqcSec.expectedHealthy.packCount);
+      expect(hRep.totalQuests).toBe(cqcSec.expectedHealthy.totalQuests);
+      expect(hRep.totalPortCount).toBe(cqcSec.expectedHealthy.totalPortCount);
+      expect(hRep.coveredPortCount).toBe(cqcSec.expectedHealthy.coveredPortCount);
+      expect(hRep.portCoveragePct).toBe(cqcSec.expectedHealthy.portCoveragePct);
+      expect(hRep.coveredPillarCount).toBe(cqcSec.expectedHealthy.coveredPillarCount);
+      expect(hRep.missingPillars).toEqual(cqcSec.expectedHealthy.missingPillars);
+      expect(hRep.crossPackEdgeCount).toBe(cqcSec.expectedHealthy.crossPackEdgeCount);
+      expect(hRep.maxChainDepth).toBe(cqcSec.expectedHealthy.maxChainDepth);
+      expect(hRep.overCapGiverCount).toBe(cqcSec.expectedHealthy.overCapGiverCount);
+      expect(hRep.errorCount).toBe(cqcSec.expectedHealthy.errorCount);
+      expect(hRep.warningCount).toBe(cqcSec.expectedHealthy.warningCount);
+      expect(hRep.score).toBe(cqcSec.expectedHealthy.score);
+      expect(hRep.grade).toBe(cqcSec.expectedHealthy.grade);
+      expect(hRep.summary).toBe(cqcSec.expectedHealthy.summary);
+      expect(hRep.markdownReport).toBe(cqcSec.expectedHealthy.markdownReport);
+
+      const dRep = auditCatalogQuestCoverage(cqcSec.degradedPacks, cqcSec.degradedCatalog);
+      expect(dRep.packCount).toBe(cqcSec.expectedDegraded.packCount);
+      expect(dRep.totalQuests).toBe(cqcSec.expectedDegraded.totalQuests);
+      expect(dRep.totalPortCount).toBe(cqcSec.expectedDegraded.totalPortCount);
+      expect(dRep.coveredPortCount).toBe(cqcSec.expectedDegraded.coveredPortCount);
+      expect(dRep.portCoveragePct).toBe(cqcSec.expectedDegraded.portCoveragePct);
+      expect(dRep.coveredPillarCount).toBe(cqcSec.expectedDegraded.coveredPillarCount);
+      expect(dRep.missingPillars).toEqual(cqcSec.expectedDegraded.missingPillars);
+      expect(dRep.crossPackEdgeCount).toBe(cqcSec.expectedDegraded.crossPackEdgeCount);
+      expect(dRep.maxChainDepth).toBe(cqcSec.expectedDegraded.maxChainDepth);
+      expect(dRep.overCapGiverCount).toBe(cqcSec.expectedDegraded.overCapGiverCount);
+      expect(dRep.errorCount).toBe(cqcSec.expectedDegraded.errorCount);
+      expect(dRep.warningCount).toBe(cqcSec.expectedDegraded.warningCount);
+      expect(dRep.score).toBe(cqcSec.expectedDegraded.score);
+      expect(dRep.grade).toBe(cqcSec.expectedDegraded.grade);
+      expect(dRep.findings.map((f) => f.code)).toEqual(cqcSec.expectedDegraded.findingCodes);
+      expect(dRep.portRows.map((p) => `${p.portId}:${p.questCount}`)).toEqual(
+        cqcSec.expectedDegraded.portOrder,
+      );
+      expect(dRep.giverRows.map((g) => `${g.npcId}:${g.questCount}:${g.overCap}`)).toEqual(
+        cqcSec.expectedDegraded.giverOrder,
+      );
+      expect(dRep.summary).toBe(cqcSec.expectedDegraded.summary);
+      expect(dRep.markdownReport).toBe(cqcSec.expectedDegraded.markdownReport);
     }
   });
 });

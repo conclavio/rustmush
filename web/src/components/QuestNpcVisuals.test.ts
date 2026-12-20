@@ -610,4 +610,75 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     expect(bar.textContent).toContain("1/2 stations staffed");
     expect(bar.textContent).toContain("1 unstaffed port(s)");
   });
+
+  it("renders Catalog Quest Suite & Port Coverage bar inside QuestStudio across active and staged packs", () => {
+    const catalog = {
+      ...emptyCatalog(),
+      ports: [
+        { id: "ceres", venue: "Ceres Freeport", location: "ceres", area: "neighborhood.ceres_freeport", rooms: {}, orgs: [], vendors: ["v.c"] },
+        { id: "vesta", venue: "Vesta Crucible", location: "vesta", area: "neighborhood.vesta", rooms: {}, orgs: [], vendors: [] },
+      ],
+      npcs: [
+        {
+          pack_id: "tacsim.cast.ceres",
+          entry_id: "npc.oduya",
+          name: "Oduya",
+          room_pack: "neighborhood.ceres_freeport",
+          room: "room.c01",
+          tier: "major",
+          role: "station" as const,
+          interfaces: ["quest"],
+          command_refs: ["+quest"],
+          tags: [],
+          quest_count: 1,
+          code_bound: false,
+          code_bindings: [],
+          latched: false,
+        },
+      ],
+    };
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.quests.ceres_ops", version: 1, kind: "campaign_seed" },
+      entries: {
+        "quest.intro": {
+          kind: "quest",
+          def: {
+            npc: "npc.oduya",
+            npc_pack: "neighborhood.ceres_freeport",
+            prerequisite: "open",
+            title: "Ceres Berth Intro",
+            destination: "ceres",
+            introduction: "Check in at Ceres.",
+            completion: "Checked in.",
+            checkpoints: [
+              {
+                id: "s1",
+                title: "Check Registry",
+                room_pack: "neighborhood.ceres_freeport",
+                room_entry: "room.c01",
+                instructions: "Visit registry.",
+                objective: { kind: "observation" },
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    render(QuestStudio, {
+      packId: "tacsim.quests.ceres_ops",
+      latchedVersion: null,
+      documentJson: doc,
+      catalog,
+      rpc: null,
+      onChange: vi.fn(),
+      onStatus: vi.fn(),
+      onError: vi.fn(),
+    });
+
+    const bar = screen.getByTestId("catalog-quest-coverage-bar");
+    expect(bar.textContent).toContain("Quest Suite Grade");
+    expect(bar.textContent).toContain("1/2 ports (50%)");
+    expect(bar.textContent).toContain("Missing pillars: trade, field_industry, survey");
+  });
 });

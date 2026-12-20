@@ -14714,12 +14714,50 @@
           "version": 4,
           "latched_version": 4,
           "items": [
-            { "id": "item.stall", "name": "Ore Counter", "room": "room.exchange" }
+            {
+              "id": "item.stall",
+              "name": "Ore Counter",
+              "room": "room.exchange"
+            }
           ],
           "rooms": [
-            { "id": "room.berth", "name": "Berth 1", "zone": "docks", "tags": [], "markers": ["port.dock"], "details": ["berth manifest", "dock crane", "seal plaque"] },
-            { "id": "room.concourse", "name": "Concourse", "zone": "hub", "tags": [], "markers": [], "details": ["trade board", "directory", "vent louver"] },
-            { "id": "room.exchange", "name": "Exchange", "zone": "market", "tags": [], "markers": [], "details": ["ledger counter", "ticker"] }
+            {
+              "id": "room.berth",
+              "name": "Berth 1",
+              "zone": "docks",
+              "tags": [],
+              "markers": [
+                "port.dock"
+              ],
+              "details": [
+                "berth manifest",
+                "dock crane",
+                "seal plaque"
+              ]
+            },
+            {
+              "id": "room.concourse",
+              "name": "Concourse",
+              "zone": "hub",
+              "tags": [],
+              "markers": [],
+              "details": [
+                "trade board",
+                "directory",
+                "vent louver"
+              ]
+            },
+            {
+              "id": "room.exchange",
+              "name": "Exchange",
+              "zone": "market",
+              "tags": [],
+              "markers": [],
+              "details": [
+                "ledger counter",
+                "ticker"
+              ]
+            }
           ]
         },
         {
@@ -14730,10 +14768,49 @@
           "latched_version": null,
           "items": [],
           "rooms": [
-            { "id": "room.lock", "name": "Airlock", "zone": "docks", "tags": [], "markers": ["airlock"], "details": ["airlock seal", "manifest"] },
-            { "id": "room.ops", "name": "Ops", "zone": "ops", "tags": [], "markers": [], "details": ["console"] },
-            { "id": "room.berth", "name": "Berth", "zone": "docks", "tags": [], "markers": [], "details": ["crane"] },
-            { "id": "room.mess", "name": "Mess", "zone": "crew", "tags": [], "markers": [], "details": ["table"] }
+            {
+              "id": "room.lock",
+              "name": "Airlock",
+              "zone": "docks",
+              "tags": [],
+              "markers": [
+                "airlock"
+              ],
+              "details": [
+                "airlock seal",
+                "manifest"
+              ]
+            },
+            {
+              "id": "room.ops",
+              "name": "Ops",
+              "zone": "ops",
+              "tags": [],
+              "markers": [],
+              "details": [
+                "console"
+              ]
+            },
+            {
+              "id": "room.berth",
+              "name": "Berth",
+              "zone": "docks",
+              "tags": [],
+              "markers": [],
+              "details": [
+                "crane"
+              ]
+            },
+            {
+              "id": "room.mess",
+              "name": "Mess",
+              "zone": "crew",
+              "tags": [],
+              "markers": [],
+              "details": [
+                "table"
+              ]
+            }
           ]
         },
         {
@@ -14744,10 +14821,42 @@
           "latched_version": null,
           "items": [],
           "rooms": [
-            { "id": "room.bay", "name": "Bay", "zone": "docks", "tags": [], "markers": [], "details": ["hatch"] },
-            { "id": "room.hall", "name": "Hall", "zone": "hub", "tags": [], "markers": [], "details": ["plaque"] },
-            { "id": "room.store", "name": "Store", "zone": "cargo", "tags": [], "markers": [], "details": [] },
-            { "id": "room.comms", "name": "Comms", "zone": "ops", "tags": [], "markers": [], "details": [] }
+            {
+              "id": "room.bay",
+              "name": "Bay",
+              "zone": "docks",
+              "tags": [],
+              "markers": [],
+              "details": [
+                "hatch"
+              ]
+            },
+            {
+              "id": "room.hall",
+              "name": "Hall",
+              "zone": "hub",
+              "tags": [],
+              "markers": [],
+              "details": [
+                "plaque"
+              ]
+            },
+            {
+              "id": "room.store",
+              "name": "Store",
+              "zone": "cargo",
+              "tags": [],
+              "markers": [],
+              "details": []
+            },
+            {
+              "id": "room.comms",
+              "name": "Comms",
+              "zone": "ops",
+              "tags": [],
+              "markers": [],
+              "details": []
+            }
           ]
         },
         {
@@ -14758,17 +14867,98 @@
           "latched_version": null,
           "items": [],
           "rooms": [
-            { "id": "room.r1", "name": "Pad 1", "zone": "surface", "tags": [], "markers": [], "details": [] },
-            { "id": "room.r2", "name": "Shed", "zone": "surface", "tags": [], "markers": [], "details": [] },
-            { "id": "room.r3", "name": "Locker", "zone": "surface", "tags": [], "markers": [], "details": [] }
+            {
+              "id": "room.r1",
+              "name": "Pad 1",
+              "zone": "surface",
+              "tags": [],
+              "markers": [],
+              "details": []
+            },
+            {
+              "id": "room.r2",
+              "name": "Shed",
+              "zone": "surface",
+              "tags": [],
+              "markers": [],
+              "details": []
+            },
+            {
+              "id": "room.r3",
+              "name": "Locker",
+              "zone": "surface",
+              "tags": [],
+              "markers": [],
+              "details": []
+            }
           ]
         }
       ],
       "npcs": [
-        { "pack_id": "tacsim.cast.ceres", "entry_id": "npc.a", "name": "A", "room_pack": "neighborhood.ceres_freeport", "room": "room.berth", "tier": "minor", "role": "station", "interfaces": [], "command_refs": [], "tags": [], "quest_count": 0, "code_bound": false, "code_bindings": [], "latched": false },
-        { "pack_id": "tacsim.cast.ceres", "entry_id": "npc.b", "name": "B", "room_pack": "neighborhood.ceres_freeport", "room": "room.exchange", "tier": "minor", "role": "station", "interfaces": [], "command_refs": [], "tags": [], "quest_count": 0, "code_bound": false, "code_bindings": [], "latched": false },
-        { "pack_id": "tacsim.cast.vesta", "entry_id": "npc.c", "name": "C", "room_pack": "neighborhood.vesta_outpost", "room": "room.ops", "tier": "minor", "role": "station", "interfaces": [], "command_refs": [], "tags": [], "quest_count": 0, "code_bound": false, "code_bindings": [], "latched": false },
-        { "pack_id": "tacsim.cast.phobos", "entry_id": "npc.d", "name": "D", "room_pack": "neighborhood.phobos_relay", "room": "room.hall", "tier": "minor", "role": "station", "interfaces": [], "command_refs": [], "tags": [], "quest_count": 0, "code_bound": false, "code_bindings": [], "latched": false }
+        {
+          "pack_id": "tacsim.cast.ceres",
+          "entry_id": "npc.a",
+          "name": "A",
+          "room_pack": "neighborhood.ceres_freeport",
+          "room": "room.berth",
+          "tier": "minor",
+          "role": "station",
+          "interfaces": [],
+          "command_refs": [],
+          "tags": [],
+          "quest_count": 0,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        },
+        {
+          "pack_id": "tacsim.cast.ceres",
+          "entry_id": "npc.b",
+          "name": "B",
+          "room_pack": "neighborhood.ceres_freeport",
+          "room": "room.exchange",
+          "tier": "minor",
+          "role": "station",
+          "interfaces": [],
+          "command_refs": [],
+          "tags": [],
+          "quest_count": 0,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        },
+        {
+          "pack_id": "tacsim.cast.vesta",
+          "entry_id": "npc.c",
+          "name": "C",
+          "room_pack": "neighborhood.vesta_outpost",
+          "room": "room.ops",
+          "tier": "minor",
+          "role": "station",
+          "interfaces": [],
+          "command_refs": [],
+          "tags": [],
+          "quest_count": 0,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        },
+        {
+          "pack_id": "tacsim.cast.phobos",
+          "entry_id": "npc.d",
+          "name": "D",
+          "room_pack": "neighborhood.phobos_relay",
+          "room": "room.hall",
+          "tier": "minor",
+          "role": "station",
+          "interfaces": [],
+          "command_refs": [],
+          "tags": [],
+          "quest_count": 0,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        }
       ]
     },
     "expectedMixed": {
@@ -14901,11 +15091,26 @@
         "31-Domain Quality Gate: 2 error(s) across 1 file(s).",
         "Cross-Pack Consistency: 1 broken reference(s) detected."
       ],
-      "quality": { "totalErrors": 2, "totalWarnings": 3 },
-      "crossPack": { "brokenLinksCount": 1 },
+      "quality": {
+        "totalErrors": 2,
+        "totalWarnings": 3
+      },
+      "crossPack": {
+        "brokenLinksCount": 1
+      },
       "files": [
-        { "path": "crates/tacsim/content/atlas/region.old.json", "bytes": 500, "fnv1a32": "11111111", "isHistoricalSnapshot": false },
-        { "path": "crates/tacsim/content/atlas/region.vesta.json", "bytes": 1000, "fnv1a32": "aaaa1111", "isHistoricalSnapshot": false }
+        {
+          "path": "crates/tacsim/content/atlas/region.old.json",
+          "bytes": 500,
+          "fnv1a32": "11111111",
+          "isHistoricalSnapshot": false
+        },
+        {
+          "path": "crates/tacsim/content/atlas/region.vesta.json",
+          "bytes": 1000,
+          "fnv1a32": "aaaa1111",
+          "isHistoricalSnapshot": false
+        }
       ]
     },
     "candidateManifest": {
@@ -14920,11 +15125,26 @@
       "historicalSnapshotsCount": 1,
       "totalBytes": 2100,
       "blockerReasons": [],
-      "quality": { "totalErrors": 0, "totalWarnings": 0 },
-      "crossPack": { "brokenLinksCount": 0 },
+      "quality": {
+        "totalErrors": 0,
+        "totalWarnings": 0
+      },
+      "crossPack": {
+        "brokenLinksCount": 0
+      },
       "files": [
-        { "path": "crates/tacsim/content/atlas/region.vesta-v1.json", "bytes": 900, "fnv1a32": "22222222", "isHistoricalSnapshot": true },
-        { "path": "crates/tacsim/content/atlas/region.vesta.json", "bytes": 1200, "fnv1a32": "bbbb2222", "isHistoricalSnapshot": false }
+        {
+          "path": "crates/tacsim/content/atlas/region.vesta-v1.json",
+          "bytes": 900,
+          "fnv1a32": "22222222",
+          "isHistoricalSnapshot": true
+        },
+        {
+          "path": "crates/tacsim/content/atlas/region.vesta.json",
+          "bytes": 1200,
+          "fnv1a32": "bbbb2222",
+          "isHistoricalSnapshot": false
+        }
       ]
     },
     "regressedManifest": {
@@ -14938,11 +15158,23 @@
       "payloadFilesCount": 1,
       "historicalSnapshotsCount": 0,
       "totalBytes": 1200,
-      "blockerReasons": ["PR Gate [Check]: 1 unchecked pack"],
-      "quality": { "totalErrors": 1, "totalWarnings": 0 },
-      "crossPack": { "brokenLinksCount": 0 },
+      "blockerReasons": [
+        "PR Gate [Check]: 1 unchecked pack"
+      ],
+      "quality": {
+        "totalErrors": 1,
+        "totalWarnings": 0
+      },
+      "crossPack": {
+        "brokenLinksCount": 0
+      },
       "files": [
-        { "path": "crates/tacsim/content/atlas/region.vesta.json", "bytes": 1200, "fnv1a32": "bbbb2222", "isHistoricalSnapshot": false }
+        {
+          "path": "crates/tacsim/content/atlas/region.vesta.json",
+          "bytes": 1200,
+          "fnv1a32": "bbbb2222",
+          "isHistoricalSnapshot": false
+        }
       ]
     },
     "expectedPromoted": {
@@ -15056,9 +15288,33 @@
   "catalogCastCoverageMatrix": {
     "gappedCatalog": {
       "ports": [
-        { "id": "ceres", "venue": "neighborhood.ceres_freeport", "location": "ceres", "area": "neighborhood.ceres_freeport", "rooms": {}, "orgs": [], "vendors": [] },
-        { "id": "stickney", "venue": "neighborhood.stickney_yards", "location": "stickney", "area": "neighborhood.stickney_yards", "rooms": {}, "orgs": [], "vendors": [] },
-        { "id": "phobos", "venue": "neighborhood.phobos_depot", "location": "phobos", "area": "neighborhood.phobos_depot", "rooms": {}, "orgs": [], "vendors": [] }
+        {
+          "id": "ceres",
+          "venue": "neighborhood.ceres_freeport",
+          "location": "ceres",
+          "area": "neighborhood.ceres_freeport",
+          "rooms": {},
+          "orgs": [],
+          "vendors": []
+        },
+        {
+          "id": "stickney",
+          "venue": "neighborhood.stickney_yards",
+          "location": "stickney",
+          "area": "neighborhood.stickney_yards",
+          "rooms": {},
+          "orgs": [],
+          "vendors": []
+        },
+        {
+          "id": "phobos",
+          "venue": "neighborhood.phobos_depot",
+          "location": "phobos",
+          "area": "neighborhood.phobos_depot",
+          "rooms": {},
+          "orgs": [],
+          "vendors": []
+        }
       ],
       "stations": [
         {
@@ -15066,10 +15322,28 @@
           "name": "Ceres Freeport",
           "version": 4,
           "latched_version": 4,
-          "items": [{ "id": "item.stall", "name": "Stall", "room": "room.exchange" }],
+          "items": [
+            {
+              "id": "item.stall",
+              "name": "Stall",
+              "room": "room.exchange"
+            }
+          ],
           "rooms": [
-            { "id": "room.berth", "name": "Berth", "zone": "docks", "tags": [], "details": [] },
-            { "id": "room.exchange", "name": "Exchange", "zone": "market", "tags": [], "details": [] }
+            {
+              "id": "room.berth",
+              "name": "Berth",
+              "zone": "docks",
+              "tags": [],
+              "details": []
+            },
+            {
+              "id": "room.exchange",
+              "name": "Exchange",
+              "zone": "market",
+              "tags": [],
+              "details": []
+            }
           ]
         },
         {
@@ -15079,8 +15353,20 @@
           "latched_version": null,
           "items": [],
           "rooms": [
-            { "id": "room.dock", "name": "Dock", "zone": "docks", "tags": [], "details": [] },
-            { "id": "room.yard", "name": "Yard", "zone": "ops", "tags": [], "details": [] }
+            {
+              "id": "room.dock",
+              "name": "Dock",
+              "zone": "docks",
+              "tags": [],
+              "details": []
+            },
+            {
+              "id": "room.yard",
+              "name": "Yard",
+              "zone": "ops",
+              "tags": [],
+              "details": []
+            }
           ]
         },
         {
@@ -15090,8 +15376,20 @@
           "latched_version": null,
           "items": [],
           "rooms": [
-            { "id": "room.pad", "name": "Pad", "zone": "docks", "tags": [], "details": [] },
-            { "id": "room.hub", "name": "Hub", "zone": "hub", "tags": [], "details": [] }
+            {
+              "id": "room.pad",
+              "name": "Pad",
+              "zone": "docks",
+              "tags": [],
+              "details": []
+            },
+            {
+              "id": "room.hub",
+              "name": "Hub",
+              "zone": "hub",
+              "tags": [],
+              "details": []
+            }
           ]
         },
         {
@@ -15101,21 +15399,116 @@
           "latched_version": null,
           "items": [],
           "rooms": [
-            { "id": "room.comms", "name": "Comms", "zone": "ops", "tags": [], "details": [] }
+            {
+              "id": "room.comms",
+              "name": "Comms",
+              "zone": "ops",
+              "tags": [],
+              "details": []
+            }
           ]
         }
       ],
       "npcs": [
-        { "pack_id": "tacsim.cast.ceres", "entry_id": "npc.oduya", "name": "Oduya", "room_pack": "neighborhood.ceres_freeport", "room": "room.berth", "tier": "major", "role": "station", "interfaces": ["quest"], "command_refs": ["+quest"], "tags": [], "quest_count": 2, "code_bound": false, "code_bindings": [], "latched": false },
-        { "pack_id": "tacsim.cast.ceres", "entry_id": "npc.kessler", "name": "Kessler", "room_pack": "neighborhood.ceres_freeport", "room": "room.exchange", "tier": "minor", "role": "station", "interfaces": [], "command_refs": [], "tags": [], "quest_count": 0, "code_bound": true, "code_bindings": ["harbor"], "latched": false },
-        { "pack_id": "tacsim.cast.stickney", "entry_id": "npc.solo", "name": "Kessler", "room_pack": "neighborhood.stickney_yards", "room": "room.dock", "tier": "minor", "role": "station", "interfaces": [], "command_refs": [], "tags": [], "quest_count": 0, "code_bound": false, "code_bindings": [], "latched": false },
-        { "pack_id": "tacsim.cast.ceres", "entry_id": "npc.ghost_room", "name": "Drifter", "room_pack": "neighborhood.ceres_freeport", "room": "room.missing_deck", "tier": "minor", "role": "station", "interfaces": [], "command_refs": [], "tags": [], "quest_count": 0, "code_bound": false, "code_bindings": [], "latched": false },
-        { "pack_id": "tacsim.cast.misc", "entry_id": "npc.ghost_station", "name": "Nomad", "room_pack": "neighborhood.nowhere", "room": "room.a", "tier": "minor", "role": "station", "interfaces": [], "command_refs": [], "tags": [], "quest_count": 0, "code_bound": false, "code_bindings": [], "latched": false }
+        {
+          "pack_id": "tacsim.cast.ceres",
+          "entry_id": "npc.oduya",
+          "name": "Oduya",
+          "room_pack": "neighborhood.ceres_freeport",
+          "room": "room.berth",
+          "tier": "major",
+          "role": "station",
+          "interfaces": [
+            "quest"
+          ],
+          "command_refs": [
+            "+quest"
+          ],
+          "tags": [],
+          "quest_count": 2,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        },
+        {
+          "pack_id": "tacsim.cast.ceres",
+          "entry_id": "npc.kessler",
+          "name": "Kessler",
+          "room_pack": "neighborhood.ceres_freeport",
+          "room": "room.exchange",
+          "tier": "minor",
+          "role": "station",
+          "interfaces": [],
+          "command_refs": [],
+          "tags": [],
+          "quest_count": 0,
+          "code_bound": true,
+          "code_bindings": [
+            "harbor"
+          ],
+          "latched": false
+        },
+        {
+          "pack_id": "tacsim.cast.stickney",
+          "entry_id": "npc.solo",
+          "name": "Kessler",
+          "room_pack": "neighborhood.stickney_yards",
+          "room": "room.dock",
+          "tier": "minor",
+          "role": "station",
+          "interfaces": [],
+          "command_refs": [],
+          "tags": [],
+          "quest_count": 0,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        },
+        {
+          "pack_id": "tacsim.cast.ceres",
+          "entry_id": "npc.ghost_room",
+          "name": "Drifter",
+          "room_pack": "neighborhood.ceres_freeport",
+          "room": "room.missing_deck",
+          "tier": "minor",
+          "role": "station",
+          "interfaces": [],
+          "command_refs": [],
+          "tags": [],
+          "quest_count": 0,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        },
+        {
+          "pack_id": "tacsim.cast.misc",
+          "entry_id": "npc.ghost_station",
+          "name": "Nomad",
+          "room_pack": "neighborhood.nowhere",
+          "room": "room.a",
+          "tier": "minor",
+          "role": "station",
+          "interfaces": [],
+          "command_refs": [],
+          "tags": [],
+          "quest_count": 0,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        }
       ]
     },
     "healthyCatalog": {
       "ports": [
-        { "id": "ceres", "venue": "neighborhood.ceres_freeport", "location": "ceres", "area": "neighborhood.ceres_freeport", "rooms": {}, "orgs": [], "vendors": [] }
+        {
+          "id": "ceres",
+          "venue": "neighborhood.ceres_freeport",
+          "location": "ceres",
+          "area": "neighborhood.ceres_freeport",
+          "rooms": {},
+          "orgs": [],
+          "vendors": []
+        }
       ],
       "stations": [
         {
@@ -15125,15 +15518,84 @@
           "latched_version": 4,
           "items": [],
           "rooms": [
-            { "id": "room.berth", "name": "Berth", "zone": "docks", "tags": [], "details": [] },
-            { "id": "room.lounge", "name": "Lounge", "zone": "public", "tags": [], "details": [] }
+            {
+              "id": "room.berth",
+              "name": "Berth",
+              "zone": "docks",
+              "tags": [],
+              "details": []
+            },
+            {
+              "id": "room.lounge",
+              "name": "Lounge",
+              "zone": "public",
+              "tags": [],
+              "details": []
+            }
           ]
         }
       ],
       "npcs": [
-        { "pack_id": "tacsim.cast.ceres", "entry_id": "npc.oduya", "name": "Oduya", "room_pack": "neighborhood.ceres_freeport", "room": "room.berth", "tier": "major", "role": "station", "interfaces": ["quest"], "command_refs": ["+quest"], "tags": [], "quest_count": 1, "code_bound": false, "code_bindings": [], "latched": false },
-        { "pack_id": "tacsim.cast.ceres", "entry_id": "npc.crew_a", "name": "Sora", "room_pack": "neighborhood.ceres_freeport", "room": "room.lounge", "tier": "minor", "role": "crew", "interfaces": ["hire"], "command_refs": ["+crew"], "tags": [], "quest_count": 0, "code_bound": false, "code_bindings": [], "latched": false },
-        { "pack_id": "tacsim.cast.ceres", "entry_id": "npc.pax_a", "name": "Nadia", "room_pack": "neighborhood.ceres_freeport", "room": "room.lounge", "tier": "minor", "role": "passenger", "interfaces": ["passenger"], "command_refs": ["+passage"], "tags": [], "quest_count": 0, "code_bound": false, "code_bindings": [], "latched": false }
+        {
+          "pack_id": "tacsim.cast.ceres",
+          "entry_id": "npc.oduya",
+          "name": "Oduya",
+          "room_pack": "neighborhood.ceres_freeport",
+          "room": "room.berth",
+          "tier": "major",
+          "role": "station",
+          "interfaces": [
+            "quest"
+          ],
+          "command_refs": [
+            "+quest"
+          ],
+          "tags": [],
+          "quest_count": 1,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        },
+        {
+          "pack_id": "tacsim.cast.ceres",
+          "entry_id": "npc.crew_a",
+          "name": "Sora",
+          "room_pack": "neighborhood.ceres_freeport",
+          "room": "room.lounge",
+          "tier": "minor",
+          "role": "crew",
+          "interfaces": [
+            "hire"
+          ],
+          "command_refs": [
+            "+crew"
+          ],
+          "tags": [],
+          "quest_count": 0,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        },
+        {
+          "pack_id": "tacsim.cast.ceres",
+          "entry_id": "npc.pax_a",
+          "name": "Nadia",
+          "room_pack": "neighborhood.ceres_freeport",
+          "room": "room.lounge",
+          "tier": "minor",
+          "role": "passenger",
+          "interfaces": [
+            "passenger"
+          ],
+          "command_refs": [
+            "+passage"
+          ],
+          "tags": [],
+          "quest_count": 0,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        }
       ]
     },
     "expectedGapped": {
@@ -15223,14 +15685,54 @@
         }
       ],
       "findings": [
-        { "severity": "error", "code": "ORPHAN_NPC_ROOM", "targetId": "npc.ghost_room", "message": "Cast member 'npc.ghost_room' references missing room 'room.missing_deck' on 'neighborhood.ceres_freeport'." },
-        { "severity": "error", "code": "ORPHAN_NPC_STATION", "targetId": "npc.ghost_station", "message": "Cast member 'npc.ghost_station' references unknown station pack 'neighborhood.nowhere'." },
-        { "severity": "error", "code": "UNSTAFFED_PORT_HUB", "targetId": "neighborhood.phobos_depot", "message": "Active trade port station 'neighborhood.phobos_depot' has zero cast NPCs." },
-        { "severity": "warning", "code": "DUPLICATE_NPC_NAME", "targetId": "kessler", "message": "Duplicate NPC display name 'kessler' shared by npc.kessler, npc.solo." },
-        { "severity": "warning", "code": "MISSING_CREW_POOL", "targetId": "catalog", "message": "Catalog has zero hireable crew-role NPCs." },
-        { "severity": "warning", "code": "MISSING_PASSENGER_POOL", "targetId": "catalog", "message": "Catalog has zero charter passenger-role NPCs." },
-        { "severity": "warning", "code": "UNDERSTAFFED_PORT_HUB", "targetId": "neighborhood.stickney_yards", "message": "Trade port station 'neighborhood.stickney_yards' has only 1 cast NPC (recommended 2+)." },
-        { "severity": "warning", "code": "UNSTAFFED_STATION", "targetId": "neighborhood.relay_seven", "message": "Station 'neighborhood.relay_seven' has zero cast NPCs." }
+        {
+          "severity": "error",
+          "code": "ORPHAN_NPC_ROOM",
+          "targetId": "npc.ghost_room",
+          "message": "Cast member 'npc.ghost_room' references missing room 'room.missing_deck' on 'neighborhood.ceres_freeport'."
+        },
+        {
+          "severity": "error",
+          "code": "ORPHAN_NPC_STATION",
+          "targetId": "npc.ghost_station",
+          "message": "Cast member 'npc.ghost_station' references unknown station pack 'neighborhood.nowhere'."
+        },
+        {
+          "severity": "error",
+          "code": "UNSTAFFED_PORT_HUB",
+          "targetId": "neighborhood.phobos_depot",
+          "message": "Active trade port station 'neighborhood.phobos_depot' has zero cast NPCs."
+        },
+        {
+          "severity": "warning",
+          "code": "DUPLICATE_NPC_NAME",
+          "targetId": "kessler",
+          "message": "Duplicate NPC display name 'kessler' shared by npc.kessler, npc.solo."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_CREW_POOL",
+          "targetId": "catalog",
+          "message": "Catalog has zero hireable crew-role NPCs."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_PASSENGER_POOL",
+          "targetId": "catalog",
+          "message": "Catalog has zero charter passenger-role NPCs."
+        },
+        {
+          "severity": "warning",
+          "code": "UNDERSTAFFED_PORT_HUB",
+          "targetId": "neighborhood.stickney_yards",
+          "message": "Trade port station 'neighborhood.stickney_yards' has only 1 cast NPC (recommended 2+)."
+        },
+        {
+          "severity": "warning",
+          "code": "UNSTAFFED_STATION",
+          "targetId": "neighborhood.relay_seven",
+          "message": "Station 'neighborhood.relay_seven' has zero cast NPCs."
+        }
       ]
     },
     "expectedHealthy": {
@@ -15365,7 +15867,13 @@
   "unitCounterPickMatrix": {
     "expectedLineTankFront": {
       "targetFacet": "front",
-      "rangesTested": [250, 500, 1000, 1500, 2000],
+      "rangesTested": [
+        250,
+        500,
+        1000,
+        1500,
+        2000
+      ],
       "totalOpponents": 6,
       "hardCounterCount": 4,
       "favorableCount": 0,
@@ -15473,7 +15981,13 @@
     },
     "expectedDrayFront": {
       "targetFacet": "front",
-      "rangesTested": [250, 500, 1000, 1500, 2000],
+      "rangesTested": [
+        250,
+        500,
+        1000,
+        1500,
+        2000
+      ],
       "totalOpponents": 6,
       "hardCounterCount": 0,
       "favorableCount": 0,
@@ -15584,18 +16098,95 @@
     "diverseDoc": {
       "version": 10,
       "goods": [
-        { "id": "water", "label": "Water", "family": "volatiles", "class": "trade", "stowage": "stow.fluid", "measures": { "si.mass_kg": 1000, "si.volume_l": 1000 }, "reference_major": 20 },
-        { "id": "metal_ore", "label": "Metal Ore", "family": "metals", "class": "trade", "stowage": "stow.ore", "measures": { "si.mass_kg": 1000, "si.volume_l": 400 }, "reference_major": 75 },
-        { "id": "ration_packs", "label": "Ration Packs", "family": "provisions", "class": "trade", "stowage": "stow.bulk", "measures": { "si.mass_kg": 1000, "si.volume_l": 2000 }, "reference_major": 320 },
-        { "id": "electronics", "label": "Avionics", "family": "parts", "class": "trade", "stowage": "stow.bulk", "measures": { "si.mass_kg": 1000, "si.volume_l": 1600 }, "reference_major": 960 },
-        { "id": "he3_cells", "label": "Helium-3 Cells", "family": "isotopes", "class": "trade", "stowage": "stow.cryo", "measures": { "si.mass_kg": 500, "si.volume_l": 600 }, "reference_major": 1200 }
+        {
+          "id": "water",
+          "label": "Water",
+          "family": "volatiles",
+          "class": "trade",
+          "stowage": "stow.fluid",
+          "measures": {
+            "si.mass_kg": 1000,
+            "si.volume_l": 1000
+          },
+          "reference_major": 20
+        },
+        {
+          "id": "metal_ore",
+          "label": "Metal Ore",
+          "family": "metals",
+          "class": "trade",
+          "stowage": "stow.ore",
+          "measures": {
+            "si.mass_kg": 1000,
+            "si.volume_l": 400
+          },
+          "reference_major": 75
+        },
+        {
+          "id": "ration_packs",
+          "label": "Ration Packs",
+          "family": "provisions",
+          "class": "trade",
+          "stowage": "stow.bulk",
+          "measures": {
+            "si.mass_kg": 1000,
+            "si.volume_l": 2000
+          },
+          "reference_major": 320
+        },
+        {
+          "id": "electronics",
+          "label": "Avionics",
+          "family": "parts",
+          "class": "trade",
+          "stowage": "stow.bulk",
+          "measures": {
+            "si.mass_kg": 1000,
+            "si.volume_l": 1600
+          },
+          "reference_major": 960
+        },
+        {
+          "id": "he3_cells",
+          "label": "Helium-3 Cells",
+          "family": "isotopes",
+          "class": "trade",
+          "stowage": "stow.cryo",
+          "measures": {
+            "si.mass_kg": 500,
+            "si.volume_l": 600
+          },
+          "reference_major": 1200
+        }
       ]
     },
     "narrowDoc": {
       "version": 10,
       "goods": [
-        { "id": "iron_ore", "label": "Iron Ore", "family": "metals", "class": "trade", "stowage": "stow.ore", "measures": { "si.mass_kg": 1000, "si.volume_l": 500 }, "reference_major": 50 },
-        { "id": "bad_zero", "label": "Broken", "family": "metals", "class": "trade", "stowage": "stow.ore", "measures": { "si.mass_kg": 0, "si.volume_l": 500 }, "reference_major": 50 }
+        {
+          "id": "iron_ore",
+          "label": "Iron Ore",
+          "family": "metals",
+          "class": "trade",
+          "stowage": "stow.ore",
+          "measures": {
+            "si.mass_kg": 1000,
+            "si.volume_l": 500
+          },
+          "reference_major": 50
+        },
+        {
+          "id": "bad_zero",
+          "label": "Broken",
+          "family": "metals",
+          "class": "trade",
+          "stowage": "stow.ore",
+          "measures": {
+            "si.mass_kg": 0,
+            "si.volume_l": 500
+          },
+          "reference_major": 50
+        }
       ]
     },
     "expectedDiverse": {
@@ -15620,17 +16211,104 @@
       "summary": "Economy Density A (100%): 5 goods · Tiers 4/4 (2 staple / 1 ind / 1 spec / 1 high) · Axis 2M/2V · Spread 120.00x",
       "markdown": "### Goods Economy Value-Density & Stowage Benchmark\n\nEconomy Density A (100%): 5 goods · Tiers 4/4 (2 staple / 1 ind / 1 spec / 1 high) · Axis 2M/2V · Spread 120.00x\n\n| Stowage | Goods | Med cr/t | Med cr/m3 | Avg kg/L | Top Good |\n| --- | ---: | ---: | ---: | ---: | --- |\n| stow.bulk | 2 | 640 | 380 | 0.56 | electronics |\n| stow.cryo | 1 | 2400 | 2000 | 0.83 | he3_cells |\n| stow.fluid | 1 | 20 | 20 | 1.00 | water |\n| stow.ore | 1 | 75 | 188 | 2.50 | metal_ore |",
       "stowageRows": [
-        { "stowage": "stow.bulk", "count": 2, "medianCrPerTonne": 640, "medianCrPerM3": 380, "meanDensityKgPerL": 0.56, "highestValueGoodId": "electronics", "lowestValueGoodId": "ration_packs" },
-        { "stowage": "stow.cryo", "count": 1, "medianCrPerTonne": 2400, "medianCrPerM3": 2000, "meanDensityKgPerL": 0.83, "highestValueGoodId": "he3_cells", "lowestValueGoodId": "he3_cells" },
-        { "stowage": "stow.fluid", "count": 1, "medianCrPerTonne": 20, "medianCrPerM3": 20, "meanDensityKgPerL": 1, "highestValueGoodId": "water", "lowestValueGoodId": "water" },
-        { "stowage": "stow.ore", "count": 1, "medianCrPerTonne": 75, "medianCrPerM3": 188, "meanDensityKgPerL": 2.5, "highestValueGoodId": "metal_ore", "lowestValueGoodId": "metal_ore" }
+        {
+          "stowage": "stow.bulk",
+          "count": 2,
+          "medianCrPerTonne": 640,
+          "medianCrPerM3": 380,
+          "meanDensityKgPerL": 0.56,
+          "highestValueGoodId": "electronics",
+          "lowestValueGoodId": "ration_packs"
+        },
+        {
+          "stowage": "stow.cryo",
+          "count": 1,
+          "medianCrPerTonne": 2400,
+          "medianCrPerM3": 2000,
+          "meanDensityKgPerL": 0.83,
+          "highestValueGoodId": "he3_cells",
+          "lowestValueGoodId": "he3_cells"
+        },
+        {
+          "stowage": "stow.fluid",
+          "count": 1,
+          "medianCrPerTonne": 20,
+          "medianCrPerM3": 20,
+          "meanDensityKgPerL": 1,
+          "highestValueGoodId": "water",
+          "lowestValueGoodId": "water"
+        },
+        {
+          "stowage": "stow.ore",
+          "count": 1,
+          "medianCrPerTonne": 75,
+          "medianCrPerM3": 188,
+          "meanDensityKgPerL": 2.5,
+          "highestValueGoodId": "metal_ore",
+          "lowestValueGoodId": "metal_ore"
+        }
       ],
       "entries": [
-        { "id": "he3_cells", "label": "Helium-3 Cells", "family": "isotopes", "stowage": "stow.cryo", "goodClass": "trade", "densityKgPerL": 0.83, "crPerTonne": 2400, "crPerM3": 2000, "priceTier": "luxury_high", "limitingAxis": "balanced" },
-        { "id": "electronics", "label": "Avionics", "family": "parts", "stowage": "stow.bulk", "goodClass": "trade", "densityKgPerL": 0.63, "crPerTonne": 960, "crPerM3": 600, "priceTier": "specialty", "limitingAxis": "volume" },
-        { "id": "ration_packs", "label": "Ration Packs", "family": "provisions", "stowage": "stow.bulk", "goodClass": "trade", "densityKgPerL": 0.5, "crPerTonne": 320, "crPerM3": 160, "priceTier": "industrial", "limitingAxis": "volume" },
-        { "id": "metal_ore", "label": "Metal Ore", "family": "metals", "stowage": "stow.ore", "goodClass": "trade", "densityKgPerL": 2.5, "crPerTonne": 75, "crPerM3": 188, "priceTier": "staple", "limitingAxis": "mass" },
-        { "id": "water", "label": "Water", "family": "volatiles", "stowage": "stow.fluid", "goodClass": "trade", "densityKgPerL": 1, "crPerTonne": 20, "crPerM3": 20, "priceTier": "staple", "limitingAxis": "mass" }
+        {
+          "id": "he3_cells",
+          "label": "Helium-3 Cells",
+          "family": "isotopes",
+          "stowage": "stow.cryo",
+          "goodClass": "trade",
+          "densityKgPerL": 0.83,
+          "crPerTonne": 2400,
+          "crPerM3": 2000,
+          "priceTier": "luxury_high",
+          "limitingAxis": "balanced"
+        },
+        {
+          "id": "electronics",
+          "label": "Avionics",
+          "family": "parts",
+          "stowage": "stow.bulk",
+          "goodClass": "trade",
+          "densityKgPerL": 0.63,
+          "crPerTonne": 960,
+          "crPerM3": 600,
+          "priceTier": "specialty",
+          "limitingAxis": "volume"
+        },
+        {
+          "id": "ration_packs",
+          "label": "Ration Packs",
+          "family": "provisions",
+          "stowage": "stow.bulk",
+          "goodClass": "trade",
+          "densityKgPerL": 0.5,
+          "crPerTonne": 320,
+          "crPerM3": 160,
+          "priceTier": "industrial",
+          "limitingAxis": "volume"
+        },
+        {
+          "id": "metal_ore",
+          "label": "Metal Ore",
+          "family": "metals",
+          "stowage": "stow.ore",
+          "goodClass": "trade",
+          "densityKgPerL": 2.5,
+          "crPerTonne": 75,
+          "crPerM3": 188,
+          "priceTier": "staple",
+          "limitingAxis": "mass"
+        },
+        {
+          "id": "water",
+          "label": "Water",
+          "family": "volatiles",
+          "stowage": "stow.fluid",
+          "goodClass": "trade",
+          "densityKgPerL": 1,
+          "crPerTonne": 20,
+          "crPerM3": 20,
+          "priceTier": "staple",
+          "limitingAxis": "mass"
+        }
       ]
     },
     "expectedNarrow": {
@@ -15655,10 +16333,29 @@
       "summary": "Economy Density F (30%): 1 goods · Tiers 1/4 (1 staple / 0 ind / 0 spec / 0 high) · Axis 1M/0V · Spread 1.00x",
       "markdown": "### Goods Economy Value-Density & Stowage Benchmark\n\nEconomy Density F (30%): 1 goods · Tiers 1/4 (1 staple / 0 ind / 0 spec / 0 high) · Axis 1M/0V · Spread 1.00x\n\n| Stowage | Goods | Med cr/t | Med cr/m3 | Avg kg/L | Top Good |\n| --- | ---: | ---: | ---: | ---: | --- |\n| stow.ore | 1 | 50 | 100 | 2.00 | iron_ore |",
       "stowageRows": [
-        { "stowage": "stow.ore", "count": 1, "medianCrPerTonne": 50, "medianCrPerM3": 100, "meanDensityKgPerL": 2, "highestValueGoodId": "iron_ore", "lowestValueGoodId": "iron_ore" }
+        {
+          "stowage": "stow.ore",
+          "count": 1,
+          "medianCrPerTonne": 50,
+          "medianCrPerM3": 100,
+          "meanDensityKgPerL": 2,
+          "highestValueGoodId": "iron_ore",
+          "lowestValueGoodId": "iron_ore"
+        }
       ],
       "entries": [
-        { "id": "iron_ore", "label": "Iron Ore", "family": "metals", "stowage": "stow.ore", "goodClass": "trade", "densityKgPerL": 2, "crPerTonne": 50, "crPerM3": 100, "priceTier": "staple", "limitingAxis": "mass" }
+        {
+          "id": "iron_ore",
+          "label": "Iron Ore",
+          "family": "metals",
+          "stowage": "stow.ore",
+          "goodClass": "trade",
+          "densityKgPerL": 2,
+          "crPerTonne": 50,
+          "crPerM3": 100,
+          "priceTier": "staple",
+          "limitingAxis": "mass"
+        }
       ]
     }
   },
@@ -15740,5 +16437,731 @@
         }
       }
     ]
+  },
+  "catalogQuestCoverageMatrix": {
+    "healthyCatalog": {
+      "ports": [
+        {
+          "id": "ceres",
+          "venue": "Ceres Freeport",
+          "location": "ceres",
+          "area": "neighborhood.ceres_freeport",
+          "rooms": {},
+          "orgs": [],
+          "vendors": [
+            "v.ceres"
+          ]
+        },
+        {
+          "id": "stickney",
+          "venue": "Stickney Yard",
+          "location": "stickney",
+          "area": "neighborhood.stickney",
+          "rooms": {},
+          "orgs": [],
+          "vendors": [
+            "v.stickney"
+          ]
+        }
+      ],
+      "stations": [],
+      "npcs": [
+        {
+          "pack_id": "tacsim.cast.ceres",
+          "entry_id": "npc.oduya",
+          "name": "Oduya",
+          "room_pack": "neighborhood.ceres_freeport",
+          "room": "room.c01_berth",
+          "tier": "major",
+          "role": "station",
+          "quest_count": 2,
+          "code_bound": false,
+          "latched": false,
+          "interfaces": [
+            "quest"
+          ],
+          "command_refs": [],
+          "tags": [],
+          "code_bindings": []
+        },
+        {
+          "pack_id": "tacsim.cast.stickney",
+          "entry_id": "npc.khoury",
+          "name": "Khoury",
+          "room_pack": "neighborhood.stickney",
+          "room": "room.s01_dock",
+          "tier": "major",
+          "role": "station",
+          "quest_count": 2,
+          "code_bound": false,
+          "latched": false,
+          "interfaces": [
+            "quest"
+          ],
+          "command_refs": [],
+          "tags": [],
+          "code_bindings": []
+        }
+      ],
+      "lore_pools": [],
+      "goods": [],
+      "units": [],
+      "looks": [],
+      "packs": [],
+      "audit_findings": []
+    },
+    "healthyPacks": [
+      {
+        "packId": "tacsim.quests.corridor_intro",
+        "quests": [
+          {
+            "entryId": "quest.berth_welcome",
+            "npc": "npc.oduya",
+            "npcPack": "neighborhood.ceres_freeport",
+            "prerequisiteKind": "open",
+            "prerequisiteQuest": "",
+            "choiceGroup": "",
+            "choicePath": "",
+            "title": "Berth Welcome",
+            "destination": "ceres",
+            "introduction": "Intro prose.",
+            "completion": "Completion prose.",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "roomPack": "neighborhood.ceres_freeport",
+                "roomEntry": "room.c01_berth",
+                "detail": "",
+                "instructions": "Complete step.",
+                "objective": {
+                  "kind": "coop_enrolment",
+                  "origin": "stickney",
+                  "destination": "ceres",
+                  "market": "ceres",
+                  "unit": "tacsim.unit.dray_p",
+                  "commodity": "industrial_parts",
+                  "quantity": 1,
+                  "npcPack": "neighborhood.ceres_freeport",
+                  "npc": "npc.oduya",
+                  "mode": "scan"
+                }
+              }
+            ]
+          },
+          {
+            "entryId": "quest.first_haul",
+            "npc": "npc.oduya",
+            "npcPack": "neighborhood.ceres_freeport",
+            "prerequisiteKind": "completed",
+            "prerequisiteQuest": "tacsim.quests.corridor_intro/quest.berth_welcome",
+            "choiceGroup": "",
+            "choicePath": "",
+            "title": "First Haul",
+            "destination": "stickney",
+            "introduction": "Intro prose.",
+            "completion": "Completion prose.",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "roomPack": "neighborhood.ceres_freeport",
+                "roomEntry": "room.c01_berth",
+                "detail": "",
+                "instructions": "Complete step.",
+                "objective": {
+                  "kind": "trade",
+                  "origin": "ceres",
+                  "destination": "stickney",
+                  "market": "ceres",
+                  "unit": "tacsim.unit.dray_p",
+                  "commodity": "industrial_parts",
+                  "quantity": 1,
+                  "npcPack": "neighborhood.ceres_freeport",
+                  "npc": "npc.oduya",
+                  "mode": "scan"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "packId": "tacsim.quests.belt_ops",
+        "quests": [
+          {
+            "entryId": "quest.rig_refit",
+            "npc": "npc.khoury",
+            "npcPack": "neighborhood.ceres_freeport",
+            "prerequisiteKind": "completed",
+            "prerequisiteQuest": "tacsim.quests.corridor_intro/quest.first_haul",
+            "choiceGroup": "",
+            "choicePath": "",
+            "title": "Rig Refit",
+            "destination": "stickney",
+            "introduction": "Intro prose.",
+            "completion": "Completion prose.",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "roomPack": "neighborhood.stickney",
+                "roomEntry": "room.c01_berth",
+                "detail": "",
+                "instructions": "Complete step.",
+                "objective": {
+                  "kind": "ship_refit",
+                  "origin": "stickney",
+                  "destination": "stickney",
+                  "market": "ceres",
+                  "unit": "tacsim.unit.dray_p",
+                  "commodity": "industrial_parts",
+                  "quantity": 1,
+                  "npcPack": "neighborhood.stickney",
+                  "npc": "npc.oduya",
+                  "mode": "scan"
+                }
+              }
+            ]
+          },
+          {
+            "entryId": "quest.belt_survey",
+            "npc": "npc.khoury",
+            "npcPack": "neighborhood.ceres_freeport",
+            "prerequisiteKind": "open",
+            "prerequisiteQuest": "",
+            "choiceGroup": "",
+            "choicePath": "",
+            "title": "Belt Survey",
+            "destination": "ceres",
+            "introduction": "Intro prose.",
+            "completion": "Completion prose.",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "roomPack": "neighborhood.ceres_freeport",
+                "roomEntry": "room.c01_berth",
+                "detail": "",
+                "instructions": "Complete step.",
+                "objective": {
+                  "kind": "survey_commission",
+                  "origin": "stickney",
+                  "destination": "ceres",
+                  "market": "ceres",
+                  "unit": "tacsim.unit.dray_p",
+                  "commodity": "industrial_parts",
+                  "quantity": 1,
+                  "npcPack": "neighborhood.ceres_freeport",
+                  "npc": "npc.oduya",
+                  "mode": "scan"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "expectedHealthy": {
+      "packCount": 2,
+      "totalQuests": 4,
+      "totalPortCount": 2,
+      "coveredPortCount": 2,
+      "portCoveragePct": 100,
+      "coveredPillarCount": 4,
+      "missingPillars": [],
+      "crossPackEdgeCount": 1,
+      "maxChainDepth": 3,
+      "overCapGiverCount": 0,
+      "errorCount": 0,
+      "warningCount": 0,
+      "score": 100,
+      "grade": "A",
+      "summary": "Quest Suite Grade A (100%) · 2 pack(s) · 4 quest(s) · 2/2 ports (100%) · 4/4 pillars · depth 3 · 0e/0w",
+      "markdownReport": "## Catalog Quest Suite & Port Coverage Report\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Suite:** 2 pack(s) · 4 quest(s) · 1 cross-pack edge(s) · max chain depth 3\n- **Port Coverage:** 2/2 (100%)\n- **Activity Pillars:** 4/4 covered (all covered)\n\n### Port Quest Coverage\n\n| Port | Venue | Quests | Givers | Status |\n| :--- | :--- | :---: | :---: | :---: |\n| `stickney` | Stickney Yard | 2 | 2 | Covered |\n| `ceres` | Ceres Freeport | 3 | 2 | Covered |\n\n### Global Quest Giver Workload\n\n| Giver | Name | Quests | Packs | Status |\n| :--- | :--- | :---: | :---: | :---: |\n| `npc.khoury` | Khoury | 2/8 | 1 | OK |\n| `npc.oduya` | Oduya | 2/8 | 1 | OK |"
+    },
+    "degradedCatalog": {
+      "ports": [
+        {
+          "id": "ceres",
+          "venue": "Ceres Freeport",
+          "location": "ceres",
+          "area": "neighborhood.ceres_freeport",
+          "rooms": {},
+          "orgs": [],
+          "vendors": [
+            "v.ceres"
+          ]
+        },
+        {
+          "id": "stickney",
+          "venue": "Stickney Yard",
+          "location": "stickney",
+          "area": "neighborhood.stickney",
+          "rooms": {},
+          "orgs": [],
+          "vendors": [
+            "v.stickney"
+          ]
+        },
+        {
+          "id": "vesta",
+          "venue": "Vesta Crucible",
+          "location": "vesta",
+          "area": "neighborhood.vesta",
+          "rooms": {},
+          "orgs": [],
+          "vendors": []
+        }
+      ],
+      "stations": [],
+      "npcs": [
+        {
+          "pack_id": "tacsim.cast.ceres",
+          "entry_id": "npc.oduya",
+          "name": "Oduya",
+          "room_pack": "neighborhood.ceres_freeport",
+          "room": "room.c01_berth",
+          "tier": "major",
+          "role": "station",
+          "quest_count": 2,
+          "code_bound": false,
+          "latched": false,
+          "interfaces": [
+            "quest"
+          ],
+          "command_refs": [],
+          "tags": [],
+          "code_bindings": []
+        },
+        {
+          "pack_id": "tacsim.cast.stickney",
+          "entry_id": "npc.khoury",
+          "name": "Khoury",
+          "room_pack": "neighborhood.stickney",
+          "room": "room.s01_dock",
+          "tier": "major",
+          "role": "station",
+          "quest_count": 2,
+          "code_bound": false,
+          "latched": false,
+          "interfaces": [
+            "quest"
+          ],
+          "command_refs": [],
+          "tags": [],
+          "code_bindings": []
+        }
+      ],
+      "lore_pools": [],
+      "goods": [],
+      "units": [],
+      "looks": [],
+      "packs": [],
+      "audit_findings": []
+    },
+    "degradedPacks": [
+      {
+        "packId": "tacsim.quests.pack_a",
+        "quests": [
+          {
+            "entryId": "quest.loop_a",
+            "npc": "npc.oduya",
+            "npcPack": "neighborhood.ceres_freeport",
+            "prerequisiteKind": "completed",
+            "prerequisiteQuest": "tacsim.quests.pack_b/quest.loop_b",
+            "choiceGroup": "",
+            "choicePath": "",
+            "title": "Loop Alpha",
+            "destination": "ceres",
+            "introduction": "Intro prose.",
+            "completion": "Completion prose.",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "roomPack": "neighborhood.ceres_freeport",
+                "roomEntry": "room.c01_berth",
+                "detail": "",
+                "instructions": "Complete step.",
+                "objective": {
+                  "kind": "observation",
+                  "origin": "stickney",
+                  "destination": "ceres",
+                  "market": "ceres",
+                  "unit": "tacsim.unit.dray_p",
+                  "commodity": "industrial_parts",
+                  "quantity": 1,
+                  "npcPack": "neighborhood.ceres_freeport",
+                  "npc": "npc.oduya",
+                  "mode": "scan"
+                }
+              }
+            ]
+          },
+          {
+            "entryId": "quest.shared_id",
+            "npc": "npc.oduya",
+            "npcPack": "neighborhood.ceres_freeport",
+            "prerequisiteKind": "open",
+            "prerequisiteQuest": "",
+            "choiceGroup": "",
+            "choicePath": "",
+            "title": "Shared Cargo Run",
+            "destination": "ceres",
+            "introduction": "Intro prose.",
+            "completion": "Completion prose.",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "roomPack": "neighborhood.ceres_freeport",
+                "roomEntry": "room.c01_berth",
+                "detail": "",
+                "instructions": "Complete step.",
+                "objective": {
+                  "kind": "trade",
+                  "origin": "ceres",
+                  "destination": "stickney",
+                  "market": "ceres",
+                  "unit": "tacsim.unit.dray_p",
+                  "commodity": "industrial_parts",
+                  "quantity": 1,
+                  "npcPack": "neighborhood.ceres_freeport",
+                  "npc": "npc.oduya",
+                  "mode": "scan"
+                }
+              }
+            ]
+          },
+          {
+            "entryId": "quest.a3",
+            "npc": "npc.oduya",
+            "npcPack": "neighborhood.ceres_freeport",
+            "prerequisiteKind": "open",
+            "prerequisiteQuest": "",
+            "choiceGroup": "",
+            "choicePath": "",
+            "title": "Docket Three",
+            "destination": "ceres",
+            "introduction": "Intro prose.",
+            "completion": "Completion prose.",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "roomPack": "neighborhood.ceres_freeport",
+                "roomEntry": "room.c01_berth",
+                "detail": "",
+                "instructions": "Complete step.",
+                "objective": {
+                  "kind": "observation",
+                  "origin": "stickney",
+                  "destination": "ceres",
+                  "market": "ceres",
+                  "unit": "tacsim.unit.dray_p",
+                  "commodity": "industrial_parts",
+                  "quantity": 1,
+                  "npcPack": "neighborhood.ceres_freeport",
+                  "npc": "npc.oduya",
+                  "mode": "scan"
+                }
+              }
+            ]
+          },
+          {
+            "entryId": "quest.a4",
+            "npc": "npc.oduya",
+            "npcPack": "neighborhood.ceres_freeport",
+            "prerequisiteKind": "open",
+            "prerequisiteQuest": "",
+            "choiceGroup": "",
+            "choicePath": "",
+            "title": "Docket Four",
+            "destination": "ceres",
+            "introduction": "Intro prose.",
+            "completion": "Completion prose.",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "roomPack": "neighborhood.ceres_freeport",
+                "roomEntry": "room.c01_berth",
+                "detail": "",
+                "instructions": "Complete step.",
+                "objective": {
+                  "kind": "observation",
+                  "origin": "stickney",
+                  "destination": "ceres",
+                  "market": "ceres",
+                  "unit": "tacsim.unit.dray_p",
+                  "commodity": "industrial_parts",
+                  "quantity": 1,
+                  "npcPack": "neighborhood.ceres_freeport",
+                  "npc": "npc.oduya",
+                  "mode": "scan"
+                }
+              }
+            ]
+          },
+          {
+            "entryId": "quest.a5",
+            "npc": "npc.oduya",
+            "npcPack": "neighborhood.ceres_freeport",
+            "prerequisiteKind": "open",
+            "prerequisiteQuest": "",
+            "choiceGroup": "",
+            "choicePath": "",
+            "title": "Docket Five",
+            "destination": "ceres",
+            "introduction": "Intro prose.",
+            "completion": "Completion prose.",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "roomPack": "neighborhood.ceres_freeport",
+                "roomEntry": "room.c01_berth",
+                "detail": "",
+                "instructions": "Complete step.",
+                "objective": {
+                  "kind": "observation",
+                  "origin": "stickney",
+                  "destination": "ceres",
+                  "market": "ceres",
+                  "unit": "tacsim.unit.dray_p",
+                  "commodity": "industrial_parts",
+                  "quantity": 1,
+                  "npcPack": "neighborhood.ceres_freeport",
+                  "npc": "npc.oduya",
+                  "mode": "scan"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "packId": "tacsim.quests.pack_b",
+        "quests": [
+          {
+            "entryId": "quest.loop_b",
+            "npc": "npc.oduya",
+            "npcPack": "neighborhood.ceres_freeport",
+            "prerequisiteKind": "completed",
+            "prerequisiteQuest": "tacsim.quests.pack_a/quest.loop_a",
+            "choiceGroup": "",
+            "choicePath": "",
+            "title": "Loop Beta",
+            "destination": "stickney",
+            "introduction": "Intro prose.",
+            "completion": "Completion prose.",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "roomPack": "neighborhood.stickney",
+                "roomEntry": "room.c01_berth",
+                "detail": "",
+                "instructions": "Complete step.",
+                "objective": {
+                  "kind": "observation",
+                  "origin": "stickney",
+                  "destination": "ceres",
+                  "market": "ceres",
+                  "unit": "tacsim.unit.dray_p",
+                  "commodity": "industrial_parts",
+                  "quantity": 1,
+                  "npcPack": "neighborhood.stickney",
+                  "npc": "npc.oduya",
+                  "mode": "scan"
+                }
+              }
+            ]
+          },
+          {
+            "entryId": "quest.shared_id",
+            "npc": "npc.oduya",
+            "npcPack": "neighborhood.ceres_freeport",
+            "prerequisiteKind": "open",
+            "prerequisiteQuest": "",
+            "choiceGroup": "",
+            "choicePath": "",
+            "title": "Shared Cargo Run",
+            "destination": "stickney",
+            "introduction": "Intro prose.",
+            "completion": "Completion prose.",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "roomPack": "neighborhood.stickney",
+                "roomEntry": "room.c01_berth",
+                "detail": "",
+                "instructions": "Complete step.",
+                "objective": {
+                  "kind": "observation",
+                  "origin": "stickney",
+                  "destination": "ceres",
+                  "market": "ceres",
+                  "unit": "tacsim.unit.dray_p",
+                  "commodity": "industrial_parts",
+                  "quantity": 1,
+                  "npcPack": "neighborhood.stickney",
+                  "npc": "npc.oduya",
+                  "mode": "scan"
+                }
+              }
+            ]
+          },
+          {
+            "entryId": "quest.b3",
+            "npc": "npc.oduya",
+            "npcPack": "neighborhood.ceres_freeport",
+            "prerequisiteKind": "completed",
+            "prerequisiteQuest": "tacsim.quests.pack_a/quest.ghost",
+            "choiceGroup": "",
+            "choicePath": "",
+            "title": "Missing Chain Link",
+            "destination": "stickney",
+            "introduction": "Intro prose.",
+            "completion": "Completion prose.",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "roomPack": "neighborhood.stickney",
+                "roomEntry": "room.c01_berth",
+                "detail": "",
+                "instructions": "Complete step.",
+                "objective": {
+                  "kind": "observation",
+                  "origin": "stickney",
+                  "destination": "ceres",
+                  "market": "ceres",
+                  "unit": "tacsim.unit.dray_p",
+                  "commodity": "industrial_parts",
+                  "quantity": 1,
+                  "npcPack": "neighborhood.stickney",
+                  "npc": "npc.oduya",
+                  "mode": "scan"
+                }
+              }
+            ]
+          },
+          {
+            "entryId": "quest.b4",
+            "npc": "npc.oduya",
+            "npcPack": "neighborhood.ceres_freeport",
+            "prerequisiteKind": "open",
+            "prerequisiteQuest": "",
+            "choiceGroup": "",
+            "choicePath": "",
+            "title": "Over Cap Nine",
+            "destination": "stickney",
+            "introduction": "Intro prose.",
+            "completion": "Completion prose.",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "roomPack": "neighborhood.stickney",
+                "roomEntry": "room.c01_berth",
+                "detail": "",
+                "instructions": "Complete step.",
+                "objective": {
+                  "kind": "observation",
+                  "origin": "stickney",
+                  "destination": "ceres",
+                  "market": "ceres",
+                  "unit": "tacsim.unit.dray_p",
+                  "commodity": "industrial_parts",
+                  "quantity": 1,
+                  "npcPack": "neighborhood.stickney",
+                  "npc": "npc.oduya",
+                  "mode": "scan"
+                }
+              }
+            ]
+          },
+          {
+            "entryId": "quest.b5",
+            "npc": "npc.ghost_broker",
+            "npcPack": "neighborhood.ceres_freeport",
+            "prerequisiteKind": "open",
+            "prerequisiteQuest": "",
+            "choiceGroup": "",
+            "choicePath": "",
+            "title": "Ghost Broker Job",
+            "destination": "ceres",
+            "introduction": "Intro prose.",
+            "completion": "Completion prose.",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "roomPack": "neighborhood.ceres_freeport",
+                "roomEntry": "room.c01_berth",
+                "detail": "",
+                "instructions": "Complete step.",
+                "objective": {
+                  "kind": "observation",
+                  "origin": "stickney",
+                  "destination": "ceres",
+                  "market": "ceres",
+                  "unit": "tacsim.unit.dray_p",
+                  "commodity": "industrial_parts",
+                  "quantity": 1,
+                  "npcPack": "neighborhood.ceres_freeport",
+                  "npc": "npc.oduya",
+                  "mode": "scan"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "expectedDegraded": {
+      "packCount": 2,
+      "totalQuests": 10,
+      "totalPortCount": 3,
+      "coveredPortCount": 2,
+      "portCoveragePct": 67,
+      "coveredPillarCount": 2,
+      "missingPillars": [
+        "field_industry",
+        "survey"
+      ],
+      "crossPackEdgeCount": 2,
+      "maxChainDepth": 1,
+      "overCapGiverCount": 1,
+      "errorCount": 4,
+      "warningCount": 5,
+      "score": 0,
+      "grade": "F",
+      "findingCodes": [
+        "BROKEN_SUITE_PREREQUISITE",
+        "SUITE_PREREQ_CYCLE",
+        "GLOBAL_GIVER_OVER_CAP",
+        "UNKNOWN_QUEST_GIVER",
+        "DUPLICATE_CROSS_PACK_QUEST_ID",
+        "DUPLICATE_QUEST_TITLE",
+        "UNCOVERED_PORT_DESTINATION",
+        "MISSING_ACTIVITY_PILLAR",
+        "MISSING_ACTIVITY_PILLAR"
+      ],
+      "portOrder": [
+        "vesta:0",
+        "stickney:5",
+        "ceres:6"
+      ],
+      "giverOrder": [
+        "npc.oduya:9:true",
+        "npc.ghost_broker:1:false"
+      ],
+      "summary": "Quest Suite Grade F (0%) · 2 pack(s) · 10 quest(s) · 2/3 ports (67%) · 2/4 pillars · depth 1 · 4e/5w",
+      "markdownReport": "## Catalog Quest Suite & Port Coverage Report\n\n- **Score:** Grade F (0%) — 4 error(s), 5 warning(s)\n- **Suite:** 2 pack(s) · 10 quest(s) · 2 cross-pack edge(s) · max chain depth 1\n- **Port Coverage:** 2/3 (67%)\n- **Activity Pillars:** 2/4 covered (missing: field_industry, survey)\n\n### Port Quest Coverage\n\n| Port | Venue | Quests | Givers | Status |\n| :--- | :--- | :---: | :---: | :---: |\n| `vesta` | Vesta Crucible | 0 | 0 | Uncovered |\n| `stickney` | Stickney Yard | 5 | 1 | Covered |\n| `ceres` | Ceres Freeport | 6 | 2 | Covered |\n\n### Global Quest Giver Workload\n\n| Giver | Name | Quests | Packs | Status |\n| :--- | :--- | :---: | :---: | :---: |\n| `npc.oduya` | Oduya | 9/8 | 2 | Over Cap |\n| `npc.ghost_broker` | npc.ghost_broker | 1/8 | 1 | OK |\n\n### Findings\n\n- **[ERROR / BROKEN_SUITE_PREREQUISITE]** Quest 'tacsim.quests.pack_b/quest.b3' requires missing suite prerequisite 'tacsim.quests.pack_a/quest.ghost'.\n- **[ERROR / SUITE_PREREQ_CYCLE]** Prerequisite cycle detected across quest suite: tacsim.quests.pack_a/quest.loop_a -> tacsim.quests.pack_b/quest.loop_b.\n- **[ERROR / GLOBAL_GIVER_OVER_CAP]** Quest giver 'npc.oduya' has 9 quest(s) across 2 pack(s), exceeding cap 8.\n- **[ERROR / UNKNOWN_QUEST_GIVER]** Quest giver 'npc.ghost_broker' is not defined in the catalog cast.\n- **[WARNING / DUPLICATE_CROSS_PACK_QUEST_ID]** Quest entry 'quest.shared_id' is duplicated across 2 pack(s) (tacsim.quests.pack_a, tacsim.quests.pack_b).\n- **[WARNING / DUPLICATE_QUEST_TITLE]** Duplicate quest title shared by 2 quest(s): tacsim.quests.pack_a/quest.shared_id, tacsim.quests.pack_b/quest.shared_id.\n- **[WARNING / UNCOVERED_PORT_DESTINATION]** Port 'vesta' (Vesta Crucible) has zero quests referencing it.\n- **[WARNING / MISSING_ACTIVITY_PILLAR]** Activity pillar 'field_industry' has zero quest objectives across the suite.\n- **[WARNING / MISSING_ACTIVITY_PILLAR]** Activity pillar 'survey' has zero quest objectives across the suite."
+    }
   }
 }

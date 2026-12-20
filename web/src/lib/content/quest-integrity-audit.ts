@@ -1172,3 +1172,544 @@ export function healQuestPackIntegrity(
     summary,
   };
 }
+
+// =========================================================================
+// Multi-Pack Catalog Quest Suite & Port Coverage Auditor (PR 258 / Engine #140)
+// =========================================================================
+
+export type QuestActivityPillar =
+  | "onboarding"
+  | "trade"
+  | "field_industry"
+  | "survey";
+
+export type QuestSuiteCoverageGrade = "A" | "B" | "C" | "D" | "F";
+
+export type QuestSuiteCoverageFindingCode =
+  | "EMPTY_QUEST_SUITE"
+  | "GLOBAL_GIVER_OVER_CAP"
+  | "UNKNOWN_QUEST_GIVER"
+  | "BROKEN_SUITE_PREREQUISITE"
+  | "SUITE_PREREQ_CYCLE"
+  | "DUPLICATE_CROSS_PACK_QUEST_ID"
+  | "DUPLICATE_QUEST_TITLE"
+  | "UNCOVERED_PORT_DESTINATION"
+  | "MISSING_ACTIVITY_PILLAR";
+
+export interface QuestCoveragePackInput {
+  packId: string;
+  quests: readonly QuestEditorModel[];
+}
+
+export interface QuestSuiteCoverageFinding {
+  severity: "error" | "warning";
+  code: QuestSuiteCoverageFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface QuestSuitePortCoverageRow {
+  portId: string;
+  venue: string;
+  questCount: number;
+  giverCount: number;
+  covered: boolean;
+}
+
+export interface QuestSuiteGiverCoverageRow {
+  npcId: string;
+  name: string;
+  questCount: number;
+  packCount: number;
+  overCap: boolean;
+  hasQuestInterface: boolean;
+}
+
+export interface CatalogQuestCoverageReport {
+  packCount: number;
+  totalQuests: number;
+  totalPortCount: number;
+  coveredPortCount: number;
+  portCoveragePct: number;
+  coveredPillarCount: number;
+  missingPillars: QuestActivityPillar[];
+  crossPackEdgeCount: number;
+  maxChainDepth: number;
+  overCapGiverCount: number;
+  errorCount: number;
+  warningCount: number;
+  score: number;
+  grade: QuestSuiteCoverageGrade;
+  portRows: QuestSuitePortCoverageRow[];
+  giverRows: QuestSuiteGiverCoverageRow[];
+  findings: QuestSuiteCoverageFinding[];
+  summary: string;
+  markdownReport: string;
+}
+
+const QUEST_ACTIVITY_PILLAR_ORDER: readonly QuestActivityPillar[] = [
+  "onboarding",
+  "trade",
+  "field_industry",
+  "survey",
+];
+
+function classifyQuestObjectivePillar(kind: string): QuestActivityPillar {
+  if (
+    kind === "trade" ||
+    kind === "market_purchase" ||
+    kind === "market_sale" ||
+    kind === "passenger"
+  ) {
+    return "trade";
+  }
+  if (kind === "surface_mine" || kind === "ship_refit") {
+    return "field_industry";
+  }
+  if (kind === "survey_commission" || kind === "survey") {
+    return "survey";
+  }
+  return "onboarding";
+}
+
+function roundPctAwayQuest(num: number, den: number): number {
+  if (den <= 0) return 100;
+  return Math.floor((num * 100) / den + 0.5);
+}
+
+/**
+ * Audit a multi-pack quest suite against the full live catalog: enforces the
+ * global MAX_QUESTS_PER_NPC = 8 giver cap across packs, validates cross-pack
+ * prerequisites & cycle freedom, measures 4-pillar activity coverage, and
+ * benchmarks every catalog port's quest density (PR 258 / Engine #140).
+ */
+export function auditCatalogQuestCoverage(
+  packs: readonly QuestCoveragePackInput[],
+  catalog: CatalogData | null,
+): CatalogQuestCoverageReport {
+  const sortedPacks = [...(packs ?? [])].sort((a, b) =>
+    compareOrdinalQuest((a.packId ?? "").trim(), (b.packId ?? "").trim()),
+  );
+
+  interface FlattenedQuest {
+    packId: string;
+    qualifiedId: string;
+    quest: QuestEditorModel;
+  }
+
+  const entries: FlattenedQuest[] = [];
+  const packIdsPresent = new Set<string>();
+  const allQualifiedIds = new Set<string>();
+
+  for (const p of sortedPacks) {
+    const pid = (p.packId ?? "").trim();
+    if (pid) packIdsPresent.add(pid);
+    const qs = [...(p.quests ?? [])].sort((a, b) =>
+      compareOrdinalQuest(a.entryId, b.entryId),
+    );
+    for (const q of qs) {
+      const qid = pid ? `${pid}/${q.entryId}` : q.entryId;
+      entries.push({ packId: pid, qualifiedId: qid, quest: q });
+      allQualifiedIds.add(qid);
+    }
+  }
+
+  const npcMap = new Map<
+    string,
+    { entryId: string; name: string; hasQuestInterface: boolean }
+  >();
+  for (const n of catalog?.npcs ?? []) {
+    npcMap.set(n.entry_id, {
+      entryId: n.entry_id,
+      name: n.name || n.entry_id,
+      hasQuestInterface: (n.interfaces ?? []).includes("quest"),
+    });
+  }
+
+  const catalogPorts = [...(catalog?.ports ?? [])].sort((a, b) =>
+    compareOrdinalQuest(a.id, b.id),
+  );
+  const portQuestSets = new Map<string, Set<string>>();
+  const portGiverSets = new Map<string, Set<string>>();
+  for (const p of catalogPorts) {
+    portQuestSets.set(p.id, new Set<string>());
+    portGiverSets.set(p.id, new Set<string>());
+  }
+
+  const touchPortToken = (
+    tok: string | undefined,
+    qualifiedId: string,
+    giverId: string,
+  ): void => {
+    const norm = (tok ?? "").trim().toLowerCase();
+    if (!norm) return;
+    for (const p of catalogPorts) {
+      const pidLow = p.id.trim().toLowerCase();
+      const locLow = (p.location ?? "").trim().toLowerCase();
+      if (norm === pidLow || (locLow.length > 0 && norm === locLow)) {
+        portQuestSets.get(p.id)?.add(qualifiedId);
+        if (giverId) portGiverSets.get(p.id)?.add(giverId);
+      }
+    }
+  };
+
+  const touchPortArea = (
+    area: string | undefined,
+    qualifiedId: string,
+    giverId: string,
+  ): void => {
+    const norm = (area ?? "").trim();
+    if (!norm) return;
+    for (const p of catalogPorts) {
+      if ((p.area ?? "").trim() === norm) {
+        portQuestSets.get(p.id)?.add(qualifiedId);
+        if (giverId) portGiverSets.get(p.id)?.add(giverId);
+      }
+    }
+  };
+
+  const giverCounts = new Map<string, number>();
+  const giverPacks = new Map<string, Set<string>>();
+  const entryIdPacks = new Map<string, Set<string>>();
+  const titleOwners = new Map<string, string[]>();
+  const pillarCounts: Record<QuestActivityPillar, number> = {
+    onboarding: 0,
+    trade: 0,
+    field_industry: 0,
+    survey: 0,
+  };
+
+  for (const e of entries) {
+    const q = e.quest;
+    const giverId = (q.npc ?? "").trim();
+    if (giverId) {
+      giverCounts.set(giverId, (giverCounts.get(giverId) ?? 0) + 1);
+      if (!giverPacks.has(giverId)) giverPacks.set(giverId, new Set<string>());
+      giverPacks.get(giverId)!.add(e.packId);
+    }
+
+    if (!entryIdPacks.has(q.entryId)) entryIdPacks.set(q.entryId, new Set<string>());
+    entryIdPacks.get(q.entryId)!.add(e.packId);
+
+    const normTitle = (q.title ?? "").trim().toLowerCase();
+    if (normTitle) {
+      const list = titleOwners.get(normTitle) ?? [];
+      list.push(e.qualifiedId);
+      titleOwners.set(normTitle, list);
+    }
+
+    touchPortToken(q.destination, e.qualifiedId, giverId);
+    touchPortToken(q.turnInDestination, e.qualifiedId, giverId);
+
+    for (const cp of q.checkpoints ?? []) {
+      const kind = cp.objective?.kind ?? "observation";
+      pillarCounts[classifyQuestObjectivePillar(kind)] += 1;
+      touchPortArea(cp.roomPack, e.qualifiedId, giverId);
+      if (kind === "trade" || kind === "passenger" || kind === "paid_passage") {
+        touchPortToken(cp.objective?.origin, e.qualifiedId, giverId);
+        touchPortToken(cp.objective?.destination, e.qualifiedId, giverId);
+      } else if (kind === "market_purchase" || kind === "market_sale") {
+        touchPortToken(cp.objective?.market, e.qualifiedId, giverId);
+      } else if (kind === "ship_refit") {
+        touchPortToken(cp.objective?.destination, e.qualifiedId, giverId);
+      }
+    }
+  }
+
+  const findings: QuestSuiteCoverageFinding[] = [];
+
+  if (entries.length === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_QUEST_SUITE",
+      targetId: "suite",
+      message: "No quests authored across loaded suite packs.",
+    });
+  }
+
+  // Cross-pack prerequisite graph & cycle detection
+  const parentMap = new Map<string, string>();
+  let crossPackEdgeCount = 0;
+
+  for (const e of entries) {
+    const q = e.quest;
+    if (q.prerequisiteKind !== "completed") continue;
+    const pre = (q.prerequisiteQuest ?? "").trim();
+    if (!pre) continue;
+    const slashIdx = pre.indexOf("/");
+    const prePack = slashIdx >= 0 ? pre.slice(0, slashIdx).trim() : e.packId;
+    const preEntry = slashIdx >= 0 ? pre.slice(slashIdx + 1).trim() : pre;
+    const targetKey = prePack ? `${prePack}/${preEntry}` : preEntry;
+    if (allQualifiedIds.has(targetKey)) {
+      parentMap.set(e.qualifiedId, targetKey);
+      if (prePack !== e.packId) {
+        crossPackEdgeCount += 1;
+      }
+    } else if (!prePack || packIdsPresent.has(prePack)) {
+      findings.push({
+        severity: "error",
+        code: "BROKEN_SUITE_PREREQUISITE",
+        targetId: e.qualifiedId,
+        message: `Quest '${e.qualifiedId}' requires missing suite prerequisite '${targetKey}'.`,
+      });
+    }
+  }
+
+  const sortedQualifiedIds = entries.map((e) => e.qualifiedId).sort(compareOrdinalQuest);
+  const seenCycleSigs = new Set<string>();
+  const cycleNodes = new Set<string>();
+
+  for (const startId of sortedQualifiedIds) {
+    if (!parentMap.has(startId)) continue;
+    const pathIdx = new Map<string, number>();
+    const path: string[] = [];
+    let cur: string | undefined = startId;
+    while (cur && !pathIdx.has(cur)) {
+      pathIdx.set(cur, path.length);
+      path.push(cur);
+      cur = parentMap.get(cur);
+    }
+    if (cur && pathIdx.has(cur)) {
+      const cycle = path.slice(pathIdx.get(cur)!);
+      for (const m of cycle) cycleNodes.add(m);
+      const sortedCycle = [...cycle].sort(compareOrdinalQuest);
+      const sig = sortedCycle.join(" -> ");
+      if (!seenCycleSigs.has(sig)) {
+        seenCycleSigs.add(sig);
+        findings.push({
+          severity: "error",
+          code: "SUITE_PREREQ_CYCLE",
+          targetId: sortedCycle[0] ?? startId,
+          message: `Prerequisite cycle detected across quest suite: ${sig}.`,
+        });
+      }
+    }
+  }
+
+  const depthMemo = new Map<string, number>();
+  const computeDepth = (id: string, stack: Set<string>): number => {
+    if (cycleNodes.has(id) || stack.has(id)) return 0;
+    const cached = depthMemo.get(id);
+    if (cached !== undefined) return cached;
+    const parent = parentMap.get(id);
+    if (!parent) {
+      depthMemo.set(id, 1);
+      return 1;
+    }
+    if (cycleNodes.has(parent)) {
+      depthMemo.set(id, 0);
+      return 0;
+    }
+    stack.add(id);
+    const pd = computeDepth(parent, stack);
+    stack.delete(id);
+    const d = pd > 0 ? pd + 1 : 0;
+    depthMemo.set(id, d);
+    return d;
+  };
+
+  let maxChainDepth = 0;
+  for (const qid of sortedQualifiedIds) {
+    const d = computeDepth(qid, new Set<string>());
+    if (d > maxChainDepth) maxChainDepth = d;
+  }
+
+  // Global giver workload
+  const giverRows: QuestSuiteGiverCoverageRow[] = [];
+  for (const [npcId, questCount] of giverCounts.entries()) {
+    const meta = npcMap.get(npcId);
+    const pCount = giverPacks.get(npcId)?.size ?? 0;
+    const overCap = questCount > QUEST_BOUNDS.maxQuestsPerNpc;
+    giverRows.push({
+      npcId,
+      name: meta?.name ?? npcId,
+      questCount,
+      packCount: pCount,
+      overCap,
+      hasQuestInterface: meta ? meta.hasQuestInterface : true,
+    });
+  }
+  giverRows.sort(
+    (a, b) => b.questCount - a.questCount || compareOrdinalQuest(a.npcId, b.npcId),
+  );
+
+  let overCapGiverCount = 0;
+  for (const g of giverRows) {
+    if (g.overCap) {
+      overCapGiverCount += 1;
+      findings.push({
+        severity: "error",
+        code: "GLOBAL_GIVER_OVER_CAP",
+        targetId: g.npcId,
+        message: `Quest giver '${g.npcId}' has ${g.questCount} quest(s) across ${g.packCount} pack(s), exceeding cap ${QUEST_BOUNDS.maxQuestsPerNpc}.`,
+      });
+    }
+    if (npcMap.size > 0 && !npcMap.has(g.npcId)) {
+      findings.push({
+        severity: "error",
+        code: "UNKNOWN_QUEST_GIVER",
+        targetId: g.npcId,
+        message: `Quest giver '${g.npcId}' is not defined in the catalog cast.`,
+      });
+    }
+  }
+
+  // Duplicate cross-pack entry IDs
+  const sortedEntryIds = [...entryIdPacks.keys()].sort(compareOrdinalQuest);
+  for (const eid of sortedEntryIds) {
+    const pSet = entryIdPacks.get(eid)!;
+    if (pSet.size > 1) {
+      const pNames = [...pSet].sort(compareOrdinalQuest);
+      findings.push({
+        severity: "warning",
+        code: "DUPLICATE_CROSS_PACK_QUEST_ID",
+        targetId: eid,
+        message: `Quest entry '${eid}' is duplicated across ${pSet.size} pack(s) (${pNames.join(", ")}).`,
+      });
+    }
+  }
+
+  // Duplicate quest titles
+  const sortedTitles = [...titleOwners.keys()].sort(compareOrdinalQuest);
+  for (const t of sortedTitles) {
+    const owners = titleOwners.get(t)!;
+    if (owners.length > 1) {
+      const sortedOwners = [...owners].sort(compareOrdinalQuest);
+      findings.push({
+        severity: "warning",
+        code: "DUPLICATE_QUEST_TITLE",
+        targetId: sortedOwners[0] ?? t,
+        message: `Duplicate quest title shared by ${sortedOwners.length} quest(s): ${sortedOwners.join(", ")}.`,
+      });
+    }
+  }
+
+  // Port coverage rows (weakest-first)
+  const portRows: QuestSuitePortCoverageRow[] = catalogPorts.map((p) => {
+    const qCnt = portQuestSets.get(p.id)?.size ?? 0;
+    const gCnt = portGiverSets.get(p.id)?.size ?? 0;
+    return {
+      portId: p.id,
+      venue: p.venue || p.id,
+      questCount: qCnt,
+      giverCount: gCnt,
+      covered: qCnt > 0,
+    };
+  });
+  portRows.sort(
+    (a, b) => a.questCount - b.questCount || compareOrdinalQuest(a.portId, b.portId),
+  );
+
+  let coveredPortCount = 0;
+  for (const pr of portRows) {
+    if (pr.covered) {
+      coveredPortCount += 1;
+    } else {
+      findings.push({
+        severity: "warning",
+        code: "UNCOVERED_PORT_DESTINATION",
+        targetId: pr.portId,
+        message: `Port '${pr.portId}' (${pr.venue}) has zero quests referencing it.`,
+      });
+    }
+  }
+
+  // 4-Pillar gameplay activity coverage
+  const missingPillars: QuestActivityPillar[] = [];
+  let coveredPillarCount = 0;
+  for (const pillar of QUEST_ACTIVITY_PILLAR_ORDER) {
+    if (pillarCounts[pillar] > 0) {
+      coveredPillarCount += 1;
+    } else {
+      missingPillars.push(pillar);
+      if (entries.length > 0) {
+        findings.push({
+          severity: "warning",
+          code: "MISSING_ACTIVITY_PILLAR",
+          targetId: pillar,
+          message: `Activity pillar '${pillar}' has zero quest objectives across the suite.`,
+        });
+      }
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity !== "error").length;
+  const score =
+    entries.length === 0
+      ? 0
+      : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
+  const grade: QuestSuiteCoverageGrade =
+    score >= 90 ? "A" : score >= 80 ? "B" : score >= 70 ? "C" : score >= 60 ? "D" : "F";
+  const totalPortCount = portRows.length;
+  const portCoveragePct = roundPctAwayQuest(coveredPortCount, totalPortCount);
+  const summary = `Quest Suite Grade ${grade} (${score}%) · ${sortedPacks.length} pack(s) · ${entries.length} quest(s) · ${coveredPortCount}/${totalPortCount} ports (${portCoveragePct}%) · ${coveredPillarCount}/4 pillars · depth ${maxChainDepth} · ${errorCount}e/${warningCount}w`;
+
+  const mdLines: string[] = [
+    "## Catalog Quest Suite & Port Coverage Report",
+    "",
+    `- **Score:** Grade ${grade} (${score}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Suite:** ${sortedPacks.length} pack(s) · ${entries.length} quest(s) · ${crossPackEdgeCount} cross-pack edge(s) · max chain depth ${maxChainDepth}`,
+    `- **Port Coverage:** ${coveredPortCount}/${totalPortCount} (${portCoveragePct}%)`,
+    `- **Activity Pillars:** ${coveredPillarCount}/4 covered${missingPillars.length > 0 ? ` (missing: ${missingPillars.join(", ")})` : " (all covered)"}`,
+  ];
+
+  if (portRows.length > 0) {
+    mdLines.push(
+      "",
+      "### Port Quest Coverage",
+      "",
+      "| Port | Venue | Quests | Givers | Status |",
+      "| :--- | :--- | :---: | :---: | :---: |",
+    );
+    for (const pr of portRows) {
+      mdLines.push(
+        `| \`${pr.portId}\` | ${pr.venue.replace(/\|/g, "/")} | ${pr.questCount} | ${pr.giverCount} | ${pr.covered ? "Covered" : "Uncovered"} |`,
+      );
+    }
+  }
+
+  if (giverRows.length > 0) {
+    mdLines.push(
+      "",
+      "### Global Quest Giver Workload",
+      "",
+      "| Giver | Name | Quests | Packs | Status |",
+      "| :--- | :--- | :---: | :---: | :---: |",
+    );
+    for (const gr of giverRows) {
+      mdLines.push(
+        `| \`${gr.npcId}\` | ${gr.name.replace(/\|/g, "/")} | ${gr.questCount}/${QUEST_BOUNDS.maxQuestsPerNpc} | ${gr.packCount} | ${gr.overCap ? "Over Cap" : "OK"} |`,
+      );
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    packCount: sortedPacks.length,
+    totalQuests: entries.length,
+    totalPortCount,
+    coveredPortCount,
+    portCoveragePct,
+    coveredPillarCount,
+    missingPillars,
+    crossPackEdgeCount,
+    maxChainDepth,
+    overCapGiverCount,
+    errorCount,
+    warningCount,
+    score,
+    grade,
+    portRows,
+    giverRows,
+    findings,
+    summary,
+    markdownReport: mdLines.join("\n"),
+  };
+}

@@ -971,5 +971,606 @@ namespace TacSim.UI
             result.Summary = $"Healed quest pack across {result.QuestsTouched} quest(s) ({result.TotalFixes} fix(es): cycles -{result.CyclesBroken}, prereqs {result.PrereqsRepaired}, refs {result.RefsRepaired}, struct {result.StructuralFixes}, prose {result.ProseClamped}; score {result.ScoreBefore}% -> {result.ScoreAfter}%).";
             return current;
         }
+
+        // =========================================================================
+        // Multi-Pack Catalog Quest Suite & Port Coverage Auditor (PR 258 / Engine #140)
+        // =========================================================================
+
+        public sealed class StudioQuestSuitePackInput
+        {
+            public string PackId = string.Empty;
+            public readonly List<StudioQuestModel> Quests = new List<StudioQuestModel>();
+        }
+
+        public sealed class StudioQuestSuiteCoverageFinding
+        {
+            public string Severity = "warning";
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioQuestSuitePortCoverageRow
+        {
+            public string PortId = string.Empty;
+            public string Venue = string.Empty;
+            public int QuestCount;
+            public int GiverCount;
+            public bool Covered;
+        }
+
+        public sealed class StudioQuestSuiteGiverCoverageRow
+        {
+            public string NpcId = string.Empty;
+            public string Name = string.Empty;
+            public int QuestCount;
+            public int PackCount;
+            public bool OverCap;
+            public bool HasQuestInterface = true;
+        }
+
+        public sealed class StudioCatalogQuestCoverageReport
+        {
+            public int PackCount;
+            public int TotalQuests;
+            public int TotalPortCount;
+            public int CoveredPortCount;
+            public int PortCoveragePct = 100;
+            public int CoveredPillarCount;
+            public readonly List<string> MissingPillars = new List<string>();
+            public int CrossPackEdgeCount;
+            public int MaxChainDepth;
+            public int OverCapGiverCount;
+            public int ErrorCount;
+            public int WarningCount;
+            public int Score = 100;
+            public string Grade = "A";
+            public readonly List<StudioQuestSuitePortCoverageRow> PortRows = new List<StudioQuestSuitePortCoverageRow>();
+            public readonly List<StudioQuestSuiteGiverCoverageRow> GiverRows = new List<StudioQuestSuiteGiverCoverageRow>();
+            public readonly List<StudioQuestSuiteCoverageFinding> Findings = new List<StudioQuestSuiteCoverageFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownReport = string.Empty;
+        }
+
+        private static readonly string[] QuestActivityPillarOrder = new[]
+        {
+            "onboarding",
+            "trade",
+            "field_industry",
+            "survey",
+        };
+
+        private static string ClassifyQuestObjectivePillar(string kind)
+        {
+            if (kind == "trade" || kind == "market_purchase" || kind == "market_sale" || kind == "passenger")
+                return "trade";
+            if (kind == "surface_mine" || kind == "ship_refit")
+                return "field_industry";
+            if (kind == "survey_commission" || kind == "survey")
+                return "survey";
+            return "onboarding";
+        }
+
+        private static int RoundPctAwayQuest(int num, int den)
+        {
+            if (den <= 0) return 100;
+            return (int)Math.Floor((num * 100.0) / den + 0.5);
+        }
+
+        private sealed class FlattenedSuiteQuest
+        {
+            public string PackId;
+            public string QualifiedId;
+            public StudioQuestModel Quest;
+        }
+
+        public static StudioCatalogQuestCoverageReport AuditCatalogQuestCoverage(
+            IReadOnlyList<StudioQuestSuitePackInput> packs,
+            ContentStudioCatalog catalog)
+        {
+            var sortedPacks = new List<StudioQuestSuitePackInput>();
+            if (packs != null)
+            {
+                for (int i = 0; i < packs.Count; i++)
+                    if (packs[i] != null) sortedPacks.Add(packs[i]);
+            }
+            sortedPacks.Sort((a, b) => string.CompareOrdinal((a.PackId ?? string.Empty).Trim(), (b.PackId ?? string.Empty).Trim()));
+
+            var entries = new List<FlattenedSuiteQuest>();
+            var packIdsPresent = new HashSet<string>(StringComparer.Ordinal);
+            var allQualifiedIds = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int pi = 0; pi < sortedPacks.Count; pi++)
+            {
+                var p = sortedPacks[pi];
+                string pid = (p.PackId ?? string.Empty).Trim();
+                if (!string.IsNullOrEmpty(pid)) packIdsPresent.Add(pid);
+                var qs = new List<StudioQuestModel>(p.Quests);
+                qs.Sort((a, b) => string.CompareOrdinal(a.EntryId ?? string.Empty, b.EntryId ?? string.Empty));
+                for (int qi = 0; qi < qs.Count; qi++)
+                {
+                    var q = qs[qi];
+                    string eid = q.EntryId ?? string.Empty;
+                    string qid = string.IsNullOrEmpty(pid) ? eid : pid + "/" + eid;
+                    entries.Add(new FlattenedSuiteQuest { PackId = pid, QualifiedId = qid, Quest = q });
+                    allQualifiedIds.Add(qid);
+                }
+            }
+
+            var npcMap = new Dictionary<string, (string name, bool hasQuestInterface)>(StringComparer.Ordinal);
+            if (catalog != null && catalog.Npcs != null)
+            {
+                for (int i = 0; i < catalog.Npcs.Count; i++)
+                {
+                    var n = catalog.Npcs[i];
+                    npcMap[n.EntryId] = (
+                        string.IsNullOrEmpty(n.Name) ? n.EntryId : n.Name,
+                        n.Interfaces != null && n.Interfaces.Contains("quest"));
+                }
+            }
+
+            var catalogPorts = new List<StudioPortEntry>();
+            if (catalog != null && catalog.Ports != null)
+            {
+                catalogPorts.AddRange(catalog.Ports);
+                catalogPorts.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
+            }
+
+            var portQuestSets = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var portGiverSets = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < catalogPorts.Count; i++)
+            {
+                portQuestSets[catalogPorts[i].Id] = new HashSet<string>(StringComparer.Ordinal);
+                portGiverSets[catalogPorts[i].Id] = new HashSet<string>(StringComparer.Ordinal);
+            }
+
+            void TouchPortToken(string tok, string qualifiedId, string giverId)
+            {
+                string norm = (tok ?? string.Empty).Trim().ToLowerInvariant();
+                if (string.IsNullOrEmpty(norm)) return;
+                for (int i = 0; i < catalogPorts.Count; i++)
+                {
+                    var p = catalogPorts[i];
+                    string pidLow = (p.Id ?? string.Empty).Trim().ToLowerInvariant();
+                    string locLow = (p.Location ?? string.Empty).Trim().ToLowerInvariant();
+                    if (norm == pidLow || (locLow.Length > 0 && norm == locLow))
+                    {
+                        portQuestSets[p.Id].Add(qualifiedId);
+                        if (!string.IsNullOrEmpty(giverId)) portGiverSets[p.Id].Add(giverId);
+                    }
+                }
+            }
+
+            void TouchPortArea(string area, string qualifiedId, string giverId)
+            {
+                string norm = (area ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(norm)) return;
+                for (int i = 0; i < catalogPorts.Count; i++)
+                {
+                    var p = catalogPorts[i];
+                    if ((p.Area ?? string.Empty).Trim() == norm)
+                    {
+                        portQuestSets[p.Id].Add(qualifiedId);
+                        if (!string.IsNullOrEmpty(giverId)) portGiverSets[p.Id].Add(giverId);
+                    }
+                }
+            }
+
+            var giverCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            var giverPacks = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var entryIdPacks = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var titleOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var pillarCounts = new Dictionary<string, int>(StringComparer.Ordinal)
+            {
+                ["onboarding"] = 0,
+                ["trade"] = 0,
+                ["field_industry"] = 0,
+                ["survey"] = 0,
+            };
+
+            for (int ei = 0; ei < entries.Count; ei++)
+            {
+                var e = entries[ei];
+                var q = e.Quest;
+                string giverId = (q.Npc ?? string.Empty).Trim();
+                if (!string.IsNullOrEmpty(giverId))
+                {
+                    giverCounts.TryGetValue(giverId, out int gc);
+                    giverCounts[giverId] = gc + 1;
+                    if (!giverPacks.TryGetValue(giverId, out var gp))
+                    {
+                        gp = new HashSet<string>(StringComparer.Ordinal);
+                        giverPacks[giverId] = gp;
+                    }
+                    gp.Add(e.PackId);
+                }
+
+                string eid = q.EntryId ?? string.Empty;
+                if (!entryIdPacks.TryGetValue(eid, out var ep))
+                {
+                    ep = new HashSet<string>(StringComparer.Ordinal);
+                    entryIdPacks[eid] = ep;
+                }
+                ep.Add(e.PackId);
+
+                string normTitle = (q.Title ?? string.Empty).Trim().ToLowerInvariant();
+                if (!string.IsNullOrEmpty(normTitle))
+                {
+                    if (!titleOwners.TryGetValue(normTitle, out var list))
+                    {
+                        list = new List<string>();
+                        titleOwners[normTitle] = list;
+                    }
+                    list.Add(e.QualifiedId);
+                }
+
+                TouchPortToken(q.Destination, e.QualifiedId, giverId);
+                TouchPortToken(q.TurnInDestination, e.QualifiedId, giverId);
+
+                for (int ci = 0; ci < q.Checkpoints.Count; ci++)
+                {
+                    var cp = q.Checkpoints[ci];
+                    string kind = cp.Objective != null && !string.IsNullOrEmpty(cp.Objective.Kind)
+                        ? cp.Objective.Kind
+                        : "observation";
+                    string pillar = ClassifyQuestObjectivePillar(kind);
+                    pillarCounts[pillar] = pillarCounts[pillar] + 1;
+                    TouchPortArea(cp.RoomPack, e.QualifiedId, giverId);
+                    if (kind == "trade" || kind == "passenger" || kind == "paid_passage")
+                    {
+                        TouchPortToken(cp.Objective?.Origin, e.QualifiedId, giverId);
+                        TouchPortToken(cp.Objective?.Destination, e.QualifiedId, giverId);
+                    }
+                    else if (kind == "market_purchase" || kind == "market_sale")
+                    {
+                        TouchPortToken(cp.Objective?.Market, e.QualifiedId, giverId);
+                    }
+                    else if (kind == "ship_refit")
+                    {
+                        TouchPortToken(cp.Objective?.Destination, e.QualifiedId, giverId);
+                    }
+                }
+            }
+
+            var rep = new StudioCatalogQuestCoverageReport
+            {
+                PackCount = sortedPacks.Count,
+                TotalQuests = entries.Count,
+            };
+
+            if (entries.Count == 0)
+            {
+                rep.Findings.Add(new StudioQuestSuiteCoverageFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_QUEST_SUITE",
+                    TargetId = "suite",
+                    Message = "No quests authored across loaded suite packs.",
+                });
+            }
+
+            var parentMap = new Dictionary<string, string>(StringComparer.Ordinal);
+            int crossPackEdgeCount = 0;
+
+            for (int ei = 0; ei < entries.Count; ei++)
+            {
+                var e = entries[ei];
+                var q = e.Quest;
+                if (!string.Equals(q.PrerequisiteKind, "completed", StringComparison.Ordinal)) continue;
+                string pre = (q.PrerequisiteQuest ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(pre)) continue;
+                int slashIdx = pre.IndexOf('/');
+                string prePack = slashIdx >= 0 ? pre.Substring(0, slashIdx).Trim() : e.PackId;
+                string preEntry = slashIdx >= 0 ? pre.Substring(slashIdx + 1).Trim() : pre;
+                string targetKey = string.IsNullOrEmpty(prePack) ? preEntry : prePack + "/" + preEntry;
+                if (allQualifiedIds.Contains(targetKey))
+                {
+                    parentMap[e.QualifiedId] = targetKey;
+                    if (!string.Equals(prePack, e.PackId, StringComparison.Ordinal))
+                        crossPackEdgeCount++;
+                }
+                else if (string.IsNullOrEmpty(prePack) || packIdsPresent.Contains(prePack))
+                {
+                    rep.Findings.Add(new StudioQuestSuiteCoverageFinding
+                    {
+                        Severity = "error",
+                        Code = "BROKEN_SUITE_PREREQUISITE",
+                        TargetId = e.QualifiedId,
+                        Message = $"Quest '{e.QualifiedId}' requires missing suite prerequisite '{targetKey}'.",
+                    });
+                }
+            }
+            rep.CrossPackEdgeCount = crossPackEdgeCount;
+
+            var sortedQualifiedIds = new List<string>(entries.Count);
+            for (int i = 0; i < entries.Count; i++) sortedQualifiedIds.Add(entries[i].QualifiedId);
+            sortedQualifiedIds.Sort(StringComparer.Ordinal);
+
+            var seenCycleSigs = new HashSet<string>(StringComparer.Ordinal);
+            var cycleNodes = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < sortedQualifiedIds.Count; i++)
+            {
+                string startId = sortedQualifiedIds[i];
+                if (!parentMap.ContainsKey(startId)) continue;
+                var pathIdx = new Dictionary<string, int>(StringComparer.Ordinal);
+                var path = new List<string>();
+                string cur = startId;
+                while (!string.IsNullOrEmpty(cur) && !pathIdx.ContainsKey(cur))
+                {
+                    pathIdx[cur] = path.Count;
+                    path.Add(cur);
+                    cur = parentMap.TryGetValue(cur, out string nxt) ? nxt : null;
+                }
+                if (!string.IsNullOrEmpty(cur) && pathIdx.TryGetValue(cur, out int startIdx))
+                {
+                    var cycle = path.GetRange(startIdx, path.Count - startIdx);
+                    for (int c = 0; c < cycle.Count; c++) cycleNodes.Add(cycle[c]);
+                    var sortedCycle = new List<string>(cycle);
+                    sortedCycle.Sort(StringComparer.Ordinal);
+                    string sig = string.Join(" -> ", sortedCycle);
+                    if (seenCycleSigs.Add(sig))
+                    {
+                        rep.Findings.Add(new StudioQuestSuiteCoverageFinding
+                        {
+                            Severity = "error",
+                            Code = "SUITE_PREREQ_CYCLE",
+                            TargetId = sortedCycle.Count > 0 ? sortedCycle[0] : startId,
+                            Message = $"Prerequisite cycle detected across quest suite: {sig}.",
+                        });
+                    }
+                }
+            }
+
+            var depthMemo = new Dictionary<string, int>(StringComparer.Ordinal);
+            int ComputeDepth(string id, HashSet<string> stack)
+            {
+                if (cycleNodes.Contains(id) || stack.Contains(id)) return 0;
+                if (depthMemo.TryGetValue(id, out int cached)) return cached;
+                if (!parentMap.TryGetValue(id, out string parent))
+                {
+                    depthMemo[id] = 1;
+                    return 1;
+                }
+                if (cycleNodes.Contains(parent))
+                {
+                    depthMemo[id] = 0;
+                    return 0;
+                }
+                stack.Add(id);
+                int pd = ComputeDepth(parent, stack);
+                stack.Remove(id);
+                int d = pd > 0 ? pd + 1 : 0;
+                depthMemo[id] = d;
+                return d;
+            }
+
+            int maxChainDepth = 0;
+            for (int i = 0; i < sortedQualifiedIds.Count; i++)
+            {
+                int d = ComputeDepth(sortedQualifiedIds[i], new HashSet<string>(StringComparer.Ordinal));
+                if (d > maxChainDepth) maxChainDepth = d;
+            }
+            rep.MaxChainDepth = maxChainDepth;
+
+            // Global giver workload
+            foreach (var kv in giverCounts)
+            {
+                bool hasMeta = npcMap.TryGetValue(kv.Key, out var meta);
+                int pCount = giverPacks.TryGetValue(kv.Key, out var gp) ? gp.Count : 0;
+                bool overCap = kv.Value > TacSimContentStudioModel.MaxQuestsPerNpc;
+                rep.GiverRows.Add(new StudioQuestSuiteGiverCoverageRow
+                {
+                    NpcId = kv.Key,
+                    Name = hasMeta ? meta.name : kv.Key,
+                    QuestCount = kv.Value,
+                    PackCount = pCount,
+                    OverCap = overCap,
+                    HasQuestInterface = !hasMeta || meta.hasQuestInterface,
+                });
+            }
+            rep.GiverRows.Sort((a, b) =>
+            {
+                int cmp = b.QuestCount.CompareTo(a.QuestCount);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.NpcId, b.NpcId);
+            });
+
+            int overCapGiverCount = 0;
+            for (int i = 0; i < rep.GiverRows.Count; i++)
+            {
+                var g = rep.GiverRows[i];
+                if (g.OverCap)
+                {
+                    overCapGiverCount++;
+                    rep.Findings.Add(new StudioQuestSuiteCoverageFinding
+                    {
+                        Severity = "error",
+                        Code = "GLOBAL_GIVER_OVER_CAP",
+                        TargetId = g.NpcId,
+                        Message = $"Quest giver '{g.NpcId}' has {g.QuestCount} quest(s) across {g.PackCount} pack(s), exceeding cap {TacSimContentStudioModel.MaxQuestsPerNpc}.",
+                    });
+                }
+                if (npcMap.Count > 0 && !npcMap.ContainsKey(g.NpcId))
+                {
+                    rep.Findings.Add(new StudioQuestSuiteCoverageFinding
+                    {
+                        Severity = "error",
+                        Code = "UNKNOWN_QUEST_GIVER",
+                        TargetId = g.NpcId,
+                        Message = $"Quest giver '{g.NpcId}' is not defined in the catalog cast.",
+                    });
+                }
+            }
+            rep.OverCapGiverCount = overCapGiverCount;
+
+            // Duplicate cross-pack entry IDs
+            var sortedEntryIds = new List<string>(entryIdPacks.Keys);
+            sortedEntryIds.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < sortedEntryIds.Count; i++)
+            {
+                string eid = sortedEntryIds[i];
+                var pSet = entryIdPacks[eid];
+                if (pSet.Count > 1)
+                {
+                    var pNames = new List<string>(pSet);
+                    pNames.Sort(StringComparer.Ordinal);
+                    rep.Findings.Add(new StudioQuestSuiteCoverageFinding
+                    {
+                        Severity = "warning",
+                        Code = "DUPLICATE_CROSS_PACK_QUEST_ID",
+                        TargetId = eid,
+                        Message = $"Quest entry '{eid}' is duplicated across {pSet.Count} pack(s) ({string.Join(", ", pNames)}).",
+                    });
+                }
+            }
+
+            // Duplicate quest titles
+            var sortedTitles = new List<string>(titleOwners.Keys);
+            sortedTitles.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < sortedTitles.Count; i++)
+            {
+                string t = sortedTitles[i];
+                var owners = titleOwners[t];
+                if (owners.Count > 1)
+                {
+                    var sortedOwners = new List<string>(owners);
+                    sortedOwners.Sort(StringComparer.Ordinal);
+                    rep.Findings.Add(new StudioQuestSuiteCoverageFinding
+                    {
+                        Severity = "warning",
+                        Code = "DUPLICATE_QUEST_TITLE",
+                        TargetId = sortedOwners.Count > 0 ? sortedOwners[0] : t,
+                        Message = $"Duplicate quest title shared by {sortedOwners.Count} quest(s): {string.Join(", ", sortedOwners)}.",
+                    });
+                }
+            }
+
+            // Port coverage rows (weakest-first)
+            for (int i = 0; i < catalogPorts.Count; i++)
+            {
+                var p = catalogPorts[i];
+                int qCnt = portQuestSets[p.Id].Count;
+                int gCnt = portGiverSets[p.Id].Count;
+                rep.PortRows.Add(new StudioQuestSuitePortCoverageRow
+                {
+                    PortId = p.Id,
+                    Venue = string.IsNullOrEmpty(p.Venue) ? p.Id : p.Venue,
+                    QuestCount = qCnt,
+                    GiverCount = gCnt,
+                    Covered = qCnt > 0,
+                });
+            }
+            rep.PortRows.Sort((a, b) =>
+            {
+                int cmp = a.QuestCount.CompareTo(b.QuestCount);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.PortId, b.PortId);
+            });
+
+            int coveredPortCount = 0;
+            for (int i = 0; i < rep.PortRows.Count; i++)
+            {
+                var pr = rep.PortRows[i];
+                if (pr.Covered)
+                {
+                    coveredPortCount++;
+                }
+                else
+                {
+                    rep.Findings.Add(new StudioQuestSuiteCoverageFinding
+                    {
+                        Severity = "warning",
+                        Code = "UNCOVERED_PORT_DESTINATION",
+                        TargetId = pr.PortId,
+                        Message = $"Port '{pr.PortId}' ({pr.Venue}) has zero quests referencing it.",
+                    });
+                }
+            }
+
+            // 4-Pillar gameplay activity coverage
+            int coveredPillarCount = 0;
+            for (int i = 0; i < QuestActivityPillarOrder.Length; i++)
+            {
+                string pillar = QuestActivityPillarOrder[i];
+                if (pillarCounts[pillar] > 0)
+                {
+                    coveredPillarCount++;
+                }
+                else
+                {
+                    rep.MissingPillars.Add(pillar);
+                    if (entries.Count > 0)
+                    {
+                        rep.Findings.Add(new StudioQuestSuiteCoverageFinding
+                        {
+                            Severity = "warning",
+                            Code = "MISSING_ACTIVITY_PILLAR",
+                            TargetId = pillar,
+                            Message = $"Activity pillar '{pillar}' has zero quest objectives across the suite.",
+                        });
+                    }
+                }
+            }
+            rep.CoveredPillarCount = coveredPillarCount;
+
+            int errCount = 0;
+            int warnCount = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].Severity == "error") errCount++;
+                else warnCount++;
+            }
+            rep.ErrorCount = errCount;
+            rep.WarningCount = warnCount;
+            rep.Score = entries.Count == 0 ? 0 : Math.Max(0, Math.Min(100, 100 - errCount * 18 - warnCount * 6));
+            rep.Grade = rep.Score >= 90 ? "A" : rep.Score >= 80 ? "B" : rep.Score >= 70 ? "C" : rep.Score >= 60 ? "D" : "F";
+            rep.TotalPortCount = rep.PortRows.Count;
+            rep.CoveredPortCount = coveredPortCount;
+            rep.PortCoveragePct = RoundPctAwayQuest(coveredPortCount, rep.TotalPortCount);
+            rep.Summary = $"Quest Suite Grade {rep.Grade} ({rep.Score}%) · {sortedPacks.Count} pack(s) · {entries.Count} quest(s) · {coveredPortCount}/{rep.TotalPortCount} ports ({rep.PortCoveragePct}%) · {coveredPillarCount}/4 pillars · depth {maxChainDepth} · {errCount}e/{warnCount}w";
+
+            var md = new StringBuilder();
+            md.Append("## Catalog Quest Suite & Port Coverage Report\n");
+            md.Append('\n');
+            md.Append($"- **Score:** Grade {rep.Grade} ({rep.Score}%) — {errCount} error(s), {warnCount} warning(s)\n");
+            md.Append($"- **Suite:** {sortedPacks.Count} pack(s) · {entries.Count} quest(s) · {crossPackEdgeCount} cross-pack edge(s) · max chain depth {maxChainDepth}\n");
+            md.Append($"- **Port Coverage:** {coveredPortCount}/{rep.TotalPortCount} ({rep.PortCoveragePct}%)\n");
+            string pillarSuffix = rep.MissingPillars.Count > 0
+                ? $" (missing: {string.Join(", ", rep.MissingPillars)})"
+                : " (all covered)";
+            md.Append($"- **Activity Pillars:** {coveredPillarCount}/4 covered{pillarSuffix}");
+
+            if (rep.PortRows.Count > 0)
+            {
+                md.Append("\n\n### Port Quest Coverage\n\n| Port | Venue | Quests | Givers | Status |\n| :--- | :--- | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.PortRows.Count; i++)
+                {
+                    var pr = rep.PortRows[i];
+                    md.Append($"\n| `{pr.PortId}` | {pr.Venue.Replace("|", "/")} | {pr.QuestCount} | {pr.GiverCount} | {(pr.Covered ? "Covered" : "Uncovered")} |");
+                }
+            }
+
+            if (rep.GiverRows.Count > 0)
+            {
+                md.Append("\n\n### Global Quest Giver Workload\n\n| Giver | Name | Quests | Packs | Status |\n| :--- | :--- | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.GiverRows.Count; i++)
+                {
+                    var gr = rep.GiverRows[i];
+                    md.Append($"\n| `{gr.NpcId}` | {gr.Name.Replace("|", "/")} | {gr.QuestCount}/{TacSimContentStudioModel.MaxQuestsPerNpc} | {gr.PackCount} | {(gr.OverCap ? "Over Cap" : "OK")} |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                md.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    md.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownReport = md.ToString();
+            return rep;
+        }
     }
 }
