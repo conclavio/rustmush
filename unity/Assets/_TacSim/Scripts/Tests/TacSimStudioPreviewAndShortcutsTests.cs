@@ -185,6 +185,52 @@ namespace TacSim.Tests
                 Assert.AreEqual(ContentStudioTab.Npcs, modal.ActiveTab);
                 Assert.AreEqual("npc.oduya", modal.SelectedEntryId);
 
+                modal.Catalog.Ports.Add(new StudioPortEntry
+                {
+                    Id = "ceres_port",
+                    Venue = "ceres_freeport",
+                    Location = "ceres_freeport",
+                    Area = "neighborhood.ceres_freeport",
+                });
+                modal.Catalog.Packs.Add(new StudioPackSummary
+                {
+                    Id = "tacsim.lane.ceres_phobos",
+                    RepoPath = "lane/ceres_phobos.json",
+                    Family = "corridor",
+                });
+                modal.Catalog.Units.Add(new StudioUnitCatalogEntry
+                {
+                    PackId = "tacsim.pack.dray",
+                    RepoPath = "units/dray.json",
+                    UnitId = "tacsim.unit.dray",
+                    Label = "Dray bulk hauler",
+                    UnitClass = "hauler",
+                });
+                var drayLook = new StudioLookCatalogEntry
+                {
+                    Id = "dray",
+                    RepoPath = "crates/mush-pixel/looks/dray.json",
+                    Label = "Dray Look",
+                    Short = "DRY",
+                    HasSprites = true,
+                };
+                drayLook.Units.Add("tacsim.unit.dray");
+                modal.Catalog.Looks.Add(drayLook);
+
+                var ctx = modal.InspectLiveWorldContext("Dray");
+                Assert.IsNotNull(ctx.PortTarget);
+                Assert.AreEqual("ceres_port", ctx.PortTarget.EntryId);
+                Assert.IsNotNull(ctx.LookTarget);
+                Assert.AreEqual("dray", ctx.LookTarget.EntryId);
+
+                Assert.IsTrue(modal.OpenToCurrentPort());
+                Assert.AreEqual(ContentStudioTab.Corridor, modal.ActiveTab);
+                Assert.AreEqual("ceres_port", modal.SelectedEntryId);
+
+                Assert.IsTrue(modal.OpenToBoundUnitLook("Dray"));
+                Assert.AreEqual(ContentStudioTab.Looks, modal.ActiveTab);
+                Assert.AreEqual("dray", modal.SelectedEntryId);
+
                 modal.Set3DPreviewEnabled(true);
                 Assert.IsTrue(modal.Preview3D.IsEnabled);
                 modal.Set3DPreviewEnabled(false);

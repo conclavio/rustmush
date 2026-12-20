@@ -9524,6 +9524,78 @@ namespace TacSim.Tests
                     Assert.AreEqual(qwExp.Bool("needsHealing", true), qwCamp.NeedsHealing);
                 }
             }
+
+            // In-World Live Context Inspector & Cross-Entity Jump Matrix (engine #121)
+            {
+                var iwSec = fx["inworldLiveContextInspector"];
+                var iwCat = ContentStudioCatalog.Parse(iwSec["catalog"]);
+                string[] iwKeys = { "staffedCase", "vacantCase" };
+                for (int iwIdx = 0; iwIdx < iwKeys.Length; iwIdx++)
+                {
+                    var iwCase = iwSec[iwKeys[iwIdx]];
+                    var iwRoom = TacSim.Net.MushProtocol.ParseRoomView(iwCase["room"]);
+                    var iwStaged = new List<string>();
+                    var iwStArr = iwCase["stagedPackIds"].AsArray();
+                    for (int iwSi = 0; iwSi < iwStArr.Count; iwSi++)
+                        iwStaged.Add(iwStArr[iwSi].AsString(""));
+                    var iwActual = TacSimInWorldShortcutResolver.ResolveInworldEditContext(
+                        iwRoom,
+                        iwCat,
+                        iwCase.Str("activeUnitQuery", ""),
+                        iwStaged);
+                    var iwExp = iwCase["expected"];
+
+                    Assert.AreEqual(iwExp.Str("stationSlug", ""), iwActual.StationSlug);
+                    Assert.AreEqual(iwExp.Int("stagedTouchCount", -1), iwActual.StagedTouchCount);
+                    Assert.AreEqual(iwExp.Int("totalJumpCount", -1), iwActual.TotalJumpCount);
+                    Assert.AreEqual(iwExp.Str("summary", ""), iwActual.Summary);
+
+                    void AssertJump(JsonNode expJ, StudioInworldJumpItem actJ)
+                    {
+                        if (expJ == null || expJ.IsNull)
+                        {
+                            Assert.IsNull(actJ);
+                            return;
+                        }
+                        Assert.IsNotNull(actJ);
+                        Assert.AreEqual(expJ.Str("entityKind", ""), actJ.EntityKind);
+                        Assert.AreEqual(expJ.Str("packId", ""), actJ.PackId);
+                        Assert.AreEqual(expJ.Str("entryId", ""), actJ.EntryId);
+                        Assert.AreEqual(expJ.Str("label", ""), actJ.Label);
+                        Assert.AreEqual(expJ.Str("subtitle", ""), actJ.Subtitle);
+                        Assert.AreEqual(expJ.Bool("stagedDirty", false), actJ.StagedDirty);
+                    }
+
+                    AssertJump(iwExp["roomTarget"], iwActual.RoomTarget);
+                    AssertJump(iwExp["portTarget"], iwActual.PortTarget);
+                    AssertJump(iwExp["unitTarget"], iwActual.UnitTarget);
+                    AssertJump(iwExp["lookTarget"], iwActual.LookTarget);
+
+                    var iwExpNpcs = iwExp["npcTargets"].AsArray();
+                    Assert.AreEqual(iwExpNpcs.Count, iwActual.NpcTargets.Count);
+                    for (int ni = 0; ni < iwExpNpcs.Count; ni++) AssertJump(iwExpNpcs[ni], iwActual.NpcTargets[ni]);
+
+                    var iwExpQuests = iwExp["questPackTargets"].AsArray();
+                    Assert.AreEqual(iwExpQuests.Count, iwActual.QuestPackTargets.Count);
+                    for (int qi = 0; qi < iwExpQuests.Count; qi++) AssertJump(iwExpQuests[qi], iwActual.QuestPackTargets[qi]);
+
+                    var iwExpActs = iwExp["quickCreateActions"].AsArray();
+                    Assert.AreEqual(iwExpActs.Count, iwActual.QuickCreateActions.Count);
+                    for (int ai = 0; ai < iwExpActs.Count; ai++)
+                    {
+                        var ea = iwExpActs[ai];
+                        var aa = iwActual.QuickCreateActions[ai];
+                        Assert.AreEqual(ea.Str("domain", ""), aa.Domain);
+                        Assert.AreEqual(ea.Str("label", ""), aa.Label);
+                        Assert.AreEqual(ea.Str("reason", ""), aa.Reason);
+                        Assert.AreEqual(ea.Str("stationPackId", ""), aa.StationPackId);
+                        Assert.AreEqual(ea.Str("stationSlug", ""), aa.StationSlug);
+                        Assert.AreEqual(ea.Str("roomId", ""), aa.RoomId);
+                        Assert.AreEqual(ea.Str("portId", ""), aa.PortId);
+                        Assert.AreEqual(ea.Str("unitId", ""), aa.UnitId);
+                    }
+                }
+            }
         }
     }
 }

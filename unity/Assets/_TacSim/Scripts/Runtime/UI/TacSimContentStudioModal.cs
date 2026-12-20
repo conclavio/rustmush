@@ -180,6 +180,7 @@ namespace TacSim.UI
         public TacSimCorridorView CorridorView => _corridorView;
         public TacSimStudio3DPreviewBridge Preview3D => _preview3D;
         public MushRoomView LastLiveRoom { get; private set; }
+        public StudioInworldEditContext LastInworldContext { get; private set; }
         public bool ShowQuestNpcGraph { get; private set; } = true;
         public bool ShowCorridorVisuals { get; private set; } = true;
 
@@ -492,6 +493,62 @@ namespace TacSim.UI
             if (!string.Equals(SelectedDocumentId, target.PackId, StringComparison.Ordinal))
                 RequestRead(target.PackId);
             StatusMessage = $"Jumped to unit design {target.Label} ({target.Subtitle}).";
+            RefreshAllViews();
+            return true;
+        }
+
+        public StudioInworldEditContext InspectLiveWorldContext(string activeUnitQuery = null)
+        {
+            var stagedIds = new List<string>();
+            var files = Workspace.GetAllFiles();
+            for (int i = 0; i < files.Count; i++)
+                stagedIds.Add(files[i].Id);
+            LastInworldContext = TacSimInWorldShortcutResolver.ResolveInworldEditContext(
+                LastLiveRoom,
+                Catalog,
+                activeUnitQuery,
+                stagedIds);
+            return LastInworldContext;
+        }
+
+        public bool OpenToCurrentPort()
+        {
+            SetStudioOpen(true);
+            var ctx = InspectLiveWorldContext();
+            if (ctx.PortTarget == null)
+            {
+                SelectTab(ContentStudioTab.Corridor);
+                StatusMessage = "Opened Corridor tab (no docked port matched current station).";
+                RefreshBanner();
+                return false;
+            }
+            ActiveTab = ContentStudioTab.Corridor;
+            _pendingEntryFocusId = ctx.PortTarget.EntryId;
+            SelectedEntryId = ctx.PortTarget.EntryId;
+            if (!string.Equals(SelectedDocumentId, ctx.PortTarget.PackId, StringComparison.Ordinal))
+                RequestRead(ctx.PortTarget.PackId);
+            StatusMessage = $"Jumped to docked port {ctx.PortTarget.Label} ({ctx.PortTarget.Subtitle}).";
+            RefreshAllViews();
+            return true;
+        }
+
+        public bool OpenToBoundUnitLook(string unitQuery)
+        {
+            SetStudioOpen(true);
+            var ctx = InspectLiveWorldContext(unitQuery);
+            if (ctx.LookTarget == null)
+            {
+                SelectTab(ContentStudioTab.Looks);
+                StatusMessage = "Opened Looks tab (no bound pixel look found for unit).";
+                RefreshBanner();
+                return false;
+            }
+            ActiveTab = ContentStudioTab.Looks;
+            _pendingEntryFocusId = ctx.LookTarget.EntryId;
+            SelectedEntryId = ctx.LookTarget.EntryId;
+            if (!string.Equals(SelectedDocumentId, ctx.LookTarget.PackId, StringComparison.Ordinal))
+                RequestRead(ctx.LookTarget.PackId);
+            StatusMessage = $"Jumped to bound unit look {ctx.LookTarget.Label} ({ctx.LookTarget.Subtitle}).";
             RefreshAllViews();
             return true;
         }

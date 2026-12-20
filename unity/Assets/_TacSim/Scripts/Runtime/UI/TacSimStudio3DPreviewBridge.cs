@@ -24,6 +24,44 @@ namespace TacSim.UI
         public string Subtitle = string.Empty;
     }
 
+    public sealed class StudioInworldJumpItem
+    {
+        public string EntityKind = string.Empty;
+        public ContentStudioTab Tab;
+        public string PackId = string.Empty;
+        public string EntryId = string.Empty;
+        public string Label = string.Empty;
+        public string Subtitle = string.Empty;
+        public bool StagedDirty;
+    }
+
+    public sealed class StudioInworldQuickCreateAction
+    {
+        public string Domain = string.Empty;
+        public string Label = string.Empty;
+        public string Reason = string.Empty;
+        public string StationPackId = string.Empty;
+        public string StationSlug = string.Empty;
+        public string RoomId = string.Empty;
+        public string PortId = string.Empty;
+        public string UnitId = string.Empty;
+    }
+
+    public sealed class StudioInworldEditContext
+    {
+        public string StationSlug = string.Empty;
+        public StudioInworldJumpItem RoomTarget;
+        public StudioInworldJumpItem PortTarget;
+        public readonly List<StudioInworldJumpItem> NpcTargets = new List<StudioInworldJumpItem>();
+        public readonly List<StudioInworldJumpItem> QuestPackTargets = new List<StudioInworldJumpItem>();
+        public StudioInworldJumpItem UnitTarget;
+        public StudioInworldJumpItem LookTarget;
+        public readonly List<StudioInworldQuickCreateAction> QuickCreateActions = new List<StudioInworldQuickCreateAction>();
+        public int StagedTouchCount;
+        public int TotalJumpCount;
+        public string Summary = string.Empty;
+    }
+
     public static class TacSimInWorldShortcutResolver
     {
         public static StudioJumpTarget ResolveRoomShortcut(MushRoomView room, ContentStudioCatalog catalog)
@@ -198,6 +236,319 @@ namespace TacSim.UI
                 Label = fuzzy.Label,
                 Subtitle = fuzzy.UnitClass + " | " + fuzzy.RepoPath,
             };
+        }
+
+        public static StudioInworldEditContext ResolveInworldEditContext(
+            MushRoomView room,
+            ContentStudioCatalog catalog,
+            string activeUnitQuery = null,
+            IEnumerable<string> stagedPackIds = null,
+            int maxNpcs = 6)
+        {
+            var ctx = new StudioInworldEditContext();
+            var stagedSet = new HashSet<string>(StringComparer.Ordinal);
+            if (stagedPackIds != null)
+            {
+                foreach (var sid in stagedPackIds)
+                {
+                    string trimmed = (sid ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(trimmed)) stagedSet.Add(trimmed);
+                }
+            }
+            bool IsStaged(string packId) => !string.IsNullOrEmpty(packId) && stagedSet.Contains(packId);
+            int cap = maxNpcs < 0 ? 0 : maxNpcs;
+
+            // 1. Current room target
+            var rawRoom = ResolveRoomShortcut(room, catalog);
+            string stationSlug = string.Empty;
+            if (rawRoom != null)
+            {
+                stationSlug = rawRoom.PackId.StartsWith("neighborhood.", StringComparison.Ordinal)
+                    ? rawRoom.PackId.Substring("neighborhood.".Length)
+                    : rawRoom.PackId;
+                ctx.StationSlug = stationSlug;
+                ctx.RoomTarget = new StudioInworldJumpItem
+                {
+                    EntityKind = "room",
+                    Tab = ContentStudioTab.Stations,
+                    PackId = rawRoom.PackId,
+                    EntryId = rawRoom.EntryId,
+                    Label = rawRoom.Label,
+                    Subtitle = rawRoom.Subtitle,
+                    StagedDirty = IsStaged(rawRoom.PackId),
+                };
+            }
+
+            // 2. Docked port / corridor target
+            if (ctx.RoomTarget != null && catalog != null && catalog.Ports.Count > 0)
+            {
+                StudioPortEntry matchedPort = null;
+                for (int i = 0; i < catalog.Ports.Count; i++)
+                {
+                    var p = catalog.Ports[i];
+                    if (string.Equals(p.Area, ctx.RoomTarget.PackId, StringComparison.Ordinal) ||
+                        string.Equals((p.Venue ?? string.Empty).Trim(), stationSlug, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals((p.Location ?? string.Empty).Trim(), stationSlug, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchedPort = p;
+                        break;
+                    }
+                }
+                if (matchedPort != null)
+                {
+                    var corrPacks = new List<StudioPackSummary>();
+                    for (int i = 0; i < catalog.Packs.Count; i++)
+                    {
+                        var pk = catalog.Packs[i];
+                        if (pk.Retired) continue;
+                        if (pk.Family == "corridor" ||
+                            pk.RepoPath.StartsWith("lane/", StringComparison.Ordinal) ||
+                            pk.Id.StartsWith("tacsim.lane.", StringComparison.Ordinal))
+                        {
+                            corrPacks.Add(pk);
+                        }
+                    }
+                    corrPacks.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+                    string corrPackId = corrPacks.Count > 0 ? corrPacks[0].Id : "tacsim.lane.ceres_phobos";
+                    ctx.PortTarget = new StudioInworldJumpItem
+                    {
+                        EntityKind = "port",
+                        Tab = ContentStudioTab.Corridor,
+                        PackId = corrPackId,
+                        EntryId = matchedPort.Id,
+                        Label = !string.IsNullOrEmpty(matchedPort.Venue) ? matchedPort.Venue : matchedPort.Id,
+                        Subtitle = $"{matchedPort.Id} \u00b7 {matchedPort.Orgs.Count} orgs, {matchedPort.Vendors.Count} vendors",
+                        StagedDirty = IsStaged(corrPackId),
+                    };
+                }
+            }
+
+            // 3. Nearby NPCs
+            var rawNpcs = ResolveNearbyNpcShortcuts(room, catalog, cap);
+            var npcByEntry = new Dictionary<string, StudioNpcCatalogEntry>(StringComparer.Ordinal);
+            if (catalog != null)
+            {
+                for (int i = 0; i < catalog.Npcs.Count; i++)
+                {
+                    var n = catalog.Npcs[i];
+                    if (!string.IsNullOrEmpty(n.EntryId) && !npcByEntry.ContainsKey(n.EntryId))
+                        npcByEntry[n.EntryId] = n;
+                }
+            }
+            bool nearbyHasQuestGiver = false;
+            for (int i = 0; i < rawNpcs.Count; i++)
+            {
+                var t = rawNpcs[i];
+                npcByEntry.TryGetValue(t.EntryId, out var catNpc);
+                if (catNpc != null && (catNpc.QuestCount > 0 || catNpc.Interfaces.Contains("quest")))
+                    nearbyHasQuestGiver = true;
+                ctx.NpcTargets.Add(new StudioInworldJumpItem
+                {
+                    EntityKind = "npc",
+                    Tab = ContentStudioTab.Npcs,
+                    PackId = t.PackId,
+                    EntryId = t.EntryId,
+                    Label = t.Label,
+                    Subtitle = catNpc != null ? $"{catNpc.Role} \u00b7 {catNpc.EntryId}" : t.Subtitle,
+                    StagedDirty = IsStaged(t.PackId),
+                });
+            }
+
+            // 4. Related quest packs
+            if (catalog != null && catalog.Packs.Count > 0 && (nearbyHasQuestGiver || !string.IsNullOrEmpty(stationSlug)))
+            {
+                var qPacks = new List<StudioPackSummary>();
+                for (int i = 0; i < catalog.Packs.Count; i++)
+                {
+                    var pk = catalog.Packs[i];
+                    if (!pk.Retired && (pk.Family == "quests" || pk.RepoPath.StartsWith("quests/", StringComparison.Ordinal)))
+                        qPacks.Add(pk);
+                }
+                qPacks.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+                for (int i = 0; i < qPacks.Count && ctx.QuestPackTargets.Count < 3; i++)
+                {
+                    var qp = qPacks[i];
+                    bool slugMatch = !string.IsNullOrEmpty(stationSlug) &&
+                        (qp.Id.IndexOf(stationSlug, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         qp.RepoPath.IndexOf(stationSlug, StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (!nearbyHasQuestGiver && !slugMatch) continue;
+                    string lbl = qp.Id.StartsWith("tacsim.quests.", StringComparison.Ordinal)
+                        ? qp.Id.Substring("tacsim.quests.".Length)
+                        : qp.Id;
+                    ctx.QuestPackTargets.Add(new StudioInworldJumpItem
+                    {
+                        EntityKind = "quest_pack",
+                        Tab = ContentStudioTab.Quests,
+                        PackId = qp.Id,
+                        EntryId = qp.Id,
+                        Label = lbl,
+                        Subtitle = $"{qp.RepoPath} \u00b7 {qp.EntryCount} entries",
+                        StagedDirty = IsStaged(qp.Id),
+                    });
+                }
+            }
+
+            // 5. Active unit target
+            if (catalog != null && catalog.Units.Count > 0)
+            {
+                string explicitQuery = (activeUnitQuery ?? string.Empty).Trim();
+                StudioUnitCatalogEntry matchedUnit = null;
+                if (!string.IsNullOrEmpty(explicitQuery))
+                {
+                    var resolved = ResolveUnitShortcut(explicitQuery, catalog);
+                    if (resolved != null)
+                    {
+                        for (int i = 0; i < catalog.Units.Count; i++)
+                        {
+                            if (string.Equals(catalog.Units[i].UnitId, resolved.EntryId, StringComparison.Ordinal))
+                            {
+                                matchedUnit = catalog.Units[i];
+                                break;
+                            }
+                        }
+                    }
+                }
+                else if (room != null && room.Contents != null && room.Contents.Count > 0)
+                {
+                    for (int c = 0; c < room.Contents.Count && matchedUnit == null; c++)
+                    {
+                        string nm = (room.Contents[c].Name ?? string.Empty).Trim();
+                        if (string.IsNullOrEmpty(nm)) continue;
+                        for (int u = 0; u < catalog.Units.Count; u++)
+                        {
+                            var cu = catalog.Units[u];
+                            if (string.Equals(cu.UnitId, nm, StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(cu.Label, nm, StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(cu.PackId, nm, StringComparison.OrdinalIgnoreCase))
+                            {
+                                matchedUnit = cu;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (matchedUnit != null)
+                {
+                    ctx.UnitTarget = new StudioInworldJumpItem
+                    {
+                        EntityKind = "unit",
+                        Tab = ContentStudioTab.Units,
+                        PackId = matchedUnit.PackId,
+                        EntryId = matchedUnit.UnitId,
+                        Label = matchedUnit.Label,
+                        Subtitle = $"{matchedUnit.UnitClass} \u00b7 {matchedUnit.RepoPath}",
+                        StagedDirty = IsStaged(matchedUnit.PackId),
+                    };
+                }
+            }
+
+            // 6. Bound unit look target
+            if (ctx.UnitTarget != null && catalog != null && catalog.Looks.Count > 0)
+            {
+                var sortedLooks = new List<StudioLookCatalogEntry>(catalog.Looks);
+                sortedLooks.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+                StudioLookCatalogEntry matchedLook = null;
+                for (int i = 0; i < sortedLooks.Count && matchedLook == null; i++)
+                {
+                    var lk = sortedLooks[i];
+                    for (int u = 0; u < lk.Units.Count; u++)
+                    {
+                        if (string.Equals((lk.Units[u] ?? string.Empty).Trim(), ctx.UnitTarget.EntryId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            matchedLook = lk;
+                            break;
+                        }
+                    }
+                }
+                if (matchedLook != null)
+                {
+                    string lookPackId = !string.IsNullOrEmpty(matchedLook.RepoPath) ? matchedLook.RepoPath : matchedLook.Id;
+                    string shortCode = !string.IsNullOrEmpty(matchedLook.Short) ? matchedLook.Short : "LOOK";
+                    ctx.LookTarget = new StudioInworldJumpItem
+                    {
+                        EntityKind = "look",
+                        Tab = ContentStudioTab.Looks,
+                        PackId = lookPackId,
+                        EntryId = matchedLook.Id,
+                        Label = !string.IsNullOrEmpty(matchedLook.Label) ? matchedLook.Label : matchedLook.Id,
+                        Subtitle = $"{shortCode} \u00b7 {(matchedLook.HasSprites ? "sprites" : "doll only")}",
+                        StagedDirty = IsStaged(lookPackId) || IsStaged(matchedLook.Id),
+                    };
+                }
+            }
+
+            // 7. Quick-create suggestions
+            if (ctx.RoomTarget != null && ctx.PortTarget != null && ctx.NpcTargets.Count == 0)
+            {
+                ctx.QuickCreateActions.Add(new StudioInworldQuickCreateAction
+                {
+                    Domain = "storefront",
+                    Label = "Add Storefront in " + ctx.RoomTarget.Label,
+                    Reason = "Room has a linked port but no stationed vendor NPCs yet.",
+                    StationPackId = ctx.RoomTarget.PackId,
+                    StationSlug = stationSlug,
+                    RoomId = ctx.RoomTarget.EntryId,
+                    PortId = ctx.PortTarget.EntryId,
+                    UnitId = string.Empty,
+                });
+            }
+            if (ctx.RoomTarget != null && !nearbyHasQuestGiver)
+            {
+                ctx.QuickCreateActions.Add(new StudioInworldQuickCreateAction
+                {
+                    Domain = "quest",
+                    Label = "Author Quest Pack at " + ctx.RoomTarget.Label,
+                    Reason = "No quest giver is stationed in this room yet.",
+                    StationPackId = ctx.RoomTarget.PackId,
+                    StationSlug = stationSlug,
+                    RoomId = ctx.RoomTarget.EntryId,
+                    PortId = ctx.PortTarget != null ? ctx.PortTarget.EntryId : string.Empty,
+                    UnitId = string.Empty,
+                });
+            }
+            if (ctx.UnitTarget != null && ctx.LookTarget == null)
+            {
+                ctx.QuickCreateActions.Add(new StudioInworldQuickCreateAction
+                {
+                    Domain = "look",
+                    Label = "Create Unit Look for " + ctx.UnitTarget.Label,
+                    Reason = "Active unit has no bound pixel look or sprite sheet yet.",
+                    StationPackId = ctx.RoomTarget != null ? ctx.RoomTarget.PackId : string.Empty,
+                    StationSlug = stationSlug,
+                    RoomId = ctx.RoomTarget != null ? ctx.RoomTarget.EntryId : string.Empty,
+                    PortId = ctx.PortTarget != null ? ctx.PortTarget.EntryId : string.Empty,
+                    UnitId = ctx.UnitTarget.EntryId,
+                });
+            }
+
+            // 8. Counts & summary
+            var allJumps = new List<StudioInworldJumpItem>();
+            if (ctx.RoomTarget != null) allJumps.Add(ctx.RoomTarget);
+            if (ctx.PortTarget != null) allJumps.Add(ctx.PortTarget);
+            allJumps.AddRange(ctx.NpcTargets);
+            allJumps.AddRange(ctx.QuestPackTargets);
+            if (ctx.UnitTarget != null) allJumps.Add(ctx.UnitTarget);
+            if (ctx.LookTarget != null) allJumps.Add(ctx.LookTarget);
+
+            ctx.TotalJumpCount = allJumps.Count;
+            int dirtyCount = 0;
+            for (int i = 0; i < allJumps.Count; i++)
+                if (allJumps[i].StagedDirty) dirtyCount++;
+            ctx.StagedTouchCount = dirtyCount;
+
+            var parts = new List<string>();
+            if (ctx.RoomTarget != null) parts.Add("room");
+            if (ctx.PortTarget != null) parts.Add("port");
+            if (ctx.NpcTargets.Count > 0) parts.Add($"{ctx.NpcTargets.Count} {(ctx.NpcTargets.Count == 1 ? "NPC" : "NPCs")}");
+            if (ctx.QuestPackTargets.Count > 0) parts.Add($"{ctx.QuestPackTargets.Count} {(ctx.QuestPackTargets.Count == 1 ? "quest" : "quests")}");
+            if (ctx.UnitTarget != null) parts.Add("unit");
+            if (ctx.LookTarget != null) parts.Add("look");
+
+            ctx.Summary = ctx.TotalJumpCount == 0
+                ? "Live context: no matching catalog entities"
+                : $"Live context: {ctx.TotalJumpCount} {(ctx.TotalJumpCount == 1 ? "jump" : "jumps")} ({string.Join(" + ", parts)}) \u00b7 {ctx.StagedTouchCount} staged \u00b7 {ctx.QuickCreateActions.Count} quick-create";
+
+            return ctx;
         }
     }
 

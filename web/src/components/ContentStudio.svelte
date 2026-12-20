@@ -17,7 +17,7 @@
   import StationLayoutStudio from "./StationLayoutStudio.svelte";
   import WorkspacePrDrawer from "./WorkspacePrDrawer.svelte";
   import IntegrityAuditPanel from "./IntegrityAuditPanel.svelte";
-  import StudioWizardModal from "./StudioWizardModal.svelte";
+  import StudioWizardModal, { type WizardDomain } from "./StudioWizardModal.svelte";
   import GlobalSearchModal from "./GlobalSearchModal.svelte";
   import { sanitizeSlug, type WizardResult } from "$lib/content/studio-wizards";
   import {
@@ -50,8 +50,8 @@
     type StudioSubTab,
   } from "$lib/content/store";
   import {
-    resolveNearbyNpcShortcuts,
-    resolveRoomShortcut,
+    resolveInworldEditContext,
+    type InworldEditContext,
     type StudioJumpTarget,
   } from "$lib/content/inworld-shortcuts";
 
@@ -84,6 +84,7 @@
   let relocateNpcs = $state<string[]>([]);
   let showRawJson = $state<boolean>(false);
   let showWizard = $state<boolean>(false);
+  let wizardOverrideDomain = $state<WizardDomain | null>(null);
   let showGlobalSearch = $state<boolean>(false);
   let showCloneBar = $state<boolean>(false);
   let cloneSlug = $state<string>("");
@@ -314,12 +315,14 @@
   const pickerDocuments = $derived<StudioPickerDocument[]>(
     buildTabDocumentPickerList(catalog.packs, stagedFiles, subTab),
   );
-  const liveRoomShortcut = $derived<StudioJumpTarget | null>(
-    resolveRoomShortcut(app.roomView, catalog),
+  const liveContext = $derived<InworldEditContext>(
+    resolveInworldEditContext(app.roomView, catalog, {
+      stagedPackIds: stagedFiles.map((f) => f.id),
+      maxNpcs: 4,
+    }),
   );
-  const liveNpcShortcuts = $derived<StudioJumpTarget[]>(
-    resolveNearbyNpcShortcuts(app.roomView, catalog, 4),
-  );
+  const liveRoomShortcut = $derived<StudioJumpTarget | null>(liveContext.roomTarget);
+  const liveNpcShortcuts = $derived<StudioJumpTarget[]>(liveContext.npcTargets);
 
   function openPackInEditor(packId: string): void {
     const staged = workspace.get(packId);
@@ -1063,16 +1066,26 @@
       </div>
     </div>
 
-    {#if liveRoomShortcut || liveNpcShortcuts.length > 0}
-      <div class="inworld-bar" aria-label="In-world quick-edit shortcuts">
-        <span class="muted">In-world shortcuts:</span>
+    {#if liveContext.totalJumpCount > 0 || liveContext.quickCreateActions.length > 0}
+      <div class="inworld-bar" aria-label="In-world quick-edit shortcuts" data-testid="inworld-context-bar">
+        <span class="muted" title={liveContext.summary}>In-world shortcuts:</span>
         {#if liveRoomShortcut}
           <button
             type="button"
             class="shortcut-chip"
             onclick={() => jumpToLiveTarget(liveRoomShortcut)}
           >
-            Edit Current Room: {liveRoomShortcut.label}
+            Edit Current Room: {liveRoomShortcut.label}{#if liveContext.roomTarget?.stagedDirty} [staged]{/if}
+          </button>
+        {/if}
+        {#if liveContext.portTarget}
+          <button
+            type="button"
+            class="shortcut-chip"
+            data-testid="inworld-port-jump"
+            onclick={() => liveContext.portTarget && jumpToLiveTarget(liveContext.portTarget)}
+          >
+            Edit Port: {liveContext.portTarget.label}{#if liveContext.portTarget.stagedDirty} [staged]{/if}
           </button>
         {/if}
         {#each liveNpcShortcuts as npcTarget (npcTarget.entryId)}
@@ -1081,7 +1094,51 @@
             class="shortcut-chip npc"
             onclick={() => jumpToLiveTarget(npcTarget)}
           >
-            Edit Character: {npcTarget.label}
+            Edit Character: {npcTarget.label}{#if liveContext.npcTargets.find((n) => n.entryId === npcTarget.entryId)?.stagedDirty} [staged]{/if}
+          </button>
+        {/each}
+        {#each liveContext.questPackTargets as qTarget (qTarget.packId)}
+          <button
+            type="button"
+            class="shortcut-chip"
+            data-testid="inworld-quest-jump"
+            onclick={() => jumpToLiveTarget(qTarget)}
+          >
+            Edit Quest Pack: {qTarget.label}{#if qTarget.stagedDirty} [staged]{/if}
+          </button>
+        {/each}
+        {#if liveContext.unitTarget}
+          <button
+            type="button"
+            class="shortcut-chip"
+            data-testid="inworld-unit-jump"
+            onclick={() => liveContext.unitTarget && jumpToLiveTarget(liveContext.unitTarget)}
+          >
+            Edit Unit: {liveContext.unitTarget.label}{#if liveContext.unitTarget.stagedDirty} [staged]{/if}
+          </button>
+        {/if}
+        {#if liveContext.lookTarget}
+          <button
+            type="button"
+            class="shortcut-chip"
+            data-testid="inworld-look-jump"
+            onclick={() => liveContext.lookTarget && jumpToLiveTarget(liveContext.lookTarget)}
+          >
+            Edit Look: {liveContext.lookTarget.label}{#if liveContext.lookTarget.stagedDirty} [staged]{/if}
+          </button>
+        {/if}
+        {#each liveContext.quickCreateActions as act (`${act.domain}:${act.roomId || act.unitId}`)}
+          <button
+            type="button"
+            class="shortcut-chip"
+            data-testid={`inworld-quick-create-${act.domain}`}
+            title={act.reason}
+            onclick={() => {
+              wizardOverrideDomain = act.domain;
+              showWizard = true;
+            }}
+          >
+            + {act.label}
           </button>
         {/each}
       </div>
@@ -1105,20 +1162,27 @@
     <StudioWizardModal
       {catalog}
       {stagedFiles}
-      initialDomain={subTab === "looks"
-        ? "look"
-        : subTab === "units"
-          ? "unit"
-          : subTab === "components"
-            ? "component"
-            : subTab === "corridor"
-              ? "storefront"
-              : "station"}
+      initialDomain={wizardOverrideDomain ??
+        (subTab === "looks"
+          ? "look"
+          : subTab === "units"
+            ? "unit"
+            : subTab === "components"
+              ? "component"
+              : subTab === "quests"
+                ? "quest"
+                : subTab === "corridor"
+                  ? "storefront"
+                  : "station")}
       onGenerate={(res) => {
+        wizardOverrideDomain = null;
         handleWizardGenerate(res);
       }}
       onSubmitStorefront={handleStorefrontBundleSubmit}
-      onClose={() => (showWizard = false)}
+      onClose={() => {
+        wizardOverrideDomain = null;
+        showWizard = false;
+      }}
     />
   {/if}
   {#if showCloneBar && documentJson}
