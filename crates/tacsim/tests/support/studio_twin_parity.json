@@ -1559,5 +1559,35 @@
       "matchFairnessScore": 75,
       "fairnessGrade": "B"
     }
+  },
+  "studioHealthTriageScorecard": {
+    "blockedScenario": {
+      "blockerPackCount": 2,
+      "totalTrackedIssues": 6,
+      "releaseGateStatus": "blocked",
+      "estimatedTriageMinutes": 16,
+      "hotspots": [
+        { "packId": "neighborhood.ceres_freeport", "pillarId": "stations", "errorCount": 1, "warningCount": 1, "driftCount": 0, "urgencyScore": 40, "severityTier": "blocker" },
+        { "packId": "market/goods.json", "pillarId": "economy", "errorCount": 1, "warningCount": 0, "driftCount": 0, "urgencyScore": 30, "severityTier": "blocker" },
+        { "packId": "tacsim.lane.ceres_phobos", "pillarId": "workspace", "errorCount": 0, "warningCount": 0, "driftCount": 1, "urgencyScore": 15, "severityTier": "high" },
+        { "packId": "tacsim.industry.recipes", "pillarId": "economy", "errorCount": 0, "warningCount": 1, "driftCount": 0, "urgencyScore": 10, "severityTier": "low" },
+        { "packId": "tacsim.pack.scout_orphan", "pillarId": "units", "errorCount": 0, "warningCount": 1, "driftCount": 0, "urgencyScore": 10, "severityTier": "low" }
+      ]
+    },
+    "needsTriageScenario": {
+      "blockerPackCount": 0,
+      "totalTrackedIssues": 2,
+      "releaseGateStatus": "needs_triage",
+      "estimatedTriageMinutes": 5,
+      "topPackId": "tacsim.lane.ceres_phobos",
+      "topTier": "high"
+    },
+    "cleanScenario": {
+      "hotspotCount": 0,
+      "blockerPackCount": 0,
+      "totalTrackedIssues": 0,
+      "releaseGateStatus": "ship_ready",
+      "estimatedTriageMinutes": 0
+    }
   }
 }

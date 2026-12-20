@@ -172,6 +172,7 @@ import {
   stampStorefrontVendorPreset,
   type StorefrontVendorPresetId,
 } from "./storefront-economics";
+import { buildStudioTriageQueue } from "./studio-health-dashboard";
 import { buildSupplyChainGraph } from "./supply-chain-graph";
 import { stampStationWingTemplate } from "./station-autolayout";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
@@ -2657,5 +2658,161 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(afAfter.holdWindows[0]?.contestedBeforeCapture).toBe(afSec.afterBalance.contestedBeforeCapture);
     expect(afAfter.matchFairnessScore).toBe(afSec.afterBalance.matchFairnessScore);
     expect(afAfter.fairnessGrade).toBe(afSec.afterBalance.fairnessGrade);
+
+    // Studio Health Triage Queue & Release Gate Scorecard (engine #50)
+    const shSec = FIXTURE.studioHealthTriageScorecard;
+    const blockedHealthCat = {
+      ...emptyCatalog(),
+      stations: [
+        {
+          pack_id: "neighborhood.ceres_freeport",
+          version: 4,
+          latched_version: 4,
+          rooms: [{ id: "c01", name: "Dock", zone: "dock", tags: [], details: [] }],
+        },
+      ],
+      units: [
+        {
+          pack_id: "tacsim.pack.scout_orphan",
+          repo_path: "units/scout_orphan.json",
+          unit_id: "tacsim.unit.scout_orphan",
+          label: "Scout Orphan",
+          class: "armour",
+          is_ship: false,
+          total_armor: 100,
+          total_internals: 100,
+          section_count: 1,
+          weapon_count: 1,
+          interior_room_count: 0,
+          dry_mass_t: 12,
+          sections: ["hull"],
+          weapon_slots: [],
+          section_facets: {},
+        },
+      ],
+      looks: [
+        {
+          id: "look.line_tank",
+          repo_path: "looks/line_tank.json",
+          label: "Line Tank",
+          short: "LT",
+          model: "",
+          has_doll: true,
+          doll_view: "top",
+          has_sprites: false,
+          size_cm: [350, 240] as [number, number],
+          doll_size: [8, 8] as [number, number],
+          units: ["tacsim.unit.line_tank"],
+        },
+      ],
+      goods: [
+        {
+          id: "zero_alloy",
+          label: "Zero Alloy",
+          family: "metals",
+          class: "trade",
+          ledger_unit: "t",
+          quote_unit: "t",
+          stowage: "stow.bulk",
+          measures: { "si.mass_kg": 1000, "si.volume_l": 400 },
+          reference_major: 0,
+        },
+      ],
+      audit: {
+        checked_packs: 8,
+        error_count: 1,
+        warning_count: 1,
+        drift_count: 1,
+        findings: [
+          {
+            severity: "error" as const,
+            category: "station",
+            pack_id: "neighborhood.ceres_freeport",
+            entry_id: "room.missing",
+            message: "Dock points to missing room.",
+            suggestion: "Add room.missing.",
+          },
+          {
+            severity: "warning" as const,
+            category: "industry",
+            pack_id: "tacsim.industry.recipes",
+            entry_id: "fittings",
+            message: "Negative alloy margin.",
+            suggestion: "Adjust recipe outputs.",
+          },
+        ],
+        drift: [
+          {
+            pack_id: "tacsim.lane.ceres_phobos",
+            repo_path: "lane/ceres_phobos.json",
+            status: "version_drift",
+            shipped_version: 4,
+            live_version: 3,
+            detail: "Live v3 differs from shipped v4.",
+          },
+        ],
+      },
+    };
+    const shBlocked = buildStudioTriageQueue(blockedHealthCat, []);
+    expect(shBlocked.blockerPackCount).toBe(shSec.blockedScenario.blockerPackCount);
+    expect(shBlocked.totalTrackedIssues).toBe(shSec.blockedScenario.totalTrackedIssues);
+    expect(shBlocked.releaseGateStatus).toBe(shSec.blockedScenario.releaseGateStatus);
+    expect(shBlocked.estimatedTriageMinutes).toBe(shSec.blockedScenario.estimatedTriageMinutes);
+    expect(
+      shBlocked.hotspots.map((h) => ({
+        packId: h.packId,
+        pillarId: h.pillarId,
+        errorCount: h.errorCount,
+        warningCount: h.warningCount,
+        driftCount: h.driftCount,
+        urgencyScore: h.urgencyScore,
+        severityTier: h.severityTier,
+      })),
+    ).toEqual(shSec.blockedScenario.hotspots);
+    expect(shBlocked.markdownSummary).toContain("## Content Studio Release Triage Scorecard");
+
+    const needsTriageCat = {
+      ...emptyCatalog(),
+      audit: {
+        checked_packs: 4,
+        error_count: 0,
+        warning_count: 1,
+        drift_count: 1,
+        findings: [
+          {
+            severity: "warning" as const,
+            category: "industry",
+            pack_id: "tacsim.industry.recipes",
+            entry_id: "fittings",
+            message: "Margin warning.",
+            suggestion: "Tune recipe.",
+          },
+        ],
+        drift: [
+          {
+            pack_id: "tacsim.lane.ceres_phobos",
+            repo_path: "lane/ceres_phobos.json",
+            status: "version_drift",
+            shipped_version: 4,
+            live_version: 3,
+            detail: "Live v3 differs from shipped v4.",
+          },
+        ],
+      },
+    };
+    const shNeeds = buildStudioTriageQueue(needsTriageCat, []);
+    expect(shNeeds.blockerPackCount).toBe(shSec.needsTriageScenario.blockerPackCount);
+    expect(shNeeds.totalTrackedIssues).toBe(shSec.needsTriageScenario.totalTrackedIssues);
+    expect(shNeeds.releaseGateStatus).toBe(shSec.needsTriageScenario.releaseGateStatus);
+    expect(shNeeds.estimatedTriageMinutes).toBe(shSec.needsTriageScenario.estimatedTriageMinutes);
+    expect(shNeeds.hotspots[0]?.packId).toBe(shSec.needsTriageScenario.topPackId);
+    expect(shNeeds.hotspots[0]?.severityTier).toBe(shSec.needsTriageScenario.topTier);
+
+    const shClean = buildStudioTriageQueue(emptyCatalog(), []);
+    expect(shClean.hotspots).toHaveLength(shSec.cleanScenario.hotspotCount);
+    expect(shClean.blockerPackCount).toBe(shSec.cleanScenario.blockerPackCount);
+    expect(shClean.totalTrackedIssues).toBe(shSec.cleanScenario.totalTrackedIssues);
+    expect(shClean.releaseGateStatus).toBe(shSec.cleanScenario.releaseGateStatus);
+    expect(shClean.estimatedTriageMinutes).toBe(shSec.cleanScenario.estimatedTriageMinutes);
   });
 });

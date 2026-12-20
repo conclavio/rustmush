@@ -1876,5 +1876,73 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ContentStudioModal_ReleaseTriageScorecard_RanksBlockersAndExportsMarkdown()
+        {
+            var go = new GameObject("StudioTriageScorecardHost");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                using (var ws = new MushWsClient())
+                {
+                    modal.BindClient(ws);
+                    modal.SetStudioOpen(true);
+                    Assert.IsTrue(ws.TryDequeueOutbound(out string catWire));
+                    ulong id = JsonNode.Parse(catWire)["d"].ULong("id");
+
+                    ws.InjectSyntheticEnvelope(new MushEnvelope
+                    {
+                        Seq = 1,
+                        EventType = "invoke_result",
+                        Data = JsonNode.Parse($@"{{
+                            ""id"": {id},
+                            ""result"": {{
+                                ""service"": ""content_studio"",
+                                ""result"": {{
+                                    ""status"": ""catalog"",
+                                    ""catalog"": {{
+                                        ""stations"": [
+                                            {{ ""pack_id"": ""neighborhood.ceres_freeport"", ""version"": 4, ""latched_version"": 4, ""rooms"": [{{ ""id"": ""c01"", ""name"": ""Dock"", ""details"": [] }}] }}
+                                        ],
+                                        ""audit"": {{
+                                            ""checked_packs"": 6, ""error_count"": 1, ""warning_count"": 1, ""drift_count"": 1,
+                                            ""findings"": [
+                                                {{ ""severity"": ""error"", ""category"": ""station"", ""pack_id"": ""neighborhood.ceres_freeport"", ""entry_id"": ""room.missing"", ""message"": ""Dock points to missing room."" }},
+                                                {{ ""severity"": ""warning"", ""category"": ""industry"", ""pack_id"": ""tacsim.industry.recipes"", ""entry_id"": ""fittings"", ""message"": ""Negative alloy margin."" }}
+                                            ],
+                                            ""drift"": [
+                                                {{ ""pack_id"": ""tacsim.lane.ceres_phobos"", ""repo_path"": ""lane/ceres_phobos.json"", ""status"": ""version_drift"", ""shipped_version"": 4, ""live_version"": 3, ""detail"": ""Live v3 differs from shipped v4."" }}
+                                            ]
+                                        }}
+                                    }}
+                                }}
+                            }}
+                        }}")
+                    });
+                    ws.PumpMainThread();
+
+                    var scorecard = modal.RunReleaseTriageScorecard();
+                    Assert.IsNotNull(scorecard);
+                    Assert.AreSame(scorecard, modal.LastReleaseScorecard);
+                    Assert.AreEqual("blocked", scorecard.ReleaseGateStatus);
+                    Assert.AreEqual(1, scorecard.BlockerPackCount);
+                    Assert.AreEqual(3, scorecard.Hotspots.Count);
+                    Assert.AreEqual("neighborhood.ceres_freeport", scorecard.Hotspots[0].PackId);
+                    Assert.AreEqual("blocker", scorecard.Hotspots[0].SeverityTier);
+                    Assert.AreEqual(40, scorecard.Hotspots[0].UrgencyScore);
+
+                    string md = modal.ExportReleaseTriageMarkdown();
+                    Assert.That(md, Does.Contain("## Content Studio Release Triage Scorecard"));
+                    Assert.That(md, Does.Contain("neighborhood.ceres_freeport"));
+                    Assert.That(md, Does.Contain("tacsim.lane.ceres_phobos"));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
     }
 }

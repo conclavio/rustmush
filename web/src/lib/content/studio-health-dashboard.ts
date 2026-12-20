@@ -351,3 +351,262 @@ export function buildStudioExecutiveDashboard(
       : null,
   };
 }
+
+export type TriageSeverityTier = "blocker" | "high" | "medium" | "low";
+export type ReleaseGateStatus = "ship_ready" | "needs_triage" | "blocked";
+
+export interface StudioPackTriageItem {
+  packId: string;
+  pillarId: HealthPillarId;
+  errorCount: number;
+  warningCount: number;
+  driftCount: number;
+  issueCount: number;
+  urgencyScore: number;
+  severityTier: TriageSeverityTier;
+  topMessage: string;
+}
+
+export interface StudioReleaseScorecard {
+  dashboard: StudioExecutiveDashboardReport;
+  hotspots: StudioPackTriageItem[];
+  blockerPackCount: number;
+  totalTrackedIssues: number;
+  releaseGateStatus: ReleaseGateStatus;
+  estimatedTriageMinutes: number;
+  markdownSummary: string;
+}
+
+function categoryToPillar(cat: string): HealthPillarId {
+  switch (cat) {
+    case "station":
+      return "stations";
+    case "npc":
+    case "quest":
+    case "cast":
+      return "cast";
+    case "unit":
+    case "look":
+    case "arena":
+    case "encounter":
+    case "doctrine":
+    case "mind":
+      return "units";
+    case "industry":
+    case "component":
+    case "goods":
+    case "economy":
+      return "economy";
+    case "corridor":
+    case "port":
+    case "relay":
+      return "corridor";
+    default:
+      return "workspace";
+  }
+}
+
+function roundIntAwayHealth(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+/**
+ * Aggregate every project audit finding, live-world drift entry, empty-detail station,
+ * uncovered ground unit look, and invalid-price market good into a pack-grouped
+ * hotspot triage queue and release readiness scorecard.
+ */
+export function buildStudioTriageQueue(
+  catalog: CatalogData | null,
+  stagedFiles: readonly StagedWorkspaceFile[] = [],
+): StudioReleaseScorecard {
+  const audit = evaluateProjectAudit(catalog, stagedFiles);
+  const dashboard = buildStudioExecutiveDashboard(catalog, stagedFiles);
+
+  interface Bucket {
+    packId: string;
+    pillarId: HealthPillarId;
+    errorCount: number;
+    warningCount: number;
+    driftCount: number;
+    topMessage: string;
+    topIsError: boolean;
+  }
+
+  const buckets = new Map<string, Bucket>();
+  const touch = (
+    packId: string,
+    pillar: HealthPillarId,
+    kind: "error" | "warning" | "drift",
+    message: string,
+  ): void => {
+    const id = packId.trim() || "workspace";
+    let b = buckets.get(id);
+    if (!b) {
+      b = {
+        packId: id,
+        pillarId: pillar,
+        errorCount: 0,
+        warningCount: 0,
+        driftCount: 0,
+        topMessage: "",
+        topIsError: false,
+      };
+      buckets.set(id, b);
+    }
+    if (kind === "error") {
+      b.errorCount++;
+      if (!b.topIsError) {
+        b.topIsError = true;
+        b.topMessage = message;
+        b.pillarId = pillar;
+      }
+    } else if (kind === "warning") {
+      b.warningCount++;
+      if (!b.topMessage) b.topMessage = message;
+    } else {
+      b.driftCount++;
+      if (!b.topMessage) b.topMessage = message;
+    }
+  };
+
+  const serverLookReportedEntries = new Set<string>();
+  for (const f of audit.findings) {
+    const pillar = categoryToPillar(f.category);
+    if (f.category === "look" && f.severity !== "error") {
+      serverLookReportedEntries.add(f.entry_id);
+    }
+    touch(f.pack_id, pillar, f.severity === "error" ? "error" : "warning", f.message);
+  }
+
+  for (const d of audit.drift) {
+    touch(d.pack_id || d.repo_path, "workspace", "drift", d.detail);
+  }
+
+  // Client-side executive dashboard gaps
+  for (const st of catalog?.stations ?? []) {
+    let emptyRooms = 0;
+    for (const r of st.rooms) {
+      if (!r.details || r.details.length === 0) emptyRooms++;
+    }
+    if (emptyRooms > 0) {
+      touch(
+        st.pack_id,
+        "stations",
+        "warning",
+        `${emptyRooms} room(s) have no examine details authored.`,
+      );
+    }
+  }
+
+  const looks = catalog?.looks ?? [];
+  if (looks.length > 0) {
+    const coveredUnitIds = new Set<string>();
+    for (const lk of looks) {
+      for (const uid of lk.units ?? []) coveredUnitIds.add(uid);
+    }
+    for (const u of catalog?.units ?? []) {
+      if (u.is_ship) continue;
+      if (!coveredUnitIds.has(u.unit_id) && !serverLookReportedEntries.has(u.unit_id)) {
+        touch(u.pack_id, "units", "warning", `Ground unit '${u.unit_id}' is missing a look binding.`);
+      }
+    }
+  }
+
+  for (const g of catalog?.goods ?? []) {
+    if ((g.reference_major ?? 0) <= 0) {
+      touch(
+        "market/goods.json",
+        "economy",
+        "error",
+        `Good '${g.id}' has non-positive reference price.`,
+      );
+    }
+  }
+
+  const hotspots: StudioPackTriageItem[] = [];
+  let blockerPackCount = 0;
+  let totalTrackedIssues = 0;
+  let totalErrors = 0;
+  let totalWarnings = 0;
+  let totalDrifts = 0;
+
+  for (const b of buckets.values()) {
+    const issueCount = b.errorCount + b.warningCount + b.driftCount;
+    const urgencyScore = b.errorCount * 30 + b.warningCount * 10 + b.driftCount * 15;
+    const severityTier: TriageSeverityTier =
+      b.errorCount > 0
+        ? "blocker"
+        : b.driftCount > 0 || urgencyScore >= 30
+          ? "high"
+          : urgencyScore >= 15
+            ? "medium"
+            : "low";
+    if (severityTier === "blocker") blockerPackCount++;
+    totalTrackedIssues += issueCount;
+    totalErrors += b.errorCount;
+    totalWarnings += b.warningCount;
+    totalDrifts += b.driftCount;
+
+    hotspots.push({
+      packId: b.packId,
+      pillarId: b.pillarId,
+      errorCount: b.errorCount,
+      warningCount: b.warningCount,
+      driftCount: b.driftCount,
+      issueCount,
+      urgencyScore,
+      severityTier,
+      topMessage: b.topMessage,
+    });
+  }
+
+  hotspots.sort((a, b) => {
+    if (b.urgencyScore !== a.urgencyScore) return b.urgencyScore - a.urgencyScore;
+    if (b.errorCount !== a.errorCount) return b.errorCount - a.errorCount;
+    if (b.warningCount !== a.warningCount) return b.warningCount - a.warningCount;
+    return a.packId < b.packId ? -1 : a.packId > b.packId ? 1 : 0;
+  });
+
+  const releaseGateStatus: ReleaseGateStatus =
+    blockerPackCount > 0 ? "blocked" : hotspots.length > 0 ? "needs_triage" : "ship_ready";
+  const estimatedTriageMinutes = roundIntAwayHealth(
+    totalErrors * 4 + totalWarnings * 1.5 + totalDrifts * 3,
+  );
+
+  const gateLabel =
+    releaseGateStatus === "ship_ready"
+      ? "Ship Ready"
+      : releaseGateStatus === "blocked"
+        ? "Blocked"
+        : "Needs Triage";
+  const mdLines: string[] = [
+    "## Content Studio Release Triage Scorecard",
+    "",
+    `- **Release Gate:** ${gateLabel}`,
+    `- **Executive Health:** ${dashboard.overallScore}% (${dashboard.overallGrade})`,
+    `- **Hotspot Packs:** ${hotspots.length} (${blockerPackCount} blocker)`,
+    `- **Tracked Issues:** ${totalTrackedIssues} (~${estimatedTriageMinutes} min triage estimate)`,
+  ];
+  if (hotspots.length > 0) {
+    mdLines.push(
+      "",
+      "| Pack | Pillar | Tier | E / W / D | Top Issue |",
+      "| :--- | :--- | :---: | :---: | :--- |",
+    );
+    for (const h of hotspots) {
+      mdLines.push(
+        `| \`${h.packId}\` | ${h.pillarId} | ${h.severityTier} | ${h.errorCount} / ${h.warningCount} / ${h.driftCount} | ${h.topMessage.replace(/\|/g, "/")} |`,
+      );
+    }
+  }
+
+  return {
+    dashboard,
+    hotspots,
+    blockerPackCount,
+    totalTrackedIssues,
+    releaseGateStatus,
+    estimatedTriageMinutes,
+    markdownSummary: mdLines.join("\n"),
+  };
+}
