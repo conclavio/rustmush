@@ -43244,3 +43244,127 @@ export function buildDetachmentChatGateRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+export interface PracticeDetachmentHostRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PracticeDetachmentHostRulesPlan {
+  practiceGroupSizeUnits: number;
+  ramOnlyFreshAdmissionNoncePerRestart: boolean;
+  requiresLiveSeatedStationAndOptIn: boolean;
+  failedRefreshClosesOldAuthorityAdmission: boolean;
+  blueSideOffsetSeparatesDetachmentIds: boolean;
+  rules: PracticeDetachmentHostRuleRow[];
+  status: "practice_detachment_host_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkSortieCrewCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildPracticeDetachmentHostRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PracticeDetachmentHostRulesPlan {
+  const rules: PracticeDetachmentHostRuleRow[] = [
+    {
+      id: "six_unit_ooc_group_scope_isolated_from_ic_grants",
+      label: "Opt-In OOC Practice Host Confined to a Checked-Out 6-Unit Group",
+      valueText: "GROUP_SIZE = 6 · OOC practice only · IC personnel, grants & durable missions stay separate",
+      detail: "Practice detachment command authority is strictly confined to a checked-out 6-unit group in an OOC practice match—never granting IC personnel rights, org grants, or durable mission authority.",
+    },
+    {
+      id: "ram_only_host_with_fresh_restart_nonce_and_opt_in_gate",
+      label: "RAM-Only Host — Fresh Admission Nonce Per Restart & Explicit Opt-In Required",
+      valueText: "Fresh non-zero admission nonce on boot · requires live seated station + explicit +sortie/practice opt-in",
+      detail: "PracticeHost lives purely in RAM: every server restart mints a fresh non-zero OOC admission revision nonce and requires live seated pilots to opt back in via +sortie/practice before issuing fenced orders.",
+    },
+    {
+      id: "failed_refresh_closes_authority_and_exact_fence_validation",
+      label: "Failed World Refresh Closes Authority & Exact (detachment, revision, term) Fence",
+      valueText: "refresh_valid fail-closes stale authority · exact detachment/revision/term checked · deterministic ID stride",
+      detail: "A failed world refresh marks refresh_valid false so stale authority never admits orders, every command must match its projected detachment, revision, and term fences, and match/team IDs use a non-colliding 131,072 stride (Blue offset 65,536).",
+    },
+  ];
+  return {
+    practiceGroupSizeUnits: 6,
+    ramOnlyFreshAdmissionNoncePerRestart: true,
+    requiresLiveSeatedStationAndOptIn: true,
+    failedRefreshClosesOldAuthorityAdmission: true,
+    blueSideOffsetSeparatesDetachmentIds: true,
+    rules,
+    status: "practice_detachment_host_rules_ready",
+    statusLabel: "6-Unit OOC Group · RAM-Only + Fresh Boot Nonce · Seated Opt-In · Fail-Closed Refresh",
+    advisoryNote:
+      "Opt-in OOC practice detachments confine command authority to a checked-out 6-unit group in RAM, minting a fresh admission revision nonce on every restart, requiring live seated station opt-in with exact (detachment, revision, term) fences, and fail-closing stale authority on refresh failure.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkSortieCrewCommand: "+sortie/crew",
+    checkMindsCommand: "+minds",
+  };
+}
+
+export interface SiteGroundCacheRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SiteGroundCacheRulesPlan {
+  siteCacheCapacity: number;
+  siteCellCm: number;
+  structuralCaptureEqualityAvoidsRehashing: boolean;
+  nonBuildingPeekWarmsOneSitePerSurfaceTick: boolean;
+  siteTruthNeverSerializes: boolean;
+  rules: SiteGroundCacheRuleRow[];
+  status: "site_ground_cache_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkTvCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildSiteGroundCacheRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SiteGroundCacheRulesPlan {
+  const rules: SiteGroundCacheRuleRow[] = [
+    {
+      id: "sixteen_entry_ram_lru_and_structural_capture_equality",
+      label: "16-Site In-RAM LRU Cache & Zero-Rehash Structural Capture Equality",
+      valueText: "SITE_CACHE_CAPACITY = 16 · 1,000 cm (10 m) cells · structural equality hit avoids per-peek SHA-256",
+      detail: "Site terrain composites and geology tables (10 m cells across 256x256 or 512x512 sites) sit in a 16-entry RAM LRU keyed by (region, site_revision, key_version); keeping the full captured input lets warm peeks hit by structural equality without rehashing or trusting resettable pack revision stamps.",
+    },
+    {
+      id: "non_building_command_peek_and_one_warm_per_surface_tick",
+      label: "Non-Building Peek on Command Path & Max 1 Site Warm Per Surface Tick",
+      valueText: "site_ground_cached never builds inline (miss -> still being mapped) · surface tick warms <=1 site/fire",
+      detail: "Player status, scan commands, and offer projections call only the non-building site_ground_cached peek—returning still being mapped on a cold miss—while the tacsim.surface tick warms at most 1 requested site per fire.",
+    },
+    {
+      id: "unserialized_geology_truth_and_body_install_invalidation",
+      label: "Unserialized Geology Truth & Body-Wide Cache Drop on Geology Reinstall",
+      valueText: "SiteGeology & SiteGround derive zero serde traits · installing body geology evicts all body sites",
+      detail: "Site geology truth (2 bytes per pocket-family encoding class and tonnes) never serializes to disk, and replacing a body's geology table immediately evicts every cached site on that body.",
+    },
+  ];
+  return {
+    siteCacheCapacity: 16,
+    siteCellCm: 1000,
+    structuralCaptureEqualityAvoidsRehashing: true,
+    nonBuildingPeekWarmsOneSitePerSurfaceTick: true,
+    siteTruthNeverSerializes: true,
+    rules,
+    status: "site_ground_cache_rules_ready",
+    statusLabel: "16-Site RAM LRU · 10 m Cells · Zero-Rehash Structural Peek · 1 Warm/Tick · Zero Disk Serialize",
+    advisoryNote:
+      "Site terrain composites and unserialized geology tables (10 m cells) live in a 16-entry RAM LRU with zero-rehash structural capture equality, non-building command peeks (cold misses report still being mapped), and at most 1 site warmed per tacsim.surface tick.",
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkSurveyCommand: "+survey",
+  };
+}

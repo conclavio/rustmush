@@ -424,6 +424,8 @@
     buildFieldEjectionCaptureRulesAdvisor,
     buildFixtureRaiderLifecycleRulesAdvisor,
     buildDetachmentChatGateRulesAdvisor,
+    buildPracticeDetachmentHostRulesAdvisor,
+    buildSiteGroundCacheRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3608,6 +3610,12 @@
   );
   const liveDetachmentChatGateRules = $derived(
     buildDetachmentChatGateRulesAdvisor(app.tacsim.trade),
+  );
+  const livePracticeDetachmentHostRules = $derived(
+    buildPracticeDetachmentHostRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSiteGroundCacheRules = $derived(
+    buildSiteGroundCacheRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18991,6 +18999,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveDetachmentChatGateRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>OOC Practice Detachment Host &amp; 6-Unit Group Scope</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePracticeDetachmentHostRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePracticeDetachmentHostRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePracticeDetachmentHostRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="practice detachment host six unit group ram only fresh boot nonce opt in and fail closed refresh rules">
+                  <div class="order-card-head">
+                    <strong>Practice Detachment Host</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePracticeDetachmentHostRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePracticeDetachmentHostRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Site Ground Composite LRU Cache &amp; Non-Building Peek</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSiteGroundCacheRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSiteGroundCacheRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSiteGroundCacheRules.checkSurveyCommand)}>
+                      Survey Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="site ground cache sixteen entry lru ten meter cells structural equality peek one warm per tick and unserialized truth rules">
+                  <div class="order-card-head">
+                    <strong>Site Ground LRU Cache &amp; Peek</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSiteGroundCacheRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSiteGroundCacheRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
