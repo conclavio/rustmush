@@ -40,6 +40,7 @@
     updateWorkshopTariff,
   } from "$lib/content/catalog-editor";
   import {
+    auditSupplyChainResilience,
     buildSupplyChainGraph,
     expandSupplyChainBom,
     rebalanceUnderwaterRecipes,
@@ -280,6 +281,9 @@
     activeRuleEntry?.kind === "recipe"
       ? buildSupplyChainGraph(documentJson, goodsCatalog)
       : null,
+  );
+  const supplyResilience = $derived(
+    supplyGraph ? auditSupplyChainResilience(supplyGraph) : null,
   );
 
   const goodsRows = $derived.by(() => {
@@ -2653,6 +2657,11 @@
                   <strong>
                     Industry Balance: {indAudit.balanceScore}% · Median {indAudit.medianCrPerHour} cr/hr · {indAudit.underwaterCount} underwater · {indAudit.outlierCount} outlier(s) · Chain Flow {chainFlow.balancedChainScore}%
                   </strong>
+                  {#if supplyResilience}
+                    <span class="badge" data-testid="supply-chain-resilience-bar">
+                      {supplyResilience.summary}
+                    </span>
+                  {/if}
                   {#if supplyGraph && supplyGraph.underwaterRecipeIds.length > 0}
                     <button
                       type="button"

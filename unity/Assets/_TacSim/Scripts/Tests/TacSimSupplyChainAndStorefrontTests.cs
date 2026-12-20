@@ -151,5 +151,38 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(modalGo);
             }
         }
+
+        [Test]
+        public void SupplyChainResilienceAuditor_DetectsCyclesChokepointsAndFormatsLfMarkdown()
+        {
+            var goods = new System.Collections.Generic.List<StudioGoodEntry>
+            {
+                new StudioGoodEntry { Id = "iron_ore", Label = "Iron Ore", ReferenceMajor = 100 },
+                new StudioGoodEntry { Id = "refined_alloy", Label = "Refined Alloy", ReferenceMajor = 250 },
+                new StudioGoodEntry { Id = "parts_a", Label = "Parts A", ReferenceMajor = 650 },
+                new StudioGoodEntry { Id = "parts_b", Label = "Parts B", ReferenceMajor = 700 },
+            };
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.industry.test"", ""version"": 1 },
+                ""entries"": {
+                    ""smelt"": { ""kind"": ""recipe"", ""def"": { ""label"": ""Smelt"", ""work_units"": 4, ""inputs"": [{ ""commodity"": ""iron_ore"", ""units"": 2 }], ""outputs"": [{ ""commodity"": ""refined_alloy"", ""units"": 1 }] } },
+                    ""fab_a"": { ""kind"": ""recipe"", ""def"": { ""label"": ""Fab A"", ""work_units"": 5, ""inputs"": [{ ""commodity"": ""refined_alloy"", ""units"": 2 }], ""outputs"": [{ ""commodity"": ""parts_a"", ""units"": 1 }] } },
+                    ""fab_b"": { ""kind"": ""recipe"", ""def"": { ""label"": ""Fab B"", ""work_units"": 5, ""inputs"": [{ ""commodity"": ""refined_alloy"", ""units"": 2 }], ""outputs"": [{ ""commodity"": ""parts_b"", ""units"": 1 }] } }
+                }
+            }");
+
+            var graph = TacSimSupplyChainModel.Build(doc, goods);
+            var rep = TacSimSupplyChainModel.AuditResilience(graph);
+            Assert.IsTrue(rep.Resilient);
+            Assert.AreEqual(2, rep.MaxChainDepth);
+            Assert.AreEqual(1, rep.ChokepointCommodityIds.Count);
+            Assert.AreEqual("refined_alloy", rep.ChokepointCommodityIds[0]);
+            Assert.AreEqual("A", rep.Grade);
+            Assert.AreEqual(93, rep.ResilienceScore);
+
+            string md = TacSimSupplyChainModel.FormatResilienceMarkdown(rep);
+            Assert.IsTrue(md.Contains("SINGLE_SOURCE_CHOKEPOINT"));
+            Assert.IsFalse(md.Contains("\r\n"));
+        }
     }
 }

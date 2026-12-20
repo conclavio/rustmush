@@ -486,3 +486,268 @@ export function rebalanceUnderwaterRecipes(
     fixedRecipeIds,
   };
 }
+
+export type SupplyChainResilienceFindingCode =
+  | "CIRCULAR_CRAFT_CYCLE"
+  | "UNDERWATER_RECIPE"
+  | "ZERO_WORK_RECIPE"
+  | "SINGLE_SOURCE_CHOKEPOINT"
+  | "RUNAWAY_CRAFT_MARGIN"
+  | "UNPRICED_COMMODITY";
+
+export interface SupplyChainResilienceFinding {
+  code: SupplyChainResilienceFindingCode;
+  severity: "error" | "warn";
+  targetId: string;
+  message: string;
+}
+
+export interface SupplyChainResilienceOptions {
+  maxHealthyMarginPct?: number;
+  chokepointFanoutThreshold?: number;
+}
+
+export interface SupplyChainResilienceReport {
+  recipeCount: number;
+  rawCount: number;
+  intermediateCount: number;
+  finishedCount: number;
+  totalEdgeCount: number;
+  maxChainDepth: number;
+  deepestCommodityId: string;
+  cycleCommodityIds: string[];
+  chokepointCommodityIds: string[];
+  underwaterRecipeIds: string[];
+  zeroWorkRecipeIds: string[];
+  runawayRecipeIds: string[];
+  unpricedCommodities: string[];
+  errorCount: number;
+  warnCount: number;
+  resilienceScore: number;
+  grade: "A" | "B" | "C" | "D" | "F";
+  resilient: boolean;
+  findings: SupplyChainResilienceFinding[];
+  summary: string;
+}
+
+function gradeFromSupplyScore(score: number): "A" | "B" | "C" | "D" | "F" {
+  if (score >= 90) return "A";
+  if (score >= 80) return "B";
+  if (score >= 70) return "C";
+  if (score >= 60) return "D";
+  return "F";
+}
+
+/**
+ * Audit a commodity Supply-Chain Flow DAG for circular craft cycles, single-source
+ * intermediate chokepoints, maximum BOM chain depth, underwater/zero-work recipes,
+ * runaway craft margins, and unpriced commodities.
+ */
+export function auditSupplyChainResilience(
+  graph: SupplyChainGraph,
+  options?: SupplyChainResilienceOptions,
+): SupplyChainResilienceReport {
+  const maxHealthyMarginPct =
+    options?.maxHealthyMarginPct !== undefined && Number.isFinite(options.maxHealthyMarginPct)
+      ? Math.max(50, Math.min(1000, Math.round(options.maxHealthyMarginPct)))
+      : 300;
+  const chokepointFanout =
+    options?.chokepointFanoutThreshold !== undefined &&
+    Number.isFinite(options.chokepointFanoutThreshold)
+      ? Math.max(2, Math.min(10, Math.round(options.chokepointFanoutThreshold)))
+      : 2;
+
+  let rawCount = 0;
+  let intermediateCount = 0;
+  let finishedCount = 0;
+  for (const c of graph.commodities) {
+    if (c.tier === "raw") rawCount += 1;
+    else if (c.tier === "intermediate") intermediateCount += 1;
+    else finishedCount += 1;
+  }
+
+  // Directed commodity dependency graph: output commodity -> input commodities
+  const deps = new Map<string, Set<string>>();
+  for (const rec of graph.recipes) {
+    for (const out of rec.outputs) {
+      if (out.units <= 0 || !out.commodity) continue;
+      let set = deps.get(out.commodity);
+      if (!set) {
+        set = new Set<string>();
+        deps.set(out.commodity, set);
+      }
+      for (const inp of rec.inputs) {
+        if (inp.units > 0 && inp.commodity) set.add(inp.commodity);
+      }
+    }
+  }
+
+  // A commodity participates in a directed craft cycle iff it can reach itself via >= 1 edge
+  const cycleCommodityIds: string[] = [];
+  for (const start of [...deps.keys()].sort(compareOrdinal)) {
+    const visited = new Set<string>();
+    const queue = [...(deps.get(start) ?? [])];
+    let reachesSelf = false;
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      if (cur === start) {
+        reachesSelf = true;
+        break;
+      }
+      if (visited.has(cur)) continue;
+      visited.add(cur);
+      const nexts = deps.get(cur);
+      if (nexts) {
+        for (const nx of nexts) {
+          if (!visited.has(nx)) queue.push(nx);
+        }
+      }
+    }
+    if (reachesSelf) cycleCommodityIds.push(start);
+  }
+
+  const chokepointCommodityIds = graph.commodities
+    .filter((c) => c.producedBy.length === 1 && c.consumedBy.length >= chokepointFanout)
+    .map((c) => c.id)
+    .sort(compareOrdinal);
+
+  let maxChainDepth = 0;
+  let deepestCommodityId = "";
+  const sortedProducers = [...graph.commodities]
+    .filter((c) => c.producedBy.length > 0)
+    .sort((a, b) => compareOrdinal(a.id, b.id));
+  for (const c of sortedProducers) {
+    const bom = expandSupplyChainBom(graph, c.id, 1);
+    if (bom.chainDepth > maxChainDepth) {
+      maxChainDepth = bom.chainDepth;
+      deepestCommodityId = c.id;
+    }
+  }
+
+  const underwaterRecipeIds = [...graph.underwaterRecipeIds].sort(compareOrdinal);
+  const unpricedCommodities = [...graph.unpricedCommodities].sort(compareOrdinal);
+  const sortedRecipes = [...graph.recipes].sort((a, b) => compareOrdinal(a.id, b.id));
+
+  const zeroWorkRecipeIds: string[] = [];
+  const runawayRecipeIds: string[] = [];
+  for (const rec of sortedRecipes) {
+    if (rec.workUnits <= 0) {
+      zeroWorkRecipeIds.push(rec.id);
+    }
+    const outputsKit = rec.outputs.some((o) => o.commodity.startsWith("tacsim.hull_kit."));
+    if (
+      !outputsKit &&
+      rec.inputCostCr > 0 &&
+      rec.outputValueCr > 0 &&
+      rec.marginPct > maxHealthyMarginPct
+    ) {
+      runawayRecipeIds.push(rec.id);
+    }
+  }
+
+  const findings: SupplyChainResilienceFinding[] = [];
+  for (const cid of cycleCommodityIds) {
+    findings.push({
+      code: "CIRCULAR_CRAFT_CYCLE",
+      severity: "error",
+      targetId: cid,
+      message: `Commodity '${cid}' participates in a circular crafting dependency cycle.`,
+    });
+  }
+  for (const rid of underwaterRecipeIds) {
+    findings.push({
+      code: "UNDERWATER_RECIPE",
+      severity: "error",
+      targetId: rid,
+      message: `Recipe '${rid}' produces negative gross margin (input cost exceeds output value).`,
+    });
+  }
+  for (const rid of zeroWorkRecipeIds) {
+    findings.push({
+      code: "ZERO_WORK_RECIPE",
+      severity: "error",
+      targetId: rid,
+      message: `Recipe '${rid}' has non-positive work units (instant zero-labor exploit risk).`,
+    });
+  }
+  for (const cid of chokepointCommodityIds) {
+    const node = graph.commodities.find((c) => c.id === cid);
+    const fanout = node?.consumedBy.length ?? chokepointFanout;
+    const prod = node?.producedBy[0] ?? "";
+    findings.push({
+      code: "SINGLE_SOURCE_CHOKEPOINT",
+      severity: "warn",
+      targetId: cid,
+      message: `Intermediate '${cid}' feeds ${fanout} downstream recipes via a single producer ('${prod}').`,
+    });
+  }
+  for (const rid of runawayRecipeIds) {
+    const rec = sortedRecipes.find((r) => r.id === rid);
+    findings.push({
+      code: "RUNAWAY_CRAFT_MARGIN",
+      severity: "warn",
+      targetId: rid,
+      message: `Recipe '${rid}' exceeds ${maxHealthyMarginPct}% margin cap (${rec?.marginPct ?? 0}%).`,
+    });
+  }
+  for (const cid of unpricedCommodities) {
+    findings.push({
+      code: "UNPRICED_COMMODITY",
+      severity: "warn",
+      targetId: cid,
+      message: `Commodity '${cid}' has no catalog reference price for BOM economics.`,
+    });
+  }
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warnCount = findings.filter((f) => f.severity === "warn").length;
+  const resilienceScore = Math.max(0, Math.min(100, 100 - errorCount * 18 - warnCount * 7));
+  const grade = gradeFromSupplyScore(resilienceScore);
+  const resilient = errorCount === 0 && cycleCommodityIds.length === 0;
+  const recipeCount = graph.recipes.length;
+  const totalEdgeCount = graph.edges.length;
+  const summary = `Supply Chain ${grade} (${resilienceScore}%) · ${recipeCount} recipes · depth ${maxChainDepth} · ${chokepointCommodityIds.length} chokepoints · ${cycleCommodityIds.length} cycles · ${errorCount}e/${warnCount}w`;
+
+  return {
+    recipeCount,
+    rawCount,
+    intermediateCount,
+    finishedCount,
+    totalEdgeCount,
+    maxChainDepth,
+    deepestCommodityId,
+    cycleCommodityIds,
+    chokepointCommodityIds,
+    underwaterRecipeIds,
+    zeroWorkRecipeIds,
+    runawayRecipeIds,
+    unpricedCommodities,
+    errorCount,
+    warnCount,
+    resilienceScore,
+    grade,
+    resilient,
+    findings,
+    summary,
+  };
+}
+
+/** Format a deterministic LF Markdown summary of a Supply-Chain Resilience report. */
+export function formatSupplyChainResilienceMarkdown(
+  report: SupplyChainResilienceReport,
+): string {
+  const lines: string[] = [
+    "## Supply-Chain Resilience Audit",
+    "",
+    `- **Score**: Grade ${report.grade} (${report.resilienceScore}%) — ${report.resilient ? "Resilient" : "Action Required"}`,
+    `- **Topology**: ${report.recipeCount} recipes, ${report.rawCount} raw / ${report.intermediateCount} intermediate / ${report.finishedCount} finished commodities, max BOM depth ${report.maxChainDepth}${report.deepestCommodityId ? ` (${report.deepestCommodityId})` : ""}`,
+    `- **Diagnostics**: ${report.errorCount} error(s), ${report.warnCount} warning(s) (${report.cycleCommodityIds.length} cycles, ${report.chokepointCommodityIds.length} chokepoints)`,
+  ];
+  if (report.findings.length > 0) {
+    lines.push("", "### Findings");
+    for (const f of report.findings) {
+      lines.push(`- **[${f.severity}] ${f.code}** (\`${f.targetId}\`): ${f.message}`);
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}

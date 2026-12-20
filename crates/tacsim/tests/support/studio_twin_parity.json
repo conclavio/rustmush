@@ -12032,5 +12032,382 @@
       "readyForCampaign": false,
       "summary": "Fleet Coverage F (15%) · 2/6 roles (33%) · 1 ships / 1 ground · 3e/5w"
     }
+  },
+  "supplyChainResilienceAuditor": {
+    "goods": [
+      {
+        "id": "iron_ore",
+        "label": "Iron Ore",
+        "family": "metals",
+        "class": "raw",
+        "ledger_unit": "t",
+        "quote_unit": "t",
+        "stowage": "stow.bulk",
+        "measures": {},
+        "reference_major": 100
+      },
+      {
+        "id": "refined_alloy",
+        "label": "Refined Alloy",
+        "family": "metals",
+        "class": "intermediate",
+        "ledger_unit": "t",
+        "quote_unit": "t",
+        "stowage": "stow.bulk",
+        "measures": {},
+        "reference_major": 250
+      },
+      {
+        "id": "alloy_plates",
+        "label": "Alloy Plates",
+        "family": "metals",
+        "class": "intermediate",
+        "ledger_unit": "t",
+        "quote_unit": "t",
+        "stowage": "stow.bulk",
+        "measures": {},
+        "reference_major": 320
+      },
+      {
+        "id": "industrial_parts",
+        "label": "Industrial Parts",
+        "family": "parts",
+        "class": "manufactured",
+        "ledger_unit": "t",
+        "quote_unit": "t",
+        "stowage": "stow.bulk",
+        "measures": {},
+        "reference_major": 650
+      },
+      {
+        "id": "heavy_frames",
+        "label": "Heavy Frames",
+        "family": "parts",
+        "class": "manufactured",
+        "ledger_unit": "t",
+        "quote_unit": "t",
+        "stowage": "stow.bulk",
+        "measures": {},
+        "reference_major": 720
+      },
+      {
+        "id": "catalyst_a",
+        "label": "Catalyst A",
+        "family": "chem",
+        "class": "intermediate",
+        "ledger_unit": "t",
+        "quote_unit": "t",
+        "stowage": "stow.bulk",
+        "measures": {},
+        "reference_major": 200
+      },
+      {
+        "id": "catalyst_b",
+        "label": "Catalyst B",
+        "family": "chem",
+        "class": "intermediate",
+        "ledger_unit": "t",
+        "quote_unit": "t",
+        "stowage": "stow.bulk",
+        "measures": {},
+        "reference_major": 260
+      },
+      {
+        "id": "gold_dust",
+        "label": "Gold Dust",
+        "family": "metals",
+        "class": "manufactured",
+        "ledger_unit": "t",
+        "quote_unit": "t",
+        "stowage": "stow.bulk",
+        "measures": {},
+        "reference_major": 1000
+      }
+    ],
+    "healthyDoc": {
+      "manifest": {
+        "id": "tacsim.industry.healthy",
+        "version": 1
+      },
+      "entries": {
+        "smelt_alloy_a": {
+          "kind": "recipe",
+          "def": {
+            "label": "Smelt Alloy A",
+            "inputs": [
+              {
+                "commodity": "iron_ore",
+                "units": 2
+              }
+            ],
+            "outputs": [
+              {
+                "commodity": "refined_alloy",
+                "units": 1
+              }
+            ],
+            "work_units": 4
+          }
+        },
+        "smelt_alloy_b": {
+          "kind": "recipe",
+          "def": {
+            "label": "Smelt Alloy B",
+            "inputs": [
+              {
+                "commodity": "iron_ore",
+                "units": 2
+              }
+            ],
+            "outputs": [
+              {
+                "commodity": "refined_alloy",
+                "units": 1
+              }
+            ],
+            "work_units": 5
+          }
+        },
+        "mill_parts": {
+          "kind": "recipe",
+          "def": {
+            "label": "Mill Industrial Parts",
+            "inputs": [
+              {
+                "commodity": "refined_alloy",
+                "units": 2
+              }
+            ],
+            "outputs": [
+              {
+                "commodity": "industrial_parts",
+                "units": 1
+              }
+            ],
+            "work_units": 6
+          }
+        }
+      }
+    },
+    "expectedHealthy": {
+      "recipeCount": 3,
+      "rawCount": 1,
+      "intermediateCount": 1,
+      "finishedCount": 1,
+      "totalEdgeCount": 6,
+      "maxChainDepth": 2,
+      "deepestCommodityId": "industrial_parts",
+      "cycleCommodityIds": [],
+      "chokepointCommodityIds": [],
+      "underwaterRecipeIds": [],
+      "zeroWorkRecipeIds": [],
+      "runawayRecipeIds": [],
+      "unpricedCommodities": [],
+      "errorCount": 0,
+      "warnCount": 0,
+      "resilienceScore": 100,
+      "grade": "A",
+      "resilient": true,
+      "findings": [],
+      "summary": "Supply Chain A (100%) · 3 recipes · depth 2 · 0 chokepoints · 0 cycles · 0e/0w"
+    },
+    "expectedHealthyMarkdown": "## Supply-Chain Resilience Audit\n\n- **Score**: Grade A (100%) — Resilient\n- **Topology**: 3 recipes, 1 raw / 1 intermediate / 1 finished commodities, max BOM depth 2 (industrial_parts)\n- **Diagnostics**: 0 error(s), 0 warning(s) (0 cycles, 0 chokepoints)\n",
+    "fragileDoc": {
+      "manifest": {
+        "id": "tacsim.industry.fragile",
+        "version": 1
+      },
+      "entries": {
+        "smelt_single": {
+          "kind": "recipe",
+          "def": {
+            "label": "Single Smelter",
+            "inputs": [
+              {
+                "commodity": "iron_ore",
+                "units": 2
+              }
+            ],
+            "outputs": [
+              {
+                "commodity": "refined_alloy",
+                "units": 1
+              }
+            ],
+            "work_units": 4
+          }
+        },
+        "fab_parts": {
+          "kind": "recipe",
+          "def": {
+            "label": "Fab Industrial Parts",
+            "inputs": [
+              {
+                "commodity": "refined_alloy",
+                "units": 2
+              }
+            ],
+            "outputs": [
+              {
+                "commodity": "industrial_parts",
+                "units": 1
+              }
+            ],
+            "work_units": 6
+          }
+        },
+        "fab_frames_underwater": {
+          "kind": "recipe",
+          "def": {
+            "label": "Underwater Frames",
+            "inputs": [
+              {
+                "commodity": "refined_alloy",
+                "units": 4
+              }
+            ],
+            "outputs": [
+              {
+                "commodity": "heavy_frames",
+                "units": 1
+              }
+            ],
+            "work_units": 6
+          }
+        },
+        "loop_a_to_b": {
+          "kind": "recipe",
+          "def": {
+            "label": "Catalyst A to B",
+            "inputs": [
+              {
+                "commodity": "catalyst_a",
+                "units": 1
+              }
+            ],
+            "outputs": [
+              {
+                "commodity": "catalyst_b",
+                "units": 1
+              }
+            ],
+            "work_units": 2
+          }
+        },
+        "loop_b_to_a": {
+          "kind": "recipe",
+          "def": {
+            "label": "Catalyst B to A",
+            "inputs": [
+              {
+                "commodity": "catalyst_b",
+                "units": 1
+              }
+            ],
+            "outputs": [
+              {
+                "commodity": "catalyst_a",
+                "units": 2
+              }
+            ],
+            "work_units": 2
+          }
+        },
+        "alchemy_spike": {
+          "kind": "recipe",
+          "def": {
+            "label": "Runaway Alchemy",
+            "inputs": [
+              {
+                "commodity": "iron_ore",
+                "units": 1
+              },
+              {
+                "commodity": "mystery_flux",
+                "units": 1
+              }
+            ],
+            "outputs": [
+              {
+                "commodity": "gold_dust",
+                "units": 1
+              }
+            ],
+            "work_units": 2
+          }
+        }
+      }
+    },
+    "expectedFragile": {
+      "recipeCount": 6,
+      "rawCount": 2,
+      "intermediateCount": 3,
+      "finishedCount": 3,
+      "totalEdgeCount": 13,
+      "maxChainDepth": 2,
+      "deepestCommodityId": "catalyst_a",
+      "cycleCommodityIds": [
+        "catalyst_a",
+        "catalyst_b"
+      ],
+      "chokepointCommodityIds": [
+        "refined_alloy"
+      ],
+      "underwaterRecipeIds": [
+        "fab_frames_underwater"
+      ],
+      "zeroWorkRecipeIds": [],
+      "runawayRecipeIds": [
+        "alchemy_spike"
+      ],
+      "unpricedCommodities": [
+        "mystery_flux"
+      ],
+      "errorCount": 3,
+      "warnCount": 3,
+      "resilienceScore": 25,
+      "grade": "F",
+      "resilient": false,
+      "findings": [
+        {
+          "code": "CIRCULAR_CRAFT_CYCLE",
+          "severity": "error",
+          "targetId": "catalyst_a",
+          "message": "Commodity 'catalyst_a' participates in a circular crafting dependency cycle."
+        },
+        {
+          "code": "CIRCULAR_CRAFT_CYCLE",
+          "severity": "error",
+          "targetId": "catalyst_b",
+          "message": "Commodity 'catalyst_b' participates in a circular crafting dependency cycle."
+        },
+        {
+          "code": "UNDERWATER_RECIPE",
+          "severity": "error",
+          "targetId": "fab_frames_underwater",
+          "message": "Recipe 'fab_frames_underwater' produces negative gross margin (input cost exceeds output value)."
+        },
+        {
+          "code": "SINGLE_SOURCE_CHOKEPOINT",
+          "severity": "warn",
+          "targetId": "refined_alloy",
+          "message": "Intermediate 'refined_alloy' feeds 2 downstream recipes via a single producer ('smelt_single')."
+        },
+        {
+          "code": "RUNAWAY_CRAFT_MARGIN",
+          "severity": "warn",
+          "targetId": "alchemy_spike",
+          "message": "Recipe 'alchemy_spike' exceeds 300% margin cap (900%)."
+        },
+        {
+          "code": "UNPRICED_COMMODITY",
+          "severity": "warn",
+          "targetId": "mystery_flux",
+          "message": "Commodity 'mystery_flux' has no catalog reference price for BOM economics."
+        }
+      ],
+      "summary": "Supply Chain F (25%) · 6 recipes · depth 2 · 1 chokepoints · 2 cycles · 3e/3w"
+    },
+    "expectedFragileMarkdown": "## Supply-Chain Resilience Audit\n\n- **Score**: Grade F (25%) — Action Required\n- **Topology**: 6 recipes, 2 raw / 3 intermediate / 3 finished commodities, max BOM depth 2 (catalyst_a)\n- **Diagnostics**: 3 error(s), 3 warning(s) (2 cycles, 1 chokepoints)\n\n### Findings\n- **[error] CIRCULAR_CRAFT_CYCLE** (`catalyst_a`): Commodity 'catalyst_a' participates in a circular crafting dependency cycle.\n- **[error] CIRCULAR_CRAFT_CYCLE** (`catalyst_b`): Commodity 'catalyst_b' participates in a circular crafting dependency cycle.\n- **[error] UNDERWATER_RECIPE** (`fab_frames_underwater`): Recipe 'fab_frames_underwater' produces negative gross margin (input cost exceeds output value).\n- **[warn] SINGLE_SOURCE_CHOKEPOINT** (`refined_alloy`): Intermediate 'refined_alloy' feeds 2 downstream recipes via a single producer ('smelt_single').\n- **[warn] RUNAWAY_CRAFT_MARGIN** (`alchemy_spike`): Recipe 'alchemy_spike' exceeds 300% margin cap (900%).\n- **[warn] UNPRICED_COMMODITY** (`mystery_flux`): Commodity 'mystery_flux' has no catalog reference price for BOM economics.\n"
   }
 }
