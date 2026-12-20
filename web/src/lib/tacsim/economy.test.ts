@@ -226,7 +226,9 @@ import {
   buildLineTankVariantRefitAdvisor,
   buildMiningSiteTenureAtlas,
   buildOuterSystemArbitragePlanner,
+  buildRelayServiceTariffAndSlaAdvisor,
   buildRigBatteryAndMastBudgetPlanner,
+  buildRigLeasePoolAndFacilityCapexAdvisor,
   buildSensorEcmConcealmentCalculator,
   buildSlackLineCrewDirectory,
   buildSpaceCombatMountAndScreenPlanner,
@@ -6260,5 +6262,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(arenas.checkBayCommand).toBe("+bay ship");
     expect(arenas.checkMindsCommand).toBe("+minds");
     expect(arenas.checkCoreCommand).toBe("+core");
+  });
+
+  it("Wave QQ: models Malapert relay service tariffs/SLA and Occator 14-rig lease pool vs port facility capex", () => {
+    // 1. Malapert Exchange Relay Service Tariff & SLA Analyzer
+    const sla = buildRelayServiceTariffAndSlaAdvisor({});
+    expect(sla.bytesPerUnit).toBe(128);
+    expect(sla.shortMessageBytes).toBe(1024);
+    expect(sla.burstUnits).toBe(8);
+    expect(sla.standardDelaySeconds).toBe(60);
+    expect(sla.deferredMinSeconds).toBe(7200);
+    expect(sla.retailStandardMinor).toBe(100);
+    expect(sla.retailPriorityMinor).toBe(500);
+    expect(sla.dailyTariffStandardMinor).toBe(2500);
+    expect(sla.dailyTariffPriorityMinor).toBe(10000);
+    expect(sla.dailyTariffSovereignMinor).toBe(50000);
+    expect(sla.governments).toHaveLength(4);
+    expect(sla.checkRelayPairCommand).toBe("+relaypair");
+    expect(sla.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(sla.checkChartCommand).toBe("+chart");
+
+    // 2. Occator Rig Lease Pool & Port Facility Capex Atlas
+    const capex = buildRigLeasePoolAndFacilityCapexAdvisor({});
+    expect(capex.totalRigPoolCount).toBe(14);
+    expect(capex.rigLeases).toHaveLength(4);
+    expect(capex.escortPlusWreckerUpfrontMinor).toBe(2_870_000);
+    expect(capex.escortPlusWreckerDepositMinor).toBe(2_400_000);
+    expect(capex.ceresWorkshopMultiplierPermille).toBe(1200);
+    expect(capex.stickneyWorkshopMultiplierPermille).toBe(1000);
+    expect(capex.stickneyWorkshopDiscountPct).toBe(17);
+    expect(capex.refineryMarginPermille).toBe(0);
+    expect(capex.facilities).toHaveLength(7);
+    expect(capex.checkTvCommand).toBe("+tv");
+    expect(capex.quoteBayCommand).toBe("+bay/quote ship");
+    expect(capex.checkCoopCommand).toBe("+coop");
   });
 });

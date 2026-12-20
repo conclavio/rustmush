@@ -322,7 +322,9 @@
     buildMiningRigCyclePlanner,
     buildMiningSiteTenureAtlas,
     buildOuterSystemArbitragePlanner,
+    buildRelayServiceTariffAndSlaAdvisor,
     buildRigBatteryAndMastBudgetPlanner,
+    buildRigLeasePoolAndFacilityCapexAdvisor,
     buildSensorEcmConcealmentCalculator,
     buildSlackLineCrewDirectory,
     buildSpaceCombatMountAndScreenPlanner,
@@ -2888,6 +2890,12 @@
   );
   const liveArenaMobilityAtlas = $derived(
     buildArenaMobilityAndObjectiveAtlas(app.tacsim.trade),
+  );
+  const liveRelayServiceSla = $derived(
+    buildRelayServiceTariffAndSlaAdvisor(app.tacsim.trade),
+  );
+  const liveRigLeaseCapex = $derived(
+    buildRigLeasePoolAndFacilityCapexAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13951,6 +13959,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaMobilityAtlas.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Malapert Exchange Relay Service Tariff &amp; SLA Analyzer</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayServiceSla.checkRelayPairCommand)}>
+                      Relay Pairs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayServiceSla.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayServiceSla.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="malapert exchange relay service tariff and sla analyzer">
+                  <div class="order-card-head">
+                    <strong>Relay Tariff &amp; SLA</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRelayServiceSla.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRelayServiceSla.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Occator Rig Lease Pool &amp; Port Facility Capex Atlas</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRigLeaseCapex.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigLeaseCapex.quoteBayCommand)}>
+                      Quote Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigLeaseCapex.checkCoopCommand)}>
+                      Co-op Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="occator rig lease pool and port facility capex atlas">
+                  <div class="order-card-head">
+                    <strong>Rig Pool &amp; Facility Capex</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRigLeaseCapex.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRigLeaseCapex.advisoryNote}</p>
                 </div>
               </section>
             {/if}

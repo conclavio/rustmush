@@ -24659,6 +24659,74 @@ namespace TacSim.UI
             plan.Arenas.Add(new GroundArenaMobilityRow { ArenaId = "winter_valley", Label = "Winter Valley", GridCells = 256, CellMeters = 10, TrackedPassablePct = 95, WheeledPassablePct = 88, LeggedPassablePct = 100, MaxGradePct = 45, RoadGradePct = 20, HoldSpotName = "The Crossroads", HoldRadiusMeters = 60, HoldDurationSeconds = 120, TacticalSummary = "Steep 20% road grades cut wheeled mobility to 88% & tracked to 95% — legged walkers keep 100% map freedom." });
             return plan;
         }
+
+        // ── Wave QQ: Malapert Exchange Relay Service Tariff & SLA Analyzer + Occator Rig Lease Pool & Port Facility Capex Atlas ──
+
+        public static RelayServiceTariffAndSlaPlan BuildRelayServiceTariffAndSlaAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RelayServiceTariffAndSlaPlan
+            {
+                BytesPerUnit = 128,
+                ShortMessageBytes = 1024,
+                BurstUnits = 8,
+                StandardDelaySeconds = 60,
+                DeferredMinSeconds = 7200,
+                DailyWindowDurationSeconds = 3600,
+                AgingSeconds = 300,
+                RetailStandardMinor = 100L,
+                RetailPriorityMinor = 500L,
+                QuoteWindowSeconds = 600,
+                ReservationSeconds = 86400,
+                DailyTariffStandardMinor = 2500L,
+                DailyTariffPriorityMinor = 10000L,
+                DailyTariffSovereignMinor = 50000L,
+                Status = "relay_sla_ready",
+                StatusLabel = "Relay SLA · 1cr Std (60s) / 5cr Prio · 25/100/500cr/d Tariffs",
+                AdvisoryNote = "Malapert Exchange relay policy (128 B/unit, 1,024 B short burst = 8 units): retail messages cost 1cr Standard (60s delay; 2h deferred min; 5m aging) or 5cr Priority (10m quote, 24h reserve). Institutional daily channels bill 25cr Standard, 100cr Priority, or 500cr Sovereign across 4 chartering polities (Concord, Republic, Ceres Freeport, Saturn Charter).",
+                CheckRelayPairCommand = "+relaypair",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckChartCommand = "+chart"
+            };
+            plan.Governments.Add(new RelayCharterGovernmentRow { PortId = "luna_port", InstitutionId = "orbital_access", GovernmentLabel = "Concord" });
+            plan.Governments.Add(new RelayCharterGovernmentRow { PortId = "deimos_port", InstitutionId = "strategic_reserve", GovernmentLabel = "Republic" });
+            plan.Governments.Add(new RelayCharterGovernmentRow { PortId = "ceres_port", InstitutionId = "freeport_registry", GovernmentLabel = "Ceres Freeport" });
+            plan.Governments.Add(new RelayCharterGovernmentRow { PortId = "titan_port", InstitutionId = "titan_concession", GovernmentLabel = "Saturn Charter" });
+            return plan;
+        }
+
+        public static RigLeasePoolAndFacilityCapexPlan BuildRigLeasePoolAndFacilityCapexAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RigLeasePoolAndFacilityCapexPlan
+            {
+                TotalRigPoolCount = 14,
+                EscortPlusWreckerUpfrontMinor = 2870000L,
+                EscortPlusWreckerDepositMinor = 2400000L,
+                CeresWorkshopMultiplierPermille = 1200,
+                StickneyWorkshopMultiplierPermille = 1000,
+                StickneyWorkshopDiscountPct = 17,
+                RefineryMarginPermille = 0,
+                Status = "lease_and_capex_ready",
+                StatusLabel = "14 Occator Rigs (168d) · Stickney Bay -17% · Refineries 0% Margin",
+                AdvisoryNote = "Occator Vehicle Shed (168d term, 14 rigs): Prospector x8 (1.4k+5k dep), Tender x2 (1.8k+7k), Wrecker x2 (2.2k+9k), Escort x2 gated (2.5k+15k) — Escort+Wrecker takes 28.7k upfront (24k refundable). Port facilities: Stickney Workshop runs 1.0x / 4 berths vs Ceres 1.2x / 2 berths (save 17% on big refits!), while BOTH refineries smelt at 0% margin!",
+                CheckTvCommand = "+tv",
+                QuoteBayCommand = "+bay/quote ship",
+                CheckCoopCommand = "+coop"
+            };
+
+            plan.RigLeases.Add(new OccatorRigLeaseRow { DesignWord = "prospector", Label = "TV Prospector", PoolCount = 8, RegistryPrefix = "OWP-TV-", LeaseFeeMinor = 140000L, DepositMinor = 500000L, TotalUpfrontMinor = 640000L, TermIcDays = 168, RequiresEscortGate = false });
+            plan.RigLeases.Add(new OccatorRigLeaseRow { DesignWord = "tender", Label = "TV Tender", PoolCount = 2, RegistryPrefix = "OWP-TD-", LeaseFeeMinor = 180000L, DepositMinor = 700000L, TotalUpfrontMinor = 880000L, TermIcDays = 168, RequiresEscortGate = false });
+            plan.RigLeases.Add(new OccatorRigLeaseRow { DesignWord = "wrecker", Label = "TV Wrecker", PoolCount = 2, RegistryPrefix = "OWP-WR-", LeaseFeeMinor = 220000L, DepositMinor = 900000L, TotalUpfrontMinor = 1120000L, TermIcDays = 168, RequiresEscortGate = false });
+            plan.RigLeases.Add(new OccatorRigLeaseRow { DesignWord = "escort", Label = "TV Escort (Gated)", PoolCount = 2, RegistryPrefix = "OWP-ES-", LeaseFeeMinor = 250000L, DepositMinor = 1500000L, TotalUpfrontMinor = 1750000L, TermIcDays = 168, RequiresEscortGate = true });
+
+            plan.Facilities.Add(new PortFacilityCapexRow { FacilityId = "ceres_workshop", PortId = "ceres", Label = "Ceres Workshop (Occator)", CapitalMajor = 1500000L, LifetimeYears = 20, UpkeepPermille = 30, StaffCount = 6, MarginPermille = 250, SlotsOrBerths = 2, MultiplierPermille = 1200 });
+            plan.Facilities.Add(new PortFacilityCapexRow { FacilityId = "stickney_workshop", PortId = "stickney", Label = "Stickney Workshop (Yards)", CapitalMajor = 1500000L, LifetimeYears = 20, UpkeepPermille = 30, StaffCount = 6, MarginPermille = 250, SlotsOrBerths = 4, MultiplierPermille = 1000 });
+            plan.Facilities.Add(new PortFacilityCapexRow { FacilityId = "ceres_refinery", PortId = "ceres", Label = "Ceres Refinery (Occator)", CapitalMajor = 3000000L, LifetimeYears = 30, UpkeepPermille = 20, StaffCount = 6, MarginPermille = 0, SlotsOrBerths = 1, MultiplierPermille = 1000 });
+            plan.Facilities.Add(new PortFacilityCapexRow { FacilityId = "stickney_refinery", PortId = "stickney", Label = "Stickney Refinery (Kasei)", CapitalMajor = 6000000L, LifetimeYears = 30, UpkeepPermille = 20, StaffCount = 10, MarginPermille = 0, SlotsOrBerths = 1, MultiplierPermille = 1000 });
+            plan.Facilities.Add(new PortFacilityCapexRow { FacilityId = "ceres_yard", PortId = "ceres", Label = "Ceres Light Yard", CapitalMajor = 5000000L, LifetimeYears = 30, UpkeepPermille = 20, StaffCount = 8, MarginPermille = 250, SlotsOrBerths = 2, MultiplierPermille = 1000 });
+            plan.Facilities.Add(new PortFacilityCapexRow { FacilityId = "stickney_yard", PortId = "stickney", Label = "Stickney Heavy Yard", CapitalMajor = 10000000L, LifetimeYears = 30, UpkeepPermille = 20, StaffCount = 12, MarginPermille = 250, SlotsOrBerths = 2, MultiplierPermille = 1000 });
+            plan.Facilities.Add(new PortFacilityCapexRow { FacilityId = "ceres_recovery", PortId = "ceres", Label = "Tycho Mutual Recovery", CapitalMajor = 4000000L, LifetimeYears = 15, UpkeepPermille = 40, StaffCount = 6, MarginPermille = 250, SlotsOrBerths = 1, MultiplierPermille = 1000 });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -29188,5 +29256,84 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
+    }
+
+    // Wave QQ: Malapert Exchange Relay Service Tariff & SLA Analyzer + Occator Rig Lease Pool & Port Facility Capex Atlas DTOs
+    public sealed class RelayCharterGovernmentRow
+    {
+        public string PortId = string.Empty;
+        public string InstitutionId = string.Empty;
+        public string GovernmentLabel = string.Empty;
+    }
+
+    public sealed class RelayServiceTariffAndSlaPlan
+    {
+        public int BytesPerUnit = 128;
+        public int ShortMessageBytes = 1024;
+        public int BurstUnits = 8;
+        public int StandardDelaySeconds = 60;
+        public int DeferredMinSeconds = 7200;
+        public int DailyWindowDurationSeconds = 3600;
+        public int AgingSeconds = 300;
+        public long RetailStandardMinor = 100L;
+        public long RetailPriorityMinor = 500L;
+        public int QuoteWindowSeconds = 600;
+        public int ReservationSeconds = 86400;
+        public long DailyTariffStandardMinor = 2500L;
+        public long DailyTariffPriorityMinor = 10000L;
+        public long DailyTariffSovereignMinor = 50000L;
+        public List<RelayCharterGovernmentRow> Governments { get; } = new List<RelayCharterGovernmentRow>();
+        public string Status = "relay_sla_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class OccatorRigLeaseRow
+    {
+        public string DesignWord = string.Empty;
+        public string Label = string.Empty;
+        public int PoolCount;
+        public string RegistryPrefix = string.Empty;
+        public long LeaseFeeMinor;
+        public long DepositMinor;
+        public long TotalUpfrontMinor;
+        public int TermIcDays = 168;
+        public bool RequiresEscortGate;
+    }
+
+    public sealed class PortFacilityCapexRow
+    {
+        public string FacilityId = string.Empty;
+        public string PortId = string.Empty;
+        public string Label = string.Empty;
+        public long CapitalMajor;
+        public int LifetimeYears;
+        public int UpkeepPermille;
+        public int StaffCount;
+        public int MarginPermille;
+        public int SlotsOrBerths;
+        public int MultiplierPermille;
+    }
+
+    public sealed class RigLeasePoolAndFacilityCapexPlan
+    {
+        public int TotalRigPoolCount = 14;
+        public long EscortPlusWreckerUpfrontMinor = 2870000L;
+        public long EscortPlusWreckerDepositMinor = 2400000L;
+        public int CeresWorkshopMultiplierPermille = 1200;
+        public int StickneyWorkshopMultiplierPermille = 1000;
+        public int StickneyWorkshopDiscountPct = 17;
+        public int RefineryMarginPermille;
+        public List<OccatorRigLeaseRow> RigLeases { get; } = new List<OccatorRigLeaseRow>();
+        public List<PortFacilityCapexRow> Facilities { get; } = new List<PortFacilityCapexRow>();
+        public string Status = "lease_and_capex_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string QuoteBayCommand = "+bay/quote ship";
+        public string CheckCoopCommand = "+coop";
     }
 }
