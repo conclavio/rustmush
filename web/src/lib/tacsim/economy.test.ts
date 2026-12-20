@@ -197,7 +197,9 @@ import {
   buildBayTriagePlan,
   buildBidVsAskNetProceedsAdvisor,
   buildEmergencyReachPremiumAdvisor,
+  buildOrbitalClusterMiningPlanner,
   buildPolityCustomsDutyAdvisor,
+  buildRefitPlantAndCoreBudgetAdvisor,
   buildSpaceOrdnanceReadinessAdvisor,
   buildVendorOreIntakeSaturationAdvisor,
   buildCarrierJourneyAdvisor,
@@ -4929,5 +4931,64 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Highest missing buy cost is torpedo (8 * 400k = 3,200k)
     expect(corvOrd.topBuyPreviewCommand).toBe("+market/buy torpedo 8");
     expect(corvOrd.topCraftQuoteCommand).toBe("+works/quote torpedo");
+  });
+
+  it("Wave PR: plans orbital asteroid cluster yields + frontier bloom heat and compares refit power-plant craft ROI + mind core tiers", () => {
+    const trade = {
+      venueId: "ceres",
+      hullClass: "dray_p",
+      creditsMinor: 800_000,
+      stowage: {
+        cargoLines: [
+          { good: "structural_alloys", qty: 3 },
+          { good: "industrial_parts", qty: 2 },
+          { good: "carbon_ore", qty: 2 },
+        ],
+      },
+      asks: [
+        { listingId: 1, goodId: "structural_alloys", unitPriceMinor: 40_000, quantity: 50 },
+        { listingId: 2, goodId: "industrial_parts", unitPriceMinor: 40_000, quantity: 50 },
+        { listingId: 3, goodId: "carbon_ore", unitPriceMinor: 5_000, quantity: 50 },
+      ],
+      bids: [
+        { listingId: 10, goodId: "strategic_ore", unitPriceMinor: 60_000, quantity: 12, funded: true },
+        { listingId: 11, goodId: "metal_ore", unitPriceMinor: 7_000, quantity: 200, funded: true },
+      ],
+    };
+
+    // 1. Orbital Asteroid Cluster Mining & Bloom-Heat Planner
+    const orb = buildOrbitalClusterMiningPlanner(trade);
+    expect(orb.isProspectorHull).toBe(true);
+    expect(orb.status).toBe("prospector_ready");
+    expect(orb.maxCollectorDrones).toBe(4);
+    expect(orb.rows.length).toBe(4);
+    expect(orb.bestStrategicCluster?.clusterId).toBe("kirkwood_gap_3_1");
+    expect(orb.bestStrategicCluster?.hasOpenStrategicRock).toBe(true);
+    expect(orb.bestStrategicCluster?.heatPerCycleClaimed).toBe(6);
+    expect(orb.bestStrategicCluster?.heatPerCycleUnclaimed).toBe(24);
+    expect(orb.bestStrategicCluster?.laserCyclesToFill).toBe(22);
+    expect(orb.bestStrategicCluster?.fullHoldGrossMinor).toBe(5_160_000); // 86 * 60,000
+    expect(orb.topAutopilotCommand).toBe("+helm/autopilot kirkwood_gap_3_1");
+    expect(orb.mineStatusCommand).toBe("+mine");
+    expect(orb.minePingCommand).toBe("+mine/ping");
+
+    // Standard Dray gets refit warning
+    const stdDray = buildOrbitalClusterMiningPlanner(trade, "dray");
+    expect(stdDray.isProspectorHull).toBe(false);
+    expect(stdDray.status).toBe("need_dray_p_refit");
+
+    // 2. Refit Power-Plant & Mind Core Budget Matrix
+    const plants = buildRefitPlantAndCoreBudgetAdvisor(trade);
+    expect(plants.plantRows.length).toBe(4);
+    expect(plants.coreTiers.length).toBe(3);
+    expect(plants.status).toBe("craft_ready_now");
+    expect(plants.craftableNowCount).toBe(3); // light, vehicle, walker all craftable from stowed 3 alloys + 2 parts + 2 carbon!
+    // plant_light: inputs 40k + 5k = 45k for 5 units (2.5M retail -> 2,455,000 savings / 60 WU = 40,916 minor/WU!)
+    expect(plants.topPlantCraftRow?.recipeId).toBe("plant_light");
+    expect(plants.topPlantCraftRow?.batchInputCostMinor).toBe(45_000);
+    expect(plants.topPlantCraftRow?.batchSavingsMinor).toBe(2_455_000);
+    expect(plants.topPlantCraftRow?.savingsPerWuMinor).toBe(40_916);
+    expect(plants.coreShopCommand).toBe("+core");
+    expect(plants.topPlantQuoteCommand).toBe("+works/quote plant_light");
   });
 });

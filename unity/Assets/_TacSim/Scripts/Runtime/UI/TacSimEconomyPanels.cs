@@ -924,6 +924,15 @@ namespace TacSim.UI
         private Button _spaceOrdCraftBtn;
         public VendorOreIntakeSaturationPlan LatestVendorOreIntake { get; private set; }
         public SpaceOrdnanceReadinessPlan LatestSpaceOrdnanceReadiness { get; private set; }
+        // Wave PR: Orbital Asteroid Cluster Mining & Bloom-Heat Yield Planner + Refit Power-Plant & Mind Core Budget Matrix
+        private Button _orbitalMineStatusBtn;
+        private Button _orbitalMinePingBtn;
+        private Button _orbitalMineAutopilotBtn;
+        private Button _plantCoreShopBtn;
+        private Button _plantCoreBayBtn;
+        private Button _plantCoreQuoteBtn;
+        public OrbitalClusterMiningPlan LatestOrbitalClusterMining { get; private set; }
+        public RefitPlantAndCoreBudgetPlan LatestRefitPlantAndCore { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2284,6 +2293,12 @@ namespace TacSim.UI
                 "space_ord_bay" => _spaceOrdBayBtn,
                 "space_ord_buy" => _spaceOrdBuyBtn,
                 "space_ord_craft" => _spaceOrdCraftBtn,
+                "orbital_mine_status" => _orbitalMineStatusBtn,
+                "orbital_mine_ping" => _orbitalMinePingBtn,
+                "orbital_mine_autopilot" => _orbitalMineAutopilotBtn,
+                "plant_core_shop" => _plantCoreShopBtn,
+                "plant_core_bay" => _plantCoreBayBtn,
+                "plant_core_quote" => _plantCoreQuoteBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3843,6 +3858,14 @@ namespace TacSim.UI
             _spaceOrdBayBtn = null;
             _spaceOrdBuyBtn = null;
             _spaceOrdCraftBtn = null;
+            LatestOrbitalClusterMining = null;
+            LatestRefitPlantAndCore = null;
+            _orbitalMineStatusBtn = null;
+            _orbitalMinePingBtn = null;
+            _orbitalMineAutopilotBtn = null;
+            _plantCoreShopBtn = null;
+            _plantCoreBayBtn = null;
+            _plantCoreQuoteBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8951,6 +8974,12 @@ namespace TacSim.UI
             _spaceOrdBayBtn = null;
             _spaceOrdBuyBtn = null;
             _spaceOrdCraftBtn = null;
+            _orbitalMineStatusBtn = null;
+            _orbitalMinePingBtn = null;
+            _orbitalMineAutopilotBtn = null;
+            _plantCoreShopBtn = null;
+            _plantCoreBayBtn = null;
+            _plantCoreQuoteBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12081,6 +12110,37 @@ namespace TacSim.UI
                 }
                 _spaceOrdCraftBtn = CreateButton(sorc.transform, "WORKS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sorCraftCmd));
                 SetRect(_spaceOrdCraftBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 4f), new Vector2(-6f, -4f));
+
+                // Wave PR: Orbital Asteroid Cluster Mining & Bloom-Heat Yield Planner + Refit Power-Plant & Mind Core Budget Matrix
+                LatestOrbitalClusterMining = TacSimEconomyParsers.BuildOrbitalClusterMiningPlanner(tradeForIndustry);
+                var ocm = LatestOrbitalClusterMining;
+                var ocmc = CreateCardRow(_industryOrderCardsRoot, "OrbitalClusterMiningCard", ocm.Status == "prospector_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var ocml = CreateText(ocmc.transform, $"[ORBITAL MINE: {ocm.StatusLabel}] {ocm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ocml.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-304f, -2f));
+                string ocmStatCmd = ocm.MineStatusCommand;
+                string ocmPingCmd = ocm.MinePingCommand;
+                string ocmAutoCmd = ocm.TopAutopilotCommand;
+                _orbitalMineStatusBtn = CreateButton(ocmc.transform, "MINE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ocmStatCmd));
+                SetRect(_orbitalMineStatusBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-298f, 4f), new Vector2(-214f, -4f));
+                _orbitalMinePingBtn = CreateButton(ocmc.transform, "PING", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ocmPingCmd));
+                SetRect(_orbitalMinePingBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-124f, -4f));
+                _orbitalMineAutopilotBtn = CreateButton(ocmc.transform, "AUTOPILOT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ocmAutoCmd));
+                SetRect(_orbitalMineAutopilotBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 4f), new Vector2(-6f, -4f));
+
+                LatestRefitPlantAndCore = TacSimEconomyParsers.BuildRefitPlantAndCoreBudgetAdvisor(tradeForIndustry);
+                var pcr = LatestRefitPlantAndCore;
+                var pcrc = CreateCardRow(_industryOrderCardsRoot, "RefitPlantAndCoreCard", pcr.Status == "craft_ready_now" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var pcrl = CreateText(pcrc.transform, $"[PLANTS & CORES: {pcr.StatusLabel}] {pcr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pcrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-304f, -2f));
+                string pcrCoreCmd = pcr.CoreShopCommand;
+                string pcrBayCmd = pcr.InspectBayCommand;
+                string pcrQuoteCmd = pcr.TopPlantQuoteCommand;
+                _plantCoreShopBtn = CreateButton(pcrc.transform, "CORE SHOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pcrCoreCmd));
+                SetRect(_plantCoreShopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-298f, 4f), new Vector2(-204f, -4f));
+                _plantCoreBayBtn = CreateButton(pcrc.transform, "BAY SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pcrBayCmd));
+                SetRect(_plantCoreBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 4f), new Vector2(-112f, -4f));
+                _plantCoreQuoteBtn = CreateButton(pcrc.transform, "QUOTE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pcrQuoteCmd));
+                SetRect(_plantCoreQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-106f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

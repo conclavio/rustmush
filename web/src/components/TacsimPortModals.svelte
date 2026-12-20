@@ -301,11 +301,13 @@
     buildMunitionsRestockPlan,
     buildNetWorthAllocationAdvisor,
     buildOptimalCargoMixPlan,
+    buildOrbitalClusterMiningPlanner,
     buildOreHaulPipelinePlan,
     buildPersonalOrderBookAdvisor,
     buildPolityCustomsDutyAdvisor,
     buildRecipeProcurementPlan,
     buildRefitCashflowSequencer,
+    buildRefitPlantAndCoreBudgetAdvisor,
     buildRelayManufacturingAdvisor,
     buildRigBatteryEndurancePlanner,
     buildRigLeaseVsBuildAdvisor,
@@ -2685,6 +2687,12 @@
   );
   const liveSpaceOrdnanceReadiness = $derived(
     buildSpaceOrdnanceReadinessAdvisor(app.tacsim.trade, app.tacsim.trade.hullClass),
+  );
+  const liveOrbitalClusterMining = $derived(
+    buildOrbitalClusterMiningPlanner(app.tacsim.trade, app.tacsim.trade.hullClass),
+  );
+  const liveRefitPlantAndCore = $derived(
+    buildRefitPlantAndCoreBudgetAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12464,6 +12472,60 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceOrdnanceReadiness.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Orbital Asteroid Cluster &amp; Bloom-Heat Planner</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrbitalClusterMining.mineStatusCommand)}>
+                      Mine Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrbitalClusterMining.minePingCommand)}>
+                      Ping Rocks
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOrbitalClusterMining.topAutopilotCommand)}>
+                      Autopilot ({liveOrbitalClusterMining.bestStrategicCluster?.clusterId ?? "ceres_halo"})
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="orbital asteroid cluster and bloom heat yield planner">
+                  <div class="order-card-head">
+                    <strong>Orbital Clusters</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveOrbitalClusterMining.status === "prospector_ready" ? "ok" : "warn"}
+                    >
+                      {liveOrbitalClusterMining.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOrbitalClusterMining.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Refit Power-Plant &amp; Mind Core Budget Matrix</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRefitPlantAndCore.coreShopCommand)}>
+                      Core Shop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRefitPlantAndCore.inspectBayCommand)}>
+                      Bay Ship
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRefitPlantAndCore.topPlantQuoteCommand)}>
+                      Quote Plant
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="refit power plant and mind core compatibility matrix">
+                  <div class="order-card-head">
+                    <strong>Plants &amp; Cores</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveRefitPlantAndCore.status === "craft_ready_now" ? "ok" : "neutral"}
+                    >
+                      {liveRefitPlantAndCore.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRefitPlantAndCore.advisoryNote}</p>
                 </div>
               </section>
             {/if}
