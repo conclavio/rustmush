@@ -34460,3 +34460,139 @@ export function buildMindProcurementRankingAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+// ── Wave RM: Combat Ejection, Medical Beds & Black-Box Audit + Surface Reading Footing Sharpness ──
+
+export interface EjectionMedicalRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EjectionMedicalAndBlackBoxPlan {
+  blackBoxMaxLines: number;
+  openReservesLineCount: number;
+  closeReservesLineCount: number;
+  epochHostCount: number;
+  remoteConsoleCanEject: boolean;
+  captureDrawDeterministicFnv: boolean;
+  medicalRoomAcceleratesTreatment: boolean;
+  rules: EjectionMedicalRuleRow[];
+  status: "ejection_medical_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildEjectionMedicalAndBlackBoxAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EjectionMedicalAndBlackBoxPlan {
+  const rules: EjectionMedicalRuleRow[] = [
+    {
+      id: "doomed_seat_eject",
+      label: "Seated Doomed-Hull Ejection & Deterministic Capture",
+      valueText: "Seated pilot only · remote console refused · deterministic roll",
+      detail: "Only a pilot physically seated in a doomed unit (incapable of return or damaged control section) may eject; running-field hostile carrier capture uses a deterministic hash matching replays.",
+    },
+    {
+      id: "medical_bed_treatment",
+      label: "Port Medical Rooms & Bed-Slot Recovery",
+      valueText: "Authored medical beds accelerate crew injury treatment",
+      detail: "Ports operating an authored medical facility with bed slots treat injured crew faster; ejected pilots wait in the cockpit under forced extraction while retaining condition.",
+    },
+    {
+      id: "black_box_ledger",
+      label: "Per-Hull Black-Box Ledger & Pair Reservation",
+      valueText: "4,096 lines/hull · 2 reserved at open · 2 hosts (Surface & Port)",
+      detail: "Each hull keeps a durable 4,096-line black-box ledger logging mind_sealed and sortie_closed across surface excursions and port voyages; opening reserves 2 lines so every recorded open guarantees a close.",
+    },
+  ];
+  return {
+    blackBoxMaxLines: 4096,
+    openReservesLineCount: 2,
+    closeReservesLineCount: 1,
+    epochHostCount: 2,
+    remoteConsoleCanEject: false,
+    captureDrawDeterministicFnv: true,
+    medicalRoomAcceleratesTreatment: true,
+    rules,
+    status: "ejection_medical_ready",
+    statusLabel: "Doomed-Seat Eject Only · Medical Beds Speed Healing · 4,096-Line Black Box",
+    advisoryNote:
+      "Combat ejection requires a pilot physically seated in a doomed unit (never remote console or frozen world time), releasing the seat immediately into forced extraction with deterministic replay-matched capture odds if hostiles hold the cell. Port medical rooms accelerate crew treatment via authored bed slots, and every hull maintains a 4,096-line durable black-box ledger reserving 2 lines on epoch open (Surface and Port hosts).",
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface ReadingFootingRow {
+  footing: "ice" | "regolith" | "rock";
+  sharpness: number;
+  r1Output: string;
+  advice: string;
+}
+
+export interface SurfaceReadingFootingPlan {
+  readingRuleVersion: number;
+  instrumentTierCount: number;
+  footingClassCount: number;
+  rockSharpness: number;
+  regolithSharpness: number;
+  iceSharpness: number;
+  repeatScanNarrowsRegolithBand: boolean;
+  footingChangesScanRange: boolean;
+  footings: ReadingFootingRow[];
+  status: "reading_footing_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkSurveyCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildSurfaceReadingFootingAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SurfaceReadingFootingPlan {
+  const footings: ReadingFootingRow[] = [
+    {
+      footing: "ice",
+      sharpness: 0,
+      r1Output: "No return",
+      advice: "Scanning on ice produces zero return; drive onto regolith or bare rock before taking an R1 field scan.",
+    },
+    {
+      footing: "regolith",
+      sharpness: 1,
+      r1Output: "Two-word adjacent band",
+      advice: "Regolith yields a keyed two-word band that never excludes truth; repeating scans on regolith never narrows the band.",
+    },
+    {
+      footing: "rock",
+      sharpness: 2,
+      r1Output: "Exact field word",
+      advice: "Bare rock gives exact per-family field words (sharpness 2); chart rows retain their sharpest recorded footing.",
+    },
+  ];
+  return {
+    readingRuleVersion: 1,
+    instrumentTierCount: 3,
+    footingClassCount: 3,
+    rockSharpness: 2,
+    regolithSharpness: 1,
+    iceSharpness: 0,
+    repeatScanNarrowsRegolithBand: false,
+    footingChangesScanRange: false,
+    footings,
+    status: "reading_footing_ready",
+    statusLabel: "Rock = Exact (2) · Regolith = 2-Word Band (1) · Ice = No Return (0)",
+    advisoryNote:
+      "Surface reading rule v1 splits instruments into 3 tiers: R0 Registry survey (province word), R1 field scan (footing sets sharpness, never range), and R2 sounding/core (exact 40 m pocket class). Standing on bare rock gives exact field words (sharpness 2), regolith gives a keyed 2-word band that repeating never narrows (sharpness 1), and ice gives zero return (sharpness 0).",
+    checkGroundChartCommand: "+chart/ground",
+    checkSurveyCommand: "+survey",
+    checkTvCommand: "+tv",
+  };
+}

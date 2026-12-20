@@ -309,6 +309,7 @@
     buildCoopDrayRefitGateAdvisor,
     buildCrewWagesAndSynodicReachAdvisor,
     buildCustomsTransitAndSeizedAuctionAdvisor,
+    buildEjectionMedicalAndBlackBoxAdvisor,
     buildEscortContractPresenceAndGraceAdvisor,
     buildFacilitySaleEligibilityAdvisor,
     buildFacilityUpkeepAndMothballAdvisor,
@@ -324,6 +325,7 @@
     buildSailingOrdersQueueRulesAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
     buildSpaceBubbleAndWeaponsRulesAdvisor,
+    buildSurfaceReadingFootingAdvisor,
     buildSurfaceTowAndSalvageCustodyAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHouseMindProvingPlanner,
@@ -3064,6 +3066,12 @@
   );
   const liveMindProcurementRank = $derived(
     buildMindProcurementRankingAdvisor(app.tacsim.trade),
+  );
+  const liveEjectionMedicalBlackBox = $derived(
+    buildEjectionMedicalAndBlackBoxAdvisor(app.tacsim.trade),
+  );
+  const liveSurfaceReadingFooting = $derived(
+    buildSurfaceReadingFootingAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15183,6 +15191,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMindProcurementRank.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Combat Ejection, Medical Beds &amp; Hull Black-Box Audit</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEjectionMedicalBlackBox.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEjectionMedicalBlackBox.checkPlansCommand)}>
+                      Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEjectionMedicalBlackBox.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="combat ejection medical beds and hull black-box audit">
+                  <div class="order-card-head">
+                    <strong>Ejection, Medical &amp; Black Box</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEjectionMedicalBlackBox.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEjectionMedicalBlackBox.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Instrument Footing Sharpness (R0/R1/R2 Rulebook)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceReadingFooting.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceReadingFooting.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceReadingFooting.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface instrument footing sharpness rulebook">
+                  <div class="order-card-head">
+                    <strong>Scan Footing Sharpness</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSurfaceReadingFooting.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceReadingFooting.advisoryNote}</p>
                 </div>
               </section>
             {/if}

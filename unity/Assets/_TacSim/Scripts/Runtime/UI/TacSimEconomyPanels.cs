@@ -1347,6 +1347,15 @@ namespace TacSim.UI
         private Button _procurRankMarketBtn;
         public RelayLossAndConcordReliefPlan LatestRelayLossConcord { get; private set; }
         public MindProcurementRankingPlan LatestMindProcurementRank { get; private set; }
+        // Wave RM: Combat Ejection, Medical Beds & Black-Box Audit + Surface Reading Footing Sharpness
+        private Button _ejectMedCrewBtn;
+        private Button _ejectMedPlansBtn;
+        private Button _ejectMedShipBtn;
+        private Button _readingFootingChartBtn;
+        private Button _readingFootingSurveyBtn;
+        private Button _readingFootingTvBtn;
+        public EjectionMedicalAndBlackBoxPlan LatestEjectionMedicalBlackBox { get; private set; }
+        public SurfaceReadingFootingPlan LatestSurfaceReadingFooting { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2989,6 +2998,12 @@ namespace TacSim.UI
                 "procur_rank_minds" => _procurRankMindsBtn,
                 "procur_rank_core" => _procurRankCoreBtn,
                 "procur_rank_market" => _procurRankMarketBtn,
+                "eject_med_crew" => _ejectMedCrewBtn,
+                "eject_med_plans" => _ejectMedPlansBtn,
+                "eject_med_ship" => _ejectMedShipBtn,
+                "reading_footing_chart" => _readingFootingChartBtn,
+                "reading_footing_survey" => _readingFootingSurveyBtn,
+                "reading_footing_tv" => _readingFootingTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4924,6 +4939,14 @@ namespace TacSim.UI
             _procurRankMindsBtn = null;
             _procurRankCoreBtn = null;
             _procurRankMarketBtn = null;
+            LatestEjectionMedicalBlackBox = null;
+            LatestSurfaceReadingFooting = null;
+            _ejectMedCrewBtn = null;
+            _ejectMedPlansBtn = null;
+            _ejectMedShipBtn = null;
+            _readingFootingChartBtn = null;
+            _readingFootingSurveyBtn = null;
+            _readingFootingTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10386,6 +10409,14 @@ namespace TacSim.UI
             _procurRankMindsBtn = null;
             _procurRankCoreBtn = null;
             _procurRankMarketBtn = null;
+            LatestEjectionMedicalBlackBox = null;
+            LatestSurfaceReadingFooting = null;
+            _ejectMedCrewBtn = null;
+            _ejectMedPlansBtn = null;
+            _ejectMedShipBtn = null;
+            _readingFootingChartBtn = null;
+            _readingFootingSurveyBtn = null;
+            _readingFootingTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14991,6 +15022,37 @@ namespace TacSim.UI
                 SetRect(_procurRankCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _procurRankMarketBtn = CreateButton(mprcRl.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mprMarketCmdRl));
                 SetRect(_procurRankMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RM: Combat Ejection, Medical Beds & Black-Box Audit + Surface Reading Footing Sharpness
+                LatestEjectionMedicalBlackBox = TacSimEconomyParsers.BuildEjectionMedicalAndBlackBoxAdvisor(tradeForIndustry);
+                var emrRm = LatestEjectionMedicalBlackBox;
+                var emrcRm = CreateCardRow(_industryOrderCardsRoot, "EjectionMedicalBlackBoxCard", new Color(0.26f, 0.16f, 0.22f, 0.96f), 40f);
+                var emrlRm = CreateText(emrcRm.transform, $"[EJECT & MED: {emrRm.StatusLabel}] {emrRm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(emrlRm.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string emrCrewCmdRm = emrRm.CheckCrewCommand;
+                string emrPlansCmdRm = emrRm.CheckPlansCommand;
+                string emrShipCmdRm = emrRm.CheckShipCommand;
+                _ejectMedCrewBtn = CreateButton(emrcRm.transform, "CREW", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(emrCrewCmdRm));
+                SetRect(_ejectMedCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ejectMedPlansBtn = CreateButton(emrcRm.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(emrPlansCmdRm));
+                SetRect(_ejectMedPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ejectMedShipBtn = CreateButton(emrcRm.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(emrShipCmdRm));
+                SetRect(_ejectMedShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSurfaceReadingFooting = TacSimEconomyParsers.BuildSurfaceReadingFootingAdvisor(tradeForIndustry);
+                var rfsRm = LatestSurfaceReadingFooting;
+                var rfscRm = CreateCardRow(_industryOrderCardsRoot, "SurfaceReadingFootingCard", new Color(0.14f, 0.26f, 0.20f, 0.96f), 40f);
+                var rfslRm = CreateText(rfscRm.transform, $"[SCAN FOOTING: {rfsRm.StatusLabel}] {rfsRm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rfslRm.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rfsChartCmdRm = rfsRm.CheckGroundChartCommand;
+                string rfsSurveyCmdRm = rfsRm.CheckSurveyCommand;
+                string rfsTvCmdRm = rfsRm.CheckTvCommand;
+                _readingFootingChartBtn = CreateButton(rfscRm.transform, "GROUND CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rfsChartCmdRm));
+                SetRect(_readingFootingChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _readingFootingSurveyBtn = CreateButton(rfscRm.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rfsSurveyCmdRm));
+                SetRect(_readingFootingSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _readingFootingTvBtn = CreateButton(rfscRm.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rfsTvCmdRm));
+                SetRect(_readingFootingTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
