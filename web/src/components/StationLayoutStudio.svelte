@@ -42,14 +42,17 @@
   import {
     addEmergencyBulkheadEscape,
     analyzeStationEvacuation,
+    analyzeStationStructuralResilience,
     analyzeStationWalkability,
     extractMultiDeckStack,
     findShortestRoomPath,
+    linkRedundantBypassCorridor,
     repairAllWalkabilityIssues,
     repairMissingReturnExit,
     type MultiDeckStackSummary,
     type ShortestPathResult,
     type StationEvacuationReport,
+    type StationStructuralResilienceReport,
     type StationWalkabilityReport,
   } from "$lib/content/station-walkability";
   import {
@@ -167,6 +170,7 @@
   let showDetailAudit = $state<boolean>(false);
   let showPortBindingAudit = $state<boolean>(false);
   let showEvacuationDrawer = $state<boolean>(false);
+  let showResilienceDrawer = $state<boolean>(false);
   let wingTemplateKind = $state<StationWingKind>("market_wing");
   let pathFromRoomId = $state<string>("");
   let pathToRoomId = $state<string>("");
@@ -197,6 +201,9 @@
   );
   const evacuation = $derived<StationEvacuationReport>(
     analyzeStationEvacuation(blueprint),
+  );
+  const resilience = $derived<StationStructuralResilienceReport>(
+    analyzeStationStructuralResilience(blueprint),
   );
   const multiDeckStack = $derived<MultiDeckStackSummary>(
     extractMultiDeckStack(blueprint),
@@ -1149,6 +1156,15 @@
         <button
           type="button"
           class="prose-pill-btn"
+          class:warn={resilience.resilienceScore < 90}
+          data-testid="station-resilience-pill"
+          onclick={() => (showResilienceDrawer = !showResilienceDrawer)}
+        >
+          Resilience {resilience.resilienceGrade} ({resilience.resilienceScore}% · {resilience.articulationPoints.length} choke{resilience.articulationPoints.length === 1 ? "" : "s"} · {resilience.bridgeCorridors.length} bridge{resilience.bridgeCorridors.length === 1 ? "" : "s"})
+        </button>
+        <button
+          type="button"
+          class="prose-pill-btn"
           class:warn={proseLint.findings.length > 0}
           onclick={() => (showProseLinter = !showProseLinter)}
         >
@@ -1318,6 +1334,67 @@
               {/if}
             </button>
           {/each}
+        </div>
+      </div>
+    {/if}
+
+    {#if showResilienceDrawer && blueprint}
+      <div class="prose-lint-drawer" data-testid="station-resilience-drawer" aria-label="Station structural resilience, choke rooms, and bypass corridor linker">
+        <div class="prose-drawer-head">
+          <strong>
+            Structural Resilience: Grade {resilience.resilienceGrade} ({resilience.resilienceScore}%) · {resilience.articulationPoints.length} choke room(s) · {resilience.bridgeCorridors.length} bridge corridor(s) · {resilience.redundancyPct}% 2-connected{resilience.singleEgressRisk ? " · Single-egress risk" : ""}
+          </strong>
+          {#if resilience.recommendedBypass && documentJson}
+            <button
+              type="button"
+              class="walk-fix-btn"
+              data-testid="station-link-bypass-btn"
+              onclick={() => {
+                if (!documentJson) return;
+                const res = linkRedundantBypassCorridor(documentJson);
+                if (res.exitId) {
+                  onChange(res.doc);
+                  onStatus?.(
+                    `Linked bypass corridor (${res.exitId}) between ${res.fromRoomId} and ${res.toRoomId} around ${res.bypassedChokeId}.`,
+                  );
+                }
+              }}
+            >
+              Link Bypass Corridor ({resilience.recommendedBypass.fromRoomId} &lt;-&gt; {resilience.recommendedBypass.toRoomId})
+            </button>
+          {/if}
+        </div>
+        <div class="prose-findings-list">
+          {#if resilience.articulationPoints.length === 0 && resilience.bridgeCorridors.length === 0}
+            <div class="prose-finding-row">
+              <span>All reachable public rooms have redundant bulkhead routes (no single-room choke or single-door bridge).</span>
+            </div>
+          {:else}
+            {#each resilience.articulationPoints as ap (ap.roomId)}
+              <button
+                type="button"
+                class="prose-finding-row"
+                onclick={() => jumpToRoom(ap.roomId)}
+              >
+                <span>
+                  <strong>Choke Room: {ap.name}</strong> (D{ap.floorIndex}) — sealing isolates {ap.isolatedCount} room(s): {ap.isolatedRoomIds.join(", ")}
+                </span>
+                <span class="muted">{ap.safeSideCount} safe</span>
+              </button>
+            {/each}
+            {#each resilience.bridgeCorridors as br (br.exitId)}
+              <button
+                type="button"
+                class="prose-finding-row"
+                onclick={() => jumpToRoom(br.fromRoomId)}
+              >
+                <span>
+                  <strong>Bridge Exit: {br.exitId}</strong> ({br.fromRoomId} &lt;-&gt; {br.toRoomId}) — closing isolates {br.isolatedCount} room(s)
+                </span>
+                <span class="muted">Single passage</span>
+              </button>
+            {/each}
+          {/if}
         </div>
       </div>
     {/if}

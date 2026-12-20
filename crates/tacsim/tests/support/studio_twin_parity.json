@@ -2034,5 +2034,55 @@
       "maxCallDepth": 2,
       "qualityScore": 85
     }
+  },
+  "stationStructuralResilienceAndBypass": {
+    "beforeBypass": {
+      "publicRoomCount": 6,
+      "reachablePublicCount": 6,
+      "singleEgressRisk": true,
+      "articulationRoomIds": ["room.concourse", "room.market"],
+      "articulationIsolatedCounts": [4, 2],
+      "bridgeExitIds": ["exit.e1", "exit.e2", "exit.e3", "exit.e4", "exit.e5"],
+      "vulnerableRoomCount": 5,
+      "redundantRoomCount": 0,
+      "redundancyPct": 0.0,
+      "resilienceScore": 32,
+      "resilienceGrade": "F",
+      "recFromRoomId": "room.market",
+      "recToRoomId": "room.airlock",
+      "recTargetChokeId": "room.concourse",
+      "recSameDeck": true,
+      "recDistanceM": 40.0
+    },
+    "afterFirstBypass": {
+      "articulationRoomIds": ["room.market", "room.concourse"],
+      "articulationIsolatedCounts": [2, 1],
+      "bridgeExitIds": ["exit.e3", "exit.e4", "exit.e5"],
+      "redundantRoomCount": 2,
+      "redundancyPct": 40.0,
+      "resilienceScore": 38,
+      "resilienceGrade": "F",
+      "nextRecFromRoomId": "room.clinic",
+      "nextRecToRoomId": "room.concourse",
+      "nextRecTargetChokeId": "room.market",
+      "nextRecDistanceM": 28.3
+    },
+    "afterSecondBypass": {
+      "articulationCount": 2,
+      "bridgeCount": 2,
+      "redundantRoomCount": 3,
+      "redundancyPct": 60.0,
+      "resilienceScore": 46,
+      "resilienceGrade": "D"
+    },
+    "dualEgressRing": {
+      "singleEgressRisk": false,
+      "articulationCount": 0,
+      "bridgeCount": 0,
+      "redundantRoomCount": 2,
+      "redundancyPct": 100.0,
+      "resilienceScore": 100,
+      "resilienceGrade": "A"
+    }
   }
 }

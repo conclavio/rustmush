@@ -717,4 +717,55 @@ describe("StationLayoutStudio component", () => {
     await rerender({ documentJson: fixedDoc as unknown as JsonValue, catalog: null, rpc: null, onChange });
     expect(getByRole("button", { name: /Prose 100%/i })).toBeTruthy();
   });
+
+  it("renders structural resilience choke/bridge drawer and wires a redundant bypass corridor in one click", async () => {
+    const doc = makeStationDoc() as {
+      entries: Record<string, unknown>;
+    };
+    doc.entries["room.c04_concourse"] = {
+      kind: "room",
+      def: {
+        name: "Concourse",
+        kind: "indoor",
+        short_desc: "Central concourse.",
+        desc: "Central concourse hall.",
+        surface: { floor: ["structure.hub", 1] },
+        footprint: { rect: [[140, 20], [180, 60]] },
+      },
+    };
+    doc.entries["exit.c03_c04"] = {
+      kind: "exit",
+      def: {
+        from: "room.c03_arrivals",
+        to: "room.c04_concourse",
+        names: ["east", "west"],
+        portal: { mode: "door" },
+      },
+    };
+
+    const onChange = vi.fn();
+    const onStatus = vi.fn();
+    const { getByTestId, rerender } = render(StationLayoutStudio, {
+      props: {
+        documentJson: doc as unknown as JsonValue,
+        catalog: null,
+        rpc: null,
+        onChange,
+        onStatus,
+      },
+    });
+
+    await fireEvent.click(getByTestId("station-resilience-pill"));
+    const drawer = getByTestId("station-resilience-drawer");
+    expect(drawer.textContent).toContain("Structural Resilience:");
+    expect(drawer.textContent).toContain("Choke Room:");
+
+    await fireEvent.click(getByTestId("station-link-bypass-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Linked bypass corridor"));
+
+    const nextDoc = onChange.mock.calls[0]![0] as JsonValue;
+    await rerender({ documentJson: nextDoc, catalog: null, rpc: null, onChange, onStatus });
+    expect(getByTestId("station-resilience-pill").textContent).toContain("0 chokes");
+  });
 });
